@@ -2,7 +2,7 @@
 use super::super::error::ParallelEnumError;
 use super::path_reconstruction::MftCatalog;
 use fs_ntfs::mft_scanner::MftRecord;
-use rusqlite::CachedStatement;
+use persistence_source::staging::MftFactWriter;
 use std::sync::atomic::AtomicBool;
 
 pub(super) const MFT_WRITER_BATCH_RECORDS: usize = 10_000;
@@ -15,7 +15,7 @@ pub(in crate::parallel_enum) struct WriterStats {
 
 pub(in crate::parallel_enum) fn stage_batches(
     catalog: &mut MftCatalog,
-    statement: &mut CachedStatement<'_>,
+    statement: &mut MftFactWriter<'_>,
     records: &[MftRecord],
     batch_records: usize,
     cancel: &AtomicBool,

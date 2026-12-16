@@ -1,12 +1,11 @@
 use super::Result;
 use domain::{source_query::CaseMetrics, CaseId};
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
-use persistence_sqlite::DbError;
-use rusqlite::Connection;
+use persistence_sqlite::{CaseReadAccess, DbError};
 use std::path::Path;
 
 pub fn get_case_metrics_for_case(
-    conn: &Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
 ) -> Result<CaseMetrics> {

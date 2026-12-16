@@ -15,7 +15,7 @@ pub(super) fn role(import_set_id: &Option<String>) -> Result<String, RuntimeErro
 }
 
 pub(in crate::structure_runtime) fn import_set(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     capture: &SourceCaptureRef,
 ) -> Result<Option<String>, RuntimeError> {
     let revisions = SourceRevisionRepo::new(connection);
@@ -53,7 +53,7 @@ pub(in crate::structure_runtime) fn import_set(
 }
 
 pub(in crate::structure_runtime) fn require_same(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     inputs: &[NativeInputBinding],
 ) -> Result<(), RuntimeError> {
     let first = inputs.first().ok_or(RuntimeError::InvalidDefinition)?;

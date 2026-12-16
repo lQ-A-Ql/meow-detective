@@ -2,18 +2,18 @@ use std::path::{Path, PathBuf};
 
 use domain::{CaseId, DataSourceKind};
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadView;
 
 use crate::file_service::FileServiceError;
 
 pub(crate) enum DestinationScope<'a> {
     ExternalCase {
-        case_conn: &'a Connection,
+        case_conn: CaseReadView<'a>,
         case_root: &'a Path,
         case_id: &'a CaseId,
     },
     CaseManaged {
-        case_conn: &'a Connection,
+        case_conn: CaseReadView<'a>,
         case_root: &'a Path,
         case_id: &'a CaseId,
     },
@@ -121,7 +121,7 @@ fn validate_scope(path: &Path, scope: &DestinationScope<'_>) -> Result<(), FileS
         ));
     }
 
-    for source in DataSourceRepo::new(case_conn).find_by_case(case_id)? {
+    for source in DataSourceRepo::new(&case_conn).find_by_case(case_id)? {
         if !source.source_path.is_absolute() {
             continue;
         }

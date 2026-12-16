@@ -37,7 +37,7 @@ pub struct RegisteredAccessRequest {
 }
 
 pub fn plan_registered_access(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     request: RegisteredAccessRequest,
     cancel: &AtomicBool,
@@ -46,7 +46,7 @@ pub fn plan_registered_access(
 }
 
 pub(super) fn plan_registered_access_with_content(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     request: RegisteredAccessRequest,
     content: PreparedContent,
@@ -57,7 +57,7 @@ pub(super) fn plan_registered_access_with_content(
 
 #[allow(clippy::too_many_arguments)]
 pub fn verify_registered_access(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     request: RegisteredAccessRequest,
     batch: &VerificationBatch,
@@ -81,7 +81,7 @@ pub fn verify_registered_access(
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn verify_registered_access_in_scope(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     request: &RegisteredAccessRequest,
     scope: SourceReadScope,
@@ -98,7 +98,7 @@ pub(super) fn verify_registered_access_in_scope(
         cancel,
         request.demand.deadline_unix_ms,
     )?;
-    validate_target(conn, request)?;
+    validate_target(conn, root, request)?;
     if scope.source() != &request.demand.source_revision {
         return Err(TargetAccessError::UnsupportedTarget);
     }
@@ -122,7 +122,8 @@ pub(super) fn verify_registered_access_in_scope(
 }
 
 fn validate_target(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
+    root: &Path,
     request: &RegisteredAccessRequest,
 ) -> Result<(), TargetAccessError> {
     let source = &request.demand.source_revision;
@@ -151,7 +152,12 @@ fn validate_target(
     {
         return Ok(());
     }
-    for partition in crate::partition_query_service::PartitionQueryRepo::new(conn)
+    let control = persistence_source::SourceReadSession::open_registered(
+        conn,
+        root,
+        &DataSourceId(source.source_id.clone()),
+    )?;
+    for partition in crate::partition_query_service::PartitionQueryRepo::new(&control)
         .find_by_data_source(&source.source_id)?
     {
         let fingerprint = format!(
@@ -181,7 +187,7 @@ fn validate_target(
 }
 
 fn open_reader(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     request: &RegisteredAccessRequest,
     cancel: &AtomicBool,
@@ -278,7 +284,7 @@ fn open_reader(
 }
 
 fn require_publication(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     case_id: &CaseId,
     source_id: &DataSourceId,
@@ -306,7 +312,7 @@ fn require_publication(
 
 #[allow(clippy::too_many_arguments)]
 fn open_content_reader(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     reference: &domain::structure::SourceRevisionRef,
     kind: DataSourceKind,
     factory: evidence_core::SharedReaderFactory,
@@ -339,7 +345,7 @@ fn open_content_reader(
 }
 
 pub fn acquire_registered_scope(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     source: &domain::structure::SourceRevisionRef,
 ) -> Result<SourceReadScope, TargetAccessError> {

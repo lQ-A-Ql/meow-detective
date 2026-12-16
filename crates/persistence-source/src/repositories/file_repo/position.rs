@@ -4,7 +4,7 @@ use persistence_sqlite::{DbError, DbResult};
 
 use super::{FileRepo, FileSortDirection, FileSortKey};
 
-impl FileRepo<'_> {
+impl<M: crate::session::SourceAccessMode> FileRepo<'_, M> {
     pub fn find_entry_position(
         &self,
         entry: &FileEntry,
@@ -13,9 +13,9 @@ impl FileRepo<'_> {
         direction: FileSortDirection,
     ) -> DbResult<Option<u64>> {
         persistence_sqlite::read_operation::ensure_active()?;
-        let source = crate::detail::source_id(self.conn)?
+        let source = crate::detail::source_id_raw(self.conn)?
             .ok_or_else(|| DbError::System("source identity is missing".into()))?;
-        let store = crate::detail::require_source_store(self.conn)?;
+        let store = crate::runtime::require_source_store_from_access_raw(&self.access)?;
         let catalog = CatalogRecordStore::from_source_store((*store).clone());
         catalog
             .entry_position(

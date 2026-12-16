@@ -12,8 +12,11 @@ pub const MAX_DEPENDENCIES: usize = 512;
 pub const MAX_REGISTRATION_DEPENDENCIES: usize = 1024;
 pub(super) const MAX_DEPENDENCY_CLOSURE: usize = 4096;
 
-impl StructureRunRepo<'_> {
-    pub(super) fn require_transaction(&self) -> RunRepoResult<()> {
+impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
+    pub(super) fn require_transaction(&self) -> RunRepoResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         if self.conn.is_autocommit() {
             return Err(RunRepoError::Invalid(
                 "write requires an existing transaction",
@@ -22,7 +25,10 @@ impl StructureRunRepo<'_> {
         Ok(())
     }
 
-    pub(super) fn write(&self) -> RunRepoResult<Transaction<'_>> {
+    pub(super) fn write(&self) -> RunRepoResult<Transaction<'_>>
+    where
+        M: crate::CaseWriteMode,
+    {
         if !self.conn.is_autocommit() {
             return Err(RunRepoError::Invalid(
                 "write requires an immediate transaction boundary",

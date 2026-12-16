@@ -1,23 +1,21 @@
 use domain::structure::{AcquisitionId, SourceRevisionContent};
+use persistence_source::SourceWriteAccess;
 use persistence_sqlite::repositories::{
-    case_repo::CaseRepo,
-    datasource_repo::{DataSourceRepo, DataSourceStorage},
-    source_revision_repo::SourceRevisionRepo,
+    case_repo::CaseRepo, datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
 };
 
 pub(crate) fn publish_source(
-    source_connection: &rusqlite::Connection,
+    source_connection: &(impl SourceWriteAccess + ?Sized),
     logical_size: u64,
-) -> rusqlite::Connection {
-    let root = persistence_sqlite::connection::case_root_from_connection(source_connection)
-        .unwrap()
-        .unwrap();
+) -> persistence_sqlite::CaseWriteSession {
+    let root = source_connection.case_root().unwrap().unwrap();
     let source_id = domain::DataSourceId(
         persistence_source::control::identity::source_id(source_connection)
             .unwrap()
             .unwrap(),
     );
-    let sources = DataSourceRepo::new(source_connection);
+    let sources =
+        persistence_source::repositories::datasource_repo::DataSourceRepo::new(source_connection);
     let case_id = sources.case_id(&source_id).unwrap();
     let source = sources
         .find_by_case(&case_id)
@@ -25,8 +23,9 @@ pub(crate) fn publish_source(
         .into_iter()
         .find(|source| source.id == source_id)
         .unwrap();
-    let connection = persistence_sqlite::open_or_create(&root.join("app.db")).unwrap();
-    persistence_sqlite::runner::run_all(&connection).unwrap();
+    let connection =
+        persistence_sqlite::CaseWriteSession::open_or_create(&root.join("app.db")).unwrap();
+    connection.run_migrations().unwrap();
     CaseRepo::new(&connection)
         .create(&domain::CaseMeta {
             id: case_id.clone(),
@@ -38,14 +37,17 @@ pub(crate) fn publish_source(
             updated_at: chrono::Utc::now(),
         })
         .unwrap();
-    let mut storage = DataSourceStorage::source_db(&source_id.0, None, None);
+    let mut storage = persistence_source::control::source_storage(&source_id.0, None, None);
     storage.import_state = "ready".into();
     DataSourceRepo::new(&connection)
         .insert_with_storage(&case_id, &source, &storage)
         .unwrap();
     let store = persistence_source::runtime::require_source_store(source_connection).unwrap();
-    let manifest =
-        persistence_source::store::read_source_generation_manifest(&store, &source_id.0).unwrap();
+    let manifest = persistence_source::store::read_source_generation_manifest_at_path(
+        store.path(),
+        &source_id.0,
+    )
+    .unwrap();
     let content = matches!(
         source.kind,
         domain::DataSourceKind::Raw | domain::DataSourceKind::E01

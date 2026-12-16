@@ -149,13 +149,13 @@ pub(crate) fn load_partition_record(
     ),
     EmulationBypassError,
 > {
-    let source = DataSourceRepo::new(context.case_conn)
+    let source = DataSourceRepo::new(&context.case_conn)
         .find_by_case(context.case_id)?
         .into_iter()
         .find(|candidate| candidate.id == *context.data_source_id)
         .ok_or(EmulationBypassError::PartitionNotFound { partition_index })?;
     let source_conn = source_kernel::source_db::open_ready_source_read_only_by_id(
-        context.case_conn,
+        &context.case_conn,
         context.case_root,
         context.case_id,
         context.data_source_id,

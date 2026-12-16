@@ -1,7 +1,10 @@
 use std::path::Path;
 
 use domain::{CaseId, DataSourceId};
-use persistence_sqlite::repositories::ceph_rbd_lineage_repo::CephRbdLineageAggregate;
+use persistence_source::SourceReadRef;
+use persistence_sqlite::{
+    repositories::ceph_rbd_lineage_repo::CephRbdLineageAggregate, CaseReadAccess,
+};
 use sha2::{Digest, Sha256};
 
 use super::{
@@ -28,13 +31,13 @@ struct PreviewBluestoreDeviceOpener {
 impl BluestoreDeviceOpener for PreviewBluestoreDeviceOpener {
     fn open(
         &self,
-        source_connection: &rusqlite::Connection,
+        source_connection: SourceReadRef<'_>,
         data_source_id: &DataSourceId,
         inventory_id: &str,
     ) -> Result<Box<dyn evidence_core::EvidenceReader>, SourceBoundLvmError> {
         if let Some(observations) = &self.observations {
             return super::source_bound_lvm::open_source_bound_bluestore_lvm_with_opener(
-                source_connection,
+                &source_connection,
                 data_source_id,
                 inventory_id,
                 &super::native_observations::ObservedEvidenceOpener {
@@ -47,7 +50,7 @@ impl BluestoreDeviceOpener for PreviewBluestoreDeviceOpener {
             );
         }
         super::source_bound_lvm::open_source_bound_bluestore_lvm_for_case(
-            source_connection,
+            &source_connection,
             data_source_id,
             inventory_id,
             &self.case_id,
@@ -102,7 +105,7 @@ impl DerivedRbdRuntime {
 }
 
 pub fn build_derived_rbd_runtime(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     derived_data_source_id: &DataSourceId,
@@ -112,7 +115,7 @@ pub fn build_derived_rbd_runtime(
 }
 
 pub fn build_derived_rbd_runtime_bound(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     scope: source_kernel::source_runtime::read_scope::SourceReadScope,
 ) -> Result<DerivedRbdRuntime, DerivedRbdReaderError> {
@@ -120,7 +123,7 @@ pub fn build_derived_rbd_runtime_bound(
 }
 
 pub fn open_observed_derived_rbd_reader(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     derived_data_source_id: &DataSourceId,
@@ -131,7 +134,7 @@ pub fn open_observed_derived_rbd_reader(
 }
 
 fn acquire_scope(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     derived_data_source_id: &DataSourceId,
@@ -144,7 +147,7 @@ fn acquire_scope(
 }
 
 fn build_runtime(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     scope: source_kernel::source_runtime::read_scope::SourceReadScope,
     observations: Option<evidence_core::reader::NativeReadLog>,
@@ -246,7 +249,7 @@ fn load_proven_rbd_policy(
 }
 
 pub fn load_lineage_fingerprint(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     derived_data_source_id: &DataSourceId,
 ) -> Result<String, DerivedRbdReaderError> {
     load_lineage(case_conn, derived_data_source_id).map(|aggregate| lineage_fingerprint(&aggregate))

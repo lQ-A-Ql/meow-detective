@@ -1,11 +1,12 @@
 use domain::{CaseId, DataSourceId};
 use persistence_source::{
-    control::opening::open_source_database,
-    store::generation::clone_catalog_generation_default,
-    store::{pin_verified_immutable_catalog, SourceGenerationManifest},
+    repositories::datasource_repo::DataSourceRepo,
+    store::generation::clone_catalog_generation_from_read_default,
+    store::{SourceGenerationManifest, SourceReadHandle},
+    SourceReadAccess, SourceWriteSession,
 };
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
-use std::{path::PathBuf, sync::Arc};
+use persistence_sqlite::CaseReadAccess;
+use std::path::PathBuf;
 
 use super::{
     enumeration, publication, result::CatalogRecord, BitLockerCatalogError,
@@ -20,7 +21,7 @@ pub(super) fn execute(
     if !request.connection.is_autocommit()
         || request
             .connection
-            .path()
+            .database_path()
             .map(std::fs::canonicalize)
             .transpose()?
             != Some(request.case_root.join("app.db").canonicalize()?)
@@ -30,7 +31,9 @@ pub(super) fn execute(
         return Err(BitLockerCatalogError::Identity);
     }
     super::require_capture(request.connection, &request.identity.capture)?;
-    (request.validate_publication)(request.connection)?;
+    request
+        .connection
+        .with_immediate_tx(|transaction| (request.validate_publication)(transaction))?;
     request.input_lease.validate()?;
     if let Some(result) = publication::published_bitlocker_catalog(
         request.connection,
@@ -84,13 +87,13 @@ pub(super) fn execute(
 }
 
 struct CatalogBuild {
-    connection: rusqlite::Connection,
+    connection: SourceWriteSession,
     workspace: PathBuf,
     parent_generation: String,
     parent_manifest: SourceGenerationManifest,
     generation: String,
     attempt: String,
-    parent_store: Arc<persistence_source::store::SourceStore>,
+    parent_store: SourceReadHandle,
     parent_sequence: u64,
 }
 
@@ -119,12 +122,12 @@ impl CatalogBuild {
 
     fn create(
         request: &BitLockerCatalogRequest<'_>,
-        control: &rusqlite::Connection,
+        control: &(impl SourceReadAccess + ?Sized),
     ) -> Result<Self, BitLockerCatalogError> {
         let id = &request.source.id;
         let parent_generation = persistence_source::control::generation::generation_name(control)?;
         let parent_store = persistence_source::runtime::require_source_store(control)?;
-        let parent_manifest = pin_verified_immutable_catalog(&parent_store, &id.0, request.cancel)?;
+        let parent_manifest = parent_store.pin_verified_immutable_catalog(&id.0, request.cancel)?;
         let parent_sequence = parent_store.catalog_update_sequence()?;
         let attempt = uuid::Uuid::new_v4().to_string();
         let generation = format!("source.fjall.build.{attempt}");
@@ -143,7 +146,7 @@ impl CatalogBuild {
         let root = database
             .parent()
             .ok_or(BitLockerCatalogError::Publication)?;
-        let target = clone_catalog_generation_default(
+        let target = clone_catalog_generation_from_read_default(
             &parent_store,
             &id.0,
             root.join(&generation),
@@ -151,7 +154,7 @@ impl CatalogBuild {
             |_| {},
         )?;
         drop(target);
-        let connection = open_source_database(&database, &id.0)?;
+        let connection = SourceWriteSession::open_at_path(&database, &id.0)?;
         DataSourceRepo::new(&connection).upsert_source_local_metadata(
             &CaseId(request.identity.capture.source.case_id.clone()),
             request.source,
@@ -173,10 +176,10 @@ impl CatalogBuild {
         &self,
         identity: &super::BitLockerCatalogIdentity,
         work_key: &str,
-        case: &rusqlite::Connection,
+        case: &(impl CaseReadAccess + ?Sized),
         stats: evidence_access::file_service::EnumerationStats,
     ) -> Result<CatalogRecord, BitLockerCatalogError> {
-        let storage = DataSourceRepo::new(case)
+        let storage = persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(case)
             .find_storage(&DataSourceId(identity.capture.source.source_id.clone()))?
             .ok_or(BitLockerCatalogError::Identity)?;
         domain::DataSourcePlatform::from_storage_str(Some(&storage.platform))

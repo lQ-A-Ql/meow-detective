@@ -231,9 +231,3 @@ impl domain::error::ServiceErrorCategory for LvmPlanError {
         }
     }
 }
-
-impl From<rusqlite::Error> for LvmPlanError {
-    fn from(error: rusqlite::Error) -> Self {
-        Self::Database(error.into())
-    }
-}

@@ -12,7 +12,6 @@ use persistence_sqlite::repositories::{
     structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo, StructureReceiptScope},
     structure_run_repo::{RunEvent, RunPageRequest, RunRepoError, StructureRunRepo},
 };
-use rusqlite::functions::FunctionFlags;
 use sha2::{Digest, Sha256};
 use structure_runtime::structure_runtime::{
     registered_registry, registered_source_seed, run, source_scope_id, RuntimeError, RuntimeReport,
@@ -22,7 +21,7 @@ use structure_runtime::structure_runtime::{
 use fixture::Fixture;
 
 fn execute(
-    fixture: &Fixture,
+    fixture: &mut Fixture,
     request: &StructureRequest,
     owner: &RunOwner,
 ) -> Result<RuntimeReport, RuntimeError> {
@@ -34,7 +33,7 @@ fn execute(
         .collect();
     run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request,
             registry: &registered_registry().unwrap(),
@@ -48,29 +47,22 @@ fn execute(
 }
 
 fn assert_no_activities(fixture: &Fixture, owner: &RunOwner) {
-    let repository = StructureRunRepo::new(&fixture.connection);
-    assert!(repository
+    assert!(StructureRunRepo::new(&fixture.connection)
         .list_activities(&owner.key, &owner.attempt_id, RunPageRequest::default())
         .unwrap()
         .entries
         .is_empty());
-    let counts: (u64, u64, u64) = fixture
-        .connection
-        .query_row(
-            "SELECT (SELECT COUNT(*) FROM structure_activities),
-                (SELECT COUNT(*) FROM structure_run_activity_definitions),
-                (SELECT COUNT(*) FROM structure_receipt_bodies)",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        )
-        .unwrap();
+    let counts: (u64, u64, u64) =
+        persistence_sqlite::test_fixtures::runtime::runtime_rows(&fixture.connection)
+            .map(|r| (r.activities, r.definitions, r.receipt_bodies))
+            .unwrap();
     assert_eq!(counts, (0, 0, 0));
-    assert!(fixture.connection.is_autocommit());
+    assert!(!fixture.connection.in_transaction());
 }
 
 #[test]
 fn missing_run_owner_rejects_real_raw_work_and_an_empty_execution() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let capture = fixture.source("unregistered", b"actual RAW content without a run owner");
     let request = fixture.request(vec![capture.clone()]);
     let owner = RunOwner {
@@ -82,14 +74,14 @@ fn missing_run_owner_rejects_real_raw_work_and_an_empty_execution() {
         owner_id: "owner".into(),
     };
     assert!(matches!(
-        execute(&fixture, &request, &owner),
+        execute(&mut fixture, &request, &owner),
         Err(RuntimeError::LostOwner)
     ));
     let registry = registered_registry().unwrap();
     assert!(matches!(
         run(
             RuntimeStart {
-                connection: &fixture.connection,
+                connection: &mut fixture.connection,
                 case_root: fixture.root.path(),
                 request: &request,
                 registry: &registry,
@@ -102,16 +94,10 @@ fn missing_run_owner_rejects_real_raw_work_and_an_empty_execution() {
         ),
         Err(RuntimeError::LostOwner)
     ));
-    let counts: (u64, u64, u64) = fixture
-        .connection
-        .query_row(
-            "SELECT (SELECT COUNT(*) FROM structure_runs),
-                (SELECT COUNT(*) FROM structure_activities),
-                (SELECT COUNT(*) FROM structure_receipt_bodies)",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        )
-        .unwrap();
+    let counts: (u64, u64, u64) =
+        persistence_sqlite::test_fixtures::runtime::runtime_rows(&fixture.connection)
+            .map(|r| (r.runs, r.activities, r.receipt_bodies))
+            .unwrap();
     assert_eq!(counts, (0, 0, 0));
 }
 
@@ -123,10 +109,9 @@ fn queued_interrupted_cancelled_and_failed_runs_reject_runtime_execution() {
         RunState::Cancelled,
         RunState::Failed,
     ] {
-        let fixture = Fixture::new();
+        let mut fixture = Fixture::new();
         let request = fixture.request(vec![fixture.source("input", b"actual retained source")]);
-        let repository = StructureRunRepo::new(&fixture.connection);
-        let creation = repository
+        let creation = StructureRunRepo::new(&fixture.connection)
             .create(&runs::registration(
                 &request,
                 "state-run",
@@ -136,26 +121,35 @@ fn queued_interrupted_cancelled_and_failed_runs_reject_runtime_execution() {
             .unwrap();
         let owner = creation.run.registration.owner;
         if state != RunState::Queued {
-            repository
+            StructureRunRepo::new(&fixture.connection)
                 .transition(&owner, RunState::Queued, RunState::Running)
                 .unwrap();
-            repository
+            StructureRunRepo::new(&fixture.connection)
                 .transition(&owner, RunState::Running, state)
                 .unwrap();
         }
-        let before = repository.get(&owner.key).unwrap().unwrap();
+        let before = StructureRunRepo::new(&fixture.connection)
+            .get(&owner.key)
+            .unwrap()
+            .unwrap();
         assert!(matches!(
-            execute(&fixture, &request, &owner),
+            execute(&mut fixture, &request, &owner),
             Err(RuntimeError::LostOwner)
         ));
-        assert_eq!(repository.get(&owner.key).unwrap().unwrap(), before);
+        assert_eq!(
+            StructureRunRepo::new(&fixture.connection)
+                .get(&owner.key)
+                .unwrap()
+                .unwrap(),
+            before
+        );
         assert_no_activities(&fixture, &owner);
     }
 }
 
 #[test]
 fn foreign_runs_attempts_and_owners_cannot_authorize_reads() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let request = fixture.request(vec![fixture.source("input", b"actual owner-bound source")]);
     let owner = runs::running(
         &fixture.connection,
@@ -164,8 +158,10 @@ fn foreign_runs_attempts_and_owners_cannot_authorize_reads() {
         "attempt",
         "owner",
     );
-    let repository = StructureRunRepo::new(&fixture.connection);
-    let before = repository.get(&owner.key).unwrap().unwrap();
+    let before = StructureRunRepo::new(&fixture.connection)
+        .get(&owner.key)
+        .unwrap()
+        .unwrap();
     let mut foreign_run = owner.clone();
     foreign_run.key.run_id = "foreign-run".into();
     let mut foreign_attempt = owner.clone();
@@ -174,10 +170,16 @@ fn foreign_runs_attempts_and_owners_cannot_authorize_reads() {
     foreign_owner.owner_id = "foreign-owner".into();
     for invalid in [foreign_run, foreign_attempt, foreign_owner] {
         assert!(matches!(
-            execute(&fixture, &request, &invalid),
+            execute(&mut fixture, &request, &invalid),
             Err(RuntimeError::LostOwner)
         ));
-        assert_eq!(repository.get(&owner.key).unwrap().unwrap(), before);
+        assert_eq!(
+            StructureRunRepo::new(&fixture.connection)
+                .get(&owner.key)
+                .unwrap()
+                .unwrap(),
+            before
+        );
         assert_no_activities(&fixture, &owner);
     }
 }
@@ -211,7 +213,7 @@ fn another_real_case_cannot_use_the_original_cases_owner() {
     fixture.case_id = next_case;
     let request = fixture.request(vec![fixture.source("second-case", b"second case evidence")]);
     assert!(matches!(
-        execute(&fixture, &request, &owner),
+        execute(&mut fixture, &request, &owner),
         Err(RuntimeError::LostOwner)
     ));
     assert_no_activities(&fixture, &owner);
@@ -219,7 +221,7 @@ fn another_real_case_cannot_use_the_original_cases_owner() {
 
 #[test]
 fn retry_rejects_the_historical_owner_and_records_real_reads_in_the_new_attempt() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let bytes = b"the same real RAW bytes are verified in two repository-owned attempts";
     let capture = fixture.source("retry-source", bytes);
     let request = fixture.request(vec![capture.clone()]);
@@ -231,9 +233,8 @@ fn retry_rejects_the_historical_owner_and_records_real_reads_in_the_new_attempt(
         "first-owner",
     );
     let prior_namespace = prior.activity_run_id().unwrap();
-    let first = execute(&fixture, &request, &prior).unwrap();
-    let repository = StructureRunRepo::new(&fixture.connection);
-    repository
+    let first = execute(&mut fixture, &request, &prior).unwrap();
+    StructureRunRepo::new(&fixture.connection)
         .transition(&prior, RunState::Running, RunState::Interrupted)
         .unwrap();
     let next = RunOwner {
@@ -241,25 +242,34 @@ fn retry_rejects_the_historical_owner_and_records_real_reads_in_the_new_attempt(
         attempt_id: "second".into(),
         owner_id: "second-owner".into(),
     };
-    repository
+    StructureRunRepo::new(&fixture.connection)
         .retry(&prior, RunState::Interrupted, &next)
         .unwrap();
-    repository
+    StructureRunRepo::new(&fixture.connection)
         .transition(&next, RunState::Queued, RunState::Running)
         .unwrap();
     assert_eq!(
-        repository
+        StructureRunRepo::new(&fixture.connection)
             .find_owner_by_activity_run_id(&request.case_id, &prior_namespace)
             .unwrap(),
         Some(prior.clone())
     );
-    let before = repository.get(&next.key).unwrap().unwrap();
+    let before = StructureRunRepo::new(&fixture.connection)
+        .get(&next.key)
+        .unwrap()
+        .unwrap();
     assert!(matches!(
-        execute(&fixture, &request, &prior),
+        execute(&mut fixture, &request, &prior),
         Err(RuntimeError::LostOwner)
     ));
-    assert_eq!(repository.get(&next.key).unwrap().unwrap(), before);
-    let second = execute(&fixture, &request, &next).unwrap();
+    assert_eq!(
+        StructureRunRepo::new(&fixture.connection)
+            .get(&next.key)
+            .unwrap()
+            .unwrap(),
+        before
+    );
+    let second = execute(&mut fixture, &request, &next).unwrap();
     assert_ne!(first.run_id, second.run_id);
     assert_ne!(
         first.target_results[0].evidence_ids,
@@ -269,7 +279,7 @@ fn retry_rejects_the_historical_owner_and_records_real_reads_in_the_new_attempt(
     for (owner, report) in [(&prior, &first), (&next, &second)] {
         assert_eq!(report.activities.len(), 2);
         assert_eq!(report.target_results[0].status, TargetStatus::Verified);
-        let stored = repository
+        let stored = StructureRunRepo::new(&fixture.connection)
             .list_activities(&owner.key, &owner.attempt_id, RunPageRequest::default())
             .unwrap();
         assert_eq!(stored.entries.len(), 2);
@@ -290,7 +300,7 @@ fn retry_rejects_the_historical_owner_and_records_real_reads_in_the_new_attempt(
             assert_eq!(receipt.source_revision, capture.source);
         }
     }
-    let events = repository
+    let events = StructureRunRepo::new(&fixture.connection)
         .list_events(&next.key, RunPageRequest::default())
         .unwrap();
     for owner in [&prior, &next] {
@@ -315,7 +325,7 @@ fn retry_rejects_the_historical_owner_and_records_real_reads_in_the_new_attempt(
 
 #[test]
 fn owner_loss_during_receipt_storage_aborts_the_receipt_activity_and_success_event() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let capture = fixture.source("interrupted", b"actual RAW bytes before owner interruption");
     let request = fixture.request(vec![capture.clone()]);
     let owner = runs::running(
@@ -327,34 +337,14 @@ fn owner_loss_during_receipt_storage_aborts_the_receipt_activity_and_success_eve
     );
     let observations = Arc::new(AtomicUsize::new(0));
     let observed = Arc::clone(&observations);
-    fixture
-        .connection
-        .create_scalar_function(
-            "record_owner_interruption",
-            0,
-            FunctionFlags::SQLITE_UTF8,
-            move |_| {
-                observed.fetch_add(1, Ordering::AcqRel);
-                Ok(0i64)
-            },
-        )
-        .unwrap();
-    fixture
-        .connection
-        .execute_batch(
-            "CREATE TEMP TRIGGER interrupt_receipt_owner
-             AFTER INSERT ON structure_receipt_runs BEGIN
-                UPDATE structure_runs SET state='interrupted'
-                    WHERE case_id=NEW.case_id AND run_id=NEW.run_id
-                        AND current_attempt_id=NEW.attempt_id AND owner_id=NEW.owner_id;
-                UPDATE structure_run_attempts SET state='interrupted'
-                    WHERE case_id=NEW.case_id AND run_id=NEW.run_id
-                        AND attempt_id=NEW.attempt_id AND owner_id=NEW.owner_id;
-                SELECT record_owner_interruption();
-             END;",
-        )
-        .unwrap();
-    let outcome = execute(&fixture, &request, &owner);
+    persistence_sqlite::test_fixtures::runtime::interrupt_owner_after_receipt_insert(
+        &fixture.connection,
+        move || {
+            observed.fetch_add(1, Ordering::AcqRel);
+        },
+    )
+    .unwrap();
+    let outcome = execute(&mut fixture, &request, &owner);
     assert!(
         matches!(
             &outcome,
@@ -364,27 +354,30 @@ fn owner_loss_during_receipt_storage_aborts_the_receipt_activity_and_success_eve
         outcome.as_ref().err()
     );
     assert_eq!(observations.load(Ordering::Acquire), 1);
-    let repository = StructureRunRepo::new(&fixture.connection);
     assert_eq!(
-        repository.get(&owner.key).unwrap().unwrap().state,
+        StructureRunRepo::new(&fixture.connection)
+            .get(&owner.key)
+            .unwrap()
+            .unwrap()
+            .state,
         RunState::Running
     );
     assert_eq!(
-        repository
+        StructureRunRepo::new(&fixture.connection)
             .get_attempt(&owner.key, &owner.attempt_id)
             .unwrap()
             .unwrap()
             .state,
         RunState::Running
     );
-    let activities = repository
+    let activities = StructureRunRepo::new(&fixture.connection)
         .list_activities(&owner.key, &owner.attempt_id, RunPageRequest::default())
         .unwrap();
     assert_eq!(activities.entries.len(), 1);
     let activity = &activities.entries[0].registration.activity;
     assert_eq!(activity.state, ActivityState::Running);
     assert_eq!(activity.output_receipt, None);
-    let events = repository
+    let events = StructureRunRepo::new(&fixture.connection)
         .list_events(&owner.key, RunPageRequest::default())
         .unwrap();
     assert_eq!(events.entries.len(), 6);
@@ -406,5 +399,5 @@ fn owner_loss_during_receipt_storage_aborts_the_receipt_activity_and_success_eve
         .unwrap()
         .entries
         .is_empty());
-    assert!(fixture.connection.is_autocommit());
+    assert!(!fixture.connection.in_transaction());
 }

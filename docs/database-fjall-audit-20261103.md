@@ -6,13 +6,14 @@
 
 ## 存储规则
 
-- 案件数据库保存案件、来源注册、导入任务、Graph、审计和领域控制信息。
+- 案件数据库保存案件、来源注册、导入任务、Graph、审计和领域控制信息。`persistence-sqlite` 通过 `CaseReadSession` / `CaseWriteSession` 提供读取与闭包式事务，不向业务层暴露 SQLite 连接。
+- `persistence-source` 拥有来源控制库打开策略、`SourceReadSession` / `SourceWriteSession`、来源及 staging 迁移。来源迁移脚本和注册表位于 `crates/persistence-source/src/migrations/`；案件与案件图谱迁移继续位于 `crates/persistence-sqlite/src/migrations/`。
 - Source SQLite 只保存来源身份、Fjall 代际、导入/分析作业、候选检查点、发布回执和恢复控制，不建立 `file_entries`、`artifacts`、`timeline_events`、`forensic_fingerprints`。
 - Catalog、Artifact、Timeline 记录由该来源的 Fjall generation 保存。
 - Android facts 与 packages 由该来源的 `android` parser family 保存；重分析通过一个 Fjall 事务替换整个 family，查询校验当前 generation，保留事实来源优先级与字段归属。
 - 来源存储使用 `SourceDatabase` 和 Fjall 原生乐观事务，共享生命周期许可允许并发准备，封存取得独占许可。批量写入接入原生 ingestion，设计见 [Fjall 原生并发写入封装](fjall-native-concurrent-write-design.md)。
 - Artifact/Timeline 的共享计数与 revision 在 worker 全部结束后汇总一次；SQLite 仅在候选检查点全部准备后提交生命周期控制事务。
-- 文件枚举和分析 worker 使用独立 staging SQLite；staging 表不属于已发布 source 或案件数据库。
+- 文件枚举和分析 worker 使用独立 staging SQLite；staging 表不属于已发布 source 或案件数据库，由 `persistence-source` 的 staging 会话管理。
 - Source 身份存在时，Fjall generation 缺失会返回错误。只读请求不会创建 generation；显式导入初始化可以创建 build generation。
 - 案件 migration registry 不再包含 source detail 建表、索引、字段升级或删除迁移。旧 source SQLite 明细布局由 source schema 检查拒绝。
 

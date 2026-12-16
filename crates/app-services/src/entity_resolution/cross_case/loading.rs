@@ -1,5 +1,8 @@
 use std::path::PathBuf;
 
+use persistence_sqlite::repositories::entity_repo;
+use persistence_sqlite::CaseReadSession;
+
 use super::model::LoadedEntity;
 use crate::entity_resolution::EntityResolutionError;
 
@@ -8,23 +11,20 @@ pub(super) fn load_entities(
 ) -> Result<Vec<LoadedEntity>, EntityResolutionError> {
     let mut entities = Vec::new();
     for (database_index, path) in db_paths.iter().enumerate() {
-        let conn = persistence_sqlite::connection::open_existing(path).map_err(|error| {
+        let session = CaseReadSession::open(path).map_err(|error| {
             EntityResolutionError::Other(format!("failed to open {}: {error}", path.display()))
         })?;
-        let mut statement = conn.prepare(
-            "SELECT id, case_id, entity_type, canonical_value
-             FROM resolved_entities ORDER BY case_id, id",
-        )?;
-        let rows = statement.query_map([], |row| {
-            Ok(LoadedEntity {
-                entity_id: row.get(0)?,
-                case_id: row.get(1)?,
-                entity_type: row.get(2)?,
-                canonical_value: row.get(3)?,
-                database_index,
-            })
-        })?;
-        entities.extend(rows.collect::<Result<Vec<_>, _>>()?);
+        entities.extend(
+            entity_repo::resolved_entities(&session)?
+                .into_iter()
+                .map(|row| LoadedEntity {
+                    entity_id: row.entity_id,
+                    case_id: row.case_id,
+                    entity_type: row.entity_type,
+                    canonical_value: row.canonical_value,
+                    database_index,
+                }),
+        );
     }
     entities.sort_by(|left, right| {
         left.database_index

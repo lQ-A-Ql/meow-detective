@@ -3,16 +3,13 @@ use domain::analysis_query::AnalysisParseStatusDto;
 use domain::{
     CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, EntryType, FileEntryId,
 };
-use persistence_sqlite::repositories::{
-    case_repo::CaseRepo,
-    datasource_repo::{DataSourceRepo, DataSourceStorage},
-};
+use persistence_sqlite::repositories::{case_repo::CaseRepo, datasource_repo::DataSourceRepo};
 crate::native_source_test_support!();
 
 struct Fixture {
     root: tempfile::TempDir,
-    case: Connection,
-    source: Connection,
+    case: persistence_sqlite::CaseWriteSession,
+    source: persistence_source::SourceWriteSession,
 }
 
 impl Fixture {
@@ -21,8 +18,10 @@ impl Fixture {
             .join("../../target/test-workspaces/android-presentation");
         std::fs::create_dir_all(&scratch).unwrap();
         let root = tempfile::tempdir_in(scratch).unwrap();
-        let case = persistence_sqlite::open_or_create(&root.path().join("app.db")).unwrap();
-        persistence_sqlite::runner::run_all(&case).unwrap();
+        let case =
+            persistence_sqlite::CaseWriteSession::open_or_create(&root.path().join("app.db"))
+                .unwrap();
+        case.run_migrations().unwrap();
         let case_id = CaseId("case".into());
         CaseRepo::new(&case)
             .create(&domain::CaseMeta {
@@ -44,14 +43,15 @@ impl Fixture {
             provenance: DataSourceProvenance::unknown(),
         };
         std::fs::create_dir_all(&data_source.source_path).unwrap();
-        let mut storage = DataSourceStorage::source_db("source", Some("android"), None);
+        let mut storage =
+            persistence_source::control::source_storage("source", Some("android"), None);
         storage.import_state = "ready".into();
         DataSourceRepo::new(&case)
             .insert_with_storage(&case_id, &data_source, &storage)
             .unwrap();
         let source =
             persistence_source::control::open_source_db(root.path(), &data_source.id).unwrap();
-        DataSourceRepo::new(&source)
+        persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source)
             .upsert_source_local_metadata(&case_id, &data_source)
             .unwrap();
         Self { root, case, source }
@@ -182,9 +182,11 @@ fn cancellation_and_missing_source_registration_abort_hydration() {
             Err(AnalysisServiceError::Cancelled)
         ));
     }
-    fixture
-        .case
-        .execute("DELETE FROM data_sources WHERE id='source'", [])
+    DataSourceRepo::new(&fixture.case)
+        .delete_cascade_with_audit(
+            &DataSourceId("source".into()),
+            "remove presentation fixture",
+        )
         .unwrap();
     assert!(hydrate_package_presentations(&fixture.source, &mut reader, &mut summary()).is_err());
 }

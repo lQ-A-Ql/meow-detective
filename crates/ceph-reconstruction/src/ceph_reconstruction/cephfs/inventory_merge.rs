@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashMap};
 
-use persistence_sqlite::repositories::ceph_fs_metadata_inventory_repo::{
+use persistence_source::repositories::ceph_fs_metadata_inventory_repo::{
     validate_cephfs_metadata_inventory, CephFsMetadataInventory,
 };
 

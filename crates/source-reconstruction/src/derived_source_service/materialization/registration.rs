@@ -1,3 +1,4 @@
+use persistence_sqlite::CaseReadAccess;
 use std::path::PathBuf;
 
 use domain::{
@@ -9,19 +10,19 @@ use persistence_sqlite::repositories::{
     ceph_rbd_lineage_repo::{
         CephRbdLineageAggregate, CephRbdLineageRecord, CephRbdLineageRepo, CephRbdReplicaRecord,
     },
-    datasource_repo::{DataSourceRepo, DataSourceStorage},
+    datasource_repo::DataSourceRepo,
     source_revision_repo::SourceRevisionRepo,
     storage_object_repo::{StorageObjectRecord, StorageObjectRepo},
 };
 
 use ceph_reconstruction::ceph_reconstruction::{
-    bind_ceph_object_version, rbd_native_object_id, RbdImageDescriptor, RbdReplicaPolicy,
+    bind_ceph_object_version_in_tx, rbd_native_object_id, RbdImageDescriptor, RbdReplicaPolicy,
 };
 
 use super::{DerivedSourceError, DerivedSourceResult};
 
 pub(in crate::derived_source_service) fn validate_existing_registration(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     ceph_scope_id: &str,
     existing_source: &DataSource,
     desired_source: &DataSource,
@@ -95,17 +96,17 @@ pub(in crate::derived_source_service) fn build_data_source(
 }
 
 pub(super) fn register_derived_source(
-    context: &super::RbdMaterializationContext<'_>,
+    context: &mut super::RbdMaterializationContext<'_>,
     data_source: &DataSource,
     descriptor: &RbdImageDescriptor,
 ) -> DerivedSourceResult<String> {
-    let case_conn = context.case_conn;
+    let case_conn = &mut *context.case_conn;
     let case_id = context.case_id;
     let ceph_scope_id = context.ceph_scope_id;
     let replica_records = context.replica_records;
     let policy = context.policy;
     let publication_guard = context.publication_guard;
-    let storage = DataSourceStorage::source_db(
+    let storage = persistence_source::control::source_storage(
         &data_source.id.0,
         Some(DataSourcePlatform::Linux.as_storage_str()),
         Some("vm_disk".to_string()),
@@ -119,57 +120,55 @@ pub(super) fn register_derived_source(
     );
     let storage_object_id = lineage.lineage.parent_storage_object_id.clone();
     persistence_sqlite::repositories::ceph_rbd_lineage_repo::validate_aggregate(&lineage)?;
-    let transaction = case_conn
-        .unchecked_transaction()
-        .map_err(persistence_sqlite::DbError::from)?;
-    if let Some(guard) = publication_guard {
-        guard(&transaction)?;
-    }
-    DataSourceRepo::new(&transaction).insert_with_storage(case_id, data_source, &storage)?;
-    StorageObjectRepo::new(&transaction).insert_if_absent(&StorageObjectRecord {
-        id: storage_object_id,
-        case_id: case_id.0.clone(),
-        object_kind: "ceph_rbd".to_string(),
-        name: descriptor.metadata.name.clone(),
-        identity_state: "candidate".to_string(),
-        status: "discovered".to_string(),
-        provenance_json: serde_json::json!({"cephScopeId": ceph_scope_id}).to_string(),
+    let fingerprint = case_conn.with_immediate_tx(|transaction| {
+        if let Some(guard) = publication_guard {
+            guard(transaction.read())?;
+        }
+        DataSourceRepo::new(transaction).insert_with_storage(case_id, data_source, &storage)?;
+        StorageObjectRepo::new(transaction).insert_if_absent(&StorageObjectRecord {
+            id: storage_object_id,
+            case_id: case_id.0.clone(),
+            object_kind: "ceph_rbd".to_string(),
+            name: descriptor.metadata.name.clone(),
+            identity_state: "candidate".to_string(),
+            status: "discovered".to_string(),
+            provenance_json: serde_json::json!({"cephScopeId": ceph_scope_id}).to_string(),
+        })?;
+        persistence_sqlite::repositories::ceph_rbd_lineage_repo::insert_aggregate_in_transaction(
+            transaction,
+            &lineage,
+        )?;
+        let fingerprint = bind_publication_revisions(
+            transaction,
+            &data_source.id,
+            descriptor.metadata.image_size,
+            replica_records,
+        )?;
+        bind_ceph_object_version_in_tx(
+            transaction,
+            &case_id.0,
+            &data_source.id.0,
+            rbd_native_object_id(ceph_scope_id, descriptor),
+            &descriptor.metadata.name,
+            &fingerprint,
+            domain::structure::NativeVersion::CephRbd {
+                image_id: descriptor.metadata.id.clone(),
+                pool_id: descriptor.metadata.data_pool_id,
+                snapshot_id: descriptor.context.snapshot_id,
+                lineage_sha256: fingerprint.clone(),
+            },
+        )?;
+        if let Some(guard) = publication_guard {
+            guard(transaction.read())?;
+        }
+
+        Ok::<_, DerivedSourceError>(fingerprint)
     })?;
-    persistence_sqlite::repositories::ceph_rbd_lineage_repo::insert_aggregate_in_transaction(
-        &transaction,
-        &lineage,
-    )?;
-    let fingerprint = bind_publication_revisions(
-        &transaction,
-        &data_source.id,
-        descriptor.metadata.image_size,
-        replica_records,
-    )?;
-    bind_ceph_object_version(
-        &transaction,
-        &case_id.0,
-        &data_source.id.0,
-        rbd_native_object_id(ceph_scope_id, descriptor),
-        &descriptor.metadata.name,
-        &fingerprint,
-        domain::structure::NativeVersion::CephRbd {
-            image_id: descriptor.metadata.id.clone(),
-            pool_id: descriptor.metadata.data_pool_id,
-            snapshot_id: descriptor.context.snapshot_id,
-            lineage_sha256: fingerprint.clone(),
-        },
-    )?;
-    if let Some(guard) = publication_guard {
-        guard(&transaction)?;
-    }
-    transaction
-        .commit()
-        .map_err(persistence_sqlite::DbError::from)?;
     Ok(fingerprint)
 }
 
 fn bind_publication_revisions(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
     data_source_id: &DataSourceId,
     logical_size: u64,
     replicas: &[CephRbdReplicaRecord],

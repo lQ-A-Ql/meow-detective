@@ -88,7 +88,7 @@ pub(super) fn validate_inputs(
     activity: &ActivityDefinition,
     context: &ExecutionContext<'_>,
 ) -> Result<(), RuntimeError> {
-    super::super::native_discovery::collection_scope::require_same(context.connection, inputs)?;
+    super::super::native_discovery::collection_scope::require_same(&context.connection, inputs)?;
     let mut ids = BTreeSet::new();
     let mut captures = BTreeSet::new();
     for input in inputs {
@@ -123,7 +123,7 @@ pub(super) fn validate_inputs(
                 && context.request.source_scope.contains(&input.capture) => {}
             None => return Err(RuntimeError::InvalidDefinition),
         }
-        super::evidence::require_capture(context.connection, &input.capture)?;
+        super::evidence::require_capture(&context.connection, &input.capture)?;
     }
     Ok(())
 }
@@ -136,7 +136,7 @@ pub(super) fn seal(
     use source_kernel::source_runtime::read_scope::SourceReadScope;
     let scope = if result.is_derived() {
         evidence_access::structure_access::acquire_registered_scope(
-            context.connection,
+            &context.connection,
             context.case_root,
             &result.source_capture().source,
         )

@@ -11,7 +11,7 @@ use persistence_sqlite::repositories::{
 use super::{outcome_counts, StructureImportError};
 
 pub fn publish_import_outcome(
-    connection: &rusqlite::Connection,
+    connection: &mut persistence_sqlite::CaseWriteSession,
     case_root: &Path,
     owner: &RunOwner,
     state: RunState,
@@ -51,7 +51,7 @@ pub fn publish_import_outcome(
 }
 
 pub(crate) fn publish_validated_import_outcome(
-    connection: &rusqlite::Connection,
+    connection: &mut persistence_sqlite::CaseWriteSession,
     owner: &RunOwner,
     state: RunState,
     submission: &domain::structure::StructureSubmission,
@@ -73,7 +73,7 @@ pub(crate) fn publish_validated_import_outcome(
 }
 
 fn publish_record(
-    connection: &rusqlite::Connection,
+    connection: &mut persistence_sqlite::CaseWriteSession,
     owner: &RunOwner,
     state: RunState,
     record: &RunRecord,
@@ -94,48 +94,44 @@ fn publish_record(
             .clone()
             .ok_or(StructureImportError::InputSettings)?,
     );
-    let transaction =
-        rusqlite::Transaction::new_unchecked(connection, rusqlite::TransactionBehavior::Immediate)
-            .map_err(persistence_sqlite::DbError::from)?;
-    let current = StructureRunRepo::new(&transaction)
-        .get(&owner.key)?
-        .ok_or(StructureImportError::InputSettings)?;
-    if current.registration.owner != *owner
-        || current.state != state
-        || current.event_sequence != record.event_sequence
-    {
-        return Err(StructureImportError::InputSettings);
-    }
-    let jobs = JobRepo::new(&transaction);
-    publish_source_failures(&transaction, owner, &job, submission, report)?;
-    publish_sets(&transaction, submission, report, state)?;
-    jobs.publish_run_outcome(
-        &job,
-        state,
-        job_detail(state),
-        report.counts.warning_count,
-        report.counts.skipped_count,
-        report.counts.failed_count,
-    )?;
-    crate::structure_run_control_service::publication::mark_published(
-        &transaction,
-        owner,
-        summary_sha256,
-    )
-    .map_err(|error| match error {
-        crate::structure_run_control_service::StructureRunControlError::Database(error) => {
-            StructureImportError::Database(error)
+    connection.with_immediate_tx(|transaction| {
+        let current = StructureRunRepo::new(&transaction)
+            .get(&owner.key)?
+            .ok_or(StructureImportError::InputSettings)?;
+        if current.registration.owner != *owner
+            || current.state != state
+            || current.event_sequence != record.event_sequence
+        {
+            return Err(StructureImportError::InputSettings);
         }
-        _ => StructureImportError::InputSettings,
-    })?;
-    transaction
-        .commit()
-        .map_err(persistence_sqlite::DbError::from)?;
-    Ok(())
+        let jobs = JobRepo::new(&transaction);
+        publish_source_failures(transaction, owner, &job, submission, report)?;
+        publish_sets(transaction, submission, report, state)?;
+        jobs.publish_run_outcome(
+            &job,
+            state,
+            job_detail(state),
+            report.counts.warning_count,
+            report.counts.skipped_count,
+            report.counts.failed_count,
+        )?;
+        crate::structure_run_control_service::publication::mark_published(
+            transaction,
+            owner,
+            summary_sha256,
+        )
+        .map_err(|error| match error {
+            crate::structure_run_control_service::StructureRunControlError::Database(error) => {
+                StructureImportError::Database(error)
+            }
+            _ => StructureImportError::InputSettings,
+        })?;
+        Ok(())
+    })
 }
 
 fn publish_source_failures(
-    transaction: &rusqlite::Transaction<'_>,
+    transaction: &persistence_sqlite::CaseWriteTx<'_>,
     owner: &RunOwner,
     job: &domain::JobId,
     submission: &StructureSubmission,
@@ -180,7 +176,7 @@ fn job_detail(state: RunState) -> &'static str {
 }
 
 fn publish_sets(
-    connection: &rusqlite::Connection,
+    connection: &persistence_sqlite::CaseWriteTx<'_>,
     submission: &StructureSubmission,
     report: &outcome_counts::OutcomeReport,
     state: RunState,
@@ -211,13 +207,9 @@ fn publish_sets(
             .ok_or(StructureImportError::InputSettings)?;
         if let Some(member) = &source.import_set {
             if touched.insert(member.id.clone()) {
-                let (case, count): (String, u32) = connection
-                    .query_row(
-                        "SELECT case_id,member_count FROM linux_import_sets WHERE id=?1",
-                        [&member.id],
-                        |row| Ok((row.get(0)?, row.get(1)?)),
-                    )
-                    .map_err(persistence_sqlite::DbError::from)?;
+                let (case, count) = sets
+                    .identity(&member.id)?
+                    .ok_or(StructureImportError::InputSettings)?;
                 if case != submission.case_id || count != member.count {
                     return Err(StructureImportError::InputSettings);
                 }

@@ -13,8 +13,8 @@ pub(super) fn drain_active_case_jobs(
     case_id: &str,
     timeout: Duration,
 ) -> Result<(), CommandError> {
-    let conn = state.get_transition_connection()?;
-    case_service::mark_open_capabilities_cancelled(&conn, case_id)
+    let mut conn = state.get_transition_connection()?;
+    case_service::mark_open_capabilities_cancelled(&mut conn, case_id)
         .map_err(CommandError::from_typed_service_error)?;
     let _ = state.task_manager.retire_case_and_drain(case_id, timeout);
     let remaining_tasks = state.task_manager.task_count_for_case(case_id);
@@ -26,9 +26,10 @@ pub(super) fn drain_active_case_jobs(
     }
 
     match state.get_transition_connection() {
-        Ok(conn) => {
-            let drain = case_service::close_case_drain(&conn, case_id, timeout.as_millis() as u64)
-                .map_err(CommandError::from_typed_service_error)?;
+        Ok(mut conn) => {
+            let drain =
+                case_service::close_case_drain(&mut conn, case_id, timeout.as_millis() as u64)
+                    .map_err(CommandError::from_typed_service_error)?;
             if !drain.fully_drained {
                 log_degraded_close(&drain, timeout);
                 state.task_manager.reactivate_case(case_id);

@@ -81,19 +81,16 @@ fn liuyang_registry_extractors_surface_families() {
     let case_id = active.meta.id.clone();
 
     active
-        .with_conn(|conn| {
+        .with_write(|conn| -> persistence_sqlite::DbResult<_> {
             let data_source_id = domain::DataSourceId(uuid::Uuid::new_v4().to_string());
-            DataSourceRepo::new(conn).insert(
-                &case_id,
-                &domain::DataSource {
+            DataSourceRepo::new(conn).insert_with_storage(&case_id, &domain::DataSource {
                     id: data_source_id.clone(),
                     name: "liuyang-registry".into(),
                     kind: domain::DataSourceKind::E01,
                     source_path: fixture_path.clone(),
                     imported_at: chrono::Utc::now(),
                     provenance: domain::DataSourceProvenance::unknown(),
-                },
-            )?;
+                }, &persistence_source::control::source_storage(&(data_source_id.clone()).0, None, None))?;
 
             let system_bytes = read_fs_file(&mut fs, "Windows/System32/config/SYSTEM");
             let boot_key = artifacts_windows::extract_boot_key(&system_bytes);
@@ -174,13 +171,14 @@ fn liuyang_registry_extractors_surface_families() {
             );
             all_artifacts.extend(amcache_outcome.artifacts);
 
+            let source_control = persistence_source::SourceWriteSession::open_or_create(&active.case_root, &data_source_id)?;
             if !all_artifacts.is_empty() {
-                ArtifactRepo::new(conn)
+                ArtifactRepo::new(&source_control)
                     .insert_batch(&all_artifacts, &case_id.0, &data_source_id.0)
                     .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
             }
 
-            let summary = analysis_service::get_registry_structured_summary(conn)
+            let summary = analysis_service::get_registry_structured_summary(&source_control)
                 .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
             eprintln!(
                 "Structured summary: services={} usb={} mounted={} shutdown={} shimcache={} run_keys={} winlogon={} lsa_packages={} adapters={} profiles={} shellbags={} muicache={} amcache_apps={} amcache_files={} appcompat={} sec_policy={} lsa_secrets={} cached_creds={}",

@@ -52,7 +52,7 @@ fn request(fixture: &Fixture) -> StructureRequest {
 }
 
 fn execute(
-    fixture: &Fixture,
+    fixture: &mut Fixture,
     request: &StructureRequest,
     owner: &RunOwner,
     registry: &ExecutableRegistry,
@@ -66,7 +66,7 @@ fn execute(
         .collect();
     run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request,
             registry,
@@ -101,7 +101,7 @@ fn running(fixture: &Fixture, request: &StructureRequest) -> RunOwner {
 
 #[test]
 fn actual_runtime_cancels_one_target_and_preserves_the_other_native_range_proofs() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let request = request(&fixture);
     let owner = running(&fixture, &request);
     let selected = request.targets[0].identity().unwrap();
@@ -125,7 +125,7 @@ fn actual_runtime_cancels_one_target_and_preserves_the_other_native_range_proofs
             ready
                 .recv_timeout(std::time::Duration::from_secs(10))
                 .unwrap();
-            let connection = persistence_sqlite::open_existing(&path).unwrap();
+            let connection = persistence_sqlite::CaseWriteSession::open_existing(&path).unwrap();
             StructureRunControlRepo::new(&connection)
                 .cancel(
                     &writer_owner,
@@ -136,7 +136,7 @@ fn actual_runtime_cancels_one_target_and_preserves_the_other_native_range_proofs
                 .unwrap();
             resume.send(()).unwrap();
         });
-        execute(&fixture, &request, &owner, &registry, &cancel)
+        execute(&mut fixture, &request, &owner, &registry, &cancel)
     });
     assert!(!cancel.load(Ordering::Acquire));
     assert_eq!(report.target_results.len(), 3);
@@ -171,7 +171,7 @@ fn actual_runtime_cancels_one_target_and_preserves_the_other_native_range_proofs
 
 #[test]
 fn actual_runtime_retry_executes_only_the_selected_range_and_its_real_completion_dependency() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let request = request(&fixture);
     let previous = running(&fixture, &request);
     let target = request.targets[0].identity().unwrap();
@@ -185,12 +185,20 @@ fn actual_runtime_retry_executes_only_the_selected_range_and_its_real_completion
         .unwrap();
     let executed = Arc::new(Mutex::new(vec![]));
     let registry = observed::registry(None, executed.clone());
-    let first = execute(&fixture, &request, &previous, &registry, &Arc::default());
-    let runs = StructureRunRepo::new(&fixture.connection);
+    let first = execute(
+        &mut fixture,
+        &request,
+        &previous,
+        &registry,
+        &Arc::default(),
+    );
     for result in &first.target_results {
-        runs.record_target(&previous, result).unwrap();
+        StructureRunRepo::new(&fixture.connection)
+            .record_target(&previous, result)
+            .unwrap();
     }
-    runs.transition(&previous, RunState::Running, RunState::Partial)
+    StructureRunRepo::new(&fixture.connection)
+        .transition(&previous, RunState::Running, RunState::Partial)
         .unwrap();
     let next = RunOwner {
         attempt_id: "second".into(),
@@ -208,10 +216,11 @@ fn actual_runtime_retry_executes_only_the_selected_range_and_its_real_completion
             "one-range",
         )
         .unwrap();
-    runs.transition(&next, RunState::Queued, RunState::Running)
+    StructureRunRepo::new(&fixture.connection)
+        .transition(&next, RunState::Queued, RunState::Running)
         .unwrap();
     executed.lock().unwrap().clear();
-    let second = execute(&fixture, &request, &next, &registry, &Arc::default());
+    let second = execute(&mut fixture, &request, &next, &registry, &Arc::default());
     let selection = StructureRunControlRepo::new(&fixture.connection)
         .attempt_selection(&next)
         .unwrap()
@@ -252,7 +261,7 @@ fn actual_runtime_retry_executes_only_the_selected_range_and_its_real_completion
             .collect::<BTreeSet<_>>(),
         BTreeSet::from(["verify-captured-range", "complete-block-target"])
     );
-    let retained = runs
+    let retained = StructureRunRepo::new(&fixture.connection)
         .get_target(
             &previous.key,
             &previous.attempt_id,

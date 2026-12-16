@@ -4,7 +4,7 @@ use crate::analysis_service::cancellation::ensure_not_cancelled;
 use crate::analysis_service::error::AnalysisServiceError;
 use domain::{FileEncryptionStatus, FileEntry, FileEntryId};
 use persistence_source::store::{CatalogEntryType, FileEntryRecord};
-use rusqlite::Connection;
+use persistence_source::SourceReadAccess;
 use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;
 
@@ -78,12 +78,14 @@ pub(crate) struct EvidenceCandidateDiscovery {
 
 pub(crate) use super::discovery::magic_probe_candidate;
 
-pub fn collect_file_entries(conn: &Connection) -> Result<Vec<FileEntry>, AnalysisServiceError> {
+pub fn collect_file_entries(
+    conn: &(impl SourceReadAccess + ?Sized),
+) -> Result<Vec<FileEntry>, AnalysisServiceError> {
     collect_file_entries_from_fjall(conn)
 }
 
 pub fn discover_evidence_candidates(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
 ) -> Result<HashMap<String, Vec<EvidenceCandidate>>, AnalysisServiceError> {
     let cancel_token = AtomicBool::new(false);
     discover_evidence_candidates_with_definitions(
@@ -97,7 +99,7 @@ pub fn discover_evidence_candidates(
 }
 
 fn discover_evidence_candidates_with_definitions(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     definitions: &[EvidenceCategoryDef],
     cancel_token: &AtomicBool,
     probe: &mut dyn FnMut(&FileEntryRecord) -> Result<Option<&'static str>, String>,
@@ -375,7 +377,7 @@ fn email_kind_and_parser(normalized: &str) -> (String, String) {
 }
 
 pub fn evidence_candidates_for_categories(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     categories: &[&str],
 ) -> Result<Vec<EvidenceCandidate>, AnalysisServiceError> {
     let cancel_token = AtomicBool::new(false);
@@ -383,7 +385,7 @@ pub fn evidence_candidates_for_categories(
 }
 
 pub(crate) fn evidence_candidates_for_categories_with_cancel(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     categories: &[&str],
     cancel_token: &AtomicBool,
 ) -> Result<Vec<EvidenceCandidate>, AnalysisServiceError> {
@@ -392,7 +394,7 @@ pub(crate) fn evidence_candidates_for_categories_with_cancel(
 }
 
 fn evidence_candidates_for_categories_with_preparation(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     categories: &[&str],
     cancel_token: &AtomicBool,
     progress: impl FnMut(u64),
@@ -414,7 +416,7 @@ fn evidence_candidates_for_categories_with_preparation(
 }
 
 pub(crate) fn evidence_candidates_for_categories_with_preparation_and_probe(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     categories: &[&str],
     cancel_token: &AtomicBool,
     probe: &mut dyn FnMut(&FileEntryRecord) -> Result<Option<&'static str>, String>,

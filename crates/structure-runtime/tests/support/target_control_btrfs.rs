@@ -5,17 +5,16 @@ use domain::{
     DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
 };
 use persistence_sqlite::repositories::{
-    datasource_repo::{DataSourceRepo, DataSourceStorage},
-    source_revision_repo::SourceRevisionRepo,
+    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
 };
 
 use crate::fixture::Fixture;
 
-pub fn source(fixture: &Fixture) -> SourceCaptureRef {
+pub fn source(fixture: &mut Fixture) -> SourceCaptureRef {
     source_profile(fixture, "raid1", 2)
 }
 
-pub fn source_profile(fixture: &Fixture, profile: &str, count: usize) -> SourceCaptureRef {
+pub fn source_profile(fixture: &mut Fixture, profile: &str, count: usize) -> SourceCaptureRef {
     let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../testdata/fixtures/public-small/btrfs-pool")
         .join(profile);
@@ -64,7 +63,7 @@ pub fn source_profile(fixture: &Fixture, profile: &str, count: usize) -> SourceC
                 imported_at: chrono::Utc::now(),
                 provenance: DataSourceProvenance::unknown(),
             };
-            let mut storage = DataSourceStorage::source_db(&source.id.0, None, None);
+            let mut storage = persistence_source::control::source_storage(&source.id.0, None, None);
             storage.import_state = "ready".into();
             DataSourceRepo::new(&fixture.connection)
                 .insert_with_storage(&fixture.case_id, &source, &storage)
@@ -85,7 +84,7 @@ pub fn source_profile(fixture: &Fixture, profile: &str, count: usize) -> SourceC
             let control =
                 persistence_source::control::open_source_db(fixture.root.path(), &source.id)
                     .unwrap();
-            DataSourceRepo::new(&control)
+            persistence_source::repositories::datasource_repo::DataSourceRepo::new(&control)
                 .upsert_source_local_metadata(&fixture.case_id, &source)
                 .unwrap();
             evidence_access::source_runtime::content::persist_registered_content(
@@ -96,7 +95,7 @@ pub fn source_profile(fixture: &Fixture, profile: &str, count: usize) -> SourceC
         })
         .collect::<Vec<_>>();
     let source = source_reconstruction::cluster_service::materialize_btrfs_pool(
-        &fixture.connection,
+        &mut fixture.connection,
         fixture.root.path(),
         &fixture.case_id,
         plan,

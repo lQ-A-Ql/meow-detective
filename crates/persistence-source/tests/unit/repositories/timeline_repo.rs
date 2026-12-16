@@ -2,11 +2,13 @@ use super::*;
 use domain::TimelineEventId;
 use std::collections::BTreeMap;
 
-fn setup_db() -> (tempfile::TempDir, rusqlite::Connection) {
+fn setup_db() -> (tempfile::TempDir, crate::SourceWriteSession) {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("source.db");
     let conn = crate::control::opening::open_source_database(&path, "source-1").unwrap();
-    crate::detail::open_store_for_write(&conn).unwrap().unwrap();
+    crate::runtime::open_store_for_write(&conn)
+        .unwrap()
+        .unwrap();
     (root, conn)
 }
 

@@ -5,23 +5,22 @@ use persistence_sqlite::repositories::{
     case_repo::CaseRepo,
     notebook_repo::{NotebookEntryFilters, NotebookRepo, StepFilters},
 };
-use persistence_sqlite::{runner, CaseReadSession};
-use rusqlite::Connection;
+use persistence_sqlite::{CaseReadSession, CaseWriteAccess, CaseWriteSession};
 
-fn setup() -> Connection {
-    initialize(Connection::open_in_memory().unwrap())
+fn setup() -> CaseWriteSession {
+    initialize(CaseWriteSession::open_in_memory().unwrap())
 }
 
-fn setup_step_listing() -> (tempfile::TempDir, Connection, CaseReadSession) {
+fn setup_step_listing() -> (tempfile::TempDir, CaseWriteSession, CaseReadSession) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("app.db");
-    let connection = initialize(persistence_sqlite::open_or_create(&path).unwrap());
+    let connection = initialize(CaseWriteSession::open_or_create(&path).unwrap());
     let reader = CaseReadSession::open(&path).unwrap();
     (directory, connection, reader)
 }
 
-fn initialize(connection: Connection) -> Connection {
-    runner::run_all(&connection).unwrap();
+fn initialize(connection: CaseWriteSession) -> CaseWriteSession {
+    connection.run_migrations().unwrap();
     CaseRepo::new(&connection)
         .create(&CaseMeta {
             id: CaseId("case-1".to_string()),
@@ -37,7 +36,7 @@ fn initialize(connection: Connection) -> Connection {
 }
 
 fn create(
-    connection: &Connection,
+    connection: &(impl CaseWriteAccess + ?Sized),
     title: &str,
     entry_type: NotebookEntryType,
     status: EntryStatus,
@@ -168,7 +167,7 @@ fn update_entry_preserves_absent_fields_and_clears_explicit_empty_fields() {
 
 #[test]
 fn list_entries_with_filters() {
-    let connection = setup();
+    let (_directory, connection, mut reader) = setup_step_listing();
     for (title, entry_type, status) in [
         (
             "Finding One",
@@ -190,7 +189,7 @@ fn list_entries_with_filters() {
     }
     assert_eq!(
         list_entries(
-            &connection,
+            &mut reader,
             "case-1",
             &NotebookEntryFilters::default(),
             None
@@ -201,7 +200,7 @@ fn list_entries_with_filters() {
         3
     );
     let filtered = list_entries(
-        &connection,
+        &mut reader,
         "case-1",
         &NotebookEntryFilters {
             entry_type: Some(NotebookEntryType::Finding),
@@ -213,7 +212,7 @@ fn list_entries_with_filters() {
     assert_eq!(filtered.items.len(), 1);
     assert_eq!(filtered.items[0].entry_type, NotebookEntryType::Finding);
     let filtered = list_entries(
-        &connection,
+        &mut reader,
         "case-1",
         &NotebookEntryFilters {
             status: Some(EntryStatus::Final),
@@ -225,7 +224,7 @@ fn list_entries_with_filters() {
     assert_eq!(filtered.items.len(), 1);
     assert_eq!(filtered.items[0].status, EntryStatus::Final);
     let filtered = list_entries(
-        &connection,
+        &mut reader,
         "case-1",
         &NotebookEntryFilters {
             search: Some("XYZ".to_string()),
@@ -240,7 +239,7 @@ fn list_entries_with_filters() {
 
 #[test]
 fn get_thread_returns_full_parent_chain_and_replies() {
-    let connection = setup();
+    let (_directory, connection, mut reader) = setup_step_listing();
     let root = create(
         &connection,
         "Root",
@@ -263,7 +262,7 @@ fn get_thread_returns_full_parent_chain_and_replies() {
         Some(&child.id),
     );
     for entry_id in [&leaf.id, &root.id] {
-        let thread = get_thread(&connection, "case-1", entry_id, Some(100), None).unwrap();
+        let thread = get_thread(&mut reader, "case-1", entry_id, Some(100), None).unwrap();
         let ids = thread
             .items
             .iter()
@@ -271,12 +270,12 @@ fn get_thread_returns_full_parent_chain_and_replies() {
             .collect::<Vec<_>>();
         assert_eq!(ids, [&root.id, &child.id, &leaf.id]);
     }
-    assert!(get_thread(&connection, "case-1", "missing", Some(100), None).is_err());
+    assert!(get_thread(&mut reader, "case-1", "missing", Some(100), None).is_err());
 }
 
 #[test]
 fn add_citation_and_retrieve() {
-    let connection = setup();
+    let mut connection = setup();
     let entry = create(
         &connection,
         "Entry with citations",
@@ -285,7 +284,7 @@ fn add_citation_and_retrieve() {
         None,
     );
     let citation = add_citation(
-        &connection,
+        &mut connection,
         std::path::Path::new("."),
         "case-1",
         &entry.id,

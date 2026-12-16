@@ -1,12 +1,13 @@
 use std::io;
 
-use persistence_source::runtime::ReadOnlySourceStorageHandle;
+use persistence_source::{runtime::ReadOnlySourceStorageHandle, SourceReadAccess};
+use persistence_sqlite::CaseReadAccess;
 
 use super::{snapshot, Database, Generation, GenerationControl, SourceReadScope};
 use crate::source_runtime::SourceInvalidated;
 
 struct GenerationCheck {
-    data_version: u64,
+    data_version: i64,
     replacement: Option<(String, ReadOnlySourceStorageHandle)>,
 }
 
@@ -52,9 +53,12 @@ impl SourceReadScope {
             .database
             .lock()
             .map_err(|_| io::Error::other("source scope lock poisoned"))?;
-        let case_version = snapshot::data_version(&database.connection)?;
+        let case_version = database
+            .connection
+            .data_version()
+            .map_err(io::Error::other)?;
         if !self.0.published_generation && (full || Some(case_version) != database.data_version) {
-            self.verify_database(&database)?;
+            self.verify_database(&mut database)?;
         }
         let mut control = self
             .0
@@ -81,35 +85,36 @@ impl SourceReadScope {
         Ok(())
     }
 
-    fn verify_database(&self, database: &Database) -> io::Result<()> {
-        let transaction = database
-            .connection
-            .unchecked_transaction()
-            .map_err(io::Error::other)?;
-        let current = if self.0.physical_content {
-            snapshot::capture_physical(&transaction, &self.0.source, &self.0.dependencies)?
-        } else if self.0.published_generation {
-            snapshot::capture_published_generation(
-                &transaction,
-                &self.0.source,
-                &self.0.dependencies,
-            )?
-        } else {
-            snapshot::capture(&transaction, &self.0.source, &self.0.dependencies)?
-        };
-        if current != database.snapshot {
-            return Err(io::Error::other(SourceInvalidated));
-        }
-        transaction.commit().map_err(io::Error::other)
+    fn verify_database(&self, database: &mut Database) -> io::Result<()> {
+        let expected = &database.snapshot;
+        snapshot::read_snapshot(&mut database.connection, |transaction| {
+            let current = if self.0.physical_content {
+                snapshot::capture_physical(transaction, &self.0.source, &self.0.dependencies)?
+            } else if self.0.published_generation {
+                snapshot::capture_published_generation(
+                    transaction,
+                    &self.0.source,
+                    &self.0.dependencies,
+                )?
+            } else {
+                snapshot::capture(transaction, &self.0.source, &self.0.dependencies)?
+            };
+            if &current != expected {
+                return Err(io::Error::other(SourceInvalidated));
+            }
+            Ok(())
+        })
     }
-
     fn verify_generation(
         &self,
         generation: &Generation,
         control: &GenerationControl,
         full: bool,
     ) -> io::Result<GenerationCheck> {
-        let version = snapshot::data_version(&control.connection)?;
+        let version = control
+            .connection
+            .data_version()
+            .map_err(io::Error::other)?;
         if self.0.published_generation {
             if snapshot::manifest_identity(&generation.native, &self.0.source.source_id)?
                 != self.0.manifest_identity
@@ -122,9 +127,10 @@ impl SourceReadScope {
             });
         }
         let replacement = if full || Some(version) != control.data_version {
-            let binding =
-                persistence_source::control::generation::generation_name(&control.connection)
-                    .map_err(io::Error::other)?;
+            let binding = control
+                .connection
+                .generation_name()
+                .map_err(io::Error::other)?;
             if binding == control.verified_binding {
                 None
             } else {

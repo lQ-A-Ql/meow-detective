@@ -6,7 +6,7 @@ use structure_runtime::structure_import_service::publish_import_outcome;
 
 #[test]
 fn committed_run_publication_wins_a_later_job_cancellation_request() {
-    let fixture = fixture::Fixture::directory(false);
+    let mut fixture = fixture::Fixture::directory(false);
     let state = fixture.execute(false).unwrap();
     assert_eq!(state, RunState::Succeeded);
     assert!(JobRepo::new(&fixture.runtime.connection)
@@ -14,7 +14,7 @@ fn committed_run_publication_wins_a_later_job_cancellation_request() {
         .unwrap());
 
     publish_import_outcome(
-        &fixture.runtime.connection,
+        &mut fixture.runtime.connection,
         fixture.runtime.root.path(),
         &fixture.owner,
         state,

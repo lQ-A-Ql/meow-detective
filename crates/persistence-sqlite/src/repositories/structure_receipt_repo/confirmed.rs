@@ -5,7 +5,7 @@ use super::{
     StoredStructureReceipt, StructureReceiptError, StructureReceiptRepo, StructureReceiptResult,
 };
 
-impl StructureReceiptRepo<'_> {
+impl<M: crate::CaseAccessMode> StructureReceiptRepo<'_, M> {
     pub fn confirmed_snapshot(
         &self,
         case_id: &str,

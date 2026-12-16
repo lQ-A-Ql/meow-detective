@@ -228,7 +228,7 @@ fn private_liuyang_memory_image_completes_the_production_unlock_service() {
     let key_store = DiscardingKeyStore::default();
 
     active
-        .with_conn(|case_conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|case_conn| {
             let source = evidence_access::datasource_service::attach_data_source(
                 case_conn,
                 &case_id,
@@ -238,10 +238,12 @@ fn private_liuyang_memory_image_completes_the_production_unlock_service() {
                 DataSourcePlatform::Windows,
             )
             .expect("attach private E01");
-            let source_conn =
-                persistence_source::control::open_source_db(&active.case_root, &source.id)
-                    .expect("open isolated source DB");
-            DataSourceRepo::new(&source_conn)
+            let source_conn = persistence_source::SourceWriteSession::open_or_create(
+                &active.case_root,
+                &source.id,
+            )
+            .expect("open isolated source DB");
+            persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
                 .upsert_source_local_metadata(&case_id, &source)
                 .expect("persist source-local metadata");
             let partition_storage = persistence_source::runtime::open_source_read_write(
@@ -420,7 +422,7 @@ fn private_liuyang_memory_unlock_reconstructs_the_expected_recovery_password() {
     let key_store = DiscardingKeyStore::default();
 
     active
-        .with_conn(|case_conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|case_conn| {
             let source = evidence_access::datasource_service::attach_data_source(
                 case_conn,
                 &case_id,
@@ -430,10 +432,12 @@ fn private_liuyang_memory_unlock_reconstructs_the_expected_recovery_password() {
                 DataSourcePlatform::Windows,
             )
             .expect("attach private E01");
-            let source_conn =
-                persistence_source::control::open_source_db(&active.case_root, &source.id)
-                    .expect("open isolated source DB");
-            DataSourceRepo::new(&source_conn)
+            let source_conn = persistence_source::SourceWriteSession::open_or_create(
+                &active.case_root,
+                &source.id,
+            )
+            .expect("open isolated source DB");
+            persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
                 .upsert_source_local_metadata(&case_id, &source)
                 .expect("persist source-local metadata");
             let partition_storage = persistence_source::runtime::open_source_read_write(

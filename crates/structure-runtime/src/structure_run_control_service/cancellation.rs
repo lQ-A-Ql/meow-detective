@@ -8,6 +8,7 @@ use domain::structure_query::{CancelRunRequest, RunSummary};
 use persistence_sqlite::repositories::structure_run_control_repo::{
     RunControlScope, StructureRunControlRepo,
 };
+use persistence_sqlite::CaseWriteSession;
 use source_kernel::active_case::ActiveCase;
 
 use crate::structure_run_service::StructureRunExecution;
@@ -16,7 +17,7 @@ use super::{metadata, Result, StructureRunControlError, StructureRunControlServi
 
 pub fn cancel_owned_run(
     tasks: &source_kernel::task_runtime::TaskManager,
-    connection: &rusqlite::Connection,
+    connection: &mut CaseWriteSession,
     root: &std::path::Path,
     owner: &domain::structure::RunOwner,
     capabilities: &dyn crate::structure_runtime::RuntimeCapabilityPort,
@@ -81,13 +82,13 @@ pub(super) fn cancel(
     }
     let scope = metadata::scope(&request.scope)?;
     {
-        let connection = active
-            .connection()
+        let mut connection = active
+            .write_session()
             .map_err(|_| StructureRunControlError::SessionUnavailable)?;
-        let run = metadata::run(&connection, &active.meta.id, &request.run_id)?;
-        let job = metadata::job(&connection, &run.record)?;
+        let run = metadata::run(&*connection, &active.meta.id, &request.run_id)?;
+        let job = metadata::job(&*connection, &run.record)?;
         let owner = &run.record.registration.owner;
-        let controls = StructureRunControlRepo::new(&connection);
+        let controls = StructureRunControlRepo::new(&*connection);
         if !matches!(run.record.state, RunState::Queued | RunState::Running) {
             controls.validate_request_scope(owner, &scope)?;
             drop(connection);
@@ -103,7 +104,7 @@ pub(super) fn cancel(
         }
         cancel_owned_run(
             &service.tasks,
-            &connection,
+            &mut connection,
             &active.case_root,
             owner,
             capabilities.as_ref(),

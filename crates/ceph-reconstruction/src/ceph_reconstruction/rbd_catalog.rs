@@ -1,5 +1,5 @@
 use ceph_wire::RbdImageMetadata;
-use persistence_sqlite::repositories::ceph_bluestore_omap_repo::{
+use persistence_source::repositories::ceph_bluestore_omap_repo::{
     CephBluestoreOmapAggregate, CephBluestoreRbdHeaderRecord,
 };
 use thiserror::Error;
@@ -110,7 +110,7 @@ fn discover_image(
 }
 
 fn scope_pool_id(
-    scope: &persistence_sqlite::repositories::ceph_bluestore_omap_repo::CephBluestoreOmapScopeRecord,
+    scope: &persistence_source::repositories::ceph_bluestore_omap_repo::CephBluestoreOmapScopeRecord,
 ) -> Option<i64> {
     match scope.pool_kind.as_str() {
         "perPool" => scope.pool_value_i64,

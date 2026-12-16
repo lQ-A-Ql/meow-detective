@@ -9,13 +9,11 @@ use import_core::native_catalog_service::{
     build_native_catalog, CatalogInputPolicy, NativeCatalogRequest,
 };
 use persistence_sqlite::repositories::{
-    case_repo::CaseRepo,
-    datasource_repo::{DataSourceRepo, DataSourceStorage},
-    job_repo::JobRepo,
+    case_repo::CaseRepo, datasource_repo::DataSourceRepo, job_repo::JobRepo,
 };
 
 pub struct AnalysisCase {
-    pub connection: rusqlite::Connection,
+    pub connection: persistence_sqlite::CaseWriteSession,
     pub root: PathBuf,
     pub case_id: CaseId,
     pub source_id: DataSourceId,
@@ -24,8 +22,9 @@ pub struct AnalysisCase {
 impl AnalysisCase {
     pub fn new(root: &Path, evidence: &Path, case_id: &str) -> Self {
         std::fs::create_dir_all(root).unwrap();
-        let connection = persistence_sqlite::open_or_create(&root.join("app.db")).unwrap();
-        persistence_sqlite::runner::run_all(&connection).unwrap();
+        let mut connection =
+            persistence_sqlite::CaseWriteSession::open_or_create(&root.join("app.db")).unwrap();
+        connection.run_migrations().unwrap();
         let case_id = CaseId(case_id.into());
         let source_id = DataSourceId(format!("{}-source", case_id.0));
         CaseRepo::new(&connection)
@@ -51,7 +50,7 @@ impl AnalysisCase {
             .insert_with_storage(
                 &case_id,
                 &source,
-                &DataSourceStorage::source_db(&source_id.0, Some("linux"), None),
+                &persistence_source::control::source_storage(&source_id.0, Some("linux"), None),
             )
             .unwrap();
         let config = import_core::import_precheck::prepare_import_source_config_with_kind(
@@ -65,7 +64,7 @@ impl AnalysisCase {
             .create(&case_id.0, "Baseline catalog")
             .unwrap();
         build_native_catalog(NativeCatalogRequest {
-            connection: &connection,
+            connection: &mut connection,
             case_root: root,
             case_id: &case_id,
             source: &source,

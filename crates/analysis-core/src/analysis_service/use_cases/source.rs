@@ -1,19 +1,19 @@
 use std::path::Path;
 
 use domain::{CaseId, DataSourceId, DataSourceKind, DataSourcePlatform};
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
-use rusqlite::Connection;
+use persistence_source::{SourceReadAccess, SourceReadSession, SourceWriteSession};
+use persistence_sqlite::{repositories::datasource_repo::DataSourceRepo, CaseReadAccess};
 
 use crate::analysis_service::AnalysisServiceError;
 use source_kernel::source_db;
 
-pub struct AnalysisSource {
-    pub connection: Connection,
+pub struct AnalysisSource<S: SourceReadAccess = SourceWriteSession> {
+    pub connection: S,
     pub platform: DataSourcePlatform,
 }
 
 pub fn open_ready_analysis_source(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     data_source_id: &DataSourceId,
@@ -32,11 +32,11 @@ pub fn open_ready_analysis_source(
 }
 
 pub(super) fn open_ready_analysis_source_read_only(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     data_source_id: &DataSourceId,
-) -> Result<AnalysisSource, AnalysisServiceError> {
+) -> Result<AnalysisSource<SourceReadSession>, AnalysisServiceError> {
     if DataSourceRepo::new(case_conn).source_kind(data_source_id)? == DataSourceKind::CephFs {
         return Err(AnalysisServiceError::Unsupported(
             "CephFS does not run host-platform artifact extraction".to_string(),

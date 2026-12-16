@@ -7,7 +7,7 @@ use source_kernel::source_runtime::verification::VerificationBatch;
 use super::{registered::RegisteredAccessRequest, TargetAccessError};
 
 pub(super) fn verify_inputs(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     demand: &ReadDemand,
     batch: &VerificationBatch,
@@ -26,7 +26,7 @@ pub(super) fn verify_inputs(
 }
 
 fn verify_input(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     input: &SourceRevisionRef,
     requested: &ReadDemand,

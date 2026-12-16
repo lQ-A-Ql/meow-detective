@@ -15,8 +15,10 @@ use domain::{
     CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, EntryType, FileEntry,
     FileEntryId,
 };
-use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_source::{
+    repositories::{datasource_repo::DataSourceRepo, file_repo::FileRepo},
+    SourceReadAccess, SourceWriteSession,
+};
 use source_kernel::partition_probe::{
     ImageFilesystemKind, LvmLogicalVolumeIdentity, LvmPhysicalVolumeSource,
 };
@@ -126,13 +128,8 @@ fn set_native_encryption(fixture: &NativeSourceFixture, id: &str, encrypted: Opt
 }
 
 fn insert_native_partition(fixture: &NativeSourceFixture, index: u32, filesystem: &str) {
-    let source_path: String = fixture
-        .connection
-        .query_row(
-            "SELECT source_path FROM data_sources WHERE id = ?1",
-            [&fixture.source_id],
-            |row| row.get(0),
-        )
+    let source_path = DataSourceRepo::new(&fixture.connection)
+        .source_path(&DataSourceId(fixture.source_id.clone()))
         .unwrap();
     let length = std::fs::metadata(source_path)
         .map(|metadata| metadata.len())
@@ -190,8 +187,9 @@ fn read_file_bytes_for_descriptor(
     offset: u64,
     length: u32,
 ) -> Result<Vec<u8>, FileServiceError> {
-    let conn = rusqlite::Connection::open_in_memory().unwrap();
-    let mut context = &conn;
+    let fixture = NativeSourceFixture::new("preview-range", "case-preview-range");
+    let conn = &fixture.connection;
+    let mut context = conn;
     read_file_bytes_for_descriptor_with_context(&mut context, descriptor, offset, length)
 }
 
@@ -762,15 +760,15 @@ impl evidence_core::EvidenceReader for RejectingRangeEvidenceReader {
 }
 
 struct CephRbdRangeContext<'a> {
-    conn: &'a rusqlite::Connection,
+    conn: &'a SourceWriteSession,
     image: Vec<u8>,
     rejected: Range<u64>,
     open_calls: usize,
 }
 
 impl PreviewReadContext for CephRbdRangeContext<'_> {
-    fn conn(&self) -> &rusqlite::Connection {
-        self.conn
+    fn conn(&self) -> persistence_source::SourceReadView<'_> {
+        self.conn.read()
     }
 
     fn case_id(&self) -> &str {
@@ -791,14 +789,14 @@ impl PreviewReadContext for CephRbdRangeContext<'_> {
 }
 
 struct BitLockerNtfsRangeContext<'a> {
-    conn: &'a rusqlite::Connection,
+    conn: &'a SourceWriteSession,
     source_path: std::path::PathBuf,
     open_calls: usize,
 }
 
 impl PreviewReadContext for BitLockerNtfsRangeContext<'_> {
-    fn conn(&self) -> &rusqlite::Connection {
-        self.conn
+    fn conn(&self) -> persistence_source::SourceReadView<'_> {
+        self.conn.read()
     }
 
     fn is_bitlocker_candidate(
@@ -1619,9 +1617,10 @@ fn bitlocker_ntfs_range_uses_inode_without_materializing_large_file() {
     let sparse_prefix_bytes = 300u64 * 1024 * 1024;
     write_large_ntfs_raw_fixture(&raw_path, marker, sparse_prefix_bytes).unwrap();
 
-    let conn = rusqlite::Connection::open_in_memory().unwrap();
+    let fixture = NativeSourceFixture::new("preview-range", "case-preview-range");
+    let conn = &fixture.connection;
     let mut context = BitLockerNtfsRangeContext {
-        conn: &conn,
+        conn,
         source_path: raw_path.clone(),
         open_calls: 0,
     };
@@ -1742,15 +1741,13 @@ fn prepared_ntfs_session_rejects_source_revision_changes() {
     fixture.seal();
     let connection =
         crate::tests::support::publish_source(&fixture.connection, offset + marker.len() as u64);
-    connection
-        .execute(
-            "UPDATE data_sources SET platform='windows' WHERE id='revision-preview'",
-            [],
-        )
-        .unwrap();
-    let root = persistence_sqlite::connection::case_root_from_connection(&connection)
-        .unwrap()
-        .unwrap();
+    persistence_sqlite::test_fixtures::metadata::set_source_platform(
+        &connection,
+        &DataSourceId("revision-preview".into()),
+        "windows",
+    )
+    .unwrap();
+    let root = connection.case_root().unwrap().unwrap();
     let registry = PreviewRuntimeRegistry::default();
     let case_id = CaseId("revision-case".into());
     let handle = crate::file_service::open_preview_session_for_case(
@@ -1794,9 +1791,10 @@ fn prepared_ntfs_session_rejects_source_revision_changes() {
 fn ceph_rbd_xfs_mid_file_range_uses_context_reader_without_materialize() {
     let marker = b"CEPH-RBD-XFS-RANGE";
     let (image, offset, rejected) = build_ceph_xfs_bounded_range_fixture(marker);
-    let conn = rusqlite::Connection::open_in_memory().unwrap();
+    let fixture = NativeSourceFixture::new("preview-range", "case-preview-range");
+    let conn = &fixture.connection;
     let mut context = CephRbdRangeContext {
-        conn: &conn,
+        conn,
         image,
         rejected,
         open_calls: 0,
@@ -1840,9 +1838,10 @@ fn ceph_rbd_xfs_mid_file_range_uses_context_reader_without_materialize() {
 fn ceph_rbd_preview_rejects_multiple_partition_candidates_before_reader_open() {
     let marker = b"CEPH-RBD-XFS-RANGE";
     let (image, offset, rejected) = build_ceph_xfs_bounded_range_fixture(marker);
-    let conn = rusqlite::Connection::open_in_memory().unwrap();
+    let fixture = NativeSourceFixture::new("preview-range", "case-preview-range");
+    let conn = &fixture.connection;
     let mut context = CephRbdRangeContext {
-        conn: &conn,
+        conn,
         image,
         rejected,
         open_calls: 0,

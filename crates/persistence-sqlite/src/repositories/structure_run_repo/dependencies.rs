@@ -5,7 +5,7 @@ use rusqlite::params;
 
 use super::{storage, RunActivityRegistration, RunRepoError, RunRepoResult, StructureRunRepo};
 
-impl StructureRunRepo<'_> {
+impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
     pub fn dependencies(&self, key: &RunKey, work_key: &str) -> RunRepoResult<BTreeSet<String>> {
         key.validate()?;
         storage::label(work_key)?;
@@ -34,7 +34,10 @@ impl StructureRunRepo<'_> {
         &self,
         owner: &RunOwner,
         registration: &RunActivityRegistration,
-    ) -> RunRepoResult<()> {
+    ) -> RunRepoResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         for dependency in &registration.dependencies {
             self.conn.execute(
                 "INSERT INTO structure_run_activity_dependencies(

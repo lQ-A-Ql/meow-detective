@@ -19,8 +19,8 @@ fn preflight_reads_metadata_and_access_and_full_scan_verify_content() {
     let object = store
         .put_reader(std::io::repeat(13).take(32 * 1024 * 1024))
         .unwrap();
-    let connection = case.connection().unwrap();
-    StorageControlRepo::new(&connection)
+    let mut connection = case.write_session().unwrap();
+    StorageControlRepo::new(&*connection)
         .register_artifact_object(&ArtifactObjectRecord {
             object_id: "integrity-object".into(),
             case_id: case.meta.id.0.clone(),
@@ -40,7 +40,7 @@ fn preflight_reads_metadata_and_access_and_full_scan_verify_content() {
         .unwrap();
     let started = Instant::now();
     assert_eq!(
-        scan_case_preflight(&connection, &case.case_root, &case.meta.id.0)
+        scan_case_preflight(&mut connection, &case.case_root, &case.meta.id.0)
             .unwrap()
             .disposition,
         RecoveryDisposition::Ready
@@ -48,7 +48,7 @@ fn preflight_reads_metadata_and_access_and_full_scan_verify_content() {
     let metadata_elapsed = started.elapsed();
     let started = Instant::now();
     assert_eq!(
-        scan_case(&connection, &case.case_root, &case.meta.id.0)
+        scan_case(&mut connection, &case.case_root, &case.meta.id.0)
             .unwrap()
             .disposition,
         RecoveryDisposition::Ready
@@ -67,14 +67,14 @@ fn preflight_reads_metadata_and_access_and_full_scan_verify_content() {
     output.sync_all().unwrap();
     drop(output);
     assert_eq!(
-        scan_case_preflight(&connection, &case.case_root, &case.meta.id.0)
+        scan_case_preflight(&mut connection, &case.case_root, &case.meta.id.0)
             .unwrap()
             .disposition,
         RecoveryDisposition::Ready
     );
     assert!(store.read(&object.address).is_err());
     assert_eq!(
-        scan_case(&connection, &case.case_root, &case.meta.id.0)
+        scan_case(&mut connection, &case.case_root, &case.meta.id.0)
             .unwrap()
             .disposition,
         RecoveryDisposition::RepairRequired

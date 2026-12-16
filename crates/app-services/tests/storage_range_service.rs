@@ -11,10 +11,10 @@ use domain::{
     CaseId, DataSource, DataSourceId, DataSourceKind,
 };
 use evidence_access::structure_access::{plan_registered_read_operations, RegisteredMappingError};
-use persistence_source::control as source_db;
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
 };
+use persistence_sqlite::{CaseReadAccess, CaseReadSession, CaseWriteSession};
 use source_kernel::active_case::ActiveCase;
 use source_reconstruction::cluster_service;
 use transport::CommandError;
@@ -32,12 +32,19 @@ fn workspace() -> tempfile::TempDir {
     tempfile::tempdir_in(scratch).unwrap()
 }
 
+fn bare_reader() -> (CaseReadSession, tempfile::TempDir) {
+    let workspace = workspace();
+    let database = workspace.path().join("unmigrated.db");
+    drop(CaseWriteSession::open_or_create(&database).unwrap());
+    (CaseReadSession::open(&database).unwrap(), workspace)
+}
+
 fn pending_case() -> (ActiveCase, tempfile::TempDir) {
     let workspace = workspace();
     let case = case_service::create_case(workspace.path(), "Range query", None).unwrap();
-    let connection = case.connection().unwrap();
-    DataSourceRepo::new(&connection)
-        .insert(
+    let connection = case.write_session().unwrap();
+    DataSourceRepo::new(&*connection)
+        .insert_with_storage(
             &case.meta.id,
             &DataSource {
                 id: DataSourceId("range-source".into()),
@@ -47,6 +54,11 @@ fn pending_case() -> (ActiveCase, tempfile::TempDir) {
                 imported_at: chrono::Utc::now(),
                 provenance: Default::default(),
             },
+            &persistence_source::control::source_storage(
+                &(DataSourceId("range-source".into())).0,
+                None,
+                None,
+            ),
         )
         .unwrap();
     drop(connection);
@@ -55,24 +67,24 @@ fn pending_case() -> (ActiveCase, tempfile::TempDir) {
 
 #[test]
 fn rejects_empty_source_before_database_access() {
-    let connection = rusqlite::Connection::open_in_memory().unwrap();
+    let (mut connection, _workspace) = bare_reader();
     let cancel = AtomicBool::new(false);
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let case = CaseId("active-case".into());
-    let error =
-        get_storage_range_plan(&connection, &root, &case, &request("", 0, 1), &cancel).unwrap_err();
+    let error = get_storage_range_plan(&mut connection, &root, &case, &request("", 0, 1), &cancel)
+        .unwrap_err();
     assert!(matches!(error, StorageRangeServiceError::EmptySourceId));
     assert!(matches!(error.category(), ErrorCategory::Validation));
 }
 
 #[test]
 fn rejects_empty_range_at_u64_limit_before_database_access() {
-    let connection = rusqlite::Connection::open_in_memory().unwrap();
+    let (mut connection, _workspace) = bare_reader();
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let case = CaseId("active-case".into());
     let cancel = AtomicBool::new(false);
     let error = get_storage_range_plan(
-        &connection,
+        &mut connection,
         &root,
         &case,
         &request("source", u64::MAX, 0),
@@ -85,14 +97,14 @@ fn rejects_empty_range_at_u64_limit_before_database_access() {
 #[test]
 fn enforces_active_case_membership_and_ready_publication() {
     let (case, _workspace) = pending_case();
-    let connection = case.connection().unwrap();
+    let mut connection = CaseReadSession::open(&case.db_path()).unwrap();
     let cancel = AtomicBool::new(false);
     for (active_case, source) in [
         (CaseId("another-case".into()), "range-source"),
         (case.meta.id.clone(), "missing-source"),
     ] {
         let error = get_storage_range_plan(
-            &connection,
+            &mut connection,
             &case.case_root,
             &active_case,
             &request(source, 0, 1),
@@ -103,7 +115,7 @@ fn enforces_active_case_membership_and_ready_publication() {
         assert!(matches!(error.category(), ErrorCategory::Security));
     }
     let error = get_storage_range_plan(
-        &connection,
+        &mut connection,
         &case.case_root,
         &case.meta.id,
         &request("range-source", 0, 1),
@@ -115,9 +127,9 @@ fn enforces_active_case_membership_and_ready_publication() {
 
 #[test]
 fn cancellation_precedes_any_source_lookup() {
-    let connection = rusqlite::Connection::open_in_memory().unwrap();
+    let (mut connection, _workspace) = bare_reader();
     let error = get_storage_range_plan(
-        &connection,
+        &mut connection,
         &PathBuf::from(env!("CARGO_MANIFEST_DIR")),
         &CaseId("active-case".into()),
         &request("source", 0, 1),
@@ -157,13 +169,13 @@ fn native_case() -> (ActiveCase, DataSourceId, tempfile::TempDir) {
     assert_eq!(arrays.len(), 1);
     let array = &arrays[0];
     let case = case_service::create_case(workspace.path(), "Native range plan", None).unwrap();
-    let connection = case.connection().unwrap();
+    let mut connection = case.write_session().unwrap();
     let mut inputs = Vec::new();
     for (index, content) in array.source_content.iter().enumerate() {
         let content = content.physical_manifest().unwrap();
         let id = DataSourceId(format!("physical-{index}"));
-        DataSourceRepo::new(&connection)
-            .insert(
+        DataSourceRepo::new(&*connection)
+            .insert_with_storage(
                 &case.meta.id,
                 &DataSource {
                     id: id.clone(),
@@ -173,9 +185,10 @@ fn native_case() -> (ActiveCase, DataSourceId, tempfile::TempDir) {
                     imported_at: chrono::Utc::now(),
                     provenance: Default::default(),
                 },
+                &persistence_source::control::source_storage(&(id.clone()).0, None, None),
             )
             .unwrap();
-        let reference = SourceRevisionRepo::new(&connection)
+        let reference = SourceRevisionRepo::new(&*connection)
             .bind(
                 &case.meta.id.0,
                 &id.0,
@@ -187,7 +200,8 @@ fn native_case() -> (ActiveCase, DataSourceId, tempfile::TempDir) {
                 true,
             )
             .unwrap();
-        let control = source_db::open_source_db(&case.case_root, &id).unwrap();
+        let control =
+            persistence_source::SourceWriteSession::open_or_create(&case.case_root, &id).unwrap();
         evidence_access::source_runtime::content::persist_registered_content(
             &control, &reference, content,
         )
@@ -195,7 +209,7 @@ fn native_case() -> (ActiveCase, DataSourceId, tempfile::TempDir) {
         inputs.push(reference);
     }
     let source = cluster_service::materialize_mdraid_array(
-        &connection,
+        &mut connection,
         &case.case_root,
         &case.meta.id,
         array,
@@ -209,7 +223,7 @@ fn native_case() -> (ActiveCase, DataSourceId, tempfile::TempDir) {
 #[test]
 fn native_published_range_returns_complete_plan_on_a_read_only_connection() {
     let (case, source, workspace) = native_case();
-    let connection = persistence_sqlite::open_existing_case_read_only(&case.db_path()).unwrap();
+    let mut connection = CaseReadSession::open(&case.db_path()).unwrap();
     let (reference, content) = SourceRevisionRepo::new(&connection)
         .current(&case.meta.id.0, &source.0)
         .unwrap();
@@ -217,7 +231,7 @@ fn native_published_range_returns_complete_plan_on_a_read_only_connection() {
     let request = request(&source.0, 7, 4093);
     let before = connection.total_changes();
     let response = get_storage_range_plan(
-        &connection,
+        &mut connection,
         &case.case_root,
         &case.meta.id,
         &request,
@@ -248,7 +262,7 @@ fn native_published_range_returns_complete_plan_on_a_read_only_connection() {
         .contains(host_path.trim_matches('"')));
     assert_eq!(connection.total_changes(), before);
     let error = get_storage_range_plan(
-        &connection,
+        &mut connection,
         &case.case_root,
         &case.meta.id,
         &StorageRangeRequest {

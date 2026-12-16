@@ -4,7 +4,7 @@ use domain::source_query::{DataSourcePartition, DataSourceSummary, LinuxRootMoun
 use domain::{CaseId, DataSource, DataSourceId};
 use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 
 use crate::file_service::{
     data_sources::{data_source_hash_status_label, data_source_provenance_status_label},
@@ -26,7 +26,7 @@ struct SourceInventory {
 
 /// Build sanitized summaries for every data source in a case.
 pub fn get_data_sources_for_case(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
 ) -> Result<Vec<DataSourceSummary>, FileServiceError> {
@@ -41,7 +41,7 @@ pub fn get_data_sources_for_case(
 }
 
 pub fn get_data_source_for_case(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     source_id: &DataSourceId,
@@ -55,7 +55,7 @@ pub fn get_data_source_for_case(
 }
 
 fn build_summary(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     source: DataSource,
@@ -140,7 +140,7 @@ fn build_summary(
 }
 
 fn enrich(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_id: &CaseId,
     summaries: &mut [DataSourceSummary],
 ) -> Result<(), FileServiceError> {
@@ -152,7 +152,7 @@ fn enrich(
 }
 
 fn source_inventory(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     source: &domain::DataSource,
@@ -195,8 +195,11 @@ fn source_inventory(
         Vec::new()
     };
     let store = persistence_source::runtime::require_source_store(&source_conn)?;
-    let manifest = persistence_source::store::read_source_generation_manifest(&store, &source.id.0)
-        .map_err(|error| FileServiceError::other(error.to_string()))?;
+    let manifest = persistence_source::store::read_source_generation_manifest_at_path(
+        store.path(),
+        &source.id.0,
+    )
+    .map_err(|error| FileServiceError::other(error.to_string()))?;
     scope.validate_cached()?;
     Ok(SourceInventory {
         file_count,

@@ -6,7 +6,7 @@ use domain::structure::{
 use super::execution_activity::ExecutionActivity;
 use super::{EvidenceLineageRepo, LineageRepoError, LineageRepoResult};
 
-impl EvidenceLineageRepo<'_> {
+impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
     pub(super) fn require_range_claim(
         &self,
         link: &ExecutionEvidenceLink,

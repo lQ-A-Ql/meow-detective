@@ -1,6 +1,6 @@
 use ceph_wire::CephFsJournalEventEncoding;
 use chrono::SecondsFormat;
-use persistence_sqlite::repositories::{
+use persistence_source::repositories::{
     ceph_fs_journal_repo::{
         cephfs_journal_input_sha256, cephfs_journal_map_provenance_sha256,
         cephfs_journal_projection_sha256, cephfs_journal_u64_hex, CephFsJournalEventRecord,

@@ -7,7 +7,7 @@ use domain::{CaseId, DataSourceId, QueryPage, TimelineEventId};
 use infrastructure::paging::{decode_opaque_cursor, encode_opaque_cursor};
 use persistence_source::runtime::ReadOnlySourceStorageHandle;
 use persistence_source::store::{ScanDirection, SourceReadSnapshot, TimelineRecord};
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 use serde::{Deserialize, Serialize};
 use source_kernel::source_db;
 mod context;
@@ -64,7 +64,7 @@ struct FjallSourcePage {
 }
 
 pub(super) fn query(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &std::path::Path,
     case_id: &CaseId,
     query: TimelineQuery<'_>,
@@ -101,7 +101,7 @@ pub(super) fn query(
 }
 
 fn capture_cursor(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_id: &CaseId,
     context: &FjallContext,
     sources: Vec<(DataSourceId, ReadOnlySourceStorageHandle)>,
@@ -145,7 +145,7 @@ fn capture_cursor(
 }
 
 fn resume_cursor(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_id: &CaseId,
     context: &FjallContext,
     encoded: &str,

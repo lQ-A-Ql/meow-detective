@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use persistence_sqlite::repositories::{
+use persistence_source::repositories::{
     ceph_bluestore_semantic_repo::CephBluestoreObjectReadPlan,
     ceph_fs_metadata_inventory_repo::{
         CephFsMetadataInventoryManifest, CephFsMetadataObjectProjection,

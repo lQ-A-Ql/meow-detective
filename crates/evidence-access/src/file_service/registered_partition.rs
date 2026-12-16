@@ -19,7 +19,7 @@ pub(crate) fn open_registered_partition(
         .and_then(Path::parent)
         .and_then(Path::parent)
         .ok_or_else(|| FileServiceError::security("derived descriptor has no case workspace"))?;
-    let conn = persistence_sqlite::open_existing_case_read_only(&root.join("app.db"))?;
+    let conn = persistence_sqlite::CaseReadSession::open(&root.join("app.db"))?;
     let id = domain::DataSourceId(source_id.into());
     let sources = DataSourceRepo::new(&conn);
     let case_id = sources.case_id(&id)?;
@@ -34,7 +34,8 @@ pub(crate) fn open_registered_partition(
             .0;
     let scope = crate::structure_access::acquire_registered_scope(&conn, root, &reference)
         .map_err(|error| FileServiceError::Io(std::io::Error::other(error)))?;
-    let partitions = crate::partition_query_service::PartitionQueryRepo::new(&conn)
+    let source = persistence_source::SourceReadSession::open_registered(&conn, root, &id)?;
+    let partitions = crate::partition_query_service::PartitionQueryRepo::new(&source)
         .find_by_data_source(source_id)?;
     let candidates = partitions
         .iter()

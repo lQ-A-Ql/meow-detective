@@ -2,7 +2,8 @@ use domain::timeline::query::TimelineRow;
 use domain::QueryPage;
 use infrastructure::paging::validate_page_offset;
 use persistence_source::repositories::timeline_repo::TimelineRepo;
-use rusqlite::Connection;
+use persistence_source::SourceReadAccess;
+use persistence_sqlite::CaseReadAccess;
 use std::path::Path;
 
 use super::export::{timeline_event_to_row, timeline_event_to_source_row};
@@ -33,7 +34,7 @@ impl TimelineQuery<'_> {
 }
 
 pub fn query_timeline(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     offset: u64,
     limit: u32,
 ) -> Result<QueryPage<TimelineRow>, TimelineServiceError> {
@@ -41,7 +42,7 @@ pub fn query_timeline(
 }
 
 pub fn query_timeline_filtered(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     offset: u64,
     limit: u32,
     time_start: Option<&str>,
@@ -65,7 +66,7 @@ pub fn query_timeline_filtered(
 }
 
 pub fn count_timeline_events_for_case(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &domain::CaseId,
 ) -> Result<u64, TimelineServiceError> {
@@ -92,7 +93,7 @@ pub fn count_timeline_events_for_case(
 }
 
 pub fn get_timeline_event_by_id_for_case(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &domain::CaseId,
     reference: &domain::evidence_lineage::EvidenceRef,

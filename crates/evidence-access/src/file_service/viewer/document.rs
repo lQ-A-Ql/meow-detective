@@ -3,9 +3,7 @@
 //! extraction, never a layout render or inlined binary payload.
 
 use domain::evidence_io::FilePreviewKind;
-use domain::evidence_io::{DocumentPreview, DocumentSection, DocumentTable};
-use rusqlite::{serialize::OwnedData, Connection};
-use std::ptr::NonNull;
+use domain::evidence_io::{DocumentPreview, DocumentSection};
 
 use super::office_preview::{office_docx_lines, preview_office_part, preview_pptx, preview_xlsx};
 use super::{
@@ -17,8 +15,6 @@ const MAX_DOCUMENT_PREVIEW_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_PDF_PAGES: usize = 10;
 pub(crate) const MAX_SECTION_LINES: usize = 200;
 pub(crate) const MAX_LINE_CHARS: usize = 300;
-const MAX_SQLITE_TABLES: usize = 20;
-const MAX_SQLITE_ROWS: usize = 50;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum DocumentKind {
@@ -116,131 +112,8 @@ fn preview_pdf(bytes: &[u8]) -> Result<DocumentPreview, FileServiceError> {
 }
 
 fn preview_sqlite(bytes: &[u8]) -> Result<DocumentPreview, FileServiceError> {
-    let conn = open_sqlite_in_memory(bytes)?;
-    let mut statement = conn
-        .prepare(
-            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'
-             ORDER BY name LIMIT ?1",
-        )
-        .map_err(sqlite_error)?;
-    let tables = statement
-        .query_map([(MAX_SQLITE_TABLES + 1) as i64], |row| {
-            row.get::<_, String>(0)
-        })
-        .map_err(sqlite_error)?
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(sqlite_error)?;
-    let mut truncated = tables.len() > MAX_SQLITE_TABLES;
-    let tables = &tables[..tables.len().min(MAX_SQLITE_TABLES)];
-
-    let mut sections = Vec::new();
-    let mut warnings = Vec::new();
-    for table in tables {
-        match sqlite_table_section(&conn, table) {
-            Ok((section, rows_truncated)) => {
-                truncated |= rows_truncated;
-                if rows_truncated {
-                    warnings.push(format!(
-                        "table {table}: row preview limited to {MAX_SQLITE_ROWS} rows"
-                    ));
-                }
-                sections.push(section);
-            }
-            Err(error) => warnings.push(format!("table {table}: {error}")),
-        }
-    }
-    Ok(DocumentPreview {
-        kind: DocumentKind::Sqlite.as_str().to_string(),
-        summary: format!("{} tables", tables.len()),
-        sections,
-        truncated,
-        warnings,
-    })
-}
-
-fn open_sqlite_in_memory(bytes: &[u8]) -> Result<Connection, FileServiceError> {
-    const SQLITE_HEADER: &[u8] = b"SQLite format 3\0";
-    if bytes.len() < 100 || !bytes.starts_with(SQLITE_HEADER) {
-        return Err(FileServiceError::invalid_input("SQLite header is invalid"));
-    }
-    let allocation_size = u64::try_from(bytes.len())
-        .map_err(|_| FileServiceError::invalid_input("SQLite preview is too large"))?;
-    // SAFETY: sqlite3_malloc64 returns SQLite-owned storage suitable for
-    // OwnedData. The checked non-null allocation is initialized with exactly
-    // bytes.len() bytes before ownership is transferred to rusqlite.
-    let allocation = unsafe { rusqlite::ffi::sqlite3_malloc64(allocation_size) }.cast::<u8>();
-    let allocation = NonNull::new(allocation)
-        .ok_or_else(|| FileServiceError::invalid_input("SQLite memory allocation failed"))?;
-    // SAFETY: source and destination are valid for bytes.len() bytes and do
-    // not overlap; the destination was allocated immediately above.
-    unsafe {
-        std::ptr::copy_nonoverlapping(bytes.as_ptr(), allocation.as_ptr(), bytes.len());
-    }
-    // SAFETY: allocation came from sqlite3_malloc64 and ownership is moved
-    // exactly once into OwnedData.
-    let data = unsafe { OwnedData::from_raw_nonnull(allocation, bytes.len()) };
-    let mut connection = Connection::open_in_memory().map_err(sqlite_error)?;
-    connection
-        .deserialize("main", data, true)
-        .map_err(sqlite_error)?;
-    Ok(connection)
-}
-
-fn sqlite_table_section(
-    conn: &Connection,
-    table: &str,
-) -> Result<(DocumentSection, bool), rusqlite::Error> {
-    let quoted = format!("\"{}\"", table.replace('"', "\"\""));
-    let columns = conn
-        .prepare(&format!("PRAGMA table_info({quoted})"))?
-        .query_map([], |row| row.get::<_, String>(1))?
-        .collect::<Result<Vec<_>, _>>()?;
-    let mut lines = vec![columns.join(" | ")];
-    let mut statement = conn.prepare(&format!("SELECT * FROM {quoted} LIMIT ?1"))?;
-    let width = columns.len();
-    let rows = statement.query_map([(MAX_SQLITE_ROWS + 1) as i64], |row| {
-        let cells = (0..width)
-            .map(|index| match row.get_ref(index) {
-                Ok(value) => bounded_line(&render_sqlite_value(value)),
-                Err(_) => "?".to_string(),
-            })
-            .collect::<Vec<_>>();
-        Ok(cells)
-    })?;
-    let mut grid = Vec::new();
-    for row in rows {
-        let cells = row?;
-        lines.push(bounded_line(&cells.join(" | ")));
-        grid.push(cells);
-    }
-    let truncated = grid.len() > MAX_SQLITE_ROWS;
-    grid.truncate(MAX_SQLITE_ROWS);
-    lines.truncate(MAX_SQLITE_ROWS + 1);
-    Ok((
-        DocumentSection {
-            title: format!("Table: {table}"),
-            lines,
-            table: Some(DocumentTable {
-                columns,
-                rows: grid,
-            }),
-        },
-        truncated,
-    ))
-}
-
-fn sqlite_error(error: rusqlite::Error) -> FileServiceError {
-    FileServiceError::invalid_input(format!("sqlite parse error: {error}"))
-}
-
-fn render_sqlite_value(value: rusqlite::types::ValueRef<'_>) -> String {
-    match value {
-        rusqlite::types::ValueRef::Null => "NULL".to_string(),
-        rusqlite::types::ValueRef::Integer(value) => value.to_string(),
-        rusqlite::types::ValueRef::Real(value) => value.to_string(),
-        rusqlite::types::ValueRef::Text(value) => String::from_utf8_lossy(value).into_owned(),
-        rusqlite::types::ValueRef::Blob(value) => format!("[blob {} bytes]", value.len()),
-    }
+    artifacts_browser::preview_sqlite_document(bytes)
+        .map_err(|error| FileServiceError::invalid_input(error.to_string()))
 }
 
 pub(crate) fn bounded_lines(text: &str) -> Vec<String> {

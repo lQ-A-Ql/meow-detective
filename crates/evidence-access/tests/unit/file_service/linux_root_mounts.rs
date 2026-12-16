@@ -2,7 +2,7 @@ use super::*;
 crate::native_source_test_support!();
 use crate::datasource_service::{ImageFilesystemKind, PartitionRecord, PartitionStatus};
 use domain::{EntryType, FileEntry, FileEntryId};
-use std::ops::Deref;
+use persistence_source::{SourceReadAccess, SourceWriteAccess, SourceWriteSession};
 
 const FS_UUID: &str = "10325476-98ba-dcfe-1122-334455667788";
 const PART_UUID: &str = "00112233-4455-6677-8899-AABBCCDDEEFF";
@@ -42,22 +42,14 @@ fn shared_root_matcher_distinguishes_filesystem_partition_and_native_lvm_identit
 }
 struct TestDb {
     _root: tempfile::TempDir,
-    conn: Connection,
-}
-
-impl Deref for TestDb {
-    type Target = Connection;
-
-    fn deref(&self) -> &Self::Target {
-        &self.conn
-    }
+    conn: SourceWriteSession,
 }
 
 fn setup() -> TestDb {
     let root = tempfile::TempDir::new().unwrap();
     let case_root = root.path().join("case");
     let source_id = DataSourceId("source".into());
-    let conn = persistence_source::control::open_source_db(&case_root, &source_id).unwrap();
+    let conn = SourceWriteSession::open_or_create(&case_root, &source_id).unwrap();
     let partition_storage =
         persistence_source::runtime::open_source_for_build(&conn, &source_id).unwrap();
     let partitions: Vec<_> = (1..=2)
@@ -93,7 +85,13 @@ fn setup() -> TestDb {
     TestDb { _root: root, conn }
 }
 
-fn insert_fstab(conn: &Connection, source: &str, index: u32, path: &str, text: &str) {
+fn insert_fstab(
+    conn: &(impl SourceWriteAccess + ?Sized),
+    source: &str,
+    index: u32,
+    path: &str,
+    text: &str,
+) {
     persistence_source::repositories::catalog_file_repo::upsert_files_with_partition(
         conn,
         &[FileEntry {
@@ -123,7 +121,7 @@ fn insert_fstab(conn: &Connection, source: &str, index: u32, path: &str, text: &
     .unwrap();
 }
 
-fn resolve(conn: &Connection, text: &str) -> Vec<LinuxRootMount> {
+fn resolve(conn: &(impl SourceReadAccess + ?Sized), text: &str) -> Vec<LinuxRootMount> {
     let records = crate::partition_query_service::PartitionQueryRepo::new(conn)
         .find_by_data_source("source")
         .unwrap();
@@ -151,8 +149,8 @@ fn root_uuid_and_partuuid_resolve_to_distinct_observed_identities() {
         let text = format!(
             "# root config\n{spec}\t/ ext4 defaults 0 1\nUUID=missing /home ext4 defaults 0 2\n"
         );
-        insert_fstab(&conn, "source", 1, "[P1]/etc/fstab", &text);
-        let roots = resolve(&conn, &text);
+        insert_fstab(&conn.conn, "source", 1, "[P1]/etc/fstab", &text);
+        let roots = resolve(&conn.conn, &text);
         assert_eq!(roots.len(), 1);
         assert_eq!(roots[0].status, "confirmed");
         assert_eq!(roots[0].evidence_path, "[P1]/etc/fstab");
@@ -172,8 +170,8 @@ fn duplicate_uuid_or_conflicting_root_lines_never_confirm_a_target() {
         } else {
             format!("UUID={FS_UUID} / ext4 defaults 0 1\n/dev/sda2 / ext4 defaults 0 1\n")
         };
-        insert_fstab(&conn, "source", 1, "etc/fstab", &text);
-        let records = crate::partition_query_service::PartitionQueryRepo::new(&conn)
+        insert_fstab(&conn.conn, "source", 1, "etc/fstab", &text);
+        let records = crate::partition_query_service::PartitionQueryRepo::new(&conn.conn)
             .find_by_data_source("source")
             .unwrap();
         let (mut partitions, _) = super::super::partition_identity::summaries(&records);
@@ -181,7 +179,7 @@ fn duplicate_uuid_or_conflicting_root_lines_never_confirm_a_target() {
             partitions[1].filesystem_uuid = Some(FS_UUID.into());
         }
         let roots = collect(
-            &conn,
+            &conn.conn,
             &DataSourceId("source".into()),
             &partitions,
             &records,
@@ -201,7 +199,7 @@ fn fstab_is_source_scoped_case_sensitive_and_requires_complete_bytes() {
     let text = format!("UUID={FS_UUID} / ext4 defaults 0 1\n");
     assert!(
         persistence_source::repositories::catalog_file_repo::upsert_files_with_partition(
-            &conn,
+            &conn.conn,
             &[FileEntry {
                 id: FileEntryId("foreign-fstab".into()),
                 parent_id: None,
@@ -228,18 +226,20 @@ fn fstab_is_source_scoped_case_sensitive_and_requires_complete_bytes() {
         )
         .is_err()
     );
-    insert_fstab(&conn, "source", 2, "ETC/fstab", &text);
-    assert!(resolve(&conn, &text).is_empty());
-    insert_fstab(&conn, "source", 1, "etc/fstab", &text);
-    assert!(resolve(&conn, "UUID=partial").is_empty());
+    insert_fstab(&conn.conn, "source", 2, "ETC/fstab", &text);
+    assert!(resolve(&conn.conn, &text).is_empty());
+    insert_fstab(&conn.conn, "source", 1, "etc/fstab", &text);
+    assert!(resolve(&conn.conn, "UUID=partial").is_empty());
 }
 
 #[test]
 fn lvm_escaped_mapper_name_is_matched_against_stored_vg_and_lv_names() {
     let conn = setup();
-    let storage =
-        persistence_source::runtime::open_source_for_build(&conn, &DataSourceId("source".into()))
-            .unwrap();
+    let storage = persistence_source::runtime::open_source_for_build(
+        &conn.conn,
+        &DataSourceId("source".into()),
+    )
+    .unwrap();
     let snapshot = storage.snapshot();
     let mut partitions = storage
         .partition_list_by_source(
@@ -270,9 +270,9 @@ fn lvm_escaped_mapper_name_is_matched_against_stored_vg_and_lv_names() {
         .unwrap();
     storage.partition_projection_publish("source").unwrap();
     let text = "/dev/mapper/vg--main-lv--root / ext4 defaults 0 1\n";
-    insert_fstab(&conn, "source", 1, "etc/fstab", text);
+    insert_fstab(&conn.conn, "source", 1, "etc/fstab", text);
     assert_eq!(
-        resolve(&conn, text)[0].filesystem_uuid.as_deref(),
+        resolve(&conn.conn, text)[0].filesystem_uuid.as_deref(),
         Some(FS_UUID)
     );
 }
@@ -282,8 +282,8 @@ fn unsupported_device_names_and_type_mismatches_remain_unresolved() {
     for spec in ["/dev/sda1", "LABEL=root", "UUID=missing"] {
         let conn = setup();
         let text = format!("{spec} / ext4 defaults 0 1\n");
-        insert_fstab(&conn, "source", 1, "etc/fstab", &text);
-        assert_eq!(resolve(&conn, &text)[0].status, "unresolved");
+        insert_fstab(&conn.conn, "source", 1, "etc/fstab", &text);
+        assert_eq!(resolve(&conn.conn, &text)[0].status, "unresolved");
     }
     assert!(root_entries(
         "# UUID=x / ext4 defaults 0 1\nUUID=x /home ext4 defaults 0 2\nUUID=x / ext4"
@@ -291,6 +291,6 @@ fn unsupported_device_names_and_type_mismatches_remain_unresolved() {
     .is_empty());
     let conn = setup();
     let text = format!("UUID={FS_UUID} / xfs defaults 0 1\n");
-    insert_fstab(&conn, "source", 1, "etc/fstab", &text);
-    assert_eq!(resolve(&conn, &text)[0].status, "unresolved");
+    insert_fstab(&conn.conn, "source", 1, "etc/fstab", &text);
+    assert_eq!(resolve(&conn.conn, &text)[0].status, "unresolved");
 }

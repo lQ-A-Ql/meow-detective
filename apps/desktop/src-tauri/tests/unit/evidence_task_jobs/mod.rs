@@ -60,33 +60,34 @@ fn waiting_registry_task_retains_case_access_and_rejects_a_closed_hive_session()
     let fixture = Fixture::new();
     let session = fixture.open_session();
     let (active, plan) = fixture.plan(&session, "ProductName");
-    let connection = fixture.connection();
-    let writer =
-        rusqlite::Transaction::new_unchecked(&connection, rusqlite::TransactionBehavior::Immediate)
+    let mut connection = fixture.connection();
+    let task = connection
+        .with_immediate_tx(|writer| -> persistence_sqlite::DbResult<_> {
+            let task = launch(
+                fixture.state.clone(),
+                fixture.app.handle().clone(),
+                active,
+                plan,
+            )
             .unwrap();
-    let task = launch(
-        fixture.state.clone(),
-        fixture.app.handle().clone(),
-        active,
-        plan,
-    )
-    .unwrap();
-    assert_eq!(
-        evidence_tasks::get(&connection, &fixture.case, &task.task_id)
-            .unwrap()
-            .state,
-        EvidenceTaskState::Queued
-    );
-    assert!(fixture.state.try_case_transition().is_err());
-    registry_browser_service::close_hive(
-        fixture.state.registry_browser(),
-        &fixture.case.0,
-        RegistryHiveCloseRequest {
-            session_id: session,
-        },
-    )
-    .unwrap();
-    writer.commit().unwrap();
+            assert_eq!(
+                evidence_tasks::get(writer, &fixture.case, &task.task_id)
+                    .unwrap()
+                    .state,
+                EvidenceTaskState::Queued
+            );
+            assert!(fixture.state.try_case_transition().is_err());
+            registry_browser_service::close_hive(
+                fixture.state.registry_browser(),
+                &fixture.case.0,
+                RegistryHiveCloseRequest {
+                    session_id: session,
+                },
+            )
+            .unwrap();
+            Ok(task)
+        })
+        .unwrap();
     assert_eq!(
         fixture
             .state

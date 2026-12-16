@@ -5,8 +5,11 @@ use crate::repositories::structure_run_repo::{RunRecord, StructureRunRepo};
 
 use super::{RunControlError, RunControlResult, StructureRunControlRepo};
 
-impl StructureRunControlRepo<'_> {
-    pub(super) fn write(&self) -> RunControlResult<Transaction<'_>> {
+impl<M: crate::CaseAccessMode> StructureRunControlRepo<'_, M> {
+    pub(super) fn write(&self) -> RunControlResult<Transaction<'_>>
+    where
+        M: crate::CaseWriteMode,
+    {
         if !self.conn.is_autocommit() {
             return Err(RunControlError::Transaction);
         }
@@ -20,7 +23,7 @@ impl StructureRunControlRepo<'_> {
         owner
             .validate()
             .map_err(|_| RunControlError::InvalidScope)?;
-        let runs = StructureRunRepo::new(self.conn);
+        let runs = StructureRunRepo::<M>::from_conn(self.conn);
         let run = runs.get(&owner.key)?.ok_or(RunControlError::LostOwner)?;
         let attempt = runs
             .get_attempt(&owner.key, &owner.attempt_id)?

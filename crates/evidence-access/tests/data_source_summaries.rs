@@ -1,18 +1,26 @@
 use domain::{CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use evidence_access::file_service::{get_data_source_for_case, get_data_sources_for_case};
-use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
+use persistence_sqlite::repositories::case_repo::CaseRepo;
+use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 
 #[test]
 fn a_source_summary_does_not_build_an_unrelated_source_summary() {
     let root = tempfile::tempdir().unwrap();
-    let conn = persistence_sqlite::open_or_create(&root.path().join("app.db")).unwrap();
-    persistence_sqlite::runner::run_all(&conn).unwrap();
+    let conn =
+        persistence_sqlite::CaseWriteSession::open_or_create(&root.path().join("app.db")).unwrap();
+    conn.run_migrations().unwrap();
     let case = CaseId("case-summary".into());
-    conn.execute(
-        "INSERT INTO cases(id,name) VALUES(?1,'Source summary')",
-        [&case.0],
-    )
-    .unwrap();
+    CaseRepo::new(&conn)
+        .create(&domain::CaseMeta {
+            id: case.clone(),
+            name: "Source summary".into(),
+            number: None,
+            examiner: None,
+            notes: None,
+            created_at: chrono::Utc::now(),
+            updated_at: chrono::Utc::now(),
+        })
+        .unwrap();
     for (id, platform) in [("selected", "windows"), ("other", "unknown")] {
         let source = DataSource {
             id: DataSourceId(id.into()),
@@ -22,7 +30,7 @@ fn a_source_summary_does_not_build_an_unrelated_source_summary() {
             imported_at: chrono::Utc::now(),
             provenance: DataSourceProvenance::unknown(),
         };
-        let storage = DataSourceStorage::source_db(id, Some(platform), None);
+        let storage = persistence_source::control::source_storage(id, Some(platform), None);
         DataSourceRepo::new(&conn)
             .insert_with_storage(&case, &source, &storage)
             .unwrap();

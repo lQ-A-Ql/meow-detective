@@ -73,7 +73,7 @@ pub(super) struct PageBuilder<T> {
     has_more: bool,
 }
 
-impl StructureRunRepo<'_> {
+impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
     pub(super) fn page<T>(
         &self,
         key: &RunKey,

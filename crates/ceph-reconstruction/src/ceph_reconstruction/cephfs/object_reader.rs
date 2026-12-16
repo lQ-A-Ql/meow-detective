@@ -5,11 +5,12 @@ mod validation;
 
 use std::sync::Arc;
 
-use persistence_source::runtime::ReadOnlySourceStorageHandle;
-use persistence_sqlite::repositories::{
+use persistence_source::repositories::{
     ceph_bluestore_semantic_repo::{CephBluestoreObjectReadPlan, CephBluestoreReadPlanSession},
     ceph_fs_metadata_inventory_repo::CephFsMetadataInventoryRepo,
 };
+use persistence_source::runtime::ReadOnlySourceStorageHandle;
+use persistence_source::SourceReadAccess;
 
 use super::{CephFsDescriptor, CephFsObjectLocator};
 use crate::ceph_reconstruction::{
@@ -319,7 +320,7 @@ fn finish_replica(
         let session = source_session(runtime)?;
         let device = device_opener
             .open(
-                session.connection(),
+                session.connection().read(),
                 &runtime.binding.data_source_id,
                 &runtime.binding.inventory_id,
             )
@@ -365,12 +366,11 @@ fn ensure_session(runtime: &mut SourceRuntime) -> Result<(), CephFsObjectReadErr
     if runtime.session.is_some() {
         return Ok(());
     }
-    let connection = persistence_source::control::opening::open_source_database_read_only(
-        &runtime.binding.source_db_path,
-    )
-    .map_err(|_| CephFsObjectReadError::SourceDbUnavailable {
-        inventory_id: runtime.binding.inventory_id.clone(),
-    })?;
+    let connection =
+        persistence_source::SourceReadSession::open_at_path(&runtime.binding.source_db_path)
+            .map_err(|_| CephFsObjectReadError::SourceDbUnavailable {
+                inventory_id: runtime.binding.inventory_id.clone(),
+            })?;
     runtime.session = Some(
         CephBluestoreReadPlanSession::new(connection, &runtime.binding.inventory_id).map_err(
             |_| CephFsObjectReadError::SourceDbUnavailable {
@@ -389,7 +389,7 @@ fn ensure_session(runtime: &mut SourceRuntime) -> Result<(), CephFsObjectReadErr
 fn fjall_metadata_projection(
     runtime: &SourceRuntime,
     canonical: &str,
-) -> Result<Option<persistence_sqlite::repositories::ceph_fs_metadata_inventory_repo::CephFsMetadataObjectProjection>, CephFsObjectReadError>{
+) -> Result<Option<persistence_source::repositories::ceph_fs_metadata_inventory_repo::CephFsMetadataObjectProjection>, CephFsObjectReadError>{
     let Some(storage) = runtime.fjall.as_ref() else {
         return Ok(None);
     };
@@ -424,7 +424,7 @@ fn fjall_metadata_projection(
             .and_then(serde_json::Value::as_str)
             .map(str::to_owned)
     };
-    let projection = persistence_sqlite::repositories::ceph_fs_metadata_inventory_repo::CephFsMetadataObjectProjection {
+    let projection = persistence_source::repositories::ceph_fs_metadata_inventory_repo::CephFsMetadataObjectProjection {
         object_identity_sha256: text("object_identity_sha256")
             .ok_or_else(|| inventory_unavailable(runtime))?,
         locator: text("locator").ok_or_else(|| inventory_unavailable(runtime))?,

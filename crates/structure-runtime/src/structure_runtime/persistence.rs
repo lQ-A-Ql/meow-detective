@@ -13,22 +13,19 @@ use persistence_sqlite::repositories::{
 use super::{ActivityDag, ActivityDefinition, ExecutionContext, RuntimeError, RuntimeStart};
 
 pub(super) fn visit_persisted_activities(
-    start: &RuntimeStart<'_>,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
+    owner: &RunOwner,
+    policy: &domain::structure::StructureResourcePolicy,
     mut visit: impl FnMut(Vec<RunActivity>) -> Result<(), RuntimeError>,
 ) -> Result<(), RuntimeError> {
-    let repository = StructureRunRepo::new(start.connection);
-    let policy = &start.request.resource_policy;
+    let repository = StructureRunRepo::new(connection);
     let mut request = RunPageRequest {
         limit: policy.page_rows.min(policy.active_work_items).min(512) as u16,
         max_bytes: policy.page_bytes.min(4 * 1024 * 1024) as u32,
         cursor: None,
     };
     loop {
-        let page = repository.list_activities(
-            &start.owner.key,
-            &start.owner.attempt_id,
-            request.clone(),
-        )?;
+        let page = repository.list_activities(&owner.key, &owner.attempt_id, request.clone())?;
         visit(page.entries)?;
         request.cursor = page.next_cursor;
         if request.cursor.is_none() {
@@ -42,26 +39,7 @@ pub(super) fn require_running_owner(start: &RuntimeStart<'_>) -> Result<(), Runt
     if owner.key.case_id != start.request.case_id {
         return Err(RuntimeError::LostOwner);
     }
-    let running: bool = start
-        .connection
-        .query_row(
-            "SELECT EXISTS (
-                SELECT 1 FROM structure_runs AS run
-                JOIN structure_run_attempts AS attempt ON attempt.case_id=run.case_id
-                    AND attempt.run_id=run.run_id AND attempt.attempt_id=run.current_attempt_id
-                WHERE run.case_id=?1 AND run.run_id=?2 AND run.current_attempt_id=?3
-                    AND run.owner_id=?4 AND run.state='running'
-                    AND attempt.owner_id=?4 AND attempt.state='running'
-             )",
-            rusqlite::params![
-                owner.key.case_id,
-                owner.key.run_id,
-                owner.attempt_id,
-                owner.owner_id,
-            ],
-            |row| row.get(0),
-        )
-        .map_err(persistence_sqlite::DbError::from)?;
+    let running = StructureRunRepo::new(&*start.connection).owner_is_running(owner)?;
     if !running {
         return Err(RuntimeError::LostOwner);
     }
@@ -69,11 +47,11 @@ pub(super) fn require_running_owner(start: &RuntimeStart<'_>) -> Result<(), Runt
 }
 
 pub(super) fn require_running_activity<'a>(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     context: &ExecutionContext<'a>,
     activity: &ActivityDefinition,
 ) -> Result<&'a RunOwner, RuntimeError> {
-    let path = connection.path().ok_or(RuntimeError::LostOwner)?;
+    let path = connection.database_path().ok_or(RuntimeError::LostOwner)?;
     if std::fs::canonicalize(path)? != context.case_root.join("app.db").canonicalize()? {
         return Err(RuntimeError::LostOwner);
     }
@@ -81,32 +59,11 @@ pub(super) fn require_running_activity<'a>(
     if owner.key.case_id != context.request.case_id {
         return Err(RuntimeError::LostOwner);
     }
-    let running: bool = connection
-        .query_row(
-            "SELECT EXISTS (
-         SELECT 1 FROM structure_run_activity_links AS link
-         JOIN structure_runs AS run ON run.case_id=link.case_id AND run.run_id=link.run_id
-             AND run.current_attempt_id=link.attempt_id
-         JOIN structure_run_attempts AS attempt ON attempt.case_id=run.case_id
-             AND attempt.run_id=run.run_id AND attempt.attempt_id=run.current_attempt_id
-         JOIN structure_activities AS activity ON activity.case_id=link.case_id
-             AND activity.run_id=link.activity_run_id AND activity.work_key=link.work_key
-         WHERE link.case_id=?1 AND link.run_id=?2 AND link.attempt_id=?3 AND run.owner_id=?4
-             AND link.work_key=?5 AND run.state='running' AND attempt.state='running'
-             AND attempt.owner_id=?4 AND activity.state='running'
-             AND activity.attempt_id=?3 AND activity.owner_id=?4
-             AND activity.definition_sha256=?6)",
-            rusqlite::params![
-                owner.key.case_id,
-                owner.key.run_id,
-                owner.attempt_id,
-                owner.owner_id,
-                activity.key()?,
-                activity.definition_digest()?,
-            ],
-            |row| row.get(0),
-        )
-        .map_err(persistence_sqlite::DbError::from)?;
+    let running = StructureRunRepo::new(connection).activity_is_running(
+        owner,
+        &activity.key()?,
+        &activity.definition_digest()?,
+    )?;
     if !running {
         return Err(RuntimeError::LostOwner);
     }
@@ -117,7 +74,7 @@ pub(super) fn require_running_activity<'a>(
 }
 
 pub(super) fn register(
-    start: &RuntimeStart<'_>,
+    start: &mut RuntimeStart<'_>,
     activity_run_id: &str,
     dag: &ActivityDag,
     keys: &BTreeSet<String>,
@@ -130,21 +87,15 @@ pub(super) fn register(
 ) -> Result<BTreeMap<String, ActivityState>, RuntimeError> {
     if keys.is_empty() {
         if let Some((adapter, operation, anchor, progress)) = binding {
-            let transaction = rusqlite::Transaction::new_unchecked(
-                start.connection,
-                rusqlite::TransactionBehavior::Immediate,
-            )
-            .map_err(persistence_sqlite::DbError::from)?;
-            StructureRunRepo::new(&transaction).save_binding_progress_in_transaction(
-                start.owner,
-                adapter,
-                operation,
-                anchor,
-                *progress,
-            )?;
-            transaction
-                .commit()
-                .map_err(persistence_sqlite::DbError::from)?;
+            let owner = start.owner;
+            start
+                .connection
+                .with_immediate_tx(|transaction| -> Result<(), RuntimeError> {
+                    StructureRunRepo::new(transaction).save_binding_progress_in_transaction(
+                        owner, adapter, operation, anchor, *progress,
+                    )?;
+                    Ok(())
+                })?;
         }
         return Ok(BTreeMap::new());
     }
@@ -176,30 +127,22 @@ pub(super) fn register(
             })
         })
         .collect::<Result<Vec<_>, RuntimeError>>()?;
-    let transaction = rusqlite::Transaction::new_unchecked(
-        start.connection,
-        rusqlite::TransactionBehavior::Immediate,
-    )
-    .map_err(persistence_sqlite::DbError::from)?;
-    register_batches(start, start.owner, &definitions)?;
-    persistence_sqlite::repositories::structure_run_control_repo::StructureRunControlRepo::new(
-        &transaction,
-    )
-    .record_work_members_in_transaction(start.owner, keys)
-    .map_err(super::target_control::TargetControlError::from)?;
-    if let Some((adapter, operation, anchor, progress)) = binding {
-        StructureRunRepo::new(&transaction).save_binding_progress_in_transaction(
-            start.owner,
-            adapter,
-            operation,
-            anchor,
-            *progress,
-        )?;
-    }
-    transaction
-        .commit()
-        .map_err(persistence_sqlite::DbError::from)?;
-    let repository = StructureActivityRepo::new(start.connection);
+    let owner = start.owner;
+    start.connection.with_immediate_tx(|transaction| -> Result<(), RuntimeError> {
+        register_batches(transaction, owner, &definitions)?;
+        persistence_sqlite::repositories::structure_run_control_repo::StructureRunControlRepo::new(
+            transaction,
+        )
+        .record_work_members_in_transaction(owner, keys)
+        .map_err(super::target_control::TargetControlError::from)?;
+        if let Some((adapter, operation, anchor, progress)) = binding {
+            StructureRunRepo::new(transaction).save_binding_progress_in_transaction(
+                owner, adapter, operation, anchor, *progress,
+            )?;
+        }
+        Ok(())
+    })?;
+    let repository = StructureActivityRepo::new(&*start.connection);
     keys.iter()
         .map(|key| {
             let stored = repository
@@ -265,7 +208,7 @@ pub(super) fn registration_order(
 }
 
 fn register_batches(
-    start: &RuntimeStart<'_>,
+    transaction: &persistence_sqlite::CaseWriteTx<'_>,
     owner: &RunOwner,
     definitions: &[RunActivityRegistration],
 ) -> Result<(), RuntimeError> {
@@ -284,7 +227,7 @@ fn register_batches(
             Ok(bytes)
         })
         .collect::<Result<Vec<_>, RuntimeError>>()?;
-    let repository = StructureRunRepo::new(start.connection);
+    let repository = StructureRunRepo::new(transaction);
     let (mut first, mut bytes, mut dependencies) = (0, 0, 0);
     for (index, registration) in definitions.iter().enumerate() {
         let count = registration.dependencies.len();

@@ -50,7 +50,7 @@ pub fn assert_directory(image: &Path, name: &str, require_children: bool) {
     let capabilities =
         StructureRunCapabilityPort::ordinary().with_import_profiler(profiler.clone());
     active
-        .with_conn(|connection| {
+        .with_write(|connection| -> persistence_sqlite::DbResult<_> {
             let job = JobRepo::new(connection).create(&active.meta.id.0, "NTFS catalog")?;
             let configuration = import_precheck::prepare_import_source_config_from_path(
                 image.to_str().expect("fixture path must be UTF-8"),

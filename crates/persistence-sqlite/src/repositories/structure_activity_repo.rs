@@ -10,16 +10,27 @@ use serde::de::DeserializeOwned;
 
 use crate::{DbError, DbResult};
 
-pub struct StructureActivityRepo<'a> {
+pub struct StructureActivityRepo<'a, M: crate::CaseAccessMode = crate::ReadOnly> {
     conn: &'a Connection,
+    mode: std::marker::PhantomData<M>,
 }
 
-impl<'a> StructureActivityRepo<'a> {
-    pub fn new(conn: &'a Connection) -> Self {
-        Self { conn }
+impl<'a, M: crate::CaseAccessMode> StructureActivityRepo<'a, M> {
+    pub fn new(session: &'a (impl crate::CaseReadAccess<Mode = M> + ?Sized)) -> Self {
+        Self::from_conn(crate::session::read_conn(session))
     }
 
-    pub fn insert_pending(&self, record: &ActivityRecord) -> DbResult<bool> {
+    pub(crate) fn from_conn(conn: &'a Connection) -> Self {
+        Self {
+            conn,
+            mode: std::marker::PhantomData,
+        }
+    }
+
+    pub fn insert_pending(&self, record: &ActivityRecord) -> DbResult<bool>
+    where
+        M: crate::CaseWriteMode,
+    {
         record.validate()?;
         if record.state != ActivityState::Pending {
             return Err(invalid("activity insertion requires the pending state"));
@@ -104,7 +115,10 @@ impl<'a> StructureActivityRepo<'a> {
         next: ActivityState,
         receipt: Option<&str>,
         failure: Option<&TargetFailure>,
-    ) -> DbResult<bool> {
+    ) -> DbResult<bool>
+    where
+        M: crate::CaseWriteMode,
+    {
         record::validate_key(case_id, run_id, work_key)?;
         record::require_text(attempt_id, "attempt_id")?;
         record::require_text(owner_id, "owner_id")?;

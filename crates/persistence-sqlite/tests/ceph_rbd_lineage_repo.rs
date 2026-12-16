@@ -1,62 +1,20 @@
 use persistence_sqlite::{
-    open_in_memory,
     repositories::ceph_rbd_lineage_repo::{
         CephRbdLineageAggregate, CephRbdLineageRecord, CephRbdLineageRepo, CephRbdReplicaRecord,
     },
-    runner,
+    test_fixtures::{ceph_rbd_lineage, insert_case},
+    CaseReadAccess, CaseWriteSession, DbError,
 };
-use rusqlite::Connection;
 
 const DERIVED_SOURCE_ID: &str = "derived-vm-100";
 const CEPH_SCOPE_ID: &str = "scope:ceph:pve-cluster";
 
-fn setup_case_db() -> Connection {
-    let conn = open_in_memory().expect("open case database");
-    runner::run_all(&conn).expect("run case migrations");
-    conn.execute(
-        "INSERT INTO cases (id, name) VALUES ('case-1', 'PVE Case')",
-        [],
-    )
-    .expect("insert case");
-    conn.execute(
-        "INSERT INTO linux_topology_scopes (
-            id, case_id, scope_kind, name, status, evidence_completeness
-         ) VALUES (?1, 'case-1', 'ceph', 'Ceph', 'ready', 'complete')",
-        [CEPH_SCOPE_ID],
-    )
-    .expect("insert cluster");
-    for source_id in [
-        DERIVED_SOURCE_ID,
-        "source-osd-0",
-        "source-osd-1",
-        "source-osd-2",
-    ] {
-        let is_derived = source_id == DERIVED_SOURCE_ID;
-        conn.execute(
-            "INSERT INTO data_sources (
-                id, case_id, name, kind, source_path, platform, import_state
-             ) VALUES (?1, 'case-1', ?1, ?2, '', 'linux', 'ready')",
-            rusqlite::params![source_id, if is_derived { "ceph_rbd" } else { "e01" },],
-        )
-        .expect("insert data source");
-    }
-    for (index, source_id) in ["source-osd-0", "source-osd-1", "source-osd-2"]
-        .into_iter()
-        .enumerate()
-    {
-        conn.execute(
-            "INSERT INTO linux_topology_memberships (
-                scope_id, data_source_id, role, member_index, confidence, provenance_json
-             ) VALUES (?1, ?2, 'storage_node', ?3, 'proven', '{}')",
-            rusqlite::params![CEPH_SCOPE_ID, source_id, index as i64],
-        )
-        .expect("insert Ceph scope membership");
-    }
-    conn.execute(
-        "INSERT INTO storage_objects (id, case_id, object_kind, name, identity_state, status)
-         VALUES ('storage:rbd:derived-vm-100', 'case-1', 'ceph_rbd', 'vm-100-disk-0', 'candidate', 'ready')",
-        [],
-    ).expect("insert RBD storage object");
+fn setup_case_db() -> CaseWriteSession {
+    let conn = CaseWriteSession::open_in_memory().expect("open case database");
+    conn.run_migrations().expect("run case migrations");
+    insert_case(&conn, "case-1", "PVE Case").expect("insert case");
+    ceph_rbd_lineage::seed_rbd_lineage(&conn, DERIVED_SOURCE_ID, CEPH_SCOPE_ID)
+        .expect("seed RBD lineage parents");
     conn
 }
 
@@ -139,12 +97,7 @@ fn replacing_the_parent_retires_only_the_unreferenced_object() {
     let repo = CephRbdLineageRepo::new(&conn);
     let mut replacement = aggregate();
     repo.insert_aggregate(&replacement).unwrap();
-    conn.execute(
-        "INSERT INTO storage_objects(id,case_id,object_kind,name,identity_state,status)
-        VALUES('replacement-object','case-1','ceph_rbd','replacement','candidate','ready')",
-        [],
-    )
-    .unwrap();
+    ceph_rbd_lineage::insert_replacement_rbd_parent(&conn).unwrap();
     let previous = replacement.lineage.parent_storage_object_id.clone();
     replacement.lineage.parent_storage_object_id = "replacement-object".into();
     repo.replace_aggregate(&replacement).unwrap();
@@ -160,34 +113,31 @@ fn replacing_the_parent_retires_only_the_unreferenced_object() {
 
 #[test]
 fn lineage_read_shares_outer_transaction_without_committing_changes() {
-    let conn = setup_case_db();
+    let mut conn = setup_case_db();
     let original = aggregate();
     CephRbdLineageRepo::new(&conn)
         .insert_aggregate(&original)
         .expect("insert lineage");
-    let transaction = conn.unchecked_transaction().expect("start publication");
-    transaction
-        .execute(
-            "UPDATE ceph_rbd_derived_lineage SET image_name = 'updated-vm'
-             WHERE derived_data_source_id = ?1",
-            [DERIVED_SOURCE_ID],
-        )
-        .expect("update lineage in publication");
-    let mut expected = original.clone();
-    expected.lineage.image_name = "updated-vm".into();
-    let repo = CephRbdLineageRepo::new(&transaction);
-    assert_eq!(
-        repo.find_by_data_source(DERIVED_SOURCE_ID)
-            .expect("read current pending lineage"),
-        Some(expected)
-    );
-    assert_eq!(
-        repo.find_by_data_source("absent-source")
-            .expect("read absent lineage"),
-        None
-    );
-    assert!(!transaction.is_autocommit());
-    transaction.rollback().expect("discard publication");
+    let rollback = conn.with_immediate_tx::<(), DbError>(|transaction| {
+        ceph_rbd_lineage::set_pending_rbd_image_name(transaction, DERIVED_SOURCE_ID, "updated-vm")
+            .expect("update lineage in publication");
+        let mut expected = original.clone();
+        expected.lineage.image_name = "updated-vm".into();
+        let repo = CephRbdLineageRepo::new(&*transaction);
+        assert_eq!(
+            repo.find_by_data_source(DERIVED_SOURCE_ID)
+                .expect("read current pending lineage"),
+            Some(expected)
+        );
+        assert_eq!(
+            repo.find_by_data_source("absent-source")
+                .expect("read absent lineage"),
+            None
+        );
+        assert!(!transaction.is_autocommit());
+        Err(DbError::System("discard publication".into()))
+    });
+    assert!(matches!(rollback, Err(DbError::System(message)) if message == "discard publication"));
     assert_eq!(
         CephRbdLineageRepo::new(&conn)
             .find_by_data_source(DERIVED_SOURCE_ID)
@@ -198,23 +148,22 @@ fn lineage_read_shares_outer_transaction_without_committing_changes() {
 
 #[test]
 fn invalid_lineage_read_preserves_outer_transaction_and_original_replicas() {
-    let conn = setup_case_db();
+    let mut conn = setup_case_db();
     CephRbdLineageRepo::new(&conn)
         .insert_aggregate(&aggregate())
         .expect("insert lineage");
-    let transaction = conn.unchecked_transaction().expect("start publication");
-    transaction
-        .execute(
-            "DELETE FROM ceph_rbd_derived_replicas
-             WHERE derived_data_source_id = ?1 AND ordinal = 2",
-            [DERIVED_SOURCE_ID],
-        )
-        .expect("remove required replica in publication");
-    assert!(CephRbdLineageRepo::new(&transaction)
-        .find_by_data_source(DERIVED_SOURCE_ID)
-        .is_err());
-    assert!(!transaction.is_autocommit());
-    transaction.rollback().expect("discard invalid publication");
+    let rollback = conn.with_immediate_tx::<(), DbError>(|transaction| {
+        ceph_rbd_lineage::remove_pending_rbd_replica(transaction, DERIVED_SOURCE_ID, 2)
+            .expect("remove required replica in publication");
+        assert!(CephRbdLineageRepo::new(&*transaction)
+            .find_by_data_source(DERIVED_SOURCE_ID)
+            .is_err());
+        assert!(!transaction.is_autocommit());
+        Err(DbError::System("discard invalid publication".into()))
+    });
+    assert!(
+        matches!(rollback, Err(DbError::System(message)) if message == "discard invalid publication")
+    );
     assert_eq!(
         CephRbdLineageRepo::new(&conn)
             .find_by_data_source(DERIVED_SOURCE_ID)

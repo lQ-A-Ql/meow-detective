@@ -33,24 +33,26 @@ pub(crate) fn start_existing(
         TaskScope::case(case_id, job.0.clone()),
         token,
         move || {
-            let connection = source_kernel::connection::open_existing_case_db(&root.join("app.db"))
-                .map_err(|error| error.to_string())?;
+            let mut connection =
+                source_kernel::connection::open_existing_case_db(&root.join("app.db"))
+                    .map_err(|error| error.to_string())?;
             if !McpTaskBindingRepo::new(&connection)
                 .start_job(&worker_id)
                 .map_err(|error| error.to_string())?
             {
                 return Ok(());
             }
-            let repository = JobRepo::new(&connection);
-            match app_services::report::export_report_for_case(
+            let result = app_services::report::export_report_for_case(
                 app_services::report::ReportExportContext {
-                    connection: &connection,
+                    connection: &mut connection,
                     case: &case,
                     case_root: &root,
                     request: &request,
                     cancel: &worker_token,
                 },
-            ) {
+            );
+            let repository = JobRepo::new(&connection);
+            match result {
                 Ok(report) => repository
                     .complete_committed(&worker_id, &report.file_name)
                     .map_err(|error| error.to_string()),

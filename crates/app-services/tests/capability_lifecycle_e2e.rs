@@ -57,7 +57,7 @@ fn detached_import_lifecycle_capability_matrix() {
     .unwrap();
 
     let outcome = active
-        .with_conn(|case_conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|case_conn| {
             let config = import_core::import_precheck::prepare_import_source_config_from_path(
                 &image.to_string_lossy(),
                 DataSourcePlatform::Windows,
@@ -81,9 +81,14 @@ fn detached_import_lifecycle_capability_matrix() {
                 },
             )?;
 
-            let source_id: String = case_conn
-                .query_row("SELECT id FROM data_sources LIMIT 1", [], |row| row.get(0))
-                .map_err(|error| DbError::System(error.to_string()))?;
+            let source_id: String =
+                persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(case_conn)
+                    .find_by_case(&active.meta.id)?
+                    .into_iter()
+                    .next()
+                    .expect("imported source")
+                    .id
+                    .0;
 
             let before = app_services::capability_service::derive_capability_matrix(
                 case_conn,

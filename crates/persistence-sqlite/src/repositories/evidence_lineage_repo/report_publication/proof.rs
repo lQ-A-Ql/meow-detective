@@ -11,8 +11,8 @@ pub(in super::super) struct ReportInputProof {
 }
 
 impl ReportInputProof {
-    pub(super) fn new(
-        repository: &EvidenceLineageRepo<'_>,
+    pub(super) fn new<M: crate::CaseWriteMode>(
+        repository: &EvidenceLineageRepo<'_, M>,
         version: &AssertionSemanticVersion,
         source: &SourceState,
         internal: &[&AssertionIdentity],

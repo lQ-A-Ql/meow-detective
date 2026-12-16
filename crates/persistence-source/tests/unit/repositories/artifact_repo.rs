@@ -2,11 +2,13 @@ use super::*;
 use domain::ArtifactId;
 use std::collections::BTreeMap;
 
-fn setup_db() -> (tempfile::TempDir, rusqlite::Connection) {
+fn setup_db() -> (tempfile::TempDir, crate::SourceWriteSession) {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("source.db");
     let conn = crate::control::opening::open_source_database(&path, "ds-1").unwrap();
-    crate::detail::open_store_for_write(&conn).unwrap().unwrap();
+    crate::runtime::open_store_for_write(&conn)
+        .unwrap()
+        .unwrap();
     (root, conn)
 }
 
@@ -34,7 +36,7 @@ fn make_artifact_at(id: &str, family: &str, created_at: &str) -> Artifact {
     artifact
 }
 
-fn insert_artifacts(repo: &ArtifactRepo<'_>, families: &[(&str, usize)]) {
+fn insert_artifacts(repo: &ArtifactRepo<'_, crate::ReadWrite>, families: &[(&str, usize)]) {
     let mut artifacts = Vec::new();
     for (family, count) in families {
         for index in 0..*count {
@@ -44,7 +46,7 @@ fn insert_artifacts(repo: &ArtifactRepo<'_>, families: &[(&str, usize)]) {
     repo.insert_batch(&artifacts, "case-1", "ds-1").unwrap();
 }
 
-fn scan_oracle(repo: &ArtifactRepo<'_>) -> Vec<(String, u64)> {
+fn scan_oracle(repo: &ArtifactRepo<'_, crate::ReadWrite>) -> Vec<(String, u64)> {
     let mut counts = BTreeMap::<String, u64>::new();
     for artifact in repo.list_by_family(None).unwrap() {
         *counts.entry(artifact.family).or_insert(0) += 1;
@@ -272,7 +274,9 @@ fn base_queries_read_counts_without_scanning_artifact_records() {
 fn family_queries_reject_more_than_the_bounded_type_limit() {
     use persistence_fjall::{encode_key, KeyPart, KeyspaceName, PersistMode, WriteAction};
     let (_root, conn) = setup_db();
-    let store = crate::detail::open_store_for_write(&conn).unwrap().unwrap();
+    let store = crate::runtime::open_store_for_write(&conn)
+        .unwrap()
+        .unwrap();
     let mut actions = (0..=MAX_ARTIFACT_QUERY_ROWS)
         .map(|id| WriteAction::Put {
             keyspace: KeyspaceName::ArtifactRecords,

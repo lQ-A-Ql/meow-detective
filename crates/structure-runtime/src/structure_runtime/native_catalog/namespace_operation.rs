@@ -153,7 +153,7 @@ fn inventory_already_published(
         serde_json::from_value(definition.parameters.clone())
             .map_err(|_| RuntimeError::InvalidDefinition)?;
     let runs = persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(
-        queries.connection,
+        &queries.connection,
     );
     Ok(runs.has_published_inventory(
         queries.owner,

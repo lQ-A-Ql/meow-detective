@@ -8,7 +8,7 @@ use import_core::source_processing::{
 };
 
 pub(in crate::derived_source_service) fn begin_catalog_phase(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
     data_source_id: &DataSourceId,
     input_fingerprint: &str,
 ) -> Result<PhaseClaim, persistence_sqlite::DbError> {
@@ -17,7 +17,7 @@ pub(in crate::derived_source_service) fn begin_catalog_phase(
 }
 
 pub(in crate::derived_source_service) fn complete_catalog_phase(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
     data_source_id: &DataSourceId,
     input_fingerprint: &str,
     attempt: &ProcessingPhaseAttempt,
@@ -41,7 +41,7 @@ pub(in crate::derived_source_service) fn complete_catalog_phase(
 }
 
 pub(in crate::derived_source_service) fn start_catalog_heartbeat(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
     data_source_id: &DataSourceId,
     input_fingerprint: &str,
     attempt: &ProcessingPhaseAttempt,
@@ -51,7 +51,7 @@ pub(in crate::derived_source_service) fn start_catalog_heartbeat(
 }
 
 pub(in crate::derived_source_service) fn refresh_catalog_claim(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
     data_source_id: &DataSourceId,
     input_fingerprint: &str,
     attempt: &ProcessingPhaseAttempt,
@@ -60,7 +60,7 @@ pub(in crate::derived_source_service) fn refresh_catalog_claim(
 }
 
 pub(in crate::derived_source_service) fn fail_catalog_phase(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
     data_source_id: &DataSourceId,
     input_fingerprint: &str,
     attempt: &ProcessingPhaseAttempt,
@@ -72,7 +72,7 @@ pub(in crate::derived_source_service) fn fail_catalog_phase(
 }
 
 pub(in crate::derived_source_service) fn defer_catalog_phase(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
     data_source_id: &DataSourceId,
     input_fingerprint: &str,
     attempt: &ProcessingPhaseAttempt,

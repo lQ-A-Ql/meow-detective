@@ -5,7 +5,7 @@ use std::path::{Component, Path};
 
 /// Case opening owns recovery before new report work is admitted.
 pub fn recover_reports_for_case(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
     root: &Path,
     case: &CaseId,
 ) -> Result<u64, ReportError> {

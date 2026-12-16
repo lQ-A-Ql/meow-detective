@@ -5,15 +5,14 @@ use domain::{
     deleted_recovery::{DeletedRecoveryHashSearch, DeletedRecoveryPage, RecoveryHashAlgorithm},
     CaseId, DataSourceId,
 };
-use persistence_sqlite::repositories::deleted_recovery_repo::{
+use persistence_source::repositories::deleted_recovery_repo::{
     DeletedRecoveryHashAlgorithm, DeletedRecoveryRepo,
 };
-use rusqlite::Connection;
 
 const HASH_SEARCH_LIMIT: u32 = 100;
 
 pub fn list_deleted_recoveries(
-    case_conn: &Connection,
+    case_conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     data_source_id: &DataSourceId,
@@ -37,7 +36,7 @@ pub fn list_deleted_recoveries(
 }
 
 pub fn search_deleted_recoveries_by_hash(
-    case_conn: &Connection,
+    case_conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     data_source_id: &DataSourceId,

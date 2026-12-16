@@ -5,8 +5,11 @@ use std::{
 };
 
 use domain::{graph::GraphNode, graph_query::ListGraphNodesRequest, DataSourceId};
-use persistence_sqlite::repositories::graph_repo::{GraphNodePageCursor, GraphRepo};
-use rusqlite::Connection;
+use persistence_source::{
+    repositories::graph_repo::{GraphNodePageCursor, GraphRepo},
+    SourceReadAccess, SourceReadSession,
+};
+use persistence_sqlite::CaseReadAccess;
 
 use source_kernel::source_db;
 
@@ -15,7 +18,7 @@ use super::{source_aggregation::scope_graph_node, GraphServiceError};
 const GRAPH_NODE_MERGE_BATCH_SIZE: u32 = 128;
 
 pub fn list_graph_nodes_for_case(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &str,
     request: ListGraphNodesRequest,
@@ -29,7 +32,7 @@ pub fn list_graph_nodes_for_case(
 }
 
 pub fn list_graph_nodes(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     case_id: &str,
     request: ListGraphNodesRequest,
 ) -> Result<Vec<GraphNode>, GraphServiceError> {
@@ -41,14 +44,14 @@ pub fn list_graph_nodes(
 
 struct GraphNodeSourceCursor {
     data_source_id: DataSourceId,
-    connection: Connection,
+    connection: SourceReadSession,
     after: Option<GraphNodePageCursor>,
     buffered: VecDeque<GraphNode>,
     exhausted: bool,
 }
 
 impl GraphNodeSourceCursor {
-    fn new(data_source_id: DataSourceId, connection: Connection) -> Self {
+    fn new(data_source_id: DataSourceId, connection: SourceReadSession) -> Self {
         Self {
             data_source_id,
             connection,
@@ -117,7 +120,7 @@ impl Ord for GraphNodeMergeEntry {
 }
 
 fn merge_graph_node_page(
-    sources: Vec<(DataSourceId, Connection)>,
+    sources: Vec<(DataSourceId, SourceReadSession)>,
     case_id: &str,
     request: ListGraphNodesRequest,
 ) -> Result<Vec<GraphNode>, GraphServiceError> {

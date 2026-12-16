@@ -7,7 +7,7 @@ use domain::{
 };
 
 pub fn execute(
-    connection: &rusqlite::Connection,
+    connection: &mut persistence_sqlite::CaseWriteSession,
     root: &Path,
     case: &CaseId,
     request: &model::CalculateEvidenceDigestRequest,
@@ -40,11 +40,9 @@ pub fn execute(
         _ => None,
     };
     evidence_access::digest_service::calculate_evidence_digest_with_scope(
-        evidence_access::digest_service::DigestContext {
-            connection,
-            case_root: root,
-            case_id: case,
-        },
+        connection,
+        root,
+        case,
         request.target.scope(),
         request.algorithm,
         evidence_access::digest_service::DigestTarget {
@@ -62,7 +60,7 @@ pub fn execute(
 }
 
 pub(super) fn persisted_result_matches(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     request: &model::CalculateEvidenceDigestRequest,
     input: &PreparedTaskInput,
     result: &model::EvidenceDigest,

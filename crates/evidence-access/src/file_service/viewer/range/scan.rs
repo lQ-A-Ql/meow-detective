@@ -36,10 +36,10 @@ pub struct HexScanOutcome {
 }
 
 #[derive(Clone, Copy)]
-pub struct HexScanSessionRequest<'a> {
+pub struct HexScanSessionRequest<'a, C: persistence_sqlite::CaseReadAccess + ?Sized> {
     pub bitlocker_runtime: &'a Arc<BitLockerUnlockRegistry>,
     pub registry: &'a PreviewRuntimeRegistry,
-    pub case_conn: &'a rusqlite::Connection,
+    pub case_conn: &'a C,
     pub case_root: &'a Path,
     pub case_id: &'a CaseId,
     pub file_ref: &'a domain::evidence_lineage::EvidenceRef,
@@ -50,8 +50,8 @@ pub struct HexScanSessionRequest<'a> {
 /// The session is owned by the scan: it is opened from `file_ref`, leased for the
 /// duration, and closed on every exit path. The caller's preview handles are
 /// unrelated and may be closed while the scan runs.
-pub fn scan_preview_session_bytes(
-    request: HexScanSessionRequest<'_>,
+pub fn scan_preview_session_bytes<C: persistence_sqlite::CaseReadAccess + ?Sized>(
+    request: HexScanSessionRequest<'_, C>,
     pattern: &[u8],
     max_matches: usize,
     cancel: &AtomicBool,

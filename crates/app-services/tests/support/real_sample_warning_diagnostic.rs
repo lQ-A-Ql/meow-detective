@@ -22,7 +22,7 @@ pub(super) fn run() {
         .map(|path| path.to_ascii_lowercase())
         .collect::<Vec<_>>();
     let report = active
-        .with_conn(|connection| {
+        .with_write(|connection| -> persistence_sqlite::DbResult<_> {
             let handle = persistence_source::runtime::open_source_read_only(
                 &active.case_root,
                 &source.id.0,
@@ -115,7 +115,7 @@ pub(super) fn run() {
                 }
                 cursor = page.next_cursor;
             }
-            let sql = persistence_source::control::open_registered_source_db_read_only(
+            let sql = persistence_source::SourceReadSession::open_registered(
                 connection,
                 &active.case_root,
                 &source.id,

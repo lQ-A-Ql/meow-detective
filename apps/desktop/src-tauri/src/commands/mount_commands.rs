@@ -56,11 +56,12 @@ pub fn mount_image(
                     "mount source or point is invalid",
                 ));
             }
-            let connection = state.get_connection()?;
+            let mut read_connection = state.get_read_connection()?;
+            let mut connection = state.get_connection()?;
             let registry = state.mount_registry();
             let status = registry
                 .mount(
-                    &connection,
+                    read_connection.session_mut(),
                     &active.case_root,
                     &active.meta.id,
                     &domain::DataSourceId(input.data_source_id),
@@ -68,7 +69,10 @@ pub fn mount_image(
                     input.mount_point.as_deref(),
                 )
                 .map_err(CommandError::from_typed_service_error)?;
-            if let Err(error) = record_logical_mount_audit(&connection, &active.meta.id, &status) {
+            drop(read_connection);
+            if let Err(error) =
+                record_logical_mount_audit(connection.session_mut(), &active.meta.id, &status)
+            {
                 if let Err(cleanup_error) = registry.unmount(&status.target.mount_id) {
                     tracing::error!(%cleanup_error, mount_id = %status.target.mount_id, "Unaudited mount cleanup failed");
                 }
@@ -135,8 +139,8 @@ pub fn unmount_image(
             } else {
                 status(&state, &active.case_id, &id)?
             };
-            let connection = state.get_connection()?;
-            record_image_unmount_audit(&connection, &active.meta.id, &mounted)
+            let mut connection = state.get_connection()?;
+            record_image_unmount_audit(connection.session_mut(), &active.meta.id, &mounted)
                 .map_err(CommandError::from_typed_service_error)?;
             if id.starts_with("physical-") {
                 state

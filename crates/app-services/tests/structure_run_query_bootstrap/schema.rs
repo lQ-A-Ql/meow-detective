@@ -1,11 +1,7 @@
-use domain::structure::{
-    canonical_identity_digest, ActivityState, RunOwner, RunState, StructureSubmission,
+use domain::structure::{RunOwner, RunState, StructureSubmission};
+use persistence_sqlite::repositories::structure_run_repo::{
+    RunActivity, RunPageRequest, StructureRunRepo,
 };
-use persistence_sqlite::repositories::{
-    structure_activity_repo::StructureActivityRepo,
-    structure_run_repo::{RunActivity, RunEvent, RunPageRequest, StructureRunRepo},
-};
-use rusqlite::params;
 use serde_json::{json, Value};
 
 use super::{
@@ -14,15 +10,15 @@ use super::{
 };
 
 fn completed() -> (Fixture, RunOwner, Vec<RunActivity>) {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let mut submission = submission(&fixture, &["schema-bootstrap"]);
     submission
         .inputs
         .push(domain::structure::StructureInputRef::Registered {
             capture: fixture.source("schema-registered", b"actual registered schema query input"),
         });
-    prepare(&fixture, &submission);
-    let (owner, state) = run(&fixture, &submission, "schema-query-source");
+    prepare(&mut fixture, &submission);
+    let (owner, state) = run(&mut fixture, &submission, "schema-query-source");
     assert_eq!(state, RunState::Succeeded);
     let page = StructureRunRepo::new(&fixture.connection)
         .list_activities(&owner.key, &owner.attempt_id, RunPageRequest::default())
@@ -149,100 +145,10 @@ fn insert_malformed_definition(
     original: &RunActivity,
     definition: &Value,
 ) {
-    let transaction = rusqlite::Transaction::new_unchecked(
-        &fixture.connection,
-        rusqlite::TransactionBehavior::Immediate,
-    )
-    .unwrap();
-    let mut record = original.registration.activity.clone();
-    record.run_id = owner.activity_run_id().unwrap();
-    record.attempt_id = owner.attempt_id.clone();
-    record.owner_id = owner.owner_id.clone();
-    record.definition_sha256 =
-        canonical_identity_digest("structure-activity-definition-v1", definition).unwrap();
-    record.state = ActivityState::Pending;
-    record.output_receipt = None;
-    record.failure = None;
-    StructureActivityRepo::new(&transaction)
-        .insert_pending(&record)
-        .unwrap();
-    transaction
-        .execute(
-            "INSERT INTO structure_run_activity_definitions(
-                case_id,run_id,work_key,definition_sha256,definition_json
-             ) VALUES (?1,?2,?3,?4,?5)",
-            params![
-                owner.key.case_id,
-                owner.key.run_id,
-                record.work_key,
-                record.definition_sha256,
-                serde_json::to_string(definition).unwrap(),
-            ],
-        )
-        .unwrap();
-    let previous = StructureRunRepo::new(&transaction)
-        .get(&owner.key)
-        .unwrap()
-        .unwrap()
-        .event_sequence;
-    let sequence = previous + 1;
-    let event = RunEvent::ActivityRegistered {
-        work_key: record.work_key.clone(),
-    };
-    assert_eq!(
-        transaction
-            .execute(
-                "UPDATE structure_runs SET event_sequence=?5
-                 WHERE case_id=?1 AND run_id=?2 AND current_attempt_id=?3
-                     AND owner_id=?4 AND event_sequence=?6",
-                params![
-                    owner.key.case_id,
-                    owner.key.run_id,
-                    owner.attempt_id,
-                    owner.owner_id,
-                    sequence,
-                    previous,
-                ],
-            )
-            .unwrap(),
-        1
-    );
-    transaction
-        .execute(
-            "INSERT INTO structure_run_events(
-                case_id,run_id,sequence,attempt_id,work_key,event_json
-             ) VALUES (?1,?2,?3,?4,?5,?6)",
-            params![
-                owner.key.case_id,
-                owner.key.run_id,
-                sequence,
-                owner.attempt_id,
-                record.work_key,
-                serde_json::to_string(&event).unwrap(),
-            ],
-        )
-        .unwrap();
-    transaction
-        .execute(
-            "INSERT INTO structure_run_activity_links(
-                case_id,run_id,attempt_id,work_key,activity_run_id,event_sequence
-             ) VALUES (?1,?2,?3,?4,?5,?6)",
-            params![
-                owner.key.case_id,
-                owner.key.run_id,
-                owner.attempt_id,
-                record.work_key,
-                record.run_id,
-                sequence,
-            ],
-        )
-        .unwrap();
-    transaction.commit().unwrap();
-    let violations: u64 = fixture
-        .connection
-        .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
-            row.get(0)
-        })
-        .unwrap();
-    assert_eq!(violations, 0);
+    let mut writer =
+        persistence_sqlite::CaseWriteSession::open_existing(&fixture.root.path().join("app.db"))
+            .unwrap();
+    persistence_sqlite::test_fixtures::app_services::structure::query::insert_malformed_activity_definition(
+        &mut writer, owner, original, definition,
+    ).unwrap();
 }

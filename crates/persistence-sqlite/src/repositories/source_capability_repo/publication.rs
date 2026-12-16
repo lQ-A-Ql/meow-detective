@@ -3,7 +3,9 @@ use rusqlite::{params, OptionalExtension};
 use super::{SourceCapabilityRepo, SourceCapabilityRow};
 use crate::{DbError, DbResult};
 
-impl SourceCapabilityRepo<'_> {
+use crate::session::{CaseAccessMode, CaseWriteMode};
+
+impl<M: CaseWriteMode> SourceCapabilityRepo<'_, M> {
     pub fn bind_record_revision(&self, row: &SourceCapabilityRow, revision: u64) -> DbResult<()> {
         let revision = i64::try_from(revision).map_err(|_| {
             DbError::System("published record revision exceeds its storage range".into())
@@ -28,7 +30,9 @@ impl SourceCapabilityRepo<'_> {
         }
         Ok(())
     }
+}
 
+impl<M: CaseAccessMode> SourceCapabilityRepo<'_, M> {
     pub fn published_record_revision(&self, row: &SourceCapabilityRow) -> DbResult<Option<u64>> {
         self.conn
             .query_row(

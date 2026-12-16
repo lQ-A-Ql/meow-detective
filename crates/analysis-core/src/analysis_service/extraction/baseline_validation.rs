@@ -3,7 +3,7 @@ use std::sync::atomic::AtomicBool;
 use persistence_source::{
     analysis_results::AnalysisResult,
     runtime::ReadOnlySourceStorageHandle,
-    store::{SourceReadSnapshot, SourceStore},
+    store::{SourceReadHandle, SourceReadSnapshot},
 };
 use persistence_sqlite::repositories::evidence_lineage_repo::{
     LineageRepoError, SnapshotExecutionEvidence,
@@ -15,7 +15,7 @@ const PAGE_ROWS: usize = 512;
 const PAGE_BYTES: u64 = 4 * 1024 * 1024;
 
 pub(super) fn verified_snapshot(
-    store: &SourceStore,
+    store: &SourceReadHandle,
     native: &ReadOnlySourceStorageHandle,
     source_id: &str,
     confirmed: Option<&AnalysisResult>,
@@ -28,7 +28,7 @@ pub(super) fn verified_snapshot(
     let fence = store
         .analysis_update_fence(sequence)
         .map_err(super::native_output::clone_error)?;
-    let snapshot = store.database().read_snapshot();
+    let snapshot = store.read_snapshot();
     drop(fence);
     if let Some(confirmed) = confirmed {
         verify_records(native, &snapshot, source_id, confirmed, cancel)?;

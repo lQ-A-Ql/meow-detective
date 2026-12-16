@@ -1,11 +1,12 @@
 use domain::{structure::SourceCaptureRef, DataSourceId};
 use persistence_source::{
+    repositories::source_meta_repo::SourceMetaRepo,
     runtime::ReadOnlySourceStorageHandle,
     store::meta,
     store::{PersistMode, SourceGenerationManifest},
+    SourceReadAccess, SourceWriteAccess,
 };
-use persistence_sqlite::repositories::source_meta_repo::SourceMetaRepo;
-use rusqlite::{Connection, Transaction, TransactionBehavior};
+use persistence_sqlite::{CaseReadAccess, CaseWriteSession, CaseWriteTx};
 use serde::{Deserialize, Serialize};
 use source_kernel::source_runtime::SourcePublicationLease;
 use std::{path::Path, sync::atomic::AtomicBool};
@@ -27,12 +28,12 @@ struct StoredPublication {
 }
 
 pub(super) fn seal(
-    connection: &Connection,
+    connection: &(impl SourceWriteAccess + ?Sized),
     record: &CatalogRecord,
     cancel: &AtomicBool,
 ) -> Result<String, BitLockerCatalogError> {
     super::active(cancel, None)?;
-    let store = persistence_source::runtime::require_source_store(connection)?;
+    let store = persistence_source::runtime::require_source_store_for_write(connection)?;
     let adapter_hint = record.identity.adapter_hint()?;
     let digest = meta::write_bitlocker_catalog_marker(
         &store,
@@ -60,19 +61,19 @@ pub(super) fn seal(
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn publish(
-    case: &Connection,
+    case: &mut CaseWriteSession,
     root: &Path,
-    build: &Connection,
+    build: &(impl SourceWriteAccess + ?Sized),
     record: &CatalogRecord,
     digest: &str,
-    parent: &persistence_source::store::SourceStore,
+    parent: &persistence_source::store::SourceReadHandle,
     parent_sequence: u64,
     lease: &SourcePublicationLease,
     cancel: &AtomicBool,
-    validate: &dyn Fn(&Connection) -> Result<(), BitLockerCatalogError>,
+    validate: &dyn Fn(&CaseWriteTx<'_>) -> Result<(), BitLockerCatalogError>,
 ) -> Result<BitLockerCatalogResult, BitLockerCatalogError> {
     let id = DataSourceId(record.identity.capture.source.source_id.clone());
-    let store = persistence_source::runtime::require_source_store(build)?;
+    let store = persistence_source::runtime::require_source_store_for_write(build)?;
     let manifest =
         persistence_source::store::pin_verified_immutable_catalog(&store, &id.0, cancel)?;
     let stored = StoredPublication {
@@ -84,44 +85,50 @@ pub(super) fn publish(
     if encoded.len() > MAX_RECORD_BYTES {
         return Err(BitLockerCatalogError::Publication);
     }
-    let control = persistence_source::control::open_registered_source_db(case, root, &id)?;
-    let _case_fence = lease.fence_connection(case);
-    let _source_fence = lease.fence_connection(&control);
-    let transaction = Transaction::new_unchecked(case, TransactionBehavior::Immediate)?;
-    super::active(cancel, None)?;
-    validate(&transaction)?;
-    super::require_capture(&transaction, &record.identity.capture)?;
-    let storage =
-        persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&transaction)
-            .find_storage(&id)?
-            .ok_or(BitLockerCatalogError::Identity)?;
-    if storage.platform != record.platform {
-        return Err(BitLockerCatalogError::GenerationChanged);
-    }
-    lease.validate()?;
-    let source_transaction = Transaction::new_unchecked(&control, TransactionBehavior::Immediate)?;
-    let native_fence =
-        parent
-            .catalog_update_fence(parent_sequence)
-            .map_err(|error| match error {
-                persistence_source::store::StorageError::WriteConflict
-                | persistence_source::store::StorageError::WriteSessionBusy => {
-                    BitLockerCatalogError::GenerationChanged
+    let mut control = persistence_source::control::open_registered_source_db(case, root, &id)?;
+    let native_fence = lease.with_case_fence(case, |case| {
+        lease.with_source_fence(&mut control, |control| {
+            case.with_immediate_tx(|transaction| {
+                super::active(cancel, None)?;
+                validate(transaction)?;
+                super::require_capture(transaction, &record.identity.capture)?;
+                let storage =
+                    persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(
+                        transaction,
+                    )
+                    .find_storage(&id)?
+                    .ok_or(BitLockerCatalogError::Identity)?;
+                if storage.platform != record.platform {
+                    return Err(BitLockerCatalogError::GenerationChanged);
                 }
-                error => BitLockerCatalogError::Generation(error),
-            })?;
-    persistence_source::control::generation::bind_generation_if_current(
-        &source_transaction,
-        &record.parent_generation,
-        &record.generation,
-    )?;
-    SourceMetaRepo::new(&source_transaction).write(CURRENT, &encoded)?;
-    SourceMetaRepo::new(&source_transaction).write(&partition_key(&record.identity)?, &encoded)?;
-    super::active(cancel, None)?;
-    validate(&transaction)?;
-    lease.validate()?;
-    source_transaction.commit()?;
-    transaction.commit()?;
+                lease.validate()?;
+                control.with_immediate_tx(|source_transaction| {
+                    let native_fence = parent.catalog_update_fence(parent_sequence).map_err(
+                        |error| match error {
+                            persistence_source::store::StorageError::WriteConflict
+                            | persistence_source::store::StorageError::WriteSessionBusy => {
+                                BitLockerCatalogError::GenerationChanged
+                            }
+                            error => BitLockerCatalogError::Generation(error),
+                        },
+                    )?;
+                    persistence_source::control::generation::bind_generation_if_current(
+                        source_transaction,
+                        &record.parent_generation,
+                        &record.generation,
+                    )?;
+                    SourceMetaRepo::new(source_transaction).write(CURRENT, &encoded)?;
+                    SourceMetaRepo::new(source_transaction)
+                        .write(&partition_key(&record.identity)?, &encoded)?;
+                    super::active(cancel, None)?;
+                    validate(transaction)?;
+                    lease.validate()?;
+                    // Hold the catalog fence through the source commit and the enclosing case commit.
+                    Ok::<_, BitLockerCatalogError>(native_fence)
+                })
+            })
+        })
+    })?;
     drop(native_fence);
     let result = result_from_stored(root, stored)?;
     validate_bitlocker_catalog(&result, case, root, cancel)?;
@@ -129,7 +136,7 @@ pub(super) fn publish(
 }
 
 pub fn published_bitlocker_catalog(
-    case: &Connection,
+    case: &(impl CaseReadAccess + ?Sized),
     root: &Path,
     identity: &BitLockerCatalogIdentity,
     cancel: &AtomicBool,
@@ -151,7 +158,7 @@ pub fn published_bitlocker_catalog(
 }
 
 pub fn current_bitlocker_catalog(
-    case: &Connection,
+    case: &(impl CaseReadAccess + ?Sized),
     root: &Path,
     capture: &SourceCaptureRef,
     cancel: &AtomicBool,
@@ -160,7 +167,7 @@ pub fn current_bitlocker_catalog(
 }
 
 fn read_publication(
-    case: &Connection,
+    case: &(impl CaseReadAccess + ?Sized),
     root: &Path,
     capture: &SourceCaptureRef,
     key: &str,
@@ -190,7 +197,7 @@ fn read_publication(
 
 pub fn validate_bitlocker_catalog(
     result: &BitLockerCatalogResult,
-    case: &Connection,
+    case: &(impl CaseReadAccess + ?Sized),
     root: &Path,
     cancel: &AtomicBool,
 ) -> Result<(), BitLockerCatalogError> {
@@ -307,7 +314,7 @@ fn partition_key(identity: &BitLockerCatalogIdentity) -> Result<String, BitLocke
 
 fn validate_original_publication(
     root: &Path,
-    control: &Connection,
+    control: &(impl SourceReadAccess + ?Sized),
     result: &BitLockerCatalogResult,
     cancel: &AtomicBool,
 ) -> Result<(), BitLockerCatalogError> {
@@ -321,7 +328,10 @@ fn validate_original_publication(
     {
         return Err(BitLockerCatalogError::Publication);
     }
-    let directory = Path::new(control.path().ok_or(BitLockerCatalogError::Publication)?)
+    let database = control
+        .database_path()
+        .ok_or(BitLockerCatalogError::Publication)?;
+    let directory = database
         .parent()
         .ok_or(BitLockerCatalogError::Publication)?;
     let path =

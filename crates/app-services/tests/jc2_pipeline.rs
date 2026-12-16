@@ -132,23 +132,20 @@ fn jc2_full_pipeline() {
     let case_id = active.meta.id.clone();
 
     active
-        .with_conn(|conn| {
+        .with_write(|conn| -> persistence_sqlite::DbResult<_> {
             let ds_id = domain::DataSourceId(uuid::Uuid::new_v4().to_string());
-            DataSourceRepo::new(conn).insert(
-                &case_id,
-                &domain::DataSource {
+            DataSourceRepo::new(conn).insert_with_storage(&case_id, &domain::DataSource {
                     id: ds_id.clone(),
                     name: "jc2-system".into(),
                     kind: domain::DataSourceKind::E01,
                     source_path: path.to_path_buf(),
                     imported_at: chrono::Utc::now(),
                     provenance: domain::DataSourceProvenance::unknown(),
-                },
-            )?;
+                }, &persistence_source::control::source_storage(&(ds_id.clone()).0, None, None))?;
 
             // Phase 1: Import MFT
             let t0 = Instant::now();
-            let source = source_connection::open(conn, &active, &ds_id);
+            let mut source = source_connection::open(conn, &active, &ds_id);
             let revision = sample_e01_revision::register(
                 conn,
                 &source,
@@ -156,7 +153,8 @@ fn jc2_full_pipeline() {
                 &ds_id,
                 path,
             );
-            let conn = &source;
+            let case_connection = conn;
+            let conn = &mut source;
             let stats = ntfs_catalog::enumerate(
                 conn,
                 &ds_id,
@@ -339,7 +337,7 @@ fn jc2_full_pipeline() {
                     updated_at: chrono::Utc::now(),
                 };
             let request = ExportReportRequest { case_id: case_id.0.clone(), format: domain::report::ReportFormat::Html, scope: ReportScopeDto::default(), data_source_id: None, analysis_receipts: Vec::new() };
-            let report = app_services::report::export_report_for_case(app_services::report::ReportExportContext { connection: conn, case: &report_case, case_root: &active.case_root, request: &request, cancel: &std::sync::atomic::AtomicBool::new(false) });
+            let report = app_services::report::export_report_for_case(app_services::report::ReportExportContext { connection: case_connection, case: &report_case, case_root: &active.case_root, request: &request, cancel: &std::sync::atomic::AtomicBool::new(false) });
             let report_ms = t_report.elapsed().as_millis();
             let rss_final = import_analysis::current_rss_mb();
             let report_size_kb = report.as_ref().ok().and_then(|report| report.file_size).unwrap_or(0) / 1024;
@@ -349,7 +347,7 @@ fn jc2_full_pipeline() {
 
             // Phase 9: Governance
             let t4 = Instant::now();
-            let gov = governance::get_v2_governance_snapshot_for_case_read_only(conn, &active.case_root, &case_id.0).unwrap();
+            let gov = governance::get_v2_governance_snapshot_for_case_read_only(&*case_connection, &active.case_root, &case_id.0).unwrap();
             let gov_ms = t4.elapsed().as_millis();
             println!(
                 "[BENCH-OUTPUT] scenario=governance_snapshot dataset_level=large p95_ms={gov_ms} rss_mb={rss_final} score={} grade={}",
@@ -488,7 +486,7 @@ fn jc2_visibility_and_partitions() {
     let case_id = active.meta.id.clone();
 
     active
-        .with_conn(|conn| {
+        .with_write(|conn| -> persistence_sqlite::DbResult<_> {
             // ── Import each partition separately and verify file counts ────
             let mut partition_stats = Vec::new();
 
@@ -505,7 +503,7 @@ fn jc2_visibility_and_partitions() {
                 let ds_id = domain::DataSourceId(uuid::Uuid::new_v4().to_string());
                 let ds_name = format!("jc2-part{}", candidate.partition_index.unwrap_or(i));
 
-                DataSourceRepo::new(conn).insert(
+                DataSourceRepo::new(conn).insert_with_storage(
                     &case_id,
                     &domain::DataSource {
                         id: ds_id.clone(),
@@ -515,11 +513,13 @@ fn jc2_visibility_and_partitions() {
                         imported_at: chrono::Utc::now(),
                         provenance: domain::DataSourceProvenance::unknown(),
                     },
+                    &persistence_source::control::source_storage(&(ds_id.clone()).0, None, None),
                 )?;
 
                 let t0 = Instant::now();
-                let source = source_connection::open(conn, &active, &ds_id);
-                let stats = ntfs_catalog::enumerate(&source, &ds_id, path, candidate.offset, i)?;
+                let mut source = source_connection::open(conn, &active, &ds_id);
+                let stats =
+                    ntfs_catalog::enumerate(&mut source, &ds_id, path, candidate.offset, i)?;
                 let ms = t0.elapsed().as_millis();
                 println!(
                     "  partition {} (offset={}): files={} dirs={} in {ms}ms",
@@ -642,32 +642,29 @@ fn jc2_artifact_extraction() {
     let case_id = active.meta.id.clone();
 
     active
-        .with_conn(|conn| {
+        .with_write(|conn| -> persistence_sqlite::DbResult<_> {
             // ── Import MFT for ALL NTFS partitions ─────────────────────────
             let mut ds_ids: Vec<domain::DataSourceId> = Vec::new();
             let mut system_files = 0u64;
             for (i, candidate) in ntfs_candidates.iter().enumerate() {
                 let ds_id = domain::DataSourceId(uuid::Uuid::new_v4().to_string());
-                DataSourceRepo::new(conn).insert(
-                    &case_id,
-                    &domain::DataSource {
+                DataSourceRepo::new(conn).insert_with_storage(&case_id, &domain::DataSource {
                         id: ds_id.clone(),
                         name: format!("jc2-part{i}"),
                         kind: domain::DataSourceKind::E01,
                         source_path: path.to_path_buf(),
                         imported_at: chrono::Utc::now(),
                         provenance: domain::DataSourceProvenance::unknown(),
-                    },
-                )?;
+                    }, &persistence_source::control::source_storage(&(ds_id.clone()).0, None, None))?;
                 let (mc, cs, rs, bps, mft_size) =
                     read_mft_params_for_partition(path, candidate.offset);
                 if i == system_idx {
                     println!("MFT params: cluster={mc} cs={cs} rs={rs} bps={bps} mft_size={mft_size}");
                 }
                 let t0 = Instant::now();
-                let source = source_connection::open(conn, &active, &ds_id);
+                let mut source = source_connection::open(conn, &active, &ds_id);
                 let stats = ntfs_catalog::enumerate(
-                    &source,
+                    &mut source,
                     &ds_id,
                     path,
                     candidate.offset,
@@ -690,8 +687,8 @@ fn jc2_artifact_extraction() {
             // Alias system ds_id for registry/EVTX extraction below
             let ds_id = domain::DataSourceId(ds_ids[system_idx].0.clone());
             let case_connection = conn;
-            let system_source = source_connection::open(conn, &active, &ds_id);
-            let conn = &system_source;
+            let mut system_source = source_connection::open(&*case_connection, &active, &ds_id);
+            let conn = &mut system_source;
 
             // ── Open system filesystem for registry/EVTX ───────────────────
             let boxed: Box<dyn evidence_core::EvidenceReader> =

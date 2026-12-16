@@ -22,12 +22,6 @@ pub enum GraphServiceError {
     Other(String),
 }
 
-impl From<rusqlite::Error> for GraphServiceError {
-    fn from(error: rusqlite::Error) -> Self {
-        Self::Db(persistence_sqlite::DbError::from(error))
-    }
-}
-
 impl From<source_kernel::source_db::ReadySourceError> for GraphServiceError {
     fn from(error: source_kernel::source_db::ReadySourceError) -> Self {
         match error {

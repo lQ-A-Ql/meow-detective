@@ -3,6 +3,7 @@ mod worker;
 
 use app_services::evidence_tasks;
 use domain::evidence_task::{EvidenceTask, EvidenceTaskRequest};
+use persistence_sqlite::CaseReadAccess;
 use std::sync::{atomic::AtomicBool, Arc};
 use tauri::AppHandle;
 use transport::CommandError;
@@ -22,17 +23,17 @@ pub(crate) fn start(
     request
         .validate(&case.0)
         .map_err(|error| CommandError::invalid_input(error.to_string()))?;
-    let connection = source_kernel::connection::open_existing_case_db(&active.db_path())
+    let mut connection = source_kernel::connection::open_existing_case_db(&active.db_path())
         .map_err(CommandError::from_typed_service_error)?;
     let registry = registry_input(&state, &connection, &active, &request)?;
-    let plan = evidence_tasks::plan(&connection, &active.case_root, &case, request, registry)
+    let plan = evidence_tasks::plan(&mut connection, &active.case_root, &case, request, registry)
         .map_err(CommandError::from_typed_service_error)?;
     launch(state, app, active, plan)
 }
 
 fn registry_input(
     state: &AppState,
-    connection: &rusqlite::Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     active: &ActiveCaseSnapshot,
     request: &EvidenceTaskRequest,
 ) -> Result<Option<evidence_tasks::PreparedRegistryInput>, CommandError> {
@@ -40,7 +41,7 @@ fn registry_input(
         return Ok(None);
     };
     let context = analysis_core::registry_browser_service::RegistryBrowserContext {
-        case_conn: connection,
+        case_conn: connection.read(),
         case_root: &active.case_root,
         case_id: &active.meta.id,
         bitlocker: state.bitlocker_runtime(),
@@ -75,7 +76,7 @@ pub(crate) fn launch(
         ));
     }
     let db_path = active.db_path();
-    let connection = source_kernel::connection::open_existing_case_db(&db_path)
+    let mut connection = source_kernel::connection::open_existing_case_db(&db_path)
         .map_err(CommandError::from_typed_service_error)?;
     let task = plan.task.clone();
     if !plan.launch || state.task_manager().is_running(&task.task_id) {
@@ -115,7 +116,7 @@ pub(crate) fn launch(
         let error = evidence_tasks::EvidenceTaskError::Registration(error);
         let result = Err(error);
         evidence_tasks::finish(
-            &connection,
+            &mut connection,
             &active.meta.id,
             &task.task_id,
             &context.plan.input,
@@ -137,26 +138,17 @@ pub(crate) fn cancel(
     let database = active.db_path();
     let _access = active._access;
     let case = &active.meta.id;
-    let connection = source_kernel::connection::open_existing_case_db(&database)
+    let mut connection = source_kernel::connection::open_existing_case_db(&database)
         .map_err(CommandError::from_typed_service_error)?;
     let task = evidence_tasks::get(&connection, case, id)
         .map_err(CommandError::from_typed_service_error)?;
     if !task.state.is_terminal() {
         state.task_manager().cancel(id);
-        let transaction = connection.unchecked_transaction().map_err(|error| {
-            CommandError::from_typed_service_error(persistence_sqlite::DbError::from(error))
-        })?;
-        persistence_sqlite::repositories::evidence_task_repo::EvidenceTaskRepo::new(&transaction)
-            .request_cancel(&case.0, id)
-            .map_err(CommandError::from_typed_service_error)?;
-        persistence_sqlite::repositories::job_repo::JobRepo::new(&transaction)
-            .mark_cancelling(&domain::JobId(id.into()), "Cancellation requested")
-            .map_err(CommandError::from_typed_service_error)?;
-        transaction.commit().map_err(|error| {
-            CommandError::from_typed_service_error(persistence_sqlite::DbError::from(error))
-        })?;
+        evidence_tasks::request_cancel(&mut connection, case, id)
+            .map_err(CommandError::from_typed_service_error)
+    } else {
+        Ok(task)
     }
-    evidence_tasks::get(&connection, case, id).map_err(CommandError::from_typed_service_error)
 }
 
 #[cfg(test)]

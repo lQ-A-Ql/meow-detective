@@ -13,7 +13,7 @@ pub(super) async fn restore_enabled_bitlocker_volumes(
     let case_id = case.id.clone();
     let restore = tauri::async_runtime::spawn_blocking(move || {
         let _access = access;
-        let connection = state
+        let mut connection = state
             .get_transition_connection()
             .map_err(|error| error.to_string())?;
         let context = app_services::bitlocker_service::BitLockerRuntimeContext::new(
@@ -22,7 +22,7 @@ pub(super) async fn restore_enabled_bitlocker_volumes(
             state.bitlocker_key_store.as_ref(),
         );
         app_services::bitlocker_service::restore_enabled_bitlocker_volumes(
-            &connection,
+            &mut connection,
             &case_root,
             &case_id,
             context,

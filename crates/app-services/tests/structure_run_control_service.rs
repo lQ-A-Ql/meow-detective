@@ -46,7 +46,8 @@ fn active(fixture: &Fixture) -> ActiveCase {
             updated_at: chrono::Utc::now(),
         },
         fixture.root.path().to_owned(),
-        persistence_sqlite::open_existing(&fixture.root.path().join("app.db")).unwrap(),
+        persistence_sqlite::CaseWriteSession::open_existing(&fixture.root.path().join("app.db"))
+            .unwrap(),
     )
 }
 
@@ -77,7 +78,7 @@ fn record(
     active: &ActiveCase,
     run_id: &str,
 ) -> persistence_sqlite::repositories::structure_run_repo::RunRecord {
-    StructureRunRepo::new(&active.connection().unwrap())
+    StructureRunRepo::new(&*active.write_session().unwrap())
         .get(&RunKey {
             case_id: active.meta.id.0.clone(),
             run_id: run_id.into(),
@@ -103,7 +104,7 @@ fn preparation_failure_interrupts_the_run_and_finishes_its_bound_job() {
         .unwrap();
     std::fs::create_dir_all(active.case_root.join("cache")).unwrap();
     app_services::case_service::delete_data_source_in(
-        &active.connection().unwrap(),
+        &mut active.write_session().unwrap(),
         &active.case_root,
         "control-evidence",
     )
@@ -125,9 +126,9 @@ fn preparation_failure_interrupts_the_run_and_finishes_its_bound_job() {
         record(&active, &planned.reference.run_id).state,
         RunState::Interrupted
     );
-    let connection = active.connection().unwrap();
+    let connection = active.write_session().unwrap();
     assert_eq!(
-        JobRepo::new(&connection)
+        JobRepo::new(&*connection)
             .find_by_id(&domain::JobId(job))
             .unwrap()
             .unwrap()
@@ -165,9 +166,9 @@ fn retired_case_registration_interrupts_the_run_and_its_job_together() {
         record(&active, &planned.reference.run_id).state,
         RunState::Interrupted
     );
-    let connection = active.connection().unwrap();
+    let connection = active.write_session().unwrap();
     assert_eq!(
-        JobRepo::new(&connection)
+        JobRepo::new(&*connection)
             .find_by_id(&domain::JobId(job))
             .unwrap()
             .unwrap()
@@ -221,12 +222,12 @@ fn metadata_plan_is_idempotent_and_start_executes_the_real_registered_input() {
         completed.state,
         RunState::Succeeded,
         "persisted goals: {:?}",
-        StructureRunRepo::new(&active.connection().unwrap())
+        StructureRunRepo::new(&*active.write_session().unwrap())
             .goal_results(completed.key(), &completed.registration.owner.attempt_id)
             .unwrap()
     );
-    let connection = active.connection().unwrap();
-    let targets = StructureRunRepo::new(&connection)
+    let connection = active.write_session().unwrap();
+    let targets = StructureRunRepo::new(&*connection)
         .list_targets(
             completed.key(),
             &completed.registration.owner.attempt_id,
@@ -239,7 +240,7 @@ fn metadata_plan_is_idempotent_and_start_executes_the_real_registered_input() {
         .iter()
         .all(|target| target.status == TargetStatus::Verified));
     assert_eq!(
-        JobRepo::new(&connection)
+        JobRepo::new(&*connection)
             .find_by_id(&domain::JobId(job))
             .unwrap()
             .unwrap()
@@ -301,9 +302,9 @@ fn cancel_before_start_creates_no_read_activities_and_retry_keeps_the_original_j
         completed.registration.request,
         original.registration.request
     );
-    let connection = active.connection().unwrap();
+    let connection = active.write_session().unwrap();
     assert_eq!(
-        StructureRunRepo::new(&connection)
+        StructureRunRepo::new(&*connection)
             .get_attempt(original.key(), &original.registration.owner.attempt_id)
             .unwrap()
             .unwrap()
@@ -311,7 +312,7 @@ fn cancel_before_start_creates_no_read_activities_and_retry_keeps_the_original_j
         RunState::Cancelled
     );
     assert_eq!(
-        StructureRunControlRepo::new(&connection)
+        StructureRunControlRepo::new(&*connection)
             .snapshot(&completed.registration.owner)
             .unwrap()
             .retry_from,
@@ -372,19 +373,19 @@ fn target_retry_executes_only_the_selected_actual_range() {
     let current = record(&active, &planned.reference.run_id);
     assert_eq!(current.state, RunState::Succeeded);
     assert_eq!(current.registration.owner.attempt_id, retry.attempt_id);
-    let connection = active.connection().unwrap();
-    let results = StructureRunRepo::new(&connection)
+    let connection = active.write_session().unwrap();
+    let results = StructureRunRepo::new(&*connection)
         .list_targets(current.key(), &retry.attempt_id, RunPageRequest::default())
         .unwrap();
     assert_eq!(results.entries.len(), 1);
     assert_eq!(results.entries[0].target_id, target_id);
     assert_eq!(results.entries[0].status, TargetStatus::Verified);
-    assert!(StructureRunRepo::new(&connection)
+    assert!(StructureRunRepo::new(&*connection)
         .get_target(current.key(), &retry.attempt_id, &other_id)
         .unwrap()
         .is_none());
     assert_eq!(
-        StructureRunControlRepo::new(&connection)
+        StructureRunControlRepo::new(&*connection)
             .snapshot(&current.registration.owner)
             .unwrap()
             .selection,

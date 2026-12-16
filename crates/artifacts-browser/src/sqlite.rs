@@ -1,9 +1,14 @@
-use crate::{BrowserError, Result};
+use crate::{
+    chromium::downloads::DownloadRow,
+    history::{BrowserFamily, HistoryRow, VisitError},
+    BrowserCookie, BrowserError, BrowserPassword, BrowserSecretDecryptor, Result,
+};
 use rusqlite::{serialize::OwnedData, Connection, OpenFlags};
 use std::{
     io::Write,
     path::Path,
     ptr::NonNull,
+    sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
 
@@ -13,7 +18,7 @@ pub const MAX_WAL_BYTES: usize = 64 * 1024 * 1024;
 /// The SQLite-deserialization buffer and its connection are owned by SQLite.
 /// WAL journal markers are normalized only in this derived, DB-only image,
 /// as required by sqlite3_deserialize; the caller's bytes remain unchanged.
-pub fn open_sqlite_from_bytes(bytes: &[u8]) -> Result<Connection> {
+pub(crate) fn open_sqlite_from_bytes(bytes: &[u8]) -> Result<Connection> {
     if bytes.len() < 100 {
         return Err(BrowserError::Parse("database header is truncated".into()));
     }
@@ -46,11 +51,20 @@ pub fn open_sqlite_from_bytes(bytes: &[u8]) -> Result<Connection> {
 
 pub struct DatabaseSnapshot {
     connection: Connection,
-    _files: tempfile::TempDir,
+    _files: Option<tempfile::TempDir>,
     wal_included: bool,
 }
 
 impl DatabaseSnapshot {
+    /// Open a bounded, read-only database-only copy without exposing SQLite handles.
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
+        Ok(Self {
+            connection: open_sqlite_from_bytes(bytes)?,
+            _files: None,
+            wal_included: false,
+        })
+    }
+
     pub fn prepare(
         parent: &Path,
         bytes: &[u8],
@@ -85,23 +99,89 @@ impl DatabaseSnapshot {
         })?;
         Ok(Self {
             connection,
-            _files: files,
+            _files: Some(files),
             wal_included: wal.is_some(),
         })
     }
 
-    pub fn connection(&self) -> &Connection {
-        &self.connection
+    pub fn visit_history<E>(
+        &mut self,
+        family: BrowserFamily,
+        cancel: &AtomicBool,
+        visit: impl FnMut(HistoryRow) -> std::result::Result<(), E>,
+    ) -> std::result::Result<(), VisitError<E>> {
+        crate::history::visit_history(&mut self.connection, family, cancel, visit)
     }
-    pub fn connection_mut(&mut self) -> &mut Connection {
-        &mut self.connection
+
+    pub fn visit_chromium_downloads<E>(
+        &mut self,
+        cancel: &AtomicBool,
+        visit: impl FnMut(DownloadRow) -> std::result::Result<(), E>,
+    ) -> std::result::Result<(), VisitError<E>> {
+        crate::chromium::downloads::visit_downloads(&mut self.connection, cancel, visit)
     }
+
+    pub fn visit_cookies<E>(
+        &mut self,
+        family: BrowserFamily,
+        decryptor: Option<&dyn BrowserSecretDecryptor>,
+        cancel: &AtomicBool,
+        mut visit: impl FnMut(BrowserCookie) -> std::result::Result<(), E>,
+    ) -> std::result::Result<(), VisitError<E>> {
+        ensure_not_cancelled(cancel)?;
+        let cookies = match family {
+            BrowserFamily::Firefox => {
+                crate::firefox::parse_firefox_cookies_from_connection(&self.connection)?
+            }
+            BrowserFamily::Chromium => {
+                crate::chromium::cookies::parse_chrome_cookies_from_connection(
+                    &self.connection,
+                    decryptor,
+                )?
+            }
+        };
+        for cookie in cookies {
+            ensure_not_cancelled(cancel)?;
+            visit(cookie).map_err(VisitError::Sink)?;
+        }
+        Ok(())
+    }
+
+    pub fn visit_chromium_passwords<E>(
+        &mut self,
+        browser: &str,
+        profile: Option<&str>,
+        decryptor: Option<&dyn BrowserSecretDecryptor>,
+        cancel: &AtomicBool,
+        mut visit: impl FnMut(BrowserPassword) -> std::result::Result<(), E>,
+    ) -> std::result::Result<(), VisitError<E>> {
+        ensure_not_cancelled(cancel)?;
+        for password in crate::chromium::parse_chrome_passwords_from_connection(
+            &self.connection,
+            browser,
+            profile,
+            decryptor,
+        )? {
+            ensure_not_cancelled(cancel)?;
+            visit(password).map_err(VisitError::Sink)?;
+        }
+        Ok(())
+    }
+
     pub fn input_mode(&self) -> &'static str {
         if self.wal_included {
             "databaseWithWal"
         } else {
             "databaseOnly"
         }
+    }
+}
+
+fn ensure_not_cancelled(cancel: &AtomicBool) -> Result<()> {
+    if cancel.load(Ordering::Acquire) {
+        Err(BrowserError::Cancelled)
+    } else {
+        Ok(())
     }
 }
 
@@ -127,7 +207,7 @@ fn write(path: &Path, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
-pub fn table_exists(connection: &Connection, table: &str) -> Result<bool> {
+pub(crate) fn table_exists(connection: &Connection, table: &str) -> Result<bool> {
     Ok(connection.query_row(
         "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name=?1",
         [table],
@@ -135,10 +215,14 @@ pub fn table_exists(connection: &Connection, table: &str) -> Result<bool> {
     )? != 0)
 }
 
-pub fn table_columns(connection: &Connection, table: &str) -> Result<Vec<String>> {
+pub(crate) fn table_columns(connection: &Connection, table: &str) -> Result<Vec<String>> {
     let mut statement = connection.prepare("SELECT name FROM pragma_table_info(?1)")?;
     let columns = statement.query_map([table], |row| row.get::<_, String>(0))?;
     columns
         .collect::<std::result::Result<_, _>>()
         .map_err(Into::into)
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/sqlite.rs"]
+mod tests;

@@ -16,7 +16,7 @@ use ceph_reconstruction::ceph_reconstruction::{
 };
 
 pub(super) struct CatalogBuildRequest<'a> {
-    pub(super) case_conn: &'a rusqlite::Connection,
+    pub(super) case_conn: persistence_sqlite::CaseReadView<'a>,
     pub(super) case_root: &'a Path,
     pub(super) case_id: &'a CaseId,
     pub(super) data_source: &'a DataSource,
@@ -30,7 +30,7 @@ pub(super) struct CatalogBuildRequest<'a> {
 }
 
 pub(super) struct RbdCatalogBuildContext<'a> {
-    pub(super) source_conn: &'a rusqlite::Connection,
+    pub(super) source_conn: &'a mut persistence_source::SourceWriteSession,
     pub(super) fjall_source: &'a persistence_source::runtime::ReadWriteSourceStorageHandle,
     pub(super) case_id: &'a CaseId,
     pub(super) data_source: &'a DataSource,
@@ -48,14 +48,14 @@ pub(super) fn build_and_enumerate_source(
     super::ensure_not_cancelled(request.cancel_token)?;
     let materialization_started = Instant::now();
     let attempt_id = request.catalog_attempt.attempt_id();
-    let source_conn = source_db::open_fresh_source_build_db(
+    let mut source_conn = source_db::open_fresh_source_build_db(
         request.case_root,
         &request.data_source.id,
         attempt_id,
     )?;
     let fjall_source = prepare_fjall_source(&request, &source_conn)?;
     let summary = match build_catalog_on_connection(RbdCatalogBuildContext {
-        source_conn: &source_conn,
+        source_conn: &mut source_conn,
         fjall_source: &fjall_source,
         case_id: request.case_id,
         data_source: request.data_source,
@@ -103,7 +103,7 @@ pub(super) fn build_and_enumerate_source(
 }
 
 fn finalize_source_generation(
-    source_conn: rusqlite::Connection,
+    source_conn: persistence_source::SourceWriteSession,
     fjall_source: persistence_source::runtime::ReadWriteSourceStorageHandle,
     request: &CatalogBuildRequest<'_>,
     summary: &MaterializedRbdSource,
@@ -133,7 +133,7 @@ fn finalize_source_generation(
 
 fn prepare_fjall_source(
     request: &CatalogBuildRequest<'_>,
-    conn: &rusqlite::Connection,
+    conn: &persistence_source::SourceWriteSession,
 ) -> DerivedSourceResult<persistence_source::runtime::ReadWriteSourceStorageHandle> {
     let layout = persistence_source::store::SourceBuildLayout::for_case_source(
         request.case_root,
@@ -161,7 +161,7 @@ fn prepare_fjall_source(
 }
 
 fn discard_failed_source_build(
-    case_conn: &rusqlite::Connection,
+    case_conn: persistence_sqlite::CaseReadView<'_>,
     case_root: &Path,
     data_source_id: &DataSourceId,
     attempt_id: &str,
@@ -169,7 +169,7 @@ fn discard_failed_source_build(
 ) {
     if let Err(cleanup_error) =
         persistence_source::publication::catalog_publication::discard_unpublished_catalog_build(
-            case_conn,
+            &case_conn,
             case_root,
             data_source_id,
             attempt_id,

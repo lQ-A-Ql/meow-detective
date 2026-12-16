@@ -55,16 +55,16 @@ fn native_storage_support_facts_preserve_profile_and_composition_limits() {
 
 #[test]
 fn governance_snapshot_aggregates_runtime_signals() {
-    let conn = rusqlite::Connection::open_in_memory().unwrap();
-    persistence_sqlite::runner::run_all(&conn).unwrap();
-    conn.execute(
-        "INSERT INTO cases (id, name, number, examiner) VALUES ('case-1', 'Case', '001', 'qa')",
-        [],
+    let conn = persistence_sqlite::CaseWriteSession::open_in_memory().unwrap();
+    conn.run_migrations().unwrap();
+
+    persistence_sqlite::test_fixtures::app_services::unit::lifecycle::register_examined_case(
+        &conn, "case-1", "Case", "001",
     )
     .unwrap();
 
     DataSourceRepo::new(&conn)
-        .insert(
+        .insert_with_storage(
             &CaseId("case-1".to_string()),
             &DataSource {
                 id: domain::DataSourceId("ds-1".to_string()),
@@ -82,10 +82,11 @@ fn governance_snapshot_aggregates_runtime_signals() {
                     warnings: Vec::new(),
                 },
             },
+            &persistence_source::control::source_storage("ds-1", Some("windows"), None),
         )
         .unwrap();
     DataSourceRepo::new(&conn)
-        .insert(
+        .insert_with_storage(
             &CaseId("case-1".to_string()),
             &DataSource {
                 id: domain::DataSourceId("ds-2".to_string()),
@@ -103,6 +104,7 @@ fn governance_snapshot_aggregates_runtime_signals() {
                     warnings: vec!["pending".to_string()],
                 },
             },
+            &persistence_source::control::source_storage("ds-2", Some("windows"), None),
         )
         .unwrap();
 

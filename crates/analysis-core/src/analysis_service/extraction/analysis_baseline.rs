@@ -8,11 +8,14 @@ use domain::structure::SourceBinding;
 use persistence_source::{
     analysis_results::{read_analysis_result, AnalysisResult, AnalysisResultRef},
     runtime::ReadOnlySourceStorageHandle,
-    store::{SourceGenerationManifest, SourceReadSnapshot, SourceStore, StorageError},
+    store::{SourceGenerationManifest, SourceReadHandle, SourceReadSnapshot, StorageError},
 };
-use persistence_sqlite::repositories::{
-    source_capability_repo::SourceCapabilityRepo, source_revision_repo::SourceRevisionRepo,
-    structure_receipt_repo::StructureReceiptRepo,
+use persistence_sqlite::{
+    repositories::{
+        source_capability_repo::SourceCapabilityRepo, source_revision_repo::SourceRevisionRepo,
+        structure_receipt_repo::StructureReceiptRepo,
+    },
+    CaseReadAccess,
 };
 
 use crate::analysis_service::{AnalysisInput, AnalysisServiceError};
@@ -31,7 +34,7 @@ struct BaselineManifest {
 }
 
 pub struct AnalysisBaseline {
-    store: Arc<SourceStore>,
+    store: Arc<SourceReadHandle>,
     snapshot: Arc<SourceReadSnapshot>,
     sequence: u64,
     _handle: ReadOnlySourceStorageHandle,
@@ -44,7 +47,7 @@ pub struct AnalysisBaseline {
 
 impl AnalysisBaseline {
     pub fn resolve(
-        connection: &rusqlite::Connection,
+        connection: &(impl CaseReadAccess + ?Sized),
         root: &Path,
         scope: &source_kernel::source_runtime::read_scope::SourceReadScope,
         cancel: &AtomicBool,
@@ -52,10 +55,10 @@ impl AnalysisBaseline {
         crate::analysis_service::ensure_not_cancelled(cancel)?;
         scope.validate_cached()?;
         let case_root = root.canonicalize()?;
-        let database = connection.path().ok_or_else(|| {
+        let database = connection.database_path().ok_or_else(|| {
             AnalysisServiceError::InvalidInput("analysis baseline requires a case database".into())
         })?;
-        if Path::new(database).canonicalize()? != case_root.join("app.db").canonicalize()? {
+        if database.canonicalize()? != case_root.join("app.db").canonicalize()? {
             return Err(AnalysisServiceError::InvalidInput(
                 "analysis baseline case connection differs from its workspace".into(),
             ));
@@ -112,7 +115,7 @@ impl AnalysisBaseline {
                 cancel,
             )?;
         }
-        let store = Arc::new(handle.source_store().clone());
+        let store = Arc::new(handle.read_handle());
         let (snapshot, sequence) = super::baseline_validation::verified_snapshot(
             &store,
             &handle,
@@ -152,14 +155,13 @@ impl AnalysisBaseline {
 
     pub fn generation_name(&self) -> &str {
         self.store
-            .database()
             .path()
             .file_name()
             .and_then(std::ffi::OsStr::to_str)
             .expect("analysis baseline has a validated generation name")
     }
 
-    pub(crate) fn store(&self) -> &SourceStore {
+    pub(crate) fn store(&self) -> &SourceReadHandle {
         &self.store
     }
 
@@ -187,7 +189,7 @@ impl AnalysisBaseline {
     }
 
     pub fn require_reused_generation(&self, generation: &str) -> Result<(), AnalysisServiceError> {
-        if self.store.database().path().file_name() == Some(std::ffi::OsStr::new(generation)) {
+        if self.store.path().file_name() == Some(std::ffi::OsStr::new(generation)) {
             let _fence = self.reuse_fence()?;
         }
         Ok(())
@@ -210,7 +212,7 @@ impl AnalysisBaseline {
 
     pub(crate) fn permits_checkpoints(
         &self,
-        connection: &rusqlite::Connection,
+        connection: &(impl persistence_source::SourceReadAccess + ?Sized),
     ) -> Result<bool, AnalysisServiceError> {
         if self
             .reference
@@ -251,7 +253,7 @@ fn verify_confirmed_generation(
         ));
     }
     super::baseline_validation::verified_snapshot(
-        handle.source_store(),
+        &handle.read_handle(),
         &handle,
         source_id,
         Some(result),
@@ -261,7 +263,7 @@ fn verify_confirmed_generation(
 }
 
 fn confirmed_baseline(
-    connection: &rusqlite::Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     root: &Path,
     binding: &SourceBinding,
 ) -> Result<Option<(BaselineManifest, AnalysisResult)>, AnalysisServiceError> {

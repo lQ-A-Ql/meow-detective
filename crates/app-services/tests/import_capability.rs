@@ -70,7 +70,7 @@ fn replay_uses_original_job_after_source_is_moved() {
     assert_eq!(replay.owner, first.owner);
     assert_eq!(replay.state, first.state);
     let connection =
-        source_kernel::connection::open_existing_case_db(&case.active.db_path()).unwrap();
+        persistence_sqlite::CaseWriteSession::open_existing(&case.active.db_path()).unwrap();
     assert_eq!(JobRepo::new(&connection).list_recent(10).unwrap().len(), 1);
 
     let mut changed = case.request();
@@ -90,7 +90,7 @@ fn status_queries_current_persisted_state_and_checks_case() {
     let service = ImportService::new();
     let task = service.submit(&case.active, case.request()).unwrap();
     let connection =
-        source_kernel::connection::open_existing_case_db(&case.active.db_path()).unwrap();
+        persistence_sqlite::CaseWriteSession::open_existing(&case.active.db_path()).unwrap();
     StructureRunRepo::new(&connection)
         .transition(&task.owner, RunState::Queued, RunState::Running)
         .unwrap();
@@ -114,7 +114,7 @@ fn cancellation_preserves_read_only_database_error() {
     let service = ImportService::new();
     let task = service.submit(&case.active, case.request()).unwrap();
     let read_only =
-        persistence_sqlite::open_existing_case_read_only(&case.active.db_path()).unwrap();
+        persistence_sqlite::test_fixtures::app_services::structure::import::open_read_only_import_cancellation_case(&case.active.db_path()).unwrap();
 
     let error = service
         .cancel(&read_only, &case.active.meta.id, &task.job_id)
@@ -122,7 +122,8 @@ fn cancellation_preserves_read_only_database_error() {
     assert!(matches!(error, ImportError::Job(_)));
     assert_eq!(error.category(), ErrorCategory::Io);
 
-    let writer = source_kernel::connection::open_existing_case_db(&case.active.db_path()).unwrap();
+    let writer =
+        persistence_sqlite::CaseWriteSession::open_existing(&case.active.db_path()).unwrap();
     assert!(service
         .cancel(&writer, &case.active.meta.id, &task.job_id)
         .unwrap());

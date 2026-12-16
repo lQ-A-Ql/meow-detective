@@ -27,13 +27,21 @@ pub struct CaseGraphSourceState {
     pub wal_modified_ns: String,
 }
 
-pub struct CaseGraphRepo<'a> {
+pub struct CaseGraphRepo<'a, M: crate::CaseAccessMode = crate::ReadOnly> {
     conn: &'a Connection,
+    mode: std::marker::PhantomData<M>,
 }
 
-impl<'a> CaseGraphRepo<'a> {
-    pub fn new(conn: &'a Connection) -> Self {
-        Self { conn }
+impl<'a, M: crate::CaseAccessMode> CaseGraphRepo<'a, M> {
+    pub fn new(session: &'a (impl crate::CaseReadAccess<Mode = M> + ?Sized)) -> Self {
+        Self::from_conn(crate::session::read_conn(session))
+    }
+
+    pub(crate) fn from_conn(conn: &'a Connection) -> Self {
+        Self {
+            conn,
+            mode: std::marker::PhantomData,
+        }
     }
 
     pub fn get_projection(&self) -> DbResult<Option<CaseGraphProjection>> {
@@ -94,14 +102,17 @@ impl<'a> CaseGraphRepo<'a> {
         sources: &[CaseGraphSourceState],
         nodes: &[GraphNode],
         edges: &[GraphEdge],
-    ) -> DbResult<()> {
-        let transaction = self.conn.unchecked_transaction()?;
+    ) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
+        let transaction = crate::atomic::AtomicWrite::new(self.conn)?;
         transaction.execute("DELETE FROM graph_edges", [])?;
         transaction.execute("DELETE FROM graph_nodes", [])?;
         transaction.execute("DELETE FROM case_graph_sources", [])?;
         transaction.execute("DELETE FROM case_graph_projection", [])?;
 
-        let graph_repo = GraphRepo::new(&transaction);
+        let graph_repo = GraphRepo::<M>::from_conn(&transaction);
         graph_repo.insert_nodes_batch_unchecked(nodes)?;
         graph_repo.insert_edges_batch_unchecked(edges)?;
 

@@ -29,7 +29,7 @@ pub fn get_report_history(
                     return Err(CommandError::conflict("案件已经切换"));
                 }
                 let connection = get_case_read_connection(&state)?;
-                app_services::report::get_report_history(&connection, &request.case_id)
+                app_services::report::get_report_history(connection.session(), &request.case_id)
                     .map_err(CommandError::from_typed_service_error)
             })
             .await
@@ -109,8 +109,12 @@ pub fn save_report(
                     return Err(CommandError::conflict("案件已经切换"));
                 }
                 let connection = get_case_read_connection(&state)?;
-                app_services::report::save_report_for_case(&connection, &active.case_root, &request)
-                    .map_err(CommandError::from_typed_service_error)
+                app_services::report::save_report_for_case(
+                    connection.session(),
+                    &active.case_root,
+                    &request,
+                )
+                .map_err(CommandError::from_typed_service_error)
             })
             .await
             .map_err(CommandError::from_join_error)

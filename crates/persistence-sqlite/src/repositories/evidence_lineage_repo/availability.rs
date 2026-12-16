@@ -11,7 +11,7 @@ use rusqlite::{params, OptionalExtension};
 
 use super::{EvidenceLineageRepo, LineageRepoError, LineageRepoResult};
 
-impl EvidenceLineageRepo<'_> {
+impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
     /// Reads current metadata only; immutable historical references remain unchanged.
     pub fn availability(&self, subject: &EvidenceRef) -> LineageRepoResult<EvidenceAvailability> {
         self.availability_with(subject, |_| None)

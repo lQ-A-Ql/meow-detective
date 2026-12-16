@@ -1,5 +1,5 @@
 pub fn advance(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
     case: &domain::CaseId,
     source: &domain::DataSourceId,
 ) -> persistence_sqlite::DbResult<()> {
@@ -15,11 +15,11 @@ pub fn advance(
 }
 
 pub fn clone_generation(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_source::SourceWriteAccess + ?Sized),
     source: &domain::DataSourceId,
     name: &str,
 ) -> persistence_sqlite::DbResult<()> {
-    let store = persistence_source::runtime::require_source_store(connection)?;
+    let store = persistence_source::runtime::require_source_store_for_write(connection)?;
     let parent = store.database().path().parent().ok_or_else(|| {
         persistence_sqlite::DbError::System("source generation has no parent".into())
     })?;

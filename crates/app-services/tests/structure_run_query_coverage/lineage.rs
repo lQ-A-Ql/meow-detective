@@ -20,11 +20,11 @@ use super::{active_case, query, submit, Fixture};
 
 #[test]
 fn real_target_query_resolves_its_original_receipt_and_paged_readonly_source_assessments() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let owner = submit(&fixture, "target-lineage-query");
     assert_eq!(
         execute_structure_run(StructureRunExecution {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             active_case_id: &fixture.case_id,
             owner: &owner,
@@ -129,12 +129,8 @@ fn real_target_query_resolves_its_original_receipt_and_paged_readonly_source_ass
     }
     assert!(request.cursor.is_none());
     assert!(counts.iter().all(|count| *count > 0), "{counts:?}");
-    assert_eq!(
-        active
-            .connection()
-            .unwrap()
-            .pragma_query_value(None, "query_only", |row| row.get::<_, u32>(0))
-            .unwrap(),
-        1
-    );
+    let reader = persistence_sqlite::CaseReadSession::open(&active.db_path()).unwrap();
+    persistence_sqlite::test_fixtures::app_services::structure::query::assert_case_notes_write_rejected(
+        &reader,
+    ).unwrap();
 }

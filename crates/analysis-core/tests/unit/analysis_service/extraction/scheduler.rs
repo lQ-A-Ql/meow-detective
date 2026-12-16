@@ -3,6 +3,8 @@ use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+crate::native_source_test_support!();
+
 impl RetainedResult for usize {
     fn retained_bytes(&self) -> usize {
         1
@@ -298,21 +300,11 @@ fn extraction_gate_serializes_data_source_runs() {
 
 #[test]
 fn source_gates_share_the_source_owner_and_allow_independent_sources() {
-    fn source(identity: &str) -> rusqlite::Connection {
-        let connection = rusqlite::Connection::open_in_memory().unwrap();
-        connection
-            .execute_batch("CREATE TABLE source_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
-            .unwrap();
-        persistence_sqlite::repositories::source_meta_repo::SourceMetaRepo::new(&connection)
-            .write("data_source_id", identity)
-            .unwrap();
-        connection
-    }
-    let first = source("first");
-    let second = source("second");
-    let first_gate = source_extraction_gate(&first, "case").unwrap();
-    let same_gate = source_extraction_gate(&first, "case").unwrap();
-    let second_gate = source_extraction_gate(&second, "case").unwrap();
+    let first = test_support::NativeSourceFixture::new("first", "case");
+    let second = test_support::NativeSourceFixture::new("second", "case");
+    let first_gate = source_extraction_gate(&first.connection, "case").unwrap();
+    let same_gate = source_extraction_gate(&first.connection, "case").unwrap();
+    let second_gate = source_extraction_gate(&second.connection, "case").unwrap();
     assert!(Arc::ptr_eq(&first_gate, &same_gate));
     assert!(!Arc::ptr_eq(&first_gate, &second_gate));
     let cancel = AtomicBool::new(false);

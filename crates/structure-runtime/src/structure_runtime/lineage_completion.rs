@@ -1,5 +1,4 @@
 use persistence_sqlite::repositories::structure_run_repo::{RunCheckpoint, StructureRunRepo};
-use rusqlite::Transaction;
 
 use crate::evidence_lineage::{self, LineagePublicationError, PreparedLineage};
 
@@ -7,7 +6,7 @@ use super::{ActivityDefinition, ActivityOutput, RuntimeError, RuntimeStart};
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn prepare_output(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &std::path::Path,
     owner: &domain::structure::RunOwner,
     activity: &ActivityDefinition,
@@ -36,8 +35,8 @@ pub(super) fn checkpoint(prepared: &PreparedLineage) -> Result<RunCheckpoint, Ru
 }
 
 pub(super) fn stage(
-    start: &RuntimeStart<'_>,
-    transaction: &Transaction<'_>,
+    owner: &domain::structure::RunOwner,
+    transaction: &persistence_sqlite::CaseWriteTx<'_>,
     activity: &ActivityDefinition,
     output: &ActivityOutput,
     prepared: Option<&PreparedLineage>,
@@ -45,19 +44,19 @@ pub(super) fn stage(
     let Some(prepared) = prepared else {
         return Ok(());
     };
-    evidence_lineage::stage_in_transaction(transaction, start.owner, activity, output, prepared)?;
+    evidence_lineage::stage_in_transaction(transaction, owner, activity, output, prepared)?;
     Ok(())
 }
 
 pub(super) fn save_checkpoint(
-    start: &RuntimeStart<'_>,
-    transaction: &Transaction<'_>,
+    owner: &domain::structure::RunOwner,
+    transaction: &persistence_sqlite::CaseWriteTx<'_>,
     key: &str,
     prepared: Option<&PreparedLineage>,
 ) -> Result<(), RuntimeError> {
     if let Some(prepared) = prepared {
         StructureRunRepo::new(transaction).save_checkpoint_in_transaction(
-            start.owner,
+            owner,
             key,
             &checkpoint(prepared)?,
         )?;
@@ -65,15 +64,13 @@ pub(super) fn save_checkpoint(
     Ok(())
 }
 
-pub(super) fn drain_page<'connection>(
-    start: &RuntimeStart<'connection>,
+pub(super) fn drain_page(
+    start: &mut RuntimeStart<'_>,
     recovered: &mut crate::evidence_lineage::RecoveredLineage,
-    session: &mut persistence_sqlite::repositories::evidence_lineage_repo::ProjectionSession<
-        'connection,
-    >,
+    session: &mut persistence_sqlite::repositories::evidence_lineage_repo::ProjectionSession,
 ) -> Result<bool, RuntimeError> {
     let report = evidence_lineage::drain_in_session(
-        start.connection,
+        &mut *start.connection,
         recovered,
         &start.owner.owner_id,
         &start.request.resource_policy,

@@ -6,7 +6,7 @@ use domain::{
     structure::canonical_identity_digest,
 };
 use infrastructure::paging::{decode_opaque_cursor, encode_opaque_cursor};
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 use search::FileSearchAfterKey;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -22,7 +22,7 @@ const MAX_CURSOR_FILE_ID_BYTES: usize = 2048;
 const MAX_CURSOR_SORT_VALUE_BYTES: usize = 4096;
 
 pub(super) fn search_files_for_case_cursor(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &domain::CaseId,
     request: &SearchFilesRequest,

@@ -28,7 +28,7 @@ pub fn parse_chrome_cookies_with_decryptor(
     parse_chrome_cookies_from_connection(&conn, decryptor)
 }
 
-pub fn parse_chrome_cookies_from_connection(
+pub(crate) fn parse_chrome_cookies_from_connection(
     conn: &rusqlite::Connection,
     decryptor: Option<&dyn BrowserSecretDecryptor>,
 ) -> crate::Result<Vec<BrowserCookie>> {

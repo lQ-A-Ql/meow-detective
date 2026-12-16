@@ -11,8 +11,8 @@ use crate::{
 use super::source_routing::open_source_for_file_id;
 
 fn context<'a>(
-    source_conn: &'a rusqlite::Connection,
-    case_conn: &'a rusqlite::Connection,
+    source_conn: &'a (impl persistence_source::SourceReadAccess + ?Sized),
+    case_conn: &'a (impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &'a Path,
     case_id: &'a CaseId,
     data_source_id: &'a DataSourceId,
@@ -28,7 +28,7 @@ fn context<'a>(
 
 pub fn read_file_range_for_source_case_with_bitlocker(
     bitlocker_runtime: &Arc<BitLockerUnlockRegistry>,
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     request: &FileRangeRequest,

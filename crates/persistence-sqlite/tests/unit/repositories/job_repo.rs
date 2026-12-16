@@ -1,9 +1,11 @@
 use super::*;
+use crate::session::write_conn;
 
-fn setup_db() -> rusqlite::Connection {
-    let conn = crate::connection::open_in_memory().unwrap();
-    conn.execute_batch(
-        "CREATE TABLE cases (
+fn setup_db() -> crate::CaseWriteSession {
+    let conn = crate::CaseWriteSession::open_in_memory().unwrap();
+    write_conn(&conn)
+        .execute_batch(
+            "CREATE TABLE cases (
             id TEXT PRIMARY KEY NOT NULL,
             name TEXT NOT NULL,
             number TEXT,
@@ -31,9 +33,9 @@ fn setup_db() -> rusqlite::Connection {
             failed_count INTEGER NOT NULL DEFAULT 0,
             partial INTEGER NOT NULL DEFAULT 0
         );",
-    )
-    .unwrap();
-    conn.execute(
+        )
+        .unwrap();
+    write_conn(&conn).execute(
         "INSERT INTO cases (id, name, created_at, updated_at) VALUES (?1, ?2, datetime('now'), datetime('now'))",
         params!["case-1", "Test Case"],
     ).unwrap();

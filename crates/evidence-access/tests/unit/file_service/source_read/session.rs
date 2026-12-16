@@ -126,3 +126,92 @@ fn bound_contexts_reject_another_source_database_and_another_case_database() {
             .is_err()
     );
 }
+
+#[test]
+fn bound_contexts_accept_identical_catalog_successors_and_reject_changed_catalogs() {
+    use crate::tests::successor;
+    use persistence_source::{control::generation, store};
+
+    let fixture = fixture::Fixture::new();
+    let bytes = fixture::bytes();
+    let reference = fixture.source("catalog-successor", &bytes, &[]);
+    let read_scope = scope(&fixture, &reference);
+    let captured_generation = read_scope.generation_name().unwrap().to_owned();
+    let source_id = domain::DataSourceId(reference.source_id.clone());
+    let writer = persistence_source::control::open_registered_source_db(
+        &fixture.conn,
+        fixture.root.path(),
+        &source_id,
+    )
+    .unwrap();
+    let mut session =
+        SourceReadSession::open_bound(fixture.root.path(), read_scope.clone()).unwrap();
+
+    successor::publish(&writer, |_| {});
+
+    let successor_generation = generation::generation_name(&writer).unwrap();
+    assert_ne!(successor_generation, captured_generation);
+    read_scope.validate_cached().unwrap();
+    let reader = persistence_source::control::open_registered_source_db_read_only(
+        &fixture.conn,
+        fixture.root.path(),
+        &source_id,
+    )
+    .unwrap();
+    assert_eq!(
+        generation::generation_name(&reader).unwrap(),
+        successor_generation
+    );
+    let mut context = SourceReadContext::new_bound(
+        &reader,
+        &fixture.conn,
+        fixture.root.path(),
+        read_scope.clone(),
+    )
+    .expect("the current successor preserves the captured immutable catalog");
+    context
+        .flush_derived_filesystem_locators(&writer)
+        .expect("the same catalog permits its explicitly supplied writer");
+    let actual = session
+        .with_context(|context| {
+            assert_eq!(
+                generation::generation_name(&context.source_connection())?,
+                captured_generation,
+            );
+            context.flush_derived_filesystem_locators(&writer)?;
+            let mut actual = Vec::new();
+            context
+                .open_source_path(&fixture.path("catalog-successor"), &DataSourceKind::Raw)?
+                .read_to_end(&mut actual)?;
+            Ok(actual)
+        })
+        .unwrap();
+    assert_eq!(actual, bytes);
+
+    successor::publish(&writer, |target| {
+        target
+            .write_envelope(
+                store::test_fixtures::KeyspaceName::CatalogRecords,
+                b"changed-catalog".to_vec(),
+                &store::test_fixtures::VersionedEnvelope::new(
+                    "catalog_record",
+                    1,
+                    "changed",
+                    &source_id.0,
+                    1,
+                    b"different immutable catalog content".to_vec(),
+                ),
+                store::PersistMode::SyncAll,
+            )
+            .unwrap();
+    });
+
+    assert!(
+        SourceReadContext::new_bound(&writer, &fixture.conn, fixture.root.path(), read_scope,)
+            .is_err()
+    );
+    assert!(context.flush_derived_filesystem_locators(&writer).is_err());
+    assert!(session
+        .with_context(|context| context.flush_derived_filesystem_locators(&writer))
+        .is_err());
+}

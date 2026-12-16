@@ -4,7 +4,7 @@ use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use evidence_access::file_service;
 use persistence_source::control::{self as source_db, GlobalFileId};
 use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
+use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use serde_json::json;
 use transport::proto::meow::evidence::v1 as evidence_wire;
 use transport::proto::meow::preview::steg::v1::{ImageSteg, Status};
@@ -42,18 +42,24 @@ fn attach_images(state: &AppState, directory: &std::path::Path) -> Vec<(String, 
         imported_at: chrono::Utc::now(),
         provenance: DataSourceProvenance::unknown(),
     };
-    let mut storage = DataSourceStorage::source_db(&source.id.0, Some("windows"), None);
+    let mut storage =
+        persistence_source::control::source_storage(&source.id.0, Some("windows"), None);
     storage.import_state = "ready".into();
-    DataSourceRepo::new(&case.connection().unwrap())
+    DataSourceRepo::new(&*case.write_session().unwrap())
         .insert_with_storage(&case.meta.id, &source, &storage)
         .unwrap();
-    let connection = source_db::open_source_db(&case.case_root, &source.id).unwrap();
-    DataSourceRepo::new(&connection)
+    let mut connection = source_db::open_source_db(&case.case_root, &source.id).unwrap();
+    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&connection)
         .upsert_source_local_metadata(&case.meta.id, &source)
         .unwrap();
     let filesystem = evidence_core::LogicalFsReader::open(&source.source_path, "evidence").unwrap();
     file_service::enumerate_filesystem(&connection, &source.id, &filesystem).unwrap();
-    crate::tests::source_fixture::seal_source(&connection, &source.id).unwrap();
+    crate::tests::source_fixture::seal_source(
+        &mut case.write_session().unwrap(),
+        &mut connection,
+        &source.id,
+    )
+    .unwrap();
     let ids = FileRepo::new(&connection)
         .find_by_data_source(&source.id)
         .unwrap()

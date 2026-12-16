@@ -1,12 +1,9 @@
 use super::super::*;
-pub(super) use crate::parallel_enum::tests::ntfs_fixture as fixture;
-use crate::parallel_enum::{
-    batch_sink::prepare_mft_insert,
-    ntfs::{
-        mft_scan::prepare_mft_scan_from_reader, path_reconstruction::MftCatalog,
-        writer::stage_batches,
-    },
+use crate::parallel_enum::ntfs::{
+    mft_scan::prepare_mft_scan_from_reader, path_reconstruction::MftCatalog, writer::stage_batches,
 };
+pub(super) use crate::parallel_enum::tests::ntfs_fixture as fixture;
+use persistence_source::staging::{test_fixtures as fixtures, NtfsStagingRepo, StagingWriteAccess};
 use sha2::{Digest, Sha256};
 
 fn run(bytes: &[u8], workers: usize, window: u64, batch: usize) -> (String, u64, u128, u64, u64) {
@@ -15,61 +12,51 @@ fn run(bytes: &[u8], workers: usize, window: u64, batch: usize) -> (String, u64,
     std::fs::write(&path, bytes).unwrap();
     let factory =
         evidence_access::source_runtime::open_factory(&path, &domain::DataSourceKind::Raw).unwrap();
-    let c = rusqlite::Connection::open_in_memory().unwrap();
-    c.execute_batch(include_str!(
-        "../../../../../persistence-sqlite/src/migrations/scripts/staging_001.sql"
-    ))
-    .unwrap();
-    persistence_sqlite::repositories::ntfs_staging_repo::NtfsStagingRepo::begin(&c, "source", 1)
-        .unwrap();
-    c.execute_batch("BEGIN").unwrap();
+    let mut stage = fixtures::in_memory().unwrap();
+    NtfsStagingRepo::begin(&stage, "source", 1).unwrap();
     let profiler = crate::import_pipeline::ImportProfiler::default();
     let mut profile = PhaseRecorder::new(Some(profiler.clone()), Some(1));
     let mut scan =
         prepare_mft_scan_from_reader(factory.open_reader().unwrap(), 0, &mut profile).unwrap();
     let cancel = AtomicBool::new(false);
     let mut catalog = MftCatalog::default();
-    let mut stmt = prepare_mft_insert(&c).unwrap();
     let mut next = 0;
-    let start = std::time::Instant::now();
-    let result = collect_batches_with_budget(
-        &mut scan,
-        Some(factory.as_ref()),
-        workers,
-        &cancel,
-        None,
-        &mut profile,
-        window,
-        |chunk, _| {
-            assert_eq!(chunk.start_record, next);
-            next += chunk.scanned_records;
-            stage_batches(
-                &mut catalog,
-                &mut stmt,
-                &chunk.records,
-                batch,
+    let start = stage
+        .with_deferred_tx(|transaction| -> Result<_, ParallelEnumError> {
+            let mut writer = transaction.mft_writer()?;
+            let start = std::time::Instant::now();
+            let result = collect_batches_with_budget(
+                &mut scan,
+                Some(factory.as_ref()),
+                workers,
                 &cancel,
                 None,
-            )?;
-            Ok(())
-        },
-    );
-    drop(stmt);
-    scan.release_buffer();
-    result.unwrap();
-    catalog
-        .update_staging_paths(&c, "source", 1, &cancel, None)
+                &mut profile,
+                window,
+                |chunk, _| {
+                    assert_eq!(chunk.start_record, next);
+                    next += chunk.scanned_records;
+                    stage_batches(
+                        &mut catalog,
+                        &mut writer,
+                        &chunk.records,
+                        batch,
+                        &cancel,
+                        None,
+                    )?;
+                    Ok(())
+                },
+            );
+            drop(writer);
+            scan.release_buffer();
+            result?;
+            catalog.update_staging_paths(transaction, "source", 1, &cancel, None)?;
+            Ok(start)
+        })
         .unwrap();
-    c.execute_batch("COMMIT").unwrap();
-    let mut query = c.prepare("SELECT * FROM file_entries ORDER BY id").unwrap();
-    let columns = query.column_count();
-    let mut rows = query.query([]).unwrap();
     let mut hash = Sha256::new();
-    while let Some(row) = rows.next().unwrap() {
-        for column in 0..columns {
-            let value: rusqlite::types::Value = row.get(column).unwrap();
-            hash.update(format!("{value:?}\n"));
-        }
+    for file in fixtures::files(&stage).unwrap() {
+        hash.update(format!("{file:?}\n"));
     }
     drop(profile);
     let report = profiler.report();

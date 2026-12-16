@@ -49,7 +49,7 @@ fn registry(request: &StructureRequest, register_processing: bool) -> Executable
 }
 
 fn execute(
-    fixture: &Fixture,
+    fixture: &mut Fixture,
     request: &StructureRequest,
     capture: &SourceCaptureRef,
     register_processing: bool,
@@ -64,7 +64,7 @@ fn execute(
     let owner = fixture.running(request, "goals");
     run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request,
             registry: &registry,
@@ -120,7 +120,7 @@ fn unknown_profiles_are_rejected_individually_and_native_conflicts_are_preserved
 
 #[test]
 fn actual_range_stays_verified_when_analyze_and_export_have_named_gaps() {
-    let fixture = raw_fixture::Fixture::new();
+    let mut fixture = raw_fixture::Fixture::new();
     let capture = fixture.source("range-goals", b"actual read-only evidence bytes");
     let mut request = fixture.request(vec![capture.clone()]);
     request.goals = BTreeSet::from([
@@ -143,7 +143,7 @@ fn actual_range_stays_verified_when_analyze_and_export_have_named_gaps() {
     .unwrap();
     let report = run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
@@ -177,9 +177,9 @@ fn actual_range_stays_verified_when_analyze_and_export_have_named_gaps() {
 
 #[test]
 fn a_published_namespace_cannot_complete_analysis_without_its_registered_producer() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let capture = support::catalog_with_inputs(
-        &fixture,
+        &mut fixture,
         "missing-producer",
         domain::DataSourcePlatform::Windows,
         &[("notes.txt", b"actual namespace")],
@@ -188,7 +188,7 @@ fn a_published_namespace_cannot_complete_analysis_without_its_registered_produce
     request.goals = BTreeSet::from([StructureGoal::NamespaceQuery, StructureGoal::Analyze]);
     request.targets = vec![full_namespace(&fixture, &capture)];
     request.analysis_profiles.insert("native-timeline".into());
-    let report = execute(&fixture, &request, &capture, false);
+    let report = execute(&mut fixture, &request, &capture, false);
     assert_eq!(report.target_results[0].status, TargetStatus::Verified);
     let analysis = report
         .goal_results
@@ -205,9 +205,9 @@ fn a_published_namespace_cannot_complete_analysis_without_its_registered_produce
 
 #[test]
 fn analyze_without_targets_uses_actual_windows_timeline_output() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let capture = support::catalog_with_inputs(
-        &fixture,
+        &mut fixture,
         "timeline-only",
         domain::DataSourcePlatform::Windows,
         &[("notes.txt", b"actual timeline input")],
@@ -216,7 +216,7 @@ fn analyze_without_targets_uses_actual_windows_timeline_output() {
     request.goals = BTreeSet::from([StructureGoal::Analyze]);
     request.analysis_profiles.insert("native-timeline".into());
     request.validate().unwrap();
-    let report = execute(&fixture, &request, &capture, true);
+    let report = execute(&mut fixture, &request, &capture, true);
     assert!(report.goals_complete());
     assert_eq!(report.goal_results.len(), 1);
     let row = &report.goal_results[0];
@@ -251,7 +251,7 @@ fn incomplete_native_import_keeps_its_actual_failure_across_retired_windows() {
 }
 
 fn assert_native_import_windows(incomplete: bool) {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let mut files: Vec<(&str, &[u8])> = vec![
         ("home/analyst/.bash_history", b"whoami\n"),
         ("etc/kubernetes/manifests/kube-apiserver.yaml", b"apiVersion: v1\nkind: Pod\nmetadata:\n  name: kube-apiserver\nspec:\n  containers:\n    - name: apiserver\n      image: registry.k8s.io/kube-apiserver:v1.31.0\n"),
@@ -260,7 +260,7 @@ fn assert_native_import_windows(incomplete: bool) {
         files.push(("var/log/wtmp", &[0xff; 384]));
     }
     let capture = support::catalog_with_inputs(
-        &fixture,
+        &mut fixture,
         "native-window-goals",
         domain::DataSourcePlatform::Linux,
         &files,
@@ -283,10 +283,13 @@ fn assert_native_import_windows(incomplete: bool) {
     let owner = fixture.running(&request, "native-window-goals");
     let registry = registry(&request, true);
     let submission = domain::structure::StructureSubmission::from_registered(&request).unwrap();
-    let execute = |stage| {
+    let execute = |connection: &mut persistence_sqlite::CaseWriteSession, stage| {
+        let seed =
+            published_source_seed(&*connection, &capture, &source_scope_id(&request).unwrap())
+                .unwrap();
         run(
             RuntimeStart {
-                connection: &fixture.connection,
+                connection,
                 case_root: fixture.root.path(),
                 request: &request,
                 registry: &registry,
@@ -294,17 +297,12 @@ fn assert_native_import_windows(incomplete: bool) {
                 submission: &submission,
                 cancel: &fixture.cancel,
             },
-            vec![published_source_seed(
-                &fixture.connection,
-                &capture,
-                &source_scope_id(&request).unwrap(),
-            )
-            .unwrap()],
+            vec![seed],
             vec![],
         )
         .unwrap_or_else(|error| panic!("{stage}: {error:?}"))
     };
-    let report = execute("initial execution");
+    let report = execute(&mut fixture.connection, "initial execution");
     assert_eq!(report.failed_activity_count, 0, "{:?}", report.goal_results);
     assert!(report.activity_count > report.activities.len() as u64);
     assert!(report.resident_window.peak_activities <= 8);
@@ -343,7 +341,12 @@ fn assert_native_import_windows(incomplete: bool) {
         .iter()
         .find(|result| result.goal == StructureGoal::Analyze)
         .unwrap();
-    assert_eq!(goal.work_keys.len(), 6);
+    assert_eq!(
+        goal.work_keys.len(),
+        6,
+        "{}",
+        goal_retirement_diagnostics(&fixture.connection, &owner, &report)
+    );
     assert_eq!(goal.evidence_ids, expected);
     assert_eq!(
         goal.status,
@@ -357,8 +360,14 @@ fn assert_native_import_windows(incomplete: bool) {
         goal.error,
         incomplete.then_some(StructureGoalFailure::IncompleteOutput)
     );
-    let restored = execute("persisted recovery");
-    assert_eq!(restored.goal_results, report.goal_results);
+    let restored = execute(&mut fixture.connection, "persisted recovery");
+    assert_eq!(
+        restored.goal_results,
+        report.goal_results,
+        "initial={}\nrestored={}",
+        goal_retirement_diagnostics(&fixture.connection, &owner, &report),
+        goal_retirement_diagnostics(&fixture.connection, &owner, &restored)
+    );
     assert_eq!(restored.failed_activity_count, 0);
     let runs = persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(
         &fixture.connection,
@@ -386,6 +395,71 @@ fn assert_native_import_windows(incomplete: bool) {
     runs.transition(&owner, domain::structure::RunState::Running, state)
         .unwrap();
     assert_eq!(runs.get(&owner.key).unwrap().unwrap().state, state);
+}
+
+fn goal_retirement_diagnostics(
+    connection: &persistence_sqlite::CaseWriteSession,
+    owner: &domain::structure::RunOwner,
+    report: &RuntimeReport,
+) -> String {
+    use persistence_sqlite::repositories::structure_run_repo::{RunPageRequest, StructureRunRepo};
+    let repository = StructureRunRepo::new(connection);
+    let mut activities = Vec::new();
+    let mut cursor = None;
+    loop {
+        let page = repository
+            .list_activities(
+                &owner.key,
+                &owner.attempt_id,
+                RunPageRequest {
+                    limit: 64,
+                    max_bytes: 4 * 1024 * 1024,
+                    cursor,
+                },
+            )
+            .unwrap();
+        for stored in page.entries {
+            let record = stored.registration.activity;
+            let definition = stored.registration.definition;
+            activities.push(serde_json::json!({
+                "key": record.work_key, "target": record.target_id, "state": record.state,
+                "receipt": record.output_receipt, "adapter": definition["work"]["adapterId"],
+                "operation": definition["work"]["operationId"], "subject": definition["subject"],
+                "source": definition["parameters"]["source"],
+                "input": definition["parameters"]["input"],
+                "resident": report.activities.iter().any(|activity| activity.work_key == record.work_key),
+                "residentAnalysis": report.analysis_results.contains_key(&record.work_key),
+            }));
+        }
+        cursor = page.next_cursor;
+        if cursor.is_none() || activities.len() >= 64 {
+            break;
+        }
+    }
+    let mut windows = Vec::new();
+    let mut cursor = None;
+    loop {
+        let page = repository
+            .list_window_outputs(
+                &owner.key,
+                &owner.attempt_id,
+                RunPageRequest {
+                    limit: 64,
+                    max_bytes: 4 * 1024 * 1024,
+                    cursor,
+                },
+            )
+            .unwrap();
+        for window in page.entries {
+            windows.push(serde_json::json!({ "goals": window["goals"], "targets": window["targets"], "unavailable": window["unavailable"] }));
+        }
+        cursor = page.next_cursor;
+        if cursor.is_none() || windows.len() >= 64 {
+            break;
+        }
+    }
+    serde_json::json!({"goals":report.goal_results,"activities":activities,"windows":windows})
+        .to_string()
 }
 
 #[test]
@@ -431,9 +505,9 @@ fn unknown_platform_is_rejected_before_a_native_catalog_is_registered() {
 
 #[test]
 fn a_requested_layer_profile_reuses_real_seed_and_kubernetes_parser_output() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let capture = support::catalog_with_inputs(
-        &fixture,
+        &mut fixture,
         "kubernetes",
         domain::DataSourcePlatform::Windows,
         &[("etc/kubernetes/manifests/kube-apiserver.yaml",
@@ -475,7 +549,7 @@ fn a_requested_layer_profile_reuses_real_seed_and_kubernetes_parser_output() {
     let owner = fixture.running(&request, "requested-layer");
     let report = run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
@@ -500,8 +574,8 @@ fn a_requested_layer_profile_reuses_real_seed_and_kubernetes_parser_output() {
 
 #[test]
 fn automatic_btrfs_members_analyze_the_actual_derived_namespace() {
-    let fixture = Fixture::new();
-    let captures = discovery::images(&fixture, "btrfs-pool/raid1", "member", 2);
+    let mut fixture = Fixture::new();
+    let captures = discovery::images(&mut fixture, "btrfs-pool/raid1", "member", 2);
     let mut request = fixture.request(captures.clone());
     request.resource_policy.active_work_items = 16;
     request.resource_policy.page_rows = 1;
@@ -544,7 +618,7 @@ fn automatic_btrfs_members_analyze_the_actual_derived_namespace() {
     let owner = fixture.running(&request, "btrfs-goals");
     let report = run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
@@ -663,9 +737,9 @@ fn incomplete_full_namespace_analysis_preserves_range_result_and_supports_exact_
         structure_run_control_repo::{RunControlScope, StructureRunControlRepo},
         structure_run_repo::StructureRunRepo,
     };
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let capture = support::catalog_with_inputs(
-        &fixture,
+        &mut fixture,
         "incomplete-goal",
         domain::DataSourcePlatform::Linux,
         &[
@@ -677,7 +751,7 @@ fn incomplete_full_namespace_analysis_preserves_range_result_and_supports_exact_
     request.goals = BTreeSet::from([StructureGoal::NamespaceQuery, StructureGoal::Analyze]);
     request.analysis_profiles.insert("native-artifacts".into());
     request.targets = vec![full_namespace(&fixture, &capture)];
-    let report = execute(&fixture, &request, &capture, true);
+    let report = execute(&mut fixture, &request, &capture, true);
     assert_eq!(report.target_results[0].status, TargetStatus::Verified);
     let goal = report
         .goal_results
@@ -690,49 +764,52 @@ fn incomplete_full_namespace_analysis_preserves_range_result_and_supports_exact_
         .find_owner_by_activity_run_id(&fixture.case_id.0, &report.run_id)
         .unwrap()
         .unwrap();
-    let runs = StructureRunRepo::new(&fixture.connection);
-    for target in &report.target_results {
-        runs.record_target(&owner, target).unwrap();
-    }
-    runs.record_goal_results(&owner, &report.goal_completion_metadata().unwrap())
-        .unwrap();
-    assert_eq!(
-        runs.goal_results(&owner.key, &owner.attempt_id)
-            .unwrap()
-            .len(),
-        2
-    );
-    let scope = RunControlScope::Targets {
-        target_ids: BTreeSet::from([goal.consumer_id.clone()]),
-    };
-    let controls = StructureRunControlRepo::new(&fixture.connection);
-    controls.validate_request_scope(&owner, &scope).unwrap();
-    runs.transition(
-        &owner,
-        domain::structure::RunState::Running,
-        domain::structure::RunState::Partial,
-    )
-    .unwrap();
-    let next = domain::structure::RunOwner {
-        attempt_id: "retry-incomplete-analysis".into(),
-        owner_id: "retry-owner".into(),
-        ..owner.clone()
-    };
-    controls
-        .retry(
+    let next = {
+        let runs = StructureRunRepo::new(&fixture.connection);
+        for target in &report.target_results {
+            runs.record_target(&owner, target).unwrap();
+        }
+        runs.record_goal_results(&owner, &report.goal_completion_metadata().unwrap())
+            .unwrap();
+        assert_eq!(
+            runs.goal_results(&owner.key, &owner.attempt_id)
+                .unwrap()
+                .len(),
+            2
+        );
+        let scope = RunControlScope::Targets {
+            target_ids: BTreeSet::from([goal.consumer_id.clone()]),
+        };
+        let controls = StructureRunControlRepo::new(&fixture.connection);
+        controls.validate_request_scope(&owner, &scope).unwrap();
+        runs.transition(
             &owner,
+            domain::structure::RunState::Running,
             domain::structure::RunState::Partial,
-            &next,
-            &scope,
-            "retry-incomplete",
         )
         .unwrap();
-    runs.transition(
-        &next,
-        domain::structure::RunState::Queued,
-        domain::structure::RunState::Running,
-    )
-    .unwrap();
+        let next = domain::structure::RunOwner {
+            attempt_id: "retry-incomplete-analysis".into(),
+            owner_id: "retry-owner".into(),
+            ..owner.clone()
+        };
+        controls
+            .retry(
+                &owner,
+                domain::structure::RunState::Partial,
+                &next,
+                &scope,
+                "retry-incomplete",
+            )
+            .unwrap();
+        runs.transition(
+            &next,
+            domain::structure::RunState::Queued,
+            domain::structure::RunState::Running,
+        )
+        .unwrap();
+        next
+    };
     let seed = published_source_seed(
         &fixture.connection,
         &capture,
@@ -741,7 +818,7 @@ fn incomplete_full_namespace_analysis_preserves_range_result_and_supports_exact_
     .unwrap();
     let retried = run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry(&request, true),
@@ -766,6 +843,7 @@ fn incomplete_full_namespace_analysis_preserves_range_result_and_supports_exact_
     assert_eq!(analysis.status, TargetStatus::Partial);
     assert_eq!(analysis.error, Some(StructureGoalFailure::IncompleteOutput));
     assert!(!analysis.work_keys.is_empty());
+    let runs = StructureRunRepo::new(&fixture.connection);
     assert!(analysis.work_keys.iter().all(|key| runs
         .get_activity(&next.key, &next.attempt_id, key)
         .unwrap()
@@ -776,7 +854,7 @@ fn incomplete_full_namespace_analysis_preserves_range_result_and_supports_exact_
 fn goal_support_events_preserve_many_actual_receipts_within_the_existing_event_budget() {
     use domain::structure::{StructureGoalReport, StructureGoalResult, StructureSubmission};
     use persistence_sqlite::repositories::structure_run_repo::{RunPageRequest, StructureRunRepo};
-    let fixture = raw_fixture::Fixture::new();
+    let mut fixture = raw_fixture::Fixture::new();
     let capture = fixture.source("many-range-receipts", &[0x39; 4096]);
     let mut request = fixture.request(vec![capture.clone()]);
     request.goals = BTreeSet::from([StructureGoal::RangeRead]);
@@ -804,7 +882,7 @@ fn goal_support_events_preserve_many_actual_receipts_within_the_existing_event_b
     .unwrap();
     let report = run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
@@ -885,15 +963,15 @@ fn explicit_analysis_cancellation_keeps_the_other_consumer_and_guards_late_publi
         structure_run_control_repo::{RunControlScope, StructureRunControlRepo},
         structure_run_repo::StructureRunRepo,
     };
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let first = support::catalog_with_inputs(
-        &fixture,
+        &mut fixture,
         "cancel-analysis-a",
         domain::DataSourcePlatform::Windows,
         &[("a.txt", b"first actual namespace")],
     );
     let second = support::catalog_with_inputs(
-        &fixture,
+        &mut fixture,
         "cancel-analysis-b",
         domain::DataSourcePlatform::Windows,
         &[("b.txt", b"second actual namespace")],
@@ -939,7 +1017,7 @@ fn explicit_analysis_cancellation_keeps_the_other_consumer_and_guards_late_publi
         .collect();
     let report = run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
@@ -978,26 +1056,26 @@ fn explicit_analysis_cancellation_keeps_the_other_consumer_and_guards_late_publi
             },
         )
         .unwrap();
-    let transaction = rusqlite::Transaction::new_unchecked(
-        &fixture.connection,
-        rusqlite::TransactionBehavior::Immediate,
-    )
-    .unwrap();
-    let mut metadata = report.goal_completion_metadata().unwrap();
-    structure_runtime::structure_runtime::goal_requirements::guard_goal_publication(
-        &transaction,
-        &owner,
-        &mut metadata,
-    )
-    .unwrap();
-    assert!(metadata
-        .results
-        .iter()
-        .all(|row| row.status == TargetStatus::Cancelled));
-    StructureRunRepo::new(&transaction)
-        .record_goal_results_in_transaction(&owner, &metadata)
+    fixture
+        .connection
+        .with_immediate_tx(|transaction| -> Result<(), persistence_sqlite::DbError> {
+            let mut metadata = report.goal_completion_metadata().unwrap();
+            structure_runtime::structure_runtime::goal_requirements::guard_goal_publication(
+                transaction,
+                &owner,
+                &mut metadata,
+            )
+            .unwrap();
+            assert!(metadata
+                .results
+                .iter()
+                .all(|row| row.status == TargetStatus::Cancelled));
+            StructureRunRepo::new(transaction)
+                .record_goal_results_in_transaction(&owner, &metadata)
+                .unwrap();
+            Ok(())
+        })
         .unwrap();
-    transaction.commit().unwrap();
     let retained = persistence_source::analysis_results::read_analysis_result(
         fixture.root.path(),
         &second.source,
@@ -1010,16 +1088,16 @@ fn explicit_analysis_cancellation_keeps_the_other_consumer_and_guards_late_publi
 
 #[test]
 fn native_import_dynamically_binds_actual_control_records_from_a_windows_namespace() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let capture = support::catalog_with_inputs(
-        &fixture, "default-control-records", domain::DataSourcePlatform::Windows,
+        &mut fixture, "default-control-records", domain::DataSourcePlatform::Windows,
         &[("etc/kubernetes/manifests/kube-apiserver.yaml",
             b"apiVersion: v1\nkind: Pod\nmetadata:\n  name: kube-apiserver\nspec:\n  containers:\n    - name: apiserver\n      image: registry.k8s.io/kube-apiserver:v1.31.0\n")],
     );
     let mut request = fixture.request(vec![capture.clone()]);
     request.goals.insert(StructureGoal::Analyze);
     request.analysis_profiles.insert("native-import".into());
-    let report = execute(&fixture, &request, &capture, true);
+    let report = execute(&mut fixture, &request, &capture, true);
     assert!(report.goals_complete(), "{:?}", report.goal_results);
     let metadata = report
         .analysis_results
@@ -1062,9 +1140,9 @@ fn native_import_dynamically_binds_actual_control_records_from_a_windows_namespa
 
 #[test]
 fn a_selected_full_namespace_requires_its_actual_control_metadata_analysis() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let capture = support::catalog_with_inputs(
-        &fixture,
+        &mut fixture,
         "selected-control-namespace",
         domain::DataSourcePlatform::Windows,
         &[(
@@ -1077,7 +1155,7 @@ fn a_selected_full_namespace_requires_its_actual_control_metadata_analysis() {
     request.analysis_profiles.insert("native-import".into());
     request.targets = vec![full_namespace(&fixture, &capture)];
     let selected = request.targets[0].identity().unwrap();
-    let report = execute(&fixture, &request, &capture, true);
+    let report = execute(&mut fixture, &request, &capture, true);
     assert!(report.goals_complete(), "{:?}", report.goal_results);
     assert_eq!(report.target_results.len(), 1);
     assert_eq!(report.target_results[0].target_id, selected);
@@ -1112,9 +1190,9 @@ fn a_selected_full_namespace_requires_its_actual_control_metadata_analysis() {
 
 #[test]
 fn a_declared_control_profile_without_records_preserves_its_named_capability_gap() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let capture = support::catalog_with_inputs(
-        &fixture,
+        &mut fixture,
         "namespace-without-control-records",
         domain::DataSourcePlatform::Windows,
         &[("notes.txt", b"actual ordinary namespace content")],
@@ -1124,7 +1202,7 @@ fn a_declared_control_profile_without_records_preserves_its_named_capability_gap
     request
         .analysis_profiles
         .insert("kubernetes-metadata".into());
-    let report = execute(&fixture, &request, &capture, true);
+    let report = execute(&mut fixture, &request, &capture, true);
     assert!(!report.goals_complete());
     let goal = report
         .goal_results
@@ -1159,7 +1237,7 @@ fn actual_bluestore_metadata_and_an_independent_namespace_complete_their_default
         native_catalog::{register_native_catalog, NativeCatalogInput},
         native_discovery::{native_source_seed, register_native_discovery},
     };
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let path = std::path::PathBuf::from(std::env::var("FORENSICS_CEPH_METADATA_INPUT").unwrap());
     let mut config = import_core::import_precheck::prepare_import_source_config(
         path.to_str().unwrap(),
@@ -1172,10 +1250,10 @@ fn actual_bluestore_metadata_and_an_independent_namespace_complete_their_default
         domain::DataSourceKind::E01 => domain::structure::StructureBootstrapSourceKind::E01File,
         _ => panic!("the explicit fixture must be RAW/E01 BlueStore evidence"),
     };
-    let capture = discovery::freeze(&fixture, &path, kind);
+    let capture = discovery::freeze(&mut fixture, &path, kind);
     config.existing_data_source_id = Some(domain::DataSourceId(capture.source.source_id.clone()));
     let independent = support::catalog_with_inputs(
-        &fixture,
+        &mut fixture,
         "independent-file-namespace",
         domain::DataSourcePlatform::Windows,
         &[("notes.txt", b"an independent actual namespace")],
@@ -1220,7 +1298,7 @@ fn actual_bluestore_metadata_and_an_independent_namespace_complete_their_default
     let owner = fixture.running(&request, "actual-osd-default-analysis");
     let report = run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,

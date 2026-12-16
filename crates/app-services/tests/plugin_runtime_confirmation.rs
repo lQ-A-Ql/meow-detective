@@ -39,6 +39,7 @@ use persistence_sqlite::repositories::{
 use source_kernel::task_runtime::TaskManager;
 use structure_runtime::AnalysisExecutionPort;
 
+use persistence_sqlite::test_fixtures::app_services::unit::lifecycle as fixtures;
 use plugin_runtime::PluginCase;
 
 #[test]
@@ -50,8 +51,8 @@ fn actual_fixture_plugin_is_confirmed_with_partial_coverage_and_request_replay()
         record.state,
         RunState::Succeeded | RunState::Partial
     ));
-    let connection = fixture.active.connection().unwrap();
-    let row = SourceCapabilityRepo::new(&connection)
+    let connection = fixture.active.write_session().unwrap();
+    let row = SourceCapabilityRepo::new(&*connection)
         .get(
             &fixture.active.meta.id.0,
             &fixture.source_id().0,
@@ -61,7 +62,7 @@ fn actual_fixture_plugin_is_confirmed_with_partial_coverage_and_request_replay()
         .unwrap();
     assert_eq!(row.state, "partial");
     let receipt_id = row.result_receipt_id.as_deref().unwrap();
-    let receipt = StructureReceiptRepo::new(&connection)
+    let receipt = StructureReceiptRepo::new(&*connection)
         .confirmed_snapshot(&fixture.active.meta.id.0, receipt_id)
         .unwrap()
         .unwrap();
@@ -97,8 +98,8 @@ fn actual_fixture_plugin_is_confirmed_with_partial_coverage_and_request_replay()
     );
     assert!(!result.artifacts_complete());
     assert!(result.manifest.baseline.is_none());
-    let control = persistence_source::control::open_registered_source_db(
-        &connection,
+    let control = persistence_source::SourceWriteSession::open_registered(
+        &*connection,
         &fixture.active.case_root,
         &fixture.source_id(),
     )
@@ -132,8 +133,8 @@ fn actual_fixture_plugin_is_confirmed_with_partial_coverage_and_request_replay()
     let replayed = fixture.run(&replay);
     assert_eq!(replayed.state, record.state);
     assert_eq!(replayed.registration, record.registration);
-    let connection = fixture.active.connection().unwrap();
-    let activities = StructureRunRepo::new(&connection)
+    let connection = fixture.active.write_session().unwrap();
+    let activities = StructureRunRepo::new(&*connection)
         .list_activities(
             record.key(),
             &reference.attempt_id,
@@ -175,21 +176,16 @@ fn actual_fixture_plugin_is_confirmed_with_partial_coverage_and_request_replay()
 #[test]
 fn changed_capture_rejects_a_new_plugin_request_without_registering_a_job() {
     let fixture = PluginCase::new(&["good"], plugin_fixture_util::stage_plugins);
-    let connection = fixture.active.connection().unwrap();
-    let (revision, mut content) = SourceRevisionRepo::new(&connection)
+    let connection = fixture.active.write_session().unwrap();
+    let (revision, mut content) = SourceRevisionRepo::new(&*connection)
         .current(&fixture.active.meta.id.0, &fixture.source_id().0)
         .unwrap();
     content.acquisition_id = AcquisitionId::new("updated-plugin-capture").unwrap();
-    let changed = SourceRevisionRepo::new(&connection)
+    let changed = SourceRevisionRepo::new(&*connection)
         .bind(&revision.case_id, &revision.source_id, &content, true)
         .unwrap();
     assert_ne!(changed, revision);
-    let jobs_before: u64 = connection
-        .query_row("SELECT COUNT(*) FROM jobs", [], |row| row.get(0))
-        .unwrap();
-    let runs_before: u64 = connection
-        .query_row("SELECT COUNT(*) FROM structure_runs", [], |row| row.get(0))
-        .unwrap();
+    let (jobs_before, runs_before) = fixtures::plugin_registration_counts(&*connection).unwrap();
     drop(connection);
     assert!(matches!(
         AnalysisService::new().start(
@@ -200,20 +196,10 @@ fn changed_capture_rejects_a_new_plugin_request_without_registering_a_job() {
         ),
         Err(AnalysisError::Import(_))
     ));
-    let connection = fixture.active.connection().unwrap();
-    assert_eq!(
-        connection
-            .query_row("SELECT COUNT(*) FROM jobs", [], |row| row.get::<_, u64>(0))
-            .unwrap(),
-        jobs_before
-    );
-    assert_eq!(
-        connection
-            .query_row("SELECT COUNT(*) FROM structure_runs", [], |row| row
-                .get::<_, u64>(0))
-            .unwrap(),
-        runs_before
-    );
+    let connection = fixture.active.write_session().unwrap();
+    let (jobs_after, runs_after) = fixtures::plugin_registration_counts(&*connection).unwrap();
+    assert_eq!(jobs_after, jobs_before);
+    assert_eq!(runs_after, runs_before);
     assert_eq!(fixture.tasks.task_count(), 0);
 }
 
@@ -223,9 +209,9 @@ fn plugin_increment_inherits_confirmed_result_and_excludes_visible_unconfirmed_r
     let first = fixture.start("confirmed-plugin-baseline");
     fixture.wait(&first);
     let (baseline, _) = fixture.confirmed();
-    let connection = fixture.active.connection().unwrap();
-    let control = persistence_source::control::open_registered_source_db(
-        &connection,
+    let connection = fixture.active.write_session().unwrap();
+    let mut control = persistence_source::SourceWriteSession::open_registered(
+        &*connection,
         &fixture.active.case_root,
         &fixture.source_id(),
     )
@@ -244,11 +230,9 @@ fn plugin_increment_inherits_confirmed_result_and_excludes_visible_unconfirmed_r
         &[],
     )
     .unwrap();
-    let transaction =
-        rusqlite::Transaction::new_unchecked(&control, rusqlite::TransactionBehavior::Immediate)
-            .unwrap();
-    let publication = staged.bind(&transaction).unwrap();
-    transaction.commit().unwrap();
+    let publication = control
+        .with_immediate_tx(|transaction| staged.bind(transaction))
+        .unwrap();
     drop(publication);
     staged.commit();
     assert_eq!(
@@ -277,9 +261,9 @@ fn plugin_increment_inherits_confirmed_result_and_excludes_visible_unconfirmed_r
     assert_eq!(result.manifest.baseline.as_ref(), Some(&baseline.reference));
     assert_eq!(result.counts.artifact_records, 1);
     assert_eq!(result.details["plugins"].as_array().unwrap().len(), 2);
-    let connection = fixture.active.connection().unwrap();
+    let connection = fixture.active.write_session().unwrap();
     let lineage = persistence_sqlite::repositories::evidence_lineage_repo::EvidenceLineageRepo::new(
-        &connection,
+        &*connection,
     );
     let prior_assertion = lineage
         .analysis_output_assertion(&baseline.receipt)
@@ -310,8 +294,8 @@ fn plugin_increment_inherits_confirmed_result_and_excludes_visible_unconfirmed_r
         .fixed_inputs
         .iter()
         .all(|input| { input.kind() == domain::evidence_lineage::EvidenceKind::Assertion }));
-    let control = persistence_source::control::open_registered_source_db(
-        &connection,
+    let control = persistence_source::SourceWriteSession::open_registered(
+        &*connection,
         &fixture.active.case_root,
         &fixture.source_id(),
     )
@@ -374,15 +358,15 @@ impl NativeProcessingProgress for CancelDiscovery {
         if !requested || self.observed.swap(true, Ordering::AcqRel) {
             return;
         }
-        let connection = persistence_sqlite::open_existing(&self.database).unwrap();
-        let record = StructureRunRepo::new(&connection)
+        let session = persistence_sqlite::CaseWriteSession::open_existing(&self.database).unwrap();
+        let record = StructureRunRepo::new(&session)
             .get(&RunKey {
                 case_id: progress.case_id,
                 run_id: progress.run_id,
             })
             .unwrap()
             .unwrap();
-        StructureRunControlRepo::new(&connection)
+        StructureRunControlRepo::new(&session)
             .cancel(&record.registration.owner, &RunControlScope::Run)
             .unwrap();
         self.tasks
@@ -438,9 +422,9 @@ fn cancellation_after_generation_binding_preserves_the_confirmed_receipt() {
     assert_eq!(record.state, RunState::Cancelled);
     let (stored, _) = fixture.confirmed();
     assert_eq!(stored.reference, baseline.reference);
-    let connection = fixture.active.connection().unwrap();
-    let control = persistence_source::control::open_registered_source_db(
-        &connection,
+    let connection = fixture.active.write_session().unwrap();
+    let control = persistence_source::SourceWriteSession::open_registered(
+        &*connection,
         &fixture.active.case_root,
         &fixture.source_id(),
     )
@@ -449,7 +433,7 @@ fn cancellation_after_generation_binding_preserves_the_confirmed_receipt() {
         persistence_source::control::generation::generation_name(&control).unwrap(),
         prior.manifest.generation
     );
-    let activities = StructureRunRepo::new(&connection)
+    let activities = StructureRunRepo::new(&*connection)
         .list_activities(
             record.key(),
             &reference.attempt_id,
@@ -477,8 +461,8 @@ fn assert_no_confirmed_plugin_output(
     fixture: &PluginCase,
     reference: &domain::structure::RunReference,
 ) {
-    let connection = fixture.active.connection().unwrap();
-    let row = SourceCapabilityRepo::new(&connection)
+    let connection = fixture.active.write_session().unwrap();
+    let row = SourceCapabilityRepo::new(&*connection)
         .get(
             &fixture.active.meta.id.0,
             &fixture.source_id().0,
@@ -486,7 +470,7 @@ fn assert_no_confirmed_plugin_output(
         )
         .unwrap();
     assert!(row.is_none_or(|row| row.result_receipt_id.is_none()));
-    let activities = StructureRunRepo::new(&connection)
+    let activities = StructureRunRepo::new(&*connection)
         .list_activities(
             &RunKey {
                 case_id: reference.case_id.clone(),

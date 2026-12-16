@@ -27,7 +27,7 @@ fn events(
     let request = transport::timeline::rows_request(request)
         .map_err(|error| McpHostServiceError::Invalid(error.message))?;
     let page = app_services::timeline_service::query_timeline_filtered_for_case(
-        context.connection,
+        &context.connection,
         context.case_root,
         &context.case_meta.id,
         app_services::timeline_service::TimelineQuery {
@@ -61,7 +61,7 @@ fn event(
         .local_id()
         .expect("timeline evidence has an event ID");
     let event = app_services::timeline_service::get_timeline_event_by_id_for_case(
-        context.connection,
+        &context.connection,
         context.case_root,
         &context.case_meta.id,
         &reference,
@@ -90,7 +90,7 @@ fn facets(
     let request = transport::timeline::facets_request(request)
         .map_err(|error| McpHostServiceError::Invalid(error.message))?;
     let value = app_services::timeline_service::get_timeline_facets_for_case(
-        context.connection,
+        &context.connection,
         context.case_root,
         &context.case_meta.id,
         request.time_start.as_deref(),

@@ -7,8 +7,6 @@ const MIB: u64 = 1024 * 1024;
 /// Fixed base working set: bounded read buffers, SQLite scratch, and
 /// per-invocation bookkeeping outside native ingestion.
 const BASE_WORKSPACE_BYTES: u64 = 64 * MIB;
-/// Bounded SQLite graph-writer cache inside the base workspace allowance.
-pub(super) const GRAPH_SQLITE_CACHE_KIB: i64 = 32 * 1024;
 
 /// Shared engine metadata allowance alongside the separately bounded worker buffers.
 const ENGINE_RETAINED_BYTES: u64 = 160 * MIB;

@@ -11,7 +11,15 @@ pub(super) fn immutable_data_digest(
     cancel: &AtomicBool,
     progress: &mut impl FnMut(u64, u64),
 ) -> Result<String> {
-    let snapshot = source.database().read_snapshot();
+    immutable_database_digest(source.database(), cancel, progress)
+}
+
+pub(super) fn immutable_database_digest(
+    source: &crate::SourceDatabase,
+    cancel: &AtomicBool,
+    progress: &mut impl FnMut(u64, u64),
+) -> Result<String> {
+    let snapshot = source.read_snapshot();
     let mut hasher = Sha256::new();
     let mut records = 0u64;
     let mut bytes = 0u64;

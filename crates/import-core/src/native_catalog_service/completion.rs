@@ -13,7 +13,7 @@ use super::{
 };
 
 pub(super) fn publish(
-    ctx: &ImportJobContext<'_>,
+    ctx: &mut ImportJobContext<'_>,
     source: &domain::DataSource,
     catalog: BuiltCatalog,
     input: &input::PreparedInput,
@@ -47,7 +47,7 @@ pub(super) fn publish(
 }
 
 fn complete(
-    ctx: &ImportJobContext<'_>,
+    ctx: &mut ImportJobContext<'_>,
     source: &domain::DataSource,
     catalog: BuiltCatalog,
     input: &input::PreparedInput,
@@ -76,17 +76,20 @@ fn complete(
         attempt_id: ctx.job_id.0.clone(),
         batch_receipt: catalog.projection_digest.clone(),
     };
+    let cancel = ctx.options.cancel_token;
+    let deadline = ctx.options.deadline_unix_ms;
+    let case_id = ctx.case_id;
     source_publication::publish_catalog_projection(
         ctx,
         source,
         input.expected.as_ref().map(|capture| &capture.source),
         &handoff,
         &|connection| {
-            ctx.check_active()?;
+            evidence_core::reader::check_read_control(cancel, deadline)?;
             if let Some(validate) = validate_publication {
                 validate(connection)?;
             }
-            input::validate_registered_source(connection, ctx.case_id, source)?;
+            input::validate_registered_source(connection, case_id, source)?;
             input.validate_observation()
         },
     )?;

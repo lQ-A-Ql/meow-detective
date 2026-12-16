@@ -39,16 +39,19 @@ impl Coordinator<'_> {
         if !visiting.insert(activity.work_key.clone()) {
             return Err(RuntimeError::DependencyCycle);
         }
-        let repository = StructureRunRepo::new(self.start.connection);
         let owner = self.start.owner;
         for dependency in &definition.dependencies {
             if self.dag.get(dependency).is_none() {
-                let parent = repository
-                    .get_activity(&owner.key, &owner.attempt_id, dependency)?
-                    .ok_or(RuntimeError::MissingDependency)?;
-                if !parent.registration.activity.state.is_terminal()
-                    || repository.activity_lineage_pending(owner, dependency)?
-                {
+                let parent = {
+                    let repository = StructureRunRepo::new(&*self.start.connection);
+                    let parent = repository
+                        .get_activity(&owner.key, &owner.attempt_id, dependency)?
+                        .ok_or(RuntimeError::MissingDependency)?;
+                    (!parent.registration.activity.state.is_terminal()
+                        || repository.activity_lineage_pending(owner, dependency)?)
+                    .then_some(parent)
+                };
+                if let Some(parent) = parent {
                     self.restore_record(parent, visiting)?;
                 }
             }
@@ -57,17 +60,28 @@ impl Coordinator<'_> {
             if self.capabilities.get(id)?.is_some() {
                 continue;
             }
-            if let Some(producer) =
-                repository.capability_producer(&owner.key, &owner.attempt_id, id)?
-            {
-                if self.dag.get(&producer.work_key).is_none()
-                    && repository.activity_lineage_pending(owner, &producer.work_key)?
+            let parent = {
+                let repository = StructureRunRepo::new(&*self.start.connection);
+                if let Some(producer) =
+                    repository.capability_producer(&owner.key, &owner.attempt_id, id)?
                 {
-                    let parent = repository
-                        .get_activity(&owner.key, &owner.attempt_id, &producer.work_key)?
-                        .ok_or(RuntimeError::MissingDependency)?;
-                    self.restore_record(parent, visiting)?;
+                    if self.dag.get(&producer.work_key).is_none()
+                        && repository.activity_lineage_pending(owner, &producer.work_key)?
+                    {
+                        Some(
+                            repository
+                                .get_activity(&owner.key, &owner.attempt_id, &producer.work_key)?
+                                .ok_or(RuntimeError::MissingDependency)?,
+                        )
+                    } else {
+                        None
+                    }
+                } else {
+                    None
                 }
+            };
+            if let Some(parent) = parent {
+                self.restore_record(parent, visiting)?;
             }
         }
         visiting.remove(&activity.work_key);
@@ -76,7 +90,7 @@ impl Coordinator<'_> {
 
     pub(super) fn restore_input(&mut self, id: &str) -> Result<(), RuntimeError> {
         let owner = self.start.owner;
-        let repository = StructureRunRepo::new(self.start.connection);
+        let repository = StructureRunRepo::new(&*self.start.connection);
         let producer = repository
             .capability_producer(&owner.key, &owner.attempt_id, id)?
             .ok_or(RuntimeError::InvalidOutput)?;
@@ -139,7 +153,7 @@ impl Coordinator<'_> {
             Ok(output) => {
                 if let Some(native) = &output.native {
                     native.validate_stored(
-                        self.start.connection,
+                        &*self.start.connection,
                         self.start.case_root,
                         self.start.cancel,
                     )?;
@@ -151,19 +165,17 @@ impl Coordinator<'_> {
                 self.proofs.insert(id.into(), output.proof);
             }
             Err(RuntimeError::Target(failure)) => {
-                let transaction = rusqlite::Transaction::new_unchecked(
-                    self.start.connection,
-                    rusqlite::TransactionBehavior::Immediate,
-                )
-                .map_err(persistence_sqlite::DbError::from)?;
-                StructureRunRepo::new(&transaction).record_activity_unavailability_in_transaction(
-                    owner,
-                    &producer.work_key,
-                    &failure,
+                self.start.connection.with_immediate_tx(
+                    |transaction| -> Result<(), RuntimeError> {
+                        StructureRunRepo::new(transaction)
+                            .record_activity_unavailability_in_transaction(
+                                owner,
+                                &producer.work_key,
+                                &failure,
+                            )?;
+                        Ok(())
+                    },
                 )?;
-                transaction
-                    .commit()
-                    .map_err(persistence_sqlite::DbError::from)?;
                 self.target_control
                     .binding_failures
                     .insert(id.into(), failure);

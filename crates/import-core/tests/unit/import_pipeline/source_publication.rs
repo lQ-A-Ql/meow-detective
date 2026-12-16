@@ -4,6 +4,8 @@ use persistence_sqlite::repositories::{
     job_repo::JobRepo, storage_object_repo::StorageObjectRepo,
     structure_observation_repo::StructureObservationRepo,
 };
+use persistence_sqlite::test_fixtures::{concurrency::on_next_transaction_start, import_pipeline};
+use persistence_sqlite::{CaseReadAccess, CaseWriteSession};
 use std::{
     sync::{atomic::Ordering, mpsc, Arc},
     time::Duration,
@@ -17,7 +19,7 @@ use fixture::{assert_unpublished, fixture, publish_catalog, Fixture};
 fn prepared_native_observations_publish_after_a_competing_case_commit() {
     let Fixture {
         root,
-        connection,
+        mut connection,
         source_connection,
         publication,
         reference,
@@ -26,8 +28,7 @@ fn prepared_native_observations_publish_after_a_competing_case_commit() {
     } = fixture();
     assert!(connection.is_autocommit());
     assert_unpublished(&connection, &reference);
-    let writer =
-        persistence_sqlite::connection::open_existing(&root.path().join("app.db")).unwrap();
+    let writer = CaseWriteSession::open_existing(&root.path().join("app.db")).unwrap();
     JobRepo::new(&writer)
         .update_progress(&publication.job_id, 50, "other writer")
         .unwrap();
@@ -38,7 +39,7 @@ fn prepared_native_observations_publish_after_a_competing_case_commit() {
     let digest = publication.digest.clone();
     publish_catalog(
         publication,
-        &connection,
+        &mut connection,
         &runtime,
         &Arc::new(AtomicBool::new(false)),
         &reference,
@@ -84,54 +85,49 @@ fn prepared_native_observations_publish_after_a_competing_case_commit() {
 fn publish_while_writer_is_active(cancel_after_wait: bool) {
     let Fixture {
         root,
-        connection,
+        mut connection,
         publication,
         reference,
         runtime,
         ..
     } = fixture();
-    let transaction = connection.unchecked_transaction().unwrap();
-    JobRepo::new(&transaction)
-        .update_progress(&publication.job_id, 20, "active writer")
-        .unwrap();
     let cancel = Arc::new(AtomicBool::new(false));
     let path = root.path().join("app.db");
+    let job_id = publication.job_id.clone();
     let (started_tx, started_rx) = mpsc::channel();
     let (result_tx, result_rx) = mpsc::channel();
     std::thread::scope(|scope| {
         let cancel_ref = &cancel;
         let runtime_ref = &runtime;
         let expected = &reference;
-        scope.spawn(move || {
-            let mut worker = persistence_sqlite::connection::open_existing(&path).unwrap();
-            worker
-                .authorizer(Some(move |context: rusqlite::hooks::AuthContext<'_>| {
-                    if matches!(
-                        context.action,
-                        rusqlite::hooks::AuthAction::Transaction { .. }
-                    ) {
+        connection
+            .with_immediate_tx(|transaction| -> persistence_sqlite::DbResult<()> {
+                JobRepo::new(&*transaction).update_progress(&job_id, 20, "active writer")?;
+                scope.spawn(move || {
+                    let mut worker = CaseWriteSession::open_existing(&path).unwrap();
+                    on_next_transaction_start(&mut worker, move || {
                         let _ = started_tx.send(());
-                    }
-                    rusqlite::hooks::Authorization::Allow
-                }))
-                .unwrap();
-            result_tx
-                .send(publish_catalog(
-                    publication,
-                    &worker,
-                    runtime_ref,
-                    cancel_ref,
-                    expected,
-                ))
-                .unwrap();
-        });
-        started_rx.recv_timeout(Duration::from_secs(5)).unwrap();
-        assert!(matches!(
-            result_rx.recv_timeout(Duration::from_millis(100)),
-            Err(mpsc::RecvTimeoutError::Timeout)
-        ));
-        cancel.store(cancel_after_wait, Ordering::Release);
-        transaction.commit().unwrap();
+                    })
+                    .unwrap();
+                    result_tx
+                        .send(publish_catalog(
+                            publication,
+                            &mut worker,
+                            runtime_ref,
+                            cancel_ref,
+                            expected,
+                        ))
+                        .unwrap();
+                });
+                started_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+                assert!(matches!(
+                    result_rx.recv_timeout(Duration::from_millis(100)),
+                    Err(mpsc::RecvTimeoutError::Timeout)
+                ));
+                cancel.store(cancel_after_wait, Ordering::Release);
+                Ok(())
+            })
+            .unwrap();
         let result = result_rx.recv_timeout(Duration::from_secs(5)).unwrap();
         if cancel_after_wait {
             assert_eq!(result.unwrap_err().category(), ErrorCategory::Cancelled);
@@ -162,7 +158,7 @@ fn cancellation_during_writer_admission_prevents_publication() {
 fn a_stale_revision_after_preparation_cannot_publish_observations_or_receipt() {
     let Fixture {
         root: _root,
-        connection,
+        mut connection,
         publication,
         reference,
         runtime,
@@ -177,7 +173,7 @@ fn a_stale_revision_after_preparation_cannot_publish_observations_or_receipt() {
         .unwrap();
     let error = publish_catalog(
         publication,
-        &connection,
+        &mut connection,
         &runtime,
         &Arc::new(AtomicBool::new(false)),
         &reference,
@@ -191,21 +187,16 @@ fn a_stale_revision_after_preparation_cannot_publish_observations_or_receipt() {
 fn missing_operation_rejects_and_rolls_back_observations_and_object_versions() {
     let Fixture {
         root: _root,
-        connection,
+        mut connection,
         publication,
         reference,
         runtime,
         ..
     } = fixture();
-    connection
-        .execute(
-            "DELETE FROM storage_operations WHERE source_id=?1",
-            [&reference.source_id],
-        )
-        .unwrap();
+    import_pipeline::delete_source_operations(&connection, &reference.source_id).unwrap();
     assert!(publish_catalog(
         publication,
-        &connection,
+        &mut connection,
         &runtime,
         &Arc::new(AtomicBool::new(false)),
         &reference,
@@ -218,7 +209,7 @@ fn missing_operation_rejects_and_rolls_back_observations_and_object_versions() {
 fn revoked_source_cannot_publish_prepared_observations_or_receipt() {
     let Fixture {
         root: _root,
-        connection,
+        mut connection,
         publication,
         reference,
         runtime,
@@ -227,7 +218,7 @@ fn revoked_source_cannot_publish_prepared_observations_or_receipt() {
     source_kernel::source_runtime::invalidate_source(&reference.case_id, &reference.source_id);
     assert!(publish_catalog(
         publication,
-        &connection,
+        &mut connection,
         &runtime,
         &Arc::new(AtomicBool::new(false)),
         &reference,
@@ -248,23 +239,13 @@ fn source_revocation_after_index_writes_rejects_the_transaction_commit() {
     } = fixture();
     let case_id = reference.case_id.clone();
     let source_id = reference.source_id.clone();
-    connection
-        .authorizer(Some(move |context: rusqlite::hooks::AuthContext<'_>| {
-            if matches!(
-                context.action,
-                rusqlite::hooks::AuthAction::Update {
-                    table_name: "storage_operations",
-                    column_name: "expected_batch_digest"
-                }
-            ) {
-                source_kernel::source_runtime::invalidate_source(&case_id, &source_id);
-            }
-            rusqlite::hooks::Authorization::Allow
-        }))
-        .unwrap();
+    import_pipeline::before_import_digest_write(&mut connection, move || {
+        source_kernel::source_runtime::invalidate_source(&case_id, &source_id);
+    })
+    .unwrap();
     assert!(publish_catalog(
         publication,
-        &connection,
+        &mut connection,
         &runtime,
         &Arc::new(AtomicBool::new(false)),
         &reference,
@@ -277,30 +258,35 @@ fn source_revocation_after_index_writes_rejects_the_transaction_commit() {
 fn a_busy_publication_preserves_the_database_error_code() {
     let Fixture {
         root,
-        connection,
+        mut connection,
         publication,
         reference,
         runtime,
         ..
     } = fixture();
-    let writer =
-        persistence_sqlite::connection::open_existing(&root.path().join("app.db")).unwrap();
-    let transaction = writer.unchecked_transaction().unwrap();
-    JobRepo::new(&transaction)
-        .update_progress(&publication.job_id, 20, "active writer")
+    let mut writer = CaseWriteSession::open_existing(&root.path().join("app.db")).unwrap();
+    connection
+        .set_busy_timeout(Duration::from_millis(50))
         .unwrap();
-    connection.busy_timeout(Duration::from_millis(50)).unwrap();
-    let error = publish_catalog(
-        publication,
-        &connection,
-        &runtime,
-        &Arc::new(AtomicBool::new(false)),
-        &reference,
-    )
-    .unwrap_err();
-    assert_eq!(error.code(), Some("DB_BUSY"));
-    assert_eq!(error.category(), ErrorCategory::Io);
-    assert_eq!(error.recoverable(), Some(true));
-    transaction.rollback().unwrap();
+    let rollback = writer.with_immediate_tx(|transaction| -> persistence_sqlite::DbResult<()> {
+        JobRepo::new(&*transaction).update_progress(&publication.job_id, 20, "active writer")?;
+        let error = publish_catalog(
+            publication,
+            &mut connection,
+            &runtime,
+            &Arc::new(AtomicBool::new(false)),
+            &reference,
+        )
+        .unwrap_err();
+        assert_eq!(error.code(), Some("DB_BUSY"));
+        assert_eq!(error.category(), ErrorCategory::Io);
+        assert_eq!(error.recoverable(), Some(true));
+        Err(persistence_sqlite::DbError::System(
+            "rollback competing writer".into(),
+        ))
+    });
+    assert!(
+        matches!(rollback, Err(persistence_sqlite::DbError::System(message)) if message == "rollback competing writer")
+    );
     assert_unpublished(&connection, &reference);
 }

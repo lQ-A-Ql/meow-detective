@@ -9,12 +9,11 @@ use domain::{
     FileEntryId,
 };
 use persistence_source::control as source_db;
+use persistence_source::repositories::graph_repo::GraphRepo;
 use persistence_source::repositories::{file_repo::FileRepo, timeline_repo::TimelineRepo};
-use persistence_sqlite::repositories::{
-    datasource_repo::{DataSourceRepo, DataSourceStorage},
-    graph_repo::GraphRepo,
-};
-use rusqlite::Connection;
+use persistence_source::{SourceReadAccess, SourceReadSession, SourceWriteAccess};
+use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::{CaseReadAccess, CaseReadSession, CaseWriteAccess};
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
@@ -30,7 +29,7 @@ fn workspace() -> tempfile::TempDir {
 }
 
 fn source(
-    case: &Connection,
+    case: &(impl CaseWriteAccess + ?Sized),
     root: &Path,
     case_id: &domain::CaseId,
     id: &str,
@@ -47,14 +46,14 @@ fn source(
         imported_at: chrono::Utc::now(),
         provenance: DataSourceProvenance::unknown(),
     };
-    let mut storage = DataSourceStorage::source_db(id, Some(platform), None);
+    let mut storage = persistence_source::control::source_storage(id, Some(platform), None);
     storage.import_state = "ready".into();
     DataSourceRepo::new(case)
         .insert_with_storage(case_id, &source, &storage)
         .unwrap();
     query_identity::register(case, case_id, &source.id).unwrap();
-    let db = source_db::open_source_db(root, &source.id).unwrap();
-    DataSourceRepo::new(&db)
+    let db = persistence_source::SourceWriteSession::open_or_create(root, &source.id).unwrap();
+    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&db)
         .upsert_source_local_metadata(case_id, &source)
         .unwrap();
     FileRepo::new(&db)
@@ -98,11 +97,11 @@ fn source(
         .insert_batch_with_case(&[event], &case_id.0)
         .unwrap();
     publish_source_generation(&db, &source.id);
-    db.pragma_update(None, "journal_mode", "DELETE").unwrap();
+    persistence_source::test_fixtures::app_services::timeline::use_delete_journal(&db).unwrap();
     source.id
 }
 
-fn publish_source_generation(conn: &Connection, source_id: &DataSourceId) {
+fn publish_source_generation(conn: &(impl SourceWriteAccess + ?Sized), source_id: &DataSourceId) {
     let store = persistence_source::runtime::open_store_for_write(conn)
         .unwrap()
         .unwrap();
@@ -147,22 +146,13 @@ fn publish_source_generation(conn: &Connection, source_id: &DataSourceId) {
 
 fn assert_source_unchanged(root: &Path, id: &DataSourceId, read: impl FnOnce()) {
     let path = source_db::source_db_path(root, id);
-    let observer = persistence_sqlite::open_existing_source_read_only(&path).unwrap();
+    let observer = SourceReadSession::open_at_path(&path).unwrap();
     let before = std::fs::read(&path).unwrap();
-    let version: i64 = observer
-        .pragma_query_value(None, "data_version", |row| row.get(0))
-        .unwrap();
+    let version = observer.data_version().unwrap();
     read();
+    assert_eq!(observer.data_version().unwrap(), version);
     assert_eq!(
-        observer
-            .pragma_query_value(None, "data_version", |row| row.get::<_, i64>(0))
-            .unwrap(),
-        version
-    );
-    assert_eq!(
-        observer
-            .pragma_query_value(None, "journal_mode", |row| row.get::<_, String>(0))
-            .unwrap(),
+        persistence_source::test_fixtures::app_services::timeline::journal_mode(&observer).unwrap(),
         "delete"
     );
     assert_eq!(std::fs::read(&path).unwrap(), before);
@@ -175,8 +165,8 @@ fn windows_analysis_queries_preserve_source_database_and_evidence() {
     let temp = workspace();
     let active = case_service::create_case(temp.path(), "read", None).unwrap();
     let id = active
-        .with_conn(|db| {
-            Ok(source(
+        .with_write(|db| {
+            Ok::<_, persistence_sqlite::DbError>(source(
                 db,
                 &active.case_root,
                 &active.meta.id,
@@ -185,7 +175,7 @@ fn windows_analysis_queries_preserve_source_database_and_evidence() {
             ))
         })
         .unwrap();
-    let case = persistence_sqlite::open_existing_source_read_only(&active.db_path()).unwrap();
+    let case = CaseReadSession::open(&active.db_path()).unwrap();
     let runtime = analysis::AnalysisSourceReadRuntime::default();
     assert_source_unchanged(&active.case_root, &id, || {
         let (root, key) = (&active.case_root, &active.meta.id);
@@ -206,8 +196,8 @@ fn windows_analysis_queries_preserve_source_database_and_evidence() {
             analysis_receipts: Vec::new(),
         };
         let report = app_services::report::read_report_document_for_case(
-            &app_services::report::ReportExportContext {
-                connection: &case,
+            &app_services::report::ReportReadContext {
+                connection: case.read(),
                 case: &active.meta,
                 case_root: root,
                 request: &request,
@@ -243,14 +233,14 @@ fn linux_and_android_summary_queries_do_not_open_writers() {
     let temp = workspace();
     let active = case_service::create_case(temp.path(), "read-platforms", None).unwrap();
     let ids = active
-        .with_conn(|db| {
-            Ok([
+        .with_write(|db| {
+            Ok::<_, persistence_sqlite::DbError>([
                 source(db, &active.case_root, &active.meta.id, "linux", "linux"),
                 source(db, &active.case_root, &active.meta.id, "android", "android"),
             ])
         })
         .unwrap();
-    let case = persistence_sqlite::open_existing_source_read_only(&active.db_path()).unwrap();
+    let case = CaseReadSession::open(&active.db_path()).unwrap();
     assert_source_unchanged(&active.case_root, &ids[0], || {
         let receipt = retired_receipt(&case, &active.meta.id, &ids[0]);
         assert!(analysis::get_source_linux_summary(
@@ -289,7 +279,7 @@ fn linux_and_android_summary_queries_do_not_open_writers() {
 }
 
 fn retired_receipt(
-    connection: &Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     case_id: &domain::CaseId,
     source_id: &DataSourceId,
 ) -> domain::evidence_lineage::ReceiptRef {
@@ -310,8 +300,8 @@ fn timeline_pages_facets_and_detail_are_read_only() {
     let temp = workspace();
     let active = case_service::create_case(temp.path(), "timeline-read", None).unwrap();
     let id = active
-        .with_conn(|db| {
-            Ok(source(
+        .with_write(|db| {
+            Ok::<_, persistence_sqlite::DbError>(source(
                 db,
                 &active.case_root,
                 &active.meta.id,
@@ -320,7 +310,7 @@ fn timeline_pages_facets_and_detail_are_read_only() {
             ))
         })
         .unwrap();
-    let case = persistence_sqlite::open_existing_source_read_only(&active.db_path()).unwrap();
+    let case = CaseReadSession::open(&active.db_path()).unwrap();
     assert_source_unchanged(&active.case_root, &id, || {
         let page = timeline_service::query_timeline_filtered_for_case(
             &case,
@@ -358,8 +348,8 @@ fn dashboard_graph_correlation_and_infrastructure_queries_do_not_build_or_replac
     let temp = workspace();
     let active = case_service::create_case(temp.path(), "dashboard-read", None).unwrap();
     let id = active
-        .with_conn(|db| {
-            Ok(source(
+        .with_write(|db| {
+            Ok::<_, persistence_sqlite::DbError>(source(
                 db,
                 &active.case_root,
                 &active.meta.id,
@@ -372,7 +362,7 @@ fn dashboard_graph_correlation_and_infrastructure_queries_do_not_build_or_replac
     let case_before = std::fs::read(&case_path).unwrap();
     let graph_path = active.case_root.join("indexes/case-graph.db");
     assert!(!graph_path.exists());
-    let case = persistence_sqlite::open_existing_source_read_only(&case_path).unwrap();
+    let case = CaseReadSession::open(&case_path).unwrap();
 
     assert_source_unchanged(&active.case_root, &id, || {
         correlation::get_correlation_snapshot_read_only_for_case(
@@ -450,8 +440,8 @@ fn projection_builder_publishes_ready_then_reports_stale_generation() {
     let temp = workspace();
     let active = case_service::create_case(temp.path(), "projection-builder", None).unwrap();
     let id = active
-        .with_conn(|db| {
-            Ok(source(
+        .with_write(|db| {
+            Ok::<_, persistence_sqlite::DbError>(source(
                 db,
                 &active.case_root,
                 &active.meta.id,
@@ -461,9 +451,9 @@ fn projection_builder_publishes_ready_then_reports_stale_generation() {
         })
         .unwrap();
     let case_path = active.db_path();
-    let write_case = source_kernel::connection::open_existing_case_db(&case_path).unwrap();
+    let mut write_case = persistence_sqlite::CaseWriteSession::open_existing(&case_path).unwrap();
     let report = case_projection_service::rebuild_case_projections(
-        &write_case,
+        &mut write_case,
         &active.case_root,
         &active.meta.id.0,
         &AtomicBool::new(false),
@@ -472,7 +462,7 @@ fn projection_builder_publishes_ready_then_reports_stale_generation() {
     assert!(report.graph_rebuilt && report.correlation_rebuilt && report.infrastructure_rebuilt);
     assert!(active.case_root.join("indexes/case-graph.db").is_file());
 
-    let read_case = persistence_sqlite::open_existing_source_read_only(&case_path).unwrap();
+    let read_case = CaseReadSession::open(&case_path).unwrap();
     let ready = graph_service::get_graph_snapshot_for_case_read_only(
         &read_case,
         &active.case_root,
@@ -481,7 +471,8 @@ fn projection_builder_publishes_ready_then_reports_stale_generation() {
     .unwrap();
     assert_eq!(ready.projection_status, "ready");
 
-    let source_conn = source_db::open_source_db(&active.case_root, &id).unwrap();
+    let source_conn =
+        persistence_source::SourceWriteSession::open_or_create(&active.case_root, &id).unwrap();
     GraphRepo::new(&source_conn)
         .insert_nodes_batch(&[domain::GraphNode {
             id: "projection-new-node".to_string(),
@@ -508,9 +499,9 @@ fn projection_builder_honors_pre_cancelled_work() {
     let temp = workspace();
     let active = case_service::create_case(temp.path(), "projection-cancel", None).unwrap();
     let case_path = active.db_path();
-    let connection = source_kernel::connection::open_existing_case_db(&case_path).unwrap();
+    let mut connection = persistence_sqlite::CaseWriteSession::open_existing(&case_path).unwrap();
     let error = case_projection_service::rebuild_case_projections(
-        &connection,
+        &mut connection,
         &active.case_root,
         &active.meta.id.0,
         &AtomicBool::new(true),

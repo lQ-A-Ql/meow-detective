@@ -21,11 +21,32 @@ pub use recovery::recover_reports_for_case;
 pub use saving::save_report_for_case;
 
 pub struct ReportExportContext<'a> {
-    pub connection: &'a rusqlite::Connection,
+    pub connection: &'a mut persistence_sqlite::CaseWriteSession,
     pub case: &'a domain::CaseMeta,
     pub case_root: &'a Path,
     pub request: &'a ExportReportRequest,
     pub cancel: &'a AtomicBool,
+}
+
+pub struct ReportReadContext<'a> {
+    pub connection: persistence_sqlite::CaseReadView<'a>,
+    pub case: &'a domain::CaseMeta,
+    pub case_root: &'a Path,
+    pub request: &'a ExportReportRequest,
+    pub cancel: &'a AtomicBool,
+}
+
+impl ReportExportContext<'_> {
+    fn read(&self) -> ReportReadContext<'_> {
+        use persistence_sqlite::CaseReadAccess;
+        ReportReadContext {
+            connection: self.connection.read(),
+            case: self.case,
+            case_root: self.case_root,
+            request: self.request,
+            cancel: self.cancel,
+        }
+    }
 }
 
 fn ensure_active(cancel: &AtomicBool) -> Result<(), ReportError> {
@@ -36,7 +57,7 @@ fn ensure_active(cancel: &AtomicBool) -> Result<(), ReportError> {
 }
 
 pub fn read_report_document_for_case(
-    context: &ReportExportContext<'_>,
+    context: &ReportReadContext<'_>,
 ) -> Result<domain::report::ReportDocument, ReportError> {
     if context.request.case_id != context.case.id.0 {
         return Err(ReportError::NotFound(

@@ -1,7 +1,10 @@
 use domain::structure::{StructureBootstrapDefinition, StructureBootstrapObservationReceipt};
-use persistence_sqlite::repositories::{
-    source_meta_repo::SourceMetaRepo,
-    structure_intake_repo::{StructureIntakeRepo, StructureIntakeState},
+use persistence_source::{
+    repositories::source_meta_repo::SourceMetaRepo, SourceReadAccess, SourceWriteSession,
+};
+use persistence_sqlite::{
+    repositories::structure_intake_repo::{StructureIntakeRepo, StructureIntakeState},
+    CaseWriteSession,
 };
 use serde::{Deserialize, Serialize};
 
@@ -17,7 +20,7 @@ struct BootstrapAuthorization {
 }
 
 pub(super) fn save_definition(
-    control: &rusqlite::Connection,
+    control: &mut SourceWriteSession,
     locator: &IntakeLocator,
 ) -> Result<(), StructureIntakeServiceError> {
     immutable_write(
@@ -30,7 +33,7 @@ pub(super) fn save_definition(
 }
 
 pub(super) fn require_definition(
-    control: &rusqlite::Connection,
+    control: &(impl SourceReadAccess + ?Sized),
     locator: &IntakeLocator,
 ) -> Result<(), StructureIntakeServiceError> {
     let stored = SourceMetaRepo::new(control)
@@ -44,54 +47,47 @@ pub(super) fn require_definition(
 }
 
 pub(super) fn save_observation_receipt(
-    control: &rusqlite::Connection,
+    control: &mut SourceWriteSession,
     receipt: &StructureBootstrapObservationReceipt,
 ) -> Result<(), StructureIntakeServiceError> {
     receipt.validate()?;
-    let root = persistence_sqlite::case_root_from_connection(control)?
+    let root = control
+        .case_root()?
         .ok_or(StructureIntakeServiceError::CaseDirectoryMismatch)?;
-    let case = persistence_sqlite::open_existing(&root.join("app.db"))?;
-    let owner_guard =
-        rusqlite::Transaction::new_unchecked(&case, rusqlite::TransactionBehavior::Immediate)
-            .map_err(persistence_sqlite::DbError::from)?;
-    let input = &receipt.definition.input;
-    let intake = StructureIntakeRepo::new(&case)
-        .find(&input.case_id, &input.ticket_id)?
-        .ok_or(StructureIntakeServiceError::LostOwner)?;
-    if intake.state != StructureIntakeState::Pending
-        || intake.owner_id.as_deref() != Some(receipt.owner_id.as_str())
-        || intake.input != *input
-        || intake.request_sha256 != receipt.definition.request_sha256
-    {
-        return Err(StructureIntakeServiceError::LostOwner);
-    }
-    let transaction =
-        rusqlite::Transaction::new_unchecked(control, rusqlite::TransactionBehavior::Immediate)
-            .map_err(persistence_sqlite::DbError::from)?;
-    let metadata = SourceMetaRepo::new(control);
-    if let Some(prior) = metadata.read(OBSERVATION_RECEIPT_KEY)? {
-        let prior: StructureBootstrapObservationReceipt = serde_json::from_str(&prior)?;
-        if prior != *receipt
-            && (prior.owner_id == receipt.owner_id
-                || prior.definition != receipt.definition
-                || prior.capture != receipt.capture
-                || prior.content != receipt.content)
+    let mut case = CaseWriteSession::open_existing(&root.join("app.db"))?;
+    case.with_immediate_tx(|owner_guard| {
+        let input = &receipt.definition.input;
+        let intake = StructureIntakeRepo::new(&*owner_guard)
+            .find(&input.case_id, &input.ticket_id)?
+            .ok_or(StructureIntakeServiceError::LostOwner)?;
+        if intake.state != StructureIntakeState::Pending
+            || intake.owner_id.as_deref() != Some(receipt.owner_id.as_str())
+            || intake.input != *input
+            || intake.request_sha256 != receipt.definition.request_sha256
         {
-            return Err(StructureIntakeServiceError::SourceCollision);
+            return Err(StructureIntakeServiceError::LostOwner);
         }
-    }
-    metadata.write(OBSERVATION_RECEIPT_KEY, &serde_json::to_string(receipt)?)?;
-    transaction
-        .commit()
-        .map_err(persistence_sqlite::DbError::from)?;
-    owner_guard
-        .commit()
-        .map_err(persistence_sqlite::DbError::from)?;
-    Ok(())
+        control.with_immediate_tx(|transaction| {
+            let metadata = SourceMetaRepo::new(&*transaction);
+            if let Some(prior) = metadata.read(OBSERVATION_RECEIPT_KEY)? {
+                let prior: StructureBootstrapObservationReceipt = serde_json::from_str(&prior)?;
+                if prior != *receipt
+                    && (prior.owner_id == receipt.owner_id
+                        || prior.definition != receipt.definition
+                        || prior.capture != receipt.capture
+                        || prior.content != receipt.content)
+                {
+                    return Err(StructureIntakeServiceError::SourceCollision);
+                }
+            }
+            metadata.write(OBSERVATION_RECEIPT_KEY, &serde_json::to_string(receipt)?)?;
+            Ok(())
+        })
+    })
 }
 
 pub(super) fn load_observation_receipt(
-    control: &rusqlite::Connection,
+    control: &(impl SourceReadAccess + ?Sized),
     definition: &StructureBootstrapDefinition,
 ) -> Result<StructureBootstrapObservationReceipt, StructureIntakeServiceError> {
     let json = SourceMetaRepo::new(control)
@@ -105,23 +101,19 @@ pub(super) fn load_observation_receipt(
 }
 
 fn immutable_write(
-    control: &rusqlite::Connection,
+    control: &mut SourceWriteSession,
     key: &str,
     json: &str,
 ) -> Result<(), StructureIntakeServiceError> {
-    let transaction =
-        rusqlite::Transaction::new_unchecked(control, rusqlite::TransactionBehavior::Immediate)
-            .map_err(persistence_sqlite::DbError::from)?;
-    let repo = SourceMetaRepo::new(control);
-    match repo.read(key)? {
-        Some(stored) if stored != json => {
-            return Err(StructureIntakeServiceError::SourceCollision);
+    control.with_immediate_tx(|transaction| {
+        let repo = SourceMetaRepo::new(&*transaction);
+        match repo.read(key)? {
+            Some(stored) if stored != json => {
+                return Err(StructureIntakeServiceError::SourceCollision);
+            }
+            Some(_) => {}
+            None => repo.write(key, json)?,
         }
-        Some(_) => {}
-        None => repo.write(key, json)?,
-    }
-    transaction
-        .commit()
-        .map_err(persistence_sqlite::DbError::from)?;
-    Ok(())
+        Ok(())
+    })
 }

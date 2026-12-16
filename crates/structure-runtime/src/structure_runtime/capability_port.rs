@@ -15,7 +15,7 @@ pub enum RunTaskPhase {
 }
 
 pub struct RunTaskEvent<'run> {
-    pub connection: &'run rusqlite::Connection,
+    pub connection: persistence_sqlite::CaseReadView<'run>,
     pub case_root: &'run Path,
     pub owner: &'run domain::structure::RunOwner,
     pub job: &'run domain::JobId,
@@ -50,7 +50,7 @@ pub trait AnalysisExecutionPort: Send + Sync {
 pub trait VolumeRegistrationPort: Send + Sync {
     fn configure(
         &self,
-        connection: &rusqlite::Connection,
+        connection: persistence_sqlite::CaseReadView<'_>,
         request: &StructureRequest,
         registry: &mut ExecutableRegistry,
         seeds: &mut Vec<CapabilityEntry>,

@@ -141,7 +141,7 @@ impl Executor<'_> {
             file_id: None,
         };
         let mut reader = crate::structure_access::registered::plan_registered_access_with_content(
-            self.connection,
+            &self.connection,
             self.root,
             request,
             content,
@@ -160,7 +160,7 @@ impl Executor<'_> {
 
     fn require_manifest(&self, backing: &BackingVersionRef) -> io::Result<PreparedContent> {
         let content = crate::source_runtime::content::prepare_registered_content(
-            self.connection,
+            &self.connection,
             self.root,
             &backing.capture.source,
         )

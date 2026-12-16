@@ -21,7 +21,7 @@ pub struct StructureIntakeObservation {
     pub(super) owner_id: String,
     pub(super) case_root: PathBuf,
     pub(super) locator: IntakeLocator,
-    pub(super) control: rusqlite::Connection,
+    pub(super) control: persistence_source::SourceWriteSession,
     pub(super) logical_size: Option<u64>,
     pub(super) metadata_identity: Option<String>,
     pub(super) factory: Option<SharedReaderFactory>,
@@ -40,12 +40,12 @@ impl StructureIntakeObservation {
     /// Recheck the intake owner and native input inside the catalog publication transaction.
     pub fn validate_publication(
         &self,
-        connection: &rusqlite::Connection,
+        mut connection: persistence_sqlite::CaseReadView<'_>,
         cancel: &AtomicBool,
     ) -> Result<(), StructureIntakeServiceError> {
         let case = domain::CaseId(self.definition.input.case_id.clone());
         let execution = StructureIntakeExecution {
-            connection,
+            connection: &mut connection,
             case_root: &self.case_root,
             active_case_id: &case,
             definition: &self.definition,
@@ -56,13 +56,13 @@ impl StructureIntakeObservation {
         };
         registration::validate_case_directory(&execution)?;
         execution::require_owner(&execution)?;
-        registration::validate_source(connection, &self.locator)?;
+        registration::validate_source(&*execution.connection, &self.locator)?;
         self.validate(&execution)
     }
 
-    pub(super) fn validate(
+    pub(super) fn validate<S: persistence_sqlite::CaseReadAccess + ?Sized>(
         &self,
-        execution: &StructureIntakeExecution<'_>,
+        execution: &StructureIntakeExecution<'_, S>,
     ) -> Result<(), StructureIntakeServiceError> {
         if self.definition != *execution.definition
             || self.owner_id != execution.owner_id
@@ -73,7 +73,7 @@ impl StructureIntakeObservation {
         self.locator.validate_metadata_snapshot()?;
         if let Some(nested) = &self.locator.nested {
             nested
-                .factory(execution.connection, execution.case_root, &self.locator)?
+                .factory(&*execution.connection, execution.case_root, &self.locator)?
                 .validate_snapshot()
                 .map_err(snapshot_io)?;
         }
@@ -103,7 +103,7 @@ impl StructureIntakeObservation {
 
 /// Register the authorized native source before the caller executes CatalogInputPolicy::Observe.
 pub fn begin_structure_intake_observation(
-    execution: StructureIntakeExecution<'_>,
+    mut execution: StructureIntakeExecution<'_>,
 ) -> Result<StructureIntakeObservation, StructureIntakeServiceError> {
     execution::validate_execution(&execution)?;
     registration::validate_case_directory(&execution)?;
@@ -115,7 +115,7 @@ pub fn begin_structure_intake_observation(
         return Err(StructureIntakeServiceError::IncompleteResult);
     }
     let input = &locator.definition.input;
-    if !StructureIntakeRepo::new(execution.connection).claim(
+    if !StructureIntakeRepo::new(&*execution.connection).claim(
         &input.case_id,
         &input.ticket_id,
         execution.owner_id,
@@ -127,9 +127,9 @@ pub fn begin_structure_intake_observation(
     let factory = observation_factory(&execution, &locator)?;
     let (logical_size, metadata_identity) =
         observe_input(&locator, factory.as_ref(), execution.cancel)?;
-    let control = registration::open(&execution, &locator)?;
+    let control = registration::open(&mut execution, &locator)?;
     let source = persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(
-        execution.connection,
+        &*execution.connection,
     )
     .find_by_case(execution.active_case_id)?
     .into_iter()
@@ -179,7 +179,7 @@ fn observation_factory(
                 .as_ref()
                 .ok_or(StructureIntakeServiceError::InvalidLocator)?;
             nested
-                .factory(execution.connection, execution.case_root, locator)
+                .factory(&*execution.connection, execution.case_root, locator)
                 .map(Some)
         }
         _ => Ok(None),

@@ -1,5 +1,6 @@
 use app_services::evidence::{tree, EvidenceContext};
 use domain::file_catalog::FileTreeRequest;
+use persistence_sqlite::CaseReadAccess;
 use tauri::{
     ipc::{Request, Response},
     State,
@@ -22,7 +23,7 @@ pub fn get_file_tree_request(
                 run_optional_read_case_command(app_state, Vec::new(), move |connection, active| {
                     tree(
                         &EvidenceContext {
-                            connection,
+                            connection: connection.read(),
                             case_root: &active.case_root,
                             case_id: &active.meta.id,
                         },

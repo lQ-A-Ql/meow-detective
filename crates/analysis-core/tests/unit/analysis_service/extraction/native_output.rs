@@ -3,10 +3,11 @@ use crate::analysis_service::extraction::state::{
 };
 use chrono::Utc;
 use domain::{Artifact, ArtifactId, FileEntryId, TimelineEvent, TimelineEventId};
+use persistence_source::repositories::artifact_repo::ArtifactRepo;
 use persistence_source::store::{
     ArtifactRecordStore, PersistMode, SourceStore, TimelineRecordStore,
 };
-use rusqlite::Connection;
+use persistence_source::{SourceReadAccess, SourceWriteSession};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -17,7 +18,7 @@ mod snapshots;
 #[path = "native_output_staging.rs"]
 mod staging;
 
-fn setup() -> (tempfile::TempDir, Connection, SourceStore) {
+fn setup() -> (tempfile::TempDir, SourceWriteSession, SourceStore) {
     let parent = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../.codex-tmp/encapsulation-implementation/analysis-native-output");
     std::fs::create_dir_all(&parent).unwrap();
@@ -25,13 +26,9 @@ fn setup() -> (tempfile::TempDir, Connection, SourceStore) {
     let case_root = root.path().join("case");
     let source_dir = case_root.join("sources").join("source-1");
     std::fs::create_dir_all(&source_dir).unwrap();
-    let connection =
-        persistence_sqlite::open_or_create_source(&source_dir.join("source.db")).unwrap();
-    persistence_source::control::identity::configure_source_identity(&connection, "source-1")
-        .unwrap();
-    persistence_source::control::generation::configure_source_fjall(
-        &connection,
+    let connection = persistence_source::control::opening::open_source_database(
         &source_dir.join("source.db"),
+        "source-1",
     )
     .unwrap();
     let runtime =
@@ -105,10 +102,9 @@ fn event(id: &str, object: &str, parser: &str) -> TimelineEvent {
 
 #[test]
 fn publication_and_projection_request_commit_together() {
-    let (root, connection, _source) = setup();
+    let (root, mut connection, _source) = setup();
     let before = persistence_source::runtime::require_source_store(&connection)
         .unwrap()
-        .database()
         .path()
         .to_owned();
     let mut staged = super::stage(
@@ -120,17 +116,21 @@ fn publication_and_projection_request_commit_together() {
         &[],
     )
     .unwrap();
-    let transaction =
-        rusqlite::Transaction::new_unchecked(&connection, rusqlite::TransactionBehavior::Immediate)
-            .unwrap();
-    let publication = staged.bind(&transaction).unwrap();
-    assert_eq!(
-        persistence_source::publication::case_projection::requested(&transaction)
-            .unwrap()
-            .as_deref(),
-        Some(staged.name())
-    );
-    drop(transaction);
+    let mut publication = None;
+    let result = connection.with_immediate_tx(|transaction| {
+        publication = Some(staged.bind(transaction)?);
+        assert_eq!(
+            persistence_source::publication::case_projection::requested(transaction)?.as_deref(),
+            Some(staged.name())
+        );
+        Err::<(), crate::analysis_service::AnalysisServiceError>(
+            crate::analysis_service::AnalysisServiceError::Cancelled,
+        )
+    });
+    assert!(matches!(
+        result,
+        Err(crate::analysis_service::AnalysisServiceError::Cancelled)
+    ));
     drop(publication);
     assert!(
         persistence_source::publication::case_projection::requested(&connection)
@@ -140,15 +140,12 @@ fn publication_and_projection_request_commit_together() {
     assert_eq!(
         persistence_source::runtime::require_source_store(&connection)
             .unwrap()
-            .database()
             .path(),
         before
     );
-    let transaction =
-        rusqlite::Transaction::new_unchecked(&connection, rusqlite::TransactionBehavior::Immediate)
-            .unwrap();
-    let publication = staged.bind(&transaction).unwrap();
-    transaction.commit().unwrap();
+    let publication = connection
+        .with_immediate_tx(|transaction| staged.bind(transaction))
+        .unwrap();
     drop(publication);
     staged.commit();
     assert_eq!(
@@ -157,17 +154,15 @@ fn publication_and_projection_request_commit_together() {
             .as_deref(),
         Some(staged.name())
     );
-    let current = persistence_source::runtime::require_source_store(&connection).unwrap();
-    let artifacts = ArtifactRecordStore::from_source_store((*current).clone());
-    assert!(artifacts
-        .get(&artifacts.read_snapshot(), "source-1", "published")
+    assert!(ArtifactRepo::new(&connection)
+        .find_by_id("published")
         .unwrap()
         .is_some());
 }
 
 #[test]
 fn concurrent_staged_generations_require_the_original_publication() {
-    let (root, connection, _source) = setup();
+    let (root, mut connection, _source) = setup();
     let case_root = root.path().join("case");
     let mut first = super::stage(
         &connection,
@@ -187,29 +182,17 @@ fn concurrent_staged_generations_require_the_original_publication() {
         &[],
     )
     .unwrap();
-    let transaction =
-        rusqlite::Transaction::new_unchecked(&connection, rusqlite::TransactionBehavior::Immediate)
-            .unwrap();
-    let publication = first.bind(&transaction).unwrap();
-    transaction.commit().unwrap();
+    let publication = connection
+        .with_immediate_tx(|transaction| first.bind(transaction))
+        .unwrap();
     drop(publication);
     first.commit();
-    let transaction =
-        rusqlite::Transaction::new_unchecked(&connection, rusqlite::TransactionBehavior::Immediate)
-            .unwrap();
-    assert!(second.bind(&transaction).is_err());
-    drop(transaction);
-    let current = persistence_source::runtime::require_source_store(&connection).unwrap();
-    let artifacts = ArtifactRecordStore::from_source_store((*current).clone());
-    let snapshot = artifacts.read_snapshot();
-    assert!(artifacts
-        .get(&snapshot, "source-1", "first")
-        .unwrap()
-        .is_some());
-    assert!(artifacts
-        .get(&snapshot, "source-1", "second")
-        .unwrap()
-        .is_none());
+    assert!(connection
+        .with_immediate_tx(|transaction| second.bind(transaction))
+        .is_err());
+    let artifacts = ArtifactRepo::new(&connection);
+    assert!(artifacts.find_by_id("first").unwrap().is_some());
+    assert!(artifacts.find_by_id("second").unwrap().is_none());
 }
 
 #[test]
@@ -305,7 +288,7 @@ fn rebuild_derived_metrics_without_writes_leaves_derived_counts_unchanged() {
 
 #[test]
 fn streaming_summary_tracks_relevant_insertions_and_removals() {
-    let (_root, connection, _source) = setup();
+    let (_root, mut connection, _source) = setup();
     let cancel = AtomicBool::new(false);
     let generation = super::begin_streaming(&connection, "source-1", &cancel, |_| {}).unwrap();
     generation.rebuild_derived_metrics(&cancel, |_| {}).unwrap();
@@ -315,11 +298,9 @@ fn streaming_summary_tracks_relevant_insertions_and_removals() {
     generation.rebuild_derived_metrics(&cancel, |_| {}).unwrap();
     assert_eq!(read_summary(&generation.store).browsers.record_count, 1);
     let mut staged = generation.seal(&cancel, |_, _| {}).unwrap();
-    let transaction =
-        rusqlite::Transaction::new_unchecked(&connection, rusqlite::TransactionBehavior::Immediate)
-            .unwrap();
-    let publication = staged.bind(&transaction).unwrap();
-    transaction.commit().unwrap();
+    let publication = connection
+        .with_immediate_tx(|transaction| staged.bind(transaction))
+        .unwrap();
     drop(publication);
     staged.commit();
 
@@ -355,11 +336,11 @@ fn checkpoint_and_linux_catalog_commit_advance_one_analysis_revision() {
     use crate::analysis_service::{
         candidates::LinuxCatalogMetadata, extraction::state::ExtractionState,
     };
-    use persistence_sqlite::repositories::analysis_scan_repo::{
+    use persistence_source::repositories::analysis_scan_repo::{
         AnalysisScanRepo, CleanAnalysisCandidateScan,
     };
 
-    let (_root, connection, _source) = setup();
+    let (_root, mut connection, _source) = setup();
     let before = AnalysisScanRepo::new(&connection).revision().unwrap();
     let cancel = AtomicBool::new(false);
     let staged = super::begin_streaming(&connection, "source-1", &cancel, |_| {})
@@ -376,7 +357,7 @@ fn checkpoint_and_linux_catalog_commit_advance_one_analysis_revision() {
     });
     state.record_linux_catalog(LinuxCatalogMetadata::default());
     crate::analysis_service::extraction::output_persistence::commit_analysis_control(
-        &connection,
+        &mut connection,
         &mut state,
         staged,
     )

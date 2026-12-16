@@ -12,7 +12,7 @@ use domain::file_classification::{
 };
 use domain::{FileEntry, FileEntryId};
 use infrastructure::file_magic::{detect as detect_magic, is_office_extension as is_office_ext};
-use rusqlite::Connection;
+use persistence_source::SourceReadAccess;
 use std::collections::HashMap;
 
 /// Header bytes read per file for magic classification.
@@ -47,7 +47,7 @@ struct Classification {
 /// from header bytes; everything else uses extension/path inference. Totals
 /// always cover the full file set.
 pub fn build_file_classification_board<E: std::fmt::Display>(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     magic_read_limit: u32,
     generation: &GenerationRef,
     mut read_header_fn: impl FnMut(&FileEntryId) -> Result<Vec<u8>, E>,
@@ -135,7 +135,7 @@ pub fn build_file_classification_board<E: std::fmt::Display>(
 }
 
 fn classification_entries(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
 ) -> Result<(Vec<FileEntry>, u64, u64), AnalysisServiceError> {
     let mut entries = Vec::new();
     let mut encrypted = 0;

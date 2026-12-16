@@ -33,7 +33,7 @@ fn record(id: usize, path: &str) -> FileEntryRecord {
 #[test]
 fn discovery_reuses_catalog_fields_and_preparation_never_requeries_storage() {
     let fixture = test_support::NativeSourceFixture::new("source", "case");
-    let store = persistence_source::runtime::open_store_for_write(&fixture)
+    let store = persistence_source::runtime::open_store_for_write(&fixture.connection)
         .unwrap()
         .unwrap();
     let catalog = CatalogRecordStore::from_source_store((*store).clone());
@@ -57,7 +57,7 @@ fn discovery_reuses_catalog_fields_and_preparation_never_requeries_storage() {
     let mut progress = Vec::new();
     let (candidates, _, preparation) =
         evidence_candidates_for_categories_with_preparation_and_probe(
-            &fixture,
+            &fixture.connection,
             &["Registry", "BrowserHistory", "LinuxArtifacts"],
             &AtomicBool::new(false),
             &mut |_| Ok(None),
@@ -99,7 +99,7 @@ fn discovery_reuses_catalog_fields_and_preparation_never_requeries_storage() {
     assert_eq!(progress, [512, 1024, 1204]);
     let cancel = AtomicBool::new(false);
     let result = evidence_candidates_for_categories_with_preparation_and_probe(
-        &fixture,
+        &fixture.connection,
         &["LinuxArtifacts"],
         &cancel,
         &mut |_| Ok(None),

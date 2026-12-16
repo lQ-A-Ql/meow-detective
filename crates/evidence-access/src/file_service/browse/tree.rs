@@ -11,18 +11,18 @@ use domain::{
 };
 use domain::{EntryType, FileEntryId};
 use persistence_source::repositories::file_repo::FileRepo;
-use rusqlite::Connection;
+use persistence_source::SourceReadAccess;
 
 use crate::partition_query_service::PartitionQueryRepo as PartitionRepo;
 pub fn get_file_tree_real(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     generation: &GenerationRef,
 ) -> Result<Vec<FileTreeNode>, FileServiceError> {
     get_file_tree_real_with_visibility(conn, false, generation)
 }
 
 pub fn get_file_tree_real_with_visibility(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     show_hidden: bool,
     generation: &GenerationRef,
 ) -> Result<Vec<FileTreeNode>, FileServiceError> {
@@ -93,7 +93,7 @@ fn should_mark_root_as_partition(
 }
 
 pub fn get_file_children_lazy(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     parent_id: &str,
     offset: u64,
     limit: u32,
@@ -103,7 +103,7 @@ pub fn get_file_children_lazy(
 }
 
 pub fn get_file_children_lazy_with_visibility(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     parent_id: &str,
     offset: u64,
     limit: u32,

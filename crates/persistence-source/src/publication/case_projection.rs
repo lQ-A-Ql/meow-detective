@@ -1,12 +1,14 @@
-use persistence_sqlite::{repositories::source_meta_repo::SourceMetaRepo, DbResult};
-use rusqlite::{Connection, Transaction};
+use persistence_sqlite::DbResult;
+
+use crate::repositories::source_meta_repo::SourceMetaRepo;
+use crate::session::{SourceReadAccess, SourceWriteTx};
 
 const REQUESTED: &str = "case_projection_requested_generation";
 
-pub fn request_in_transaction(connection: &Transaction<'_>, generation: &str) -> DbResult<()> {
+pub fn request_in_transaction(connection: &SourceWriteTx<'_>, generation: &str) -> DbResult<()> {
     SourceMetaRepo::new(connection).write(REQUESTED, generation)
 }
 
-pub fn requested(connection: &Connection) -> DbResult<Option<String>> {
+pub fn requested(connection: &(impl SourceReadAccess + ?Sized)) -> DbResult<Option<String>> {
     SourceMetaRepo::new(connection).read(REQUESTED)
 }

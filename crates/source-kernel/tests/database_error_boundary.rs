@@ -29,11 +29,8 @@ fn database_control_errors_keep_command_category_and_recovery_policy() {
 
 #[test]
 fn sqlite_operation_failure_does_not_expose_query_text() {
-    let connection = rusqlite::Connection::open_in_memory().expect("open SQLite");
-    let error = connection
-        .execute("INSERT INTO private_evidence_credential VALUES (1)", [])
-        .expect_err("missing table must fail");
-    let result = CommandError::from_typed_service_error(DbError::from(error));
+    let error = persistence_sqlite::test_fixtures::errors::operation_failure();
+    let result = CommandError::from_typed_service_error(error);
     assert_eq!(result.category, "io");
     assert_eq!(result.code, "IO_ERROR");
     assert_eq!(result.recoverable, Some(false));
@@ -43,24 +40,9 @@ fn sqlite_operation_failure_does_not_expose_query_text() {
 
 #[test]
 fn competing_sqlite_writers_preserve_busy_recovery_information() {
-    let flags = rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE
-        | rusqlite::OpenFlags::SQLITE_OPEN_CREATE
-        | rusqlite::OpenFlags::SQLITE_OPEN_URI;
-    let uri = "file:meow_error_classification?mode=memory&cache=shared";
-    let writer = rusqlite::Connection::open_with_flags(uri, flags).expect("open shared SQLite");
-    writer
-        .execute_batch("CREATE TABLE evidence(value INTEGER); BEGIN IMMEDIATE;")
-        .expect("hold write transaction");
-    let contender =
-        rusqlite::Connection::open_with_flags(uri, flags).expect("open competing SQLite");
-    let error = contender
-        .execute("INSERT INTO evidence VALUES (1)", [])
-        .expect_err("concurrent write must fail");
-    assert!(matches!(
-        error.sqlite_error_code(),
-        Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked)
-    ));
-    let result = CommandError::from_typed_service_error(DbError::from(error));
+    let error = persistence_sqlite::test_fixtures::errors::competing_writer_failure();
+    assert!(error.is_busy());
+    let result = CommandError::from_typed_service_error(error);
     assert_eq!(result.category, "io");
     assert_eq!(result.code, "DB_BUSY");
     assert_eq!(result.message, "数据库正在被其他任务占用，请稍后重试");

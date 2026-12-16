@@ -1,7 +1,7 @@
 use super::CatalogRecordStore;
 use crate::{Result, SourceReadSnapshot};
 
-impl CatalogRecordStore {
+impl<S: crate::read_capability::SourceRecordRead> CatalogRecordStore<S> {
     pub fn count(&self, snapshot: &SourceReadSnapshot, source: Option<&str>) -> Result<u64> {
         crate::record_metrics::count(snapshot, "catalog", source)
     }

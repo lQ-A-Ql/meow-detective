@@ -6,7 +6,7 @@ use super::{
     Direction, GraphNeighborPage, GraphRepo,
 };
 
-impl GraphRepo<'_> {
+impl<M: crate::CaseAccessMode> GraphRepo<'_, M> {
     pub fn get_neighbors_bounded(
         &self,
         node_id: &str,

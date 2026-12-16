@@ -16,7 +16,7 @@ use structure_runtime::structure_run_control_service::{
 };
 
 use structure_runtime::structure_import_service::{
-    submit_structure_processing, StructureProcessingRequest,
+    submit_structure_processing_in_transaction, StructureProcessingRequest,
 };
 
 use super::{lifecycle, queue, ExecutableCapability, PostImportError, PostImportRuntime};
@@ -34,11 +34,11 @@ pub(super) fn enqueue(
     if run.state != RunState::Queued {
         return Err(PostImportError::AlreadyActive);
     }
-    let connection = source_kernel::connection::open_existing_case_db(&root.join("app.db"))?;
+    let mut connection = source_kernel::connection::open_existing_case_db(&root.join("app.db"))?;
     Ok(schedule_owned_run(
         &runtime.tasks,
         OwnedRunSchedule {
-            connection: &connection,
+            connection: &mut connection,
             case_root: root,
             owner: &work.owner,
             job: &work.job,
@@ -57,7 +57,7 @@ pub(super) fn enqueue(
 }
 
 pub(super) fn prepare(
-    connection: &rusqlite::Connection,
+    connection: &mut persistence_sqlite::CaseWriteTx<'_>,
     root: &Path,
     case: &CaseId,
     source: &str,
@@ -88,7 +88,7 @@ pub(super) fn prepare(
         .map_err(|_| PostImportError::Interrupted)?;
     let job = jobs.create(&case.0, "Source processing")?;
     let key = format!("source-processing:{}", uuid::Uuid::new_v4());
-    let created = submit_structure_processing(StructureProcessingRequest {
+    let created = submit_structure_processing_in_transaction(StructureProcessingRequest {
         connection,
         case_root: root,
         capture: &capture,
@@ -101,7 +101,7 @@ pub(super) fn prepare(
 }
 
 pub(super) fn retry_attempt(
-    connection: &rusqlite::Connection,
+    connection: &mut persistence_sqlite::CaseWriteTx<'_>,
     run: &RunRecord,
 ) -> Result<RunRecord, PostImportError> {
     let previous = &run.registration.owner;

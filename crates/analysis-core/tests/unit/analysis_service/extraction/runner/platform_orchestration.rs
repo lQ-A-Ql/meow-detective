@@ -3,6 +3,9 @@ use std::io::{Cursor, Read};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
+use crate::analysis_service::extraction::{
+    run_analysis_extraction_with_source_and_progress, CandidateSource,
+};
 use crate::analysis_service::{
     get_evidence_classification_summary, resolve_data_source_platform,
     select_evidence_scan_categories, validate_analysis_categories,
@@ -14,11 +17,12 @@ use domain::{
     Artifact, ArtifactId, CaseId, CaseMeta, DataSource, DataSourceId, DataSourceKind,
     DataSourcePlatform, DataSourceProvenance, FileEntryId, TimelineEvent, TimelineEventId,
 };
-use persistence_source::repositories::{artifact_repo::ArtifactRepo, timeline_repo::TimelineRepo};
-use persistence_sqlite::repositories::{
-    case_repo::CaseRepo,
-    datasource_repo::{DataSourceRepo, DataSourceStorage},
+use evidence_access::file_service::FileServiceError;
+use persistence_source::repositories::{
+    analysis_scan_repo::AnalysisScanRepo, artifact_repo::ArtifactRepo, timeline_repo::TimelineRepo,
 };
+use persistence_sqlite::repositories::{case_repo::CaseRepo, datasource_repo::DataSourceRepo};
+use persistence_sqlite::CaseWriteSession;
 
 use super::{run_analysis_extraction, run_analysis_extraction_with_cancel, SourceFixture};
 
@@ -40,7 +44,7 @@ fn section_keys(run: &domain::analysis_query::AnalysisExtractionRunDto) -> Vec<&
 }
 
 fn insert_source_file(conn: &SourceFixture, id: &str, path: &str) {
-    super::insert_file(conn, super::file_entry(id, path, 16, false));
+    super::insert_file(&conn.connection, super::file_entry(id, path, 16, false));
 }
 
 fn analysis_artifact(id: &str, producer: &str, version: &str) -> Artifact {
@@ -79,9 +83,9 @@ fn unrelated_timeline_event(id: &str, parser: &str) -> TimelineEvent {
 
 #[test]
 fn empty_category_selection_is_scoped_to_windows() {
-    let conn = source_connection();
+    let mut conn = source_connection();
     let run = run_analysis_extraction(
-        &conn,
+        &mut conn.connection,
         "case-windows",
         DataSourcePlatform::Windows,
         &[],
@@ -112,9 +116,9 @@ fn empty_category_selection_is_scoped_to_windows() {
 
 #[test]
 fn empty_category_selection_is_scoped_to_linux() {
-    let conn = source_connection();
+    let mut conn = source_connection();
     let run = run_analysis_extraction(
-        &conn,
+        &mut conn.connection,
         "case-linux",
         DataSourcePlatform::Linux,
         &[],
@@ -134,22 +138,30 @@ fn empty_category_selection_is_scoped_to_linux() {
 
 #[test]
 fn cross_platform_capability_is_rejected_before_database_or_evidence_access() {
-    let conn = rusqlite::Connection::open_in_memory().expect("open bare database");
+    let mut conn =
+        persistence_source::test_fixtures::bare_source_session().expect("open bare source session");
     let reader_called = Cell::new(false);
     let validation = validate_analysis_categories(DataSourcePlatform::Windows, &["LinuxJournal"])
         .expect_err("service validation must reject cross-platform capability");
     assert!(matches!(validation, AnalysisServiceError::Unsupported(_)));
-    let linux_on_windows = run_analysis_extraction(
-        &conn,
+    let linux_on_windows = run_analysis_extraction_with_source_and_progress(
+        &mut conn,
         "case-windows",
         DataSourcePlatform::Windows,
         &["LinuxJournal"],
-        |_| {
+        None,
+        &AtomicBool::new(false),
+        None,
+        None,
+        &analysis_plugins::plugin_loader::load_all_report,
+        &mut |_| {},
+        |_, _| {
             reader_called.set(true);
-            empty_reader(&domain::FileEntryId("unused".to_string()))
+            Ok::<CandidateSource, FileServiceError>(CandidateSource::Bytes(Vec::new()))
         },
     )
-    .expect_err("cross-platform capability must fail closed");
+    .err()
+    .expect("cross-platform capability must fail closed");
 
     assert!(matches!(
         &linux_on_windows,
@@ -159,17 +171,24 @@ fn cross_platform_capability_is_rejected_before_database_or_evidence_access() {
         linux_on_windows.category(),
         ErrorCategory::Unsupported
     ));
-    let windows_on_linux = run_analysis_extraction(
-        &conn,
+    let windows_on_linux = run_analysis_extraction_with_source_and_progress(
+        &mut conn,
         "case-linux",
         DataSourcePlatform::Linux,
         &["Registry"],
-        |_| {
+        None,
+        &AtomicBool::new(false),
+        None,
+        None,
+        &analysis_plugins::plugin_loader::load_all_report,
+        &mut |_| {},
+        |_, _| {
             reader_called.set(true);
-            empty_reader(&domain::FileEntryId("unused".to_string()))
+            Ok::<CandidateSource, FileServiceError>(CandidateSource::Bytes(Vec::new()))
         },
     )
-    .expect_err("Windows capability must not run on Linux");
+    .err()
+    .expect("Windows capability must not run on Linux");
     assert!(matches!(
         &windows_on_linux,
         AnalysisServiceError::Unsupported(_)
@@ -183,15 +202,23 @@ fn cross_platform_capability_is_rejected_before_database_or_evidence_access() {
 
 #[test]
 fn retired_capability_remains_typed_unsupported() {
-    let conn = rusqlite::Connection::open_in_memory().expect("open bare database");
-    let error = run_analysis_extraction(
-        &conn,
+    let mut conn =
+        persistence_source::test_fixtures::bare_source_session().expect("open bare source session");
+    let error = run_analysis_extraction_with_source_and_progress(
+        &mut conn,
         "case-windows",
         DataSourcePlatform::Windows,
         &[" MacArtifacts "],
-        empty_reader,
+        None,
+        &AtomicBool::new(false),
+        None,
+        None,
+        &analysis_plugins::plugin_loader::load_all_report,
+        &mut |_| {},
+        |_, _| Ok::<CandidateSource, FileServiceError>(CandidateSource::Bytes(Vec::new())),
     )
-    .expect_err("retired capability must fail closed");
+    .err()
+    .expect("retired capability must fail closed");
 
     assert!(matches!(
         &error,
@@ -216,8 +243,9 @@ fn targeted_evidence_scan_rejects_linux_with_typed_unsupported() {
 #[test]
 fn evidence_summary_categories_are_scoped_to_platform() {
     let conn = source_connection();
-    let windows = get_evidence_classification_summary(&*conn, DataSourcePlatform::Windows)
-        .expect("build Windows evidence summary");
+    let windows =
+        get_evidence_classification_summary(&conn.connection, DataSourcePlatform::Windows)
+            .expect("build Windows evidence summary");
     let windows_keys = windows
         .categories
         .iter()
@@ -227,7 +255,7 @@ fn evidence_summary_categories_are_scoped_to_platform() {
     assert!(windows_keys.contains(&"FileTypeInventory"));
     assert!(!windows_keys.contains(&"LinuxArtifacts"));
 
-    let linux = get_evidence_classification_summary(&*conn, DataSourcePlatform::Linux)
+    let linux = get_evidence_classification_summary(&conn.connection, DataSourcePlatform::Linux)
         .expect("build Linux evidence summary");
     let linux_keys = linux
         .categories
@@ -239,9 +267,9 @@ fn evidence_summary_categories_are_scoped_to_platform() {
 
 #[test]
 fn extraction_status_distinguishes_not_found_failed_and_partial() {
-    let empty = source_connection();
+    let mut empty = source_connection();
     let not_found = run_analysis_extraction(
-        &empty,
+        &mut empty.connection,
         "case-empty",
         DataSourcePlatform::Windows,
         &["Email"],
@@ -250,10 +278,10 @@ fn extraction_status_distinguishes_not_found_failed_and_partial() {
     .expect("run empty extraction");
     assert_eq!(not_found.status, AnalysisParseStatusDto::NotFound);
 
-    let failed = source_connection();
+    let mut failed = source_connection();
     insert_source_file(&failed, "mail-failed", "mailbox/message.eml");
     let failed_run = run_analysis_extraction(
-        &failed,
+        &mut failed.connection,
         "case-failed",
         DataSourcePlatform::Windows,
         &["Email"],
@@ -266,10 +294,10 @@ fn extraction_status_distinguishes_not_found_failed_and_partial() {
         AnalysisParseStatusDto::Failed
     );
 
-    let partial = source_connection();
+    let mut partial = source_connection();
     insert_source_file(&partial, "mail-partial", "mailbox/archive.pst");
     let partial_run = run_analysis_extraction(
-        &partial,
+        &mut partial.connection,
         "case-partial",
         DataSourcePlatform::Windows,
         &["Email"],
@@ -286,12 +314,12 @@ fn extraction_status_distinguishes_not_found_failed_and_partial() {
 
 #[test]
 fn clean_linux_web_candidate_is_materialized_and_skipped_on_retry() {
-    let conn = source_connection();
+    let mut conn = source_connection();
     insert_source_file(&conn, "web-clean", "var/www/html/index.php");
     let reader_calls = Cell::new(0usize);
 
     let first = run_analysis_extraction(
-        &conn,
+        &mut conn.connection,
         "case-linux-web",
         DataSourcePlatform::Linux,
         &["LinuxWebServices"],
@@ -304,7 +332,7 @@ fn clean_linux_web_candidate_is_materialized_and_skipped_on_retry() {
     )
     .expect("scan clean web candidate");
     let second = run_analysis_extraction(
-        &conn,
+        &mut conn.connection,
         "case-linux-web",
         DataSourcePlatform::Linux,
         &["LinuxWebServices"],
@@ -322,22 +350,17 @@ fn clean_linux_web_candidate_is_materialized_and_skipped_on_retry() {
     assert_eq!(first.checkpoint_hit_count, 0);
     assert_eq!(second.checkpoint_hit_count, 1);
     assert_eq!(reader_calls.get(), 1);
-    let materialized_count: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM source_meta
-             WHERE key LIKE 'analysis_candidate_scan:clean:%'",
-            [],
-            |row| row.get(0),
-        )
-        .expect("count materialized clean scan");
+    let materialized_count =
+        persistence_source::test_fixtures::count_clean_analysis_checkpoints(&conn.connection)
+            .expect("count materialized clean scans");
     assert_eq!(materialized_count, 1);
 }
 
 #[test]
 fn stale_analysis_outputs_are_replaced_without_touching_other_producers() {
-    let conn = source_connection();
+    let mut conn = source_connection();
     insert_source_file(&conn, "web-stale", "var/www/html/index.php");
-    ArtifactRepo::new(&conn)
+    ArtifactRepo::new(&conn.connection)
         .insert_batch(
             &[
                 analysis_artifact("old-analysis", "linux.web.old", "0.9.0"),
@@ -347,7 +370,7 @@ fn stale_analysis_outputs_are_replaced_without_touching_other_producers() {
             SOURCE_ID,
         )
         .expect("insert stale and third-party artifacts");
-    TimelineRepo::new(&conn)
+    TimelineRepo::new(&conn.connection)
         .insert_batch_with_case(
             &[
                 unrelated_timeline_event("old-analysis-event", "linux.web.old"),
@@ -359,7 +382,7 @@ fn stale_analysis_outputs_are_replaced_without_touching_other_producers() {
     let reader_calls = Cell::new(0usize);
 
     run_analysis_extraction(
-        &conn,
+        &mut conn.connection,
         "case-linux-web",
         DataSourcePlatform::Linux,
         &["LinuxWebServices"],
@@ -372,7 +395,7 @@ fn stale_analysis_outputs_are_replaced_without_touching_other_producers() {
     )
     .expect("replace stale analysis outputs");
     run_analysis_extraction(
-        &conn,
+        &mut conn.connection,
         "case-linux-web",
         DataSourcePlatform::Linux,
         &["LinuxWebServices"],
@@ -386,7 +409,7 @@ fn stale_analysis_outputs_are_replaced_without_touching_other_producers() {
     .expect("reuse current clean checkpoint");
 
     assert_eq!(reader_calls.get(), 1);
-    let artifacts = ArtifactRepo::new(&conn);
+    let artifacts = ArtifactRepo::new(&conn.connection);
     assert!(artifacts
         .find_by_id("old-analysis")
         .expect("look up stale artifact")
@@ -395,7 +418,7 @@ fn stale_analysis_outputs_are_replaced_without_touching_other_producers() {
         .find_by_id("third-party")
         .expect("look up third-party artifact")
         .is_some());
-    let timeline = TimelineRepo::new(&conn);
+    let timeline = TimelineRepo::new(&conn.connection);
     assert!(timeline
         .find_by_id("old-analysis-event")
         .expect("look up stale timeline event")
@@ -408,14 +431,14 @@ fn stale_analysis_outputs_are_replaced_without_touching_other_producers() {
 
 #[test]
 fn linux_candidates_are_read_in_normalized_path_order() {
-    let conn = source_connection();
+    let mut conn = source_connection();
     insert_source_file(&conn, "web-z", "var/www/z.php");
     insert_source_file(&conn, "web-a", "var/www/a.php");
     insert_source_file(&conn, "web-m", "var/www/m.php");
     let read_order = std::cell::RefCell::new(Vec::new());
 
     run_analysis_extraction(
-        &conn,
+        &mut conn.connection,
         "case-linux-order",
         DataSourcePlatform::Linux,
         &["LinuxWebServices"],
@@ -440,12 +463,12 @@ fn linux_candidates_are_read_in_normalized_path_order() {
 
 #[test]
 fn deterministic_linux_unsupported_candidate_is_replayed_without_opening_evidence() {
-    let conn = source_connection();
+    let mut conn = source_connection();
     insert_source_file(&conn, "ssh-moduli", "etc/ssh/moduli");
     let reader_calls = Cell::new(0usize);
 
     let first = run_analysis_extraction(
-        &conn,
+        &mut conn.connection,
         "case-linux-diagnostic",
         DataSourcePlatform::Linux,
         &["LinuxSystemConfig"],
@@ -458,7 +481,7 @@ fn deterministic_linux_unsupported_candidate_is_replayed_without_opening_evidenc
     )
     .expect("scan unsupported SSH candidate");
     let second = run_analysis_extraction(
-        &conn,
+        &mut conn.connection,
         "case-linux-diagnostic",
         DataSourcePlatform::Linux,
         &["LinuxSystemConfig"],
@@ -477,26 +500,21 @@ fn deterministic_linux_unsupported_candidate_is_replayed_without_opening_evidenc
     assert_eq!(second.checkpoint_hit_count, 1);
     assert_eq!(reader_calls.get(), 0);
     assert_eq!(second.warnings, first.warnings);
-    let diagnostic_count: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM source_meta
-             WHERE key LIKE 'analysis_candidate_scan:diagnostic:%'",
-            [],
-            |row| row.get(0),
-        )
-        .expect("count diagnostic checkpoints");
+    let diagnostic_count =
+        persistence_source::test_fixtures::count_diagnostic_analysis_checkpoints(&conn.connection)
+            .expect("count diagnostic checkpoints");
     assert_eq!(diagnostic_count, 1);
 }
 
 #[test]
 fn evidence_read_failure_remains_retryable_and_records_a_diagnostic() {
-    let conn = source_connection();
+    let mut conn = source_connection();
     insert_source_file(&conn, "web-unreadable", "var/www/html/index.php");
     let reader_calls = Cell::new(0usize);
 
     for _ in 0..2 {
         let run = run_analysis_extraction(
-            &conn,
+            &mut conn.connection,
             "case-linux-read-retry",
             DataSourcePlatform::Linux,
             &["LinuxWebServices"],
@@ -510,40 +528,27 @@ fn evidence_read_failure_remains_retryable_and_records_a_diagnostic() {
     }
 
     assert_eq!(reader_calls.get(), 2);
-    let checkpoint_count: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM source_meta
-             WHERE key GLOB 'analysis_candidate_scan:*'",
-            [],
-            |row| row.get(0),
-        )
-        .expect("count scan checkpoints");
+    let checkpoint_count =
+        persistence_source::test_fixtures::count_analysis_checkpoints(&conn.connection)
+            .expect("count scan checkpoints");
     assert_eq!(checkpoint_count, 1);
-    let diagnostics: String = conn
-        .query_row(
-            "SELECT value FROM source_meta
-             WHERE key LIKE 'analysis_candidate_scan:diagnostic:%'",
-            [],
-            |row| row.get(0),
-        )
-        .expect("read retryable diagnostic");
-    let diagnostics: serde_json::Value = serde_json::from_str(&diagnostics).unwrap();
-    assert_eq!(diagnostics["sourceObjectId"], "web-unreadable");
-    assert_eq!(diagnostics["diagnosticCounts"][2], 1);
-    assert!(diagnostics["warnings"][0]
-        .as_str()
-        .unwrap()
-        .contains("temporary read failure"));
+    let diagnostics = AnalysisScanRepo::new(&conn.connection)
+        .list_diagnostics_for_version(crate::analysis_service::ANALYSIS_EXTRACTOR_VERSION)
+        .expect("read retryable diagnostics");
+    assert_eq!(diagnostics.len(), 1);
+    assert_eq!(diagnostics[0].source_object_id, "web-unreadable");
+    assert_eq!(diagnostics[0].diagnostic_counts[2], 1);
+    assert!(diagnostics[0].warnings[0].contains("temporary read failure"));
 }
 
 #[test]
 fn registry_preload_warnings_are_attributed_once_to_registry_section() {
-    let conn = source_connection();
+    let mut conn = source_connection();
     insert_source_file(&conn, "registry-system", "Windows/System32/config/SYSTEM");
     let observed_limit = Cell::new(0usize);
     let cancel_token = AtomicBool::new(false);
     let run = run_analysis_extraction_with_cancel(
-        &conn,
+        &mut conn.connection,
         "case-registry-failed",
         DataSourcePlatform::Windows,
         &["Registry"],
@@ -579,13 +584,13 @@ fn registry_preload_warnings_are_attributed_once_to_registry_section() {
 
 #[test]
 fn extraction_rejects_pre_cancelled_work_before_evidence_access() {
-    let conn = source_connection();
+    let mut conn = source_connection();
     insert_source_file(&conn, "mail-cancelled", "mailbox/message.eml");
     let cancel_token = AtomicBool::new(true);
     let reader_calls = AtomicUsize::new(0);
 
     let error = run_analysis_extraction_with_cancel(
-        &conn,
+        &mut conn.connection,
         "case-cancelled",
         DataSourcePlatform::Windows,
         &["Email"],
@@ -603,14 +608,14 @@ fn extraction_rejects_pre_cancelled_work_before_evidence_access() {
 
 #[test]
 fn extraction_cancellation_between_candidates_prevents_partial_persistence() {
-    let conn = source_connection();
+    let mut conn = source_connection();
     insert_source_file(&conn, "mail-first", "mailbox/first.eml");
     insert_source_file(&conn, "mail-second", "mailbox/second.eml");
     let cancel_token = AtomicBool::new(false);
     let reader_calls = AtomicUsize::new(0);
 
     let error = run_analysis_extraction_with_cancel(
-        &conn,
+        &mut conn.connection,
         "case-cancel-after-first",
         DataSourcePlatform::Windows,
         &["Email"],
@@ -627,7 +632,7 @@ fn extraction_cancellation_between_candidates_prevents_partial_persistence() {
 
     assert!(matches!(error, AnalysisServiceError::Cancelled));
     assert_eq!(reader_calls.load(Ordering::Relaxed), 1);
-    let artifact_count = ArtifactRepo::new(&conn)
+    let artifact_count = ArtifactRepo::new(&conn.connection)
         .count()
         .expect("count persisted artifacts");
     assert_eq!(artifact_count, 0);
@@ -635,8 +640,8 @@ fn extraction_cancellation_between_candidates_prevents_partial_persistence() {
 
 #[test]
 fn persisted_platform_resolution_uses_domain_platform_type() {
-    let conn = persistence_sqlite::open_in_memory().expect("open case database");
-    persistence_sqlite::runner::run_all(&conn).expect("run case migrations");
+    let conn = CaseWriteSession::open_in_memory().expect("open case database");
+    conn.run_migrations().expect("run case migrations");
     let case_id = CaseId("case-platform-resolution".to_string());
     CaseRepo::new(&conn)
         .create(&CaseMeta {
@@ -657,7 +662,8 @@ fn persisted_platform_resolution_uses_domain_platform_type() {
         imported_at: chrono::Utc::now(),
         provenance: DataSourceProvenance::unknown(),
     };
-    let mut storage = DataSourceStorage::source_db(&source.id.0, Some(" LiNuX "), None);
+    let mut storage =
+        persistence_source::control::source_storage(&source.id.0, Some(" LiNuX "), None);
     storage.import_state = "ready".to_string();
     DataSourceRepo::new(&conn)
         .insert_with_storage(&case_id, &source, &storage)
@@ -680,8 +686,8 @@ fn persisted_platform_resolution_uses_domain_platform_type() {
 
 #[test]
 fn persisted_platform_resolution_rejects_non_ready_sources() {
-    let conn = persistence_sqlite::open_in_memory().expect("open case database");
-    persistence_sqlite::runner::run_all(&conn).expect("run case migrations");
+    let conn = CaseWriteSession::open_in_memory().expect("open case database");
+    conn.run_migrations().expect("run case migrations");
     let case_id = CaseId("case-pending-platform".to_string());
     CaseRepo::new(&conn)
         .create(&CaseMeta {
@@ -706,7 +712,7 @@ fn persisted_platform_resolution_rejects_non_ready_sources() {
         .insert_with_storage(
             &case_id,
             &source,
-            &DataSourceStorage::source_db(&source.id.0, Some("linux"), None),
+            &persistence_source::control::source_storage(&source.id.0, Some("linux"), None),
         )
         .expect("register pending source");
 

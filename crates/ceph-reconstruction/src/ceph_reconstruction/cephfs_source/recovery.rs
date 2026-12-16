@@ -1,11 +1,16 @@
 use std::path::Path;
 
 use domain::DataSource;
-use persistence_source::repositories::ceph_fs_namespace_repo::CephFsNamespaceRepo;
-use persistence_sqlite::repositories::{
-    ceph_fs_lineage_repo::CephFsDerivedLineageAggregate,
-    datasource_repo::DataSourceRepo,
-    processing_phase_repo::{DataSourceProcessingPhaseRepo, ProcessingPhase},
+use persistence_source::{
+    repositories::ceph_fs_namespace_repo::CephFsNamespaceRepo, SourceReadSession,
+};
+use persistence_sqlite::{
+    repositories::{
+        ceph_fs_lineage_repo::CephFsDerivedLineageAggregate,
+        datasource_repo::DataSourceRepo,
+        processing_phase_repo::{DataSourceProcessingPhaseRepo, ProcessingPhase},
+    },
+    CaseReadAccess, CaseWriteSession,
 };
 
 use super::{
@@ -18,7 +23,7 @@ use super::{
 };
 
 pub(super) fn recover_published_source(
-    case_conn: &rusqlite::Connection,
+    case_conn: &mut CaseWriteSession,
     case_root: &Path,
     source: &DataSource,
     lineage: &CephFsDerivedLineageAggregate,
@@ -67,7 +72,7 @@ pub(super) fn recover_published_source(
                 attempt: &attempt,
                 summary: &summary,
             };
-            let request = publication_request(
+            let mut request = publication_request(
                 case_conn,
                 case_root,
                 &case_id,
@@ -78,7 +83,7 @@ pub(super) fn recover_published_source(
                 cancel,
             );
             match persistence_source::publication::catalog_publication::recover_prepared_publication(
-                &request,
+                &mut request,
             ) {
                 Ok(true) => {}
                 Ok(false) => {
@@ -94,7 +99,7 @@ pub(super) fn recover_published_source(
 }
 
 fn restore_catalog_files(
-    conn: &rusqlite::Connection,
+    conn: &mut CaseWriteSession,
     case_root: &Path,
     source: &DataSource,
     fingerprint: &str,
@@ -118,14 +123,14 @@ fn restore_catalog_files(
 
 pub(super) fn validate_published_database(
     case_root: &Path,
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     source: &DataSource,
     lineage: &CephFsDerivedLineageAggregate,
-) -> CephFsSourceResult<Option<rusqlite::Connection>> {
+) -> CephFsSourceResult<Option<SourceReadSession>> {
     let path =
         persistence_source::control::registered_source_db_path(case_conn, case_root, &source.id)?;
     persistence_source::publication::verify_finalized_source_db(&path, &source.id)?;
-    let connection = persistence_source::control::opening::open_source_database_read_only(&path)?;
+    let connection = SourceReadSession::open_at_path(&path)?;
     let Some(manifest) = CephFsNamespaceRepo::new(&connection)
         .find_manifest(&lineage.lineage.filesystem_identity, &source.id.0)?
     else {

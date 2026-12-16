@@ -37,10 +37,10 @@ pub(crate) async fn execute(
         let timeout = ACTIVE_CASE_DRAIN_TIMEOUT;
         let drain_started = Instant::now();
         drain_source_tasks(&worker_state, &case_id.0, &data_source_id, timeout)?;
-        let conn = source_kernel::connection::open_existing_case_db(&db_path)
+        let mut conn = source_kernel::connection::open_existing_case_db(&db_path)
             .map_err(CommandError::from_typed_service_error)?;
         if let Err(error) = structure_runtime::structure_run_control_service::cancel_source_runs(
-            &conn,
+            &mut conn,
             &case_root,
             &case_id.0,
             &data_source_id,
@@ -75,8 +75,9 @@ pub(crate) async fn execute(
             return Err(error);
         }
         app_services::evidence::clear_e01_reader_cache_for_case(&case_id.0);
-        if let Err(error) = case_service::delete_data_source_in(&conn, &case_root, &data_source_id)
-            .map_err(CommandError::from_typed_service_error)
+        if let Err(error) =
+            case_service::delete_data_source_in(&mut conn, &case_root, &data_source_id)
+                .map_err(CommandError::from_typed_service_error)
         {
             worker_state
                 .task_manager

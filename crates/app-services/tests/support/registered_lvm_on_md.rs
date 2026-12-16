@@ -15,14 +15,13 @@ use evidence_access::{
         plan_registered_read_operations, NativeBlockMapping, NATIVE_OPERATION_PAGE_BYTES,
     },
 };
-use persistence_source::control as source_db;
 use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
 use sha2::{Digest, Sha256};
 use source_reconstruction::cluster_service;
 
 pub fn verify_registered_lvm_on_md(
-    connection: &rusqlite::Connection,
+    connection: &mut persistence_sqlite::CaseWriteSession,
     root: &Path,
     case: &CaseId,
     md_source: &DataSourceId,
@@ -169,8 +168,9 @@ pub fn verify_registered_lvm_on_md(
         }
     }
     let control =
-        source_db::open_registered_source_db_read_only(connection, root, &source.id).unwrap();
-    let partitions = evidence_access::partition_query_service::PartitionQueryRepo::new(connection)
+        persistence_source::SourceReadSession::open_registered(connection, root, &source.id)
+            .unwrap();
+    let partitions = evidence_access::partition_query_service::PartitionQueryRepo::new(&control)
         .find_by_data_source(&source.id.0)
         .unwrap();
     let [partition] = partitions.as_slice() else {
@@ -223,7 +223,7 @@ pub fn verify_registered_lvm_on_md(
 }
 
 fn expanded_operations(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     source: &SourceRevisionRef,
     requested: ByteRange,

@@ -11,6 +11,7 @@ use std::{path::Path, sync::atomic::AtomicBool};
 
 use domain::{structure::SourceCaptureRef, DataSource};
 use evidence_core::EvidenceReader;
+use persistence_sqlite::{CaseReadAccess, CaseWriteSession, CaseWriteTx};
 use source_kernel::source_runtime::SourcePublicationLease;
 
 pub use publication::{
@@ -20,7 +21,7 @@ pub use result::{BitLockerCatalogIdentity, BitLockerCatalogPublication, BitLocke
 pub use selection::BitLockerCatalogSelection;
 
 pub struct BitLockerCatalogRequest<'a> {
-    pub connection: &'a rusqlite::Connection,
+    pub connection: &'a mut CaseWriteSession,
     pub case_root: &'a Path,
     pub source: &'a DataSource,
     pub identity: &'a BitLockerCatalogIdentity,
@@ -29,8 +30,7 @@ pub struct BitLockerCatalogRequest<'a> {
     pub work_key: &'a str,
     pub cancel: &'a AtomicBool,
     pub deadline_unix_ms: Option<u64>,
-    pub validate_publication:
-        &'a dyn Fn(&rusqlite::Connection) -> Result<(), BitLockerCatalogError>,
+    pub validate_publication: &'a dyn Fn(&CaseWriteTx<'_>) -> Result<(), BitLockerCatalogError>,
 }
 
 pub fn build_unlocked_catalog(
@@ -75,12 +75,6 @@ pub enum BitLockerCatalogError {
     Namespace(#[from] source_kernel::source_runtime::namespace_snapshot::NamespaceSnapshotError),
 }
 
-impl From<rusqlite::Error> for BitLockerCatalogError {
-    fn from(error: rusqlite::Error) -> Self {
-        Self::Database(error.into())
-    }
-}
-
 pub(super) fn active(
     cancel: &AtomicBool,
     deadline_unix_ms: Option<u64>,
@@ -95,7 +89,7 @@ pub(super) fn active(
 }
 
 pub(super) fn require_capture(
-    connection: &rusqlite::Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     capture: &SourceCaptureRef,
 ) -> Result<(), BitLockerCatalogError> {
     use persistence_sqlite::repositories::{

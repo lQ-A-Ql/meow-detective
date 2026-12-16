@@ -70,16 +70,24 @@ fn buffered_payload_gauges_use_partition_maximum_instead_of_parallel_sum() {
     assert!(aggregate.inclusive);
 }
 
+fn sample_wal_size(conn: &(impl persistence_source::SourceReadAccess + ?Sized)) -> Option<u64> {
+    let path = conn
+        .database_path()
+        .filter(|path| !path.as_os_str().is_empty() && path != std::path::Path::new(":memory:"))?;
+    std::fs::metadata(format!("{}-wal", path.display()))
+        .ok()
+        .map(|metadata| metadata.len())
+}
+
 #[test]
 fn wal_observation_distinguishes_unavailable_from_existing_wal_file_size() {
-    use crate::import_pipeline::profile::sample_wal_size;
-    let memory = rusqlite::Connection::open_in_memory().unwrap();
+    let memory = persistence_source::test_fixtures::bare_source_session().unwrap();
     assert_eq!(sample_wal_size(&memory), None);
     let temporary = crate::tests::support::native_processing::workspace();
     let path = temporary.path().join("observed.db");
-    let conn = rusqlite::Connection::open(&path).unwrap();
+    let conn = persistence_source::test_fixtures::wal_observation_session(&path).unwrap();
     assert_eq!(sample_wal_size(&conn), None);
-    conn.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE sample(id INTEGER PRIMARY KEY); INSERT INTO sample VALUES(1)").unwrap();
+    persistence_source::test_fixtures::populate_wal_observation(&conn).unwrap();
     let actual = std::fs::metadata(temporary.path().join("observed.db-wal"))
         .unwrap()
         .len();

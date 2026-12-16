@@ -4,10 +4,11 @@ use super::ntfs::enumerate_ntfs_mft_to_staging;
 use super::{PartitionEnumStrategy, PartitionWork};
 use crate::import_pipeline::profile::PhaseRecorder;
 use evidence_access::file_service::catalog_walk::{FilesystemFactory, WalkReader};
+use persistence_source::staging::StagingSession;
 use std::sync::atomic::AtomicBool;
 
 pub(super) fn enumerate_partition(
-    conn: &rusqlite::Connection,
+    conn: &mut StagingSession,
     partition: &PartitionWork,
     data_source_id: &str,
     cancel_token: &AtomicBool,
@@ -51,7 +52,7 @@ pub(super) fn enumerate_partition(
 }
 
 fn enumerate_factory(
-    conn: &rusqlite::Connection,
+    conn: &mut StagingSession,
     partition: &PartitionWork,
     factory: &FilesystemFactory,
     data_source_id: &str,

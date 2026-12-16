@@ -10,7 +10,7 @@ use domain::{
 };
 use evidence_core::{EvidenceReader, EvidenceReaderFactory};
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 use source_kernel::source_runtime::read_scope::SourceReadScope;
 
 #[derive(Debug, thiserror::Error)]
@@ -34,7 +34,7 @@ impl ServiceErrorCategory for SourceMediaError {
 /// Acquire a validated read scope for a registered media source (including its
 /// registered dependency snapshots).
 pub fn media_source_scope(
-    conn: &Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     root: &Path,
     reference: &SourceRevisionRef,
 ) -> Result<SourceReadScope, SourceMediaError> {
@@ -58,7 +58,7 @@ pub fn media_source_scope(
 /// Acquire the read scope for either a direct catalog disk image (Raw/E01) or
 /// a derived/registered block media source.
 pub fn catalog_scope(
-    conn: &Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     root: &Path,
     reference: &SourceRevisionRef,
 ) -> Result<SourceReadScope, SourceMediaError> {
@@ -74,7 +74,7 @@ pub fn catalog_scope(
 /// Open a read-only, scope-bounded [`EvidenceReader`] for the given registered
 /// data source and pre-acquired [`SourceReadScope`].
 pub fn open_for_scope(
-    conn: &Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     root: &Path,
     case: &CaseId,
     source: &DataSource,

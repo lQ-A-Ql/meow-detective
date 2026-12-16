@@ -42,26 +42,14 @@ pub struct ArtifactPage {
 }
 
 #[derive(Clone)]
-pub struct ArtifactRecordStore {
-    source_store: SourceStore,
+pub struct ArtifactRecordStore<S = SourceStore> {
+    source_store: S,
 }
 
-impl ArtifactRecordStore {
-    pub fn contains(
-        &self,
-        snapshot: &SourceReadSnapshot,
-        source_id: &str,
-        record_id: &str,
-    ) -> Result<bool> {
-        snapshot.contains_key(
-            KeyspaceName::ArtifactRecords,
-            &record_key(source_id, record_id)?,
-        )
-    }
+/// Query-only record access retaining the source generation owner.
+pub type ReadArtifactRecordStore = ArtifactRecordStore<crate::SourceReadHandle>;
 
-    pub fn count(&self, snapshot: &SourceReadSnapshot, source: Option<&str>) -> Result<u64> {
-        crate::record_metrics::count(snapshot, "artifact", source)
-    }
+impl ArtifactRecordStore {
     pub fn rebuild_metrics_for_source_with_control(
         &self,
         source_id: &str,
@@ -122,16 +110,6 @@ impl ArtifactRecordStore {
         self.source_store.database().write_batch(&actions, mode)?;
         Ok(())
     }
-    pub fn cursor_revision(&self, snapshot: &SourceReadSnapshot) -> Result<u64> {
-        let key = encode_key("artifact.revision", &[])?;
-        let Some(value) = snapshot.get(KeyspaceName::Meta, &key)? else {
-            return Ok(0);
-        };
-        let bytes = <[u8; 8]>::try_from(value.as_slice()).map_err(|_| {
-            FjallStorageError::InvalidEnvelope("artifact revision is malformed".into())
-        })?;
-        Ok(u64::from_be_bytes(bytes))
-    }
 
     fn revision_action(&self, snapshot: &SourceReadSnapshot) -> Result<WriteAction> {
         let revision = self
@@ -146,36 +124,27 @@ impl ArtifactRecordStore {
             value: revision.to_be_bytes().to_vec(),
         })
     }
+
     pub fn open(path: impl AsRef<Path>, config: DatabaseConfig) -> Result<Self> {
         Ok(Self {
             source_store: SourceStore::open(path, config)?,
         })
     }
+
     pub fn from_source_store(source_store: SourceStore) -> Self {
         Self { source_store }
     }
-    pub fn read_snapshot(&self) -> SourceReadSnapshot {
-        self.source_store.database().read_snapshot()
+
+    pub fn from_read_handle(handle: &crate::SourceReadHandle) -> ReadArtifactRecordStore {
+        ArtifactRecordStore {
+            source_store: handle.clone(),
+        }
     }
-    pub fn get(
-        &self,
-        snapshot: &SourceReadSnapshot,
-        source_id: &str,
-        id: &str,
-    ) -> Result<Option<ArtifactRecord>> {
-        let Some(envelope) = self.source_store.read_envelope(
-            snapshot,
-            KeyspaceName::ArtifactRecords,
-            &record_key(source_id, id)?,
-        )?
-        else {
-            return Ok(None);
-        };
-        Ok(Some(decode(envelope)?))
-    }
+
     pub fn upsert(&self, record: &ArtifactRecord, mode: PersistMode) -> Result<()> {
         self.upsert_batch(std::slice::from_ref(record), mode)
     }
+
     pub fn delete(&self, source_id: &str, id: &str, mode: PersistMode) -> Result<bool> {
         Ok(self.delete_batch(source_id, &[id.to_owned()], mode)? > 0)
     }
@@ -227,6 +196,57 @@ impl ArtifactRecordStore {
             })?;
         Ok(deleted)
     }
+}
+
+impl<S: crate::read_capability::SourceRecordRead> ArtifactRecordStore<S> {
+    pub fn contains(
+        &self,
+        snapshot: &SourceReadSnapshot,
+        source_id: &str,
+        record_id: &str,
+    ) -> Result<bool> {
+        snapshot.contains_key(
+            KeyspaceName::ArtifactRecords,
+            &record_key(source_id, record_id)?,
+        )
+    }
+
+    pub fn count(&self, snapshot: &SourceReadSnapshot, source: Option<&str>) -> Result<u64> {
+        crate::record_metrics::count(snapshot, "artifact", source)
+    }
+
+    pub fn cursor_revision(&self, snapshot: &SourceReadSnapshot) -> Result<u64> {
+        let key = encode_key("artifact.revision", &[])?;
+        let Some(value) = snapshot.get(KeyspaceName::Meta, &key)? else {
+            return Ok(0);
+        };
+        let bytes = <[u8; 8]>::try_from(value.as_slice()).map_err(|_| {
+            FjallStorageError::InvalidEnvelope("artifact revision is malformed".into())
+        })?;
+        Ok(u64::from_be_bytes(bytes))
+    }
+
+    pub fn read_snapshot(&self) -> SourceReadSnapshot {
+        self.source_store.record_snapshot()
+    }
+
+    pub fn get(
+        &self,
+        snapshot: &SourceReadSnapshot,
+        source_id: &str,
+        id: &str,
+    ) -> Result<Option<ArtifactRecord>> {
+        let Some(envelope) = self.source_store.read_envelope(
+            snapshot,
+            KeyspaceName::ArtifactRecords,
+            &record_key(source_id, id)?,
+        )?
+        else {
+            return Ok(None);
+        };
+        Ok(Some(decode(envelope)?))
+    }
+
     pub fn list_by_type(
         &self,
         snapshot: &SourceReadSnapshot,
@@ -267,6 +287,7 @@ impl ArtifactRecordStore {
             limit,
         )
     }
+
     pub fn list_by_source_object(
         &self,
         snapshot: &SourceReadSnapshot,
@@ -340,6 +361,7 @@ impl ArtifactRecordStore {
     ) -> Result<u64> {
         type_counts::count_by_type(snapshot, source_id, artifact_type)
     }
+
     fn page(
         &self,
         snapshot: &SourceReadSnapshot,

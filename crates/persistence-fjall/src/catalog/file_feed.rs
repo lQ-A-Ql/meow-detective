@@ -23,7 +23,7 @@ pub(super) fn key(record: &FileEntryRecord) -> Result<Vec<u8>> {
     ordered_key(&record.data_source_id, &record.path, &record.id)
 }
 
-impl CatalogRecordStore {
+impl<S: crate::read_capability::SourceRecordRead> CatalogRecordStore<S> {
     pub fn list_files_by_path(
         &self,
         snapshot: &SourceReadSnapshot,

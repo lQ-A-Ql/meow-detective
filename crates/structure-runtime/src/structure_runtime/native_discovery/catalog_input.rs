@@ -86,7 +86,7 @@ pub fn load_catalog_probe(
     {
         return Err(RuntimeError::InvalidOutput);
     }
-    result.validate_stored(context.connection, context.case_root, context.cancel)?;
+    result.validate_stored(&context.connection, context.case_root, context.cancel)?;
     let (probe, collection_plan, member_index) = match result.kind {
         NativeObservationKind::Probe => (
             serde_json::from_value(result.probe["nativeProbe"].clone())
@@ -136,7 +136,7 @@ fn read_observation(
         .map_err(super::super::proof_state::classify)?;
     let source = &proof.receipt().source_revision;
     let kind =
-        persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(context.connection)
+        persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&context.connection)
             .source_kind(&domain::DataSourceId(source.source_id.clone()))?;
     let stored = persistence_source::analysis_results::read_analysis_result_with_scope(
         context.case_root,
@@ -163,7 +163,7 @@ fn frozen_inputs(
     context: &ExecutionContext<'_>,
 ) -> Result<Vec<FrozenCollectionSource>, RuntimeError> {
     let repository =
-        persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(context.connection);
+        persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&context.connection);
     let mut frozen = Vec::new();
     for (index, source) in snapshot.sources.iter().enumerate() {
         let mut matching = Vec::new();
@@ -184,14 +184,14 @@ fn frozen_inputs(
                 domain::DataSourceKind::Raw | domain::DataSourceKind::E01
             ) {
                 FrozenCollectionSource::registered(
-                    context.connection,
+                    &context.connection,
                     context.case_root,
                     &input.capture,
                     context.cancel,
                 )
             } else {
                 FrozenCollectionSource::restore_derived(
-                    context.connection,
+                    &context.connection,
                     context.case_root,
                     &input.capture,
                     snapshot

@@ -5,7 +5,7 @@ use rusqlite::OptionalExtension;
 use super::{FollowupProjection, StructureLifecycleRepo};
 use crate::DbResult;
 
-impl StructureLifecycleRepo<'_> {
+impl<M: crate::CaseAccessMode> StructureLifecycleRepo<'_, M> {
     pub fn completed_source_projection(
         &self,
         case_id: &str,
@@ -19,12 +19,18 @@ impl StructureLifecycleRepo<'_> {
         case_id: &str,
         source_id: &str,
         generation: &str,
-    ) -> DbResult<()> {
+    ) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.conn.execute("INSERT INTO case_projection_source_receipts(case_id,source_id,generation) VALUES(?1,?2,?3)
             ON CONFLICT(case_id,source_id) DO UPDATE SET generation=excluded.generation", params![case_id,source_id,generation])?;
         Ok(())
     }
-    pub fn request_case_projection(&self, owner: &RunOwner) -> DbResult<()> {
+    pub fn request_case_projection(&self, owner: &RunOwner) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.conn.execute(
             "INSERT INTO structure_followup_projections(
                 case_id,run_id,attempt_id,projection_kind,requested_version,status
@@ -41,7 +47,10 @@ impl StructureLifecycleRepo<'_> {
         owner: &RunOwner,
         projection_kind: &str,
         requested_version: u64,
-    ) -> DbResult<()> {
+    ) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.conn.execute(
             "INSERT INTO structure_followup_projections(
                 case_id,run_id,attempt_id,projection_kind,requested_version,status
@@ -88,7 +97,10 @@ impl StructureLifecycleRepo<'_> {
         attempt_id: &str,
         projection_kind: &str,
         completed_version: u64,
-    ) -> DbResult<()> {
+    ) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.conn.execute(
             "UPDATE structure_followup_projections
              SET completed_version=MAX(completed_version,?5),
@@ -114,7 +126,10 @@ impl StructureLifecycleRepo<'_> {
         attempt_id: &str,
         projection_kind: &str,
         message: &str,
-    ) -> DbResult<()> {
+    ) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.conn.execute(
             "UPDATE structure_followup_projections
              SET status='failed',last_error=?5,updated_at=datetime('now')

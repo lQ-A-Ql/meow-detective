@@ -24,7 +24,6 @@ use persistence_source::store::{
     instrumentation::ProcessMeasurement, CatalogEntryType, ScanDirection,
 };
 use persistence_sqlite::repositories::job_repo::JobRepo;
-use rusqlite::Connection;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use source_kernel::source_db;
@@ -32,7 +31,12 @@ use std::{collections::BTreeSet, path::Path, time::Instant};
 
 type State = (String, u64, u64, u64, u64, u64, u64, u64, String);
 
-pub fn run(connection: &Connection, root: &Path, case: &CaseId, source: &DataSourceId) -> Value {
+pub fn run(
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
+    root: &Path,
+    case: &CaseId,
+    source: &DataSourceId,
+) -> Value {
     let before_jobs = active_jobs(connection);
     if !before_jobs.is_empty() {
         return json!({"allRequiredPassed": false, "structuralMeasurementEligible": false,
@@ -60,7 +64,7 @@ pub fn run(connection: &Connection, root: &Path, case: &CaseId, source: &DataSou
         "search": search, "header": header, "measurements": measurements})
 }
 
-fn active_jobs(connection: &Connection) -> Vec<String> {
+fn active_jobs(connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized)) -> Vec<String> {
     JobRepo::new(connection)
         .list_recent(1)
         .unwrap()
@@ -70,7 +74,11 @@ fn active_jobs(connection: &Connection) -> Vec<String> {
         .collect()
 }
 
-fn source_states(connection: &Connection, root: &Path, case: &CaseId) -> Vec<State> {
+fn source_states(
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
+    root: &Path,
+    case: &CaseId,
+) -> Vec<State> {
     let mut states = Vec::new();
     for (source, _) in source_db::ready_data_sources(connection, case).unwrap() {
         let handle =
@@ -124,7 +132,7 @@ fn measured<T>(name: &str, output: &mut Vec<Value>, operation: impl FnOnce() -> 
 }
 
 fn browse(
-    connection: &Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     case: &CaseId,
     source: &DataSourceId,
@@ -180,7 +188,7 @@ fn browse(
 }
 
 fn timeline(
-    connection: &Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     case: &CaseId,
     states: &[State],
@@ -279,7 +287,7 @@ fn timeline(
 }
 
 fn artifacts(
-    connection: &Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     case: &CaseId,
     states: &[State],
@@ -327,7 +335,7 @@ fn artifacts(
 }
 
 fn search(
-    connection: &Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     case: &CaseId,
     states: &[State],
@@ -403,7 +411,7 @@ fn search(
 }
 
 fn header(
-    connection: &Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     case: &CaseId,
     source: &DataSourceId,

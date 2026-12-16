@@ -7,7 +7,7 @@ use persistence_sqlite::repositories::storage_control_repo::{
 };
 
 pub(super) fn source_needs_initial_view(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     source: &domain::DataSourceId,
 ) -> Result<bool, CatalogBuildError> {
     Ok(
@@ -18,7 +18,7 @@ pub(super) fn source_needs_initial_view(
 }
 
 pub(crate) fn validate_current(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     runtime: Option<&evidence_access::source_runtime::SourceRuntime>,
 ) -> Result<(), CatalogBuildError> {
     if let Some(runtime) = runtime {
@@ -29,7 +29,7 @@ pub(crate) fn validate_current(
 }
 
 pub(crate) fn record_failure(
-    ctx: &ImportJobContext<'_>,
+    ctx: &mut ImportJobContext<'_>,
     ds: &domain::DataSource,
     error: &CatalogBuildError,
 ) -> Result<(), CatalogBuildError> {
@@ -37,22 +37,24 @@ pub(crate) fn record_failure(
     let owns_source = lease
         .as_ref()
         .is_none_or(|lease| lease.owns_failure_state());
-    let _fence = lease
-        .as_ref()
-        .filter(|_| owns_source)
-        .map(|lease| lease.failure_fence_connection(ctx.conn));
-    record_source_failure(
-        ctx.conn,
-        ctx.case_id,
-        &ds.id,
-        ctx.job_id,
-        error,
-        owns_source,
-    )
+    let record = |connection: &mut persistence_sqlite::CaseWriteSession| {
+        record_source_failure(
+            connection,
+            ctx.case_id,
+            &ds.id,
+            ctx.job_id,
+            error,
+            owns_source,
+        )
+    };
+    match lease.as_ref().filter(|_| owns_source) {
+        Some(lease) => lease.with_case_failure_fence(ctx.conn, record),
+        None => record(ctx.conn),
+    }
 }
 
 pub(crate) fn record_source_failure(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
     case_id: &domain::CaseId,
     source_id: &domain::DataSourceId,
     job_id: &domain::JobId,
@@ -169,8 +171,9 @@ pub(super) fn finish_indexes(ctx: &ImportJobContext<'_>) -> Result<(), CatalogBu
         ctx.profiler.as_ref(),
         domain::import::benchmark::ImportBenchmarkPhase::SourceIndexBuild,
         || {
-            let source = persistence_source::runtime::open_store(ctx.source_connection()?)?
-                .ok_or(CatalogBuildError::GenerationMissing)?;
+            let source =
+                persistence_source::runtime::open_store_for_write(ctx.source_connection()?)?
+                    .ok_or(CatalogBuildError::GenerationMissing)?;
             source
                 .database()
                 .persist(persistence_source::store::PersistMode::SyncAll)

@@ -13,24 +13,26 @@ pub(super) fn list(
     sizing: RunPageSizing<StructureTarget>,
 ) -> Result<RunPage<StructureTarget>> {
     request.validate().map_err(|_| Error::InvalidRequest)?;
-    let connection = snapshot::connection(active, &request.case_id)?;
-    let transaction = snapshot::transaction(&connection)?;
-    let run = snapshot::require_run(&transaction, active, &request.run_id)?;
-    let state = PageState::new(service, active, &run, QueryKind::Targets, request)?;
-    let page = state.read(
-        service,
-        request,
-        |page| StructureRunRepo::new(&transaction).list_targets(run.key(), &state.attempt_id, page),
-        |result| {
-            target::project(
-                &transaction,
-                &run.registration.owner,
-                state.high_water,
-                result,
-            )
-        },
-        sizing,
-    )?;
-    transaction.commit()?;
-    Ok(page)
+    let mut connection = snapshot::connection(active, &request.case_id)?;
+    connection.with_read_snapshot(|transaction| {
+        let run = snapshot::require_run(&transaction, active, &request.run_id)?;
+        let state = PageState::new(service, active, &run, QueryKind::Targets, request)?;
+        let page = state.read(
+            service,
+            request,
+            |page| {
+                StructureRunRepo::new(&transaction).list_targets(run.key(), &state.attempt_id, page)
+            },
+            |result| {
+                target::project(
+                    &transaction,
+                    &run.registration.owner,
+                    state.high_water,
+                    result,
+                )
+            },
+            sizing,
+        )?;
+        Ok(page)
+    })
 }

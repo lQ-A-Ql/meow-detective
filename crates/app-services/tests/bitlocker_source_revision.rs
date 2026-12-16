@@ -14,7 +14,7 @@ fn stale_bitlocker_revision_is_rejected_before_volume_resolution() {
     let image = case.temp.path().join("evidence.raw");
     std::fs::write(&image, vec![0_u8; 8192]).unwrap();
     case.active
-        .with_conn(|connection| {
+        .with_write::<_, persistence_sqlite::DbError>(|connection| {
             let source = case.source(connection, "source", &image, DataSourceKind::Raw);
             let content = evidence_access::source_runtime::content::capture(
                 &image,

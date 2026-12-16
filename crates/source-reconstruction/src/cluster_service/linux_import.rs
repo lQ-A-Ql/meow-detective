@@ -213,7 +213,7 @@ pub fn plan_linux_evidence_set_import(
 }
 
 pub fn register_linux_evidence_set_import(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
     case_id: &domain::CaseId,
     plan: &LinuxEvidenceSetImportPlan,
 ) -> Result<()> {
@@ -249,7 +249,7 @@ pub fn register_linux_evidence_set_import(
 }
 
 pub fn update_linux_evidence_set_import_state(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
     import_set_id: &str,
     import_state: &str,
     ready_count: u32,
@@ -327,7 +327,7 @@ pub fn write_linux_evidence_set_manifest_payload(
 
 pub fn update_linux_evidence_set_manifest_hash(
     case_root: &Path,
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     data_source_id: &str,
     hash_status: &str,
     source_sha256: Option<&str>,

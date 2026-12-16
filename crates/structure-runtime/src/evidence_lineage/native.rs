@@ -7,7 +7,7 @@ use super::{preparation::LineagePreparation, LineagePublicationResult};
 use crate::structure_runtime::NativeActivityResult;
 
 pub(super) fn prepare(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     native: &NativeActivityResult,
     receipt: &SnapshotAnalysisReceipt,

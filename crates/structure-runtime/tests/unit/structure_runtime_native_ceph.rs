@@ -85,7 +85,7 @@ fn published_query(
 
 #[test]
 fn actual_filesystem_catalog_does_not_publish_bluestore_capabilities() {
-    let fixture = fixture::Fixture::new();
+    let mut fixture = fixture::Fixture::new();
     let input = fixture.input("filesystem");
     let output = published(&fixture, &input);
     let Some(NativeActivityResult::Catalog(result)) = &output.native else {
@@ -111,7 +111,7 @@ fn actual_filesystem_catalog_does_not_publish_bluestore_capabilities() {
 
 #[test]
 fn selected_source_inspection_does_not_open_an_unselected_missing_image() {
-    let fixture = fixture::Fixture::new();
+    let mut fixture = fixture::Fixture::new();
     let selected = fixture.input("selected");
     let unselected = fixture.input("unselected");
     let output = published(&fixture, &selected);
@@ -128,7 +128,7 @@ fn selected_source_inspection_does_not_open_an_unselected_missing_image() {
 
 #[test]
 fn published_source_seed_rejects_another_real_acquisition_identity() {
-    let fixture = fixture::Fixture::new();
+    let mut fixture = fixture::Fixture::new();
     let selected = fixture.input("selected");
     let unrelated = fixture.input("unrelated");
     published(&fixture, &selected);
@@ -153,7 +153,7 @@ fn published_source_seed_rejects_another_real_acquisition_identity() {
 
 #[test]
 fn ceph_binding_rejects_a_capture_outside_the_admitted_runtime_set() {
-    let fixture = fixture::Fixture::new();
+    let mut fixture = fixture::Fixture::new();
     let admitted = fixture.input("admitted");
     let excluded = fixture.input("excluded");
     let request = fixture.request(vec![admitted.capture.clone()]);
@@ -190,7 +190,7 @@ fn ceph_binding_rejects_a_capture_outside_the_admitted_runtime_set() {
 
 #[test]
 fn range_read_goal_does_not_bind_ceph_import_work() {
-    let fixture = fixture::Fixture::new();
+    let mut fixture = fixture::Fixture::new();
     let input = fixture.input("range");
     let mut request = fixture.request(vec![input.capture.clone()]);
     request.goals = BTreeSet::from([StructureGoal::RangeRead]);

@@ -16,7 +16,7 @@ use persistence_sqlite::repositories::{
 use super::*;
 
 struct Fixture {
-    connection: Connection,
+    connection: CaseWriteSession,
     root: tempfile::TempDir,
     path: PathBuf,
     case: CaseId,
@@ -31,8 +31,10 @@ impl Fixture {
         let root = tempfile::tempdir_in(scratch).unwrap();
         let path = root.path().join("source.raw");
         std::fs::write(&path, b"original bytes!!").unwrap();
-        let connection = persistence_sqlite::open_or_create(&root.path().join("app.db")).unwrap();
-        persistence_sqlite::runner::run_all(&connection).unwrap();
+        let connection =
+            persistence_sqlite::CaseWriteSession::open_or_create(&root.path().join("app.db"))
+                .unwrap();
+        connection.run_migrations().unwrap();
         let case = CaseId(uuid::Uuid::new_v4().to_string());
         CaseRepo::new(&connection)
             .create(&CaseMeta {
@@ -56,7 +58,7 @@ impl Fixture {
                     imported_at: chrono::Utc::now(),
                     provenance: DataSourceProvenance::unknown(),
                 },
-                &DataSourceStorage::source_db("source-1", Some("linux"), None),
+                &persistence_source::control::source_storage("source-1", Some("linux"), None),
             )
             .unwrap();
         let snapshot =
@@ -80,9 +82,9 @@ impl Fixture {
         }
     }
 
-    fn calculate(&self, scope: DigestScope) -> Result<EvidenceDigest, DigestServiceError> {
+    fn calculate(&mut self, scope: DigestScope) -> Result<EvidenceDigest, DigestServiceError> {
         calculate_evidence_digest(
-            &self.connection,
+            &mut self.connection,
             self.root.path(),
             &self.case,
             scope,
@@ -109,41 +111,39 @@ impl Fixture {
 
     fn assert_no_results(&self) {
         assert!(self.records().is_empty());
-        let assertions: u64 = self
-            .connection
-            .query_row(
-                "SELECT COUNT(*) FROM provenance_assertion_versions",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
+        let assertions = persistence_sqlite::test_fixtures::provenance::assertion_version_count(
+            &self.connection,
+        )
+        .unwrap();
         assert_eq!(assertions, 0);
     }
 }
 
 #[test]
 fn replay_reuses_the_immutable_capture_assertion_and_preserves_observed_revision_content() {
-    let fixture = Fixture::new();
-    let revisions = SourceRevisionRepo::new(&fixture.connection);
-    let original = revisions.current(&fixture.case.0, "source-1").unwrap();
+    let mut fixture = Fixture::new();
+    let original = SourceRevisionRepo::new(&fixture.connection)
+        .current(&fixture.case.0, "source-1")
+        .unwrap();
     fixture.calculate(DigestScope::LogicalDisk).unwrap();
     let first = fixture.records().remove(0);
     let assertion = first.assertion().unwrap();
-    let lineage = EvidenceLineageRepo::new(&fixture.connection);
-    let stored = lineage
+    let stored = EvidenceLineageRepo::new(&fixture.connection)
         .version(&fixture.case.0, assertion.identity().version_id())
         .unwrap()
         .unwrap();
     fixture.calculate(DigestScope::LogicalDisk).unwrap();
     assert_eq!(fixture.records(), vec![first]);
     assert_eq!(
-        lineage
+        EvidenceLineageRepo::new(&fixture.connection)
             .version(&fixture.case.0, assertion.identity().version_id())
             .unwrap(),
         Some(stored),
     );
     assert_eq!(
-        revisions.current(&fixture.case.0, "source-1").unwrap(),
+        SourceRevisionRepo::new(&fixture.connection)
+            .current(&fixture.case.0, "source-1")
+            .unwrap(),
         original
     );
     assert!(original.1.logical_sha256.is_none());
@@ -152,10 +152,10 @@ fn replay_reuses_the_immutable_capture_assertion_and_preserves_observed_revision
 
 #[test]
 fn digest_history_keeps_the_exact_input_fingerprint_for_each_algorithm() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     for algorithm in [DigestAlgorithm::Md5, DigestAlgorithm::Sha256] {
         calculate_evidence_digest(
-            &fixture.connection,
+            &mut fixture.connection,
             fixture.root.path(),
             &fixture.case,
             DigestScope::LogicalDisk,
@@ -196,7 +196,7 @@ fn digest_history_keeps_the_exact_input_fingerprint_for_each_algorithm() {
 
 #[test]
 fn a_new_capture_makes_current_results_stale_without_replacing_the_prior_assertion() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     fixture.calculate(DigestScope::LogicalDisk).unwrap();
     let original = fixture.records().remove(0).assertion().unwrap();
     let revisions = SourceRevisionRepo::new(&fixture.connection);
@@ -240,7 +240,7 @@ fn a_new_capture_makes_current_results_stale_without_replacing_the_prior_asserti
 
 #[test]
 fn revision_changes_during_explicit_hashing_publish_neither_result_nor_assertion() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let database = fixture.root.path().join("app.db");
     let case = fixture.case.clone();
     let mut content = SourceRevisionRepo::new(&fixture.connection)
@@ -251,14 +251,15 @@ fn revision_changes_during_explicit_hashing_publish_neither_result_nor_assertion
     let changed = AtomicBool::new(false);
     let progress = |_: u64, _: u64| {
         if !changed.swap(true, Ordering::AcqRel) {
-            let connection = persistence_sqlite::open_existing(&database).unwrap();
+            let connection =
+                persistence_sqlite::CaseWriteSession::open_existing(&database).unwrap();
             SourceRevisionRepo::new(&connection)
                 .bind(&case.0, "source-1", &content, true)
                 .unwrap();
         }
     };
     let result = crate::digest_service::calculate_evidence_digest_with_cancel(
-        &fixture.connection,
+        &mut fixture.connection,
         fixture.root.path(),
         &fixture.case,
         DigestScope::ContainerFile,
@@ -280,7 +281,7 @@ fn revision_changes_during_explicit_hashing_publish_neither_result_nor_assertion
 
 #[test]
 fn changed_metadata_is_listed_as_stale_and_cannot_be_recomputed_against_the_old_capture() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     fixture.calculate(DigestScope::LogicalDisk).unwrap();
     let original = fixture.records().remove(0).assertion().unwrap();
     std::fs::write(&fixture.path, b"changed evidence bytes and length").unwrap();
@@ -316,7 +317,7 @@ fn changed_metadata_is_listed_as_stale_and_cannot_be_recomputed_against_the_old_
 
 #[test]
 fn preserved_size_and_mtime_rewrites_during_hashing_cannot_publish_capture_provenance() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let modified = std::fs::metadata(&fixture.path)
         .unwrap()
         .modified()
@@ -332,7 +333,7 @@ fn preserved_size_and_mtime_rewrites_during_hashing_cannot_publish_capture_prove
         }
     };
     let result = crate::digest_service::calculate_evidence_digest_with_cancel(
-        &fixture.connection,
+        &mut fixture.connection,
         fixture.root.path(),
         &fixture.case,
         DigestScope::ContainerFile,
@@ -362,14 +363,11 @@ fn preserved_size_and_mtime_rewrites_during_hashing_cannot_publish_capture_prove
 
 #[test]
 fn failed_projection_write_does_not_leave_an_immutable_capture_assertion() {
-    let fixture = Fixture::new();
-    fixture
-        .connection
-        .execute_batch(
-            "CREATE TRIGGER reject_digest_projection BEFORE INSERT ON evidence_digests
-         BEGIN SELECT RAISE(ABORT, 'digest projection rejected'); END;",
-        )
-        .unwrap();
+    let mut fixture = Fixture::new();
+    persistence_sqlite::test_fixtures::provenance::reject_digest_projection_writes(
+        &fixture.connection,
+    )
+    .unwrap();
     assert!(matches!(
         fixture.calculate(DigestScope::LogicalDisk),
         Err(DigestServiceError::Database(_)),

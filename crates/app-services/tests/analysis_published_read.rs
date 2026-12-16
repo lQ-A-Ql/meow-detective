@@ -15,14 +15,14 @@ use std::sync::{atomic::AtomicBool, Arc};
 #[test]
 fn historical_summary_pages_remain_on_the_confirmed_generation_after_new_publication() {
     let workspace = baseline_case::workspace();
-    let case = baseline_case::AnalysisCase::new(
+    let mut case = baseline_case::AnalysisCase::new(
         &workspace.path().join("case"),
         &workspace.path().join("evidence"),
         &uuid::Uuid::new_v4().to_string(),
     );
     let cancel = Arc::new(AtomicBool::new(false));
     let result = confirmed_analysis::artifacts(
-        &case.connection,
+        &mut case.connection,
         &case.root,
         &case.case_id,
         &case.source_id,
@@ -63,9 +63,13 @@ fn historical_summary_pages_remain_on_the_confirmed_generation_after_new_publica
         identity.evidence_ref.local_id(),
         Some(first.bash_commands[0].artifact_id.as_str())
     );
-    let source =
-        control::open_registered_source_db(&case.connection, &case.root, &case.source_id).unwrap();
-    let current = runtime::require_source_store(&source).unwrap();
+    let source = persistence_source::SourceWriteSession::open_registered(
+        &case.connection,
+        &case.root,
+        &case.source_id,
+    )
+    .unwrap();
+    let current = runtime::require_source_store_for_write(&source).unwrap();
     let attempt = format!("analysis-{}", uuid::Uuid::new_v4());
     let name = format!("source.fjall.build.{attempt}");
     let path = current.database().path().with_file_name(&name);
@@ -140,13 +144,13 @@ fn historical_summary_pages_remain_on_the_confirmed_generation_after_new_publica
 #[test]
 fn historical_records_remain_readable_without_using_a_replaced_sources_catalog() {
     let workspace = baseline_case::workspace();
-    let case = baseline_case::AnalysisCase::new(
+    let mut case = baseline_case::AnalysisCase::new(
         &workspace.path().join("case"),
         &workspace.path().join("evidence"),
         &uuid::Uuid::new_v4().to_string(),
     );
     confirmed_analysis::artifacts(
-        &case.connection,
+        &mut case.connection,
         &case.root,
         &case.case_id,
         &case.source_id,
@@ -198,14 +202,14 @@ fn historical_records_remain_readable_without_using_a_replaced_sources_catalog()
 #[test]
 fn historical_metadata_summary_rejects_a_different_current_catalog() {
     let workspace = baseline_case::workspace();
-    let case = baseline_case::AnalysisCase::new(
+    let mut case = baseline_case::AnalysisCase::new(
         &workspace.path().join("case"),
         &workspace.path().join("evidence"),
         &uuid::Uuid::new_v4().to_string(),
     );
     let cancel = Arc::new(AtomicBool::new(false));
     let result = confirmed_analysis::artifacts(
-        &case.connection,
+        &mut case.connection,
         &case.root,
         &case.case_id,
         &case.source_id,
@@ -217,9 +221,13 @@ fn historical_metadata_summary_rejects_a_different_current_catalog() {
         &case.source_id,
     )
     .unwrap();
-    let source =
-        control::open_registered_source_db(&case.connection, &case.root, &case.source_id).unwrap();
-    let original = runtime::require_source_store(&source).unwrap();
+    let source = persistence_source::SourceWriteSession::open_registered(
+        &case.connection,
+        &case.root,
+        &case.source_id,
+    )
+    .unwrap();
+    let original = runtime::require_source_store_for_write(&source).unwrap();
     let name = format!("source.fjall.build.catalog-{}", uuid::Uuid::new_v4());
     let successor =
         persistence_source::store::test_fixtures::clone_catalog_generation_with_control(

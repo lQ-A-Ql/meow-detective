@@ -1,9 +1,6 @@
 use super::*;
 use persistence_sqlite::repositories::audit_repo::{AuditAction, AuditRepo};
-use std::sync::{
-    atomic::{AtomicUsize, Ordering},
-    Arc,
-};
+use std::sync::atomic::Ordering;
 
 #[test]
 fn subsequent_page_performs_bounded_sqlite_work_and_keeps_the_observation_connection() {
@@ -11,8 +8,9 @@ fn subsequent_page_performs_bounded_sqlite_work_and_keeps_the_observation_connec
     std::fs::create_dir_all(&root).unwrap();
     let directory = tempfile::tempdir_in(root).unwrap();
     let database = directory.path().join("app.db");
-    let writer = persistence_sqlite::open_or_create(&database).unwrap();
-    persistence_sqlite::runner::run_all(&writer).unwrap();
+    let writer = persistence_sqlite::CaseWriteSession::open_or_create(&database).unwrap();
+    writer.run_migrations().unwrap();
+
     let audit = AuditRepo::new(&writer);
     for _ in 0..600 {
         audit
@@ -31,22 +29,14 @@ fn subsequent_page_performs_bounded_sqlite_work_and_keeps_the_observation_connec
             },
         )
         .unwrap();
-    let instructions = Arc::new(AtomicUsize::new(0));
-    let count = instructions.clone();
-    let observation_handle = {
+    let (instructions, observation_handle) = {
         let mut guard = service.snapshot.lock().unwrap();
         let snapshot = guard.as_mut().unwrap();
-        snapshot
-            .connection
-            .progress_handler(
-                1,
-                Some(move || {
-                    count.fetch_add(1, Ordering::Relaxed);
-                    false
-                }),
-            )
-            .unwrap();
-        &snapshot.connection as *const Connection as usize
+        let instructions = persistence_sqlite::test_fixtures::app_services::unit::lifecycle::observe_ledger_page_work(&mut snapshot.connection).unwrap();
+        (
+            instructions,
+            &snapshot.connection as *const persistence_sqlite::CaseReadSession as usize,
+        )
     };
     let next = service
         .snapshot(
@@ -67,9 +57,15 @@ fn subsequent_page_performs_bounded_sqlite_work_and_keeps_the_observation_connec
     );
     let guard = service.snapshot.lock().unwrap();
     let snapshot = guard.as_ref().unwrap();
-    let current_handle = &snapshot.connection as *const Connection as usize;
+    let current_handle =
+        &snapshot.connection as *const persistence_sqlite::CaseReadSession as usize;
     assert_eq!(observation_handle, current_handle);
-    assert!(snapshot.connection.is_readonly("main").unwrap());
+    assert!(
+        persistence_sqlite::test_fixtures::app_services::unit::lifecycle::case_reader_is_read_only(
+            &snapshot.connection
+        )
+        .unwrap()
+    );
 }
 
 #[test]
@@ -79,8 +75,9 @@ fn changing_an_unrelated_table_invalidates_the_verified_observation() {
     std::fs::create_dir_all(&root).unwrap();
     let directory = tempfile::tempdir_in(root).unwrap();
     let database = directory.path().join("app.db");
-    let writer = persistence_sqlite::open_or_create(&database).unwrap();
-    persistence_sqlite::runner::run_all(&writer).unwrap();
+    let writer = persistence_sqlite::CaseWriteSession::open_or_create(&database).unwrap();
+    writer.run_migrations().unwrap();
+
     for _ in 0..2 {
         AuditRepo::new(&writer)
             .log_simple(Some("case"), &AuditAction::CaseOpen, None)
@@ -98,12 +95,7 @@ fn changing_an_unrelated_table_invalidates_the_verified_observation() {
             },
         )
         .unwrap();
-    writer
-        .execute(
-            "CREATE TABLE ledger_observation_test(id INTEGER PRIMARY KEY)",
-            [],
-        )
-        .unwrap();
+    persistence_sqlite::test_fixtures::app_services::unit::lifecycle::change_unrelated_ledger_schema(&writer).unwrap();
     let result = service.snapshot(
         &database,
         "case",

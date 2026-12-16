@@ -1,6 +1,6 @@
 pub fn register(
-    case_connection: &rusqlite::Connection,
-    source_connection: &rusqlite::Connection,
+    case_connection: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
+    source_connection: &(impl persistence_source::SourceWriteAccess + ?Sized),
     case_id: &domain::CaseId,
     source_id: &domain::DataSourceId,
     path: &std::path::Path,

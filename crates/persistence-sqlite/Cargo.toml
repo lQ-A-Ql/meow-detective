@@ -5,6 +5,10 @@ edition.workspace = true
 authors.workspace = true
 license.workspace = true
 
+[features]
+default = []
+test-fixtures = ["rusqlite/functions", "rusqlite/hooks", "rusqlite/trace"]
+
 [dependencies]
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
@@ -20,6 +24,8 @@ r2d2.workspace = true
 rayon.workspace = true
 
 [dev-dependencies]
+persistence-source = { path = "../persistence-source" }
+persistence-sqlite = { path = ".", features = ["test-fixtures"] }
 rusqlite = { workspace = true, features = ["trace"] }
 serde_json = { workspace = true, features = ["preserve_order"] }
 tempfile.workspace = true

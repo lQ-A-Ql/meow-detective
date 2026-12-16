@@ -15,7 +15,7 @@ mod publication_order;
 
 #[test]
 fn search_mode_and_worker_budget_are_bound_into_the_activity_identity() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let input = fixture.observed_directory("search-input");
     let request = support::request(&fixture, &input.capture);
     let entry = support::seed(&fixture, &request, &input.capture);
@@ -38,7 +38,7 @@ fn search_mode_and_worker_budget_are_bound_into_the_activity_identity() {
 
 #[test]
 fn unified_processing_orders_generation_writers_before_search_and_timeline() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let input = fixture.observed_directory("generation-writer-order");
     let request = support::request(&fixture, &input.capture);
     let entry = support::seed(&fixture, &request, &input.capture);
@@ -84,7 +84,7 @@ fn timeline_policy_is_bound_and_checked_before_actual_native_projection() {
         ExecutableRegistry,
     };
 
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let input = fixture.observed_directory("timeline-policy");
     let mut request = support::request(&fixture, &input.capture);
     request.analysis_profiles = std::collections::BTreeSet::from(["native-timeline".into()]);
@@ -175,7 +175,7 @@ fn timeline_policy_is_bound_and_checked_before_actual_native_projection() {
 
 #[test]
 fn exact_view_selection_does_not_bind_another_source_catalog() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let first = fixture.observed_directory("selected");
     let second = fixture.observed_directory("other");
     let mut request = support::request(&fixture, &first.capture);
@@ -195,7 +195,7 @@ fn exact_view_selection_does_not_bind_another_source_catalog() {
 
 #[test]
 fn expired_processing_deadline_preserves_the_existing_graph() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let input = fixture.observed_directory("deadline");
     let mut request = support::request(&fixture, &input.capture);
     request.resource_policy.deadline_unix_ms = Some(1);
@@ -214,7 +214,7 @@ fn expired_processing_deadline_preserves_the_existing_graph() {
 
 #[test]
 fn processing_result_obeys_the_runtime_payload_budget() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let input = fixture.observed_directory("payload-limit");
     let mut request = support::request(&fixture, &input.capture);
     request.resource_policy.page_bytes = 1;
@@ -235,7 +235,7 @@ fn processing_result_obeys_the_runtime_payload_budget() {
 
 #[test]
 fn changed_processing_settings_fail_before_the_native_graph_is_modified() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let input = fixture.observed_directory("changed-settings");
     let request = support::request(&fixture, &input.capture);
     let entry = support::seed(&fixture, &request, &input.capture);
@@ -259,7 +259,7 @@ fn changed_processing_settings_fail_before_the_native_graph_is_modified() {
 
 #[test]
 fn derived_processing_rejects_a_catalog_without_an_explicit_platform_role() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let input = fixture.observed_directory("missing-platform");
     let request = support::request(&fixture, &input.capture);
     let mut entry = support::seed(&fixture, &request, &input.capture);
@@ -275,7 +275,7 @@ fn derived_processing_rejects_a_catalog_without_an_explicit_platform_role() {
 
 #[test]
 fn derived_processing_rejects_multiple_explicit_platform_roles() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let input = fixture.observed_directory("conflicting-platforms");
     let request = support::request(&fixture, &input.capture);
     let mut entry = support::seed(&fixture, &request, &input.capture);
@@ -310,7 +310,7 @@ fn derived_processing_rejects_multiple_explicit_platform_roles() {
 
 #[test]
 fn persisted_processing_parameters_require_an_explicit_platform_role() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let input = fixture.observed_directory("missing-parameter-platform");
     let request = support::request(&fixture, &input.capture);
     let entry = support::seed(&fixture, &request, &input.capture);
@@ -330,9 +330,9 @@ fn persisted_processing_parameters_require_an_explicit_platform_role() {
 
 #[test]
 fn actual_wtmp_failure_and_search_skip_have_independent_processing_completeness() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let capture = support::catalog_with_inputs(
-        &fixture,
+        &mut fixture,
         "processing-completeness",
         domain::DataSourcePlatform::Linux,
         &[
@@ -392,9 +392,9 @@ fn actual_wtmp_failure_and_search_skip_have_independent_processing_completeness(
 
 #[test]
 fn no_windows_artifact_candidates_produce_a_complete_actual_processing_result() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let capture = support::catalog_with_inputs(
-        &fixture,
+        &mut fixture,
         "no-artifact-candidates",
         domain::DataSourcePlatform::Windows,
         &[("data.bin", &[0; 512])],
@@ -427,9 +427,9 @@ fn explicit_namespace_targets_keep_complete_results_when_unrelated_linux_process
         run, source_scope_id, ExecutableRegistry, RuntimeStart,
     };
 
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let capture = support::catalog_with_inputs(
-        &fixture,
+        &mut fixture,
         "explicit-targets-linux",
         domain::DataSourcePlatform::Linux,
         &[
@@ -440,7 +440,7 @@ fn explicit_namespace_targets_keep_complete_results_when_unrelated_linux_process
         ],
     );
     let parser = execute_native_processing(NativeProcessingRequest {
-        case_conn: &fixture.connection,
+        case_conn: &mut fixture.connection,
         case_root: fixture.root.path(),
         capture: capture.clone(),
         scope: source_kernel::source_runtime::snapshot_analysis::acquire_published_scope(
@@ -516,7 +516,7 @@ fn explicit_namespace_targets_keep_complete_results_when_unrelated_linux_process
     let owner = fixture.running(&request, "explicit-namespace-processing");
     let report = run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,

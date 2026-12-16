@@ -5,7 +5,7 @@ use rusqlite::params;
 use super::mapping::EDGE_COLUMNS;
 use super::{mapping::row_to_edge, GraphRepo};
 
-impl GraphRepo<'_> {
+impl<M: crate::CaseAccessMode> GraphRepo<'_, M> {
     /// Find a graph edge by its id.
     pub fn find_edge_by_id(&self, edge_id: &str) -> DbResult<Option<GraphEdge>> {
         let sql = format!("SELECT {EDGE_COLUMNS} FROM graph_edges WHERE id = ?1");

@@ -2,7 +2,7 @@ use domain::structure::{
     RunKey, RunOwner, RunRequestEnvelope, RunState, StructureRequest, StructureSubmission,
 };
 use persistence_sqlite::repositories::structure_run_repo::{RunRegistration, StructureRunRepo};
-use rusqlite::Connection;
+use persistence_sqlite::CaseWriteSession;
 
 pub fn registration(
     request: &StructureRequest,
@@ -34,7 +34,7 @@ pub fn registration(
 }
 
 pub fn running(
-    connection: &Connection,
+    connection: &CaseWriteSession,
     request: &StructureRequest,
     run_id: &str,
     attempt_id: &str,

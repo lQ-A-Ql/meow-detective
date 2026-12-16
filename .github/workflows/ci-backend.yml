@@ -108,6 +108,11 @@ jobs:
           ./scripts/check-stage6-test-separation.ps1
           ./scripts/check-proto-evidence-ref-guard.ps1 -SelfTest
           ./scripts/check-proto-evidence-ref-guard.ps1
+      - name: SQLite encapsulation guard
+        shell: powershell
+        run: |
+          ./scripts/check-sqlite-encapsulation-guard.ps1 -SelfTest
+          ./scripts/check-sqlite-encapsulation-guard.ps1
       - name: CI native command runner self-test
         shell: pwsh
         run: ./scripts/test-ci-native.ps1

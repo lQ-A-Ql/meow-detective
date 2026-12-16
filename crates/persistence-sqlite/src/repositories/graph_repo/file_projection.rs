@@ -20,7 +20,7 @@ pub struct FileTreeProjectionPage {
     pub next_cursor: Option<Vec<u8>>,
 }
 
-impl GraphRepo<'_> {
+impl<M: crate::CaseAccessMode> GraphRepo<'_, M> {
     /// Project a source-local file tree into graph nodes and containment edges.
     ///
     /// The projection stays inside a SQLite transaction while the caller
@@ -35,6 +35,7 @@ impl GraphRepo<'_> {
     ) -> DbResult<(u64, u64)>
     where
         F: FnMut(Option<&[u8]>) -> DbResult<FileTreeProjectionPage>,
+        M: crate::CaseWriteMode,
     {
         use domain::{EdgeType, GraphEdge, GraphNode, NodeType};
         let case: String = self.conn.query_row(
@@ -42,8 +43,8 @@ impl GraphRepo<'_> {
             [data_source_id],
             |row| row.get(0),
         )?;
-        let tx = self.conn.unchecked_transaction()?;
-        let graph = GraphRepo::new(&tx);
+        let tx = crate::atomic::AtomicWrite::new(self.conn)?;
+        let graph = GraphRepo::<M>::from_conn(&tx);
         let mut cursor: Option<Vec<u8>> = None;
         let mut node_count = 0;
         let mut edge_count = 0;

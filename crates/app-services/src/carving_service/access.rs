@@ -4,11 +4,11 @@ use domain::{CaseId, DataSourceId, DataSourceKind};
 use evidence_core::SharedReaderFactory;
 use persistence_source::repositories::artifact_repo::ArtifactRepo;
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 use std::path::Path;
 
 pub(crate) fn source_revision(
-    conn: &Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     root: &Path,
     case: &CaseId,
     source: &str,
@@ -22,7 +22,7 @@ pub(crate) fn source_revision(
     )
 }
 pub(crate) fn source_revision_for(
-    conn: &Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     root: &Path,
     case: &CaseId,
     source: &str,
@@ -47,7 +47,7 @@ pub(crate) fn source_revision_for(
     Ok(format!("{}:{}", validator, identity.revision))
 }
 pub(super) fn factory(
-    conn: &Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     case: &CaseId,
     source: &str,
 ) -> Result<SharedReaderFactory, CarvingError> {
@@ -77,7 +77,7 @@ pub(crate) struct CarvingRange<'a> {
 }
 
 pub(super) fn prepare(
-    conn: &Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     case: &CaseId,
     request: CarvingRange<'_>,
     input_fingerprint: &str,
@@ -173,7 +173,7 @@ pub(super) fn from_artifact(
     })
 }
 pub(super) fn load(
-    conn: &Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     root: &Path,
     case: &CaseId,
     id: &str,

@@ -6,7 +6,6 @@ use evidence_access::file_service;
 use import_core::import_analysis::ImportAnalysisMode;
 use import_core::native_catalog_service::ImportProfiler;
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
-use rusqlite::Connection;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
@@ -63,7 +62,7 @@ fn linux_e01_service_docker_acceptance_and_performance() {
         .with_import_profiler(profiler.clone());
     let import_started = Instant::now();
     let source_id = active
-        .with_conn(|connection| {
+        .with_write(|connection| -> persistence_sqlite::DbResult<_> {
             if reused_case.is_some() {
                 let sources = DataSourceRepo::new(connection).find_by_case(&active.meta.id)?;
                 assert_eq!(sources.len(), 1);
@@ -111,8 +110,8 @@ fn linux_e01_service_docker_acceptance_and_performance() {
         "ACCEPTANCE_PHASE import completed elapsed_ms={import_ms:?} source={}",
         source_id.0
     );
-    active.with_conn(|connection| {
-        let source = persistence_source::control::open_registered_source_db(connection, &active.case_root, &source_id)
+    active.with_write(|connection| -> persistence_sqlite::DbResult<_> {
+        let mut source = persistence_source::SourceWriteSession::open_registered(connection, &active.case_root, &source_id)
             .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
         acceptance::write_json(&output.join("catalog.json"), &acceptance::catalog(&source));
         if std::env::var_os("FORENSICS_LINUX_SERVICE_DUMP_CONTAINERD").is_some() {
@@ -121,16 +120,17 @@ fn linux_e01_service_docker_acceptance_and_performance() {
         let mut trials = Vec::new();
         let mut expected_digest = std::env::var("FORENSICS_LINUX_SERVICE_EXPECTED_DIGEST").ok();
         for trial in 0..=5 {
-            source.execute_batch("DELETE FROM artifacts; DELETE FROM timeline_events; DELETE FROM source_meta WHERE key LIKE 'analysis_candidate_scan:%';")?;
+            persistence_sqlite::test_fixtures::app_services::support::reset_artifacts_capability_for_analysis_trial(&*connection, &active.meta.id.0, &source_id.0)?;
+            persistence_source::test_fixtures::app_services::support::reset_analysis_trial(&mut source)?;
             let started = Instant::now();
             let runtime = AnalysisSourceReadRuntime::default();
             let counters = acceptance::process_counters();
-            let prepared = bound_analysis::PreparedAnalysis::new(
+            let mut prepared = bound_analysis::PreparedAnalysis::new(
                 connection, &active.case_root, &active.meta.id, &source_id,
             ).unwrap();
             let baseline = prepared.baseline().unwrap();
             let run = analysis_service::run_bound_analysis(
-                &prepared.input().unwrap(),
+                &mut prepared.input().unwrap(),
                 analysis_service::AnalysisRequest {
                     baseline: &baseline,
                     categories: &["LinuxSystemConfig"],
@@ -177,13 +177,13 @@ fn linux_e01_service_docker_acceptance_and_performance() {
         );
         let confirmed_digest = acceptance::artifact_digest(&source);
         let replay_started = Instant::now();
-        let prepared = bound_analysis::PreparedAnalysis::new(
+        let mut prepared = bound_analysis::PreparedAnalysis::new(
             connection, &active.case_root, &active.meta.id, &source_id,
         ).unwrap();
         let baseline = prepared.baseline().unwrap();
         assert!(baseline.reference().is_some());
         let replay = analysis_service::run_bound_analysis(
-            &prepared.input().unwrap(),
+            &mut prepared.input().unwrap(),
             analysis_service::AnalysisRequest {
                 baseline: &baseline,
                 categories: &["LinuxSystemConfig"],
@@ -218,8 +218,8 @@ fn linux_e01_service_docker_acceptance_and_performance() {
 }
 
 fn dump_containerd_input(
-    case: &Connection,
-    source: &Connection,
+    case: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
+    source: &(impl persistence_source::SourceReadAccess + ?Sized),
     root: &Path,
     case_id: &CaseId,
     source_id: &DataSourceId,
@@ -282,7 +282,7 @@ fn dump_containerd_input(
 }
 
 fn verify_views(
-    case: &Connection,
+    case: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     case_id: &CaseId,
     source_id: &DataSourceId,
@@ -344,8 +344,7 @@ fn verify_views(
     assert!(preview.content.contains("[Service]"));
     assert!(preview.content.contains("ExecStart="));
     let source_connection =
-        persistence_source::control::open_registered_source_db_read_only(case, root, source_id)
-            .unwrap();
+        persistence_source::SourceReadSession::open_registered(case, root, source_id).unwrap();
     let mut raw_containers = 0;
     let mut raw_images = 0;
     let mut containerd_stores = 0;

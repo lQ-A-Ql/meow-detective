@@ -2,8 +2,10 @@ use super::super::{source::open_partition_window, BitLockerServiceError};
 use super::unlock_audit::audit_unlock;
 use super::{complete_verified_unlock, UnlockContext, UnlockMethod};
 use domain::bitlocker::BitLockerVolumeStatus;
+use persistence_sqlite::CaseWriteAccess;
 use volume_bitlocker::{read_volume_identities, MetadataFingerprint, Passphrase};
 pub(in crate::bitlocker_service) fn unlock_with(
+    case_conn: &(impl CaseWriteAccess + ?Sized),
     context: UnlockContext<'_>,
     credential: Passphrase,
     method: UnlockMethod,
@@ -21,6 +23,7 @@ pub(in crate::bitlocker_service) fn unlock_with(
         Ok(value) => value,
         Err(error) => {
             audit_unlock(
+                case_conn,
                 &context,
                 fingerprint.as_str(),
                 method,
@@ -30,5 +33,13 @@ pub(in crate::bitlocker_service) fn unlock_with(
             return Err(error.into());
         }
     };
-    complete_verified_unlock(&context, source, &identities, verified, method, None)
+    complete_verified_unlock(
+        &context,
+        case_conn,
+        source,
+        &identities,
+        verified,
+        method,
+        None,
+    )
 }

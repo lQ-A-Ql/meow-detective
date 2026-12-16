@@ -48,27 +48,41 @@ pub struct CephRbdLineageAggregate {
     pub replicas: Vec<CephRbdReplicaRecord>,
 }
 
-pub struct CephRbdLineageRepo<'a> {
+pub struct CephRbdLineageRepo<'a, M: crate::CaseAccessMode = crate::ReadOnly> {
     conn: &'a Connection,
+    mode: std::marker::PhantomData<M>,
 }
 
-impl<'a> CephRbdLineageRepo<'a> {
-    pub fn new(conn: &'a Connection) -> Self {
-        Self { conn }
+impl<'a, M: crate::CaseAccessMode> CephRbdLineageRepo<'a, M> {
+    pub fn new(session: &'a (impl crate::CaseReadAccess<Mode = M> + ?Sized)) -> Self {
+        Self::from_conn(crate::session::read_conn(session))
     }
 
-    pub fn insert_aggregate(&self, aggregate: &CephRbdLineageAggregate) -> DbResult<()> {
+    pub(crate) fn from_conn(conn: &'a Connection) -> Self {
+        Self {
+            conn,
+            mode: std::marker::PhantomData,
+        }
+    }
+
+    pub fn insert_aggregate(&self, aggregate: &CephRbdLineageAggregate) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         validate_aggregate(aggregate)?;
-        let transaction = self.conn.unchecked_transaction()?;
+        let transaction = crate::atomic::AtomicWrite::new(self.conn)?;
         validate_ownership(&transaction, aggregate)?;
         insert_aggregate_on(&transaction, aggregate)?;
         transaction.commit()?;
         Ok(())
     }
 
-    pub fn replace_aggregate(&self, aggregate: &CephRbdLineageAggregate) -> DbResult<()> {
+    pub fn replace_aggregate(&self, aggregate: &CephRbdLineageAggregate) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         validate_aggregate(aggregate)?;
-        let transaction = self.conn.unchecked_transaction()?;
+        let transaction = crate::atomic::AtomicWrite::new(self.conn)?;
         validate_ownership(&transaction, aggregate)?;
         let previous: Option<String> = transaction.query_row(
             "SELECT parent_storage_object_id FROM ceph_rbd_derived_lineage WHERE derived_data_source_id=?1",
@@ -128,7 +142,10 @@ impl<'a> CephRbdLineageRepo<'a> {
         Ok(Some(aggregate))
     }
 
-    pub fn delete(&self, derived_data_source_id: &str) -> DbResult<bool> {
+    pub fn delete(&self, derived_data_source_id: &str) -> DbResult<bool>
+    where
+        M: crate::CaseWriteMode,
+    {
         validate_identifier("derived data-source ID", derived_data_source_id)?;
         let deleted = self.conn.execute(
             "DELETE FROM ceph_rbd_derived_lineage WHERE derived_data_source_id = ?1",
@@ -139,9 +156,10 @@ impl<'a> CephRbdLineageRepo<'a> {
 }
 
 pub fn insert_aggregate_in_transaction(
-    conn: &Connection,
+    tx: &crate::CaseWriteTx<'_>,
     aggregate: &CephRbdLineageAggregate,
 ) -> DbResult<()> {
+    let conn = crate::session::write_conn(tx);
     validate_aggregate(aggregate)?;
     validate_ownership(conn, aggregate)?;
     insert_aggregate_on(conn, aggregate)

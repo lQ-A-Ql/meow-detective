@@ -11,6 +11,7 @@ use persistence_sqlite::repositories::{
     structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo},
     structure_run_repo::RunCheckpoint,
 };
+
 use serde::{Deserialize, Serialize};
 use source_kernel::source_runtime::snapshot_analysis::{
     SnapshotAnalysisProof, SnapshotAnalysisSession,
@@ -53,7 +54,7 @@ pub(super) struct SnapshotOutput {
 }
 
 pub(super) fn prepare(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &std::path::Path,
     output: &ActivityOutput,
 ) -> Result<RunCheckpoint, RuntimeError> {
@@ -78,7 +79,7 @@ pub(super) fn prepare(
 }
 
 fn prepare_snapshot(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &std::path::Path,
     output: &ActivityOutput,
 ) -> Result<SnapshotOutput, RuntimeError> {
@@ -207,7 +208,7 @@ impl RangeOutput {
         resources: &super::run_resources::RunResources,
         receipt_id: &str,
     ) -> Result<ActivityOutput, RuntimeError> {
-        let receipt = StructureReceiptRepo::new(start.connection)
+        let receipt = StructureReceiptRepo::new(&*start.connection)
             .get_for_run(start.owner, receipt_id)?
             .ok_or(RuntimeError::InvalidOutput)?;
         let StoredStructureReceipt::Range(receipt) = receipt else {
@@ -217,7 +218,7 @@ impl RangeOutput {
         let proof = batch
             .restore(receipt, start.cancel, || {
                 resources
-                    .source_scope(start.connection, start.case_root, &source)
+                    .source_scope(&*start.connection, start.case_root, &source)
                     .map_err(std::io::Error::other)
             })
             .map_err(super::proof_state::classify)?;
@@ -248,7 +249,7 @@ impl SnapshotOutput {
         resources: &super::run_resources::RunResources,
         receipt_id: &str,
     ) -> Result<ActivityOutput, RuntimeError> {
-        let receipt = StructureReceiptRepo::new(start.connection)
+        let receipt = StructureReceiptRepo::new(&*start.connection)
             .get_for_run(start.owner, receipt_id)?
             .ok_or(RuntimeError::InvalidOutput)?;
         let StoredStructureReceipt::Snapshot(receipt) = receipt else {
@@ -330,7 +331,11 @@ fn restore_proof(
 ) -> Result<SnapshotAnalysisProof, RuntimeError> {
     let scope = if native.is_some_and(NativeActivityResult::requires_registered_scope) {
         resources
-            .source_scope(start.connection, start.case_root, &receipt.source_revision)
+            .source_scope(
+                &*start.connection,
+                start.case_root,
+                &receipt.source_revision,
+            )
             .map_err(super::registered::target_error)?
     } else {
         resources

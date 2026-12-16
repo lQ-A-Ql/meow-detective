@@ -4,6 +4,7 @@ use domain::{
     structure::{canonical_identity, RevisionReadLease, SourceRevisionRef},
     CaseId, DataSourceId,
 };
+use persistence_sqlite::CaseReadAccess;
 use persistence_sqlite::{
     repositories::{
         source_capability_repo::SourceCapabilityRepo, source_revision_repo::SourceRevisionRepo,
@@ -11,7 +12,6 @@ use persistence_sqlite::{
     },
     DbError, DbResult,
 };
-use rusqlite::Connection;
 use std::cell::Cell;
 
 pub(crate) struct ResultReadIdentity {
@@ -19,7 +19,7 @@ pub(crate) struct ResultReadIdentity {
     pub origin: ResultOrigin,
     leases: Vec<RevisionReadLease>,
     dependencies: Vec<SourceRevisionRef>,
-    case_version: Cell<(u64, u64)>,
+    case_version: Cell<(i64, u64)>,
     collection: String,
     catalog_generation: GenerationRef,
     artifact_generation: GenerationRef,
@@ -28,7 +28,7 @@ pub(crate) struct ResultReadIdentity {
 
 impl ResultReadIdentity {
     pub(crate) fn capture(
-        case: &Connection,
+        case: &(impl CaseReadAccess + ?Sized),
         case_id: &CaseId,
         source_id: &DataSourceId,
         native: persistence_source::runtime::ReadOnlySourceStorageHandle,
@@ -40,7 +40,7 @@ impl ResultReadIdentity {
     }
 
     pub(crate) fn capture_expected(
-        case: &Connection,
+        case: &(impl CaseReadAccess + ?Sized),
         expected: &GenerationRef,
         native: persistence_source::runtime::ReadOnlySourceStorageHandle,
         record_revision: u64,
@@ -60,7 +60,7 @@ impl ResultReadIdentity {
     }
 
     pub(crate) fn from_source(
-        case: &Connection,
+        case: &(impl CaseReadAccess + ?Sized),
         source: SourceRevisionRef,
         native: persistence_source::runtime::ReadOnlySourceStorageHandle,
         record_revision: u64,
@@ -123,7 +123,7 @@ impl ResultReadIdentity {
 
     pub(crate) fn require_current(
         &self,
-        case: &Connection,
+        case: &(impl CaseReadAccess + ?Sized),
         storage_generation: &str,
         record_revision: u64,
     ) -> DbResult<()> {
@@ -183,9 +183,8 @@ impl ResultReadIdentity {
     }
 }
 
-fn database_version(connection: &Connection) -> DbResult<(u64, u64)> {
-    let version = connection.pragma_query_value(None, "data_version", |row| row.get(0))?;
-    Ok((version, connection.total_changes()))
+fn database_version(connection: &(impl CaseReadAccess + ?Sized)) -> DbResult<(i64, u64)> {
+    Ok((connection.data_version()?, connection.total_changes()))
 }
 
 fn result_generation(
@@ -206,7 +205,7 @@ fn result_generation(
 }
 
 fn publication_state(
-    connection: &Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     generation: &GenerationRef,
     storage_generation: &str,
     record_revision: u64,
@@ -251,18 +250,17 @@ fn publication_state(
     Ok(ResultPublication::Confirmed)
 }
 
-pub(crate) fn storage_generation(connection: &Connection) -> DbResult<String> {
-    let store = persistence_source::runtime::require_source_store(connection)?;
-    generation_name(store.database().path())
+pub(crate) fn storage_generation(
+    connection: &(impl persistence_source::SourceReadAccess + ?Sized),
+) -> DbResult<String> {
+    let handle = persistence_source::runtime::open_source_for_read(connection)?;
+    generation_name(handle.source_root())
 }
 
 pub(crate) fn native_from_connection(
-    connection: &Connection,
+    connection: &(impl persistence_source::SourceReadAccess + ?Sized),
 ) -> DbResult<persistence_source::runtime::ReadOnlySourceStorageHandle> {
-    let store = persistence_source::runtime::require_source_store(connection)?;
-    persistence_source::runtime::ReadOnlyStorageRuntime::open(store.database().path())
-        .map(|runtime| runtime.source())
-        .map_err(|error| DbError::System(error.to_string()))
+    persistence_source::runtime::open_source_for_read(connection)
 }
 
 pub(crate) fn generation_name(path: &std::path::Path) -> DbResult<String> {

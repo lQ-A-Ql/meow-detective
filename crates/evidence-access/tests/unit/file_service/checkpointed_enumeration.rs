@@ -56,7 +56,7 @@ impl FileSystemReader for LargeRootFs {
 }
 
 fn setup_placeholder(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_source::SourceWriteAccess + ?Sized),
     data_source_id: &DataSourceId,
 ) -> FileEntryId {
     crate::file_service::insert_partition_placeholder_root(
@@ -159,30 +159,26 @@ fn completed_checkpointed_enumeration_returns_full_stats() {
     assert!(stats.diagnostics.is_empty());
 }
 
-fn catalog_row_count(connection: &rusqlite::Connection, source_id: &DataSourceId) -> u64 {
-    persistence_source::store::CatalogRecordStore::from_source_store(
-        (*persistence_source::runtime::require_source_store(connection).unwrap()).clone(),
-    )
-    .count(
-        &persistence_source::runtime::require_source_store(connection)
-            .unwrap()
-            .database()
-            .read_snapshot(),
-        Some(&source_id.0),
-    )
-    .unwrap()
+fn catalog_row_count(
+    connection: &(impl persistence_source::SourceReadAccess + ?Sized),
+    source_id: &DataSourceId,
+) -> u64 {
+    FileRepo::new(connection)
+        .count_by_data_source(source_id)
+        .unwrap()
 }
 
-fn unindexed_catalog_rows(connection: &rusqlite::Connection, source_id: &DataSourceId) -> u64 {
-    let store = persistence_source::runtime::require_source_store(connection).unwrap();
-    let repository =
-        persistence_source::store::CatalogRecordStore::from_source_store((*store).clone());
-    let snapshot = repository.read_snapshot();
+fn unindexed_catalog_rows(
+    connection: &(impl persistence_source::SourceReadAccess + ?Sized),
+    source_id: &DataSourceId,
+) -> u64 {
+    let repository = persistence_source::runtime::open_source_for_read(connection).unwrap();
+    let snapshot = repository.snapshot();
     let mut cursor = None;
     let mut unindexed = 0;
     loop {
         let page = repository
-            .list_all(
+            .catalog_list_all(
                 &snapshot,
                 &source_id.0,
                 cursor.as_deref(),

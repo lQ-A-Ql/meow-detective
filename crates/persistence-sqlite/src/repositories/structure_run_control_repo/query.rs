@@ -11,7 +11,7 @@ use super::{
 const RETRY_COLUMNS: &str = "SELECT attempt_id,owner_id,previous_attempt_id,previous_owner_id,
     previous_state,client_request_key,scope_json FROM structure_run_retry_intents";
 
-impl StructureRunControlRepo<'_> {
+impl<M: crate::CaseAccessMode> StructureRunControlRepo<'_, M> {
     pub fn snapshot(&self, owner: &RunOwner) -> RunControlResult<RunControlSnapshot> {
         let transaction = self
             .conn

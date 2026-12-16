@@ -7,7 +7,7 @@ use infrastructure::paging::{decode_opaque_cursor, encode_opaque_cursor};
 use persistence_sqlite::repositories::ledger_repo::{
     LedgerBatchVerification, LedgerHead, LedgerRepo, LedgerVerification,
 };
-use rusqlite::Connection;
+use persistence_sqlite::{CaseReadAccess, CaseReadSession};
 use serde::{Deserialize, Serialize};
 
 use super::{LedgerPageRequest, LedgerServiceError, LedgerSnapshot};
@@ -21,12 +21,12 @@ pub struct LedgerService {
 }
 
 struct VerifiedSnapshot {
-    connection: Connection,
+    connection: CaseReadSession,
     database: PathBuf,
     case_id: String,
     session_id: String,
     snapshot_id: String,
-    data_version: u64,
+    data_version: i64,
     head: LedgerHead,
     verification: LedgerVerification,
     batch_verification: LedgerBatchVerification,
@@ -81,7 +81,7 @@ impl LedgerService {
             *cached = None;
             *cached = Some(VerifiedSnapshot::open(database, case_id, session_id)?);
         }
-        let snapshot = cached.as_ref().ok_or(LedgerServiceError::SnapshotChanged)?;
+        let snapshot = cached.as_mut().ok_or(LedgerServiceError::SnapshotChanged)?;
         if snapshot.database != database
             || snapshot.case_id != case_id
             || snapshot.session_id != session_id
@@ -116,19 +116,17 @@ impl LedgerService {
 
 impl VerifiedSnapshot {
     fn open(database: &Path, case_id: &str, session_id: &str) -> Result<Self, LedgerServiceError> {
-        let connection = persistence_sqlite::open_existing_case_read_only(database)?;
-        let data_version = version(&connection)?;
-        let transaction = connection
-            .unchecked_transaction()
-            .map_err(persistence_sqlite::DbError::from)?;
-        let repository = LedgerRepo::new(&transaction);
-        let head = repository.head(case_id)?;
-        let verification = repository.verify(Some(case_id))?;
-        let (_, batch_verification) = repository.verified_batches(Some(case_id))?;
-        transaction
-            .commit()
-            .map_err(persistence_sqlite::DbError::from)?;
-        if version(&connection)? != data_version {
+        let mut connection = CaseReadSession::open(database)?;
+        let data_version = connection.data_version()?;
+        let (head, verification, batch_verification) =
+            connection.with_read_snapshot(|snapshot| {
+                let repository = LedgerRepo::new(snapshot);
+                let head = repository.head(case_id)?;
+                let verification = repository.verify(Some(case_id))?;
+                let (_, batch_verification) = repository.verified_batches(Some(case_id))?;
+                Ok::<_, LedgerServiceError>((head, verification, batch_verification))
+            })?;
+        if connection.data_version()? != data_version {
             return Err(LedgerServiceError::SnapshotChanged);
         }
         let snapshot_id = domain::structure::canonical_identity_digest(
@@ -149,28 +147,23 @@ impl VerifiedSnapshot {
         })
     }
 
-    fn page(&self, mut cursor: Cursor) -> Result<LedgerSnapshot, LedgerServiceError> {
-        if version(&self.connection)? != self.data_version {
+    fn page(&mut self, mut cursor: Cursor) -> Result<LedgerSnapshot, LedgerServiceError> {
+        if self.connection.data_version()? != self.data_version {
             return Err(LedgerServiceError::SnapshotChanged);
         }
-        let transaction = self
-            .connection
-            .unchecked_transaction()
-            .map_err(persistence_sqlite::DbError::from)?;
-        let repository = LedgerRepo::new(&transaction);
-        if repository.head(&self.case_id)? != self.head {
-            return Err(LedgerServiceError::SnapshotChanged);
-        }
-        let page = repository.page_after(
-            &self.case_id,
-            cursor.entry_sequence,
-            cursor.batch_sequence,
-            cursor.limit,
-        )?;
-        transaction
-            .commit()
-            .map_err(persistence_sqlite::DbError::from)?;
-        if version(&self.connection)? != self.data_version {
+        let page = self.connection.with_read_snapshot(|snapshot| {
+            let repository = LedgerRepo::new(snapshot);
+            if repository.head(&self.case_id)? != self.head {
+                return Err(LedgerServiceError::SnapshotChanged);
+            }
+            Ok(repository.page_after(
+                &self.case_id,
+                cursor.entry_sequence,
+                cursor.batch_sequence,
+                cursor.limit,
+            )?)
+        })?;
+        if self.connection.data_version()? != self.data_version {
             return Err(LedgerServiceError::SnapshotChanged);
         }
         cursor.entry_sequence = page
@@ -201,13 +194,6 @@ impl VerifiedSnapshot {
             batch_verification: self.batch_verification.clone(),
         })
     }
-}
-
-fn version(connection: &Connection) -> Result<u64, LedgerServiceError> {
-    connection
-        .pragma_query_value(None, "data_version", |row| row.get(0))
-        .map_err(persistence_sqlite::DbError::from)
-        .map_err(Into::into)
 }
 
 #[cfg(test)]

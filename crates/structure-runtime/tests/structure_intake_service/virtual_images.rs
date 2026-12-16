@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn flat_vmdk_observation_preserves_native_bytes_and_metadata_members() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let source = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../testdata/fixtures/public-medium/vmdk");
     let descriptor = fixture.root.path().join("medium-flat.vmdk");
@@ -62,7 +62,7 @@ fn flat_vmdk_observation_preserves_native_bytes_and_metadata_members() {
         .unwrap();
     assert_eq!(content, result.content);
     assert_metadata_only_content(&content);
-    let control = persistence_source::control::open_registered_source_db_read_only(
+    let control = persistence_source::SourceReadSession::open_registered(
         &fixture.connection,
         fixture.root.path(),
         &DataSourceId(input.source_id.clone()),
@@ -87,7 +87,7 @@ fn flat_vmdk_observation_preserves_native_bytes_and_metadata_members() {
 
 #[test]
 fn vmdk_extent_changes_after_authorization_cannot_publish_an_observation_revision() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let source = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../testdata/fixtures/public-medium/vmdk");
     let descriptor = fixture.root.path().join("medium-flat.vmdk");
@@ -125,7 +125,7 @@ fn vmdk_extent_changes_after_authorization_cannot_publish_an_observation_revisio
 
 #[test]
 fn native_fixed_vhd_reader_preserves_payload_with_metadata_only_observation() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let logical = testing::builders::ext4::minimal_ext4_image();
     let size = logical.len() as u64;
     let mut footer = [0u8; 512];

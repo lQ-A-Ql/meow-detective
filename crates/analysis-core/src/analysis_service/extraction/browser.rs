@@ -11,14 +11,12 @@ mod history;
 pub(super) mod persistence;
 mod profile;
 mod records;
-mod sqlite;
 
 use chromium::extract_chromium_history;
 use extensions::extract_firefox_extensions;
 use firefox::extract_firefox_history;
 use profile::browser_profile_from_path;
 use records::{extract_browser_cookies, extract_browser_passwords, extract_browser_sessions};
-use sqlite::with_database;
 
 pub(super) fn extract_browser_candidate(
     candidate: &EvidenceCandidate,
@@ -51,13 +49,9 @@ pub(super) fn extract_browser_candidate(
     }
     let decryptor = browser_preload.decryptor_for(candidate);
     let parse_result = if normalized.ends_with("/places.sqlite") {
-        with_database(bytes, "browser-history", |db| {
-            extract_firefox_history(db, candidate, &browser, &profile)
-        })
+        extract_firefox_history(bytes, candidate, &browser, &profile)
     } else if normalized.ends_with("/history") || normalized.ends_with("/archived history") {
-        with_database(bytes, "browser-history", |db| {
-            extract_chromium_history(db, candidate, &browser, &profile)
-        })
+        extract_chromium_history(bytes, candidate, &browser, &profile)
     } else if normalized.ends_with("/cookies") || normalized.ends_with("/cookies.sqlite") {
         extract_browser_cookies(candidate, bytes, &browser, &profile, decryptor)
     } else if normalized.ends_with("/login data") || normalized.ends_with("/logins.json") {

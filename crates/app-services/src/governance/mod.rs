@@ -7,11 +7,11 @@ pub mod scoring;
 pub use error::GovernanceError;
 
 use domain::analysis_query::V2GovernanceSnapshotDto;
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 use std::path::Path;
 
 pub fn get_v2_governance_snapshot_for_case(
-    conn: &Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &str,
 ) -> Result<V2GovernanceSnapshotDto, GovernanceError> {
@@ -21,7 +21,7 @@ pub fn get_v2_governance_snapshot_for_case(
 }
 
 pub fn get_v2_governance_snapshot_for_case_read_only(
-    conn: &Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &str,
 ) -> Result<V2GovernanceSnapshotDto, GovernanceError> {

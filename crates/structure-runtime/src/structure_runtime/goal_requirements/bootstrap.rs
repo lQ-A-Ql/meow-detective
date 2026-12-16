@@ -5,14 +5,14 @@ use domain::structure::{
     StructureInputRef, StructureSubmission,
 };
 use persistence_sqlite::repositories::structure_run_input_repo::StructureRunInputRepo;
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 
 use super::super::RuntimeError;
 use super::{outputs, validate_analysis_profiles};
 
 /// Produces failure metadata from this attempt's actual bootstrap records, with no content view.
 pub fn bootstrap_goal_report(
-    connection: &Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     owner: &RunOwner,
     submission: &StructureSubmission,
 ) -> Result<StructureGoalReport, RuntimeError> {

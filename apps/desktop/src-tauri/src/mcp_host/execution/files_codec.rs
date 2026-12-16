@@ -100,9 +100,10 @@ pub(super) fn extraction_request(
 
 pub(super) fn extract_file(
     context: McpHostFileQueryContext<'_>,
+    writer: &persistence_sqlite::CaseWriteSession,
     request: &mcp_adapter::McpFileExtractionRequest,
 ) -> Result<Value, McpHostServiceError> {
-    let result = mcp_adapter::extract_file(&context, request)?;
+    let result = mcp_adapter::extract_file(&context, writer, request)?;
     let extraction = transport::catalog::extraction(result)
         .map_err(|error| McpHostServiceError::Invalid(error.message))?;
     Ok(transport::proto_json::to_value(

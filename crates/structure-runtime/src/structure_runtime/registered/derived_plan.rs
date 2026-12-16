@@ -12,7 +12,7 @@ pub(super) fn build(
     source: &SourceRevisionRef,
     range: ByteRange,
 ) -> Result<RegisteredPreparedPlan, RuntimeError> {
-    let kind = DataSourceRepo::new(context.connection)
+    let kind = DataSourceRepo::new(&context.connection)
         .source_kind(&domain::DataSourceId(source.source_id.clone()))?;
     match kind {
         domain::DataSourceKind::CephRbd
@@ -22,10 +22,10 @@ pub(super) fn build(
     }
     let scope = context
         .resources
-        .source_scope(context.connection, context.case_root, source)
+        .source_scope(&context.connection, context.case_root, source)
         .map_err(super::range::target_error)?;
     let prepared = prepare_registered_read_operations(
-        context.connection,
+        &context.connection,
         context.case_root,
         scope,
         range,

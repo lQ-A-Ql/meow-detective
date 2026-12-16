@@ -6,9 +6,9 @@ use crate::state::AppState;
 pub(super) fn recover_interrupted_jobs(state: &AppState) {
     // Recovery is best-effort so a stale job cannot prevent the case from opening.
     match state.get_transition_connection() {
-        Ok(conn) => {
-            recover_jobs(&conn);
-            recover_processing_phases(&conn);
+        Ok(mut conn) => {
+            recover_jobs(&mut conn);
+            recover_processing_phases(&mut conn);
         }
         Err(error) => {
             tracing::warn!("Failed to get connection for job recovery on case open: {error}");
@@ -16,7 +16,7 @@ pub(super) fn recover_interrupted_jobs(state: &AppState) {
     }
 }
 
-fn recover_jobs(conn: &rusqlite::Connection) {
+fn recover_jobs(conn: &mut persistence_sqlite::CaseWriteSession) {
     match job_service::recover_interrupted_jobs(conn) {
         Ok(recovery) => {
             if !recovery.recovered_job_ids.is_empty() {
@@ -33,7 +33,7 @@ fn recover_jobs(conn: &rusqlite::Connection) {
     }
 }
 
-fn recover_processing_phases(conn: &rusqlite::Connection) {
+fn recover_processing_phases(conn: &mut persistence_sqlite::CaseWriteSession) {
     match processing_phase_service::recover_interrupted_processing_phases(conn) {
         Ok(recovered) if recovered > 0 => {
             tracing::info!("Recovered {recovered} interrupted processing phase(s)");

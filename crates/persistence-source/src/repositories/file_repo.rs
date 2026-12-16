@@ -7,7 +7,7 @@ mod browse_paging;
 mod browse_partition;
 mod indexing;
 mod lookup;
-pub mod mapping;
+pub(crate) mod mapping;
 mod position;
 mod registry_hives;
 mod sorting;
@@ -28,23 +28,46 @@ pub(super) fn push_bounded<T>(rows: &mut Vec<T>, row: T) -> DbResult<()> {
 
 pub use super::record_mapping::{file_entry, file_record};
 pub use browse_paging::{FileSortDirection, FileSortKey};
-pub use mapping::file_encryption_status_from_row;
 pub use sorting::sort_entries;
 
-pub struct FileRepo<'a> {
-    pub(super) conn: &'a Connection,
+pub struct FileRepo<'a, M: crate::session::SourceAccessMode = crate::session::ReadOnly> {
+    conn: &'a Connection,
+    access: crate::session::SourceReadView<'a>,
+    _mode: std::marker::PhantomData<M>,
 }
 
-impl<'a> FileRepo<'a> {
-    pub fn new(conn: &'a Connection) -> Self {
-        Self { conn }
+impl<'a> FileRepo<'a, crate::session::ReadOnly> {
+    pub fn from_read_view(access: crate::session::SourceReadView<'a>) -> Self {
+        Self::from_view(access)
+    }
+}
+
+impl<'a, M: crate::session::SourceAccessMode> FileRepo<'a, M> {
+    pub fn new(access: &'a (impl crate::session::SourceReadAccess<Mode = M> + ?Sized)) -> Self {
+        Self::from_view(access.read())
+    }
+
+    fn from_view(access: crate::session::SourceReadView<'a>) -> Self {
+        Self {
+            conn: access.into_connection(),
+            access,
+            _mode: std::marker::PhantomData,
+        }
+    }
+
+    pub(crate) fn new_raw(conn: &'a Connection) -> Self {
+        Self {
+            conn,
+            access: crate::session::SourceReadRef::new(conn),
+            _mode: std::marker::PhantomData,
+        }
     }
 
     pub(super) fn entries_by_parent(&self, parent_id: Option<&str>) -> DbResult<Vec<FileEntry>> {
-        let source_id = crate::detail::source_id(self.conn)?.ok_or_else(|| {
+        let source_id = crate::detail::source_id_raw(self.conn)?.ok_or_else(|| {
             persistence_sqlite::DbError::System("source identity is missing".into())
         })?;
-        let store = crate::detail::require_source_store(self.conn)?;
+        let store = crate::runtime::require_source_store_from_access_raw(&self.access)?;
         let repository = persistence_fjall::CatalogRecordStore::from_source_store((*store).clone());
         let snapshot = repository.read_snapshot();
         let mut cursor = None;
@@ -75,10 +98,10 @@ impl<'a> FileRepo<'a> {
     }
 
     pub(super) fn orphan_directories(&self) -> DbResult<Vec<FileEntry>> {
-        let source_id = crate::detail::source_id(self.conn)?.ok_or_else(|| {
+        let source_id = crate::detail::source_id_raw(self.conn)?.ok_or_else(|| {
             persistence_sqlite::DbError::System("source identity is missing".into())
         })?;
-        let store = crate::detail::require_source_store(self.conn)?;
+        let store = crate::runtime::require_source_store_from_access_raw(&self.access)?;
         let repository = persistence_fjall::CatalogRecordStore::from_source_store((*store).clone());
         let snapshot = repository.read_snapshot();
         let mut cursor = None;

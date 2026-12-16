@@ -2,12 +2,11 @@ use domain::{CephScopeId, KubernetesScopeId, OsInstanceId};
 use persistence_sqlite::repositories::linux_topology_scope_repo::{
     LinuxTopologyScopeRepo, LinuxTopologyScopeSummary,
 };
-use rusqlite::Connection;
 
 use super::{ClusterServiceError, Result, TopologyScopeKind};
 
 pub fn require_ceph_scope(
-    connection: &Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_id: &str,
     scope_id: &CephScopeId,
 ) -> Result<LinuxTopologyScopeSummary> {
@@ -15,7 +14,7 @@ pub fn require_ceph_scope(
 }
 
 pub fn require_kubernetes_scope(
-    connection: &Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_id: &str,
     scope_id: &KubernetesScopeId,
 ) -> Result<LinuxTopologyScopeSummary> {
@@ -28,7 +27,7 @@ pub fn require_kubernetes_scope(
 }
 
 pub fn require_os_scope(
-    connection: &Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_id: &str,
     scope_id: &OsInstanceId,
 ) -> Result<LinuxTopologyScopeSummary> {
@@ -41,7 +40,7 @@ pub fn require_os_scope(
 }
 
 fn require_scope(
-    connection: &Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_id: &str,
     scope_id: &str,
     expected_kind: TopologyScopeKind,

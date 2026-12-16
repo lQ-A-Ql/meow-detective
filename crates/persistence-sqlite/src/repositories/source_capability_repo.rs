@@ -1,9 +1,14 @@
 use crate::DbResult;
 use rusqlite::{params, Connection};
+use std::marker::PhantomData;
+
+use crate::session::{CaseAccessMode, CaseReadAccess, CaseWriteMode, ReadOnly};
+
 mod publication;
 
-pub struct SourceCapabilityRepo<'a> {
+pub struct SourceCapabilityRepo<'a, M: CaseAccessMode = ReadOnly> {
     conn: &'a Connection,
+    _mode: PhantomData<M>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,11 +49,20 @@ impl SourceCapabilityRow {
     }
 }
 
-impl<'a> SourceCapabilityRepo<'a> {
-    pub fn new(conn: &'a Connection) -> Self {
-        Self { conn }
+impl<'a, M: CaseAccessMode> SourceCapabilityRepo<'a, M> {
+    pub fn new(session: &'a (impl CaseReadAccess<Mode = M> + ?Sized)) -> Self {
+        Self::from_conn(crate::session::read_conn(session))
     }
 
+    pub(crate) fn from_conn(conn: &'a Connection) -> Self {
+        Self {
+            conn,
+            _mode: PhantomData,
+        }
+    }
+}
+
+impl<M: CaseWriteMode> SourceCapabilityRepo<'_, M> {
     pub fn upsert(&self, row: &SourceCapabilityRow) -> DbResult<()> {
         self.conn.execute(
             "INSERT INTO source_capability (
@@ -136,7 +150,9 @@ impl<'a> SourceCapabilityRepo<'a> {
         )?;
         Ok(())
     }
+}
 
+impl<M: CaseAccessMode> SourceCapabilityRepo<'_, M> {
     pub fn get(
         &self,
         case_id: &str,

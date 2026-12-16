@@ -1,23 +1,40 @@
 use domain::DataSourceId;
 pub use persistence_source::store::PartitionRecord;
+use persistence_source::{SourceReadAccess, SourceReadView, SourceWriteAccess};
 use persistence_sqlite::{
-    repositories::storage_control_repo::{StorageControlRepo, StorageOperationState},
-    DbError, DbResult,
+    repositories::{
+        datasource_repo::DataSourceRepo,
+        storage_control_repo::{StorageControlRepo, StorageOperationState},
+    },
+    CaseReadAccess, CaseReadView, DbError, DbResult,
 };
-use rusqlite::{Connection, OptionalExtension};
 use std::path::{Path, PathBuf};
 
 pub struct PartitionQueryRepo<'a> {
-    connection: &'a Connection,
+    scope: PartitionQueryScope<'a>,
+}
+
+enum PartitionQueryScope<'a> {
+    Source(SourceReadView<'a>),
+    Case(CaseReadView<'a>),
 }
 
 impl<'a> PartitionQueryRepo<'a> {
-    pub fn new(connection: &'a Connection) -> Self {
-        Self { connection }
+    pub fn new(connection: &'a (impl SourceReadAccess + ?Sized)) -> Self {
+        Self {
+            scope: PartitionQueryScope::Source(connection.read()),
+        }
+    }
+
+    /// Query the case's active import build, or its registered published source.
+    pub fn from_case(connection: &'a (impl CaseReadAccess + ?Sized)) -> Self {
+        Self {
+            scope: PartitionQueryScope::Case(connection.read()),
+        }
     }
 
     pub fn find_by_data_source(&self, data_source_id: &str) -> DbResult<Vec<PartitionRecord>> {
-        projected_partitions(self.connection, data_source_id)
+        self.source_records(data_source_id)
     }
 
     pub fn find_by_data_source_and_index(
@@ -25,17 +42,22 @@ impl<'a> PartitionQueryRepo<'a> {
         data_source_id: &str,
         partition_index: usize,
     ) -> DbResult<Option<PartitionRecord>> {
-        Ok(projected_partitions(self.connection, data_source_id)?
+        Ok(self
+            .source_records(data_source_id)?
             .into_iter()
             .find(|record| record.partition_index as usize == partition_index))
     }
 
     pub fn count_by_data_source(&self, data_source_id: &str) -> DbResult<u64> {
-        Ok(projected_partitions(self.connection, data_source_id)?.len() as u64)
+        Ok(self.source_records(data_source_id)?.len() as u64)
     }
 
     pub fn source_records(&self, data_source_id: &str) -> DbResult<Vec<PartitionRecord>> {
-        partition_records(self.connection, data_source_id)?.ok_or_else(|| {
+        let records = match &self.scope {
+            PartitionQueryScope::Source(source) => source_partition_records(source, data_source_id),
+            PartitionQueryScope::Case(case) => case_partition_records(case, data_source_id),
+        }?;
+        records.ok_or_else(|| {
             DbError::System(format!(
                 "Fjall partition records are unavailable for data source '{data_source_id}'"
             ))
@@ -43,13 +65,13 @@ impl<'a> PartitionQueryRepo<'a> {
     }
 
     pub fn mark_catalog_ready(
-        &self,
+        connection: &(impl SourceWriteAccess + ?Sized),
         data_source_id: &str,
         partition_index: u32,
         filesystem: &str,
     ) -> DbResult<bool> {
         let source = persistence_source::runtime::open_source_for_build(
-            self.connection,
+            connection,
             &DataSourceId(data_source_id.to_owned()),
         )
         .map_err(storage_error)?;
@@ -64,53 +86,45 @@ impl<'a> PartitionQueryRepo<'a> {
     }
 }
 
-fn projected_partitions(
-    connection: &Connection,
-    source_id: &str,
-) -> DbResult<Vec<PartitionRecord>> {
-    published_partitions(connection, source_id)?.ok_or_else(|| {
-        DbError::System(format!(
-            "Fjall partition records are unavailable for data source '{source_id}'"
-        ))
-    })
-}
-
-fn published_partitions(
-    connection: &Connection,
+fn source_partition_records(
+    connection: &(impl SourceReadAccess + ?Sized),
     source_id: &str,
 ) -> DbResult<Option<Vec<PartitionRecord>>> {
-    partition_records(connection, source_id)
+    if persistence_source::control::identity::source_id(connection)?.as_deref() != Some(source_id) {
+        return Err(DbError::System(
+            "Source partition owner does not match the request".into(),
+        ));
+    }
+    let source = persistence_source::runtime::open_source_for_read(connection)?;
+    let snapshot = source.snapshot();
+    if source
+        .source_projection_complete(&snapshot, source_id)
+        .map_err(storage_error)?
+        || source
+            .partition_projection_complete(&snapshot, source_id)
+            .map_err(storage_error)?
+    {
+        return read_partition_pages(&source, &snapshot, source_id).map(Some);
+    }
+    Ok(None)
 }
 
-fn partition_records(
-    connection: &Connection,
+fn case_partition_records(
+    connection: &(impl CaseReadAccess + ?Sized),
     source_id: &str,
 ) -> DbResult<Option<Vec<PartitionRecord>>> {
-    let Some(case_root) = persistence_sqlite::connection::case_root_from_connection(connection)?
-    else {
+    let Some(case_root) = connection.case_root()? else {
         return Ok(None);
     };
     let source_id = DataSourceId(source_id.to_owned());
-    if let Some(owner) = persistence_source::control::identity::source_id(connection)? {
-        if owner != source_id.0 {
-            return Err(DbError::System(
-                "Source partition owner does not match the request".into(),
-            ));
-        }
-        let store = persistence_source::runtime::require_source_store(connection)?;
-        let source =
-            persistence_source::runtime::ReadOnlyStorageRuntime::open(store.database().path())
-                .map_err(storage_error)?
-                .source();
-        let snapshot = source.snapshot();
-        if source
-            .partition_projection_complete(&snapshot, &source_id.0)
-            .map_err(storage_error)?
-        {
-            return read_partition_pages(&source, &snapshot, &source_id.0).map(Some);
-        }
-    }
-    if let Some(build_root) = active_import_storage_root(connection, &case_root, &source_id)? {
+    let sources = DataSourceRepo::new(connection);
+    let Some(storage) = sources.find_storage(&source_id)? else {
+        return Ok(None);
+    };
+    let case_id = sources.case_id(&source_id)?;
+    if let Some(build_root) =
+        active_import_storage_root(connection, &case_root, &case_id.0, &source_id)?
+    {
         if !build_root.is_dir() {
             return Err(DbError::System(format!(
                 "active Fjall import build is missing for data source '{}'",
@@ -123,24 +137,10 @@ fn partition_records(
         let snapshot = source.snapshot();
         return read_partition_pages(&source, &snapshot, &source_id.0).map(Some);
     }
-    let storage_root = persistence_source::runtime::source_storage_root(&case_root, &source_id.0)
-        .map_err(storage_error)?;
-    if storage_root.is_dir() {
-        let source = persistence_source::runtime::open_source_read_only(&case_root, &source_id.0)
-            .map_err(storage_error)?;
-        let snapshot = source.snapshot();
-        if source
-            .source_projection_complete(&snapshot, &source_id.0)
-            .map_err(storage_error)?
-            || source
-                .partition_projection_complete(&snapshot, &source_id.0)
-                .map_err(storage_error)?
-        {
-            return read_partition_pages(&source, &snapshot, &source_id.0).map(Some);
-        }
-    }
-
-    Ok(None)
+    let source = persistence_source::SourceReadSession::open_registered_with_storage(
+        &case_root, &source_id, &storage,
+    )?;
+    source_partition_records(&source, &source_id.0)
 }
 
 fn read_partition_pages(
@@ -169,27 +169,13 @@ fn read_partition_pages(
 }
 
 fn active_import_storage_root(
-    source_connection: &Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
+    case_id: &str,
     source_id: &DataSourceId,
 ) -> DbResult<Option<PathBuf>> {
-    let Some(case_id) = source_connection
-        .query_row(
-            "SELECT case_id FROM data_sources WHERE id = ?1",
-            [&source_id.0],
-            |row| row.get::<_, String>(0),
-        )
-        .optional()?
-    else {
-        return Ok(None);
-    };
-    let case_database = case_root.join("app.db");
-    if !case_database.is_file() {
-        return Ok(None);
-    }
-    let case_connection = crate::connection::open_existing_case_db(&case_database)?;
-    let mut active = StorageControlRepo::new(&case_connection)
-        .list_open_operations(&case_id)?
+    let mut active = StorageControlRepo::new(connection)
+        .list_open_operations(case_id)?
         .into_iter()
         .filter(|operation| {
             operation.source_id.as_deref() == Some(source_id.0.as_str())

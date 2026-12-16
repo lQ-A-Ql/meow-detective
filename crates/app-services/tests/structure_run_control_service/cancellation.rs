@@ -48,7 +48,7 @@ fn target_cancel_returns_with_its_saved_intent_while_an_independent_read_task_re
             TaskScope::case(&active.meta.id.0, &job.0),
             Arc::clone(&cancel),
             move || {
-                let connection = persistence_sqlite::open_existing(&database)
+                let connection = persistence_sqlite::CaseWriteSession::open_existing(&database)
                     .map_err(|error| error.to_string())?;
                 if !JobRepo::new(&connection)
                     .start(&worker_job)
@@ -135,9 +135,9 @@ fn target_cancel_returns_with_its_saved_intent_while_an_independent_read_task_re
     assert_eq!(response.reference.state, RunState::Running);
     assert!(remained_active);
     assert!(!cancel.load(Ordering::Acquire));
-    let connection = active.connection().unwrap();
+    let connection = active.write_session().unwrap();
     assert_eq!(
-        StructureRunControlRepo::new(&connection)
+        StructureRunControlRepo::new(&*connection)
             .snapshot(&owner)
             .unwrap()
             .cancellation,
@@ -146,7 +146,7 @@ fn target_cancel_returns_with_its_saved_intent_while_an_independent_read_task_re
         })
     );
     assert_eq!(
-        JobRepo::new(&connection)
+        JobRepo::new(&*connection)
             .find_by_id(&job)
             .unwrap()
             .unwrap()

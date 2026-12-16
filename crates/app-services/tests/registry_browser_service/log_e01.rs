@@ -67,7 +67,7 @@ fn validates_original_clean_hives_and_controlled_real_log_recovery() {
         ));
     }
     let mut report = Vec::new();
-    case.active.with_conn(|conn| {
+    case.active.with_write(|conn| -> persistence_sqlite::DbResult<_> {
         let source=case.source(conn,"real-source",&image,domain::DataSourceKind::E01);
         let storage = persistence_source::runtime::open_source_for_build(
             &source,

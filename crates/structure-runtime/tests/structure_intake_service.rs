@@ -1,3 +1,4 @@
+use persistence_source::repositories::source_meta_repo::SourceMetaRepo;
 use std::{
     collections::BTreeSet,
     fs::FileTimes,
@@ -20,7 +21,6 @@ use domain::{
 use persistence_sqlite::repositories::{
     case_repo::CaseRepo,
     datasource_repo::DataSourceRepo,
-    source_meta_repo::SourceMetaRepo,
     source_revision_repo::SourceRevisionRepo,
     structure_intake_repo::{StructureIntakeRepo, StructureIntakeState},
 };
@@ -34,7 +34,7 @@ use structure_runtime::structure_intake_service::{
 static CAPTURE_GATE: Mutex<()> = Mutex::new(());
 
 fn load_structure_intake_result(
-    connection: &rusqlite::Connection,
+    connection: &mut persistence_sqlite::CaseWriteSession,
     case_root: &Path,
     active_case_id: &CaseId,
     definition: &StructureBootstrapDefinition,
@@ -48,7 +48,7 @@ fn load_structure_intake_result(
     {
         return Err(StructureIntakeServiceError::InvalidAuthorization);
     }
-    let stored = StructureIntakeRepo::new(connection)
+    let stored = StructureIntakeRepo::new(&*connection)
         .find(&definition.input.case_id, &definition.input.ticket_id)?
         .ok_or(StructureIntakeServiceError::InvalidAuthorization)?;
     if stored.state == StructureIntakeState::Pending {
@@ -72,7 +72,7 @@ fn load_structure_intake_result(
 
 #[test]
 fn authorization_reports_busy_without_registering_or_reading_the_input() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let path = fixture.raw("busy-admission", b"authorized source bytes");
     let input = fixture.input();
     let submission = fixture.submission(std::slice::from_ref(&input));
@@ -87,7 +87,7 @@ fn authorization_reports_busy_without_registering_or_reading_the_input() {
         )
         .unwrap();
     let error = prepare_structure_intake(PrepareStructureIntake {
-        connection: &fixture.connection,
+        connection: &mut fixture.connection,
         active_case_id: &fixture.case_id,
         submission: &submission,
         input: &input,
@@ -122,7 +122,7 @@ mod observations;
 mod virtual_images;
 
 struct Fixture {
-    connection: rusqlite::Connection,
+    connection: persistence_sqlite::CaseWriteSession,
     root: tempfile::TempDir,
     case_id: CaseId,
     _capture_gate: MutexGuard<'static, ()>,
@@ -135,8 +135,10 @@ impl Fixture {
             .join("../../target/test-structure-intake-service");
         std::fs::create_dir_all(&parent).unwrap();
         let root = tempfile::tempdir_in(parent).unwrap();
-        let connection = persistence_sqlite::open_or_create(&root.path().join("app.db")).unwrap();
-        persistence_sqlite::runner::run_all(&connection).unwrap();
+        let connection =
+            persistence_sqlite::CaseWriteSession::open_or_create(&root.path().join("app.db"))
+                .unwrap();
+        connection.run_migrations().unwrap();
         let case_id = CaseId(uuid::Uuid::new_v4().to_string());
         CaseRepo::new(&connection)
             .create(&CaseMeta {
@@ -202,14 +204,14 @@ impl Fixture {
     }
 
     fn prepare(
-        &self,
+        &mut self,
         submission: &StructureSubmission,
         input: &StructureIntakeRef,
         kind: StructureBootstrapSourceKind,
         path: &Path,
     ) -> StructureBootstrapDefinition {
         prepare_structure_intake(PrepareStructureIntake {
-            connection: &self.connection,
+            connection: &mut self.connection,
             active_case_id: &self.case_id,
             submission,
             input,
@@ -220,13 +222,13 @@ impl Fixture {
     }
 
     fn execution<'a>(
-        &'a self,
+        &'a mut self,
         definition: &'a StructureBootstrapDefinition,
         owner_id: &'a str,
         cancel: &'a AtomicBool,
     ) -> StructureIntakeExecution<'a> {
         StructureIntakeExecution {
-            connection: &self.connection,
+            connection: &mut self.connection,
             case_root: self.root.path(),
             active_case_id: &self.case_id,
             definition,
@@ -238,7 +240,7 @@ impl Fixture {
     }
 
     fn capture(
-        &self,
+        &mut self,
         definition: &StructureBootstrapDefinition,
         owner: &str,
     ) -> CapturedStructureIntake {
@@ -301,7 +303,7 @@ fn native_range(path: &Path, kind: &DataSourceKind, offset: u64, length: usize) 
 
 #[test]
 fn prepare_persists_immutable_authorization_without_registering_a_capture() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let input = fixture.input();
     let submission = fixture.submission(std::slice::from_ref(&input));
     let path = fixture.raw("authorized", b"input authorization");
@@ -338,7 +340,7 @@ fn prepare_persists_immutable_authorization_without_registering_a_capture() {
         .unwrap()
         .is_none());
     assert!(load_structure_intake_result(
-        &fixture.connection,
+        &mut fixture.connection,
         fixture.root.path(),
         &fixture.case_id,
         &definition,
@@ -348,7 +350,7 @@ fn prepare_persists_immutable_authorization_without_registering_a_capture() {
     let mut changed_submission = submission.clone();
     changed_submission.resource_policy.cpu += 1;
     assert!(prepare_structure_intake(PrepareStructureIntake {
-        connection: &fixture.connection,
+        connection: &mut fixture.connection,
         active_case_id: &fixture.case_id,
         submission: &changed_submission,
         input: &input,
@@ -370,7 +372,7 @@ fn prepare_persists_immutable_authorization_without_registering_a_capture() {
 
 #[test]
 fn raw_observation_persists_metadata_receipt_and_native_bytes() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let bytes = (0..2 * 1024 * 1024 + 17)
         .map(|index| (index % 251) as u8)
         .collect::<Vec<_>>();
@@ -436,7 +438,7 @@ fn raw_observation_persists_metadata_receipt_and_native_bytes() {
         .unwrap();
     assert_eq!(reference, result.capture.source);
     assert_eq!(revision, result.content);
-    let control = persistence_source::control::open_registered_source_db_read_only(
+    let control = persistence_source::SourceReadSession::open_registered(
         &fixture.connection,
         fixture.root.path(),
         &DataSourceId(input.source_id.clone()),
@@ -530,7 +532,7 @@ fn raw_observation_persists_metadata_receipt_and_native_bytes() {
 
 #[test]
 fn committed_e01_observation_preserves_native_logical_bytes() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let source = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../testdata/fixtures/public-small/e01/tiny.E01");
     let path = fixture.root.path().join("capture.E01");
@@ -579,7 +581,7 @@ fn committed_e01_observation_preserves_native_logical_bytes() {
 
 #[test]
 fn completed_bootstrap_reopens_and_remains_historical_after_input_changes() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let path = fixture.raw("history", b"historical input content");
     let input = fixture.input();
     let definition = fixture.prepare(
@@ -608,7 +610,9 @@ fn completed_bootstrap_reopens_and_remains_historical_after_input_changes() {
         expected
     );
     std::fs::remove_file(&path).unwrap();
-    let reopened = persistence_sqlite::open_existing(&fixture.root.path().join("app.db")).unwrap();
+    let mut reopened =
+        persistence_sqlite::CaseWriteSession::open_existing(&fixture.root.path().join("app.db"))
+            .unwrap();
     assert_eq!(
         load_structure_intake_definition(&reopened, &fixture.case_id, &input.ticket_id).unwrap(),
         definition,
@@ -616,7 +620,7 @@ fn completed_bootstrap_reopens_and_remains_historical_after_input_changes() {
     assert_eq!(
         receipt(
             load_structure_intake_result(
-                &reopened,
+                &mut reopened,
                 fixture.root.path(),
                 &fixture.case_id,
                 &definition
@@ -635,7 +639,7 @@ fn completed_bootstrap_reopens_and_remains_historical_after_input_changes() {
 
 #[test]
 fn one_failed_ticket_preserves_success_of_an_independent_input() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let failed = fixture.input();
     let healthy = fixture.input();
     let submission = fixture.submission(&[failed.clone(), healthy.clone()]);
@@ -684,7 +688,7 @@ fn one_failed_ticket_preserves_success_of_an_independent_input() {
 
 #[test]
 fn input_changed_after_authorization_records_conflict_before_reading() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let path = fixture.raw("changed", b"authorized content");
     let input = fixture.input();
     let definition = fixture.prepare(
@@ -712,9 +716,9 @@ fn input_changed_after_authorization_records_conflict_before_reading() {
 
 #[test]
 fn same_size_replacement_with_preserved_mtime_is_rejected_before_source_registration() {
-    let fixture = Fixture::new();
-    let original = b"original bytes!!";
-    let replacement = b"changed bytes!!!";
+    let mut fixture = Fixture::new();
+    let original = b"original bytes";
+    let replacement = b"changed bytes!";
     assert_eq!(original.len(), replacement.len());
     let path = fixture.raw("metadata-boundary", original);
     let input = fixture.input();
@@ -754,7 +758,7 @@ fn same_size_replacement_with_preserved_mtime_is_rejected_before_source_registra
 
 #[test]
 fn input_changed_after_scan_cannot_publish_observation_receipt() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let path = fixture.raw("between-phases", b"bytes before scan");
     let input = fixture.input();
     let definition = fixture.prepare(
@@ -764,14 +768,16 @@ fn input_changed_after_scan_cannot_publish_observation_receipt() {
         &path,
     );
     let captured = fixture.capture(&definition, "phase-owner");
-    assert!(fixture.connection.is_autocommit());
-    let second = persistence_sqlite::open_existing(&fixture.root.path().join("app.db")).unwrap();
-    second
-        .execute(
-            "UPDATE cases SET notes='independent write after scan' WHERE id=?1",
-            [&fixture.case_id.0],
-        )
-        .unwrap();
+    assert!(!fixture.connection.in_transaction());
+    let second =
+        persistence_sqlite::CaseWriteSession::open_existing(&fixture.root.path().join("app.db"))
+            .unwrap();
+    persistence_sqlite::test_fixtures::runtime::set_case_notes(
+        &second,
+        &fixture.case_id.0,
+        "independent write after scan",
+    )
+    .unwrap();
     let mut file = std::fs::OpenOptions::new()
         .append(true)
         .open(&path)
@@ -792,7 +798,7 @@ fn input_changed_after_scan_cannot_publish_observation_receipt() {
     assert!(SourceRevisionRepo::new(&fixture.connection)
         .current(&input.case_id, &input.source_id)
         .is_err());
-    let control = persistence_source::control::open_registered_source_db_read_only(
+    let control = persistence_source::SourceReadSession::open_registered(
         &fixture.connection,
         fixture.root.path(),
         &DataSourceId(input.source_id.clone()),
@@ -810,7 +816,7 @@ fn input_changed_after_scan_cannot_publish_observation_receipt() {
 
 #[test]
 fn pending_scan_recovers_with_the_same_owner_and_rejects_another_owner() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let path = fixture.raw("recoverable", b"recoverable input capture");
     let input = fixture.input();
     let definition = fixture.prepare(
@@ -848,7 +854,7 @@ fn pending_scan_recovers_with_the_same_owner_and_rejects_another_owner() {
 
 #[test]
 fn revision_changed_after_scan_is_rejected_without_overwriting_the_current_revision() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let path = fixture.raw("revision-change", b"registered bytes");
     let input = fixture.input();
     let definition = fixture.prepare(
@@ -891,7 +897,7 @@ fn revision_changed_after_scan_is_rejected_without_overwriting_the_current_revis
 
 #[test]
 fn cancellation_persists_without_reading_or_registering_a_source() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let path = fixture.raw("cancelled", b"cancelled input");
     let input = fixture.input();
     let definition = fixture.prepare(
@@ -926,7 +932,7 @@ fn cancellation_persists_without_reading_or_registering_a_source() {
 
 #[test]
 fn an_existing_terminal_failure_cannot_be_replaced_by_a_successful_scan() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let path = fixture.raw("terminal", b"terminal proof");
     let input = fixture.input();
     let definition = fixture.prepare(
@@ -951,7 +957,7 @@ fn an_existing_terminal_failure_cannot_be_replaced_by_a_successful_scan() {
     ));
     assert_failure(
         load_structure_intake_result(
-            &fixture.connection,
+            &mut fixture.connection,
             fixture.root.path(),
             &fixture.case_id,
             &definition,
@@ -964,7 +970,7 @@ fn an_existing_terminal_failure_cannot_be_replaced_by_a_successful_scan() {
 
 #[test]
 fn local_disk_and_directory_reject_an_ordinary_file_without_issuing_tickets() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let path = fixture.raw("file-input", b"ordinary file");
     let input = fixture.input();
     let submission = fixture.submission(std::slice::from_ref(&input));
@@ -973,7 +979,7 @@ fn local_disk_and_directory_reject_an_ordinary_file_without_issuing_tickets() {
         StructureBootstrapSourceKind::LogicalDirectory,
     ] {
         assert!(matches!(prepare_structure_intake(PrepareStructureIntake {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             active_case_id: &fixture.case_id,
             submission: &submission,
             input: &input,
@@ -989,7 +995,7 @@ fn local_disk_and_directory_reject_an_ordinary_file_without_issuing_tickets() {
 
 #[test]
 fn active_case_and_case_directory_are_verified_before_claiming_a_ticket() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let path = fixture.raw("case-scope", b"case-bound input");
     let input = fixture.input();
     let definition = fixture.prepare(
@@ -1006,8 +1012,9 @@ fn active_case_and_case_directory_are_verified_before_claiming_a_ticket() {
         execute_structure_intake(execution),
         Err(StructureIntakeServiceError::CaseMismatch)
     ));
+    let other_root = fixture.root.path().parent().unwrap().to_path_buf();
     let mut execution = fixture.execution(&definition, "case-owner", &cancel);
-    execution.case_root = fixture.root.path().parent().unwrap();
+    execution.case_root = &other_root;
     assert!(matches!(
         execute_structure_intake(execution),
         Err(StructureIntakeServiceError::CaseDirectoryMismatch)
@@ -1022,7 +1029,7 @@ fn active_case_and_case_directory_are_verified_before_claiming_a_ticket() {
 
 #[test]
 fn explicit_write_transactions_are_rejected_by_prepare_and_scan() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let path = fixture.raw("transaction", b"input transaction boundary");
     let input = fixture.input();
     let submission = fixture.submission(std::slice::from_ref(&input));
@@ -1032,32 +1039,46 @@ fn explicit_write_transactions_are_rejected_by_prepare_and_scan() {
         StructureBootstrapSourceKind::RawFile,
         &path,
     );
-    let transaction = fixture.connection.unchecked_transaction().unwrap();
-    assert!(matches!(
-        execute_structure_intake(fixture.execution(
-            &definition,
-            "transaction-owner",
-            &AtomicBool::new(false)
-        ),),
-        Err(StructureIntakeServiceError::ActiveTransaction)
-    ));
-    assert!(matches!(
-        prepare_structure_intake(PrepareStructureIntake {
-            connection: &fixture.connection,
-            active_case_id: &fixture.case_id,
-            submission: &submission,
-            input: &input,
-            source_kind: StructureBootstrapSourceKind::RawFile,
-            source_path: &path,
-        }),
-        Err(StructureIntakeServiceError::ActiveTransaction)
-    ));
-    transaction.commit().unwrap();
+    let case_root = fixture.root.path().to_path_buf();
+    let case_id = fixture.case_id.clone();
+    let cancel = AtomicBool::new(false);
+    persistence_sqlite::test_fixtures::runtime::with_active_case_transaction(
+        &mut fixture.connection,
+        |connection| {
+            assert!(matches!(
+                execute_structure_intake(StructureIntakeExecution {
+                    connection: &mut *connection,
+                    case_root: &case_root,
+                    active_case_id: &case_id,
+                    definition: &definition,
+                    owner_id: "transaction-owner",
+                    cancel: &cancel,
+                    deadline_unix_ms: None,
+                    validate_publication: None,
+                }),
+                Err(StructureIntakeServiceError::ActiveTransaction)
+            ));
+            assert!(matches!(
+                prepare_structure_intake(PrepareStructureIntake {
+                    connection: &mut *connection,
+                    active_case_id: &case_id,
+                    submission: &submission,
+                    input: &input,
+                    source_kind: StructureBootstrapSourceKind::RawFile,
+                    source_path: &path,
+                }),
+                Err(StructureIntakeServiceError::ActiveTransaction)
+            ));
+            Ok::<(), persistence_sqlite::DbError>(())
+        },
+    )
+    .unwrap();
+    assert!(!fixture.connection.in_transaction());
 }
 
 #[test]
 fn empty_raw_observation_records_metadata_without_contents_digest() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let path = fixture.raw("empty", b"");
     let input = fixture.input();
     let definition = fixture.prepare(
@@ -1085,7 +1106,7 @@ fn empty_raw_observation_records_metadata_without_contents_digest() {
 
 #[test]
 fn truncated_committed_e01_fixture_has_a_precise_corrupt_result() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let source = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../testdata/fixtures/public-small/e01/tiny.E01");
     let path = fixture.root.path().join("truncated.E01");
@@ -1121,7 +1142,7 @@ fn truncated_committed_e01_fixture_has_a_precise_corrupt_result() {
 
 #[test]
 fn cancellation_after_metadata_scan_does_not_publish_a_capture() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let path = fixture.raw("cancel-after-scan", b"cancel after actual reads");
     let input = fixture.input();
     let definition = fixture.prepare(
@@ -1152,7 +1173,7 @@ fn cancellation_after_metadata_scan_does_not_publish_a_capture() {
 
 #[test]
 fn staged_capture_recovers_after_case_database_is_reopened() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let path = fixture.raw("reopen-staged", b"staged original bytes");
     let input = fixture.input();
     let definition = fixture.prepare(
@@ -1162,9 +1183,11 @@ fn staged_capture_recovers_after_case_database_is_reopened() {
         &path,
     );
     drop(fixture.capture(&definition, "reopen-owner"));
-    let reopened = persistence_sqlite::open_existing(&fixture.root.path().join("app.db")).unwrap();
+    let mut reopened =
+        persistence_sqlite::CaseWriteSession::open_existing(&fixture.root.path().join("app.db"))
+            .unwrap();
     assert!(load_structure_intake_result(
-        &reopened,
+        &mut reopened,
         fixture.root.path(),
         &fixture.case_id,
         &definition,
@@ -1173,7 +1196,7 @@ fn staged_capture_recovers_after_case_database_is_reopened() {
     .is_none());
     let result = receipt(
         execute_structure_intake(StructureIntakeExecution {
-            connection: &reopened,
+            connection: &mut reopened,
             case_root: fixture.root.path(),
             active_case_id: &fixture.case_id,
             definition: &definition,

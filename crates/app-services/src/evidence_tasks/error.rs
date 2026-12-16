@@ -96,9 +96,3 @@ impl ServiceErrorCategory for EvidenceTaskError {
         }
     }
 }
-
-impl From<rusqlite::Error> for EvidenceTaskError {
-    fn from(error: rusqlite::Error) -> Self {
-        Self::Database(error.into())
-    }
-}

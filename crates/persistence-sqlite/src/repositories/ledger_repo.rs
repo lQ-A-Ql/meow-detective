@@ -20,26 +20,43 @@ pub struct LedgerEventInput<'a> {
     pub details: &'a str,
 }
 
-pub struct LedgerRepo<'a> {
+pub struct LedgerRepo<'a, M: crate::CaseAccessMode = crate::ReadOnly> {
     pub(crate) conn: &'a Connection,
+    mode: std::marker::PhantomData<M>,
 }
 
-impl<'a> LedgerRepo<'a> {
-    pub fn new(conn: &'a Connection) -> Self {
-        Self { conn }
+impl<'a, M: crate::CaseAccessMode> LedgerRepo<'a, M> {
+    pub fn new(session: &'a (impl crate::CaseReadAccess<Mode = M> + ?Sized)) -> Self {
+        Self::from_conn(crate::session::read_conn(session))
+    }
+
+    pub(crate) fn from_conn(conn: &'a Connection) -> Self {
+        Self {
+            conn,
+            mode: std::marker::PhantomData,
+        }
     }
 
     pub fn is_available(&self) -> DbResult<bool> {
         table_exists(self.conn)
     }
 
-    pub fn append_audit_event(&self, input: LedgerEventInput<'_>) -> DbResult<Option<LedgerEntry>> {
+    pub fn append_audit_event(&self, input: LedgerEventInput<'_>) -> DbResult<Option<LedgerEntry>>
+    where
+        M: crate::CaseWriteMode,
+    {
         if !self.is_available()? {
             return Ok(None);
         }
-        let tx = Transaction::new_unchecked(self.conn, TransactionBehavior::Immediate)?;
-        let entry = append_in_transaction(&tx, input)?;
-        tx.commit()?;
+        let owned_tx = self
+            .conn
+            .is_autocommit()
+            .then(|| Transaction::new_unchecked(self.conn, TransactionBehavior::Immediate))
+            .transpose()?;
+        let entry = append_in_transaction_raw(self.conn, input)?;
+        if let Some(tx) = owned_tx {
+            tx.commit()?;
+        }
         Ok(Some(entry))
     }
 
@@ -103,7 +120,14 @@ impl<'a> LedgerRepo<'a> {
 }
 
 pub fn append_in_transaction(
-    tx: &Transaction<'_>,
+    tx: &crate::CaseWriteTx<'_>,
+    input: LedgerEventInput<'_>,
+) -> DbResult<LedgerEntry> {
+    append_in_transaction_raw(tx.transaction(), input)
+}
+
+pub(crate) fn append_in_transaction_raw(
+    tx: &Connection,
     input: LedgerEventInput<'_>,
 ) -> DbResult<LedgerEntry> {
     let LedgerEventInput {

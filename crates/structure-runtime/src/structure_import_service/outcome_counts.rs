@@ -53,7 +53,7 @@ pub(crate) struct OutcomeReport {
 }
 
 pub(crate) fn collect(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &Path,
     owner: &RunOwner,
     submission: &StructureSubmission,
@@ -149,7 +149,7 @@ pub(crate) fn collect(
 impl OutcomeReport {
     fn activity(
         &mut self,
-        connection: &rusqlite::Connection,
+        connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
         case_root: &Path,
         owner: &RunOwner,
         row: RunActivity,
@@ -226,7 +226,7 @@ impl OutcomeReport {
 
     fn saved_output(
         &mut self,
-        connection: &rusqlite::Connection,
+        connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
         case_root: &Path,
         owner: &RunOwner,
         definition: &ActivityDefinition,
@@ -392,7 +392,7 @@ struct SearchContent {
 }
 
 fn published_catalog(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &Path,
     capture: &SourceCaptureRef,
 ) -> Result<Option<CatalogBuildResult>> {

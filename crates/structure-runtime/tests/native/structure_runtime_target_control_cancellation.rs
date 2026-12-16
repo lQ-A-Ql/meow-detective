@@ -44,7 +44,7 @@ fn until(boundary: &str, mut condition: impl FnMut() -> bool) {
 }
 
 fn target_activity(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     owner: &RunOwner,
     target: &str,
     operation: &str,
@@ -71,7 +71,7 @@ fn cancel_waiting_target(
     start: std::sync::mpsc::SyncSender<()>,
 ) {
     let pool = pool.recv_timeout(Duration::from_secs(10)).unwrap();
-    let connection = persistence_sqlite::open_existing(&path).unwrap();
+    let connection = persistence_sqlite::CaseWriteSession::open_existing(&path).unwrap();
     until("independent completion", || {
         let Some(activity) = target_activity(&connection, &owner, &completed, completed_operation)
         else {
@@ -145,7 +145,7 @@ fn cancel_waiting_target(
 }
 
 fn execute(
-    fixture: &Fixture,
+    fixture: &mut Fixture,
     request: StructureRequest,
     seeds: Vec<CapabilityEntry>,
     registry: ExecutableRegistry,
@@ -185,7 +185,7 @@ fn execute(
         });
         run(
             RuntimeStart {
-                connection: &fixture.connection,
+                connection: &mut fixture.connection,
                 case_root: fixture.root.path(),
                 request: &request,
                 registry: &registry,
@@ -224,7 +224,7 @@ fn execute(
 
 #[test]
 fn completed_raw_range_survives_cancelling_the_other_range_while_cpu_is_unavailable() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let capture = fixture.source("raw", &vec![0x51; 2 * 1024 * 1024]);
     let mut request = fixture.request(vec![capture.clone()]);
     let view =
@@ -246,7 +246,7 @@ fn completed_raw_range_survives_cancelling_the_other_range_while_cpu_is_unavaila
     )
     .unwrap();
     execute(
-        &fixture,
+        &mut fixture,
         request,
         vec![seed],
         registered_registry().unwrap(),
@@ -256,8 +256,8 @@ fn completed_raw_range_survives_cancelling_the_other_range_while_cpu_is_unavaila
 
 #[test]
 fn completed_namespace_survives_cancelling_the_other_actual_content_verifier() {
-    let fixture = Fixture::new();
-    let capture = btrfs::source(&fixture);
+    let mut fixture = Fixture::new();
+    let capture = btrfs::source(&mut fixture);
     let mut request = fixture.request(vec![capture.clone()]);
     request.goals.insert(StructureGoal::DeepVerify);
     request.resource_policy.readers = 4;
@@ -300,7 +300,7 @@ fn completed_namespace_survives_cancelling_the_other_actual_content_verifier() {
     let mut registry = ExecutableRegistry::new(8).unwrap();
     register_published_catalog(&mut registry).unwrap();
     execute(
-        &fixture,
+        &mut fixture,
         request,
         vec![seed],
         registry,

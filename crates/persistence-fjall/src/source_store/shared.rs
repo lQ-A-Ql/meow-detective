@@ -24,9 +24,13 @@ struct SharedStore {
 
 impl SharedStore {
     fn new(store: &SourceStore) -> Self {
+        Self::from_database(store.database())
+    }
+
+    fn from_database(database: &SourceDatabase) -> Self {
         Self {
-            database: Arc::downgrade(&store.database.inner),
-            close: store.database.inner.close.signal(),
+            database: Arc::downgrade(&database.inner),
+            close: database.inner.close.signal(),
         }
     }
 
@@ -147,8 +151,8 @@ pub fn open_shared_source_store(
     Ok(store)
 }
 
-pub(crate) fn register_existing(store: &SourceStore) -> Result<()> {
-    let path = store.database().path().to_owned();
+pub(crate) fn register_existing(store: &SourceDatabase) -> Result<()> {
+    let path = store.path().to_owned();
     let mut registry = SHARED_STORES
         .get_or_init(|| Mutex::new(SharedStores::default()))
         .lock()
@@ -159,11 +163,13 @@ pub(crate) fn register_existing(store: &SourceStore) -> Result<()> {
         .get(&path)
         .and_then(|store| store.database.upgrade())
     {
-        if !Arc::ptr_eq(&existing, &store.database.inner) {
+        if !Arc::ptr_eq(&existing, &store.inner) {
             return Err(FjallStorageError::StorageLocked { path });
         }
     }
-    registry.stores.insert(path, SharedStore::new(store));
+    registry
+        .stores
+        .insert(path, SharedStore::from_database(store));
     Ok(())
 }
 

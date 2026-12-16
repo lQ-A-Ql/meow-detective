@@ -2,17 +2,18 @@ use std::collections::BTreeSet;
 
 use domain::structure::{ActivityState, RunOwner, RunState, StructureResourcePolicy, TargetStatus};
 use persistence_sqlite::repositories::structure_run_repo::{RunPageRequest, StructureRunRepo};
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 
 use super::{super::RuntimeError, TargetConsumers};
 
 pub(super) fn retry_candidates(
-    connection: &Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     owner: &RunOwner,
     consumers: &TargetConsumers,
     policy: &StructureResourcePolicy,
 ) -> Result<BTreeSet<String>, RuntimeError> {
-    let repository = StructureRunRepo::new(connection);
+    let read = connection.read();
+    let repository = StructureRunRepo::new(&read);
     let attempt = repository
         .get_attempt(&owner.key, &owner.attempt_id)?
         .ok_or(RuntimeError::LostOwner)?;

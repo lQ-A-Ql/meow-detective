@@ -1,6 +1,9 @@
 use super::*;
 crate::native_source_test_support!();
-use domain::{DataSourceId as DomainDataSourceId, EntryType, FileEntry, FileEntryId};
+use domain::{
+    DataSourceId as DomainDataSourceId, DataSourceKind, EntryType, FileEntry, FileEntryId,
+};
+use persistence_source::{repositories::datasource_repo::DataSourceRepo, SourceReadAccess};
 use std::io::{Cursor, Read, Seek, SeekFrom};
 use std::path::PathBuf;
 use tempfile::TempDir;
@@ -83,17 +86,24 @@ fn cache_byte_limits_evict_the_least_recent_entry_and_reject_oversized_values() 
 }
 
 fn insert_source(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_source::SourceWriteAccess + ?Sized),
     source_id: &str,
-    kind: &str,
+    kind: DataSourceKind,
     source_path: &str,
 ) {
-    connection
-        .execute(
-            "INSERT INTO data_sources
-             (id, case_id, name, kind, source_path, imported_at)
-             VALUES (?1, 'case-1', 'source', ?2, ?3, '2026-07-18T00:00:00Z')",
-            rusqlite::params![source_id, kind, source_path],
+    DataSourceRepo::new(connection)
+        .upsert_source_local_metadata(
+            &CaseId("case-1".into()),
+            &domain::DataSource {
+                id: DataSourceId(source_id.into()),
+                name: "source".into(),
+                kind,
+                source_path: source_path.into(),
+                imported_at: chrono::DateTime::parse_from_rfc3339("2026-07-18T00:00:00Z")
+                    .unwrap()
+                    .with_timezone(&chrono::Utc),
+                provenance: domain::DataSourceProvenance::unknown(),
+            },
         )
         .expect("insert source");
 }
@@ -115,7 +125,7 @@ fn source_read_hint(
 }
 
 fn catalog_scope(
-    case: &rusqlite::Connection,
+    case: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &std::path::Path,
     case_id: &CaseId,
     source_id: &DataSourceId,
@@ -163,7 +173,7 @@ fn partition_metadata_fast_path_builds_and_caches_descriptor_without_file_entry_
     insert_source(
         &source_conn,
         "derived-linux",
-        "raw",
+        DataSourceKind::Raw,
         image_path.to_str().unwrap(),
     );
     write_partition_records(
@@ -216,8 +226,7 @@ fn partition_metadata_fast_path_builds_and_caches_descriptor_without_file_entry_
             image_path.display().to_string(),
         )
         .expect("build direct descriptor");
-    source_conn
-        .execute("DELETE FROM data_sources", [])
+    persistence_source::test_fixtures::evidence_access::delete_source_metadata(&source_conn)
         .expect("remove source location after cache fill");
     let second = context
         .descriptor_for_hint(
@@ -251,7 +260,7 @@ fn native_metadata_hint_keeps_mft_identity_without_catalog_lookup() {
     insert_source(
         &source_conn,
         "windows-e01",
-        "raw",
+        DataSourceKind::Raw,
         image_path.to_str().unwrap(),
     );
     write_partition_records(
@@ -318,12 +327,17 @@ fn logical_directory_hints_read_files_with_and_without_partition_tags() {
     std::fs::write(evidence.path().join("fallback.txt"), b"fallback-by-id")
         .expect("write logical evidence");
     let fixture = NativeSourceFixture::new("logical-linux", "case-1");
-    fixture
-        .connection
-        .execute(
-            "UPDATE data_sources SET kind='logical_directory', source_path=?1 WHERE id='logical-linux'",
-            [evidence.path().to_string_lossy().as_ref()],
+    let mut source = DataSourceRepo::new(&fixture.connection)
+        .find_by_id(
+            &CaseId("case-1".into()),
+            &DataSourceId("logical-linux".into()),
         )
+        .unwrap()
+        .unwrap();
+    source.kind = DataSourceKind::LogicalDirectory;
+    source.source_path = evidence.path().to_owned();
+    DataSourceRepo::new(&fixture.connection)
+        .upsert_source_local_metadata(&CaseId("case-1".into()), &source)
         .unwrap();
     fixture.insert_files(&[FileEntry {
         id: FileEntryId("fallback-file".into()),
@@ -349,9 +363,7 @@ fn logical_directory_hints_read_files_with_and_without_partition_tags() {
     }]);
     fixture.seal();
     let case_conn = crate::tests::support::publish_source(&fixture.connection, 14);
-    let case_root = persistence_sqlite::connection::case_root_from_connection(&fixture.connection)
-        .unwrap()
-        .unwrap();
+    let case_root = fixture.connection.case_root().unwrap().unwrap();
     let case_id = CaseId("case-1".to_string());
     let source_id = DataSourceId("logical-linux".to_string());
     let mut context = SourceReadContext::new_bound(
@@ -404,18 +416,20 @@ fn logical_directory_hints_read_files_with_and_without_partition_tags() {
 #[test]
 fn encrypted_metadata_hint_is_rejected_before_content_open() {
     let fixture = NativeSourceFixture::new("derived-linux", "case-1");
-    fixture
-        .connection
-        .execute(
-            "UPDATE data_sources SET kind='logical_directory' WHERE id='derived-linux'",
-            [],
+    let mut source = DataSourceRepo::new(&fixture.connection)
+        .find_by_id(
+            &CaseId("case-1".into()),
+            &DataSourceId("derived-linux".into()),
         )
+        .unwrap()
+        .unwrap();
+    source.kind = DataSourceKind::LogicalDirectory;
+    DataSourceRepo::new(&fixture.connection)
+        .upsert_source_local_metadata(&CaseId("case-1".into()), &source)
         .unwrap();
     fixture.seal();
     let case_conn = crate::tests::support::publish_source(&fixture.connection, 0);
-    let case_root = persistence_sqlite::connection::case_root_from_connection(&fixture.connection)
-        .unwrap()
-        .unwrap();
+    let case_root = fixture.connection.case_root().unwrap().unwrap();
     let case_id = CaseId("case-1".to_string());
     let source_id = DataSourceId("derived-linux".to_string());
     let mut context = SourceReadContext::new_bound(
@@ -582,7 +596,7 @@ fn bitlocker_candidate_detection_is_scoped_to_the_bound_source() {
     insert_source(
         &source_conn,
         "source-a",
-        "raw",
+        DataSourceKind::Raw,
         image_path.to_str().unwrap(),
     );
     let case_conn = crate::tests::support::publish_source(&source_conn, 16384);
@@ -651,7 +665,7 @@ fn locked_bitlocker_candidate_fails_before_plaintext_filesystem_open() {
     std::fs::write(&raw_path, vec![0u8; 4096]).expect("write bounded raw image");
     let case_id = CaseId("case-1".to_string());
     let source_id = DataSourceId("source-a".to_string());
-    persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
+    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
         .upsert_source_local_metadata(
             &case_id,
             &domain::DataSource {

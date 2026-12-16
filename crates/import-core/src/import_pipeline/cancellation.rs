@@ -40,7 +40,11 @@ pub fn job_cancellation_dto(
     }
 }
 
-pub(crate) fn mark_import_cancelling(job_repo: &JobRepo<'_>, job_id: &domain::JobId, detail: &str) {
+pub(crate) fn mark_import_cancelling(
+    job_repo: &JobRepo<'_, persistence_sqlite::ReadWrite>,
+    job_id: &domain::JobId,
+    detail: &str,
+) {
     if let Err(error) = job_repo.mark_cancelling(job_id, detail) {
         tracing::warn!("Failed to mark job {} as cancelling: {}", job_id.0, error);
     }
@@ -54,7 +58,7 @@ pub(crate) fn reject_cancelled_before_analysis(
         return ctx.check_active();
     }
     mark_import_cancelling(
-        &ctx.job_repo,
+        &JobRepo::new(&*ctx.conn),
         ctx.job_id,
         "Cancellation acknowledged before post-import analysis",
     );

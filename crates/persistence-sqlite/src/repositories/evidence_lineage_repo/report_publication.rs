@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 
+use crate::CaseWriteTx;
 use domain::{
     evidence_lineage::{
         AssertionIdentity, AssertionSemanticVersion, EvidenceRef, GenerationRef,
@@ -8,7 +9,6 @@ use domain::{
     report::ExportReportRequest,
     structure::StorageObjectVersion,
 };
-use rusqlite::Transaction;
 
 use super::{
     projection_validation::PublicationValidation, storage, AssertionPublication,
@@ -45,8 +45,8 @@ struct SourceState {
     last_artifact: Option<String>,
 }
 
-pub struct ReportPublication<'connection> {
-    tx: Transaction<'connection>,
+pub struct ReportPublication<'tx, 'connection> {
+    tx: &'tx CaseWriteTx<'connection>,
     request: ExportReportRequest,
     sources: Vec<SourceState>,
     phase: Phase,
@@ -62,15 +62,15 @@ enum Phase {
     Documents(usize),
 }
 
-impl<'connection> ReportPublication<'connection> {
+impl<'tx, 'connection> ReportPublication<'tx, 'connection> {
     pub fn begin(
-        tx: Transaction<'connection>,
+        tx: &'tx CaseWriteTx<'connection>,
         case_id: &str,
         report_id: &str,
         bindings: Vec<ReportSourceBinding>,
     ) -> LineageRepoResult<Self> {
-        storage::require_case(&tx, case_id)?;
-        let report = crate::repositories::report_repo::ReportRepo::new(&tx)
+        storage::require_case(tx.transaction(), case_id)?;
+        let report = crate::repositories::report_repo::ReportRepo::new(tx)
             .find_by_id(case_id, report_id)?
             .filter(|record| record.status == "running")
             .ok_or(LineageRepoError::Binding("running report"))?;
@@ -78,7 +78,7 @@ impl<'connection> ReportPublication<'connection> {
         if request.case_id != case_id {
             return Err(LineageRepoError::Binding("report request case"));
         }
-        let repository = EvidenceLineageRepo::new(&tx);
+        let repository = EvidenceLineageRepo::new(tx);
         let mut subjects = BTreeSet::new();
         let sources = bindings
             .into_iter()
@@ -100,7 +100,7 @@ impl<'connection> ReportPublication<'connection> {
                 },
                 Phase::Pages,
             );
-        let changes = tx.total_changes();
+        let changes = tx.transaction().total_changes();
         Ok(Self {
             tx,
             request,
@@ -139,7 +139,7 @@ impl<'connection> ReportPublication<'connection> {
                 .position(|source| source.binding.pages > 0)
                 .map_or(Phase::Groups(0), |next| Phase::Pages(index + 1 + next));
         }
-        self.changes = self.tx.total_changes();
+        self.changes = self.tx.transaction().total_changes();
         Ok(self)
     }
 
@@ -163,7 +163,7 @@ impl<'connection> ReportPublication<'connection> {
         } else {
             Phase::Groups(index + 1)
         };
-        self.changes = self.tx.total_changes();
+        self.changes = self.tx.transaction().total_changes();
         Ok(self)
     }
 
@@ -200,18 +200,18 @@ impl<'connection> ReportPublication<'connection> {
         self.roots
             .push(EvidenceRef::assertion(version.identity().clone())?);
         self.phase = Phase::Documents(index + 1);
-        self.changes = self.tx.total_changes();
+        self.changes = self.tx.transaction().total_changes();
         Ok(self)
     }
 
-    pub fn finish(self) -> LineageRepoResult<(Transaction<'connection>, Vec<EvidenceRef>)> {
+    pub fn finish(self) -> LineageRepoResult<Vec<EvidenceRef>> {
         self.check_changes()?;
         if !matches!(self.phase, Phase::Documents(index) if index == self.sources.len())
             || self.roots.len() != self.sources.len()
         {
             return Err(LineageRepoError::Binding("incomplete report publication"));
         }
-        Ok((self.tx, self.roots))
+        Ok(self.roots)
     }
 
     fn publish(
@@ -220,12 +220,12 @@ impl<'connection> ReportPublication<'connection> {
         index: usize,
         internal: &[&AssertionIdentity],
     ) -> LineageRepoResult<()> {
-        let repository = EvidenceLineageRepo::new(&self.tx);
+        let repository = EvidenceLineageRepo::new(self.tx);
         let source = &self.sources[index];
         let proof = ReportInputProof::new(&repository, version, source, internal)?;
-        let result = storage::atomic(&self.tx, || {
+        let result = storage::atomic(self.tx.transaction(), || {
             repository.publish_body(
-                &self.tx,
+                self.tx.transaction(),
                 &AssertionPublication {
                     version,
                     relation: LineageRelationKind::ContentDependency,
@@ -244,7 +244,7 @@ impl<'connection> ReportPublication<'connection> {
     }
 
     fn check_changes(&self) -> LineageRepoResult<()> {
-        if self.tx.total_changes() != self.changes {
+        if self.tx.transaction().total_changes() != self.changes {
             return Err(LineageRepoError::Binding("report transaction changed"));
         }
         Ok(())

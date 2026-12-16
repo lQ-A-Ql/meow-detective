@@ -32,7 +32,7 @@ pub(super) fn file_read_request(
 }
 
 pub(crate) fn open_evidence_file(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &std::path::Path,
     source: &domain::structure::SourceRevisionRef,
     file_id: &domain::FileEntryId,
@@ -47,10 +47,10 @@ pub(crate) fn open_evidence_file(
 }
 
 pub(crate) fn open_evidence_file_with_control(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &std::path::Path,
     source: &domain::structure::SourceRevisionRef,
-    control: &rusqlite::Connection,
+    control: &(impl persistence_source::SourceReadAccess + ?Sized),
     file_id: &domain::FileEntryId,
 ) -> Result<Box<dyn evidence_core::EvidenceReader>, FileServiceError> {
     let case_id = domain::CaseId(source.case_id.clone());

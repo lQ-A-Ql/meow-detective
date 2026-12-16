@@ -4,7 +4,8 @@ use domain::structure::{canonical_identity, RunOwner, StructureInputRef, Structu
 use persistence_sqlite::repositories::{
     structure_run_control_repo::RunAttemptSelection, structure_run_repo::StructureRunRepo,
 };
-use rusqlite::Connection;
+
+use persistence_sqlite::CaseReadAccess;
 
 use super::super::RuntimeError;
 
@@ -53,7 +54,7 @@ fn original_inputs(
 }
 
 pub(super) fn bootstrap_consumers(
-    connection: &Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     owner: &RunOwner,
     previous: Option<&RunOwner>,
     submission: &StructureSubmission,

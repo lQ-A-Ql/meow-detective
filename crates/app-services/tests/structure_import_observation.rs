@@ -37,9 +37,9 @@ mod diagnostics;
 #[path = "structure_import_observation/nested.rs"]
 mod nested;
 
-fn submit(fixture: &Fixture, config: ImportSourceConfig, job: &JobId) -> RunCreation {
+fn submit(fixture: &mut Fixture, config: ImportSourceConfig, job: &JobId) -> RunCreation {
     submit_structure_import(StructureImportRequest {
-        connection: &fixture.connection,
+        connection: &mut fixture.connection,
         case_root: fixture.root.path(),
         case_id: &fixture.case_id,
         job_id: job,
@@ -53,9 +53,9 @@ fn submit(fixture: &Fixture, config: ImportSourceConfig, job: &JobId) -> RunCrea
     .unwrap()
 }
 
-fn execute(fixture: &Fixture, run: &RunCreation) -> RunState {
+fn execute(fixture: &mut Fixture, run: &RunCreation) -> RunState {
     execute_structure_run(StructureRunExecution {
-        connection: &fixture.connection,
+        connection: &mut fixture.connection,
         case_root: fixture.root.path(),
         active_case_id: &fixture.case_id,
         owner: &run.run.registration.owner,
@@ -90,7 +90,7 @@ fn result(fixture: &Fixture, run: &RunCreation) -> StructureBootstrapResult {
 
 #[test]
 fn logical_directory_import_executes_observation_with_the_actual_run_job_and_original_receipt() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let path = fixture.root.path().join("directory");
     std::fs::create_dir(&path).unwrap();
     std::fs::write(path.join("original.txt"), b"production directory evidence").unwrap();
@@ -98,7 +98,7 @@ fn logical_directory_import_executes_observation_with_the_actual_run_job_and_ori
         .create(&fixture.case_id.0, "Import native directory")
         .unwrap();
     let config = config(&path, DataSourceKind::LogicalDirectory);
-    let run = submit(&fixture, config.clone(), &job);
+    let run = submit(&mut fixture, config.clone(), &job);
     let submission: StructureSubmission =
         serde_json::from_value(run.run.registration.request.payload.clone()).unwrap();
     assert_eq!(
@@ -115,7 +115,7 @@ fn logical_directory_import_executes_observation_with_the_actual_run_job_and_ori
     let options = submission.import_options.as_ref().unwrap();
     assert_eq!(options.max_import_workers, Some(1));
     assert_eq!(options.max_analysis_workers, Some(1));
-    assert_eq!(execute(&fixture, &run), RunState::Succeeded);
+    assert_eq!(execute(&mut fixture, &run), RunState::Succeeded);
     let result = result(&fixture, &run);
     let StructureBootstrapResult::Observed { receipt } = &result else {
         panic!("directory bootstrap has no native observation")
@@ -133,7 +133,7 @@ fn logical_directory_import_executes_observation_with_the_actual_run_job_and_ori
     assert_eq!(catalog.capture, receipt.capture);
     assert_eq!(catalog.counts.files, 1);
     assert_eq!(catalog.counts.total_bytes, 29);
-    let repeated = submit(&fixture, config, &job);
+    let repeated = submit(&mut fixture, config, &job);
     assert!(!repeated.created);
     assert_eq!(repeated.run.registration.owner, run.run.registration.owner);
     assert_eq!(
@@ -155,7 +155,7 @@ fn logical_directory_import_executes_observation_with_the_actual_run_job_and_ori
 
 #[test]
 fn gzip_import_reuses_the_native_archive_catalog_during_observation() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let path = fixture.root.path().join("archive.txt.gz");
     let mut archive =
         flate2::write::GzEncoder::new(File::create(&path).unwrap(), flate2::Compression::default());
@@ -165,11 +165,11 @@ fn gzip_import_reuses_the_native_archive_catalog_during_observation() {
         .create(&fixture.case_id.0, "Import native archive")
         .unwrap();
     let run = submit(
-        &fixture,
+        &mut fixture,
         config(&path, DataSourceKind::LogicalArchive),
         &job,
     );
-    assert_eq!(execute(&fixture, &run), RunState::Succeeded);
+    assert_eq!(execute(&mut fixture, &run), RunState::Succeeded);
     let StructureBootstrapResult::Observed { receipt } = result(&fixture, &run) else {
         panic!("archive bootstrap has no native observation")
     };
@@ -180,7 +180,7 @@ fn gzip_import_reuses_the_native_archive_catalog_during_observation() {
 
 #[test]
 fn changed_native_input_keeps_the_specific_conflict_in_the_run_input_result() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let path = fixture.root.path().join("changed.txt.gz");
     let mut archive =
         flate2::write::GzEncoder::new(File::create(&path).unwrap(), flate2::Compression::default());
@@ -190,7 +190,7 @@ fn changed_native_input_keeps_the_specific_conflict_in_the_run_input_result() {
         .create(&fixture.case_id.0, "Import changed archive")
         .unwrap();
     let run = submit(
-        &fixture,
+        &mut fixture,
         config(&path, DataSourceKind::LogicalArchive),
         &job,
     );
@@ -200,7 +200,7 @@ fn changed_native_input_keeps_the_specific_conflict_in_the_run_input_result() {
         .unwrap()
         .write_all(b"changed")
         .unwrap();
-    assert_eq!(execute(&fixture, &run), RunState::Failed);
+    assert_eq!(execute(&mut fixture, &run), RunState::Failed);
     assert_eq!(
         result(&fixture, &run).failure(),
         Some(&TargetFailure::Conflicted {

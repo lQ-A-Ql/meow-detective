@@ -15,33 +15,31 @@ use domain::{
     CaseId, JobId,
 };
 use persistence_sqlite::repositories::{evidence_task_repo::EvidenceTaskRepo, job_repo::JobRepo};
-use rusqlite::{
-    hooks::{AuthAction, AuthContext, Authorization, TransactionOperation},
-    Connection, Transaction, TransactionBehavior,
-};
+use persistence_sqlite::{CaseWriteSession, CaseWriteTx};
 
 use super::{case, fixture, reference, request};
 
 const WAIT_LIMIT: Duration = Duration::from_secs(5);
 const WRITE_CONTENTION_WINDOW: Duration = Duration::from_millis(50);
 
-fn open_connection(case: &fixture::EvidenceCase) -> Connection {
-    persistence_sqlite::open_existing(&case.active.db_path()).unwrap()
+fn open_connection(case: &fixture::EvidenceCase) -> CaseWriteSession {
+    persistence_sqlite::CaseWriteSession::open_existing(&case.active.db_path()).unwrap()
 }
 
 fn running_task(case: &fixture::EvidenceCase) -> EvidenceTaskPlan {
-    let connection = open_connection(case);
+    let mut connection = open_connection(case);
+    let request = request(&reference(&connection, case), false);
     let plan = evidence_tasks::plan(
-        &connection,
+        &mut connection,
         &case.active.case_root,
         &case.active.meta.id,
-        request(&reference(&connection, case), false),
+        request,
         None,
     )
     .unwrap();
     let job = JobId(plan.task.task_id.clone());
     assert!(JobRepo::new(&connection).start(&job).unwrap());
-    evidence_tasks::progress(&connection, &case.active.meta.id, &job.0, 0, 14).unwrap();
+    evidence_tasks::progress(&mut connection, &case.active.meta.id, &job.0, 0, 14).unwrap();
     plan
 }
 
@@ -53,8 +51,9 @@ fn digest(
     let EvidenceTaskRequest::Digest(request) = &plan.request else {
         unreachable!()
     };
+    let mut connection = open_connection(case);
     evidence_tasks::execute_digest(
-        &open_connection(case),
+        &mut connection,
         &case.active.case_root,
         &case.active.meta.id,
         request,
@@ -65,7 +64,7 @@ fn digest(
     .map(EvidenceTaskResult::Digest)
 }
 
-fn cancel_in_transaction(transaction: &Transaction<'_>, case_id: &CaseId, task_id: &str) -> bool {
+fn cancel_in_transaction(transaction: &CaseWriteTx<'_>, case_id: &CaseId, task_id: &str) -> bool {
     EvidenceTaskRepo::new(transaction)
         .request_cancel(&case_id.0, task_id)
         .unwrap();
@@ -74,11 +73,16 @@ fn cancel_in_transaction(transaction: &Transaction<'_>, case_id: &CaseId, task_i
         .unwrap()
 }
 
-fn cancel_and_commit(connection: &Connection, case_id: &CaseId, task_id: &str) -> bool {
-    let transaction = connection.unchecked_transaction().unwrap();
-    let changed = cancel_in_transaction(&transaction, case_id, task_id);
-    transaction.commit().unwrap();
-    changed
+fn cancel_and_commit(connection: &mut CaseWriteSession, case_id: &CaseId, task_id: &str) -> bool {
+    connection
+        .with_deferred_tx(|transaction| {
+            Ok::<_, persistence_sqlite::DbError>(cancel_in_transaction(
+                transaction,
+                case_id,
+                task_id,
+            ))
+        })
+        .unwrap()
 }
 
 fn finish_behind_cancellation_writer(
@@ -87,46 +91,41 @@ fn finish_behind_cancellation_writer(
     input: &evidence_tasks::PreparedTaskInput,
     result: Result<EvidenceTaskResult, EvidenceTaskError>,
 ) {
-    let cancelling = open_connection(case);
+    let mut cancelling = open_connection(case);
     let mut finishing = open_connection(case);
     let (entered, waiting) = mpsc::sync_channel(1);
     let (completed, finished) = mpsc::sync_channel(1);
-    let mut signalled = false;
-    finishing
-        .authorizer(Some(move |context: AuthContext<'_>| {
-            if !signalled
-                && matches!(
-                    context.action,
-                    AuthAction::Transaction {
-                        operation: TransactionOperation::Begin
-                    }
-                )
-            {
-                signalled = true;
-                entered.send(()).unwrap();
-            }
-            Authorization::Allow
-        }))
-        .unwrap();
-    let transaction =
-        Transaction::new_unchecked(&cancelling, TransactionBehavior::Immediate).unwrap();
-    assert!(cancel_in_transaction(
-        &transaction,
-        &case.active.meta.id,
-        task_id
-    ));
+    persistence_sqlite::test_fixtures::concurrency::on_next_transaction_start(
+        &mut finishing,
+        move || {
+            entered.send(()).unwrap();
+        },
+    )
+    .unwrap();
     let case_id = case.active.meta.id.clone();
     thread::scope(|scope| {
-        scope.spawn(move || {
-            completed
-                .send(evidence_tasks::finish(
-                    &finishing, &case_id, task_id, input, &result,
-                ))
-                .unwrap();
-        });
-        waiting.recv_timeout(WAIT_LIMIT).unwrap();
-        let premature = finished.recv_timeout(WRITE_CONTENTION_WINDOW);
-        transaction.commit().unwrap();
+        let premature = cancelling
+            .with_immediate_tx(|transaction| {
+                assert!(cancel_in_transaction(
+                    transaction,
+                    &case.active.meta.id,
+                    task_id
+                ));
+                scope.spawn(move || {
+                    completed
+                        .send(evidence_tasks::finish(
+                            &mut finishing,
+                            &case_id,
+                            task_id,
+                            input,
+                            &result,
+                        ))
+                        .unwrap();
+                });
+                waiting.recv_timeout(WAIT_LIMIT).unwrap();
+                Ok::<_, persistence_sqlite::DbError>(finished.recv_timeout(WRITE_CONTENTION_WINDOW))
+            })
+            .unwrap();
         assert!(
             matches!(premature, Err(RecvTimeoutError::Timeout)),
             "task completion returned while another transaction owned the writer: {premature:?}"
@@ -155,9 +154,9 @@ fn assert_terminal_and_late_cancellation(
             .unwrap(),
         0
     );
-    let late = open_connection(case);
-    assert!(!cancel_and_commit(&late, &case.active.meta.id, task_id));
-    assert!(!cancel_and_commit(&late, &case.active.meta.id, task_id));
+    let mut late = open_connection(case);
+    assert!(!cancel_and_commit(&mut late, &case.active.meta.id, task_id));
+    assert!(!cancel_and_commit(&mut late, &case.active.meta.id, task_id));
     assert_eq!(
         evidence_tasks::get(&connection, &case.active.meta.id, task_id).unwrap(),
         task
@@ -186,21 +185,21 @@ fn repeated_concurrent_cancellation_keeps_one_cancelled_task_and_job() {
     let barrier = Arc::new(Barrier::new(3));
     let writers = [open_connection(&case), open_connection(&case)];
     let changes = thread::scope(|scope| {
-        let workers = writers.map(|connection| {
+        let workers = writers.map(|mut connection| {
             let barrier = Arc::clone(&barrier);
             let case_id = &case.active.meta.id;
             let cancellation = &cancellation;
             scope.spawn(move || {
                 barrier.wait();
                 cancellation.store(true, Ordering::Release);
-                cancel_and_commit(&connection, case_id, task_id)
+                cancel_and_commit(&mut connection, case_id, task_id)
             })
         });
         barrier.wait();
         workers.map(|worker| worker.join().unwrap())
     });
     assert_eq!(changes.into_iter().filter(|changed| *changed).count(), 1);
-    let connection = open_connection(&case);
+    let mut connection = open_connection(&case);
     assert_eq!(
         evidence_tasks::get(&connection, &case.active.meta.id, task_id)
             .unwrap()
@@ -213,7 +212,7 @@ fn repeated_concurrent_cancellation_keeps_one_cancelled_task_and_job() {
         ErrorCategory::Cancelled
     );
     evidence_tasks::finish(
-        &connection,
+        &mut connection,
         &case.active.meta.id,
         task_id,
         &plan.input,

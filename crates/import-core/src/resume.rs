@@ -1,7 +1,7 @@
 //! Bind disposable import work to the physical member metadata seen by its owner.
 use evidence_core::EvidenceReaderFactory;
 use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::source_meta_repo::SourceMetaRepo;
+use persistence_source::{repositories::source_meta_repo::SourceMetaRepo, SourceWriteAccess};
 
 const SOURCE_VIEW_KEY: &str = "import:physical-member-metadata:v1";
 const COLLECTION_VIEW_KEY: &str = "import:collection-logical-content:v1";
@@ -54,7 +54,7 @@ impl From<ResumeIdentityError> for crate::native_catalog_service::NativeCatalogE
 }
 
 pub(crate) fn bind_source_view(
-    conn: &rusqlite::Connection,
+    conn: &(impl SourceWriteAccess + ?Sized),
     source: &domain::DataSourceId,
     factory: &dyn EvidenceReaderFactory,
     case_root: &std::path::Path,
@@ -83,7 +83,7 @@ pub(crate) fn bind_source_view(
 }
 
 pub(crate) fn bind_collection_view(
-    conn: &rusqlite::Connection,
+    conn: &(impl SourceWriteAccess + ?Sized),
     fingerprint: Option<&str>,
     initialize_view: bool,
 ) -> Result<(), ResumeIdentityError> {

@@ -2,13 +2,28 @@ use std::path::Path;
 
 use super::{input, record, EvidenceTaskError, EvidenceTaskPlan};
 use domain::{evidence_task::EvidenceTaskRequest, CaseId};
-use persistence_sqlite::repositories::{
-    evidence_task_repo::{EvidenceTaskRecord, EvidenceTaskRepo},
-    job_repo::JobRepo,
+use persistence_sqlite::{
+    repositories::{
+        evidence_task_repo::{EvidenceTaskRecord, EvidenceTaskRepo},
+        job_repo::JobRepo,
+    },
+    CaseReadAccess, CaseWriteSession, CaseWriteTx,
 };
 
 pub fn plan(
-    connection: &rusqlite::Connection,
+    connection: &mut CaseWriteSession,
+    root: &Path,
+    case: &CaseId,
+    request: EvidenceTaskRequest,
+    registry: Option<super::PreparedRegistryInput>,
+) -> Result<EvidenceTaskPlan, EvidenceTaskError> {
+    connection.with_immediate_tx(|transaction| {
+        plan_in_transaction(transaction, root, case, request, registry)
+    })
+}
+
+pub fn plan_in_transaction(
+    connection: &CaseWriteTx<'_>,
     root: &Path,
     case: &CaseId,
     request: EvidenceTaskRequest,
@@ -20,16 +35,6 @@ pub fn plan(
         "evidence-task-v2",
         &(&request, input.identity()),
     )?;
-    let transaction = connection
-        .is_autocommit()
-        .then(|| {
-            rusqlite::Transaction::new_unchecked(
-                connection,
-                rusqlite::TransactionBehavior::Immediate,
-            )
-        })
-        .transpose()
-        .map_err(persistence_sqlite::DbError::from)?;
     input.validate(connection, root, case, &request)?;
     if let Some(previous) = EvidenceTaskRepo::new(connection).reusable(&case.0, &fingerprint)? {
         let force =
@@ -69,11 +74,6 @@ pub fn plan(
     };
     EvidenceTaskRepo::new(connection).insert(&stored)?;
     input.scope().validate_full()?;
-    if let Some(transaction) = transaction {
-        transaction
-            .commit()
-            .map_err(persistence_sqlite::DbError::from)?;
-    }
     Ok(EvidenceTaskPlan {
         task: record::task(stored)?,
         request,
@@ -83,7 +83,7 @@ pub fn plan(
 }
 
 fn completed_digest_is_current(
-    connection: &rusqlite::Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     request: &EvidenceTaskRequest,
     input: &super::PreparedTaskInput,
     stored: &EvidenceTaskRecord,
@@ -101,7 +101,7 @@ fn completed_digest_is_current(
 }
 
 pub fn plan_relaunch(
-    connection: &rusqlite::Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     root: &Path,
     case: &CaseId,
     task_id: &str,

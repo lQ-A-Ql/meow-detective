@@ -8,7 +8,7 @@ use persistence_sqlite::repositories::{
 use super::CapabilityServiceError;
 
 pub(super) fn confirmed(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     rows: &HashMap<String, SourceCapabilityRow>,
 ) -> Result<HashMap<String, (ReceiptRef, String)>, CapabilityServiceError> {
     let receipts = StructureReceiptRepo::new(connection);

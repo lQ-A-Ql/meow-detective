@@ -5,7 +5,7 @@ use domain::analysis_query::{
     PlatformCoverageDto, ReleaseGateEntryDto, ReleaseGateStatusDto, V2GovernanceSnapshotDto,
 };
 use domain::CaseId;
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 
 use super::artifact_family_platform::{classify_artifact_family, ArtifactFamilyPlatform};
 use super::V3GovernanceError;
@@ -26,7 +26,7 @@ struct PlatformMismatch {
 }
 
 pub(super) fn build_platform_coverage_for_case(
-    conn: &Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
 ) -> Result<PlatformCoverageAssessment, V3GovernanceError> {

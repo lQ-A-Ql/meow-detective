@@ -4,9 +4,10 @@ use persistence_sqlite::repositories::audit_repo::AuditRepo;
 use std::sync::{atomic::AtomicBool, Arc};
 crate::native_source_test_support!();
 
-fn case_connection() -> Connection {
-    let connection = persistence_sqlite::open_in_memory().expect("open case database");
-    persistence_sqlite::runner::run_all(&connection).expect("run case migrations");
+fn case_connection() -> persistence_sqlite::CaseWriteSession {
+    let connection =
+        persistence_sqlite::CaseWriteSession::open_in_memory().expect("open case database");
+    connection.run_migrations().expect("run case migrations");
     connection
 }
 
@@ -93,10 +94,7 @@ fn progress_cancellation_observes_the_callers_live_token() {
     use domain::{
         DataSource, DataSourceKind, DataSourceProvenance, EntryType, FileEntry, FileEntryId,
     };
-    use persistence_sqlite::repositories::{
-        case_repo::CaseRepo,
-        datasource_repo::{DataSourceRepo, DataSourceStorage},
-    };
+    use persistence_sqlite::repositories::{case_repo::CaseRepo, datasource_repo::DataSourceRepo};
     use std::sync::atomic::Ordering;
 
     let workspace = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -111,8 +109,9 @@ fn progress_cancellation_observes_the_callers_live_token() {
         .join("../../testdata/fixtures/public-small/email/simple.mbox");
     let evidence = evidence_root.join("inbox.mbox");
     std::fs::copy(fixture, &evidence).unwrap();
-    let case_conn = persistence_sqlite::open_or_create(&case_root.join("app.db")).unwrap();
-    persistence_sqlite::runner::run_all(&case_conn).unwrap();
+    let mut case_conn =
+        persistence_sqlite::CaseWriteSession::open_or_create(&case_root.join("app.db")).unwrap();
+    case_conn.run_migrations().unwrap();
     let case_id = CaseId("cancel-case".into());
     CaseRepo::new(&case_conn)
         .create(&domain::CaseMeta {
@@ -134,13 +133,15 @@ fn progress_cancellation_observes_the_callers_live_token() {
         imported_at: Utc::now(),
         provenance: DataSourceProvenance::unknown(),
     };
-    let mut storage = DataSourceStorage::source_db(&source_id.0, Some("windows"), None);
+    let mut storage =
+        persistence_source::control::source_storage(&source_id.0, Some("windows"), None);
     storage.import_state = "ready".into();
     DataSourceRepo::new(&case_conn)
         .insert_with_storage(&case_id, &source, &storage)
         .unwrap();
-    let connection = persistence_source::control::open_source_db(&case_root, &source_id).unwrap();
-    DataSourceRepo::new(&connection)
+    let mut connection =
+        persistence_source::SourceWriteSession::open_or_create(&case_root, &source_id).unwrap();
+    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&connection)
         .upsert_source_local_metadata(&case_id, &source)
         .unwrap();
     let entry = FileEntry {
@@ -206,9 +207,9 @@ fn progress_cancellation_observes_the_callers_live_token() {
             scope.clone(),
         )
         .unwrap();
-    let input = crate::analysis_service::AnalysisInput::new(
-        &case_conn,
-        &connection,
+    let mut input = crate::analysis_service::AnalysisInput::new(
+        &mut case_conn,
+        &mut connection,
         &case_root,
         scope,
         publication,
@@ -222,7 +223,7 @@ fn progress_cancellation_observes_the_callers_live_token() {
     ));
     let runtime = crate::analysis_service::AnalysisSourceReadRuntime::default();
     let baseline = crate::analysis_service::AnalysisBaseline::resolve(
-        &case_conn,
+        input.case_connection(),
         &case_root,
         input.scope(),
         &AtomicBool::new(false),
@@ -231,7 +232,7 @@ fn progress_cancellation_observes_the_callers_live_token() {
     let cancel = Arc::new(AtomicBool::new(false));
     let request_cancel = cancel.clone();
     let result = run_bound_analysis(
-        &input,
+        &mut input,
         crate::analysis_service::AnalysisRequest {
             baseline: &baseline,
             categories: &["Email"],

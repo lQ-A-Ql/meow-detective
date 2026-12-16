@@ -4,7 +4,7 @@
 
 use domain::file_search::{SearchFileResultPage, SearchFilesRequest};
 use domain::import::PerformanceReport;
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 use std::path::Path;
 
 use super::instrumented::{
@@ -20,7 +20,7 @@ use import_core::step_recorder;
 /// handed to `on_performance_report` after a successful search. The query is
 /// read-only; call [`record_search_step`] separately for optional audit data.
 pub fn search_files_request_for_case(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &domain::CaseId,
     request: &SearchFilesRequest,
@@ -42,7 +42,9 @@ pub fn record_search_step(
     total_hits: u64,
     elapsed_ms: u32,
 ) {
-    if let Ok(conn) = source_kernel::connection::open_existing_case_db(&case_root.join("app.db")) {
+    if let Ok(mut conn) =
+        source_kernel::connection::open_existing_case_db(&case_root.join("app.db"))
+    {
         let params_json = serde_json::json!({
             "query": &request.query,
             "offset": request.offset,
@@ -51,18 +53,20 @@ pub fn record_search_step(
             "totalHits": total_hits,
         })
         .to_string();
-        let _ = step_recorder::record_step(
-            &conn,
-            case_root,
-            step_recorder::CaseStepInput {
-                case_id: &case_id.0,
-                step_kind: "search",
-                params_json: &params_json,
-                duration_ms: elapsed_ms,
-                success: true,
-                error_code: None,
-            },
-        );
+        let _ = conn.with_immediate_tx(|tx| {
+            step_recorder::record_step(
+                tx,
+                case_root,
+                step_recorder::CaseStepInput {
+                    case_id: &case_id.0,
+                    step_kind: "search",
+                    params_json: &params_json,
+                    duration_ms: elapsed_ms,
+                    success: true,
+                    error_code: None,
+                },
+            )
+        });
     }
 }
 

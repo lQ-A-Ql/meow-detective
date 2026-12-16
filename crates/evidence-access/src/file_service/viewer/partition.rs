@@ -6,11 +6,11 @@ use crate::file_service::{
 };
 use crate::partition_query_service::PartitionQueryRepo;
 use domain::FileEntry;
-use rusqlite::Connection;
+use persistence_source::SourceReadAccess;
 use source_kernel::partition_probe::{ImageFilesystemKind, LvmLogicalVolumeIdentity};
 
 pub(crate) fn published_partition_candidates(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     entry: &FileEntry,
     expected_partition_index: Option<usize>,
 ) -> Result<Vec<PreviewPartitionCandidate>, FileServiceError> {

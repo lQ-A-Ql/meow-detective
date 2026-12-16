@@ -12,7 +12,7 @@ pub(super) fn submit(
 ) -> Result<RunCreation, ImportError> {
     request.validate()?;
     let input_sha256 = input_digest(&active.meta.id.0, request)?;
-    let connection = source_kernel::connection::open_existing_case_db(&active.db_path())?;
+    let mut connection = source_kernel::connection::open_existing_case_db(&active.db_path())?;
     if let Some(existing) = replay_import_job(
         &connection,
         &active.meta.id,
@@ -24,7 +24,7 @@ pub(super) fn submit(
     }
     let plan = planner::plan(request)?;
     Ok(submit_import_job(ImportJobRequest {
-        connection: &connection,
+        connection: &mut connection,
         root: &active.case_root,
         case_id: &active.meta.id,
         request_key: &request.client_request_key,

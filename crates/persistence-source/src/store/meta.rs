@@ -247,7 +247,7 @@ pub fn linux_summary_page_key(
 }
 
 pub fn read_summary_cache_raw(
-    store: &SourceStore,
+    store: &persistence_fjall::SourceReadHandle,
     snapshot: &SourceReadSnapshot,
     key: &[u8],
 ) -> Result<Option<Vec<u8>>, FjallStorageError> {

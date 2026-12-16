@@ -3,13 +3,16 @@ use rusqlite::params;
 
 use super::{RunAttemptRecord, RunEvent, RunRepoError, RunRepoResult, StructureRunRepo};
 
-impl StructureRunRepo<'_> {
+impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
     pub fn transition(
         &self,
         owner: &RunOwner,
         expected: RunState,
         next: RunState,
-    ) -> RunRepoResult<()> {
+    ) -> RunRepoResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         let transaction = self.write()?;
         self.transition_in_transaction(owner, expected, next)?;
         transaction.commit()?;
@@ -23,7 +26,10 @@ impl StructureRunRepo<'_> {
         owner: &RunOwner,
         expected: RunState,
         next: RunState,
-    ) -> RunRepoResult<()> {
+    ) -> RunRepoResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.require_transaction()?;
         owner.validate()?;
         expected.transition(next)?;
@@ -68,7 +74,10 @@ impl StructureRunRepo<'_> {
         previous: &RunOwner,
         expected: RunState,
         next: &RunOwner,
-    ) -> RunRepoResult<RunAttemptRecord> {
+    ) -> RunRepoResult<RunAttemptRecord>
+    where
+        M: crate::CaseWriteMode,
+    {
         let transaction = self.write()?;
         let attempt = self.retry_in_transaction(previous, expected, next)?;
         transaction.commit()?;
@@ -82,7 +91,10 @@ impl StructureRunRepo<'_> {
         previous: &RunOwner,
         expected: RunState,
         next: &RunOwner,
-    ) -> RunRepoResult<RunAttemptRecord> {
+    ) -> RunRepoResult<RunAttemptRecord>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.require_transaction()?;
         previous.validate()?;
         next.validate()?;

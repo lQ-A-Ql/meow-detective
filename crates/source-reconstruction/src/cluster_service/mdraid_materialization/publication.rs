@@ -13,30 +13,30 @@ pub(super) struct MdRaidValidator;
 impl StructurePublicationValidator for MdRaidValidator {
     fn validate(
         &self,
-        conn: &rusqlite::Connection,
+        conn: persistence_sqlite::CaseReadView<'_>,
         case_id: &CaseId,
         source: &DataSource,
         fingerprint: &str,
     ) -> Result<(), StructurePublicationError> {
-        super::inputs::validate(conn, source).map_err(map_error)?;
+        super::inputs::validate(&conn, source).map_err(map_error)?;
         let plan = evidence_access::mdraid::read_mdraid_descriptor(&source.source_path)
             .map_err(map_error)?;
         if mdraid_array_fingerprint(&plan).map_err(map_error)? != fingerprint {
             return Err(StructurePublicationError::InvalidPublication);
         }
-        super::object_version::validate(conn, &case_id.0, &source.id.0, fingerprint)
+        super::object_version::validate(&conn, &case_id.0, &source.id.0, fingerprint)
             .map_err(map_error)?;
         Ok(())
     }
 }
 
 pub(super) fn verify_publication(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &Path,
     source: &DataSource,
     fingerprint: &str,
 ) -> Result<(), MdRaidPlanError> {
-    let case_id = persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(conn)
+    let case_id = persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&conn)
         .case_id(&source.id)?;
     let validator = MdRaidValidator;
     structure_publication::verify_publication(

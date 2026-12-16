@@ -5,11 +5,10 @@ use domain::{
 use evidence_access::datasource_service::{LvmLogicalVolumeIdentity, LvmPhysicalVolumeSource};
 use fs_lvm::mdraid::MdRaidSuperblock;
 use persistence_sqlite::repositories::{
-    datasource_repo::{DataSourceRepo, DataSourceStorage},
+    datasource_repo::DataSourceRepo,
     linux_import_set_repo::{LinuxImportSetMemberRecord, LinuxImportSetRecord, LinuxImportSetRepo},
     notebook_repo::StepFilters,
 };
-use rusqlite::Connection;
 use serde_json::Value;
 use source_reconstruction::cluster_service::{
     self, get_linux_evidence_set_summary, write_mdraid_descriptor, ClusterServiceError,
@@ -20,7 +19,7 @@ use source_reconstruction::cluster_service::{
 fn phase_ledger_preserves_results_and_retries_only_its_own_import_set_phase() {
     let temporary = tempfile::tempdir().unwrap();
     let case = case_service::create_case(temporary.path(), "Phase Ledger", None).unwrap();
-    let conn = case.connection().unwrap();
+    let conn = case.write_session().unwrap();
     for (set, phase, success, expected_attempt) in [
         ("set-a", "initialize", false, 1),
         ("set-a", "initialize", true, 2),
@@ -29,7 +28,7 @@ fn phase_ledger_preserves_results_and_retries_only_its_own_import_set_phase() {
     ] {
         let error = (!success).then_some("import-failed");
         let step = cluster_service::record_linux_import_phase(
-            &conn,
+            &*conn,
             &case.case_root,
             LinuxImportPhaseInput {
                 case_id: &case.meta.id,
@@ -64,10 +63,10 @@ fn phase_ledger_preserves_results_and_retries_only_its_own_import_set_phase() {
         .len(),
         4
     );
-    conn.execute("UPDATE investigation_steps SET params_json='invalid-json' WHERE id=(SELECT id FROM investigation_steps LIMIT 1)", []).unwrap();
+    persistence_sqlite::test_fixtures::app_services::integration::case_state::corrupt_first_investigation_step(&*conn).unwrap();
     assert!(matches!(
         cluster_service::record_linux_import_phase(
-            &conn,
+            &*conn,
             &case.case_root,
             LinuxImportPhaseInput {
                 case_id: &case.meta.id,
@@ -94,7 +93,12 @@ fn phase_ledger_preserves_results_and_retries_only_its_own_import_set_phase() {
     );
 }
 
-fn import_set(conn: &Connection, case_id: &str, id: &str, source: &str) {
+fn import_set(
+    conn: &impl persistence_sqlite::CaseWriteAccess,
+    case_id: &str,
+    id: &str,
+    source: &str,
+) {
     LinuxImportSetRepo::new(conn)
         .insert(&LinuxImportSetRecord {
             id: id.into(),
@@ -128,8 +132,8 @@ fn member_binding_requires_matching_case_set_index_and_source_ownership() {
     let temporary = tempfile::tempdir().unwrap();
     let first = case_service::create_case(temporary.path(), "First", None).unwrap();
     let second = case_service::create_case(temporary.path(), "Second", None).unwrap();
-    let conn = first.connection().unwrap();
-    persistence_sqlite::repositories::case_repo::CaseRepo::new(&conn)
+    let conn = first.write_session().unwrap();
+    persistence_sqlite::repositories::case_repo::CaseRepo::new(&*conn)
         .create(&second.meta)
         .unwrap();
     for (case, id) in [(&first.meta.id, "source-a"), (&second.meta.id, "source-b")] {
@@ -141,18 +145,18 @@ fn member_binding_requires_matching_case_set_index_and_source_ownership() {
             imported_at: chrono::Utc::now(),
             provenance: DataSourceProvenance::unknown(),
         };
-        DataSourceRepo::new(&conn)
+        DataSourceRepo::new(&*conn)
             .insert_with_storage(
                 case,
                 &source,
-                &DataSourceStorage::source_db(id, Some("linux"), None),
+                &persistence_source::control::source_storage(id, Some("linux"), None),
             )
             .unwrap();
     }
-    import_set(&conn, &first.meta.id.0, "set-a", "source-a");
-    import_set(&conn, &second.meta.id.0, "set-b", "source-b");
+    import_set(&*conn, &first.meta.id.0, "set-a", "source-a");
+    import_set(&*conn, &second.meta.id.0, "set-b", "source-b");
     let lookup = |case, set, index| {
-        cluster_service::get_linux_import_member_source_id(&conn, case, set, index).unwrap()
+        cluster_service::get_linux_import_member_source_id(&*conn, case, set, index).unwrap()
     };
     assert_eq!(
         lookup(&first.meta.id, "set-a", 0),
@@ -168,21 +172,21 @@ fn member_binding_requires_matching_case_set_index_and_source_ownership() {
     assert_eq!(lookup(&first.meta.id, "set-a' OR 1=1 --", 0), None);
     assert!(matches!(
         cluster_service::get_linux_import_member_source_id(
-            &conn,
+            &*conn,
             &first.meta.id,
             "set-a",
             usize::MAX
         ),
         Err(ClusterServiceError::InvalidMemberIndex)
     ));
-    conn.execute("UPDATE linux_import_set_members SET data_source_id='source-b' WHERE import_set_id='set-a' AND member_index=0", []).unwrap();
+    persistence_sqlite::test_fixtures::app_services::integration::case_state::replace_import_member_source(&*conn, "set-a", 0, "source-b").unwrap();
     assert_eq!(
         lookup(&first.meta.id, "set-a", 0),
         None,
         "A member cannot expose a source from another case"
     );
     assert!(cluster_service::get_linux_import_member_source_id(
-        &Connection::open_in_memory().unwrap(),
+        &persistence_sqlite::CaseWriteSession::open_in_memory().unwrap(),
         &first.meta.id,
         "set-a",
         0
@@ -194,7 +198,7 @@ fn member_binding_requires_matching_case_set_index_and_source_ownership() {
 fn summary_reads_persisted_mdraid_without_materializing_a_source() {
     let temporary = tempfile::tempdir().unwrap();
     let case = case_service::create_case(temporary.path(), "MD RAID summary", None).unwrap();
-    let conn = case.connection().unwrap();
+    let conn = case.write_session().unwrap();
     let import_set_id = "mdraid-summary-set";
     let parent = DataSource {
         id: DataSourceId("summary-parent".into()),
@@ -204,15 +208,15 @@ fn summary_reads_persisted_mdraid_without_materializing_a_source() {
         imported_at: chrono::Utc::now(),
         provenance: DataSourceProvenance::unknown(),
     };
-    DataSourceRepo::new(&conn)
+    DataSourceRepo::new(&*conn)
         .insert_with_storage(
             &case.meta.id,
             &parent,
-            &DataSourceStorage::source_db(&parent.id.0, Some("linux"), None),
+            &persistence_source::control::source_storage(&parent.id.0, Some("linux"), None),
         )
         .unwrap();
     let parent_revision =
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&conn)
+        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&*conn)
             .bind(
                 &case.meta.id.0,
                 &parent.id.0,
@@ -224,7 +228,7 @@ fn summary_reads_persisted_mdraid_without_materializing_a_source() {
                 true,
             )
             .unwrap();
-    LinuxImportSetRepo::new(&conn)
+    LinuxImportSetRepo::new(&*conn)
         .insert(&LinuxImportSetRecord {
             id: import_set_id.into(),
             case_id: case.meta.id.0.clone(),
@@ -237,7 +241,7 @@ fn summary_reads_persisted_mdraid_without_materializing_a_source() {
             last_error: None,
         })
         .unwrap();
-    LinuxImportSetRepo::new(&conn)
+    LinuxImportSetRepo::new(&*conn)
         .insert_member(&LinuxImportSetMemberRecord {
             import_set_id: import_set_id.into(),
             member_index: 0,
@@ -322,18 +326,21 @@ fn summary_reads_persisted_mdraid_without_materializing_a_source() {
             ..DataSourceProvenance::unknown()
         },
     };
-    let mut storage =
-        DataSourceStorage::source_db(&source_id.0, Some("linux"), Some("mdraid".into()));
+    let mut storage = persistence_source::control::source_storage(
+        &source_id.0,
+        Some("linux"),
+        Some("mdraid".into()),
+    );
     storage.import_state = "pending".into();
-    DataSourceRepo::new(&conn)
+    DataSourceRepo::new(&*conn)
         .insert_with_storage(&case.meta.id, &source, &storage)
         .unwrap();
-    persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&conn)
+    persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&*conn)
         .bind_inputs(&case.meta.id.0, &source.id.0, &[parent_revision])
         .unwrap();
 
     let summary =
-        get_linux_evidence_set_summary(&conn, &case.case_root, &case.meta.id, import_set_id)
+        get_linux_evidence_set_summary(&*conn, &case.case_root, &case.meta.id, import_set_id)
             .unwrap();
     assert_eq!(summary.mdraid_arrays.len(), 1);
     assert_eq!(
@@ -343,7 +350,7 @@ fn summary_reads_persisted_mdraid_without_materializing_a_source() {
     assert!(!persistence_source::control::source_db_path(temporary.path(), &source_id).exists());
 
     let sibling = format!("{import_set_id}-other");
-    LinuxImportSetRepo::new(&conn)
+    LinuxImportSetRepo::new(&*conn)
         .insert(&LinuxImportSetRecord {
             id: sibling.clone(),
             case_id: case.meta.id.0.clone(),
@@ -356,7 +363,7 @@ fn summary_reads_persisted_mdraid_without_materializing_a_source() {
             last_error: None,
         })
         .unwrap();
-    LinuxImportSetRepo::new(&conn)
+    LinuxImportSetRepo::new(&*conn)
         .insert_member(&LinuxImportSetMemberRecord {
             import_set_id: sibling.clone(),
             member_index: 0,
@@ -372,7 +379,7 @@ fn summary_reads_persisted_mdraid_without_materializing_a_source() {
     };
     for set in [import_set_id, sibling.as_str()] {
         for (prefix, kind, suffix) in [("pve", "pve", ""), ("os", "os_instance", ":0")] {
-            LinuxTopologyScopeRepo::new(&conn)
+            LinuxTopologyScopeRepo::new(&*conn)
                 .insert(&LinuxTopologyScopeRecord {
                     id: format!("scope:{prefix}:{set}{suffix}"),
                     case_id: case.meta.id.0.clone(),
@@ -388,12 +395,12 @@ fn summary_reads_persisted_mdraid_without_materializing_a_source() {
         }
     }
     let summary =
-        get_linux_evidence_set_summary(&conn, &case.case_root, &case.meta.id, import_set_id)
+        get_linux_evidence_set_summary(&*conn, &case.case_root, &case.meta.id, import_set_id)
             .unwrap();
     assert_eq!(summary.scopes.len(), 2);
     assert_eq!(summary.derived_sources.len(), 1);
     let other =
-        get_linux_evidence_set_summary(&conn, &case.case_root, &case.meta.id, &sibling).unwrap();
+        get_linux_evidence_set_summary(&*conn, &case.case_root, &case.meta.id, &sibling).unwrap();
     assert_eq!(other.scopes.len(), 2);
     assert!(other.derived_sources.is_empty());
     assert!(other.mdraid_arrays.is_empty());
@@ -418,14 +425,17 @@ fn summary_reads_persisted_mdraid_without_materializing_a_source() {
         source_path: write_mdraid_descriptor(temporary.path(), &outside).unwrap(),
         ..source.clone()
     };
-    let mut other_storage =
-        DataSourceStorage::source_db(&other_source.id.0, Some("linux"), Some("mdraid".into()));
+    let mut other_storage = persistence_source::control::source_storage(
+        &other_source.id.0,
+        Some("linux"),
+        Some("mdraid".into()),
+    );
     other_storage.import_state = "ready".into();
-    DataSourceRepo::new(&conn)
+    DataSourceRepo::new(&*conn)
         .insert_with_storage(&case.meta.id, &other_source, &other_storage)
         .unwrap();
     let summary =
-        get_linux_evidence_set_summary(&conn, &case.case_root, &case.meta.id, import_set_id)
+        get_linux_evidence_set_summary(&*conn, &case.case_root, &case.meta.id, import_set_id)
             .unwrap();
     assert_eq!(summary.derived_sources.len(), 1);
     assert_eq!(summary.mdraid_arrays.len(), 1);
@@ -446,12 +456,12 @@ fn summary_rejects_manifest_contents_with_an_unchanged_digest() {
             relative_path: "unreadable-node".into(),
             reason: "read_dir:permission denied".into(),
         });
-    let conn = case.connection().unwrap();
-    cluster_service::register_linux_evidence_set_import(&conn, &case.meta.id, &plan).unwrap();
+    let conn = case.write_session().unwrap();
+    cluster_service::register_linux_evidence_set_import(&*conn, &case.meta.id, &plan).unwrap();
     let manifest =
         cluster_service::write_linux_evidence_set_manifest(&case.case_root, &plan).unwrap();
     let summary =
-        get_linux_evidence_set_summary(&conn, &case.case_root, &case.meta.id, &plan.import_set_id)
+        get_linux_evidence_set_summary(&*conn, &case.case_root, &case.meta.id, &plan.import_set_id)
             .unwrap();
     assert!(summary.manifest_digest.is_some());
     assert!(summary
@@ -462,7 +472,7 @@ fn summary_rejects_manifest_contents_with_an_unchanged_digest() {
     document["members"][0]["sourceSizeBytes"] = 7.into();
     std::fs::write(&manifest, serde_json::to_vec(&document).unwrap()).unwrap();
     let summary =
-        get_linux_evidence_set_summary(&conn, &case.case_root, &case.meta.id, &plan.import_set_id)
+        get_linux_evidence_set_summary(&*conn, &case.case_root, &case.meta.id, &plan.import_set_id)
             .unwrap();
     assert!(summary.manifest_digest.is_none());
     assert!(summary

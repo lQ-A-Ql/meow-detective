@@ -15,7 +15,7 @@ mod error;
 mod overview;
 mod platform_coverage;
 
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 use std::path::Path;
 
 use domain::analysis_query::{
@@ -30,7 +30,7 @@ use platform_coverage::{apply_platform_integrity_gate, build_platform_coverage_f
 // ── Public API ─────────────────────────────────────────────────────────────
 
 pub fn get_v3_governance_snapshot_for_case(
-    conn: &Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &str,
 ) -> Result<V3GovernanceSnapshotDto, V3GovernanceError> {
@@ -53,7 +53,7 @@ pub fn get_v3_governance_snapshot_for_case(
     })
 }
 pub fn get_v3_governance_snapshot_for_case_read_only(
-    conn: &Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &str,
 ) -> Result<V3GovernanceSnapshotDto, V3GovernanceError> {
@@ -80,7 +80,7 @@ pub fn get_v3_governance_snapshot_for_case_read_only(
 // ── Graph Statistics ───────────────────────────────────────────────────────
 
 fn build_graph_stats_for_case(
-    conn: &Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &str,
 ) -> Result<GraphStatsDto, V3GovernanceError> {
@@ -97,7 +97,7 @@ fn build_graph_stats_for_case(
 }
 
 fn build_graph_stats_for_case_read_only(
-    conn: &Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &str,
 ) -> Result<GraphStatsDto, V3GovernanceError> {
@@ -116,7 +116,7 @@ fn build_graph_stats_for_case_read_only(
 // ── Batch Status ───────────────────────────────────────────────────────────
 
 fn build_batch_status(
-    conn: &Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     case_id: &str,
 ) -> Result<BatchStatusDto, V3GovernanceError> {
     let counts = persistence_sqlite::repositories::batch_repo::BatchRepo::new(conn)
@@ -135,7 +135,7 @@ fn build_batch_status(
 // ── Notebook Stats ─────────────────────────────────────────────────────────
 
 fn build_notebook_stats(
-    conn: &Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     case_id: &str,
 ) -> Result<NotebookStatsDto, V3GovernanceError> {
     let repo = persistence_sqlite::repositories::notebook_repo::NotebookRepo::new(conn);

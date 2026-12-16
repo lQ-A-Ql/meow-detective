@@ -7,12 +7,13 @@ use persistence_sqlite::repositories::{
     structure_receipt_repo::StructureReceiptRepo,
     structure_run_repo::{RunActivity, RunPageRequest, StructureRunRepo},
 };
+
 use source_kernel::source_runtime::publication_guard::SourcePublicationGuard;
 
 use super::{ActivityDefinition, RuntimeError, RuntimeReport, RuntimeStart};
 
 pub(super) fn refresh(
-    start: &RuntimeStart<'_>,
+    start: &mut RuntimeStart<'_>,
     guards: &mut BTreeMap<(usize, Option<usize>), SourcePublicationGuard>,
     report: &mut RuntimeReport,
 ) -> Result<(), RuntimeError> {
@@ -31,7 +32,7 @@ pub(super) fn refresh(
     }
     let mut cursor = None;
     loop {
-        let page = StructureRunRepo::new(start.connection).list_activities(
+        let page = StructureRunRepo::new(&*start.connection).list_activities(
             &start.owner.key,
             &start.owner.attempt_id,
             RunPageRequest {
@@ -57,96 +58,113 @@ pub(super) fn refresh(
 }
 
 fn mark_page(
-    start: &RuntimeStart<'_>,
+    start: &mut RuntimeStart<'_>,
     report: &mut RuntimeReport,
     entries: Vec<RunActivity>,
     failures: &[(SourceRevisionRef, TargetFailure)],
 ) -> Result<(), RuntimeError> {
-    let transaction = rusqlite::Transaction::new_unchecked(
-        start.connection,
-        rusqlite::TransactionBehavior::Immediate,
-    )
-    .map_err(persistence_sqlite::DbError::from)?;
-    let repository = StructureRunRepo::new(&transaction);
-    let receipts = StructureReceiptRepo::new(&transaction);
-    for entry in entries {
-        let activity = entry.registration.activity;
-        if activity.state != ActivityState::Succeeded
-            || entry.registration.definition.get("kind").is_some()
-        {
-            continue;
-        }
-        let id = activity
-            .output_receipt
-            .as_deref()
-            .ok_or(RuntimeError::InvalidOutput)?;
-        let receipt = receipts
-            .get_for_run(start.owner, id)?
-            .ok_or(RuntimeError::InvalidOutput)?;
-        let Some((_, failure)) = failures.iter().find(|(source, _)| {
-            receipt.source_revision() == source || receipt.dependency_revisions().contains(source)
-        }) else {
-            continue;
-        };
-        let definition: ActivityDefinition = serde_json::from_value(entry.registration.definition)
-            .map_err(|_| RuntimeError::InvalidDefinition)?;
-        let mut failure =
-            if dependency_failed(&repository, &receipts, start.owner, &definition, failures)? {
-                TargetFailure::RequiredDependencyFailed
-            } else {
-                failure.clone()
-            };
-        if let Some(prior) = repository.activity_unavailability(
-            &start.owner.key,
-            &start.owner.attempt_id,
-            &activity.work_key,
-        )? {
-            failure = prior;
-        }
-        repository.record_activity_unavailability_in_transaction(
-            start.owner,
-            &activity.work_key,
-            &failure,
-        )?;
-        if let Some(target) = definition.failure_result(failure.clone())? {
-            match report
-                .target_results
-                .iter_mut()
-                .find(|prior| prior.target_id == target.target_id)
-            {
-                Some(prior)
-                    if prior.error.is_none()
-                        || (prior.error == Some(TargetFailure::RequiredDependencyFailed)
-                            && failure != TargetFailure::RequiredDependencyFailed) =>
+    let owner = start.owner;
+    start
+        .connection
+        .with_immediate_tx(|transaction| -> Result<(), RuntimeError> {
+            let read = persistence_sqlite::CaseReadAccess::read(transaction);
+            let repository = StructureRunRepo::new(transaction);
+            let read_repository = StructureRunRepo::new(&read);
+            let receipts = StructureReceiptRepo::new(&read);
+            for entry in entries {
+                let activity = entry.registration.activity;
+                if activity.state != ActivityState::Succeeded
+                    || entry.registration.definition.get("kind").is_some()
                 {
-                    *prior = target
+                    continue;
                 }
-                None => report.target_results.push(target),
-                _ => {}
+                let id = activity
+                    .output_receipt
+                    .as_deref()
+                    .ok_or(RuntimeError::InvalidOutput)?;
+                let receipt = receipts
+                    .get_for_run(owner, id)?
+                    .ok_or(RuntimeError::InvalidOutput)?;
+                let Some((_, failure)) = failures.iter().find(|(source, _)| {
+                    receipt.source_revision() == source
+                        || receipt.dependency_revisions().contains(source)
+                }) else {
+                    continue;
+                };
+                let definition: ActivityDefinition =
+                    serde_json::from_value(entry.registration.definition)
+                        .map_err(|_| RuntimeError::InvalidDefinition)?;
+                let mut failure = if dependency_failed(
+                    &read_repository,
+                    &receipts,
+                    owner,
+                    &definition,
+                    failures,
+                )? {
+                    TargetFailure::RequiredDependencyFailed
+                } else {
+                    failure.clone()
+                };
+                if let Some(prior) = repository.activity_unavailability(
+                    &owner.key,
+                    &owner.attempt_id,
+                    &activity.work_key,
+                )? {
+                    failure = prior;
+                }
+                repository.record_activity_unavailability_in_transaction(
+                    owner,
+                    &activity.work_key,
+                    &failure,
+                )?;
+                update_target_failure(report, &definition, &failure)?;
+                for goal in report.goal_results.iter_mut().filter(|goal| {
+                    goal.work_keys.contains(&activity.work_key)
+                        && goal.status != TargetStatus::Cancelled
+                }) {
+                    goal.evidence_ids.remove(id);
+                    if goal.error.is_none() {
+                        goal.error = Some(StructureGoalFailure::Target {
+                            failure: failure.clone(),
+                        });
+                    }
+                    goal.status = if goal.evidence_ids.is_empty() {
+                        super::goal_requirements::failure_status(&failure)
+                    } else {
+                        TargetStatus::Partial
+                    };
+                }
+                report
+                    .unavailable_activities
+                    .insert(activity.work_key, failure);
             }
+            Ok(())
+        })
+}
+
+fn update_target_failure(
+    report: &mut RuntimeReport,
+    definition: &ActivityDefinition,
+    failure: &TargetFailure,
+) -> Result<(), RuntimeError> {
+    let Some(target) = definition.failure_result(failure.clone())? else {
+        return Ok(());
+    };
+    match report
+        .target_results
+        .iter_mut()
+        .find(|prior| prior.target_id == target.target_id)
+    {
+        Some(prior)
+            if prior.error.is_none()
+                || (prior.error == Some(TargetFailure::RequiredDependencyFailed)
+                    && *failure != TargetFailure::RequiredDependencyFailed) =>
+        {
+            *prior = target
         }
-        for goal in report.goal_results.iter_mut().filter(|goal| {
-            goal.work_keys.contains(&activity.work_key) && goal.status != TargetStatus::Cancelled
-        }) {
-            goal.evidence_ids.remove(id);
-            if goal.error.is_none() {
-                goal.error = Some(StructureGoalFailure::Target {
-                    failure: failure.clone(),
-                });
-            }
-            goal.status = if goal.evidence_ids.is_empty() {
-                super::goal_requirements::failure_status(&failure)
-            } else {
-                TargetStatus::Partial
-            };
-        }
-        report
-            .unavailable_activities
-            .insert(activity.work_key, failure);
+        None => report.target_results.push(target),
+        _ => {}
     }
-    transaction
-        .commit()
-        .map_err(persistence_sqlite::DbError::from)?;
     Ok(())
 }
 

@@ -33,7 +33,7 @@ pub(super) fn execute(
             &request.cancel,
         )?;
     let index_path = persistence_source::control::registered_source_index_dir(
-        request.case_conn,
+        &*request.case_conn,
         request.case_root,
         &input.source_id,
     )?;
@@ -43,8 +43,8 @@ pub(super) fn execute(
     let mut reader = SourceReadSession::open_bound(request.case_root, input.scope.clone())?;
     let native =
         persistence_source::runtime::open_source_read_only(request.case_root, &input.source_id.0)?;
-    let control = persistence_source::control::open_registered_source_db_read_only(
-        request.case_conn,
+    let control = persistence_source::SourceReadSession::open_registered(
+        &*request.case_conn,
         request.case_root,
         &input.source_id,
     )?;

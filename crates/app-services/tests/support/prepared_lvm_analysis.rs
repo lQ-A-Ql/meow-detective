@@ -1,6 +1,5 @@
 use domain::{CaseId, DataSourceId};
 use evidence_access::file_service;
-use persistence_source::control as source_db;
 use persistence_source::repositories::file_repo::FileRepo;
 use source_kernel::connection;
 use std::{io::Read, path::Path, sync::Arc};
@@ -19,9 +18,12 @@ pub fn verify(
             workers.push(scope.spawn(move || {
                 let case_connection =
                     connection::open_existing_case_db(&root.join("app.db")).unwrap();
-                let control =
-                    source_db::open_registered_source_db_read_only(&case_connection, root, source)
-                        .unwrap();
+                let control = persistence_source::SourceReadSession::open_registered(
+                    &case_connection,
+                    root,
+                    source,
+                )
+                .unwrap();
                 let partition =
                     evidence_access::partition_query_service::PartitionQueryRepo::new(&control)
                         .find_by_data_source(&source.0)

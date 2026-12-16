@@ -9,9 +9,3 @@ pub enum StructureFactError {
     #[error("requested source is missing: {0}")]
     MissingSource(String),
 }
-
-impl From<rusqlite::Error> for StructureFactError {
-    fn from(error: rusqlite::Error) -> Self {
-        Self::Database(error.into())
-    }
-}

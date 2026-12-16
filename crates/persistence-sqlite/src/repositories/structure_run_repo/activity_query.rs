@@ -7,7 +7,7 @@ use super::{
     RunRepoError, RunRepoResult, StructureRunRepo,
 };
 
-impl StructureRunRepo<'_> {
+impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
     pub fn analysis_input_work(
         &self,
         owner: &domain::structure::RunOwner,
@@ -129,7 +129,7 @@ impl StructureRunRepo<'_> {
         json: &str,
         high_water: u64,
     ) -> RunRepoResult<RunActivity> {
-        let mut activity = StructureActivityRepo::new(self.conn)
+        let mut activity = StructureActivityRepo::<M>::from_conn(self.conn)
             .get(&key.case_id, activity_run_id, work_key)?
             .ok_or(RunRepoError::NotFound)?;
         let event: Option<String> = self

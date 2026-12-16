@@ -7,19 +7,23 @@ use super::{
     RunRepoResult, StructureRunRepo,
 };
 
-impl StructureRunRepo<'_> {
+impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
     pub fn record_window_output_in_transaction(
         &self,
         owner: &RunOwner,
         work_key: &str,
         output: &Value,
-    ) -> RunRepoResult<()> {
+    ) -> RunRepoResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.require_transaction()?;
         self.require_owner(owner, RunState::Running)?;
         self.require_activity_link(owner, work_key)?;
-        let activity = super::super::structure_activity_repo::StructureActivityRepo::new(self.conn)
-            .get(&owner.key.case_id, &owner.activity_run_id()?, work_key)?
-            .ok_or(RunRepoError::NotFound)?;
+        let activity =
+            super::super::structure_activity_repo::StructureActivityRepo::<M>::from_conn(self.conn)
+                .get(&owner.key.case_id, &owner.activity_run_id()?, work_key)?
+                .ok_or(RunRepoError::NotFound)?;
         if !activity.state.is_terminal() {
             return Err(RunRepoError::Invalid(
                 "window output requires a terminal activity",

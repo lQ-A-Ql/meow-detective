@@ -1,8 +1,9 @@
 use std::path::Path;
 
 use domain::{CaseId, CephScopeId};
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
-use rusqlite::OptionalExtension;
+use persistence_sqlite::repositories::{
+    datasource_repo::DataSourceRepo, linux_topology_scope_repo::LinuxTopologyScopeRepo,
+};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -225,24 +226,16 @@ impl domain::error::ServiceErrorCategory for CephFsPresenceError {
 }
 
 pub fn assess_cephfs_presence_for_scope(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     ceph_scope_id: &CephScopeId,
 ) -> Result<CephFsPresenceAssessment, CephFsPresenceError> {
-    let scope_case_id: Option<String> = case_conn
-        .query_row(
-            "SELECT case_id FROM linux_topology_scopes
-             WHERE id = ?1 AND scope_kind = 'ceph'",
-            [&ceph_scope_id.0],
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(persistence_sqlite::DbError::from)
-        .map_err(CephFsPresenceError::Db)?;
-    let scope_case_id =
-        scope_case_id.ok_or_else(|| CephFsPresenceError::ScopeNotFound(ceph_scope_id.0.clone()))?;
-    if scope_case_id != case_id.0 {
+    let scope = LinuxTopologyScopeRepo::new(case_conn)
+        .find_summary_by_id(&ceph_scope_id.0)?
+        .filter(|scope| scope.scope_kind == "ceph")
+        .ok_or_else(|| CephFsPresenceError::ScopeNotFound(ceph_scope_id.0.clone()))?;
+    if scope.case_id != case_id.0 {
         return Err(CephFsPresenceError::ScopeCaseMismatch {
             scope_id: ceph_scope_id.0.clone(),
             case_id: case_id.0.clone(),
@@ -267,23 +260,11 @@ pub fn assess_cephfs_presence_for_scope(
         }
     }
 
-    let (expected_count, scope_status): (i64, String) = case_conn
-        .query_row(
-            "SELECT COUNT(membership.data_source_id), scope.status
-             FROM linux_topology_scopes AS scope
-             LEFT JOIN linux_topology_memberships AS membership
-               ON membership.scope_id = scope.id
-             WHERE scope.id = ?1 AND scope.scope_kind = 'ceph'
-             GROUP BY scope.id, scope.status",
-            [&ceph_scope_id.0],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .map_err(persistence_sqlite::DbError::from)
-        .map_err(CephFsPresenceError::Db)?;
-    let mut evaluated = assess_cephfs_presence(&evidence, expected_count as usize);
-    if scope_status != "ready" {
+    let expected_count = scope.member_count as usize;
+    let mut evaluated = assess_cephfs_presence(&evidence, expected_count);
+    if scope.status != "ready" {
         evaluated.force_indeterminate(CephFsPresenceDiagnostic::SourceSetIncomplete {
-            expected: expected_count as usize,
+            expected: expected_count,
             observed: observed_source_count,
         });
     }

@@ -41,7 +41,7 @@ impl StagedGeneration {
 
     pub fn bind(
         &self,
-        connection: &rusqlite::Transaction<'_>,
+        connection: &mut persistence_source::SourceWriteTx<'_>,
     ) -> Result<GenerationPublicationGuard<'_>, AnalysisServiceError> {
         let guard = GenerationPublicationGuard {
             _fence: self.pending.metadata.fence()?,

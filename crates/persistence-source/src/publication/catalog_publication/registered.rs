@@ -6,6 +6,8 @@ use persistence_sqlite::repositories::{
     source_revision_repo::SourceRevisionRepo,
 };
 
+use persistence_sqlite::{CaseReadAccess, CaseReadView};
+
 use super::{
     verify_publication, CatalogProjection, StructurePublicationError, StructurePublicationValidator,
 };
@@ -15,18 +17,18 @@ struct RegisteredInputs;
 impl StructurePublicationValidator for RegisteredInputs {
     fn validate(
         &self,
-        conn: &rusqlite::Connection,
+        conn: CaseReadView<'_>,
         case_id: &CaseId,
         source: &DataSource,
         _fingerprint: &str,
     ) -> Result<(), StructurePublicationError> {
-        SourceRevisionRepo::new(conn).require_current_inputs(&case_id.0, &source.id.0)?;
+        SourceRevisionRepo::new(&conn).require_current_inputs(&case_id.0, &source.id.0)?;
         Ok(())
     }
 }
 
 pub fn verify_registered_catalog(
-    conn: &rusqlite::Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     source_id: &DataSourceId,

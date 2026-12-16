@@ -65,9 +65,22 @@ impl CollectionInput {
         }
     }
 
+    pub(crate) fn validated_physical_snapshot(
+        &self,
+    ) -> Result<Option<&super::snapshot::SourceSnapshot>, ContentError> {
+        match self {
+            Self::PhysicalManifest(content) => {
+                content.validate()?;
+                content.snapshot.validate()?;
+                Ok(Some(&content.snapshot))
+            }
+            Self::MappedVersion(_) => Ok(None),
+        }
+    }
+
     pub fn validate_revision(
         &self,
-        connection: &rusqlite::Connection,
+        connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
         source: &domain::structure::SourceRevisionRef,
     ) -> Result<(), ContentError> {
         match self {

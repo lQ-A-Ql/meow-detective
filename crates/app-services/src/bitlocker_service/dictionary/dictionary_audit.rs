@@ -25,7 +25,7 @@ pub(crate) fn record_dictionary_outcome(
         domain::bitlocker::BitLockerDictionaryBackend::Gpu => "gpu",
     });
     audit::record(
-        request.case_conn,
+        &*request.case_conn,
         BitLockerAudit {
             case_id: &request.source.case_id.0,
             data_source_id: &request.source.source.id.0,

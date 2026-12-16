@@ -9,10 +9,13 @@ use persistence_source::{
         CatalogRecordStore, PersistMode,
     },
 };
-use rusqlite::Connection;
 use std::sync::atomic::AtomicBool;
 
-pub fn publish(connection: &Connection, source_id: &str, entries: &[FileEntry]) {
+pub fn publish(
+    connection: &(impl persistence_source::SourceWriteAccess + ?Sized),
+    source_id: &str,
+    entries: &[FileEntry],
+) {
     let original = open_store_for_write(connection).unwrap().unwrap();
     let previous = generation_name(connection).unwrap();
     let name = format!("source.fjall.build.search-{}", uuid::Uuid::new_v4());

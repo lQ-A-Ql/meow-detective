@@ -36,7 +36,7 @@ impl Deref for LineagePreparation<'_> {
 }
 
 pub fn prepare(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     owner: &RunOwner,
     activity: &ActivityDefinition,
@@ -44,7 +44,7 @@ pub fn prepare(
     policy: &StructureResourcePolicy,
     cancel: &AtomicBool,
 ) -> LineagePublicationResult<PreparedLineage> {
-    if !connection.is_autocommit()
+    if connection.in_transaction()
         || owner.key.case_id != output.proof.source_revision().case_id
         || owner.attempt_id != output.proof.attempt().attempt_id
         || owner.owner_id != output.proof.attempt().owner

@@ -2,6 +2,7 @@ use crate::state::AppState;
 use analysis_core::registry_browser_service::{
     RegistryBrowserContext, RegistryBrowserError, RegistryBrowserRegistry,
 };
+use persistence_sqlite::CaseReadAccess;
 use tauri::ipc::{Request, Response};
 use transport::CommandError;
 
@@ -41,7 +42,7 @@ where
             }
             let conn = crate::commands::command_support::get_case_read_connection(&worker)?;
             let context = RegistryBrowserContext {
-                case_conn: &conn,
+                case_conn: conn.session().read(),
                 case_root: &active.case_root,
                 case_id: &active.meta.id,
                 bitlocker: worker.bitlocker_runtime(),

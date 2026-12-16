@@ -132,9 +132,9 @@ fn mft_full_enumeration_via_multithread() {
     let case_id = active.meta.id.clone();
 
     active
-        .with_conn(|conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
             let ds_id = domain::DataSourceId(uuid::Uuid::new_v4().to_string());
-            DataSourceRepo::new(conn).insert(
+            DataSourceRepo::new(conn).insert_with_storage(
                 &case_id,
                 &domain::DataSource {
                     id: ds_id.clone(),
@@ -144,11 +144,12 @@ fn mft_full_enumeration_via_multithread() {
                     imported_at: chrono::Utc::now(),
                     provenance: domain::DataSourceProvenance::unknown(),
                 },
+                &persistence_source::control::source_storage(&ds_id.0, Some("windows"), None),
             )?;
 
             let start = std::time::Instant::now();
-            let source = source_connection::open(conn, &active, &ds_id);
-            let conn = &source;
+            let mut source = source_connection::open(conn, &active, &ds_id);
+            let conn = &mut source;
             let stats = ntfs_catalog::enumerate(conn, &ds_id, &sample_path(), ntfs.offset, 0)?;
             let elapsed = start.elapsed();
 

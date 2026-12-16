@@ -3,10 +3,9 @@ use super::state::PersistedExtractionOutcome;
 use crate::analysis_service::error::AnalysisServiceError;
 use domain::{Artifact, TimelineEvent};
 use persistence_source::store::{
-    ArtifactRecordStore, PersistMode, SourceCloneProgress, SourceReadSnapshot, SourceStore,
-    StorageError, TimelineRecordStore,
+    ArtifactRecordStore, PersistMode, SourceCloneProgress, SourceReadHandle, SourceReadSnapshot,
+    SourceStore, StorageError, TimelineRecordStore,
 };
-use rusqlite::Connection;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -34,7 +33,7 @@ pub(super) struct StreamingGeneration {
 }
 
 struct OriginalRecords {
-    store: SourceStore,
+    store: SourceReadHandle,
     snapshot: Arc<SourceReadSnapshot>,
 }
 
@@ -264,7 +263,7 @@ impl StreamingGeneration {
 }
 
 pub(super) fn begin_streaming(
-    conn: &Connection,
+    conn: &(impl persistence_source::SourceReadAccess + ?Sized),
     source_id: &str,
     cancel_token: &AtomicBool,
     progress: impl FnMut(SourceCloneProgress),
@@ -280,14 +279,13 @@ pub(super) fn begin_streaming(
     }
     let source = persistence_source::runtime::open_store(conn)?
         .ok_or_else(|| AnalysisServiceError::Other("source generation is missing".into()))?;
-    let source = (*source).clone();
     let attempt = format!("analysis-{}", Uuid::new_v4());
-    let layout = SourceCaseLayout::from_published_store(&source, source_id, &attempt)?;
+    let layout = SourceCaseLayout::from_published_root(source.path(), source_id, &attempt)?;
     let (metadata, snapshot) = metadata::MetadataPublication::capture(Arc::new(source.clone()))?;
     let staged = PendingGeneration::create(&layout, metadata)?;
     let snapshot = Arc::new(snapshot);
     let (store, verified_clone) =
-        persistence_source::store::generation::clone_verified_generation_default(
+        persistence_source::store::generation::clone_verified_generation_from_read_default(
             &source,
             &snapshot,
             source_id,
@@ -313,7 +311,7 @@ pub(super) fn begin_streaming(
 }
 
 pub(super) fn stage(
-    conn: &Connection,
+    conn: &(impl persistence_source::SourceReadAccess + ?Sized),
     case_root: &Path,
     source_id: &str,
     artifacts: &[Artifact],
@@ -322,7 +320,6 @@ pub(super) fn stage(
 ) -> Result<StagedGeneration, AnalysisServiceError> {
     let source = persistence_source::runtime::open_store(conn)?
         .ok_or_else(|| AnalysisServiceError::Other("source generation is missing".into()))?;
-    let source = (*source).clone();
     let attempt = format!("analysis-{}", Uuid::new_v4());
     let layout = persistence_source::store::SourceBuildLayout::for_case_source(
         case_root, source_id, &attempt,
@@ -331,7 +328,7 @@ pub(super) fn stage(
     let (metadata, snapshot) = metadata::MetadataPublication::capture(Arc::new(source.clone()))?;
     let staged = PendingGeneration::create(&layout, metadata)?;
     let (store, verified_clone) =
-        persistence_source::store::generation::clone_verified_generation_default(
+        persistence_source::store::generation::clone_verified_generation_from_read_default(
             &source,
             &snapshot,
             source_id,
@@ -404,12 +401,12 @@ fn replace_records(
 struct SourceCaseLayout;
 
 impl SourceCaseLayout {
-    fn from_published_store(
-        source: &SourceStore,
+    fn from_published_root(
+        source: &Path,
         source_id: &str,
         attempt: &str,
     ) -> Result<persistence_source::store::SourceBuildLayout, AnalysisServiceError> {
-        let source_dir = source.database().path().parent().ok_or_else(|| {
+        let source_dir = source.parent().ok_or_else(|| {
             AnalysisServiceError::Other("source generation has no source directory".into())
         })?;
         let case_root = source_dir

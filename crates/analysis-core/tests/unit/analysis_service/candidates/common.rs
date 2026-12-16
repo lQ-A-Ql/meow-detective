@@ -85,7 +85,7 @@ fn image_record(id: usize, path: &str, size: u64) -> FileEntryRecord {
 
 fn image_fixture(records: &[FileEntryRecord]) -> test_support::NativeSourceFixture {
     let fixture = test_support::NativeSourceFixture::new("source", "case");
-    let store = persistence_source::runtime::open_store_for_write(&fixture)
+    let store = persistence_source::runtime::open_store_for_write(&fixture.connection)
         .unwrap()
         .unwrap();
     persistence_source::store::CatalogRecordStore::from_source_store((*store).clone())
@@ -111,7 +111,7 @@ fn magic_discovery_ignores_extensions_and_skips_ineligible_entries() {
 
     let mut probed = Vec::new();
     let (candidates, _, _) = evidence_candidates_for_categories_with_preparation_and_probe(
-        &fixture,
+        &fixture.connection,
         &["ImageMetadata"],
         &AtomicBool::new(false),
         &mut |entry| {
@@ -152,7 +152,7 @@ fn magic_probe_errors_do_not_abort_other_categories() {
 
     let mut probed = Vec::new();
     let (candidates, _, _) = evidence_candidates_for_categories_with_preparation_and_probe(
-        &fixture,
+        &fixture.connection,
         &["Registry", "ImageMetadata"],
         &AtomicBool::new(false),
         &mut |entry| {
@@ -185,7 +185,7 @@ fn discovery_without_image_metadata_never_probes() {
 
     let mut probed = 0;
     let (candidates, _, _) = evidence_candidates_for_categories_with_preparation_and_probe(
-        &fixture,
+        &fixture.connection,
         &["Registry"],
         &AtomicBool::new(false),
         &mut |_| {
@@ -205,7 +205,7 @@ fn summary_discovery_never_reports_image_metadata_candidates() {
     let records = vec![image_record(1, "/evidence/no-extension", 64)];
     let fixture = image_fixture(&records);
 
-    let groups = discover_evidence_candidates(&fixture).unwrap();
+    let groups = discover_evidence_candidates(&fixture.connection).unwrap();
 
     assert!(groups
         .get("ImageMetadata")

@@ -107,7 +107,7 @@ impl StructureOperation for TopologyOperation {
         {
             return Err(RuntimeError::InvalidDefinition);
         }
-        context.require_running_activity(context.connection, activity)?;
+        context.require_running_activity(&context.connection, activity)?;
         let scope = source_kernel::source_runtime::snapshot_analysis::acquire_published_scope(
             context.case_root,
             &capture.source,
@@ -116,7 +116,7 @@ impl StructureOperation for TopologyOperation {
         let session = context.snapshot_session(activity, scope)?;
         let (projection, member_index) = projection_scope(context, capture)?;
         let source = persistence_source::control::open_registered_source_db_read_only(
-            context.connection,
+            &context.connection,
             context.case_root,
             &domain::DataSourceId(capture.source.source_id.clone()),
         )
@@ -196,24 +196,17 @@ fn projection_scope(
     context: &ExecutionContext<'_>,
     capture: &SourceCaptureRef,
 ) -> Result<(String, u32), RuntimeError> {
-    let mut statement = context.connection.prepare(
-        "SELECT member.import_set_id,member.member_index FROM linux_import_set_members AS member
-         JOIN linux_import_sets AS import_set ON import_set.id=member.import_set_id
-         WHERE member.data_source_id=?1 AND import_set.case_id=?2",
-    ).map_err(persistence_sqlite::DbError::from)?;
-    let revisions = SourceRevisionRepo::new(context.connection)
+    let revisions = SourceRevisionRepo::new(&context.connection)
         .dependency_revisions(&capture.source)
         .map_err(super::native_catalog::catalog_database_error)?;
     let mut selected: Option<(String, u32)> = None;
     for source in &revisions {
-        let members = statement
-            .query_map(rusqlite::params![source.source_id, source.case_id], |row| {
-                Ok((row.get(0)?, row.get(1)?))
-            })
-            .map_err(persistence_sqlite::DbError::from)?;
-        for member in members {
-            let (projection, index): (String, u32) =
-                member.map_err(persistence_sqlite::DbError::from)?;
+        let members =
+            persistence_sqlite::repositories::linux_import_set_repo::LinuxImportSetRepo::new(
+                &context.connection,
+            )
+            .topology_members(&source.case_id, &source.source_id)?;
+        for (projection, index) in members {
             match &mut selected {
                 Some((existing, member_index)) if existing == &projection => {
                     *member_index = (*member_index).min(index);

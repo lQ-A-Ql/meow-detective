@@ -41,4 +41,6 @@ mod operation;
 #[cfg(test)]
 #[path = "../../tests/unit/bitlocker_service.rs"]
 mod tests;
-pub use operation::{execute_volume_operation, VolumeOperation};
+pub use operation::{
+    execute_volume_read_operation, execute_volume_write_operation, VolumeOperation,
+};

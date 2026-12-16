@@ -63,9 +63,10 @@ fn unknown_platform_fails_precheck_before_source_access() {
     ));
 }
 
-fn case_database() -> (rusqlite::Connection, CaseMeta) {
-    let conn = persistence_sqlite::connection::open_in_memory().expect("open in-memory database");
-    persistence_sqlite::runner::run_all(&conn).expect("run case migrations");
+fn case_database() -> (persistence_sqlite::CaseWriteSession, CaseMeta) {
+    let conn =
+        persistence_sqlite::CaseWriteSession::open_in_memory().expect("open in-memory database");
+    conn.run_migrations().expect("run case migrations");
     let case = CaseMeta {
         id: CaseId("case-retired-platform".to_string()),
         name: "Retired Platform".to_string(),

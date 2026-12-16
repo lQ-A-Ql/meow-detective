@@ -3,7 +3,7 @@ use std::path::Path;
 use domain::analysis_query::AnalysisFileClassificationDto;
 use domain::file_classification::FileClassificationBoard;
 use domain::{CaseId, DataSourceId};
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 
 use super::source::open_ready_analysis_source_read_only;
 use crate::analysis_service::file_classification::{
@@ -15,7 +15,7 @@ use evidence_access::file_service::SourceReadContext;
 use super::runtime::AnalysisSourceReadRuntime;
 
 pub fn classify_source_files(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     data_source_id: &DataSourceId,
@@ -30,7 +30,7 @@ pub fn classify_source_files(
 /// `magic_read_limit` files, extension/path inference for the rest.
 ///
 pub fn get_file_classification_board(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     data_source_id: &DataSourceId,

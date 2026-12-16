@@ -15,7 +15,7 @@ pub(super) fn refresh_archived(
             consumers.entry(key.clone()).or_default().push(index);
         }
     }
-    let activities = StructureActivityRepo::new(start.connection);
+    let activities = StructureActivityRepo::new(&*start.connection);
     for (key, failure) in &report.unavailable_activities {
         let Some(indices) = consumers.get(key) else {
             continue;

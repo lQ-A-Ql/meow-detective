@@ -3,7 +3,7 @@ use std::path::Path;
 use domain::analysis_query::AnalysisSystemInfoDto;
 use domain::evidence_lineage::ReceiptRef;
 use domain::{CaseId, DataSourceId};
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 
 use super::result_read::AnalysisResultRead;
 use crate::analysis_service::{extract_system_info_for_case, AnalysisServiceError};
@@ -12,7 +12,7 @@ use evidence_access::file_service::SourceReadContext;
 use super::runtime::AnalysisSourceReadRuntime;
 
 pub fn get_source_system_info(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     data_source_id: &DataSourceId,

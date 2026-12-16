@@ -77,7 +77,7 @@ fn import_directory_with_entries(
     }
     let case = case_service::create_case(root.path(), "capability lifecycle", None).unwrap();
     let (source, outcome) = case
-        .with_conn(|conn| {
+        .with_write(|conn| -> persistence_sqlite::DbResult<_> {
             let config = import_core::import_precheck::prepare_import_source_config_from_path(
                 &evidence.to_string_lossy(),
                 platform,
@@ -120,9 +120,9 @@ fn runtime() -> post_import_service::PostImportRuntime {
 }
 
 fn state(fixture: &ImportedCase, kind: CapabilityKindDto) -> CapabilityStateDto {
-    let conn = fixture.case.connection().unwrap();
+    let conn = fixture.case.write_session().unwrap();
     capability_service::derive_capability_matrix(
-        &conn,
+        &*conn,
         &fixture.case.case_root,
         &fixture.case.meta.id,
     )
@@ -138,13 +138,13 @@ fn processing_run(
     fixture: &ImportedCase,
     kind: post_import_service::ExecutableCapability,
 ) -> RunRecord {
-    let conn = fixture.case.connection().unwrap();
+    let conn = fixture.case.write_session().unwrap();
     let profile = match kind {
         post_import_service::ExecutableCapability::Artifacts => "native-artifacts",
         post_import_service::ExecutableCapability::Timeline => "native-timeline",
         post_import_service::ExecutableCapability::Search => "native-search",
     };
-    StructureRunRepo::new(&conn)
+    StructureRunRepo::new(&*conn)
         .find_processing_run(&fixture.case.meta.id.0, &fixture.source.0, profile, false)
         .unwrap()
         .unwrap()
@@ -157,18 +157,18 @@ fn prepare_processing(
     use structure_runtime::structure_import_service::{
         submit_structure_processing, StructureProcessingRequest,
     };
-    let conn = fixture.case.connection().unwrap();
-    let job = JobRepo::new(&conn)
+    let mut conn = fixture.case.write_session().unwrap();
+    let job = JobRepo::new(&*conn)
         .create(&fixture.case.meta.id.0, "Source processing")
         .unwrap();
     let (revision, content) =
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&conn)
+        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&*conn)
             .current(&fixture.case.meta.id.0, &fixture.source.0)
             .unwrap();
     let capture =
         domain::structure::SourceCaptureRef::new(revision, content.acquisition_id).unwrap();
     submit_structure_processing(StructureProcessingRequest {
-        connection: &conn,
+        connection: &mut *conn,
         case_root: &fixture.case.case_root,
         capture: &capture,
         job_id: &job,
@@ -181,9 +181,9 @@ fn prepare_processing(
 }
 
 fn persisted_timeline_result(fixture: &ImportedCase, run: &RunRecord) -> NativeProcessingResult {
-    let conn = fixture.case.connection().unwrap();
+    let conn = fixture.case.write_session().unwrap();
     let owner = &run.registration.owner;
-    let activities = StructureRunRepo::new(&conn)
+    let activities = StructureRunRepo::new(&*conn)
         .list_activities(&owner.key, &owner.attempt_id, RunPageRequest::default())
         .unwrap();
     for row in activities.entries {
@@ -199,7 +199,7 @@ fn persisted_timeline_result(fixture: &ImportedCase, run: &RunRecord) -> NativeP
         let Some(receipt_id) = row.registration.activity.output_receipt.as_deref() else {
             continue;
         };
-        let checkpoint = StructureRunRepo::new(&conn)
+        let checkpoint = StructureRunRepo::new(&*conn)
             .get_checkpoint(
                 &owner.key,
                 &owner.attempt_id,
@@ -208,7 +208,7 @@ fn persisted_timeline_result(fixture: &ImportedCase, run: &RunRecord) -> NativeP
             )
             .unwrap()
             .unwrap();
-        let StoredStructureReceipt::Snapshot(receipt) = StructureReceiptRepo::new(&conn)
+        let StoredStructureReceipt::Snapshot(receipt) = StructureReceiptRepo::new(&*conn)
             .get_for_run(owner, receipt_id)
             .unwrap()
             .unwrap()
@@ -243,9 +243,9 @@ fn unified_import_completes_catalog_and_all_requested_processing() {
     assert_eq!(fixture.outcome.job.status, "completed");
     assert!(!fixture.outcome.job.partial);
     assert_eq!(fixture.outcome.job.failed_count, 0);
-    let conn = fixture.case.connection().unwrap();
+    let conn = fixture.case.write_session().unwrap();
     let matrix = capability_service::derive_capability_matrix(
-        &conn,
+        &*conn,
         &fixture.case.case_root,
         &fixture.case.meta.id,
     )
@@ -269,11 +269,11 @@ fn unified_import_completes_catalog_and_all_requested_processing() {
         }
     }
     let status =
-        get_timeline_projection_status(&conn, &fixture.case.case_root, &fixture.case.meta.id)
+        get_timeline_projection_status(&*conn, &fixture.case.case_root, &fixture.case.meta.id)
             .unwrap();
     assert_eq!(status.state, TimelineProjectionState::Complete);
     let activities =
-        persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(&conn)
+        persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(&*conn)
             .list_activities(
                 &fixture.outcome.owner.key,
                 &fixture.outcome.owner.attempt_id,
@@ -322,7 +322,7 @@ fn explicit_artifacts_and_timeline_retries_use_the_shared_runtime() {
     let events = Arc::new(ProgressEvents::default());
     runtime.events = Some(events.clone());
     let timeline_events_before = app_services::timeline_service::count_timeline_events_for_case(
-        &fixture.case.connection().unwrap(),
+        &*fixture.case.write_session().unwrap(),
         &fixture.case.case_root,
         &fixture.case.meta.id,
     )
@@ -433,7 +433,7 @@ fn explicit_artifacts_and_timeline_retries_use_the_shared_runtime() {
         .any(|event| event.phase == domain::analysis_query::AnalysisExtractionPhaseDto::Completed));
     assert_eq!(
         app_services::timeline_service::count_timeline_events_for_case(
-            &fixture.case.connection().unwrap(),
+            &*fixture.case.write_session().unwrap(),
             &fixture.case.case_root,
             &fixture.case.meta.id
         )
@@ -558,15 +558,15 @@ fn published_artifacts_are_queryable_before_timeline_starts() {
         state(&fixture, CapabilityKindDto::Artifacts),
         CapabilityStateDto::Ready
     );
-    let conn = fixture.case.connection().unwrap();
+    let conn = fixture.case.write_session().unwrap();
     let receipt = analysis_core::analysis_service::current_artifacts_receipt(
-        &conn,
+        &*conn,
         &fixture.case.meta.id,
         &fixture.source,
     )
     .unwrap();
     let summary = analysis_core::analysis_service::get_source_linux_summary(
-        &conn,
+        &*conn,
         &fixture.case.case_root,
         &fixture.case.meta.id,
         &fixture.source,
@@ -590,7 +590,7 @@ fn completed_capabilities_refresh_the_case_graph_publication() {
     let fixture = import_directory();
     let before = fixture
         .case
-        .with_conn(|conn| {
+        .with_write(|conn| -> persistence_sqlite::DbResult<_> {
             app_services::case_projection_service::rebuild_case_projections(
                 conn,
                 &fixture.case.case_root,
@@ -611,7 +611,7 @@ fn completed_capabilities_refresh_the_case_graph_publication() {
     assert!(before.total_nodes > 0);
     let before_jobs = fixture
         .case
-        .with_conn(|conn| {
+        .with_write(|conn| -> persistence_sqlite::DbResult<_> {
             Ok(JobRepo::new(conn)
                 .list_recent(20)?
                 .into_iter()
@@ -635,7 +635,7 @@ fn completed_capabilities_refresh_the_case_graph_publication() {
     }
     let after = fixture
         .case
-        .with_conn(|conn| {
+        .with_write(|conn| -> persistence_sqlite::DbResult<_> {
             Ok(
                 app_services::graph_service::get_graph_snapshot_for_case_read_only(
                     conn,
@@ -648,9 +648,9 @@ fn completed_capabilities_refresh_the_case_graph_publication() {
         .unwrap();
     assert_eq!(after.projection_status, "ready");
     assert_eq!(after.total_nodes, before.total_nodes);
-    let conn = fixture.case.connection().unwrap();
+    let conn = fixture.case.write_session().unwrap();
     assert_eq!(
-        JobRepo::new(&conn)
+        JobRepo::new(&*conn)
             .list_recent(20)
             .unwrap()
             .iter()
@@ -689,8 +689,9 @@ fn case_projection_requests_coalesce_until_source_work_finishes() {
             move || {
                 entered.send(()).unwrap();
                 wait.recv().unwrap();
-                let conn = source_db::open_source_db(&root, &source).unwrap();
-                persistence_sqlite::repositories::graph_repo::GraphRepo::new(&conn)
+                let conn =
+                    persistence_source::SourceWriteSession::open_or_create(&root, &source).unwrap();
+                persistence_source::repositories::graph_repo::GraphRepo::new(&conn)
                     .insert_nodes_batch(&[domain::GraphNode {
                         id: "published-source-node".into(),
                         case_id: case.0,
@@ -742,8 +743,12 @@ fn case_projection_requests_coalesce_until_source_work_finishes() {
             TaskPriority::Background,
             Arc::new(AtomicBool::new(false)),
             move || {
-                let conn = source_db::open_source_db(&second_root, &second_source).unwrap();
-                persistence_sqlite::repositories::graph_repo::GraphRepo::new(&conn)
+                let conn = persistence_source::SourceWriteSession::open_or_create(
+                    &second_root,
+                    &second_source,
+                )
+                .unwrap();
+                persistence_source::repositories::graph_repo::GraphRepo::new(&conn)
                     .insert_nodes_batch(&[domain::GraphNode {
                         id: "queued-source-node".into(),
                         case_id: second_case,
@@ -764,7 +769,7 @@ fn case_projection_requests_coalesce_until_source_work_finishes() {
     }
     fixture
         .case
-        .with_conn(|conn| {
+        .with_write(|conn| -> persistence_sqlite::DbResult<_> {
             let jobs = JobRepo::new(conn).list_recent(20)?;
             assert_eq!(
                 jobs.iter()
@@ -806,7 +811,7 @@ fn rejected_case_projection_registration_leaves_a_terminal_job() {
     );
     fixture
         .case
-        .with_conn(|conn| {
+        .with_write(|conn| -> persistence_sqlite::DbResult<_> {
             let job = JobRepo::new(conn)
                 .list_recent(20)?
                 .into_iter()
@@ -926,12 +931,13 @@ fn explicit_artifact_retry_executes_a_new_canonical_attempt() {
             TaskPriority::Interactive,
             Arc::new(AtomicBool::new(false)),
             move || {
-                let conn = source_db::open_source_db(&source_root, &source_id)
-                    .map_err(|error| error.to_string())?;
-                conn.query_row("SELECT COUNT(*) FROM graph_nodes", [], |row| {
-                    row.get::<_, u64>(0)
-                })
+                let conn = persistence_source::SourceWriteSession::open_or_create(
+                    &source_root,
+                    &source_id,
+                )
                 .map_err(|error| error.to_string())?;
+                persistence_source::test_fixtures::app_services::support::graph_node_count(&conn)
+                    .map_err(|error| error.to_string())?;
                 entered.send(()).unwrap();
                 wait.recv().unwrap();
                 Ok(())
@@ -1026,15 +1032,15 @@ fn android_partial_extraction_publishes_available_facts_and_a_partial_capability
         state(&fixture, CapabilityKindDto::Artifacts),
         CapabilityStateDto::Partial
     );
-    let conn = fixture.case.connection().unwrap();
+    let conn = fixture.case.write_session().unwrap();
     let receipt = analysis_core::analysis_service::current_artifacts_receipt(
-        &conn,
+        &*conn,
         &fixture.case.meta.id,
         &fixture.source,
     )
     .unwrap();
     let facts = analysis_core::analysis_service::get_source_android_device_info(
-        &conn,
+        &*conn,
         &fixture.case.case_root,
         &fixture.case.meta.id,
         &fixture.source,
@@ -1052,15 +1058,15 @@ fn case_open_resumes_queued_processing_after_job_recovery() {
         structure_runtime::structure_import_service::NativeProcessingSelection::Artifacts,
     );
     {
-        let conn = fixture.case.connection().unwrap();
-        app_services::job_service::recover_interrupted_jobs(&conn).unwrap();
-        let job = JobRepo::new(&conn)
+        let conn = fixture.case.write_session().unwrap();
+        app_services::job_service::recover_interrupted_jobs(&*conn).unwrap();
+        let job = JobRepo::new(&*conn)
             .find_by_id(&domain::JobId(before.registration.job_id.clone().unwrap()))
             .unwrap()
             .unwrap();
         assert_eq!(job.status, "failed");
         assert_eq!(
-            StructureRunRepo::new(&conn)
+            StructureRunRepo::new(&*conn)
                 .get(before.key())
                 .unwrap()
                 .unwrap()
@@ -1088,9 +1094,9 @@ fn case_open_resumes_queued_processing_after_job_recovery() {
     assert_eq!(after.key(), before.key());
     assert_eq!(after.attempt_number, before.attempt_number + 1);
     assert_eq!(after.state, RunState::Succeeded);
-    let conn = fixture.case.connection().unwrap();
+    let conn = fixture.case.write_session().unwrap();
     assert_eq!(
-        JobRepo::new(&conn)
+        JobRepo::new(&*conn)
             .find_by_id(&domain::JobId(after.registration.job_id.unwrap()))
             .unwrap()
             .unwrap()
@@ -1111,9 +1117,10 @@ fn queued_processing_runs_are_cancelled_before_source_retirement() {
         &fixture,
         structure_runtime::structure_import_service::NativeProcessingSelection::Timeline,
     );
-    let conn = persistence_sqlite::open_existing(&fixture.case.db_path()).unwrap();
+    let mut conn =
+        persistence_sqlite::CaseWriteSession::open_existing(&fixture.case.db_path()).unwrap();
     assert_eq!(
-        case_service::mark_open_capabilities_cancelled(&conn, &fixture.case.meta.id.0).unwrap(),
+        case_service::mark_open_capabilities_cancelled(&mut conn, &fixture.case.meta.id.0).unwrap(),
         2
     );
     for kind in [
@@ -1139,7 +1146,7 @@ fn queued_processing_runs_are_cancelled_before_source_retirement() {
         );
     }
     assert!(
-        case_service::close_case_drain(&conn, &fixture.case.meta.id.0, 0)
+        case_service::close_case_drain(&mut conn, &fixture.case.meta.id.0, 0)
             .unwrap()
             .fully_drained
     );
@@ -1172,12 +1179,12 @@ fn closing_queued_rebuilds_preserves_results_and_exposes_each_attempt() {
     let fixture = import_directory();
     let artifacts = prepare_processing(&fixture, NativeProcessingSelection::Artifacts);
     let timeline = prepare_processing(&fixture, NativeProcessingSelection::Timeline);
-    let conn = fixture.case.connection().unwrap();
-    let before = SourceCapabilityRepo::new(&conn)
+    let mut conn = fixture.case.write_session().unwrap();
+    let before = SourceCapabilityRepo::new(&*conn)
         .list_for_case(&fixture.case.meta.id.0)
         .unwrap();
     for (run, progress) in [(&artifacts, 11), (&timeline, 77)] {
-        JobRepo::new(&conn)
+        JobRepo::new(&*conn)
             .update_progress(
                 &domain::JobId(run.registration.job_id.clone().unwrap()),
                 progress,
@@ -1186,7 +1193,7 @@ fn closing_queued_rebuilds_preserves_results_and_exposes_each_attempt() {
             .unwrap();
     }
     let matrix = capability_service::derive_capability_matrix(
-        &conn,
+        &*conn,
         &fixture.case.case_root,
         &fixture.case.meta.id,
     )
@@ -1207,17 +1214,17 @@ fn closing_queued_rebuilds_preserves_results_and_exposes_each_attempt() {
         assert_eq!(attempt.progress.as_ref().unwrap().done, progress);
     }
     assert_eq!(
-        case_service::mark_open_capabilities_cancelled(&conn, &fixture.case.meta.id.0).unwrap(),
+        case_service::mark_open_capabilities_cancelled(&mut conn, &fixture.case.meta.id.0).unwrap(),
         2
     );
     assert_eq!(
-        SourceCapabilityRepo::new(&conn)
+        SourceCapabilityRepo::new(&*conn)
             .list_for_case(&fixture.case.meta.id.0)
             .unwrap(),
         before
     );
     let matrix = capability_service::derive_capability_matrix(
-        &conn,
+        &*conn,
         &fixture.case.case_root,
         &fixture.case.meta.id,
     )
@@ -1237,10 +1244,10 @@ fn closing_queued_rebuilds_preserves_results_and_exposes_each_attempt() {
 fn search_publication_faults_allow_open_and_rebuild_from_the_catalog() {
     for fault in ["missing-index", "missing-marker", "wrong-generation"] {
         let fixture = import_directory();
-        let connection = fixture.case.connection().unwrap();
+        let connection = fixture.case.write_session().unwrap();
         let search_state = || {
             capability_service::derive_capability_matrix(
-                &connection,
+                &*connection,
                 &fixture.case.case_root,
                 &fixture.case.meta.id,
             )
@@ -1252,7 +1259,7 @@ fn search_publication_faults_allow_open_and_rebuild_from_the_catalog() {
             .state
         };
         let path = source_db::registered_source_index_dir(
-            &connection,
+            &*connection,
             &fixture.case.case_root,
             &fixture.source,
         )
@@ -1305,7 +1312,7 @@ fn search_publication_faults_allow_open_and_rebuild_from_the_catalog() {
             "{fault}"
         );
         assert!(!app_services::search_service::publication::is_current(
-            &connection,
+            &*connection,
             &fixture.case.case_root,
             &fixture.source
         )
@@ -1328,7 +1335,7 @@ fn search_publication_faults_allow_open_and_rebuild_from_the_catalog() {
         }
         assert!(
             app_services::search_service::publication::is_current(
-                &connection,
+                &*connection,
                 &fixture.case.case_root,
                 &fixture.source
             )
@@ -1342,18 +1349,22 @@ fn search_publication_faults_allow_open_and_rebuild_from_the_catalog() {
 #[test]
 fn graph_write_failure_keeps_the_published_generation_and_retry_completes() {
     let fixture = import_directory();
-    let conn = fixture.case.connection().unwrap();
-    let source = source_db::open_source_db(&fixture.case.case_root, &fixture.source).unwrap();
+    let conn = fixture.case.write_session().unwrap();
+    let source = persistence_source::SourceWriteSession::open_or_create(
+        &fixture.case.case_root,
+        &fixture.source,
+    )
+    .unwrap();
     let before =
         persistence_source::control::bound_source_generation_root(&source, &fixture.source)
             .unwrap();
-    source
-        .execute("DELETE FROM timeline_projection_meta", [])
-        .unwrap();
-    source.execute_batch("CREATE TRIGGER reject_timeline_graph BEFORE INSERT ON graph_nodes WHEN NEW.node_type = 'timeline_event' BEGIN SELECT RAISE(FAIL, 'graph write rejected'); END;").unwrap();
+    persistence_source::test_fixtures::app_services::support::set_timeline_graph_insert_failure(
+        &source, true,
+    )
+    .unwrap();
     let cancel = AtomicBool::new(false);
     assert!(rebuild_timeline_projection(
-        &conn,
+        &*conn,
         &fixture.case.case_root,
         &fixture.case.meta.id,
         Some(&fixture.source.0),
@@ -1367,16 +1378,17 @@ fn graph_write_failure_keeps_the_published_generation_and_retry_completes() {
         before
     );
     assert_eq!(
-        get_timeline_projection_status(&conn, &fixture.case.case_root, &fixture.case.meta.id)
+        get_timeline_projection_status(&*conn, &fixture.case.case_root, &fixture.case.meta.id)
             .unwrap()
             .state,
         TimelineProjectionState::Deferred
     );
-    source
-        .execute_batch("DROP TRIGGER reject_timeline_graph")
-        .unwrap();
+    persistence_source::test_fixtures::app_services::support::set_timeline_graph_insert_failure(
+        &source, false,
+    )
+    .unwrap();
     let status = rebuild_timeline_projection(
-        &conn,
+        &*conn,
         &fixture.case.case_root,
         &fixture.case.meta.id,
         Some(&fixture.source.0),

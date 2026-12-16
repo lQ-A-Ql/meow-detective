@@ -21,7 +21,7 @@ pub struct RegisteredPvInput {
 }
 
 pub fn discover_volumes_from_registered_sources(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &Path,
     inputs: &[RegisteredPvInput],
     cancel: &AtomicBool,
@@ -113,7 +113,7 @@ pub fn discover_volumes_from_registered_sources(
 }
 
 fn capture_input(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     input: &RegisteredPvInput,
     contents: &mut BTreeMap<String, crate::source_runtime::collection_input::CollectionInput>,

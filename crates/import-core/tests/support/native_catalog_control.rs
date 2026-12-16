@@ -6,7 +6,7 @@ use source_kernel::resource_budget::{global_pool, Resources};
 
 #[test]
 fn expired_deadline_leaves_cancel_clear_and_does_not_open_source_storage() {
-    let fixture = Fixture::new(
+    let mut fixture = Fixture::new(
         &fixture_path("public-small/logical"),
         DataSourceKind::LogicalDirectory,
     );
@@ -22,12 +22,12 @@ fn expired_deadline_leaves_cancel_clear_and_does_not_open_source_storage() {
         !persistence_source::control::source_db_path(fixture.root.path(), &fixture.source.id,)
             .exists()
     );
-    assert!(fixture.connection.is_autocommit());
+    assert!(!fixture.connection.in_transaction());
 }
 
 #[test]
 fn enumeration_admission_busy_leaves_the_source_retryable_until_capacity_is_released() {
-    let fixture = Fixture::new(
+    let mut fixture = Fixture::new(
         &fixture_path("public-small/logical"),
         DataSourceKind::LogicalDirectory,
     );
@@ -75,7 +75,7 @@ fn enumeration_admission_busy_leaves_the_source_retryable_until_capacity_is_rele
         "importing"
     );
     assert!(!fixture.cancel.load(Ordering::Acquire));
-    assert!(fixture.connection.is_autocommit());
+    assert!(!fixture.connection.in_transaction());
     drop(occupied);
     let result = build_native_catalog(fixture.request(fixture.observe())).unwrap();
     assert_catalog_only(&fixture, &result);

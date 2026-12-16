@@ -114,20 +114,10 @@ fn verify_window(count: usize, limit: usize, interrupt: bool) {
             .unwrap();
         assert_eq!(status.code(), Some(73));
         drop(source_ownership);
-        let mut statement = fixture
-            .connection
-            .prepare(
-                "SELECT work_key,output_receipt FROM structure_activities
-                 WHERE state='succeeded' ORDER BY work_key",
-            )
-            .unwrap();
-        let saved = statement
-            .query_map([], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-            })
-            .unwrap()
-            .collect::<rusqlite::Result<BTreeMap<_, _>>>()
-            .unwrap();
+        let saved = persistence_sqlite::test_fixtures::runtime::succeeded_activity_receipts(
+            &fixture.connection,
+        )
+        .unwrap();
         assert_eq!(saved.len(), 4097);
         saved
     } else {
@@ -135,7 +125,7 @@ fn verify_window(count: usize, limit: usize, interrupt: bool) {
     };
     let outcome = run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             submission: &submission,
@@ -276,13 +266,13 @@ fn verify_window(count: usize, limit: usize, interrupt: bool) {
         assert_eq!(sources[&target], expected);
     }
     if count * 2 > 4096 {
-        retry_selected_after_large_history(&fixture, &request, &owner);
+        retry_selected_after_large_history(&mut fixture, &request, &owner);
     }
     fixture.root.disable_cleanup(false);
 }
 
 fn retry_selected_after_large_history(
-    fixture: &fixture::Fixture,
+    fixture: &mut fixture::Fixture,
     request: &StructureRequest,
     previous: &RunOwner,
 ) {
@@ -290,8 +280,8 @@ fn retry_selected_after_large_history(
         RunControlScope, StructureRunControlRepo,
     };
 
-    let runs = StructureRunRepo::new(&fixture.connection);
-    runs.transition(previous, RunState::Running, RunState::Interrupted)
+    StructureRunRepo::new(&fixture.connection)
+        .transition(previous, RunState::Running, RunState::Interrupted)
         .unwrap();
     let next = RunOwner {
         attempt_id: "retry-one-target".into(),
@@ -299,8 +289,7 @@ fn retry_selected_after_large_history(
         ..previous.clone()
     };
     let target = request.targets.last().unwrap().identity().unwrap();
-    let controls = StructureRunControlRepo::new(&fixture.connection);
-    controls
+    StructureRunControlRepo::new(&fixture.connection)
         .retry(
             previous,
             RunState::Interrupted,
@@ -311,7 +300,8 @@ fn retry_selected_after_large_history(
             "large-history-selection",
         )
         .unwrap();
-    runs.transition(&next, RunState::Queued, RunState::Running)
+    StructureRunRepo::new(&fixture.connection)
+        .transition(&next, RunState::Queued, RunState::Running)
         .unwrap();
     let registry = registered_registry().unwrap();
     let seed = registered_source_seed(
@@ -322,7 +312,7 @@ fn retry_selected_after_large_history(
     .unwrap();
     let report = run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request,
             submission: &StructureSubmission::from_registered(request).unwrap(),
@@ -341,7 +331,7 @@ fn retry_selected_after_large_history(
     assert_eq!(report.target_results[0].target_id, target);
     assert_eq!(report.target_results[0].status, TargetStatus::Verified);
     assert_eq!(
-        controls
+        StructureRunControlRepo::new(&fixture.connection)
             .attempt_selection(&next)
             .unwrap()
             .unwrap()
@@ -349,7 +339,12 @@ fn retry_selected_after_large_history(
             .len(),
         2
     );
-    assert_eq!(runs.activity_counts(previous).unwrap(), (4098, 0));
+    assert_eq!(
+        StructureRunRepo::new(&fixture.connection)
+            .activity_counts(previous)
+            .unwrap(),
+        (4098, 0)
+    );
 }
 
 #[test]
@@ -357,29 +352,9 @@ fn retry_selected_after_large_history(
 fn interrupt_window_during_the_4098th_success_transaction() {
     let path = PathBuf::from(std::env::var_os("FORENSICS_WINDOW_SCENARIO").unwrap());
     let scenario: WindowScenario = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
-    let connection = persistence_sqlite::open_existing(&scenario.root.join("app.db")).unwrap();
-    connection
-        .create_scalar_function(
-            "interrupt_window_process",
-            0,
-            rusqlite::functions::FunctionFlags::SQLITE_UTF8,
-            |_| -> rusqlite::Result<i64> { std::process::exit(73) },
-        )
-        .unwrap();
-    connection
-        .execute_batch(
-            "CREATE TEMP TABLE completed_window_activities(count INTEGER NOT NULL);
-             INSERT INTO completed_window_activities VALUES(0);
-             CREATE TEMP TRIGGER count_window_completions
-             AFTER INSERT ON structure_run_events
-             WHEN json_extract(NEW.event_json,'$.kind')='activity_state_changed'
-                AND json_extract(NEW.event_json,'$.state')='succeeded'
-             BEGIN
-                UPDATE completed_window_activities SET count=count+1;
-                SELECT interrupt_window_process()
-                WHERE (SELECT count FROM completed_window_activities)=4098;
-             END;",
-        )
+    let mut connection =
+        persistence_sqlite::CaseWriteSession::open_existing(&scenario.root.join("app.db")).unwrap();
+    persistence_sqlite::test_fixtures::runtime::exit_on_window_success(&connection, 4098, 73)
         .unwrap();
     let seed = registered_source_seed(
         &connection,
@@ -390,7 +365,7 @@ fn interrupt_window_during_the_4098th_success_transaction() {
     let registry = registered_registry().unwrap();
     run(
         RuntimeStart {
-            connection: &connection,
+            connection: &mut connection,
             case_root: &scenario.root,
             request: &scenario.request,
             submission: &StructureSubmission::from_registered(&scenario.request).unwrap(),

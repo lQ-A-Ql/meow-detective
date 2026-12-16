@@ -8,7 +8,7 @@ use persistence_sqlite::{
 };
 
 pub fn for_revision(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     source: &SourceRevisionRef,
 ) -> DbResult<Option<StorageObjectVersion>> {
     let revision = SourceRevisionRepo::new(connection)

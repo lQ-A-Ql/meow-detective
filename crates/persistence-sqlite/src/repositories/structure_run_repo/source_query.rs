@@ -76,7 +76,7 @@ AND NOT EXISTS(SELECT 1 FROM data_sources WHERE id=?2 AND case_id<>?1)
 ORDER BY (run.state IN ('queued','running')) DESC,attempt.rowid DESC,run.rowid DESC
 LIMIT 1";
 
-impl StructureRunRepo<'_> {
+impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
     /// Reads persisted source associations without renewing evidence access.
     pub fn find_latest_for_source(
         &self,

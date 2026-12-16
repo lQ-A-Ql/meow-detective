@@ -78,9 +78,12 @@ pub enum TimelineStreamError<E> {
 }
 
 #[derive(Clone)]
-pub struct TimelineRecordStore {
-    source_store: SourceStore,
+pub struct TimelineRecordStore<S = SourceStore> {
+    source_store: S,
 }
+
+/// Query-only record access retaining the source generation owner.
+pub type ReadTimelineRecordStore = TimelineRecordStore<crate::SourceReadHandle>;
 
 impl TimelineRecordStore {
     pub fn open(path: impl AsRef<Path>, config: DatabaseConfig) -> Result<Self> {
@@ -93,37 +96,14 @@ impl TimelineRecordStore {
         Self { source_store }
     }
 
+    pub fn from_read_handle(handle: &crate::SourceReadHandle) -> ReadTimelineRecordStore {
+        TimelineRecordStore {
+            source_store: handle.clone(),
+        }
+    }
+
     pub fn source_store(&self) -> &SourceStore {
         &self.source_store
-    }
-
-    pub fn read_snapshot(&self) -> SourceReadSnapshot {
-        self.source_store.database().read_snapshot()
-    }
-
-    pub fn cursor_revision(&self, snapshot: &SourceReadSnapshot) -> Result<u64> {
-        let key = revision_key("timeline")?;
-        let Some(value) = snapshot.get(KeyspaceName::Meta, &key)? else {
-            return Ok(0);
-        };
-        if value.len() != std::mem::size_of::<u64>() {
-            return Err(FjallStorageError::InvalidEnvelope(
-                "timeline revision metadata is malformed".to_owned(),
-            ));
-        }
-        let mut bytes = [0; std::mem::size_of::<u64>()];
-        bytes.copy_from_slice(&value);
-        Ok(u64::from_be_bytes(bytes))
-    }
-
-    pub fn get(
-        &self,
-        snapshot: &SourceReadSnapshot,
-        source_id: &str,
-        record_id: &str,
-    ) -> Result<Option<TimelineRecord>> {
-        let key = record_key(source_id, record_id)?;
-        self.read_record(snapshot, &key, source_id, record_id)
     }
 
     pub fn upsert(&self, record: &TimelineRecord, mode: PersistMode) -> Result<()> {
@@ -174,6 +154,51 @@ impl TimelineRecordStore {
                 Ok(actions)
             })?;
         Ok(deleted)
+    }
+
+    fn index_deletes(&self, actions: &mut Vec<WriteAction>, record: &TimelineRecord) -> Result<()> {
+        for key in index_keys(record)? {
+            actions.push(WriteAction::Delete {
+                keyspace: KeyspaceName::TimelineIndexes,
+                key,
+            });
+        }
+        Ok(())
+    }
+
+    fn write_revision(
+        &self,
+        snapshot: &SourceReadSnapshot,
+        actions: &mut Vec<WriteAction>,
+    ) -> Result<()> {
+        let revision = self
+            .cursor_revision(snapshot)?
+            .checked_add(1)
+            .ok_or_else(|| {
+                FjallStorageError::InvalidEnvelope("timeline revision overflowed".into())
+            })?;
+        actions.push(WriteAction::Put {
+            keyspace: KeyspaceName::Meta,
+            key: revision_key("timeline")?,
+            value: revision.to_be_bytes().to_vec(),
+        });
+        Ok(())
+    }
+}
+
+impl<S: crate::read_capability::SourceRecordRead> TimelineRecordStore<S> {
+    pub fn read_snapshot(&self) -> SourceReadSnapshot {
+        self.source_store.record_snapshot()
+    }
+
+    pub fn get(
+        &self,
+        snapshot: &SourceReadSnapshot,
+        source_id: &str,
+        record_id: &str,
+    ) -> Result<Option<TimelineRecord>> {
+        let key = record_key(source_id, record_id)?;
+        self.read_record(snapshot, &key, source_id, record_id)
     }
 
     pub fn list_by_source(
@@ -357,35 +382,6 @@ impl TimelineRecordStore {
             return Err(FjallStorageError::TimelineRecordIdentityMismatch);
         }
         Ok(Some(decode_record(envelope)?))
-    }
-
-    fn index_deletes(&self, actions: &mut Vec<WriteAction>, record: &TimelineRecord) -> Result<()> {
-        for key in index_keys(record)? {
-            actions.push(WriteAction::Delete {
-                keyspace: KeyspaceName::TimelineIndexes,
-                key,
-            });
-        }
-        Ok(())
-    }
-
-    fn write_revision(
-        &self,
-        snapshot: &SourceReadSnapshot,
-        actions: &mut Vec<WriteAction>,
-    ) -> Result<()> {
-        let revision = self
-            .cursor_revision(snapshot)?
-            .checked_add(1)
-            .ok_or_else(|| {
-                FjallStorageError::InvalidEnvelope("timeline revision overflowed".into())
-            })?;
-        actions.push(WriteAction::Put {
-            keyspace: KeyspaceName::Meta,
-            key: revision_key("timeline")?,
-            value: revision.to_be_bytes().to_vec(),
-        });
-        Ok(())
     }
 }
 

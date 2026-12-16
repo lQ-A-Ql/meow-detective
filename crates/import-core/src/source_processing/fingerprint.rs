@@ -59,7 +59,7 @@ pub(super) fn phase_schema_dependency(phase: ProcessingPhase) -> &'static str {
 }
 
 pub fn catalog_phase_is_current(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     data_source_id: &DataSourceId,
     lineage_fingerprint: &str,
 ) -> Result<bool, DbError> {

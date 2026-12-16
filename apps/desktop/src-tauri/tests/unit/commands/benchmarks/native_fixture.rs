@@ -1,6 +1,8 @@
 use app_services::{case_service, structure_run_capabilities::StructureRunCapabilityPort};
 use domain::{DataSourceId, FileEntry};
-use persistence_source::repositories::file_repo::FileRepo;
+use persistence_source::{
+    repositories::file_repo::FileRepo, SourceReadSession, SourceWriteSession,
+};
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
 use source_kernel::active_case::ActiveCase;
 use std::{
@@ -32,8 +34,11 @@ impl NativeFixture {
                 std::fs::write(path, format!("benchmark content {index} {file}\n")).unwrap();
             }
             let source = import_source(&active, &evidence);
-            let connection =
-                persistence_source::control::open_source_db(&active.case_root, &source).unwrap();
+            let connection = active
+                .with_read(|case| {
+                    SourceReadSession::open_registered(&case, &active.case_root, &source)
+                })
+                .unwrap();
             assert_eq!(
                 FileRepo::new(&connection).count_all().unwrap(),
                 files_per_source as u64 + 1,
@@ -48,13 +53,32 @@ impl NativeFixture {
         }
     }
 
-    pub fn source_connection(&self, index: usize) -> rusqlite::Connection {
-        persistence_source::control::open_source_db(&self.active.case_root, &self.sources[index])
+    pub fn source_read_session(&self, index: usize) -> SourceReadSession {
+        self.active
+            .with_read(|case| {
+                SourceReadSession::open_registered(
+                    &case,
+                    &self.active.case_root,
+                    &self.sources[index],
+                )
+            })
+            .unwrap()
+    }
+
+    pub fn source_write_session(&self, index: usize) -> SourceWriteSession {
+        self.active
+            .with_read(|case| {
+                SourceWriteSession::open_registered(
+                    &case,
+                    &self.active.case_root,
+                    &self.sources[index],
+                )
+            })
             .unwrap()
     }
 
     pub fn files(&self, index: usize) -> Vec<FileEntry> {
-        let connection = self.source_connection(index);
+        let connection = self.source_read_session(index);
         let mut files = Vec::new();
         FileRepo::new(&connection)
             .visit_all(None, |entry| {
@@ -71,7 +95,7 @@ impl NativeFixture {
 
 fn import_source(active: &ActiveCase, path: &Path) -> DataSourceId {
     active
-        .with_conn(|connection| {
+        .with_write::<_, persistence_sqlite::DbError>(|connection| {
             let before = DataSourceRepo::new(connection)
                 .find_by_case(&active.meta.id)?
                 .into_iter()

@@ -2,8 +2,8 @@ use super::*;
 
 #[test]
 fn historical_batch_counts_preserve_states_and_case_isolation() {
-    let conn = crate::connection::open_in_memory().unwrap();
-    crate::runner::run_all(&conn).unwrap();
+    let conn = crate::CaseWriteSession::open_in_memory().unwrap();
+    conn.run_migrations().unwrap();
     for id in ["case-1", "case-2"] {
         crate::repositories::case_repo::CaseRepo::new(&conn)
             .create(&domain::CaseMeta {
@@ -30,17 +30,19 @@ fn historical_batch_counts_preserve_states_and_case_isolation() {
         "queued",
         "cancelled",
     ] {
-        conn.execute(
-            "INSERT INTO batch_jobs(id, case_id, status) VALUES(?1, 'case-1', ?1)",
-            [status],
+        crate::session::write_conn(&conn)
+            .execute(
+                "INSERT INTO batch_jobs(id, case_id, status) VALUES(?1, 'case-1', ?1)",
+                [status],
+            )
+            .unwrap();
+    }
+    crate::session::write_conn(&conn)
+        .execute(
+            "INSERT INTO batch_jobs(id, case_id, status) VALUES('other', 'case-2', 'queued')",
+            [],
         )
         .unwrap();
-    }
-    conn.execute(
-        "INSERT INTO batch_jobs(id, case_id, status) VALUES('other', 'case-2', 'queued')",
-        [],
-    )
-    .unwrap();
     assert_eq!(
         repo.count_jobs_by_status("case-1").unwrap(),
         BatchJobStatusCounts {
@@ -60,6 +62,6 @@ fn historical_batch_counts_preserve_states_and_case_isolation() {
 
 #[test]
 fn batch_count_query_propagates_storage_failure() {
-    let conn = crate::connection::open_in_memory().unwrap();
+    let conn = crate::CaseWriteSession::open_in_memory().unwrap();
     assert!(BatchRepo::new(&conn).count_jobs_by_status("case").is_err());
 }

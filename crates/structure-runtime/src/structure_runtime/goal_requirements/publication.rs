@@ -5,19 +5,15 @@ use domain::structure::{
 use persistence_sqlite::repositories::structure_run_control_repo::{
     RunControlScope, StructureRunControlRepo,
 };
-use rusqlite::Connection;
 
 use super::super::{target_control::TargetControlError, RuntimeError};
 
 /// Rechecks only publication metadata in the existing final Immediate transaction.
 pub fn guard_goal_publication(
-    connection: &Connection,
+    connection: &persistence_sqlite::CaseWriteTx<'_>,
     owner: &RunOwner,
     report: &mut StructureGoalReport,
 ) -> Result<bool, RuntimeError> {
-    if connection.is_autocommit() {
-        return Err(RuntimeError::InvalidDefinition);
-    }
     report.validate().map_err(|_| RuntimeError::InvalidOutput)?;
     let repository = StructureRunControlRepo::new(connection);
     let control = repository

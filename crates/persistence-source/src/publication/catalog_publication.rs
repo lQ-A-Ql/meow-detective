@@ -9,13 +9,18 @@ use persistence_sqlite::repositories::{
     structure_view_attempt_repo::StructureViewAttemptRepo,
 };
 
+use persistence_sqlite::{CaseReadAccess, CaseReadView, CaseWriteSession, CaseWriteTx};
+
 use crate::control::paths::{canonical_source_db_rel_path, source_db_path};
 use crate::publication::build::{publish_source_build_db, verify_finalized_source_db};
+use crate::session::SourceWriteAccess;
 
 const STRUCTURE_VIEW_GENERATION: &str = "source.fjall";
 
 mod recovery_files;
 pub use recovery_files::restore_prepared_build;
+mod lifecycle;
+pub use lifecycle::{publish_build, recover_prepared_publication};
 mod cleanup;
 pub use cleanup::discard_unpublished_catalog_build;
 mod registered;
@@ -56,19 +61,19 @@ pub trait StructurePublicationAttempt {
     fn owner_id(&self) -> &str;
     fn refresh(
         &self,
-        conn: &rusqlite::Connection,
+        conn: &CaseWriteTx<'_>,
         source: &DataSourceId,
         fingerprint: &str,
     ) -> Result<(), StructurePublicationError>;
     fn finish_ready(
         &self,
-        conn: &rusqlite::Connection,
+        conn: &CaseWriteTx<'_>,
         source: &DataSourceId,
         fingerprint: &str,
     ) -> Result<(), StructurePublicationError>;
     fn finish_failed(
         &self,
-        conn: &rusqlite::Connection,
+        conn: &CaseWriteTx<'_>,
         source: &DataSourceId,
         fingerprint: &str,
         error: &str,
@@ -79,7 +84,7 @@ pub trait StructurePublicationAttempt {
 pub trait StructurePublicationValidator {
     fn validate(
         &self,
-        conn: &rusqlite::Connection,
+        conn: CaseReadView<'_>,
         case_id: &CaseId,
         source: &DataSource,
         fingerprint: &str,
@@ -87,7 +92,7 @@ pub trait StructurePublicationValidator {
 }
 
 pub struct StructureBuildRequest<'a> {
-    pub case_conn: &'a rusqlite::Connection,
+    pub case_conn: &'a mut CaseWriteSession,
     pub case_root: &'a Path,
     pub case_id: &'a CaseId,
     pub source: &'a DataSource,
@@ -98,18 +103,45 @@ pub struct StructureBuildRequest<'a> {
     pub cancel: &'a AtomicBool,
 }
 
-impl StructureBuildRequest<'_> {
-    fn fence(&self, conn: &rusqlite::Connection) -> Result<(), StructurePublicationError> {
+#[derive(Clone, Copy)]
+struct PublicationContext<'a> {
+    case_root: &'a Path,
+    case_id: &'a CaseId,
+    source: &'a DataSource,
+    fingerprint: &'a str,
+    attempt: &'a dyn StructurePublicationAttempt,
+    validator: &'a dyn StructurePublicationValidator,
+    projection: CatalogProjection,
+    cancel: &'a AtomicBool,
+}
+
+impl<'a> StructureBuildRequest<'a> {
+    fn context(&self) -> PublicationContext<'a> {
+        PublicationContext {
+            case_root: self.case_root,
+            case_id: self.case_id,
+            source: self.source,
+            fingerprint: self.fingerprint,
+            attempt: self.attempt,
+            validator: self.validator,
+            projection: self.projection,
+            cancel: self.cancel,
+        }
+    }
+}
+
+impl PublicationContext<'_> {
+    fn fence(&self, conn: &CaseWriteTx<'_>) -> Result<(), StructurePublicationError> {
         ensure_not_cancelled(self.cancel)?;
         self.attempt
             .refresh(conn, &self.source.id, self.fingerprint)?;
         self.validator
-            .validate(conn, self.case_id, self.source, self.fingerprint)
+            .validate(conn.read(), self.case_id, self.source, self.fingerprint)
     }
 }
 
 pub fn seal_catalog_generation(
-    source_conn: &rusqlite::Connection,
+    source_conn: &(impl SourceWriteAccess + ?Sized),
     source_id: &DataSourceId,
     attempt_id: &str,
     fingerprint: &str,
@@ -117,7 +149,7 @@ pub fn seal_catalog_generation(
     cancel: &AtomicBool,
 ) -> Result<String, StructurePublicationError> {
     ensure_not_cancelled(cancel)?;
-    let store = crate::runtime::open_store_for_write(source_conn)?
+    let store = crate::runtime::open_store_for_write_raw(crate::session::write_conn(source_conn))?
         .ok_or(StructurePublicationError::InvalidPublication)?;
     let expected = format!("source.fjall.build.{attempt_id}");
     if store
@@ -149,7 +181,7 @@ pub fn seal_catalog_generation(
 
 pub fn seal_catalog(
     request: &StructureBuildRequest<'_>,
-    source_conn: &rusqlite::Connection,
+    source_conn: &(impl SourceWriteAccess + ?Sized),
 ) -> Result<String, StructurePublicationError> {
     seal_catalog_generation(
         source_conn,
@@ -161,72 +193,8 @@ pub fn seal_catalog(
     )
 }
 
-pub fn publish_build(
-    request: &StructureBuildRequest<'_>,
-    digest: &str,
-) -> Result<(), StructurePublicationError> {
-    ensure_not_cancelled(request.cancel)?;
-    let transaction = request.case_conn.unchecked_transaction()?;
-    request.fence(&transaction)?;
-    let publication = CatalogPublicationRepo::new(&transaction).prepare(
-        &request.source.id,
-        request.attempt.attempt_id(),
-        request.fingerprint,
-        &canonical_source_db_rel_path(&request.source.id),
-        digest,
-    )?;
-    bind_view_attempt(
-        &transaction,
-        request.case_id,
-        &request.source.id.0,
-        request.fingerprint,
-        request.attempt.attempt_id(),
-        request.attempt.owner_id(),
-        digest,
-    )?;
-    ensure_not_cancelled(request.cancel)?;
-    transaction.commit()?;
-    publish_source_build_db(
-        request.case_root,
-        &request.source.id,
-        request.attempt.attempt_id(),
-    )?;
-    let transaction = request.case_conn.unchecked_transaction()?;
-    request.fence(&transaction)?;
-    bind_view_attempt(
-        &transaction,
-        request.case_id,
-        &request.source.id.0,
-        request.fingerprint,
-        request.attempt.attempt_id(),
-        request.attempt.owner_id(),
-        digest,
-    )?;
-    CatalogPublicationRepo::new(&transaction).mark_published(
-        &request.source.id,
-        &publication.attempt_id,
-        &publication.seal,
-    )?;
-    verify_publication(
-        &transaction,
-        request.case_root,
-        request.source,
-        request.fingerprint,
-        request.case_id,
-        request.projection,
-        request.validator,
-    )?;
-    DataSourceRepo::new(&transaction).update_import_state(&request.source.id, "ready", None)?;
-    request
-        .attempt
-        .finish_ready(&transaction, &request.source.id, request.fingerprint)?;
-    ensure_not_cancelled(request.cancel)?;
-    transaction.commit()?;
-    Ok(())
-}
-
 pub fn verify_publication(
-    conn: &rusqlite::Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     source: &DataSource,
     fingerprint: &str,
@@ -234,7 +202,7 @@ pub fn verify_publication(
     projection: CatalogProjection,
     validator: &dyn StructurePublicationValidator,
 ) -> Result<(), StructurePublicationError> {
-    validator.validate(conn, case_id, source, fingerprint)?;
+    validator.validate(conn.read(), case_id, source, fingerprint)?;
     let publications = CatalogPublicationRepo::new(conn);
     let stored = publications
         .find(&source.id)?
@@ -266,112 +234,6 @@ pub fn verify_publication(
     Ok(())
 }
 
-pub fn recover_prepared_publication(
-    request: &StructureBuildRequest<'_>,
-) -> Result<bool, StructurePublicationError> {
-    ensure_not_cancelled(request.cancel)?;
-    let path = source_db_path(request.case_root, &request.source.id);
-    let stored = CatalogPublicationRepo::new(request.case_conn).find(&request.source.id)?;
-    let Some(publication) = stored else {
-        return if path.exists() {
-            Err(StructurePublicationError::InvalidPublication)
-        } else {
-            Ok(false)
-        };
-    };
-    validate_receipt(request, &publication)?;
-    let transaction = request.case_conn.unchecked_transaction()?;
-    request.fence(&transaction)?;
-    transaction.commit()?;
-    if !path.exists() {
-        if publication.state != "prepared" {
-            return Err(StructurePublicationError::InvalidPublication);
-        }
-        publish_source_build_db(
-            request.case_root,
-            &request.source.id,
-            &publication.attempt_id,
-        )?;
-    }
-    verify_finalized_source_db(&path, &request.source.id)?;
-    let native = crate::runtime::open_source_read_only(request.case_root, &request.source.id.0)?;
-    let manifest = native.generation_manifest(&request.source.id.0)?;
-    let snapshot = native.snapshot();
-    if !native.source_projection_complete(&snapshot, &request.source.id.0)?
-        || request.projection == CatalogProjection::Partition
-            && !native.partition_projection_complete(&snapshot, &request.source.id.0)?
-        || manifest.projection_batch_digest != request.fingerprint
-        || manifest.immutable_data_digest != publication.catalog_digest
-        || (publication.state == "prepared" && manifest.attempt_id != publication.attempt_id)
-    {
-        return Err(StructurePublicationError::InvalidPublication);
-    }
-    let transaction = request.case_conn.unchecked_transaction()?;
-    request.fence(&transaction)?;
-    if CatalogPublicationRepo::new(&transaction).find(&request.source.id)?
-        != Some(publication.clone())
-    {
-        return Err(StructurePublicationError::InvalidPublication);
-    }
-    if publication.state == "prepared" {
-        CatalogPublicationRepo::new(&transaction).mark_published(
-            &request.source.id,
-            &publication.attempt_id,
-            &publication.seal,
-        )?;
-    }
-    verify_publication(
-        &transaction,
-        request.case_root,
-        request.source,
-        request.fingerprint,
-        request.case_id,
-        request.projection,
-        request.validator,
-    )?;
-    DataSourceRepo::new(&transaction).update_import_state(&request.source.id, "ready", None)?;
-    request
-        .attempt
-        .finish_ready(&transaction, &request.source.id, request.fingerprint)?;
-    ensure_not_cancelled(request.cancel)?;
-    transaction.commit()?;
-    Ok(true)
-}
-
-fn validate_receipt(
-    request: &StructureBuildRequest<'_>,
-    publication: &CatalogPublication,
-) -> Result<(), StructurePublicationError> {
-    let path = canonical_source_db_rel_path(&request.source.id);
-    if publication.input_fingerprint != request.fingerprint
-        || publication.source_db_rel_path != path
-        || publication.seal
-            != seal_for(
-                &request.source.id.0,
-                &publication.attempt_id,
-                request.fingerprint,
-                &path,
-                &publication.catalog_digest,
-            )
-    {
-        return Err(StructurePublicationError::InvalidPublication);
-    }
-    let attempt = StructureViewAttemptRepo::new(request.case_conn)
-        .find_for_attempt(
-            &request.case_id.0,
-            &request.source.id.0,
-            &publication.attempt_id,
-        )?
-        .ok_or(StructurePublicationError::InvalidPublication)?;
-    if attempt.input_fingerprint != request.fingerprint
-        || attempt.receipt != publication.catalog_digest
-        || attempt.generation != STRUCTURE_VIEW_GENERATION
-    {
-        return Err(StructurePublicationError::InvalidPublication);
-    }
-    Ok(())
-}
-
 fn write_source_projection_complete(
     store: &persistence_fjall::SourceStore,
     source_id: &str,
@@ -391,7 +253,7 @@ fn write_source_projection_complete(
 
 #[allow(clippy::too_many_arguments)]
 fn bind_view_attempt(
-    conn: &rusqlite::Connection,
+    conn: &CaseWriteTx<'_>,
     case_id: &CaseId,
     source_id: &str,
     input_fingerprint: &str,

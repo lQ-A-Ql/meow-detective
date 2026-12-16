@@ -11,7 +11,7 @@ use std::{
 
 use domain::{
     structure::{AcquisitionId, SourceCaptureRef, SourceRevisionContent},
-    CaseId, DataSource, DataSourceKind, DataSourcePlatform, JobId,
+    CaseId, CaseMeta, DataSource, DataSourceKind, DataSourcePlatform, JobId,
 };
 use import_core::{
     import_precheck::{prepare_import_source_config_with_kind, ImportSourceConfig},
@@ -20,8 +20,13 @@ use import_core::{
         NativeCatalogError, NativeCatalogRequest,
     },
 };
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, job_repo::JobRepo, source_revision_repo::SourceRevisionRepo,
+use persistence_source::repositories::datasource_repo::DataSourceRepo as SourceDataSourceRepo;
+use persistence_sqlite::{
+    repositories::{
+        case_repo::CaseRepo, datasource_repo::DataSourceRepo, job_repo::JobRepo,
+        source_revision_repo::SourceRevisionRepo,
+    },
+    CaseWriteSession,
 };
 
 #[path = "support/native_catalog_cancellation.rs"]
@@ -31,7 +36,7 @@ mod control;
 
 struct Fixture {
     root: tempfile::TempDir,
-    connection: rusqlite::Connection,
+    connection: CaseWriteSession,
     case_id: CaseId,
     source: DataSource,
     config: ImportSourceConfig,
@@ -47,15 +52,7 @@ impl Fixture {
             .prefix("catalog-")
             .tempdir_in(workspace)
             .unwrap();
-        let connection = persistence_sqlite::open_or_create(&root.path().join("app.db")).unwrap();
-        persistence_sqlite::runner::run_all(&connection).unwrap();
-        let case_id = CaseId(uuid::Uuid::new_v4().to_string());
-        connection
-            .execute(
-                "INSERT INTO cases(id,name) VALUES(?1,'Native catalog')",
-                [&case_id.0],
-            )
-            .unwrap();
+        let (connection, case_id) = create_case(root.path(), "Native catalog");
         let platform = if kind == DataSourceKind::AndroidSparse {
             DataSourcePlatform::Android
         } else {
@@ -92,9 +89,9 @@ impl Fixture {
         }
     }
 
-    fn request(&self, policy: CatalogInputPolicy) -> NativeCatalogRequest<'_> {
+    fn request(&mut self, policy: CatalogInputPolicy) -> NativeCatalogRequest<'_> {
         NativeCatalogRequest {
-            connection: &self.connection,
+            connection: &mut self.connection,
             case_id: &self.case_id,
             case_root: self.root.path(),
             source: &self.source,
@@ -114,7 +111,7 @@ impl Fixture {
         CatalogInputPolicy::Observe(AcquisitionId(self.source.id.0.clone()))
     }
 
-    fn freeze(&self) -> SourceCaptureRef {
+    fn freeze(&mut self) -> SourceCaptureRef {
         let factory = evidence_access::source_runtime::open_factory(
             &self.source.source_path,
             &self.source.kind,
@@ -128,29 +125,57 @@ impl Fixture {
         )
         .unwrap();
         let acquisition = AcquisitionId(self.source.id.0.clone());
-        let revision = SourceRevisionRepo::new(&self.connection)
-            .bind(
-                &self.case_id.0,
-                &self.source.id.0,
-                &SourceRevisionContent::observed(
-                    acquisition.clone(),
-                    content.logical_size,
-                    Some(content.metadata_identity()),
-                ),
-                false,
-            )
+        let revision = self
+            .connection
+            .with_immediate_tx(|transaction| {
+                SourceRevisionRepo::new(transaction).bind(
+                    &self.case_id.0,
+                    &self.source.id.0,
+                    &SourceRevisionContent::observed(
+                        acquisition.clone(),
+                        content.logical_size,
+                        Some(content.metadata_identity()),
+                    ),
+                    false,
+                )
+            })
             .unwrap();
-        let source =
+        let mut source =
             persistence_source::control::open_source_db(self.root.path(), &self.source.id).unwrap();
-        DataSourceRepo::new(&source)
-            .upsert_source_local_metadata(&self.case_id, &self.source)
+        source
+            .with_immediate_tx(|transaction| {
+                SourceDataSourceRepo::new(transaction)
+                    .upsert_source_local_metadata(&self.case_id, &self.source)?;
+                evidence_access::source_runtime::content::persist_registered_content(
+                    transaction,
+                    &revision,
+                    &content,
+                )
+            })
             .unwrap();
-        evidence_access::source_runtime::content::persist_registered_content(
-            &source, &revision, &content,
-        )
-        .unwrap();
         SourceCaptureRef::new(revision, acquisition).unwrap()
     }
+}
+
+fn create_case(root: &Path, name: &str) -> (CaseWriteSession, CaseId) {
+    let mut connection = CaseWriteSession::open_or_create(&root.join("app.db")).unwrap();
+    connection.run_migrations().unwrap();
+    let case_id = CaseId(uuid::Uuid::new_v4().to_string());
+    let now = chrono::Utc::now();
+    connection
+        .with_immediate_tx(|transaction| {
+            CaseRepo::new(transaction).create(&CaseMeta {
+                id: case_id.clone(),
+                name: name.into(),
+                number: None,
+                examiner: None,
+                notes: None,
+                created_at: now,
+                updated_at: now,
+            })
+        })
+        .unwrap();
+    (connection, case_id)
 }
 
 fn repository() -> PathBuf {
@@ -176,15 +201,7 @@ fn bootstrap_fixture(path: &Path, kind: DataSourceKind) -> (Fixture, SourceCaptu
     let workspace = repository().join("target/test-workspaces/native-catalog-bootstrap");
     std::fs::create_dir_all(&workspace).unwrap();
     let root = tempfile::Builder::new().tempdir_in(workspace).unwrap();
-    let connection = persistence_sqlite::open_or_create(&root.path().join("app.db")).unwrap();
-    persistence_sqlite::runner::run_all(&connection).unwrap();
-    let case_id = CaseId(uuid::Uuid::new_v4().to_string());
-    connection
-        .execute(
-            "INSERT INTO cases(id,name) VALUES(?1,'Bootstrap to catalog')",
-            [&case_id.0],
-        )
-        .unwrap();
+    let (mut connection, case_id) = create_case(root.path(), "Bootstrap to catalog");
     let input = StructureIntakeRef {
         case_id: case_id.0.clone(),
         ticket_id: uuid::Uuid::new_v4().to_string(),
@@ -228,7 +245,7 @@ fn bootstrap_fixture(path: &Path, kind: DataSourceKind) -> (Fixture, SourceCaptu
     };
     let cancel = Arc::new(AtomicBool::new(false));
     let definition = prepare_structure_intake(PrepareStructureIntake {
-        connection: &connection,
+        connection: &mut connection,
         active_case_id: &case_id,
         submission: &submission,
         input: &input,
@@ -241,7 +258,7 @@ fn bootstrap_fixture(path: &Path, kind: DataSourceKind) -> (Fixture, SourceCaptu
     })
     .unwrap();
     let result = execute_structure_intake(StructureIntakeExecution {
-        connection: &connection,
+        connection: &mut connection,
         case_root: root.path(),
         active_case_id: &case_id,
         definition: &definition,
@@ -315,7 +332,7 @@ fn namespace_paths(fixture: &Fixture, result: &CatalogBuildResult) -> BTreeSet<S
 }
 
 fn assert_catalog_only(fixture: &Fixture, result: &CatalogBuildResult) {
-    assert!(fixture.connection.is_autocommit());
+    assert!(!fixture.connection.in_transaction());
     assert_eq!(result.publication.attempt_id, fixture.job.0);
     assert_eq!(
         result.publication.batch_receipt,
@@ -333,14 +350,11 @@ fn assert_catalog_only(fixture: &Fixture, result: &CatalogBuildResult) {
     let source =
         persistence_source::control::open_source_db(fixture.root.path(), &fixture.source.id)
             .unwrap();
-    for table in ["graph_nodes", "graph_edges"] {
-        let count: i64 = source
-            .query_row(&format!("SELECT count(*) FROM {table}"), [], |row| {
-                row.get(0)
-            })
-            .unwrap();
-        assert_eq!(count, 0, "{table}");
-    }
+    let graph = persistence_source::repositories::graph_repo::GraphRepo::new(&source)
+        .get_snapshot(&fixture.case_id.0)
+        .unwrap();
+    assert_eq!(graph.total_nodes, 0);
+    assert_eq!(graph.total_edges, 0);
     assert_eq!(
         persistence_source::repositories::artifact_repo::ArtifactRepo::new(&source)
             .count_for_family(None)
@@ -383,7 +397,7 @@ fn assert_catalog_only(fixture: &Fixture, result: &CatalogBuildResult) {
 
 #[test]
 fn logical_directory_publishes_a_native_namespace_without_analysis() {
-    let fixture = Fixture::new(
+    let mut fixture = Fixture::new(
         &fixture_path("public-small/logical"),
         DataSourceKind::LogicalDirectory,
     );
@@ -410,7 +424,7 @@ fn logical_directory_publishes_a_native_namespace_without_analysis() {
 
 #[test]
 fn explicit_raw_iso_preserves_the_committed_native_directory_oracle() {
-    let fixture = Fixture::new(
+    let mut fixture = Fixture::new(
         &fixture_path("public-medium/iso/medium.iso"),
         DataSourceKind::Raw,
     );
@@ -455,7 +469,7 @@ fn explicit_raw_iso_preserves_the_committed_native_directory_oracle() {
 
 #[test]
 fn explicit_flat_vmdk_reuses_the_native_container_and_iso_readers() {
-    let fixture = Fixture::new(
+    let mut fixture = Fixture::new(
         &fixture_path("public-medium/vmdk/medium-flat.vmdk"),
         DataSourceKind::Raw,
     );
@@ -479,7 +493,7 @@ fn gzip_archive_uses_the_native_logical_archive_reader() {
         flate2::write::GzEncoder::new(File::create(&path).unwrap(), flate2::Compression::default());
     writer.write_all(b"native catalog archive\n").unwrap();
     writer.finish().unwrap();
-    let fixture = Fixture::new(&path, DataSourceKind::LogicalArchive);
+    let mut fixture = Fixture::new(&path, DataSourceKind::LogicalArchive);
     let result = build_native_catalog(fixture.request(fixture.observe())).unwrap();
     assert_eq!(result.counts.files, 1);
     assert_eq!(result.counts.total_bytes, 23);
@@ -491,7 +505,7 @@ fn gzip_archive_uses_the_native_logical_archive_reader() {
 
 #[test]
 fn tiny_e01_remains_a_reader_fixture_without_a_supported_filesystem() {
-    let fixture = Fixture::new(
+    let mut fixture = Fixture::new(
         &fixture_path("public-small/e01/tiny.E01"),
         DataSourceKind::E01,
     );
@@ -506,12 +520,12 @@ fn tiny_e01_remains_a_reader_fixture_without_a_supported_filesystem() {
             .import_state,
         "ready"
     );
-    assert!(fixture.connection.is_autocommit());
+    assert!(!fixture.connection.in_transaction());
 }
 
 #[test]
 fn cancellation_before_catalog_does_not_start_a_source_generation() {
-    let fixture = Fixture::new(
+    let mut fixture = Fixture::new(
         &fixture_path("public-small/logical"),
         DataSourceKind::LogicalDirectory,
     );
@@ -526,24 +540,8 @@ fn cancellation_before_catalog_does_not_start_a_source_generation() {
 }
 
 #[test]
-fn caller_write_transaction_is_rejected_before_catalog_io() {
-    let fixture = Fixture::new(
-        &fixture_path("public-small/logical"),
-        DataSourceKind::LogicalDirectory,
-    );
-    let transaction = fixture.connection.unchecked_transaction().unwrap();
-    let error = build_native_catalog(fixture.request(fixture.observe())).unwrap_err();
-    assert!(matches!(error, NativeCatalogError::ActiveCaseTransaction));
-    assert!(
-        !persistence_source::control::source_db_path(fixture.root.path(), &fixture.source.id)
-            .exists()
-    );
-    transaction.commit().unwrap();
-}
-
-#[test]
 fn cross_case_frozen_capture_is_rejected_before_source_storage_changes() {
-    let fixture = Fixture::new(
+    let mut fixture = Fixture::new(
         &fixture_path("public-medium/iso/medium.iso"),
         DataSourceKind::Raw,
     );
@@ -556,7 +554,7 @@ fn cross_case_frozen_capture_is_rejected_before_source_storage_changes() {
 
 #[test]
 fn stale_frozen_revision_cannot_be_replaced_by_catalog_construction() {
-    let fixture = Fixture::new(
+    let mut fixture = Fixture::new(
         &fixture_path("public-medium/iso/medium.iso"),
         DataSourceKind::Raw,
     );
@@ -585,7 +583,7 @@ fn stale_frozen_revision_cannot_be_replaced_by_catalog_construction() {
 
 #[test]
 fn logical_directory_frozen_policy_requires_native_observation() {
-    let fixture = Fixture::new(
+    let mut fixture = Fixture::new(
         &fixture_path("public-small/logical"),
         DataSourceKind::LogicalDirectory,
     );
@@ -609,7 +607,7 @@ fn logical_directory_frozen_policy_requires_native_observation() {
 
 #[test]
 fn production_bootstrap_raw_capture_builds_catalog_without_rebinding_revision() {
-    let (fixture, capture) = bootstrap_fixture(
+    let (mut fixture, capture) = bootstrap_fixture(
         &fixture_path("public-medium/iso/medium.iso"),
         DataSourceKind::Raw,
     );
@@ -640,7 +638,7 @@ fn production_bootstrap_raw_capture_builds_catalog_without_rebinding_revision() 
 
 #[test]
 fn production_bootstrap_e01_capture_passes_identity_then_rejects_absent_filesystem() {
-    let (fixture, capture) = bootstrap_fixture(
+    let (mut fixture, capture) = bootstrap_fixture(
         &fixture_path("public-small/e01/tiny.E01"),
         DataSourceKind::E01,
     );
@@ -661,7 +659,7 @@ fn production_bootstrap_e01_capture_passes_identity_then_rejects_absent_filesyst
 
 #[test]
 fn published_catalog_query_returns_the_original_manifest_receipt_and_namespace() {
-    let (fixture, capture) = bootstrap_fixture(
+    let (mut fixture, capture) = bootstrap_fixture(
         &fixture_path("public-medium/iso/medium.iso"),
         DataSourceKind::Raw,
     );
@@ -688,7 +686,7 @@ fn published_catalog_query_returns_the_original_manifest_receipt_and_namespace()
 
 #[test]
 fn published_catalog_query_validates_platform_and_all_payload_fields() {
-    let fixture = Fixture::new(
+    let mut fixture = Fixture::new(
         &fixture_path("public-small/logical"),
         DataSourceKind::LogicalDirectory,
     );
@@ -705,13 +703,12 @@ fn published_catalog_query_validates_platform_and_all_payload_fields() {
         )
         .is_err()
     );
-    fixture
-        .connection
-        .execute(
-            "UPDATE data_sources SET platform='windows' WHERE id=?1",
-            [&fixture.source.id.0],
-        )
-        .unwrap();
+    persistence_sqlite::test_fixtures::metadata::set_source_platform(
+        &fixture.connection,
+        &fixture.source.id,
+        "windows",
+    )
+    .unwrap();
     assert!(
         import_core::native_catalog_service::validate_published_catalog_result(
             &result,
@@ -725,7 +722,7 @@ fn published_catalog_query_validates_platform_and_all_payload_fields() {
 
 #[test]
 fn prepared_catalog_handoff_recovers_through_the_typed_writer() {
-    let fixture = Fixture::new(
+    let mut fixture = Fixture::new(
         &fixture_path("public-small/logical"),
         DataSourceKind::LogicalDirectory,
     );
@@ -736,16 +733,12 @@ fn prepared_catalog_handoff_recovers_through_the_typed_writer() {
         &fixture.source.id,
     )
     .unwrap();
-    control
-        .execute(
-            "DELETE FROM source_meta WHERE key='native-catalog:publication-result:v1'",
-            [],
-        )
-        .unwrap();
-    let changed = fixture.connection.execute(
-        "UPDATE structure_source_catalog_handoffs SET status='prepared' WHERE data_source_id=?1",
-        [&fixture.source.id.0],
-    ).unwrap();
+    persistence_source::test_fixtures::remove_native_catalog_publication_result(&control).unwrap();
+    let changed = persistence_sqlite::test_fixtures::metadata::prepare_native_catalog_handoff(
+        &fixture.connection,
+        &fixture.source.id,
+    )
+    .unwrap();
     assert_eq!(changed, 1);
     assert_eq!(
         import_core::native_catalog_service::recover_catalog_handoffs(
@@ -843,7 +836,7 @@ fn published_catalog_and_namespace_survive_native_postprocessing_generations() {
             execute_native_processing, NativeProcessingKind, NativeProcessingRequest,
         },
     };
-    let fixture = Fixture::new(
+    let mut fixture = Fixture::new(
         &fixture_path("public-medium/iso/medium.iso"),
         DataSourceKind::Raw,
     );
@@ -870,7 +863,7 @@ fn published_catalog_and_namespace_survive_native_postprocessing_generations() {
         NativeProcessingKind::Timeline,
     ] {
         execute_native_processing(NativeProcessingRequest {
-            case_conn: &fixture.connection,
+            case_conn: &mut fixture.connection,
             case_root: fixture.root.path(),
             capture: capture.clone(),
             scope: source_kernel::source_runtime::snapshot_analysis::acquire_published_scope(

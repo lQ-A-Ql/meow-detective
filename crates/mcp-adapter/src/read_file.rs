@@ -37,7 +37,7 @@ pub fn read_file(
         McpFileReadTarget::FileRef(file_ref) => {
             let opened = evidence
                 .open(
-                    query.connection,
+                    &query.connection,
                     query.case_root,
                     &query.case_meta.id,
                     &file_ref,

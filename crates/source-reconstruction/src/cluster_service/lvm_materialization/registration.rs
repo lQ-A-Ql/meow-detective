@@ -7,7 +7,7 @@ use evidence_access::lvm::{
     lvm_volume_fingerprint, open_lvm_volume_reader, read_lvm_descriptor, write_lvm_descriptor,
     LvmPlanError, LvmVolumePlan,
 };
-use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
+use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 
 pub(super) fn source_id(
     plan: &LvmVolumePlan,
@@ -23,7 +23,7 @@ pub(super) fn source_id(
 }
 
 pub(super) fn register_lvm_volume(
-    conn: &rusqlite::Connection,
+    conn: &mut persistence_sqlite::CaseWriteSession,
     case_root: &std::path::Path,
     case_id: &CaseId,
     plan: &LvmVolumePlan,
@@ -69,19 +69,23 @@ pub(super) fn register_lvm_volume(
             warnings: Vec::new(),
         },
     };
-    let transaction = conn.unchecked_transaction()?;
-    DataSourceRepo::new(&transaction).insert_with_storage(
-        case_id,
-        &source,
-        &DataSourceStorage::source_db(
-            &source.id.0,
-            Some("linux"),
-            Some("lvm_logical_volume".to_string()),
-        ),
-    )?;
-    persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&transaction)
+    conn.with_immediate_tx(|transaction| {
+        DataSourceRepo::new(transaction).insert_with_storage(
+            case_id,
+            &source,
+            &persistence_source::control::source_storage(
+                &source.id.0,
+                Some("linux"),
+                Some("lvm_logical_volume".to_string()),
+            ),
+        )?;
+        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+            transaction,
+        )
         .bind_inputs(&case_id.0, &source.id.0, inputs)?;
-    super::object_version::bind(&transaction, case_id, &source, plan, &fingerprint, inputs)?;
-    transaction.commit()?;
+        super::object_version::bind(transaction, case_id, &source, plan, &fingerprint, inputs)?;
+
+        Ok::<_, LvmPlanError>(())
+    })?;
     Ok(source)
 }

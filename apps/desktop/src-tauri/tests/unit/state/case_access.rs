@@ -17,19 +17,14 @@ fn active_case_operation_uses_the_captured_session_and_rejects_a_reopened_case()
     let expected = require_active_case(&state).unwrap();
     let session = state
         .with_active_case(&expected, |active| {
-            let connection = active.connection().map_err(|error| {
+            let connection = active.write_session().map_err(|error| {
                 CommandError::internal(format!("Case connection lock is unavailable: {error}"))
             })?;
-            let count: u64 = connection
-                .query_row(
-                    "SELECT count(*) FROM cases WHERE id=?1",
-                    [&expected.case_id],
-                    |row| row.get(0),
-                )
-                .map_err(|error| {
-                    CommandError::from_typed_service_error(persistence_sqlite::DbError::from(error))
-                })?;
-            assert_eq!(count, 1);
+            let stored = persistence_sqlite::repositories::case_repo::CaseRepo::new(&*connection)
+                .find_by_id(&domain::CaseId(expected.case_id.clone()))
+                .map_err(CommandError::from_typed_service_error)?
+                .expect("captured case is present");
+            assert_eq!(stored.id.0, expected.case_id);
             Ok(active.session_id.clone())
         })
         .unwrap();

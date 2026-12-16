@@ -20,7 +20,7 @@ use structure_runtime::structure_runtime::{
 #[test]
 fn production_activity_checkpoint_and_receipt_keep_the_queried_plan_and_root() {
     for build in [native::NativeDerived::md, native::NativeDerived::lv] {
-        let native = build();
+        let mut native = build();
         let capture = native.capture();
         let mut request = native.case.request(vec![capture.clone()]);
         request.resource_policy.readers = 4;
@@ -59,7 +59,7 @@ fn production_activity_checkpoint_and_receipt_keep_the_queried_plan_and_root() {
         let submission = StructureSubmission::from_registered(&request).unwrap();
         let report = run(
             RuntimeStart {
-                connection: &native.case.connection,
+                connection: &mut native.case.connection,
                 case_root: native.case.root.path(),
                 request: &request,
                 submission: &submission,

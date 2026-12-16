@@ -4,7 +4,7 @@ use domain::file_catalog::{
     FileChildrenPage, FileJumpContext, FileJumpRequest, FileRowsPage, FileRowsRequest, FileTreeNode,
 };
 use domain::{CaseId, DataSourceId, FileEntryId};
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 
 use crate::file_service::{
     browse::{get_file_children_lazy_with_visibility, get_file_rows_for_request},
@@ -15,14 +15,14 @@ use persistence_source::control::GlobalFileId;
 use super::shared::{catalog_scope, open_source_for_file_id, resolve_catalog_file_reference};
 
 fn open_browse_source(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     file_id: &str,
 ) -> Result<
     (
         GlobalFileId,
-        Connection,
+        persistence_source::SourceReadSession,
         source_kernel::source_runtime::read_scope::SourceReadScope,
     ),
     FileServiceError,
@@ -86,7 +86,7 @@ fn wrap_row_id(row: &mut domain::file_catalog::FileEntryRow, data_source_id: &Da
 }
 
 pub fn get_file_tree_for_case(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &domain::CaseId,
     show_hidden: bool,
@@ -111,7 +111,7 @@ pub fn get_file_tree_for_case(
 }
 
 pub fn get_file_children_for_case(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     parent_id: &str,
@@ -136,7 +136,7 @@ pub fn get_file_children_for_case(
 }
 
 pub fn get_file_rows_for_case(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     request: &FileRowsRequest,
@@ -171,7 +171,7 @@ pub fn get_file_rows_for_case(
 }
 
 pub fn get_file_jump_context_for_case(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     request: &FileJumpRequest,

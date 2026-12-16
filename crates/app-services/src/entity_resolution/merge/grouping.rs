@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use persistence_sqlite::repositories::entity_repo;
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 
 use super::canonicalization::{
     canonicalize_entity, confidence, entity_type_from_tags, resolved_entity_id,
@@ -10,7 +10,7 @@ use super::model::ResolvedEntity;
 use crate::entity_resolution::EntityResolutionError;
 
 pub(super) fn merge_entities(
-    conn: &Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     case_id: &str,
 ) -> Result<Vec<ResolvedEntity>, EntityResolutionError> {
     let rows = entity_repo::query_entity_nodes(conn, case_id).map_err(EntityResolutionError::Db)?;

@@ -42,7 +42,7 @@ fn setup(e01_path: &std::path::Path) -> (TempDir, source_kernel::active_case::Ac
     let case_id = active.meta.id.clone();
 
     let ds_id_result = active
-        .with_conn(|conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
             let ds = datasource_service::attach_data_source(
                 conn,
                 &case_id,
@@ -52,13 +52,13 @@ fn setup(e01_path: &std::path::Path) -> (TempDir, source_kernel::active_case::Ac
                 domain::DataSourcePlatform::Windows,
             )
             .map_err(|e| persistence_sqlite::DbError::System(format!("attach: {e}")))?;
-            let source_conn =
-                persistence_source::control::open_source_db(&active.case_root, &ds.id)
+            let mut source_conn =
+                persistence_source::SourceWriteSession::open_or_create(&active.case_root, &ds.id)
                     .map_err(|e| persistence_sqlite::DbError::System(format!("source db: {e}")))?;
             persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(conn)
                 .update_import_state(&ds.id, "ready", None)
                 .map_err(|e| persistence_sqlite::DbError::System(format!("ready: {e}")))?;
-            persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
+            persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
                 .upsert_source_local_metadata(&case_id, &ds)
                 .map_err(|e| {
                     persistence_sqlite::DbError::System(format!("source metadata: {e}"))
@@ -109,7 +109,7 @@ fn setup(e01_path: &std::path::Path) -> (TempDir, source_kernel::active_case::Ac
                 .ok_or_else(|| persistence_sqlite::DbError::System("ds not found".to_string()))?;
 
             let stats = ntfs_catalog::enumerate(
-                &source_conn,
+                &mut source_conn,
                 &stored_ds.id,
                 e01_path,
                 ntfs.offset,
@@ -137,8 +137,8 @@ fn assert_file_magic(
     label: &str,
 ) {
     active
-        .with_conn(|_conn| {
-            let source_conn = persistence_source::control::open_source_db(
+        .with_write::<_, persistence_sqlite::DbError>(|_conn| {
+            let source_conn = persistence_source::SourceWriteSession::open_or_create(
                 &active.case_root,
                 &domain::DataSourceId(ds_id.to_string()),
             )
@@ -277,8 +277,8 @@ fn liuyang_full_scan_read_first_8_bytes() {
     let mut err = 0u64;
 
     active
-        .with_conn(|_conn| {
-            let source_conn = persistence_source::control::open_source_db(
+        .with_write::<_, persistence_sqlite::DbError>(|_conn| {
+            let source_conn = persistence_source::SourceWriteSession::open_or_create(
                 &active.case_root,
                 &domain::DataSourceId(ds_id.clone()),
             )

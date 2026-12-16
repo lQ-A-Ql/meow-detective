@@ -2,7 +2,7 @@ use std::sync::{atomic::Ordering, Arc};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
 use domain::structure::CancellationScope;
-use rusqlite::Connection;
+use persistence_sqlite::{CaseReadAccess, CaseReadSession};
 
 use super::super::{ActivityOutput, ExecutionContext, RuntimeError};
 use super::{
@@ -82,7 +82,7 @@ pub(super) fn run<P: Send>(
 
 fn execute<P>(
     context: &WorkerContext<'_>,
-    connection: &mut Option<Connection>,
+    connection: &mut Option<CaseReadSession>,
     item: &mut ActivityWorkItem<P>,
 ) -> Result<ActivityOutput, RuntimeError> {
     let _resource_scope = item.resource_pool.as_ref().map_or_else(
@@ -90,7 +90,7 @@ fn execute<P>(
         source_kernel::resource_budget::ResourcePool::enter,
     );
     if connection.is_none() {
-        *connection = Some(persistence_sqlite::open_existing_case_read_only(
+        *connection = Some(persistence_sqlite::CaseReadSession::open(
             &context.case_root.join("app.db"),
         )?);
     }
@@ -111,7 +111,10 @@ fn execute<P>(
         operation.execute(
             &item.definition,
             &ExecutionContext {
-                connection: connection.as_ref().expect("worker connection was opened"),
+                connection: connection
+                    .as_ref()
+                    .expect("worker connection was opened")
+                    .read(),
                 case_root: context.case_root,
                 request: context.request,
                 owner: context.owner,

@@ -24,7 +24,6 @@ use evidence_access::file_service;
 use evidence_access::file_service::PreviewRuntimeRegistry;
 use image_e01::E01Reader;
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
-use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
@@ -43,8 +42,12 @@ use volume_bitlocker::{MetadataFingerprint, Passphrase, PersistedKeyBlob};
 mod bound_analysis;
 #[path = "support/bound_analysis_baseline.rs"]
 mod bound_analysis_baseline;
+#[path = "support/catalog_generation.rs"]
+mod catalog_generation;
 #[path = "support/e01_catalog_integrity/extraction_benchmark.rs"]
 mod extraction_benchmark;
+#[path = "support/source_generation.rs"]
+mod source_generation;
 
 const WINDOWS1_ENV: &str = "FORENSICS_WINDOWS1_E01_FIXTURE";
 const WINDOWS2_ENV: &str = "FORENSICS_WINDOWS2_E01_FIXTURE";
@@ -127,7 +130,7 @@ fn recovery_password_env(env_name: &str) -> Option<&'static str> {
 
 fn enumerate_staged_catalog(
     case_root: &Path,
-    source_conn: &Connection,
+    source_conn: &impl persistence_source::SourceWriteAccess,
     data_source_id: &DataSourceId,
     fixture: &Path,
     probe: &evidence_access::datasource_service::ImageFilesystemProbe,
@@ -137,8 +140,10 @@ fn enumerate_staged_catalog(
     use import_core::native_catalog_service::{
         build_native_catalog, CatalogInputPolicy, NativeCatalogRequest,
     };
-    let connection = persistence_sqlite::open_existing(&case_root.join("app.db"))?;
-    let case = DataSourceRepo::new(source_conn).case_id(data_source_id)?;
+    let mut connection =
+        persistence_sqlite::CaseWriteSession::open_existing(&case_root.join("app.db"))?;
+    let case = persistence_source::repositories::datasource_repo::DataSourceRepo::new(source_conn)
+        .case_id(data_source_id)?;
     let source = DataSourceRepo::new(&connection)
         .find_by_case(&case)?
         .into_iter()
@@ -157,7 +162,7 @@ fn enumerate_staged_catalog(
     let job = persistence_sqlite::repositories::job_repo::JobRepo::new(&connection)
         .create(&case.0, env_name)?;
     let result = build_native_catalog(NativeCatalogRequest {
-        connection: &connection,
+        connection: &mut connection,
         case_id: &case,
         case_root,
         source: &source,
@@ -203,7 +208,7 @@ fn run_catalog_integrity_test(env_name: &str, platform: DataSourcePlatform) {
     let case_id = active.meta.id.clone();
 
     active
-        .with_conn(|case_conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|case_conn| {
             let mut probe_reader = E01Reader::open(&fixture)
                 .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
             let mut probe = detect_image_filesystem(&mut probe_reader)
@@ -229,9 +234,9 @@ fn run_catalog_integrity_test(env_name: &str, platform: DataSourcePlatform) {
                 platform,
             )
             .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-            let source_conn = persistence_source::control::open_source_db(&active.case_root, &source.id)
+            let source_conn = persistence_source::SourceWriteSession::open_or_create(&active.case_root, &source.id)
                 .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-            DataSourceRepo::new(&source_conn)
+            persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
                 .upsert_source_local_metadata(&case_id, &source)
                 .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
             let cancel_token = Arc::new(AtomicBool::new(false));
@@ -356,7 +361,7 @@ fn run_catalog_integrity_test(env_name: &str, platform: DataSourcePlatform) {
                 }
             }
 
-            let source_conn = persistence_source::control::open_source_db(&active.case_root, &source.id)
+            let source_conn = persistence_source::SourceWriteSession::open_or_create(&active.case_root, &source.id)
                 .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
 
             let counts = read_catalog_counts(&source_conn, &source.id)?;
@@ -427,27 +432,15 @@ fn run_catalog_integrity_test(env_name: &str, platform: DataSourcePlatform) {
 
 #[allow(clippy::too_many_arguments)]
 fn assert_source_file_extraction(
-    case_conn: &Connection,
+    case_conn: &impl persistence_sqlite::CaseReadAccess,
     case_root: &Path,
     case_id: &domain::CaseId,
     data_source_id: &DataSourceId,
-    source_conn: &Connection,
+    source_conn: &impl persistence_source::SourceWriteAccess,
     bitlocker_runtime: &Arc<BitLockerUnlockRegistry>,
     env_name: &str,
 ) -> persistence_sqlite::DbResult<()> {
-    let mut statement = source_conn.prepare(
-        "SELECT id, size FROM file_entries
-         WHERE data_source_id = ?1
-           AND entry_type = 'file' COLLATE NOCASE
-           AND encrypted = 0 AND size BETWEEN 1 AND 4194304
-         ORDER BY size ASC LIMIT 512",
-    )?;
-    let candidates = statement
-        .query_map([&data_source_id.0], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, u64>(1)?))
-        })?
-        .collect::<Result<Vec<_>, _>>()?;
-    drop(statement);
+    let candidates = persistence_source::test_fixtures::app_services::integration::catalog::bounded_extraction_candidates(source_conn, data_source_id)?;
 
     let export_root = TempDir::new()?;
     let mut failures = Vec::new();
@@ -520,11 +513,11 @@ fn assert_source_file_extraction(
 
 #[allow(clippy::too_many_arguments)]
 fn assert_bitlocker_analysis_and_recovery(
-    case_conn: &Connection,
+    case_conn: &mut persistence_sqlite::CaseWriteSession,
     case_root: &Path,
     case_id: &domain::CaseId,
     data_source_id: &DataSourceId,
-    source_conn: &Connection,
+    source_conn: &impl persistence_source::SourceWriteAccess,
     partition_indices: &[u32],
     bitlocker_runtime: &Arc<BitLockerUnlockRegistry>,
     env_name: &str,
@@ -564,10 +557,9 @@ fn assert_bitlocker_analysis_and_recovery(
     }
 
     let analysis_partition = partition_indices[0];
-    source_conn.execute(
-        "DELETE FROM file_entries WHERE partition_index <> ?1",
-        [analysis_partition],
-    )?;
+    catalog_generation::prepare_update(source_conn);
+    persistence_source::test_fixtures::app_services::integration::catalog::retain_catalog_partition(source_conn, data_source_id, analysis_partition)?;
+    source_generation::seal(source_conn, data_source_id);
     let locked_runtime = analysis_core::analysis_service::AnalysisSourceReadRuntime::default();
     let locked = analysis_core::analysis_service::get_file_classification_board(
         case_conn,
@@ -627,7 +619,7 @@ fn assert_bitlocker_analysis_and_recovery(
 
 #[allow(clippy::too_many_arguments)]
 fn assert_bitlocker_recovery_content(
-    case_conn: &Connection,
+    case_conn: &impl persistence_sqlite::CaseReadAccess,
     case_root: &Path,
     case_id: &domain::CaseId,
     data_source_id: &DataSourceId,
@@ -686,11 +678,11 @@ fn assert_bitlocker_recovery_content(
 
 #[allow(clippy::too_many_arguments)]
 fn assert_bitlocker_extraction(
-    case_conn: &Connection,
+    case_conn: &mut persistence_sqlite::CaseWriteSession,
     case_root: &Path,
     case_id: &domain::CaseId,
     data_source_id: &DataSourceId,
-    source_conn: &Connection,
+    source_conn: &impl persistence_source::SourceWriteAccess,
     runtime: &analysis_core::analysis_service::AnalysisSourceReadRuntime,
     env_name: &str,
 ) -> persistence_sqlite::DbResult<()> {
@@ -714,12 +706,12 @@ fn assert_bitlocker_extraction(
 
     let locked_runtime = analysis_core::analysis_service::AnalysisSourceReadRuntime::default();
     let locked_run_id = format!("{env_name}-bitlocker-locked");
-    let prepared =
+    let mut prepared =
         bound_analysis::PreparedAnalysis::new(case_conn, case_root, case_id, data_source_id)
             .unwrap();
     let baseline = prepared.baseline().unwrap();
     let locked = analysis_core::analysis_service::run_bound_analysis(
-        &prepared.input().unwrap(),
+        &mut prepared.input().unwrap(),
         analysis_core::analysis_service::AnalysisRequest {
             baseline: &baseline,
             categories: &[category],
@@ -740,13 +732,14 @@ fn assert_bitlocker_extraction(
         "{env_name}: locked extraction did not report the missing BitLocker runtime"
     );
 
+    drop(prepared);
     let unlocked_run_id = format!("{env_name}-bitlocker-unlocked");
-    let prepared =
+    let mut prepared =
         bound_analysis::PreparedAnalysis::new(case_conn, case_root, case_id, data_source_id)
             .unwrap();
     let baseline = prepared.baseline().unwrap();
     let unlocked = analysis_core::analysis_service::run_bound_analysis(
-        &prepared.input().unwrap(),
+        &mut prepared.input().unwrap(),
         analysis_core::analysis_service::AnalysisRequest {
             baseline: &baseline,
             categories: &[category],
@@ -779,126 +772,40 @@ fn assert_bitlocker_extraction(
 }
 
 fn read_catalog_counts(
-    conn: &Connection,
+    conn: &impl persistence_source::SourceReadAccess,
     data_source_id: &DataSourceId,
 ) -> persistence_sqlite::DbResult<CatalogCounts> {
-    let id = &data_source_id.0;
-    let rows = count(
-        conn,
-        "SELECT COUNT(*) FROM file_entries WHERE data_source_id = ?1",
-        id,
-    )?;
-    let files = count(
-        conn,
-        "SELECT COUNT(*) FROM file_entries WHERE data_source_id = ?1 AND entry_type = 'file' COLLATE NOCASE",
-        id,
-    )?;
-    let directories = count(
-        conn,
-        "SELECT COUNT(*) FROM file_entries WHERE data_source_id = ?1 AND entry_type = 'directory' COLLATE NOCASE",
-        id,
-    )?;
-    let roots = count(
-        conn,
-        "SELECT COUNT(*) FROM file_entries WHERE data_source_id = ?1 AND parent_id IS NULL",
-        id,
-    )?;
-    let root_children = count(
-        conn,
-        "SELECT COUNT(*) FROM file_entries child
-         JOIN file_entries root ON root.id = child.parent_id
-         WHERE child.data_source_id = ?1 AND root.data_source_id = ?1
-           AND root.parent_id IS NULL",
-        id,
-    )?;
-    let reachable = count(
-        conn,
-        "WITH RECURSIVE reachable(id) AS (
-             SELECT id FROM file_entries
-              WHERE data_source_id = ?1 AND parent_id IS NULL
-             UNION
-             SELECT child.id FROM reachable parent
-             JOIN file_entries child INDEXED BY idx_source_file_entries_parent
-               ON child.parent_id = parent.id
-              WHERE child.data_source_id = ?1
-         )
-         SELECT COUNT(*) FROM reachable",
-        id,
-    )?;
-    let orphans = count(
-        conn,
-        "SELECT COUNT(*) FROM file_entries child
-         WHERE child.data_source_id = ?1
-           AND child.parent_id IS NOT NULL
-           AND NOT EXISTS (
-               SELECT 1 FROM file_entries parent
-                WHERE parent.id = child.parent_id
-                  AND parent.data_source_id = ?1
-           )",
-        id,
-    )?;
-    let foreign_rows = count(
-        conn,
-        "SELECT COUNT(*) FROM file_entries WHERE data_source_id <> ?1",
-        id,
-    )?;
-    let invalid_types = count(
-        conn,
-        "SELECT COUNT(*) FROM file_entries
-         WHERE data_source_id = ?1
-           AND lower(entry_type) NOT IN ('file', 'directory')",
-        id,
-    )?;
-    let empty_non_root_paths = count(
-        conn,
-        "SELECT COUNT(*) FROM file_entries
-         WHERE data_source_id = ?1 AND parent_id IS NOT NULL AND trim(path) = ''",
-        id,
-    )?;
-    let files_without_size = count(
-        conn,
-        "SELECT COUNT(*) FROM file_entries
-         WHERE data_source_id = ?1 AND lower(entry_type) = 'file' AND size IS NULL",
-        id,
-    )?;
-
+    let counts =
+        persistence_source::test_fixtures::app_services::integration::catalog::catalog_counts(
+            conn,
+            data_source_id,
+        )?;
     Ok(CatalogCounts {
-        rows,
-        files,
-        directories,
-        roots,
-        root_children,
-        reachable,
-        orphans,
-        foreign_rows,
-        invalid_types,
-        empty_non_root_paths,
-        files_without_size,
-    })
-}
-
-fn count(conn: &Connection, sql: &str, data_source_id: &str) -> persistence_sqlite::DbResult<u64> {
-    let value: i64 = conn.query_row(sql, [data_source_id], |row| row.get(0))?;
-    u64::try_from(value).map_err(|error| {
-        persistence_sqlite::DbError::System(format!("catalog count is negative: {error}"))
+        rows: counts.rows,
+        files: counts.files,
+        directories: counts.directories,
+        roots: counts.roots,
+        root_children: counts.root_children,
+        reachable: counts.reachable,
+        orphans: counts.orphans,
+        foreign_rows: counts.foreign_rows,
+        invalid_types: counts.invalid_types,
+        empty_non_root_paths: counts.empty_non_root_paths,
+        files_without_size: counts.files_without_size,
     })
 }
 
 fn assert_windows_root_names(
-    conn: &Connection,
+    conn: &impl persistence_source::SourceReadAccess,
     data_source_id: &DataSourceId,
     env_name: &str,
 ) -> persistence_sqlite::DbResult<()> {
-    let root_child_count = |name: &str| -> persistence_sqlite::DbResult<i64> {
-        conn.query_row(
-            "SELECT COUNT(*) FROM file_entries child
-             JOIN file_entries root ON root.id = child.parent_id
-             WHERE child.data_source_id = ?1 AND root.data_source_id = ?1
-               AND root.parent_id IS NULL AND child.name = ?2 COLLATE NOCASE",
-            rusqlite::params![data_source_id.0, name],
-            |row| row.get(0),
+    let root_child_count = |name: &str| {
+        persistence_source::test_fixtures::app_services::integration::catalog::root_child_name_count(
+            conn,
+            data_source_id,
+            name,
         )
-        .map_err(Into::into)
     };
     for expected in [
         "Program Files",

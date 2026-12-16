@@ -1,7 +1,7 @@
+use crate::control::sql::parse_datetime;
 use domain::{DataSourceId, EntryType, FileEncryptionStatus, FileEntry, FileEntryId};
-use persistence_sqlite::util::parse_datetime;
 
-pub fn row_to_file_entry(row: &rusqlite::Row<'_>) -> rusqlite::Result<FileEntry> {
+pub(crate) fn row_to_file_entry(row: &rusqlite::Row<'_>) -> rusqlite::Result<FileEntry> {
     let entry_type: String = row.get(5)?;
     let encryption_status = file_encryption_status_from_row(row, 16)?;
     Ok(FileEntry {
@@ -44,7 +44,7 @@ pub fn row_to_file_entry(row: &rusqlite::Row<'_>) -> rusqlite::Result<FileEntry>
     })
 }
 
-pub fn file_encryption_status_from_row(
+pub(crate) fn file_encryption_status_from_row(
     row: &rusqlite::Row<'_>,
     column_index: usize,
 ) -> rusqlite::Result<FileEncryptionStatus> {

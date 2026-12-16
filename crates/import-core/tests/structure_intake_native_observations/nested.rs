@@ -1,13 +1,14 @@
 use domain::{DataSource, DataSourceId, DataSourceProvenance};
 use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceStorage,
-    nested_evidence_repo::{NestedEvidenceRepo, NestedRangeLocator},
+use persistence_sqlite::repositories::nested_evidence_repo::{
+    NestedEvidenceRepo, NestedRangeLocator,
 };
 
 use super::*;
 
-fn prepare_nested(fixture: &Fixture) -> (StructureBootstrapDefinition, SourceCaptureRef, PathBuf) {
+fn prepare_nested(
+    fixture: &mut Fixture,
+) -> (StructureBootstrapDefinition, SourceCaptureRef, PathBuf) {
     let path = fixture.root.path().join("nested-parent");
     std::fs::create_dir(&path).unwrap();
     let logical = testing::builders::ext4::minimal_ext4_image();
@@ -66,7 +67,11 @@ fn prepare_nested(fixture: &Fixture) -> (StructureBootstrapDefinition, SourceCap
         .insert_with_storage(
             &fixture.case,
             &source,
-            &DataSourceStorage::source_db(&id.0, Some("linux"), Some("nested_range".into())),
+            &persistence_source::control::source_storage(
+                &id.0,
+                Some("linux"),
+                Some("nested_range".into()),
+            ),
         )
         .unwrap();
     NestedEvidenceRepo::new(&fixture.connection)
@@ -104,8 +109,8 @@ fn prepare_nested(fixture: &Fixture) -> (StructureBootstrapDefinition, SourceCap
 
 #[test]
 fn registered_nested_range_observes_the_native_parent_file_reader_and_exact_parent_revision() {
-    let fixture = Fixture::new();
-    let (definition, parent, _) = prepare_nested(&fixture);
+    let mut fixture = Fixture::new();
+    let (definition, parent, _) = prepare_nested(&mut fixture);
     let (result, catalog) = fixture.complete(&definition);
     assert_native_observation(&fixture, &definition, &result, &catalog);
     let StructureBootstrapResult::Observed { receipt } = result else {
@@ -127,8 +132,8 @@ fn registered_nested_range_observes_the_native_parent_file_reader_and_exact_pare
 
 #[test]
 fn a_changed_parent_file_cannot_be_admitted_through_a_registered_nested_range() {
-    let fixture = Fixture::new();
-    let (definition, _, path) = prepare_nested(&fixture);
+    let mut fixture = Fixture::new();
+    let (definition, _, path) = prepare_nested(&mut fixture);
     std::fs::OpenOptions::new()
         .append(true)
         .open(path)

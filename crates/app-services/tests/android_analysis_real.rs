@@ -13,12 +13,13 @@ fn private_android_source_produces_package_metadata() {
     let case_root = required_path("FORENSICS_ANDROID_CASE_ROOT");
     let case_id = CaseId(required_value("FORENSICS_ANDROID_CASE_ID"));
     let data_source_id = DataSourceId(required_value("FORENSICS_ANDROID_SOURCE_ID"));
-    let case_connection =
-        persistence_sqlite::open_existing(&case_root.join("app.db")).expect("open case database");
+    let mut case_connection =
+        persistence_sqlite::CaseWriteSession::open_existing(&case_root.join("app.db"))
+            .expect("open case database");
     let runtime = AnalysisSourceReadRuntime::default();
 
     let result = confirmed_analysis::artifacts(
-        &case_connection,
+        &mut case_connection,
         &case_root,
         &case_id,
         &data_source_id,

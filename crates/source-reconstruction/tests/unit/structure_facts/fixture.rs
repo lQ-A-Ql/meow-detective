@@ -8,9 +8,7 @@ use domain::{
 };
 use persistence_source::repositories::{artifact_repo::ArtifactRepo, file_repo::FileRepo};
 use persistence_sqlite::repositories::{
-    case_repo::CaseRepo,
-    datasource_repo::{DataSourceRepo, DataSourceStorage},
-    source_revision_repo::SourceRevisionRepo,
+    case_repo::CaseRepo, datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
 };
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -19,7 +17,7 @@ crate::native_source_test_support!();
 
 pub struct CaseFixture {
     pub root: tempfile::TempDir,
-    pub connection: rusqlite::Connection,
+    pub connection: persistence_sqlite::CaseWriteSession,
     pub case_id: CaseId,
 }
 
@@ -27,8 +25,10 @@ impl CaseFixture {
     pub fn new() -> Self {
         let root = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(root.path().join("artifacts/objects")).unwrap();
-        let connection = persistence_sqlite::open_or_create(&root.path().join("app.db")).unwrap();
-        persistence_sqlite::runner::run_all(&connection).unwrap();
+        let connection =
+            persistence_sqlite::CaseWriteSession::open_or_create(&root.path().join("app.db"))
+                .unwrap();
+        connection.run_migrations().unwrap();
         let case_id = CaseId(format!("s04-acceptance-{}", uuid::Uuid::new_v4()));
         CaseRepo::new(&connection)
             .create(&domain::CaseMeta {
@@ -59,14 +59,16 @@ impl CaseFixture {
             imported_at: Utc::now(),
             provenance: DataSourceProvenance::unknown(),
         };
-        let mut storage = DataSourceStorage::source_db(source_id, Some("linux"), None);
+        let mut storage =
+            persistence_source::control::source_storage(source_id, Some("linux"), None);
         storage.import_state = "ready".into();
         DataSourceRepo::new(&self.connection)
             .insert_with_storage(&self.case_id, &source, &storage)
             .unwrap();
         let conn =
-            persistence_source::control::open_source_db(self.root.path(), &source.id).unwrap();
-        DataSourceRepo::new(&conn)
+            persistence_source::SourceWriteSession::open_or_create(self.root.path(), &source.id)
+                .unwrap();
+        persistence_source::repositories::datasource_repo::DataSourceRepo::new(&conn)
             .upsert_source_local_metadata(&self.case_id, &source)
             .unwrap();
         let mut identity = Sha256::new();
@@ -130,13 +132,17 @@ impl CaseFixture {
         test_support::mark_source_projection_complete(&conn, source_id);
     }
 
+    pub fn readonly(&self) -> persistence_sqlite::CaseReadSession {
+        persistence_sqlite::CaseReadSession::open(&self.root.path().join("app.db")).unwrap()
+    }
+
     pub fn graph(&self) -> StructureGraph {
         self.try_graph().unwrap()
     }
 
     pub fn try_graph(&self) -> Result<StructureGraph, crate::structure_facts::StructureFactError> {
         crate::structure_facts::get_structure_fact_graph(
-            &self.connection,
+            &self.readonly(),
             self.root.path(),
             &self.case_id,
             &[],

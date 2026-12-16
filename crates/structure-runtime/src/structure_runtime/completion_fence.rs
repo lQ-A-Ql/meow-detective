@@ -4,7 +4,7 @@ use persistence_sqlite::repositories::{
     structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo, StructureReceiptScope},
     structure_run_repo::{RunActivityUpdate, StructureRunRepo},
 };
-use rusqlite::{Transaction, TransactionBehavior};
+
 use source_kernel::resource_budget::Workspace;
 
 use super::{
@@ -61,7 +61,7 @@ impl<'case> Coordinator<'case> {
             .prepare_batch(&output.capabilities, &mut self.frontier)
             .map_err(publication_error)?;
         commit_success(
-            &self.start,
+            &mut self.start,
             &self.target_control,
             &self.dag,
             key,
@@ -133,10 +133,14 @@ impl<'case> Coordinator<'case> {
         let publication = pending.as_mut().ok_or(RuntimeError::InvalidOutput)?;
         let _scope = publication.permit.pool().enter();
         if let Some(lineage) = &mut publication.lineage {
-            match super::lineage_completion::drain_page(&self.start, lineage, &mut self.projection)
-            {
+            match super::lineage_completion::drain_page(
+                &mut self.start,
+                lineage,
+                &mut self.projection,
+            ) {
                 Ok(false) => return Ok(None),
                 Ok(true) => {}
+                Err(error) if proof_state::is_admission_busy(&error) => return Ok(None),
                 Err(RuntimeError::Target(failure)) => {
                     let publication = pending.take().ok_or(RuntimeError::InvalidOutput)?;
                     self.withhold_output(&publication.key, failure);
@@ -184,11 +188,9 @@ impl<'case> Coordinator<'case> {
             .collect::<Vec<_>>();
         let admission = (|| {
             super::persistence::require_running_owner(&self.start)?;
-            let fence = source_kernel::source_runtime::lease::SourcePublicationFence::for_guards(
-                self.start.connection,
-                guards,
-            )
-            .map_err(proof_state::classify)?;
+            for guard in &guards {
+                guard.validate().map_err(proof_state::classify)?;
+            }
             if self.start.cancel.load(std::sync::atomic::Ordering::Acquire) {
                 return Err(RuntimeError::cancelled(
                     domain::structure::CancellationScope::Run,
@@ -199,10 +201,10 @@ impl<'case> Coordinator<'case> {
                     domain::structure::CancellationScope::Target,
                 ));
             }
-            Ok(fence)
+            Ok(())
         })();
-        let _fence = match admission {
-            Ok(fence) => fence,
+        match admission {
+            Ok(()) => {}
             Err(RuntimeError::Target(failure)) => {
                 self.withhold_output(key, failure);
                 return Ok(false);
@@ -347,7 +349,7 @@ impl Coordinator<'_> {
 
 #[allow(clippy::too_many_arguments)]
 fn commit_success(
-    start: &RuntimeStart<'_>,
+    start: &mut RuntimeStart<'_>,
     control: &super::target_control::RuntimeTargetControl,
     dag: &super::ActivityDag,
     key: &str,
@@ -362,70 +364,83 @@ fn commit_success(
         .chain(std::iter::once(&output.proof))
         .map(|proof| proof.publication_guard())
         .collect::<Vec<_>>();
-    let _fence = source_kernel::source_runtime::lease::SourcePublicationFence::for_guards(
+    let owner = start.owner;
+    let request = start.request;
+    let cancel = start.cancel;
+    let outcome = source_kernel::source_runtime::lease::SourcePublicationFence::with_case_guards(
         start.connection,
         guards.clone(),
-    )
-    .map_err(proof_state::classify)?;
-    let transaction = Transaction::new_unchecked(start.connection, TransactionBehavior::Immediate)
-        .map_err(persistence_sqlite::DbError::from)?;
-    require_owner(start.owner, &start.request.case_id, output)?;
-    for input in inputs {
-        input.validate().map_err(proof_state::classify)?;
-    }
-    output.proof.validate().map_err(proof_state::classify)?;
-    SourceRevisionRepo::new(&transaction).require_current(output.proof.source_revision())?;
-    let owner = start.owner;
-    control.guard_publication(
-        &transaction,
-        owner,
-        start.request,
-        dag,
-        key,
-        &mut output.target_results,
-    )?;
-    let checkpoint = super::stored_output::with_target_results(checkpoint, &output.target_results)?;
-    persist_receipt(&transaction, owner, &output.proof)?;
-    StructureRunRepo::new(&transaction).save_checkpoint_in_transaction(owner, key, &checkpoint)?;
-    super::lineage_completion::save_checkpoint(start, &transaction, key, lineage)?;
-    StructureRunRepo::new(&transaction).transition_activity_in_transaction(
-        owner,
-        RunActivityUpdate {
-            work_key: key,
-            expected,
-            next: ActivityState::Succeeded,
-            receipt: Some(output.proof.id()),
-            failure: None,
+        |connection| {
+            connection.with_immediate_tx(|transaction| -> Result<(), RuntimeError> {
+                require_owner(owner, &request.case_id, output)?;
+                for input in inputs {
+                    input.validate().map_err(proof_state::classify)?;
+                }
+                output.proof.validate().map_err(proof_state::classify)?;
+                SourceRevisionRepo::new(transaction)
+                    .require_current(output.proof.source_revision())?;
+                control.guard_publication(
+                    transaction,
+                    owner,
+                    request,
+                    dag,
+                    key,
+                    &mut output.target_results,
+                )?;
+                let checkpoint =
+                    super::stored_output::with_target_results(checkpoint, &output.target_results)?;
+                persist_receipt(transaction, owner, &output.proof)?;
+                StructureRunRepo::new(transaction).save_checkpoint_in_transaction(
+                    owner,
+                    key,
+                    &checkpoint,
+                )?;
+                super::lineage_completion::save_checkpoint(owner, transaction, key, lineage)?;
+                StructureRunRepo::new(transaction).transition_activity_in_transaction(
+                    owner,
+                    RunActivityUpdate {
+                        work_key: key,
+                        expected,
+                        next: ActivityState::Succeeded,
+                        receipt: Some(output.proof.id()),
+                        failure: None,
+                    },
+                )?;
+                super::lineage_completion::stage(
+                    owner,
+                    transaction,
+                    dag.get(key).ok_or(RuntimeError::InvalidDefinition)?,
+                    output,
+                    lineage,
+                )?;
+                if let Some(analysis) = &output.analysis {
+                    analysis.publish_processing(transaction, owner)?;
+                }
+                require_owner(owner, &request.case_id, output)?;
+                source_kernel::source_runtime::range_view::check_active(
+                    cancel,
+                    request.resource_policy.deadline_unix_ms,
+                )
+                .map_err(proof_state::classify)?;
+                output.proof.validate().map_err(proof_state::classify)?;
+                Ok(())
+            })
         },
-    )?;
-    super::lineage_completion::stage(
-        start,
-        &transaction,
-        dag.get(key).ok_or(RuntimeError::InvalidDefinition)?,
-        output,
-        lineage,
-    )?;
-    if let Some(analysis) = &output.analysis {
-        analysis.publish_processing(&transaction, owner)?;
-    }
-    require_owner(start.owner, &start.request.case_id, output)?;
-    source_kernel::source_runtime::range_view::check_active(
-        start.cancel,
-        start.request.resource_policy.deadline_unix_ms,
-    )
-    .map_err(proof_state::classify)?;
-    output.proof.validate().map_err(proof_state::classify)?;
-    if let Err(error) = transaction.commit() {
+    );
+    if let Err(error) = outcome {
         for guard in &guards {
             guard.validate().map_err(proof_state::classify)?;
         }
-        return Err(persistence_sqlite::DbError::from(error).into());
+        return Err(match error {
+            RuntimeError::Io(error) => proof_state::classify(error),
+            error => error,
+        });
     }
     Ok(())
 }
 
 fn persist_receipt(
-    transaction: &Transaction<'_>,
+    transaction: &persistence_sqlite::CaseWriteTx<'_>,
     owner: &RunOwner,
     proof: &ActivityProof,
 ) -> Result<(), RuntimeError> {

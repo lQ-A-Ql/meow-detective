@@ -8,8 +8,9 @@ use rusqlite::{
 
 use crate::{DbError, DbResult};
 
-pub struct StructureNamespaceCheckpointRepo<'a> {
+pub struct StructureNamespaceCheckpointRepo<'a, M: crate::CaseAccessMode = crate::ReadOnly> {
     conn: &'a Connection,
+    mode: std::marker::PhantomData<M>,
 }
 
 struct StoredCheckpoint {
@@ -17,12 +18,22 @@ struct StoredCheckpoint {
     last_page_identity: Option<String>,
 }
 
-impl<'a> StructureNamespaceCheckpointRepo<'a> {
-    pub fn new(conn: &'a Connection) -> Self {
-        Self { conn }
+impl<'a, M: crate::CaseAccessMode> StructureNamespaceCheckpointRepo<'a, M> {
+    pub fn new(session: &'a (impl crate::CaseReadAccess<Mode = M> + ?Sized)) -> Self {
+        Self::from_conn(crate::session::read_conn(session))
     }
 
-    pub fn insert_pending(&self, record: &NamespaceCheckpointRecord) -> DbResult<bool> {
+    pub(crate) fn from_conn(conn: &'a Connection) -> Self {
+        Self {
+            conn,
+            mode: std::marker::PhantomData,
+        }
+    }
+
+    pub fn insert_pending(&self, record: &NamespaceCheckpointRecord) -> DbResult<bool>
+    where
+        M: crate::CaseWriteMode,
+    {
         record.validate()?;
         if record.next_page != 0 {
             return Err(invalid(
@@ -76,7 +87,10 @@ impl<'a> StructureNamespaceCheckpointRepo<'a> {
         &self,
         expected: &NamespaceCheckpointRecord,
         page: &NamespacePageCommit,
-    ) -> DbResult<Option<NamespaceCheckpointRecord>> {
+    ) -> DbResult<Option<NamespaceCheckpointRecord>>
+    where
+        M: crate::CaseWriteMode,
+    {
         expected.validate()?;
         page.validate()?;
         if page.first_ordinal != expected.next_ordinal {
@@ -149,7 +163,10 @@ impl<'a> StructureNamespaceCheckpointRepo<'a> {
         }))
     }
 
-    fn begin_write(&self) -> DbResult<Option<Transaction<'_>>> {
+    fn begin_write(&self) -> DbResult<Option<Transaction<'_>>>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.conn
             .is_autocommit()
             .then(|| Transaction::new_unchecked(self.conn, TransactionBehavior::Immediate))
@@ -197,7 +214,10 @@ impl<'a> StructureNamespaceCheckpointRepo<'a> {
         next_ordinal: u64,
         verified: u64,
         identity: &str,
-    ) -> DbResult<bool> {
+    ) -> DbResult<bool>
+    where
+        M: crate::CaseWriteMode,
+    {
         Ok(self.conn.execute(
             "UPDATE structure_namespace_checkpoints SET next_page=?9,next_ordinal=?10,
                 verified_objects=?11,next_cursor=?12,eof=?13,last_page_sha256=?14,

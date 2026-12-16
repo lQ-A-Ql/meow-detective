@@ -18,9 +18,9 @@ fn reader_open_failure_aborts_the_mft_scan() {
         data_runs: Vec::new(),
         partition_index: Some(0),
     };
-    let connection = Connection::open_in_memory().unwrap();
+    let fixture = NativeSourceFixture::new("source", "case-mft-open");
     let result = run_scan(
-        &connection,
+        &fixture.connection,
         &DataSourceId("source".to_string()),
         &config,
         None,

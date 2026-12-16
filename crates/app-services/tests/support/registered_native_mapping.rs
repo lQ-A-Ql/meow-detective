@@ -15,7 +15,7 @@ use persistence_sqlite::repositories::{
 use sha2::{Digest, Sha256};
 
 pub fn assert_lvm_mapping(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     version: &StorageObjectVersion,
     source: &SourceRevisionRef,
     descriptor: &std::path::Path,
@@ -85,7 +85,7 @@ pub fn assert_lvm_mapping(
 }
 
 pub fn assert_md_mapping(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     version: &StorageObjectVersion,
     source: &SourceRevisionRef,
     plan: &evidence_access::mdraid::MdRaidArrayPlan,
@@ -176,7 +176,7 @@ pub fn assert_md_mapping(
 }
 
 fn hash_md_page(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     mapping: &evidence_access::structure_access::RegisteredMdMapping,
     actual: &mut Sha256,
 ) {
@@ -230,12 +230,15 @@ fn mapped_sources(spans: &[LvmMappedSpan]) -> BTreeSet<(String, String, u64)> {
         .collect()
 }
 
-fn read_span(connection: &rusqlite::Connection, span: &LvmMappedSpan) -> Vec<u8> {
+fn read_span(
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
+    span: &LvmMappedSpan,
+) -> Vec<u8> {
     read_span_selection(connection, span, span.logical_range)
 }
 
 fn read_span_selection(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     span: &LvmMappedSpan,
     requested: ByteRange,
 ) -> Vec<u8> {

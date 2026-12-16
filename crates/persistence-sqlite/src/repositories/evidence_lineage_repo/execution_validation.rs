@@ -19,14 +19,17 @@ use super::{
     SnapshotExecutionEvidence,
 };
 
-impl EvidenceLineageRepo<'_> {
+impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
     pub(super) fn require_execution(
         &self,
         link: &ExecutionEvidenceLink,
         evidence: Option<&SnapshotExecutionEvidence>,
         mut projection: Option<&mut ProjectionExecutionAuthority<'_, '_>>,
         published: Option<&AssertionSemanticVersion>,
-    ) -> LineageRepoResult<()> {
+    ) -> LineageRepoResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         if projection.is_none() {
             self.require_reference(link.subject())?;
         }
@@ -47,7 +50,7 @@ impl EvidenceLineageRepo<'_> {
                     attempt_id: link.attempt().attempt_id.clone(),
                     owner_id: link.attempt().owner.clone(),
                 };
-                let receipt = StructureReceiptRepo::new(self.conn)
+                let receipt = StructureReceiptRepo::<M>::from_conn(self.conn)
                     .get_for_run(&owner, link.verification().receipt().id())?
                     .ok_or(LineageRepoError::Binding(
                         "execution native receipt association",
@@ -63,7 +66,8 @@ impl EvidenceLineageRepo<'_> {
             &receipt,
         )?;
         if validate_dependencies
-            && SourceRevisionRepo::new(self.conn).dependency_revisions(receipt.source_revision())?
+            && SourceRevisionRepo::<M>::from_conn(self.conn)
+                .dependency_revisions(receipt.source_revision())?
                 != receipt.dependency_revisions()
         {
             return Err(LineageRepoError::Binding("receipt dependency closure"));
@@ -240,7 +244,7 @@ impl EvidenceLineageRepo<'_> {
             return Err(LineageRepoError::Binding("execution fixed source inputs"));
         }
         if let Some(id) = reference.object_version_id() {
-            let version = StorageObjectRepo::new(self.conn)
+            let version = StorageObjectRepo::<M>::from_conn(self.conn)
                 .version_by_id(reference.case_id(), &id.0)?
                 .ok_or(LineageRepoError::NotFound("execution object version"))?;
             if version

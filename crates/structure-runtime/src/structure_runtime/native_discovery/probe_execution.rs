@@ -28,7 +28,7 @@ pub(super) fn execute(
         std::slice::from_ref(&input),
         &activity.work.input_capability_versions,
     )?;
-    let connection = context.connection;
+    let connection = &context.connection;
     context.require_running_activity(connection, activity)?;
     let scope = super::probe::observation_scope(connection, context.case_root, capture)?;
     let frozen = load_input(connection, &input, activity, context, &scope)?;
@@ -52,7 +52,7 @@ pub(super) fn execute(
 
 fn observe(
     frozen: &FrozenCollectionSource,
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     context: &ExecutionContext<'_>,
 ) -> Result<(serde_json::Value, Vec<domain::structure::NativeObservation>), RuntimeError> {
     let native = ImageCollectionPlan::probe_frozen(frozen.clone(), context.cancel)
@@ -90,7 +90,7 @@ fn observe(
 }
 
 fn load_input(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     input: &NativeInputBinding,
     activity: &ActivityDefinition,
     context: &ExecutionContext<'_>,
@@ -139,7 +139,7 @@ fn require_root_or_proof(
 
 pub(super) fn validate_input_result(
     result: &NativeObservationResult,
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &std::path::Path,
 ) -> Result<(), RuntimeError> {
     let import_set_id: Option<String> =

@@ -60,7 +60,7 @@ fn init_tracing() {
 }
 
 pub struct Fixture {
-    pub connection: rusqlite::Connection,
+    pub connection: persistence_sqlite::CaseWriteSession,
     pub root: PathBuf,
     pub case_id: CaseId,
     _workspace: tempfile::TempDir,
@@ -78,7 +78,8 @@ impl Fixture {
             None,
         )
         .unwrap();
-        let connection = persistence_sqlite::open_existing(&active.db_path()).unwrap();
+        let connection =
+            persistence_sqlite::CaseWriteSession::open_existing(&active.db_path()).unwrap();
         Self {
             connection,
             root: active.case_root.clone(),
@@ -111,7 +112,7 @@ impl ImportedSet {
 
     pub fn execute(profile: &str, prefix: &str) -> Self {
         init_tracing();
-        let case = Fixture::new();
+        let mut case = Fixture::new();
         let fixture = Self::public_fixtures().join(profile);
         let input = case.root.join("images");
         std::fs::create_dir(&input).unwrap();
@@ -129,13 +130,12 @@ impl ImportedSet {
         assert!(plan.skipped_entries.is_empty());
         let sources = plan.member_import_configs().unwrap();
         assert_eq!(sources.len(), 2);
-        let jobs = JobRepo::new(&case.connection);
-        let job = jobs
+        let job = JobRepo::new(&case.connection)
             .create(&case.case_id.0, "Import native evidence set")
             .unwrap();
-        jobs.start(&job).unwrap();
+        JobRepo::new(&case.connection).start(&job).unwrap();
         let created = submit_structure_import(StructureImportRequest {
-            connection: &case.connection,
+            connection: &mut case.connection,
             case_root: &case.root,
             case_id: &case.case_id,
             job_id: &job,
@@ -172,7 +172,7 @@ impl ImportedSet {
         let cancel = Arc::new(AtomicBool::new(false));
         let owner = &created.run.registration.owner;
         let state = execute_structure_run(StructureRunExecution {
-            connection: &case.connection,
+            connection: &mut case.connection,
             case_root: &case.root,
             active_case_id: &case.case_id,
             owner,
@@ -195,7 +195,7 @@ impl ImportedSet {
                 Some(source.source_id.as_str())
             );
         }
-        publish_import_outcome(&case.connection, &case.root, owner, state).unwrap_or_else(
+        publish_import_outcome(&mut case.connection, &case.root, owner, state).unwrap_or_else(
             |error| {
                 panic!(
                     "{profile}: {error:?}; activities: {:#?}",
@@ -218,7 +218,10 @@ impl ImportedSet {
             .unwrap();
         assert_eq!(&stored_run.registration.owner, owner);
         assert_eq!(stored_run.state, RunState::Succeeded);
-        let outcome = jobs.find_by_id(&job).unwrap().unwrap();
+        let outcome = JobRepo::new(&case.connection)
+            .find_by_id(&job)
+            .unwrap()
+            .unwrap();
         assert_eq!(outcome.status, "completed");
         assert_eq!(outcome.failed_count, 0);
         assert!(!outcome.partial);
@@ -548,7 +551,7 @@ impl ImportedSet {
         assert!(!file.deleted);
         let id = DataSourceId(capture.source.source_id.clone());
         assert_eq!(file.data_source_id, id);
-        let partitions = evidence_access::partition_query_service::PartitionQueryRepo::new(
+        let partitions = evidence_access::partition_query_service::PartitionQueryRepo::from_case(
             &self.case.connection,
         )
         .find_by_data_source(&id.0)
@@ -557,7 +560,7 @@ impl ImportedSet {
             panic!("the native derived source must retain its complete EXT4 partition");
         };
         assert_eq!(partition.filesystem.as_deref(), Some("Ext4"));
-        let control = persistence_source::control::open_registered_source_db_read_only(
+        let control = persistence_source::SourceReadSession::open_registered(
             &self.case.connection,
             &self.case.root,
             &id,
@@ -690,13 +693,11 @@ impl ImportedSet {
 }
 
 fn physical_members(case: &Fixture, plan: &LinuxEvidenceSetImportPlan) -> Vec<SourceRevisionRef> {
-    let published: (String, u32, u32, Option<String>) = case
-        .connection
-        .query_row(
-            "SELECT import_state,ready_count,failed_count,last_error FROM linux_import_sets
-             WHERE id=?1 AND case_id=?2",
-            rusqlite::params![plan.import_set_id, case.case_id.0],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+    let published =
+        persistence_sqlite::test_fixtures::app_services::structure::import::import_set_outcome(
+            &case.connection,
+            &case.case_id.0,
+            &plan.import_set_id,
         )
         .unwrap();
     assert_eq!(published, ("ready".into(), 2, 0, None));

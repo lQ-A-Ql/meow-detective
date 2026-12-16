@@ -23,11 +23,12 @@ use import_core::{
         build_native_catalog, CatalogBuildResult, CatalogInputPolicy, NativeCatalogRequest,
     },
 };
+use persistence_source::repositories::source_meta_repo::SourceMetaRepo;
 use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, job_repo::JobRepo, source_meta_repo::SourceMetaRepo,
-    source_revision_repo::SourceRevisionRepo, structure_intake_repo::StructureIntakeRepo,
-    structure_intake_repo::StructureIntakeState,
+    datasource_repo::DataSourceRepo, job_repo::JobRepo, source_revision_repo::SourceRevisionRepo,
+    structure_intake_repo::StructureIntakeRepo, structure_intake_repo::StructureIntakeState,
 };
+use persistence_sqlite::{CaseReadAccess, CaseWriteSession};
 use structure_runtime::structure_intake_service::{
     begin_structure_intake_observation, complete_structure_intake_observation,
     execute_structure_intake, prepare_structure_intake, PrepareStructureIntake,
@@ -41,7 +42,7 @@ mod run_inputs;
 
 struct Fixture {
     root: tempfile::TempDir,
-    connection: rusqlite::Connection,
+    connection: CaseWriteSession,
     case: CaseId,
     cancel: Arc<AtomicBool>,
     submissions: RefCell<BTreeMap<String, StructureSubmission>>,
@@ -53,15 +54,15 @@ impl Fixture {
             .join("../../target/test-workspaces/structure-intake-observations");
         std::fs::create_dir_all(&workspace).unwrap();
         let root = tempfile::Builder::new().tempdir_in(workspace).unwrap();
-        let connection = persistence_sqlite::open_or_create(&root.path().join("app.db")).unwrap();
-        persistence_sqlite::runner::run_all(&connection).unwrap();
+        let connection = CaseWriteSession::open_or_create(&root.path().join("app.db")).unwrap();
+        connection.run_migrations().unwrap();
         let case = CaseId(uuid::Uuid::new_v4().to_string());
-        connection
-            .execute(
-                "INSERT INTO cases(id,name) VALUES(?1,'Native authorized observations')",
-                [&case.0],
-            )
-            .unwrap();
+        persistence_sqlite::test_fixtures::insert_case(
+            &connection,
+            &case.0,
+            "Native authorized observations",
+        )
+        .unwrap();
         Self {
             root,
             connection,
@@ -72,7 +73,7 @@ impl Fixture {
     }
 
     fn prepare(
-        &self,
+        &mut self,
         path: &Path,
         kind: StructureBootstrapSourceKind,
         platform: DataSourcePlatform,
@@ -87,7 +88,7 @@ impl Fixture {
     }
 
     fn prepare_input(
-        &self,
+        &mut self,
         path: &Path,
         kind: StructureBootstrapSourceKind,
         platform: DataSourcePlatform,
@@ -138,7 +139,7 @@ impl Fixture {
             }),
         };
         let definition = prepare_structure_intake(PrepareStructureIntake {
-            connection: &self.connection,
+            connection: &mut self.connection,
             active_case_id: &self.case,
             submission: &submission,
             input: &input,
@@ -153,11 +154,11 @@ impl Fixture {
     }
 
     fn execution<'a>(
-        &'a self,
+        &'a mut self,
         definition: &'a StructureBootstrapDefinition,
     ) -> StructureIntakeExecution<'a> {
         StructureIntakeExecution {
-            connection: &self.connection,
+            connection: &mut self.connection,
             case_root: self.root.path(),
             active_case_id: &self.case,
             definition,
@@ -168,7 +169,7 @@ impl Fixture {
         }
     }
 
-    fn catalog(&self, observed: &StructureIntakeObservation) -> CatalogBuildResult {
+    fn catalog(&mut self, observed: &StructureIntakeObservation) -> CatalogBuildResult {
         let source = observed.source();
         let platform = if source.kind == DataSourceKind::AndroidSparse {
             DataSourcePlatform::Android
@@ -195,15 +196,16 @@ impl Fixture {
         let job = JobRepo::new(&self.connection)
             .create(&self.case.0, "authorized-catalog")
             .unwrap();
-        let validate = |connection: &rusqlite::Connection| {
+        let cancel = Arc::clone(&self.cancel);
+        let validate = |connection: &persistence_sqlite::CaseWriteTx<'_>| {
             observed
-                .validate_publication(connection, &self.cancel)
+                .validate_publication(connection.read(), &cancel)
                 .map_err(|_| {
                     import_core::native_catalog_service::CatalogPublicationError::SourceChanged
                 })
         };
         build_native_catalog(NativeCatalogRequest {
-            connection: &self.connection,
+            connection: &mut self.connection,
             case_id: &self.case,
             case_root: self.root.path(),
             source,
@@ -221,7 +223,7 @@ impl Fixture {
     }
 
     fn complete(
-        &self,
+        &mut self,
         definition: &StructureBootstrapDefinition,
     ) -> (StructureBootstrapResult, CatalogBuildResult) {
         let observation = begin_structure_intake_observation(self.execution(definition)).unwrap();
@@ -307,7 +309,7 @@ fn observed_id(result: &StructureBootstrapResult) -> domain::DataSourceId {
 
 #[test]
 fn directory_intake_uses_the_native_catalog_capture_and_reopens_its_exact_historical_receipt() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let path = fixture.root.path().join("logical-source");
     std::fs::create_dir(&path).unwrap();
     std::fs::write(path.join("evidence.txt"), b"native directory observation").unwrap();
@@ -330,7 +332,7 @@ fn directory_intake_uses_the_native_catalog_capture_and_reopens_its_exact_histor
 
 #[test]
 fn logical_archive_intake_observes_extracted_metadata_without_claiming_a_container_digest() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let path = fixture.root.path().join("evidence.txt.gz");
     let mut encoder =
         flate2::write::GzEncoder::new(File::create(&path).unwrap(), flate2::Compression::default());
@@ -359,7 +361,7 @@ fn logical_archive_intake_observes_extracted_metadata_without_claiming_a_contain
 
 #[test]
 fn android_sparse_intake_reuses_native_sparse_and_ext4_readers_with_recorded_metadata() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let logical = testing::builders::ext4::minimal_ext4_image();
     let path = fixture.root.path().join("system.sparse");
     write_sparse(&path, &logical);
@@ -380,11 +382,11 @@ fn android_sparse_intake_reuses_native_sparse_and_ext4_readers_with_recorded_met
         .unwrap()
         .starts_with("metadata-v2:"));
     assert!(catalog.counts.files > 0);
-    assert_sparse_digest_capture_is_invalidated(&fixture, &path, &logical, &receipt.capture);
+    assert_sparse_digest_capture_is_invalidated(&mut fixture, &path, &logical, &receipt.capture);
 }
 
 fn assert_sparse_digest_capture_is_invalidated(
-    fixture: &Fixture,
+    fixture: &mut Fixture,
     path: &Path,
     logical: &[u8],
     capture: &SourceCaptureRef,
@@ -395,9 +397,9 @@ fn assert_sparse_digest_capture_is_invalidated(
     };
     use persistence_sqlite::repositories::evidence_digest_repo::EvidenceDigestRepo;
 
-    let calculate = |scope| {
+    let calculate = |fixture: &mut Fixture, scope| {
         calculate_evidence_digest(
-            &fixture.connection,
+            &mut fixture.connection,
             fixture.root.path(),
             &fixture.case,
             scope,
@@ -415,24 +417,21 @@ fn assert_sparse_digest_capture_is_invalidated(
         DigestScope::LogicalDisk,
     ];
     for scope in scopes {
-        calculate(scope).unwrap();
+        calculate(fixture, scope).unwrap();
     }
-    let digests = EvidenceDigestRepo::new(&fixture.connection);
-    let saved = digests
+    let saved = EvidenceDigestRepo::new(&fixture.connection)
         .list(&fixture.case.0, &capture.source.source_id, None, None)
         .unwrap();
     assert_eq!(saved.len(), 3);
-    let assertion_count = || {
-        fixture.connection.query_row(
-            "SELECT COUNT(*) FROM provenance_assertion_versions
-             WHERE case_id=?1 AND json_extract(version_json,'$.definition.predicate')='explicit-evidence-digest'",
-            [&fixture.case.0],
-            |row| row.get::<_, u64>(0),
-        ).unwrap()
+    let assertion_count = |fixture: &Fixture| {
+        persistence_sqlite::test_fixtures::evidence::explicit_digest_assertion_count(
+            &fixture.connection,
+            &fixture.case,
+        )
+        .unwrap()
     };
-    assert_eq!(assertion_count(), 3);
-    let revisions = SourceRevisionRepo::new(&fixture.connection);
-    let original = revisions
+    assert_eq!(assertion_count(fixture), 3);
+    let original = SourceRevisionRepo::new(&fixture.connection)
         .current(&fixture.case.0, &capture.source.source_id)
         .unwrap();
     assert_eq!(original.0, capture.source);
@@ -462,19 +461,19 @@ fn assert_sparse_digest_capture_is_invalidated(
     drop(reader);
     for scope in scopes {
         assert!(matches!(
-            calculate(scope),
+            calculate(fixture, scope),
             Err(DigestServiceError::EvidenceChanged)
         ));
     }
-    assert_eq!(assertion_count(), 3);
+    assert_eq!(assertion_count(fixture), 3);
     assert_eq!(
-        digests
+        EvidenceDigestRepo::new(&fixture.connection)
             .list(&fixture.case.0, &capture.source.source_id, None, None)
             .unwrap(),
         saved
     );
     assert_eq!(
-        revisions
+        SourceRevisionRepo::new(&fixture.connection)
             .current(&fixture.case.0, &capture.source.source_id)
             .unwrap(),
         original
@@ -483,7 +482,7 @@ fn assert_sparse_digest_capture_is_invalidated(
 
 #[test]
 fn an_observation_cannot_complete_from_a_capture_before_native_catalog_publication() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let path = fixture.root.path().join("unpublished-directory");
     std::fs::create_dir(&path).unwrap();
     let definition = fixture.prepare(
@@ -514,7 +513,7 @@ fn an_observation_cannot_complete_from_a_capture_before_native_catalog_publicati
 
 #[test]
 fn source_changes_after_native_catalog_publication_cannot_complete_the_intake() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let path = fixture.root.path().join("changing.txt.gz");
     let mut encoder =
         flate2::write::GzEncoder::new(File::create(&path).unwrap(), flate2::Compression::default());

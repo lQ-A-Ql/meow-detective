@@ -1,7 +1,7 @@
 use domain::notebook::{InvestigationStep, NotebookPageKey, StepFilters};
 use persistence_sqlite::repositories::notebook_repo::NotebookRepo;
+use persistence_sqlite::CaseWriteAccess;
 use persistence_sqlite::{notebook, CaseReadSession};
-use rusqlite::Connection;
 use uuid::Uuid;
 
 use super::{paging, NotebookError, NotebookPage};
@@ -10,7 +10,7 @@ use super::{paging, NotebookError, NotebookPage};
 ///
 #[allow(clippy::too_many_arguments)]
 pub fn record_step(
-    conn: &Connection,
+    conn: &(impl CaseWriteAccess + ?Sized),
     case_id: &str,
     step_kind: &str,
     params_json: &str,

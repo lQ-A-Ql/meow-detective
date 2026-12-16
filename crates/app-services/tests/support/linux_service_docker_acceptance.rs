@@ -2,7 +2,7 @@ use domain::analysis_query::AnalysisExtractionProgressDto;
 use domain::import::{ImportPhaseProgress, IndexCacheStatus, JobCancellation, PartialResult};
 use domain::source_query::DataSourceSummary;
 use import_core::native_catalog_service::ImportEventSink;
-use rusqlite::Connection;
+use persistence_source::SourceReadAccess;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{path::Path, sync::Mutex, time::Instant};
@@ -51,28 +51,61 @@ pub fn write_json(path: &Path, value: &Value) {
     std::fs::write(path, serde_json::to_vec_pretty(value).unwrap()).unwrap();
 }
 
-pub fn artifact_digest(source: &Connection) -> String {
-    let mut statement = source.prepare("SELECT extractor_id, source_object_id, attrs FROM artifacts ORDER BY extractor_id, source_object_id, attrs").unwrap();
-    let rows = statement
-        .query_map([], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-            ))
+pub fn artifact_digest(source: &(impl SourceReadAccess + ?Sized)) -> String {
+    let mut rows = Vec::new();
+    persistence_source::repositories::artifact_repo::ArtifactRepo::new(source)
+        .visit_all_records(|record| {
+            rows.push((
+                record
+                    .attrs
+                    .get("extractor_id")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned(),
+                record.source_object_id,
+                serde_json::to_string(&record.attrs).unwrap(),
+            ));
+            Ok(())
         })
         .unwrap();
+    rows.sort();
     let mut hash = Sha256::new();
     for row in rows {
-        let (producer, file, attrs) = row.unwrap();
-        hash.update(serde_json::to_vec(&(producer, file, attrs)).unwrap());
+        hash.update(serde_json::to_vec(&row).unwrap());
     }
     hex::encode(hash.finalize())
 }
 
-pub fn catalog(source: &Connection) -> Value {
-    let (rows, files, directories): (u64,u64,u64) = source.query_row("SELECT COUNT(*),SUM(entry_type='file' COLLATE NOCASE),SUM(entry_type='directory' COLLATE NOCASE) FROM file_entries", [], |row|Ok((row.get(0)?,row.get(1)?,row.get(2)?))).unwrap();
-    let orphans: u64 = source.query_row("SELECT COUNT(*) FROM file_entries f LEFT JOIN file_entries p ON p.id=f.parent_id WHERE f.parent_id IS NOT NULL AND p.id IS NULL", [], |row|row.get(0)).unwrap();
+pub fn catalog(source: &(impl SourceReadAccess + ?Sized)) -> Value {
+    let mut entries = Vec::new();
+    persistence_source::repositories::file_repo::FileRepo::new(source)
+        .visit_all(None, |entry| {
+            entries.push(entry);
+            Ok(())
+        })
+        .unwrap();
+    let ids = entries
+        .iter()
+        .map(|entry| entry.id.0.as_str())
+        .collect::<std::collections::HashSet<_>>();
+    let rows = entries.len() as u64;
+    let files = entries
+        .iter()
+        .filter(|entry| entry.entry_type == domain::EntryType::File)
+        .count() as u64;
+    let directories = entries
+        .iter()
+        .filter(|entry| entry.entry_type == domain::EntryType::Directory)
+        .count() as u64;
+    let orphans = entries
+        .iter()
+        .filter(|entry| {
+            entry
+                .parent_id
+                .as_ref()
+                .is_some_and(|parent| !ids.contains(parent.0.as_str()))
+        })
+        .count() as u64;
     assert!(files > 0 && directories > 0);
     assert_eq!(orphans, 0);
     json!({"rows":rows,"files":files,"directories":directories,"orphans":orphans})

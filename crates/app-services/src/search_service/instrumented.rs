@@ -1,6 +1,6 @@
 use domain::file_search::{SearchFileResultPage, SearchFilesRequest};
 use domain::import::PerformanceReport;
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 use std::path::Path;
 
 use source_kernel::performance::{measure_rows, metric, report, PerfSample};
@@ -14,7 +14,7 @@ pub struct InstrumentedFileSearchResult {
 }
 
 pub fn search_files_for_case_instrumented(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &domain::CaseId,
     request: &SearchFilesRequest,
@@ -35,7 +35,7 @@ pub fn search_files_for_case_instrumented(
 }
 
 pub fn search_files_for_case_cursor_instrumented(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &domain::CaseId,
     request: &SearchFilesRequest,

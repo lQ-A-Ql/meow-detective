@@ -5,7 +5,7 @@ use super::SourceReadFileHint;
 use crate::file_service::{viewer::validate_file_encryption_status, FileServiceError};
 
 pub(super) fn validate_hint_encryption(
-    _source_conn: &rusqlite::Connection,
+    _source_conn: &(impl persistence_source::SourceReadAccess + ?Sized),
     hint: &SourceReadFileHint,
 ) -> Result<(), FileServiceError> {
     validate_file_encryption_status(FileEncryptionStatus::from(hint.encrypted))

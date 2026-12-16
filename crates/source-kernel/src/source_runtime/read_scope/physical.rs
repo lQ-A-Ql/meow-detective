@@ -24,6 +24,20 @@ pub(super) fn file_identity(path: &std::path::Path) -> io::Result<Vec<u8>> {
     }
 }
 
+pub(super) fn file_observation(path: &std::path::Path) -> io::Result<(std::fs::Metadata, Vec<u8>)> {
+    #[cfg(windows)]
+    {
+        windows::file_observation(path)
+    }
+    #[cfg(unix)]
+    {
+        let file = PhysicalFile::open(path)?;
+        let metadata = file.as_file().metadata()?;
+        let identity = native_identity(&metadata);
+        Ok((metadata, identity))
+    }
+}
+
 pub(super) struct PhysicalScope {
     files: Vec<(PhysicalFile, Vec<u8>)>,
     failed: AtomicBool,
@@ -106,19 +120,23 @@ impl PhysicalFile {
     }
 
     fn identity(&self) -> io::Result<Vec<u8>> {
-        use std::os::unix::fs::MetadataExt;
-        let metadata = self.0.metadata()?;
-        Ok([
-            metadata.dev(),
-            metadata.ino(),
-            metadata.len(),
-            metadata.ctime() as u64,
-            metadata.ctime_nsec() as u64,
-            metadata.mtime() as u64,
-            metadata.mtime_nsec() as u64,
-        ]
-        .into_iter()
-        .flat_map(u64::to_le_bytes)
-        .collect())
+        Ok(native_identity(&self.0.metadata()?))
     }
+}
+
+#[cfg(unix)]
+fn native_identity(metadata: &std::fs::Metadata) -> Vec<u8> {
+    use std::os::unix::fs::MetadataExt;
+    [
+        metadata.dev(),
+        metadata.ino(),
+        metadata.len(),
+        metadata.ctime() as u64,
+        metadata.ctime_nsec() as u64,
+        metadata.mtime() as u64,
+        metadata.mtime_nsec() as u64,
+    ]
+    .into_iter()
+    .flat_map(u64::to_le_bytes)
+    .collect()
 }

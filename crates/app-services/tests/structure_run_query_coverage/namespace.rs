@@ -26,7 +26,7 @@ use super::{active_case, query, Fixture};
 
 #[test]
 fn actual_directory_namespace_query_preserves_published_snapshot_and_verified_eof() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let directory = fixture.root.path().join("namespace-input");
     std::fs::create_dir(&directory).unwrap();
     std::fs::write(directory.join("first.txt"), b"first namespace input").unwrap();
@@ -42,7 +42,7 @@ fn actual_directory_namespace_query_preserves_published_snapshot_and_verified_eo
         .create(&fixture.case_id.0, "Coverage namespace query")
         .unwrap();
     let run = submit_structure_import(StructureImportRequest {
-        connection: &fixture.connection,
+        connection: &mut fixture.connection,
         case_root: fixture.root.path(),
         case_id: &fixture.case_id,
         job_id: &job,
@@ -57,7 +57,7 @@ fn actual_directory_namespace_query_preserves_published_snapshot_and_verified_eo
     let owner = &run.run.registration.owner;
     assert_eq!(
         execute_structure_run(StructureRunExecution {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             active_case_id: &fixture.case_id,
             owner,

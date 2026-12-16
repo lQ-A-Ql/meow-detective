@@ -2,7 +2,6 @@ use std::path::Path;
 
 use domain::CaseId;
 use persistence_sqlite::repositories::notebook_repo::{InvestigationStep, NotebookRepo};
-use rusqlite::Connection;
 
 use super::Result;
 
@@ -17,7 +16,7 @@ pub struct LinuxImportPhaseInput<'a> {
 }
 
 pub fn record_linux_import_phase(
-    connection: &Connection,
+    connection: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
     case_root: &Path,
     input: LinuxImportPhaseInput<'_>,
 ) -> Result<InvestigationStep> {

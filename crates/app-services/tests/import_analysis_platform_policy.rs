@@ -8,7 +8,7 @@ use analysis_core::analysis_service::{validate_analysis_categories, AnalysisServ
 use app_services::case_service;
 use app_services::structure_run_capabilities;
 use domain::error::{ErrorCategory, ServiceErrorCategory};
-use domain::{DataSourceId, DataSourcePlatform};
+use domain::DataSourcePlatform;
 use fixture_builder::build_prefetch_v30;
 use import_core::import_analysis::ImportAnalysisMode;
 use import_core::import_precheck;
@@ -73,17 +73,19 @@ fn write_chrome_history(evidence_dir: &std::path::Path) {
         .join("User Data")
         .join("Default");
     std::fs::create_dir_all(&history_dir).expect("create browser history directory");
-    let connection = rusqlite::Connection::open(history_dir.join("History"))
-        .expect("create browser history database");
-    connection
-        .execute_batch(
-            "CREATE TABLE urls(id INTEGER PRIMARY KEY,url TEXT,title TEXT,
-                 visit_count INTEGER,last_visit_time INTEGER);
-             CREATE TABLE visits(id INTEGER PRIMARY KEY,url INTEGER,visit_time INTEGER);
-             INSERT INTO urls VALUES(1,'https://example.test/','Platform policy',1,13300000000000001);
-             INSERT INTO visits VALUES(1,1,13300000000000001);",
-        )
-        .expect("seed browser history database");
+    persistence_source::test_fixtures::app_services::support::browser::create_chromium_history(
+        &history_dir.join("History"),
+        &[
+            persistence_source::test_fixtures::app_services::support::browser::ChromiumVisit {
+                id: 1,
+                url: "https://example.test/",
+                title: "Platform policy",
+                visit_count: 1,
+                visit_time: 13_300_000_000_000_001,
+            },
+        ],
+    )
+    .expect("seed browser history database");
 }
 
 fn run_logical_import(platform: DataSourcePlatform, case_name: &str) -> PipelineOutcome {
@@ -103,7 +105,7 @@ fn run_logical_import(platform: DataSourcePlatform, case_name: &str) -> Pipeline
         .expect("create case");
     let cancel = Arc::new(AtomicBool::new(false));
     active
-        .with_conn(|conn| {
+        .with_write(|conn| -> persistence_sqlite::DbResult<_> {
             let job_id = JobRepo::new(conn).create(&active.meta.id.0, "Platform policy import")?;
             let config = import_precheck::prepare_import_source_config_from_path(
                 &evidence_dir.to_string_lossy(),
@@ -124,12 +126,15 @@ fn run_logical_import(platform: DataSourcePlatform, case_name: &str) -> Pipeline
                     capabilities: &StructureRunCapabilityPort::ordinary(),
                 },
             )?;
-            let data_source_id = conn.query_row(
-                "SELECT id FROM data_sources WHERE case_id = ?1 ORDER BY imported_at DESC LIMIT 1",
-                [&active.meta.id.0],
-                |row| row.get::<_, String>(0).map(DataSourceId),
+            let mut registered =
+                persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&*conn)
+                    .find_by_case(&active.meta.id)?;
+            registered.sort_by_key(|source| std::cmp::Reverse(source.imported_at));
+            let data_source_id = registered.first().expect("imported source").id.clone();
+            let source_conn = persistence_source::SourceWriteSession::open_or_create(
+                &active.case_root,
+                &data_source_id,
             )?;
-            let source_conn = source_db::open_source_db(&active.case_root, &data_source_id)?;
             let artifact_count = ArtifactRepo::new(&source_conn).count()? as i64;
             let timeline_count = TimelineRepo::new(&source_conn).count()? as i64;
             let metadata_index = source_db::source_index_dir(&active.case_root, &data_source_id);

@@ -1,3 +1,4 @@
+mod acquisition;
 mod binding;
 mod fork;
 mod physical;
@@ -12,8 +13,10 @@ use std::{
 };
 
 use domain::structure::{canonical_identity_digest, AcquisitionId, SourceRevisionRef};
-use persistence_source::runtime::ReadOnlySourceStorageHandle;
-use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
+use persistence_source::{
+    runtime::ReadOnlySourceStorageHandle, SourceReadAccess, SourceReadSession,
+};
+use persistence_sqlite::{CaseReadAccess, CaseReadSession};
 
 use super::{lease::SourceReadLease, SourceInvalidated};
 
@@ -26,6 +29,13 @@ pub use reader::ScopedEvidenceReader;
 /// needed on hosts without persistent native change stamps.
 pub fn physical_file_identity(path: &Path) -> io::Result<Vec<u8>> {
     physical::file_identity(path)
+}
+
+/// Observe metadata and its native change identity through the same opened file.
+/// Windows observations reject an active writer while collecting the tuple.
+/// This is metadata change detection, not a digest of the file contents.
+pub fn physical_file_observation(path: &Path) -> io::Result<(std::fs::Metadata, Vec<u8>)> {
+    physical::file_observation(path)
 }
 
 #[derive(Clone)]
@@ -54,16 +64,16 @@ struct Generation {
 }
 
 struct GenerationControl {
-    connection: rusqlite::Connection,
-    data_version: Option<u64>,
+    connection: SourceReadSession,
+    data_version: Option<i64>,
     verified_binding: String,
     current: ReadOnlySourceStorageHandle,
 }
 
 struct Database {
-    connection: rusqlite::Connection,
+    connection: CaseReadSession,
     snapshot: snapshot::ScopeSnapshot,
-    data_version: Option<u64>,
+    data_version: Option<i64>,
 }
 
 impl SourceReadScope {
@@ -104,95 +114,13 @@ impl SourceReadScope {
         physical_content: bool,
         published_generation: Option<(&str, &str)>,
     ) -> io::Result<Self> {
-        let connection =
-            persistence_sqlite::open_existing_case_read_only(&case_root.join("app.db"))
-                .map_err(io::Error::other)?;
-        let transaction = connection
-            .unchecked_transaction()
-            .map_err(io::Error::other)?;
-        let dependencies = if published_generation.is_some() {
-            fixed_dependencies.to_vec()
-        } else {
-            SourceRevisionRepo::new(&transaction)
-                .dependency_revisions(source)
-                .map_err(io::Error::other)?
-        };
-        let acquisition_id = SourceRevisionRepo::new(&transaction)
-            .find_revision(source)
-            .map_err(io::Error::other)?
-            .ok_or_else(|| io::Error::other(SourceInvalidated))?
-            .acquisition_id;
-        let reservation = crate::resource_budget::global_pool()
-            .acquire(
-                crate::resource_budget::Resources {
-                    bytes: 64 * 1024 + dependencies.len() as u64 * 4096,
-                    ..Default::default()
-                },
-                None,
-            )
-            .map_err(crate::resource_budget::ResourceError::into_io)?;
-        let leases = if published_generation.is_some() {
-            vec![SourceReadLease::acquire_published(
-                &source.case_id,
-                &source.source_id,
-            )]
-        } else {
-            dependencies
-                .iter()
-                .map(|reference| {
-                    if physical_content {
-                        SourceReadLease::acquire_physical(&reference.case_id, &reference.source_id)
-                    } else {
-                        SourceReadLease::acquire(&reference.case_id, &reference.source_id)
-                    }
-                })
-                .collect()
-        };
-        let snapshot = if physical_content {
-            snapshot::capture_physical(&transaction, source, &dependencies)?
-        } else if published_generation.is_some() {
-            snapshot::capture_published_generation(&transaction, source, &dependencies)?
-        } else {
-            snapshot::capture(&transaction, source, &dependencies)?
-        };
-        let fingerprint = snapshot::fingerprint(&snapshot)?;
-        transaction.commit().map_err(io::Error::other)?;
-        let (generation, manifest_identity) = if physical_content {
-            (None, fingerprint.clone())
-        } else if let Some((name, expected_identity)) = published_generation {
-            (
-                Some(open_published_generation(
-                    &connection,
-                    case_root,
-                    source,
-                    name,
-                    expected_identity,
-                )?),
-                expected_identity.to_owned(),
-            )
-        } else {
-            open_generation(&connection, case_root, source)?
-        };
-        let scope = Self(Arc::new(Scope {
-            database: Mutex::new(Database {
-                connection,
-                snapshot,
-                data_version: None,
-            }),
-            source: source.clone(),
-            acquisition_id,
-            fingerprint,
-            dependencies,
-            leases,
-            generation,
-            manifest_identity,
-            physical: Vec::new(),
+        acquisition::acquire(
+            case_root,
+            source,
+            fixed_dependencies,
             physical_content,
-            published_generation: published_generation.is_some(),
-            _reservation: reservation,
-        }));
-        scope.validate_full()?;
-        Ok(scope)
+            published_generation,
+        )
     }
 
     pub fn with_backing_files(mut self, paths: &[std::path::PathBuf]) -> io::Result<Self> {
@@ -225,6 +153,14 @@ impl SourceReadScope {
         &self.0.manifest_identity
     }
 
+    /// Immutable generation captured by this scope; physical-only scopes have none.
+    pub fn generation_name(&self) -> Option<&str> {
+        self.0
+            .generation
+            .as_ref()
+            .map(|generation| generation.binding.as_str())
+    }
+
     pub fn generation_ref(&self) -> io::Result<domain::evidence_lineage::GenerationRef> {
         self.validate_cached()?;
         domain::evidence_lineage::GenerationRef::new(
@@ -241,11 +177,34 @@ impl SourceReadScope {
         self.validate_cached()?;
         Ok(domain)
     }
-    pub fn fence_connection<'a>(
+    pub fn with_case_fence<T, E>(
         &self,
-        connection: &'a rusqlite::Connection,
-    ) -> super::lease::SourcePublicationFence<'a> {
-        super::lease::SourcePublicationFence::install_read_scope(connection, self.clone())
+        session: &mut persistence_sqlite::CaseWriteSession,
+        operation: impl FnOnce(&mut persistence_sqlite::CaseWriteSession) -> Result<T, E>,
+    ) -> Result<T, E>
+    where
+        E: From<persistence_sqlite::DbError> + From<io::Error>,
+    {
+        super::lease::SourcePublicationFence::with_case_guards(
+            session,
+            vec![self.clone().into()],
+            operation,
+        )
+    }
+
+    pub fn with_source_fence<T, E>(
+        &self,
+        session: &mut persistence_source::SourceWriteSession,
+        operation: impl FnOnce(&mut persistence_source::SourceWriteSession) -> Result<T, E>,
+    ) -> Result<T, E>
+    where
+        E: From<persistence_sqlite::DbError> + From<io::Error>,
+    {
+        super::lease::SourcePublicationFence::with_source_guards(
+            session,
+            vec![self.clone().into()],
+            operation,
+        )
     }
 
     pub fn wrap(
@@ -269,7 +228,7 @@ impl SourceReadScope {
 }
 
 fn open_generation(
-    conn: &rusqlite::Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     root: &Path,
     source: &SourceRevisionRef,
 ) -> io::Result<(Option<Generation>, String)> {
@@ -292,10 +251,8 @@ fn open_generation(
     )
     .map_err(io::Error::other)?;
     let control =
-        persistence_source::control::open_registered_source_db_read_only(conn, root, &source_id)
-            .map_err(io::Error::other)?;
-    let binding = persistence_source::control::generation::generation_name(&control)
-        .map_err(io::Error::other)?;
+        SourceReadSession::open_registered(conn, root, &source_id).map_err(io::Error::other)?;
+    let binding = control.generation_name().map_err(io::Error::other)?;
     let native = persistence_source::runtime::open_source_read_only(root, &source.source_id)
         .map_err(io::Error::other)?;
     let identity = snapshot::manifest_identity(&native, &source.source_id)?;
@@ -316,7 +273,7 @@ fn open_generation(
 }
 
 fn open_published_generation(
-    conn: &rusqlite::Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     root: &Path,
     source: &SourceRevisionRef,
     name: &str,
@@ -333,16 +290,11 @@ fn open_published_generation(
         ));
     }
     let control =
-        persistence_source::control::open_registered_source_db_read_only(conn, root, &source_id)
-            .map_err(io::Error::other)?;
-    let database: String = control
-        .query_row(
-            "SELECT file FROM pragma_database_list WHERE name = 'main'",
-            [],
-            |row| row.get(0),
-        )
-        .map_err(io::Error::other)?;
-    let directory = Path::new(&database)
+        SourceReadSession::open_registered(conn, root, &source_id).map_err(io::Error::other)?;
+    let database = control
+        .database_path()
+        .ok_or_else(|| io::Error::other("source database has no path"))?;
+    let directory = database
         .parent()
         .ok_or_else(|| io::Error::other("source database has no directory"))?;
     let path = persistence_source::control::safe_existing_case_path(root, &directory.join(name))

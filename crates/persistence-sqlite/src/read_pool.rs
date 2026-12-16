@@ -1,7 +1,6 @@
 use crate::{connection::DbError, DbResult};
 use r2d2::{ManageConnection, Pool, PooledConnection};
 use rusqlite::{Connection, OpenFlags};
-use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -43,16 +42,6 @@ pub struct ReadOnlyDbPool {
     pool: Pool<ReadOnlyConnectionManager>,
 }
 
-pub struct ReadOnlyDbConnection(PooledConnection<ReadOnlyConnectionManager>);
-
-impl Deref for ReadOnlyDbConnection {
-    type Target = Connection;
-
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
 impl ReadOnlyDbPool {
     pub fn open(path: &Path) -> DbResult<Self> {
         let manager = ReadOnlyConnectionManager {
@@ -69,11 +58,8 @@ impl ReadOnlyDbPool {
         Ok(Self { pool })
     }
 
-    pub fn get(&self) -> DbResult<ReadOnlyDbConnection> {
-        self.pool
-            .get()
-            .map(ReadOnlyDbConnection)
-            .map_err(|error| DbError::System(format!("Failed to acquire read connection: {error}")))
+    pub fn get(&self) -> DbResult<crate::CaseReadSession> {
+        self.acquire_session()
     }
 
     pub(crate) fn acquire_pooled(&self) -> DbResult<PooledConnection<ReadOnlyConnectionManager>> {

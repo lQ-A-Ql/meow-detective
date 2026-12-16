@@ -106,12 +106,6 @@ impl domain::error::ServiceErrorCategory for TimelineServiceError {
     }
 }
 
-impl From<rusqlite::Error> for TimelineServiceError {
-    fn from(error: rusqlite::Error) -> Self {
-        Self::Db(persistence_sqlite::DbError::from(error))
-    }
-}
-
 impl From<timeline::TimelineProjectionPolicyError> for TimelineServiceError {
     fn from(error: timeline::TimelineProjectionPolicyError) -> Self {
         Self::InvalidInput(error.to_string())

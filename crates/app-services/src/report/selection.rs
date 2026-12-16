@@ -12,7 +12,7 @@ use persistence_sqlite::repositories::{
     structure_receipt_repo::StructureReceiptRepo,
 };
 
-use super::{ReportError, ReportExportContext};
+use super::{ReportError, ReportReadContext};
 
 pub(super) struct SelectedAnalysis {
     pub reference: AnalysisResultRef,
@@ -21,7 +21,7 @@ pub(super) struct SelectedAnalysis {
 }
 
 pub(super) fn validate(
-    context: &ReportExportContext<'_>,
+    context: &ReportReadContext<'_>,
     selected: BTreeSet<&str>,
 ) -> Result<(), ReportError> {
     let mut supplied = BTreeSet::new();
@@ -44,7 +44,7 @@ pub(super) fn validate(
 }
 
 pub(super) fn resolve(
-    context: &ReportExportContext<'_>,
+    context: &ReportReadContext<'_>,
     source_id: &str,
 ) -> Result<SelectedAnalysis, ReportError> {
     let explicit = context
@@ -53,7 +53,7 @@ pub(super) fn resolve(
         .iter()
         .find(|receipt| receipt.generation().source_revision().source_id == source_id);
     let row = if explicit.is_none() {
-        let row = SourceCapabilityRepo::new(context.connection)
+        let row = SourceCapabilityRepo::new(&context.connection)
             .get(&context.case.id.0, source_id, "artifacts")?
             .ok_or(ReportError::AnalysisUnavailable)?;
         if row.derived != 0 || !matches!(row.state.as_str(), "ready" | "partial") {
@@ -70,7 +70,7 @@ pub(super) fn resolve(
                 .and_then(|row| row.result_receipt_id.as_deref())
         })
         .ok_or(ReportError::AnalysisUnavailable)?;
-    let receipt = StructureReceiptRepo::new(context.connection)
+    let receipt = StructureReceiptRepo::new(&context.connection)
         .confirmed_snapshot(&context.case.id.0, receipt_id)?
         .ok_or(ReportError::AnalysisUnavailable)?;
     let reference = ReceiptRef::from_snapshot(&receipt)?;
@@ -79,7 +79,7 @@ pub(super) fn resolve(
     {
         return Err(ReportError::AnalysisChanged);
     }
-    let native = EvidenceLineageRepo::new(context.connection).native_receipt(&reference)?;
+    let native = EvidenceLineageRepo::new(&context.connection).native_receipt(&reference)?;
     if native
         != persistence_sqlite::repositories::structure_receipt_repo::StoredStructureReceipt::Snapshot(
             receipt.clone(),

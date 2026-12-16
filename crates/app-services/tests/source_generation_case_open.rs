@@ -2,10 +2,6 @@ use app_services::case_service;
 use app_services::structure_run_capabilities::StructureRunCapabilityPort;
 use domain::DataSourcePlatform;
 use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
-use persistence_source::control as source_db;
-use persistence_source::store::test_fixtures::{
-    clone_verified_generation_with_control, DatabaseConfig,
-};
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
 use std::{
     path::Path,
@@ -29,7 +25,7 @@ fn reopening_a_real_case_discovers_retired_generations_without_a_prior_gc_reques
         case_service::create_case(&directory.path().join("cases"), "case-gc", None).unwrap();
     let case_root = active.case_root.clone();
     let (current, old) = active
-        .with_conn(|connection| {
+        .with_write(|connection| -> persistence_sqlite::DbResult<_> {
             let job = JobRepo::new(connection).create(&active.meta.id.0, "case-gc import")?;
             JobRepo::new(connection).start(&job)?;
             let config = import_precheck::prepare_import_source_config_from_path(
@@ -57,28 +53,28 @@ fn reopening_a_real_case_discovers_retired_generations_without_a_prior_gc_reques
             let source = DataSourceRepo::new(connection)
                 .find_by_case(&active.meta.id)?
                 .remove(0);
-            let sql = source_db::open_registered_source_db_read_only(
+            let sql = persistence_source::SourceReadSession::open_registered(
                 connection,
                 &active.case_root,
                 &source.id,
             )?;
             let store = persistence_source::runtime::require_source_store(&sql)?;
-            let current = store.database().path().to_owned();
+            let current = store.path().to_owned();
             let attempt = format!("analysis-{}", uuid::Uuid::new_v4());
             let old = current
                 .parent()
                 .unwrap()
                 .join(format!("source.fjall.build.{attempt}"));
-            let (copy, verified) = clone_verified_generation_with_control(
-                &store,
-                &store.database().read_snapshot(),
-                &source.id.0,
-                &old,
-                DatabaseConfig::default(),
-                &AtomicBool::new(false),
-                |_| {},
-            )
-            .unwrap();
+            let (copy, verified) =
+                persistence_source::store::generation::clone_verified_generation_from_read_default(
+                    &store,
+                    &store.read_snapshot(),
+                    &source.id.0,
+                    &old,
+                    &AtomicBool::new(false),
+                    |_| {},
+                )
+                .unwrap();
             verified
                 .seal(&copy, &attempt, &AtomicBool::new(false))
                 .unwrap();

@@ -7,7 +7,7 @@ use persistence_source::analysis_results::{
 use persistence_sqlite::repositories::structure_run_repo::{RunPageRequest, StructureRunRepo};
 
 pub fn read(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     owner: &RunOwner,
     profile: &str,

@@ -30,7 +30,7 @@ impl BoundEvidenceReaderResolver {
 }
 
 pub(super) fn read_header(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_source::SourceReadAccess + ?Sized),
     case_id: &str,
     source_id: &DataSourceId,
     cache: &RefCell<BoundedCache<String, Value>>,
@@ -44,7 +44,7 @@ pub(super) fn read_header(
         ));
     }
     let mut context = BoundHeaderContext {
-        conn,
+        conn: conn.read(),
         case_id,
         source_id,
         cache,
@@ -54,7 +54,7 @@ pub(super) fn read_header(
 }
 
 struct BoundHeaderContext<'a> {
-    conn: &'a rusqlite::Connection,
+    conn: persistence_source::SourceReadView<'a>,
     case_id: &'a str,
     source_id: &'a DataSourceId,
     cache: &'a RefCell<BoundedCache<String, Value>>,
@@ -62,7 +62,7 @@ struct BoundHeaderContext<'a> {
 }
 
 impl PreviewReadContext for BoundHeaderContext<'_> {
-    fn conn(&self) -> &rusqlite::Connection {
+    fn conn(&self) -> persistence_source::SourceReadView<'_> {
         self.conn
     }
     fn case_id(&self) -> &str {

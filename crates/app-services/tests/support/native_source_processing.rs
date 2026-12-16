@@ -14,7 +14,7 @@ use structure_runtime::{
 };
 
 pub fn execute(
-    connection: &rusqlite::Connection,
+    connection: &mut persistence_sqlite::CaseWriteSession,
     root: &Path,
     case: &CaseId,
     source: &DataSourceId,

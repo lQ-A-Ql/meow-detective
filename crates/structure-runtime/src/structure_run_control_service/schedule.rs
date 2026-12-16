@@ -8,6 +8,7 @@ use domain::{
     CaseId, JobId,
 };
 use persistence_sqlite::repositories::{job_repo::JobRepo, structure_run_repo::StructureRunRepo};
+use persistence_sqlite::{CaseReadAccess, CaseWriteSession};
 use source_kernel::task_runtime::{TaskPriority, TaskRegistrationError, TaskScope};
 
 use crate::structure_runtime::{RunTaskEvent, RunTaskPhase, RuntimeCapabilityPort};
@@ -27,7 +28,7 @@ pub enum RunTaskDispatch {
 }
 
 pub struct OwnedRunSchedule<'case> {
-    pub connection: &'case rusqlite::Connection,
+    pub connection: &'case mut CaseWriteSession,
     pub case_root: &'case Path,
     pub owner: &'case RunOwner,
     pub job: &'case JobId,
@@ -40,7 +41,7 @@ pub struct RunScheduleResult {
     pub registered: bool,
 }
 
-pub fn owned(tasks: &TaskManager, request: OwnedRunSchedule<'_>) -> Result<RunScheduleResult> {
+pub fn owned(tasks: &TaskManager, mut request: OwnedRunSchedule<'_>) -> Result<RunScheduleResult> {
     let case = CaseId(request.owner.key.case_id.clone());
     let run = metadata::run(request.connection, &case, &request.owner.key.run_id)?;
     if run.record.registration.owner != *request.owner {
@@ -64,10 +65,9 @@ pub fn owned(tasks: &TaskManager, request: OwnedRunSchedule<'_>) -> Result<RunSc
     let scheduled = worker::ScheduledRun {
         database: request
             .connection
-            .path()
-            .filter(|path| !path.is_empty())
-            .ok_or(StructureRunControlError::InvalidRequest)?
-            .into(),
+            .database_path()
+            .filter(|path| !path.as_os_str().is_empty())
+            .ok_or(StructureRunControlError::InvalidRequest)?,
         case_root: request.case_root.to_owned(),
         case_id: case,
         owner: request.owner.clone(),
@@ -76,14 +76,14 @@ pub fn owned(tasks: &TaskManager, request: OwnedRunSchedule<'_>) -> Result<RunSc
     };
     let cancel = Arc::new(AtomicBool::new(false));
     if let Err(error) = request.capabilities.run_task_event(RunTaskEvent {
-        connection: request.connection,
+        connection: request.connection.read(),
         case_root: request.case_root,
         owner: request.owner,
         job: request.job,
         cancel: &cancel,
         phase: RunTaskPhase::Queued,
     }) {
-        registration_failed_for_request(&request, &cancel)?;
+        registration_failed_for_request(&mut request, &cancel)?;
         return Err(error.into());
     }
     let worker_cancel = Arc::clone(&cancel);
@@ -114,14 +114,14 @@ pub fn owned(tasks: &TaskManager, request: OwnedRunSchedule<'_>) -> Result<RunSc
             registered: false,
         }),
         Err(error) => {
-            registration_failed_for_request(&request, &cancel)?;
+            registration_failed_for_request(&mut request, &cancel)?;
             Err(error.into())
         }
     }
 }
 
 fn registration_failed_for_request(
-    request: &OwnedRunSchedule<'_>,
+    request: &mut OwnedRunSchedule<'_>,
     cancel: &Arc<AtomicBool>,
 ) -> Result<()> {
     registration_failed_for(request.connection, request.owner, request.job)?;
@@ -142,7 +142,7 @@ fn registration_failed_for_request(
         );
     }
     request.capabilities.run_task_event(RunTaskEvent {
-        connection: request.connection,
+        connection: request.connection.read(),
         case_root: request.case_root,
         owner: request.owner,
         job: request.job,
@@ -153,21 +153,17 @@ fn registration_failed_for_request(
 }
 
 fn registration_failed_for(
-    connection: &rusqlite::Connection,
+    connection: &mut CaseWriteSession,
     owner: &RunOwner,
     job: &JobId,
 ) -> Result<()> {
-    let transaction =
-        rusqlite::Transaction::new_unchecked(connection, rusqlite::TransactionBehavior::Immediate)
-            .map_err(persistence_sqlite::DbError::from)?;
-    StructureRunRepo::new(&transaction).transition_in_transaction(
-        owner,
-        RunState::Queued,
-        RunState::Interrupted,
-    )?;
-    JobRepo::new(&transaction).fail_interrupted(job, "Structure task registration failed")?;
-    transaction
-        .commit()
-        .map_err(persistence_sqlite::DbError::from)?;
-    Ok(())
+    connection.with_immediate_tx(|transaction| {
+        StructureRunRepo::new(transaction).transition_in_transaction(
+            owner,
+            RunState::Queued,
+            RunState::Interrupted,
+        )?;
+        JobRepo::new(transaction).fail_interrupted(job, "Structure task registration failed")?;
+        Ok(())
+    })
 }

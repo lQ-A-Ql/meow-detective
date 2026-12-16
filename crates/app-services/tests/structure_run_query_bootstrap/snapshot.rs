@@ -2,7 +2,7 @@ use std::{collections::BTreeSet, sync::atomic::AtomicBool};
 
 use domain::structure::{ActivityState, BootstrapActivityDefinition, RunState};
 use persistence_sqlite::repositories::{
-    structure_run_input_repo::StructureRunInputRepo,
+    structure_run_input_repo::{RunInputSourceReceipt, StructureRunInputRepo},
     structure_run_repo::{RunActivityUpdate, StructureRunRepo},
 };
 use structure_runtime::structure_intake_service::{
@@ -17,9 +17,9 @@ use super::{
 
 #[test]
 fn bootstrap_snapshot_does_not_expose_input_result_after_its_event_high_water() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let submission = submission(&fixture, &["page-first", "page-second"]);
-    prepare(&fixture, &submission);
+    prepare(&mut fixture, &submission);
     let owner = submit_structure_run(
         &fixture.connection,
         &fixture.case_id,
@@ -86,7 +86,7 @@ fn bootstrap_snapshot_does_not_expose_input_result_after_its_event_high_water() 
     assert_eq!(first.entries[0].work_key, definitions[0].key().unwrap());
     request.cursor = Some(first.next_cursor.clone().unwrap());
     let result = execute_structure_intake(StructureIntakeExecution {
-        connection: &fixture.connection,
+        connection: &mut fixture.connection,
         case_root: fixture.root.path(),
         active_case_id: &fixture.case_id,
         definition: &definition.bootstrap,
@@ -97,27 +97,45 @@ fn bootstrap_snapshot_does_not_expose_input_result_after_its_event_high_water() 
     })
     .unwrap();
     assert!(result.capture().is_some());
-    let transaction = rusqlite::Transaction::new_unchecked(
+    let capture = result.capture().unwrap();
+    let source = persistence_source::SourceReadSession::open_registered(
         &fixture.connection,
-        rusqlite::TransactionBehavior::Immediate,
+        fixture.root.path(),
+        &domain::DataSourceId(capture.source.source_id.clone()),
     )
     .unwrap();
-    StructureRunRepo::new(&transaction)
-        .transition_activity_in_transaction(
-            &owner,
-            RunActivityUpdate {
-                work_key: &key,
-                expected: ActivityState::Running,
-                next: ActivityState::Succeeded,
-                receipt: Some(result.receipt_id().unwrap()),
-                failure: None,
-            },
+    let original_receipt = RunInputSourceReceipt {
+        source_id: capture.source.source_id.clone(),
+        receipt_json: persistence_source::repositories::source_meta_repo::SourceMetaRepo::new(
+            &source,
         )
+        .read("structure-bootstrap:observation-receipt:v1")
+        .unwrap()
+        .unwrap(),
+    };
+    let mut writer =
+        persistence_sqlite::CaseWriteSession::open_existing(&fixture.root.path().join("app.db"))
+            .unwrap();
+    writer
+        .with_immediate_tx::<_, persistence_sqlite::DbError>(|transaction| {
+            StructureRunRepo::new(&*transaction)
+                .transition_activity_in_transaction(
+                    &owner,
+                    RunActivityUpdate {
+                        work_key: &key,
+                        expected: ActivityState::Running,
+                        next: ActivityState::Succeeded,
+                        receipt: Some(result.receipt_id().unwrap()),
+                        failure: None,
+                    },
+                )
+                .unwrap();
+            StructureRunInputRepo::new(&*transaction)
+                .insert_in_transaction(&owner, definition, &result, Some(&original_receipt))
+                .unwrap();
+            Ok(())
+        })
         .unwrap();
-    StructureRunInputRepo::new(&transaction)
-        .insert_in_transaction(&owner, definition, &result)
-        .unwrap();
-    transaction.commit().unwrap();
     let historical = service
         .list_activities(
             &active,

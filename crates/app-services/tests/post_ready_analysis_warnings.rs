@@ -62,7 +62,7 @@ fn managed_analysis_preserves_corrupt_input_warnings_and_reuses_diagnostic_check
     .unwrap();
     let events = Arc::new(ProgressEvents::default());
     let source = active
-        .with_conn(|connection| {
+        .with_write(|connection| -> persistence_sqlite::DbResult<_> {
             let job = JobRepo::new(connection).create(&active.meta.id.0, "warning regression")?;
             JobRepo::new(connection).start(&job)?;
             let config = import_precheck::prepare_import_source_config_from_path(
@@ -161,8 +161,8 @@ fn managed_analysis_preserves_corrupt_input_warnings_and_reuses_diagnostic_check
     drop(progress);
 
     active
-        .with_conn(|connection| {
-            let prepared = bound_analysis::PreparedAnalysis::new(
+        .with_write(|connection| -> persistence_sqlite::DbResult<_> {
+            let mut prepared = bound_analysis::PreparedAnalysis::new(
                 connection,
                 &active.case_root,
                 &active.meta.id,
@@ -171,7 +171,7 @@ fn managed_analysis_preserves_corrupt_input_warnings_and_reuses_diagnostic_check
             .unwrap();
             let baseline = prepared.baseline().unwrap();
             let execution = analysis_service::run_bound_analysis(
-                &prepared.input().unwrap(),
+                &mut prepared.input().unwrap(),
                 analysis_service::AnalysisRequest {
                     baseline: &baseline,
                     categories: &["Registry"],

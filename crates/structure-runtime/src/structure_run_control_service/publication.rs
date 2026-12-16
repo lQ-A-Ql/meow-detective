@@ -4,7 +4,7 @@ use domain::structure::{RunOwner, RunState, StructureSubmission};
 use persistence_sqlite::repositories::structure_lifecycle_repo::{
     AttemptOutcome, StructureLifecycleRepo,
 };
-use rusqlite::{Connection, Transaction, TransactionBehavior};
+use persistence_sqlite::{CaseWriteSession, CaseWriteTx};
 use sha2::{Digest, Sha256};
 
 use super::{Result, StructureRunControlError};
@@ -17,7 +17,7 @@ pub(crate) struct PreparedPublication {
 }
 
 pub(crate) fn prepare(
-    connection: &Connection,
+    connection: &mut CaseWriteSession,
     case_root: &Path,
     owner: &RunOwner,
     state: RunState,
@@ -50,22 +50,20 @@ pub(crate) fn prepare(
     let summary_json =
         serde_json::to_string(&report).map_err(|_| StructureRunControlError::InvalidRequest)?;
     let summary_sha256 = hex::encode(Sha256::digest(summary_json.as_bytes()));
-    let transaction = Transaction::new_unchecked(connection, TransactionBehavior::Immediate)
-        .map_err(persistence_sqlite::DbError::from)?;
-    let repository = StructureLifecycleRepo::new(&transaction);
-    if repository.get_outcome(owner)?.is_none() {
-        repository.insert_outcome(
-            owner,
-            state,
-            "run-outcome-v1",
-            &summary_json,
-            &summary_sha256,
-        )?;
-    }
-    repository.prepare_publication(owner, state, &summary_sha256)?;
-    transaction
-        .commit()
-        .map_err(persistence_sqlite::DbError::from)?;
+    connection.with_immediate_tx(|transaction| -> Result<()> {
+        let repository = StructureLifecycleRepo::new(transaction);
+        if repository.get_outcome(owner)?.is_none() {
+            repository.insert_outcome(
+                owner,
+                state,
+                "run-outcome-v1",
+                &summary_json,
+                &summary_sha256,
+            )?;
+        }
+        repository.prepare_publication(owner, state, &summary_sha256)?;
+        Ok(())
+    })?;
     Ok(PreparedPublication {
         report,
         summary_sha256,
@@ -74,7 +72,7 @@ pub(crate) fn prepare(
 }
 
 pub(crate) fn mark_published(
-    transaction: &Transaction<'_>,
+    transaction: &CaseWriteTx<'_>,
     owner: &RunOwner,
     summary_sha256: &str,
 ) -> Result<()> {

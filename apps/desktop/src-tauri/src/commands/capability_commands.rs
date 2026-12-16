@@ -28,7 +28,7 @@ pub fn get_source_capabilities(
                 }
                 let connection = get_case_read_connection(&state)?;
                 capability_service::derive_capability_matrix(
-                    &connection,
+                    connection.session(),
                     &active.case_root,
                     &active.meta.id,
                 )
@@ -66,8 +66,12 @@ pub fn retry_source_capability(
                 }
                 let kind = schedulable(kind)?;
                 let connection = get_case_connection(&state)?;
-                capability_service::ensure_source_belongs(&connection, &active.meta.id, &source)
-                    .map_err(CommandError::from_typed_service_error)?;
+                capability_service::ensure_source_belongs(
+                    connection.session(),
+                    &active.meta.id,
+                    &source,
+                )
+                .map_err(CommandError::from_typed_service_error)?;
                 match retry_admission(
                     &state,
                     Some(&app),
@@ -90,7 +94,7 @@ pub fn retry_source_capability(
                 }
                 let read = get_case_read_connection(&state)?;
                 capability_service::derive_capability_matrix(
-                    &read,
+                    read.session(),
                     &active.case_root,
                     &active.meta.id,
                 )
@@ -123,8 +127,12 @@ pub fn cancel_source_capability(
                 }
                 let kind = schedulable(kind)?;
                 let connection = get_case_connection(&state)?;
-                capability_service::ensure_source_belongs(&connection, &active.meta.id, &source)
-                    .map_err(CommandError::from_typed_service_error)?;
+                capability_service::ensure_source_belongs(
+                    connection.session(),
+                    &active.meta.id,
+                    &source,
+                )
+                .map_err(CommandError::from_typed_service_error)?;
                 cancel_source(
                     &state,
                     Some(&app),

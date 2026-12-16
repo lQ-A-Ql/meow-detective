@@ -1,21 +1,21 @@
-use super::super::super::connection::open_in_memory;
-use super::super::super::migrations::runner::run_all;
 use super::super::super::repositories::{
     linux_topology_edge_repo::{LinuxTopologyEdgeRecord, LinuxTopologyEdgeRepo},
     linux_topology_membership_repo::{LinuxTopologyMembershipRecord, LinuxTopologyMembershipRepo},
     linux_topology_scope_repo::{LinuxTopologyScopeRecord, LinuxTopologyScopeRepo},
 };
+use crate::session::{read_conn, write_conn};
 
-fn setup() -> rusqlite::Connection {
-    let conn = open_in_memory().unwrap();
-    run_all(&conn).unwrap();
-    conn.execute(
-        "INSERT INTO cases (id, name, created_at, updated_at)
+fn setup() -> crate::CaseWriteSession {
+    let conn = crate::CaseWriteSession::open_in_memory().unwrap();
+    conn.run_migrations().unwrap();
+    write_conn(&conn)
+        .execute(
+            "INSERT INTO cases (id, name, created_at, updated_at)
          VALUES ('case-topology', 'topology', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
-        [],
-    )
-    .unwrap();
-    conn.execute(
+            [],
+        )
+        .unwrap();
+    write_conn(&conn).execute(
         "INSERT INTO data_sources (id, case_id, name, kind, source_path, imported_at)
          VALUES ('source-topology', 'case-topology', 'node', 'raw', 'node.raw', '2026-01-01T00:00:00Z')",
         [],
@@ -76,12 +76,12 @@ fn topology_scopes_memberships_and_edges_are_layered_and_case_bound() {
         })
         .unwrap();
 
-    let scopes: i64 = conn
+    let scopes: i64 = read_conn(&conn)
         .query_row("SELECT COUNT(*) FROM linux_topology_scopes", [], |row| {
             row.get(0)
         })
         .unwrap();
-    let edges: i64 = conn
+    let edges: i64 = read_conn(&conn)
         .query_row("SELECT COUNT(*) FROM linux_topology_edges", [], |row| {
             row.get(0)
         })
@@ -111,13 +111,14 @@ fn topology_rejects_unknown_scope_kind_and_self_edges() {
 #[test]
 fn topology_rejects_cross_case_memberships_and_unproven_relationships_without_provenance() {
     let conn = setup();
-    conn.execute(
-        "INSERT INTO cases (id, name, created_at, updated_at)
+    write_conn(&conn)
+        .execute(
+            "INSERT INTO cases (id, name, created_at, updated_at)
          VALUES ('other-case', 'other', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
-        [],
-    )
-    .unwrap();
-    conn.execute(
+            [],
+        )
+        .unwrap();
+    write_conn(&conn).execute(
         "INSERT INTO data_sources (id, case_id, name, kind, source_path, imported_at)
          VALUES ('other-source', 'other-case', 'other', 'raw', 'other.raw', '2026-01-01T00:00:00Z')",
         [],

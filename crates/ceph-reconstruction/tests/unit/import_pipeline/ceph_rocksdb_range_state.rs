@@ -1,5 +1,5 @@
 use super::RangeCoverage;
-use crate::import_pipeline::ceph_rocksdb_spool::{SpoolProvenance, SpoolRange, SpoolSourceKind};
+use persistence_source::recovery_spool::{SpoolProvenance, SpoolRange, SpoolSourceKind};
 
 fn range(start: &[u8], end: &[u8], sequence: u64) -> SpoolRange {
     SpoolRange {

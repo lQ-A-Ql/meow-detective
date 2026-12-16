@@ -48,7 +48,7 @@ fn bind_page(
     entry: &CapabilityEntry,
 ) -> Result<BindingDecision, RuntimeError> {
     let queries = context.source_queries()?;
-    let repository = StructureRunRepo::new(queries.connection);
+    let repository = StructureRunRepo::new(&queries.connection);
     let producer = repository
         .capability_producer(
             &queries.owner.key,

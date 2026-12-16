@@ -10,16 +10,29 @@ use domain::{
     DataSourceKind, DataSourcePlatform, DataSourceProvenance, EntryType, FileEntry, FileEntryId,
 };
 use persistence_sqlite::repositories::catalog_publication_repo::{
-    seal_for, CatalogPublicationRepo,
+    seal_for, CatalogPublication, CatalogPublicationRepo,
 };
 use persistence_sqlite::repositories::ceph_rbd_lineage_repo::{
     CephRbdLineageRepo, CephRbdReplicaRecord,
 };
-use persistence_sqlite::repositories::datasource_repo::DataSourceStorage;
 use persistence_sqlite::repositories::processing_phase_repo::{
     DataSourceProcessingPhaseRepo, ProcessingPhase, ProcessingPhaseState,
 };
 use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
+use persistence_sqlite::{
+    repositories::{
+        linux_topology_membership_repo::{
+            LinuxTopologyMembershipRecord, LinuxTopologyMembershipRepo,
+        },
+        linux_topology_scope_repo::{LinuxTopologyScopeRecord, LinuxTopologyScopeRepo},
+        storage_object_repo::{StorageObjectRecord, StorageObjectRepo},
+    },
+    test_fixtures::{
+        insert_case,
+        reconstruction::{self, CatalogCorruption, ImportStateFailure},
+    },
+    CaseWriteSession,
+};
 
 use super::registration::lineage_aggregate;
 
@@ -28,26 +41,16 @@ const FINGERPRINT: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 const CEPH_SCOPE_ID: &str = "scope:ceph:atomic-publish";
 const PARENT_SOURCE_IDS: [&str; 3] = ["source-osd-0", "source-osd-1", "source-osd-2"];
 
-fn setup_case_db() -> rusqlite::Connection {
-    let connection = persistence_sqlite::open_in_memory().expect("open case database");
-    persistence_sqlite::runner::run_all(&connection).expect("run case migrations");
-    connection
-        .execute(
-            "INSERT INTO cases (id, name) VALUES ('case-1', 'Atomic Catalog Publish')",
-            [],
-        )
-        .expect("insert case");
-    connection
-        .execute(
-            "INSERT INTO data_sources (
-                id, case_id, name, kind, source_path, storage_model,
-                source_db_rel_path, platform, import_state
-             ) VALUES (
-                ?1, 'case-1', 'VM disk', 'ceph_rbd',
-                'ceph-rbd://cluster/image', 'source_db',
-                'sources/rbd-atomic-publish/source.db', 'linux', 'pending'
-             )",
-            [SOURCE_ID],
+fn setup_case_db() -> CaseWriteSession {
+    let connection =
+        persistence_sqlite::CaseWriteSession::open_in_memory().expect("open case database");
+    connection.run_migrations().expect("run case migrations");
+    insert_case(&connection, "case-1", "Atomic Catalog Publish").expect("insert case");
+    DataSourceRepo::new(&connection)
+        .insert_with_storage(
+            &CaseId("case-1".into()),
+            &data_source(),
+            &persistence_source::control::source_storage(SOURCE_ID, Some("linux"), None),
         )
         .expect("insert derived source");
     connection
@@ -79,27 +82,23 @@ fn summary(source: DataSource) -> MaterializedRbdSource {
 }
 
 fn complete_catalog_for_test(
-    connection: &rusqlite::Connection,
+    connection: &mut CaseWriteSession,
     source: &DataSource,
     fingerprint: &str,
     attempt: &ProcessingPhaseAttempt,
     summary: &MaterializedRbdSource,
 ) -> DerivedSourceResult<()> {
-    let transaction = connection
-        .unchecked_transaction()
-        .map_err(persistence_sqlite::DbError::from)?;
-    crate::derived_source_service::finalizer::complete_catalog_phase(
-        &transaction,
-        &source.id,
-        fingerprint,
-        attempt,
-        summary,
-    )?;
-    DataSourceRepo::new(&transaction).update_import_state(&source.id, "ready", None)?;
-    transaction
-        .commit()
-        .map_err(persistence_sqlite::DbError::from)?;
-    Ok(())
+    connection.with_immediate_tx(|transaction| {
+        crate::derived_source_service::finalizer::complete_catalog_phase(
+            transaction,
+            &source.id,
+            fingerprint,
+            attempt,
+            summary,
+        )?;
+        DataSourceRepo::new(transaction).update_import_state(&source.id, "ready", None)?;
+        Ok(())
+    })
 }
 
 fn descriptor() -> RbdImageDescriptor {
@@ -127,54 +126,55 @@ fn descriptor() -> RbdImageDescriptor {
 
 fn setup_recoverable_catalog(
     case_root: &std::path::Path,
-) -> (
-    rusqlite::Connection,
-    DataSource,
-    String,
-    MaterializedRbdSource,
-) {
+) -> (CaseWriteSession, DataSource, String, MaterializedRbdSource) {
     std::fs::create_dir_all(case_root).expect("create case root");
     let connection =
-        persistence_sqlite::open_or_create(&case_root.join("app.db")).expect("open case database");
-    persistence_sqlite::runner::run_all(&connection).expect("run case migrations");
-    connection
-        .execute(
-            "INSERT INTO cases (id, name) VALUES ('case-1', 'Atomic Catalog Recovery')",
-            [],
-        )
-        .expect("insert case");
-    connection
-        .execute(
-            "INSERT INTO linux_topology_scopes (
-            id, case_id, scope_kind, name, identity_state, status,
-            evidence_completeness, diagnostics_json
-         ) VALUES (?1, 'case-1', 'ceph', 'Ceph', 'unproven', 'ready', 'complete', '[]')",
-            [CEPH_SCOPE_ID],
-        )
+        persistence_sqlite::CaseWriteSession::open_or_create(&case_root.join("app.db"))
+            .expect("open case database");
+    connection.run_migrations().expect("run case migrations");
+    insert_case(&connection, "case-1", "Atomic Catalog Recovery").expect("insert case");
+    LinuxTopologyScopeRepo::new(&connection)
+        .insert(&LinuxTopologyScopeRecord {
+            id: CEPH_SCOPE_ID.into(),
+            case_id: "case-1".into(),
+            scope_kind: "ceph".into(),
+            name: "Ceph".into(),
+            identity_state: "unproven".into(),
+            identity_fingerprint: None,
+            status: "ready".into(),
+            evidence_completeness: "complete".into(),
+            diagnostics_json: "[]".into(),
+        })
         .expect("insert Ceph scope");
     for source_id in PARENT_SOURCE_IDS {
-        connection
-            .execute(
-                "INSERT INTO data_sources (
-                    id, case_id, name, kind, source_path, platform, import_state
-                 ) VALUES (
-                    ?1, 'case-1', ?1, 'e01', '', 'linux', 'ready'
-                 )",
-                [source_id],
-            )
+        let source = DataSource {
+            id: DataSourceId(source_id.into()),
+            name: source_id.into(),
+            kind: DataSourceKind::E01,
+            source_path: "".into(),
+            imported_at: chrono::Utc::now(),
+            provenance: DataSourceProvenance::unknown(),
+        };
+        let mut storage =
+            persistence_source::control::source_storage(source_id, Some("linux"), None);
+        storage.import_state = "ready".into();
+        DataSourceRepo::new(&connection)
+            .insert_with_storage(&CaseId("case-1".into()), &source, &storage)
             .expect("insert parent source");
-        connection
-            .execute(
-                "INSERT INTO linux_topology_memberships (
-                scope_id, data_source_id, role, member_index, confidence, provenance_json
-             ) VALUES (?1, ?2, 'storage_node', 0, 'candidate', '{}')",
-                [CEPH_SCOPE_ID, source_id],
-            )
+        LinuxTopologyMembershipRepo::new(&connection)
+            .insert(&LinuxTopologyMembershipRecord {
+                scope_id: CEPH_SCOPE_ID.into(),
+                data_source_id: source_id.into(),
+                role: "storage_node".into(),
+                member_index: Some(0),
+                confidence: "candidate".into(),
+                provenance_json: "{}".into(),
+            })
             .expect("bind parent source to Ceph scope");
     }
 
     let source = data_source();
-    let storage = DataSourceStorage::source_db(
+    let storage = persistence_source::control::source_storage(
         &source.id.0,
         Some(DataSourcePlatform::Linux.as_storage_str()),
         Some("vm_disk".to_string()),
@@ -186,12 +186,16 @@ fn setup_recoverable_catalog(
         CEPH_SCOPE_ID,
         &descriptor(),
     );
-    connection
-        .execute(
-            "INSERT INTO storage_objects (id, case_id, object_kind, name, identity_state, status)
-         VALUES (?1, 'case-1', 'ceph_rbd', 'VM disk', 'candidate', 'discovered')",
-            [&native_object.storage_object_id()],
-        )
+    StorageObjectRepo::new(&connection)
+        .insert_if_absent(&StorageObjectRecord {
+            id: native_object.storage_object_id(),
+            case_id: "case-1".into(),
+            object_kind: "ceph_rbd".into(),
+            name: "VM disk".into(),
+            identity_state: "candidate".into(),
+            status: "discovered".into(),
+            provenance_json: "{}".into(),
+        })
         .expect("insert derived storage object");
     let replicas = PARENT_SOURCE_IDS
         .iter()
@@ -254,7 +258,7 @@ fn setup_recoverable_catalog(
         case_root, &source.id, attempt_id,
     )
     .expect("open source database");
-    DataSourceRepo::new(&source_connection)
+    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_connection)
         .upsert_source_local_metadata(&CaseId("case-1".to_string()), &source)
         .expect("insert source-local metadata");
     persistence_source::repositories::file_repo::FileRepo::new(&source_connection)
@@ -344,22 +348,19 @@ fn setup_recoverable_catalog(
         &source_db_rel_path,
         &publication_digest,
     );
-    connection
-        .execute(
-            "INSERT INTO data_source_catalog_publications (
-                data_source_id, attempt_id, input_fingerprint, source_db_rel_path,
-                catalog_digest, seal, state, published_at
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'published', datetime('now'))",
-            rusqlite::params![
-                source.id.0,
-                attempt_id,
-                catalog_fingerprint,
-                source_db_rel_path,
-                publication_digest,
-                seal,
-            ],
-        )
-        .expect("insert catalog publication seal");
+    reconstruction::seed_published_catalog(
+        &connection,
+        &CatalogPublication {
+            data_source_id: source.id.clone(),
+            attempt_id: attempt_id.into(),
+            input_fingerprint: catalog_fingerprint.clone(),
+            source_db_rel_path,
+            catalog_digest: publication_digest.clone(),
+            seal,
+            state: "published".into(),
+        },
+    )
+    .expect("insert catalog publication seal");
     persistence_sqlite::repositories::structure_view_attempt_repo::StructureViewAttemptRepo::new(
         &connection,
     )
@@ -381,7 +382,7 @@ fn setup_recoverable_catalog(
 #[test]
 fn rbd_registration_binds_public_native_version_and_all_parent_acquisitions() {
     let root = tempfile::tempdir().unwrap();
-    let (conn, _, _, _) = setup_recoverable_catalog(root.path());
+    let (mut conn, _, _, _) = setup_recoverable_catalog(root.path());
     let descriptor = descriptor();
     let source = registration::build_data_source(
         CEPH_SCOPE_ID,
@@ -399,8 +400,8 @@ fn rbd_registration_binds_public_native_version_and_all_parent_acquisitions() {
         })
         .collect::<Vec<_>>();
     let fingerprint = registration::register_derived_source(
-        &RbdMaterializationContext {
-            case_conn: &conn,
+        &mut RbdMaterializationContext {
+            case_conn: &mut conn,
             case_root: root.path(),
             case_id: &domain::CaseId("case-1".into()),
             ceph_scope_id: CEPH_SCOPE_ID,
@@ -479,7 +480,7 @@ fn rbd_registration_binds_public_native_version_and_all_parent_acquisitions() {
 
 #[test]
 fn catalog_phase_and_ready_state_publish_atomically_without_prequeueing() {
-    let connection = setup_case_db();
+    let mut connection = setup_case_db();
     let source = data_source();
     let attempt = start_catalog(&connection, &source.id, FINGERPRINT).expect("claim catalog");
     let catalog_fingerprint =
@@ -496,19 +497,11 @@ fn catalog_phase_and_ready_state_publish_atomically_without_prequeueing() {
     CatalogPublicationRepo::new(&connection)
         .mark_published(&source.id, attempt.attempt_id(), &publication.seal)
         .expect("publish publication seal");
-    connection
-        .execute_batch(
-            "CREATE TRIGGER reject_ready_publish
-             BEFORE UPDATE OF import_state ON data_sources
-             WHEN NEW.import_state = 'ready'
-             BEGIN
-                 SELECT RAISE(ABORT, 'injected ready publication failure');
-             END;",
-        )
+    reconstruction::set_import_state_failure(&connection, Some(ImportStateFailure::Ready))
         .expect("install failure injection");
 
     let error = complete_catalog_for_test(
-        &connection,
+        &mut connection,
         &source,
         FINGERPRINT,
         &attempt,
@@ -532,11 +525,9 @@ fn catalog_phase_and_ready_state_publish_atomically_without_prequeueing() {
         "pending"
     );
 
-    connection
-        .execute_batch("DROP TRIGGER reject_ready_publish;")
-        .expect("remove failure injection");
+    reconstruction::set_import_state_failure(&connection, None).expect("remove failure injection");
     complete_catalog_for_test(
-        &connection,
+        &mut connection,
         &source,
         FINGERPRINT,
         &attempt,
@@ -565,7 +556,7 @@ fn first_rbd_publication_recovers_its_sealed_build_after_control_commit_failure(
     let scratch = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/test-workspaces");
     std::fs::create_dir_all(&scratch).unwrap();
     let workspace = tempfile::tempdir_in(scratch).unwrap();
-    let (connection, original, _, _) = setup_recoverable_catalog(workspace.path());
+    let (mut connection, original, _, _) = setup_recoverable_catalog(workspace.path());
     let replicas = CephRbdLineageRepo::new(&connection)
         .find_by_data_source(&original.id.0)
         .unwrap()
@@ -577,8 +568,8 @@ fn first_rbd_publication_recovers_its_sealed_build_after_control_commit_failure(
     };
     let case_id = CaseId("case-1".into());
     let fingerprint = registration::register_derived_source(
-        &RbdMaterializationContext {
-            case_conn: &connection,
+        &mut RbdMaterializationContext {
+            case_conn: &mut connection,
             case_root: workspace.path(),
             case_id: &case_id,
             ceph_scope_id: CEPH_SCOPE_ID,
@@ -600,7 +591,7 @@ fn first_rbd_publication_recovers_its_sealed_build_after_control_commit_failure(
         attempt.attempt_id(),
     )
     .unwrap();
-    DataSourceRepo::new(&build)
+    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&build)
         .upsert_source_local_metadata(&case_id, &source)
         .unwrap();
     persistence_source::repositories::file_repo::FileRepo::new(&build)
@@ -623,15 +614,10 @@ fn first_rbd_publication_recovers_its_sealed_build_after_control_commit_failure(
     .unwrap();
     persistence_source::publication::finalize_source_build_db(&build).unwrap();
     drop(build);
-    connection
-        .execute_batch(
-            "CREATE TRIGGER reject_first_ready BEFORE UPDATE OF import_state ON data_sources
-         WHEN NEW.id='rbd-first-publication' AND NEW.import_state='ready'
-         BEGIN SELECT RAISE(ABORT, 'injected first publication failure'); END;",
-        )
+    reconstruction::set_import_state_failure(&connection, Some(ImportStateFailure::FirstReady))
         .unwrap();
     let error = finish_materialization(
-        &connection,
+        &mut connection,
         workspace.path(),
         &case_id,
         source.clone(),
@@ -659,10 +645,8 @@ fn first_rbd_publication_recovers_its_sealed_build_after_control_commit_failure(
         ::new(&connection).find("case-1", &source.id.0).unwrap().unwrap();
     assert_eq!(view.owner_id, attempt.owner_id());
     assert_eq!(view.attempt_id, attempt.attempt_id());
-    record_catalog_failure(&connection, &source.id, &fingerprint, &attempt, &error);
-    connection
-        .execute_batch("DROP TRIGGER reject_first_ready")
-        .unwrap();
+    record_catalog_failure(&mut connection, &source.id, &fingerprint, &attempt, &error);
+    reconstruction::set_import_state_failure(&connection, None).unwrap();
     let layout = persistence_source::store::SourceBuildLayout::for_case_source(
         workspace.path(),
         &source.id.0,
@@ -685,7 +669,7 @@ fn first_rbd_publication_recovers_its_sealed_build_after_control_commit_failure(
     .unwrap();
     drop(close);
     let recovered = recovery::reuse_existing_catalog(
-        &connection,
+        &mut connection,
         workspace.path(),
         &case_id,
         &source.id,
@@ -715,21 +699,13 @@ fn first_rbd_publication_recovers_its_sealed_build_after_control_commit_failure(
 #[test]
 fn failed_catalog_publication_reuses_persisted_manifest_without_reenumeration() {
     let temp = tempfile::tempdir().expect("create temporary case root");
-    let (connection, source, fingerprint, persisted_summary) =
+    let (mut connection, source, fingerprint, persisted_summary) =
         setup_recoverable_catalog(temp.path());
     let attempt = start_catalog(&connection, &source.id, &fingerprint).expect("claim catalog");
-    connection
-        .execute_batch(
-            "CREATE TRIGGER reject_ready_publish
-             BEFORE UPDATE OF import_state ON data_sources
-             WHEN NEW.import_state = 'ready'
-             BEGIN
-                 SELECT RAISE(ABORT, 'injected ready publication failure');
-             END;",
-        )
+    reconstruction::set_import_state_failure(&connection, Some(ImportStateFailure::Ready))
         .expect("install failure injection");
     let publication_error = complete_catalog_for_test(
-        &connection,
+        &mut connection,
         &source,
         &fingerprint,
         &attempt,
@@ -737,18 +713,16 @@ fn failed_catalog_publication_reuses_persisted_manifest_without_reenumeration() 
     )
     .expect_err("ready publication should fail");
     record_catalog_failure(
-        &connection,
+        &mut connection,
         &source.id,
         &fingerprint,
         &attempt,
         &publication_error,
     );
-    connection
-        .execute_batch("DROP TRIGGER reject_ready_publish;")
-        .expect("remove failure injection");
+    reconstruction::set_import_state_failure(&connection, None).expect("remove failure injection");
 
     let recovered = super::recovery::recover_persisted_catalog(
-        &connection,
+        &mut connection,
         temp.path(),
         &CaseId("case-1".to_string()),
         source.clone(),
@@ -779,18 +753,12 @@ fn failed_catalog_publication_reuses_persisted_manifest_without_reenumeration() 
 #[test]
 fn catalog_recovery_finalizes_a_prepared_publication_after_rename() {
     let temp = tempfile::tempdir().expect("create temporary case root");
-    let (connection, source, _, persisted_summary) = setup_recoverable_catalog(temp.path());
-    connection
-        .execute(
-            "UPDATE data_source_catalog_publications
-             SET state = 'prepared', published_at = NULL
-             WHERE data_source_id = ?1",
-            [&source.id.0],
-        )
+    let (mut connection, source, _, persisted_summary) = setup_recoverable_catalog(temp.path());
+    reconstruction::restore_prepared_catalog_publication(&connection, &source.id.0)
         .expect("simulate crash after source database rename");
 
     let recovered = super::recovery::recover_persisted_catalog(
-        &connection,
+        &mut connection,
         temp.path(),
         &CaseId("case-1".to_string()),
         source.clone(),
@@ -822,19 +790,17 @@ fn catalog_recovery_finalizes_a_prepared_publication_after_rename() {
 #[test]
 fn catalog_recovery_rejects_seal_tampering_without_deleting_source() {
     let temp = tempfile::tempdir().expect("create temporary case root");
-    let (connection, source, _, _) = setup_recoverable_catalog(temp.path());
+    let (mut connection, source, _, _) = setup_recoverable_catalog(temp.path());
     let source_path = persistence_source::control::source_db_path(temp.path(), &source.id);
-    connection
-        .execute(
-            "UPDATE data_source_catalog_publications
-             SET seal = ?1
-             WHERE data_source_id = ?2",
-            rusqlite::params!["0".repeat(64), source.id.0],
-        )
-        .expect("tamper publication seal");
+    reconstruction::corrupt_catalog_publication(
+        &connection,
+        &source.id.0,
+        CatalogCorruption::Seal(&"0".repeat(64)),
+    )
+    .expect("tamper publication seal");
 
     let error = super::recovery::recover_persisted_catalog(
-        &connection,
+        &mut connection,
         temp.path(),
         &CaseId("case-1".to_string()),
         source,
@@ -849,7 +815,7 @@ fn catalog_recovery_rejects_seal_tampering_without_deleting_source() {
 #[test]
 fn catalog_recovery_rejects_view_receipt_tampering_without_deleting_source() {
     let temp = tempfile::tempdir().expect("create temporary case root");
-    let (connection, source, _, _) = setup_recoverable_catalog(temp.path());
+    let (mut connection, source, _, _) = setup_recoverable_catalog(temp.path());
     let source_path = persistence_source::control::source_db_path(temp.path(), &source.id);
     let repo =
         persistence_sqlite::repositories::structure_view_attempt_repo::StructureViewAttemptRepo::new(
@@ -859,12 +825,7 @@ fn catalog_recovery_rejects_view_receipt_tampering_without_deleting_source() {
         .find("case-1", &source.id.0)
         .expect("read view attempt")
         .expect("view attempt exists");
-    connection
-        .execute(
-            "DELETE FROM structure_view_attempts WHERE derived_source_id=?1",
-            [&source.id.0],
-        )
-        .expect("remove view attempt");
+    reconstruction::remove_view_attempt(&connection, &source.id.0).expect("remove view attempt");
     let tampered = domain::structure::StructureViewAttempt {
         receipt: if attempt.receipt.starts_with('0') {
             format!("1{}", &attempt.receipt[1..])
@@ -877,7 +838,7 @@ fn catalog_recovery_rejects_view_receipt_tampering_without_deleting_source() {
         .expect("insert tampered receipt");
 
     let error = super::recovery::recover_persisted_catalog(
-        &connection,
+        &mut connection,
         temp.path(),
         &CaseId("case-1".to_string()),
         source,
@@ -892,22 +853,13 @@ fn catalog_recovery_rejects_view_receipt_tampering_without_deleting_source() {
 #[test]
 fn catalog_recovery_rejects_view_input_lineage_mismatch() {
     let temp = tempfile::tempdir().expect("create temporary case root");
-    let (connection, source, _, _) = setup_recoverable_catalog(temp.path());
+    let (mut connection, source, _, _) = setup_recoverable_catalog(temp.path());
     let source_path = persistence_source::control::source_db_path(temp.path(), &source.id);
-    connection
-        .execute(
-            "DELETE FROM structure_view_inputs
-             WHERE derived_source_id=?1
-               AND parent_source_id=(
-                   SELECT parent_source_id FROM structure_view_inputs
-                   WHERE derived_source_id=?1 ORDER BY parent_source_id LIMIT 1
-               )",
-            [&source.id.0],
-        )
+    reconstruction::remove_first_view_input(&connection, &source.id.0)
         .expect("remove one RBD view input");
 
     let error = super::recovery::recover_persisted_catalog(
-        &connection,
+        &mut connection,
         temp.path(),
         &CaseId("case-1".to_string()),
         source,
@@ -922,19 +874,17 @@ fn catalog_recovery_rejects_view_input_lineage_mismatch() {
 #[test]
 fn catalog_recovery_rejects_path_tampering_without_deleting_source() {
     let temp = tempfile::tempdir().expect("create temporary case root");
-    let (connection, source, _, _) = setup_recoverable_catalog(temp.path());
+    let (mut connection, source, _, _) = setup_recoverable_catalog(temp.path());
     let source_path = persistence_source::control::source_db_path(temp.path(), &source.id);
-    connection
-        .execute(
-            "UPDATE data_source_catalog_publications
-             SET source_db_rel_path = ?1
-             WHERE data_source_id = ?2",
-            rusqlite::params!["sources/other/source.db", source.id.0],
-        )
-        .expect("tamper publication path");
+    reconstruction::corrupt_catalog_publication(
+        &connection,
+        &source.id.0,
+        CatalogCorruption::SourcePath("sources/other/source.db"),
+    )
+    .expect("tamper publication path");
 
     let error = super::recovery::recover_persisted_catalog(
-        &connection,
+        &mut connection,
         temp.path(),
         &CaseId("case-1".to_string()),
         source,
@@ -949,19 +899,17 @@ fn catalog_recovery_rejects_path_tampering_without_deleting_source() {
 #[test]
 fn catalog_recovery_rejects_digest_tampering_without_deleting_source() {
     let temp = tempfile::tempdir().expect("create temporary case root");
-    let (connection, source, _, _) = setup_recoverable_catalog(temp.path());
+    let (mut connection, source, _, _) = setup_recoverable_catalog(temp.path());
     let source_path = persistence_source::control::source_db_path(temp.path(), &source.id);
-    connection
-        .execute(
-            "UPDATE data_source_catalog_publications
-             SET catalog_digest = ?1
-             WHERE data_source_id = ?2",
-            rusqlite::params!["c".repeat(64), source.id.0],
-        )
-        .expect("tamper publication digest");
+    reconstruction::corrupt_catalog_publication(
+        &connection,
+        &source.id.0,
+        CatalogCorruption::Digest(&"c".repeat(64)),
+    )
+    .expect("tamper publication digest");
 
     let error = super::recovery::recover_persisted_catalog(
-        &connection,
+        &mut connection,
         temp.path(),
         &CaseId("case-1".to_string()),
         source,
@@ -976,10 +924,11 @@ fn catalog_recovery_rejects_digest_tampering_without_deleting_source() {
 #[test]
 fn catalog_recovery_rejects_file_tree_drift_without_deleting_source() {
     let temp = tempfile::tempdir().expect("create temporary case root");
-    let (connection, source, _, _) = setup_recoverable_catalog(temp.path());
+    let (mut connection, source, _, _) = setup_recoverable_catalog(temp.path());
     let source_path = persistence_source::control::source_db_path(temp.path(), &source.id);
-    let source_connection = persistence_source::control::open_source_db(temp.path(), &source.id)
-        .expect("open source database");
+    let source_connection =
+        persistence_source::SourceWriteSession::open_or_create(temp.path(), &source.id)
+            .expect("open source database");
     successor::publish(&source_connection, |store| {
         persistence_source::store::CatalogRecordStore::from_source_store(store.clone())
             .delete(
@@ -989,12 +938,13 @@ fn catalog_recovery_rejects_file_tree_drift_without_deleting_source() {
             )
             .unwrap();
     });
-    persistence_source::control::checkpoint_source_db(&source_connection)
+    source_connection
+        .checkpoint_wal()
         .expect("checkpoint source database");
     drop(source_connection);
 
     let error = reuse_existing_catalog(
-        &connection,
+        &mut connection,
         temp.path(),
         &CaseId("case-1".to_string()),
         &source.id,
@@ -1062,10 +1012,11 @@ fn catalog_rows(source: &DataSource) -> Vec<FileEntry> {
 #[test]
 fn catalog_recovery_rejects_partition_drift_without_deleting_source() {
     let temp = tempfile::tempdir().expect("create temporary case root");
-    let (connection, source, _, _) = setup_recoverable_catalog(temp.path());
+    let (mut connection, source, _, _) = setup_recoverable_catalog(temp.path());
     let source_path = persistence_source::control::source_db_path(temp.path(), &source.id);
-    let source_connection = persistence_source::control::open_source_db(temp.path(), &source.id)
-        .expect("open source database");
+    let source_connection =
+        persistence_source::SourceWriteSession::open_or_create(temp.path(), &source.id)
+            .expect("open source database");
     successor::publish(&source_connection, |store| {
         persistence_source::store::PartitionRecordStore::from_source_store(store.clone())
             .replace_by_source(
@@ -1077,7 +1028,7 @@ fn catalog_recovery_rejects_partition_drift_without_deleting_source() {
     });
 
     let error = reuse_existing_catalog(
-        &connection,
+        &mut connection,
         temp.path(),
         &CaseId("case-1".to_string()),
         &source.id,
@@ -1092,7 +1043,7 @@ fn catalog_recovery_rejects_partition_drift_without_deleting_source() {
 #[test]
 fn active_catalog_claim_and_attempt_build_are_not_reset_when_final_db_is_missing() {
     let temp = tempfile::tempdir().expect("create temporary case root");
-    let connection = setup_case_db();
+    let mut connection = setup_case_db();
     let source = data_source();
     let attempt = start_catalog(&connection, &source.id, FINGERPRINT).expect("claim catalog");
     let build_path = temp
@@ -1109,7 +1060,7 @@ fn active_catalog_claim_and_attempt_build_are_not_reset_when_final_db_is_missing
     drop(build);
 
     assert!(reuse_existing_catalog(
-        &connection,
+        &mut connection,
         temp.path(),
         &CaseId("case-1".to_string()),
         &source.id,
@@ -1132,7 +1083,7 @@ fn active_catalog_claim_and_attempt_build_are_not_reset_when_final_db_is_missing
 #[test]
 fn stale_catalog_attempt_cannot_publish_after_a_new_claim_takes_over() {
     let temp = tempfile::tempdir().expect("create temporary case root");
-    let connection = setup_case_db();
+    let mut connection = setup_case_db();
     let source = data_source();
     let stale_attempt =
         start_catalog(&connection, &source.id, FINGERPRINT).expect("claim stale attempt");
@@ -1146,7 +1097,7 @@ fn stale_catalog_attempt_cannot_publish_after_a_new_claim_takes_over() {
         .expect("finalize stale build");
     drop(stale_build);
     persist_catalog_failure(
-        &connection,
+        &mut connection,
         &source.id,
         FINGERPRINT,
         &stale_attempt,
@@ -1185,22 +1136,14 @@ fn stale_catalog_attempt_cannot_publish_after_a_new_claim_takes_over() {
 
 #[test]
 fn catalog_failure_phase_and_source_state_roll_back_together() {
-    let connection = setup_case_db();
+    let mut connection = setup_case_db();
     let source = data_source();
     let attempt = start_catalog(&connection, &source.id, FINGERPRINT).expect("claim catalog");
-    connection
-        .execute_batch(
-            "CREATE TRIGGER reject_failed_source_state
-             BEFORE UPDATE OF import_state ON data_sources
-             WHEN NEW.import_state = 'failed'
-             BEGIN
-                 SELECT RAISE(ABORT, 'injected failed-state publication failure');
-             END;",
-        )
+    reconstruction::set_import_state_failure(&connection, Some(ImportStateFailure::Failed))
         .expect("install failure injection");
 
     let error = persist_catalog_failure(
-        &connection,
+        &mut connection,
         &source.id,
         FINGERPRINT,
         &attempt,
@@ -1226,12 +1169,12 @@ fn catalog_failure_phase_and_source_state_roll_back_together() {
 
 #[test]
 fn cancelled_catalog_is_deferred_and_remains_retryable() {
-    let connection = setup_case_db();
+    let mut connection = setup_case_db();
     let source = data_source();
     let attempt = start_catalog(&connection, &source.id, FINGERPRINT).expect("claim catalog");
 
     persist_catalog_deferred(
-        &connection,
+        &mut connection,
         &source.id,
         FINGERPRINT,
         &attempt,
@@ -1264,9 +1207,10 @@ fn cancelled_catalog_is_deferred_and_remains_retryable() {
 #[test]
 fn catalog_recovery_rejects_changed_partition_uuid_metadata() {
     let temp = tempfile::tempdir().unwrap();
-    let (connection, source, _, _) = setup_recoverable_catalog(temp.path());
-    let source_connection = persistence_source::control::open_source_db(temp.path(), &source.id)
-        .expect("open source database");
+    let (mut connection, source, _, _) = setup_recoverable_catalog(temp.path());
+    let source_connection =
+        persistence_source::SourceWriteSession::open_or_create(temp.path(), &source.id)
+            .expect("open source database");
     let storage =
         persistence_source::runtime::open_source_for_build(&source_connection, &source.id).unwrap();
     let snapshot = storage.snapshot();
@@ -1292,7 +1236,7 @@ fn catalog_recovery_rejects_changed_partition_uuid_metadata() {
     });
     drop(storage);
     let error = reuse_existing_catalog(
-        &connection,
+        &mut connection,
         temp.path(),
         &CaseId("case-1".into()),
         &source.id,

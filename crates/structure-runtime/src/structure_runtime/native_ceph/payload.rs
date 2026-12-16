@@ -151,7 +151,7 @@ impl NativeCephResult {
 
     pub fn validate_stored(
         &self,
-        connection: &rusqlite::Connection,
+        connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
         root: &Path,
         cancel: &AtomicBool,
     ) -> Result<(), RuntimeError> {

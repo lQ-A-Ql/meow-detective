@@ -10,7 +10,7 @@ use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use persistence_sqlite::repositories::source_capability_repo::{
     SourceCapabilityRepo, SourceCapabilityRow,
 };
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 use std::collections::HashMap;
 use std::path::Path;
 use thiserror::Error;
@@ -55,7 +55,7 @@ impl domain::error::ServiceErrorCategory for CapabilityServiceError {
 /// Validate that a data source belongs to the active case before a retry or
 /// cancel. Keeps the repository lookup out of the command layer (Stage 3).
 pub fn ensure_source_belongs(
-    conn: &Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     case_id: &CaseId,
     data_source_id: &str,
 ) -> Result<(), CapabilityServiceError> {
@@ -74,7 +74,7 @@ pub fn ensure_source_belongs(
 /// Catalog follows its publication state. Processing capabilities use their own
 /// confirmed rows; timeline also exposes its native publication marker.
 pub fn derive_capability_matrix(
-    conn: &Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
 ) -> Result<CapabilityMatrix, CapabilityServiceError> {

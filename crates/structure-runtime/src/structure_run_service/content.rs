@@ -1,3 +1,4 @@
+use persistence_sqlite::CaseReadAccess;
 use std::sync::{atomic::Ordering, Arc};
 
 use crate::structure_runtime::{
@@ -38,9 +39,12 @@ pub(super) fn prepare(
     let scope_id = source_scope_id(&request)?;
     let mut seeds = super::input_seeds::prepare(execution, &request, submission, &scope_id)?;
     let mut registry = super::production_registry::build(execution, run, &request.source_scope)?;
-    execution
-        .capabilities
-        .configure(execution.connection, &request, &mut registry, &mut seeds)?;
+    execution.capabilities.configure(
+        execution.connection.read(),
+        &request,
+        &mut registry,
+        &mut seeds,
+    )?;
     Ok(PreparedContent {
         request,
         seeds,
@@ -49,14 +53,14 @@ pub(super) fn prepare(
 }
 
 pub(super) fn execute(
-    execution: &StructureRunExecution<'_>,
+    execution: &mut StructureRunExecution<'_>,
     content: PreparedContent,
     run: &ValidatedRun,
     resources: Arc<crate::structure_runtime::run_resources::RunResources>,
 ) -> Result<RunState, StructureRunServiceError> {
     let report = run_validated(
         RuntimeStart {
-            connection: execution.connection,
+            connection: &mut *execution.connection,
             case_root: execution.case_root,
             request: &content.request,
             submission: &run.submission,

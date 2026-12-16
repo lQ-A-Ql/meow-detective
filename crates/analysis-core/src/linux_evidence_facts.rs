@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use domain::{CaseId, DataSourceId};
-use persistence_sqlite::repositories::linux_evidence_facts_repo::LinuxEvidenceFactsRepo;
+use persistence_source::repositories::linux_evidence_facts_repo::LinuxEvidenceFactsRepo;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 const IDENTITY_PARSER_VERSION: &str = "1.3.8";
@@ -26,7 +26,7 @@ pub struct LinuxEvidenceFacts {
 }
 
 pub fn load_persisted_linux_evidence_facts(
-    source_connection: &rusqlite::Connection,
+    source_connection: &(impl persistence_source::SourceReadAccess + ?Sized),
     data_source_id: &DataSourceId,
 ) -> Option<LinuxEvidenceFacts> {
     let facts_json = LinuxEvidenceFactsRepo::new(source_connection)
@@ -41,7 +41,7 @@ pub fn load_persisted_linux_evidence_facts(
 }
 
 pub fn persist_linux_evidence_facts(
-    source_connection: &rusqlite::Connection,
+    source_connection: &(impl persistence_source::SourceWriteAccess + ?Sized),
     data_source_id: &DataSourceId,
     facts: &LinuxEvidenceFacts,
 ) -> persistence_sqlite::DbResult<()> {
@@ -63,12 +63,12 @@ pub fn persist_linux_evidence_facts(
 }
 
 pub fn collect_linux_evidence_facts(
-    case_connection: &rusqlite::Connection,
+    case_connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &std::path::Path,
     case_id: &CaseId,
     data_source_id: &DataSourceId,
 ) -> LinuxEvidenceFacts {
-    let Ok(source_connection) = persistence_source::control::open_registered_source_db_read_only(
+    let Ok(source_connection) = persistence_source::SourceReadSession::open_registered(
         case_connection,
         case_root,
         data_source_id,

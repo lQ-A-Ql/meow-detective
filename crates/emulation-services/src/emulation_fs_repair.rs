@@ -253,13 +253,13 @@ pub fn repair_xfs_logs(
     disk: &Arc<CowDisk>,
     case_context: &BypassCaseContext<'_>,
 ) -> Result<EmulationFsRepairResultDto, EmulationBypassError> {
-    DataSourceRepo::new(case_context.case_conn)
+    DataSourceRepo::new(&case_context.case_conn)
         .find_by_case(case_context.case_id)?
         .into_iter()
         .find(|candidate| candidate.id == *case_context.data_source_id)
         .ok_or(EmulationBypassError::PartitionNotFound { partition_index: 0 })?;
     let source = source_kernel::source_db::open_ready_source_read_only_by_id(
-        case_context.case_conn,
+        &case_context.case_conn,
         case_context.case_root,
         case_context.case_id,
         case_context.data_source_id,

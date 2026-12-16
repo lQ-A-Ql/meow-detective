@@ -1,5 +1,6 @@
 use domain::{DataSourceId, DataSourceKind};
 use evidence_access::source_runtime::{open_factory, SourceIdentity, SourceRuntime};
+use persistence_sqlite::test_fixtures::app_services::unit::lifecycle as fixtures;
 use source_kernel::source_runtime::lease::{invalidate_case, invalidate_source};
 use std::sync::{atomic::AtomicBool, Arc};
 
@@ -31,73 +32,62 @@ fn superseded_generation_cannot_open_or_commit_even_when_factory_survives() {
     let mut runtime = runtime(&temp);
     let old = runtime.publication_lease();
     let old_factory = runtime.factory(&Arc::new(AtomicBool::new(false)), None);
-    let c = rusqlite::Connection::open_in_memory().unwrap();
-    c.execute_batch("CREATE TABLE output(id INTEGER PRIMARY KEY)")
+    let mut c = persistence_sqlite::CaseWriteSession::open_in_memory().unwrap();
+    fixtures::prepare_publication_output(&c).unwrap();
+    let result = old.with_case_fence(&mut c, |session| {
+        session.with_immediate_tx(|tx| {
+            fixtures::insert_publication_output(tx, 1)?;
+            runtime.bump_generation();
+            assert!(old_factory.open_reader().is_err());
+            assert!(old.validate().is_err());
+            Ok::<_, persistence_sqlite::DbError>(())
+        })
+    });
+    assert!(result.is_err());
+    assert!(!c.in_transaction());
+    assert_eq!(fixtures::publication_output_count(&c).unwrap(), 0);
+    runtime
+        .publication_lease()
+        .with_case_fence(&mut c, |session| {
+            fixtures::insert_publication_output(session, 2)
+        })
         .unwrap();
-    let fence = old.fence_connection(&c);
-    c.execute_batch("BEGIN; INSERT INTO output VALUES(1)")
-        .unwrap();
-    runtime.bump_generation();
-    assert!(old_factory.open_reader().is_err());
-    assert!(old.validate().is_err());
-    assert!(c.execute_batch("COMMIT").is_err());
-    assert!(c.is_autocommit());
-    assert_eq!(
-        c.query_row("SELECT COUNT(*) FROM output", [], |r| r.get::<_, u64>(0))
-            .unwrap(),
-        0
-    );
-    drop(fence);
-    let _fresh = runtime.publication_lease().fence_connection(&c);
-    c.execute_batch("INSERT INTO output VALUES(2)").unwrap();
 }
 
 #[test]
 fn physical_member_change_between_begin_and_commit_rolls_back_output() {
     let temp = resource_test_root();
     let runtime = runtime(&temp);
-    let c = rusqlite::Connection::open_in_memory().unwrap();
-    c.execute_batch("CREATE TABLE output(id INTEGER PRIMARY KEY)")
-        .unwrap();
+    let mut c = persistence_sqlite::CaseWriteSession::open_in_memory().unwrap();
+    fixtures::prepare_publication_output(&c).unwrap();
     let lease = runtime.publication_lease();
-    let _fence = lease.fence_connection(&c);
-    c.execute_batch("BEGIN; INSERT INTO output VALUES(1)")
-        .unwrap();
-    std::fs::write(runtime.source_path(), [0; 1024]).unwrap();
-    assert!(c.execute_batch("COMMIT").is_err());
-    assert!(c.is_autocommit());
-    assert_eq!(
-        c.query_row("SELECT COUNT(*) FROM output", [], |r| r.get::<_, u64>(0))
-            .unwrap(),
-        0
-    );
+    let result = lease.with_case_fence(&mut c, |session| {
+        session.with_immediate_tx(|tx| {
+            fixtures::insert_publication_output(tx, 1)?;
+            std::fs::write(runtime.source_path(), [0; 1024])?;
+            Ok::<_, persistence_sqlite::DbError>(())
+        })
+    });
+    assert!(result.is_err());
+    assert!(!c.in_transaction());
+    assert_eq!(fixtures::publication_output_count(&c).unwrap(), 0);
 }
 
 #[test]
 fn invalidation_inside_sql_callback_never_waits_for_the_current_publisher() {
     let temp = resource_test_root();
     let runtime = runtime(&temp);
-    let c = rusqlite::Connection::open_in_memory().unwrap();
-    c.execute_batch("CREATE TABLE output(id INTEGER PRIMARY KEY)")
-        .unwrap();
+    let mut c = persistence_sqlite::CaseWriteSession::open_in_memory().unwrap();
+    fixtures::prepare_publication_output(&c).unwrap();
     let case_id = runtime.identity().case_id.clone();
-    c.create_scalar_function(
-        "retire_source",
-        0,
-        rusqlite::functions::FunctionFlags::SQLITE_UTF8,
-        move |_| {
-            invalidate_source(&case_id, "source");
-            Ok(0)
-        },
-    )
-    .unwrap();
-    c.execute_batch(
-        "CREATE TRIGGER retire BEFORE INSERT ON output BEGIN SELECT retire_source(); END",
-    )
-    .unwrap();
+    fixtures::on_publication_output_insert(&c, move || invalidate_source(&case_id, "source"))
+        .unwrap();
     let lease = runtime.publication_lease();
-    let _fence = lease.fence_connection(&c);
-    assert!(c.execute_batch("INSERT INTO output VALUES(1)").is_err());
+    assert!(lease
+        .with_case_fence(&mut c, |session| fixtures::insert_publication_output(
+            session, 1
+        ))
+        .is_err());
     assert!(lease.validate().is_err());
 }
 
@@ -158,16 +148,12 @@ fn superseded_failure_cannot_overwrite_newer_ready_even_after_new_runtime_drops(
     assert!(!lease.owns_failure_state());
     drop(new);
     assert!(!lease.owns_failure_state());
-    let c = rusqlite::Connection::open_in_memory().unwrap();
-    c.execute_batch("CREATE TABLE output(state TEXT); INSERT INTO output VALUES('ready')")
-        .unwrap();
-    let _fence = lease.failure_fence_connection(&c);
-    assert!(c.execute_batch("UPDATE output SET state='failed'").is_err());
-    assert_eq!(
-        c.query_row("SELECT state FROM output", [], |r| r.get::<_, String>(0))
-            .unwrap(),
-        "ready"
-    );
+    let mut c = persistence_sqlite::CaseWriteSession::open_in_memory().unwrap();
+    fixtures::prepare_ready_publication_output(&c).unwrap();
+    assert!(lease
+        .with_case_failure_fence(&mut c, |session| fixtures::fail_publication_output(session))
+        .is_err());
+    assert!(fixtures::publication_output_is_ready(&c).unwrap());
 }
 
 #[test]

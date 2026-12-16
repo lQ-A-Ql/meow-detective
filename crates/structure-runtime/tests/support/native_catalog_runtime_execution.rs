@@ -1,4 +1,5 @@
 use super::runtime_api as structure_runtime;
+use persistence_sqlite::CaseReadAccess as _;
 use std::collections::{BTreeMap, BTreeSet};
 
 use domain::structure::{ActivityState, RunOwner, StructureAttemptRef, StructureRequest};
@@ -67,8 +68,7 @@ impl Fixture {
         activity: &ActivityDefinition,
     ) -> Result<ActivityOutput, RuntimeError> {
         let connection =
-            persistence_sqlite::open_existing_case_read_only(&self.root.path().join("app.db"))
-                .unwrap();
+            persistence_sqlite::CaseReadSession::open(&self.root.path().join("app.db")).unwrap();
         let batch = source_kernel::source_runtime::verification::VerificationBatch::new(Some(
             StructureAttemptRef {
                 attempt_id: owner.attempt_id.clone(),
@@ -86,7 +86,7 @@ impl Fixture {
             .execute(
                 activity,
                 &ExecutionContext {
-                    connection: &connection,
+                    connection: connection.read(),
                     case_root: self.root.path(),
                     request,
                     owner,

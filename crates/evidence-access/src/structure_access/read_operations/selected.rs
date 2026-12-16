@@ -73,7 +73,7 @@ pub(in crate::structure_access) fn reference(
 }
 
 pub(in crate::structure_access) fn prepared(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     scope: SourceReadScope,
     range: ByteRange,
@@ -86,7 +86,7 @@ pub(in crate::structure_access) fn prepared(
 }
 
 pub(in crate::structure_access) fn prepare(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     scope: SourceReadScope,
     source: &SourceRevisionRef,
@@ -197,7 +197,7 @@ fn retained(
 }
 
 pub(in crate::structure_access) fn observed(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     scope: SourceReadScope,
     source: &SourceRevisionRef,
     range: ByteRange,
@@ -215,7 +215,7 @@ pub(in crate::structure_access) fn observed(
 }
 
 pub(in crate::structure_access) fn accept(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     scope: SourceReadScope,
     source: &SourceRevisionRef,
@@ -247,7 +247,7 @@ pub(in crate::structure_access) fn accept(
 impl PreparedReadPlan {
     pub(in crate::structure_access) fn page(
         &self,
-        connection: &rusqlite::Connection,
+        connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
         root: &Path,
         range: ByteRange,
         cancel: &AtomicBool,
@@ -318,7 +318,7 @@ impl PreparedReadPlan {
 }
 
 pub fn expand_registered_read_operations(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     selected: &ReadOperationPlan,
     continuation: &NativeReadContinuation,

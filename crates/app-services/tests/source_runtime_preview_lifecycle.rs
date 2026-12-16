@@ -28,7 +28,7 @@ fn open_preview() -> OpenedPreview {
     );
     let (scope, handle, reference) = case
         .active
-        .with_conn(|connection| {
+        .with_write(|connection| -> persistence_sqlite::DbResult<_> {
             let source = case.building_source(
                 connection,
                 "source",
@@ -129,7 +129,7 @@ fn refreshing_real_preview_releases_old_handle_and_preserves_the_original_read_s
     let current = preview
         .case
         .active
-        .with_conn(|connection| {
+        .with_write(|connection| -> persistence_sqlite::DbResult<_> {
             Ok(preview
                 .service
                 .open(

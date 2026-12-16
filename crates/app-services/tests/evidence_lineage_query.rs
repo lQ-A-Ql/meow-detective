@@ -99,16 +99,10 @@ fn actual_range_facts_support_and_execution_links_are_readonly_and_keep_native_v
     let encoded = String::from_utf8_lossy(&bytes);
     assert!(!encoded.contains(fixture.runtime.root.path().to_str().unwrap()));
     assert!(!encoded.contains("sourcePath"));
-    let connection = active.connection().unwrap();
-    assert_eq!(
-        connection
-            .pragma_query_value(None, "query_only", |row| row.get::<_, u32>(0))
-            .unwrap(),
-        1
-    );
-    assert!(connection
-        .execute("UPDATE cases SET notes='forbidden'", [])
-        .is_err());
+    let reader = persistence_sqlite::CaseReadSession::open(&active.db_path()).unwrap();
+    persistence_sqlite::test_fixtures::app_services::structure::query::assert_case_notes_write_rejected(
+        &reader,
+    ).unwrap();
 }
 
 #[test]
@@ -459,14 +453,9 @@ fn modified_snapshot_anchor_is_rejected_without_exposing_database_details() {
     let first = service.get(&active, &query, lineage::sizing()).unwrap();
     query.cursor = first.next_cursor;
     assert!(query.cursor.is_some());
-    fixture
-        .runtime
-        .connection
-        .execute(
-            "UPDATE forensic_ledger SET entry_hash=?1 WHERE case_id=?2 AND sequence=?3",
-            rusqlite::params!["0".repeat(64), fixture.runtime.case_id.0, first.high_water,],
-        )
-        .unwrap();
+    persistence_sqlite::test_fixtures::app_services::structure::query::corrupt_lineage_snapshot_anchor(
+        &fixture.runtime.connection, &fixture.runtime.case_id.0, first.high_water,
+    ).unwrap();
     let error = service.get(&active, &query, lineage::sizing()).unwrap_err();
     assert!(matches!(error, Error::SnapshotChanged));
     let command = transport::CommandError::from_typed_service_error(error);
@@ -554,16 +543,9 @@ fn querying_facts_does_not_execute_a_queued_projection_or_change_case_storage() 
         .projection_intent(&fixture.runtime.case_id.0, id)
         .unwrap()
         .unwrap();
-    let before: (u64, u64) = fixture
-        .runtime
-        .connection
-        .query_row(
-            "SELECT (SELECT COUNT(*) FROM forensic_ledger),
-                    (SELECT COUNT(*) FROM lineage_projection_intents)",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .unwrap();
+    let before = persistence_sqlite::test_fixtures::app_services::structure::query::lineage_publication_counts(
+        &fixture.runtime.connection,
+    ).unwrap();
     EvidenceLineageService::new()
         .get(
             &fixture.active(),
@@ -571,16 +553,9 @@ fn querying_facts_does_not_execute_a_queued_projection_or_change_case_storage() 
             lineage::sizing(),
         )
         .unwrap();
-    let after: (u64, u64) = fixture
-        .runtime
-        .connection
-        .query_row(
-            "SELECT (SELECT COUNT(*) FROM forensic_ledger),
-                    (SELECT COUNT(*) FROM lineage_projection_intents)",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .unwrap();
+    let after = persistence_sqlite::test_fixtures::app_services::structure::query::lineage_publication_counts(
+        &fixture.runtime.connection,
+    ).unwrap();
     assert_eq!(after, before);
     assert_eq!(
         repo.projection_intent(&fixture.runtime.case_id.0, id)

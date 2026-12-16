@@ -5,14 +5,14 @@ mod source;
 use chrono::{DateTime, Utc};
 use domain::timeline::query::{TimelineFacetCount, TimelineFacets};
 use domain::DataSourceId;
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 use std::{collections::BTreeMap, path::Path};
 
 use super::TimelineServiceError;
 use source_kernel::source_db;
 
 pub fn get_timeline_facets_for_case(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &domain::CaseId,
     time_start: Option<&str>,

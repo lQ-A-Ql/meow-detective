@@ -1,26 +1,17 @@
 use persistence_sqlite::{
-    open_in_memory,
     repositories::linux_import_set_repo::{
         LinuxImportSetMemberRecord, LinuxImportSetRecord, LinuxImportSetRepo,
     },
-    runner,
+    test_fixtures::{insert_case, insert_source},
+    CaseWriteSession,
 };
 
 #[test]
 fn member_readiness_tracks_source_import_terminal_state() {
-    let conn = open_in_memory().unwrap();
-    runner::run_all(&conn).unwrap();
-    conn.execute(
-        "INSERT INTO cases (id, name) VALUES ('case-set', 'set')",
-        [],
-    )
-    .unwrap();
-    conn.execute(
-        "INSERT INTO data_sources (id, case_id, name, kind, source_path, imported_at)
-         VALUES ('source-1', 'case-set', 'node', 'e01', 'node.E01', datetime('now'))",
-        [],
-    )
-    .unwrap();
+    let conn = CaseWriteSession::open_in_memory().unwrap();
+    conn.run_migrations().unwrap();
+    insert_case(&conn, "case-set", "set").unwrap();
+    insert_source(&conn, "case-set", "source-1", "node", "e01", "node.E01").unwrap();
     let repo = LinuxImportSetRepo::new(&conn);
     repo.insert(&LinuxImportSetRecord {
         id: "set-1".to_string(),
@@ -67,19 +58,19 @@ fn member_readiness_tracks_source_import_terminal_state() {
 
 #[test]
 fn member_binding_rejects_another_case_source_path_kind_count_and_replacement() {
-    let connection = open_in_memory().unwrap();
-    runner::run_all(&connection).unwrap();
-    connection
-        .execute_batch(
-            "INSERT INTO cases(id,name) VALUES('case-a','A'),('case-b','B');
-             INSERT INTO data_sources(id,case_id,name,kind,source_path) VALUES
-                ('selected','case-a','selected','raw','selected.raw'),
-                ('replacement','case-a','replacement','raw','selected.raw'),
-                ('other-path','case-a','other-path','raw','other.raw'),
-                ('other-kind','case-a','other-kind','e01','selected.raw'),
-                ('other-case','case-b','other-case','raw','selected.raw');",
-        )
-        .unwrap();
+    let connection = CaseWriteSession::open_in_memory().unwrap();
+    connection.run_migrations().unwrap();
+    insert_case(&connection, "case-a", "A").unwrap();
+    insert_case(&connection, "case-b", "B").unwrap();
+    for (id, case_id, kind, path) in [
+        ("selected", "case-a", "raw", "selected.raw"),
+        ("replacement", "case-a", "raw", "selected.raw"),
+        ("other-path", "case-a", "raw", "other.raw"),
+        ("other-kind", "case-a", "e01", "selected.raw"),
+        ("other-case", "case-b", "raw", "selected.raw"),
+    ] {
+        insert_source(&connection, case_id, id, id, kind, path).unwrap();
+    }
     let repository = LinuxImportSetRepo::new(&connection);
     repository
         .insert(&LinuxImportSetRecord {

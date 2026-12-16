@@ -2,8 +2,11 @@ use std::collections::BTreeMap;
 use std::collections::HashSet;
 use std::path::Path;
 
-use persistence_source::store::{ParserFieldQuery, ScanDirection};
-use persistence_sqlite::repositories::ceph_bluestore_omap_repo::CephBluestoreOmapRepo;
+use persistence_source::{
+    repositories::ceph_bluestore_omap_repo::{CephBluestoreOmapRepo, CephBluestoreRbdHeaderRecord},
+    store::{ParserFieldQuery, ScanDirection},
+    SourceReadSession,
+};
 use thiserror::Error;
 
 use super::{
@@ -70,12 +73,7 @@ pub fn find_rbd_header_from_case_storage(
     case_root: &Path,
     replica: &RadosReplicaSource,
     image_id: &str,
-) -> Result<
-    Option<
-        persistence_sqlite::repositories::ceph_bluestore_omap_repo::CephBluestoreRbdHeaderRecord,
-    >,
-    RbdReconstructionError,
-> {
+) -> Result<Option<CephBluestoreRbdHeaderRecord>, RbdReconstructionError> {
     if image_id.is_empty() || image_id.contains('\0') {
         return Err(RbdReconstructionError::Catalog {
             inventory_id: replica.inventory_id.clone(),
@@ -127,12 +125,11 @@ pub fn find_rbd_header_from_case_storage(
             }
         }
     }
-    let connection = persistence_source::control::opening::open_source_database_read_only(
-        &replica.source_db_path,
-    )
-    .map_err(|error| RbdReconstructionError::SourceDb {
-        inventory_id: replica.inventory_id.clone(),
-        detail: source_db_error_detail(&error),
+    let connection = SourceReadSession::open_at_path(&replica.source_db_path).map_err(|error| {
+        RbdReconstructionError::SourceDb {
+            inventory_id: replica.inventory_id.clone(),
+            detail: source_db_error_detail(&error),
+        }
     })?;
     CephBluestoreOmapRepo::new(&connection)
         .find_rbd_header(&replica.inventory_id, image_id)
@@ -146,12 +143,7 @@ fn header_from_parser_record(
     record: &persistence_source::store::ParserRecord,
     inventory_id: &str,
     requested_image_id: &str,
-) -> Result<
-    Option<
-        persistence_sqlite::repositories::ceph_bluestore_omap_repo::CephBluestoreRbdHeaderRecord,
-    >,
-    RbdReconstructionError,
-> {
+) -> Result<Option<CephBluestoreRbdHeaderRecord>, RbdReconstructionError> {
     let payload = &record.payload;
     let payload_inventory = payload
         .get("inventory_id")
@@ -181,23 +173,21 @@ fn header_from_parser_record(
             .and_then(|value| value.as_bool().or_else(|| value.as_i64().map(|v| v != 0)))
             .unwrap_or(false)
     };
-    Ok(Some(
-        persistence_sqlite::repositories::ceph_bluestore_omap_repo::CephBluestoreRbdHeaderRecord {
-            inventory_id: inventory_id.to_owned(),
-            scope_identity: text("scope_identity").unwrap_or_default(),
-            owner_nid_hex: text("owner_nid_hex").unwrap_or_default(),
-            image_id: image_id.to_owned(),
-            size_hex: text("size_hex"),
-            object_order: integer("object_order").and_then(|value| u8::try_from(value).ok()),
-            features_hex: text("features_hex"),
-            operation_features_hex: text("operation_features_hex"),
-            parent_key_present: boolean("parent_key_present"),
-            object_prefix: text("object_prefix"),
-            stripe_unit_hex: text("stripe_unit_hex"),
-            stripe_count_hex: text("stripe_count_hex"),
-            data_pool_id: integer("data_pool_id"),
-        },
-    ))
+    Ok(Some(CephBluestoreRbdHeaderRecord {
+        inventory_id: inventory_id.to_owned(),
+        scope_identity: text("scope_identity").unwrap_or_default(),
+        owner_nid_hex: text("owner_nid_hex").unwrap_or_default(),
+        image_id: image_id.to_owned(),
+        size_hex: text("size_hex"),
+        object_order: integer("object_order").and_then(|value| u8::try_from(value).ok()),
+        features_hex: text("features_hex"),
+        operation_features_hex: text("operation_features_hex"),
+        parent_key_present: boolean("parent_key_present"),
+        object_prefix: text("object_prefix"),
+        stripe_unit_hex: text("stripe_unit_hex"),
+        stripe_count_hex: text("stripe_count_hex"),
+        data_pool_id: integer("data_pool_id"),
+    }))
 }
 
 pub fn discover_rbd_images_from_source_dbs_unbound(
@@ -220,13 +210,13 @@ fn discover_rbd_descriptors(
 ) -> Result<Vec<RbdImageDescriptor>, RbdReconstructionError> {
     let mut images = BTreeMap::new();
     for replica in replicas {
-        let connection = persistence_source::control::opening::open_source_database_read_only(
-            &replica.source_db_path,
-        )
-        .map_err(|error| RbdReconstructionError::SourceDb {
-            inventory_id: replica.inventory_id.clone(),
-            detail: source_db_error_detail(&error),
-        })?;
+        let connection =
+            SourceReadSession::open_at_path(&replica.source_db_path).map_err(|error| {
+                RbdReconstructionError::SourceDb {
+                    inventory_id: replica.inventory_id.clone(),
+                    detail: source_db_error_detail(&error),
+                }
+            })?;
         let aggregate = CephBluestoreOmapRepo::new(&connection)
             .find_aggregate(&replica.inventory_id)
             .map_err(|error| RbdReconstructionError::SourceDb {
@@ -254,13 +244,13 @@ fn discover_rbd_descriptors_with_case_storage(
 ) -> Result<Vec<RbdImageDescriptor>, RbdReconstructionError> {
     let mut images = BTreeMap::new();
     for replica in replicas {
-        let connection = persistence_source::control::opening::open_source_database_read_only(
-            &replica.source_db_path,
-        )
-        .map_err(|error| RbdReconstructionError::SourceDb {
-            inventory_id: replica.inventory_id.clone(),
-            detail: source_db_error_detail(&error),
-        })?;
+        let connection =
+            SourceReadSession::open_at_path(&replica.source_db_path).map_err(|error| {
+                RbdReconstructionError::SourceDb {
+                    inventory_id: replica.inventory_id.clone(),
+                    detail: source_db_error_detail(&error),
+                }
+            })?;
         let mut aggregate = CephBluestoreOmapRepo::new(&connection)
             .find_aggregate(&replica.inventory_id)
             .map_err(|error| RbdReconstructionError::SourceDb {

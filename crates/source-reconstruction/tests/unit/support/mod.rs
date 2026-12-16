@@ -4,12 +4,11 @@ macro_rules! native_source_test_support {
         mod test_support {
             #![allow(dead_code)]
 
-            use rusqlite::Connection;
-            use std::ops::Deref;
+            use persistence_source::SourceWriteSession;
 
             pub(crate) struct NativeSourceFixture {
                 _root: tempfile::TempDir,
-                pub(crate) connection: Connection,
+                pub(crate) connection: SourceWriteSession,
                 pub(crate) source_id: String,
             }
 
@@ -22,27 +21,23 @@ macro_rules! native_source_test_support {
                     let source_dir = case_root.join("sources").join(source_id);
                     std::fs::create_dir_all(&source_dir).expect("create native source directory");
                     let database_path = source_dir.join("source.db");
-                    let connection = persistence_sqlite::open_or_create_source(&database_path)
+                    let connection = SourceWriteSession::open_at_path(&database_path, source_id)
                         .expect("open native source database");
-                    persistence_source::control::identity::configure_source_identity(
+                    persistence_source::repositories::datasource_repo::DataSourceRepo::new(
                         &connection,
-                        source_id,
                     )
-                    .expect("configure native source identity");
-                    persistence_source::control::generation::configure_source_fjall(
-                        &connection,
-                        &database_path,
+                    .upsert_source_local_metadata(
+                        &domain::CaseId(case_id.to_owned()),
+                        &domain::DataSource {
+                            id: domain::DataSourceId(source_id.to_owned()),
+                            name: source_id.to_owned(),
+                            kind: domain::DataSourceKind::LogicalDirectory,
+                            source_path: "evidence".into(),
+                            imported_at: "2026-01-01T00:00:00Z".parse().unwrap(),
+                            provenance: domain::DataSourceProvenance::unknown(),
+                        },
                     )
-                    .expect("configure native source details");
-                    connection
-                        .execute(
-                            "INSERT INTO data_sources
-                             (id, case_id, name, kind, source_path, imported_at)
-                             VALUES (?1, ?2, ?1, 'directory', 'evidence',
-                                     '2026-01-01T00:00:00Z')",
-                            rusqlite::params![source_id, case_id],
-                        )
-                        .expect("register native source");
+                    .expect("register native source");
                     let fixture = Self {
                         _root: root,
                         connection,
@@ -72,16 +67,8 @@ macro_rules! native_source_test_support {
                 }
             }
 
-            impl Deref for NativeSourceFixture {
-                type Target = Connection;
-
-                fn deref(&self) -> &Self::Target {
-                    &self.connection
-                }
-            }
-
             pub(crate) fn mark_source_projection_complete(
-                connection: &Connection,
+                connection: &SourceWriteSession,
                 source_id: &str,
             ) {
                 let store = persistence_source::runtime::open_store_for_write(connection)

@@ -61,11 +61,11 @@ impl ImportService {
         capabilities: Arc<dyn RuntimeCapabilityPort>,
     ) -> Result<RunReference, ImportError> {
         let task = self.submit(active, request)?;
-        let connection = source_kernel::connection::open_existing_case_db(&active.db_path())?;
+        let mut connection = source_kernel::connection::open_existing_case_db(&active.db_path())?;
         let scheduled = schedule_owned_run(
             tasks,
             OwnedRunSchedule {
-                connection: &connection,
+                connection: &mut connection,
                 case_root: &active.case_root,
                 owner: &task.owner,
                 job: &task.job_id,
@@ -80,7 +80,7 @@ impl ImportService {
 
     pub fn cancel(
         &self,
-        connection: &rusqlite::Connection,
+        connection: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
         case_id: &CaseId,
         job_id: &JobId,
     ) -> Result<bool, ImportError> {
@@ -94,7 +94,7 @@ impl ImportService {
 
     pub fn status(
         &self,
-        connection: &rusqlite::Connection,
+        connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
         case_id: &CaseId,
         job_id: &JobId,
     ) -> Result<RunState, ImportError> {
@@ -103,7 +103,7 @@ impl ImportService {
 }
 
 fn find_run(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_id: &CaseId,
     job_id: &JobId,
 ) -> Result<RunRecord, ImportError> {

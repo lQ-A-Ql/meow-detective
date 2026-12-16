@@ -2,10 +2,11 @@ use super::*;
 use domain::CaseId;
 use domain::{DataSource, DataSourceProvenance, EntryType, FileEntry, FileEntryId};
 use persistence_source::repositories::file_repo::FileRepo;
+use persistence_source::{SourceReadSession, SourceWriteSession};
 use persistence_sqlite::repositories::{
-    case_repo::CaseRepo, datasource_repo::DataSourceStorage,
-    source_revision_repo::SourceRevisionRepo,
+    case_repo::CaseRepo, source_revision_repo::SourceRevisionRepo,
 };
+use persistence_sqlite::CaseWriteSession;
 use sha2::{Digest, Sha256};
 
 #[path = "parallel_reads_profile.rs"]
@@ -13,7 +14,7 @@ mod profile;
 
 struct Fixture {
     root: tempfile::TempDir,
-    conn: rusqlite::Connection,
+    conn: CaseWriteSession,
     source: DataSourceId,
     case: CaseId,
     candidates: Vec<EvidenceCandidate>,
@@ -40,8 +41,8 @@ impl Fixture {
         let root = tempfile::tempdir_in(scratch).unwrap();
         let evidence = root.path().join("evidence");
         std::fs::create_dir_all(evidence.join("var/log")).unwrap();
-        let conn = persistence_sqlite::open_or_create(&root.path().join("app.db")).unwrap();
-        persistence_sqlite::runner::run_all(&conn).unwrap();
+        let conn = CaseWriteSession::open_or_create(&root.path().join("app.db")).unwrap();
+        conn.run_migrations().unwrap();
         let case = CaseId(uuid::Uuid::new_v4().to_string());
         let now = chrono::Utc::now();
         CaseRepo::new(&conn)
@@ -64,13 +65,14 @@ impl Fixture {
             imported_at: now,
             provenance: DataSourceProvenance::unknown(),
         };
-        let mut storage = DataSourceStorage::source_db(&source.0, Some("linux"), None);
+        let mut storage =
+            persistence_source::control::source_storage(&source.0, Some("linux"), None);
         storage.import_state = "ready".into();
         DataSourceRepo::new(&conn)
             .insert_with_storage(&case, &record, &storage)
             .unwrap();
-        let control = persistence_source::control::open_source_db(root.path(), &source).unwrap();
-        DataSourceRepo::new(&control)
+        let control = SourceWriteSession::open_or_create(root.path(), &source).unwrap();
+        persistence_source::repositories::datasource_repo::DataSourceRepo::new(&control)
             .upsert_source_local_metadata(&case, &record)
             .unwrap();
         let mut candidates = Vec::new();
@@ -132,7 +134,7 @@ impl Fixture {
                 true,
             )
             .unwrap();
-        let store = persistence_source::runtime::require_source_store(&control).unwrap();
+        let store = persistence_source::runtime::require_source_store_for_write(&control).unwrap();
         persistence_source::store::replace_source_generation(
             &store,
             &source.0,
@@ -237,14 +239,10 @@ impl Drop for Fixture {
 
 #[test]
 fn bound_analysis_input_rejects_another_sources_connection_before_creating_output() {
-    let expected = Fixture::new();
+    let mut expected = Fixture::new();
     let other = Fixture::new();
-    let source = persistence_source::control::open_registered_source_db(
-        &other.conn,
-        other.root.path(),
-        &other.source,
-    )
-    .unwrap();
+    let mut source =
+        SourceWriteSession::open_registered(&other.conn, other.root.path(), &other.source).unwrap();
     let generation = persistence_source::control::generation::generation_name(&source).unwrap();
     let scope = expected.scope();
     let publication =
@@ -253,14 +251,15 @@ fn bound_analysis_input_rejects_another_sources_connection_before_creating_outpu
         )
         .unwrap();
     let result = crate::analysis_service::AnalysisInput::new(
-        &expected.conn,
-        &source,
+        &mut expected.conn,
+        &mut source,
         expected.root.path(),
         scope,
         publication,
         domain::DataSourcePlatform::Linux,
     );
     assert!(matches!(result, Err(AnalysisServiceError::InvalidInput(_))));
+    drop(result);
     assert_eq!(
         persistence_source::control::generation::generation_name(&source).unwrap(),
         generation
@@ -275,22 +274,19 @@ fn bound_analysis_input_rejects_another_sources_connection_before_creating_outpu
 
 #[test]
 fn bound_analysis_input_rejects_another_sources_publication_lease() {
-    let expected = Fixture::new();
+    let mut expected = Fixture::new();
     let other = Fixture::new();
-    let source = persistence_source::control::open_registered_source_db(
-        &expected.conn,
-        expected.root.path(),
-        &expected.source,
-    )
-    .unwrap();
+    let mut source =
+        SourceWriteSession::open_registered(&expected.conn, expected.root.path(), &expected.source)
+            .unwrap();
     let scope = expected.scope();
     let other_scope = other.scope();
     let publication =
         source_kernel::source_runtime::SourcePublicationLease::acquire_verified_scope(other_scope)
             .unwrap();
     assert!(crate::analysis_service::AnalysisInput::new(
-        &expected.conn,
-        &source,
+        &mut expected.conn,
+        &mut source,
         expected.root.path(),
         scope,
         publication,
@@ -397,21 +393,18 @@ fn sequential_candidates_reuse_connections_and_bound_descriptor_metadata_session
 
 #[test]
 fn extraction_buffers_and_actual_log_reader_account_for_one_native_worker() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let (budget, runtime, publication) = fixture.bounded_runtime();
     let pool = budget.pool();
     let _routing = pool.enter();
     let cancel = Arc::new(AtomicBool::new(false));
-    let source_connection = persistence_source::control::open_registered_source_db(
-        &fixture.conn,
-        fixture.root.path(),
-        &fixture.source,
-    )
-    .unwrap();
+    let mut source_connection =
+        SourceWriteSession::open_registered(&fixture.conn, fixture.root.path(), &fixture.source)
+            .unwrap();
     let scope = fixture.scope();
     let input = crate::analysis_service::AnalysisInput::new(
-        &fixture.conn,
-        &source_connection,
+        &mut fixture.conn,
+        &mut source_connection,
         fixture.root.path(),
         scope.clone(),
         publication.clone(),
@@ -423,7 +416,7 @@ fn extraction_buffers_and_actual_log_reader_account_for_one_native_worker() {
     assert_eq!(pool.snapshot().0.workers, 0);
     assert_eq!(pool.snapshot().0.cpu, 0);
     let reads = ParallelArtifactReads::new(
-        &fixture.conn,
+        input.case_connection(),
         fixture.root.path(),
         &runtime,
         publication,
@@ -471,20 +464,17 @@ fn extraction_buffers_and_actual_log_reader_account_for_one_native_worker() {
 
 #[test]
 fn one_cpu_native_extraction_publishes_all_log_records_within_its_run_budget() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let (budget, runtime, publication) = fixture.bounded_runtime();
     let pool = budget.pool();
     let _routing = pool.enter();
-    let source_connection = persistence_source::control::open_registered_source_db(
-        &fixture.conn,
-        fixture.root.path(),
-        &fixture.source,
-    )
-    .unwrap();
+    let mut source_connection =
+        SourceWriteSession::open_registered(&fixture.conn, fixture.root.path(), &fixture.source)
+            .unwrap();
     let scope = fixture.scope();
-    let input = crate::analysis_service::AnalysisInput::new(
-        &fixture.conn,
-        &source_connection,
+    let mut input = crate::analysis_service::AnalysisInput::new(
+        &mut fixture.conn,
+        &mut source_connection,
         fixture.root.path(),
         scope,
         publication,
@@ -492,14 +482,14 @@ fn one_cpu_native_extraction_publishes_all_log_records_within_its_run_budget() {
     )
     .unwrap();
     let baseline = crate::analysis_service::AnalysisBaseline::resolve(
-        &fixture.conn,
+        input.case_connection(),
         fixture.root.path(),
         input.scope(),
         &AtomicBool::new(false),
     )
     .unwrap();
     let execution = crate::analysis_service::run_bound_analysis(
-        &input,
+        &mut input,
         crate::analysis_service::AnalysisRequest {
             baseline: &baseline,
             categories: &["LinuxArtifacts"],
@@ -534,8 +524,8 @@ fn one_cpu_native_extraction_publishes_all_log_records_within_its_run_budget() {
     );
     assert!(peak.bytes <= 512 * MIB);
     assert!(peak.cpu <= 1);
-    let control = persistence_source::control::open_registered_source_db_read_only(
-        &fixture.conn,
+    let control = SourceReadSession::open_registered(
+        input.case_connection(),
         fixture.root.path(),
         &fixture.source,
     )
@@ -567,9 +557,9 @@ fn cached_read_session_rejects_source_revocation_before_the_next_candidate() {
 
 #[test]
 fn production_parallel_extraction_preserves_every_line_without_reusing_unconfirmed_checkpoints() {
-    let fixture = Fixture::new();
-    let run = || {
-        let control = persistence_source::control::open_registered_source_db(
+    let mut fixture = Fixture::new();
+    let mut run = || {
+        let mut control = SourceWriteSession::open_registered(
             &fixture.conn,
             fixture.root.path(),
             &fixture.source,
@@ -581,9 +571,9 @@ fn production_parallel_extraction_preserves_every_line_without_reusing_unconfirm
                 scope.clone(),
             )
             .unwrap();
-        let input = crate::analysis_service::AnalysisInput::new(
-            &fixture.conn,
-            &control,
+        let mut input = crate::analysis_service::AnalysisInput::new(
+            &mut fixture.conn,
+            &mut control,
             fixture.root.path(),
             scope,
             publication,
@@ -591,14 +581,14 @@ fn production_parallel_extraction_preserves_every_line_without_reusing_unconfirm
         )
         .unwrap();
         let baseline = crate::analysis_service::AnalysisBaseline::resolve(
-            &fixture.conn,
+            input.case_connection(),
             fixture.root.path(),
             input.scope(),
             &AtomicBool::new(false),
         )
         .unwrap();
         crate::analysis_service::run_bound_analysis(
-            &input,
+            &mut input,
             crate::analysis_service::AnalysisRequest {
                 baseline: &baseline,
                 categories: &["LinuxArtifacts"],
@@ -620,12 +610,9 @@ fn production_parallel_extraction_preserves_every_line_without_reusing_unconfirm
     assert_eq!(second.retryable_failure_count, 0);
     assert_eq!(second.dto.checkpoint_hit_count, 0);
     assert_eq!(second.dto.scanned_count, 4);
-    let control = persistence_source::control::open_registered_source_db_read_only(
-        &fixture.conn,
-        fixture.root.path(),
-        &fixture.source,
-    )
-    .unwrap();
+    let control =
+        SourceReadSession::open_registered(&fixture.conn, fixture.root.path(), &fixture.source)
+            .unwrap();
     assert_eq!(
         persistence_source::repositories::artifact_repo::ArtifactRepo::new(&control)
             .count()
@@ -636,25 +623,26 @@ fn production_parallel_extraction_preserves_every_line_without_reusing_unconfirm
 
 #[test]
 fn parallel_source_revocation_rejects_publication_after_readers_finish() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let reads = fixture.reads(Arc::new(AtomicBool::new(false)));
-    let _fence = reads.fence(&fixture.conn);
-    let transaction = fixture.conn.unchecked_transaction().unwrap();
-    transaction
-        .execute(
-            "UPDATE cases SET notes='pending analysis result' WHERE id=?1",
-            [&fixture.case.0],
-        )
+    let case_id = fixture.case.clone();
+    let source_id = fixture.source.clone();
+    let result: persistence_sqlite::DbResult<()> =
+        reads
+            .publication
+            .with_case_fence(&mut fixture.conn, |connection| {
+                connection.with_immediate_tx(|transaction| {
+                    let mut case = CaseRepo::new(transaction).find_by_id(&case_id)?.unwrap();
+                    case.notes = Some("pending analysis result".into());
+                    CaseRepo::new(transaction).update(&case)?;
+                    source_kernel::source_runtime::invalidate_source(&case_id.0, &source_id.0);
+                    Ok(())
+                })
+            });
+    assert!(result.is_err());
+    let case = CaseRepo::new(&fixture.conn)
+        .find_by_id(&fixture.case)
+        .unwrap()
         .unwrap();
-    source_kernel::source_runtime::invalidate_source(&fixture.case.0, &fixture.source.0);
-    assert!(transaction.commit().is_err());
-    let notes: Option<String> = fixture
-        .conn
-        .query_row(
-            "SELECT notes FROM cases WHERE id=?1",
-            [&fixture.case.0],
-            |row| row.get(0),
-        )
-        .unwrap();
-    assert!(notes.is_none());
+    assert!(case.notes.is_none());
 }

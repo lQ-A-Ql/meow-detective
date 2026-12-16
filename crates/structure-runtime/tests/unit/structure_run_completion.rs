@@ -1,3 +1,5 @@
+use persistence_sqlite::test_fixtures::runtime;
+use persistence_sqlite::DbError;
 #[path = "../support/structure_runtime_fixture.rs"]
 mod fixture;
 
@@ -18,7 +20,7 @@ use crate::structure_runtime::{
 use fixture::Fixture;
 
 fn execute_report(
-    fixture: &Fixture,
+    fixture: &mut Fixture,
     request: &StructureRequest,
     key: &str,
 ) -> (RunOwner, RuntimeReport) {
@@ -34,20 +36,19 @@ fn execute_report(
     let submission: StructureSubmission =
         serde_json::from_value(creation.run.registration.request.payload).unwrap();
     let owner = creation.run.registration.owner;
-    let repository = StructureRunRepo::new(&fixture.connection);
     let scope_id = source_scope_id(request).unwrap();
     let seeds = request
         .source_scope
         .iter()
         .map(|capture| registered_source_seed(&fixture.connection, capture, &scope_id).unwrap())
         .collect();
-    repository
+    StructureRunRepo::new(&fixture.connection)
         .transition(&owner, RunState::Queued, RunState::Running)
         .unwrap();
     let registry = registered_registry().unwrap();
     let report = run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request,
             registry: &registry,
@@ -64,13 +65,12 @@ fn execute_report(
 
 #[test]
 fn a_revoked_input_prevents_atomic_report_publication_and_preserves_retry_state() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let request = fixture.request(vec![
         fixture.source("first", b"first real source"),
         fixture.source("second", b"second real source"),
     ]);
-    let (owner, report) = execute_report(&fixture, &request, "atomic-report");
-    let repository = StructureRunRepo::new(&fixture.connection);
+    let (owner, report) = execute_report(&mut fixture, &request, "atomic-report");
     assert_eq!(report.target_results.len(), 2);
     assert_eq!(report.publication_guards.len(), 2);
     assert!(report
@@ -83,19 +83,23 @@ fn a_revoked_input_prevents_atomic_report_publication_and_preserves_retry_state(
         .values()
         .any(|scope| scope.validate().is_err()));
     let outcome = commit_report(
-        &fixture.connection,
+        &mut fixture.connection,
         &owner,
         &StructureSubmission::from_registered(&request).unwrap(),
         &report,
         false,
     );
-    assert!(finish_outcome(&fixture.connection, &owner, outcome).is_err());
-    assert!(fixture.connection.is_autocommit());
+    assert!(finish_outcome(&mut fixture.connection, &owner, outcome).is_err());
+    assert!(!fixture.connection.in_transaction());
     assert_eq!(
-        repository.get(&owner.key).unwrap().unwrap().state,
+        StructureRunRepo::new(&fixture.connection)
+            .get(&owner.key)
+            .unwrap()
+            .unwrap()
+            .state,
         RunState::Interrupted
     );
-    assert!(repository
+    assert!(StructureRunRepo::new(&fixture.connection)
         .list_targets(&owner.key, &owner.attempt_id, RunPageRequest::default())
         .unwrap()
         .entries
@@ -104,9 +108,9 @@ fn a_revoked_input_prevents_atomic_report_publication_and_preserves_retry_state(
 
 #[test]
 fn expired_resource_deadline_does_not_block_publication_of_completed_real_reads() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let request = fixture.request(vec![fixture.source("deadline", b"real RAW before expiry")]);
-    let (owner, report) = execute_report(&fixture, &request, "expired-publication");
+    let (owner, report) = execute_report(&mut fixture, &request, "expired-publication");
     assert_eq!(report.target_results.len(), 1);
     assert_eq!(report.target_results[0].status, TargetStatus::Verified);
     assert!(!report.target_results[0].evidence_ids.is_empty());
@@ -129,7 +133,7 @@ fn expired_resource_deadline_does_not_block_publication_of_completed_real_reads(
 
     assert_eq!(
         commit_report(
-            &fixture.connection,
+            &mut fixture.connection,
             &owner,
             &StructureSubmission::from_registered(&request).unwrap(),
             &report,
@@ -138,13 +142,16 @@ fn expired_resource_deadline_does_not_block_publication_of_completed_real_reads(
         .unwrap(),
         RunState::Succeeded
     );
-    assert!(fixture.connection.is_autocommit());
-    let repository = StructureRunRepo::new(&fixture.connection);
+    assert!(!fixture.connection.in_transaction());
     assert_eq!(
-        repository.get(&owner.key).unwrap().unwrap().state,
+        StructureRunRepo::new(&fixture.connection)
+            .get(&owner.key)
+            .unwrap()
+            .unwrap()
+            .state,
         RunState::Succeeded
     );
-    let targets = repository
+    let targets = StructureRunRepo::new(&fixture.connection)
         .list_targets(&owner.key, &owner.attempt_id, RunPageRequest::default())
         .unwrap();
     assert!(targets.next_cursor.is_none());
@@ -153,7 +160,7 @@ fn expired_resource_deadline_does_not_block_publication_of_completed_real_reads(
 
 #[test]
 fn a_group_commit_fence_checks_every_input_and_releases_the_connection_hook() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let request = fixture.request(vec![
         fixture.source("first", b"first evidence"),
         fixture.source("second", b"second evidence"),
@@ -170,26 +177,33 @@ fn a_group_commit_fence_checks_every_input_and_releases_the_connection_hook() {
             .unwrap()
         })
         .collect::<Vec<_>>();
-    let fence = source_kernel::source_runtime::lease::SourcePublicationFence::for_guards(
-        &fixture.connection,
-        values.into_iter().map(Into::into).collect(),
-    )
-    .unwrap();
-    fixture
-        .connection
-        .execute_batch("BEGIN IMMEDIATE; UPDATE cases SET name='not committed'")
-        .unwrap();
-    source_kernel::source_runtime::lease::invalidate_source(&fixture.case_id.0, "second");
-    assert!(fixture.connection.execute_batch("COMMIT").is_err());
-    assert!(fixture.connection.is_autocommit());
-    let name: String = fixture
-        .connection
-        .query_row("SELECT name FROM cases", [], |row| row.get(0))
-        .unwrap();
+    let outcome: Result<(), DbError> =
+        source_kernel::source_runtime::lease::SourcePublicationFence::with_case_guards(
+            &mut fixture.connection,
+            values.into_iter().map(Into::into).collect(),
+            |session| {
+                session.with_immediate_tx(|transaction| {
+                    runtime::set_case_name(transaction, &fixture.case_id.0, "not committed")?;
+                    source_kernel::source_runtime::lease::invalidate_source(
+                        &fixture.case_id.0,
+                        "second",
+                    );
+                    Ok(())
+                })
+            },
+        );
+    assert!(outcome.is_err());
+    assert!(!fixture.connection.in_transaction());
+    let name = persistence_sqlite::repositories::case_repo::CaseRepo::new(&fixture.connection)
+        .find_by_id(&fixture.case_id)
+        .unwrap()
+        .unwrap()
+        .name;
     assert_eq!(name, "Structure runtime");
-    drop(fence);
     fixture
         .connection
-        .execute_batch("BEGIN IMMEDIATE; UPDATE cases SET name='committed'; COMMIT")
+        .with_immediate_tx(|transaction| {
+            runtime::set_case_name(transaction, &fixture.case_id.0, "committed")
+        })
         .unwrap();
 }

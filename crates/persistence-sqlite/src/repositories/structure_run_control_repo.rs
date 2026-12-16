@@ -69,12 +69,20 @@ impl From<rusqlite::Error> for RunControlError {
     }
 }
 
-pub struct StructureRunControlRepo<'a> {
+pub struct StructureRunControlRepo<'a, M: crate::CaseAccessMode = crate::ReadOnly> {
     conn: &'a Connection,
+    mode: std::marker::PhantomData<M>,
 }
 
-impl<'a> StructureRunControlRepo<'a> {
-    pub fn new(conn: &'a Connection) -> Self {
-        Self { conn }
+impl<'a, M: crate::CaseAccessMode> StructureRunControlRepo<'a, M> {
+    pub fn new(session: &'a (impl crate::CaseReadAccess<Mode = M> + ?Sized)) -> Self {
+        Self::from_conn(crate::session::read_conn(session))
+    }
+
+    pub(crate) fn from_conn(conn: &'a Connection) -> Self {
+        Self {
+            conn,
+            mode: std::marker::PhantomData,
+        }
     }
 }

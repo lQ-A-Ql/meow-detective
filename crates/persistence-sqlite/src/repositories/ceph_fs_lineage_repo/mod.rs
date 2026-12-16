@@ -14,18 +14,29 @@ pub use records::{
     CephFsDerivedPoolRecord, CephFsDerivedPoolSourceRecord,
 };
 
-pub struct CephFsDerivedLineageRepo<'a> {
+pub struct CephFsDerivedLineageRepo<'a, M: crate::CaseAccessMode = crate::ReadOnly> {
     conn: &'a Connection,
+    mode: std::marker::PhantomData<M>,
 }
 
-impl<'a> CephFsDerivedLineageRepo<'a> {
-    pub fn new(conn: &'a Connection) -> Self {
-        Self { conn }
+impl<'a, M: crate::CaseAccessMode> CephFsDerivedLineageRepo<'a, M> {
+    pub fn new(session: &'a (impl crate::CaseReadAccess<Mode = M> + ?Sized)) -> Self {
+        Self::from_conn(crate::session::read_conn(session))
     }
 
-    pub fn insert(&self, aggregate: &CephFsDerivedLineageAggregate) -> DbResult<()> {
+    pub(crate) fn from_conn(conn: &'a Connection) -> Self {
+        Self {
+            conn,
+            mode: std::marker::PhantomData,
+        }
+    }
+
+    pub fn insert(&self, aggregate: &CephFsDerivedLineageAggregate) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         validation::validate_aggregate(aggregate)?;
-        let transaction = self.conn.unchecked_transaction()?;
+        let transaction = crate::atomic::AtomicWrite::new(self.conn)?;
         validation::validate_ownership(&transaction, aggregate)?;
         write::insert(&transaction, aggregate)?;
         transaction.commit()?;
@@ -45,9 +56,10 @@ impl<'a> CephFsDerivedLineageRepo<'a> {
 }
 
 pub fn insert_cephfs_lineage_in_transaction(
-    conn: &Connection,
+    tx: &crate::CaseWriteTx<'_>,
     aggregate: &CephFsDerivedLineageAggregate,
 ) -> DbResult<()> {
+    let conn = crate::session::write_conn(tx);
     validation::validate_aggregate(aggregate)?;
     validation::validate_ownership(conn, aggregate)?;
     write::insert(conn, aggregate)

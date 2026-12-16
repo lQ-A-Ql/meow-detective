@@ -3,18 +3,13 @@ use analysis_plugins::plugin_loader::PluginModuleMeta;
 use chrono::Utc;
 use domain::{Artifact, ArtifactId, FileEntryId};
 use persistence_source::repositories::artifact_repo::ArtifactRepo;
-use rusqlite::Connection;
+use persistence_source::{SourceWriteAccess, SourceWriteSession};
 use std::collections::BTreeMap;
 
-fn source_connection() -> Connection {
+fn source_connection() -> SourceWriteSession {
     let root = tempfile::tempdir().expect("create source root").keep();
-    let db_path = root.join("source.db");
-    let connection =
-        persistence_sqlite::open_or_create_source(&db_path).expect("open source database");
-    persistence_source::control::identity::configure_source_identity(&connection, "source-1")
-        .unwrap();
-    persistence_source::control::generation::configure_source_fjall(&connection, &db_path).unwrap();
-    connection
+    SourceWriteSession::open_at_path(&root.join("source.db"), "source-1")
+        .expect("open source database")
 }
 
 fn plugin_meta(plugin_id: &str, families: &[&str]) -> PluginModuleMeta {
@@ -28,7 +23,7 @@ fn plugin_meta(plugin_id: &str, families: &[&str]) -> PluginModuleMeta {
 }
 
 fn insert_artifact(
-    conn: &Connection,
+    conn: &(impl SourceWriteAccess + ?Sized),
     id: &str,
     plugin_id: &str,
     family: &str,
@@ -47,7 +42,7 @@ fn insert_artifact(
 }
 
 fn insert_artifact_with_attrs(
-    conn: &Connection,
+    conn: &(impl SourceWriteAccess + ?Sized),
     id: &str,
     plugin_id: &str,
     family: &str,

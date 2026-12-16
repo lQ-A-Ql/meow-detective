@@ -1,6 +1,5 @@
 use super::*;
 use crate::result_query::{native_from_connection, ResultReadIdentity};
-use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 
 #[test]
 fn result_identity_reuses_dependency_validation_until_database_versions_change() {
@@ -18,21 +17,11 @@ fn result_identity_reuses_dependency_validation_until_database_versions_change()
     .unwrap();
     let native = native_from_connection(&connection).unwrap();
     let revision = native.artifact_cursor_revision(&native.snapshot()).unwrap();
-    let dependency_reads = Arc::new(AtomicUsize::new(0));
-    let observed = Arc::clone(&dependency_reads);
-    case.authorizer(Some(move |context: AuthContext<'_>| {
-        if matches!(
-            context.action,
-            AuthAction::Read {
-                table_name: "structure_view_inputs",
-                ..
-            }
-        ) {
-            observed.fetch_add(1, Ordering::Relaxed);
-        }
-        Authorization::Allow
-    }))
-    .unwrap();
+    let dependency_reads =
+        persistence_sqlite::test_fixtures::app_services::unit::report::observe_view_input_reads(
+            &mut case,
+        )
+        .unwrap();
     let identity =
         ResultReadIdentity::capture(&case, &case_id, &source, native, revision, "artifacts")
             .unwrap();
@@ -44,9 +33,10 @@ fn result_identity_reuses_dependency_validation_until_database_versions_change()
             .unwrap();
     }
     assert_eq!(dependency_reads.load(Ordering::Relaxed), initial);
-    case.execute(
-        "UPDATE cases SET notes='query-version-check' WHERE id=?1",
-        [&case_id.0],
+    persistence_sqlite::test_fixtures::app_services::unit::lifecycle::set_case_notes(
+        &case,
+        &case_id,
+        "query-version-check",
     )
     .unwrap();
     identity

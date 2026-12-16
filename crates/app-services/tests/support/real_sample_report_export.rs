@@ -10,9 +10,9 @@ use std::{path::Path, sync::atomic::AtomicBool};
 
 pub fn run(active: &ActiveCase, source: &DataSourceId, output: &Path) -> Value {
     eprintln!("REAL_SAMPLE_LIFECYCLE exporting_reports");
-    let connection = active.connection().unwrap();
+    let mut connection = active.write_session().unwrap();
     let receipt = analysis_core::analysis_service::current_artifacts_receipt(
-        &connection,
+        &*connection,
         &active.meta.id,
         source,
     )
@@ -32,7 +32,7 @@ pub fn run(active: &ActiveCase, source: &DataSourceId, output: &Path) -> Value {
             analysis_receipts: vec![receipt.clone()],
         };
         let report = report::export_report_for_case(ReportExportContext {
-            connection: &connection,
+            connection: &mut connection,
             case: &active.meta,
             case_root: &active.case_root,
             request: &request,
@@ -47,12 +47,12 @@ pub fn run(active: &ActiveCase, source: &DataSourceId, output: &Path) -> Value {
             destination: destination.to_str().unwrap().into(),
             overwrite: false,
         };
-        report::save_report_for_case(&connection, &active.case_root, &save).unwrap();
+        report::save_report_for_case(&*connection, &active.case_root, &save).unwrap();
         let bytes = std::fs::read(&destination).unwrap();
         assert!(!bytes.is_empty());
         assert_eq!(report.file_size, Some(bytes.len() as u64));
         assert_eq!(report.sha256, Some(hex::encode(Sha256::digest(&bytes))));
-        assert!(report::save_report_for_case(&connection, &active.case_root, &save).is_err());
+        assert!(report::save_report_for_case(&*connection, &active.case_root, &save).is_err());
         exported.push(json!({"destination":destination,"report":report}));
     }
     json!(exported)

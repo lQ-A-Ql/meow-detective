@@ -14,7 +14,7 @@ use super::*;
 
 #[test]
 fn directory_observation_registers_authorized_platform_and_profile_without_byte_digests() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let path = fixture.root.path().join("logical-evidence");
     std::fs::create_dir(&path).unwrap();
     std::fs::write(path.join("evidence.txt"), b"original logical bytes").unwrap();
@@ -90,7 +90,7 @@ fn directory_observation_registers_authorized_platform_and_profile_without_byte_
 
 #[test]
 fn ordinary_raw_authorization_uses_observed_metadata_without_contents_digest() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let path = fixture.raw("ordinary-raw", b"range input");
     let input = fixture.input();
     let definition = fixture.prepare(
@@ -120,7 +120,7 @@ fn ordinary_raw_authorization_uses_observed_metadata_without_contents_digest() {
 
 #[test]
 fn source_options_of_another_kind_cannot_authorize_a_directory() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let path = fixture.root.path().join("logical-kind");
     std::fs::create_dir(&path).unwrap();
     let input = fixture.input();
@@ -139,7 +139,7 @@ fn source_options_of_another_kind_cannot_authorize_a_directory() {
     });
     assert!(matches!(
         prepare_structure_intake(PrepareStructureIntake {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             active_case_id: &fixture.case_id,
             submission: &submission,
             input: &input,
@@ -152,7 +152,7 @@ fn source_options_of_another_kind_cannot_authorize_a_directory() {
 
 #[test]
 fn cancelled_native_observation_records_the_actual_producer_without_registering_source_bytes() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let path = fixture.root.path().join("logical-cancelled");
     std::fs::create_dir(&path).unwrap();
     let input = fixture.input();
@@ -190,7 +190,7 @@ fn cancelled_native_observation_records_the_actual_producer_without_registering_
         .is_none());
     assert_eq!(
         load_structure_intake_result(
-            &fixture.connection,
+            &mut fixture.connection,
             fixture.root.path(),
             &fixture.case_id,
             &definition,
@@ -202,12 +202,13 @@ fn cancelled_native_observation_records_the_actual_producer_without_registering_
 
 #[test]
 fn an_unregistered_nested_range_cannot_issue_an_authorization() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let input = fixture.input();
+    let submission = fixture.submission(std::slice::from_ref(&input));
     assert!(prepare_structure_intake(PrepareStructureIntake {
-        connection: &fixture.connection,
+        connection: &mut fixture.connection,
         active_case_id: &fixture.case_id,
-        submission: &fixture.submission(std::slice::from_ref(&input)),
+        submission: &submission,
         input: &input,
         source_kind: StructureBootstrapSourceKind::NestedRange,
         source_path: Path::new("unregistered-nested-range"),

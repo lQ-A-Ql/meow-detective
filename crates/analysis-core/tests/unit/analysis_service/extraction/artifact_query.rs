@@ -2,7 +2,7 @@ use super::*;
 use chrono::{TimeZone, Utc};
 use domain::{Artifact, ArtifactId};
 use persistence_source::repositories::artifact_repo::ArtifactRepo;
-use rusqlite::Connection;
+use persistence_source::SourceWriteSession;
 use serde_json::json;
 
 fn artifact(id: &str, family: &str, attrs: Value) -> Artifact {
@@ -21,12 +21,8 @@ fn artifact(id: &str, family: &str, attrs: Value) -> Artifact {
     }
 }
 
-fn source(root: &std::path::Path) -> Connection {
-    let path = root.join("source.db");
-    let conn = persistence_sqlite::open_or_create_source(&path).unwrap();
-    persistence_source::control::identity::configure_source_identity(&conn, "source").unwrap();
-    persistence_source::control::generation::configure_source_fjall(&conn, &path).unwrap();
-    conn
+fn source(root: &std::path::Path) -> SourceWriteSession {
+    SourceWriteSession::open_at_path(&root.join("source.db"), "source").unwrap()
 }
 
 #[test]
@@ -52,12 +48,11 @@ fn fjall_queries_read_nested_payload_and_every_page() {
     assert_eq!(page.last().unwrap().id, "a1300");
     assert_eq!(page[0].attrs["url"], "https://fixture.test/1024");
     assert_eq!(page[0].extractor_id.as_deref(), Some("parser.fixture"));
-    let tables: u64 = conn.query_row("SELECT COUNT(*) FROM sqlite_master WHERE name IN ('artifacts','file_entries','timeline_events')", [], |row| row.get(0)).unwrap();
-    assert_eq!(tables, 0);
+    assert!(persistence_source::test_fixtures::assert_detail_tables_absent(&conn).unwrap());
 }
 
 #[test]
-fn evtx_pagination_matches_sqlite_timestamp_sequence_oracle() {
+fn evtx_pagination_preserves_timestamp_sequence_order() {
     let root = tempfile::tempdir().unwrap();
     let conn = source(root.path());
     let records = vec![
@@ -95,19 +90,9 @@ fn evtx_pagination_matches_sqlite_timestamp_sequence_oracle() {
     ArtifactRepo::new(&conn)
         .insert_batch(&records, "case", "source")
         .unwrap();
-    let oracle = Connection::open_in_memory().unwrap();
-    oracle
-        .execute_batch("CREATE TABLE oracle(id TEXT PRIMARY KEY,attrs TEXT NOT NULL)")
-        .unwrap();
-    for record in &records {
-        oracle
-            .execute(
-                "INSERT INTO oracle VALUES (?1,?2)",
-                rusqlite::params![record.id.0, serde_json::to_string(&record.attrs).unwrap()],
-            )
-            .unwrap();
-    }
-    let expected = oracle.prepare("SELECT id FROM oracle WHERE json_extract(attrs,'$.kind')='logon' ORDER BY julianday(json_extract(attrs,'$.timestamp')) IS NULL ASC,julianday(json_extract(attrs,'$.timestamp')) DESC,CAST(json_extract(attrs,'$.recordId') AS INTEGER) DESC,id ASC").unwrap().query_map([], |row| row.get::<_,String>(0)).unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap();
+    // Equivalent instants sort by descending record id, then artifact id. Invalid and
+    // missing timestamps follow valid instants, retaining their record-id ordering.
+    let expected = ["tie-a", "tie-b", "early", "invalid", "missing"];
     let mut actual = Vec::new();
     for offset in [0, 2, 4] {
         actual.extend(
@@ -206,7 +191,7 @@ fn unconditional_counts_read_only_persisted_counts() {
     ArtifactRepo::new(&conn)
         .insert_batch(&records, "case", "source")
         .unwrap();
-    let store = persistence_source::runtime::require_source_store(&conn).unwrap();
+    let store = persistence_source::runtime::require_source_store_for_write(&conn).unwrap();
     let key = encode_key(
         "artifact.record",
         &[

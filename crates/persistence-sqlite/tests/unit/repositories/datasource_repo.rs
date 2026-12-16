@@ -1,4 +1,5 @@
 use super::*;
+use crate::session::{read_conn, write_conn};
 use domain::DataSourceProvenance;
 
 #[test]
@@ -15,8 +16,10 @@ fn source_queries_reject_invalid_stored_fields() {
         let repository = DataSourceRepo::new(&connection);
         let source = make_ds("invalid-source", "Invalid source");
         let case_id = CaseId("case-1".into());
-        repository.insert(&case_id, &source).unwrap();
-        connection
+        repository
+            .insert_with_storage(&case_id, &source, &storage(&source.id.0))
+            .unwrap();
+        write_conn(&connection)
             .execute(
                 &format!("UPDATE data_sources SET {update} WHERE id='invalid-source'"),
                 [],
@@ -42,7 +45,9 @@ fn source_kind_queries_preserve_every_supported_kind() {
     let repository = DataSourceRepo::new(&connection);
     let source = make_ds("supported-source", "Supported source");
     let case_id = CaseId("case-1".into());
-    repository.insert(&case_id, &source).unwrap();
+    repository
+        .insert_with_storage(&case_id, &source, &storage(&source.id.0))
+        .unwrap();
     for kind in [
         DataSourceKind::Raw,
         DataSourceKind::E01,
@@ -57,7 +62,7 @@ fn source_kind_queries_preserve_every_supported_kind() {
         DataSourceKind::BtrfsPool,
         DataSourceKind::NestedRange,
     ] {
-        connection
+        write_conn(&connection)
             .execute(
                 "UPDATE data_sources SET kind=?1 WHERE id=?2",
                 params![kind.to_string(), source.id.0],
@@ -88,7 +93,8 @@ fn lookup_by_id_is_case_scoped_and_uses_the_list_projection() {
         provenance: DataSourceProvenance::unknown(),
     };
     let repo = DataSourceRepo::new(&conn);
-    repo.insert(&case, &source).unwrap();
+    repo.insert_with_storage(&case, &source, &storage(&source.id.0))
+        .unwrap();
     let listed = repo.find_by_case(&case).unwrap();
     let found = repo.find_by_id(&case, &source.id).unwrap().unwrap();
     assert_eq!(found.id, listed[0].id);
@@ -117,15 +123,20 @@ fn insert_rejects_a_data_source_id_that_could_escape_storage_root() {
         provenance: domain::DataSourceProvenance::unknown(),
     };
     let error = DataSourceRepo::new(&conn)
-        .insert(&domain::CaseId("case-1".to_string()), &source)
+        .insert_with_storage(
+            &domain::CaseId("case-1".to_string()),
+            &source,
+            &storage(&source.id.0),
+        )
         .expect_err("unsafe source id must be rejected before SQL insertion");
     assert!(error.to_string().contains("case-managed directory"));
 }
 
-fn setup_db() -> rusqlite::Connection {
-    let conn = crate::connection::open_in_memory().unwrap();
-    conn.execute_batch(
-        "CREATE TABLE cases (
+fn setup_db() -> crate::CaseWriteSession {
+    let conn = crate::CaseWriteSession::open_in_memory().unwrap();
+    write_conn(&conn)
+        .execute_batch(
+            "CREATE TABLE cases (
             id TEXT PRIMARY KEY NOT NULL,
             name TEXT NOT NULL,
             number TEXT,
@@ -196,13 +207,28 @@ fn setup_db() -> rusqlite::Connection {
             attrs TEXT NOT NULL DEFAULT '{}'
         );
         ",
-    )
-    .unwrap();
-    conn.execute(
+        )
+        .unwrap();
+    write_conn(&conn).execute(
         "INSERT INTO cases (id, name, created_at, updated_at) VALUES (?1, ?2, datetime('now'), datetime('now'))",
         params!["case-1", "Test Case"],
     ).unwrap();
     conn
+}
+
+fn storage(id: &str) -> DataSourceStorage {
+    let canonical = persistence_source::control::source_storage(id, None, None);
+    DataSourceStorage {
+        storage_model: canonical.storage_model,
+        source_db_rel_path: canonical.source_db_rel_path,
+        index_rel_path: canonical.index_rel_path,
+        staging_rel_path: canonical.staging_rel_path,
+        platform: canonical.platform,
+        profile: canonical.profile,
+        import_state: canonical.import_state,
+        schema_version: canonical.schema_version,
+        last_error: canonical.last_error,
+    }
 }
 
 fn make_ds(id: &str, name: &str) -> DataSource {
@@ -221,7 +247,8 @@ fn insert_then_find_by_case_returns_it() {
     let conn = setup_db();
     let repo = DataSourceRepo::new(&conn);
     let ds = make_ds("ds-1", "Disk Image");
-    repo.insert(&CaseId("case-1".to_string()), &ds).unwrap();
+    repo.insert_with_storage(&CaseId("case-1".to_string()), &ds, &storage(&ds.id.0))
+        .unwrap();
     let results = repo.find_by_case(&CaseId("case-1".to_string())).unwrap();
     assert_eq!(results.len(), 1);
     assert_eq!(results[0].name, "Disk Image");
@@ -235,7 +262,8 @@ fn ceph_rbd_kind_round_trips_without_raw_downgrade() {
     let mut ds = make_ds("ds-ceph-rbd", "Derived VM disk");
     ds.kind = DataSourceKind::CephRbd;
 
-    repo.insert(&CaseId("case-1".to_string()), &ds).unwrap();
+    repo.insert_with_storage(&CaseId("case-1".to_string()), &ds, &storage(&ds.id.0))
+        .unwrap();
 
     let stored = repo
         .find_by_case(&CaseId("case-1".to_string()))
@@ -249,7 +277,7 @@ fn ceph_rbd_kind_round_trips_without_raw_downgrade() {
             .unwrap(),
         DataSourceKind::CephRbd
     );
-    let raw_kind: String = conn
+    let raw_kind: String = read_conn(&conn)
         .query_row(
             "SELECT kind FROM data_sources WHERE id = 'ds-ceph-rbd'",
             [],
@@ -267,7 +295,8 @@ fn local_disk_kind_round_trips_without_raw_downgrade() {
     ds.kind = DataSourceKind::LocalDisk;
     ds.source_path = std::path::PathBuf::from(r"\\.\PhysicalDrive0");
 
-    repo.insert(&CaseId("case-1".to_string()), &ds).unwrap();
+    repo.insert_with_storage(&CaseId("case-1".to_string()), &ds, &storage(&ds.id.0))
+        .unwrap();
 
     let stored = repo
         .find_by_case(&CaseId("case-1".to_string()))
@@ -292,7 +321,8 @@ fn logical_archive_kind_round_trips_without_raw_downgrade() {
     ds.kind = DataSourceKind::LogicalArchive;
     ds.source_path = std::path::PathBuf::from("D:/evidence/collection.tar.gz");
 
-    repo.insert(&CaseId("case-1".to_string()), &ds).unwrap();
+    repo.insert_with_storage(&CaseId("case-1".to_string()), &ds, &storage(&ds.id.0))
+        .unwrap();
 
     let stored = repo
         .find_by_case(&CaseId("case-1".to_string()))
@@ -307,7 +337,7 @@ fn logical_archive_kind_round_trips_without_raw_downgrade() {
             .unwrap(),
         DataSourceKind::LogicalArchive
     );
-    let raw_kind: String = conn
+    let raw_kind: String = read_conn(&conn)
         .query_row(
             "SELECT kind FROM data_sources WHERE id = 'ds-logical-archive'",
             [],
@@ -325,7 +355,8 @@ fn android_sparse_kind_round_trips_without_raw_downgrade() {
     ds.kind = DataSourceKind::AndroidSparse;
     ds.source_path = std::path::PathBuf::from("D:/evidence/system.img");
 
-    repo.insert(&CaseId("case-1".to_string()), &ds).unwrap();
+    repo.insert_with_storage(&CaseId("case-1".to_string()), &ds, &storage(&ds.id.0))
+        .unwrap();
 
     let stored = repo
         .find_by_case(&CaseId("case-1".to_string()))
@@ -340,7 +371,7 @@ fn android_sparse_kind_round_trips_without_raw_downgrade() {
             .unwrap(),
         DataSourceKind::AndroidSparse
     );
-    let raw_kind: String = conn
+    let raw_kind: String = read_conn(&conn)
         .query_row(
             "SELECT kind FROM data_sources WHERE id = 'ds-android-sparse'",
             [],
@@ -367,7 +398,8 @@ fn insert_then_find_by_case_round_trips_provenance() {
             "hash verified".to_string(),
         ],
     };
-    repo.insert(&CaseId("case-1".to_string()), &ds).unwrap();
+    repo.insert_with_storage(&CaseId("case-1".to_string()), &ds, &storage(&ds.id.0))
+        .unwrap();
     let results = repo.find_by_case(&CaseId("case-1".to_string())).unwrap();
     assert_eq!(results.len(), 1);
     assert_eq!(results[0].provenance, ds.provenance);
@@ -382,7 +414,8 @@ fn mount_source_identity_queries_round_trip_registered_evidence() {
     ds.source_path = std::path::PathBuf::from("D:/evidence/sample.E01");
     ds.provenance.source_hash_sha256 = Some("a".repeat(64));
     ds.provenance.evidence_size = Some(42_000);
-    repo.insert(&CaseId("case-1".to_string()), &ds).unwrap();
+    repo.insert_with_storage(&CaseId("case-1".to_string()), &ds, &storage(&ds.id.0))
+        .unwrap();
 
     assert_eq!(repo.source_path(&ds.id).unwrap(), "D:/evidence/sample.E01");
     assert_eq!(
@@ -398,7 +431,8 @@ fn update_source_hash_changes_digest_and_status() {
     let conn = setup_db();
     let repo = DataSourceRepo::new(&conn);
     let ds = make_ds("ds-hash", "Hash me");
-    repo.insert(&CaseId("case-1".to_string()), &ds).unwrap();
+    repo.insert_with_storage(&CaseId("case-1".to_string()), &ds, &storage(&ds.id.0))
+        .unwrap();
 
     repo.update_source_hash(
         &DataSourceId("ds-hash".to_string()),
@@ -420,8 +454,9 @@ fn update_source_hash_changes_digest_and_status() {
 #[test]
 fn legacy_null_provenance_loads_safe_defaults() {
     let conn = setup_db();
-    conn.execute(
-        "INSERT INTO data_sources (
+    write_conn(&conn)
+        .execute(
+            "INSERT INTO data_sources (
             id, case_id, name, kind, source_path, imported_at, source_hash_sha256,
             hash_status, canonical_source_path, evidence_size, reader_kind,
             provenance_status, provenance_warnings
@@ -429,9 +464,9 @@ fn legacy_null_provenance_loads_safe_defaults() {
             'legacy-ds', 'case-1', 'Legacy', 'raw', '/legacy.raw',
             '2026-01-01T00:00:00Z', NULL, NULL, NULL, NULL, NULL, NULL, NULL
         )",
-        [],
-    )
-    .unwrap();
+            [],
+        )
+        .unwrap();
     let results = DataSourceRepo::new(&conn)
         .find_by_case(&CaseId("case-1".to_string()))
         .unwrap();
@@ -444,7 +479,8 @@ fn rename_changes_the_name() {
     let conn = setup_db();
     let repo = DataSourceRepo::new(&conn);
     let ds = make_ds("ds-1", "Old Name");
-    repo.insert(&CaseId("case-1".to_string()), &ds).unwrap();
+    repo.insert_with_storage(&CaseId("case-1".to_string()), &ds, &storage(&ds.id.0))
+        .unwrap();
     repo.rename(&DataSourceId("ds-1".to_string()), "New Name")
         .unwrap();
     let results = repo.find_by_case(&CaseId("case-1".to_string())).unwrap();
@@ -453,24 +489,23 @@ fn rename_changes_the_name() {
 
 #[test]
 fn delete_cascade_with_audit_uses_the_outer_transaction() {
-    let conn = crate::connection::open_in_memory().unwrap();
-    crate::runner::run_all(&conn).unwrap();
-    conn.execute(
-        "INSERT INTO cases(id, name) VALUES('case-1', 'Deletion')",
-        [],
-    )
-    .unwrap();
+    let conn = crate::CaseWriteSession::open_in_memory().unwrap();
+    conn.run_migrations().unwrap();
+    write_conn(&conn)
+        .execute(
+            "INSERT INTO cases(id, name) VALUES('case-1', 'Deletion')",
+            [],
+        )
+        .unwrap();
 
     let repo = DataSourceRepo::new(&conn);
-    repo.insert(
-        &CaseId("case-1".to_string()),
-        &make_ds("ds-1", "Disk Image"),
-    )
-    .unwrap();
+    let ds = make_ds("ds-1", "Disk Image");
+    repo.insert_with_storage(&CaseId("case-1".to_string()), &ds, &storage(&ds.id.0))
+        .unwrap();
     repo.delete_cascade_with_audit(&DataSourceId("ds-1".to_string()), "{}")
         .unwrap();
 
-    let remaining: i64 = conn
+    let remaining: i64 = read_conn(&conn)
         .query_row(
             "SELECT COUNT(*) FROM data_sources WHERE id = 'ds-1'",
             [],

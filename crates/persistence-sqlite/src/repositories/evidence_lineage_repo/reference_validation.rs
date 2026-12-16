@@ -12,7 +12,7 @@ pub(super) fn require_current(
     conn: &Connection,
     source: &SourceRevisionRef,
 ) -> LineageRepoResult<()> {
-    SourceRevisionRepo::new(conn)
+    SourceRevisionRepo::<crate::ReadOnly>::from_conn(conn)
         .require_current(source)
         .map_err(|error| match error {
             crate::DbError::SourceRevisionChanged => LineageRepoError::StaleRevision,
@@ -20,8 +20,11 @@ pub(super) fn require_current(
         })
 }
 
-impl EvidenceLineageRepo<'_> {
-    pub(super) fn require_reference(&self, reference: &EvidenceRef) -> LineageRepoResult<()> {
+impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
+    pub(super) fn require_reference(&self, reference: &EvidenceRef) -> LineageRepoResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.require_reference_with_generation(reference, None)
     }
 
@@ -29,7 +32,10 @@ impl EvidenceLineageRepo<'_> {
         &self,
         reference: &EvidenceRef,
         verified: Option<&GenerationRef>,
-    ) -> LineageRepoResult<()> {
+    ) -> LineageRepoResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         storage::require_case(self.conn, reference.case_id())?;
         if let Some(receipt) = reference.receipt_ref() {
             if !self.store_receipt(receipt)? {
@@ -120,7 +126,7 @@ impl EvidenceLineageRepo<'_> {
     }
 
     fn require_object_version(&self, case_id: &str, version_id: &str) -> LineageRepoResult<()> {
-        let version = StorageObjectRepo::new(self.conn)
+        let version = StorageObjectRepo::<M>::from_conn(self.conn)
             .version_by_id(case_id, version_id)?
             .ok_or(LineageRepoError::NotFound("storage object version"))?;
         for source_id in [&version.owner_source_id, &version.derived_source_id] {

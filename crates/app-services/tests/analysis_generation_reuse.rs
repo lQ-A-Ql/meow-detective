@@ -2,7 +2,6 @@ use analysis_core::analysis_service;
 use app_services::{case_service, structure_run_capabilities};
 use domain::{DataSourceId, DataSourcePlatform};
 use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
-use persistence_source::control as source_db;
 use persistence_source::store::instrumentation;
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
 use std::{
@@ -40,31 +39,33 @@ fn init_test_tracing() {
 #[test]
 fn repeated_runtime_linux_artifacts_preserve_confirmed_generation_and_cached_summary() {
     let workspace = baseline_case::workspace();
-    let case = baseline_case::AnalysisCase::new(
+    let mut case = baseline_case::AnalysisCase::new(
         &workspace.path().join("case"),
         &workspace.path().join("evidence"),
         &uuid::Uuid::new_v4().to_string(),
     );
     let cancel = Arc::new(AtomicBool::new(false));
     let first = confirmed_analysis::artifacts(
-        &case.connection,
+        &mut case.connection,
         &case.root,
         &case.case_id,
         &case.source_id,
         &cancel,
     );
-    let receipt = || {
+    let case_id = case.case_id.clone();
+    let source_id = case.source_id.clone();
+    let receipt = |connection: &persistence_sqlite::CaseWriteSession| {
         persistence_sqlite::repositories::source_capability_repo::SourceCapabilityRepo::new(
-            &case.connection,
+            connection,
         )
-        .get(&case.case_id.0, &case.source_id.0, "artifacts")
+        .get(&case_id.0, &source_id.0, "artifacts")
         .unwrap()
         .unwrap()
         .result_receipt_id
         .unwrap()
     };
-    let first_receipt = receipt();
-    let source = source_db::open_registered_source_db_read_only(
+    let first_receipt = receipt(&case.connection);
+    let source = persistence_source::SourceReadSession::open_registered(
         &case.connection,
         &case.root,
         &case.source_id,
@@ -78,13 +79,13 @@ fn repeated_runtime_linux_artifacts_preserve_confirmed_generation_and_cached_sum
         .unwrap();
     drop(source);
     let next = confirmed_analysis::artifacts(
-        &case.connection,
+        &mut case.connection,
         &case.root,
         &case.case_id,
         &case.source_id,
         &cancel,
     );
-    let next_receipt = receipt();
+    let next_receipt = receipt(&case.connection);
     assert_ne!(next_receipt, first_receipt);
     assert_eq!(next.manifest.generation, first.manifest.generation);
     assert_eq!(
@@ -102,7 +103,7 @@ fn repeated_runtime_linux_artifacts_preserve_confirmed_generation_and_cached_sum
         next.manifest.baseline.as_ref().unwrap().receipt_id,
         first_receipt
     );
-    let source = source_db::open_registered_source_db_read_only(
+    let source = persistence_source::SourceReadSession::open_registered(
         &case.connection,
         &case.root,
         &case.source_id,
@@ -156,7 +157,7 @@ fn unchanged_real_linux_analysis_preserves_generation_without_copy_or_writes() {
         case_service::create_case(&directory.path().join("cases"), "generation-reuse", None)
             .unwrap();
     active
-        .with_conn(|connection| {
+        .with_write::<_, persistence_sqlite::DbError>(|connection| {
             let job = JobRepo::new(connection).create(&active.meta.id.0, "reuse import")?;
             JobRepo::new(connection).start(&job)?;
             let config = import_precheck::prepare_import_source_config_from_path(
@@ -200,22 +201,18 @@ fn unchanged_real_linux_analysis_preserves_generation_without_copy_or_writes() {
                 &source_id,
                 &cancel,
             );
-            let source = source_db::open_registered_source_db_read_only(
+            let source = persistence_source::SourceReadSession::open_registered(
                 connection,
                 &active.case_root,
                 &source_id,
             )?;
-            let before: String = source.query_row(
-                "SELECT value FROM source_meta WHERE key='fjall_root'",
-                [],
-                |row| row.get(0),
-            )?;
+            let before: String = source.generation_name()?;
             drop(source);
             instrumentation::enable();
             instrumentation::reset();
             let runtime = analysis_service::AnalysisSourceReadRuntime::default();
             let mut updates = Vec::new();
-            let prepared = bound_analysis::PreparedAnalysis::new(
+            let mut prepared = bound_analysis::PreparedAnalysis::new(
                 connection,
                 &active.case_root,
                 &active.meta.id,
@@ -228,7 +225,7 @@ fn unchanged_real_linux_analysis_preserves_generation_without_copy_or_writes() {
                 "reuse requires confirmed analysis"
             );
             let run = analysis_service::run_bound_analysis(
-                &prepared.input().unwrap(),
+                &mut prepared.input().unwrap(),
                 analysis_service::AnalysisRequest {
                     baseline: &baseline,
                     categories: &["LinuxArtifacts"],
@@ -241,16 +238,12 @@ fn unchanged_real_linux_analysis_preserves_generation_without_copy_or_writes() {
             )
             .unwrap();
             let counters = instrumentation::snapshot();
-            let source = source_db::open_registered_source_db_read_only(
+            let source = persistence_source::SourceReadSession::open_registered(
                 connection,
                 &active.case_root,
                 &source_id,
             )?;
-            let after: String = source.query_row(
-                "SELECT value FROM source_meta WHERE key='fjall_root'",
-                [],
-                |row| row.get(0),
-            )?;
+            let after: String = source.generation_name()?;
             assert_eq!(
                 before, after,
                 "replay outcome: {:?}; work: {:?}",
@@ -340,7 +333,7 @@ fn unanalyzed_source() -> (
         case_service::create_case(&directory.path().join("cases"), "terminal-progress", None)
             .unwrap();
     let source = active
-        .with_conn(|connection| {
+        .with_write::<_, persistence_sqlite::DbError>(|connection| {
             let job = JobRepo::new(connection).create(&active.meta.id.0, "metadata import")?;
             JobRepo::new(connection).start(&job)?;
             let config = import_precheck::prepare_import_source_config_from_path(
@@ -387,19 +380,13 @@ fn unanalyzed_source() -> (
 
 fn binding(active: &source_kernel::active_case::ActiveCase, source: &DataSourceId) -> String {
     active
-        .with_conn(|connection| {
-            let source = source_db::open_registered_source_db_read_only(
+        .with_write::<_, persistence_sqlite::DbError>(|connection| {
+            let source = persistence_source::SourceReadSession::open_registered(
                 connection,
                 &active.case_root,
                 source,
             )?;
-            source
-                .query_row(
-                    "SELECT value FROM source_meta WHERE key='fjall_root'",
-                    [],
-                    |row| row.get(0),
-                )
-                .map_err(persistence_sqlite::DbError::from)
+            source.generation_name()
         })
         .unwrap()
 }
@@ -413,8 +400,8 @@ fn cancelled_real_analysis_never_emits_a_buffered_completion() {
     let runtime = analysis_service::AnalysisSourceReadRuntime::default();
     let mut updates = Vec::new();
     let result = active
-        .with_conn(|connection| {
-            let prepared = bound_analysis::PreparedAnalysis::new(
+        .with_write::<_, persistence_sqlite::DbError>(|connection| {
+            let mut prepared = bound_analysis::PreparedAnalysis::new(
                 connection,
                 &active.case_root,
                 &active.meta.id,
@@ -424,7 +411,7 @@ fn cancelled_real_analysis_never_emits_a_buffered_completion() {
             let baseline = prepared.baseline().unwrap();
             assert!(baseline.reference().is_none());
             Ok(analysis_service::run_bound_analysis(
-                &prepared.input().unwrap(),
+                &mut prepared.input().unwrap(),
                 analysis_service::AnalysisRequest {
                     baseline: &baseline,
                     categories: &["LinuxArtifacts"],
@@ -467,8 +454,8 @@ fn failed_real_source_read_has_one_failed_terminal_per_category() {
     let runtime = analysis_service::AnalysisSourceReadRuntime::default();
     let mut updates = Vec::new();
     let run = active
-        .with_conn(|connection| {
-            let prepared = bound_analysis::PreparedAnalysis::new(
+        .with_write::<_, persistence_sqlite::DbError>(|connection| {
+            let mut prepared = bound_analysis::PreparedAnalysis::new(
                 connection,
                 &active.case_root,
                 &active.meta.id,
@@ -478,7 +465,7 @@ fn failed_real_source_read_has_one_failed_terminal_per_category() {
             let baseline = prepared.baseline().unwrap();
             assert!(baseline.reference().is_none());
             Ok(analysis_service::run_bound_analysis(
-                &prepared.input().unwrap(),
+                &mut prepared.input().unwrap(),
                 analysis_service::AnalysisRequest {
                     baseline: &baseline,
                     categories: &["LinuxArtifacts"],

@@ -10,7 +10,7 @@ app-services.workspace = true
 analysis-core.workspace = true
 domain.workspace = true
 evidence-access.workspace = true
-rusqlite.workspace = true
+persistence-sqlite.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
@@ -23,9 +23,8 @@ evidence-core.workspace = true
 hex.workspace = true
 infrastructure.workspace = true
 persistence-source.workspace = true
-persistence-sqlite.workspace = true
+persistence-sqlite = { workspace = true, features = ["test-fixtures"] }
 png.workspace = true
-rusqlite = { workspace = true, features = ["functions"] }
 source-kernel.workspace = true
 tempfile.workspace = true
 uuid.workspace = true

@@ -47,9 +47,12 @@ pub struct ParserFieldQuery<'a> {
 }
 
 #[derive(Clone)]
-pub struct ParserRecordStore {
-    source_store: SourceStore,
+pub struct ParserRecordStore<S = SourceStore> {
+    source_store: S,
 }
+
+/// Query-only record access retaining the source generation owner.
+pub type ReadParserRecordStore = ParserRecordStore<crate::SourceReadHandle>;
 
 impl ParserRecordStore {
     pub fn open(path: impl AsRef<Path>, config: DatabaseConfig) -> Result<Self> {
@@ -62,24 +65,10 @@ impl ParserRecordStore {
         Self { source_store }
     }
 
-    pub fn read_snapshot(&self) -> SourceReadSnapshot {
-        self.source_store.database().read_snapshot()
-    }
-
-    pub fn get(
-        &self,
-        snapshot: &SourceReadSnapshot,
-        source_id: &str,
-        id: &str,
-    ) -> Result<Option<ParserRecord>> {
-        let key = record_key(source_id, id)?;
-        let Some(envelope) =
-            self.source_store
-                .read_envelope(snapshot, KeyspaceName::ParserRecords, &key)?
-        else {
-            return Ok(None);
-        };
-        Ok(Some(decode(envelope)?))
+    pub fn from_read_handle(handle: &crate::SourceReadHandle) -> ReadParserRecordStore {
+        ParserRecordStore {
+            source_store: handle.clone(),
+        }
     }
 
     pub fn upsert(&self, record: &ParserRecord, mode: PersistMode) -> Result<()> {
@@ -103,6 +92,28 @@ impl ParserRecordStore {
                 Ok(actions)
             })?;
         Ok(deleted)
+    }
+}
+
+impl<S: crate::read_capability::SourceRecordRead> ParserRecordStore<S> {
+    pub fn read_snapshot(&self) -> SourceReadSnapshot {
+        self.source_store.record_snapshot()
+    }
+
+    pub fn get(
+        &self,
+        snapshot: &SourceReadSnapshot,
+        source_id: &str,
+        id: &str,
+    ) -> Result<Option<ParserRecord>> {
+        let key = record_key(source_id, id)?;
+        let Some(envelope) =
+            self.source_store
+                .read_envelope(snapshot, KeyspaceName::ParserRecords, &key)?
+        else {
+            return Ok(None);
+        };
+        Ok(Some(decode(envelope)?))
     }
 
     pub fn list_by_family(

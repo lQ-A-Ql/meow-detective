@@ -73,7 +73,7 @@ impl ServiceErrorCategory for StorageRangeServiceError {
 }
 
 pub fn get_storage_range_plan(
-    connection: &rusqlite::Connection,
+    connection: &mut persistence_sqlite::CaseReadSession,
     case_root: &Path,
     active_case_id: &CaseId,
     request: &StorageRangeRequest,
@@ -87,36 +87,32 @@ pub fn get_storage_range_plan(
     if range.is_empty() {
         return Err(StorageRangeServiceError::EmptyRange);
     }
-    let transaction = connection
-        .unchecked_transaction()
-        .map_err(persistence_sqlite::DbError::from)?;
-    let sources = DataSourceRepo::new(&transaction);
-    let source_id = &request.source_id;
-    let storage = sources
-        .find_storage(source_id)?
-        .ok_or(StorageRangeServiceError::SourceNotInCase)?;
-    if sources.case_id(source_id)? != *active_case_id {
-        return Err(StorageRangeServiceError::SourceNotInCase);
-    }
-    if !matches!(storage.import_state.as_str(), "ready" | "ready_metadata") {
-        return Err(StorageRangeServiceError::SourceNotReady);
-    }
-    let revisions = SourceRevisionRepo::new(&transaction);
-    let (source, content) = revisions.current(&active_case_id.0, &source_id.0)?;
-    revisions.require_current(&source)?;
-    range.validate(content.logical_size)?;
-    let scope = acquire_registered_scope(&transaction, case_root, &source)?;
-    scope.validate_full()?;
-    check_cancel(cancel)?;
-    let plan = plan_registered_read_operations(&transaction, case_root, &source, range, cancel)?;
-    plan.validate()?;
-    revisions.require_current(&source)?;
-    scope.validate_cached()?;
-    check_cancel(cancel)?;
-    transaction
-        .commit()
-        .map_err(persistence_sqlite::DbError::from)?;
-    Ok(StorageRangePlan { source, plan })
+    connection.with_read_snapshot(|transaction| {
+        let sources = DataSourceRepo::new(transaction);
+        let source_id = &request.source_id;
+        let storage = sources
+            .find_storage(source_id)?
+            .ok_or(StorageRangeServiceError::SourceNotInCase)?;
+        if sources.case_id(source_id)? != *active_case_id {
+            return Err(StorageRangeServiceError::SourceNotInCase);
+        }
+        if !matches!(storage.import_state.as_str(), "ready" | "ready_metadata") {
+            return Err(StorageRangeServiceError::SourceNotReady);
+        }
+        let revisions = SourceRevisionRepo::new(transaction);
+        let (source, content) = revisions.current(&active_case_id.0, &source_id.0)?;
+        revisions.require_current(&source)?;
+        range.validate(content.logical_size)?;
+        let scope = acquire_registered_scope(transaction, case_root, &source)?;
+        scope.validate_full()?;
+        check_cancel(cancel)?;
+        let plan = plan_registered_read_operations(transaction, case_root, &source, range, cancel)?;
+        plan.validate()?;
+        revisions.require_current(&source)?;
+        scope.validate_cached()?;
+        check_cancel(cancel)?;
+        Ok(StorageRangePlan { source, plan })
+    })
 }
 
 fn check_cancel(cancel: &AtomicBool) -> Result<(), StorageRangeServiceError> {

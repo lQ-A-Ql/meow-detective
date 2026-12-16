@@ -10,7 +10,7 @@ use super::MdRaidPlanError;
 pub(super) fn enumerate_mdraid_catalog(
     _case_root: &Path,
     source: &DataSource,
-    source_conn: &rusqlite::Connection,
+    source_conn: &mut persistence_source::SourceWriteSession,
     cancel: &AtomicBool,
     deadline_unix_ms: Option<u64>,
 ) -> Result<(), MdRaidPlanError> {

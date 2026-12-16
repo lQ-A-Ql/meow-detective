@@ -2,8 +2,7 @@ use std::{path::PathBuf, sync::atomic::AtomicBool};
 
 use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use persistence_sqlite::repositories::{
-    datasource_repo::{DataSourceRepo, DataSourceStorage},
-    source_revision_repo::SourceRevisionRepo,
+    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
 };
 use sha2::{Digest, Sha256};
 
@@ -36,15 +35,17 @@ impl RegisteredSource {
             imported_at: chrono::Utc::now(),
             provenance: DataSourceProvenance::unknown(),
         };
-        let connection = active.connection().unwrap();
-        let mut storage = DataSourceStorage::source_db(&source.id.0, Some("windows"), None);
+        let connection = active.write_session().unwrap();
+        let mut storage =
+            persistence_source::control::source_storage(&source.id.0, Some("windows"), None);
         storage.import_state = "ready".into();
-        DataSourceRepo::new(&connection)
+        DataSourceRepo::new(&*connection)
             .insert_with_storage(&active.meta.id, &source, &storage)
             .unwrap();
         let control =
-            persistence_source::control::open_source_db(&active.case_root, &source.id).unwrap();
-        DataSourceRepo::new(&control)
+            persistence_source::SourceWriteSession::open_or_create(&active.case_root, &source.id)
+                .unwrap();
+        persistence_source::repositories::datasource_repo::DataSourceRepo::new(&control)
             .upsert_source_local_metadata(&active.meta.id, &source)
             .unwrap();
         let content = evidence_access::source_runtime::content::capture(
@@ -54,7 +55,7 @@ impl RegisteredSource {
         )
         .unwrap();
         let digest = hex::encode(Sha256::digest(bytes));
-        let reference = SourceRevisionRepo::new(&connection)
+        let reference = SourceRevisionRepo::new(&*connection)
             .bind(
                 &active.meta.id.0,
                 &source.id.0,
@@ -71,9 +72,7 @@ impl RegisteredSource {
             &control, &reference, &content,
         )
         .unwrap();
-        let store = persistence_source::runtime::open_store_for_write(&control)
-            .unwrap()
-            .unwrap();
+        let store = control.open_store_for_write().unwrap().unwrap();
         let runtime =
             persistence_source::runtime::open_source_for_build(&control, &source.id).unwrap();
         runtime
@@ -129,9 +128,10 @@ impl RegisteredSource {
         &self,
         recovery: bool,
     ) -> emulation_services::emulation_plan::PreparedEmulationResources {
-        let connection = self.active.connection().unwrap();
+        let mut connection =
+            persistence_sqlite::CaseReadSession::open(&self.active.db_path()).unwrap();
         emulation_services::emulation_plan::EmulationService::new(
-            &connection,
+            &mut connection,
             &self.active.case_root,
             &self.active.meta.id,
         )

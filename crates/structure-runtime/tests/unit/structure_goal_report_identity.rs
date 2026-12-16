@@ -1,3 +1,6 @@
+#[path = "structure_goal_native_namespace_witness.rs"]
+mod native_namespace_witness;
+
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
@@ -19,7 +22,7 @@ use crate::{
 
 #[test]
 fn actual_range_reports_keep_each_consumer_bound_to_its_own_recorded_work_and_receipts() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let first = fixture.source("first-report", b"first actual evidence bytes");
     let second = fixture.source("second-report", b"other actual evidence bytes");
     let mut request = fixture.request(vec![first.clone(), second.clone()]);
@@ -47,7 +50,7 @@ fn actual_range_reports_keep_each_consumer_bound_to_its_own_recorded_work_and_re
     let submission = StructureSubmission::from_registered(&request).unwrap();
     let report = run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,

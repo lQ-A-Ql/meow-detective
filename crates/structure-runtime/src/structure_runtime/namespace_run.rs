@@ -50,7 +50,7 @@ pub struct NamespaceRunReport {
 
 impl NamespaceRun {
     pub fn open(
-        connection: &rusqlite::Connection,
+        connection: &mut persistence_sqlite::CaseWriteSession,
         root: &Path,
         request: NamespaceRunRequest,
     ) -> Result<Self, NamespaceRunError> {
@@ -177,7 +177,7 @@ impl NamespaceRun {
 
     pub fn advance(
         &mut self,
-        connection: &rusqlite::Connection,
+        connection: &mut persistence_sqlite::CaseWriteSession,
         root: &Path,
         cancel: &AtomicBool,
     ) -> Result<bool, NamespaceRunError> {

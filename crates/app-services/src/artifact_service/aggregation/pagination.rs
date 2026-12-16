@@ -5,7 +5,8 @@ use infrastructure::paging::{decode_opaque_cursor, encode_opaque_cursor, validat
 use persistence_source::repositories::artifact_repo::{
     ArtifactCursorRow, ArtifactRepo, ArtifactSortKey,
 };
-use rusqlite::Connection;
+use persistence_source::SourceReadSession;
+use persistence_sqlite::CaseReadAccess;
 use serde::{Deserialize, Serialize};
 
 use super::super::{source_routing::artifact_to_source_row, ArtifactServiceError};
@@ -81,7 +82,7 @@ struct ArtifactPageCursor {
 
 struct ArtifactSourcePage {
     state: ArtifactSourceState,
-    connection: Connection,
+    connection: SourceReadSession,
     buffer: VecDeque<ArtifactCursorRow>,
     exhausted: bool,
     identity: ResultReadIdentity,
@@ -122,7 +123,7 @@ impl ArtifactSourcePage {
 }
 
 pub fn get_artifact_rows_page_for_case(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     family: Option<&str>,
@@ -135,7 +136,7 @@ pub fn get_artifact_rows_page_for_case(
 }
 
 pub fn get_artifact_rows_page_with_cursor_for_case(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     family: Option<&str>,
@@ -157,7 +158,7 @@ pub fn get_artifact_rows_page_with_cursor_for_case(
 }
 
 fn query_cursor_page(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     family: Option<&str>,
@@ -175,7 +176,7 @@ fn query_cursor_page(
 }
 
 fn capture_cursor(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     context: ArtifactCursorContext,
@@ -215,7 +216,7 @@ fn capture_cursor(
 }
 
 fn resume_cursor(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     encoded: &str,
@@ -281,7 +282,7 @@ fn resume_cursor(
 }
 
 fn paginate_cursor(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     mut state: ArtifactPageCursor,
     mut sources: Vec<ArtifactSourcePage>,
     limit: u32,
@@ -373,7 +374,7 @@ fn compare_artifact_rows(
 
 fn new_source_page(
     source_id: DataSourceId,
-    connection: Connection,
+    connection: SourceReadSession,
     revision: u64,
     count: u64,
     identity: ResultReadIdentity,

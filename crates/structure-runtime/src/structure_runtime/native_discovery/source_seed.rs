@@ -13,7 +13,7 @@ use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
 use super::super::{frontier::CapabilityEntry, RuntimeError};
 
 pub(super) fn catalog_source_seed(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     capture: &SourceCaptureRef,
     scope_id: &str,
     kind: &DataSourceKind,

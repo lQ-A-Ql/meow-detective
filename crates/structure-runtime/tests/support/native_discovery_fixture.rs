@@ -38,7 +38,7 @@ pub fn image(fixture: &Fixture, relative: &str, name: &str) -> PathBuf {
 }
 
 pub fn freeze(
-    fixture: &Fixture,
+    fixture: &mut Fixture,
     path: &Path,
     kind: StructureBootstrapSourceKind,
 ) -> SourceCaptureRef {
@@ -62,7 +62,7 @@ pub fn freeze(
         import_options: None,
     };
     let definition = prepare_structure_intake(PrepareStructureIntake {
-        connection: &fixture.connection,
+        connection: &mut fixture.connection,
         active_case_id: &fixture.case_id,
         submission: &submission,
         input: &input,
@@ -71,7 +71,7 @@ pub fn freeze(
     })
     .unwrap();
     let result = execute_structure_intake(StructureIntakeExecution {
-        connection: &fixture.connection,
+        connection: &mut fixture.connection,
         case_root: fixture.root.path(),
         active_case_id: &fixture.case_id,
         definition: &definition,
@@ -89,7 +89,7 @@ pub fn freeze(
 }
 
 pub fn images(
-    fixture: &Fixture,
+    fixture: &mut Fixture,
     profile: &str,
     prefix: &str,
     count: usize,

@@ -42,7 +42,7 @@ pub(super) fn admit(
 }
 
 pub(super) fn require_active(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     owner: &RunOwner,
     consumers: &BTreeSet<String>,
 ) -> Result<(), StructureIntakeServiceError> {

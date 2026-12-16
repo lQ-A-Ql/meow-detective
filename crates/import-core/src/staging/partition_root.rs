@@ -1,7 +1,7 @@
 use super::error::StagingError;
 use super::schema::PartitionEntry;
 use persistence_source::staging::CatalogMerge;
-use rusqlite::Connection;
+use persistence_source::staging::{StagingReadAccess, StagingRepo};
 use std::sync::atomic::AtomicBool;
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -13,7 +13,7 @@ pub(super) struct PartitionMergeStats {
 
 pub(super) fn merge_partition(
     catalog: &mut CatalogMerge,
-    staging_conn: &Connection,
+    staging_conn: &impl StagingReadAccess,
     partition: &PartitionEntry,
     cancel: &AtomicBool,
 ) -> Result<PartitionMergeStats, StagingError> {
@@ -30,15 +30,10 @@ pub(super) fn merge_partition(
 }
 
 fn count_staging_rows(
-    staging_conn: &Connection,
+    staging_conn: &impl StagingReadAccess,
     partition_index: usize,
 ) -> Result<u64, StagingError> {
-    staging_conn
-        .query_row("SELECT COUNT(*) FROM file_entries", [], |row| {
-            row.get::<_, i64>(0)
-        })
-        .map(|count| count as u64)
-        .map_err(|error| {
-            StagingError::Other(format!("Count staging rows {partition_index}: {error}"))
-        })
+    StagingRepo::staging_db_row_count(staging_conn).map_err(|error| {
+        StagingError::Other(format!("Count staging rows {partition_index}: {error}"))
+    })
 }

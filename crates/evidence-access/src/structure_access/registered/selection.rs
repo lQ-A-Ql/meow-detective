@@ -17,7 +17,7 @@ use crate::structure_access::read_operations::selected::{
 };
 
 pub fn plan_registered_access_with_plan(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     request: RegisteredAccessRequest,
     selected: &ReadOperationPlan,
@@ -28,7 +28,7 @@ pub fn plan_registered_access_with_plan(
 
 #[allow(clippy::too_many_arguments)]
 pub fn verify_registered_access_with_plan(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     request: RegisteredAccessRequest,
     selected: &ReadOperationPlan,
@@ -53,7 +53,7 @@ pub fn verify_registered_access_with_plan(
 
 #[allow(clippy::too_many_arguments)]
 pub fn verify_registered_access_with_prepared(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     request: RegisteredAccessRequest,
     prepared: RegisteredPreparedPlan,
@@ -103,7 +103,7 @@ pub fn verify_registered_access_with_prepared(
 }
 
 pub(super) fn plan(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     request: RegisteredAccessRequest,
     selected: Option<&ReadOperationPlan>,
@@ -113,7 +113,7 @@ pub(super) fn plan(
 }
 
 pub(super) fn plan_with_content(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     request: RegisteredAccessRequest,
     selected: Option<&ReadOperationPlan>,
@@ -126,7 +126,7 @@ pub(super) fn plan_with_content(
         request.demand.deadline_unix_ms,
     )?;
     let scope = super::acquire_registered_scope(conn, root, &request.demand.source_revision)?;
-    super::validate_target(conn, &request)?;
+    super::validate_target(conn, root, &request)?;
     let prepared = prepare(
         conn,
         root,
@@ -149,7 +149,7 @@ pub(super) fn plan_with_content(
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn verify(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     request: RegisteredAccessRequest,
     selected: Option<&ReadOperationPlan>,
@@ -181,7 +181,7 @@ pub(super) fn verify(
 
 #[allow(clippy::too_many_arguments)]
 pub fn verify_registered_access_with_scope(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     request: RegisteredAccessRequest,
     selected: Option<&ReadOperationPlan>,
@@ -197,7 +197,7 @@ pub fn verify_registered_access_with_scope(
         request.demand.deadline_unix_ms,
     )?;
     let open_scope = scope.clone();
-    super::validate_target(conn, &request)?;
+    super::validate_target(conn, root, &request)?;
     let prepared = prepare(conn, root, scope.clone(), &request, selected, None, cancel)?;
     let selected_plan = prepared.as_ref().map(|prepared| prepared.plan.clone());
     super::verify_registered_access_in_scope(
@@ -216,7 +216,7 @@ pub fn verify_registered_access_with_scope(
 }
 
 fn prepare(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     scope: SourceReadScope,
     request: &RegisteredAccessRequest,

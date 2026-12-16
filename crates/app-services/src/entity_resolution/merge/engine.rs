@@ -1,4 +1,4 @@
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 
 use super::super::EntityResolutionError;
 use super::model::ResolvedEntity;
@@ -20,14 +20,14 @@ impl EntityMergeEngine {
     }
 
     pub fn merge_entities(
-        conn: &Connection,
+        conn: &(impl CaseReadAccess + ?Sized),
         case_id: &str,
     ) -> Result<Vec<ResolvedEntity>, EntityResolutionError> {
         grouping::merge_entities(conn, case_id)
     }
 
     pub fn deduplicate_entity_nodes(
-        conn: &Connection,
+        conn: &mut persistence_sqlite::CaseWriteSession,
         case_id: &str,
     ) -> Result<u64, EntityResolutionError> {
         persistence::deduplicate_entity_nodes(conn, case_id)

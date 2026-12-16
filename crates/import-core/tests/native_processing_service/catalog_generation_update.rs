@@ -20,7 +20,14 @@ fn imported() -> fixture::Fixture {
 }
 
 fn original(fixture: &fixture::Fixture) -> std::sync::Arc<SourceStore> {
-    persistence_source::runtime::require_source_store(&fixture.source_connection()).unwrap()
+    persistence_source::SourceWriteSession::open_registered(
+        &fixture.conn,
+        &fixture.case_root,
+        &fixture.source().id,
+    )
+    .unwrap()
+    .require_store()
+    .unwrap()
 }
 
 #[test]

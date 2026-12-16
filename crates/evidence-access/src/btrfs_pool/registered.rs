@@ -13,7 +13,7 @@ use std::{
 };
 
 pub fn validate_registered(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     source: &SourceRevisionRef,
     plan: &BtrfsPoolPlan,
 ) -> Result<(), BtrfsSourceError> {
@@ -53,7 +53,7 @@ pub fn validate_registered(
 }
 
 pub fn validate_inputs(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_id: &str,
     plan: &BtrfsPoolPlan,
     inputs: &[SourceRevisionRef],
@@ -87,7 +87,7 @@ pub fn validate_inputs(
 }
 
 pub(crate) fn open_registered_filesystem(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     source: &SourceRevisionRef,
 ) -> Result<(fs_btrfs::BtrfsReader, SourceReadScope), BtrfsSourceError> {
@@ -98,7 +98,7 @@ pub(crate) fn open_registered_filesystem(
 }
 
 pub(crate) fn open_registered_filesystem_in_scope(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     source: &SourceRevisionRef,
     scope: &SourceReadScope,
     cancel: &AtomicBool,
@@ -110,7 +110,7 @@ pub(crate) fn open_registered_filesystem_in_scope(
 }
 
 fn registered_plan(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     source: &SourceRevisionRef,
     scope: &SourceReadScope,
 ) -> Result<super::BtrfsPoolPlan, BtrfsSourceError> {
@@ -127,7 +127,7 @@ fn registered_plan(
 }
 
 pub(crate) fn open_observed_filesystem(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     source: &SourceRevisionRef,
     scope: &SourceReadScope,
     cancel: &AtomicBool,
@@ -162,7 +162,7 @@ pub(crate) fn open_observed_filesystem(
 }
 
 pub fn open_file(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     source: &SourceRevisionRef,
     path: &str,

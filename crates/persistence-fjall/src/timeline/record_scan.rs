@@ -1,10 +1,25 @@
 use super::{
-    decode_record, record_key, KeyPart, KeyspaceName, Result, ScanDirection, SourceReadSnapshot,
-    TimelinePage, TimelineRecordStore, VersionedEnvelope, RECORD_FAMILY,
+    decode_record, record_key, revision_key, KeyPart, KeyspaceName, Result, ScanDirection,
+    SourceReadSnapshot, TimelinePage, TimelineRecordStore, VersionedEnvelope, RECORD_FAMILY,
 };
 use crate::{encode_key, FjallStorageError};
 
-impl TimelineRecordStore {
+impl<S: crate::read_capability::SourceRecordRead> TimelineRecordStore<S> {
+    pub fn cursor_revision(&self, snapshot: &SourceReadSnapshot) -> Result<u64> {
+        let key = revision_key("timeline")?;
+        let Some(value) = snapshot.get(KeyspaceName::Meta, &key)? else {
+            return Ok(0);
+        };
+        if value.len() != std::mem::size_of::<u64>() {
+            return Err(FjallStorageError::InvalidEnvelope(
+                "timeline revision metadata is malformed".to_owned(),
+            ));
+        }
+        let mut bytes = [0; std::mem::size_of::<u64>()];
+        bytes.copy_from_slice(&value);
+        Ok(u64::from_be_bytes(bytes))
+    }
+
     pub fn scan_by_source_bounded(
         &self,
         snapshot: &SourceReadSnapshot,

@@ -20,7 +20,7 @@ use fixture::Fixture;
 
 #[test]
 fn one_actual_raw_source_completes_129_ranges_and_persists_all_runtime_activities() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let capture = fixture.source("many-ranges", &[7; 1024]);
     let mut request = fixture.request(vec![capture.clone()]);
     request.resource_policy.active_work_items = 512;
@@ -52,7 +52,7 @@ fn one_actual_raw_source_completes_129_ranges_and_persists_all_runtime_activitie
     let owner = &creation.run.registration.owner;
     assert_eq!(
         execute_structure_run(StructureRunExecution {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             active_case_id: &fixture.case_id,
             owner,

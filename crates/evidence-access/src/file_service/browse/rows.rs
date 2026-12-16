@@ -11,10 +11,10 @@ use domain::{
     file_catalog::{FileRowsPage, FileRowsRequest},
 };
 use persistence_source::repositories::file_repo::FileRepo;
-use rusqlite::Connection;
+use persistence_source::SourceReadAccess;
 
 pub fn get_file_rows_for_request(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     request: &FileRowsRequest,
     generation: &GenerationRef,
 ) -> Result<FileRowsPage, FileServiceError> {

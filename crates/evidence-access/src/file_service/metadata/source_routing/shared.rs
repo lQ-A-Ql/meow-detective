@@ -2,7 +2,7 @@ use std::path::Path;
 
 use domain::evidence_lineage::{EvidenceKind, EvidenceRef};
 use domain::{CaseId, DataSourceId, FileEntryId};
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 
 use crate::{
     file_service::{FileServiceError, SourceReadContext},
@@ -15,20 +15,20 @@ pub(super) fn source_manager(case_root: &Path) -> SourceConnectionManager {
 }
 
 pub(in crate::file_service::metadata) fn open_source_for_data_source(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     data_source_id: &DataSourceId,
-) -> Result<Connection, FileServiceError> {
+) -> Result<persistence_source::SourceReadSession, FileServiceError> {
     Ok(source_manager(case_root).open_ready_read_only(case_conn, case_id, data_source_id)?)
 }
 
 pub fn open_source_for_file_id(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     file_id: &str,
-) -> Result<(GlobalFileId, Connection), FileServiceError> {
+) -> Result<(GlobalFileId, persistence_source::SourceReadSession), FileServiceError> {
     Ok(
         source_manager(case_root).open_ready_for_global_file_id_read_only(
             case_conn,
@@ -39,7 +39,7 @@ pub fn open_source_for_file_id(
 }
 
 pub fn resolve_catalog_file_reference(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     reference: &EvidenceRef,
@@ -93,7 +93,7 @@ pub fn resolve_catalog_file_reference(
 }
 
 pub(crate) fn catalog_scope(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     source: &DataSourceId,
@@ -109,8 +109,8 @@ pub(crate) fn catalog_scope(
 
 pub(crate) fn bind_catalog_file_scope(
     scope: source_kernel::source_runtime::read_scope::SourceReadScope,
-    source_conn: &Connection,
-    case_conn: &Connection,
+    source_conn: &(impl persistence_source::SourceReadAccess + ?Sized),
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     global: &GlobalFileId,
     descriptor: &crate::file_service::viewer::PreviewDescriptor,
@@ -134,8 +134,8 @@ pub(crate) fn bind_catalog_file_scope(
 }
 
 pub(super) fn scoped_context<'a>(
-    source_conn: &'a Connection,
-    case_conn: &'a Connection,
+    source_conn: &'a (impl persistence_source::SourceReadAccess + ?Sized),
+    case_conn: &'a (impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &'a Path,
     scope: source_kernel::source_runtime::read_scope::SourceReadScope,
 ) -> Result<SourceReadContext<'a>, FileServiceError> {

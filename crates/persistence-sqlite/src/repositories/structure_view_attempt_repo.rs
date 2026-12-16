@@ -7,25 +7,36 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 use super::{datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo};
 
-pub struct StructureViewAttemptRepo<'a> {
+pub struct StructureViewAttemptRepo<'a, M: crate::CaseAccessMode = crate::ReadOnly> {
     conn: &'a Connection,
+    mode: std::marker::PhantomData<M>,
 }
 
-impl<'a> StructureViewAttemptRepo<'a> {
-    pub fn new(conn: &'a Connection) -> Self {
-        Self { conn }
+impl<'a, M: crate::CaseAccessMode> StructureViewAttemptRepo<'a, M> {
+    pub fn new(session: &'a (impl crate::CaseReadAccess<Mode = M> + ?Sized)) -> Self {
+        Self::from_conn(crate::session::read_conn(session))
     }
 
-    pub fn bind(&self, case_id: &str, attempt: &StructureViewAttempt) -> DbResult<()> {
+    pub(crate) fn from_conn(conn: &'a Connection) -> Self {
+        Self {
+            conn,
+            mode: std::marker::PhantomData,
+        }
+    }
+
+    pub fn bind(&self, case_id: &str, attempt: &StructureViewAttempt) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         validate(attempt)?;
-        let source_case = DataSourceRepo::new(self.conn)
+        let source_case = DataSourceRepo::<M>::from_conn(self.conn)
             .case_id(&DataSourceId(attempt.derived_source_id.clone()))?;
         if source_case.0 != case_id {
             return Err(DbError::System(
                 "structure view attempt belongs to another case".into(),
             ));
         }
-        let revisions = SourceRevisionRepo::new(self.conn);
+        let revisions = SourceRevisionRepo::<M>::from_conn(self.conn);
         let (revision, _) = revisions.current(case_id, &attempt.derived_source_id)?;
         revisions.require_current(&SourceRevisionRef {
             case_id: case_id.into(),
@@ -64,8 +75,8 @@ impl<'a> StructureViewAttemptRepo<'a> {
         case_id: &str,
         derived_source_id: &str,
     ) -> DbResult<Option<StructureViewAttempt>> {
-        let source_case =
-            DataSourceRepo::new(self.conn).case_id(&DataSourceId(derived_source_id.to_owned()))?;
+        let source_case = DataSourceRepo::<M>::from_conn(self.conn)
+            .case_id(&DataSourceId(derived_source_id.to_owned()))?;
         if source_case.0 != case_id {
             return Err(DbError::System(
                 "structure view attempt belongs to another case".into(),
@@ -98,8 +109,8 @@ impl<'a> StructureViewAttemptRepo<'a> {
         derived_source_id: &str,
         attempt_id: &str,
     ) -> DbResult<Option<StructureViewAttempt>> {
-        let source_case =
-            DataSourceRepo::new(self.conn).case_id(&DataSourceId(derived_source_id.to_owned()))?;
+        let source_case = DataSourceRepo::<M>::from_conn(self.conn)
+            .case_id(&DataSourceId(derived_source_id.to_owned()))?;
         if source_case.0 != case_id {
             return Err(DbError::System(
                 "structure view attempt belongs to another case".into(),

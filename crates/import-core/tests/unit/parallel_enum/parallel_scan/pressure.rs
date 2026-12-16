@@ -145,7 +145,9 @@ fn skew_pause_cancel_and_read_or_sink_failure_join_workers_and_return_window_byt
                 assert_eq!(batch.start_record, next);
                 next += batch.scanned_records;
                 if mode == 5 && next > 10_000 {
-                    return Err(ParallelEnumError::Db(rusqlite::Error::InvalidQuery));
+                    return Err(ParallelEnumError::Staging(
+                        persistence_sqlite::DbError::System("injected staging sink failure".into()),
+                    ));
                 }
                 std::thread::sleep(Duration::from_millis(2));
                 if mode > 0 && mode < 4 && next >= cancel_after * 10_000 {
@@ -160,7 +162,7 @@ fn skew_pause_cancel_and_read_or_sink_failure_join_workers_and_return_window_byt
         } else if mode == 4 {
             assert!(matches!(result, Err(ParallelEnumError::Io(_))));
         } else if mode == 5 {
-            assert!(matches!(result, Err(ParallelEnumError::Db(_))));
+            assert!(matches!(result, Err(ParallelEnumError::Staging(_))));
         } else {
             assert!(matches!(result, Err(ParallelEnumError::Cancelled)));
         }

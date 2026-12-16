@@ -1,31 +1,26 @@
-use persistence_sqlite::repositories::{
-    catalog_publication_repo::{seal_for, CatalogPublicationRepo},
-    processing_phase_repo::{DataSourceProcessingPhaseRepo, ProcessingPhase, ProcessingPhaseClaim},
+use persistence_sqlite::{
+    repositories::{
+        catalog_publication_repo::{seal_for, CatalogPublicationRepo},
+        processing_phase_repo::{
+            DataSourceProcessingPhaseRepo, ProcessingPhase, ProcessingPhaseClaim,
+        },
+    },
+    test_fixtures::{insert_case, metadata},
+    CaseWriteSession,
 };
 
-fn setup() -> rusqlite::Connection {
-    let connection = persistence_sqlite::open_in_memory().expect("open database");
-    persistence_sqlite::runner::run_all(&connection).expect("run migrations");
-    connection
-        .execute(
-            "INSERT INTO cases (id, name) VALUES ('case-1', 'Catalog publication tests')",
-            [],
-        )
-        .expect("insert case");
-    connection
-        .execute(
-            "INSERT INTO data_sources (
-                id, case_id, name, kind, source_path, storage_model,
-                source_db_rel_path, platform, import_state, schema_version
-             ) VALUES (
-                'source-1', 'case-1', 'source', 'ceph_rbd',
-                'ceph-rbd://cluster/image', 'source_db',
-                'sources/source-1/source.db', 'linux', 'pending', ?1
-             )",
-            [persistence_sqlite::migrations::runner::latest_source_version()],
-        )
-        .expect("insert data source");
-    connection
+fn setup() -> CaseWriteSession {
+    let session = CaseWriteSession::open_in_memory().expect("open database");
+    session.run_migrations().expect("run migrations");
+    insert_case(&session, "case-1", "Catalog publication tests").expect("insert case");
+    metadata::insert_catalog_publication_source(
+        &session,
+        "case-1",
+        "source-1",
+        persistence_source::control::latest_source_schema_version(),
+    )
+    .expect("insert data source");
+    session
 }
 
 #[test]

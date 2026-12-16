@@ -21,7 +21,6 @@ sha2.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 uuid.workspace = true
-rusqlite.workspace = true
 
 domain.workspace = true
 infrastructure.workspace = true
@@ -45,7 +44,8 @@ fs-xfs.workspace = true
 [dev-dependencies]
 flate2.workspace = true
 image-e01.workspace = true
-rusqlite = { workspace = true, features = ["functions"] }
+persistence-sqlite = { workspace = true, features = ["test-fixtures"] }
+persistence-source = { workspace = true, features = ["test-support"] }
 tempfile.workspace = true
 sha2.workspace = true
 testing.workspace = true

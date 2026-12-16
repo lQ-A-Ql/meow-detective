@@ -8,7 +8,7 @@ use super::{
     RunRetryIntent, StructureRunControlRepo,
 };
 
-impl StructureRunControlRepo<'_> {
+impl<M: crate::CaseAccessMode> StructureRunControlRepo<'_, M> {
     /// Create the owned attempt, its exact selection and original Job admission atomically.
     pub fn retry(
         &self,
@@ -17,7 +17,10 @@ impl StructureRunControlRepo<'_> {
         next: &RunOwner,
         scope: &RunControlScope,
         client_request_key: &str,
-    ) -> RunControlResult<RunControlRetry> {
+    ) -> RunControlResult<RunControlRetry>
+    where
+        M: crate::CaseWriteMode,
+    {
         if !self.conn.is_autocommit() {
             return self.retry_in_transaction(previous, expected, next, scope, client_request_key);
         }
@@ -36,7 +39,10 @@ impl StructureRunControlRepo<'_> {
         next: &RunOwner,
         scope: &RunControlScope,
         client_request_key: &str,
-    ) -> RunControlResult<RunControlRetry> {
+    ) -> RunControlResult<RunControlRetry>
+    where
+        M: crate::CaseWriteMode,
+    {
         if self.conn.transaction_state(Some(rusqlite::MAIN_DB))?
             != rusqlite::TransactionState::Write
         {
@@ -56,7 +62,7 @@ impl StructureRunControlRepo<'_> {
             {
                 return Err(RunControlError::Conflict);
             }
-            let attempt = StructureRunRepo::new(self.conn)
+            let attempt = StructureRunRepo::<M>::from_conn(self.conn)
                 .get_attempt(&next.key, &next.attempt_id)?
                 .filter(|attempt| attempt.owner == *next)
                 .ok_or(RunControlError::InvalidRecord)?;
@@ -74,8 +80,8 @@ impl StructureRunControlRepo<'_> {
         }
         self.validate_scope(previous, &run, scope, true)?;
         let job = self.require_job(&run)?;
-        let attempt =
-            StructureRunRepo::new(self.conn).retry_in_transaction(previous, expected, next)?;
+        let attempt = StructureRunRepo::<M>::from_conn(self.conn)
+            .retry_in_transaction(previous, expected, next)?;
         self.save_retry(&RunRetryIntent {
             previous: previous.clone(),
             previous_state: expected,
@@ -114,7 +120,10 @@ impl StructureRunControlRepo<'_> {
         Ok(job.clone())
     }
 
-    fn save_retry(&self, intent: &RunRetryIntent) -> RunControlResult<()> {
+    fn save_retry(&self, intent: &RunRetryIntent) -> RunControlResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.conn.execute(
             "INSERT INTO structure_run_retry_intents (
                 case_id,run_id,attempt_id,owner_id,previous_attempt_id,previous_owner_id,
@@ -135,7 +144,10 @@ impl StructureRunControlRepo<'_> {
         Ok(())
     }
 
-    pub(super) fn readmit_job(&self, next: &RunOwner, job: &str) -> RunControlResult<()> {
+    pub(super) fn readmit_job(&self, next: &RunOwner, job: &str) -> RunControlResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         let updated = self.conn.execute(
             "UPDATE jobs SET status='pending',progress=0,detail='Structure retry queued',
                 started_at=NULL,finished_at=NULL,warning_count=0,skipped_count=0,failed_count=0,

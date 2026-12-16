@@ -1,7 +1,7 @@
 use domain::{DataSourceId, EntryType, FileEntryId, KubernetesScopeId};
 use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
-use rusqlite::Connection;
+
 use std::collections::BTreeMap;
 
 use source_kernel::source_db;
@@ -53,7 +53,7 @@ pub struct KubernetesClusterArtifactInventory {
 }
 
 pub fn discover_kubernetes_member_artifacts(
-    connection: &Connection,
+    connection: &(impl persistence_source::SourceReadAccess + ?Sized),
     data_source_id: &DataSourceId,
 ) -> Result<KubernetesMemberArtifactInventory> {
     let mut collector = MemberArtifactCollector::new(data_source_id.clone());
@@ -132,7 +132,7 @@ impl MemberArtifactCollector {
 }
 
 pub fn discover_kubernetes_cluster_artifacts(
-    case_connection: &Connection,
+    case_connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &std::path::Path,
     case_id: &domain::CaseId,
     scope_id: &KubernetesScopeId,

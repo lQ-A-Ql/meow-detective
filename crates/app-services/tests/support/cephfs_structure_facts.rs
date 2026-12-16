@@ -11,9 +11,9 @@ mod unified_import;
 
 #[test]
 fn published_cephfs_version_binds_observed_pvc_and_rejects_receipt_changes() {
-    let fixture = fixture();
-    let result = materialize(&fixture, true);
-    let workload_source = import_workload_observations(&fixture, CLUSTER_ID);
+    let mut fixture = fixture();
+    let result = materialize(&mut fixture, true);
+    let workload_source = import_workload_observations(&mut fixture, CLUSTER_ID);
     let version = StorageObjectRepo::new(&fixture.case_conn)
         .version_for_source(&fixture.case_id.0, &result.data_source.id.0)
         .unwrap()
@@ -87,8 +87,7 @@ fn published_cephfs_version_binds_observed_pvc_and_rejects_receipt_changes() {
             && graph.edges.iter().any(|edge| edge.from == node.id
                 && edge.kind == StructureRelationKind::ContentDependency)));
     let query_connection =
-        persistence_sqlite::open_existing_case_read_only(&fixture.root.path().join("app.db"))
-            .unwrap();
+        persistence_sqlite::CaseReadSession::open(&fixture.root.path().join("app.db")).unwrap();
     let read_only = app_services::infrastructure_graph_service::get_infrastructure_graph(
         &query_connection,
         fixture.root.path(),
@@ -116,13 +115,11 @@ fn published_cephfs_version_binds_observed_pvc_and_rejects_receipt_changes() {
     } else {
         "f".repeat(64)
     };
-    fixture
-        .case_conn
-        .execute(
-            "DELETE FROM structure_view_attempts WHERE derived_source_id=?1",
-            [&result.data_source.id.0],
-        )
-        .unwrap();
+    persistence_sqlite::test_fixtures::app_services::support::remove_derived_structure_attempt(
+        &fixture.case_conn,
+        &result.data_source.id.0,
+    )
+    .unwrap();
     repo.bind(&fixture.case_id.0, &attempt).unwrap();
     assert!(
         app_services::infrastructure_graph_service::get_infrastructure_graph(
@@ -136,12 +133,12 @@ fn published_cephfs_version_binds_observed_pvc_and_rejects_receipt_changes() {
 
 #[test]
 fn browseable_namespace_without_file_content_keeps_volume_binding_unavailable() {
-    let fixture = fixture();
+    let mut fixture = fixture();
     let mut namespace = namespace(true);
     namespace.entries[0].layout =
         Some(ceph_wire::CephFsFileLayout::new(65_536, 1, 65_536, 8, "").unwrap());
     let result = materialize_result_with_content(
-        &fixture,
+        &mut fixture,
         &namespace,
         &present_assessment(),
         &BTreeMap::new(),
@@ -152,7 +149,7 @@ fn browseable_namespace_without_file_content_keeps_volume_binding_unavailable() 
         result.capability,
         domain::cephfs::CephFsSourceCapability::MetadataBrowseable
     );
-    let workload_source = import_workload_observations(&fixture, CLUSTER_ID);
+    let workload_source = import_workload_observations(&mut fixture, CLUSTER_ID);
     let graph = source_reconstruction::structure_facts::get_structure_fact_graph(
         &fixture.case_conn,
         fixture.root.path(),
@@ -173,9 +170,9 @@ fn browseable_namespace_without_file_content_keeps_volume_binding_unavailable() 
 
 #[test]
 fn configuration_cluster_alias_does_not_identify_a_native_ceph_backend() {
-    let fixture = fixture();
-    let result = materialize(&fixture, true);
-    let workload = import_workload_observations(&fixture, "cluster-a");
+    let mut fixture = fixture();
+    let result = materialize(&mut fixture, true);
+    let workload = import_workload_observations(&mut fixture, "cluster-a");
     let graph = source_reconstruction::structure_facts::get_structure_fact_graph(
         &fixture.case_conn,
         fixture.root.path(),
@@ -194,7 +191,7 @@ fn configuration_cluster_alias_does_not_identify_a_native_ceph_backend() {
             && node.details["attributes"]["backendState"] == "needs_evidence"));
 }
 
-fn import_workload_observations(fixture: &Fixture, cluster_id: &str) -> DataSource {
+fn import_workload_observations(fixture: &mut Fixture, cluster_id: &str) -> DataSource {
     let root = fixture.root.path().join("workload-evidence");
     let audit = root.join("var/log/kubernetes/audit.log");
     std::fs::create_dir_all(audit.parent().unwrap()).unwrap();
@@ -236,7 +233,7 @@ fn import_workload_observations(fixture: &Fixture, cluster_id: &str) -> DataSour
         .unwrap();
     let cancel = Arc::new(AtomicBool::new(false));
     let counts = unified_import::execute(
-        &fixture.case_conn,
+        &mut fixture.case_conn,
         &fixture.case_id,
         fixture.root.path(),
         config,

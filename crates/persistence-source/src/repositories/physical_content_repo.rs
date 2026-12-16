@@ -5,19 +5,19 @@ use persistence_fjall::{
 };
 use persistence_sqlite::{DbError, DbResult};
 use sha2::{Digest, Sha256};
-use std::sync::Arc;
 
 pub struct PhysicalContentRead {
     pub binding: PhysicalContentBinding,
     pub manifest: Vec<u8>,
-    pub store: Arc<SourceStore>,
+    pub store: persistence_fjall::SourceReadHandle,
 }
 
 pub fn write_physical_content(
-    conn: &rusqlite::Connection,
+    access: &(impl crate::session::SourceWriteAccess + ?Sized),
     binding: &PhysicalContentBinding,
     manifest: &[u8],
 ) -> DbResult<()> {
+    let conn = crate::session::write_conn(access);
     validate_owner(conn, &binding.source)?;
     if binding.backing_paths.is_empty()
         || binding.manifest_sha256 != hex::encode(Sha256::digest(manifest))
@@ -26,7 +26,7 @@ pub fn write_physical_content(
             "physical content identity is invalid".into(),
         ));
     }
-    let store = crate::runtime::open_store_for_write(conn)?
+    let store = crate::runtime::open_store_for_write_raw(conn)?
         .ok_or_else(|| DbError::System("physical content generation is missing".into()))?;
     let snapshot = store.database().read_snapshot();
     for (family, payload) in [
@@ -62,11 +62,12 @@ pub fn write_physical_content(
 }
 
 pub fn read_physical_content_binding(
-    conn: &rusqlite::Connection,
+    access: &(impl crate::session::SourceReadAccess + ?Sized),
     source: &SourceRevisionRef,
 ) -> DbResult<PhysicalContentBinding> {
+    let conn = crate::session::read_conn(access);
     validate_owner(conn, source)?;
-    let store = crate::runtime::require_source_store(conn)?;
+    let store = crate::runtime::require_source_store_from_access_raw(access)?;
     read_binding(&store, &store.database().read_snapshot(), source)
 }
 
@@ -87,11 +88,12 @@ fn read_binding(
 }
 
 pub fn read_physical_content(
-    conn: &rusqlite::Connection,
+    access: &(impl crate::session::SourceReadAccess + ?Sized),
     source: &SourceRevisionRef,
 ) -> DbResult<PhysicalContentRead> {
+    let conn = crate::session::read_conn(access);
     validate_owner(conn, source)?;
-    let store = crate::runtime::require_source_store(conn)?;
+    let store = crate::runtime::require_source_store_from_access_raw(access)?;
     let snapshot = store.database().read_snapshot();
     let binding = read_binding(&store, &snapshot, source)?;
     let manifest = read(&store, &snapshot, source, "physical.content.manifest")?;
@@ -103,7 +105,7 @@ pub fn read_physical_content(
     Ok(PhysicalContentRead {
         binding,
         manifest,
-        store,
+        store: store.database().read_handle(),
     })
 }
 
@@ -129,7 +131,8 @@ fn read(
 }
 
 fn validate_owner(conn: &rusqlite::Connection, source: &SourceRevisionRef) -> DbResult<()> {
-    if crate::control::identity::source_id(conn)?.as_deref() != Some(source.source_id.as_str()) {
+    if crate::control::identity::source_id_raw(conn)?.as_deref() != Some(source.source_id.as_str())
+    {
         return Err(DbError::System("physical content owner differs".into()));
     }
     Ok(())

@@ -7,7 +7,7 @@ use ceph_wire::{
     decode_bdev_label_block, decode_bluefs_super_block, select_bdev_label, BdevLabel, BluefsSuper,
     BDEV_LABEL_BLOCK_SIZE, BDEV_LABEL_POSITIONS, BLUEFS_SUPER_BLOCK_SIZE, BLUEFS_SUPER_OFFSET,
 };
-use persistence_sqlite::repositories::ceph_osd_repo::{
+use persistence_source::repositories::ceph_osd_repo::{
     CephOsdInventoryRecord, CephOsdLabelReplicaRecord, CephOsdRepo,
 };
 

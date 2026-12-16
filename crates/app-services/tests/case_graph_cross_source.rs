@@ -4,12 +4,8 @@ use domain::{
     DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, EdgeType, GraphEdge, GraphNode,
     NodeType,
 };
-use persistence_source::control as source_db;
-use persistence_sqlite::repositories::{
-    datasource_repo::{DataSourceRepo, DataSourceStorage},
-    graph_repo::GraphRepo,
-};
-use rusqlite::Connection;
+use persistence_source::repositories::graph_repo::GraphRepo;
+use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 
 fn node(id: &str, case_id: &str, node_type: NodeType, label: &str, tags: &[&str]) -> GraphNode {
     GraphNode {
@@ -37,7 +33,7 @@ fn edge(id: &str, case_id: &str, source_id: &str, target_id: &str) -> GraphEdge 
 }
 
 fn register_source(
-    case_conn: &Connection,
+    case_conn: &impl persistence_sqlite::CaseWriteAccess,
     case_root: &std::path::Path,
     case_id: &domain::CaseId,
     source_id: &str,
@@ -53,13 +49,14 @@ fn register_source(
         imported_at: chrono::Utc::now(),
         provenance: DataSourceProvenance::unknown(),
     };
-    let mut storage = DataSourceStorage::source_db(source_id, Some(platform), None);
+    let mut storage = persistence_source::control::source_storage(source_id, Some(platform), None);
     storage.import_state = "ready".to_string();
     DataSourceRepo::new(case_conn)
         .insert_with_storage(case_id, &source, &storage)
         .unwrap();
-    let source_conn = source_db::open_source_db(case_root, &source.id).unwrap();
-    DataSourceRepo::new(&source_conn)
+    let source_conn =
+        persistence_source::SourceWriteSession::open_or_create(case_root, &source.id).unwrap();
+    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
         .upsert_source_local_metadata(case_id, &source)
         .unwrap();
     GraphRepo::new(&source_conn)
@@ -86,7 +83,7 @@ fn exact_entities_bridge_windows_and_linux_source_graphs() {
     let temp = tempfile::TempDir::new().unwrap();
     let active = case_service::create_case(temp.path(), "case-graph-exact", None).unwrap();
     active
-        .with_conn(|case_conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|case_conn| {
             let case_id = &active.meta.id.0;
             register_source(
                 case_conn,
@@ -201,7 +198,7 @@ fn mixed_source_seeds_are_supported_and_edge_budget_is_reported() {
     let temp = tempfile::TempDir::new().unwrap();
     let active = case_service::create_case(temp.path(), "case-graph-mixed", None).unwrap();
     active
-        .with_conn(|case_conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|case_conn| {
             let case_id = &active.meta.id.0;
             for (source_id, platform) in [("one", "windows"), ("two", "linux")] {
                 register_source(
@@ -245,7 +242,7 @@ fn similar_but_non_identical_entities_are_not_connected() {
     let temp = tempfile::TempDir::new().unwrap();
     let active = case_service::create_case(temp.path(), "case-graph-no-fuzzy", None).unwrap();
     active
-        .with_conn(|case_conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|case_conn| {
             let case_id = &active.meta.id.0;
             for (source_id, platform, label) in [
                 ("one", "windows", "alice@example.com"),
@@ -283,7 +280,7 @@ fn source_graph_change_invalidates_case_projection() {
     let temp = tempfile::TempDir::new().unwrap();
     let active = case_service::create_case(temp.path(), "case-graph-refresh", None).unwrap();
     active
-        .with_conn(|case_conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|case_conn| {
             let case_id = &active.meta.id.0;
             register_source(
                 case_conn,
@@ -314,7 +311,7 @@ fn source_graph_change_invalidates_case_projection() {
                     .unwrap();
             assert_eq!(before.cross_source_entity_count, 0);
 
-            let source_conn = source_db::open_registered_source_db(
+            let source_conn = persistence_source::SourceWriteSession::open_registered(
                 case_conn,
                 &active.case_root,
                 &DataSourceId("two".to_string()),
@@ -345,7 +342,7 @@ fn invalid_edge_type_is_rejected_instead_of_falling_back() {
     let temp = tempfile::TempDir::new().unwrap();
     let active = case_service::create_case(temp.path(), "case-graph-filter", None).unwrap();
     active
-        .with_conn(|case_conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|case_conn| {
             let error = graph_service::query_graph_for_case(
                 case_conn,
                 &active.case_root,

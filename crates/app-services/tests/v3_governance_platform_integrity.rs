@@ -5,9 +5,8 @@ use domain::analysis_query::{ReleaseGateEntryDto, ReleaseGateStatusDto, V3Govern
 use domain::{
     Artifact, ArtifactId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
 };
-use persistence_source::control as source_db;
 use persistence_source::repositories::artifact_repo::ArtifactRepo;
-use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
+use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use source_kernel::active_case::ActiveCase;
 
 #[path = "support/query_identity.rs"]
@@ -145,14 +144,14 @@ fn governance_snapshot(
     let parent = tempfile::TempDir::new().expect("create case parent");
     let active = case_service::create_case(parent.path(), case_name, Some("stage2-governance"))
         .expect("create case");
-    let case_conn = active.connection().expect("lock case database");
+    let case_conn = active.write_session().expect("lock case database");
 
     for (source_id, platform, families) in sources {
-        register_source(&active, &case_conn, source_id, platform, families);
+        register_source(&active, &*case_conn, source_id, platform, families);
     }
 
     v3_governance_service::get_v3_governance_snapshot_for_case(
-        &case_conn,
+        &*case_conn,
         &active.case_root,
         &active.meta.id.0,
     )
@@ -161,7 +160,7 @@ fn governance_snapshot(
 
 fn register_source(
     active: &ActiveCase,
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
     source_id: &str,
     platform: &str,
     families: &[&str],
@@ -175,7 +174,7 @@ fn register_source(
         provenance: DataSourceProvenance::unknown(),
     };
     std::fs::create_dir_all(&source.source_path).unwrap();
-    let mut storage = DataSourceStorage::source_db(source_id, Some(platform), None);
+    let mut storage = persistence_source::control::source_storage(source_id, Some(platform), None);
     storage.import_state = "ready".to_string();
     DataSourceRepo::new(case_conn)
         .insert_with_storage(&active.meta.id, &source, &storage)
@@ -183,8 +182,9 @@ fn register_source(
     query_identity::register(case_conn, &active.meta.id, &source.id).unwrap();
 
     let source_conn =
-        source_db::open_source_db(&active.case_root, &source.id).expect("create source database");
-    DataSourceRepo::new(&source_conn)
+        persistence_source::SourceWriteSession::open_or_create(&active.case_root, &source.id)
+            .expect("create source database");
+    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
         .upsert_source_local_metadata(&active.meta.id, &source)
         .expect("store source-local metadata");
     let artifacts = families
@@ -210,7 +210,10 @@ fn register_source(
     publish_source(&source_conn, &source.id);
 }
 
-fn publish_source(conn: &rusqlite::Connection, source_id: &DataSourceId) {
+fn publish_source(
+    conn: &(impl persistence_source::SourceWriteAccess + ?Sized),
+    source_id: &DataSourceId,
+) {
     let store = persistence_source::runtime::open_store_for_write(conn)
         .expect("open source store")
         .expect("configured source store");

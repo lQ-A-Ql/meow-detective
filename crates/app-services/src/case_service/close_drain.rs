@@ -5,7 +5,7 @@ use persistence_sqlite::repositories::{
     structure_run_control_repo::{RunControlScope, StructureRunControlRepo},
     structure_run_repo::StructureRunRepo,
 };
-use rusqlite::Connection;
+use persistence_sqlite::CaseWriteSession;
 
 /// Result of draining running jobs during case close.
 #[derive(Debug, Clone)]
@@ -30,7 +30,11 @@ pub struct DrainResult {
 ///
 /// The database connection is not closed by this function. The caller owns
 /// releasing the connection pool afterwards.
-pub fn close_case_drain(conn: &Connection, _case_id: &str, timeout_ms: u64) -> Result<DrainResult> {
+pub fn close_case_drain(
+    conn: &mut CaseWriteSession,
+    _case_id: &str,
+    timeout_ms: u64,
+) -> Result<DrainResult> {
     let repo = JobRepo::new(conn);
     let interrupted = repo.find_interrupted()?;
 
@@ -64,49 +68,47 @@ pub fn close_case_drain(conn: &Connection, _case_id: &str, timeout_ms: u64) -> R
 }
 
 /// Persist processing-run cancellation before draining the case tasks.
-pub fn mark_open_capabilities_cancelled(conn: &Connection, case_id: &str) -> Result<u64> {
-    let runs = StructureRunRepo::new(conn);
+pub fn mark_open_capabilities_cancelled(conn: &mut CaseWriteSession, case_id: &str) -> Result<u64> {
     let mut marked = 0;
     let mut after = None;
     loop {
-        let page = runs.list_recoverable_processing_runs(case_id, after.as_deref(), 128)?;
+        let page = StructureRunRepo::new(&*conn).list_recoverable_processing_runs(
+            case_id,
+            after.as_deref(),
+            128,
+        )?;
         if page.is_empty() {
             return Ok(marked);
         }
         for run in page {
             after = Some(run.key().run_id.clone());
-            let transaction = rusqlite::Transaction::new_unchecked(
-                conn,
-                rusqlite::TransactionBehavior::Immediate,
-            )
-            .map_err(persistence_sqlite::DbError::from)?;
-            let runs = StructureRunRepo::new(&transaction);
-            let current = runs.get(run.key())?.ok_or(
-                persistence_sqlite::repositories::structure_run_repo::RunRepoError::NotFound,
-            )?;
-            if !matches!(current.state, RunState::Queued | RunState::Running) {
-                continue;
-            }
-            StructureRunControlRepo::new(&transaction)
-                .cancel_in_transaction(&current.registration.owner, &RunControlScope::Run)?;
-            if current.state == RunState::Queued {
-                runs.transition_in_transaction(
-                    &current.registration.owner,
-                    RunState::Queued,
-                    RunState::Cancelled,
+            let cancelled = conn.with_immediate_tx(|transaction| -> Result<bool> {
+                let runs = StructureRunRepo::new(transaction);
+                let current = runs.get(run.key())?.ok_or(
+                    persistence_sqlite::repositories::structure_run_repo::RunRepoError::NotFound,
                 )?;
-                let job = current.registration.job_id.as_ref().ok_or(
-                    persistence_sqlite::repositories::structure_run_repo::RunRepoError::Invalid(
-                        "processing Job",
-                    ),
-                )?;
-                JobRepo::new(&transaction)
-                    .cancel(&domain::JobId(job.clone()), "Structure run cancelled")?;
-            }
-            transaction
-                .commit()
-                .map_err(persistence_sqlite::DbError::from)?;
-            marked += 1;
+                if !matches!(current.state, RunState::Queued | RunState::Running) {
+                    return Ok(false);
+                }
+                StructureRunControlRepo::new(transaction)
+                    .cancel_in_transaction(&current.registration.owner, &RunControlScope::Run)?;
+                if current.state == RunState::Queued {
+                    runs.transition_in_transaction(
+                        &current.registration.owner,
+                        RunState::Queued,
+                        RunState::Cancelled,
+                    )?;
+                    let job = current.registration.job_id.as_ref().ok_or(
+                        persistence_sqlite::repositories::structure_run_repo::RunRepoError::Invalid(
+                            "processing Job",
+                        ),
+                    )?;
+                    JobRepo::new(transaction)
+                        .cancel(&domain::JobId(job.clone()), "Structure run cancelled")?;
+                }
+                Ok(true)
+            })?;
+            marked += u64::from(cancelled);
         }
     }
 }

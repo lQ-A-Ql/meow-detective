@@ -12,7 +12,8 @@ use persistence_sqlite::repositories::{
     structure_activity_repo::ActivityRecord,
     structure_run_repo::{RunActivityUpdate, StructureRunRepo},
 };
-use rusqlite::Connection;
+
+use persistence_sqlite::CaseWriteSession;
 use source_kernel::source_runtime::verification::VerificationBatch;
 
 use super::{
@@ -52,7 +53,7 @@ pub struct RuntimeWindowStats {
 }
 
 pub struct RuntimeStart<'a> {
-    pub connection: &'a Connection,
+    pub connection: &'a mut CaseWriteSession,
     pub case_root: &'a Path,
     pub request: &'a StructureRequest,
     pub submission: &'a StructureSubmission,
@@ -86,7 +87,7 @@ pub(crate) fn run_validated(
     initial: Vec<ActivityDefinition>,
     resources: Arc<super::run_resources::RunResources>,
 ) -> Result<RuntimeReport, RuntimeError> {
-    if !start.connection.is_autocommit() {
+    if start.connection.in_transaction() {
         return Err(RuntimeError::InvalidDefinition);
     }
     super::persistence::require_running_owner(&start)?;
@@ -104,7 +105,7 @@ pub(crate) fn run_validated(
     let capability_limit = seeds.len() * 2 + limit * 2;
     let batch = verification_batch(&start)?;
     let target_control = super::target_control::RuntimeTargetControl::new(
-        start.connection,
+        &*start.connection,
         start.owner,
         start.request,
         start.submission,
@@ -115,7 +116,7 @@ pub(crate) fn run_validated(
         .map_err(|error| super::proof_state::classify(error.into_io()))?;
     let projection =
         persistence_sqlite::repositories::evidence_lineage_repo::ProjectionSession::new(
-            start.connection,
+            &*start.connection,
             &start.owner.key.case_id,
             limit,
             start.request.resource_policy.page_bytes as usize,
@@ -223,7 +224,7 @@ pub(super) struct Coordinator<'a> {
     pub(super) resources: Arc<super::run_resources::RunResources>,
     pub(super) recovery: super::lineage_recovery::LineageRecovery,
     pub(super) projection:
-        persistence_sqlite::repositories::evidence_lineage_repo::ProjectionSession<'a>,
+        persistence_sqlite::repositories::evidence_lineage_repo::ProjectionSession,
     _projection_memory: Option<source_kernel::resource_budget::ResourcePermit>,
 }
 
@@ -361,7 +362,7 @@ impl Coordinator<'_> {
             .states
             .get(key)
             .ok_or(RuntimeError::InvalidDefinition)?;
-        StructureRunRepo::new(self.start.connection).transition_activity(
+        StructureRunRepo::new(&*self.start.connection).transition_activity(
             self.start.owner,
             RunActivityUpdate {
                 work_key: key,
@@ -383,7 +384,7 @@ impl Coordinator<'_> {
         let binding_failures = self.binding_goal_results()?;
         self.refresh_target_control()?;
         let control = super::target_control::PersistedTargetControl::load(
-            self.start.connection,
+            &*self.start.connection,
             self.start.owner,
         )?;
         let plan = self
@@ -391,7 +392,7 @@ impl Coordinator<'_> {
             .demand(&control, self.start.request, &self.dag)?;
         let cancelled = plan.cancelled_results(self.start.request, &self.dag)?;
         for result in super::target_control::bootstrap_failed_targets(
-            self.start.connection,
+            &*self.start.connection,
             self.start.owner,
             &self.target_control.submission,
         )? {
@@ -429,6 +430,7 @@ impl Coordinator<'_> {
                 dag: &self.dag,
                 capabilities: &self.capabilities,
                 plan: &plan,
+                bindings: &self.target_control.consumers,
                 report: &report,
                 captures: &self.authorized_captures,
                 identity: &self.report_identity,
@@ -443,7 +445,7 @@ impl Coordinator<'_> {
             report.goal_results.push(failure);
         }
         super::window_availability::refresh(
-            &self.start,
+            &mut self.start,
             &mut self.target_control.window.guards,
             &mut report,
         )?;
@@ -451,7 +453,7 @@ impl Coordinator<'_> {
             .window
             .finish_report(&mut report, &self.batch.stats().map_err(RuntimeError::Io)?);
         (report.activity_count, report.failed_activity_count) =
-            StructureRunRepo::new(self.start.connection).activity_counts(self.start.owner)?;
+            StructureRunRepo::new(&*self.start.connection).activity_counts(self.start.owner)?;
         Ok(report)
     }
 }

@@ -5,13 +5,16 @@ use super::{
     StructureReceiptScope,
 };
 
-impl StructureReceiptRepo<'_> {
+impl<M: crate::CaseAccessMode> StructureReceiptRepo<'_, M> {
     /// Returns whether a new run binding to the immutable native body was recorded.
     pub fn insert(
         &self,
         scope: &StructureReceiptScope,
         receipt: &StoredStructureReceipt,
-    ) -> StructureReceiptResult<bool> {
+    ) -> StructureReceiptResult<bool>
+    where
+        M: crate::CaseWriteMode,
+    {
         if !self.conn.is_autocommit() {
             return Err(StructureReceiptError::Invalid(
                 "insert requires its own transaction",
@@ -29,7 +32,10 @@ impl StructureReceiptRepo<'_> {
         &self,
         scope: &StructureReceiptScope,
         receipt: &StoredStructureReceipt,
-    ) -> StructureReceiptResult<bool> {
+    ) -> StructureReceiptResult<bool>
+    where
+        M: crate::CaseWriteMode,
+    {
         if self.conn.is_autocommit() {
             return Err(StructureReceiptError::Invalid(
                 "an existing write transaction is required",

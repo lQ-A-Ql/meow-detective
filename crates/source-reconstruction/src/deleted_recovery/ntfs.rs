@@ -1,4 +1,4 @@
-use persistence_sqlite::repositories::deleted_recovery_repo::{
+use persistence_source::repositories::deleted_recovery_repo::{
     DeletedRecoveryAggregate, DeletedRecoveryRecord, RecoveryScanRecord,
 };
 use sha2::{Digest, Sha256};

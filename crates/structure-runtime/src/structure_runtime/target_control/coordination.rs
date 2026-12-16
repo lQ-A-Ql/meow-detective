@@ -53,7 +53,7 @@ impl Coordinator<'_> {
     pub(in crate::structure_runtime) fn refresh_target_control(
         &mut self,
     ) -> Result<(), RuntimeError> {
-        let control = PersistedTargetControl::load(self.start.connection, self.start.owner)?;
+        let control = PersistedTargetControl::load(&*self.start.connection, self.start.owner)?;
         if !self.target_control.demand_changed
             && self.target_control.last_control.as_ref() == Some(&control)
             && !self.start.cancel.load(Ordering::Acquire)
@@ -115,7 +115,7 @@ impl Coordinator<'_> {
             .cloned()
             .collect::<BTreeSet<_>>();
         let states = super::super::persistence::register(
-            &self.start,
+            &mut self.start,
             &self.activity_run_id,
             &self.dag,
             &keys,

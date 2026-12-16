@@ -12,7 +12,8 @@ pub(super) fn run(config: &RunConfig) -> serde_json::Value {
     seed_artifacts(&fixture, 250, Some(&files));
     fixture
         .active
-        .with_conn(|connection| {
+        .with_read::<_, persistence_sqlite::DbError>(|session| {
+            let connection = &session;
             Ok(measure(
                 config,
                 "correlation_paths",

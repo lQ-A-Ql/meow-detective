@@ -3,13 +3,10 @@ use std::path::Path;
 use analysis_core::analysis_service::{classify_source_files, AnalysisServiceError};
 use domain::error::{ErrorCategory, ServiceErrorCategory};
 use domain::{CaseId, CaseMeta, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
-use persistence_sqlite::repositories::{
-    case_repo::CaseRepo,
-    datasource_repo::{DataSourceRepo, DataSourceStorage},
-};
+use persistence_sqlite::repositories::{case_repo::CaseRepo, datasource_repo::DataSourceRepo};
 
 fn register_source(
-    case_conn: &rusqlite::Connection,
+    case_conn: &impl persistence_sqlite::CaseWriteAccess,
     case_id: &CaseId,
     case_root: &Path,
     source_id: &str,
@@ -23,13 +20,13 @@ fn register_source(
         imported_at: chrono::Utc::now(),
         provenance: DataSourceProvenance::unknown(),
     };
-    let mut storage = DataSourceStorage::source_db(source_id, Some("windows"), None);
+    let mut storage = persistence_source::control::source_storage(source_id, Some("windows"), None);
     storage.import_state = import_state.to_string();
     DataSourceRepo::new(case_conn)
         .insert_with_storage(case_id, &source, &storage)
         .expect("register source");
 
-    let source_conn = persistence_source::control::open_source_db(case_root, &source.id)
+    let source_conn = persistence_source::SourceWriteSession::open_or_create(case_root, &source.id)
         .expect("create source db");
     let store = persistence_source::runtime::open_store_for_write(&source_conn)
         .expect("open source store")
@@ -72,8 +69,9 @@ fn register_source(
 #[test]
 fn analysis_use_cases_reject_non_ready_sources_and_open_ready_sources() {
     let case_root = tempfile::TempDir::new().expect("case root");
-    let case_conn = persistence_sqlite::open_in_memory().expect("open case database");
-    persistence_sqlite::runner::run_all(&case_conn).expect("run case migrations");
+    let case_conn =
+        persistence_sqlite::CaseWriteSession::open_in_memory().expect("open case database");
+    case_conn.run_migrations().expect("run case migrations");
     let case_id = CaseId("case-analysis-readiness".to_string());
     CaseRepo::new(&case_conn)
         .create(&CaseMeta {

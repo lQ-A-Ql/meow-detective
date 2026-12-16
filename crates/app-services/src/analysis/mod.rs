@@ -33,8 +33,8 @@ impl AnalysisService {
         if request.capture.source.case_id != active.meta.id.0 {
             return Err(AnalysisError::ForeignCase);
         }
-        let connection = source_kernel::connection::open_existing_case_db(&active.db_path())?;
-        let run = submission::submit(&connection, &active.case_root, &request)?;
+        let mut connection = source_kernel::connection::open_existing_case_db(&active.db_path())?;
+        let run = submission::submit(&mut connection, &active.case_root, &request)?;
         let owner = &run.run.registration.owner;
         let job = run
             .run
@@ -46,7 +46,7 @@ impl AnalysisService {
         Ok(schedule_owned_run(
             tasks,
             OwnedRunSchedule {
-                connection: &connection,
+                connection: &mut connection,
                 case_root: &active.case_root,
                 owner,
                 job: &job,

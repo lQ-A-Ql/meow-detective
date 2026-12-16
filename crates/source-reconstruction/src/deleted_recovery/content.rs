@@ -2,10 +2,10 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
 use domain::{deleted_recovery::DeletedRecoveryContentRange, CaseId, DataSourceId};
-use persistence_sqlite::repositories::deleted_recovery_repo::{
+use persistence_source::repositories::deleted_recovery_repo::{
     DeletedRecoveryRecord, RecoveryRangeRecord,
 };
-use rusqlite::Connection;
+
 use sha2::{Digest, Sha256};
 
 use super::access::open_recovery_content_source;
@@ -16,7 +16,7 @@ const VERIFY_BUFFER_BYTES: usize = 256 * 1024;
 const MAX_VERIFICATION_BYTES_PER_READ: u64 = 64 * 1024 * 1024;
 
 pub fn read_deleted_recovery_range(
-    case_conn: &Connection,
+    case_conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     data_source_id: &DataSourceId,

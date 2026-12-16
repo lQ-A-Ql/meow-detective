@@ -7,7 +7,7 @@ fn retained_rbd_candidates_reuse_worker_sessions_and_match_source_bytes() {
     let root = std::path::PathBuf::from(
         std::env::var_os("FORENSICS_PVE_RBD_CASE_ROOT").expect("explicit retained case"),
     );
-    let case = persistence_sqlite::open_existing_case_read_only(&root.join("app.db")).unwrap();
+    let case = persistence_sqlite::CaseReadSession::open(&root.join("app.db")).unwrap();
     let case_id = CaseRepo::new(&case).list_all().unwrap().remove(0).id;
     let source = DataSourceRepo::new(&case)
         .find_by_case(&case_id)
@@ -16,8 +16,7 @@ fn retained_rbd_candidates_reuse_worker_sessions_and_match_source_bytes() {
         .find(|source| source.kind == DataSourceKind::CephRbd)
         .unwrap();
     let connection =
-        persistence_source::control::open_registered_source_db_read_only(&case, &root, &source.id)
-            .unwrap();
+        persistence_source::SourceReadSession::open_registered(&case, &root, &source.id).unwrap();
     let discovered = crate::analysis_service::discover_evidence_candidates(&connection).unwrap();
     let mut eligible = discovered["LinuxArtifacts"]
         .iter()
@@ -50,18 +49,13 @@ fn retained_rbd_candidates_reuse_worker_sessions_and_match_source_bytes() {
         scope,
     )
     .unwrap();
-    let mut serial = reads
-        .bind(SourceReadContext::new_bound(&connection, &case, &root, reads.scope.clone()).unwrap())
-        .unwrap();
     let expected = candidates
         .iter()
         .map(|candidate| {
-            let CandidateSource::Bytes(bytes) = super::super::super::candidate_reader::read(
-                &mut serial,
-                candidate,
-                candidate.size as usize,
-            )
-            .unwrap() else {
+            let CandidateSource::Bytes(bytes) = reads
+                .read_serial(candidate, candidate.size as usize)
+                .unwrap()
+            else {
                 panic!("PHP candidate must return bytes")
             };
             bytes

@@ -8,7 +8,7 @@ use persistence_sqlite::repositories::evidence_lineage_repo::{
     EvidenceLineageRepo, ProjectionClaim, ProjectionPageCommit, ProjectionProgress,
     ProjectionSession, ProjectionState, SnapshotExecutionEvidence, VerifiedLineagePage,
 };
-use rusqlite::{Connection, Transaction, TransactionBehavior};
+use persistence_sqlite::{CaseWriteSession, CaseWriteTx};
 
 use super::{
     manifest::{self, LineageCheckpoint},
@@ -88,7 +88,7 @@ impl RecoveredLineage {
 }
 
 pub fn drain(
-    connection: &Connection,
+    connection: &mut CaseWriteSession,
     recovered: &mut RecoveredLineage,
     projection_owner: &str,
     policy: &StructureResourcePolicy,
@@ -113,16 +113,16 @@ pub fn drain(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn drain_in_session<'connection>(
-    connection: &'connection Connection,
+pub(crate) fn drain_in_session(
+    connection: &mut CaseWriteSession,
     recovered: &mut RecoveredLineage,
     projection_owner: &str,
     policy: &StructureResourcePolicy,
     cancel: &AtomicBool,
     page_budget: Option<u32>,
-    session: &mut ProjectionSession<'connection>,
+    session: &mut ProjectionSession,
 ) -> LineagePublicationResult<LineageDrainReport> {
-    if !connection.is_autocommit() || page_budget == Some(0) {
+    if connection.in_transaction() || page_budget == Some(0) {
         return Err(LineagePublicationError::Binding);
     }
     recovered.pages.manifest.require_policy(policy)?;
@@ -176,13 +176,13 @@ fn load_current_page(
     }
 }
 
-fn drain_page<'connection>(
-    connection: &'connection Connection,
+fn drain_page(
+    connection: &mut CaseWriteSession,
     recovered: &mut RecoveredLineage,
     cursor: &super::pages::LineagePageCursor,
     policy: &StructureResourcePolicy,
     cancel: &AtomicBool,
-    session: &mut ProjectionSession<'connection>,
+    session: &mut ProjectionSession,
 ) -> LineagePublicationResult<()> {
     evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
     let (verified, prefetched_batch, prefetched_permit) =
@@ -231,31 +231,30 @@ fn drain_page<'connection>(
         })
         .transpose()?
         .flatten();
-    let tx = Transaction::new_unchecked(connection, TransactionBehavior::Immediate)
-        .map_err(persistence_sqlite::DbError::from)?;
-    recovered.pages.native.store()?;
-    let committed = publish_page(
-        connection,
-        &tx,
-        PageProjection {
-            manifest: &recovered.pages.manifest,
-            claim: recovered
-                .claim
-                .as_ref()
-                .ok_or(LineagePublicationError::Binding)?,
-            investigation: recovered.investigation,
-        },
-        &verified,
-        pipeline,
-        evidence,
-        session,
-        &progress,
-        cancel,
-        policy.deadline_unix_ms,
-    )?;
-    evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
-    recovered.pages.native.store()?;
-    session.commit(tx, committed).map_err(page_error)?;
+    session.commit(connection, |session, tx| -> LineagePublicationResult<_> {
+        recovered.pages.native.store()?;
+        let committed = publish_page(
+            tx,
+            PageProjection {
+                manifest: &recovered.pages.manifest,
+                claim: recovered
+                    .claim
+                    .as_ref()
+                    .ok_or(LineagePublicationError::Binding)?,
+                investigation: recovered.investigation,
+            },
+            &verified,
+            pipeline,
+            evidence,
+            session,
+            &progress,
+            cancel,
+            policy.deadline_unix_ms,
+        )?;
+        evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
+        recovered.pages.native.store()?;
+        Ok(committed)
+    })?;
     if let Some(page) = snapshot_page {
         page.committed();
     }
@@ -267,17 +266,16 @@ fn drain_page<'connection>(
 
 #[allow(clippy::too_many_arguments)]
 fn publish_page<'connection>(
-    connection: &'connection Connection,
-    tx: &Transaction<'connection>,
+    tx: &CaseWriteTx<'connection>,
     projection: PageProjection<'_>,
     verified: &VerifiedLineagePage,
     pipeline: Option<PreparedPagePipeline>,
     evidence: Option<&SnapshotExecutionEvidence>,
-    session: &mut ProjectionSession<'connection>,
+    session: &mut ProjectionSession,
     progress: &ProjectionProgress,
     cancel: &AtomicBool,
     deadline_unix_ms: Option<u64>,
-) -> LineagePublicationResult<ProjectionPageCommit<'connection>> {
+) -> LineagePublicationResult<ProjectionPageCommit> {
     let claim = projection.claim;
     if projection.investigation {
         let mut writer = session.begin_investigation(tx, claim, now_ms()?)?;
@@ -307,7 +305,7 @@ fn publish_page<'connection>(
     )?;
     Ok(ProjectionPageCommit::Canonical(Box::new(
         authority.complete_page(
-            connection,
+            tx,
             claim,
             progress,
             projection.manifest.page_count,
@@ -328,13 +326,12 @@ fn page_error(
 }
 
 fn claim(
-    connection: &Connection,
+    connection: &mut CaseWriteSession,
     recovered: &mut RecoveredLineage,
     checkpoint: &LineageCheckpoint,
     owner: &str,
 ) -> LineagePublicationResult<bool> {
-    let tx = Transaction::new_unchecked(connection, TransactionBehavior::Immediate)
-        .map_err(persistence_sqlite::DbError::from)?;
+    let claim = connection.with_immediate_tx(|tx| {
     let repository = EvidenceLineageRepo::new(&tx);
     let intent = repository
         .projection_intent(&checkpoint.case_id, &checkpoint.intent_id)?
@@ -355,12 +352,11 @@ fn claim(
         {
             return Err(LineagePublicationError::Binding);
         }
-        tx.commit().map_err(persistence_sqlite::DbError::from)?;
-        return Ok(false);
+        return Ok(None);
     }
     if intent.state == ProjectionState::Running
         && !repository.recover_expired_projection_for_run_in_transaction(
-            &tx,
+            tx,
             &recovered.pages.manifest.binding.owner.key,
             &checkpoint.intent_id,
             &intent.projection,
@@ -373,16 +369,17 @@ fn claim(
         );
     }
     let claim = repository.claim_projection_in_transaction(
-        &tx,
+        tx,
         &checkpoint.case_id,
         &checkpoint.intent_id,
         owner,
         now_ms()?,
         LEASE_MS,
     )?;
-    tx.commit().map_err(persistence_sqlite::DbError::from)?;
-    recovered.claim = Some(claim);
-    Ok(true)
+    Ok(Some(claim))
+    })?;
+    recovered.claim = claim;
+    Ok(recovered.claim.is_some())
 }
 
 fn report(recovered: &RecoveredLineage, checkpoint: LineageCheckpoint) -> LineageDrainReport {

@@ -21,10 +21,10 @@ pub fn get_evidence_classification_summary(
     platform: DataSourcePlatform,
 ) -> Result<EvidenceClassificationSummaryDto, AnalysisServiceError> {
     let generated_at = chrono::Utc::now().to_rfc3339();
-    let candidates = discover_evidence_candidates(conn.connection())?;
+    let candidates = discover_evidence_candidates(&conn.connection())?;
     let artifact_counts = artifact_counts_by_family(conn)?;
     let source_artifact_counts = artifact_counts_by_source(conn)?;
-    let file_type_totals = metadata_category_stats(conn.connection())?;
+    let file_type_totals = metadata_category_stats(&conn.connection())?;
     let file_type_count = file_type_totals.values().map(|(count, _)| *count).sum();
     let file_type_size = file_type_totals.values().map(|(_, size)| *size).sum();
     let categories = build_categories(
@@ -234,7 +234,7 @@ fn artifact_counts_by_source(
     conn: &dyn AnalysisQuerySource,
 ) -> Result<HashMap<String, u64>, AnalysisServiceError> {
     let mut counts = HashMap::new();
-    for candidate in discover_evidence_candidates(conn.connection())?
+    for candidate in discover_evidence_candidates(&conn.connection())?
         .into_values()
         .flatten()
     {

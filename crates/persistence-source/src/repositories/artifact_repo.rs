@@ -23,9 +23,14 @@ pub struct ArtifactCursorRow {
     pub sort_key: ArtifactSortKey,
 }
 
-pub struct ArtifactRepo<'a> {
+pub struct ArtifactRepo<'a, M: crate::session::SourceAccessMode = crate::session::ReadOnly> {
     conn: &'a Connection,
-    read: Option<(&'a SourceStore, &'a SourceReadSnapshot)>,
+    access: crate::session::SourceReadView<'a>,
+    _mode: std::marker::PhantomData<M>,
+    read: Option<(
+        &'a crate::runtime::ReadOnlySourceStorageHandle,
+        &'a SourceReadSnapshot,
+    )>,
 }
 
 enum SnapshotRef<'a> {
@@ -57,26 +62,67 @@ fn push_bounded<T>(rows: &mut Vec<T>, row: T) -> DbResult<()> {
     Ok(())
 }
 
-impl<'a> ArtifactRepo<'a> {
-    pub fn new(conn: &'a Connection) -> Self {
-        Self { conn, read: None }
+impl<'a> ArtifactRepo<'a, crate::session::ReadOnly> {
+    pub fn read_only(access: &'a (impl crate::session::SourceReadAccess + ?Sized)) -> Self {
+        Self::from_view(access.read())
+    }
+}
+
+impl<'a> ArtifactRepo<'a, crate::session::ReadOnly> {
+    pub fn count_store_snapshot(
+        store: &persistence_fjall::SourceReadHandle,
+        snapshot: &SourceReadSnapshot,
+    ) -> DbResult<u64> {
+        ArtifactRecordStore::from_read_handle(store)
+            .count(snapshot, None)
+            .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))
     }
 
     pub fn from_snapshot(
-        conn: &'a Connection,
-        store: &'a SourceStore,
+        access: &'a (impl crate::session::SourceReadAccess + ?Sized),
+        store: &'a crate::runtime::ReadOnlySourceStorageHandle,
         snapshot: &'a SourceReadSnapshot,
     ) -> Self {
         Self {
-            conn,
+            conn: crate::session::read_conn(access),
+            access: access.read(),
+            _mode: std::marker::PhantomData,
             read: Some((store, snapshot)),
+        }
+    }
+
+    pub fn from_read_view(access: crate::session::SourceReadView<'a>) -> Self {
+        Self::from_view(access)
+    }
+}
+
+impl<'a, M: crate::session::SourceAccessMode> ArtifactRepo<'a, M> {
+    pub fn new(access: &'a (impl crate::session::SourceReadAccess<Mode = M> + ?Sized)) -> Self {
+        Self::from_view(access.read())
+    }
+
+    fn from_view(access: crate::session::SourceReadView<'a>) -> Self {
+        Self {
+            conn: access.into_connection(),
+            access,
+            _mode: std::marker::PhantomData,
+            read: None,
+        }
+    }
+
+    pub(crate) fn new_raw(conn: &'a Connection) -> Self {
+        Self {
+            conn,
+            access: crate::session::SourceReadRef::new(conn),
+            _mode: std::marker::PhantomData,
+            read: None,
         }
     }
 
     fn open_store(&self) -> DbResult<Option<Arc<SourceStore>>> {
         match self.read {
-            Some((store, _)) => Ok(Some(Arc::new(store.clone()))),
-            None => crate::detail::open_store(self.conn),
+            Some((store, _)) => Ok(Some(Arc::new(store.store().clone()))),
+            None => crate::runtime::open_store_from_access_raw(&self.access),
         }
     }
 
@@ -88,7 +134,7 @@ impl<'a> ArtifactRepo<'a> {
     }
 
     pub fn list_by_family(&self, family: Option<&str>) -> DbResult<Vec<Artifact>> {
-        if crate::detail::source_id(self.conn)?.is_none() {
+        if crate::detail::source_id_raw(self.conn)?.is_none() {
             return Err(persistence_sqlite::DbError::System(
                 "source identity is missing".into(),
             ));
@@ -150,7 +196,7 @@ impl<'a> ArtifactRepo<'a> {
             ));
         }
         if let Some(store) = self.open_store()? {
-            let source_id = crate::detail::source_id(self.conn)?.ok_or_else(|| {
+            let source_id = crate::detail::source_id_raw(self.conn)?.ok_or_else(|| {
                 persistence_sqlite::DbError::System("source identity is missing".into())
             })?;
             let repository =
@@ -203,7 +249,7 @@ impl<'a> ArtifactRepo<'a> {
 
     pub fn count_for_family(&self, family: Option<&str>) -> DbResult<u64> {
         if let Some(store) = self.open_store()? {
-            let source_id = crate::detail::source_id(self.conn)?.ok_or_else(|| {
+            let source_id = crate::detail::source_id_raw(self.conn)?.ok_or_else(|| {
                 persistence_sqlite::DbError::System("source identity is missing".into())
             })?;
             let repository =
@@ -228,7 +274,7 @@ impl<'a> ArtifactRepo<'a> {
     }
 
     pub fn families(&self) -> DbResult<Vec<String>> {
-        if crate::detail::source_id(self.conn)?.is_none() {
+        if crate::detail::source_id_raw(self.conn)?.is_none() {
             return Err(persistence_sqlite::DbError::System(
                 "source identity is missing".into(),
             ));
@@ -255,7 +301,7 @@ impl<'a> ArtifactRepo<'a> {
     }
 
     pub fn count_by_family(&self) -> DbResult<Vec<(String, u64)>> {
-        if crate::detail::source_id(self.conn)?.is_none() {
+        if crate::detail::source_id_raw(self.conn)?.is_none() {
             return Err(persistence_sqlite::DbError::System(
                 "source identity is missing".into(),
             ));
@@ -267,7 +313,7 @@ impl<'a> ArtifactRepo<'a> {
         let store = self.open_store()?.ok_or_else(|| {
             persistence_sqlite::DbError::System("source detail storage is missing".into())
         })?;
-        let source_id = crate::detail::source_id(self.conn)?.ok_or_else(|| {
+        let source_id = crate::detail::source_id_raw(self.conn)?.ok_or_else(|| {
             persistence_sqlite::DbError::System("source identity is missing".into())
         })?;
         let repository =
@@ -286,7 +332,7 @@ impl<'a> ArtifactRepo<'a> {
 
     pub fn find_by_id(&self, artifact_id: &str) -> DbResult<Option<Artifact>> {
         if let Some(store) = self.open_store()? {
-            let source_id = crate::detail::source_id(self.conn)?.ok_or_else(|| {
+            let source_id = crate::detail::source_id_raw(self.conn)?.ok_or_else(|| {
                 persistence_sqlite::DbError::System("source identity is missing".into())
             })?;
             let repository =

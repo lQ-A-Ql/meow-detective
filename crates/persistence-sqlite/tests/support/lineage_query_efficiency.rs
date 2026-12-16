@@ -1,20 +1,19 @@
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
+use std::sync::{atomic::AtomicU64, Arc};
 
 use super::*;
 
 #[test]
 fn assertion_availability_queries_only_its_own_required_inputs() {
     let mut fixture = Fixture::new();
-    let selected = fixture.fact("selected-assertion", Confidence::Candidate);
+    let selected = fixture
+        .facts
+        .fact("selected-assertion", Confidence::Candidate);
     fixture.publish(&selected);
     let reference = EvidenceRef::assertion(selected.identity().clone()).unwrap();
     let (available, initial_operations) = availability_operations(&mut fixture, &reference);
     assert!(available.is_available());
     for position in 0..160 {
-        fixture.publish(&fixture.fact(
+        fixture.publish(&fixture.facts.fact(
             &format!("independent-assertion-{position}"),
             Confidence::Candidate,
         ));
@@ -41,23 +40,31 @@ fn assertion_availability_queries_only_its_own_required_inputs() {
     );
     assert_eq!(
         available.gaps()[0].subject(),
-        &EvidenceRef::source_revision(fixture.parent.clone()).unwrap()
+        &EvidenceRef::source_revision(fixture.facts.parent.clone()).unwrap()
     );
 }
 
 #[test]
 fn necessary_cycle_validation_does_not_scan_unrelated_subject_links() {
     let mut fixture = Fixture::new();
-    fixture.publish(&fixture.fact("cycle-check-initialization", Confidence::Candidate));
-    let first = fixture.fact("initial-cycle-check", Confidence::Candidate);
+    fixture.publish(
+        &fixture
+            .facts
+            .fact("cycle-check-initialization", Confidence::Candidate),
+    );
+    let first = fixture
+        .facts
+        .fact("initial-cycle-check", Confidence::Candidate);
     let initial_operations = publication_operations(&mut fixture, &first);
     for position in 0..256 {
-        fixture.publish(&fixture.fact(
+        fixture.publish(&fixture.facts.fact(
             &format!("unrelated-cycle-check-{position}"),
             Confidence::Candidate,
         ));
     }
-    let last = fixture.fact("final-cycle-check", Confidence::Candidate);
+    let last = fixture
+        .facts
+        .fact("final-cycle-check", Confidence::Candidate);
     let later_operations = publication_operations(&mut fixture, &last);
     assert!(
         later_operations <= initial_operations + 512,
@@ -65,11 +72,11 @@ fn necessary_cycle_validation_does_not_scan_unrelated_subject_links() {
     );
     let reverse = fact(
         "cycle-back-to-source",
-        EvidenceRef::source_revision(fixture.parent.clone()).unwrap(),
-        vec![EvidenceRef::source_revision(fixture.source.clone()).unwrap()],
+        EvidenceRef::source_revision(fixture.facts.parent.clone()).unwrap(),
+        vec![EvidenceRef::source_revision(fixture.facts.source.clone()).unwrap()],
         Confidence::Candidate,
     );
-    let count_before = count(&fixture.connection, "provenance_assertion_versions");
+    let count_before = count(&fixture.connection, LineageRows::AssertionVersions);
     assert!(matches!(
         fixture.repo().publish(&publication(
             &reverse,
@@ -79,7 +86,7 @@ fn necessary_cycle_validation_does_not_scan_unrelated_subject_links() {
         Err(LineageRepoError::Binding("necessary dependency cycle"))
     ));
     assert_eq!(
-        count(&fixture.connection, "provenance_assertion_versions"),
+        count(&fixture.connection, LineageRows::AssertionVersions),
         count_before
     );
     assert!(fixture
@@ -93,17 +100,14 @@ fn necessary_cycle_validation_does_not_scan_unrelated_subject_links() {
 fn file_availability_does_not_scan_unrelated_assertion_versions() {
     let mut fixture = Fixture::new();
     let owner = running(&fixture.connection, "file-output-availability");
-    let (receipt, _) = metadata_receipt(
-        &fixture,
-        &owner,
-        ActivitySubject::Source {
-            capture: SourceCaptureRef::new(
-                fixture.source.clone(),
-                content(b"source").acquisition_id,
-            )
-            .unwrap(),
-        },
-    );
+    let subject = ActivitySubject::Source {
+        capture: SourceCaptureRef::new(
+            fixture.facts.source.clone(),
+            content(b"source").acquisition_id,
+        )
+        .unwrap(),
+    };
+    let (receipt, _) = metadata_receipt(&mut fixture, &owner, subject);
     let reference = ReceiptRef::from_snapshot(&receipt).unwrap();
     fixture.repo().record_receipt(&reference).unwrap();
     let file = EvidenceRef::file(
@@ -114,14 +118,14 @@ fn file_availability_does_not_scan_unrelated_assertion_versions() {
     let selected = fact(
         "selected-file-output",
         file.clone(),
-        vec![EvidenceRef::source_revision(fixture.parent.clone()).unwrap()],
+        vec![EvidenceRef::source_revision(fixture.facts.parent.clone()).unwrap()],
         Confidence::Candidate,
     );
     fixture.publish(&selected);
     let (available, initial_operations) = availability_operations(&mut fixture, &file);
     assert!(available.is_available());
     for position in 0..160 {
-        fixture.publish(&fixture.fact(
+        fixture.publish(&fixture.facts.fact(
             &format!("unrelated-file-history-{position}"),
             Confidence::Candidate,
         ));
@@ -157,7 +161,7 @@ fn file_availability_does_not_scan_unrelated_assertion_versions() {
     assert_eq!(available.gaps().len(), 1);
     assert_eq!(
         available.gaps()[0].subject(),
-        &EvidenceRef::source_revision(fixture.parent.clone()).unwrap()
+        &EvidenceRef::source_revision(fixture.facts.parent.clone()).unwrap()
     );
     assert_eq!(
         available.gaps()[0].reason(),
@@ -181,24 +185,10 @@ fn availability_operations(
     (available, count)
 }
 
-pub(super) fn begin_counting(connection: &mut Connection) -> Arc<AtomicU64> {
-    let operations = Arc::new(AtomicU64::new(0));
-    let counter = operations.clone();
-    connection
-        .progress_handler(
-            1,
-            Some(move || {
-                counter.fetch_add(1, Ordering::Relaxed);
-                false
-            }),
-        )
-        .unwrap();
-    operations
+pub(super) fn begin_counting(session: &mut CaseWriteSession) -> Arc<AtomicU64> {
+    lineage_fixtures::begin_counting(session)
 }
 
-pub(super) fn finish_counting(connection: &mut Connection, operations: &AtomicU64) -> u64 {
-    connection
-        .progress_handler(0, None::<fn() -> bool>)
-        .unwrap();
-    operations.load(Ordering::Relaxed)
+pub(super) fn finish_counting(session: &mut CaseWriteSession, operations: &AtomicU64) -> u64 {
+    lineage_fixtures::finish_counting(session, operations)
 }

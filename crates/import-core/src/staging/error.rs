@@ -3,8 +3,6 @@ use thiserror::Error;
 /// Typed error for the staging subsystem (partition DB lifecycle, merge operations).
 #[derive(Debug, Error)]
 pub enum StagingError {
-    #[error("Database error: {0}")]
-    Db(#[from] rusqlite::Error),
     #[error("Staging persistence error: {0}")]
     Persistence(#[from] persistence_sqlite::DbError),
     #[error("I/O error: {0}")]
@@ -46,7 +44,7 @@ impl domain::error::ServiceErrorCategory for StagingError {
             Self::Io(error) if error.kind() == std::io::ErrorKind::Interrupted => {
                 domain::error::ErrorCategory::Cancelled
             }
-            Self::Db(_) | Self::Io(_) => domain::error::ErrorCategory::Io,
+            Self::Io(_) => domain::error::ErrorCategory::Io,
             Self::Persistence(error) => match error.category() {
                 persistence_sqlite::DbErrorCategory::Timeout => {
                     domain::error::ErrorCategory::Timeout

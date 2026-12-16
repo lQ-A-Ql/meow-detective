@@ -25,7 +25,7 @@ fn physical_manifest_read_retains_its_store_until_the_read_owner_is_released() {
     let read = read_physical_content(&connection, &source).unwrap();
     assert_eq!(read.binding, binding);
     assert_eq!(read.manifest, manifest);
-    let path = read.store.database().path().to_owned();
+    let path = read.store.path().to_owned();
     assert!(crate::runtime::close_source_store_at_path(&path)
         .unwrap()
         .is_none());

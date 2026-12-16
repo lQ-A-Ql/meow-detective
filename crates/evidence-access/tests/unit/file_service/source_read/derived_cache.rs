@@ -4,9 +4,13 @@ use std::{
 };
 
 use evidence_core::{FileSystemDirectoryLocator, FileSystemFileLocator, FsNode};
-use persistence_sqlite::repositories::filesystem_locator_repo::FilesystemLocatorRepo;
+use persistence_source::repositories::filesystem_locator_repo::FilesystemLocatorRepo;
 
 use super::*;
+use persistence_source::test_fixtures::evidence_access::{
+    corrupt_directory_locator, reject_locator_rewrites,
+};
+crate::native_source_test_support!();
 use crate::file_service::filesystem_locators::{
     restore_directory_locators, restore_file_locators, RestoredFilesystemLocatorCounts,
 };
@@ -86,10 +90,8 @@ impl FileSystemReader for MutableLocatorFilesystem {
     }
 }
 
-fn source_connection() -> rusqlite::Connection {
-    let connection = persistence_sqlite::open_in_memory().expect("open source database");
-    persistence_sqlite::runner::run_source_all(&connection).expect("run source migrations");
-    connection
+fn source_connection() -> test_support::NativeSourceFixture {
+    test_support::NativeSourceFixture::new("source-1", "locator-case")
 }
 
 fn candidate() -> PreviewPartitionCandidate {
@@ -129,22 +131,11 @@ fn resolved_path_cache_is_bounded_for_large_analysis_scans() {
 
 #[test]
 fn invalid_persisted_locator_payload_falls_back_without_seeding() {
-    let connection = source_connection();
+    let fixture = source_connection();
+    let connection = &fixture.connection;
     let source_id = domain::DataSourceId("source-1".to_string());
     let locator_scope = locator_scope();
-    connection
-        .execute(
-            "INSERT INTO source_meta (key, value) VALUES (?1, 'not-json')",
-            [format!(
-                "filesystem_directory_locators:v2:{}:{}:{}:{}:{}:{}",
-                source_id.0.len(),
-                source_id.0,
-                2,
-                "xfs".len(),
-                "xfs",
-                locator_scope
-            )],
-        )
+    corrupt_directory_locator(connection, &source_id, 2, "xfs", &locator_scope)
         .expect("insert corrupt locator payload");
     let filesystem = MutableLocatorFilesystem {
         directory_locators: Arc::new(Mutex::new(Vec::new())),
@@ -172,7 +163,8 @@ fn invalid_persisted_locator_payload_falls_back_without_seeding() {
 
 #[test]
 fn locator_flush_persists_only_when_discovery_count_increases() {
-    let connection = source_connection();
+    let fixture = source_connection();
+    let connection = &fixture.connection;
     let source_id = domain::DataSourceId("source-1".to_string());
     let filesystem_key = "xfs-root".to_string();
     let locator_scope = locator_scope();
@@ -234,17 +226,7 @@ fn locator_flush_persists_only_when_discovery_count_increases() {
         2
     );
 
-    connection
-        .execute_batch(
-            "CREATE TRIGGER reject_locator_rewrite
-             BEFORE UPDATE ON source_meta
-             WHEN OLD.key LIKE 'filesystem_directory_locators:%'
-               OR OLD.key LIKE 'filesystem_file_locators:%'
-             BEGIN
-                 SELECT RAISE(ABORT, 'unexpected locator rewrite');
-             END;",
-        )
-        .expect("install locator rewrite guard");
+    reject_locator_rewrites(connection).expect("install locator rewrite guard");
     cache
         .flush_filesystem_locators(&connection, &source_id)
         .expect("unchanged locators should not be rewritten");
@@ -252,7 +234,8 @@ fn locator_flush_persists_only_when_discovery_count_increases() {
 
 #[test]
 fn rejected_locator_seed_is_not_marked_as_persisted() {
-    let connection = source_connection();
+    let fixture = source_connection();
+    let connection = &fixture.connection;
     let source_id = domain::DataSourceId("source-1".to_string());
     let locator_scope = locator_scope();
     FilesystemLocatorRepo::new(&connection)
@@ -261,7 +244,7 @@ fn rejected_locator_seed_is_not_marked_as_persisted() {
             2,
             "xfs",
             &locator_scope,
-            &[persistence_sqlite::repositories::filesystem_locator_repo::FilesystemDirectoryLocatorRecord {
+            &[persistence_source::repositories::filesystem_locator_repo::FilesystemDirectoryLocatorRecord {
                 path: "etc".to_string(),
                 locator: "128".to_string(),
             }],
@@ -288,7 +271,8 @@ fn rejected_locator_seed_is_not_marked_as_persisted() {
 
 #[test]
 fn rejected_file_locator_seed_is_not_marked_as_persisted() {
-    let connection = source_connection();
+    let fixture = source_connection();
+    let connection = &fixture.connection;
     let source_id = domain::DataSourceId("source-1".to_string());
     let locator_scope = locator_scope();
     FilesystemLocatorRepo::new(&connection)
@@ -297,7 +281,7 @@ fn rejected_file_locator_seed_is_not_marked_as_persisted() {
             2,
             "xfs",
             &locator_scope,
-            &[persistence_sqlite::repositories::filesystem_locator_repo::FilesystemFileLocatorRecord {
+            &[persistence_source::repositories::filesystem_locator_repo::FilesystemFileLocatorRecord {
                 path: "etc/hosts".to_string(),
                 locator: "129".to_string(),
             }],

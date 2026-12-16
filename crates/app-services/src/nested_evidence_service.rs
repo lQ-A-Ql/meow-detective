@@ -3,7 +3,7 @@ use domain::{CaseId, DataSourceId, NestedEvidenceLineage};
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo, nested_evidence_repo::NestedEvidenceRepo,
 };
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 use thiserror::Error;
 
 mod platform;
@@ -45,7 +45,7 @@ impl ServiceErrorCategory for NestedEvidenceError {
 }
 
 pub fn list_for_parent(
-    conn: &Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     _case_root: &std::path::Path,
     case_id: &CaseId,
     parent_revision: &domain::structure::SourceRevisionRef,

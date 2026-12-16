@@ -28,7 +28,7 @@ impl CatalogAttempt {
 
     pub(super) fn refresh(
         &self,
-        conn: &rusqlite::Connection,
+        conn: &persistence_sqlite::CaseWriteTx<'_>,
         source: &DataSourceId,
         fingerprint: &str,
     ) -> Result<(), MdRaidPlanError> {
@@ -45,7 +45,7 @@ impl CatalogAttempt {
 
     pub(super) fn finish_ready(
         &self,
-        conn: &rusqlite::Connection,
+        conn: &persistence_sqlite::CaseWriteTx<'_>,
         source: &DataSourceId,
         fingerprint: &str,
     ) -> Result<(), MdRaidPlanError> {
@@ -59,7 +59,7 @@ impl CatalogAttempt {
 
     pub(super) fn finish_failed(
         &self,
-        conn: &rusqlite::Connection,
+        conn: &persistence_sqlite::CaseWriteTx<'_>,
         source: &DataSourceId,
         fingerprint: &str,
         error: &str,
@@ -75,7 +75,7 @@ impl CatalogAttempt {
 
     fn finish(
         &self,
-        conn: &rusqlite::Connection,
+        conn: &persistence_sqlite::CaseWriteTx<'_>,
         source: &DataSourceId,
         fingerprint: &str,
         transition: ProcessingPhaseTransition<'_>,
@@ -100,7 +100,7 @@ impl StructurePublicationAttempt for CatalogAttempt {
 
     fn refresh(
         &self,
-        conn: &rusqlite::Connection,
+        conn: &persistence_sqlite::CaseWriteTx<'_>,
         source: &DataSourceId,
         fingerprint: &str,
     ) -> Result<(), StructurePublicationError> {
@@ -109,7 +109,7 @@ impl StructurePublicationAttempt for CatalogAttempt {
 
     fn finish_ready(
         &self,
-        conn: &rusqlite::Connection,
+        conn: &persistence_sqlite::CaseWriteTx<'_>,
         source: &DataSourceId,
         fingerprint: &str,
     ) -> Result<(), StructurePublicationError> {
@@ -118,7 +118,7 @@ impl StructurePublicationAttempt for CatalogAttempt {
 
     fn finish_failed(
         &self,
-        conn: &rusqlite::Connection,
+        conn: &persistence_sqlite::CaseWriteTx<'_>,
         source: &DataSourceId,
         fingerprint: &str,
         error: &str,

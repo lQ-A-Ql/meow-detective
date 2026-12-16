@@ -18,7 +18,7 @@ pub struct LedgerPage {
     pub has_more_batches: bool,
 }
 
-impl LedgerRepo<'_> {
+impl<M: crate::CaseAccessMode> LedgerRepo<'_, M> {
     pub fn head(&self, case_id: &str) -> DbResult<LedgerHead> {
         let key = LedgerScope::Case.key(Some(case_id));
         let entry = self.conn.query_row(

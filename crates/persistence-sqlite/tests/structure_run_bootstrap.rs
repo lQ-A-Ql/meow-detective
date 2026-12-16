@@ -16,7 +16,7 @@ use persistence_sqlite::repositories::{
         StructureRunRepo,
     },
 };
-use rusqlite::{Transaction, TransactionBehavior};
+use persistence_sqlite::CaseWriteSession;
 
 use fixture::Fixture;
 
@@ -33,25 +33,27 @@ fn complete_standard(
     };
     let result = fixture.verified_target(range);
     fixture.start(&registration.activity.work_key);
-    let transaction =
-        Transaction::new_unchecked(&fixture.connection, TransactionBehavior::Immediate).unwrap();
-    let repo = StructureRunRepo::new(&fixture.connection);
-    repo.transition_activity_in_transaction(
-        &fixture.owner,
-        RunActivityUpdate {
-            work_key: &registration.activity.work_key,
-            expected: ActivityState::Running,
-            next: ActivityState::Succeeded,
-            receipt: Some(&fixture.content_receipt.id),
-            failure: None,
-        },
-    )
-    .unwrap();
-    if record_target {
-        repo.record_target_in_transaction(&fixture.owner, &result)
-            .unwrap();
-    }
-    transaction.commit().unwrap();
+    let mut connection =
+        CaseWriteSession::open_existing(&fixture.root.path().join("app.db")).unwrap();
+    connection
+        .with_immediate_tx(|transaction| {
+            let repo = StructureRunRepo::new(transaction);
+            repo.transition_activity_in_transaction(
+                &fixture.owner,
+                RunActivityUpdate {
+                    work_key: &registration.activity.work_key,
+                    expected: ActivityState::Running,
+                    next: ActivityState::Succeeded,
+                    receipt: Some(&fixture.content_receipt.id),
+                    failure: None,
+                },
+            )?;
+            if record_target {
+                repo.record_target_in_transaction(&fixture.owner, &result)?;
+            }
+            Ok::<_, RunRepoError>(())
+        })
+        .unwrap();
 }
 
 #[test]
@@ -389,10 +391,7 @@ fn absent_input_terminal_result_blocks_success_and_partial_even_with_complete_co
     fixture.record_content();
     let frozen = fixture.frozen(0, &fixture.owner.owner_id);
     fixture.prepare_input_terminal(0, &frozen);
-    let transaction =
-        Transaction::new_unchecked(&fixture.connection, TransactionBehavior::Immediate).unwrap();
     fixture.complete_input_state(0, &frozen);
-    transaction.commit().unwrap();
     let repo = StructureRunRepo::new(&fixture.connection);
     assert!(repo
         .transition(&fixture.owner, RunState::Running, RunState::Succeeded)
@@ -549,16 +548,21 @@ fn final_partial_state_target_and_event_are_atomic_with_input_aggregation() {
         .unwrap()
         .unwrap()
         .event_sequence;
-    let transaction =
-        Transaction::new_unchecked(&fixture.connection, TransactionBehavior::Immediate).unwrap();
-    repo.record_target_in_transaction(
-        &fixture.owner,
-        &fixture.verified_target(fixture.full_range()),
-    )
-    .unwrap();
-    repo.transition_in_transaction(&fixture.owner, RunState::Running, RunState::Partial)
-        .unwrap();
-    transaction.rollback().unwrap();
+    let mut connection =
+        CaseWriteSession::open_existing(&fixture.root.path().join("app.db")).unwrap();
+    let rolled_back = connection.with_immediate_tx(|transaction| {
+        let pending = StructureRunRepo::new(transaction);
+        pending.record_target_in_transaction(
+            &fixture.owner,
+            &fixture.verified_target(fixture.full_range()),
+        )?;
+        pending.transition_in_transaction(&fixture.owner, RunState::Running, RunState::Partial)?;
+        Err::<(), _>(RunRepoError::Invalid("fixture rollback"))
+    });
+    assert!(matches!(
+        rolled_back,
+        Err(RunRepoError::Invalid("fixture rollback"))
+    ));
     let saved = repo.get(&fixture.owner.key).unwrap().unwrap();
     assert_eq!(saved.state, RunState::Running);
     assert_eq!(saved.event_sequence, sequence);
@@ -676,7 +680,7 @@ fn interrupted_unclaimed(fixture: &Fixture) -> domain::structure::RunOwner {
 fn unclaimed_retry_reserves_current_owner_before_a_delayed_previous_claim() {
     let fixture = Fixture::new(1, false);
     let next = interrupted_unclaimed(&fixture);
-    let delayed = persistence_sqlite::open_existing(&fixture.root.path().join("app.db")).unwrap();
+    let delayed = CaseWriteSession::open_existing(&fixture.root.path().join("app.db")).unwrap();
     let definition = &fixture.definitions[0];
     let input = &definition.bootstrap.input;
     let intakes = StructureIntakeRepo::new(&fixture.connection);
@@ -742,14 +746,14 @@ fn concurrent_unclaimed_retry_and_previous_claim_preserve_the_current_owner() {
     let barrier = std::sync::Barrier::new(2);
     let (recovered, previously_claimed) = std::thread::scope(|scope| {
         let recovery = scope.spawn(|| {
-            let connection = persistence_sqlite::open_existing(&path).unwrap();
+            let connection = CaseWriteSession::open_existing(&path).unwrap();
             barrier.wait();
             StructureIntakeRepo::new(&connection)
                 .recover_pending_for_run(&next, definition)
                 .unwrap()
         });
         let previous = scope.spawn(|| {
-            let connection = persistence_sqlite::open_existing(&path).unwrap();
+            let connection = CaseWriteSession::open_existing(&path).unwrap();
             barrier.wait();
             StructureIntakeRepo::new(&connection)
                 .claim(&input.case_id, &input.ticket_id, previous_owner)
@@ -908,7 +912,7 @@ fn concurrent_recovery_connections_perform_only_one_owner_transfer() {
                 let path = &path;
                 let definition = &fixture.definitions[0];
                 scope.spawn(move || {
-                    let connection = persistence_sqlite::open_existing(path).unwrap();
+                    let connection = CaseWriteSession::open_existing(path).unwrap();
                     barrier.wait();
                     StructureIntakeRepo::new(&connection)
                         .recover_pending_for_run(next, definition)

@@ -20,31 +20,28 @@ pub(super) fn get(
         return Err(Error::Unavailable);
     }
     let binding = binding(active, request, subject)?;
-    let connection =
-        persistence_sqlite::connection::open_existing_case_read_only(&active.db_path())?;
-    if !connection.is_autocommit() {
-        return Err(Error::SessionUnavailable);
-    }
-    let tx = connection.unchecked_transaction()?;
-    let repo = EvidenceLineageRepo::new(&tx);
-    let mut state = match &request.cursor {
-        Some(cursor) => {
-            let mut state = service.cursors.load(cursor, &binding)?;
-            repo.validate_snapshot(&state.snapshot)?;
-            for entry in &mut state.buffered {
-                if let LineageEntry::Node {
-                    reference, depth, ..
-                } = entry
-                {
-                    *entry = projection::node(&repo, reference, *depth)?;
+    let mut connection = persistence_sqlite::CaseReadSession::open(&active.db_path())?;
+    let (mut result, state) = connection.with_read_snapshot(|tx| {
+        let repo = EvidenceLineageRepo::new(tx);
+        let mut state = match &request.cursor {
+            Some(cursor) => {
+                let mut state = service.cursors.load(cursor, &binding)?;
+                repo.validate_snapshot(&state.snapshot)?;
+                for entry in &mut state.buffered {
+                    if let LineageEntry::Node {
+                        reference, depth, ..
+                    } = entry
+                    {
+                        *entry = projection::node(&repo, reference, *depth)?;
+                    }
                 }
+                state
             }
-            state
-        }
-        None => Continuation::new(binding, repo.snapshot(subject.case_id())?, subject.clone())?,
-    };
-    let mut result = page::read(&repo, request, subject, &mut state, sizing)?;
-    tx.commit()?;
+            None => Continuation::new(binding, repo.snapshot(subject.case_id())?, subject.clone())?,
+        };
+        let result = page::read(&repo, request, subject, &mut state, sizing)?;
+        Ok::<_, Error>((result, state))
+    })?;
     if state.has_more() {
         result.next_cursor = Some(service.cursors.issue(state)?);
     }

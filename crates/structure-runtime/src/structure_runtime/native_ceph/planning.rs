@@ -14,7 +14,7 @@ use super::super::{native_discovery::NativeInputBinding, RuntimeError};
 use super::{NativeCephDiscovery, NativeCephSourceEvidence, NativeRbdPlan};
 
 pub(super) fn discover(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     inputs: &[NativeInputBinding],
     cancel: &AtomicBool,
@@ -98,7 +98,7 @@ pub(super) fn scope_id(
 }
 
 fn plans(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     scope_id: &str,
     bindings: &[NativeInputBinding],
@@ -223,7 +223,7 @@ pub(super) fn descriptor_digest(descriptor: &RbdImageDescriptor) -> Result<Strin
 
 pub(super) fn validate_stored(
     result: &NativeCephDiscovery,
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     cancel: &AtomicBool,
 ) -> Result<(), RuntimeError> {

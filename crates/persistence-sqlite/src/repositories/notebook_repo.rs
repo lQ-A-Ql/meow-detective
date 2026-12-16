@@ -26,19 +26,30 @@ const CITATION_COLUMNS: &str =
 const STEP_COLUMNS: &str =
     "id, case_id, step_kind, params_json, timestamp, duration_ms, case_state_hash, success, error_code";
 
-pub struct NotebookRepo<'a> {
+pub struct NotebookRepo<'a, M: crate::CaseAccessMode = crate::ReadOnly> {
     conn: &'a Connection,
+    mode: std::marker::PhantomData<M>,
 }
 
-impl<'a> NotebookRepo<'a> {
-    pub fn new(conn: &'a Connection) -> Self {
-        Self { conn }
+impl<'a, M: crate::CaseAccessMode> NotebookRepo<'a, M> {
+    pub fn new(session: &'a (impl crate::CaseReadAccess<Mode = M> + ?Sized)) -> Self {
+        Self::from_conn(crate::session::read_conn(session))
+    }
+
+    pub(crate) fn from_conn(conn: &'a Connection) -> Self {
+        Self {
+            conn,
+            mode: std::marker::PhantomData,
+        }
     }
 
     // ── Notebook entries ──
 
     /// Insert a new notebook entry. Returns an error if the id already exists.
-    pub fn create_entry(&self, entry: &NotebookEntry) -> DbResult<()> {
+    pub fn create_entry(&self, entry: &NotebookEntry) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         let sql = format!(
             "INSERT INTO notebook_entries ({NOTEBOOK_ENTRY_COLUMNS})
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)"
@@ -74,7 +85,10 @@ impl<'a> NotebookRepo<'a> {
         tags: Option<&[String]>,
         status: Option<&EntryStatus>,
         updated_at: &str,
-    ) -> DbResult<()> {
+    ) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         // Build a dynamic UPDATE only touching fields that are provided.
         let mut builder = ClauseBuilder::new();
         if let Some(t) = title {
@@ -174,7 +188,10 @@ impl<'a> NotebookRepo<'a> {
     // ── Evidence citations ──
 
     /// Add a citation linking a notebook entry to a graph node.
-    pub fn add_citation(&self, citation: &EvidenceCitation) -> DbResult<()> {
+    pub fn add_citation(&self, citation: &EvidenceCitation) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         let target_json = serde_json::to_string(&citation.target)
             .map_err(|error| crate::DbError::System(error.to_string()))?;
         let kind = match &citation.target {
@@ -243,7 +260,10 @@ impl<'a> NotebookRepo<'a> {
     }
 
     /// Remove a citation by id.
-    pub fn remove_citation(&self, citation_id: &str) -> DbResult<()> {
+    pub fn remove_citation(&self, citation_id: &str) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.conn.execute(
             "DELETE FROM evidence_citations WHERE id = ?1",
             params![citation_id],
@@ -289,7 +309,10 @@ impl<'a> NotebookRepo<'a> {
     // ── Investigation steps ──
 
     /// Record an investigation step.
-    pub fn record_step(&self, step: &InvestigationStep) -> DbResult<()> {
+    pub fn record_step(&self, step: &InvestigationStep) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         let sql = format!(
             "INSERT INTO investigation_steps ({STEP_COLUMNS})
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)"

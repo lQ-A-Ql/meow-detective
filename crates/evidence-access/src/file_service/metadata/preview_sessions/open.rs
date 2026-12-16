@@ -17,11 +17,11 @@ use crate::file_service::{
     },
     FileServiceError, PreviewRuntimeRegistry, SourceReadContext,
 };
-use persistence_source::control::GlobalFileId;
+use persistence_source::{control::GlobalFileId, SourceReadAccess};
 
 pub fn open_preview_session_for_case(
     registry: &PreviewRuntimeRegistry,
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     file_ref: &domain::evidence_lineage::EvidenceRef,
@@ -32,7 +32,7 @@ pub fn open_preview_session_for_case(
 pub fn open_preview_session_for_case_with_bitlocker(
     bitlocker_runtime: &Arc<crate::bitlocker_runtime::BitLockerUnlockRegistry>,
     registry: &PreviewRuntimeRegistry,
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     file_ref: &domain::evidence_lineage::EvidenceRef,
@@ -58,7 +58,7 @@ struct OpenedPreview {
 
 fn open_preview_session_internal(
     registry: &PreviewRuntimeRegistry,
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     file_ref: &domain::evidence_lineage::EvidenceRef,
@@ -89,8 +89,8 @@ fn open_preview_session_internal(
         SessionBuildContext {
             registry,
             scope: &scope,
-            source_conn: &source_conn,
-            case_conn,
+            source_conn: source_conn.read(),
+            case_conn: case_conn.read(),
             case_root,
             case_id,
             opened: &opened,
@@ -110,8 +110,8 @@ fn open_preview_session_internal(
 }
 
 fn resolve_opened_preview(
-    source_conn: &rusqlite::Connection,
-    case_conn: &rusqlite::Connection,
+    source_conn: &(impl persistence_source::SourceReadAccess + ?Sized),
+    case_conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     global_id: GlobalFileId,
@@ -154,8 +154,8 @@ fn resolve_opened_preview(
 }
 
 fn detect_preview(
-    source_conn: &rusqlite::Connection,
-    case_conn: &rusqlite::Connection,
+    source_conn: &(impl persistence_source::SourceReadAccess + ?Sized),
+    case_conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &Path,
     global_id: &GlobalFileId,
     bitlocker_runtime: Option<&Arc<crate::bitlocker_runtime::BitLockerUnlockRegistry>>,
@@ -173,8 +173,8 @@ fn detect_preview(
 
 fn build_prepared_file(
     bitlocker_runtime: Option<&Arc<crate::bitlocker_runtime::BitLockerUnlockRegistry>>,
-    source_conn: &rusqlite::Connection,
-    case_conn: &rusqlite::Connection,
+    source_conn: &(impl persistence_source::SourceReadAccess + ?Sized),
+    case_conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &Path,
     opened: &OpenedPreview,
 ) -> Result<Option<PreparedFile>, FileServiceError> {
@@ -187,8 +187,8 @@ fn build_prepared_file(
 struct SessionBuildContext<'a, 'registry> {
     registry: &'a PreviewRuntimeRegistry,
     scope: &'a PreviewScopeToken<'registry>,
-    source_conn: &'a rusqlite::Connection,
-    case_conn: &'a rusqlite::Connection,
+    source_conn: persistence_source::SourceReadView<'a>,
+    case_conn: persistence_sqlite::CaseReadView<'a>,
     case_root: &'a Path,
     case_id: &'a CaseId,
     opened: &'a OpenedPreview,
@@ -233,15 +233,15 @@ fn build_preview_session(
         return build_ceph_rbd_session(
             registry,
             scope,
-            source_conn,
-            case_conn,
+            &source_conn,
+            &case_conn,
             case_root,
             case_id,
             opened,
         );
     }
     if descriptor.source_kind == "ceph_fs" {
-        return build_ceph_fs_session(case_conn, case_root, case_id, opened);
+        return build_ceph_fs_session(&case_conn, case_root, case_id, opened);
     }
     let file = PreparedSourceFile::open(
         case_root,
@@ -264,8 +264,8 @@ fn build_preview_session(
 fn build_ceph_rbd_session(
     registry: &PreviewRuntimeRegistry,
     scope: &PreviewScopeToken<'_>,
-    source_conn: &rusqlite::Connection,
-    case_conn: &rusqlite::Connection,
+    source_conn: &(impl persistence_source::SourceReadAccess + ?Sized),
+    case_conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     opened: &OpenedPreview,
@@ -298,7 +298,7 @@ fn build_ceph_rbd_session(
 }
 
 fn build_ceph_fs_session(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     opened: &OpenedPreview,
@@ -323,8 +323,8 @@ fn build_ceph_fs_session(
 
 fn prepare_local_preview_file(
     bitlocker_runtime: Option<&Arc<crate::bitlocker_runtime::BitLockerUnlockRegistry>>,
-    source_conn: &rusqlite::Connection,
-    case_conn: &rusqlite::Connection,
+    source_conn: &(impl persistence_source::SourceReadAccess + ?Sized),
+    case_conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &Path,
     opened: &OpenedPreview,
 ) -> Result<Option<PreparedFile>, FileServiceError> {
@@ -338,8 +338,8 @@ fn prepare_local_preview_file(
 
 fn prepare_bitlocker_ntfs_file(
     runtime: Option<&Arc<crate::bitlocker_runtime::BitLockerUnlockRegistry>>,
-    source_conn: &rusqlite::Connection,
-    case_conn: &rusqlite::Connection,
+    source_conn: &(impl persistence_source::SourceReadAccess + ?Sized),
+    case_conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &Path,
     opened: &OpenedPreview,
 ) -> Result<Option<PreparedFile>, FileServiceError> {
@@ -373,8 +373,8 @@ fn prepare_bitlocker_ntfs_file(
 }
 
 fn prepare_native_filesystem_file(
-    source_conn: &rusqlite::Connection,
-    case_conn: &rusqlite::Connection,
+    source_conn: &(impl persistence_source::SourceReadAccess + ?Sized),
+    case_conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &Path,
     opened: &OpenedPreview,
 ) -> Result<Option<PreparedFile>, FileServiceError> {

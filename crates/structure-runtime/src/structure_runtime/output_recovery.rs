@@ -15,7 +15,7 @@ impl Coordinator<'_> {
         &mut self,
         keys: &mut BTreeSet<String>,
     ) -> Result<(), RuntimeError> {
-        let runs = StructureRunRepo::new(self.start.connection);
+        let runs = StructureRunRepo::new(&*self.start.connection);
         for key in keys.iter() {
             if self.states[key] == ActivityState::Succeeded
                 && runs.activity_lineage_pending(self.start.owner, key)?
@@ -39,8 +39,8 @@ impl Coordinator<'_> {
 
     pub(super) fn restore_output(&mut self, key: &str) -> Result<(), RuntimeError> {
         let owner = self.start.owner;
-        let repository = StructureRunRepo::new(self.start.connection);
-        let activity = StructureActivityRepo::new(self.start.connection)
+        let repository = StructureRunRepo::new(&*self.start.connection);
+        let activity = StructureActivityRepo::new(&*self.start.connection)
             .get(&owner.key.case_id, &self.activity_run_id, key)?
             .ok_or(RuntimeError::LostOwner)?;
         let receipt_id = activity
@@ -108,7 +108,7 @@ impl Coordinator<'_> {
         self.validate_inputs(definition, output)?;
         if let Some(native) = &output.native {
             native.validate_stored(
-                self.start.connection,
+                &*self.start.connection,
                 self.start.case_root,
                 self.start.cancel,
             )?;
@@ -121,7 +121,7 @@ impl Coordinator<'_> {
                 definition,
                 output,
                 &ExecutionContext {
-                    connection: self.start.connection,
+                    connection: persistence_sqlite::CaseReadAccess::read(&*self.start.connection),
                     case_root: self.start.case_root,
                     request: self.start.request,
                     owner: self.start.owner,

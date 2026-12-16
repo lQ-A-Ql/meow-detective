@@ -108,7 +108,7 @@ impl ServiceErrorCategory for UnlockedCatalogImportError {
 }
 
 pub struct UnlockedCatalogImport<'a> {
-    pub connection: &'a rusqlite::Connection,
+    pub connection: &'a mut persistence_sqlite::CaseWriteSession,
     pub root: &'a Path,
     pub source_revision: &'a domain::structure::SourceRevisionRef,
     pub partition_index: u32,
@@ -206,7 +206,7 @@ pub fn finish_unlocked_catalog(
             None => break,
         }
     }
-    let connection = source_kernel::connection::open_existing_case_db(
+    let mut connection = source_kernel::connection::open_existing_case_db(
         &source_kernel::connection::case_db_path(&request.root),
     )?;
     let record =
@@ -225,7 +225,7 @@ pub fn finish_unlocked_catalog(
         return Err(UnlockedCatalogImportError::Failed);
     }
     bitlocker_service::unlocked_bitlocker_catalog_response(
-        &connection,
+        &mut connection,
         &request.root,
         request.prepared,
         &AtomicBool::new(false),

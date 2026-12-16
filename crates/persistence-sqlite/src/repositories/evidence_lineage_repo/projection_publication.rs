@@ -9,15 +9,38 @@ use super::{
     ProjectionExecutionAuthority, SnapshotExecutionEvidence,
 };
 
-impl EvidenceLineageRepo<'_> {
+impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
     pub fn publish_projection_execution_in_transaction(
+        &self,
+        transaction: &crate::CaseWriteTx<'_>,
+        publication: &AssertionPublication<'_>,
+        link: &ExecutionEvidenceLink,
+        evidence: Option<&SnapshotExecutionEvidence>,
+        authority: &mut ProjectionExecutionAuthority<'_, '_>,
+    ) -> LineageRepoResult<AssertionPublicationResult>
+    where
+        M: crate::CaseWriteMode,
+    {
+        self.publish_projection_execution_in_transaction_raw(
+            transaction.transaction(),
+            publication,
+            link,
+            evidence,
+            authority,
+        )
+    }
+
+    pub(crate) fn publish_projection_execution_in_transaction_raw(
         &self,
         transaction: &Transaction<'_>,
         publication: &AssertionPublication<'_>,
         link: &ExecutionEvidenceLink,
         evidence: Option<&SnapshotExecutionEvidence>,
         authority: &mut ProjectionExecutionAuthority<'_, '_>,
-    ) -> LineageRepoResult<AssertionPublicationResult> {
+    ) -> LineageRepoResult<AssertionPublicationResult>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.require_transaction(transaction)?;
         authority.refresh_validation(self)?;
         let result = storage::atomic(transaction, || {
@@ -44,12 +67,35 @@ impl EvidenceLineageRepo<'_> {
 
     pub fn publish_prepared_projection_batch_in_transaction(
         &self,
+        transaction: &crate::CaseWriteTx<'_>,
+        batch: &PreparedProjectionBatch,
+        actor_id: &str,
+        evidence: Option<&SnapshotExecutionEvidence>,
+        authority: &mut ProjectionExecutionAuthority<'_, '_>,
+    ) -> LineageRepoResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
+        self.publish_prepared_projection_batch_in_transaction_raw(
+            transaction.transaction(),
+            batch,
+            actor_id,
+            evidence,
+            authority,
+        )
+    }
+
+    pub(crate) fn publish_prepared_projection_batch_in_transaction_raw(
+        &self,
         transaction: &Transaction<'_>,
         batch: &PreparedProjectionBatch,
         actor_id: &str,
         evidence: Option<&SnapshotExecutionEvidence>,
         authority: &mut ProjectionExecutionAuthority<'_, '_>,
-    ) -> LineageRepoResult<()> {
+    ) -> LineageRepoResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.require_transaction(transaction)?;
         if batch.binding() != authority.binding() {
             return Err(LineageRepoError::Binding("projection execution authority"));
@@ -95,7 +141,10 @@ impl EvidenceLineageRepo<'_> {
         evidence: Option<&SnapshotExecutionEvidence>,
         authority: &mut ProjectionExecutionAuthority<'_, '_>,
         prepared: Option<&PreparedProjectionItem>,
-    ) -> LineageRepoResult<AssertionPublicationResult> {
+    ) -> LineageRepoResult<AssertionPublicationResult>
+    where
+        M: crate::CaseWriteMode,
+    {
         let (publication, head) = selected;
         authority.require_link(transaction, link)?;
         if link.subject().assertion_identity() != Some(publication.version.identity()) {

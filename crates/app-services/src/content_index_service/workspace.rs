@@ -1,6 +1,6 @@
 use super::{encode, index_error, manifest, projection, ContentIndexError, ContentIndexSummary};
 use domain::DataSourceId;
-use persistence_source::repositories::content_index_repo::{
+use persistence_sqlite::repositories::content_index_repo::{
     ContentIndexCheckpoint, ContentIndexRepo,
 };
 use search::SearchIndex;
@@ -20,7 +20,7 @@ pub(super) enum Prepared {
 }
 
 pub(super) fn prepare(
-    repository: &ContentIndexRepo<'_>,
+    connection: &mut persistence_sqlite::CaseWriteSession,
     source: &DataSourceId,
     revision: &str,
     current: &Path,
@@ -28,7 +28,7 @@ pub(super) fn prepare(
     expected: u64,
 ) -> Result<Prepared, ContentIndexError> {
     let key = manifest::fingerprint(&source.0, revision);
-    if let Some(stored) = repository.checkpoint(&key)? {
+    if let Some(stored) = ContentIndexRepo::new(&*connection).checkpoint(&key)? {
         if !stored.published {
             if let Some(prepared) = recover(&stored, revision, current, next, expected)? {
                 return Ok(prepared);
@@ -54,14 +54,17 @@ pub(super) fn prepare(
         expected,
         ..Default::default()
     };
-    repository.restart(
-        &key,
-        &source.0,
-        revision,
-        &encode(&summary)?,
-        &build_id,
-        index.generation(),
-    )?;
+    connection.with_immediate_tx(|transaction| {
+        ContentIndexRepo::new(transaction).restart(
+            &key,
+            &source.0,
+            revision,
+            &encode(&summary)?,
+            &build_id,
+            index.generation(),
+        )?;
+        Ok::<_, ContentIndexError>(())
+    })?;
     Ok(Prepared::Build {
         index,
         summary,

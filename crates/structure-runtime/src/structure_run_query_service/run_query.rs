@@ -7,9 +7,9 @@ pub(super) fn get_run(active: &ActiveCase, request: &RunRequest) -> Result<RunSu
     request
         .validate()
         .map_err(|_| StructureRunQueryError::InvalidRequest)?;
-    let connection = snapshot::connection(active, &request.case_id)?;
-    let transaction = snapshot::transaction(&connection)?;
-    let summary = snapshot::summary(&transaction, active, request)?;
-    transaction.commit()?;
-    Ok(summary)
+    let mut connection = snapshot::connection(active, &request.case_id)?;
+    connection.with_read_snapshot(|transaction| {
+        let summary = snapshot::summary(&transaction, active, request)?;
+        Ok(summary)
+    })
 }

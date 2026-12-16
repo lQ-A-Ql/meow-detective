@@ -38,7 +38,7 @@ pub(super) struct ObservedClaim {
 }
 
 pub(super) fn project(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &std::path::Path,
     case_id: &CaseId,
     source: &DataSource,

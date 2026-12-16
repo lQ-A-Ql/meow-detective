@@ -3,7 +3,7 @@ use domain::{structure::SourceRevisionRef, CaseId, DataSourceId, FileEntryId};
 use std::path::Path;
 
 pub(crate) fn open_evidence_file(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     source: &SourceRevisionRef,
     file_id: &FileEntryId,
@@ -57,7 +57,7 @@ pub(super) fn open_descriptor(
         .and_then(Path::parent)
         .and_then(Path::parent)
         .ok_or_else(|| FileServiceError::security("Btrfs descriptor has no case workspace"))?;
-    let case = persistence_sqlite::open_existing_case_read_only(&root.join("app.db"))?;
+    let case = persistence_sqlite::CaseReadSession::open(&root.join("app.db"))?;
     let repo = persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&case);
     let source_id = DataSourceId(descriptor.data_source_id.clone());
     if Path::new(&repo.source_path(&source_id)?) != path {

@@ -2,12 +2,12 @@ use domain::DataSourcePlatform;
 use persistence_sqlite::repositories::{
     source_capability_repo::SourceCapabilityRepo, structure_receipt_repo::StructureReceiptRepo,
 };
-use rusqlite::Transaction;
+use persistence_sqlite::CaseWriteAccess;
 
 use super::{NativeProcessingKind, NativeProcessingResult, ProcessingPublicationError};
 
 pub fn publish_processing_capability(
-    transaction: &Transaction<'_>,
+    transaction: &(impl CaseWriteAccess + ?Sized),
     result: &NativeProcessingResult,
     receipt: &domain::structure::SnapshotAnalysisReceipt,
 ) -> Result<(), ProcessingPublicationError> {

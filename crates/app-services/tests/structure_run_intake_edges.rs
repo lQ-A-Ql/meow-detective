@@ -39,7 +39,7 @@ struct IntakeRun {
 
 impl IntakeRun {
     fn new(first: &[u8]) -> Self {
-        let fixture = Fixture::new();
+        let mut fixture = Fixture::new();
         let options = fixture.request(vec![]);
         let inputs = (0..2)
             .map(|index| StructureInputRef::Intake {
@@ -75,7 +75,7 @@ impl IntakeRun {
                     unreachable!()
                 };
                 let definition = prepare_structure_intake(PrepareStructureIntake {
-                    connection: &fixture.connection,
+                    connection: &mut fixture.connection,
                     active_case_id: &fixture.case_id,
                     submission: &submission,
                     input: intake,
@@ -112,7 +112,7 @@ impl IntakeRun {
         }
     }
 
-    fn observe_first_and_interrupt(&self) -> (RunOwner, StructureBootstrapResult) {
+    fn observe_first_and_interrupt(&mut self) -> (RunOwner, StructureBootstrapResult) {
         let runs = StructureRunRepo::new(&self.fixture.connection);
         runs.transition(&self.owner, RunState::Queued, RunState::Running)
             .unwrap();
@@ -137,7 +137,7 @@ impl IntakeRun {
             .unwrap();
         }
         let result = execute_structure_intake(StructureIntakeExecution {
-            connection: &self.fixture.connection,
+            connection: &mut self.fixture.connection,
             case_root: self.fixture.root.path(),
             active_case_id: &self.fixture.case_id,
             definition: &self.definitions[0].bootstrap,
@@ -148,6 +148,7 @@ impl IntakeRun {
         })
         .unwrap();
         assert!(matches!(result, StructureBootstrapResult::Observed { .. }));
+        let runs = StructureRunRepo::new(&self.fixture.connection);
         runs.transition(&self.owner, RunState::Running, RunState::Interrupted)
             .unwrap();
         let next = RunOwner {
@@ -160,9 +161,9 @@ impl IntakeRun {
         (next, result)
     }
 
-    fn execute(&self, owner: &RunOwner) -> RunState {
+    fn execute(&mut self, owner: &RunOwner) -> RunState {
         execute_structure_run(StructureRunExecution {
-            connection: &self.fixture.connection,
+            connection: &mut self.fixture.connection,
             case_root: self.fixture.root.path(),
             active_case_id: &self.fixture.case_id,
             owner,
@@ -173,7 +174,7 @@ impl IntakeRun {
     }
 
     fn assert_partial_history(
-        &self,
+        &mut self,
         owner: &RunOwner,
         observed: &StructureBootstrapResult,
         failure: TargetFailure,
@@ -212,8 +213,8 @@ impl IntakeRun {
 
 #[test]
 fn zero_length_raw_and_nonempty_raw_complete_in_the_same_run_with_actual_receipts() {
-    let run = IntakeRun::new(b"");
-    assert_eq!(run.execute(&run.owner), RunState::Succeeded);
+    let mut run = IntakeRun::new(b"");
+    assert_eq!(run.execute(&run.owner.clone()), RunState::Succeeded);
     let first = StructureRunInputRepo::new(&run.fixture.connection)
         .find(&run.owner, "ticket-0")
         .unwrap()
@@ -278,7 +279,7 @@ fn zero_length_raw_and_nonempty_raw_complete_in_the_same_run_with_actual_receipt
 
 #[test]
 fn unavailable_historical_observed_input_keeps_its_receipt_and_independent_target() {
-    let run = IntakeRun::new(b"actual historical bytes");
+    let mut run = IntakeRun::new(b"actual historical bytes");
     let (next, observed) = run.observe_first_and_interrupt();
     std::fs::remove_file(&run.paths[0]).unwrap();
     run.assert_partial_history(&next, &observed, TargetFailure::IoUnavailable);
@@ -286,7 +287,7 @@ fn unavailable_historical_observed_input_keeps_its_receipt_and_independent_targe
 
 #[test]
 fn unavailable_zero_length_observed_input_has_an_explicit_failed_target() {
-    let run = IntakeRun::new(b"");
+    let mut run = IntakeRun::new(b"");
     let (next, observed) = run.observe_first_and_interrupt();
     std::fs::remove_file(&run.paths[0]).unwrap();
     run.assert_partial_history(&next, &observed, TargetFailure::IoUnavailable);
@@ -294,7 +295,7 @@ fn unavailable_zero_length_observed_input_has_an_explicit_failed_target() {
 
 #[test]
 fn replaced_current_revision_preserves_observed_history_and_reports_input_conflict() {
-    let run = IntakeRun::new(b"original historical bytes");
+    let mut run = IntakeRun::new(b"original historical bytes");
     let (next, observed) = run.observe_first_and_interrupt();
     let StructureBootstrapResult::Observed { receipt } = &observed else {
         unreachable!()
@@ -327,7 +328,7 @@ fn replaced_current_revision_preserves_observed_history_and_reports_input_confli
         )
         .unwrap();
     assert!(reference.revision > receipt.capture.source.revision);
-    let control = persistence_source::control::open_source_db(
+    let control = persistence_source::SourceWriteSession::open_or_create(
         run.fixture.root.path(),
         &domain::DataSourceId(reference.source_id.clone()),
     )

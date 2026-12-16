@@ -2,7 +2,7 @@ use super::super::batch_sink::EnumerationStats;
 use super::super::error::ParallelEnumError;
 use fs_ntfs::mft_scanner::MftRecord;
 use fs_ntfs::NtfsReader;
-use rusqlite::{params, Connection};
+use persistence_source::staging::{NtfsStagingRepo, StagingWriteAccess};
 use std::collections::HashMap;
 
 #[derive(Default)]
@@ -22,7 +22,7 @@ impl ExternalFileSizes {
     #[allow(clippy::too_many_arguments)]
     pub(in crate::parallel_enum) fn reconcile(
         &self,
-        conn: &Connection,
+        conn: &impl StagingWriteAccess,
         ntfs: &NtfsReader,
         data_source_id: &str,
         partition_index: usize,
@@ -44,10 +44,7 @@ impl ExternalFileSizes {
                     ) {
                         return Err(ParallelEnumError::Io(error));
                     }
-                    conn.execute(
-                        "UPDATE ntfs_entries SET size = NULL WHERE record_num = ?1",
-                        [inode],
-                    )?;
+                    NtfsStagingRepo::set_size(conn, inode, None)?;
                     stats.total_size = stats.total_size.saturating_sub(catalog_size);
                     tracing::warn!(
                         inode,
@@ -72,26 +69,23 @@ impl ExternalFileSizes {
 }
 
 pub(in crate::parallel_enum) fn apply_authoritative_size(
-    conn: &Connection,
+    conn: &impl StagingWriteAccess,
     _data_source_id: &str,
     _partition_index: usize,
     inode: u64,
     catalog_size: u64,
     authoritative_size: u64,
     stats: &mut EnumerationStats,
-) -> rusqlite::Result<bool> {
+) -> persistence_sqlite::DbResult<bool> {
     if catalog_size == authoritative_size {
         return Ok(false);
     }
-    let changed = conn.execute(
-        "UPDATE ntfs_entries SET size = ?1 WHERE record_num = ?2",
-        params![authoritative_size, inode],
-    )?;
-    if changed > 0 {
+    let changed = NtfsStagingRepo::set_size(conn, inode, Some(authoritative_size))?;
+    if changed {
         stats.total_size = stats
             .total_size
             .saturating_sub(catalog_size)
             .saturating_add(authoritative_size);
     }
-    Ok(changed > 0)
+    Ok(changed)
 }

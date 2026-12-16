@@ -46,7 +46,7 @@ impl StructureReceiptScope {
     }
 }
 
-impl StructureReceiptRepo<'_> {
+impl<M: crate::CaseAccessMode> StructureReceiptRepo<'_, M> {
     pub(super) fn require_active_owner(
         &self,
         scope: &StructureReceiptScope,
@@ -79,7 +79,7 @@ impl StructureReceiptRepo<'_> {
         &self,
         receipt: &StoredStructureReceipt,
     ) -> StructureReceiptResult<()> {
-        let current = SourceRevisionRepo::new(self.conn)
+        let current = SourceRevisionRepo::<M>::from_conn(self.conn)
             .dependency_revisions(receipt.source_revision())
             .map_err(StructureReceiptError::Database)?;
         if current != receipt.dependency_revisions() {

@@ -1,5 +1,5 @@
 pub fn hive_entry(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_source::SourceWriteAccess + ?Sized),
     case_id: &str,
     source: &str,
     id: &str,

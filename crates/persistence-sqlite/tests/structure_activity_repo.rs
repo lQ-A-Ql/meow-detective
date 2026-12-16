@@ -9,22 +9,24 @@ use domain::structure::{
     MetadataFailure, ResourceKind, TargetFailure,
 };
 use persistence_sqlite::{
-    open_existing, open_in_memory, open_or_create,
-    repositories::structure_activity_repo::{ActivityRecord, StructureActivityRepo},
-    runner, DbError,
+    repositories::{
+        case_repo::CaseRepo,
+        structure_activity_repo::{ActivityRecord, StructureActivityRepo},
+    },
+    test_fixtures::{insert_case, structure::activity},
+    CaseWriteAccess, CaseWriteSession, DbError, ReadWrite,
 };
-use rusqlite::{params, Connection};
 
-fn setup() -> Connection {
-    let conn = open_in_memory().unwrap();
-    runner::run_all(&conn).unwrap();
+fn setup() -> CaseWriteSession {
+    let conn = CaseWriteSession::open_in_memory().unwrap();
+    conn.run_migrations().unwrap();
     register_cases(&conn);
     conn
 }
 
-fn register_cases(conn: &Connection) {
-    conn.execute_batch("INSERT INTO cases(id,name) VALUES('case-a','A'),('case-b','B');")
-        .unwrap();
+fn register_cases(conn: &(impl CaseWriteAccess + ?Sized)) {
+    insert_case(conn, "case-a", "A").unwrap();
+    insert_case(conn, "case-b", "B").unwrap();
 }
 
 fn record() -> ActivityRecord {
@@ -43,12 +45,16 @@ fn record() -> ActivityRecord {
     }
 }
 
-fn advance(repo: &StructureActivityRepo<'_>, record: &ActivityRecord, next: ActivityState) -> bool {
+fn advance(
+    repo: &StructureActivityRepo<'_, ReadWrite>,
+    record: &ActivityRecord,
+    next: ActivityState,
+) -> bool {
     change(repo, record, next, None, None).unwrap()
 }
 
 fn change(
-    repo: &StructureActivityRepo<'_>,
+    repo: &StructureActivityRepo<'_, ReadWrite>,
     record: &ActivityRecord,
     next: ActivityState,
     receipt: Option<&str>,
@@ -67,7 +73,7 @@ fn change(
     )
 }
 
-fn running(conn: &Connection) -> ActivityRecord {
+fn running(conn: &(impl CaseWriteAccess + ?Sized)) -> ActivityRecord {
     let repo = StructureActivityRepo::new(conn);
     let mut record = record();
     assert!(repo.insert_pending(&record).unwrap());
@@ -91,8 +97,8 @@ fn disk_case() -> (tempfile::TempDir, PathBuf) {
         .tempdir_in(root)
         .unwrap();
     let path = directory.path().join("app.db");
-    let conn = open_or_create(&path).unwrap();
-    runner::run_all(&conn).unwrap();
+    let conn = CaseWriteSession::open_or_create(&path).unwrap();
+    conn.run_migrations().unwrap();
     register_cases(&conn);
     (directory, path)
 }
@@ -100,41 +106,7 @@ fn disk_case() -> (tempfile::TempDir, PathBuf) {
 #[test]
 fn migration_installs_only_control_fields_and_is_idempotent() {
     let conn = setup();
-    assert_eq!(runner::run_all(&conn).unwrap(), 0);
-    let columns = conn
-        .prepare("SELECT name FROM pragma_table_info('structure_activities')")
-        .unwrap()
-        .query_map([], |row| row.get::<_, String>(0))
-        .unwrap()
-        .collect::<Result<Vec<_>, _>>()
-        .unwrap();
-    assert_eq!(
-        columns,
-        [
-            "case_id",
-            "run_id",
-            "work_key",
-            "attempt_id",
-            "owner_id",
-            "definition_sha256",
-            "input_capability_ids_json",
-            "target_id",
-            "state",
-            "output_receipt",
-            "failure_json",
-        ]
-    );
-    let foreign_key: (String, String, String) = conn
-        .query_row(
-            "SELECT \"table\", \"from\", on_delete FROM pragma_foreign_key_list('structure_activities')",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        )
-        .unwrap();
-    assert_eq!(
-        foreign_key,
-        ("cases".into(), "case_id".into(), "CASCADE".into())
-    );
+    activity::assert_activity_control_schema(&conn).unwrap();
 }
 
 #[test]
@@ -231,11 +203,7 @@ fn unregistered_case_cannot_create_an_activity() {
     let error = StructureActivityRepo::new(&conn)
         .insert_pending(&unknown)
         .unwrap_err();
-    assert!(matches!(
-        error,
-        DbError::Sqlite(rusqlite::Error::SqliteFailure(code, _))
-            if code.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_FOREIGNKEY
-    ));
+    assert!(activity::is_foreign_key_constraint(&error));
 }
 
 #[test]
@@ -488,28 +456,30 @@ fn retry_uses_a_new_run_and_preserves_the_stable_work_key_and_prior_failure() {
 
 #[test]
 fn caller_transaction_controls_insert_and_transition_commit_or_rollback() {
-    let conn = setup();
-    {
-        let tx = conn.unchecked_transaction().unwrap();
-        let repo = StructureActivityRepo::new(&tx);
-        assert!(repo.insert_pending(&record()).unwrap());
+    let mut conn = setup();
+    let rolled_back = conn.with_immediate_tx(|tx| -> persistence_sqlite::DbResult<()> {
+        let repo = StructureActivityRepo::new(tx);
+        assert!(repo.insert_pending(&record())?);
         assert!(advance(&repo, &record(), ActivityState::Ready));
-        tx.rollback().unwrap();
-    }
-    let repo = StructureActivityRepo::new(&conn);
-    assert!(repo
+        Err(DbError::System("rollback activity fixture".into()))
+    });
+    assert!(
+        matches!(rolled_back, Err(DbError::System(reason)) if reason == "rollback activity fixture")
+    );
+    assert!(StructureActivityRepo::new(&conn)
         .get("case-a", "run-a", "stable-work")
         .unwrap()
         .is_none());
-    {
-        let tx = conn.unchecked_transaction().unwrap();
-        let repo = StructureActivityRepo::new(&tx);
-        assert!(repo.insert_pending(&record()).unwrap());
+    conn.with_immediate_tx(|tx| -> persistence_sqlite::DbResult<()> {
+        let repo = StructureActivityRepo::new(tx);
+        assert!(repo.insert_pending(&record())?);
         assert!(advance(&repo, &record(), ActivityState::Ready));
-        tx.commit().unwrap();
-    }
+        Ok(())
+    })
+    .unwrap();
     assert_eq!(
-        repo.get("case-a", "run-a", "stable-work")
+        StructureActivityRepo::new(&conn)
+            .get("case-a", "run-a", "stable-work")
             .unwrap()
             .unwrap()
             .state,
@@ -519,29 +489,33 @@ fn caller_transaction_controls_insert_and_transition_commit_or_rollback() {
 
 #[test]
 fn case_retirement_cascades_atomically_without_touching_other_cases() {
-    let conn = setup();
-    let repo = StructureActivityRepo::new(&conn);
-    repo.insert_pending(&record()).unwrap();
+    let mut conn = setup();
     let other = ActivityRecord {
         case_id: "case-b".into(),
         ..record()
     };
-    repo.insert_pending(&other).unwrap();
     {
-        let tx = conn.unchecked_transaction().unwrap();
-        tx.execute("DELETE FROM cases WHERE id='case-a'", [])
-            .unwrap();
-        assert!(StructureActivityRepo::new(&tx)
-            .get("case-a", "run-a", "stable-work")
-            .unwrap()
-            .is_none());
-        tx.rollback().unwrap();
+        let repo = StructureActivityRepo::new(&conn);
+        repo.insert_pending(&record()).unwrap();
+        repo.insert_pending(&other).unwrap();
     }
+    let rolled_back = conn.with_immediate_tx(|tx| -> persistence_sqlite::DbResult<()> {
+        CaseRepo::new(tx).delete(&domain::CaseId("case-a".into()))?;
+        assert!(StructureActivityRepo::new(tx)
+            .get("case-a", "run-a", "stable-work")?
+            .is_none());
+        Err(DbError::System("rollback case retirement".into()))
+    });
+    assert!(
+        matches!(rolled_back, Err(DbError::System(reason)) if reason == "rollback case retirement")
+    );
+    let repo = StructureActivityRepo::new(&conn);
     assert_eq!(
         repo.get("case-a", "run-a", "stable-work").unwrap(),
         Some(record())
     );
-    conn.execute("DELETE FROM cases WHERE id='case-a'", [])
+    CaseRepo::new(&conn)
+        .delete(&domain::CaseId("case-a".into()))
         .unwrap();
     assert!(repo
         .get("case-a", "run-a", "stable-work")
@@ -559,13 +533,10 @@ fn a_recreated_case_cannot_be_updated_with_the_retired_attempt() {
     let conn = setup();
     let repo = StructureActivityRepo::new(&conn);
     repo.insert_pending(&record()).unwrap();
-    conn.execute("DELETE FROM cases WHERE id='case-a'", [])
+    CaseRepo::new(&conn)
+        .delete(&domain::CaseId("case-a".into()))
         .unwrap();
-    conn.execute(
-        "INSERT INTO cases(id,name) VALUES('case-a','Recreated')",
-        [],
-    )
-    .unwrap();
+    insert_case(&conn, "case-a", "Recreated").unwrap();
     let replacement = ActivityRecord {
         attempt_id: "replacement-attempt".into(),
         owner_id: "replacement-owner".into(),
@@ -580,11 +551,11 @@ fn a_recreated_case_cannot_be_updated_with_the_retired_attempt() {
 fn persisted_running_activity_can_be_recovered_with_its_original_attempt() {
     let (_directory, path) = disk_case();
     {
-        let conn = open_existing(&path).unwrap();
+        let conn = CaseWriteSession::open_existing(&path).unwrap();
         running(&conn);
     }
     {
-        let conn = open_existing(&path).unwrap();
+        let conn = CaseWriteSession::open_existing(&path).unwrap();
         let repo = StructureActivityRepo::new(&conn);
         let recovered = repo.get("case-a", "run-a", "stable-work").unwrap().unwrap();
         assert_eq!(recovered.state, ActivityState::Running);
@@ -598,7 +569,7 @@ fn persisted_running_activity_can_be_recovered_with_its_original_attempt() {
         )
         .unwrap());
     }
-    let conn = open_existing(&path).unwrap();
+    let conn = CaseWriteSession::open_existing(&path).unwrap();
     let repo = StructureActivityRepo::new(&conn);
     let recovered = repo.get("case-a", "run-a", "stable-work").unwrap().unwrap();
     assert_eq!(recovered.state, ActivityState::Succeeded);
@@ -612,7 +583,10 @@ fn persisted_running_activity_can_be_recovered_with_its_original_attempt() {
 #[test]
 fn concurrent_insert_owners_have_one_winner_without_overwriting_the_winner() {
     let (_directory, path) = disk_case();
-    let connections = [open_existing(&path).unwrap(), open_existing(&path).unwrap()];
+    let connections = [
+        CaseWriteSession::open_existing(&path).unwrap(),
+        CaseWriteSession::open_existing(&path).unwrap(),
+    ];
     let barrier = Arc::new(Barrier::new(2));
     let outcomes = std::thread::scope(|scope| {
         let handles = connections
@@ -641,7 +615,7 @@ fn concurrent_insert_owners_have_one_winner_without_overwriting_the_winner() {
     });
     assert_eq!(outcomes.iter().filter(|(inserted, _)| *inserted).count(), 1);
     let winner = &outcomes.iter().find(|(inserted, _)| *inserted).unwrap().1;
-    let conn = open_existing(&path).unwrap();
+    let conn = CaseWriteSession::open_existing(&path).unwrap();
     let stored = StructureActivityRepo::new(&conn)
         .get("case-a", "run-a", "stable-work")
         .unwrap();
@@ -651,11 +625,11 @@ fn concurrent_insert_owners_have_one_winner_without_overwriting_the_winner() {
 #[test]
 fn two_real_connections_cannot_both_win_the_same_state_transition() {
     let (_directory, path) = disk_case();
-    let conn = open_existing(&path).unwrap();
+    let conn = CaseWriteSession::open_existing(&path).unwrap();
     StructureActivityRepo::new(&conn)
         .insert_pending(&record())
         .unwrap();
-    let connections = [conn, open_existing(&path).unwrap()];
+    let connections = [conn, CaseWriteSession::open_existing(&path).unwrap()];
     let barrier = Arc::new(Barrier::new(2));
     let outcomes = std::thread::scope(|scope| {
         let handles = connections
@@ -722,19 +696,7 @@ fn database_rejects_definition_rebinding_illegal_states_and_untyped_terminal_res
     let conn = setup();
     let repo = StructureActivityRepo::new(&conn);
     repo.insert_pending(&record()).unwrap();
-    for statement in [
-        "UPDATE structure_activities SET owner_id='other-owner'",
-        "UPDATE structure_activities SET attempt_id='other-attempt'",
-        "UPDATE structure_activities SET definition_sha256=printf('%064d',0)",
-        "UPDATE structure_activities SET input_capability_ids_json='[\"different\"]'",
-        "UPDATE structure_activities SET target_id='different-target'",
-        "UPDATE structure_activities SET state='running'",
-        "UPDATE structure_activities SET state='succeeded',output_receipt='receipt'",
-        "UPDATE structure_activities SET state='cancelled',failure_json='{}'",
-        "UPDATE structure_activities SET state='blocked',failure_json='{\"kind\":\"io_unavailable\"}'",
-    ] {
-        assert!(conn.execute(statement, []).is_err());
-    }
+    activity::assert_activity_identity_and_transition_triggers(&conn).unwrap();
     assert_eq!(
         repo.get("case-a", "run-a", "stable-work").unwrap(),
         Some(record())
@@ -745,13 +707,7 @@ fn database_rejects_definition_rebinding_illegal_states_and_untyped_terminal_res
 fn database_rejects_invalid_input_reference_arrays() {
     let conn = setup();
     for inputs in ["[]", "[1]", "[\"\"]", "[\"a\",\"a\"]", "{}", "invalid-json"] {
-        assert!(conn.execute(
-            "INSERT INTO structure_activities (
-                case_id,run_id,work_key,attempt_id,owner_id,definition_sha256,
-                input_capability_ids_json,target_id,state
-             ) VALUES('case-a','run-a','stable-work','attempt-a','owner-a',?1,?2,'target-a','pending')",
-            params!["a".repeat(64), inputs],
-        ).is_err());
+        activity::assert_activity_rejects_input_references(&conn, inputs).unwrap();
     }
 }
 
@@ -785,10 +741,7 @@ fn every_terminal_state_refuses_reexecution_and_mutation() {
         assert!(!repo.insert_pending(&record()).unwrap());
         assert!(!change(&repo, &current, state, receipt, reason.as_ref()).unwrap());
         assert!(change(&repo, &completed, ActivityState::Ready, None, None).is_err());
-        assert!(conn.execute(
-            "UPDATE structure_activities SET state='ready',output_receipt=NULL,failure_json=NULL",
-            [],
-        ).is_err());
+        activity::assert_terminal_activity_rejects_restart(&conn).unwrap();
         assert_eq!(
             repo.get("case-a", "run-a", "stable-work").unwrap(),
             Some(completed)
@@ -820,10 +773,10 @@ fn input_reference_sets_are_canonical_and_pending_insertion_rejects_results() {
 fn cancellation_retires_the_owner_attempt_before_a_new_run_retries() {
     let (_directory, path) = disk_case();
     let current = {
-        let conn = open_existing(&path).unwrap();
+        let conn = CaseWriteSession::open_existing(&path).unwrap();
         running(&conn)
     };
-    let conn = open_existing(&path).unwrap();
+    let conn = CaseWriteSession::open_existing(&path).unwrap();
     let repo = StructureActivityRepo::new(&conn);
     let reason = TargetFailure::Cancelled {
         scope: CancellationScope::Run,

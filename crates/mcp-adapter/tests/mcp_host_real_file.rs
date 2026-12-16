@@ -1,4 +1,5 @@
 //! Opt-in read-only MCP regression against an already imported private case.
+use persistence_sqlite::CaseReadAccess;
 use std::{path::PathBuf, sync::Arc};
 
 use analysis_core::registry_browser_service::RegistryBrowserRegistry;
@@ -31,11 +32,7 @@ fn imported_e01_file_is_read_losslessly_through_mcp_in_bounded_chunks() {
     );
     let meta: CaseMeta =
         serde_json::from_slice(&std::fs::read(root.join("case.json")).unwrap()).unwrap();
-    let conn = rusqlite::Connection::open_with_flags(
-        root.join("app.db"),
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-    )
-    .unwrap();
+    let conn = persistence_sqlite::CaseReadSession::open(&root.join("app.db")).unwrap();
     let global = GlobalFileId::parse(&FileEntryId(file_id.clone())).unwrap();
     let source = DataSourceRepo::new(&conn)
         .find_by_case(&meta.id)
@@ -62,7 +59,7 @@ fn imported_e01_file_is_read_losslessly_through_mcp_in_bounded_chunks() {
     let mut target = McpFileReadTarget::FileRef(metadata.evidence_ref.clone());
     let context = McpHostFileQueryContext {
         query: McpHostQueryContext {
-            connection: &conn,
+            connection: conn.read(),
             case_root: &root,
             case_meta: &meta,
         },
@@ -143,11 +140,7 @@ fn imported_wof_file_matches_independent_plaintext_oracle() {
         .expect("set FORENSICS_MCP_WOF_EXPECTED_SHA256 from an independent decoder");
     let meta: CaseMeta =
         serde_json::from_slice(&std::fs::read(root.join("case.json")).unwrap()).unwrap();
-    let conn = rusqlite::Connection::open_with_flags(
-        root.join("app.db"),
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-    )
-    .unwrap();
+    let conn = persistence_sqlite::CaseReadSession::open(&root.join("app.db")).unwrap();
     let registry = Arc::new(PreviewRuntimeRegistry::default());
     let bitlocker = Arc::new(BitLockerUnlockRegistry::default());
     let registry_browser = RegistryBrowserRegistry::default();
@@ -160,7 +153,7 @@ fn imported_wof_file_matches_independent_plaintext_oracle() {
     let mut target = McpFileReadTarget::FileRef(metadata.evidence_ref);
     let context = McpHostFileQueryContext {
         query: McpHostQueryContext {
-            connection: &conn,
+            connection: conn.read(),
             case_root: &root,
             case_meta: &meta,
         },

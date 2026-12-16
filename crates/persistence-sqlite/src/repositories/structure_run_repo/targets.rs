@@ -6,8 +6,11 @@ use super::{
     StructureRunRepo,
 };
 
-impl StructureRunRepo<'_> {
-    pub fn record_target(&self, owner: &RunOwner, result: &TargetResult) -> RunRepoResult<bool> {
+impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
+    pub fn record_target(&self, owner: &RunOwner, result: &TargetResult) -> RunRepoResult<bool>
+    where
+        M: crate::CaseWriteMode,
+    {
         let transaction = self.write()?;
         let inserted = self.record_target_in_transaction(owner, result)?;
         transaction.commit()?;
@@ -19,7 +22,10 @@ impl StructureRunRepo<'_> {
         &self,
         owner: &RunOwner,
         result: &TargetResult,
-    ) -> RunRepoResult<bool> {
+    ) -> RunRepoResult<bool>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.require_transaction()?;
         owner.validate()?;
         result

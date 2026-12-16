@@ -2,13 +2,12 @@
 
 use domain::mount::MountStatus as MountStatusDto;
 use persistence_sqlite::repositories::audit_repo::{AuditAction, AuditRepo};
-use rusqlite::Connection;
 
 use super::MountServiceError;
 
 /// Persist the audit record for a freshly mounted logical partition.
 pub fn record_logical_mount_audit(
-    case_conn: &Connection,
+    case_conn: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
     case_id: &domain::CaseId,
     status: &MountStatusDto,
 ) -> Result<(), MountServiceError> {
@@ -33,7 +32,7 @@ pub fn record_logical_mount_audit(
 /// Persist the audit record for a requested image unmount. Shared by logical
 /// and physical mounts; both dispatch through the same target identity.
 pub fn record_image_unmount_audit(
-    case_conn: &Connection,
+    case_conn: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
     case_id: &domain::CaseId,
     status: &MountStatusDto,
 ) -> Result<(), MountServiceError> {

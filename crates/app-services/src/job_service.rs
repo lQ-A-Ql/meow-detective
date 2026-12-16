@@ -1,7 +1,7 @@
 use domain::job_query::{JobActivity, JobSnapshot, JobStatus, TraceItem, WarningItem};
 use domain::JobId;
 use persistence_sqlite::repositories::job_repo::{JobRepo, JobSummaryRow};
-use rusqlite::Connection;
+use persistence_sqlite::{CaseReadAccess, CaseWriteAccess};
 use thiserror::Error;
 
 mod structure_run;
@@ -34,7 +34,9 @@ impl domain::error::ServiceErrorCategory for JobServiceError {
     }
 }
 
-pub fn get_jobs_from_db(conn: &Connection) -> Result<Vec<JobSnapshot>, JobServiceError> {
+pub fn get_jobs_from_db(
+    conn: &(impl CaseReadAccess + ?Sized),
+) -> Result<Vec<JobSnapshot>, JobServiceError> {
     let repo = JobRepo::new(conn);
     let jobs = repo.list_recent(infrastructure::constants::JOB_LIST_LIMIT)?;
     jobs.into_iter()
@@ -42,7 +44,9 @@ pub fn get_jobs_from_db(conn: &Connection) -> Result<Vec<JobSnapshot>, JobServic
         .collect()
 }
 
-pub fn get_job_activity_from_db(conn: &Connection) -> Result<Vec<JobActivity>, JobServiceError> {
+pub fn get_job_activity_from_db(
+    conn: &(impl CaseReadAccess + ?Sized),
+) -> Result<Vec<JobActivity>, JobServiceError> {
     JobRepo::new(conn)
         .list_recent(infrastructure::constants::JOB_LIST_LIMIT)?
         .into_iter()
@@ -58,14 +62,20 @@ pub fn get_job_activity_from_db(conn: &Connection) -> Result<Vec<JobActivity>, J
         .collect()
 }
 
-pub fn get_job_from_db(conn: &Connection, job_id: &JobId) -> Result<JobSnapshot, JobServiceError> {
+pub fn get_job_from_db(
+    conn: &(impl CaseReadAccess + ?Sized),
+    job_id: &JobId,
+) -> Result<JobSnapshot, JobServiceError> {
     let job = JobRepo::new(conn)
         .find_by_id(job_id)?
         .ok_or_else(|| JobServiceError::NotFound(job_id.0.clone()))?;
     job_snapshot(conn, job)
 }
 
-fn job_snapshot(conn: &Connection, job: JobSummaryRow) -> Result<JobSnapshot, JobServiceError> {
+fn job_snapshot(
+    conn: &(impl CaseReadAccess + ?Sized),
+    job: JobSummaryRow,
+) -> Result<JobSnapshot, JobServiceError> {
     let structure_run = structure_run::associate(conn, &job.id.0)?;
     let partial = match &structure_run {
         Some(run) => run.state == domain::structure::RunState::Partial,
@@ -175,14 +185,18 @@ pub struct RecoveryResult {
 ///
 /// This function is used when the cancel token has already been set and the
 /// task has finished draining.  It finalises the job status to `cancelled`.
-pub fn cancel_job(conn: &Connection, job_id: &JobId, reason: &str) -> Result<(), JobServiceError> {
+pub fn cancel_job(
+    conn: &(impl CaseWriteAccess + ?Sized),
+    job_id: &JobId,
+    reason: &str,
+) -> Result<(), JobServiceError> {
     let repo = JobRepo::new(conn);
     repo.cancel(job_id, reason)?;
     Ok(())
 }
 
 pub fn request_cancellation(
-    conn: &Connection,
+    conn: &(impl CaseWriteAccess + ?Sized),
     job_id: &JobId,
     reason: &str,
 ) -> Result<bool, JobServiceError> {
@@ -195,7 +209,9 @@ pub fn request_cancellation(
 /// This prevents stale jobs from appearing active after a crash or unexpected
 /// shutdown.  Partial results (warning/skipped/failed counts) are preserved
 /// so the user can decide whether to retry or discard the data source.
-pub fn recover_interrupted_jobs(conn: &Connection) -> Result<RecoveryResult, JobServiceError> {
+pub fn recover_interrupted_jobs(
+    conn: &(impl CaseWriteAccess + ?Sized),
+) -> Result<RecoveryResult, JobServiceError> {
     persistence_sqlite::repositories::evidence_task_repo::EvidenceTaskRepo::new(conn)
         .recover_all()
         .map_err(|error| JobServiceError::Other(error.to_string()))?;

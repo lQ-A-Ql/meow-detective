@@ -3,19 +3,19 @@ use super::{
     mft_directory_index_backfill_actions_with_representatives, MftCatalog,
 };
 use crate::import_pipeline::profile::{Counters, PhaseRecorder};
-use crate::parallel_enum::batch_sink::prepare_ntfs_index_insert;
+
 use crate::parallel_enum::error::ParallelEnumError;
 use domain::import::benchmark::ImportBenchmarkPhase as Phase;
 use evidence_core::EvidenceReader;
 use fs_ntfs::NtfsReader;
-use rusqlite::Connection;
+use persistence_source::staging::StagingWriteAccess;
 use std::collections::{HashSet, VecDeque};
 
 impl MftCatalog {
     #[allow(clippy::too_many_arguments)]
     pub(in crate::parallel_enum) fn backfill_directory_indexes(
         &mut self,
-        conn: &Connection,
+        conn: &impl StagingWriteAccess,
         data_source_id: &str,
         evidence_reader: Box<dyn EvidenceReader>,
         partition_index: usize,
@@ -61,14 +61,14 @@ impl MftCatalog {
 
     fn backfill_prepared(
         &mut self,
-        conn: &Connection,
+        conn: &impl StagingWriteAccess,
         data_source_id: &str,
         ntfs: &NtfsReader,
         partition_index: usize,
         cancel: &std::sync::atomic::AtomicBool,
         deadline_unix_ms: Option<u64>,
     ) -> Result<(), ParallelEnumError> {
-        let mut statement = prepare_ntfs_index_insert(conn)?;
+        let mut statement = conn.ntfs_index_writer()?;
         let mut queue = VecDeque::from([5]);
         let mut visited = HashSet::new();
         while let Some(directory_ref) = queue.pop_front() {

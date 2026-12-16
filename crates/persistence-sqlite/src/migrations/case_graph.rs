@@ -11,6 +11,6 @@ pub fn latest_version() -> &'static str {
         .expect("case graph migration registry must not be empty")
 }
 
-pub fn run_all(conn: &Connection) -> DbResult<u32> {
+pub(crate) fn run_all(conn: &Connection) -> DbResult<u32> {
     super::runner::run_migrations(conn, MIGRATIONS)
 }

@@ -1,5 +1,5 @@
 use super::CephMetadataError;
-use persistence_sqlite::repositories::ceph_rocksdb_sst_repo::{
+use persistence_source::repositories::ceph_rocksdb_sst_repo::{
     CephRocksdbSstRecord, ROCKSDB_BLOCK_BASED_TABLE_MAGIC_HEX,
 };
 

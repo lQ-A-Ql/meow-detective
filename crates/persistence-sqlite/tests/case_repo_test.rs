@@ -1,20 +1,20 @@
 use chrono::Utc;
 use domain::{CaseId, CaseMeta};
-use persistence_sqlite::{open_in_memory, repositories::case_repo::CaseRepo, runner};
+use persistence_sqlite::{repositories::case_repo::CaseRepo, CaseWriteSession, ReadWrite};
 
 struct TestCtx {
-    conn: rusqlite::Connection,
+    conn: CaseWriteSession,
 }
 
 impl TestCtx {
-    fn repo(&self) -> CaseRepo<'_> {
+    fn repo(&self) -> CaseRepo<'_, ReadWrite> {
         CaseRepo::new(&self.conn)
     }
 }
 
 fn setup() -> TestCtx {
-    let conn = open_in_memory().unwrap();
-    runner::run_all(&conn).unwrap();
+    let conn = CaseWriteSession::open_in_memory().unwrap();
+    conn.run_migrations().unwrap();
     TestCtx { conn }
 }
 

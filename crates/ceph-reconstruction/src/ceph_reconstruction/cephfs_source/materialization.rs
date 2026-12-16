@@ -3,9 +3,9 @@ use persistence_sqlite::repositories::{
     ceph_fs_lineage_repo::CephFsDerivedLineageAggregate,
     datasource_repo::DataSourceRepo,
     linux_topology_artifact_repo::{LinuxTopologyArtifactRecord, LinuxTopologyArtifactRepo},
+    linux_topology_scope_repo::LinuxTopologyScopeRepo,
     storage_object_repo::{StorageObjectRecord, StorageObjectRepo},
 };
-use rusqlite::OptionalExtension;
 
 use super::{
     capability::derive_source_capability,
@@ -29,7 +29,7 @@ use super::{
 };
 
 pub fn materialize_cephfs_source(
-    request: CephFsSourceMaterializationRequest<'_>,
+    mut request: CephFsSourceMaterializationRequest<'_>,
 ) -> CephFsSourceResult<MaterializedCephFsSource> {
     persistence_source::publication::catalog_publication::ensure_not_cancelled(request.cancel)
         .map_err(map_error)?;
@@ -103,7 +103,7 @@ pub fn materialize_cephfs_source(
         }
     };
     let result = run_catalog_attempt(
-        &request,
+        &mut request,
         CatalogRun {
             data_source_id: &data_source_id,
             source: &source,
@@ -116,7 +116,7 @@ pub fn materialize_cephfs_source(
         },
     );
     if let Err(error) = &result {
-        record_catalog_failure(&request, &data_source_id, &attempt, error)?;
+        record_catalog_failure(&mut request, &data_source_id, &attempt, error)?;
     }
     result
 }
@@ -168,7 +168,7 @@ struct CatalogRun<'a> {
 }
 
 fn run_catalog_attempt(
-    request: &CephFsSourceMaterializationRequest<'_>,
+    request: &mut CephFsSourceMaterializationRequest<'_>,
     run: CatalogRun<'_>,
 ) -> CephFsSourceResult<MaterializedCephFsSource> {
     let CatalogRun {
@@ -221,31 +221,27 @@ fn run_catalog_attempt(
 }
 
 fn record_catalog_failure(
-    request: &CephFsSourceMaterializationRequest<'_>,
+    request: &mut CephFsSourceMaterializationRequest<'_>,
     data_source_id: &domain::DataSourceId,
     attempt: &super::catalog::CatalogAttempt,
     error: &CephFsSourceError,
 ) -> CephFsSourceResult<()> {
     let cancelled = matches!(error, CephFsSourceError::Cancelled);
-    let transaction = request
-        .case_conn
-        .unchecked_transaction()
-        .map_err(persistence_sqlite::DbError::from)?;
-    fail_catalog_message(
-        &transaction,
-        data_source_id,
-        attempt,
-        &error.to_string(),
-        cancelled,
-    )?;
-    DataSourceRepo::new(&transaction).update_import_state(
-        data_source_id,
-        if cancelled { "pending" } else { "failed" },
-        Some(&error.to_string()),
-    )?;
-    transaction
-        .commit()
-        .map_err(persistence_sqlite::DbError::from)?;
+    request.case_conn.with_deferred_tx(|transaction| {
+        fail_catalog_message(
+            transaction,
+            data_source_id,
+            attempt,
+            &error.to_string(),
+            cancelled,
+        )?;
+        DataSourceRepo::new(transaction).update_import_state(
+            data_source_id,
+            if cancelled { "pending" } else { "failed" },
+            Some(&error.to_string()),
+        )?;
+        Ok::<(), CephFsSourceError>(())
+    })?;
     persistence_source::publication::catalog_publication::discard_unpublished_catalog_build(
         request.case_conn,
         request.case_root,
@@ -257,7 +253,7 @@ fn record_catalog_failure(
 }
 
 fn publish_complete(
-    request: &CephFsSourceMaterializationRequest<'_>,
+    request: &mut CephFsSourceMaterializationRequest<'_>,
     attempt: &super::catalog::CatalogAttempt,
     summary: &MaterializedCephFsSource,
     publication_digest: &str,
@@ -269,7 +265,7 @@ fn publish_complete(
     };
     let publication_attempt = CephFsPublicationAttempt { attempt, summary };
     let fingerprint = catalog_input_fingerprint(&lineage.lineage.lineage_fingerprint);
-    let publication = publication_request(
+    let mut publication = publication_request(
         request.case_conn,
         request.case_root,
         request.case_id,
@@ -280,7 +276,7 @@ fn publish_complete(
         request.cancel,
     );
     persistence_source::publication::catalog_publication::publish_build(
-        &publication,
+        &mut publication,
         publication_digest,
     )
     .map_err(map_error)?;
@@ -288,7 +284,7 @@ fn publish_complete(
 }
 
 fn preserve_incomplete(
-    request: &CephFsSourceMaterializationRequest<'_>,
+    request: &mut CephFsSourceMaterializationRequest<'_>,
     attempt: &super::catalog::CatalogAttempt,
     summary: &MaterializedCephFsSource,
 ) -> CephFsSourceResult<MaterializedCephFsSource> {
@@ -297,24 +293,20 @@ fn preserve_incomplete(
         &summary.data_source.id,
         &attempt.attempt_id,
     )?;
-    let transaction = request
-        .case_conn
-        .unchecked_transaction()
-        .map_err(persistence_sqlite::DbError::from)?;
-    defer_incomplete_catalog(&transaction, &summary.data_source.id, attempt, summary)?;
-    DataSourceRepo::new(&transaction).update_import_state(
-        &summary.data_source.id,
-        "failed",
-        Some("CephFS namespace closure could not be proven; diagnostics retained"),
-    )?;
-    transaction
-        .commit()
-        .map_err(persistence_sqlite::DbError::from)?;
+    request.case_conn.with_deferred_tx(|transaction| {
+        defer_incomplete_catalog(transaction, &summary.data_source.id, attempt, summary)?;
+        DataSourceRepo::new(transaction).update_import_state(
+            &summary.data_source.id,
+            "failed",
+            Some("CephFS namespace closure could not be proven; diagnostics retained"),
+        )?;
+        Ok::<(), CephFsSourceError>(())
+    })?;
     Ok(summary.clone())
 }
 
 pub fn load_ready_summary(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &std::path::Path,
     source: &domain::DataSource,
 ) -> CephFsSourceResult<MaterializedCephFsSource> {
@@ -346,7 +338,7 @@ pub fn load_ready_summary(
 }
 
 pub fn verify_published_source_for_presence(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &std::path::Path,
     source: &domain::DataSource,
     presence: &crate::ceph_reconstruction::CephFsPresenceAssessment,
@@ -363,7 +355,7 @@ pub fn verify_published_source_for_presence(
 }
 
 pub(super) fn load_published_summary(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &std::path::Path,
     source: &domain::DataSource,
     lineage: &CephFsDerivedLineageAggregate,
@@ -371,9 +363,8 @@ pub(super) fn load_published_summary(
     let db_path =
         persistence_source::control::registered_source_db_path(case_conn, case_root, &source.id)?;
     persistence_source::publication::verify_finalized_source_db(&db_path, &source.id)?;
-    let connection = persistence_source::control::open_registered_source_db_read_only(
-        case_conn, case_root, &source.id,
-    )?;
+    let connection =
+        persistence_source::SourceReadSession::open_registered(case_conn, case_root, &source.id)?;
     let published =
         persistence_source::repositories::ceph_fs_namespace_repo::CephFsNamespaceRepo::new(
             &connection,
@@ -408,12 +399,12 @@ pub(super) fn load_published_summary(
 }
 
 pub(super) fn validate_assembly_record(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_source::SourceReadAccess + ?Sized),
     lineage: &persistence_sqlite::repositories::ceph_fs_lineage_repo::CephFsDerivedLineageRecord,
     data_source_id: &str,
     require_complete: bool,
 ) -> CephFsSourceResult<()> {
-    let record = persistence_sqlite::repositories::ceph_fs_namespace_assembly_repo::
+    let record = persistence_source::repositories::ceph_fs_namespace_assembly_repo::
         CephFsNamespaceAssemblyRepo::new(connection)
         .find(&lineage.filesystem_identity, data_source_id)?
         .ok_or_else(|| {
@@ -430,12 +421,12 @@ pub(super) fn validate_assembly_record(
 }
 
 pub(super) fn read_capability_record(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_source::SourceReadAccess + ?Sized),
     lineage: &persistence_sqlite::repositories::ceph_fs_lineage_repo::CephFsDerivedLineageRecord,
     data_source_id: &str,
 ) -> CephFsSourceResult<domain::cephfs::CephFsSourceCapability> {
     let record =
-        persistence_sqlite::repositories::ceph_fs_capability_repo::CephFsSourceCapabilityRepo::new(
+        persistence_source::repositories::ceph_fs_capability_repo::CephFsSourceCapabilityRepo::new(
             connection,
         )
         .find(&lineage.filesystem_identity, data_source_id)?
@@ -455,17 +446,10 @@ pub(super) fn read_capability_record(
 }
 
 fn validate_ceph_scope(request: &CephFsSourceMaterializationRequest<'_>) -> CephFsSourceResult<()> {
-    let scope: Option<(String, String)> = request
-        .case_conn
-        .query_row(
-            "SELECT case_id, status FROM linux_topology_scopes
-             WHERE id = ?1 AND scope_kind = 'ceph'",
-            [&request.ceph_scope_id.0],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()
-        .map_err(persistence_sqlite::DbError::from)?;
-    if !matches!(scope, Some((ref case_id, ref status)) if case_id == &request.case_id.0 && status == "ready")
+    let scope = LinuxTopologyScopeRepo::new(&*request.case_conn)
+        .find_summary_by_id(&request.ceph_scope_id.0)?;
+    if !matches!(scope, Some(ref scope) if scope.scope_kind == "ceph"
+        && scope.case_id == request.case_id.0 && scope.status == "ready")
     {
         return Err(CephFsSourceError::InvalidInput(
             "parent Ceph scope does not belong to the case or is not ready",

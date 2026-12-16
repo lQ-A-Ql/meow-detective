@@ -63,12 +63,11 @@ impl ImportEventSink for CancelAtEnumeration {
     fn job_cancellation(&self, _: &JobCancellation) {}
 }
 
-fn submit(fixture: &Fixture, paths: &[&Path], kind: DataSourceKind) -> (JobId, RunCreation) {
-    let jobs = JobRepo::new(&fixture.connection);
-    let job = jobs
+fn submit(fixture: &mut Fixture, paths: &[&Path], kind: DataSourceKind) -> (JobId, RunCreation) {
+    let job = JobRepo::new(&fixture.connection)
         .create(&fixture.case_id.0, "Import catalog failure projection")
         .unwrap();
-    assert!(jobs.start(&job).unwrap());
+    assert!(JobRepo::new(&fixture.connection).start(&job).unwrap());
     let sources = paths
         .iter()
         .map(|path| {
@@ -82,7 +81,7 @@ fn submit(fixture: &Fixture, paths: &[&Path], kind: DataSourceKind) -> (JobId, R
         })
         .collect();
     let run = submit_structure_import(StructureImportRequest {
-        connection: &fixture.connection,
+        connection: &mut fixture.connection,
         case_root: fixture.root.path(),
         case_id: &fixture.case_id,
         job_id: &job,
@@ -97,9 +96,9 @@ fn submit(fixture: &Fixture, paths: &[&Path], kind: DataSourceKind) -> (JobId, R
     (job, run)
 }
 
-fn execute(fixture: &Fixture, run: &RunCreation) -> RunState {
+fn execute(fixture: &mut Fixture, run: &RunCreation) -> RunState {
     execute_structure_run(StructureRunExecution {
-        connection: &fixture.connection,
+        connection: &mut fixture.connection,
         case_root: fixture.root.path(),
         active_case_id: &fixture.case_id,
         owner: &run.run.registration.owner,
@@ -146,34 +145,39 @@ fn observed_source_ids(fixture: &Fixture, run: &RunCreation) -> Vec<DataSourceId
 
 #[test]
 fn unsupported_raw_catalog_closes_its_real_source_operation_and_job_after_observed_input() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let path = fixture.root.path().join("unsupported.raw");
     std::fs::write(&path, [0x5au8; 4096]).unwrap();
-    let (job, run) = submit(&fixture, &[path.as_path()], DataSourceKind::Raw);
-    assert_eq!(execute(&fixture, &run), RunState::Partial);
+    let (job, run) = submit(&mut fixture, &[path.as_path()], DataSourceKind::Raw);
+    assert_eq!(execute(&mut fixture, &run), RunState::Partial);
     let id = &observed_source_ids(&fixture, &run)[0];
     assert_missing_catalog_goal(&fixture, &run, id);
     publish_import_outcome(
-        &fixture.connection,
+        &mut fixture.connection,
         fixture.root.path(),
         &run.run.registration.owner,
         RunState::Partial,
     )
     .unwrap();
     assert_source_terminal(&fixture, id, &job, "failed", StorageOperationState::Failed);
-    let jobs = JobRepo::new(&fixture.connection);
-    let saved = jobs.find_by_id(&job).unwrap().unwrap();
+    let saved = JobRepo::new(&fixture.connection)
+        .find_by_id(&job)
+        .unwrap()
+        .unwrap();
     assert_eq!(saved.status, "completed");
     assert_eq!(saved.failed_count, 1);
     assert!(saved.partial);
     publish_import_outcome(
-        &fixture.connection,
+        &mut fixture.connection,
         fixture.root.path(),
         &run.run.registration.owner,
         RunState::Partial,
     )
     .unwrap();
-    let repeated = jobs.find_by_id(&job).unwrap().unwrap();
+    let repeated = JobRepo::new(&fixture.connection)
+        .find_by_id(&job)
+        .unwrap()
+        .unwrap();
     assert_eq!(
         (repeated.status, repeated.failed_count, repeated.partial),
         (saved.status, saved.failed_count, saved.partial)
@@ -182,7 +186,7 @@ fn unsupported_raw_catalog_closes_its_real_source_operation_and_job_after_observ
 
 #[test]
 fn unsupported_raw_does_not_change_the_independent_published_catalog_in_the_same_job() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let failed = fixture.root.path().join("unsupported.raw");
     std::fs::write(&failed, [0x5au8; 4096]).unwrap();
     let failed = failed.canonicalize().unwrap();
@@ -191,13 +195,13 @@ fn unsupported_raw_does_not_change_the_independent_published_catalog_in_the_same
         .join("../../testdata/fixtures/public-medium/iso/medium.iso");
     std::fs::copy(iso, &readable).unwrap();
     let (job, run) = submit(
-        &fixture,
+        &mut fixture,
         &[failed.as_path(), readable.as_path()],
         DataSourceKind::Raw,
     );
-    assert_eq!(execute(&fixture, &run), RunState::Partial);
+    assert_eq!(execute(&mut fixture, &run), RunState::Partial);
     publish_import_outcome(
-        &fixture.connection,
+        &mut fixture.connection,
         fixture.root.path(),
         &run.run.registration.owner,
         RunState::Partial,
@@ -300,7 +304,7 @@ fn assert_missing_catalog_goal(fixture: &Fixture, run: &RunCreation, source: &Da
 
 #[test]
 fn truncated_e01_bootstrap_closes_the_registered_source_without_a_capture() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let original = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../testdata/fixtures/public-small/e01/tiny.E01");
     let path = fixture.root.path().join("truncated.E01");
@@ -311,8 +315,8 @@ fn truncated_e01_bootstrap_closes_the_registered_source_without_a_capture() {
         .unwrap()
         .set_len(5)
         .unwrap();
-    let (job, run) = submit(&fixture, &[path.as_path()], DataSourceKind::E01);
-    assert_eq!(execute(&fixture, &run), RunState::Failed);
+    let (job, run) = submit(&mut fixture, &[path.as_path()], DataSourceKind::E01);
+    assert_eq!(execute(&mut fixture, &run), RunState::Failed);
     let submission: StructureSubmission =
         serde_json::from_value(run.run.registration.request.payload.clone()).unwrap();
     let StructureInputRef::Intake { intake } = &submission.inputs[0] else {
@@ -342,7 +346,7 @@ fn truncated_e01_bootstrap_closes_the_registered_source_without_a_capture() {
         "freezing"
     );
     publish_import_outcome(
-        &fixture.connection,
+        &mut fixture.connection,
         fixture.root.path(),
         &run.run.registration.owner,
         RunState::Failed,
@@ -361,14 +365,11 @@ fn truncated_e01_bootstrap_closes_the_registered_source_without_a_capture() {
                 .as_str()
         )
     );
-    let revisions: u64 = fixture
-        .connection
-        .query_row(
-            "SELECT COUNT(*) FROM source_revisions WHERE source_id=?1",
-            [&id.0],
-            |row| row.get(0),
-        )
-        .unwrap();
+    let revisions: u64 = persistence_sqlite::test_fixtures::structure::run::source_revision_count(
+        &fixture.connection,
+        &id.0,
+    )
+    .unwrap();
     assert_eq!(revisions, 0);
     let saved = JobRepo::new(&fixture.connection)
         .find_by_id(&job)
@@ -380,12 +381,12 @@ fn truncated_e01_bootstrap_closes_the_registered_source_without_a_capture() {
 
 #[test]
 fn cancellation_during_raw_catalog_enumeration_closes_every_registered_entity_as_cancelled() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let path = fixture.root.path().join("cancelled.raw");
     let iso = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../testdata/fixtures/public-medium/iso/medium.iso");
     std::fs::copy(iso, &path).unwrap();
-    let (job, run) = submit(&fixture, &[path.as_path()], DataSourceKind::Raw);
+    let (job, run) = submit(&mut fixture, &[path.as_path()], DataSourceKind::Raw);
     let cancel = Arc::new(AtomicBool::new(false));
     let sink = Arc::new(CancelAtEnumeration {
         token: cancel.clone(),
@@ -393,7 +394,7 @@ fn cancellation_during_raw_catalog_enumeration_closes_every_registered_entity_as
     });
     let capabilities = StructureRunCapabilityPort::ordinary().with_import_events(sink.clone());
     let state = execute_structure_run(StructureRunExecution {
-        connection: &fixture.connection,
+        connection: &mut fixture.connection,
         case_root: fixture.root.path(),
         active_case_id: &fixture.case_id,
         owner: &run.run.registration.owner,
@@ -405,7 +406,7 @@ fn cancellation_during_raw_catalog_enumeration_closes_every_registered_entity_as
     assert_eq!(state, RunState::Cancelled);
     let id = &observed_source_ids(&fixture, &run)[0];
     publish_import_outcome(
-        &fixture.connection,
+        &mut fixture.connection,
         fixture.root.path(),
         &run.run.registration.owner,
         state,

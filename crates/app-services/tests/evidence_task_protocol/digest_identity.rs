@@ -15,7 +15,7 @@ use super::fixture::{self, EvidenceCase};
 
 fn plan(
     case: &EvidenceCase,
-    connection: &rusqlite::Connection,
+    connection: &mut persistence_sqlite::CaseWriteSession,
     target: DigestTarget,
 ) -> EvidenceTaskPlan {
     evidence_tasks::plan(
@@ -34,7 +34,7 @@ fn plan(
 
 fn execute(
     case: &EvidenceCase,
-    connection: &rusqlite::Connection,
+    connection: &mut persistence_sqlite::CaseWriteSession,
     plan: &EvidenceTaskPlan,
 ) -> EvidenceTaskResult {
     let EvidenceTaskRequest::Digest(request) = &plan.request else {
@@ -55,7 +55,7 @@ fn execute(
 
 fn require_original_completion(
     case: &EvidenceCase,
-    connection: &rusqlite::Connection,
+    connection: &mut persistence_sqlite::CaseWriteSession,
     first: &EvidenceTaskPlan,
     second: &EvidenceTaskPlan,
 ) {
@@ -117,47 +117,44 @@ fn require_original_completion(
 #[test]
 fn same_algorithm_digest_from_another_source_cannot_complete_the_prepared_task() {
     let case = EvidenceCase::new();
-    let connection = case.active.connection().unwrap();
+    let mut connection = case.active.write_session().unwrap();
     let first_path = case.temp.path().join("first.raw");
     let second_path = case.temp.path().join("second.raw");
     std::fs::write(&first_path, b"first-data").unwrap();
     std::fs::write(&second_path, b"other-data").unwrap();
-    case.source(&connection, "first", &first_path, DataSourceKind::Raw);
-    case.source(&connection, "second", &second_path, DataSourceKind::Raw);
-    let revisions = SourceRevisionRepo::new(&connection);
+    case.source(&*connection, "first", &first_path, DataSourceKind::Raw);
+    case.source(&*connection, "second", &second_path, DataSourceKind::Raw);
+    let first_revision = SourceRevisionRepo::new(&*connection)
+        .current(&case.active.meta.id.0, "first")
+        .unwrap()
+        .0;
+    let second_revision = SourceRevisionRepo::new(&*connection)
+        .current(&case.active.meta.id.0, "second")
+        .unwrap()
+        .0;
     let first = plan(
         &case,
-        &connection,
-        DigestTarget::ContainerFile(
-            revisions
-                .current(&case.active.meta.id.0, "first")
-                .unwrap()
-                .0,
-        ),
+        &mut connection,
+        DigestTarget::ContainerFile(first_revision),
     );
     let second = plan(
         &case,
-        &connection,
-        DigestTarget::ContainerFile(
-            revisions
-                .current(&case.active.meta.id.0, "second")
-                .unwrap()
-                .0,
-        ),
+        &mut connection,
+        DigestTarget::ContainerFile(second_revision),
     );
-    require_original_completion(&case, &connection, &first, &second);
+    require_original_completion(&case, &mut connection, &first, &second);
 }
 
 #[test]
 fn same_algorithm_digest_from_another_file_cannot_complete_the_prepared_task() {
     let case = EvidenceCase::new();
-    let connection = case.active.connection().unwrap();
+    let mut connection = case.active.write_session().unwrap();
     let evidence = case.temp.path().join("files");
     std::fs::create_dir(&evidence).unwrap();
     std::fs::write(evidence.join("first.bin"), b"first-data").unwrap();
     std::fs::write(evidence.join("second.bin"), b"other-data").unwrap();
     let source = case.building_source(
-        &connection,
+        &*connection,
         "files",
         &evidence,
         DataSourceKind::LogicalDirectory,
@@ -172,15 +169,9 @@ fn same_algorithm_digest_from_another_file_cannot_complete_the_prepared_task() {
         None,
     );
     fixture::entry(&source, "files", "second", "second.bin", 10);
-    let first = plan(
-        &case,
-        &connection,
-        DigestTarget::File(case.file_reference(&connection, "ds:files:first")),
-    );
-    let second = plan(
-        &case,
-        &connection,
-        DigestTarget::File(case.file_reference(&connection, "ds:files:second")),
-    );
-    require_original_completion(&case, &connection, &first, &second);
+    let first_reference = case.file_reference(&*connection, "ds:files:first");
+    let second_reference = case.file_reference(&*connection, "ds:files:second");
+    let first = plan(&case, &mut connection, DigestTarget::File(first_reference));
+    let second = plan(&case, &mut connection, DigestTarget::File(second_reference));
+    require_original_completion(&case, &mut connection, &first, &second);
 }

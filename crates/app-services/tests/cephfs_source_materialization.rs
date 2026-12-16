@@ -27,7 +27,7 @@ use evidence_access::file_service::{
 };
 use persistence_sqlite::repositories::{
     case_repo::CaseRepo,
-    datasource_repo::{DataSourceRepo, DataSourceStorage},
+    datasource_repo::DataSourceRepo,
     linux_topology_membership_repo::{LinuxTopologyMembershipRecord, LinuxTopologyMembershipRepo},
     linux_topology_scope_repo::{LinuxTopologyScopeRecord, LinuxTopologyScopeRepo},
     processing_phase_repo::{DataSourceProcessingPhaseRepo, ProcessingPhase, ProcessingPhaseClaim},
@@ -50,15 +50,16 @@ mod structure_fact_acceptance;
 
 struct Fixture {
     root: tempfile::TempDir,
-    case_conn: rusqlite::Connection,
+    case_conn: persistence_sqlite::CaseWriteSession,
     case_id: CaseId,
 }
 
 fn fixture() -> Fixture {
     let root = tempfile::tempdir().expect("create case root");
-    let case_conn = persistence_sqlite::open_or_create(&root.path().join("app.db"))
-        .expect("open case database");
-    persistence_sqlite::runner::run_all(&case_conn).expect("run case migrations");
+    let case_conn =
+        persistence_sqlite::CaseWriteSession::open_or_create(&root.path().join("app.db"))
+            .expect("open case database");
+    case_conn.run_migrations().expect("run case migrations");
     let case_id = CaseId(format!("{CASE_ID}-{}", uuid::Uuid::new_v4()));
     CaseRepo::new(&case_conn)
         .create(&domain::CaseMeta {
@@ -110,8 +111,11 @@ fn fixture() -> Fixture {
             imported_at: Utc::now(),
             provenance: DataSourceProvenance::unknown(),
         };
-        let mut storage =
-            DataSourceStorage::source_db(source_id, Some("linux"), Some("ceph_osd".to_string()));
+        let mut storage = persistence_source::control::source_storage(
+            source_id,
+            Some("linux"),
+            Some("ceph_osd".to_string()),
+        );
         storage.import_state = "ready_metadata".to_string();
         DataSourceRepo::new(&case_conn)
             .insert_with_storage(&case_id, &source, &storage)
@@ -127,7 +131,7 @@ fn fixture() -> Fixture {
             })
             .expect("bind Ceph member");
         drop(
-            persistence_source::control::open_source_db(root.path(), &id)
+            persistence_source::SourceWriteSession::open_or_create(root.path(), &id)
                 .expect("create source db"),
         );
         let reference = SourceRevisionRepo::new(&case_conn)
@@ -142,12 +146,13 @@ fn fixture() -> Fixture {
                 true,
             )
             .expect("bind Ceph member revision");
-        let control = persistence_source::control::open_source_db(root.path(), &id).unwrap();
+        let control =
+            persistence_source::SourceWriteSession::open_or_create(root.path(), &id).unwrap();
         evidence_access::source_runtime::content::persist_registered_content(
             &control, &reference, &content,
         )
         .unwrap();
-        let store = persistence_source::runtime::require_source_store(&control).unwrap();
+        let store = persistence_source::runtime::require_source_store_for_write(&control).unwrap();
         persistence_source::store::replace_source_generation(
             &store,
             source_id,
@@ -286,14 +291,14 @@ fn namespace(complete: bool) -> ceph_wire::CephFsNamespaceGraph {
 }
 
 fn materialize(
-    fixture: &Fixture,
+    fixture: &mut Fixture,
     complete: bool,
 ) -> ceph_reconstruction::ceph_reconstruction::MaterializedCephFsSource {
     materialize_result(fixture, complete).expect("materialize CephFS source")
 }
 
 fn materialize_result(
-    fixture: &Fixture,
+    fixture: &mut Fixture,
     complete: bool,
 ) -> Result<
     ceph_reconstruction::ceph_reconstruction::MaterializedCephFsSource,
@@ -304,7 +309,7 @@ fn materialize_result(
 }
 
 fn materialize_result_with_namespace(
-    fixture: &Fixture,
+    fixture: &mut Fixture,
     graph: &ceph_wire::CephFsNamespaceGraph,
 ) -> Result<
     ceph_reconstruction::ceph_reconstruction::MaterializedCephFsSource,
@@ -337,7 +342,7 @@ fn present_assessment() -> CephFsPresenceAssessment {
 }
 
 fn materialize_result_with_presence(
-    fixture: &Fixture,
+    fixture: &mut Fixture,
     graph: &ceph_wire::CephFsNamespaceGraph,
     presence: &CephFsPresenceAssessment,
 ) -> Result<
@@ -350,7 +355,7 @@ fn materialize_result_with_presence(
 }
 
 fn materialize_result_with_content(
-    fixture: &Fixture,
+    fixture: &mut Fixture,
     graph: &ceph_wire::CephFsNamespaceGraph,
     presence: &CephFsPresenceAssessment,
     inline: &BTreeMap<u64, Vec<u8>>,
@@ -370,7 +375,7 @@ fn materialize_result_with_content(
 }
 
 fn materialize_with_cancel(
-    fixture: &Fixture,
+    fixture: &mut Fixture,
     graph: &ceph_wire::CephFsNamespaceGraph,
     presence: &CephFsPresenceAssessment,
     inline: &BTreeMap<u64, Vec<u8>>,
@@ -385,7 +390,7 @@ fn materialize_with_cancel(
     let ceph_scope_id = domain::CephScopeId(CEPH_SCOPE_ID.to_string());
     materialize_cephfs_source(CephFsSourceMaterializationRequest {
         cancel,
-        case_conn: &fixture.case_conn,
+        case_conn: &mut fixture.case_conn,
         case_root: fixture.root.path(),
         case_id: &fixture.case_id,
         ceph_scope_id: &ceph_scope_id,
@@ -481,12 +486,12 @@ fn registered_cephfs_source_id(fixture: &Fixture) -> DataSourceId {
 
 #[test]
 fn complete_cephfs_source_publishes_tree_and_bounded_preview() {
-    let fixture = fixture();
+    let mut fixture = fixture();
     let expected_assembly_sha256 = assemble_cephfs_namespace(assembly_for(&namespace(true)))
         .expect("assemble expected namespace")
         .assembly_sha256()
         .to_string();
-    let result = materialize(&fixture, true);
+    let result = materialize(&mut fixture, true);
     assert!(result.published);
     assert_eq!(result.file_count, 2);
 
@@ -505,9 +510,9 @@ fn complete_cephfs_source_publishes_tree_and_bounded_preview() {
 
     let source_path =
         persistence_source::control::source_db_path(fixture.root.path(), &result.data_source.id);
-    let source_conn = persistence_sqlite::open_existing_source_read_only(&source_path)
+    let source_conn = persistence_source::SourceReadSession::open_at_path(&source_path)
         .expect("open published CephFS source database");
-    let assembly = persistence_sqlite::repositories::ceph_fs_namespace_assembly_repo::
+    let assembly = persistence_source::repositories::ceph_fs_namespace_assembly_repo::
         CephFsNamespaceAssemblyRepo::new(&source_conn)
         .find(FILESYSTEM_ID, &result.data_source.id.0)
         .expect("read namespace assembly")
@@ -516,7 +521,7 @@ fn complete_cephfs_source_publishes_tree_and_bounded_preview() {
     assert!(!assembly.frozen);
     assert_eq!(assembly.assembly_sha256, expected_assembly_sha256);
     let capability =
-        persistence_sqlite::repositories::ceph_fs_capability_repo::CephFsSourceCapabilityRepo::new(
+        persistence_source::repositories::ceph_fs_capability_repo::CephFsSourceCapabilityRepo::new(
             &source_conn,
         )
         .find(FILESYSTEM_ID, &result.data_source.id.0)
@@ -625,8 +630,8 @@ fn complete_cephfs_source_publishes_tree_and_bounded_preview() {
     );
     assert!(extraction.size_verified);
 
-    let prepared = bound_analysis::PreparedAnalysis::new(
-        &fixture.case_conn,
+    let mut prepared = bound_analysis::PreparedAnalysis::new(
+        &mut fixture.case_conn,
         fixture.root.path(),
         &fixture.case_id,
         &result.data_source.id,
@@ -643,7 +648,7 @@ fn complete_cephfs_source_publishes_tree_and_bounded_preview() {
 
 #[test]
 fn metadata_browseable_source_keeps_tree_but_rejects_file_preview() {
-    let fixture = fixture();
+    let mut fixture = fixture();
     let mut graph = namespace(true);
     graph.entries[0].layout = Some(
         ceph_wire::CephFsFileLayout::new(65_536, 1, 65_536, 8, "")
@@ -651,7 +656,7 @@ fn metadata_browseable_source_keeps_tree_but_rejects_file_preview() {
     );
     let presence = present_assessment();
     let result = materialize_result_with_content(
-        &fixture,
+        &mut fixture,
         &graph,
         &presence,
         &BTreeMap::new(),
@@ -709,7 +714,7 @@ fn metadata_browseable_source_keeps_tree_but_rejects_file_preview() {
 fn sparse_file_round_trips_evidence_proof_and_zero_fills_preview() {
     const SPARSE_SIZE: u64 = 4096;
 
-    let fixture = fixture();
+    let mut fixture = fixture();
     let mut graph = namespace(true);
     graph.entries[0].size = Some(SPARSE_SIZE);
     let presence = present_assessment();
@@ -717,7 +722,7 @@ fn sparse_file_round_trips_evidence_proof_and_zero_fills_preview() {
         .expect("build sparse evidence proof");
     let sparse = BTreeMap::from([(2, vec![proof.clone()])]);
     let result =
-        materialize_result_with_content(&fixture, &graph, &presence, &BTreeMap::new(), &sparse)
+        materialize_result_with_content(&mut fixture, &graph, &presence, &BTreeMap::new(), &sparse)
             .expect("materialize sparse CephFS source");
 
     let file_id = format!("ds:{}:{FILE_ENTRY_ID}", result.data_source.id.0);
@@ -734,7 +739,7 @@ fn sparse_file_round_trips_evidence_proof_and_zero_fills_preview() {
 
     let source_path =
         persistence_source::control::source_db_path(fixture.root.path(), &result.data_source.id);
-    let source_conn = persistence_sqlite::open_existing_source_read_only(&source_path)
+    let source_conn = persistence_source::SourceReadSession::open_at_path(&source_path)
         .expect("open sparse source database");
     let locator =
         persistence_source::repositories::ceph_fs_namespace_repo::CephFsNamespaceRepo::new(
@@ -750,13 +755,13 @@ fn sparse_file_round_trips_evidence_proof_and_zero_fills_preview() {
 
 #[test]
 fn inline_and_sparse_backing_cannot_publish_a_bounded_preview() {
-    let fixture = fixture();
+    let mut fixture = fixture();
     let graph = namespace(true);
     let proof =
         CephFsSparseExtentProof::from_evidence(2, 0, FILE_CONTENT.len() as u64, "c".repeat(64))
             .expect("build conflicting sparse proof");
     let error = materialize_result_with_content(
-        &fixture,
+        &mut fixture,
         &graph,
         &present_assessment(),
         &BTreeMap::from([(2, FILE_CONTENT.to_vec())]),
@@ -773,9 +778,9 @@ fn inline_and_sparse_backing_cannot_publish_a_bounded_preview() {
 
 #[test]
 fn repeated_materialization_returns_the_registered_source_metadata() {
-    let fixture = fixture();
-    let first = materialize(&fixture, true);
-    let second = materialize(&fixture, true);
+    let mut fixture = fixture();
+    let first = materialize(&mut fixture, true);
+    let second = materialize(&mut fixture, true);
 
     assert_eq!(second.data_source.id, first.data_source.id);
     assert_eq!(
@@ -787,23 +792,16 @@ fn repeated_materialization_returns_the_registered_source_metadata() {
 
 #[test]
 fn ready_materialization_rejects_namespace_assembly_tampering() {
-    let fixture = fixture();
-    let result = materialize(&fixture, true);
+    let mut fixture = fixture();
+    let result = materialize(&mut fixture, true);
     let source_path =
         persistence_source::control::source_db_path(fixture.root.path(), &result.data_source.id);
-    let source_conn = persistence_sqlite::open_or_create_source(&source_path)
+    let source_conn = persistence_source::SourceWriteSession::open_existing_at_path(&source_path)
         .expect("open source database for assembly tampering");
-    source_conn
-        .execute(
-            "UPDATE ceph_fs_namespace_assemblies
-             SET assembly_sha256 = ?1
-             WHERE data_source_id = ?2",
-            rusqlite::params!["e".repeat(64), result.data_source.id.0],
-        )
-        .expect("tamper assembly digest");
+    persistence_source::test_fixtures::app_services::integration::ceph::replace_namespace_assembly_digest(&source_conn, &result.data_source.id.0, &"e".repeat(64)).expect("tamper assembly digest");
     drop(source_conn);
 
-    let error = materialize_result(&fixture, true)
+    let error = materialize_result(&mut fixture, true)
         .expect_err("tampered assembly must not be reported as ready");
     assert!(
         matches!(error, CephFsSourceError::StalePublication),
@@ -813,23 +811,16 @@ fn ready_materialization_rejects_namespace_assembly_tampering() {
 
 #[test]
 fn ready_materialization_rejects_capability_downgrade() {
-    let fixture = fixture();
-    let result = materialize(&fixture, true);
+    let mut fixture = fixture();
+    let result = materialize(&mut fixture, true);
     let source_path =
         persistence_source::control::source_db_path(fixture.root.path(), &result.data_source.id);
-    let source_conn = persistence_sqlite::open_or_create_source(&source_path)
+    let source_conn = persistence_source::SourceWriteSession::open_existing_at_path(&source_path)
         .expect("open source database for capability tampering");
-    source_conn
-        .execute(
-            "UPDATE ceph_fs_source_capabilities
-             SET capability = 'metadata-browseable'
-             WHERE data_source_id = ?1",
-            [&result.data_source.id.0],
-        )
-        .expect("downgrade capability");
+    persistence_source::test_fixtures::app_services::integration::ceph::downgrade_namespace_capability(&source_conn, &result.data_source.id.0).expect("downgrade capability");
     drop(source_conn);
 
-    let error = materialize_result(&fixture, true)
+    let error = materialize_result(&mut fixture, true)
         .expect_err("downgraded capability must not be reported as ready");
     assert!(
         matches!(error, CephFsSourceError::StalePublication),
@@ -848,34 +839,32 @@ fn ready_materialization_rejects_capability_downgrade() {
 
 #[test]
 fn ready_materialization_rejects_namespace_row_tampering() {
-    let fixture = fixture();
-    let result = materialize(&fixture, true);
+    let mut fixture = fixture();
+    let result = materialize(&mut fixture, true);
     let source_path =
         persistence_source::control::source_db_path(fixture.root.path(), &result.data_source.id);
-    let source_conn = persistence_sqlite::open_or_create_source(&source_path)
+    let source_conn = persistence_source::SourceWriteSession::open_existing_at_path(&source_path)
         .expect("open published source database for tamper fixture");
-    source_conn
-        .execute(
-            "UPDATE ceph_fs_dentries
-             SET parent_inode = 99
-             WHERE entry_id = ?1",
-            [FILE_ENTRY_ID],
-        )
-        .expect("tamper namespace row");
+    persistence_source::test_fixtures::app_services::integration::ceph::replace_dentry_parent(
+        &source_conn,
+        FILE_ENTRY_ID,
+        99,
+    )
+    .expect("tamper namespace row");
     drop(source_conn);
 
-    let error = materialize_result(&fixture, true)
+    let error = materialize_result(&mut fixture, true)
         .expect_err("tampered namespace must not be reported as ready");
     assert!(matches!(error, CephFsSourceError::Namespace(_)));
 }
 
 #[test]
 fn ready_materialization_rejects_file_catalog_writes() {
-    let fixture = fixture();
-    let result = materialize(&fixture, true);
+    let mut fixture = fixture();
+    let result = materialize(&mut fixture, true);
     let source_path =
         persistence_source::control::source_db_path(fixture.root.path(), &result.data_source.id);
-    let source_conn = persistence_sqlite::open_or_create_source(&source_path)
+    let source_conn = persistence_source::SourceWriteSession::open_existing_at_path(&source_path)
         .expect("open published source database for catalog tamper fixture");
     let error = persistence_source::repositories::catalog_file_repo::update_catalog_parent(
         &source_conn,
@@ -889,15 +878,16 @@ fn ready_materialization_rejects_file_catalog_writes() {
         .contains("verified generation is immutable"));
     drop(source_conn);
 
-    let unchanged = materialize_result(&fixture, true).expect("published catalog remains valid");
+    let unchanged =
+        materialize_result(&mut fixture, true).expect("published catalog remains valid");
     assert_eq!(unchanged.data_source.id, result.data_source.id);
     assert_eq!(unchanged.file_count, result.file_count);
 }
 
 #[test]
 fn incomplete_cephfs_namespace_is_retained_without_file_rows_or_ready_access() {
-    let fixture = fixture();
-    let result = materialize(&fixture, false);
+    let mut fixture = fixture();
+    let result = materialize(&mut fixture, false);
     assert!(!result.published);
     assert_eq!(
         result.capability,
@@ -912,24 +902,13 @@ fn incomplete_cephfs_namespace_is_retained_without_file_rows_or_ready_access() {
     let source_path =
         persistence_source::control::source_db_path(fixture.root.path(), &result.data_source.id);
     assert!(source_path.is_file());
-    let source_conn = persistence_sqlite::open_existing_source_read_only(&source_path)
+    let source_conn = persistence_source::SourceReadSession::open_at_path(&source_path)
         .expect("open retained incomplete source database");
-    let detail_tables: i64 = source_conn
-        .query_row(
-            "SELECT COUNT(*) FROM sqlite_schema
-             WHERE type = 'table'
-               AND name IN ('file_entries', 'artifacts', 'timeline_events')",
-            [],
-            |row| row.get(0),
-        )
+    let detail_tables: i64 = persistence_source::test_fixtures::app_services::integration::case_state::ordinary_detail_table_count(&source_conn)
         .expect("count incomplete detail tables");
     assert_eq!(detail_tables, 0);
     let generation: String = source_conn
-        .query_row(
-            "SELECT value FROM source_meta WHERE key = 'fjall_root'",
-            [],
-            |row| row.get(0),
-        )
+        .generation_name()
         .expect("read incomplete generation binding");
     let generation_path = source_path
         .parent()
@@ -943,7 +922,7 @@ fn incomplete_cephfs_namespace_is_retained_without_file_rows_or_ready_access() {
                 .is_empty()
         );
     }
-    let assembly = persistence_sqlite::repositories::ceph_fs_namespace_assembly_repo::
+    let assembly = persistence_source::repositories::ceph_fs_namespace_assembly_repo::
         CephFsNamespaceAssemblyRepo::new(&source_conn)
         .find(FILESYSTEM_ID, &result.data_source.id.0)
         .expect("read frozen assembly")
@@ -952,7 +931,7 @@ fn incomplete_cephfs_namespace_is_retained_without_file_rows_or_ready_access() {
     assert!(assembly.frozen);
     assert_ne!(assembly.freeze_reasons_json, "[]");
     let capability =
-        persistence_sqlite::repositories::ceph_fs_capability_repo::CephFsSourceCapabilityRepo::new(
+        persistence_source::repositories::ceph_fs_capability_repo::CephFsSourceCapabilityRepo::new(
             &source_conn,
         )
         .find(FILESYSTEM_ID, &result.data_source.id.0)
@@ -973,38 +952,32 @@ fn incomplete_cephfs_namespace_is_retained_without_file_rows_or_ready_access() {
 
 #[test]
 fn retained_incomplete_source_requires_delete_before_reimport() {
-    let fixture = fixture();
-    let first = materialize(&fixture, false);
+    let mut fixture = fixture();
+    let first = materialize(&mut fixture, false);
     let source_id = first.data_source.id.clone();
 
-    let retry = materialize_result(&fixture, false)
+    let retry = materialize_result(&mut fixture, false)
         .expect_err("retained incomplete source must not be silently replaced");
     assert!(matches!(retry, CephFsSourceError::RetainedIncompleteSource));
 
     std::fs::create_dir_all(fixture.root.path().join("cache")).expect("create deletion cache");
-    case_service::delete_data_source_in(&fixture.case_conn, fixture.root.path(), &source_id.0)
+    case_service::delete_data_source_in(&mut fixture.case_conn, fixture.root.path(), &source_id.0)
         .expect("delete retained incomplete source");
-    let rebuilt = materialize(&fixture, true);
+    let rebuilt = materialize(&mut fixture, true);
     assert!(rebuilt.published);
     assert_eq!(rebuilt.file_count, 2);
 }
 
 #[test]
 fn published_source_is_recovered_after_case_state_commit_failure() {
-    let fixture = fixture();
-    fixture
-        .case_conn
-        .execute_batch(
-            "CREATE TRIGGER fail_cephfs_ready_update
-             BEFORE UPDATE OF import_state ON data_sources
-             WHEN NEW.kind = 'ceph_fs' AND NEW.import_state = 'ready'
-             BEGIN
-                 SELECT RAISE(ABORT, 'injected CephFS ready-state failure');
-             END;",
-        )
-        .expect("install failure trigger");
+    let mut fixture = fixture();
+    persistence_sqlite::test_fixtures::app_services::integration::ceph::fail_ready_state_update(
+        &fixture.case_conn,
+        true,
+    )
+    .expect("install failure trigger");
 
-    let first_error = materialize_result(&fixture, true).expect_err("first publish must fail");
+    let first_error = materialize_result(&mut fixture, true).expect_err("first publish must fail");
     assert!(
         first_error
             .to_string()
@@ -1019,31 +992,26 @@ fn published_source_is_recovered_after_case_state_commit_failure() {
         "sealed source DB must survive for recovery"
     );
 
-    fixture
-        .case_conn
-        .execute_batch("DROP TRIGGER fail_cephfs_ready_update")
-        .expect("remove failure trigger");
-    let recovered = materialize(&fixture, true);
+    persistence_sqlite::test_fixtures::app_services::integration::ceph::fail_ready_state_update(
+        &fixture.case_conn,
+        false,
+    )
+    .expect("remove failure trigger");
+    let recovered = materialize(&mut fixture, true);
     assert!(recovered.published);
     assert_eq!(recovered.file_count, 2);
 }
 
 #[test]
 fn stale_catalog_publication_is_not_reported_as_incomplete_namespace() {
-    let fixture = fixture();
-    let result = materialize(&fixture, true);
+    let mut fixture = fixture();
+    let result = materialize(&mut fixture, true);
     let source_id = result.data_source.id;
-    fixture
-        .case_conn
-        .execute(
-            "UPDATE data_source_catalog_publications
-             SET catalog_digest = ?1
-             WHERE data_source_id = ?2",
-            rusqlite::params!["d".repeat(64), source_id.0],
-        )
+    persistence_sqlite::test_fixtures::app_services::integration::case_state::set_catalog_publication_digest(&fixture
+        .case_conn, &source_id.0, &"d".repeat(64))
         .expect("invalidate catalog publication");
 
-    let error = materialize_result(&fixture, true).expect_err("stale publication must fail");
+    let error = materialize_result(&mut fixture, true).expect_err("stale publication must fail");
     assert!(
         matches!(error, CephFsSourceError::StalePublication),
         "unexpected stale catalog error: {error:?}"
@@ -1052,20 +1020,18 @@ fn stale_catalog_publication_is_not_reported_as_incomplete_namespace() {
 
 #[test]
 fn cephfs_prepared_build_recovers_before_source_database_rename() {
-    let fixture = fixture();
-    fixture
-        .case_conn
-        .execute_batch(
-            "CREATE TRIGGER fail_cephfs_ready BEFORE UPDATE OF import_state ON data_sources
-         WHEN NEW.kind='ceph_fs' AND NEW.import_state='ready'
-         BEGIN SELECT RAISE(ABORT, 'injected ready failure'); END;",
-        )
-        .unwrap();
-    assert!(materialize_result(&fixture, true).is_err());
-    fixture
-        .case_conn
-        .execute_batch("DROP TRIGGER fail_cephfs_ready")
-        .unwrap();
+    let mut fixture = fixture();
+    persistence_sqlite::test_fixtures::app_services::integration::ceph::fail_prepared_ready_update(
+        &fixture.case_conn,
+        true,
+    )
+    .unwrap();
+    assert!(materialize_result(&mut fixture, true).is_err());
+    persistence_sqlite::test_fixtures::app_services::integration::ceph::fail_prepared_ready_update(
+        &fixture.case_conn,
+        false,
+    )
+    .unwrap();
     let source_id = registered_cephfs_source_id(&fixture);
     let publication =
         persistence_sqlite::repositories::catalog_publication_repo::CatalogPublicationRepo::new(
@@ -1100,7 +1066,7 @@ fn cephfs_prepared_build_recovers_before_source_database_rename() {
     )
     .unwrap();
     drop(close);
-    let recovered = materialize(&fixture, true);
+    let recovered = materialize(&mut fixture, true);
     assert!(recovered.published);
     assert_eq!(recovered.file_count, 2);
     let recovered_view = StructureViewAttemptRepo::new(&fixture.case_conn)
@@ -1112,21 +1078,19 @@ fn cephfs_prepared_build_recovers_before_source_database_rename() {
 
 #[test]
 fn cephfs_publication_rejects_receipt_tampering() {
-    let fixture = fixture();
-    let result = materialize(&fixture, true);
+    let mut fixture = fixture();
+    let result = materialize(&mut fixture, true);
     let source_id = result.data_source.id;
     let repo = StructureViewAttemptRepo::new(&fixture.case_conn);
     let attempt = repo
         .find(&fixture.case_id.0, &source_id.0)
         .expect("read CephFS view attempt")
         .expect("CephFS view attempt exists");
-    fixture
-        .case_conn
-        .execute(
-            "DELETE FROM structure_view_attempts WHERE derived_source_id=?1",
-            [&source_id.0],
-        )
-        .expect("remove CephFS view attempt");
+    persistence_sqlite::test_fixtures::app_services::integration::ceph::delete_view_attempt(
+        &fixture.case_conn,
+        &source_id.0,
+    )
+    .expect("remove CephFS view attempt");
     let tampered = domain::structure::StructureViewAttempt {
         receipt: if attempt.receipt.starts_with('0') {
             format!("1{}", &attempt.receipt[1..])
@@ -1138,7 +1102,7 @@ fn cephfs_publication_rejects_receipt_tampering() {
     repo.bind(&fixture.case_id.0, &tampered)
         .expect("insert tampered CephFS receipt");
 
-    let error = materialize_result(&fixture, true).expect_err("tampered receipt must fail");
+    let error = materialize_result(&mut fixture, true).expect_err("tampered receipt must fail");
     assert!(matches!(error, CephFsSourceError::StalePublication));
     assert!(get_file_tree_for_case(
         &fixture.case_conn,
@@ -1155,30 +1119,15 @@ fn cephfs_cancelled_publication_cleans_only_the_unpublished_attempt_and_retries(
         atomic::{AtomicBool, Ordering},
         Arc,
     };
-    let fixture = fixture();
+    let mut fixture = fixture();
     let cancel = Arc::new(AtomicBool::new(false));
-    let trigger_cancel = cancel.clone();
-    fixture
-        .case_conn
-        .create_scalar_function(
-            "cancel_cephfs_publication",
-            0,
-            rusqlite::functions::FunctionFlags::SQLITE_UTF8,
-            move |_| {
-                trigger_cancel.store(true, Ordering::Release);
-                Ok(1_i64)
-            },
-        )
-        .unwrap();
-    fixture
-        .case_conn
-        .execute_batch(
-            "CREATE TRIGGER cancel_cephfs_prepare AFTER INSERT ON data_source_catalog_publications
-         BEGIN SELECT cancel_cephfs_publication(); END;",
-        )
-        .unwrap();
+    persistence_sqlite::test_fixtures::app_services::integration::ceph::cancel_catalog_preparation(
+        &fixture.case_conn,
+        Some(cancel.clone()),
+    )
+    .unwrap();
     let error = materialize_with_cancel(
-        &fixture,
+        &mut fixture,
         &namespace(true),
         &present_assessment(),
         &BTreeMap::from([(2, FILE_CONTENT.to_vec())]),
@@ -1213,33 +1162,27 @@ fn cephfs_cancelled_publication_cleans_only_the_unpublished_attempt_and_retries(
         .unwrap()
         .is_none()
     );
-    fixture
-        .case_conn
-        .execute_batch("DROP TRIGGER cancel_cephfs_prepare")
-        .unwrap();
+    persistence_sqlite::test_fixtures::app_services::integration::ceph::cancel_catalog_preparation(
+        &fixture.case_conn,
+        None,
+    )
+    .unwrap();
     cancel.store(false, Ordering::Release);
-    assert!(materialize(&fixture, true).published);
+    assert!(materialize(&mut fixture, true).published);
 }
 
 #[test]
 fn cephfs_publication_rejects_view_input_lineage_mismatch() {
-    let fixture = fixture();
-    let result = materialize(&fixture, true);
+    let mut fixture = fixture();
+    let result = materialize(&mut fixture, true);
     let source_id = result.data_source.id;
-    fixture
-        .case_conn
-        .execute(
-            "DELETE FROM structure_view_inputs
-             WHERE derived_source_id=?1
-               AND parent_source_id=(
-                   SELECT parent_source_id FROM structure_view_inputs
-                   WHERE derived_source_id=?1 ORDER BY parent_source_id LIMIT 1
-               )",
-            [&source_id.0],
-        )
-        .expect("remove one CephFS view input");
+    persistence_sqlite::test_fixtures::app_services::integration::ceph::delete_first_view_input(
+        &fixture.case_conn,
+        &source_id.0,
+    )
+    .expect("remove one CephFS view input");
 
-    let error = materialize_result(&fixture, true).expect_err("missing view input must fail");
+    let error = materialize_result(&mut fixture, true).expect_err("missing view input must fail");
     assert!(
         error.to_string().contains("structure view inputs changed"),
         "{error}"
@@ -1248,25 +1191,19 @@ fn cephfs_publication_rejects_view_input_lineage_mismatch() {
 
 #[test]
 fn cephfs_recovery_rejects_a_competing_catalog_owner() {
-    let fixture = fixture();
-    let result = materialize(&fixture, true);
+    let mut fixture = fixture();
+    let result = materialize(&mut fixture, true);
     let source_id = result.data_source.id;
     let phase_repo = DataSourceProcessingPhaseRepo::new(&fixture.case_conn);
     let phase = phase_repo
         .find(&source_id, ProcessingPhase::Catalog)
         .expect("read CephFS Catalog phase")
         .expect("CephFS Catalog phase exists");
-    fixture
-        .case_conn
-        .execute(
-            "UPDATE data_source_processing_phases
-             SET state='pending', owner_id=NULL, attempt_id=NULL, stats_json='{}',
-                 last_error=NULL, started_at=NULL, completed_at=NULL,
-                 heartbeat_at=NULL, lease_expires_at=NULL, updated_at=datetime('now')
-             WHERE data_source_id=?1 AND phase='catalog'",
-            [&source_id.0],
-        )
-        .expect("reset CephFS Catalog phase");
+    persistence_sqlite::test_fixtures::app_services::integration::case_state::reset_catalog_phase(
+        &fixture.case_conn,
+        &source_id.0,
+    )
+    .expect("reset CephFS Catalog phase");
     let claim = phase_repo
         .claim(
             &source_id,
@@ -1281,39 +1218,35 @@ fn cephfs_recovery_rejects_a_competing_catalog_owner() {
         .update_import_state(&source_id, "pending", None)
         .expect("mark CephFS source pending for recovery");
 
-    let error = materialize_result(&fixture, true).expect_err("competing owner must fail");
+    let error = materialize_result(&mut fixture, true).expect_err("competing owner must fail");
     assert!(matches!(error, CephFsSourceError::ProcessingBusy));
 }
 
 #[test]
 fn ready_summary_requires_a_finalized_source_database() {
-    let fixture = fixture();
-    let result = materialize(&fixture, true);
+    let mut fixture = fixture();
+    let result = materialize(&mut fixture, true);
     let source_path =
         persistence_source::control::source_db_path(fixture.root.path(), &result.data_source.id);
-    let source_conn = persistence_sqlite::open_or_create_source(&source_path)
+    let source_conn = persistence_source::SourceWriteSession::open_existing_at_path(&source_path)
         .expect("open published source database");
-    source_conn
-        .execute(
-            "DELETE FROM source_meta WHERE key = 'source.build.finalized'",
-            [],
-        )
+    persistence_source::test_fixtures::app_services::integration::case_state::remove_finalized_marker(&source_conn)
         .expect("remove finalized marker");
     drop(source_conn);
 
-    let error = materialize_result(&fixture, true).expect_err("unsealed source must fail");
+    let error = materialize_result(&mut fixture, true).expect_err("unsealed source must fail");
     assert!(matches!(error, CephFsSourceError::Database(_)));
     assert!(error.to_string().contains("not sealed"));
 }
 
 #[test]
 fn deleting_cephfs_source_removes_only_derived_storage_and_lineage() {
-    let fixture = fixture();
-    let result = materialize(&fixture, true);
+    let mut fixture = fixture();
+    let result = materialize(&mut fixture, true);
     let source_id = result.data_source.id;
     std::fs::create_dir_all(fixture.root.path().join("cache")).expect("create deletion cache");
 
-    case_service::delete_data_source_in(&fixture.case_conn, fixture.root.path(), &source_id.0)
+    case_service::delete_data_source_in(&mut fixture.case_conn, fixture.root.path(), &source_id.0)
         .expect("delete CephFS source");
 
     assert!(!persistence_source::control::source_db_path(fixture.root.path(), &source_id).exists());
@@ -1340,12 +1273,12 @@ fn deleting_cephfs_source_removes_only_derived_storage_and_lineage() {
 
 #[test]
 fn invalid_cephfs_parent_reference_is_rejected_before_registration() {
-    let fixture = fixture();
+    let mut fixture = fixture();
     let mut graph = namespace(true);
     graph.entries[0].parent_entry_id = Some("cephfs:missing-parent".to_string());
     graph.entries[0].parent_inode = 99;
 
-    let error = materialize_result_with_namespace(&fixture, &graph)
+    let error = materialize_result_with_namespace(&mut fixture, &graph)
         .expect_err("invalid parent reference must fail");
     assert!(matches!(error, CephFsSourceError::NamespaceAssembly(_)));
     assert!(DataSourceRepo::new(&fixture.case_conn)
@@ -1357,7 +1290,7 @@ fn invalid_cephfs_parent_reference_is_rejected_before_registration() {
 
 #[test]
 fn indeterminate_presence_cannot_create_a_cephfs_source() {
-    let fixture = fixture();
+    let mut fixture = fixture();
     let presence = CephFsPresenceAssessment {
         state: CephFsPresenceState::Indeterminate,
         source_count: 3,
@@ -1370,7 +1303,7 @@ fn indeterminate_presence_cannot_create_a_cephfs_source() {
         diagnostics: Vec::new(),
     };
 
-    let error = materialize_result_with_presence(&fixture, &namespace(true), &presence)
+    let error = materialize_result_with_presence(&mut fixture, &namespace(true), &presence)
         .expect_err("indeterminate presence must not materialize");
     assert!(matches!(error, CephFsSourceError::PresenceNotProven(_)));
     assert!(DataSourceRepo::new(&fixture.case_conn)
@@ -1382,10 +1315,10 @@ fn indeterminate_presence_cannot_create_a_cephfs_source() {
 
 #[test]
 fn presence_identity_and_pool_mismatch_cannot_create_a_cephfs_source() {
-    let fixture = fixture();
+    let mut fixture = fixture();
     let mut presence = present_assessment();
     presence.cluster_identity = Some("other-cluster".to_string());
-    let cluster_error = materialize_result_with_presence(&fixture, &namespace(true), &presence)
+    let cluster_error = materialize_result_with_presence(&mut fixture, &namespace(true), &presence)
         .expect_err("cluster identity mismatch must fail");
     assert!(matches!(
         cluster_error,
@@ -1394,7 +1327,7 @@ fn presence_identity_and_pool_mismatch_cannot_create_a_cephfs_source() {
 
     presence.cluster_identity = Some(CLUSTER_ID.to_string());
     presence.filesystems[0].metadata_pool_id = 99;
-    let pool_error = materialize_result_with_presence(&fixture, &namespace(true), &presence)
+    let pool_error = materialize_result_with_presence(&mut fixture, &namespace(true), &presence)
         .expect_err("pool binding mismatch must fail");
     assert!(matches!(
         pool_error,
@@ -1409,11 +1342,11 @@ fn presence_identity_and_pool_mismatch_cannot_create_a_cephfs_source() {
 
 #[test]
 fn presence_source_provenance_mismatch_cannot_create_a_cephfs_source() {
-    let fixture = fixture();
+    let mut fixture = fixture();
     let mut presence = present_assessment();
     presence.source_ids[0] = "foreign-osd".to_string();
 
-    let error = materialize_result_with_presence(&fixture, &namespace(true), &presence)
+    let error = materialize_result_with_presence(&mut fixture, &namespace(true), &presence)
         .expect_err("descriptor provenance mismatch must fail");
     assert!(matches!(error, CephFsSourceError::PresenceNotProven(_)));
     assert!(DataSourceRepo::new(&fixture.case_conn)
@@ -1425,10 +1358,10 @@ fn presence_source_provenance_mismatch_cannot_create_a_cephfs_source() {
 
 #[test]
 fn invalid_cephfs_path_and_duplicate_dentry_are_rejected() {
-    let fixture = fixture();
+    let mut fixture = fixture();
     let mut invalid_path = namespace(true);
     invalid_path.entries[0].name = "../not-derived".to_string();
-    let path_error = materialize_result_with_namespace(&fixture, &invalid_path)
+    let path_error = materialize_result_with_namespace(&mut fixture, &invalid_path)
         .expect_err("invalid path must fail");
     assert!(matches!(
         path_error,
@@ -1439,7 +1372,7 @@ fn invalid_cephfs_path_and_duplicate_dentry_are_rejected() {
     let mut duplicate_entry = duplicate.entries[0].clone();
     duplicate_entry.entry_id = "cephfs:duplicate-entry".to_string();
     duplicate.entries.push(duplicate_entry);
-    let duplicate_error = materialize_result_with_namespace(&fixture, &duplicate)
+    let duplicate_error = materialize_result_with_namespace(&mut fixture, &duplicate)
         .expect_err("duplicate dentry must fail");
     assert!(matches!(
         duplicate_error,
@@ -1449,11 +1382,11 @@ fn invalid_cephfs_path_and_duplicate_dentry_are_rejected() {
 
 #[test]
 fn closed_namespace_rejects_an_inconsistent_file_link_count() {
-    let fixture = fixture();
+    let mut fixture = fixture();
     let mut graph = namespace(true);
     graph.entries[0].nlink = Some(2);
 
-    let error = materialize_result_with_namespace(&fixture, &graph)
+    let error = materialize_result_with_namespace(&mut fixture, &graph)
         .expect_err("closed namespace link count mismatch must fail");
     assert!(matches!(error, CephFsSourceError::InvalidInput(_)));
     assert!(DataSourceRepo::new(&fixture.case_conn)

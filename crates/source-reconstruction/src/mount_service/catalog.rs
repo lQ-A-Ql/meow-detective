@@ -6,7 +6,7 @@ use evidence_mount::{
     DirectoryPage, MountError, MountFileHandle, MountFileSystem, MountNode, MountPath,
 };
 use persistence_source::repositories::file_repo::FileRepo;
-use rusqlite::Connection;
+use persistence_source::SourceReadSession;
 use source_kernel::source_runtime::read_scope::SourceReadScope;
 
 use super::cache::{MountMetadataCache, DEFAULT_METADATA_CACHE_ENTRIES};
@@ -17,7 +17,7 @@ use super::handle::{FilesystemRangeHandle, SharedFilesystem};
 use evidence_access::file_service::entry_image_path_candidates;
 
 pub(crate) struct CatalogMountFileSystem {
-    source_conn: Mutex<Connection>,
+    source_conn: Mutex<SourceReadSession>,
     filesystem: SharedFilesystem,
     metadata_cache: Mutex<MountMetadataCache>,
     directory_cache: Mutex<DirectorySnapshotCache>,
@@ -28,7 +28,7 @@ pub(crate) struct CatalogMountFileSystem {
 
 impl CatalogMountFileSystem {
     pub(crate) fn new(
-        source_conn: Connection,
+        source_conn: SourceReadSession,
         filesystem: Box<dyn FileSystemReader + Send>,
         data_source_id: DataSourceId,
         partition_index: usize,
@@ -75,7 +75,7 @@ impl CatalogMountFileSystem {
             .source_conn
             .lock()
             .map_err(|_| MountError::Filesystem("source catalog lock is poisoned".to_string()))?;
-        let repo = FileRepo::new(&connection);
+        let repo = FileRepo::new(&*connection);
         let entry = if path.is_root() {
             repo.find_root_for_partition(&self.data_source_id, self.partition_index)
         } else {
@@ -117,7 +117,7 @@ impl CatalogMountFileSystem {
         {
             return Ok(snapshot);
         }
-        let entries = FileRepo::new(&connection)
+        let entries = FileRepo::new(&*connection)
             .find_mount_children_for_partition(
                 &FileEntryId(parent.id.0.clone()),
                 &self.data_source_id,

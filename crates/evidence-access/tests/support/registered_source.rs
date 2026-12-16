@@ -7,15 +7,13 @@ use domain::{
     CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
 };
 use persistence_sqlite::repositories::{
-    case_repo::CaseRepo,
-    datasource_repo::{DataSourceRepo, DataSourceStorage},
-    source_revision_repo::SourceRevisionRepo,
+    case_repo::CaseRepo, datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
 };
 use sha2::{Digest, Sha256};
 
 pub struct Fixture {
     pub root: tempfile::TempDir,
-    pub conn: rusqlite::Connection,
+    pub conn: persistence_sqlite::CaseWriteSession,
     pub case_id: CaseId,
 }
 
@@ -26,8 +24,10 @@ impl Fixture {
         std::fs::create_dir_all(&workspace).unwrap();
         let root = tempfile::tempdir_in(workspace).unwrap();
         std::fs::create_dir_all(root.path().join("artifacts/objects")).unwrap();
-        let conn = persistence_sqlite::open_or_create(&root.path().join("app.db")).unwrap();
-        persistence_sqlite::runner::run_all(&conn).unwrap();
+        let conn =
+            persistence_sqlite::CaseWriteSession::open_or_create(&root.path().join("app.db"))
+                .unwrap();
+        conn.run_migrations().unwrap();
         let case_id = CaseId(uuid::Uuid::new_v4().to_string());
         CaseRepo::new(&conn)
             .create(&domain::CaseMeta {
@@ -75,14 +75,14 @@ impl Fixture {
             imported_at: Utc::now(),
             provenance: DataSourceProvenance::unknown(),
         };
-        let mut storage = DataSourceStorage::source_db(id, Some("linux"), None);
+        let mut storage = persistence_source::control::source_storage(id, Some("linux"), None);
         storage.import_state = "ready".into();
         DataSourceRepo::new(&self.conn)
             .insert_with_storage(&self.case_id, &source, &storage)
             .unwrap();
         let control =
             persistence_source::control::open_source_db(self.root.path(), &source.id).unwrap();
-        DataSourceRepo::new(&control)
+        persistence_source::repositories::datasource_repo::DataSourceRepo::new(&control)
             .upsert_source_local_metadata(&self.case_id, &source)
             .unwrap();
         let revisions = SourceRevisionRepo::new(&self.conn);
@@ -137,7 +137,12 @@ pub fn bytes() -> Vec<u8> {
     (0..16_384).map(|index| (index % 251) as u8).collect()
 }
 
-pub fn seal(control: &rusqlite::Connection, source: &str, attempt: &str, digest: &str) {
+pub fn seal(
+    control: &(impl persistence_source::SourceWriteAccess + ?Sized),
+    source: &str,
+    attempt: &str,
+    digest: &str,
+) {
     let store = persistence_source::runtime::open_store_for_write(control)
         .unwrap()
         .unwrap();

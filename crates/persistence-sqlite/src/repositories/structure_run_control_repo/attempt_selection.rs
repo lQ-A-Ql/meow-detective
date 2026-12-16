@@ -8,13 +8,16 @@ use super::{
     StructureRunControlRepo,
 };
 
-impl StructureRunControlRepo<'_> {
+impl<M: crate::CaseAccessMode> StructureRunControlRepo<'_, M> {
     /// Record resolved consumer metadata without changing the immutable request or retry intent.
     pub fn record_attempt_selection(
         &self,
         owner: &RunOwner,
         selection: &RunAttemptSelection,
-    ) -> RunControlResult<bool> {
+    ) -> RunControlResult<bool>
+    where
+        M: crate::CaseWriteMode,
+    {
         let transaction = self.write()?;
         let changed = self.record_attempt_selection_in_transaction(owner, selection)?;
         transaction.commit()?;
@@ -25,7 +28,10 @@ impl StructureRunControlRepo<'_> {
         &self,
         owner: &RunOwner,
         selection: &RunAttemptSelection,
-    ) -> RunControlResult<bool> {
+    ) -> RunControlResult<bool>
+    where
+        M: crate::CaseWriteMode,
+    {
         if self.conn.is_autocommit()
             || self.conn.transaction_state(Some(MAIN_DB))? != TransactionState::Write
         {

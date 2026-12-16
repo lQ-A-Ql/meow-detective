@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use domain::CaseId;
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 
 use crate::file_service::{
     viewer::{read_preview_bytes_for_file, text_preview_for_file},
@@ -11,7 +11,7 @@ use crate::file_service::{
 use super::shared::{catalog_scope, open_source_for_file_id, scoped_context};
 
 pub fn text_preview_for_source_case(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     file_id: &str,
@@ -31,7 +31,7 @@ pub fn text_preview_for_source_case(
 }
 
 pub fn read_preview_bytes_for_source_case(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     file_id: &str,

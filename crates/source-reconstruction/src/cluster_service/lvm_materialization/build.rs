@@ -7,7 +7,7 @@ use persistence_source::publication::catalog_publication::{
 use std::{path::Path, sync::atomic::AtomicBool};
 
 pub(super) struct CatalogBuild<'a> {
-    pub case_conn: &'a rusqlite::Connection,
+    pub case_conn: &'a mut persistence_sqlite::CaseWriteSession,
     pub case_root: &'a Path,
     pub case_id: &'a CaseId,
     pub source: &'a DataSource,
@@ -20,7 +20,7 @@ pub(super) struct CatalogBuild<'a> {
 }
 
 pub(super) fn build_and_publish(request: CatalogBuild<'_>) -> Result<(), LvmPlanError> {
-    let publication = StructureBuildRequest {
+    let mut publication = StructureBuildRequest {
         case_conn: request.case_conn,
         case_root: request.case_root,
         case_id: request.case_id,
@@ -32,7 +32,7 @@ pub(super) fn build_and_publish(request: CatalogBuild<'_>) -> Result<(), LvmPlan
         cancel: request.cancel,
     };
     import_core::catalog_build::build_and_publish(
-        &publication,
+        &mut publication,
         map_publication_error,
         |connection| {
             super::catalog::enumerate_lvm_catalog(

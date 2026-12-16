@@ -6,7 +6,7 @@ use domain::structure::RunState;
 use persistence_sqlite::repositories::{job_repo::JobRepo, structure_run_repo::StructureRunRepo};
 
 pub(super) fn attach(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_id: &str,
     row: &mut SourceCapability,
 ) -> Result<(), CapabilityServiceError> {

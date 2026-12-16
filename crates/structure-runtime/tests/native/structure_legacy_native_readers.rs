@@ -174,8 +174,8 @@ fn bare_physical_md_and_lvm_descriptors_keep_complete_reader_oracles_and_stored_
 
 #[test]
 fn bare_physical_btrfs_descriptor_keeps_complete_file_oracle_and_stored_identity() {
-    let case = fixture::Fixture::new();
-    let capture = btrfs::source(&case);
+    let mut case = fixture::Fixture::new();
+    let capture = btrfs::source(&mut case);
     let version = stored_version(&case, &capture.source);
     let before = SourceRevisionRepo::new(&case.connection)
         .current(&capture.source.case_id, &capture.source.source_id)

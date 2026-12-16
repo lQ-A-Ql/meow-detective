@@ -10,7 +10,7 @@ use domain::{
 };
 use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
+use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use search::SearchFileDocument;
 use tempfile::TempDir;
 
@@ -52,7 +52,7 @@ fn request(query: &str, offset: u64, limit: u32) -> SearchFilesRequest {
 struct SearchRequestFixture {
     case_root: std::path::PathBuf,
     case_id: domain::CaseId,
-    case_conn: rusqlite::Connection,
+    case_conn: persistence_sqlite::CaseWriteSession,
 }
 
 fn setup_indexed_case(tmp: &TempDir) -> SearchRequestFixture {
@@ -62,7 +62,7 @@ fn setup_indexed_case(tmp: &TempDir) -> SearchRequestFixture {
             .expect("create case");
     let case_root = active.case_root.clone();
     let case_id = active.meta.id.clone();
-    let case_conn = source_kernel::connection::open_case_db(&case_root.join("app.db"))
+    let case_conn = persistence_sqlite::CaseWriteSession::open_existing(&case_root.join("app.db"))
         .expect("open case database");
 
     let source_id = DataSourceId("ds-1".to_string());
@@ -74,7 +74,7 @@ fn setup_indexed_case(tmp: &TempDir) -> SearchRequestFixture {
         imported_at: Utc::now(),
         provenance: DataSourceProvenance::unknown(),
     };
-    let mut storage = DataSourceStorage::source_db("ds-1", Some("linux"), None);
+    let mut storage = persistence_source::control::source_storage("ds-1", Some("linux"), None);
     storage.import_state = "ready".to_string();
     DataSourceRepo::new(&case_conn)
         .insert_with_storage(&case_id, &source, &storage)
@@ -172,14 +172,8 @@ fn setup_indexed_case(tmp: &TempDir) -> SearchRequestFixture {
 
 fn recorded_search_params(case_root: &std::path::Path) -> Vec<String> {
     let conn =
-        source_kernel::connection::open_case_db(&case_root.join("app.db")).expect("open case db");
-    let mut statement = conn
-        .prepare("SELECT params_json FROM investigation_steps WHERE step_kind = 'search'")
-        .expect("prepare investigation step query");
-    statement
-        .query_map([], |row| row.get(0))
-        .expect("query investigation steps")
-        .collect::<Result<Vec<String>, _>>()
+        persistence_sqlite::CaseReadSession::open(&case_root.join("app.db")).expect("open case db");
+    persistence_sqlite::test_fixtures::app_services::unit::lifecycle::search_step_params(&conn)
         .expect("read investigation step params")
 }
 

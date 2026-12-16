@@ -9,7 +9,7 @@ pub struct RunBindingProgress {
     pub complete: bool,
 }
 
-impl StructureRunRepo<'_> {
+impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
     pub fn binding_progress(
         &self,
         owner: &RunOwner,
@@ -49,7 +49,10 @@ impl StructureRunRepo<'_> {
         operation: &str,
         anchor: &str,
         progress: RunBindingProgress,
-    ) -> RunRepoResult<()> {
+    ) -> RunRepoResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.require_transaction()?;
         self.require_owner(owner, RunState::Running)?;
         self.conn.execute(

@@ -18,7 +18,7 @@ mod observed;
 pub(super) fn prepare(
     activity: &ActivityDefinition,
     receipt: &VerificationReceipt,
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     cancel: &AtomicBool,
     prepared: &mut LineagePreparation,
     spool: &Spool<'_>,

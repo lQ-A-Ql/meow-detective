@@ -10,7 +10,7 @@ use super::{
 };
 
 pub(super) fn restore_intent(
-    connection: &rusqlite::Connection,
+    connection: &mut persistence_sqlite::CaseWriteSession,
     root: &Path,
     owner: &RunOwner,
     intent: &ProjectionIntent,

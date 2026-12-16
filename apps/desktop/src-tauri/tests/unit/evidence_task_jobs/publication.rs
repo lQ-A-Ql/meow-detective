@@ -6,7 +6,7 @@ use persistence_sqlite::repositories::job_repo::JobRepo;
 #[test]
 fn publication_rejection_commits_the_original_task_and_job_failure() {
     let fixture = crate::evidence_task_jobs::tests::fixture::Fixture::new();
-    let connection = fixture.connection();
+    let mut connection = fixture.connection();
     let active = require_active_case(&fixture.state).unwrap();
     let request =
         EvidenceTaskRequest::Digest(domain::evidence_task::CalculateEvidenceDigestRequest {
@@ -15,12 +15,12 @@ fn publication_rejection_commits_the_original_task_and_job_failure() {
             force_recompute: false,
         });
     let plan =
-        evidence_tasks::plan(&connection, &fixture.root, &fixture.case, request, None).unwrap();
+        evidence_tasks::plan(&mut connection, &fixture.root, &fixture.case, request, None).unwrap();
     let EvidenceTaskRequest::Digest(request) = &plan.request else {
         panic!("digest request");
     };
     let output = evidence_tasks::execute_digest(
-        &connection,
+        &mut connection,
         &fixture.root,
         &fixture.case,
         request,
@@ -48,7 +48,7 @@ fn publication_rejection_commits_the_original_task_and_job_failure() {
     );
     assert!(complete_result(
         &context,
-        &connection,
+        &mut connection,
         Ok(EvidenceTaskResult::Digest(output)),
     )
     .unwrap()

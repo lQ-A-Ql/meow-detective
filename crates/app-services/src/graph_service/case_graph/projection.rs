@@ -8,11 +8,11 @@ use chrono::Utc;
 use domain::graph::{GraphProvenance, GraphProvenanceKind};
 use domain::{EdgeType, GraphEdge, GraphNode, NodeType};
 use once_cell::sync::Lazy;
-use persistence_sqlite::repositories::{
-    case_graph_repo::{CaseGraphProjection, CaseGraphRepo},
-    graph_repo::GraphRepo,
+use persistence_source::{repositories::graph_repo::GraphRepo, SourceReadSession};
+use persistence_sqlite::{
+    repositories::case_graph_repo::{CaseGraphProjection, CaseGraphRepo},
+    CaseReadAccess, CaseReadSession, CaseWriteSession,
 };
-use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 
 use crate::entity_resolution::EntityMergeEngine;
@@ -29,7 +29,7 @@ const MAX_DEFAULT_SEEDS: usize = 12;
 static CASE_GRAPH_BUILD_LOCK: Lazy<Mutex<()>> = Lazy::new(|| Mutex::new(()));
 
 pub(crate) struct CaseGraphHandle {
-    pub connection: Connection,
+    pub connection: CaseReadSession,
     pub projection: CaseGraphProjection,
 }
 
@@ -46,7 +46,7 @@ struct ProjectedOverlay {
 }
 
 pub(crate) fn ensure_case_graph(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &str,
 ) -> Result<CaseGraphHandle, GraphServiceError> {
@@ -56,7 +56,7 @@ pub(crate) fn ensure_case_graph(
     let path = case_graph_path(case_root);
     for _ in 0..2 {
         let manifest = collect_case_graph_manifest(case_conn, case_root, case_id)?;
-        let writer = persistence_sqlite::open_or_create_case_graph(&path)?;
+        let mut writer = CaseWriteSession::open_or_create_case_graph(&path)?;
         if let Some(projection) = current_projection(&writer, case_id, &manifest.digest)? {
             drop(writer);
             return open_handle(&path, projection);
@@ -82,12 +82,14 @@ pub(crate) fn ensure_case_graph(
             .iter()
             .map(|source| source.state.clone())
             .collect::<Vec<_>>();
-        CaseGraphRepo::new(&writer).replace_projection(
-            &projection,
-            &source_states,
-            &overlay.nodes,
-            &overlay.edges,
-        )?;
+        writer.with_immediate_tx(|transaction| {
+            CaseGraphRepo::new(transaction).replace_projection(
+                &projection,
+                &source_states,
+                &overlay.nodes,
+                &overlay.edges,
+            )
+        })?;
         drop(writer);
         return open_handle(&path, projection);
     }
@@ -99,7 +101,7 @@ pub(crate) fn ensure_case_graph(
 
 /// Open the current case graph generation without creating or replacing it.
 pub(crate) fn open_case_graph_if_current(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &str,
 ) -> Result<Option<CaseGraphHandle>, GraphServiceError> {
@@ -108,7 +110,7 @@ pub(crate) fn open_case_graph_if_current(
         return Ok(None);
     }
     let manifest = collect_case_graph_manifest(case_conn, case_root, case_id)?;
-    let connection = persistence_sqlite::open_existing_case_graph_read_only(&path)?;
+    let connection = CaseReadSession::open_case_graph(&path)?;
     let Some(projection) = current_projection(&connection, case_id, &manifest.digest)? else {
         return Ok(None);
     };
@@ -127,7 +129,7 @@ pub(crate) fn case_graph_exists(case_root: &Path) -> bool {
 }
 
 fn current_projection(
-    connection: &Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     case_id: &str,
     source_manifest: &str,
 ) -> Result<Option<CaseGraphProjection>, GraphServiceError> {
@@ -145,7 +147,7 @@ fn open_handle(
     projection: CaseGraphProjection,
 ) -> Result<CaseGraphHandle, GraphServiceError> {
     Ok(CaseGraphHandle {
-        connection: persistence_sqlite::open_existing_case_graph_read_only(path)?,
+        connection: CaseReadSession::open_case_graph(path)?,
         projection,
     })
 }
@@ -157,9 +159,7 @@ fn build_overlay(
     let mut groups = BTreeMap::<(String, String), Vec<EntityMember>>::new();
     let mut entity_count = 0usize;
     for source in &manifest.sources {
-        let connection = persistence_source::control::opening::open_source_database_read_only(
-            &source.database_path,
-        )?;
+        let connection = SourceReadSession::open_at_path(&source.database_path)?;
         let remaining = MAX_ENTITY_NODES.saturating_sub(entity_count);
         let nodes = GraphRepo::new(&connection).list_nodes_by_type_for_case_bounded(
             case_id,

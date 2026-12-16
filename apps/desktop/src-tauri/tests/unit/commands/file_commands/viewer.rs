@@ -9,7 +9,7 @@ fn preview(state: &AppState) -> app_services::evidence::EvidenceService {
 
 fn open(
     service: &app_services::evidence::EvidenceService,
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &std::path::Path,
     case_id: &str,
     file_id: &str,

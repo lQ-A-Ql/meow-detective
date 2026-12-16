@@ -2,6 +2,7 @@ use super::*;
 use chrono::Utc;
 use domain::{Artifact, ArtifactId, FileEntryId, TimelineEvent, TimelineEventId};
 use persistence_source::repositories::{artifact_repo::ArtifactRepo, timeline_repo::TimelineRepo};
+use persistence_source::SourceWriteSession;
 use std::{collections::BTreeMap, sync::atomic::AtomicBool};
 
 const CASE_ID: &str = "case-browser";
@@ -34,7 +35,7 @@ fn cancellation_drops_the_unpublished_generation_without_changing_published_outp
 struct NativeSource {
     _root: tempfile::TempDir,
     source_dir: std::path::PathBuf,
-    connection: Connection,
+    connection: SourceWriteSession,
 }
 
 fn native_source() -> NativeSource {
@@ -42,20 +43,18 @@ fn native_source() -> NativeSource {
     let source_dir = root.path().join("case/sources").join(DATA_SOURCE_ID);
     std::fs::create_dir_all(&source_dir).expect("create source directory");
     let database_path = source_dir.join("source.db");
-    let connection =
-        persistence_sqlite::open_or_create_source(&database_path).expect("open source database");
-    persistence_source::control::identity::configure_source_identity(&connection, DATA_SOURCE_ID)
-        .expect("configure source identity");
-    persistence_source::control::generation::configure_source_fjall(&connection, &database_path)
-        .expect("configure source storage");
-    connection
-        .execute(
-            "INSERT INTO data_sources
-             (id, case_id, name, kind, source_path, imported_at)
-             VALUES (?1, ?2, 'Browser', 'directory', 'evidence',
-                     '2026-10-26T00:00:00Z')",
-            rusqlite::params![DATA_SOURCE_ID, CASE_ID],
-        )
+    let connection = SourceWriteSession::open_at_path(&database_path, DATA_SOURCE_ID)
+        .expect("open source database");
+    let source = domain::DataSource {
+        id: domain::DataSourceId(DATA_SOURCE_ID.into()),
+        name: "Browser".into(),
+        kind: domain::DataSourceKind::LogicalDirectory,
+        source_path: "evidence".into(),
+        imported_at: chrono::Utc::now(),
+        provenance: domain::DataSourceProvenance::unknown(),
+    };
+    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&connection)
+        .upsert_source_local_metadata(&domain::CaseId(CASE_ID.into()), &source)
         .expect("register source");
     let runtime =
         persistence_source::runtime::ReadWriteStorageRuntime::open(source_dir.join("source.fjall"))
@@ -98,25 +97,24 @@ fn native_source() -> NativeSource {
 }
 
 fn browser_candidate() -> (Vec<u8>, EvidenceCandidate) {
-    let mut input = Connection::open_in_memory().expect("open browser input");
-    input
-        .execute_batch(
-            "CREATE TABLE urls(id INTEGER PRIMARY KEY,url TEXT,title TEXT,visit_count INTEGER);
-             CREATE TABLE visits(id INTEGER PRIMARY KEY,url INTEGER,visit_time INTEGER);
-             INSERT INTO urls VALUES(1,'https://example.test/','Page',1107);",
-        )
-        .expect("create browser input");
-    let mut statement = input
-        .prepare("INSERT INTO visits VALUES(?1,1,13300000000000001)")
-        .expect("prepare browser visits");
-    for id in 1..=1107 {
-        statement.execute([id]).expect("insert browser visit");
-    }
-    drop(statement);
-    let bytes = input
-        .serialize("main")
-        .expect("serialize browser input")
-        .to_vec();
+    let bytes = artifacts_browser::test_support::chromium_history_bytes(
+        &[artifacts_browser::test_support::HistoryUrl {
+            id: 1,
+            url: Some("https://example.test/"),
+            title: Some("Page"),
+            visit_count: 1107,
+            raw_time: None,
+        }],
+        &(1..=1107)
+            .map(|id| artifacts_browser::test_support::HistoryVisit {
+                id,
+                url_id: 1,
+                raw_time: Some(13300000000000001),
+            })
+            .collect::<Vec<_>>(),
+        &[],
+    )
+    .expect("create browser input");
     let candidate = EvidenceCandidate {
         file_id: FileEntryId("history".into()),
         data_source_id: DATA_SOURCE_ID.into(),
@@ -166,7 +164,9 @@ fn previous_event() -> TimelineEvent {
     }
 }
 
-fn assert_previous_outputs_unchanged(connection: &Connection) {
+fn assert_previous_outputs_unchanged(
+    connection: &(impl persistence_source::SourceReadAccess + ?Sized),
+) {
     let artifacts = ArtifactRepo::new(connection)
         .list_analysis_outputs("history", "browser.history")
         .expect("list browser artifacts");
@@ -179,14 +179,8 @@ fn assert_previous_outputs_unchanged(connection: &Connection) {
     assert_eq!(events[0].id.0, "previous-event");
 }
 
-fn checkpoint_count(connection: &Connection) -> i64 {
-    connection
-        .query_row(
-            "SELECT COUNT(*) FROM source_meta
-             WHERE key GLOB 'analysis_candidate_scan:*'",
-            [],
-            |row| row.get(0),
-        )
+fn checkpoint_count(connection: &(impl persistence_source::SourceReadAccess + ?Sized)) -> u64 {
+    persistence_source::test_fixtures::count_analysis_checkpoints(connection)
         .expect("count checkpoints")
 }
 

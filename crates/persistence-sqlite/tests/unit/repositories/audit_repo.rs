@@ -1,10 +1,11 @@
 use super::*;
-use crate::connection::open_in_memory;
+use crate::session::write_conn;
 
-fn setup_conn() -> Connection {
-    let conn = open_in_memory().unwrap();
-    conn.execute_batch(
-        "CREATE TABLE audit_log (
+fn setup_conn() -> crate::CaseWriteSession {
+    let conn = crate::CaseWriteSession::open_in_memory().unwrap();
+    write_conn(&conn)
+        .execute_batch(
+            "CREATE TABLE audit_log (
             id TEXT PRIMARY KEY,
             case_id TEXT,
             user_id TEXT,
@@ -15,8 +16,8 @@ fn setup_conn() -> Connection {
             ip_address TEXT,
             created_at TEXT DEFAULT (datetime('now'))
         );",
-    )
-    .unwrap();
+        )
+        .unwrap();
     conn
 }
 

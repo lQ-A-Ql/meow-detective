@@ -17,7 +17,7 @@ use persistence_sqlite::repositories::{
 use super::{StructureImportError, StructureImportRequest};
 
 pub(super) fn prepare(
-    request: &StructureImportRequest<'_>,
+    request: &StructureImportRequest<'_, impl persistence_sqlite::CaseReadAccess + ?Sized>,
 ) -> Result<StructureSubmission, StructureImportError> {
     if request.sources.is_empty() {
         return Err(StructureImportError::EmptySources);
@@ -71,7 +71,7 @@ pub(super) fn prepare(
 }
 
 fn input(
-    request: &StructureImportRequest<'_>,
+    request: &StructureImportRequest<'_, impl persistence_sqlite::CaseReadAccess + ?Sized>,
     config: &ImportSourceConfig,
     source_id: &str,
     authorization: &str,
@@ -115,8 +115,7 @@ fn input(
                     .map_err(|_| StructureImportError::InputSettings)?,
                 });
             }
-            Err(persistence_sqlite::DbError::Sqlite(rusqlite::Error::QueryReturnedNoRows))
-                if config.kind == DataSourceKind::NestedRange => {}
+            Err(error) if error.is_not_found() && config.kind == DataSourceKind::NestedRange => {}
             Err(error) => return Err(error.into()),
         }
     } else if config.kind == DataSourceKind::NestedRange {
@@ -126,7 +125,7 @@ fn input(
 }
 
 fn source_options(
-    request: &StructureImportRequest<'_>,
+    request: &StructureImportRequest<'_, impl persistence_sqlite::CaseReadAccess + ?Sized>,
     config: &ImportSourceConfig,
     source_id: String,
 ) -> Result<StructureSourceImportOptions, StructureImportError> {

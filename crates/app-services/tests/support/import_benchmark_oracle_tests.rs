@@ -31,14 +31,10 @@ fn search_oracle_canonicalizes_generated_id_ties_without_changing_membership() {
             .collect();
         writer.add_documents(&documents).unwrap();
         writer.commit().unwrap();
-        let conn = Connection::open_in_memory().unwrap();
-        let normalizer = streaming::configure(
-            &conn,
-            vec![
-                (raw[0].into(), "__file_A__".into()),
-                (raw[1].into(), "__file_B__".into()),
-            ],
-        );
+        let normalizer = streaming::configure(vec![
+            (raw[0].into(), "__file_A__".into()),
+            (raw[1].into(), "__file_B__".into()),
+        ]);
         semantics::search_ids(&index, "same", &normalizer)
     }
     let forward = capture(false);
@@ -55,7 +51,7 @@ fn catalog_sidecar_localizes_each_business_field_mutation() {
     with_import(&path, true, 1, |source, case, id, _| {
         let replacements = canonical_replacements(source, case, id);
         let original = native_catalog_snapshot(source, &replacements);
-        let normalizer = streaming::configure(source, replacements);
+        let normalizer = streaming::configure_graph(source, replacements);
         let before = semantics::catalog_from_rows(&original);
         let target = original
             .iter()
@@ -149,7 +145,7 @@ fn indexed_fragmented_scenario_is_reproducible_and_preserves_catalog_and_bytes()
 #[test]
 fn actual_import_search_preview_extraction_and_projection_retry_are_stable() {
     use app_services::timeline_service::{self, TimelineQuery};
-    use persistence_sqlite::repositories::source_meta_repo::{
+    use persistence_source::repositories::source_meta_repo::{
         SourceMetaRepo, TIMELINE_CURSOR_REVISION_KEY,
     };
     let temp = tempfile::tempdir().unwrap();
@@ -162,7 +158,8 @@ fn actual_import_search_preview_extraction_and_projection_retry_are_stable() {
         4,
         ImportAnalysisMode::FullContent,
         |conn, case_conn, root, case, source, _| {
-            let normalizer = streaming::configure(conn, canonical_replacements(conn, case, source));
+            let normalizer =
+                streaming::configure_graph(conn, canonical_replacements(conn, case, source));
             let oracle = semantics::capture(conn, case_conn, root, case, source, &normalizer);
             assert_eq!(oracle["catalog"], metadata["semanticOracle"]["catalog"]);
             assert_eq!(
@@ -210,7 +207,11 @@ fn actual_import_search_preview_extraction_and_projection_retry_are_stable() {
                     .count()
                     .unwrap()
             );
-            let writable = source_db::open_source_db(root, &DataSourceId(source.into())).unwrap();
+            let mut writable = persistence_source::SourceWriteSession::open_or_create(
+                root,
+                &DataSourceId(source.into()),
+            )
+            .unwrap();
             let revision = SourceMetaRepo::new(&writable)
                 .read(TIMELINE_CURSOR_REVISION_KEY)
                 .unwrap();
@@ -219,7 +220,7 @@ fn actual_import_search_preview_extraction_and_projection_retry_are_stable() {
             before_rows.extend(snapshot(conn, queries::EDGES, &normalizer.replacements()));
             let before = streaming::fingerprint_rows(before_rows.clone(), &normalizer);
             let retry = timeline_service::materialize_file_activity(
-                &writable,
+                &mut writable,
                 DataSourcePlatform::Windows,
                 &AtomicBool::new(false),
             )

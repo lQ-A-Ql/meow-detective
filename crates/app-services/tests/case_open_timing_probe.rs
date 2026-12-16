@@ -51,7 +51,7 @@ fn case_open_stage_timing_probe() {
         .unwrap();
         let image = sample_path();
         active
-            .with_conn(|case_conn| {
+            .with_write::<_, persistence_sqlite::DbError>(|case_conn| {
                 let config = import_core::import_precheck::prepare_import_source_config_from_path(
                     &image.to_string_lossy(),
                     DataSourcePlatform::Windows,

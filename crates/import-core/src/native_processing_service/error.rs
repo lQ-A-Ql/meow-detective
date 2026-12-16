@@ -49,12 +49,6 @@ pub enum NativeProcessingError {
     Json(#[from] serde_json::Error),
 }
 
-impl From<rusqlite::Error> for NativeProcessingError {
-    fn from(error: rusqlite::Error) -> Self {
-        Self::Database(error.into())
-    }
-}
-
 impl domain::error::ServiceErrorCategory for NativeProcessingError {
     fn category(&self) -> domain::error::ErrorCategory {
         use domain::error::ErrorCategory;

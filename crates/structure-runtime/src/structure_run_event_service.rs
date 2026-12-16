@@ -6,6 +6,7 @@ use domain::{structure::RunOwner, CaseId};
 use persistence_sqlite::repositories::structure_run_repo::{
     RunPageRequest, RunRepoError, StructureRunRepo,
 };
+use persistence_sqlite::CaseReadAccess;
 
 pub use observation::observe_structure_run;
 
@@ -31,7 +32,7 @@ pub struct StructureRunEventPage {
 }
 
 pub fn read_structure_run_event_page(
-    connection: &rusqlite::Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     active_case: &CaseId,
     owner: &RunOwner,
     after: u64,
@@ -39,52 +40,48 @@ pub fn read_structure_run_event_page(
     if owner.key.case_id != active_case.0 {
         return Err(StructureRunEventError::Ownership);
     }
-    let transaction = connection
-        .unchecked_transaction()
-        .map_err(persistence_sqlite::DbError::from)?;
-    let repository = StructureRunRepo::new(&transaction);
-    let run = repository.get(&owner.key)?.ok_or(RunRepoError::NotFound)?;
-    if run.registration.owner != *owner {
-        return Err(StructureRunEventError::Ownership);
-    }
-    let page = repository.list_events(
-        &owner.key,
-        RunPageRequest::events_after(&owner.key, after, run.event_sequence),
-    )?;
-    let mut last_sequence = after;
-    let mut signals = Vec::with_capacity(page.entries.len());
-    for record in page.entries {
-        last_sequence = record.sequence;
-        if record.attempt_id != owner.attempt_id {
-            continue;
+    connection.read().with_read_snapshot(|transaction| {
+        let repository = StructureRunRepo::new(&transaction);
+        let run = repository.get(&owner.key)?.ok_or(RunRepoError::NotFound)?;
+        if run.registration.owner != *owner {
+            return Err(StructureRunEventError::Ownership);
         }
-        let scope = scope::project(&repository, owner, &record.event)?;
-        let signal = RunSignal {
-            case_id: active_case.0.clone(),
-            run_id: owner.key.run_id.clone(),
-            attempt_id: record.attempt_id,
-            attempt_number: run.attempt_number,
-            sequence: record.sequence,
-            scope,
-        };
-        signal
-            .validate()
-            .map_err(|_| StructureRunEventError::InvalidScope)?;
-        signals.push(signal);
-    }
-    transaction
-        .commit()
-        .map_err(persistence_sqlite::DbError::from)?;
-    Ok(StructureRunEventPage {
-        signals,
-        last_sequence,
-        high_water: page.high_water,
-        has_more: page.next_cursor.is_some(),
+        let page = repository.list_events(
+            &owner.key,
+            RunPageRequest::events_after(&owner.key, after, run.event_sequence),
+        )?;
+        let mut last_sequence = after;
+        let mut signals = Vec::with_capacity(page.entries.len());
+        for record in page.entries {
+            last_sequence = record.sequence;
+            if record.attempt_id != owner.attempt_id {
+                continue;
+            }
+            let scope = scope::project(&repository, owner, &record.event)?;
+            let signal = RunSignal {
+                case_id: active_case.0.clone(),
+                run_id: owner.key.run_id.clone(),
+                attempt_id: record.attempt_id,
+                attempt_number: run.attempt_number,
+                sequence: record.sequence,
+                scope,
+            };
+            signal
+                .validate()
+                .map_err(|_| StructureRunEventError::InvalidScope)?;
+            signals.push(signal);
+        }
+        Ok(StructureRunEventPage {
+            signals,
+            last_sequence,
+            high_water: page.high_water,
+            has_more: page.next_cursor.is_some(),
+        })
     })
 }
 
 pub fn structure_run_snapshot_signal(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     active_case: &CaseId,
     owner: &RunOwner,
 ) -> Result<RunSignal, StructureRunEventError> {

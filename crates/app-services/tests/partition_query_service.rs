@@ -2,13 +2,12 @@ use app_services::case_service;
 use chrono::Utc;
 use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use evidence_access::partition_query_service::PartitionQueryRepo;
-use persistence_source::control as source_db;
 use persistence_source::store::{
     test_fixtures::{encode_key, KeyPart, VersionedEnvelope},
     PartitionRecord, PersistMode,
 };
 use persistence_sqlite::repositories::{
-    datasource_repo::{DataSourceRepo, DataSourceStorage},
+    datasource_repo::DataSourceRepo,
     storage_control_repo::{StorageControlRepo, StorageOperationRecord, StorageOperationState},
 };
 
@@ -17,7 +16,9 @@ fn published_partition_reads_use_fjall_and_unpublished_sources_fail() {
     let temp = tempfile::tempdir().unwrap();
     let active = case_service::create_case(temp.path(), "Partition query", None).unwrap();
     let source_id = DataSourceId("partition-query-source".to_owned());
-    let source_connection = source_db::open_source_db(&active.case_root, &source_id).unwrap();
+    let source_connection =
+        persistence_source::SourceWriteSession::open_or_create(&active.case_root, &source_id)
+            .unwrap();
 
     assert!(PartitionQueryRepo::new(&source_connection)
         .find_by_data_source(&source_id.0)
@@ -110,10 +111,11 @@ fn active_import_partition_queries_preserve_the_connection_generation() {
         imported_at: Utc::now(),
         provenance: DataSourceProvenance::unknown(),
     };
-    let mut storage = DataSourceStorage::source_db(&source_id.0, Some("windows"), None);
+    let mut storage =
+        persistence_source::control::source_storage(&source_id.0, Some("windows"), None);
     storage.import_state = "importing".to_owned();
     active
-        .with_conn(|connection| {
+        .with_write(|connection| {
             DataSourceRepo::new(connection).insert_with_storage(
                 &active.meta.id,
                 &data_source,
@@ -138,8 +140,10 @@ fn active_import_partition_queries_preserve_the_connection_generation() {
         })
         .unwrap();
 
-    let source_connection = source_db::open_source_db(&active.case_root, &source_id).unwrap();
-    DataSourceRepo::new(&source_connection)
+    let source_connection =
+        persistence_source::SourceWriteSession::open_or_create(&active.case_root, &source_id)
+            .unwrap();
+    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_connection)
         .upsert_source_local_metadata(&active.meta.id, &data_source)
         .unwrap();
     let published =
@@ -185,8 +189,8 @@ fn active_import_partition_queries_preserve_the_connection_generation() {
         .unwrap();
     drop(runtime);
 
-    let case_connection = active.connection().unwrap();
-    let partitions = PartitionQueryRepo::new(&case_connection)
+    let case_connection = active.write_session().unwrap();
+    let partitions = PartitionQueryRepo::from_case(&*case_connection)
         .find_by_data_source(&source_id.0)
         .unwrap();
     assert_eq!(partitions.len(), 1);
@@ -196,6 +200,36 @@ fn active_import_partition_queries_preserve_the_connection_generation() {
         .unwrap();
     assert_eq!(published.len(), 1);
     assert_eq!(published[0].id, "partition-published");
+    assert!(PartitionQueryRepo::new(&source_connection)
+        .find_by_data_source("wrong-source")
+        .is_err());
+    drop(case_connection);
+
+    let second_attempt = "00000000-0000-4000-8000-000000000002";
+    active
+        .with_write(|connection| {
+            StorageControlRepo::new(connection).insert_operation(&StorageOperationRecord {
+                operation_id: import_core::native_catalog_service::source_import_operation_id(
+                    &source_id,
+                    &domain::JobId(second_attempt.into()),
+                ),
+                case_id: active.meta.id.0.clone(),
+                source_id: Some(source_id.0.clone()),
+                attempt_id: second_attempt.into(),
+                operation_kind: "source_import".into(),
+                state: StorageOperationState::Running,
+                input_digest: None,
+                expected_batch_digest: None,
+                created_at: Utc::now().to_rfc3339(),
+                updated_at: Utc::now().to_rfc3339(),
+                last_error_code: None,
+            })
+        })
+        .unwrap();
+    let case_connection = active.write_session().unwrap();
+    assert!(PartitionQueryRepo::from_case(&*case_connection)
+        .find_by_data_source(&source_id.0)
+        .is_err());
 }
 
 fn partition_record(source_id: &str, id: &str) -> PartitionRecord {

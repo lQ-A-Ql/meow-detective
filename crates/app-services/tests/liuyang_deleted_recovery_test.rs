@@ -1,10 +1,8 @@
 use app_services::case_service;
 use evidence_access::datasource_service;
 use image_e01::E01Reader;
-use persistence_sqlite::repositories::{
-    datasource_repo::{DataSourceRepo, DataSourceStorage},
-    deleted_recovery_repo::DeletedRecoveryRepo,
-};
+use persistence_source::repositories::deleted_recovery_repo::DeletedRecoveryRepo;
+use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use sha2::{Digest, Sha256};
 use source_reconstruction::deleted_recovery;
 use std::io::Read;
@@ -43,18 +41,20 @@ fn register_windows_source(
         imported_at: chrono::Utc::now(),
         provenance: domain::DataSourceProvenance::unknown(),
     };
-    let mut storage = DataSourceStorage::source_db(&source_id.0, Some("windows"), None);
+    let mut storage =
+        persistence_source::control::source_storage(&source_id.0, Some("windows"), None);
     storage.import_state = "ready".to_string();
     active
-        .with_conn(|conn| {
+        .with_write(|conn| -> persistence_sqlite::DbResult<_> {
             DataSourceRepo::new(conn).insert_with_storage(&active.meta.id, &source, &storage)?;
             Ok(())
         })
         .unwrap();
 
-    let source_conn = persistence_source::control::open_source_db(&active.case_root, &source_id)
-        .expect("create source database");
-    DataSourceRepo::new(&source_conn)
+    let source_conn =
+        persistence_source::SourceWriteSession::open_or_create(&active.case_root, &source_id)
+            .expect("create source database");
+    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
         .upsert_source_local_metadata(&active.meta.id, &source)
         .unwrap();
     let mut reader = E01Reader::open(source_path).unwrap();
@@ -95,7 +95,7 @@ fn liuyang_ntfs_deleted_recovery_scans_reads_and_exports_verified_candidates() {
     let source_id = register_windows_source(&active, &fixture_path);
 
     let first_run = active
-        .with_conn(|conn| {
+        .with_write(|conn| -> persistence_sqlite::DbResult<_> {
             deleted_recovery::run_deleted_recovery(
                 conn,
                 &active.case_root,
@@ -124,7 +124,7 @@ fn liuyang_ntfs_deleted_recovery_scans_reads_and_exports_verified_candidates() {
         first_run.scans
     );
     let first_candidates = active
-        .with_conn(|conn| {
+        .with_write(|conn| -> persistence_sqlite::DbResult<_> {
             let scan = first_run.scans.first().unwrap();
             deleted_recovery::list_deleted_recoveries(
                 conn,
@@ -166,7 +166,7 @@ fn liuyang_ntfs_deleted_recovery_scans_reads_and_exports_verified_candidates() {
         .cloned()
         .expect("Liu Yang fixture should expose a content-capable deleted NTFS candidate");
     let preview = active
-        .with_conn(|conn| {
+        .with_write(|conn| -> persistence_sqlite::DbResult<_> {
             deleted_recovery::read_deleted_recovery_range(
                 conn,
                 &active.case_root,
@@ -187,7 +187,7 @@ fn liuyang_ntfs_deleted_recovery_scans_reads_and_exports_verified_candidates() {
 
     let export_path = temp.path().join("exports").join("recovered.bin");
     let exported = active
-        .with_conn(|conn| {
+        .with_write(|conn| -> persistence_sqlite::DbResult<_> {
             deleted_recovery::export_deleted_recovery(
                 conn,
                 &active.case_root,
@@ -208,7 +208,7 @@ fn liuyang_ntfs_deleted_recovery_scans_reads_and_exports_verified_candidates() {
     );
 
     let second_run = active
-        .with_conn(|conn| {
+        .with_write(|conn| -> persistence_sqlite::DbResult<_> {
             deleted_recovery::run_deleted_recovery(
                 conn,
                 &active.case_root,
@@ -221,7 +221,7 @@ fn liuyang_ntfs_deleted_recovery_scans_reads_and_exports_verified_candidates() {
         .expect("repeated NTFS recovery scan should complete");
     assert_eq!(second_run.failures.len(), 0);
     let repeated = active
-        .with_conn(|conn| {
+        .with_write(|conn| -> persistence_sqlite::DbResult<_> {
             deleted_recovery::list_deleted_recoveries(
                 conn,
                 &active.case_root,
@@ -248,8 +248,9 @@ fn liuyang_ntfs_deleted_recovery_scans_reads_and_exports_verified_candidates() {
         content_candidate.content_sha256
     );
 
-    let source_conn = persistence_source::control::open_source_db(&active.case_root, &source_id)
-        .expect("open source database after recovery");
+    let source_conn =
+        persistence_source::SourceWriteSession::open_or_create(&active.case_root, &source_id)
+            .expect("open source database after recovery");
     let persisted_scan = DeletedRecoveryRepo::new(&source_conn)
         .list_by_partition(&source_id.0, content_candidate.partition_index)
         .unwrap()

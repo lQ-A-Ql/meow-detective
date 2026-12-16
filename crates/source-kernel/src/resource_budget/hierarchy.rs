@@ -150,10 +150,25 @@ impl ResourcePool {
             .lock()
             .expect("resource pool lock poisoned");
         let total = state.current.minus(parent.request).plus(request);
-        if !parent.pool.active()
-            || !total.fits_growth(state.current, parent.pool.limits())
-            || !parent.pool.grow_parent(total)?
-        {
+        let active = parent.pool.active();
+        let limits = parent.pool.limits();
+        let fits = total.fits_growth(state.current, limits);
+        if !active || !fits {
+            tracing::debug!(
+                parent_is_root = parent.pool.0.parent.is_none(),
+                parent_host_memory = parent.pool.0.host_memory,
+                parent_active = active,
+                parent_fits = fits,
+                next = ?next,
+                current = ?state.current,
+                proposed = ?total,
+                limits = ?limits,
+                request = ?request,
+                "Evidence parent resource admission is busy"
+            );
+            return Ok(false);
+        }
+        if !parent.pool.grow_parent(total)? {
             return Ok(false);
         }
         state.current = total;

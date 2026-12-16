@@ -1,5 +1,5 @@
 use super::*;
-use crate::{open_in_memory, runner};
+use crate::session::write_conn;
 use domain::{
     CaseId, DataSource, DataSourceId, DataSourceKind, ForensicFingerprint, ForensicMetadata,
     ForensicObjectType,
@@ -25,11 +25,11 @@ fn fingerprint(object_id: &str) -> ForensicFingerprint {
 
 #[test]
 fn fingerprint_query_rejects_corrupt_creation_time() {
-    let connection = open_in_memory().unwrap();
-    runner::run_all(&connection).unwrap();
+    let connection = crate::CaseWriteSession::open_in_memory().unwrap();
+    connection.run_migrations().unwrap();
     let repository = ForensicFingerprintRepo::new(&connection);
     repository.upsert(&fingerprint("invalid-date")).unwrap();
-    connection
+    write_conn(&connection)
         .execute(
             "UPDATE forensic_fingerprints SET created_at='invalid-date'",
             [],
@@ -46,8 +46,8 @@ fn fingerprint_query_rejects_corrupt_creation_time() {
 
 #[test]
 fn upsert_round_trips_and_replaces_same_object() {
-    let conn = open_in_memory().unwrap();
-    runner::run_all(&conn).unwrap();
+    let conn = crate::CaseWriteSession::open_in_memory().unwrap();
+    conn.run_migrations().unwrap();
     let repo = ForensicFingerprintRepo::new(&conn);
     let first = fingerprint("file-1");
     repo.upsert(&first).unwrap();
@@ -67,8 +67,8 @@ fn upsert_round_trips_and_replaces_same_object() {
 
 #[test]
 fn invalid_content_digest_is_rejected_before_persistence() {
-    let conn = open_in_memory().unwrap();
-    runner::run_all(&conn).unwrap();
+    let conn = crate::CaseWriteSession::open_in_memory().unwrap();
+    conn.run_migrations().unwrap();
     let repo = ForensicFingerprintRepo::new(&conn);
     let mut value = fingerprint("file-2");
     value.content_sha256 = Some("not-a-sha256".to_string());
@@ -77,14 +77,15 @@ fn invalid_content_digest_is_rejected_before_persistence() {
 
 #[test]
 fn data_source_hash_completion_updates_the_registered_fingerprint() {
-    let conn = open_in_memory().unwrap();
-    runner::run_all(&conn).unwrap();
-    conn.execute(
-        "INSERT INTO cases (id, name, created_at, updated_at)
+    let conn = crate::CaseWriteSession::open_in_memory().unwrap();
+    conn.run_migrations().unwrap();
+    write_conn(&conn)
+        .execute(
+            "INSERT INTO cases (id, name, created_at, updated_at)
          VALUES ('case-1', 'Test case', datetime('now'), datetime('now'))",
-        [],
-    )
-    .unwrap();
+            [],
+        )
+        .unwrap();
     let source = DataSource {
         id: DataSourceId("source-1".to_string()),
         name: "image.E01".to_string(),
@@ -93,8 +94,20 @@ fn data_source_hash_completion_updates_the_registered_fingerprint() {
         imported_at: chrono::Utc::now(),
         provenance: Default::default(),
     };
+    let source_storage = persistence_source::control::source_storage(&source.id.0, None, None);
+    let storage = crate::repositories::datasource_repo::DataSourceStorage {
+        storage_model: source_storage.storage_model,
+        source_db_rel_path: source_storage.source_db_rel_path,
+        index_rel_path: source_storage.index_rel_path,
+        staging_rel_path: source_storage.staging_rel_path,
+        platform: source_storage.platform,
+        profile: source_storage.profile,
+        import_state: source_storage.import_state,
+        schema_version: source_storage.schema_version,
+        last_error: source_storage.last_error,
+    };
     crate::repositories::datasource_repo::DataSourceRepo::new(&conn)
-        .insert(&CaseId("case-1".to_string()), &source)
+        .insert_with_storage(&CaseId("case-1".to_string()), &source, &storage)
         .unwrap();
 
     crate::repositories::datasource_repo::DataSourceRepo::new(&conn)

@@ -66,7 +66,7 @@ fn unified_import_auto_admits_flat_vmdk_and_preserves_all_iso_file_bytes() {
 }
 
 fn verify_public_image_import(image: &Path, logical: &Path, workers: usize) {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let job = JobRepo::new(&fixture.connection)
         .create(&fixture.case_id.0, "Import data source")
         .unwrap();
@@ -78,7 +78,7 @@ fn verify_public_image_import(image: &Path, logical: &Path, workers: usize) {
     )
     .unwrap();
     let run = submit_structure_import(StructureImportRequest {
-        connection: &fixture.connection,
+        connection: &mut fixture.connection,
         case_root: fixture.root.path(),
         case_id: &fixture.case_id,
         job_id: &job,
@@ -93,16 +93,9 @@ fn verify_public_image_import(image: &Path, logical: &Path, workers: usize) {
     let owner = run.run.registration.owner;
     let stored: StructureSubmission =
         serde_json::from_value(run.run.registration.request.payload).unwrap();
-    let registered: (u64, u64, u64) = fixture
-        .connection
-        .query_row(
-            "SELECT (SELECT COUNT(*) FROM data_sources),
-                    (SELECT COUNT(*) FROM source_revisions),
-                    (SELECT COUNT(*) FROM structure_receipt_bodies)",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        )
-        .unwrap();
+    let registered = persistence_sqlite::test_fixtures::app_services::structure::import::unpublished_input_counts(
+        &fixture.connection,
+    ).unwrap();
     assert_eq!(registered, (0, 0, 0));
     assert_eq!(stored.import_options.as_ref().unwrap().sources.len(), 1);
     assert_eq!(
@@ -119,14 +112,14 @@ fn verify_public_image_import(image: &Path, logical: &Path, workers: usize) {
     );
     let cancel = Arc::new(AtomicBool::new(false));
     let started = Cell::new(false);
-    let connection =
-        source_kernel::connection::open_existing_case_db(&fixture.root.path().join("app.db"))
+    let mut connection =
+        persistence_sqlite::CaseWriteSession::open_existing(&fixture.root.path().join("app.db"))
             .unwrap();
     let capabilities = StructureRunCapabilityPort::ordinary();
     assert_eq!(
         execute_and_publish(
             StructureRunExecution {
-                connection: &connection,
+                connection: &mut connection,
                 case_root: fixture.root.path(),
                 active_case_id: &fixture.case_id,
                 owner: &owner,
@@ -336,7 +329,7 @@ fn verify_all_iso_file_bytes(
 
 #[test]
 fn import_job_replay_preserves_the_run_and_rejects_changed_analysis_settings() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let job = JobRepo::new(&fixture.connection)
         .create(&fixture.case_id.0, "Import data source")
         .unwrap();
@@ -347,9 +340,9 @@ fn import_job_replay_preserves_the_run_and_rejects_changed_analysis_settings() {
         Some(DataSourceKind::Raw),
     )
     .unwrap();
-    let submit = |mode, import_workers, analysis_workers| {
+    let mut submit = |mode, import_workers, analysis_workers| {
         submit_structure_import(StructureImportRequest {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             case_id: &fixture.case_id,
             job_id: &job,
@@ -384,7 +377,7 @@ fn import_job_replay_preserves_the_run_and_rejects_changed_analysis_settings() {
 #[test]
 fn replay_import_job_reuses_the_existing_job_and_run() {
     use structure_runtime::structure_import_service::{submit_import_job, ImportJobRequest};
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let config = prepare_import_source_config_with_kind(
         iso_path().to_str().unwrap(),
         DataSourcePlatform::Linux,
@@ -392,9 +385,9 @@ fn replay_import_job_reuses_the_existing_job_and_run() {
         Some(DataSourceKind::Raw),
     )
     .unwrap();
-    let submit = || {
+    let mut submit = || {
         submit_import_job(ImportJobRequest {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             root: fixture.root.path(),
             case_id: &fixture.case_id,
             request_key: "stable-import",
@@ -416,7 +409,7 @@ fn replay_import_job_reuses_the_existing_job_and_run() {
 
 #[test]
 fn automatic_worker_settings_remain_unspecified_in_the_persisted_submission() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let job = JobRepo::new(&fixture.connection)
         .create(&fixture.case_id.0, "Import with automatic workers")
         .unwrap();
@@ -428,7 +421,7 @@ fn automatic_worker_settings_remain_unspecified_in_the_persisted_submission() {
     )
     .unwrap();
     let creation = submit_structure_import(StructureImportRequest {
-        connection: &fixture.connection,
+        connection: &mut fixture.connection,
         case_root: fixture.root.path(),
         case_id: &fixture.case_id,
         job_id: &job,

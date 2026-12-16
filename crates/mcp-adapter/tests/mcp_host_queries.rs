@@ -6,10 +6,8 @@ use mcp_adapter::{
     execute_analysis_tool, execute_tool, tool_catalog, validate_settings,
     McpHostAnalysisQueryContext, McpHostQueryContext, McpHostServiceError,
 };
-use persistence_sqlite::repositories::{
-    datasource_repo::{DataSourceRepo, DataSourceStorage},
-    job_repo::JobRepo,
-};
+use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
+use persistence_sqlite::CaseReadAccess;
 use serde_json::json;
 
 fn workspace() -> tempfile::TempDir {
@@ -23,7 +21,7 @@ fn workspace() -> tempfile::TempDir {
 fn current_case_sources_and_details_share_real_service_queries_with_no_host_path() {
     let temporary = workspace();
     let case = case_service::create_case(temporary.path(), "MCP Query", None).unwrap();
-    let conn = case.connection().unwrap();
+    let conn = case.write_session().unwrap();
     let source = DataSource {
         id: DataSourceId("source-mcp".into()),
         name: "Evidence".into(),
@@ -32,13 +30,14 @@ fn current_case_sources_and_details_share_real_service_queries_with_no_host_path
         imported_at: chrono::Utc::now(),
         provenance: DataSourceProvenance::unknown(),
     };
-    let mut storage = DataSourceStorage::source_db(&source.id.0, Some("windows"), None);
+    let mut storage =
+        persistence_source::control::source_storage(&source.id.0, Some("windows"), None);
     storage.last_error = Some("C:\\private\\secret.E01".into());
-    DataSourceRepo::new(&conn)
+    DataSourceRepo::new(&*conn)
         .insert_with_storage(&case.meta.id, &source, &storage)
         .unwrap();
     let context = || McpHostQueryContext {
-        connection: &conn,
+        connection: conn.read(),
         case_root: &case.case_root,
         case_meta: &case.meta,
     };
@@ -219,12 +218,12 @@ fn host_catalog_is_complete_and_policy_validation_rejects_unknown_tools() {
 fn unregistered_task_call_cannot_create_a_job() {
     let temporary = workspace();
     let case = case_service::create_case(temporary.path(), "MCP Task Admission", None).unwrap();
-    let connection = case.connection().unwrap();
-    assert!(app_services::job_service::get_jobs_from_db(&connection)
+    let connection = case.write_session().unwrap();
+    assert!(app_services::job_service::get_jobs_from_db(&*connection)
         .unwrap()
         .is_empty());
     let context = || McpHostQueryContext {
-        connection: &connection,
+        connection: connection.read(),
         case_root: &case.case_root,
         case_meta: &case.meta,
     };
@@ -237,7 +236,7 @@ fn unregistered_task_call_cannot_create_a_job() {
         result,
         Err(McpHostServiceError::NotFoundDetail(_))
     ));
-    assert!(app_services::job_service::get_jobs_from_db(&connection)
+    assert!(app_services::job_service::get_jobs_from_db(&*connection)
         .unwrap()
         .is_empty());
     assert!(execute_tool(context(), "forensics.get_current_case", &json!({})).is_ok());
@@ -247,15 +246,15 @@ fn unregistered_task_call_cannot_create_a_job() {
 fn job_queries_read_exact_case_job_and_redact_host_detail() {
     let temporary = workspace();
     let case = case_service::create_case(temporary.path(), "MCP Jobs", None).unwrap();
-    let conn = case.connection().unwrap();
-    let job_id = JobRepo::new(&conn)
+    let conn = case.write_session().unwrap();
+    let job_id = JobRepo::new(&*conn)
         .create(&case.meta.id.0, "Content index")
         .unwrap();
-    JobRepo::new(&conn)
+    JobRepo::new(&*conn)
         .update_progress(&job_id, 45, r"reading C:\private\evidence")
         .unwrap();
     let context = || McpHostQueryContext {
-        connection: &conn,
+        connection: conn.read(),
         case_root: &case.case_root,
         case_meta: &case.meta,
     };
@@ -297,9 +296,9 @@ fn job_queries_read_exact_case_job_and_redact_host_detail() {
 fn timeline_search_and_empty_case_analysis_use_real_read_only_services() {
     let temporary = workspace();
     let case = case_service::create_case(temporary.path(), "MCP Read Models", None).unwrap();
-    let conn = case.connection().unwrap();
+    let conn = case.write_session().unwrap();
     let context = || McpHostQueryContext {
-        connection: &conn,
+        connection: conn.read(),
         case_root: &case.case_root,
         case_meta: &case.meta,
     };
@@ -417,11 +416,11 @@ fn timeline_search_and_empty_case_analysis_use_real_read_only_services() {
 fn source_analysis_routes_share_validation_without_accepting_host_paths() {
     let temporary = workspace();
     let case = case_service::create_case(temporary.path(), "MCP Analysis Routes", None).unwrap();
-    let conn = case.connection().unwrap();
+    let conn = case.write_session().unwrap();
     let runtime = AnalysisSourceReadRuntime::default();
     let context = || McpHostAnalysisQueryContext {
         query: McpHostQueryContext {
-            connection: &conn,
+            connection: conn.read(),
             case_root: &case.case_root,
             case_meta: &case.meta,
         },

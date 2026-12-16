@@ -1,7 +1,7 @@
 use super::ClusterRow;
 use domain::timeline::query::{TimelineAggregated, TimelineCluster, TimelineStripe};
-use persistence_source::store::{ScanDirection, TimelineRecordStore};
-use rusqlite::Connection;
+use persistence_source::store::{ReadTimelineRecordStore, ScanDirection, TimelineRecordStore};
+use persistence_source::SourceReadAccess;
 use std::{
     cmp::Ordering,
     collections::{BinaryHeap, HashMap},
@@ -37,18 +37,17 @@ impl Ord for RankedCluster {
 }
 
 pub(super) fn query(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     offset: u64,
     limit: u32,
 ) -> Result<TimelineAggregated, TimelineServiceError> {
-    let source = persistence_source::runtime::require_source_store(conn)
-        .map_err(TimelineServiceError::Db)?;
     let source_id = persistence_source::control::identity::source_id(conn)?
         .ok_or_else(|| TimelineServiceError::Other("source identity is missing".into()))?;
-    let repository = TimelineRecordStore::from_source_store((*source).clone());
+    let handle = persistence_source::runtime::require_source_store(conn)?;
+    let repository = TimelineRecordStore::from_read_handle(&handle);
     let snapshot = repository.read_snapshot();
-    persistence_source::runtime::require_timeline_projection_complete(
-        &source, &snapshot, &source_id,
+    persistence_source::runtime::require_timeline_projection_complete_read(
+        &handle, &snapshot, &source_id,
     )?;
     let (clusters, totals) = load_clusters(
         &repository,
@@ -60,7 +59,7 @@ pub(super) fn query(
 }
 
 fn load_clusters(
-    repository: &TimelineRecordStore,
+    repository: &ReadTimelineRecordStore,
     snapshot: &persistence_source::store::SourceReadSnapshot,
     source_id: &str,
     page_capacity: usize,

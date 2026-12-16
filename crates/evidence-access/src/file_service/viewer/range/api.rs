@@ -3,7 +3,7 @@ use std::io::Read;
 use domain::evidence_io::{FileRange, FileRangeRequest};
 use domain::{FileEntry, FileEntryId};
 use persistence_source::repositories::file_repo::FileRepo;
-use rusqlite::Connection;
+use persistence_source::SourceReadAccess;
 
 use crate::file_service::{
     viewer::{
@@ -58,11 +58,12 @@ where
 {
     context.validate_read_scope()?;
     if context.case_id().is_empty() {
-        let repo = FileRepo::new(context.conn());
+        let connection = context.conn();
+        let repo = FileRepo::new(&connection);
         let entry = repo
             .find_by_id(file_id)?
             .ok_or_else(|| FileServiceError::not_found("File not found"))?;
-        return open_file_content_for_entry(context.conn(), &repo, &entry);
+        return open_file_content_for_entry(&context.conn(), &repo, &entry);
     }
     let descriptor = descriptor_for_file_with_cache(&mut context, file_id)?;
     let reader = open_file_content_for_descriptor_with_context(&mut context, &descriptor)?;
@@ -97,14 +98,15 @@ where
     C: PreviewReadContext,
 {
     if context.case_id().is_empty() {
-        let repo = FileRepo::new(context.conn());
+        let connection = context.conn();
+        let repo = FileRepo::new(&connection);
         let entry = repo
             .find_by_id(file_id)?
             .ok_or_else(|| FileServiceError::not_found("File not found"))?;
         if !catalog_size_allows_offset(&entry.id.0, offset, entry.size) {
             return Err(FileServiceError::other("Read offset exceeds file size"));
         }
-        return read_file_bytes_for_entry(context.conn(), &repo, &entry, offset, length);
+        return read_file_bytes_for_entry(&context.conn(), &repo, &entry, offset, length);
     }
     let descriptor = descriptor_for_file_with_cache(&mut context, file_id)?;
     if !catalog_size_allows_offset(&descriptor.file_id, offset, Some(descriptor.size)) {
@@ -123,8 +125,8 @@ pub(crate) fn catalog_size_allows_offset(
 }
 
 fn read_file_bytes_for_entry(
-    conn: &Connection,
-    repo: &FileRepo<'_>,
+    conn: &(impl SourceReadAccess + ?Sized),
+    repo: &FileRepo<'_, impl persistence_source::SourceAccessMode>,
     entry: &FileEntry,
     offset: u64,
     length: u32,

@@ -41,6 +41,9 @@ impl CatalogRecordStore {
             }
         }
     }
+}
+
+impl<S: crate::read_capability::SourceRecordRead> CatalogRecordStore<S> {
     pub fn list_directories_by_parent(
         &self,
         snapshot: &SourceReadSnapshot,

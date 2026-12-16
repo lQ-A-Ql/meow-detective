@@ -5,9 +5,7 @@ use crate::analysis_service::{
     AnalysisServiceError,
 };
 use domain::{DataSourceId, DataSourceKind};
-use evidence_access::file_service::{
-    FileServiceError, RangeContentReader, SourceReadContext, SourceReadSession,
-};
+use evidence_access::file_service::{FileServiceError, RangeContentReader, SourceReadSession};
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use source_kernel::{
     resource_budget::{ResourcePermit, Resources, MIB},
@@ -49,15 +47,8 @@ pub(super) struct ParallelArtifactReads {
 }
 
 impl ParallelArtifactReads {
-    pub(super) fn fence<'a>(
-        &self,
-        connection: &'a rusqlite::Connection,
-    ) -> source_kernel::source_runtime::lease::SourcePublicationFence<'a> {
-        self.scope.fence_connection(connection)
-    }
-
     pub(super) fn new(
-        conn: &rusqlite::Connection,
+        conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
         root: &Path,
         runtime: &AnalysisSourceReadRuntime,
         publication: source_kernel::source_runtime::SourcePublicationLease,
@@ -110,18 +101,38 @@ impl ParallelArtifactReads {
         })
     }
 
-    pub(super) fn bind<'a>(
+    pub(super) fn read_serial(
         &self,
-        context: SourceReadContext<'a>,
-    ) -> Result<SourceReadContext<'a>, FileServiceError> {
-        context.require_read_scope(&self.scope)?;
-        if let Some(runtime) = &self.prepared_rbd {
-            return context.with_derived_rbd_runtime(runtime.clone());
+        candidate: &EvidenceCandidate,
+        limit: usize,
+    ) -> Result<CandidateSource, FileServiceError> {
+        self.scope.validate_cached()?;
+        self.publication.validate_epoch()?;
+        let pool = self.publication.resource_pool();
+        let _routing = pool.enter();
+        let mut session = self.take_session()?;
+        let result = session
+            .with_context(|context| super::candidate_reader::read(context, candidate, limit));
+        self.sessions
+            .lock()
+            .map_err(|_| FileServiceError::other("source read session lock poisoned"))?
+            .push(session);
+        result
+    }
+
+    pub(super) fn flush_derived_filesystem_locators(
+        &self,
+        source_writer: &(impl persistence_source::SourceWriteAccess + ?Sized),
+    ) -> Result<(), FileServiceError> {
+        let mut sessions = self
+            .sessions
+            .lock()
+            .map_err(|_| FileServiceError::other("source read session lock poisoned"))?;
+        for session in sessions.iter_mut() {
+            session
+                .with_context(|context| context.flush_derived_filesystem_locators(source_writer))?;
         }
-        if let Some(filesystem) = &self.prepared_lvm {
-            return Ok(context.with_prepared_lvm(filesystem.clone()));
-        }
-        Ok(context)
+        Ok(())
     }
 
     pub(super) fn deferred(

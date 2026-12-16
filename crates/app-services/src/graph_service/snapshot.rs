@@ -1,11 +1,10 @@
 use domain::graph_query::GraphSnapshot;
-use persistence_sqlite::repositories::graph_repo::GraphRepo;
-use rusqlite::Connection;
+use persistence_source::{repositories::graph_repo::GraphRepo, SourceReadAccess};
 
 use super::GraphServiceError;
 
 pub fn get_graph_snapshot(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     case_id: &str,
 ) -> Result<GraphSnapshot, GraphServiceError> {
     let snapshot = GraphRepo::new(conn)

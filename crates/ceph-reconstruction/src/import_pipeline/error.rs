@@ -40,9 +40,16 @@ impl CephMetadataError {
     }
 }
 
-impl From<rusqlite::Error> for CephMetadataError {
-    fn from(error: rusqlite::Error) -> Self {
-        Self::Database(error.into())
+impl From<persistence_source::recovery_spool::RecoverySpoolError> for CephMetadataError {
+    fn from(error: persistence_source::recovery_spool::RecoverySpoolError) -> Self {
+        use persistence_source::recovery_spool::RecoverySpoolError;
+
+        match error {
+            RecoverySpoolError::Io(error) => Self::Io(error),
+            RecoverySpoolError::Database(error) => Self::Database(error),
+            RecoverySpoolError::InvalidData(reason) => Self::InvalidMetadata(reason),
+            RecoverySpoolError::Unsupported(reason) => Self::UnsupportedFeature(reason),
+        }
     }
 }
 

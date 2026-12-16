@@ -11,26 +11,38 @@ const INSERT_EDGES_SQL: &str =
     "INSERT OR REPLACE INTO graph_edges (id, case_id, source_id, target_id, edge_type, confidence, provenance, created_at)
      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)";
 
-impl GraphRepo<'_> {
-    pub fn insert_edges_in_transaction(&self, edges: &[GraphEdge]) -> DbResult<()> {
+impl<M: crate::CaseAccessMode> GraphRepo<'_, M> {
+    pub fn insert_edges_in_transaction(&self, edges: &[GraphEdge]) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.insert_edges_batch_unchecked(edges)
     }
     /// Caller owns the transaction, so artifacts and nodes publish together.
-    pub fn insert_nodes_in_transaction(&self, nodes: &[GraphNode]) -> DbResult<()> {
+    pub fn insert_nodes_in_transaction(&self, nodes: &[GraphNode]) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.insert_nodes_batch_unchecked(nodes)
     }
     /// Insert multiple graph nodes in a single transaction, returning the count inserted.
-    pub fn insert_nodes_batch(&self, nodes: &[GraphNode]) -> DbResult<u64> {
+    pub fn insert_nodes_batch(&self, nodes: &[GraphNode]) -> DbResult<u64>
+    where
+        M: crate::CaseWriteMode,
+    {
         if nodes.is_empty() {
             return Ok(0);
         }
-        let transaction = self.conn.unchecked_transaction()?;
-        GraphRepo::new(&transaction).insert_nodes_batch_unchecked(nodes)?;
+        let transaction = crate::atomic::AtomicWrite::new(self.conn)?;
+        GraphRepo::<M>::from_conn(&transaction).insert_nodes_batch_unchecked(nodes)?;
         transaction.commit()?;
         Ok(nodes.len() as u64)
     }
 
-    pub(crate) fn insert_nodes_batch_unchecked(&self, nodes: &[GraphNode]) -> DbResult<()> {
+    pub(crate) fn insert_nodes_batch_unchecked(&self, nodes: &[GraphNode]) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         if nodes.is_empty() {
             return Ok(());
         }
@@ -52,17 +64,23 @@ impl GraphRepo<'_> {
     }
 
     /// Insert multiple graph edges in a single transaction, returning the count inserted.
-    pub fn insert_edges_batch(&self, edges: &[GraphEdge]) -> DbResult<u64> {
+    pub fn insert_edges_batch(&self, edges: &[GraphEdge]) -> DbResult<u64>
+    where
+        M: crate::CaseWriteMode,
+    {
         if edges.is_empty() {
             return Ok(0);
         }
-        let transaction = self.conn.unchecked_transaction()?;
-        GraphRepo::new(&transaction).insert_edges_batch_unchecked(edges)?;
+        let transaction = crate::atomic::AtomicWrite::new(self.conn)?;
+        GraphRepo::<M>::from_conn(&transaction).insert_edges_batch_unchecked(edges)?;
         transaction.commit()?;
         Ok(edges.len() as u64)
     }
 
-    pub(crate) fn insert_edges_batch_unchecked(&self, edges: &[GraphEdge]) -> DbResult<()> {
+    pub(crate) fn insert_edges_batch_unchecked(&self, edges: &[GraphEdge]) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         if edges.is_empty() {
             return Ok(());
         }
@@ -83,7 +101,10 @@ impl GraphRepo<'_> {
     }
 
     /// Delete all graph nodes and edges for a given case.
-    pub fn delete_case_graph(&self, case_id: &str) -> DbResult<()> {
+    pub fn delete_case_graph(&self, case_id: &str) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.conn.execute(
             "DELETE FROM graph_edges WHERE case_id = ?1",
             params![case_id],

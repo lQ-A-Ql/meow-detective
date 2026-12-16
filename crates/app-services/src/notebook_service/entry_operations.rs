@@ -1,6 +1,6 @@
 use domain::NotebookEntry;
 use persistence_sqlite::repositories::notebook_repo::{NotebookEntryFilters, NotebookRepo};
-use rusqlite::Connection;
+use persistence_sqlite::{CaseReadAccess, CaseReadSession, CaseWriteAccess};
 use uuid::Uuid;
 
 use super::{paging, NotebookError, NotebookPage};
@@ -8,7 +8,7 @@ use super::{paging, NotebookError, NotebookPage};
 /// Create a new notebook entry.
 #[allow(clippy::too_many_arguments)]
 pub fn create_entry(
-    conn: &Connection,
+    conn: &(impl CaseWriteAccess + ?Sized),
     case_id: &str,
     author: &str,
     entry_type: &domain::NotebookEntryType,
@@ -48,7 +48,7 @@ pub fn create_entry(
 ///
 /// Only the provided fields are updated; others are left unchanged.
 pub fn update_entry(
-    conn: &Connection,
+    conn: &(impl CaseWriteAccess + ?Sized),
     case_id: &str,
     entry_id: &str,
     title: Option<&str>,
@@ -79,76 +79,76 @@ pub fn update_entry(
 
 /// List notebook entries for a case, with optional filters.
 pub fn list_entries(
-    conn: &Connection,
+    conn: &mut CaseReadSession,
     case_id: &str,
     filters: &NotebookEntryFilters,
     cursor: Option<&str>,
 ) -> Result<NotebookPage<NotebookEntry>, NotebookError> {
     let limit = paging::limit(filters.limit)?;
-    let transaction = conn.unchecked_transaction()?;
-    let repo = NotebookRepo::new(&transaction);
-    let state = paging::begin(
-        repo.entries_revision(case_id)?,
-        case_id,
-        paging::Collection::Entries,
-        &(
-            &filters.entry_type,
-            &filters.status,
-            &filters.tags,
-            &filters.search,
-            limit,
-        ),
-        cursor,
-    )?;
-    let mut bounded = filters.clone();
-    bounded.limit = Some(limit + 1);
-    bounded.after = state.after().cloned();
-    let entries = repo.list_entries(case_id, &bounded)?;
-    transaction.commit()?;
-    state.finish(entries, limit, |entry| {
-        persistence_sqlite::repositories::notebook_repo::NotebookPageKey {
-            timestamp: entry.created_at.clone(),
-            id: entry.id.clone(),
-        }
+    conn.with_read_snapshot(|transaction| {
+        let repo = NotebookRepo::new(&transaction);
+        let state = paging::begin(
+            repo.entries_revision(case_id)?,
+            case_id,
+            paging::Collection::Entries,
+            &(
+                &filters.entry_type,
+                &filters.status,
+                &filters.tags,
+                &filters.search,
+                limit,
+            ),
+            cursor,
+        )?;
+        let mut bounded = filters.clone();
+        bounded.limit = Some(limit + 1);
+        bounded.after = state.after().cloned();
+        let entries = repo.list_entries(case_id, &bounded)?;
+        state.finish(entries, limit, |entry| {
+            persistence_sqlite::repositories::notebook_repo::NotebookPageKey {
+                timestamp: entry.created_at.clone(),
+                id: entry.id.clone(),
+            }
+        })
     })
 }
 
 /// Read a bounded conversation page in parent-before-child order.
 pub fn get_thread(
-    conn: &Connection,
+    conn: &mut CaseReadSession,
     case_id: &str,
     entry_id: &str,
     limit: Option<u32>,
     cursor: Option<&str>,
 ) -> Result<NotebookPage<NotebookEntry>, NotebookError> {
     let limit = paging::limit(limit)?;
-    let transaction = conn.unchecked_transaction()?;
-    require_entry(&transaction, case_id, entry_id)?;
-    let repository = NotebookRepo::new(&transaction);
-    let state = paging::begin(
-        repository.entries_revision(case_id)?,
-        case_id,
-        paging::Collection::Thread,
-        &(entry_id, limit),
-        cursor,
-    )?;
-    let entries = repository.get_thread_page(case_id, entry_id, state.after(), limit + 1)?;
-    transaction.commit()?;
-    let page = state.finish(entries, limit, |(entry, depth)| {
-        persistence_sqlite::repositories::notebook_repo::NotebookThreadKey {
-            depth: *depth,
-            timestamp: entry.created_at.clone(),
-            id: entry.id.clone(),
-        }
-    })?;
-    Ok(NotebookPage {
-        items: page.items.into_iter().map(|(entry, _)| entry).collect(),
-        next_cursor: page.next_cursor,
+    conn.with_read_snapshot(|transaction| {
+        require_entry(&transaction, case_id, entry_id)?;
+        let repository = NotebookRepo::new(&transaction);
+        let state = paging::begin(
+            repository.entries_revision(case_id)?,
+            case_id,
+            paging::Collection::Thread,
+            &(entry_id, limit),
+            cursor,
+        )?;
+        let entries = repository.get_thread_page(case_id, entry_id, state.after(), limit + 1)?;
+        let page = state.finish(entries, limit, |(entry, depth)| {
+            persistence_sqlite::repositories::notebook_repo::NotebookThreadKey {
+                depth: *depth,
+                timestamp: entry.created_at.clone(),
+                id: entry.id.clone(),
+            }
+        })?;
+        Ok(NotebookPage {
+            items: page.items.into_iter().map(|(entry, _)| entry).collect(),
+            next_cursor: page.next_cursor,
+        })
     })
 }
 
 pub(super) fn require_entry(
-    conn: &Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     case_id: &str,
     entry_id: &str,
 ) -> Result<NotebookEntry, NotebookError> {

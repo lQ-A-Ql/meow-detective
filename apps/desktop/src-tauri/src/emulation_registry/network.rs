@@ -33,7 +33,7 @@ pub(super) fn prepare_linux_network_if_needed(
     is_linux: bool,
     options: VmOptions,
     disk: &Arc<CowDisk>,
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     data_source_id: &DataSourceId,
@@ -42,7 +42,7 @@ pub(super) fn prepare_linux_network_if_needed(
         emulation_services::emulation_linux_bypass::prepare_network_for_emulation(
             disk,
             &BypassCaseContext {
-                case_conn,
+                case_conn: case_conn.read(),
                 case_root,
                 case_id,
                 data_source_id,

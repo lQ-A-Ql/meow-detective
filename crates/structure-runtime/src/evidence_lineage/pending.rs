@@ -11,7 +11,7 @@ use persistence_sqlite::repositories::{
     },
     structure_run_repo::StructureRunRepo,
 };
-use rusqlite::Connection;
+use persistence_sqlite::{CaseReadAccess, CaseWriteSession};
 use source_kernel::resource_budget::{current_pool, ResourcePermit, Resources};
 
 use super::{manifest, LineagePublicationError, LineagePublicationResult, RecoveredLineage};
@@ -34,11 +34,11 @@ pub(crate) struct RecoveryCursor {
 
 impl RecoveryCursor {
     pub(crate) fn for_run(
-        connection: &Connection,
+        connection: &(impl CaseReadAccess + ?Sized),
         owner: &RunOwner,
         policy: &StructureResourcePolicy,
     ) -> LineagePublicationResult<Self> {
-        if !connection.is_autocommit() {
+        if connection.in_transaction() {
             return Err(LineagePublicationError::Binding);
         }
         policy
@@ -87,7 +87,7 @@ impl RecoveryCursor {
 
     pub(crate) fn has_next(
         &mut self,
-        connection: &Connection,
+        connection: &(impl CaseReadAccess + ?Sized),
         owner: &RunOwner,
         cancel: &AtomicBool,
     ) -> LineagePublicationResult<bool> {
@@ -127,7 +127,7 @@ impl RecoveryCursor {
 
     pub(crate) fn restore_next(
         &mut self,
-        connection: &Connection,
+        connection: &mut CaseWriteSession,
         root: &Path,
         owner: &RunOwner,
         policy: &StructureResourcePolicy,
@@ -149,7 +149,7 @@ impl RecoveryCursor {
 }
 
 pub fn recover_pending_for_run(
-    connection: &Connection,
+    connection: &mut CaseWriteSession,
     root: &Path,
     owner: &RunOwner,
     policy: &StructureResourcePolicy,

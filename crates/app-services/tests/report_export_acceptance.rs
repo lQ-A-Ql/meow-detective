@@ -5,7 +5,13 @@ use domain::report::{
 };
 use domain::{DataSourceId, DataSourcePlatform};
 use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
-use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
+use persistence_source::test_fixtures::app_services::continuation::{
+    write_chromium_history, ChromiumHistoryRow,
+};
+use persistence_sqlite::{
+    repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo},
+    CaseReadAccess,
+};
 use std::{
     path::{Path, PathBuf},
     sync::{atomic::AtomicBool, Arc},
@@ -28,8 +34,8 @@ fn import_source(
     evidence: &Path,
 ) -> (source_kernel::active_case::ActiveCase, DataSourceId) {
     let active = case_service::create_case(&root.join("cases"), "structured-report", None).unwrap();
-    let connection = active.connection().unwrap();
-    let job = JobRepo::new(&connection)
+    let mut connection = active.write_session().unwrap();
+    let job = JobRepo::new(&*connection)
         .create(&active.meta.id.0, "Structured report acceptance")
         .unwrap();
     let config = import_precheck::prepare_import_source_config_from_path(
@@ -38,7 +44,7 @@ fn import_source(
     )
     .unwrap();
     unified_import_fixture::execute(
-        &connection,
+        &mut connection,
         &active.meta.id,
         &active.case_root,
         config,
@@ -53,13 +59,13 @@ fn import_source(
         },
     )
     .unwrap();
-    let source = DataSourceRepo::new(&connection)
+    let source = DataSourceRepo::new(&*connection)
         .find_by_case(&active.meta.id)
         .unwrap()
         .remove(0)
         .id;
     let row = persistence_sqlite::repositories::source_capability_repo::SourceCapabilityRepo::new(
-        &connection,
+        &*connection,
     )
     .get(&active.meta.id.0, &source.0, "artifacts")
     .unwrap()
@@ -75,7 +81,7 @@ fn verify_reports(
     active: &source_kernel::active_case::ActiveCase,
     source: &DataSourceId,
 ) -> serde_json::Value {
-    let connection = active.connection().unwrap();
+    let mut connection = active.write_session().unwrap();
     let cancel = AtomicBool::new(false);
     let mut exports = Vec::new();
     let mut source_summary = None;
@@ -92,18 +98,25 @@ fn verify_reports(
             data_source_id: None,
             analysis_receipts: Vec::new(),
         };
-        let context = report::ReportExportContext {
-            connection: &connection,
+        let document = report::read_report_document_for_case(&report::ReportReadContext {
+            connection: connection.read(),
             case: &active.meta,
             case_root: &active.case_root,
             request: &request,
             cancel: &cancel,
-        };
-        let document = report::read_report_document_for_case(&context).unwrap();
+        })
+        .unwrap();
         assert!(document.sources[0].summary_available);
         source_summary = Some(document.sources[0].summary.clone());
         let started = std::time::Instant::now();
-        let exported = report::export_report_for_case(context).unwrap();
+        let exported = report::export_report_for_case(report::ReportExportContext {
+            connection: &mut connection,
+            case: &active.meta,
+            case_root: &active.case_root,
+            request: &request,
+            cancel: &cancel,
+        })
+        .unwrap();
         assert_eq!(exported.status, ReportStatusDto::Completed);
         let path = active.case_root.join("reports").join(&exported.file_name);
         let bytes = std::fs::read(&path).unwrap();
@@ -119,7 +132,7 @@ fn verify_reports(
                 .into_owned(),
             overwrite: false,
         };
-        report::save_report_for_case(&connection, &active.case_root, &save).unwrap();
+        report::save_report_for_case(&*connection, &active.case_root, &save).unwrap();
         assert_eq!(std::fs::read(&save.destination).unwrap(), bytes);
         exports.push(serde_json::json!({"format": format, "bytes": bytes.len(), "elapsedMs": started.elapsed().as_millis(), "report": exported}));
     }
@@ -130,8 +143,8 @@ fn verify_reports(
         data_source_id: Some(source.0.clone()),
         analysis_receipts: Vec::new(),
     };
-    let document = report::read_report_document_for_case(&report::ReportExportContext {
-        connection: &connection,
+    let document = report::read_report_document_for_case(&report::ReportReadContext {
+        connection: connection.read(),
         case: &active.meta,
         case_root: &active.case_root,
         request: &request,
@@ -142,7 +155,7 @@ fn verify_reports(
     assert_eq!(Some(&document.sources[0].summary), source_summary.as_ref());
     let summary = &document.sources[0].summary;
     let indexed = app_services::artifact_service::get_artifact_family_counts_for_case(
-        &connection,
+        &*connection,
         &active.case_root,
         &active.meta.id,
     )
@@ -188,7 +201,7 @@ fn verify_reports(
         ..request
     };
     let exported = report::export_report_for_case(report::ReportExportContext {
-        connection: &connection,
+        connection: &mut connection,
         case: &active.meta,
         case_root: &active.case_root,
         request: &request,
@@ -206,7 +219,7 @@ fn verify_reports(
     assert_eq!(json["sources"][0]["summary"]["email"]["recordCount"], 0);
     assert!(json.get("timeline_events").is_none());
     assert!(json.get("artifacts").is_none());
-    serde_json::json!({"sourceId":source.0,"summary":source_summary,"exports":exports,"historyCount":report::get_report_history(&connection,&active.meta.id.0).unwrap().len()})
+    serde_json::json!({"sourceId":source.0,"summary":source_summary,"exports":exports,"historyCount":report::get_report_history(&*connection,&active.meta.id.0).unwrap().len()})
 }
 
 fn create_logical_evidence(root: &Path) -> PathBuf {
@@ -231,29 +244,17 @@ fn create_logical_evidence(root: &Path) -> PathBuf {
     }
     let browser = evidence.join("Users/Alice/AppData/Local/Google/Chrome/User Data/Default");
     std::fs::create_dir_all(&browser).unwrap();
-    let mut database = rusqlite::Connection::open(browser.join("History")).unwrap();
-    database.execute_batch("CREATE TABLE urls(id INTEGER PRIMARY KEY, url TEXT, title TEXT, visit_count INTEGER, last_visit_time INTEGER); CREATE TABLE visits(id INTEGER PRIMARY KEY, url INTEGER, visit_time INTEGER);").unwrap();
-    let transaction = database.transaction().unwrap();
-    for index in 1..=1003 {
-        transaction
-            .execute(
-                "INSERT INTO urls VALUES (?1, ?2, 'report raw visit', 1, ?3)",
-                rusqlite::params![
-                    index,
-                    format!("https://report-raw-row.example/{index}"),
-                    13_348_540_800_000_000i64 + index
-                ],
-            )
-            .unwrap();
-        transaction
-            .execute(
-                "INSERT INTO visits VALUES (?1, ?1, ?2)",
-                rusqlite::params![index, 13_348_540_800_000_000i64 + index],
-            )
-            .unwrap();
-    }
-    transaction.commit().unwrap();
-    drop(database);
+    let rows = (1..=1003)
+        .map(|index| ChromiumHistoryRow {
+            id: index,
+            url: format!("https://report-raw-row.example/{index}"),
+            title: "report raw visit".into(),
+            visit_count: 1,
+            last_visit_time: 13_348_540_800_000_000i64 + index,
+            visit_time: 13_348_540_800_000_000i64 + index,
+        })
+        .collect::<Vec<_>>();
+    write_chromium_history(&browser.join("History"), &rows).unwrap();
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../testdata/fixtures/public-small/email/multipart.eml");
     std::fs::copy(fixture, evidence.join("message.eml")).unwrap();
@@ -266,9 +267,9 @@ fn fresh_large_logical_reports_use_structured_summaries() {
     let root = output_root();
     let evidence = create_logical_evidence(&root);
     let (active, source) = import_source(&root, &evidence);
-    let connection = active.connection().unwrap();
+    let connection = active.write_session().unwrap();
     timeline_service::rebuild_timeline_projection(
-        &connection,
+        &*connection,
         &active.case_root,
         &active.meta.id,
         Some(&source.0),
@@ -277,7 +278,7 @@ fn fresh_large_logical_reports_use_structured_summaries() {
     )
     .unwrap();
     let timeline = timeline_service::query_timeline_for_case(
-        &connection,
+        &*connection,
         &active.case_root,
         &active.meta.id,
         0,

@@ -39,6 +39,12 @@ fn native_preview_preparation_propagates_invalid_filesystem_and_partition() {
         &reference,
     )
     .unwrap();
+    let source = persistence_source::SourceReadSession::open_registered(
+        &fixture.conn,
+        fixture.root.path(),
+        &DataSourceId("source".into()),
+    )
+    .unwrap();
     let mut descriptor = descriptor(&image);
     let prepare = |descriptor: &PreviewDescriptor| {
         let opened = OpenedPreview {
@@ -52,7 +58,7 @@ fn native_preview_preparation_propagates_invalid_filesystem_and_partition() {
             global_file_id: "ds:source:mft:0:6".into(),
             read_scope: read_scope.clone(),
         };
-        prepare_native_filesystem_file(&fixture.conn, &fixture.conn, fixture.root.path(), &opened)
+        prepare_native_filesystem_file(&source, &fixture.conn, fixture.root.path(), &opened)
     };
     assert!(prepare(&descriptor).is_err());
     descriptor.partition_candidates.clear();

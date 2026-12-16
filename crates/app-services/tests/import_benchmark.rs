@@ -24,10 +24,13 @@ use evidence_access::file_service;
 use import_core::native_catalog_service::ImportEventSink;
 use import_core::native_catalog_service::ImportProfiler;
 use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
-use persistence_source::control as source_db;
 use persistence_source::repositories::file_repo::FileRepo;
+use persistence_source::test_fixtures::app_services::support::benchmark::{
+    BenchmarkValue as Value, GraphQuery,
+};
+use persistence_source::{SourceReadAccess, SourceReadSession, SourceWriteSession};
 use persistence_sqlite::repositories::job_repo::JobRepo;
-use rusqlite::{types::Value, Connection};
+use persistence_sqlite::CaseWriteSession;
 use sha2::{Digest, Sha256};
 use std::io::Read;
 use std::path::Path;
@@ -90,7 +93,7 @@ struct ImportResult {
 
 struct CatalogFixture {
     _root: tempfile::TempDir,
-    conn: Connection,
+    conn: SourceWriteSession,
 }
 
 fn import(path: &Path, profiling: bool) -> ImportResult {
@@ -126,7 +129,7 @@ fn with_import<T>(
     path: &Path,
     profiling: bool,
     workers: usize,
-    capture: impl FnOnce(&Connection, &str, &str, ImportBenchmarkReport) -> T,
+    capture: impl FnOnce(&SourceReadSession, &str, &str, ImportBenchmarkReport) -> T,
 ) -> T {
     with_import_context(
         path,
@@ -142,7 +145,14 @@ fn with_import_context<T>(
     profiling: bool,
     workers: usize,
     mode: ImportAnalysisMode,
-    capture: impl FnOnce(&Connection, &Connection, &Path, &str, &str, ImportBenchmarkReport) -> T,
+    capture: impl FnOnce(
+        &SourceReadSession,
+        &mut CaseWriteSession,
+        &Path,
+        &str,
+        &str,
+        ImportBenchmarkReport,
+    ) -> T,
 ) -> T {
     static LOGGING: std::sync::Once = std::sync::Once::new();
     LOGGING.call_once(|| {
@@ -166,7 +176,7 @@ fn with_import_context<T>(
     .unwrap();
     let captured = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         active
-            .with_conn(|conn| {
+            .with_write(|conn| -> persistence_sqlite::DbResult<_> {
                 let job = JobRepo::new(conn).create(&active.meta.id.0, "Synthetic benchmark")?;
                 let config = import_precheck::prepare_import_source_config_from_path(
                     &path.to_string_lossy(),
@@ -201,12 +211,17 @@ fn with_import_context<T>(
                 result.unwrap_or_else(|error| panic!("synthetic import failed: {error}"));
                 // Capture import RSS before the correctness oracle allocates snapshots.
                 let report = profiler.report();
-                let (source_id, state): (String, String) =
-                    conn.query_row("SELECT id, import_state FROM data_sources", [], |row| {
-                        Ok((row.get(0)?, row.get(1)?))
-                    })?;
+                let sources =
+                    persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&*conn);
+                let registered = sources.find_by_case(&active.meta.id)?;
+                assert_eq!(registered.len(), 1);
+                let source_id = registered[0].id.0.clone();
+                let state = sources
+                    .find_storage(&registered[0].id)?
+                    .unwrap()
+                    .import_state;
                 assert_eq!(state, "ready");
-                let source = source_db::open_registered_source_db_read_only(
+                let source = persistence_source::SourceReadSession::open_registered(
                     conn,
                     &active.case_root,
                     &DataSourceId(source_id.clone()),
@@ -233,7 +248,7 @@ fn with_import_context<T>(
 }
 
 fn canonical_replacements(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     case_id: &str,
     source_id: &str,
 ) -> Vec<(String, String)> {
@@ -277,13 +292,14 @@ fn canonical_replacements(
     replacements
 }
 
-fn native_catalog_records(conn: &Connection) -> Vec<persistence_source::store::FileEntryRecord> {
+fn native_catalog_records(
+    conn: &(impl SourceReadAccess + ?Sized),
+) -> Vec<persistence_source::store::FileEntryRecord> {
     let source_id = persistence_source::control::identity::source_id(conn)
         .unwrap()
         .expect("source identity");
     let store = persistence_source::runtime::require_source_store(conn).unwrap();
-    let repository =
-        persistence_source::store::CatalogRecordStore::from_source_store((*store).clone());
+    let repository = persistence_source::store::CatalogRecordStore::from_read_handle(&store);
     let snapshot = repository.read_snapshot();
     let mut cursor = None;
     let mut records = Vec::new();
@@ -307,7 +323,7 @@ fn native_catalog_records(conn: &Connection) -> Vec<persistence_source::store::F
 }
 
 fn native_catalog_snapshot(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     replacements: &[(String, String)],
 ) -> Vec<Vec<Value>> {
     let rows = native_catalog_records(conn)
@@ -371,15 +387,14 @@ fn native_catalog_snapshot(
 }
 
 fn native_timeline_snapshot(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     replacements: &[(String, String)],
 ) -> Vec<Vec<Value>> {
     let source_id = persistence_source::control::identity::source_id(conn)
         .unwrap()
         .expect("source identity");
     let store = persistence_source::runtime::require_source_store(conn).unwrap();
-    let repository =
-        persistence_source::store::TimelineRecordStore::from_source_store((*store).clone());
+    let repository = persistence_source::store::TimelineRecordStore::from_read_handle(&store);
     let snapshot = repository.read_snapshot();
     let mut cursor = None;
     let mut records = Vec::new();
@@ -429,7 +444,10 @@ fn native_timeline_snapshot(
     snapshot_rows(rows, replacements)
 }
 
-fn native_edges_snapshot(conn: &Connection, replacements: &[(String, String)]) -> Vec<Vec<Value>> {
+fn native_edges_snapshot(
+    conn: &(impl SourceReadAccess + ?Sized),
+    replacements: &[(String, String)],
+) -> Vec<Vec<Value>> {
     let rows = native_catalog_records(conn)
         .into_iter()
         .filter_map(|record| {
@@ -443,14 +461,15 @@ fn native_edges_snapshot(conn: &Connection, replacements: &[(String, String)]) -
     snapshot_rows(rows, replacements)
 }
 
-fn snapshot(conn: &Connection, sql: &str, replacements: &[(String, String)]) -> Vec<Vec<Value>> {
-    let mut statement = conn.prepare(sql).unwrap();
-    let columns = statement.column_count();
-    let rows: Vec<Vec<Value>> = statement
-        .query_map([], |row| (0..columns).map(|index| row.get(index)).collect())
-        .unwrap()
-        .collect::<Result<_, _>>()
-        .unwrap();
+fn snapshot(
+    conn: &(impl SourceReadAccess + ?Sized),
+    query: GraphQuery,
+    replacements: &[(String, String)],
+) -> Vec<Vec<Value>> {
+    let rows = persistence_source::test_fixtures::app_services::support::benchmark::graph_rows(
+        conn, query,
+    )
+    .unwrap();
     snapshot_rows(rows, replacements)
 }
 
@@ -725,15 +744,21 @@ fn oracle_normalizes_generated_generic_ids_and_preserves_native_mft_ids() {
         let fixture_root = workspace();
         let source_id = DataSourceId("source".into());
         let conn =
-            persistence_source::control::open_source_db(fixture_root.path(), &source_id).unwrap();
-        conn.execute(
-            "INSERT INTO data_sources
-             (id, case_id, name, kind, source_path, imported_at)
-             VALUES ('source', 'case', 'source', 'raw', 'source.raw',
-                     '2026-01-01T00:00:00Z')",
-            [],
-        )
-        .unwrap();
+            persistence_source::SourceWriteSession::open_or_create(fixture_root.path(), &source_id)
+                .unwrap();
+        persistence_source::repositories::datasource_repo::DataSourceRepo::new(&conn)
+            .upsert_source_local_metadata(
+                &domain::CaseId("case".into()),
+                &domain::DataSource {
+                    id: source_id.clone(),
+                    name: "source".into(),
+                    kind: domain::DataSourceKind::Raw,
+                    source_path: "source.raw".into(),
+                    imported_at: "2026-01-01T00:00:00Z".parse().unwrap(),
+                    provenance: domain::DataSourceProvenance::unknown(),
+                },
+            )
+            .unwrap();
         let root = uuid::Uuid::new_v4().to_string();
         let generated = uuid::Uuid::new_v4().to_string();
         let entries = [
@@ -830,7 +855,7 @@ fn oracle_normalizes_generated_generic_ids_and_preserves_native_mft_ids() {
     assert!(native_catalog_snapshot(&first.conn, &a)
         .iter()
         .any(|row| row.contains(&Value::Text("mft:1:25".into()))));
-    let store = persistence_source::runtime::require_source_store(&second.conn).unwrap();
+    let store = persistence_source::runtime::require_source_store_for_write(&second.conn).unwrap();
     let repository =
         persistence_source::store::CatalogRecordStore::from_source_store((*store).clone());
     let snapshot_value = repository.read_snapshot();
@@ -918,7 +943,7 @@ fn cancellation_before_enumeration_does_not_register_or_open_a_source() {
     let active =
         case_service::create_case(&temporary.path().join("cases"), "cancel", None).unwrap();
     active
-        .with_conn(|conn| {
+        .with_write(|conn| -> persistence_sqlite::DbResult<_> {
             let job = JobRepo::new(conn).create(&active.meta.id.0, "cancel")?;
             let config = import_precheck::prepare_import_source_config_from_path(
                 &image.to_string_lossy(),
@@ -944,16 +969,9 @@ fn cancellation_before_enumeration_does_not_register_or_open_a_source() {
                 },
             )
             .is_err());
-            let (sources, revisions, operations): (u64, u64, u64) = conn.query_row(
-                "SELECT (SELECT COUNT(*) FROM data_sources),
-                        (SELECT COUNT(*) FROM source_revisions),
-                        (SELECT COUNT(*) FROM storage_operations)",
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )?;
+            let (sources, revisions, operations) = persistence_sqlite::test_fixtures::app_services::support::cancelled_import_inventory(&*conn)?;
             assert_eq!((sources, revisions, operations), (0, 0, 0));
-            let state: String =
-                conn.query_row("SELECT state FROM structure_runs", [], |row| row.get(0))?;
+            let state = persistence_sqlite::test_fixtures::app_services::support::single_import_run_state(&*conn)?;
             assert_eq!(state, "cancelled");
             assert_eq!(
                 JobRepo::new(conn).find_by_id(&job)?.unwrap().status,
@@ -1009,42 +1027,30 @@ fn prepare_import_benchmark_fixture() {
 
 #[test]
 fn streaming_oracle_is_order_independent_and_detects_changed_rows() {
-    let connection = Connection::open_in_memory().unwrap();
-    connection.execute_batch("CREATE TABLE items(id TEXT PRIMARY KEY,payload); INSERT INTO items VALUES('mft:0:20',42),('mft:0:1','hello')").unwrap();
-    let normalizer = streaming::configure(&connection, vec![]);
-    let first = streaming::fingerprint(&connection, &["SELECT id,payload FROM items"], &normalizer);
-    connection
-        .execute_batch(
-            "DELETE FROM items; INSERT INTO items VALUES('mft:0:1','hello'),('mft:0:20',42)",
-        )
-        .unwrap();
-    assert_eq!(
-        first,
-        streaming::fingerprint(&connection, &["SELECT id,payload FROM items"], &normalizer)
-    );
-    connection
-        .execute_batch("UPDATE items SET payload='42' WHERE id='mft:0:20'")
-        .unwrap();
-    assert_ne!(
-        first,
-        streaming::fingerprint(&connection, &["SELECT id,payload FROM items"], &normalizer)
-    );
+    let normalizer = streaming::configure(vec![]);
+    let rows = vec![
+        vec![Value::Text("mft:0:20".into()), Value::Integer(42)],
+        vec![Value::Text("mft:0:1".into()), Value::Text("hello".into())],
+    ];
+    let first = streaming::fingerprint_rows(rows.clone(), &normalizer);
+    let mut reversed = rows.clone();
+    reversed.reverse();
+    assert_eq!(first, streaming::fingerprint_rows(reversed, &normalizer));
+    let mut changed = rows;
+    changed[0][1] = Value::Text("42".into());
+    assert_ne!(first, streaming::fingerprint_rows(changed, &normalizer));
 }
 
 #[test]
 fn streaming_oracle_normalizes_generated_ids_in_rows_and_sort_keys() {
     fn fingerprint() -> streaming::Fingerprint {
-        let conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch("CREATE TABLE items(id TEXT PRIMARY KEY,payload)")
-            .unwrap();
         let id = uuid::Uuid::new_v4().to_string();
-        conn.execute(
-            "INSERT INTO items VALUES (?1,?2)",
-            rusqlite::params![id, format!("parent:{id}")],
-        )
-        .unwrap();
-        let normalizer = streaming::configure(&conn, vec![(id, "__root__".into())]);
-        streaming::fingerprint(&conn, &["SELECT id,payload FROM items"], &normalizer)
+        let rows = vec![vec![
+            Value::Text(id.clone()),
+            Value::Text(format!("parent:{id}")),
+        ]];
+        let normalizer = streaming::configure(vec![(id, "__root__".into())]);
+        streaming::fingerprint_rows(rows, &normalizer)
     }
     assert_eq!(fingerprint(), fingerprint());
 }

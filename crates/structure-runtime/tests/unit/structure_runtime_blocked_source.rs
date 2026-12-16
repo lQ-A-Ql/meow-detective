@@ -10,6 +10,7 @@ use domain::structure::{
     canonical_identity, ActivityState, ConflictReason, StructureAttemptRef, StructureSubmission,
     TargetFailure, TargetStatus,
 };
+use persistence_sqlite::CaseReadAccess as _;
 use source_kernel::source_runtime::verification::VerificationBatch;
 use std::{
     collections::BTreeMap,
@@ -18,7 +19,7 @@ use std::{
 
 #[test]
 fn an_actual_unavailable_parent_blocks_its_registered_successor_and_retains_independent_work() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let first = fixture.source(
         "failed-parent",
         b"real acquired source for the required successor",
@@ -44,6 +45,21 @@ fn an_actual_unavailable_parent_blocks_its_registered_successor_and_retains_inde
     let resources = Arc::new(RunResources::new(&request.resource_policy).unwrap());
     let _resource_scope = resources.enter();
     let projection_memory = resources.projection_memory(&cancel).unwrap();
+    let target_control = crate::structure_runtime::target_control::RuntimeTargetControl::new(
+        &fixture.connection,
+        &owner,
+        &request,
+        &submission,
+    )
+    .unwrap();
+    let projection =
+        persistence_sqlite::repositories::evidence_lineage_repo::ProjectionSession::new(
+            &fixture.connection,
+            &fixture.case_id.0,
+            request.resource_policy.active_work_items as usize,
+            request.resource_policy.page_bytes as usize,
+        )
+        .unwrap();
     let mut runtime = Coordinator {
         recovery: Default::default(),
         report_identity: crate::structure_runtime::goal_requirements::RequestIdentity::new(
@@ -51,7 +67,7 @@ fn an_actual_unavailable_parent_blocks_its_registered_successor_and_retains_inde
         )
         .unwrap(),
         start: RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             submission: &submission,
@@ -91,22 +107,9 @@ fn an_actual_unavailable_parent_blocks_its_registered_successor_and_retains_inde
         analysis_results: BTreeMap::new(),
         native_results: BTreeMap::new(),
         read_plans: BTreeMap::new(),
-        target_control: crate::structure_runtime::target_control::RuntimeTargetControl::new(
-            &fixture.connection,
-            &owner,
-            &request,
-            &submission,
-        )
-        .unwrap(),
+        target_control,
         resources,
-        projection:
-            persistence_sqlite::repositories::evidence_lineage_repo::ProjectionSession::new(
-                &fixture.connection,
-                &fixture.case_id.0,
-                request.resource_policy.active_work_items as usize,
-                request.resource_policy.page_bytes as usize,
-            )
-            .unwrap(),
+        projection,
         _projection_memory: projection_memory,
     };
     publish(&mut runtime, &seeds);
@@ -123,7 +126,7 @@ fn an_actual_unavailable_parent_blocks_its_registered_successor_and_retains_inde
             .execute(
                 &definition,
                 &ExecutionContext {
-                    connection: &fixture.connection,
+                    connection: runtime.start.connection.read(),
                     case_root: fixture.root.path(),
                     request: &request,
                     owner: &owner,
@@ -141,13 +144,13 @@ fn an_actual_unavailable_parent_blocks_its_registered_successor_and_retains_inde
         let _scope = permit.pool().enter();
         crate::structure_runtime::workers::PreparedCompletion {
             checkpoint: crate::structure_runtime::stored_output::prepare(
-                &fixture.connection,
+                &runtime.start.connection.read(),
                 fixture.root.path(),
                 &output,
             )
             .unwrap(),
             lineage: crate::structure_runtime::lineage_completion::prepare_output(
-                &fixture.connection,
+                &runtime.start.connection.read(),
                 fixture.root.path(),
                 &owner,
                 &definition,
@@ -243,4 +246,270 @@ fn an_actual_unavailable_parent_blocks_its_registered_successor_and_retains_inde
     .unwrap()
     .unwrap();
     assert_eq!(saved.registration.activity, *required);
+}
+
+#[test]
+fn pending_canonical_publication_defers_sibling_cpu_without_losing_progress() {
+    use persistence_sqlite::repositories::{
+        evidence_lineage_repo::EvidenceLineageRepo, ledger_repo::LedgerRepo,
+    };
+    use persistence_sqlite::test_fixtures::runtime::{canonical_lineage_snapshot, runtime_rows};
+    use source_kernel::resource_budget::Resources;
+
+    let mut fixture = Fixture::new();
+    let capture = fixture.source(
+        "pending-cpu-source",
+        b"immutable bytes for canonical publication contention",
+    );
+    let mut request = fixture.request(vec![capture]);
+    request.resource_policy.cpu = 1;
+    request.resource_policy.page_rows = 1;
+    let capture = request.source_scope[0].clone();
+    let scope = source_scope_id(&request).unwrap();
+    let seeds = [&capture]
+        .into_iter()
+        .map(|capture| registered_source_seed(&fixture.connection, capture, &scope).unwrap())
+        .collect::<Vec<_>>();
+    let registry = registered_registry().unwrap();
+    let owner = runs::running(
+        &fixture.connection,
+        &request,
+        "pending-sibling-cpu",
+        "attempt",
+        "owner",
+    );
+    let submission = StructureSubmission::from_registered(&request).unwrap();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let resources = Arc::new(RunResources::new(&request.resource_policy).unwrap());
+    let _resource_scope = resources.enter();
+    let projection_memory = resources.projection_memory(&cancel).unwrap();
+    let target_control = crate::structure_runtime::target_control::RuntimeTargetControl::new(
+        &fixture.connection,
+        &owner,
+        &request,
+        &submission,
+    )
+    .unwrap();
+    let projection =
+        persistence_sqlite::repositories::evidence_lineage_repo::ProjectionSession::new(
+            &fixture.connection,
+            &fixture.case_id.0,
+            request.resource_policy.active_work_items as usize,
+            request.resource_policy.page_bytes as usize,
+        )
+        .unwrap();
+    let mut runtime = Coordinator {
+        recovery: Default::default(),
+        report_identity: crate::structure_runtime::goal_requirements::RequestIdentity::new(
+            &request,
+        )
+        .unwrap(),
+        start: RuntimeStart {
+            connection: &mut fixture.connection,
+            case_root: fixture.root.path(),
+            request: &request,
+            submission: &submission,
+            registry: &registry,
+            owner: &owner,
+            cancel: &cancel,
+        },
+        scope_id: scope,
+        activity_run_id: owner.activity_run_id().unwrap(),
+        authorized_captures: request
+            .source_scope
+            .iter()
+            .map(|capture| {
+                (
+                    canonical_identity("source-capture-v1", capture).unwrap(),
+                    capture.clone(),
+                )
+            })
+            .collect(),
+        batch: Arc::new(
+            VerificationBatch::new(Some(StructureAttemptRef {
+                attempt_id: owner.attempt_id.clone(),
+                owner: owner.owner_id.clone(),
+            }))
+            .unwrap(),
+        ),
+        dag: ActivityDag::new(32, 128).unwrap(),
+        capabilities: CapabilityIndex::with_limits(32, 256).unwrap(),
+        frontier: Frontier::new(32).unwrap(),
+        pending: PendingBindings::with_limits(32, 256).unwrap(),
+        waiting: BTreeMap::new(),
+        proofs: BTreeMap::new(),
+        states: BTreeMap::new(),
+        publishing: Default::default(),
+        results: BTreeMap::new(),
+        readiness: Default::default(),
+        analysis_results: BTreeMap::new(),
+        native_results: BTreeMap::new(),
+        read_plans: BTreeMap::new(),
+        target_control,
+        resources,
+        projection,
+        _projection_memory: projection_memory,
+    };
+    publish(&mut runtime, &seeds);
+    runtime.discover(&seeds[0].capability.id).unwrap();
+    let key = runtime.dag.definitions().next().unwrap().0.clone();
+    let definition = runtime.prepare_activity(&key).unwrap();
+    let permit = runtime.resources.try_activity(&cancel).unwrap();
+    let consumers = runtime.target_control.consumers(&key).unwrap();
+    let output = {
+        let _scope = permit.pool().enter();
+        registry
+            .get("registered-source", "verify-captured-range")
+            .unwrap()
+            .execute(
+                &definition,
+                &ExecutionContext {
+                    connection: runtime.start.connection.read(),
+                    case_root: fixture.root.path(),
+                    request: &request,
+                    owner: &owner,
+                    batch: &runtime.batch,
+                    input_proofs: &BTreeMap::new(),
+                    cancel: &cancel,
+                    resources: &runtime.resources,
+                    consumers: &consumers,
+                },
+            )
+            .unwrap()
+    };
+    let capability_id = output.capabilities[0].capability.id.clone();
+    let receipt_id = output.proof.id().to_owned();
+    let preparation = {
+        let _scope = permit.pool().enter();
+        crate::structure_runtime::workers::PreparedCompletion {
+            checkpoint: crate::structure_runtime::stored_output::prepare(
+                &runtime.start.connection.read(),
+                fixture.root.path(),
+                &output,
+            )
+            .unwrap(),
+            lineage: crate::structure_runtime::lineage_completion::prepare_output(
+                &runtime.start.connection.read(),
+                fixture.root.path(),
+                &owner,
+                &definition,
+                &output,
+                &request.resource_policy,
+                &cancel,
+            )
+            .unwrap(),
+        }
+    };
+    let checkpoint = preparation.lineage.as_ref().unwrap().checkpoint().unwrap();
+    let page_count = preparation.lineage.as_ref().unwrap().manifest().page_count;
+    let fact_count = preparation.lineage.as_ref().unwrap().manifest().fact_count;
+    let mut pending = Some(
+        runtime
+            .complete(&key, &definition, output, permit, preparation)
+            .unwrap(),
+    );
+    let pending_identity = &**pending.as_ref().unwrap() as *const _;
+    let capabilities_before = runtime.capabilities.len();
+    let proofs_before = runtime.proofs.len();
+    let rows_before = runtime_rows(&*runtime.start.connection).unwrap();
+    let facts_before = canonical_lineage_snapshot(&*runtime.start.connection).unwrap();
+
+    let sibling = runtime.resources.try_activity(&cancel).unwrap();
+    let sibling_cpu = sibling
+        .pool()
+        .acquire(
+            Resources {
+                cpu: 1,
+                ..Default::default()
+            },
+            Some(&cancel),
+        )
+        .unwrap();
+    assert_eq!(runtime.resources.pool().snapshot().0.cpu, 1);
+    let first = runtime.advance_publication(&mut pending);
+    let claimed = EvidenceLineageRepo::new(&*runtime.start.connection)
+        .projection_intent(&checkpoint.case_id, &checkpoint.intent_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(claimed.progress.completed_items, 0);
+    assert!(claimed.progress.cursor.is_none());
+    assert!(claimed.claim.is_some());
+    let second = runtime.advance_publication(&mut pending);
+    assert_eq!(&**pending.as_ref().unwrap() as *const _, pending_identity);
+    assert_eq!(pending.as_ref().unwrap().key, key);
+    assert_eq!(runtime.capabilities.len(), capabilities_before);
+    assert_eq!(runtime.proofs.len(), proofs_before);
+    assert!(!runtime.start.connection.in_transaction());
+    assert_eq!(
+        runtime_rows(&*runtime.start.connection).unwrap(),
+        rows_before
+    );
+    assert_eq!(
+        canonical_lineage_snapshot(&*runtime.start.connection).unwrap(),
+        facts_before
+    );
+    assert_eq!(
+        EvidenceLineageRepo::new(&*runtime.start.connection)
+            .projection_intent(&checkpoint.case_id, &checkpoint.intent_id)
+            .unwrap()
+            .unwrap(),
+        claimed
+    );
+    assert!(
+        matches!(first, Ok(None)),
+        "pending canonical CPU admission must defer; error: {}",
+        first
+            .as_ref()
+            .err()
+            .map(ToString::to_string)
+            .unwrap_or_default()
+    );
+    assert!(
+        matches!(second, Ok(None)),
+        "repeated busy admission must defer; error: {}",
+        second
+            .as_ref()
+            .err()
+            .map(ToString::to_string)
+            .unwrap_or_default()
+    );
+
+    drop(sibling_cpu);
+    drop(sibling);
+    for _ in 0..=page_count {
+        if pending.is_none() {
+            break;
+        }
+        assert!(runtime.advance_publication(&mut pending).unwrap().is_none());
+    }
+    assert!(pending.is_none());
+    assert!(runtime.capabilities.get(&capability_id).unwrap().is_some());
+    assert_eq!(runtime.proofs[&key].id(), receipt_id);
+    let completed = EvidenceLineageRepo::new(&*runtime.start.connection)
+        .projection_intent(&checkpoint.case_id, &checkpoint.intent_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(completed.progress.completed_items, page_count);
+    assert!(completed.progress.cursor.is_none());
+    assert_eq!(completed.claim, claimed.claim);
+    assert_eq!(
+        persistence_sqlite::test_fixtures::runtime::canonical_fact_count(
+            &*runtime.start.connection
+        )
+        .unwrap(),
+        fact_count as i64
+    );
+    assert!(
+        LedgerRepo::new(&*runtime.start.connection)
+            .verify(Some(&request.case_id))
+            .unwrap()
+            .valid
+    );
+    let released_rows = runtime_rows(&*runtime.start.connection).unwrap();
+    assert!(runtime.advance_publication(&mut pending).is_err());
+    assert_eq!(
+        runtime_rows(&*runtime.start.connection).unwrap(),
+        released_rows
+    );
+    assert_eq!(runtime.resources.pool().snapshot().0.cpu, 0);
 }

@@ -3,25 +3,25 @@ use std::path::Path;
 use super::error::LedgerServiceError;
 use domain::ledger::{LedgerBatch, LedgerProof};
 use persistence_sqlite::repositories::ledger_repo::LedgerRepo;
-use rusqlite::Connection;
+use persistence_sqlite::{CaseReadAccess, CaseWriteSession};
 
 pub fn seal_next_batch(
-    conn: &Connection,
+    conn: &mut CaseWriteSession,
     case_id: &str,
 ) -> Result<Option<LedgerBatch>, LedgerServiceError> {
-    Ok(LedgerRepo::new(conn).seal_next_batch(Some(case_id))?)
+    conn.with_immediate_tx(|tx| Ok(LedgerRepo::new(tx).seal_next_batch(Some(case_id))?))
 }
 
 pub fn seal_next_batch_for_db(
     db_path: &Path,
     case_id: &str,
 ) -> Result<Option<LedgerBatch>, LedgerServiceError> {
-    let conn = source_kernel::connection::open_existing_case_db(db_path)?;
-    seal_next_batch(&conn, case_id)
+    let mut conn = source_kernel::connection::open_existing_case_db(db_path)?;
+    seal_next_batch(&mut conn, case_id)
 }
 
 pub fn get_proof(
-    conn: &Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     case_id: &str,
     batch_id: &str,
     sequence: u64,

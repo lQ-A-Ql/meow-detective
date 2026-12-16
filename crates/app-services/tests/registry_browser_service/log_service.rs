@@ -29,7 +29,7 @@ fn recovered_sessions_bind_exact_source_logs_and_keep_base_bytes_separate() {
         std::fs::write(evidence.join(name), bytes).unwrap();
     }
     case.active
-        .with_conn(|conn| {
+        .with_write(|conn| -> persistence_sqlite::DbResult<_> {
             let source = case.source(
                 conn,
                 "source-a",
@@ -237,7 +237,7 @@ fn dirty_hive_without_logs_fails_and_clean_hive_keeps_original_snapshot() {
     logs::seal(&mut dirty, 2, 1);
     std::fs::write(evidence.join("SOFTWARE"), &dirty).unwrap();
     case.active
-        .with_conn(|conn| {
+        .with_write(|conn| -> persistence_sqlite::DbResult<_> {
             let source = case.source(
                 conn,
                 "source",

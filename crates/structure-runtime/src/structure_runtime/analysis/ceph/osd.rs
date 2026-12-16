@@ -1,5 +1,5 @@
 use domain::structure::{CapabilityKind, EvidenceRequirement, MetadataFailure, SourceRevisionRef};
-use persistence_sqlite::repositories::{
+use persistence_source::repositories::{
     ceph_osd_repo::{CephOsdInventoryRecord, CephOsdRepo},
     ceph_rocksdb_latest_state_repo::{
         self, CephRocksdbLatestStateRecord, CephRocksdbLatestStateRepo,
@@ -9,13 +9,13 @@ use persistence_sqlite::repositories::{
         CephRocksdbManifestRecord, CephRocksdbRepo,
     },
 };
-use rusqlite::Connection;
+use persistence_source::SourceReadAccess;
 use serde_json::{json, Value};
 
 use super::{check_cancel, ExecutionContext, RuntimeError};
 
 pub(super) fn analyze(
-    connection: &Connection,
+    connection: &(impl SourceReadAccess + ?Sized),
     context: &ExecutionContext<'_>,
     source: &SourceRevisionRef,
 ) -> Result<Value, RuntimeError> {

@@ -1,10 +1,10 @@
 use super::{McpFileExtractionRequest, McpHostServiceError};
 use domain::CaseId;
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 use std::path::{Path, PathBuf};
 
 pub fn resolve_export_destination(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     request: &McpFileExtractionRequest,

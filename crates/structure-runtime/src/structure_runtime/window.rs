@@ -259,6 +259,7 @@ impl Coordinator<'_> {
             dag: &self.dag,
             capabilities: &self.capabilities,
             plan: &plan,
+            bindings: &self.target_control.consumers,
             report: &report,
             captures: &self.authorized_captures,
             identity: &self.report_identity,
@@ -289,14 +290,28 @@ impl Coordinator<'_> {
                 })
                 .collect(),
         };
+        // A consumer may archive another resident activity's target result.
+        // Keep that result until its actual subject owner has also retired.
+        let resident_subjects = self
+            .dag
+            .definitions()
+            .filter(|(key, _)| !keys.contains(*key))
+            .map(|(_, definition)| {
+                definition
+                    .subject
+                    .identity()
+                    .map_err(|_| RuntimeError::InvalidDefinition)
+            })
+            .collect::<Result<BTreeSet<_>, _>>()?;
         super::window_archive::persist(
-            &self.start,
+            &mut self.start,
             &key,
             &archived,
             report.publication_guards.into_values().collect(),
         )?;
         self.target_control.unavailable.extend(archived.unavailable);
-        self.results.retain(|id, _| !targets.contains(id));
+        self.results
+            .retain(|id, _| !targets.contains(id) || resident_subjects.contains(id));
         Ok(())
     }
 

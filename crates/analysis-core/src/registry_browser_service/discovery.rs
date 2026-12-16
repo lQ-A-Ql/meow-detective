@@ -39,7 +39,7 @@ pub fn list_hives(
     } else {
         let conn = ctx.source(&source)?;
         let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
-            ctx.case_conn,
+            &ctx.case_conn,
             ctx.case_root,
             &request.source,
         )
@@ -48,7 +48,7 @@ pub fn list_hives(
             .generation_ref()
             .map_err(|_| RegistryBrowserError::ExpiredSession)?;
         let fingerprint = ctx.fingerprint(&scope)?;
-        let entries = hive_entries(&conn, &FileRepo::new(&conn), &source)?;
+        let entries = hive_entries(&conn, &source)?;
         let hives = entries
             .iter()
             .map(|entry| mapping::descriptor(entry, &generation))
@@ -101,13 +101,13 @@ pub fn list_hives(
 }
 
 fn hive_entries(
-    conn: &rusqlite::Connection,
-    repo: &FileRepo<'_>,
+    conn: &(impl persistence_source::SourceReadAccess + ?Sized),
     source: &DataSourceId,
 ) -> Result<Vec<domain::FileEntry>, RegistryBrowserError> {
     let artifacts = ArtifactRepo::new(conn)
         .list_by_family(Some("RegistryHive"))
         .map_err(|_| RegistryBrowserError::SourceUnavailable)?;
+    let repo = FileRepo::new(conn);
     let mut entries = Vec::new();
     for artifact in artifacts {
         let Some(id) = artifact.source_object_id else {

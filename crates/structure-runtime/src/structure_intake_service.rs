@@ -4,6 +4,7 @@ mod admission;
 mod authorization;
 mod capture;
 mod completion;
+mod context;
 mod execution;
 mod locator;
 mod nested;
@@ -22,6 +23,7 @@ use domain::{
     CaseId,
 };
 use persistence_sqlite::repositories::structure_intake_repo::StructureIntakeError;
+use persistence_sqlite::{CaseReadAccess, CaseReadView, CaseWriteSession};
 
 pub(crate) use authorization::prepare_structure_intake_in_transaction;
 pub use authorization::{load_structure_intake_definition, prepare_structure_intake};
@@ -32,8 +34,8 @@ pub use observation::{
 };
 pub use observed_completion::complete_structure_intake_observation;
 
-pub struct PrepareStructureIntake<'a> {
-    pub connection: &'a rusqlite::Connection,
+pub struct PrepareStructureIntake<'a, S: CaseReadAccess + ?Sized = CaseWriteSession> {
+    pub connection: &'a mut S,
     pub active_case_id: &'a CaseId,
     pub submission: &'a StructureSubmission,
     pub input: &'a StructureIntakeRef,
@@ -41,9 +43,8 @@ pub struct PrepareStructureIntake<'a> {
     pub source_path: &'a Path,
 }
 
-#[derive(Clone, Copy)]
-pub struct StructureIntakeExecution<'a> {
-    pub connection: &'a rusqlite::Connection,
+pub struct StructureIntakeExecution<'a, S: CaseReadAccess + ?Sized = CaseWriteSession> {
+    pub connection: &'a mut S,
     pub case_root: &'a Path,
     pub active_case_id: &'a CaseId,
     pub definition: &'a StructureBootstrapDefinition,
@@ -54,14 +55,14 @@ pub struct StructureIntakeExecution<'a> {
 }
 
 pub type IntakePublicationGuard<'a> =
-    dyn Fn(&rusqlite::Connection) -> Result<(), StructureIntakeServiceError> + 'a;
+    dyn Fn(CaseReadView<'_>) -> Result<(), StructureIntakeServiceError> + 'a;
 
 pub struct CapturedStructureIntake {
     definition: StructureBootstrapDefinition,
     owner_id: String,
     case_root: std::path::PathBuf,
     locator: locator::IntakeLocator,
-    control: rusqlite::Connection,
+    control: persistence_source::SourceWriteSession,
     captured: capture::CapturedIntake,
 }
 

@@ -8,7 +8,7 @@ use super::{
 };
 
 pub fn checkpoint_for_intent(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_id: &str,
     intent_id: &str,
 ) -> LineagePublicationResult<LineageCheckpoint> {
@@ -23,7 +23,7 @@ pub(super) struct ResolvedManifest {
 }
 
 pub(super) fn load(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_id: &str,
     intent_id: &str,
 ) -> LineagePublicationResult<ResolvedManifest> {

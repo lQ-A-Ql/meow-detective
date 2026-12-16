@@ -1,18 +1,14 @@
 use persistence_sqlite::{
-    open_in_memory,
     repositories::environment_object_repo::{EnvironmentObjectRecord, EnvironmentObjectRepo},
-    runner,
+    test_fixtures::insert_case,
+    CaseWriteSession,
 };
 
 #[test]
 fn environment_objects_are_case_bound_and_relations_are_separate_from_storage() {
-    let conn = open_in_memory().unwrap();
-    runner::run_all(&conn).unwrap();
-    conn.execute(
-        "INSERT INTO cases (id, name) VALUES ('case-env', 'env')",
-        [],
-    )
-    .unwrap();
+    let conn = CaseWriteSession::open_in_memory().unwrap();
+    conn.run_migrations().unwrap();
+    insert_case(&conn, "case-env", "env").unwrap();
     let repo = EnvironmentObjectRepo::new(&conn);
     repo.insert_if_absent(&EnvironmentObjectRecord {
         id: "env:os:1".to_string(),

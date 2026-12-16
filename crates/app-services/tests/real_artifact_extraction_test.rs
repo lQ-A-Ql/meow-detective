@@ -63,21 +63,18 @@ fn real_e01_lnk_browser_prefetch_artifact_extraction() {
     let data_source_id = domain::DataSourceId(uuid::Uuid::new_v4().to_string());
 
     active
-        .with_conn(|conn| {
-            DataSourceRepo::new(conn).insert(
-                &case_id,
-                &domain::DataSource {
+        .with_write(|conn| -> persistence_sqlite::DbResult<_> {
+            DataSourceRepo::new(conn).insert_with_storage(&case_id, &domain::DataSource {
                     id: data_source_id.clone(),
                     name: "real-e01-sample".into(),
                     kind: domain::DataSourceKind::E01,
                     source_path: fixture_path.clone(),
                     imported_at: chrono::Utc::now(),
                     provenance: domain::DataSourceProvenance::unknown(),
-                },
-            )?;
+                }, &persistence_source::control::source_storage(&(data_source_id.clone()).0, None, None))?;
 
-            let source = source_connection::open(conn, &active, &data_source_id);
-            let conn = &source;
+            let mut source = source_connection::open(conn, &active, &data_source_id);
+            let conn = &mut source;
             let stats = ntfs_catalog::enumerate(
                 conn,
                 &data_source_id,

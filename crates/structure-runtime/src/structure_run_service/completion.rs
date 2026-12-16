@@ -9,7 +9,7 @@ use source_kernel::source_runtime::lease::SourcePublicationFence;
 use super::StructureRunServiceError;
 
 pub(super) fn finish_outcome(
-    connection: &rusqlite::Connection,
+    connection: &mut persistence_sqlite::CaseWriteSession,
     owner: &RunOwner,
     outcome: Result<RunState, StructureRunServiceError>,
 ) -> Result<RunState, StructureRunServiceError> {
@@ -33,74 +33,67 @@ pub(super) fn finish_outcome(
 }
 
 pub(super) fn commit_report(
-    connection: &rusqlite::Connection,
+    connection: &mut persistence_sqlite::CaseWriteSession,
     owner: &RunOwner,
     submission: &StructureSubmission,
     report: &RuntimeReport,
     cancelled: bool,
 ) -> Result<RunState, StructureRunServiceError> {
     let scopes = super::completion_scopes::selected(report);
-    let _fence = if scopes.is_empty() {
-        None
-    } else {
-        Some(SourcePublicationFence::for_guards(
-            connection,
-            scopes.clone(),
-        )?)
-    };
-    let transaction =
-        rusqlite::Transaction::new_unchecked(connection, rusqlite::TransactionBehavior::Immediate)
-            .map_err(persistence_sqlite::DbError::from)?;
-    let revisions = SourceRevisionRepo::new(&transaction);
-    for scope in &scopes {
-        scope.validate()?;
-        revisions.require_current(scope.source())?;
-    }
-    let repository = StructureRunRepo::new(&transaction);
-    for (work_key, failure) in &report.unavailable_activities {
-        repository.record_activity_unavailability_in_transaction(owner, work_key, failure)?;
-    }
-    for result in &report.target_results {
-        repository.record_target_in_transaction(owner, result)?;
-    }
-    let inputs = StructureRunInputRepo::new(&transaction).current_attempt_statistics(owner)?;
-    let mut results = report.goal_results.clone();
-    if inputs.failed > 0 && submission.targets.is_empty() {
-        results.extend(
-            crate::structure_runtime::goal_requirements::bootstrap_goal_report(
-                &transaction,
-                owner,
-                submission,
-            )?
-            .results,
-        );
-    }
-    let mut goals = domain::structure::StructureGoalReport::new(results)
-        .map_err(|_| StructureRunServiceError::InvalidRequest)?;
-    let run_cancelled = crate::structure_runtime::goal_requirements::guard_goal_publication(
-        &transaction,
-        owner,
-        &mut goals,
-    )?;
-    repository.record_goal_results_in_transaction(owner, &goals)?;
-    let state = classify(
-        report,
-        &goals.results,
-        cancelled || run_cancelled,
-        inputs.failed,
-        submission.targets.is_empty()
-            && submission
-                .goals
-                .contains(&domain::structure::StructureGoal::Inventory),
-    )?;
-    repository.transition_in_transaction(owner, RunState::Running, state)?;
-    for scope in &scopes {
-        scope.validate()?;
-    }
-    transaction
-        .commit()
-        .map_err(persistence_sqlite::DbError::from)?;
-    Ok(state)
+    SourcePublicationFence::with_case_guards(connection, scopes.clone(), |connection| {
+        connection.with_immediate_tx(|transaction| {
+            let revisions = SourceRevisionRepo::new(&transaction);
+            for scope in &scopes {
+                scope.validate()?;
+                revisions.require_current(scope.source())?;
+            }
+            let repository = StructureRunRepo::new(&transaction);
+            for (work_key, failure) in &report.unavailable_activities {
+                repository
+                    .record_activity_unavailability_in_transaction(owner, work_key, failure)?;
+            }
+            for result in &report.target_results {
+                repository.record_target_in_transaction(owner, result)?;
+            }
+            let inputs =
+                StructureRunInputRepo::new(&transaction).current_attempt_statistics(owner)?;
+            let mut results = report.goal_results.clone();
+            if inputs.failed > 0 && submission.targets.is_empty() {
+                results.extend(
+                    crate::structure_runtime::goal_requirements::bootstrap_goal_report(
+                        transaction,
+                        owner,
+                        submission,
+                    )?
+                    .results,
+                );
+            }
+            let mut goals = domain::structure::StructureGoalReport::new(results)
+                .map_err(|_| StructureRunServiceError::InvalidRequest)?;
+            let run_cancelled =
+                crate::structure_runtime::goal_requirements::guard_goal_publication(
+                    transaction,
+                    owner,
+                    &mut goals,
+                )?;
+            repository.record_goal_results_in_transaction(owner, &goals)?;
+            let state = classify(
+                report,
+                &goals.results,
+                cancelled || run_cancelled,
+                inputs.failed,
+                submission.targets.is_empty()
+                    && submission
+                        .goals
+                        .contains(&domain::structure::StructureGoal::Inventory),
+            )?;
+            repository.transition_in_transaction(owner, RunState::Running, state)?;
+            for scope in &scopes {
+                scope.validate()?;
+            }
+            Ok(state)
+        })
+    })
 }
 
 fn classify(

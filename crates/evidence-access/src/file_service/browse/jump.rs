@@ -4,7 +4,7 @@ use domain::{
 };
 use domain::{EntryType, FileEntry, FileEntryId};
 use persistence_source::repositories::file_repo::FileRepo;
-use rusqlite::Connection;
+use persistence_source::SourceReadAccess;
 
 use crate::file_service::{
     metadata::{
@@ -17,7 +17,7 @@ use crate::file_service::{
 const JUMP_CONTEXT_MAX_ANCESTOR_DEPTH: usize = 256;
 
 pub fn get_file_jump_context(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     request: &FileJumpRequest,
     generation: &GenerationRef,
 ) -> Result<FileJumpContext, FileServiceError> {
@@ -26,7 +26,8 @@ pub fn get_file_jump_context(
             "invalid directory page length",
         ));
     }
-    let repo = FileRepo::new(conn);
+    let read = conn.read();
+    let repo = FileRepo::new(&read);
     let target = repo
         .find_by_id(&FileEntryId(
             request

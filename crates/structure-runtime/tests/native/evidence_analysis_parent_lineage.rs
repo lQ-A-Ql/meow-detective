@@ -17,8 +17,8 @@ use structure_runtime::structure_runtime::{
 #[test]
 fn real_artifacts_reverse_through_md_lvm_versions_to_both_original_pvs() {
     let started = std::time::Instant::now();
-    let case = fixture::Fixture::new();
-    let parents = discovery::images(&case, "lvm-native/analysis-parents", "pv", 2);
+    let mut case = fixture::Fixture::new();
+    let parents = discovery::images(&mut case, "lvm-native/analysis-parents", "pv", 2);
     eprintln!(
         "stage-e native parents prepared_ms={}",
         started.elapsed().as_millis()
@@ -58,7 +58,7 @@ fn real_artifacts_reverse_through_md_lvm_versions_to_both_original_pvs() {
         .collect();
     let report = run(
         RuntimeStart {
-            connection: &case.connection,
+            connection: &mut case.connection,
             case_root: case.root.path(),
             request: &request,
             registry: &registry,
@@ -148,7 +148,7 @@ fn real_artifacts_reverse_through_md_lvm_versions_to_both_original_pvs() {
     assert!(count >= 3);
     assert!(command);
     assert_eq!(versions.len(), 1);
-    assert_member_facts(&case, &result.receipt.source_revision);
+    assert_member_facts(&mut case, &result.receipt.source_revision);
     eprintln!(
         "stage-e native artifacts={count} object_versions={} complete_ms={}",
         versions.len(),
@@ -156,58 +156,65 @@ fn real_artifacts_reverse_through_md_lvm_versions_to_both_original_pvs() {
     );
 }
 
-fn assert_member_facts(case: &fixture::Fixture, source: &domain::structure::SourceRevisionRef) {
+fn assert_member_facts(case: &mut fixture::Fixture, source: &domain::structure::SourceRevisionRef) {
     use persistence_sqlite::repositories::evidence_lineage_repo::{
         AdjacencyQuery, EvidenceLineageRepo, LineagePageRequest,
     };
-    let repo = EvidenceLineageRepo::new(&case.connection);
-    let object =
-        source_kernel::source_runtime::object_version::for_revision(&case.connection, source)
-            .unwrap()
-            .unwrap();
-    let subject = EvidenceRef::object_version(&case.case_id.0, object.id).unwrap();
-    let snapshot = repo.snapshot(&case.case_id.0).unwrap();
-    let mut cursor = None;
-    let mut facts = BTreeSet::new();
-    let mut members = BTreeSet::new();
-    loop {
-        let page = repo
-            .adjacent(&AdjacencyQuery {
-                subject: &subject,
-                direction: domain::evidence_lineage::LineageDirection::Reverse,
-                relations: &[],
-                snapshot: &snapshot,
-                page: LineagePageRequest {
-                    cursor,
-                    ..Default::default()
-                },
-            })
-            .unwrap();
-        for link in page.items {
-            if !facts.insert(link.assertion.version_id().to_owned()) {
-                continue;
+    let (members, member_facts) = {
+        let repo = EvidenceLineageRepo::new(&case.connection);
+        let object =
+            source_kernel::source_runtime::object_version::for_revision(&case.connection, source)
+                .unwrap()
+                .unwrap();
+        let subject = EvidenceRef::object_version(&case.case_id.0, object.id).unwrap();
+        let snapshot = repo.snapshot(&case.case_id.0).unwrap();
+        let mut cursor = None;
+        let mut facts = BTreeSet::new();
+        let mut members = BTreeSet::new();
+        let mut member_facts = Vec::new();
+        loop {
+            let page = repo
+                .adjacent(&AdjacencyQuery {
+                    subject: &subject,
+                    direction: domain::evidence_lineage::LineageDirection::Reverse,
+                    relations: &[],
+                    snapshot: &snapshot,
+                    page: LineagePageRequest {
+                        cursor,
+                        ..Default::default()
+                    },
+                })
+                .unwrap();
+            for link in page.items {
+                if !facts.insert(link.assertion.version_id().to_owned()) {
+                    continue;
+                }
+                let fact = repo
+                    .version(&case.case_id.0, link.assertion.version_id())
+                    .unwrap()
+                    .unwrap()
+                    .version;
+                if fact.definition().predicate == "native-derived-member" {
+                    assert!(!fact.definition().native_versions.is_empty());
+                    assert_eq!(fact.definition().payload["origin"]["kind"], "lvm");
+                    members.insert(
+                        fact.definition().payload["origin"]["lv_uuid"]
+                            .as_str()
+                            .unwrap()
+                            .to_owned(),
+                    );
+                    member_facts.push(fact);
+                }
             }
-            let fact = repo
-                .version(&case.case_id.0, link.assertion.version_id())
-                .unwrap()
-                .unwrap()
-                .version;
-            if fact.definition().predicate == "native-derived-member" {
-                assert!(!fact.definition().native_versions.is_empty());
-                assert_eq!(fact.definition().payload["origin"]["kind"], "lvm");
-                members.insert(
-                    fact.definition().payload["origin"]["lv_uuid"]
-                        .as_str()
-                        .unwrap()
-                        .to_owned(),
-                );
-                member_claims::assert_mutations_rejected(&case.connection, case.root.path(), &fact);
+            cursor = page.next;
+            if cursor.is_none() {
+                break;
             }
         }
-        cursor = page.next;
-        if cursor.is_none() {
-            break;
-        }
+        (members, member_facts)
+    };
+    for fact in member_facts {
+        member_claims::assert_mutations_rejected(&mut case.connection, case.root.path(), &fact);
     }
     let expected: serde_json::Value = serde_json::from_slice(
         &std::fs::read(

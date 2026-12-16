@@ -18,7 +18,7 @@ use structure_runtime::structure_runtime::native_catalog::NativeCatalogInput;
 use super::catalog_fixture::{policy, repository, Fixture};
 
 impl Fixture {
-    pub fn input(&self, name: &str) -> NativeCatalogInput {
+    pub fn input(&mut self, name: &str) -> NativeCatalogInput {
         let path = self.root.path().join(format!("{name}.raw"));
         std::fs::copy(
             repository().join("testdata/fixtures/public-medium/iso/medium.iso"),
@@ -56,7 +56,7 @@ impl Fixture {
             }),
         };
         let definition = prepare_structure_intake(PrepareStructureIntake {
-            connection: &self.connection,
+            connection: &mut self.connection,
             active_case_id: &self.case_id,
             submission: &submission,
             input: &intake,
@@ -65,7 +65,7 @@ impl Fixture {
         })
         .unwrap();
         let capture = match execute_structure_intake(StructureIntakeExecution {
-            connection: &self.connection,
+            connection: &mut self.connection,
             case_root: self.root.path(),
             active_case_id: &self.case_id,
             definition: &definition,

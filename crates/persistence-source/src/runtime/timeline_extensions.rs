@@ -82,3 +82,18 @@ impl ReadWriteSourceStorageHandle {
             .map_err(StorageRuntimeError::Source)
     }
 }
+
+impl ReadOnlySourceStorageHandle {
+    pub fn timeline_list_by_cluster(
+        &self,
+        snapshot: &persistence_fjall::SourceReadSnapshot,
+        source_id: &str,
+        cursor: Option<&[u8]>,
+        direction: persistence_fjall::ScanDirection,
+        limit: usize,
+    ) -> Result<persistence_fjall::TimelinePage, StorageRuntimeError> {
+        TimelineRecordStore::from_source_store(self.store().clone())
+            .list_by_cluster(snapshot, source_id, cursor, direction, limit)
+            .map_err(StorageRuntimeError::Source)
+    }
+}

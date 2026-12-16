@@ -5,10 +5,7 @@ use analysis_core::analysis_service::{
 };
 use domain::{CaseId, CaseMeta, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use persistence_source::store::ScanDirection;
-use persistence_sqlite::repositories::{
-    case_repo::CaseRepo,
-    datasource_repo::{DataSourceRepo, DataSourceStorage},
-};
+use persistence_sqlite::repositories::{case_repo::CaseRepo, datasource_repo::DataSourceRepo};
 
 #[path = "support/confirmed_analysis.rs"]
 mod confirmed_analysis;
@@ -22,7 +19,7 @@ fn android_analysis_persists_standard_device_and_package_manager_metadata() {
     write_android_artifacts(evidence_root.path());
 
     let case_id = CaseId("case-android-analysis".to_string());
-    let case_connection = case_connection(&case_id, case_root.path());
+    let mut case_connection = case_connection(&case_id, case_root.path());
 
     let source = register_source(
         &case_connection,
@@ -32,7 +29,7 @@ fn android_analysis_persists_standard_device_and_package_manager_metadata() {
     );
     let runtime = AnalysisSourceReadRuntime::default();
     let result = confirmed_analysis::artifacts(
-        &case_connection,
+        &mut case_connection,
         case_root.path(),
         &case_id,
         &source.id,
@@ -88,7 +85,7 @@ fn android_analysis_persists_standard_device_and_package_manager_metadata() {
         .any(|package| package.package_name == "org.example.listonly"));
 
     confirmed_analysis::artifacts(
-        &case_connection,
+        &mut case_connection,
         case_root.path(),
         &case_id,
         &source.id,
@@ -119,10 +116,13 @@ fn temporary_directory() -> tempfile::TempDir {
     tempfile::tempdir_in(path).expect("create isolated Android fixture")
 }
 
-fn case_connection(case_id: &CaseId, root: &std::path::Path) -> rusqlite::Connection {
-    let connection =
-        persistence_sqlite::open_or_create(&root.join("app.db")).expect("open case database");
-    persistence_sqlite::runner::run_all(&connection).expect("run case migrations");
+fn case_connection(
+    case_id: &CaseId,
+    root: &std::path::Path,
+) -> persistence_sqlite::CaseWriteSession {
+    let connection = persistence_sqlite::CaseWriteSession::open_or_create(&root.join("app.db"))
+        .expect("open case database");
+    connection.run_migrations().expect("run case migrations");
     CaseRepo::new(&connection)
         .create(&CaseMeta {
             id: case_id.clone(),
@@ -143,7 +143,7 @@ fn android_analysis_rejects_missing_generation_manifest_before_writing_results()
     let evidence_root = temporary_directory();
     write_android_artifacts(evidence_root.path());
     let case_id = CaseId("case-android-missing-manifest".into());
-    let connection = case_connection(&case_id, case_root.path());
+    let mut connection = case_connection(&case_id, case_root.path());
     let source = register_source(
         &connection,
         &case_id,
@@ -151,7 +151,7 @@ fn android_analysis_rejects_missing_generation_manifest_before_writing_results()
         evidence_root.path(),
     );
     let catalog = confirmed_analysis::catalog(
-        &connection,
+        &mut connection,
         case_root.path(),
         &case_id,
         &source.id,
@@ -174,14 +174,14 @@ fn android_analysis_rejects_missing_generation_manifest_before_writing_results()
     .err()
     .expect("missing publication must fail");
     assert!(error.to_string().contains("manifest"), "{error:?}");
-    let source_connection = persistence_source::control::open_registered_source_db_read_only(
+    let source_connection = persistence_source::SourceReadSession::open_registered(
         &connection,
         case_root.path(),
         &source.id,
     )
     .unwrap();
     let store = persistence_source::runtime::require_source_store(&source_connection).unwrap();
-    let records = persistence_source::store::ParserRecordStore::from_source_store((*store).clone());
+    let records = persistence_source::store::ParserRecordStore::from_read_handle(&store);
     assert!(records
         .list_by_family(
             &records.read_snapshot(),
@@ -244,7 +244,7 @@ fn source_manifest(
 }
 
 fn current_receipt(
-    connection: &rusqlite::Connection,
+    connection: &impl persistence_sqlite::CaseWriteAccess,
     case_id: &CaseId,
     source_id: &DataSourceId,
 ) -> domain::evidence_lineage::ReceiptRef {
@@ -253,7 +253,7 @@ fn current_receipt(
 }
 
 fn register_source(
-    case_connection: &rusqlite::Connection,
+    case_connection: &impl persistence_sqlite::CaseWriteAccess,
     case_id: &CaseId,
     case_root: &std::path::Path,
     evidence_root: &std::path::Path,
@@ -266,15 +266,17 @@ fn register_source(
         imported_at: chrono::Utc::now(),
         provenance: DataSourceProvenance::unknown(),
     };
-    let mut storage = DataSourceStorage::source_db(&source.id.0, Some("android"), None);
+    let mut storage =
+        persistence_source::control::source_storage(&source.id.0, Some("android"), None);
     storage.import_state = "pending".to_string();
     DataSourceRepo::new(case_connection)
         .insert_with_storage(case_id, &source, &storage)
         .expect("register source");
 
-    let source_connection = persistence_source::control::open_source_db(case_root, &source.id)
-        .expect("open source database");
-    DataSourceRepo::new(&source_connection)
+    let source_connection =
+        persistence_source::SourceWriteSession::open_or_create(case_root, &source.id)
+            .expect("open source database");
+    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_connection)
         .upsert_source_local_metadata(case_id, &source)
         .expect("persist source metadata");
     drop(source_connection);

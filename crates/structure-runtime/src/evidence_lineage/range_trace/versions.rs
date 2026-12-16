@@ -14,7 +14,7 @@ pub(super) struct NativeVersionResolver {
 
 impl NativeVersionResolver {
     pub fn new(
-        connection: &rusqlite::Connection,
+        connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
         receipt: &VerificationReceipt,
     ) -> LineagePublicationResult<Self> {
         let mut versions = BTreeMap::new();

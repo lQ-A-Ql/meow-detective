@@ -6,20 +6,37 @@ use super::{
     receipt_validation, storage, EvidenceLineageRepo, LineageRepoError, LineageRepoResult,
 };
 
-impl EvidenceLineageRepo<'_> {
+impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
     /// Resolves an existing published receipt; this method performs no evidence reads.
-    pub fn record_receipt(&self, receipt: &ReceiptRef) -> LineageRepoResult<bool> {
+    pub fn record_receipt(&self, receipt: &ReceiptRef) -> LineageRepoResult<bool>
+    where
+        M: crate::CaseWriteMode,
+    {
         let tx = Transaction::new_unchecked(self.conn, TransactionBehavior::Immediate)?;
-        let inserted = self.record_receipt_in_transaction(&tx, receipt)?;
+        let inserted = self.record_receipt_in_transaction_raw(&tx, receipt)?;
         tx.commit()?;
         Ok(inserted)
     }
 
     pub fn record_receipt_in_transaction(
         &self,
+        tx: &crate::CaseWriteTx<'_>,
+        receipt: &ReceiptRef,
+    ) -> LineageRepoResult<bool>
+    where
+        M: crate::CaseWriteMode,
+    {
+        self.record_receipt_in_transaction_raw(tx.transaction(), receipt)
+    }
+
+    pub(crate) fn record_receipt_in_transaction_raw(
+        &self,
         tx: &Transaction<'_>,
         receipt: &ReceiptRef,
-    ) -> LineageRepoResult<bool> {
+    ) -> LineageRepoResult<bool>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.require_transaction(tx)?;
         storage::atomic(tx, || self.store_receipt(receipt))
     }
@@ -44,7 +61,10 @@ impl EvidenceLineageRepo<'_> {
         }).transpose()
     }
 
-    pub(super) fn store_receipt(&self, receipt: &ReceiptRef) -> LineageRepoResult<bool> {
+    pub(super) fn store_receipt(&self, receipt: &ReceiptRef) -> LineageRepoResult<bool>
+    where
+        M: crate::CaseWriteMode,
+    {
         let evidence = EvidenceRef::receipt(receipt.clone())?;
         let key = evidence.canonical_id()?;
         if let Some(prior) = self.receipt(evidence.case_id(), &key)? {
@@ -105,7 +125,7 @@ impl EvidenceLineageRepo<'_> {
         if self.receipt(receipt.generation().case_id(), &key)?.as_ref() != Some(receipt) {
             return Err(LineageRepoError::NotFound("native receipt reference"));
         }
-        let native = StructureReceiptRepo::new(self.conn)
+        let native = StructureReceiptRepo::<M>::from_conn(self.conn)
             .get_native(receipt.generation().case_id(), receipt.id())?
             .ok_or(LineageRepoError::NotFound("native receipt body"))?;
         receipt_validation::require_structure_reference(receipt, &native)?;

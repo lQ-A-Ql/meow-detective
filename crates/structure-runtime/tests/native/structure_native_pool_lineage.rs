@@ -18,8 +18,8 @@ use structure_runtime::structure_runtime::{
 
 fn verify_btrfs(profile: &str, members: usize) {
     let started = std::time::Instant::now();
-    let case = fixture::Fixture::new();
-    let capture = btrfs_fixture::source_profile(&case, profile, members);
+    let mut case = fixture::Fixture::new();
+    let capture = btrfs_fixture::source_profile(&mut case, profile, members);
     let cancel = AtomicBool::new(false);
     let policy = case.request(vec![capture.clone()]).resource_policy;
     let control = persistence_source::control::open_registered_source_db_read_only(
@@ -182,8 +182,8 @@ fn btrfs_file_runtime_retains_authenticated_native_reads_in_its_file_receipt() {
         native_catalog::{published_source_seed, register_native_catalog},
         run, source_scope_id, ExecutableRegistry, RuntimeStart,
     };
-    let case = fixture::Fixture::new();
-    let capture = btrfs_fixture::source(&case);
+    let mut case = fixture::Fixture::new();
+    let capture = btrfs_fixture::source(&mut case);
     let cancel = std::sync::Arc::new(AtomicBool::new(false));
     let query = NamespaceQuery {
         filters: Default::default(),
@@ -247,7 +247,7 @@ fn btrfs_file_runtime_retains_authenticated_native_reads_in_its_file_receipt() {
     register_native_catalog(&mut registry, vec![], None, None).unwrap();
     let report = run(
         RuntimeStart {
-            connection: &case.connection,
+            connection: &mut case.connection,
             case_root: case.root.path(),
             request: &request,
             registry: &registry,

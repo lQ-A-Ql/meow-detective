@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 
 use domain::{structure::SourceCaptureRef, FileEntry};
+use persistence_source::repositories::ceph_osd_repo::CephOsdInventoryRecord;
 use persistence_sqlite::repositories::{
-    ceph_osd_repo::CephOsdInventoryRecord,
     linux_topology_artifact_repo::LinuxTopologyArtifactRecord,
     linux_topology_edge_repo::LinuxTopologyEdgeRecord,
     linux_topology_membership_repo::LinuxTopologyMembershipRecord,

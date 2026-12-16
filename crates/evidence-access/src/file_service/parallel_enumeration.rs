@@ -1,12 +1,12 @@
 use super::catalog_walk::{self, WalkReader, WalkSettings};
 use domain::FileEntryId;
 use persistence_source::repositories::file_repo::FileRepo;
+use persistence_source::SourceWriteAccess;
 use persistence_sqlite::{DbError, DbResult};
-use rusqlite::Connection;
 use std::sync::atomic::AtomicBool;
 
 pub fn enumerate_partition_parallel_with_readers(
-    conn: &Connection,
+    conn: &(impl SourceWriteAccess + ?Sized),
     placeholder_id: &FileEntryId,
     readers: Vec<Box<dyn evidence_core::FileSystemReader + Send>>,
     root_name: &str,
@@ -26,7 +26,7 @@ pub fn enumerate_partition_parallel_with_readers(
 }
 
 pub(super) fn enumerate_partition(
-    conn: &Connection,
+    conn: &(impl SourceWriteAccess + ?Sized),
     placeholder_id: &FileEntryId,
     reader: WalkReader<'_>,
     root_name: Option<&str>,
@@ -57,9 +57,10 @@ pub(super) fn enumerate_partition(
         }
     };
     let database = conn
-        .path()
+        .database_path()
         .ok_or_else(|| DbError::System("Catalog requires a workspace database".into()))?;
-    let workspace = std::path::Path::new(database)
+    let workspace = database
+        .as_path()
         .parent()
         .ok_or_else(|| DbError::System("Catalog workspace is missing".into()))?;
     let store = persistence_source::runtime::open_store_for_write(conn)?

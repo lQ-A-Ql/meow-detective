@@ -5,11 +5,12 @@ use domain::evidence_task::{
 };
 use domain::structure::SourceRevisionRef;
 use domain::{CaseId, DataSourceId};
-use persistence_source::repositories::{content_index_repo::ContentIndexRepo, file_repo::FileRepo};
+use persistence_source::repositories::file_repo::FileRepo;
+use persistence_sqlite::repositories::content_index_repo::ContentIndexRepo;
 use std::path::Path;
 
 pub fn get_current(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     case: &CaseId,
     data_source_id: &str,
@@ -22,7 +23,7 @@ pub fn get_current(
 }
 
 pub fn get(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     case: &CaseId,
     reference: &SourceRevisionRef,

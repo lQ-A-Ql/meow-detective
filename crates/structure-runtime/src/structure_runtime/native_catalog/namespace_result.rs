@@ -99,7 +99,7 @@ impl NativeNamespaceResult {
 
     pub fn validate_stored(
         &self,
-        connection: &rusqlite::Connection,
+        connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
         root: &Path,
         cancel: &AtomicBool,
     ) -> Result<(), RuntimeError> {
@@ -158,7 +158,7 @@ impl NativeNamespaceResult {
 
 pub(super) fn require_checkpoint(
     result: &NativeNamespaceResult,
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
 ) -> Result<(), RuntimeError> {
     if StructureNamespaceCheckpointRepo::new(connection)
         .get(

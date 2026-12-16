@@ -1554,7 +1554,7 @@
       "format": "Per-column-family latest KV state", "features": ["Bounded spool/shards, merges, delete/single-delete/range tombstones and deterministic aggregate hashes"],
       "fields": ["CF state counts", "latest sequence", "history provenance", "aggregate digest"],
       "boundaries": ["Duplicate internal identity, bad ordering/sequence and unknown merges remain rejected", "Summary completeness cannot exceed SST/WAL input coverage"],
-      "retained_code": [{"path": "crates/ceph-reconstruction/src/import_pipeline/ceph_rocksdb_latest_state.rs", "anchor": "fn recover_latest_state("}, {"path": "crates/ceph-reconstruction/src/import_pipeline/ceph_rocksdb_spool.rs", "anchor": "struct RocksdbRecoverySpool"}],
+      "retained_code": [{"path": "crates/ceph-reconstruction/src/import_pipeline/ceph_rocksdb_latest_state.rs", "anchor": "fn recover_latest_state("}, {"path": "crates/persistence-source/src/recovery_spool/spool.rs", "anchor": "struct RocksdbRecoverySpool"}],
       "planned_capabilities": ["kv_inventory", "key_range"], "test_ids": ["test.latest"], "fixture_ids": ["fixture.rocksdb-generated"], "gaps": ["Independent full latest-state oracle absent from public corpus"]
     },
     {
@@ -2589,7 +2589,7 @@
       "format": "File extraction and controlled export", "features": ["Full/stream copy from evidence reader, cancellation and progress"],
       "fields": ["file identity", "export byte count/digest", "completion/audit metadata"],
       "boundaries": ["Path validation before writes; overwrite=false conflicts preserved", "Partial/unverified recovery cannot be silently exported as complete"],
-      "retained_code": [{"path": "crates/evidence-access/src/file_service/extraction/copy.rs", "anchor": "fn copy_reader_to_destination("}, {"path": "crates/evidence-access/src/file_service/extraction/destination.rs", "anchor": "fn extract_file_to_destination("}],
+      "retained_code": [{"path": "crates/evidence-access/src/file_service/extraction/copy.rs", "anchor": "fn copy_reader_to_destination("}, {"path": "crates/evidence-access/src/file_service/extraction/destination.rs", "anchor": "fn extract_source_file("}],
       "planned_capabilities": ["file_range"], "test_ids": ["test.extraction"], "fixture_ids": ["fixture.downstream"], "gaps": ["All source-specific extraction/cancellation/destination behavior remains pending actual acceptance"]
     },
     {

@@ -38,7 +38,8 @@ pub(super) fn execute(
         return Err(RuntimeError::InvalidDefinition);
     }
     context.check_active()?;
-    let writer = persistence_sqlite::open_existing(&context.case_root.join("app.db"))?;
+    let mut writer =
+        persistence_sqlite::CaseWriteSession::open_existing(&context.case_root.join("app.db"))?;
     let owner = context.require_running_activity(&writer, activity)?;
     let run = StructureRunRepo::new(&writer)
         .get(&owner.key)?
@@ -47,7 +48,7 @@ pub(super) fn execute(
         return Err(RuntimeError::LostOwner);
     }
     let result = catalog(
-        &writer,
+        &mut writer,
         input,
         &parameters,
         activity,
@@ -70,7 +71,7 @@ pub(super) fn execute(
 }
 
 fn catalog(
-    writer: &rusqlite::Connection,
+    writer: &mut persistence_sqlite::CaseWriteSession,
     input: &NativeCatalogInput,
     parameters: &CatalogParameters,
     activity: &ActivityDefinition,
@@ -95,14 +96,14 @@ fn catalog(
         .ok_or(NativeCatalogError::SourceIdentity)
         .map_err(catalog_error)?;
     let config = catalog_config(input, parameters, activity, context)?;
-    let validate_publication = |connection: &rusqlite::Connection| {
+    let validate_publication = |connection: &persistence_sqlite::CaseWriteTx<'_>| {
         for proof in context.input_proofs.values() {
             proof
                 .validate()
                 .map_err(|_| CatalogPublicationError::SourceChanged)?;
         }
         context
-            .require_running_activity(connection, activity)
+            .require_running_activity(&connection, activity)
             .map(|_| ())
             .map_err(|_| CatalogPublicationError::LostOwner)
     };

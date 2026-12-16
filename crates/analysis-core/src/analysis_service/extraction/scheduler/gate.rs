@@ -8,12 +8,12 @@ use std::{
 type Gates = Mutex<HashMap<(String, String), Weak<ExtractionGate>>>;
 
 pub(crate) fn source_extraction_gate(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_source::SourceReadAccess + ?Sized),
     case_id: &str,
 ) -> Result<Arc<ExtractionGate>, AnalysisServiceError> {
     static GATES: OnceLock<Gates> = OnceLock::new();
     let source =
-        persistence_sqlite::repositories::source_meta_repo::SourceMetaRepo::new(connection)
+        persistence_source::repositories::source_meta_repo::SourceMetaRepo::new(connection)
             .read("data_source_id")?
             .ok_or_else(|| {
                 AnalysisServiceError::InvalidInput("source identity is missing".into())

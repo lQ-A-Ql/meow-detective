@@ -1,3 +1,5 @@
+use persistence_sqlite::repositories::evidence_lineage_repo::LineageRepoError;
+use persistence_sqlite::test_fixtures::runtime;
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::{atomic::AtomicBool, Arc},
@@ -20,13 +22,25 @@ use crate::structure_runtime::{
 use crate::tests::{fixture::Fixture, runs};
 
 fn execute(
-    fixture: &Fixture,
+    fixture: &mut Fixture,
     request: &StructureRequest,
     owner: &RunOwner,
 ) -> Result<RuntimeReport, crate::structure_runtime::RuntimeError> {
+    let seeds = request
+        .source_scope
+        .iter()
+        .map(|capture| {
+            registered_source_seed(
+                &fixture.connection,
+                capture,
+                &source_scope_id(request).unwrap(),
+            )
+            .unwrap()
+        })
+        .collect();
     run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request,
             submission: &StructureSubmission::from_registered(request).unwrap(),
@@ -34,18 +48,7 @@ fn execute(
             owner,
             cancel: &Arc::new(AtomicBool::new(false)),
         },
-        request
-            .source_scope
-            .iter()
-            .map(|capture| {
-                registered_source_seed(
-                    &fixture.connection,
-                    capture,
-                    &source_scope_id(request).unwrap(),
-                )
-                .unwrap()
-            })
-            .collect(),
+        seeds,
         vec![],
     )
 }
@@ -110,7 +113,7 @@ fn register_consumer(
 
 #[test]
 fn queued_consumer_recovers_after_its_original_canonical_publication_without_reexecution() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let bytes = b"original evidence with an already published receipt";
     let capture = fixture.source("publication-recovery", bytes);
     let mut request = fixture.request(vec![capture]);
@@ -132,17 +135,14 @@ fn queued_consumer_recovers_after_its_original_canonical_publication_without_ree
         "attempt",
         "owner",
     );
-    fixture.connection.execute_batch(
-        "CREATE TEMP TRIGGER reject_canonical_page BEFORE INSERT ON execution_evidence_links
-         WHEN EXISTS(SELECT 1 FROM provenance_assertion_versions version
-             WHERE version.case_id=NEW.case_id
-                AND version.version_id=json_extract(NEW.link_json,'$.subject.identity.versionId')
-                AND json_extract(version.version_json,'$.definition.predicate')<>'sealed-native-execution-facts')
-         BEGIN SELECT RAISE(ABORT,'canonical page unavailable'); END;",
-    ).unwrap();
-    assert!(execute(&fixture, &request, &owner).is_err());
-    let runs = StructureRunRepo::new(&fixture.connection);
-    let saved = runs
+    persistence_sqlite::test_fixtures::runtime::set_runtime_fault(
+        &fixture.connection,
+        persistence_sqlite::test_fixtures::runtime::RuntimeFault::CanonicalPageWrite,
+        true,
+    )
+    .unwrap();
+    assert!(execute(&mut fixture, &request, &owner).is_err());
+    let saved = StructureRunRepo::new(&fixture.connection)
         .list_activities(&owner.key, &owner.attempt_id, RunPageRequest::default())
         .unwrap();
     assert!(
@@ -159,50 +159,48 @@ fn queued_consumer_recovers_after_its_original_canonical_publication_without_ree
         .registration
         .activity;
     let receipt = original.output_receipt.as_ref().unwrap();
-    assert!(runs
+    assert!(StructureRunRepo::new(&fixture.connection)
         .activity_lineage_pending(&owner, &original.work_key)
         .unwrap());
-    let output = runs
+    let output = StructureRunRepo::new(&fixture.connection)
         .get_checkpoint(&owner.key, &owner.attempt_id, &original.work_key, receipt)
         .unwrap()
         .unwrap();
     let entry: CapabilityEntry =
         serde_json::from_value(output.payload["capabilities"][0].clone()).unwrap();
     let consumer = register_consumer(&fixture, &request, &owner, &entry);
+    persistence_sqlite::test_fixtures::runtime::set_runtime_fault(
+        &fixture.connection,
+        persistence_sqlite::test_fixtures::runtime::RuntimeFault::CanonicalPageWrite,
+        false,
+    )
+    .unwrap();
     fixture
         .connection
-        .execute_batch("DROP TRIGGER reject_canonical_page")
+        .with_immediate_tx(|transaction| -> Result<(), LineageRepoError> {
+            let lineage = EvidenceLineageRepo::new(transaction);
+            let intent_id = runtime::running_projection_id(transaction)?;
+            let intent = lineage
+                .projection_intent(&owner.key.case_id, &intent_id)?
+                .unwrap();
+            lineage.finish_projection_in_transaction(
+                transaction,
+                intent.claim.as_ref().unwrap(),
+                &intent.progress,
+                chrono::Utc::now().timestamp_millis() as u64,
+                Some("publication_write_failed"),
+            )?;
+            Ok(())
+        })
         .unwrap();
-    let transaction = fixture.connection.unchecked_transaction().unwrap();
-    let lineage = EvidenceLineageRepo::new(&transaction);
-    let intent_id: String = transaction
-        .query_row(
-            "SELECT intent_id FROM lineage_projection_intents WHERE state='running'",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
-    let intent = lineage
-        .projection_intent(&owner.key.case_id, &intent_id)
-        .unwrap()
-        .unwrap();
-    lineage
-        .finish_projection_in_transaction(
-            &transaction,
-            intent.claim.as_ref().unwrap(),
-            &intent.progress,
-            chrono::Utc::now().timestamp_millis() as u64,
-            Some("publication_write_failed"),
-        )
-        .unwrap();
-    transaction.commit().unwrap();
-    fixture.connection.execute_batch(
-        "CREATE TEMP TRIGGER require_canonical_before_consumer BEFORE UPDATE OF state ON structure_activities
-         WHEN NEW.state='running' AND EXISTS(SELECT 1 FROM lineage_projection_intents WHERE state<>'completed')
-         BEGIN SELECT RAISE(ABORT,'consumer started before canonical publication'); END;",
-    ).unwrap();
-    let report = execute(&fixture, &request, &owner).unwrap();
-    let persisted = runs
+    persistence_sqlite::test_fixtures::runtime::set_runtime_fault(
+        &fixture.connection,
+        persistence_sqlite::test_fixtures::runtime::RuntimeFault::ConsumerBeforeCanonical,
+        true,
+    )
+    .unwrap();
+    let report = execute(&mut fixture, &request, &owner).unwrap();
+    let persisted = StructureRunRepo::new(&fixture.connection)
         .list_activities(&owner.key, &owner.attempt_id, RunPageRequest::default())
         .unwrap()
         .entries
@@ -228,20 +226,19 @@ fn queued_consumer_recovers_after_its_original_canonical_publication_without_ree
     assert_eq!(producer_record.1, ActivityState::Succeeded);
     let consumer_record = persisted.iter().find(|(key, _)| key == &consumer).unwrap();
     assert_eq!(consumer_record.1, ActivityState::Succeeded);
-    let executions = |connection: &rusqlite::Connection| {
-        connection
-            .query_row(
-                "SELECT count(*) FROM execution_evidence_links WHERE run_id=?1 AND work_key=?2",
-                [&owner.key.run_id, &original.work_key],
-                |row| row.get::<_, u64>(0),
-            )
-            .unwrap()
+    let executions = |connection: &persistence_sqlite::CaseWriteSession| {
+        persistence_sqlite::test_fixtures::runtime::execution_link_count(
+            connection,
+            &owner.key.run_id,
+            &original.work_key,
+        )
+        .unwrap()
     };
     let published = executions(&fixture.connection);
     assert!(published > 0);
-    execute(&fixture, &request, &owner).unwrap();
+    execute(&mut fixture, &request, &owner).unwrap();
     assert_eq!(executions(&fixture.connection), published);
-    assert!(!runs
+    assert!(!StructureRunRepo::new(&fixture.connection)
         .activity_lineage_pending(&owner, &original.work_key)
         .unwrap());
 }

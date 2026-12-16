@@ -7,9 +7,9 @@
 
 use evidence_core::reader::check_read_control;
 use persistence_source::runtime::ReadWriteSourceStorageHandle;
-use persistence_source::store::{CatalogRecordStore, PersistMode, ScanDirection, SourceStore};
-use rusqlite::Connection;
-use std::sync::{atomic::AtomicBool, Arc};
+use persistence_source::store::{PersistMode, ScanDirection, SourceReadHandle};
+use persistence_source::SourceReadAccess;
+use std::sync::atomic::AtomicBool;
 
 #[derive(Debug, thiserror::Error)]
 pub enum CatalogProjectionError {
@@ -81,9 +81,9 @@ fn fjall_category(error: &persistence_source::store::StorageError) -> domain::er
 const PAGE_SIZE: usize = 512;
 
 fn origin(
-    connection: &Connection,
+    connection: &(impl SourceReadAccess + ?Sized),
     source_id: &str,
-) -> Result<Arc<SourceStore>, CatalogProjectionError> {
+) -> Result<SourceReadHandle, CatalogProjectionError> {
     let owner = persistence_source::control::identity::source_id(connection)?;
     if owner.as_deref() != Some(source_id) {
         return Err(CatalogProjectionError::SourceOwnerMismatch);
@@ -94,7 +94,7 @@ fn origin(
 
 /// Mirrors the source catalog into the active source store of `source`.
 pub fn mirror_catalog_records_from_connection(
-    connection: &Connection,
+    connection: &(impl SourceReadAccess + ?Sized),
     source: &ReadWriteSourceStorageHandle,
     source_id: &str,
 ) -> Result<(), CatalogProjectionError> {
@@ -108,7 +108,7 @@ pub fn mirror_catalog_records_from_connection(
 }
 
 pub fn mirror_catalog_records_from_connection_with_control(
-    connection: &Connection,
+    connection: &(impl SourceReadAccess + ?Sized),
     source: &ReadWriteSourceStorageHandle,
     source_id: &str,
     cancel: &AtomicBool,
@@ -116,15 +116,15 @@ pub fn mirror_catalog_records_from_connection_with_control(
 ) -> Result<(), CatalogProjectionError> {
     check_control(cancel, deadline_unix_ms)?;
     let store = origin(connection, source_id)?;
-    if store.database().path() == source.source_store().database().path() {
+    if store.path() == source.source_store().database().path() {
         return check_control(cancel, deadline_unix_ms);
     }
-    let records = CatalogRecordStore::from_source_store((*store).clone());
-    let snapshot = records.read_snapshot();
+    let records = persistence_source::runtime::ReadOnlyStorageRuntime::open(store.path())?.source();
+    let snapshot = records.snapshot();
     let mut cursor = None;
     loop {
         check_control(cancel, deadline_unix_ms)?;
-        let page = records.list_all(
+        let page = records.catalog_list_all(
             &snapshot,
             source_id,
             cursor.as_deref(),

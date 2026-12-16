@@ -7,7 +7,7 @@ use crate::analysis_service::capability::AnalysisCapability;
 use crate::analysis_service::error::AnalysisServiceError;
 use analysis_plugins::plugin_loader::PluginRejection;
 use chrono::Utc;
-use rusqlite::Connection;
+use persistence_source::SourceWriteSession;
 use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
@@ -49,8 +49,8 @@ pub(super) fn complete_empty_run(
         }
     }
     let output = match committed {
-        Some(output) => output,
-        None => (*persistence_source::runtime::require_source_store(conn)?).clone(),
+        Some(output) => output.database().read_handle(),
+        None => persistence_source::runtime::require_source_store(conn)?,
     };
     let count = super::super::output_persistence::output_artifact_count(conn, &output)?;
     let dto = state.into_dto(count, Utc::now().to_rfc3339());
@@ -63,7 +63,7 @@ pub(super) fn complete_empty_run(
     );
     progress_reporter.complete();
     Ok(AnalysisExtractionExecution {
-        output: output.database().read_handle(),
+        output,
         dto,
         retryable_failure_count: 0,
         discovery_elapsed_ms: super::elapsed_millis(discovery_started),
@@ -82,7 +82,7 @@ pub(super) fn complete_empty_run(
 }
 
 pub(super) struct EmptyRun<'run> {
-    pub conn: &'run Connection,
+    pub conn: &'run mut SourceWriteSession,
     pub selected: &'run [AnalysisCapability],
     pub discovery_started: Instant,
     pub plugin_loads: Vec<PluginLoadRecord>,

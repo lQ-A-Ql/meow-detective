@@ -7,7 +7,8 @@ use domain::{
 use persistence_sqlite::repositories::structure_receipt_repo::{
     StoredStructureReceipt, StructureReceiptRepo,
 };
-use rusqlite::{params, Connection, OptionalExtension};
+use persistence_sqlite::repositories::structure_run_repo::StructureRunRepo;
+use persistence_sqlite::CaseReadAccess;
 
 use crate::structure_runtime::ActivityDefinition;
 
@@ -19,7 +20,7 @@ pub(super) struct LineageSubjects {
 }
 
 pub(super) fn subjects(
-    connection: &Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     owner: &RunOwner,
     high_water: u64,
     result: &TargetResult,
@@ -81,32 +82,14 @@ pub(super) fn subjects(
 }
 
 fn activity_subject(
-    connection: &Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     owner: &RunOwner,
     high_water: u64,
     target: &str,
     receipt: &str,
 ) -> Result<Option<ActivitySubject>> {
-    let row: Option<(String, String, String)> = connection
-        .query_row(
-            "SELECT activity.work_key,activity.definition_sha256,definition.definition_json
-             FROM structure_run_activity_links AS link
-             JOIN structure_activities AS activity ON activity.case_id=link.case_id
-                AND activity.run_id=link.activity_run_id AND activity.work_key=link.work_key
-             JOIN structure_run_activity_definitions AS definition ON definition.case_id=link.case_id
-                AND definition.run_id=link.run_id AND definition.work_key=link.work_key
-             WHERE link.case_id=?1 AND link.run_id=?2 AND link.attempt_id=?3
-                AND activity.attempt_id=?3 AND activity.owner_id=?4
-                AND activity.target_id=?5 AND activity.output_receipt=?6
-                AND activity.state='succeeded' AND link.event_sequence<=?7
-             ORDER BY link.event_sequence LIMIT 1",
-            params![
-                owner.key.case_id, owner.key.run_id, owner.attempt_id, owner.owner_id,
-                target, receipt, high_water,
-            ],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        )
-        .optional()?;
+    let row = StructureRunRepo::new(connection)
+        .activity_receipt_definition(owner, high_water, target, receipt)?;
     let Some((key, digest, json)) = row else {
         return Ok(None);
     };

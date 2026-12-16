@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use domain::{artifact_query::ArtifactRow, CaseId};
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 
 use super::ArtifactServiceError;
 
@@ -14,7 +14,7 @@ pub use pagination::{
 };
 
 pub fn get_artifact_rows_for_case(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     family: Option<&str>,

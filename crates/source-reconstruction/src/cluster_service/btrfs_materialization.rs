@@ -1,3 +1,4 @@
+use persistence_sqlite::CaseReadAccess;
 mod build;
 mod registration;
 
@@ -23,7 +24,7 @@ use std::{
 const VERSION: u32 = 1;
 
 pub fn materialize_btrfs_pool(
-    conn: &rusqlite::Connection,
+    conn: &mut persistence_sqlite::CaseWriteSession,
     root: &Path,
     case_id: &CaseId,
     plan: &BtrfsPoolPlan,
@@ -35,7 +36,7 @@ pub fn materialize_btrfs_pool(
 
 #[allow(clippy::too_many_arguments)]
 pub fn materialize_btrfs_pool_with_guard(
-    conn: &rusqlite::Connection,
+    conn: &mut persistence_sqlite::CaseWriteSession,
     root: &Path,
     case_id: &CaseId,
     plan: &BtrfsPoolPlan,
@@ -48,7 +49,7 @@ pub fn materialize_btrfs_pool_with_guard(
         return Err(BtrfsSourceError::Cancelled);
     }
     if let Some(guard) = guard {
-        guard(conn)?;
+        guard(conn.read())?;
     }
     let source = registration::register(conn, root, case_id, plan, inputs)?;
     let fingerprint = plan.fingerprint()?;
@@ -56,7 +57,7 @@ pub fn materialize_btrfs_pool_with_guard(
         native: &Validator,
         guard,
     };
-    let claim = DataSourceProcessingPhaseRepo::new(conn).claim(
+    let claim = DataSourceProcessingPhaseRepo::new(&conn).claim(
         &source.id,
         ProcessingPhase::Catalog,
         VERSION,
@@ -79,7 +80,7 @@ pub fn materialize_btrfs_pool_with_guard(
         ProcessingPhaseClaim::Busy(_) => return Err(BtrfsSourceError::Identity),
         ProcessingPhaseClaim::Acquired(record) => CatalogPhaseAttempt::new(record, VERSION)?,
     };
-    let request = StructureBuildRequest {
+    let mut request = StructureBuildRequest {
         case_conn: conn,
         case_root: root,
         case_id,
@@ -90,26 +91,24 @@ pub fn materialize_btrfs_pool_with_guard(
         projection: CatalogProjection::SourceOnly,
         cancel,
     };
-    if let Err(error) = build::execute(&request, plan, deadline_unix_ms) {
+    if let Err(error) = build::execute(&mut request, plan, deadline_unix_ms) {
         let cancelled = cancel.load(Ordering::Acquire);
-        let transaction = conn
-            .unchecked_transaction()
-            .map_err(persistence_sqlite::DbError::from)?;
-        attempt.finish_failed(
-            &transaction,
-            &source.id,
-            &fingerprint,
-            &error.to_string(),
-            cancelled,
-        )?;
-        DataSourceRepo::new(&transaction).update_import_state(
-            &source.id,
-            if cancelled { "pending" } else { "failed" },
-            Some(&error.to_string()),
-        )?;
-        transaction
-            .commit()
-            .map_err(persistence_sqlite::DbError::from)?;
+        conn.with_immediate_tx(|transaction| {
+            attempt.finish_failed(
+                transaction,
+                &source.id,
+                &fingerprint,
+                &error.to_string(),
+                cancelled,
+            )?;
+            DataSourceRepo::new(transaction).update_import_state(
+                &source.id,
+                if cancelled { "pending" } else { "failed" },
+                Some(&error.to_string()),
+            )?;
+
+            Ok::<_, BtrfsSourceError>(())
+        })?;
         return Err(error);
     }
     Ok(source)
@@ -119,7 +118,7 @@ struct Validator;
 impl StructurePublicationValidator for Validator {
     fn validate(
         &self,
-        conn: &rusqlite::Connection,
+        conn: persistence_sqlite::CaseReadView<'_>,
         case_id: &CaseId,
         source: &DataSource,
         fingerprint: &str,
@@ -133,8 +132,8 @@ impl StructurePublicationValidator for Validator {
         {
             return Err(StructurePublicationError::InvalidPublication);
         }
-        let (reference, _) = SourceRevisionRepo::new(conn).current(&case_id.0, &source.id.0)?;
-        evidence_access::btrfs_pool::validate_registered(conn, &reference, &plan)
+        let (reference, _) = SourceRevisionRepo::new(&conn).current(&case_id.0, &source.id.0)?;
+        evidence_access::btrfs_pool::validate_registered(&conn, &reference, &plan)
             .map_err(|error| StructurePublicationError::Validation(error.to_string()))
     }
 }

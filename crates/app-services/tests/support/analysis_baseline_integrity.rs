@@ -28,12 +28,12 @@ pub fn confirmed_native_case() -> PluginCase {
             &link,
         )],
     );
-    let connection = fixture.active.connection().unwrap();
-    let job = JobRepo::new(&connection)
+    let mut connection = fixture.active.write_session().unwrap();
+    let job = JobRepo::new(&*connection)
         .create(&fixture.active.meta.id.0, "Confirmed native timeline")
         .unwrap();
     let created = submit_structure_processing(StructureProcessingRequest {
-        connection: &connection,
+        connection: &mut connection,
         case_root: &fixture.active.case_root,
         capture: &fixture.capture,
         job_id: &job,
@@ -47,7 +47,7 @@ pub fn confirmed_native_case() -> PluginCase {
             .with_plugins(analysis_plugins::plugin_loader::PluginLoadReport::default());
     let state = structure_runtime::structure_run_control_service::execute_and_publish(
         StructureRunExecution {
-            connection: &connection,
+            connection: &mut connection,
             case_root: &fixture.active.case_root,
             active_case_id: &fixture.active.meta.id,
             owner: &created.run.registration.owner,
@@ -72,7 +72,7 @@ fn confirmed_store(fixture: &PluginCase) -> std::sync::Arc<SourceStore> {
         &fixture.active.case_root,
         &fixture.source_id(),
     );
-    let runtime = persistence_source::runtime::ReadOnlyStorageRuntime::open(
+    let runtime = persistence_source::runtime::ReadWriteStorageRuntime::open(
         source_directory.join(confirmed.manifest.generation),
     )
     .unwrap();

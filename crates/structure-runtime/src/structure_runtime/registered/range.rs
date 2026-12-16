@@ -81,7 +81,7 @@ impl StructureOperation for RegisteredRangeOperation {
             return Err(RuntimeError::InvalidDefinition);
         };
         let range = *range;
-        let (current, source) = SourceRevisionRepo::new(context.connection)
+        let (current, source) = SourceRevisionRepo::new(&context.connection)
             .current(&parameters.source.case_id, &parameters.source.source_id)?;
         if current != parameters.source {
             return Err(super::derived::conflict(
@@ -104,10 +104,10 @@ impl StructureOperation for RegisteredRangeOperation {
         }
         let scope = context
             .resources
-            .source_scope(context.connection, context.case_root, &parameters.source)
+            .source_scope(&context.connection, context.case_root, &parameters.source)
             .map_err(target_error)?;
         let prepared = prepare_registered_read_operations(
-            context.connection,
+            &context.connection,
             context.case_root,
             scope,
             range,
@@ -244,7 +244,7 @@ pub(super) fn verify_range(
     std::sync::Arc<source_kernel::source_runtime::verification::ValidatedReceipt>,
     RuntimeError,
 > {
-    let (current, source) = SourceRevisionRepo::new(context.connection)
+    let (current, source) = SourceRevisionRepo::new(&context.connection)
         .current(&parameters.source.case_id, &parameters.source.source_id)?;
     if current != parameters.source || parameters.target_size != source.logical_size {
         return Err(super::derived::conflict(
@@ -281,7 +281,7 @@ pub(super) fn verify_range(
     };
     if prepared.is_none() {
         let kind = persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(
-            context.connection,
+            &context.connection,
         )
         .source_kind(&domain::DataSourceId(parameters.source.source_id.clone()))?;
         if kind != domain::DataSourceKind::CephRbd {
@@ -290,7 +290,7 @@ pub(super) fn verify_range(
     }
     let proof = if let Some(prepared) = prepared {
         verify_registered_access_with_prepared(
-            context.connection,
+            &context.connection,
             context.case_root,
             request,
             prepared,
@@ -304,10 +304,10 @@ pub(super) fn verify_range(
     } else {
         let scope = context
             .resources
-            .source_scope(context.connection, context.case_root, &parameters.source)
+            .source_scope(&context.connection, context.case_root, &parameters.source)
             .map_err(target_error)?;
         verify_registered_access_with_scope(
-            context.connection,
+            &context.connection,
             context.case_root,
             request,
             None,

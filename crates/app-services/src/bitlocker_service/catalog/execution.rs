@@ -25,9 +25,16 @@ pub(super) fn execute(
     context: &ExecutionContext<'_>,
 ) -> Result<ActivityOutput, RuntimeError> {
     let parameters = validate_activity(operation, activity, context)?;
-    let writer = persistence_sqlite::open_existing(&context.case_root.join("app.db"))?;
+    let mut writer =
+        persistence_sqlite::CaseWriteSession::open_existing(&context.case_root.join("app.db"))?;
     context.require_running_activity(&writer, activity)?;
-    let catalog = publish_catalog(operation, &parameters.selection, activity, context, &writer)?;
+    let catalog = publish_catalog(
+        operation,
+        &parameters.selection,
+        activity,
+        context,
+        &mut writer,
+    )?;
     let output = seal_output(
         UnlockedCatalogResult {
             catalog,
@@ -69,7 +76,7 @@ fn publish_catalog(
     selection: &BitLockerCatalogSelection,
     activity: &ActivityDefinition,
     context: &ExecutionContext<'_>,
-    writer: &rusqlite::Connection,
+    writer: &mut persistence_sqlite::CaseWriteSession,
 ) -> Result<import_core::bitlocker_catalog_service::BitLockerCatalogResult, RuntimeError> {
     let capture = &selection.capture;
     let case = CaseId(capture.source.case_id.clone());
@@ -133,7 +140,7 @@ pub(super) fn restore(
         .begin_session(&case, &id)
         .map_err(|error| service_error(error.into()))?;
     let source = open_source_read_only(
-        context.connection,
+        &context.connection,
         context.case_root,
         &capture.source,
         parameters.selection.partition_index,

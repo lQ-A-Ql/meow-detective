@@ -4,7 +4,6 @@ use domain::{DataSourceId, DataSourceKind, DataSourcePlatform};
 use evidence_access::partition_query_service::PartitionQueryRepo as PartitionRepo;
 use evidence_core::EvidenceReader;
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
-use rusqlite::Connection;
 
 use evidence_access::datasource_service::{
     ImageFilesystemCandidate, ImageFilesystemKind, ImageFilesystemSource, LvmLogicalVolumeIdentity,
@@ -27,7 +26,7 @@ pub(super) struct RecoveryTarget {
 }
 
 pub(super) fn load_source(
-    case_conn: &Connection,
+    case_conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     data_source_id: &DataSourceId,
 ) -> Result<RecoverySource, DeletedRecoveryError> {
     let repo = DataSourceRepo::new(case_conn);
@@ -38,7 +37,7 @@ pub(super) fn load_source(
 }
 
 pub(super) fn load_targets(
-    source_conn: &Connection,
+    source_conn: &(impl persistence_source::SourceReadAccess + ?Sized),
     data_source_id: &DataSourceId,
     platform: DataSourcePlatform,
     requested_partition: Option<u32>,
@@ -85,7 +84,7 @@ pub(super) fn open_target_reader(
 ) -> Result<(Box<dyn EvidenceReader>, u64), DeletedRecoveryError> {
     if source.kind == DataSourceKind::CephRbd {
         let reader = ceph_reconstruction::ceph_reconstruction::open_derived_rbd_reader(
-            context.case_conn,
+            &context.case_conn,
             context.case_root,
             context.case_id,
             context.data_source_id,

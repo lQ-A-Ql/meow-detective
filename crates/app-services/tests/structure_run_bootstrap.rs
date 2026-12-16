@@ -48,7 +48,7 @@ fn submission(fixture: &Fixture, count: usize) -> StructureSubmission {
 }
 
 fn prepare(
-    fixture: &Fixture,
+    fixture: &mut Fixture,
     submission: &StructureSubmission,
     index: usize,
     path: &std::path::Path,
@@ -58,7 +58,7 @@ fn prepare(
         panic!("input must be an authorized intake");
     };
     prepare_structure_intake(PrepareStructureIntake {
-        connection: &fixture.connection,
+        connection: &mut fixture.connection,
         active_case_id: &fixture.case_id,
         submission,
         input: intake,
@@ -70,14 +70,14 @@ fn prepare(
 
 #[test]
 fn a_new_raw_input_is_observed_and_reads_through_one_persistent_run() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let mut submission = submission(&fixture, 1);
     submission.resource_policy.cpu = 1;
     submission.resource_policy.readers = 1;
     let path = fixture.root.path().join("new.raw");
     std::fs::write(&path, b"actual newly authorized input bytes").unwrap();
     prepare(
-        &fixture,
+        &mut fixture,
         &submission,
         0,
         &path,
@@ -94,7 +94,7 @@ fn a_new_raw_input_is_observed_and_reads_through_one_persistent_run() {
     let owner = &creation.run.registration.owner;
     assert_eq!(
         execute_structure_run(StructureRunExecution {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             active_case_id: &fixture.case_id,
             owner,
@@ -154,21 +154,21 @@ fn a_new_raw_input_is_observed_and_reads_through_one_persistent_run() {
 
 #[test]
 fn an_unavailable_new_input_preserves_the_independent_observation_and_content_target() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let submission = submission(&fixture, 2);
     let first = fixture.root.path().join("unavailable.raw");
     let second = fixture.root.path().join("independent.raw");
     std::fs::write(&first, b"unavailable input").unwrap();
     std::fs::write(&second, b"independent authorized input").unwrap();
     prepare(
-        &fixture,
+        &mut fixture,
         &submission,
         0,
         &first,
         StructureBootstrapSourceKind::RawFile,
     );
     prepare(
-        &fixture,
+        &mut fixture,
         &submission,
         1,
         &second,
@@ -186,7 +186,7 @@ fn an_unavailable_new_input_preserves_the_independent_observation_and_content_ta
     let owner = &creation.run.registration.owner;
     assert_eq!(
         execute_structure_run(StructureRunExecution {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             active_case_id: &fixture.case_id,
             owner,
@@ -217,12 +217,12 @@ fn an_unavailable_new_input_preserves_the_independent_observation_and_content_ta
 
 #[test]
 fn all_input_failures_finish_the_run_without_creating_content_receipts() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let submission = submission(&fixture, 1);
     let path = fixture.root.path().join("failed.raw");
     std::fs::write(&path, b"failed input").unwrap();
     prepare(
-        &fixture,
+        &mut fixture,
         &submission,
         0,
         &path,
@@ -240,7 +240,7 @@ fn all_input_failures_finish_the_run_without_creating_content_receipts() {
     let owner = &creation.run.registration.owner;
     assert_eq!(
         execute_structure_run(StructureRunExecution {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             active_case_id: &fixture.case_id,
             owner,
@@ -250,12 +250,10 @@ fn all_input_failures_finish_the_run_without_creating_content_receipts() {
         .unwrap(),
         RunState::Failed
     );
-    let count: u64 = fixture
-        .connection
-        .query_row("SELECT COUNT(*) FROM structure_receipts", [], |row| {
-            row.get(0)
-        })
-        .unwrap();
+    let count = persistence_sqlite::test_fixtures::app_services::structure::control::receipt_count(
+        &fixture.connection,
+    )
+    .unwrap();
     assert_eq!(count, 0);
     assert_eq!(
         StructureRunInputRepo::new(&fixture.connection)
@@ -272,7 +270,7 @@ fn bootstrap_resource_and_deadline_failures_are_persisted_before_opening_source_
     use source_kernel::resource_budget::MIB;
 
     for deadline in [false, true] {
-        let fixture = Fixture::new();
+        let mut fixture = Fixture::new();
         let mut submission = submission(&fixture, 1);
         let expected = if deadline {
             submission.resource_policy.deadline_unix_ms = Some(1);
@@ -288,7 +286,7 @@ fn bootstrap_resource_and_deadline_failures_are_persisted_before_opening_source_
         let path = fixture.root.path().join("admission.raw");
         std::fs::write(&path, [0x62; 4096]).unwrap();
         prepare(
-            &fixture,
+            &mut fixture,
             &submission,
             0,
             &path,
@@ -306,7 +304,7 @@ fn bootstrap_resource_and_deadline_failures_are_persisted_before_opening_source_
         let cancel = Arc::new(AtomicBool::new(false));
         assert_eq!(
             execute_structure_run(StructureRunExecution {
-                connection: &fixture.connection,
+                connection: &mut fixture.connection,
                 case_root: fixture.root.path(),
                 active_case_id: &fixture.case_id,
                 owner,
@@ -337,6 +335,6 @@ fn bootstrap_resource_and_deadline_failures_are_persisted_before_opening_source_
         assert!(
             !persistence_source::control::source_db_path(fixture.root.path(), &source).exists()
         );
-        assert!(fixture.connection.is_autocommit());
+        assert!(!fixture.connection.in_transaction());
     }
 }

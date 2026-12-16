@@ -3,12 +3,12 @@ use crate::search_service::SearchError;
 use domain::file_search::{SearchCoverage, SearchFilesRequest};
 use domain::{CaseId, DataSource};
 use persistence_source::control::{registered_source_index_dir, safe_existing_case_path};
-use rusqlite::Connection;
+use persistence_sqlite::{CaseReadAccess, CaseReadView};
 use search::FileSearchOptions;
 use std::{collections::HashSet, path::Path};
 
 pub(super) fn current_sources(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     request: &SearchFilesRequest,
@@ -24,7 +24,7 @@ pub(super) fn current_sources(
     pool::retain_ready_sources(&canonical_root, &case_id.0, &ready_ids)?;
     let options = file_search_options(request);
     let context = SourceQuery {
-        case_conn,
+        case_conn: case_conn.read(),
         case_root,
         case_id,
         canonical_root: &canonical_root,
@@ -55,7 +55,7 @@ pub(super) fn current_sources(
 }
 
 struct SourceQuery<'a> {
-    case_conn: &'a Connection,
+    case_conn: CaseReadView<'a>,
     case_root: &'a Path,
     canonical_root: &'a Path,
     case_id: &'a CaseId,
@@ -73,9 +73,9 @@ impl SourceQuery<'_> {
             source_kernel::source_db::ready_source_catalog_count(self.case_root, &source.id)
                 .map_err(|error| SearchError::Other(error.to_string()))?;
         coverage.expected_entry_count = coverage.expected_entry_count.saturating_add(expected);
-        let index_dir = registered_source_index_dir(self.case_conn, self.case_root, &source.id)?;
+        let index_dir = registered_source_index_dir(&self.case_conn, self.case_root, &source.id)?;
         let Some(input) = crate::search_service::publication::resolve(
-            self.case_conn,
+            &self.case_conn,
             self.case_root,
             &source.id,
         )?

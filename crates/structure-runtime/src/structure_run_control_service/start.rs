@@ -30,14 +30,14 @@ pub(super) fn start_with_capabilities(
     if request.case_id != active.meta.id.0 {
         return Err(StructureRunControlError::Unavailable);
     }
-    let connection = active
-        .connection()
+    let mut connection = active
+        .write_session()
         .map_err(|_| StructureRunControlError::SessionUnavailable)?;
-    let record = metadata::run(&connection, &active.meta.id, &request.run_id)?;
-    let job = metadata::job(&connection, &record.record)?;
+    let record = metadata::run(&*connection, &active.meta.id, &request.run_id)?;
+    let job = metadata::job(&*connection, &record.record)?;
     Ok(service
         .schedule_owned(OwnedRunSchedule {
-            connection: &connection,
+            connection: &mut connection,
             case_root: &active.case_root,
             owner: &record.record.registration.owner,
             job: &job,

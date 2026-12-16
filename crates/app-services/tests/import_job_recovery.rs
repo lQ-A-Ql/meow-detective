@@ -42,15 +42,11 @@ fn multi_image_commit_recovers_original_manifest_and_replays_original_job() {
             .status()
             .unwrap();
         assert_eq!(status.code(), Some(73));
-        let connection = active.connection().unwrap();
+        let mut connection = active.write_session().unwrap();
         if phase == "after_commit" {
-            let (set, status): (String, String) = connection
-                .query_row(
-                    "SELECT import_set_id,status FROM structure_import_manifest_handoffs",
-                    [],
-                    |row| Ok((row.get(0)?, row.get(1)?)),
-                )
-                .unwrap();
+            let handoffs = persistence_sqlite::test_fixtures::app_services::structure::import::manifest_handoffs(&*connection).unwrap();
+            assert_eq!(handoffs.len(), 1);
+            let (set, status) = handoffs.into_iter().next().unwrap();
             assert_eq!(status, "prepared");
             assert!(!active
                 .case_root
@@ -68,7 +64,7 @@ fn multi_image_commit_recovers_original_manifest_and_replays_original_job() {
         }
         let new_plan = plan(&images);
         let created = submit_import_job(ImportJobRequest {
-            connection: &connection,
+            connection: &mut connection,
             root: &active.case_root,
             case_id: &active.meta.id,
             request_key: "images",
@@ -81,14 +77,14 @@ fn multi_image_commit_recovers_original_manifest_and_replays_original_job() {
         })
         .unwrap();
         assert_eq!(created.created, phase == "before_binding");
-        assert_eq!(JobRepo::new(&connection).list_recent(10).unwrap().len(), 1);
-        let sets: u64 = connection
-            .query_row("SELECT COUNT(*) FROM linux_import_sets", [], |row| {
-                row.get(0)
-            })
+        assert_eq!(JobRepo::new(&*connection).list_recent(10).unwrap().len(), 1);
+        let sets =
+            persistence_sqlite::test_fixtures::app_services::structure::import::import_set_count(
+                &*connection,
+            )
             .unwrap();
         assert_eq!(sets, 1);
-        let binding = StructureLifecycleRepo::new(&connection)
+        let binding = StructureLifecycleRepo::new(&*connection)
             .find_request(&active.meta.id.0, "images")
             .unwrap()
             .unwrap();
@@ -96,13 +92,13 @@ fn multi_image_commit_recovers_original_manifest_and_replays_original_job() {
             created.run.registration.job_id.as_deref(),
             Some(binding.job_id.as_str())
         );
-        let manifest = StructureLifecycleRepo::new(&connection)
+        let manifest = StructureLifecycleRepo::new(&*connection)
             .find_manifest(&active.meta.id.0, &binding.run_id)
             .unwrap()
             .unwrap();
         assert_eq!(manifest.status, "written");
         assert_eq!(
-            LinuxImportSetRepo::new(&connection)
+            LinuxImportSetRepo::new(&*connection)
                 .find_members(&manifest.import_set_id)
                 .unwrap()
                 .len(),
@@ -116,18 +112,10 @@ fn multi_image_commit_recovers_original_manifest_and_replays_original_job() {
 fn import_submission_process_worker() {
     let root = PathBuf::from(std::env::var_os("FORENSICS_IMPORT_SUBMISSION_ROOT").unwrap());
     let active = case_service::open_case(&root).unwrap();
-    let connection = active.connection().unwrap();
-    connection
-        .create_scalar_function(
-            "end_import_submission",
-            0,
-            rusqlite::functions::FunctionFlags::SQLITE_UTF8,
-            |_| -> rusqlite::Result<i64> { std::process::exit(73) },
-        )
-        .unwrap();
+    let mut connection = active.write_session().unwrap();
     let before = std::env::var("FORENSICS_IMPORT_PHASE").unwrap() == "before_binding";
     if before {
-        connection.execute_batch("CREATE TEMP TRIGGER stop_import BEFORE INSERT ON structure_request_bindings BEGIN SELECT end_import_submission(); END;").unwrap();
+        persistence_sqlite::test_fixtures::app_services::structure::import::exit_before_import_request_binding(&*connection, 73).unwrap();
     } else {
         std::fs::write(root.join("import-sets"), b"blocked directory").unwrap();
     }
@@ -135,7 +123,7 @@ fn import_submission_process_worker() {
         std::env::var_os("FORENSICS_IMPORT_IMAGES").unwrap(),
     ));
     let result = submit_import_job(ImportJobRequest {
-        connection: &connection,
+        connection: &mut connection,
         root: &root,
         case_id: &active.meta.id,
         request_key: "images",

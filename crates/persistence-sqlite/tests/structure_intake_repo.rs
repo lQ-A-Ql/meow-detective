@@ -1,5 +1,4 @@
 use std::path::PathBuf;
-use std::time::Duration;
 
 use chrono::Utc;
 use domain::{
@@ -9,16 +8,21 @@ use domain::{
     CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
 };
 use persistence_sqlite::repositories::{
-    datasource_repo::{DataSourceRepo, DataSourceStorage},
+    datasource_repo::DataSourceRepo,
     source_revision_repo::SourceRevisionRepo,
     structure_intake_repo::{
         StructureIntakeError, StructureIntakeRecord, StructureIntakeRepo, StructureIntakeState,
     },
 };
 
+use persistence_sqlite::{
+    test_fixtures::{insert_case, structure::activity},
+    CaseWriteSession,
+};
+
 struct Fixture {
     directory: tempfile::TempDir,
-    connection: rusqlite::Connection,
+    connection: CaseWriteSession,
     input: StructureIntakeRef,
 }
 
@@ -29,15 +33,10 @@ impl Fixture {
         std::fs::create_dir_all(&parent).unwrap();
         let directory = tempfile::tempdir_in(parent).unwrap();
         let connection =
-            persistence_sqlite::open_or_create(&directory.path().join("app.db")).unwrap();
-        persistence_sqlite::runner::run_all(&connection).unwrap();
+            CaseWriteSession::open_or_create(&directory.path().join("app.db")).unwrap();
+        connection.run_migrations().unwrap();
         let case_id = uuid::Uuid::new_v4().to_string();
-        connection
-            .execute(
-                "INSERT INTO cases(id,name) VALUES(?1,'Intake authorization')",
-                [&case_id],
-            )
-            .unwrap();
+        insert_case(&connection, &case_id, "Intake authorization").unwrap();
         Self {
             directory,
             connection,
@@ -79,7 +78,7 @@ impl Fixture {
             .insert_with_storage(
                 &CaseId(self.input.case_id.clone()),
                 &source,
-                &DataSourceStorage::source_db(&source.id.0, None, None),
+                &persistence_source::control::source_storage(&source.id.0, None, None),
             )
             .unwrap();
         let reference = SourceRevisionRepo::new(&self.connection)
@@ -261,17 +260,12 @@ fn database_rejects_authorization_changes_and_cross_case_lookups_are_empty() {
     let fixture = Fixture::new();
     let repo = StructureIntakeRepo::new(&fixture.connection);
     repo.insert_pending(&fixture.ticket()).unwrap();
-    assert!(fixture
-        .connection
-        .execute(
-            "UPDATE structure_intakes SET request_sha256=?1 WHERE case_id=?2 AND ticket_id=?3",
-            rusqlite::params![
-                "b".repeat(64),
-                fixture.input.case_id,
-                fixture.input.ticket_id
-            ]
-        )
-        .is_err());
+    activity::assert_intake_authorization_is_immutable(
+        &fixture.connection,
+        &fixture.input.case_id,
+        &fixture.input.ticket_id,
+    )
+    .unwrap();
     assert!(repo
         .find("another-case", &fixture.input.ticket_id)
         .unwrap()
@@ -291,8 +285,8 @@ fn concurrent_connections_cannot_both_claim_a_ticket() {
             let ticket_id = &fixture.input.ticket_id;
             let path = fixture.directory.path().join("app.db");
             workers.spawn(move || {
-                let connection = rusqlite::Connection::open(path).unwrap();
-                connection.busy_timeout(Duration::from_secs(2)).unwrap();
+                let connection = CaseWriteSession::open_existing(&path).unwrap();
+                activity::configure_intake_claim_contention(&connection).unwrap();
                 barrier.wait();
                 StructureIntakeRepo::new(&connection)
                     .claim(case_id, ticket_id, owner)

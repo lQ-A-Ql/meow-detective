@@ -1,7 +1,7 @@
 use super::super::error::ParallelEnumError;
 use super::path_reconstruction::PathMap;
-use persistence_sqlite::repositories::ntfs_staging_repo::NtfsStagingRepo;
-use rusqlite::{params, Connection};
+use persistence_source::staging::{NtfsStagingRepo, StagingWriteAccess};
+
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
@@ -17,7 +17,7 @@ pub(in crate::parallel_enum) struct PathMaterializationStats {
 }
 
 pub(in crate::parallel_enum) fn update_mft_staging_paths_via_sqlite(
-    conn: &Connection,
+    conn: &impl StagingWriteAccess,
     _data_source_id: &str,
     _partition_index: usize,
     path_map: &PathMap,
@@ -74,18 +74,18 @@ pub(in crate::parallel_enum) fn update_mft_staging_paths_via_sqlite(
             } else {
                 1
             };
-            rows += statement.execute(params![record, path, name, parent, status])? as u64;
+            rows += statement.insert(record, &path, name, parent, status)?;
         }
         Ok::<_, ParallelEnumError>(rows)
     })?;
     compute_elapsed += resolving_elapsed;
-    let (pages,size):(u64,u64) = conn.query_row("SELECT (SELECT page_count FROM pragma_page_count),(SELECT page_size FROM pragma_page_size)",[],|r|Ok((r.get(0)?,r.get(1)?)))?;
+    let staging_logical_bytes = conn.logical_bytes()?;
     let stats = PathMaterializationStats {
         compute_elapsed,
         sql_elapsed: sql_started.elapsed().saturating_sub(resolving_elapsed),
         updated_main_rows: 0,
         materialized_rows,
-        staging_logical_bytes: pages.saturating_mul(size),
+        staging_logical_bytes,
         cached_parent_paths: resolved.len() as u64,
         cached_parent_bytes: budget.used as u64,
     };

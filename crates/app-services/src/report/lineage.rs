@@ -14,7 +14,7 @@ use persistence_sqlite::repositories::evidence_lineage_repo::{
 };
 use source_kernel::source_runtime::read_scope::SourceReadScope;
 
-use super::{selection::SelectedAnalysis, ReportError, ReportExportContext};
+use super::{selection::SelectedAnalysis, ReportError, ReportReadContext};
 
 pub(super) struct ReportLineage {
     pages: tempfile::NamedTempFile,
@@ -47,7 +47,7 @@ impl ReportLineage {
 
     pub fn begin_source(
         &mut self,
-        connection: &rusqlite::Connection,
+        connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
         scope: SourceReadScope,
         object: Option<StorageObjectVersion>,
         analysis: &SelectedAnalysis,
@@ -122,15 +122,15 @@ impl ReportLineage {
         Ok(())
     }
 
-    pub fn publish<'connection>(
+    pub fn publish(
         &mut self,
-        tx: rusqlite::Transaction<'connection>,
-        context: &ReportExportContext<'_>,
+        tx: &persistence_sqlite::CaseWriteTx<'_>,
+        context: &ReportReadContext<'_>,
         report_id: &str,
         size: u64,
         hash: &str,
         document: &domain::report::ReportDocument,
-    ) -> Result<(rusqlite::Transaction<'connection>, Vec<EvidenceRef>), ReportError> {
+    ) -> Result<Vec<EvidenceRef>, ReportError> {
         let bindings = self
             .sources
             .iter()
@@ -219,8 +219,7 @@ impl ReportLineage {
             )?;
             publication = publication.publish_document(&root)?;
         }
-        let (tx, roots) = publication.finish()?;
-        Ok((tx, roots))
+        Ok(publication.finish()?)
     }
 }
 

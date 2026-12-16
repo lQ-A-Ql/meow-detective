@@ -229,7 +229,7 @@ fn persist_probe(
 }
 
 fn seed_placeholder_roots(
-    source_conn: &rusqlite::Connection,
+    source_conn: &(impl persistence_source::SourceWriteAccess + ?Sized),
     data_source: &domain::DataSource,
     probe: &datasource_service::ImageFilesystemProbe,
 ) -> Result<(), CatalogBuildError> {

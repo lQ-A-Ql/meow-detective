@@ -39,7 +39,7 @@ fn real_image_session_returns_original_reports_and_preserves_the_opened_binding(
     std::fs::write(path.join("sample.png"), &bytes).unwrap();
     let service = service();
     case.active
-        .with_conn(|connection| {
+        .with_write(|connection| {
             let source = case.building_source(
                 connection,
                 "source",
@@ -101,7 +101,7 @@ fn real_image_session_returns_original_reports_and_preserves_the_opened_binding(
                     &handle.info.handle_id,
                 )
                 .is_err());
-            Ok(())
+            Ok::<_, persistence_sqlite::DbError>(())
         })
         .unwrap();
 }
@@ -115,7 +115,7 @@ fn nonimage_session_preserves_the_original_unsupported_report_without_touching_e
     std::fs::write(path.join("note.txt"), bytes).unwrap();
     let service = service();
     case.active
-        .with_conn(|connection| {
+        .with_write(|connection| {
             let source = case.building_source(
                 connection,
                 "source",
@@ -155,7 +155,7 @@ fn nonimage_session_preserves_the_original_unsupported_report_without_touching_e
             service
                 .close(&case.active.meta.id, &opened.info.handle_id)
                 .unwrap();
-            Ok(())
+            Ok::<_, persistence_sqlite::DbError>(())
         })
         .unwrap();
 }

@@ -3,7 +3,7 @@ use domain::{CaseId, DataSourceId};
 use persistence_sqlite::repositories::bitlocker_restore_intent_repo::{
     BitLockerRestoreIntentRepo, BitLockerRestoreStatus,
 };
-use rusqlite::Connection;
+use persistence_sqlite::{CaseWriteAccess, CaseWriteSession};
 use volume_bitlocker::{
     read_volume_identities, restore_volume_from_persisted_key, MetadataFingerprint, VerifiedUnlock,
     VolumeIdentity,
@@ -19,33 +19,37 @@ use super::{
 };
 
 pub fn restore_persisted_bitlocker_key(
-    case_conn: &Connection,
+    case_conn: &mut CaseWriteSession,
     source: &BitLockerSource,
     runtimes: BitLockerRuntimeContext<'_>,
 ) -> Result<BitLockerVolumeStatus, BitLockerServiceError> {
-    let status =
-        restore_persisted_bitlocker_key_for_fingerprint(case_conn, source, None, runtimes)?;
-    source.validate()?;
-    let _fence = source.scope.fence_connection(case_conn);
-    let data_source_id = &source.source.id;
-    let partition_index = source.partition_index();
-    let repo = BitLockerRestoreIntentRepo::new(case_conn);
-    repo.upsert_enabled(
-        data_source_id,
-        partition_index,
-        &status.metadata_fingerprint,
-    )?;
-    repo.mark_status(
-        data_source_id,
-        partition_index,
-        BitLockerRestoreStatus::Restored,
-        None,
-    )?;
-    Ok(status)
+    source.scope.with_case_fence(case_conn, |case_conn| {
+        let status =
+            restore_persisted_bitlocker_key_for_fingerprint(case_conn, source, None, runtimes)?;
+        source.validate()?;
+        let data_source_id = &source.source.id;
+        let partition_index = source.partition_index();
+        case_conn.with_immediate_tx(|tx| {
+            let repo = BitLockerRestoreIntentRepo::new(tx);
+            repo.upsert_enabled(
+                data_source_id,
+                partition_index,
+                &status.metadata_fingerprint,
+            )?;
+            repo.mark_status(
+                data_source_id,
+                partition_index,
+                BitLockerRestoreStatus::Restored,
+                None,
+            )?;
+            Ok::<(), BitLockerServiceError>(())
+        })?;
+        Ok(status)
+    })
 }
 
 pub(crate) fn restore_persisted_bitlocker_key_for_fingerprint(
-    case_conn: &Connection,
+    case_conn: &(impl CaseWriteAccess + ?Sized),
     source: &BitLockerSource,
     expected_fingerprint: Option<&str>,
     runtimes: BitLockerRuntimeContext<'_>,
@@ -117,7 +121,17 @@ pub(crate) fn restore_persisted_bitlocker_key_for_fingerprint(
 }
 
 pub fn forget_persisted_bitlocker_key(
-    case_conn: &Connection,
+    case_conn: &mut CaseWriteSession,
+    source: &BitLockerSource,
+    runtimes: BitLockerRuntimeContext<'_>,
+) -> Result<BitLockerVolumeStatus, BitLockerServiceError> {
+    source.scope.with_case_fence(case_conn, |case_conn| {
+        forget_persisted_key(case_conn, source, runtimes)
+    })
+}
+
+fn forget_persisted_key(
+    case_conn: &(impl CaseWriteAccess + ?Sized),
     source: &BitLockerSource,
     runtimes: BitLockerRuntimeContext<'_>,
 ) -> Result<BitLockerVolumeStatus, BitLockerServiceError> {
@@ -125,7 +139,6 @@ pub fn forget_persisted_bitlocker_key(
     let data_source_id = &source.source.id;
     let partition_index = source.partition_index();
     source.validate()?;
-    let _fence = source.scope.fence_connection(case_conn);
     let identity = {
         let _read_lease = runtimes
             .preview_runtime
@@ -184,7 +197,7 @@ fn load_verified_unlock(
 
 #[allow(clippy::too_many_arguments)]
 fn audit_persistence(
-    case_conn: &Connection,
+    case_conn: &(impl CaseWriteAccess + ?Sized),
     case_id: &CaseId,
     data_source_id: &DataSourceId,
     partition_index: u32,

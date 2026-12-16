@@ -7,7 +7,7 @@ use persistence_sqlite::{
     repositories::{
         datasource_repo::DataSourceRepo, linux_topology_scope_repo::LinuxTopologyScopeRepo,
     },
-    DbResult,
+    CaseReadAccess, DbResult,
 };
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -20,7 +20,7 @@ pub(super) struct NetworkProjection {
 }
 
 pub(super) fn append(
-    conn: &rusqlite::Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     case: &CaseId,
     facts: &[Fact],
     nodes: &mut Vec<Node>,
@@ -61,7 +61,7 @@ pub(super) fn append(
             None,
         );
     }
-    for (host, source) in persistence_source::repositories::infrastructure_network_fact_repo::InfrastructureNetworkFactRepo::new(conn).list_host_sources(&case.0)? {
+    for (host, source) in persistence_sqlite::repositories::infrastructure_network_fact_repo::InfrastructureNetworkFactRepo::new(conn).list_host_sources(&case.0)? {
         let name = names.get(&source).map_or(source.as_str(), String::as_str);
         graph.node(&host, "environment", "os_instance", name, &source, None);
         graph.edges.push(Edge {

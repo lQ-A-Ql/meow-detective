@@ -43,7 +43,10 @@ fn bytes() -> Vec<u8> {
     (0..8192).map(|index| (index % 251) as u8).collect()
 }
 
-fn execute(fixture: &Fixture, capture: &SourceCaptureRef) -> (RunOwner, Vec<CompletedActivity>) {
+fn execute(
+    fixture: &mut Fixture,
+    capture: &SourceCaptureRef,
+) -> (RunOwner, Vec<CompletedActivity>) {
     let mut request = fixture.request(vec![capture.clone()]);
     let seed = registered_source_seed(
         &fixture.connection,
@@ -70,7 +73,7 @@ fn execute(fixture: &Fixture, capture: &SourceCaptureRef) -> (RunOwner, Vec<Comp
     let owner = created.run.registration.owner;
     assert_eq!(
         execute_structure_run(StructureRunExecution {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             active_case_id: &fixture.case_id,
             owner: &owner,
@@ -176,10 +179,10 @@ fn link(
 
 #[test]
 fn actual_raw_range_producers_and_completed_targets_automatically_publish_lineage() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let bytes = bytes();
     let capture = fixture.source("lineage-native-raw", &bytes);
-    let (owner, activities) = execute(&fixture, &capture);
+    let (owner, activities) = execute(&mut fixture, &capture);
     let repository = EvidenceLineageRepo::new(&fixture.connection);
     for activity in &activities {
         let selector_id = activity.definition.subject.identity().unwrap();
@@ -217,20 +220,9 @@ fn actual_raw_range_producers_and_completed_targets_automatically_publish_lineag
         );
     }
     assert_eq!(
-        fixture
-            .connection
-            .query_row(
-                "SELECT COUNT(*) FROM execution_evidence_links AS link
-                 JOIN lineage_evidence_refs AS subject
-                    ON subject.case_id=link.case_id AND subject.ref_id=link.subject_ref_id
-                 JOIN provenance_assertion_versions AS assertion
-                    ON assertion.case_id=link.case_id
-                    AND assertion.version_id=json_extract(subject.reference_json,'$.identity.versionId')
-                 WHERE json_extract(assertion.version_json,'$.definition.predicate')='verified-range'",
-                [],
-                |row| row.get::<_, u64>(0),
-            )
-            .unwrap(),
+        persistence_sqlite::test_fixtures::app_services::structure::topology::verified_range_link_count(
+            &fixture.connection,
+        ).unwrap(),
         4
     );
     assert_eq!(
@@ -245,9 +237,9 @@ fn actual_raw_range_producers_and_completed_targets_automatically_publish_lineag
 
 #[test]
 fn actual_range_receipt_cannot_be_attached_to_a_different_successful_selector() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let capture = fixture.source("lineage-selector-check", &bytes());
-    let (owner, activities) = execute(&fixture, &capture);
+    let (owner, activities) = execute(&mut fixture, &capture);
     let first = &activities[0];
     let different = activities
         .iter()
@@ -273,9 +265,9 @@ fn actual_range_receipt_cannot_be_attached_to_a_different_successful_selector() 
 
 #[test]
 fn actual_range_proof_rejects_unsupported_claim_scope_and_coverage() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let capture = fixture.source("lineage-range-check", &bytes());
-    let (owner, activities) = execute(&fixture, &capture);
+    let (owner, activities) = execute(&mut fixture, &capture);
     let activity = &activities[0];
     let assertion = published(&fixture, &capture, activity);
     let valid = link(&owner, activity, &assertion);
@@ -327,10 +319,10 @@ fn actual_range_proof_rejects_unsupported_claim_scope_and_coverage() {
 
 #[test]
 fn actual_range_execution_cannot_claim_an_independently_registered_source() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let first_capture = fixture.source("lineage-source-a", &bytes());
     let other_capture = fixture.source("lineage-source-b", b"independent original evidence");
-    let (owner, activities) = execute(&fixture, &first_capture);
+    let (owner, activities) = execute(&mut fixture, &first_capture);
     let activity = &activities[0];
     let assertion = published(&fixture, &first_capture, activity);
     let mut definition = assertion.definition().clone();

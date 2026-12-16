@@ -3,7 +3,7 @@ use ceph_reconstruction::ceph_reconstruction::{
     CephFsInventoryError, CephFsObjectLocator, CephFsPoolBinding, CephFsPoolProvenance,
     CephFsPoolRole,
 };
-use persistence_sqlite::repositories::ceph_fs_metadata_inventory_repo::{
+use persistence_source::repositories::ceph_fs_metadata_inventory_repo::{
     cephfs_metadata_inventory_sha256, CephFsMetadataInventory, CephFsMetadataInventoryManifest,
     CephFsMetadataObjectProjection, CEPHFS_METADATA_CLASSIFIER_PROFILE,
     CEPHFS_METADATA_SCHEMA_VERSION,
@@ -173,9 +173,9 @@ fn inventory_digest_is_independent_of_projection_order() {
 
 #[test]
 fn source_inventory_uses_real_semantic_rows_and_does_not_create_a_cephfs_source() {
-    let conn = support::source_with_metadata_objects();
+    let mut conn = support::source_with_metadata_objects();
     let inventory = ceph_reconstruction::ceph_reconstruction::inventory_cephfs_metadata_pool(
-        &conn,
+        &mut conn,
         &descriptor(),
         support::SOURCE,
         support::INVENTORY,
@@ -193,15 +193,14 @@ fn source_inventory_uses_real_semantic_rows_and_does_not_create_a_cephfs_source(
         .any(|object| object.classifier_rule == "unknown_object"));
 
     let repeated = ceph_reconstruction::ceph_reconstruction::inventory_cephfs_metadata_pool(
-        &conn,
+        &mut conn,
         &descriptor(),
         support::SOURCE,
         support::INVENTORY,
     )
     .unwrap();
     assert_eq!(repeated, inventory);
-    let source_count: u64 = conn
-        .query_row("SELECT COUNT(*) FROM data_sources", [], |row| row.get(0))
+    let source_count: u64 = persistence_source::test_fixtures::app_services::integration::ceph::registered_source_count(&conn)
         .unwrap();
     assert_eq!(source_count, 1);
 }

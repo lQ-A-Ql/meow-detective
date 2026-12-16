@@ -1,7 +1,7 @@
 use crate::analysis_service::AnalysisServiceError;
 use domain::FileEntry;
 use persistence_source::repositories::file_repo::FileRepo;
-use rusqlite::Connection;
+use persistence_source::SourceReadAccess;
 
 pub(super) struct PresentationCatalog {
     pub(super) restrictions: Vec<FileEntry>,
@@ -13,7 +13,9 @@ pub(super) struct PresentationCatalog {
 mod tests;
 
 impl PresentationCatalog {
-    pub(super) fn load(connection: &Connection) -> Result<Self, AnalysisServiceError> {
+    pub(super) fn load(
+        connection: &(impl SourceReadAccess + ?Sized),
+    ) -> Result<Self, AnalysisServiceError> {
         let mut catalog = Self {
             restrictions: Vec::new(),
             apks: Vec::new(),

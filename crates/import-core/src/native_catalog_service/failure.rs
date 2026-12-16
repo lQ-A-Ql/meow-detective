@@ -7,7 +7,7 @@ use persistence_sqlite::repositories::{
     source_revision_repo::SourceRevisionRepo,
     storage_control_repo::{StorageControlRepo, StorageOperationState},
 };
-use rusqlite::Transaction;
+use persistence_sqlite::CaseWriteTx;
 
 use crate::import_pipeline::{runtime, setup};
 
@@ -15,7 +15,7 @@ use super::NativeCatalogError;
 
 /// The run outcome caller verifies its owner and persisted failure in this transaction.
 pub fn record_catalog_failure_in_transaction(
-    transaction: &Transaction<'_>,
+    transaction: &CaseWriteTx<'_>,
     case_id: &CaseId,
     input: &StructureInputRef,
     job_id: &JobId,

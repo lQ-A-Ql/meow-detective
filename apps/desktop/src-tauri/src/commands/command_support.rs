@@ -69,7 +69,7 @@ pub fn write_audit_log(
     let details_str = serde_json::to_string(&details).unwrap_or_else(|_| "{}".to_string());
     if let Ok(conn) = state.get_connection() {
         let case_id = current_case_id(state);
-        let _ = AuditRepo::new(&conn).log(
+        let _ = AuditRepo::new(conn.session()).log(
             case_id.as_deref(),
             "system",
             &action,
@@ -119,7 +119,7 @@ pub(crate) fn write_emulation_edit_audit_log(
 }
 
 pub(crate) fn persist_file_extract_audit(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
     case_id: Option<&str>,
     file_id: &str,
     details: serde_json::Value,

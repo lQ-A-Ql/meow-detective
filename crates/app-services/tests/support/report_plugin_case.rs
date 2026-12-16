@@ -24,8 +24,8 @@ pub fn imported_case() -> (tempfile::TempDir, ActiveCase) {
     let active =
         crate::case_service::create_case(&root.path().join("cases"), "plugin-report", None)
             .unwrap();
-    let connection = active.connection().unwrap();
-    let job = JobRepo::new(&connection)
+    let mut connection = active.write_session().unwrap();
+    let job = JobRepo::new(&*connection)
         .create(&active.meta.id.0, "Plugin report catalog")
         .unwrap();
     let config = import_precheck::prepare_import_source_config_from_path(
@@ -36,7 +36,7 @@ pub fn imported_case() -> (tempfile::TempDir, ActiveCase) {
     let capabilities = crate::structure_run_capabilities::StructureRunCapabilityPort::ordinary()
         .with_plugins(analysis_plugins::plugin_loader::PluginLoadReport::default());
     unified_import::execute(
-        &connection,
+        &mut connection,
         &active.meta.id,
         &active.case_root,
         config,

@@ -1,4 +1,3 @@
-use rusqlite::Connection;
 use std::sync::Arc;
 
 use super::{
@@ -9,8 +8,8 @@ use super::{
 };
 use crate::repositories::structure_receipt_repo::StoredStructureReceipt;
 
-pub struct ProjectionExecutionCache<'connection> {
-    pub(super) connection: &'connection Connection,
+pub struct ProjectionExecutionCache {
+    pub(super) owner_identity: u64,
     binding: ExecutionBinding,
     pub(super) claim: ProjectionClaim,
     pub(super) progress: ProjectionProgress,
@@ -25,7 +24,7 @@ pub struct ProjectionExecutionCache<'connection> {
     pub(super) session: Option<super::projection_session::SessionPage>,
 }
 
-impl ProjectionExecutionCache<'_> {
+impl ProjectionExecutionCache {
     pub(super) fn rebase(&mut self, changes: u64, data_version: u64) {
         self.changes = changes;
         self.data_version = data_version;
@@ -34,12 +33,13 @@ impl ProjectionExecutionCache<'_> {
     pub(super) fn resume<'tx, 'connection>(
         self,
         transaction: &'tx rusqlite::Transaction<'connection>,
+        owner_identity: u64,
         intent: &ProjectionIntent,
     ) -> LineageRepoResult<Option<ProjectionExecutionAuthority<'tx, 'connection>>> {
         let connection = &**transaction;
         let data_version: u64 =
             connection.pragma_query_value(None, "data_version", |row| row.get(0))?;
-        Ok((std::ptr::eq(self.connection, connection)
+        Ok((self.owner_identity == owner_identity
             && intent.claim.as_ref() == Some(&self.claim)
             && intent.progress == self.progress
             && intent.manifest_sha256 == self.manifest_sha256
@@ -47,6 +47,7 @@ impl ProjectionExecutionCache<'_> {
             && self.changes == connection.total_changes())
         .then_some(ProjectionExecutionAuthority {
             transaction,
+            owner_identity,
             binding: self.binding,
             claim: self.claim,
             receipt: self.receipt,
@@ -61,16 +62,18 @@ impl ProjectionExecutionCache<'_> {
 }
 
 impl ProjectionExecutionAuthority<'_, '_> {
-    pub fn complete_page<'connection>(
+    pub fn complete_page(
         mut self,
-        connection: &'connection Connection,
+        transaction: &crate::CaseWriteTx<'_>,
         claim: &ProjectionClaim,
         progress: &ProjectionProgress,
         page_count: u64,
         now_ms: u64,
         lease_ms: u32,
-    ) -> LineageRepoResult<ProjectionExecutionCache<'connection>> {
-        if !std::ptr::eq(connection, &**self.transaction)
+    ) -> LineageRepoResult<ProjectionExecutionCache> {
+        let connection = crate::session::write_conn(transaction);
+        if transaction.owner_identity() != self.owner_identity
+            || !std::ptr::eq(transaction.transaction(), self.transaction)
             || claim != &self.claim
             || page_count == 0
             || progress.completed_items > page_count
@@ -78,10 +81,10 @@ impl ProjectionExecutionAuthority<'_, '_> {
         {
             return Err(LineageRepoError::Binding("projection page checkpoint"));
         }
-        let repository = EvidenceLineageRepo::new(connection);
+        let repository = EvidenceLineageRepo::<crate::ReadWrite>::from_conn(connection);
         self.refresh_validation(&repository)?;
         if progress.completed_items == page_count {
-            repository.finish_projection_in_transaction(
+            repository.finish_projection_in_transaction_raw(
                 self.transaction,
                 claim,
                 progress,
@@ -89,7 +92,7 @@ impl ProjectionExecutionAuthority<'_, '_> {
                 None,
             )?;
         } else {
-            repository.checkpoint_projection_in_transaction(
+            repository.checkpoint_projection_in_transaction_raw(
                 self.transaction,
                 claim,
                 progress,
@@ -100,7 +103,7 @@ impl ProjectionExecutionAuthority<'_, '_> {
         let data_version = connection.pragma_query_value(None, "data_version", |row| row.get(0))?;
         self.validation.finish(connection.total_changes(), true);
         Ok(ProjectionExecutionCache {
-            connection,
+            owner_identity: self.owner_identity,
             binding: self.binding,
             claim: claim.clone(),
             progress: progress.clone(),

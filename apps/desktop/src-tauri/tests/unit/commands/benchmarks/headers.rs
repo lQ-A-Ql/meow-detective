@@ -8,7 +8,7 @@ pub(super) fn run(config: &RunConfig) -> serde_json::Value {
     let fixture = NativeFixture::new(1, config.scale.header_files);
     let files = fixture.files(0);
     assert_eq!(files.len(), config.scale.header_files);
-    let connection = fixture.source_connection(0);
+    let connection = fixture.source_read_session(0);
     measure(
         config,
         "file_header_reads",

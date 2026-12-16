@@ -1,15 +1,15 @@
 use std::time::Instant;
 
 use ceph_reconstruction::import_pipeline::CephMetadataError;
-use persistence_sqlite::repositories::ceph_osd_device_binding_repo::CephOsdDeviceBindingAggregate;
-use persistence_sqlite::repositories::ceph_osd_repo::{
+use persistence_source::repositories::ceph_osd_device_binding_repo::CephOsdDeviceBindingAggregate;
+use persistence_source::repositories::ceph_osd_repo::{
     CephOsdInventoryRecord, CephOsdLabelReplicaRecord, CephOsdRepo, CephRocksdbMetadataSnapshot,
 };
 
 use super::ceph_metadata_audit::CephMetadataAggregate;
 
 pub(super) fn persist_probe_records(
-    repo: &CephOsdRepo<'_>,
+    repo: &CephOsdRepo<'_, persistence_source::ReadWrite>,
     data_source_id: &str,
     inventory: &CephOsdInventoryRecord,
     replicas: &[CephOsdLabelReplicaRecord],

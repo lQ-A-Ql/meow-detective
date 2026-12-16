@@ -14,12 +14,6 @@ pub enum CorrelationError {
     Other(String),
 }
 
-impl From<rusqlite::Error> for CorrelationError {
-    fn from(error: rusqlite::Error) -> Self {
-        Self::Db(persistence_sqlite::DbError::from(error))
-    }
-}
-
 impl domain::error::ServiceErrorCategory for CorrelationError {
     fn category(&self) -> domain::error::ErrorCategory {
         match self {

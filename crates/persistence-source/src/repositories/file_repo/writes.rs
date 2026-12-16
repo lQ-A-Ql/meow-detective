@@ -3,13 +3,16 @@ use persistence_sqlite::connection::DbResult;
 
 use super::FileRepo;
 
-impl FileRepo<'_> {
+impl<M: crate::session::SourceAccessMode> FileRepo<'_, M> {
     pub fn remove_partition_placeholder_root(
         &self,
         data_source_id: &str,
         path_pattern: &str,
-    ) -> DbResult<usize> {
-        if let Some(store) = crate::detail::open_store_for_write(self.conn)? {
+    ) -> DbResult<usize>
+    where
+        M: crate::session::SourceWriteMode,
+    {
+        if let Some(store) = crate::detail::open_store_for_write_raw(self.conn)? {
             let source = persistence_fjall::CatalogRecordStore::from_source_store((*store).clone());
             let snapshot = source.read_snapshot();
             let mut deleted = 0;
@@ -56,8 +59,11 @@ impl FileRepo<'_> {
         ))
     }
 
-    pub fn update_root_metadata(&self, entry: &FileEntry) -> DbResult<()> {
-        if let Some(store) = crate::detail::open_store_for_write(self.conn)? {
+    pub fn update_root_metadata(&self, entry: &FileEntry) -> DbResult<()>
+    where
+        M: crate::session::SourceWriteMode,
+    {
+        if let Some(store) = crate::detail::open_store_for_write_raw(self.conn)? {
             let catalog =
                 persistence_fjall::CatalogRecordStore::from_source_store((*store).clone());
             let previous = catalog
@@ -85,18 +91,25 @@ impl FileRepo<'_> {
         ))
     }
 
-    pub fn insert_batch(&self, entries: &[FileEntry]) -> DbResult<()> {
-        let transaction = self.conn.unchecked_transaction()?;
-        FileRepo::new(&transaction).insert_batch_unchecked(entries)?;
+    pub fn insert_batch(&self, entries: &[FileEntry]) -> DbResult<()>
+    where
+        M: crate::session::SourceWriteMode,
+    {
+        let transaction = crate::detail::AtomicWrite::new(self.conn)?;
+        FileRepo::<crate::session::ReadWrite>::new_raw(&transaction)
+            .insert_batch_unchecked(entries)?;
         transaction.commit()?;
         Ok(())
     }
 
-    pub fn insert_batch_unchecked(&self, entries: &[FileEntry]) -> DbResult<()> {
+    pub fn insert_batch_unchecked(&self, entries: &[FileEntry]) -> DbResult<()>
+    where
+        M: crate::session::SourceWriteMode,
+    {
         if entries.is_empty() {
             return Ok(());
         }
-        if crate::detail::upsert_files(self.conn, entries)? {
+        if crate::detail::upsert_files_raw(self.conn, entries)? {
             return Ok(());
         }
         Err(persistence_sqlite::DbError::System(

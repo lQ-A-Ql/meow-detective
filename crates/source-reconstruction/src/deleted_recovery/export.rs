@@ -2,8 +2,8 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
 use domain::{deleted_recovery::DeletedRecoveryExport, CaseId, DataSourceId};
-use persistence_sqlite::repositories::deleted_recovery_repo::DeletedRecoveryRecord;
-use rusqlite::Connection;
+use persistence_source::repositories::deleted_recovery_repo::DeletedRecoveryRecord;
+
 use sha2::{Digest, Sha256};
 
 use super::access::open_recovery_content_source;
@@ -13,7 +13,7 @@ use super::{DeletedRecoveryContext, DeletedRecoveryError};
 const EXPORT_BUFFER_BYTES: usize = 1024 * 1024;
 
 pub fn export_deleted_recovery(
-    case_conn: &Connection,
+    case_conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     data_source_id: &DataSourceId,

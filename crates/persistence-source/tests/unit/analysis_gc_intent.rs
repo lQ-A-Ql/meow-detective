@@ -13,20 +13,21 @@ pub(super) fn fixture() -> (tempfile::TempDir, PathBuf, SourceStore) {
     let root = tempfile::tempdir_in(scratch).unwrap();
     let case = root.path().join("case");
     std::fs::create_dir_all(&case).unwrap();
-    let case_connection = persistence_sqlite::open_or_create(&case.join("app.db")).unwrap();
-    persistence_sqlite::runner::run_all(&case_connection).unwrap();
-    case_connection
-        .execute("INSERT INTO cases(id,name) VALUES('case','GC intent')", [])
-        .unwrap();
-    case_connection
-        .execute(
-            "INSERT INTO data_sources(id,case_id,name,kind,source_path)
-             VALUES('source','case','Source','raw','evidence.raw')",
-            [],
-        )
-        .unwrap();
+    let case_connection =
+        persistence_sqlite::CaseWriteSession::open_or_create(&case.join("app.db")).unwrap();
+    case_connection.run_migrations().unwrap();
+    persistence_sqlite::test_fixtures::insert_case(&case_connection, "case", "GC intent").unwrap();
+    persistence_sqlite::test_fixtures::insert_source(
+        &case_connection,
+        "case",
+        "source",
+        "Source",
+        "raw",
+        "evidence.raw",
+    )
+    .unwrap();
     let connection = crate::control::open_source_db(&case, &DataSourceId("source".into())).unwrap();
-    let source = crate::detail::open_store_for_write(&connection)
+    let source = crate::runtime::open_store_for_write(&connection)
         .unwrap()
         .unwrap();
     let receipt = source

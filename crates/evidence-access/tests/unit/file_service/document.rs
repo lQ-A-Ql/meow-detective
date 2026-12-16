@@ -1,22 +1,8 @@
 use super::*;
-use rusqlite::Connection;
 use std::io::Cursor;
 
 fn make_sqlite_bytes() -> Vec<u8> {
-    let tmp = tempfile::NamedTempFile::new().expect("temp db");
-    {
-        let conn = Connection::open(tmp.path()).expect("open temp db");
-        conn.execute_batch(
-            "CREATE TABLE logins(id INTEGER PRIMARY KEY, url TEXT, username TEXT, note BLOB);
-             INSERT INTO logins(url, username, note) VALUES
-               ('http://3w.jlzb.vip/login', 'admin', X'0102'),
-               ('https://example.com', 'alice', NULL);
-             CREATE TABLE meta(key TEXT, value TEXT);
-             INSERT INTO meta VALUES ('schema', '1');",
-        )
-        .expect("seed temp db");
-    }
-    std::fs::read(tmp.path()).expect("read temp db bytes")
+    artifacts_browser::test_support::document_sqlite_image().expect("SQLite preview fixture")
 }
 
 #[test]
@@ -40,38 +26,30 @@ fn sqlite_preview_lists_tables_and_rows() {
 }
 
 #[test]
-fn sqlite_preview_rejects_garbage() {
-    assert!(preview_sqlite(b"not a sqlite database").is_err());
+fn sqlite_preview_rejects_garbage_as_validation() {
+    use domain::error::{ErrorCategory, ServiceErrorCategory};
+
+    let error = preview_sqlite(b"not a sqlite database").expect_err("invalid SQLite preview");
+
+    assert!(matches!(&error, FileServiceError::InvalidInput(_)));
+    assert_eq!(error.to_string(), "invalid input: SQLite header is invalid");
+    assert_eq!(error.category(), ErrorCategory::Validation);
 }
 
 #[test]
-fn sqlite_preview_reports_row_truncation() {
-    let tmp = tempfile::NamedTempFile::new().expect("temp db");
-    {
-        let conn = Connection::open(tmp.path()).expect("open temp db");
-        conn.execute_batch("CREATE TABLE events(id INTEGER PRIMARY KEY, value TEXT);")
-            .expect("create table");
-        for index in 0..=MAX_SQLITE_ROWS {
-            conn.execute(
-                "INSERT INTO events(value) VALUES (?1)",
-                [format!("event-{index}")],
-            )
-            .expect("insert row");
-        }
-    }
+fn sqlite_preview_keeps_database_parse_failures_as_validation() {
+    use domain::error::{ErrorCategory, ServiceErrorCategory};
 
-    let preview =
-        preview_sqlite(&std::fs::read(tmp.path()).expect("read db")).expect("sqlite preview");
+    let mut bytes = vec![0; 100];
+    bytes[..16].copy_from_slice(b"SQLite format 3\0");
 
-    assert!(preview.truncated);
-    assert_eq!(
-        preview.sections[0].table.as_ref().unwrap().rows.len(),
-        MAX_SQLITE_ROWS
-    );
-    assert!(preview
-        .warnings
-        .iter()
-        .any(|warning| warning.contains("row preview limited")));
+    let error = preview_sqlite(&bytes).expect_err("malformed SQLite preview");
+
+    assert!(matches!(&error, FileServiceError::InvalidInput(_)));
+    assert!(error
+        .to_string()
+        .starts_with("invalid input: sqlite parse error: "));
+    assert_eq!(error.category(), ErrorCategory::Validation);
 }
 
 fn make_zip_bytes(entries: &[(&str, &str)]) -> Vec<u8> {

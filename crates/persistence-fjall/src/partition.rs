@@ -57,9 +57,12 @@ pub struct PartitionPage {
 }
 
 #[derive(Clone)]
-pub struct PartitionRecordStore {
-    source_store: SourceStore,
+pub struct PartitionRecordStore<S = SourceStore> {
+    source_store: S,
 }
+
+/// Query-only record access retaining the source generation owner.
+pub type ReadPartitionRecordStore = PartitionRecordStore<crate::SourceReadHandle>;
 
 impl PartitionRecordStore {
     pub fn open(path: impl AsRef<Path>, config: DatabaseConfig) -> Result<Self> {
@@ -72,55 +75,14 @@ impl PartitionRecordStore {
         Self { source_store }
     }
 
+    pub fn from_read_handle(handle: &crate::SourceReadHandle) -> ReadPartitionRecordStore {
+        PartitionRecordStore {
+            source_store: handle.clone(),
+        }
+    }
+
     pub fn source_store(&self) -> &SourceStore {
         &self.source_store
-    }
-
-    pub fn read_snapshot(&self) -> SourceReadSnapshot {
-        self.source_store.database().read_snapshot()
-    }
-
-    pub fn get(
-        &self,
-        snapshot: &SourceReadSnapshot,
-        source_id: &str,
-        record_id: &str,
-    ) -> Result<Option<PartitionRecord>> {
-        let key = record_key(source_id, record_id)?;
-        let Some(envelope) =
-            self.source_store
-                .read_envelope(snapshot, KeyspaceName::PartitionRecords, &key)?
-        else {
-            return Ok(None);
-        };
-        self.apply_runtime_state(snapshot, decode_record(envelope, source_id, record_id)?)
-            .map(Some)
-    }
-
-    pub fn find_by_data_source_and_index(
-        &self,
-        snapshot: &SourceReadSnapshot,
-        source_id: &str,
-        partition_index: u32,
-    ) -> Result<Option<PartitionRecord>> {
-        let prefix = encode_key(
-            SOURCE_FAMILY,
-            &[
-                KeyPart::Text(source_id.to_owned()),
-                KeyPart::U32(partition_index),
-            ],
-        )?;
-        let entries = snapshot.keyset(
-            KeyspaceName::PartitionIndexes,
-            &prefix,
-            None,
-            ScanDirection::Forward,
-            1,
-        )?;
-        let Some(entry) = entries.first() else {
-            return Ok(None);
-        };
-        self.read_indexed(snapshot, entry).map(Some)
     }
 
     pub fn upsert(&self, record: &PartitionRecord, mode: PersistMode) -> Result<()> {
@@ -216,6 +178,55 @@ impl PartitionRecordStore {
         });
         self.source_store.database().write_batch(&actions, mode)?;
         Ok(true)
+    }
+}
+
+impl<S: crate::read_capability::SourceRecordRead> PartitionRecordStore<S> {
+    pub fn read_snapshot(&self) -> SourceReadSnapshot {
+        self.source_store.record_snapshot()
+    }
+
+    pub fn get(
+        &self,
+        snapshot: &SourceReadSnapshot,
+        source_id: &str,
+        record_id: &str,
+    ) -> Result<Option<PartitionRecord>> {
+        let key = record_key(source_id, record_id)?;
+        let Some(envelope) =
+            self.source_store
+                .read_envelope(snapshot, KeyspaceName::PartitionRecords, &key)?
+        else {
+            return Ok(None);
+        };
+        self.apply_runtime_state(snapshot, decode_record(envelope, source_id, record_id)?)
+            .map(Some)
+    }
+
+    pub fn find_by_data_source_and_index(
+        &self,
+        snapshot: &SourceReadSnapshot,
+        source_id: &str,
+        partition_index: u32,
+    ) -> Result<Option<PartitionRecord>> {
+        let prefix = encode_key(
+            SOURCE_FAMILY,
+            &[
+                KeyPart::Text(source_id.to_owned()),
+                KeyPart::U32(partition_index),
+            ],
+        )?;
+        let entries = snapshot.keyset(
+            KeyspaceName::PartitionIndexes,
+            &prefix,
+            None,
+            ScanDirection::Forward,
+            1,
+        )?;
+        let Some(entry) = entries.first() else {
+            return Ok(None);
+        };
+        self.read_indexed(snapshot, entry).map(Some)
     }
 
     pub fn list_by_source(

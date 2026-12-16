@@ -5,7 +5,7 @@ use domain::{
     deleted_recovery::{DeletedRecoveryContentRange, DeletedRecoveryExport, DeletedRecoveryRun},
     CaseId, DataSourceId,
 };
-use rusqlite::Connection;
+use persistence_sqlite::{CaseReadAccess, CaseReadView};
 
 use evidence_access::bitlocker_runtime::BitLockerUnlockRegistry;
 
@@ -16,7 +16,7 @@ use super::DeletedRecoveryError;
 /// BitLocker keys remain in the process registry. This context only retains a
 /// reference-counted capability and never persists credentials or plaintext.
 pub struct DeletedRecoveryContext<'a> {
-    pub(super) case_conn: &'a Connection,
+    pub(super) case_conn: CaseReadView<'a>,
     pub(super) case_root: &'a Path,
     pub(super) case_id: &'a CaseId,
     pub(super) data_source_id: &'a DataSourceId,
@@ -26,13 +26,13 @@ pub struct DeletedRecoveryContext<'a> {
 impl<'a> DeletedRecoveryContext<'a> {
     #[must_use]
     pub fn new(
-        case_conn: &'a Connection,
+        case_conn: &'a (impl CaseReadAccess + ?Sized),
         case_root: &'a Path,
         case_id: &'a CaseId,
         data_source_id: &'a DataSourceId,
     ) -> Self {
         Self {
-            case_conn,
+            case_conn: case_conn.read(),
             case_root,
             case_id,
             data_source_id,

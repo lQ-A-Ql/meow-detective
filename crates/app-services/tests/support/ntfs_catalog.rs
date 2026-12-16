@@ -1,7 +1,7 @@
 use persistence_sqlite::DbResult;
 
 pub fn enumerate(
-    connection: &rusqlite::Connection,
+    connection: &mut persistence_source::SourceWriteSession,
     id: &domain::DataSourceId,
     image: &std::path::Path,
     offset: u64,

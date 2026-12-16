@@ -18,7 +18,6 @@ use persistence_sqlite::repositories::structure_run_repo::{
     MAX_DEPENDENCIES, MAX_RECORD_BYTES, MAX_REGISTRATION_BATCH, MAX_REGISTRATION_BYTES,
     MAX_REGISTRATION_DEPENDENCIES,
 };
-use rusqlite::params;
 
 use super::{register, ActivityDag, RuntimeError, RuntimeStart};
 use crate::structure_runtime::{
@@ -26,7 +25,7 @@ use crate::structure_runtime::{
 };
 use fixture::Fixture;
 
-fn running(fixture: &Fixture) -> (StructureRequest, RunOwner) {
+fn running(fixture: &mut Fixture) -> (StructureRequest, RunOwner) {
     let capture = fixture.source("registration-source", &[7; 1024]);
     let mut request = fixture.request(vec![capture]);
     request.resource_policy.active_work_items = 1024;
@@ -102,7 +101,7 @@ fn definition(
 }
 
 fn persist(
-    fixture: &Fixture,
+    fixture: &mut Fixture,
     request: &StructureRequest,
     owner: &RunOwner,
     dag: &ActivityDag,
@@ -112,8 +111,8 @@ fn persist(
     let registry = registered_registry().unwrap();
     let activity_run_id = owner.activity_run_id().unwrap();
     register(
-        &RuntimeStart {
-            connection: &fixture.connection,
+        &mut RuntimeStart {
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request,
             registry: &registry,
@@ -132,12 +131,7 @@ fn persist(
 fn count_commits(fixture: &mut Fixture) -> Arc<AtomicUsize> {
     let count = Arc::new(AtomicUsize::new(0));
     let observed = count.clone();
-    fixture
-        .connection
-        .commit_hook(Some(move || {
-            observed.fetch_add(1, Ordering::SeqCst);
-            false
-        }))
+    persistence_sqlite::test_fixtures::runtime::observe_commits(&mut fixture.connection, observed)
         .unwrap();
     count
 }
@@ -145,7 +139,7 @@ fn count_commits(fixture: &mut Fixture) -> Arc<AtomicUsize> {
 #[test]
 fn a_dependency_chain_crosses_registration_batches_in_one_commit() {
     let mut fixture = Fixture::new();
-    let (request, owner) = running(&fixture);
+    let (request, owner) = running(&mut fixture);
     let mut definitions = Vec::new();
     let mut dependencies = BTreeSet::new();
     for ordinal in 0..MAX_REGISTRATION_BATCH as u64 + 2 {
@@ -156,48 +150,51 @@ fn a_dependency_chain_crosses_registration_batches_in_one_commit() {
     let mut dag = ActivityDag::new(1024, 4096).unwrap();
     let keys = dag.insert_batch(definitions.clone()).unwrap();
     let commits = count_commits(&mut fixture);
-    persist(&fixture, &request, &owner, &dag, &keys, None).unwrap();
+    persist(&mut fixture, &request, &owner, &dag, &keys, None).unwrap();
     assert_eq!(commits.load(Ordering::SeqCst), 1);
-    let repository = StructureRunRepo::new(&fixture.connection);
-    let events = repository
-        .list_events(
-            &owner.key,
-            RunPageRequest {
-                limit: 512,
-                ..RunPageRequest::default()
-            },
-        )
-        .unwrap();
-    let mut registered = BTreeSet::new();
-    for event in events.entries {
-        if let persistence_sqlite::repositories::structure_run_repo::RunEvent::ActivityRegistered {
-            work_key,
-        } = event.event
-        {
-            assert!(repository.dependencies(&owner.key, &work_key).unwrap().is_subset(&registered));
-            registered.insert(work_key);
+    let sequence = {
+        let repository = StructureRunRepo::new(&fixture.connection);
+        let events = repository
+            .list_events(
+                &owner.key,
+                RunPageRequest {
+                    limit: 512,
+                    ..RunPageRequest::default()
+                },
+            )
+            .unwrap();
+        let mut registered = BTreeSet::new();
+        for event in events.entries {
+            if let persistence_sqlite::repositories::structure_run_repo::RunEvent::ActivityRegistered {
+                work_key,
+            } = event.event
+            {
+                assert!(repository.dependencies(&owner.key, &work_key).unwrap().is_subset(&registered));
+                registered.insert(work_key);
+            }
         }
-    }
-    assert_eq!(registered, keys);
-    assert!(fixture.connection.is_autocommit());
-    let sequence = repository.get(&owner.key).unwrap().unwrap().event_sequence;
-    persist(&fixture, &request, &owner, &dag, &keys, None).unwrap();
+        assert_eq!(registered, keys);
+        assert!(!fixture.connection.in_transaction());
+        repository.get(&owner.key).unwrap().unwrap().event_sequence
+    };
+    persist(&mut fixture, &request, &owner, &dag, &keys, None).unwrap();
+    let repository = StructureRunRepo::new(&fixture.connection);
     assert_eq!(
         repository.get(&owner.key).unwrap().unwrap().event_sequence,
         sequence
     );
-    let count: usize = fixture.connection.query_row(
-        "SELECT COUNT(*) FROM structure_run_activity_links WHERE case_id=?1 AND run_id=?2 AND attempt_id=?3",
-        params![owner.key.case_id, owner.key.run_id, owner.attempt_id],
-        |row| row.get(0),
-    ).unwrap();
+    let count: usize = persistence_sqlite::test_fixtures::runtime::run_activity_link_count(
+        &fixture.connection,
+        &owner,
+    )
+    .unwrap();
     assert_eq!(count, definitions.len());
 }
 
 #[test]
 fn definition_bytes_split_batches_within_one_registration_commit() {
     let mut fixture = Fixture::new();
-    let (request, owner) = running(&fixture);
+    let (request, owner) = running(&mut fixture);
     let definitions = (0..20)
         .map(|ordinal| definition(&request, ordinal, BTreeSet::new(), 220 * 1024))
         .collect::<Vec<_>>();
@@ -211,7 +208,7 @@ fn definition_bytes_split_batches_within_one_registration_commit() {
     let mut dag = ActivityDag::new(1024, 4096).unwrap();
     let keys = dag.insert_batch(definitions).unwrap();
     let commits = count_commits(&mut fixture);
-    persist(&fixture, &request, &owner, &dag, &keys, None).unwrap();
+    persist(&mut fixture, &request, &owner, &dag, &keys, None).unwrap();
     assert_eq!(commits.load(Ordering::SeqCst), 1);
     let page = StructureRunRepo::new(&fixture.connection)
         .list_activities(
@@ -233,7 +230,7 @@ fn definition_bytes_split_batches_within_one_registration_commit() {
 #[test]
 fn dependency_budget_batches_children_with_original_parents_in_one_commit() {
     let mut fixture = Fixture::new();
-    let (request, owner) = running(&fixture);
+    let (request, owner) = running(&mut fixture);
     let mut dag = ActivityDag::new(1024, 4096).unwrap();
     let parents = dag
         .insert_batch(
@@ -242,7 +239,7 @@ fn dependency_budget_batches_children_with_original_parents_in_one_commit() {
                 .collect(),
         )
         .unwrap();
-    persist(&fixture, &request, &owner, &dag, &parents, None).unwrap();
+    persist(&mut fixture, &request, &owner, &dag, &parents, None).unwrap();
     let children = dag
         .insert_batch(
             (16..96)
@@ -253,28 +250,24 @@ fn dependency_budget_batches_children_with_original_parents_in_one_commit() {
     assert!(children.len() < MAX_REGISTRATION_BATCH);
     assert!(children.len() * parents.len() > MAX_REGISTRATION_DEPENDENCIES);
     let commits = count_commits(&mut fixture);
-    persist(&fixture, &request, &owner, &dag, &children, None).unwrap();
+    persist(&mut fixture, &request, &owner, &dag, &children, None).unwrap();
     assert_eq!(commits.load(Ordering::SeqCst), 1);
     let repository = StructureRunRepo::new(&fixture.connection);
     for child in &children {
         assert_eq!(repository.dependencies(&owner.key, child).unwrap(), parents);
     }
-    let links: usize = fixture
-        .connection
-        .query_row(
-            "SELECT COUNT(*) FROM structure_run_activity_links
-             WHERE case_id=?1 AND run_id=?2 AND attempt_id=?3",
-            params![owner.key.case_id, owner.key.run_id, owner.attempt_id],
-            |row| row.get(0),
-        )
-        .unwrap();
+    let links: usize = persistence_sqlite::test_fixtures::runtime::run_activity_link_count(
+        &fixture.connection,
+        &owner,
+    )
+    .unwrap();
     assert_eq!(links, parents.len() + children.len());
 }
 
 #[test]
 fn exactly_the_registration_row_limit_uses_one_transaction() {
     let mut fixture = Fixture::new();
-    let (request, owner) = running(&fixture);
+    let (request, owner) = running(&mut fixture);
     let mut dag = ActivityDag::new(1024, 4096).unwrap();
     let keys = dag
         .insert_batch(
@@ -284,7 +277,7 @@ fn exactly_the_registration_row_limit_uses_one_transaction() {
         )
         .unwrap();
     let commits = count_commits(&mut fixture);
-    persist(&fixture, &request, &owner, &dag, &keys, None).unwrap();
+    persist(&mut fixture, &request, &owner, &dag, &keys, None).unwrap();
     assert_eq!(commits.load(Ordering::SeqCst), 1);
     let page = StructureRunRepo::new(&fixture.connection)
         .list_activities(&owner.key, &owner.attempt_id, RunPageRequest::default())
@@ -296,7 +289,7 @@ fn exactly_the_registration_row_limit_uses_one_transaction() {
 #[test]
 fn an_oversized_definition_is_rejected_before_any_registration_is_committed() {
     let mut fixture = Fixture::new();
-    let (request, owner) = running(&fixture);
+    let (request, owner) = running(&mut fixture);
     let mut definitions = (0..MAX_REGISTRATION_BATCH as u64 + 1)
         .map(|ordinal| definition(&request, ordinal, BTreeSet::new(), 0))
         .collect::<Vec<_>>();
@@ -309,7 +302,7 @@ fn an_oversized_definition_is_rejected_before_any_registration_is_committed() {
         .unwrap();
     let commits = count_commits(&mut fixture);
     assert!(matches!(
-        persist(&fixture, &request, &owner, &dag, &keys, None),
+        persist(&mut fixture, &request, &owner, &dag, &keys, None),
         Err(RuntimeError::RunStorage(RunRepoError::Limit(
             "record bytes"
         )))
@@ -327,7 +320,7 @@ fn an_oversized_definition_is_rejected_before_any_registration_is_committed() {
 #[test]
 fn a_definition_above_the_dependency_limit_cannot_commit_a_partial_prefix() {
     let mut fixture = Fixture::new();
-    let (request, owner) = running(&fixture);
+    let (request, owner) = running(&mut fixture);
     let mut dag = ActivityDag::new(1024, 4096).unwrap();
     let parents = dag
         .insert_batch(
@@ -342,7 +335,7 @@ fn a_definition_above_the_dependency_limit_cannot_commit_a_partial_prefix() {
     let keys = parents.union(&children).cloned().collect();
     let commits = count_commits(&mut fixture);
     assert!(matches!(
-        persist(&fixture, &request, &owner, &dag, &keys, None),
+        persist(&mut fixture, &request, &owner, &dag, &keys, None),
         Err(RuntimeError::RunStorage(RunRepoError::Limit(
             "activity dependencies"
         )))
@@ -352,8 +345,8 @@ fn a_definition_above_the_dependency_limit_cannot_commit_a_partial_prefix() {
 
 #[test]
 fn a_parent_missing_from_the_current_attempt_is_not_silently_accepted() {
-    let fixture = Fixture::new();
-    let (request, owner) = running(&fixture);
+    let mut fixture = Fixture::new();
+    let (request, owner) = running(&mut fixture);
     let mut dag = ActivityDag::new(1024, 4096).unwrap();
     let parents = dag
         .insert_batch(vec![definition(&request, 0, BTreeSet::new(), 0)])
@@ -361,12 +354,15 @@ fn a_parent_missing_from_the_current_attempt_is_not_silently_accepted() {
     let children = dag
         .insert_batch(vec![definition(&request, 1, parents, 0)])
         .unwrap();
-    let repository = StructureRunRepo::new(&fixture.connection);
-    let before = repository.get(&owner.key).unwrap().unwrap();
+    let before = StructureRunRepo::new(&fixture.connection)
+        .get(&owner.key)
+        .unwrap()
+        .unwrap();
     assert!(matches!(
-        persist(&fixture, &request, &owner, &dag, &children, None),
+        persist(&mut fixture, &request, &owner, &dag, &children, None),
         Err(RuntimeError::RunStorage(RunRepoError::NotFound))
     ));
+    let repository = StructureRunRepo::new(&fixture.connection);
     assert_eq!(repository.get(&owner.key).unwrap().unwrap(), before);
     assert!(repository
         .list_activities(&owner.key, &owner.attempt_id, RunPageRequest::default())
@@ -382,7 +378,7 @@ fn binding_progress_failure_reverts_every_registration_batch_and_work_member() {
     };
 
     let mut fixture = Fixture::new();
-    let (request, owner) = running(&fixture);
+    let (request, owner) = running(&mut fixture);
     let capture = &request.source_scope[0];
     StructureRunControlRepo::new(&fixture.connection)
         .record_attempt_selection(
@@ -416,56 +412,58 @@ fn binding_progress_failure_reverts_every_registration_batch_and_work_member() {
         "registration-source@1".into(),
         progress,
     );
-    let repository = StructureRunRepo::new(&fixture.connection);
-    let before = repository.get(&owner.key).unwrap().unwrap();
-    fixture
-        .connection
-        .execute_batch(
-            "CREATE TEMP TRIGGER reject_binding_progress
-             BEFORE INSERT ON structure_run_binding_progress
-             BEGIN SELECT RAISE(ABORT,'binding progress rejected'); END;",
-        )
+    let before = StructureRunRepo::new(&fixture.connection)
+        .get(&owner.key)
+        .unwrap()
         .unwrap();
+    persistence_sqlite::test_fixtures::runtime::set_runtime_fault(
+        &fixture.connection,
+        persistence_sqlite::test_fixtures::runtime::RuntimeFault::BindingProgressWrite,
+        true,
+    )
+    .unwrap();
     let commits = count_commits(&mut fixture);
-    let error = persist(&fixture, &request, &owner, &dag, &keys, Some(&binding)).unwrap_err();
-    let RuntimeError::RunStorage(RunRepoError::Database(persistence_sqlite::DbError::Sqlite(
-        rusqlite::Error::SqliteFailure(code, Some(message)),
-    ))) = error
-    else {
-        panic!("the binding insert must report its actual SQLite constraint error");
+    let error = persist(&mut fixture, &request, &owner, &dag, &keys, Some(&binding)).unwrap_err();
+    let RuntimeError::RunStorage(RunRepoError::Database(error)) = error else {
+        panic!("the binding insert must report its actual constraint error");
     };
-    assert_eq!(code.code, rusqlite::ErrorCode::ConstraintViolation);
-    assert_eq!(message, "binding progress rejected");
+    assert!(persistence_sqlite::test_fixtures::runtime::is_constraint_failure(&error));
+    assert!(error.to_string().contains("binding progress rejected"));
     assert_eq!(commits.load(Ordering::SeqCst), 0);
-    assert!(fixture.connection.is_autocommit());
-    let repository = StructureRunRepo::new(&fixture.connection);
-    assert_eq!(repository.get(&owner.key).unwrap().unwrap(), before);
-    for table in [
-        "structure_activities",
-        "structure_run_activity_definitions",
-        "structure_run_activity_links",
-        "structure_run_binding_progress",
-    ] {
-        let count: u64 = fixture
-            .connection
-            .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
-                row.get(0)
-            })
-            .unwrap();
-        assert_eq!(count, 0, "{table}");
-    }
+    assert!(!fixture.connection.in_transaction());
+    assert_eq!(
+        StructureRunRepo::new(&fixture.connection)
+            .get(&owner.key)
+            .unwrap()
+            .unwrap(),
+        before,
+    );
+    let rows =
+        persistence_sqlite::test_fixtures::runtime::runtime_rows(&fixture.connection).unwrap();
+    assert_eq!(
+        (
+            rows.activities,
+            rows.definitions,
+            rows.activity_links,
+            rows.bindings
+        ),
+        (0, 0, 0, 0)
+    );
     assert!(StructureRunControlRepo::new(&fixture.connection)
         .attempt_selection(&owner)
         .unwrap()
         .unwrap()
         .work_keys
         .is_empty());
-    fixture
-        .connection
-        .execute_batch("DROP TRIGGER reject_binding_progress")
-        .unwrap();
+    persistence_sqlite::test_fixtures::runtime::set_runtime_fault(
+        &fixture.connection,
+        persistence_sqlite::test_fixtures::runtime::RuntimeFault::BindingProgressWrite,
+        false,
+    )
+    .unwrap();
     commits.store(0, Ordering::SeqCst);
-    persist(&fixture, &request, &owner, &dag, &keys, Some(&binding)).unwrap();
+    persist(&mut fixture, &request, &owner, &dag, &keys, Some(&binding)).unwrap();
+    let repository = StructureRunRepo::new(&fixture.connection);
     assert_eq!(commits.load(Ordering::SeqCst), 1);
     assert_eq!(
         repository

@@ -61,7 +61,7 @@ impl FrozenCollectionSource {
     }
 
     pub fn derived(
-        connection: &rusqlite::Connection,
+        connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
         root: &Path,
         capture: &SourceCaptureRef,
         cancel: &AtomicBool,
@@ -75,7 +75,7 @@ impl FrozenCollectionSource {
     }
 
     pub fn restore_derived(
-        connection: &rusqlite::Connection,
+        connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
         root: &Path,
         capture: &SourceCaptureRef,
         identity_sha256: &str,
@@ -89,7 +89,7 @@ impl FrozenCollectionSource {
     }
 
     pub fn registered(
-        connection: &rusqlite::Connection,
+        connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
         root: &Path,
         capture: &SourceCaptureRef,
         cancel: &AtomicBool,
@@ -220,7 +220,7 @@ impl FrozenCollectionSource {
 
     pub fn verify_read_ranges(
         &self,
-        connection: &rusqlite::Connection,
+        connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
         root: &Path,
         batch: &source_kernel::source_runtime::verification::VerificationBatch,
         cancel: &AtomicBool,

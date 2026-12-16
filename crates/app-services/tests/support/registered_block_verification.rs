@@ -9,7 +9,7 @@ use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
 use source_kernel::source_runtime::verification::{VerificationBatch, VerificationBatchStats};
 
 pub fn verify_range(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     source: &SourceRevisionRef,
     range: ByteRange,

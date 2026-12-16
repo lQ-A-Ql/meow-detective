@@ -6,8 +6,8 @@ use crate::analysis_service::candidates::{
 use crate::analysis_service::capability::PLUGIN_CAPABILITY_KEY;
 use infrastructure::constants::IMAGE_MAGIC_HEADER_BYTES;
 use infrastructure::file_magic;
+use persistence_source::repositories::analysis_scan_repo::CompleteAnalysisCandidateScan;
 use persistence_source::store::FileEntryRecord;
-use persistence_sqlite::repositories::analysis_scan_repo::CompleteAnalysisCandidateScan;
 use std::collections::HashMap;
 
 type CompleteScanKeys = HashMap<AnalysisCheckpointKey, CompleteAnalysisCandidateScan>;
@@ -49,7 +49,7 @@ impl CheckpointScans {
 }
 
 pub(super) fn load_checkpoint_scans(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     progress: &mut ExtractionProgressReporter<'_>,
     baseline: Option<&super::super::AnalysisBaseline>,
 ) -> Result<CheckpointScans, AnalysisServiceError> {
@@ -97,7 +97,7 @@ where
 }
 
 pub(super) fn discover_run_candidates(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     platform: DataSourcePlatform,
     selected: &[AnalysisCapability],
     plugin_extractors: &[&PluginExtractor],
@@ -160,7 +160,7 @@ pub(super) fn discover_run_candidates(
 }
 
 pub(super) fn begin_streamed_output(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     cancel_token: &AtomicBool,
     progress: &mut ExtractionProgressReporter<'_>,
     baseline: Option<&super::super::AnalysisBaseline>,

@@ -1,12 +1,12 @@
+use crate::session::SourceReadAccess;
 use chrono::{DateTime, Utc};
 use domain::{TimelineEvent, TimelineEventId};
 use persistence_fjall::{ScanDirection, TimelinePage, TimelineRecordStore, TimelineTypeAfterQuery};
 use persistence_sqlite::{DbError, DbResult};
-use rusqlite::Connection;
 
-impl super::TimelineRepo<'_> {
+impl<M: crate::session::SourceAccessMode> super::TimelineRepo<'_, M> {
     pub fn count(&self) -> DbResult<u64> {
-        if let Some(count) = count_filtered(self.conn, None, None, None)? {
+        if let Some(count) = count_filtered(&self.access, None, None, None)? {
             return Ok(count);
         }
         Err(persistence_sqlite::DbError::System(
@@ -16,14 +16,14 @@ impl super::TimelineRepo<'_> {
 }
 
 pub(super) fn filtered(
-    conn: &Connection,
+    access: &(impl SourceReadAccess + ?Sized),
     offset: u64,
     limit: u32,
     time_start: Option<&str>,
     time_end: Option<&str>,
     event_type: Option<&str>,
 ) -> DbResult<Option<Vec<TimelineEvent>>> {
-    let Some((repository, source_id, snapshot)) = native_store(conn)? else {
+    let Some((repository, source_id, snapshot)) = native_store(access)? else {
         return Ok(None);
     };
     let start = parse_boundary(time_start)?;
@@ -65,11 +65,11 @@ pub(super) fn filtered(
 }
 
 pub(super) fn visit_by_source_object(
-    conn: &Connection,
+    access: &(impl SourceReadAccess + ?Sized),
     source_object_id: &str,
     mut visit: impl FnMut(TimelineEvent) -> DbResult<()>,
 ) -> DbResult<Option<()>> {
-    let Some((repository, source_id, snapshot)) = native_store(conn)? else {
+    let Some((repository, source_id, snapshot)) = native_store(access)? else {
         return Ok(None);
     };
     let mut cursor = None;
@@ -96,10 +96,10 @@ pub(super) fn visit_by_source_object(
 }
 
 pub(super) fn matching(
-    conn: &Connection,
+    access: &(impl SourceReadAccess + ?Sized),
     mut predicate: impl FnMut(&TimelineEvent) -> bool,
 ) -> DbResult<Option<Vec<TimelineEvent>>> {
-    let Some((repository, source_id, snapshot)) = native_store(conn)? else {
+    let Some((repository, source_id, snapshot)) = native_store(access)? else {
         return Ok(None);
     };
     let mut cursor = None;
@@ -129,14 +129,14 @@ pub(super) fn matching(
 }
 
 pub(super) fn filtered_after(
-    conn: &Connection,
+    access: &(impl SourceReadAccess + ?Sized),
     after: Option<&super::TimelineSortKey>,
     limit: u32,
     time_start: Option<&str>,
     time_end: Option<&str>,
     event_type: Option<&str>,
 ) -> DbResult<Option<Vec<super::TimelineCursorRow>>> {
-    let Some((repository, source_id, snapshot)) = native_store(conn)? else {
+    let Some((repository, source_id, snapshot)) = native_store(access)? else {
         return Ok(None);
     };
     let start = parse_boundary(time_start)?;
@@ -207,8 +207,11 @@ pub(super) fn filtered_after(
     }
 }
 
-pub(super) fn get(conn: &Connection, event_id: &str) -> DbResult<Option<Option<TimelineEvent>>> {
-    let Some((repository, source_id, snapshot)) = native_store(conn)? else {
+pub(super) fn get(
+    access: &(impl SourceReadAccess + ?Sized),
+    event_id: &str,
+) -> DbResult<Option<Option<TimelineEvent>>> {
+    let Some((repository, source_id, snapshot)) = native_store(access)? else {
         return Ok(None);
     };
     let event = repository
@@ -219,12 +222,12 @@ pub(super) fn get(conn: &Connection, event_id: &str) -> DbResult<Option<Option<T
 }
 
 pub(super) fn count_filtered(
-    conn: &Connection,
+    access: &(impl SourceReadAccess + ?Sized),
     time_start: Option<&str>,
     time_end: Option<&str>,
     event_type: Option<&str>,
 ) -> DbResult<Option<u64>> {
-    let Some((repository, source_id, snapshot)) = native_store(conn)? else {
+    let Some((repository, source_id, snapshot)) = native_store(access)? else {
         return Ok(None);
     };
     let start = parse_boundary(time_start)?;
@@ -238,7 +241,7 @@ pub(super) fn count_filtered(
 }
 
 fn native_store(
-    conn: &Connection,
+    access: &(impl SourceReadAccess + ?Sized),
 ) -> DbResult<
     Option<(
         TimelineRecordStore,
@@ -246,10 +249,10 @@ fn native_store(
         persistence_fjall::SourceReadSnapshot,
     )>,
 > {
-    let Some(source_id) = crate::detail::source_id(conn)? else {
+    let Some(source_id) = crate::detail::source_id_raw(crate::session::read_conn(access))? else {
         return Ok(None);
     };
-    let store = crate::detail::require_source_store(conn)?;
+    let store = crate::runtime::require_source_store_from_access_raw(access)?;
     let repository = TimelineRecordStore::from_source_store((*store).clone());
     let snapshot = repository.read_snapshot();
     Ok(Some((repository, source_id, snapshot)))

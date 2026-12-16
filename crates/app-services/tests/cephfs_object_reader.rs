@@ -19,7 +19,7 @@ struct SyntheticDeviceOpener {
 impl BluestoreDeviceOpener for SyntheticDeviceOpener {
     fn open(
         &self,
-        _source_connection: &rusqlite::Connection,
+        _source_connection: persistence_source::SourceReadRef<'_>,
         data_source_id: &DataSourceId,
         _inventory_id: &str,
     ) -> Result<Box<dyn EvidenceReader>, SourceBoundLvmError> {
@@ -187,16 +187,9 @@ fn stale_metadata_projection_is_rejected_against_the_current_semantic_snapshot()
         inventory,
         Some(support::OBJECT_SIZE),
     );
-    let conn = persistence_sqlite::open_existing_source(&path).unwrap();
-    conn.execute(
-        "UPDATE ceph_fs_metadata_inventories
-         SET source_semantic_sha256 = ?1
-         WHERE filesystem_identity = ?2 AND inventory_id = ?3",
-        rusqlite::params!["f".repeat(64), descriptor.identity, inventory],
-    )
-    .unwrap();
-    conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
-        .unwrap();
+    let conn = persistence_source::SourceWriteSession::open_existing_at_path(&path).unwrap();
+    persistence_source::test_fixtures::app_services::integration::ceph::replace_metadata_semantic_digest(&conn, &descriptor.identity, inventory, &"f".repeat(64)).unwrap();
+    conn.checkpoint_wal().unwrap();
     drop(conn);
     let mut reader = SourceDbCephFsObjectReader::with_device_opener(
         descriptor,

@@ -87,14 +87,14 @@ impl StructureOperation for CollectionOperation {
         let parameters: Parameters = serde_json::from_value(activity.parameters.clone())
             .map_err(|_| RuntimeError::InvalidDefinition)?;
         super::inputs::validate_proofs(&parameters.inputs, activity, context)?;
-        super::collection_scope::require_same(context.connection, &parameters.inputs)?;
+        super::collection_scope::require_same(&context.connection, &parameters.inputs)?;
         let capture = activity
             .subject
             .source()
             .ok_or(RuntimeError::InvalidDefinition)?
             .clone();
         let scope =
-            super::probe::observation_scope(context.connection, context.case_root, &capture)?;
+            super::probe::observation_scope(&context.connection, context.case_root, &capture)?;
         let prepared = {
             let state = self.state.lock().map_err(|_| super::state_error())?;
             parameters

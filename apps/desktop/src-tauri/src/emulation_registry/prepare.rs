@@ -1,8 +1,9 @@
 //! prepare for emulation sessions.
 use super::*;
+use persistence_sqlite::CaseReadAccess;
 
 struct SingleSessionRequest<'a> {
-    case_conn: &'a rusqlite::Connection,
+    case_conn: persistence_sqlite::CaseReadView<'a>,
     case_root: &'a Path,
     case_id: &'a CaseId,
     data_source_id: &'a DataSourceId,
@@ -15,7 +16,7 @@ struct SingleSessionRequest<'a> {
 impl EmulationRegistry {
     pub fn prepare_session(
         &self,
-        case_conn: &rusqlite::Connection,
+        case_conn: &mut persistence_sqlite::CaseReadSession,
         case_root: &Path,
         case_id: &CaseId,
         data_source_id: &DataSourceId,
@@ -40,7 +41,7 @@ impl EmulationRegistry {
         }
         let guest = super::guest::guest_profile(facts.guest.clone());
         self.prepare_single_session(SingleSessionRequest {
-            case_conn,
+            case_conn: case_conn.read(),
             case_root,
             case_id,
             data_source_id,
@@ -88,7 +89,7 @@ impl EmulationRegistry {
             guest.is_linux,
             options,
             &disk,
-            case_conn,
+            &case_conn,
             case_root,
             case_id,
             data_source_id,

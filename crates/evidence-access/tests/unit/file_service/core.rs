@@ -7,7 +7,7 @@ use evidence_core::{
     filesystem::root_node, FileSystemDiagnostic, FileSystemDiagnosticKind, FsNode,
 };
 use persistence_source::repositories::file_repo::FileRepo;
-use rusqlite::{params, Connection};
+use persistence_source::{SourceWriteAccess, SourceWriteSession};
 use std::{
     io::{self, Cursor, Read},
     sync::atomic::{AtomicBool, Ordering},
@@ -23,12 +23,10 @@ use crate::file_service::{
 use domain::file_catalog::{FileRowsRequest, FileSortDirection, FileSortKey};
 use evidence_core::FileSystemReader;
 
-fn standalone_file_entries_connection(source_id: &str) -> (tempfile::TempDir, Connection) {
+fn standalone_file_entries_connection(source_id: &str) -> (tempfile::TempDir, SourceWriteSession) {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("source.db");
-    let conn = persistence_sqlite::open_or_create_source(&path).unwrap();
-    persistence_source::control::identity::configure_source_identity(&conn, source_id).unwrap();
-    persistence_source::control::generation::configure_source_fjall(&conn, &path).unwrap();
+    let conn = SourceWriteSession::open_at_path(&path, source_id).unwrap();
     persistence_source::runtime::open_store_for_write(&conn)
         .unwrap()
         .unwrap();
@@ -664,20 +662,35 @@ fn mft_entry_partition_index_parsing() {
     assert_eq!(mft_entry_partition_index("uuid-abc"), None);
 }
 
-fn seed_ds_with_partition(conn: &Connection, ds_id: &str, index: u32, kind: &str) {
+fn seed_ds_with_partition(
+    conn: &(impl SourceWriteAccess + ?Sized),
+    ds_id: &str,
+    index: u32,
+    kind: &str,
+) {
     seed_ds_with_partition_name(conn, ds_id, index, &format!("Part {index}"), kind);
 }
 
-fn seed_ds_with_partition_name(conn: &Connection, ds_id: &str, index: u32, name: &str, kind: &str) {
+fn seed_ds_with_partition_name(
+    conn: &(impl SourceWriteAccess + ?Sized),
+    ds_id: &str,
+    index: u32,
+    name: &str,
+    kind: &str,
+) {
     let image = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../testdata/fixtures/public-small/e01/tiny.E01")
         .canonicalize()
         .unwrap();
-    conn.execute(
-        "UPDATE data_sources SET kind='e01', source_path=?2 WHERE id=?1",
-        params![ds_id, image.to_str().unwrap()],
-    )
-    .unwrap();
+    let sources = persistence_source::repositories::datasource_repo::DataSourceRepo::new(conn);
+    let source_id = DataSourceId(ds_id.into());
+    let case_id = sources.case_id(&source_id).unwrap();
+    let mut source = sources.find_by_id(&case_id, &source_id).unwrap().unwrap();
+    source.kind = domain::DataSourceKind::E01;
+    source.source_path = image;
+    sources
+        .upsert_source_local_metadata(&case_id, &source)
+        .unwrap();
     let storage =
         persistence_source::runtime::open_source_for_build(conn, &DataSourceId(ds_id.into()))
             .unwrap();

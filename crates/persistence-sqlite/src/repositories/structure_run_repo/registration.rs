@@ -11,8 +11,11 @@ const RUN_COLUMNS: &str =
         engine_version, policy_version, job_id, state, current_attempt_id, owner_id,
         attempt_number, event_sequence FROM structure_runs";
 
-impl StructureRunRepo<'_> {
-    pub fn create(&self, registration: &RunRegistration) -> RunRepoResult<RunCreation> {
+impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
+    pub fn create(&self, registration: &RunRegistration) -> RunRepoResult<RunCreation>
+    where
+        M: crate::CaseWriteMode,
+    {
         if !self.conn.is_autocommit() {
             return self.create_in_transaction(registration);
         }
@@ -26,7 +29,10 @@ impl StructureRunRepo<'_> {
     pub fn create_in_transaction(
         &self,
         registration: &RunRegistration,
-    ) -> RunRepoResult<RunCreation> {
+    ) -> RunRepoResult<RunCreation>
+    where
+        M: crate::CaseWriteMode,
+    {
         if self.conn.transaction_state(Some(rusqlite::MAIN_DB))?
             != rusqlite::TransactionState::Write
         {
@@ -201,7 +207,10 @@ impl StructureRunRepo<'_> {
         Ok(records)
     }
 
-    pub(super) fn insert_attempt(&self, owner: &RunOwner, number: u32) -> RunRepoResult<()> {
+    pub(super) fn insert_attempt(&self, owner: &RunOwner, number: u32) -> RunRepoResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.conn.execute(
             "INSERT INTO structure_run_attempts (
                 case_id,run_id,attempt_id,owner_id,attempt_number,activity_run_id,state

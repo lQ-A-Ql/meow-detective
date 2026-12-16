@@ -52,7 +52,7 @@ pub fn recover_pending_case_projections(
     case_id: &str,
     root: &Path,
 ) -> Result<Option<String>, CaseProjectionScheduleError> {
-    let connection = source_kernel::connection::open_existing_case_db(&root.join("app.db"))?;
+    let connection = source_kernel::connection::open_existing_case_read_only(&root.join("app.db"))?;
     let pending =
         persistence_sqlite::repositories::structure_lifecycle_repo::StructureLifecycleRepo::new(
             &connection,

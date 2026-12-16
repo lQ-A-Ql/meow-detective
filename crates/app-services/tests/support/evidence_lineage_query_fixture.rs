@@ -17,7 +17,6 @@ use domain::{
     structure::{ByteRange, SourceCaptureRef, StructureGoal, StructureSubmission, TargetSelector},
 };
 use persistence_sqlite::{
-    open_existing_case_read_only,
     repositories::{
         case_repo::CaseRepo,
         evidence_lineage_repo::{
@@ -27,6 +26,7 @@ use persistence_sqlite::{
         structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo},
         structure_run_repo::{RunPageRequest, StructureRunRepo},
     },
+    CaseWriteSession,
 };
 use source_kernel::active_case::ActiveCase;
 use structure_runtime::structure_run_service::{
@@ -54,7 +54,7 @@ pub struct PublishedIds {
 
 impl Fixture {
     pub fn new() -> Self {
-        let runtime = runtime::Fixture::new();
+        let mut runtime = runtime::Fixture::new();
         let bytes = (0..8192)
             .map(|index| (index % 251) as u8)
             .collect::<Vec<_>>();
@@ -86,7 +86,7 @@ impl Fixture {
         .registration
         .owner;
         execute_structure_run(StructureRunExecution {
-            connection: &runtime.connection,
+            connection: &mut runtime.connection,
             case_root: runtime.root.path(),
             active_case_id: &runtime.case_id,
             owner: &owner,
@@ -185,7 +185,7 @@ impl Fixture {
                 .unwrap()
                 .unwrap(),
             self.runtime.root.path().to_owned(),
-            open_existing_case_read_only(&self.runtime.root.path().join("app.db")).unwrap(),
+            CaseWriteSession::open_existing(&self.runtime.root.path().join("app.db")).unwrap(),
         )
     }
 
@@ -336,7 +336,7 @@ fn definition_for(
 }
 
 fn publish(
-    repo: &EvidenceLineageRepo<'_>,
+    repo: &EvidenceLineageRepo<'_, persistence_sqlite::ReadWrite>,
     fact: &AssertionSemanticVersion,
     relation: LineageRelationKind,
 ) {

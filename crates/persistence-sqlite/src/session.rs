@@ -1,3 +1,6 @@
+mod fence;
+mod operations;
+
 use crate::{
     connection::{
         case_root_from_connection, open_existing, open_existing_case_graph_read_only,
@@ -11,6 +14,13 @@ use r2d2::PooledConnection;
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 use std::fmt;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static NEXT_SESSION_ID: AtomicU64 = AtomicU64::new(1);
+
+fn next_session_id() -> u64 {
+    NEXT_SESSION_ID.fetch_add(1, Ordering::Relaxed)
+}
 
 mod sealed {
     use rusqlite::Connection;
@@ -22,6 +32,8 @@ mod sealed {
     }
 
     pub trait WriteConn: ReadConn {}
+
+    pub trait Mode {}
 
     impl<T: ReadConn + ?Sized> ReadConn for &T {
         fn raw_conn(&self, _key: AccessKey) -> &Connection {
@@ -39,14 +51,100 @@ mod sealed {
     impl<T: WriteConn + ?Sized> WriteConn for &mut T {}
 }
 
+/// Sealed marker for the capability carried by a case repository.
+pub trait CaseAccessMode: sealed::Mode {}
+
+/// Read-only repository capability.
+#[derive(Debug, Clone, Copy)]
+pub struct ReadOnly;
+
+/// Writable repository capability, issued only by the case store owner.
+#[derive(Debug, Clone, Copy)]
+pub struct ReadWrite;
+
+impl sealed::Mode for ReadOnly {}
+impl sealed::Mode for ReadWrite {}
+impl CaseAccessMode for ReadOnly {}
+impl CaseAccessMode for ReadWrite {}
+
+/// Sealed marker required by every repository mutation.
+pub trait CaseWriteMode: CaseAccessMode {}
+impl CaseWriteMode for ReadWrite {}
+
 /// Sealed capability trait implemented by read-only and read-write case handles.
-pub trait CaseReadAccess: sealed::ReadConn {}
+pub trait CaseReadAccess: sealed::ReadConn {
+    type Mode: CaseAccessMode;
+
+    fn read(&self) -> CaseReadView<'_> {
+        CaseReadView {
+            conn: read_conn(self),
+        }
+    }
+
+    fn case_root(&self) -> DbResult<Option<PathBuf>> {
+        case_root_from_connection(read_conn(self))
+    }
+
+    fn current_schema_version(&self) -> DbResult<Option<String>> {
+        runner::current_version(read_conn(self))
+    }
+
+    fn in_transaction(&self) -> bool {
+        !read_conn(self).is_autocommit()
+    }
+
+    fn is_autocommit(&self) -> bool {
+        read_conn(self).is_autocommit()
+    }
+
+    fn total_changes(&self) -> u64 {
+        read_conn(self).total_changes()
+    }
+
+    fn has_legacy_detail_tables(&self) -> DbResult<bool> {
+        Ok(read_conn(self).query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('file_entries','artifacts','timeline_events')",
+            [], |row| row.get::<_, u64>(0),
+        )? > 0)
+    }
+
+    fn data_version(&self) -> DbResult<i64> {
+        Ok(read_conn(self).query_row("PRAGMA data_version", [], |row| row.get(0))?)
+    }
+
+    fn database_path(&self) -> Option<PathBuf> {
+        read_conn(self).path().map(PathBuf::from)
+    }
+
+    fn interrupt_handle(&self) -> CaseInterruptHandle {
+        CaseInterruptHandle(read_conn(self).get_interrupt_handle())
+    }
+}
+
+/// Borrowed read-only view of any opaque case capability.
+#[derive(Clone, Copy)]
+pub struct CaseReadView<'a> {
+    conn: &'a Connection,
+}
+
+/// Cancellation handle that does not expose a SQLite connection.
+pub struct CaseInterruptHandle(rusqlite::InterruptHandle);
+
+impl CaseInterruptHandle {
+    pub fn interrupt(&self) {
+        self.0.interrupt();
+    }
+}
 
 /// Sealed capability trait implemented exclusively by writable case handles and transactions.
-pub trait CaseWriteAccess: CaseReadAccess + sealed::WriteConn {}
+pub trait CaseWriteAccess: CaseReadAccess<Mode = ReadWrite> + sealed::WriteConn {}
 
-impl<T: CaseReadAccess + ?Sized> CaseReadAccess for &T {}
-impl<T: CaseReadAccess + ?Sized> CaseReadAccess for &mut T {}
+impl<T: CaseReadAccess + ?Sized> CaseReadAccess for &T {
+    type Mode = T::Mode;
+}
+impl<T: CaseReadAccess + ?Sized> CaseReadAccess for &mut T {
+    type Mode = T::Mode;
+}
 impl<T: CaseWriteAccess + ?Sized> CaseWriteAccess for &T {}
 impl<T: CaseWriteAccess + ?Sized> CaseWriteAccess for &mut T {}
 
@@ -85,6 +183,11 @@ pub struct CaseReadSession {
 }
 
 impl CaseReadSession {
+    #[cfg(feature = "test-fixtures")]
+    pub(crate) fn test_connection_mut(&mut self) -> &mut Connection {
+        self.inner.conn_mut()
+    }
+
     pub(crate) fn from_pooled(connection: PooledConnection<ReadOnlyConnectionManager>) -> Self {
         Self {
             inner: ReadBackend::Pooled(connection),
@@ -145,30 +248,49 @@ impl CaseReadSnapshot<'_> {
 /// Opaque read-write session for opening/migrating a case database and starting closure transactions.
 pub struct CaseWriteSession {
     conn: Connection,
+    identity: u64,
+    fences: Option<fence::FenceState>,
 }
 
 impl CaseWriteSession {
+    #[cfg(feature = "test-fixtures")]
+    pub(crate) fn test_connection_mut(&mut self) -> &mut Connection {
+        &mut self.conn
+    }
+
+    pub(crate) fn identity(&self) -> u64 {
+        self.identity
+    }
+
     pub fn open_or_create(path: &Path) -> DbResult<Self> {
         Ok(Self {
             conn: open_or_create(path)?,
+            identity: next_session_id(),
+            fences: None,
         })
     }
 
     pub fn open_existing(path: &Path) -> DbResult<Self> {
         Ok(Self {
             conn: open_existing(path)?,
+            identity: next_session_id(),
+            fences: None,
         })
     }
 
     pub fn open_in_memory() -> DbResult<Self> {
         Ok(Self {
             conn: open_in_memory()?,
+            identity: next_session_id(),
+            fences: None,
         })
     }
 
     pub fn open_or_create_case_graph(path: &Path) -> DbResult<Self> {
         Ok(Self {
             conn: open_or_create_case_graph(path)?,
+            identity: next_session_id(),
+            fences: None,
         })
     }
 
@@ -223,7 +345,10 @@ impl CaseWriteSession {
         E: From<DbError>,
     {
         let tx = Transaction::new(&mut self.conn, behavior).map_err(DbError::from)?;
-        let mut handle = CaseWriteTx { tx };
+        let mut handle = CaseWriteTx {
+            tx,
+            owner_identity: self.identity,
+        };
         let value = f(&mut handle)?;
         handle.tx.commit().map_err(DbError::from)?;
         Ok(value)
@@ -233,9 +358,18 @@ impl CaseWriteSession {
 /// Active SQLite write transaction scoped to a closure on `CaseWriteSession`.
 pub struct CaseWriteTx<'a> {
     tx: Transaction<'a>,
+    owner_identity: u64,
 }
 
-impl CaseWriteTx<'_> {
+impl<'a> CaseWriteTx<'a> {
+    pub(crate) fn owner_identity(&self) -> u64 {
+        self.owner_identity
+    }
+
+    pub(crate) fn transaction(&self) -> &Transaction<'a> {
+        &self.tx
+    }
+
     pub fn case_root(&self) -> DbResult<Option<PathBuf>> {
         case_root_from_connection(&self.tx)
     }
@@ -250,14 +384,18 @@ impl sealed::ReadConn for CaseReadSession {
         self.inner.conn()
     }
 }
-impl CaseReadAccess for CaseReadSession {}
+impl CaseReadAccess for CaseReadSession {
+    type Mode = ReadOnly;
+}
 
 impl sealed::ReadConn for CaseReadSnapshot<'_> {
     fn raw_conn(&self, _key: sealed::AccessKey) -> &Connection {
         &self.tx
     }
 }
-impl CaseReadAccess for CaseReadSnapshot<'_> {}
+impl CaseReadAccess for CaseReadSnapshot<'_> {
+    type Mode = ReadOnly;
+}
 
 impl sealed::ReadConn for CaseWriteSession {
     fn raw_conn(&self, _key: sealed::AccessKey) -> &Connection {
@@ -265,7 +403,9 @@ impl sealed::ReadConn for CaseWriteSession {
     }
 }
 impl sealed::WriteConn for CaseWriteSession {}
-impl CaseReadAccess for CaseWriteSession {}
+impl CaseReadAccess for CaseWriteSession {
+    type Mode = ReadWrite;
+}
 impl CaseWriteAccess for CaseWriteSession {}
 
 impl sealed::ReadConn for CaseWriteTx<'_> {
@@ -274,7 +414,18 @@ impl sealed::ReadConn for CaseWriteTx<'_> {
     }
 }
 impl sealed::WriteConn for CaseWriteTx<'_> {}
-impl CaseReadAccess for CaseWriteTx<'_> {}
+impl CaseReadAccess for CaseWriteTx<'_> {
+    type Mode = ReadWrite;
+}
+
+impl sealed::ReadConn for CaseReadView<'_> {
+    fn raw_conn(&self, _key: sealed::AccessKey) -> &Connection {
+        self.conn
+    }
+}
+impl CaseReadAccess for CaseReadView<'_> {
+    type Mode = ReadOnly;
+}
 impl CaseWriteAccess for CaseWriteTx<'_> {}
 
 impl fmt::Debug for CaseReadSession {

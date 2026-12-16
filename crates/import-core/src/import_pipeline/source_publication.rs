@@ -21,7 +21,7 @@ use persistence_sqlite::{
     },
     DbError,
 };
-use rusqlite::{Connection, Transaction, TransactionBehavior};
+use persistence_sqlite::{CaseWriteSession, CaseWriteTx};
 
 use super::context::ImportJobContext;
 
@@ -35,11 +35,11 @@ struct PreparedImportPublication {
 }
 
 pub(crate) fn publish_catalog_projection(
-    ctx: &ImportJobContext<'_>,
+    ctx: &mut ImportJobContext<'_>,
     source: &domain::DataSource,
     expected: Option<&SourceRevisionRef>,
     handoff: &crate::native_catalog_service::CatalogHandoff,
-    validate_observation: &dyn Fn(&Connection) -> Result<(), CatalogBuildError>,
+    validate_observation: &dyn Fn(&CaseWriteTx<'_>) -> Result<(), CatalogBuildError>,
 ) -> Result<(), CatalogBuildError> {
     let acquisition = AcquisitionId(handoff.acquisition_id.clone());
     let handoff_json = serde_json::to_string(handoff).map_err(CatalogBuildError::ResultEncoding)?;
@@ -81,7 +81,7 @@ struct CatalogPublication<'a> {
     expected: Option<&'a SourceRevisionRef>,
     state: &'static str,
     deadline_unix_ms: Option<u64>,
-    validate_observation: &'a dyn Fn(&Connection) -> Result<(), CatalogBuildError>,
+    validate_observation: &'a dyn Fn(&CaseWriteTx<'_>) -> Result<(), CatalogBuildError>,
     handoff: &'a crate::native_catalog_service::CatalogHandoff,
     handoff_json: &'a str,
     handoff_sha256: &'a str,
@@ -90,75 +90,80 @@ struct CatalogPublication<'a> {
 impl PreparedImportPublication {
     fn commit(
         self,
-        connection: &Connection,
+        connection: &mut CaseWriteSession,
         runtime: Option<&SourceRuntime>,
         cancel: &AtomicBool,
         publication: CatalogPublication<'_>,
     ) -> Result<(), CatalogBuildError> {
         ensure_active(cancel, publication.deadline_unix_ms)?;
         let lease = runtime.map(SourceRuntime::publication_lease);
-        let _fence = lease
-            .as_ref()
-            .map(|lease| lease.fence_connection(connection));
-        let admission_started = Instant::now();
-        let transaction = Transaction::new_unchecked(connection, TransactionBehavior::Immediate)
-            .map_err(|error| database_error("begin_import_publication", error.into()))?;
-        let admission_ms = super::profile::elapsed_ms(admission_started.elapsed());
-        let transaction_started = Instant::now();
-        ensure_active(cancel, publication.deadline_unix_ms)?;
-        (publication.validate_observation)(&transaction)?;
-        super::runtime::validate_current(&transaction, runtime)?;
-        if let Some(reference) = publication.expected {
-            SourceRevisionRepo::new(&transaction)
-                .require_current(reference)
-                .map_err(|error| database_error("validate_catalog_revision", error))?;
+        let commit = |connection: &mut CaseWriteSession| {
+            let admission_started = Instant::now();
+            let mut admission_ms = 0;
+            let mut transaction_started = admission_started;
+            connection.with_immediate_tx(|transaction| {
+                transaction_started = Instant::now();
+                admission_ms = super::profile::elapsed_ms(admission_started.elapsed());
+                ensure_active(cancel, publication.deadline_unix_ms)?;
+                (publication.validate_observation)(&*transaction)?;
+                super::runtime::validate_current(&*transaction, runtime)?;
+                if let Some(reference) = publication.expected {
+                    SourceRevisionRepo::new(&*transaction)
+                        .require_current(reference)
+                        .map_err(|error| database_error("validate_catalog_revision", error))?;
+                }
+                if let Some(content) = &self.catalog_content {
+                    SourceRevisionRepo::new(&*transaction)
+                        .bind(&self.case_id.0, &self.source_id.0, content, false)
+                        .map_err(|error| database_error("bind_catalog_revision", error))?;
+                }
+                if let Some(observations) = &self.observations {
+                    observations
+                        .publish_in_transaction(&*transaction)
+                        .map_err(observation_error)?;
+                }
+                self.mark_committed(&*transaction)?;
+                StructureLifecycleRepo::new(&*transaction)
+                    .upsert_source_catalog_handoff(
+                        &publication.handoff.case_id,
+                        &publication.handoff.source_id,
+                        &publication.handoff.operation_id,
+                        &publication.handoff.attempt_id,
+                        publication.handoff_json,
+                        publication.handoff_sha256,
+                    )
+                    .map_err(|error| database_error("prepare_catalog_handoff", error))?;
+                persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(
+                    &*transaction,
+                )
+                .update_import_state(&self.source_id, publication.state, None)
+                .map_err(|error| database_error("publish_catalog_state", error))?;
+                StorageControlRepo::new(&*transaction)
+                    .update_operation_state(
+                        &super::source_import_operation_id(&self.source_id, &self.job_id),
+                        StorageOperationState::Published,
+                        &chrono::Utc::now().to_rfc3339(),
+                        None,
+                    )
+                    .map_err(|error| database_error("publish_catalog_operation", error))?;
+                ensure_active(cancel, publication.deadline_unix_ms)?;
+                Ok::<_, CatalogBuildError>(())
+            })?;
+            tracing::info!(
+                data_source_id = %self.source_id.0,
+                admission_ms,
+                transaction_ms = super::profile::elapsed_ms(transaction_started.elapsed()),
+                "Source import publication committed"
+            );
+            Ok(())
+        };
+        match lease.as_ref() {
+            Some(lease) => lease.with_case_fence(connection, commit),
+            None => commit(connection),
         }
-        if let Some(content) = &self.catalog_content {
-            SourceRevisionRepo::new(&transaction)
-                .bind(&self.case_id.0, &self.source_id.0, content, false)
-                .map_err(|error| database_error("bind_catalog_revision", error))?;
-        }
-        if let Some(observations) = &self.observations {
-            observations
-                .publish_in_transaction(&transaction)
-                .map_err(observation_error)?;
-        }
-        self.mark_committed(&transaction)?;
-        StructureLifecycleRepo::new(&transaction)
-            .upsert_source_catalog_handoff(
-                &publication.handoff.case_id,
-                &publication.handoff.source_id,
-                &publication.handoff.operation_id,
-                &publication.handoff.attempt_id,
-                publication.handoff_json,
-                publication.handoff_sha256,
-            )
-            .map_err(|error| database_error("prepare_catalog_handoff", error))?;
-        persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&transaction)
-            .update_import_state(&self.source_id, publication.state, None)
-            .map_err(|error| database_error("publish_catalog_state", error))?;
-        StorageControlRepo::new(&transaction)
-            .update_operation_state(
-                &super::source_import_operation_id(&self.source_id, &self.job_id),
-                StorageOperationState::Published,
-                &chrono::Utc::now().to_rfc3339(),
-                None,
-            )
-            .map_err(|error| database_error("publish_catalog_operation", error))?;
-        ensure_active(cancel, publication.deadline_unix_ms)?;
-        transaction
-            .commit()
-            .map_err(|error| database_error("commit_import_publication", error.into()))?;
-        tracing::info!(
-            data_source_id = %self.source_id.0,
-            admission_ms,
-            transaction_ms = super::profile::elapsed_ms(transaction_started.elapsed()),
-            "Source import publication committed"
-        );
-        Ok(())
     }
 
-    fn mark_committed(&self, transaction: &Transaction<'_>) -> Result<(), CatalogBuildError> {
+    fn mark_committed(&self, transaction: &CaseWriteTx<'_>) -> Result<(), CatalogBuildError> {
         let repo = StorageControlRepo::new(transaction);
         let operation_id = super::source_import_operation_id(&self.source_id, &self.job_id);
         let changed = repo
@@ -190,7 +195,9 @@ fn prepare_catalog_content(
     ) {
         return Ok(None);
     }
-    let store = persistence_source::runtime::require_source_store(ctx.source_connection()?)
+    let store = ctx
+        .source_connection()?
+        .require_store()
         .map_err(|error| database_error("read_catalog_store", error))?;
     let manifest =
         persistence_source::store::read_source_generation_manifest(&store, &source.id.0)?;
@@ -254,11 +261,7 @@ fn ensure_active(
 }
 
 fn database_error(operation: &'static str, error: DbError) -> CatalogBuildError {
-    let sqlite_extended_code = match &error {
-        DbError::Sqlite(error) => error.sqlite_error().map(|error| error.extended_code),
-        _ => None,
-    };
-    tracing::error!(operation, sqlite_extended_code, error = %error, "Import publication failed");
+    tracing::error!(operation, error = %error, "Import publication failed");
     error.into()
 }
 

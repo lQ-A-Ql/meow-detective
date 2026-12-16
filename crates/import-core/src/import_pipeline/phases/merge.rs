@@ -9,7 +9,7 @@ use crate::import_pipeline::context::ImportJobContext;
 use crate::import_pipeline::profile::{elapsed_ms, emit_phase_profile, rows_per_sec};
 
 pub(super) fn merge_enumeration_results(
-    ctx: &ImportJobContext<'_>,
+    ctx: &mut ImportJobContext<'_>,
     data_source: &domain::DataSource,
     manifest: &staging::StagingManifest,
 ) -> Result<file_service::EnumerationStats, CatalogBuildError> {
@@ -22,7 +22,6 @@ pub(super) fn merge_enumeration_results(
     persist_merging_phase(ctx.case_root, manifest)?;
 
     let started = Instant::now();
-    let source_connection = ctx.source_connection()?;
     super::super::runtime::validate_current(ctx.conn, ctx.runtime.as_deref())?;
     let layout = persistence_source::store::SourceBuildLayout::for_case_source(
         ctx.case_root,
@@ -36,27 +35,34 @@ pub(super) fn merge_enumeration_results(
     };
     std::fs::create_dir_all(&target_root)?;
     let fjall_source = persistence_source::runtime::open_source_read_write_at_path(&target_root)?;
+    let profiler = ctx.profiler.clone();
+    let case_root = ctx.case_root;
+    let event_sink = ctx.options.event_sink;
+    let job_id = ctx.job_id;
+    let cancel = ctx.options.cancel_token;
+    let deadline_unix_ms = ctx.options.deadline_unix_ms;
+    let source_connection = ctx.source_connection_mut()?;
     let merged = super::super::profile::measure_optional(
-        ctx.profiler.as_ref(),
+        profiler.as_ref(),
         domain::import::benchmark::ImportBenchmarkPhase::StagingMerge,
         || {
             staging::merge_all_staging_to_main_with_catalog(
                 source_connection,
-                ctx.case_root,
+                case_root,
                 &data_source.id.0,
                 manifest,
                 &fjall_source,
                 Some(&|completed, total| {
                     let percent = 62 + (completed as u32 * 8 / total as u32);
                     crate::import_pipeline::emit::emit_job_progress(
-                        ctx.event_sink(),
-                        &ctx.job_id.0,
+                        event_sink,
+                        &job_id.0,
                         percent.min(70),
                         &format!("Merged {completed}/{total} partitions"),
                     );
                 }),
-                Some(ctx.options.cancel_token),
-                ctx.options.deadline_unix_ms,
+                Some(cancel),
+                deadline_unix_ms,
             )
         },
     )

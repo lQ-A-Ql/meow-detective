@@ -20,7 +20,7 @@ use super::{
 pub(super) const METADATA_ONLY_ROLE: &str = "native-published-metadata-only";
 
 pub fn published_source_seed(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     capture: &SourceCaptureRef,
     scope_id: &str,
 ) -> Result<CapabilityEntry, RuntimeError> {

@@ -1,3 +1,2 @@
-pub(super) const NODES: &str = "SELECT id, node_type, label, summary, tags FROM graph_nodes";
-pub(super) const EDGES: &str =
-    "SELECT id, source_id, target_id, edge_type, confidence, provenance FROM graph_edges";
+pub(super) const NODES: super::GraphQuery = super::GraphQuery::Nodes;
+pub(super) const EDGES: super::GraphQuery = super::GraphQuery::Edges;

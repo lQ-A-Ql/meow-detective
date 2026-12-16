@@ -3,6 +3,7 @@ use app_services::case_service;
 use mcp_adapter::{
     execute_analysis_tool, execute_tool, McpHostAnalysisQueryContext, McpHostQueryContext,
 };
+use persistence_sqlite::CaseReadAccess;
 use serde_json::json;
 
 #[test]
@@ -12,9 +13,9 @@ fn generated_and_dynamic_query_boundaries_reject_unknown_fields_before_source_lo
     std::fs::create_dir_all(&root).unwrap();
     let workspace = tempfile::tempdir_in(root).unwrap();
     let case = case_service::create_case(workspace.path(), "MCP fields", None).unwrap();
-    let connection = case.connection().unwrap();
+    let connection = case.write_session().unwrap();
     let query = || McpHostQueryContext {
-        connection: &connection,
+        connection: connection.read(),
         case_root: &case.case_root,
         case_meta: &case.meta,
     };
@@ -92,9 +93,9 @@ fn timeline_queries_bind_the_active_case_and_preserve_the_offset_limit() {
     std::fs::create_dir_all(&root).unwrap();
     let workspace = tempfile::tempdir_in(root).unwrap();
     let case = case_service::create_case(workspace.path(), "MCP timeline", None).unwrap();
-    let connection = case.connection().unwrap();
+    let connection = case.write_session().unwrap();
     let query = || McpHostQueryContext {
-        connection: &connection,
+        connection: connection.read(),
         case_root: &case.case_root,
         case_meta: &case.meta,
     };

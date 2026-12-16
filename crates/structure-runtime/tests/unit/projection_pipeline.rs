@@ -23,27 +23,21 @@ use domain::{
 use persistence_source::analysis_results::{
     write_analysis_result_with_scope, AnalysisResultError, AnalysisResultScope, SourcePageStorage,
 };
-use persistence_sqlite::{
-    open_existing, open_or_create,
-    repositories::{
-        datasource_repo::{DataSourceRepo, DataSourceStorage},
-        evidence_lineage_repo::{
-            AssertionPublication, EvidenceLineageRepo, HeadExpectation, LineageRepoError,
-            ProjectionRequest, MAX_LINEAGE_RECORD_BYTES,
-        },
-        ledger_repo::LedgerRepo,
-        source_revision_repo::SourceRevisionRepo,
-        structure_activity_repo::ActivityRecord,
-        structure_receipt_repo::{
-            StoredStructureReceipt, StructureReceiptRepo, StructureReceiptScope,
-        },
-        structure_run_repo::{
-            RunActivityRegistration, RunActivityUpdate, RunRegistration, StructureRunRepo,
-        },
+use persistence_sqlite::repositories::{
+    datasource_repo::DataSourceRepo,
+    evidence_lineage_repo::{
+        AssertionPublication, EvidenceLineageRepo, HeadExpectation, LineageRepoError,
+        ProjectionRequest, MAX_LINEAGE_RECORD_BYTES,
     },
-    runner,
+    ledger_repo::LedgerRepo,
+    source_revision_repo::SourceRevisionRepo,
+    structure_activity_repo::ActivityRecord,
+    structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo, StructureReceiptScope},
+    structure_run_repo::{
+        RunActivityRegistration, RunActivityUpdate, RunRegistration, StructureRunRepo,
+    },
 };
-use rusqlite::Connection;
+use persistence_sqlite::CaseWriteSession;
 use serde_json::json;
 use source_kernel::resource_budget::{ResourceError, ResourcePool, Resources};
 
@@ -58,7 +52,7 @@ use super::super::{
 
 struct PipelineScenario {
     dir: tempfile::TempDir,
-    conn: Connection,
+    conn: CaseWriteSession,
     source: SourceRevisionRef,
     recovered: RecoveredLineage,
     total_facts: usize,
@@ -108,10 +102,10 @@ fn build_scenario(
     oversized_first_fact: bool,
 ) -> PipelineScenario {
     let dir = tempfile::tempdir().unwrap();
-    let conn = open_or_create(&dir.path().join("app.db")).unwrap();
-    runner::run_all(&conn).unwrap();
-    conn.execute("INSERT INTO cases(id,name) VALUES('case-a','Pipeline')", [])
-        .unwrap();
+    let mut conn =
+        persistence_sqlite::CaseWriteSession::open_or_create(&dir.path().join("app.db")).unwrap();
+    conn.run_migrations().unwrap();
+    persistence_sqlite::test_fixtures::insert_case(&conn, "case-a", "Pipeline").unwrap();
     let raw_path = dir.path().join("source-a.raw");
     let raw_bytes = b"actual immutable evidence bytes for pipeline";
     std::fs::write(&raw_path, raw_bytes).unwrap();
@@ -124,13 +118,13 @@ fn build_scenario(
         imported_at: Utc::now(),
         provenance: DataSourceProvenance::unknown(),
     };
-    let mut storage = DataSourceStorage::source_db("source-a", None, None);
+    let mut storage = persistence_source::control::source_storage("source-a", None, None);
     storage.import_state = "ready".into();
     DataSourceRepo::new(&conn)
         .insert_with_storage(&case_id, &data_source, &storage)
         .unwrap();
     let control = persistence_source::control::open_source_db(dir.path(), &data_source.id).unwrap();
-    DataSourceRepo::new(&control)
+    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&control)
         .upsert_source_local_metadata(&case_id, &data_source)
         .unwrap();
     let captured = evidence_access::source_runtime::content::capture(
@@ -370,56 +364,58 @@ fn build_scenario(
         snapshot: None,
     };
     let receipt_id = receipt.id.clone();
-    let tx = conn.unchecked_transaction().unwrap();
-    StructureReceiptRepo::new(&tx)
-        .insert_in_transaction(
-            &StructureReceiptScope {
-                owner: owner.clone(),
-                source_revision: source.clone(),
+    conn.with_immediate_tx(|tx| {
+        StructureReceiptRepo::new(&tx)
+            .insert_in_transaction(
+                &StructureReceiptScope {
+                    owner: owner.clone(),
+                    source_revision: source.clone(),
+                },
+                &StoredStructureReceipt::Snapshot(receipt),
+            )
+            .unwrap();
+        StructureRunRepo::new(&tx)
+            .transition_activity_in_transaction(
+                &owner,
+                RunActivityUpdate {
+                    work_key: &work_key,
+                    expected: ActivityState::Running,
+                    next: ActivityState::Succeeded,
+                    receipt: Some(&receipt_id),
+                    failure: None,
+                },
+            )
+            .unwrap();
+        let repo = EvidenceLineageRepo::new(&tx);
+        repo.record_receipt_in_transaction(tx, &receipt_ref)
+            .unwrap();
+        let version = &prepared.pages.identity.version;
+        repo.publish_in_transaction(
+            tx,
+            &AssertionPublication {
+                version,
+                relation: LineageRelationKind::Observation,
+                head: HeadExpectation::Preserve,
+                actor_id: "system",
+                projections: &[ProjectionRequest {
+                    projection: PROJECTION.into(),
+                }],
             },
-            &StoredStructureReceipt::Snapshot(receipt),
         )
         .unwrap();
-    StructureRunRepo::new(&tx)
-        .transition_activity_in_transaction(
-            &owner,
-            RunActivityUpdate {
-                work_key: &work_key,
-                expected: ActivityState::Running,
-                next: ActivityState::Succeeded,
-                receipt: Some(&receipt_id),
-                failure: None,
-            },
-        )
-        .unwrap();
-    let repo = EvidenceLineageRepo::new(&tx);
-    repo.record_receipt_in_transaction(&tx, &receipt_ref)
-        .unwrap();
-    let version = &prepared.pages.identity.version;
-    repo.publish_in_transaction(
-        &tx,
-        &AssertionPublication {
-            version,
+        let manifest_fact = super::super::pages::PreparedFact {
+            version: version.clone(),
             relation: LineageRelationKind::Observation,
-            head: HeadExpectation::Preserve,
-            actor_id: "system",
-            projections: &[ProjectionRequest {
-                projection: PROJECTION.into(),
-            }],
-        },
-    )
+            verification: VerificationKind::MetadataAnalysis,
+            coverage: None,
+            record: None,
+        };
+        let root_link = publication::execution_link(&binding, &manifest_fact).unwrap();
+        repo.record_execution_in_transaction(tx, &root_link, "system")
+            .unwrap();
+        Ok::<_, LineagePublicationError>(())
+    })
     .unwrap();
-    let manifest_fact = super::super::pages::PreparedFact {
-        version: version.clone(),
-        relation: LineageRelationKind::Observation,
-        verification: VerificationKind::MetadataAnalysis,
-        coverage: None,
-        record: None,
-    };
-    let root_link = publication::execution_link(&binding, &manifest_fact).unwrap();
-    repo.record_execution_in_transaction(&tx, &root_link, "system")
-        .unwrap();
-    tx.commit().unwrap();
 
     let recovered = prepared.into_projection().unwrap();
     PipelineScenario {
@@ -431,64 +427,14 @@ fn build_scenario(
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
-struct DbSnapshot {
-    versions: Vec<(String, String, String)>,
-    groups: Vec<(String, String)>,
-    supports: Vec<(String, String)>,
-    heads: Vec<(String, String)>,
+type DbSnapshot = persistence_sqlite::test_fixtures::runtime::CanonicalLineageSnapshot;
+
+fn snapshot_db(conn: &CaseWriteSession) -> DbSnapshot {
+    persistence_sqlite::test_fixtures::runtime::canonical_lineage_snapshot(conn).unwrap()
 }
 
-fn snapshot_db(conn: &Connection) -> DbSnapshot {
-    let query2 = |sql: &str| -> Vec<(String, String)> {
-        let mut stmt = conn.prepare(sql).unwrap();
-        stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
-            .unwrap()
-            .map(Result::unwrap)
-            .collect()
-    };
-    let mut stmt = conn
-        .prepare(
-            "SELECT version_id, relation_kind, version_json
-             FROM provenance_assertion_versions
-             WHERE version_json NOT LIKE '%sealed-native-execution-facts%'
-             ORDER BY version_id",
-        )
-        .unwrap();
-    let versions = stmt
-        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
-        .unwrap()
-        .map(Result::unwrap)
-        .collect();
-    let groups =
-        query2("SELECT group_id, group_json FROM evidence_support_groups ORDER BY group_id");
-    let supports = query2(
-        "SELECT link_id, link_json FROM evidence_support_links
-         WHERE assertion_version_id IN (
-             SELECT version_id FROM provenance_assertion_versions
-             WHERE version_json NOT LIKE '%sealed-native-execution-facts%'
-         )
-         ORDER BY link_id",
-    );
-    let heads = query2(
-        "SELECT logical_key, version_id FROM provenance_assertion_heads ORDER BY logical_key",
-    );
-    DbSnapshot {
-        versions,
-        groups,
-        supports,
-        heads,
-    }
-}
-
-fn fact_count(conn: &Connection) -> i64 {
-    conn.query_row(
-        "SELECT COUNT(*) FROM provenance_assertion_versions
-         WHERE version_json NOT LIKE '%sealed-native-execution-facts%'",
-        [],
-        |row| row.get(0),
-    )
-    .unwrap()
+fn fact_count(conn: &CaseWriteSession) -> i64 {
+    persistence_sqlite::test_fixtures::runtime::canonical_fact_count(conn).unwrap()
 }
 
 #[test]
@@ -524,7 +470,7 @@ fn pipeline_determinism_across_cpu_1_2_8_resource_occupancy_and_cross_page() {
         });
         let cancel = AtomicBool::new(false);
         let report = drain(
-            &scenario.conn,
+            &mut scenario.conn,
             &mut scenario.recovered,
             "determinism-owner",
             &policy,
@@ -594,7 +540,7 @@ fn prepare_stage_failure_keeps_cursor_and_releases_resources() {
     let before = pool.snapshot().0;
     let cancel = AtomicBool::new(false);
     let err = drain(
-        &scenario.conn,
+        &mut scenario.conn,
         &mut scenario.recovered,
         "prep-owner",
         &policy,
@@ -606,13 +552,15 @@ fn prepare_stage_failure_keeps_cursor_and_releases_resources() {
         err,
         LineagePublicationError::Resource(ResourceError::Busy)
     ));
-    let reader = open_existing(&scenario.dir.path().join("app.db")).unwrap();
+    let reader =
+        persistence_sqlite::CaseWriteSession::open_existing(&scenario.dir.path().join("app.db"))
+            .unwrap();
     assert_eq!(fact_count(&reader), 0);
     assert_eq!(scenario.recovered.completed_pages, 0);
     assert_eq!(pool.snapshot().0, before);
     drop(held);
     let report = drain(
-        &scenario.conn,
+        &mut scenario.conn,
         &mut scenario.recovered,
         "prep-owner",
         &policy,
@@ -634,18 +582,15 @@ fn current_group_write_failure_rolls_back_page_keeps_cursor_and_rereads() {
     let mut scenario = build_scenario("group-write-fail", policy.clone(), 96, false);
     let before = pool.snapshot().0;
     // Fail on the 20th fact insert (inside group 1, after group 0 inserted 16 rows).
-    scenario
-        .conn
-        .execute_batch(
-            "CREATE TEMP TRIGGER fail_second_group
-             BEFORE INSERT ON provenance_assertion_versions
-             WHEN (SELECT COUNT(*) FROM provenance_assertion_versions) >= 20
-             BEGIN SELECT RAISE(ABORT, 'injected group 1 write failure'); END;",
-        )
-        .unwrap();
+    persistence_sqlite::test_fixtures::runtime::set_runtime_fault(
+        &scenario.conn,
+        persistence_sqlite::test_fixtures::runtime::RuntimeFault::SecondFactGroupWrite,
+        true,
+    )
+    .unwrap();
     let cancel = AtomicBool::new(false);
     assert!(drain(
-        &scenario.conn,
+        &mut scenario.conn,
         &mut scenario.recovered,
         "write-fail-owner",
         &policy,
@@ -653,16 +598,20 @@ fn current_group_write_failure_rolls_back_page_keeps_cursor_and_rereads() {
         Some(1),
     )
     .is_err());
-    let reader = open_existing(&scenario.dir.path().join("app.db")).unwrap();
+    let reader =
+        persistence_sqlite::CaseWriteSession::open_existing(&scenario.dir.path().join("app.db"))
+            .unwrap();
     assert_eq!(fact_count(&reader), 0);
     assert_eq!(scenario.recovered.completed_pages, 0);
     assert_eq!(pool.snapshot().0, before);
-    scenario
-        .conn
-        .execute_batch("DROP TRIGGER fail_second_group")
-        .unwrap();
-    let report = drain(
+    persistence_sqlite::test_fixtures::runtime::set_runtime_fault(
         &scenario.conn,
+        persistence_sqlite::test_fixtures::runtime::RuntimeFault::SecondFactGroupWrite,
+        false,
+    )
+    .unwrap();
+    let report = drain(
+        &mut scenario.conn,
         &mut scenario.recovered,
         "write-fail-owner",
         &policy,
@@ -693,7 +642,7 @@ fn next_group_prepare_failure_rolls_back_current_group_and_releases_resources() 
     let before = pool.snapshot().0;
     let cancel = AtomicBool::new(false);
     let err = drain(
-        &scenario.conn,
+        &mut scenario.conn,
         &mut scenario.recovered,
         "next-fail-owner",
         &policy,
@@ -708,7 +657,9 @@ fn next_group_prepare_failure_rolls_back_current_group_and_releases_resources() 
         ),
         "unexpected error: {err:?}"
     );
-    let reader = open_existing(&scenario.dir.path().join("app.db")).unwrap();
+    let reader =
+        persistence_sqlite::CaseWriteSession::open_existing(&scenario.dir.path().join("app.db"))
+            .unwrap();
     assert_eq!(fact_count(&reader), 0);
     assert_eq!(scenario.recovered.completed_pages, 0);
     assert_eq!(pool.snapshot().0, before);
@@ -723,18 +674,15 @@ fn commit_failure_rolls_back_page_preserves_cursor_and_recovers() {
     let policy = default_policy(4, 48, 1024 * 1024);
     let mut scenario = build_scenario("commit-fail", policy.clone(), 96, false);
     let before = pool.snapshot().0;
-    scenario
-        .conn
-        .execute_batch(
-            "CREATE TEMP TRIGGER fail_page_commit
-             BEFORE UPDATE ON lineage_projection_intents
-             WHEN NEW.completed_items >= 1
-             BEGIN SELECT RAISE(ABORT, 'injected commit failure'); END;",
-        )
-        .unwrap();
+    persistence_sqlite::test_fixtures::runtime::set_runtime_fault(
+        &scenario.conn,
+        persistence_sqlite::test_fixtures::runtime::RuntimeFault::PageProgressCommit,
+        true,
+    )
+    .unwrap();
     let cancel = AtomicBool::new(false);
     assert!(drain(
-        &scenario.conn,
+        &mut scenario.conn,
         &mut scenario.recovered,
         "commit-fail-owner",
         &policy,
@@ -742,16 +690,20 @@ fn commit_failure_rolls_back_page_preserves_cursor_and_recovers() {
         Some(1),
     )
     .is_err());
-    let reader = open_existing(&scenario.dir.path().join("app.db")).unwrap();
+    let reader =
+        persistence_sqlite::CaseWriteSession::open_existing(&scenario.dir.path().join("app.db"))
+            .unwrap();
     assert_eq!(fact_count(&reader), 0);
     assert_eq!(scenario.recovered.completed_pages, 0);
     assert_eq!(pool.snapshot().0, before);
-    scenario
-        .conn
-        .execute_batch("DROP TRIGGER fail_page_commit")
-        .unwrap();
-    let report = drain(
+    persistence_sqlite::test_fixtures::runtime::set_runtime_fault(
         &scenario.conn,
+        persistence_sqlite::test_fixtures::runtime::RuntimeFault::PageProgressCommit,
+        false,
+    )
+    .unwrap();
+    let report = drain(
+        &mut scenario.conn,
         &mut scenario.recovered,
         "commit-fail-owner",
         &policy,
@@ -776,21 +728,17 @@ fn cancellation_mid_page_rolls_back_and_releases_all_resources() {
     let cancel_hook = Arc::clone(&cancel);
     let inserts = Arc::new(AtomicUsize::new(0));
     let inserts_hook = Arc::clone(&inserts);
-    scenario
-        .conn
-        .update_hook(Some(
-            move |action: rusqlite::hooks::Action, _db: &str, table: &str, _rowid: i64| {
-                if action == rusqlite::hooks::Action::SQLITE_INSERT
-                    && table == "provenance_assertion_versions"
-                    && inserts_hook.fetch_add(1, Ordering::Relaxed) + 1 == 16
-                {
-                    cancel_hook.store(true, Ordering::Release);
-                }
-            },
-        ))
-        .unwrap();
+    persistence_sqlite::test_fixtures::runtime::observe_assertion_inserts(
+        &mut scenario.conn,
+        move || {
+            if inserts_hook.fetch_add(1, Ordering::Relaxed) + 1 == 16 {
+                cancel_hook.store(true, Ordering::Release);
+            }
+        },
+    )
+    .unwrap();
     assert!(drain(
-        &scenario.conn,
+        &mut scenario.conn,
         &mut scenario.recovered,
         "cancel-owner",
         &policy,
@@ -798,17 +746,17 @@ fn cancellation_mid_page_rolls_back_and_releases_all_resources() {
         Some(1),
     )
     .is_err());
-    let reader = open_existing(&scenario.dir.path().join("app.db")).unwrap();
+    let reader =
+        persistence_sqlite::CaseWriteSession::open_existing(&scenario.dir.path().join("app.db"))
+            .unwrap();
     assert_eq!(fact_count(&reader), 0);
     assert_eq!(scenario.recovered.completed_pages, 0);
     assert_eq!(pool.snapshot().0, before);
-    scenario
-        .conn
-        .update_hook(None::<fn(rusqlite::hooks::Action, &str, &str, i64)>)
+    persistence_sqlite::test_fixtures::runtime::clear_assertion_insert_observer(&mut scenario.conn)
         .unwrap();
     cancel.store(false, Ordering::Release);
     let report = drain(
-        &scenario.conn,
+        &mut scenario.conn,
         &mut scenario.recovered,
         "cancel-owner",
         &policy,
@@ -830,7 +778,7 @@ fn source_revocation_rejects_second_page_and_preserves_committed_first_page() {
     let mut scenario = build_scenario("source-revoke", policy.clone(), 96, false);
     let cancel = AtomicBool::new(false);
     let first = drain(
-        &scenario.conn,
+        &mut scenario.conn,
         &mut scenario.recovered,
         "revoke-owner",
         &policy,
@@ -852,7 +800,7 @@ fn source_revocation_rejects_second_page_and_preserves_committed_first_page() {
         )
         .unwrap();
     let err = drain(
-        &scenario.conn,
+        &mut scenario.conn,
         &mut scenario.recovered,
         "revoke-owner",
         &policy,
@@ -869,7 +817,9 @@ fn source_revocation_rejects_second_page_and_preserves_committed_first_page() {
         ),
         "unexpected error: {err:?}"
     );
-    let reader = open_existing(&scenario.dir.path().join("app.db")).unwrap();
+    let reader =
+        persistence_sqlite::CaseWriteSession::open_existing(&scenario.dir.path().join("app.db"))
+            .unwrap();
     assert_eq!(fact_count(&reader), 48);
     assert_eq!(scenario.recovered.completed_pages, 1);
     assert!(
@@ -893,30 +843,24 @@ fn write_transaction_acquires_zero_new_page_bytes_across_groups() {
     let bytes_ref = Arc::clone(&observed_bytes);
     let max_ref = Arc::clone(&observed_max);
     let pool_hook = pool.clone();
-    scenario
-        .conn
-        .update_hook(Some(
-            move |action: rusqlite::hooks::Action, _db: &str, table: &str, _rowid: i64| {
-                if action == rusqlite::hooks::Action::SQLITE_INSERT
-                    && table == "provenance_assertion_versions"
-                {
-                    let current = pool_hook.snapshot().0.bytes as usize;
-                    let prev = bytes_ref.swap(current, Ordering::Relaxed);
-                    max_ref.fetch_max(current, Ordering::Relaxed);
-                    // Byte reservation inside a page write transaction must never grow.
-                    if prev != 0 {
-                        assert!(
-                            current <= prev,
-                            "page bytes grew during write transaction: {prev} -> {current}"
-                        );
-                    }
-                }
-            },
-        ))
-        .unwrap();
+    persistence_sqlite::test_fixtures::runtime::observe_assertion_inserts(
+        &mut scenario.conn,
+        move || {
+            let current = pool_hook.snapshot().0.bytes as usize;
+            let prev = bytes_ref.swap(current, Ordering::Relaxed);
+            max_ref.fetch_max(current, Ordering::Relaxed);
+            if prev != 0 {
+                assert!(
+                    current <= prev,
+                    "page bytes grew during write transaction: {prev} -> {current}"
+                );
+            }
+        },
+    )
+    .unwrap();
     let cancel = AtomicBool::new(false);
     let report = drain(
-        &scenario.conn,
+        &mut scenario.conn,
         &mut scenario.recovered,
         "no-alloc-owner",
         &policy,
@@ -929,7 +873,7 @@ fn write_transaction_acquires_zero_new_page_bytes_across_groups() {
     // Reset per-page tracker before page 2 and drain remainder.
     observed_bytes.store(0, Ordering::Relaxed);
     let report = drain(
-        &scenario.conn,
+        &mut scenario.conn,
         &mut scenario.recovered,
         "no-alloc-owner",
         &policy,

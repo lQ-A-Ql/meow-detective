@@ -8,7 +8,7 @@ use domain::file_catalog::FileRowsRequest;
 use evidence_access::file_service;
 use evidence_core::LogicalFsReader;
 use persistence_source::store::{PersistMode, ScanDirection};
-use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
+use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use std::sync::Arc;
 use tempfile::TempDir;
 
@@ -26,7 +26,10 @@ fn evidence_service() -> EvidenceService {
     )
 }
 
-fn publish_source(source_conn: &rusqlite::Connection, source_id: &domain::DataSourceId) {
+fn publish_source(
+    source_conn: &impl persistence_source::SourceWriteAccess,
+    source_id: &domain::DataSourceId,
+) {
     let store = persistence_source::runtime::open_store_for_write(source_conn)
         .unwrap()
         .unwrap();
@@ -78,14 +81,16 @@ fn register_source(
         provenance: domain::DataSourceProvenance::unknown(),
     };
     active
-        .with_conn(|conn| {
-            let mut storage = DataSourceStorage::source_db(&id.0, Some("linux"), None);
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
+            let mut storage =
+                persistence_source::control::source_storage(&id.0, Some("linux"), None);
             storage.import_state = "ready".to_string();
             DataSourceRepo::new(conn).insert_with_storage(&active.meta.id, &source, &storage)
         })
         .unwrap();
-    let source_conn = persistence_source::control::open_source_db(&active.case_root, &id).unwrap();
-    DataSourceRepo::new(&source_conn)
+    let source_conn =
+        persistence_source::SourceWriteSession::open_or_create(&active.case_root, &id).unwrap();
+    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
         .upsert_source_local_metadata(&active.meta.id, &source)
         .unwrap();
     let fs = LogicalFsReader::open(evidence_dir, source_name)
@@ -99,7 +104,7 @@ fn register_source(
         .filter_map(|entry| entry.size)
         .sum();
     active
-        .with_conn(|conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
             persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(conn)
                 .bind(
                     &active.meta.id.0,
@@ -163,7 +168,7 @@ fn directory_tree_and_children_return_only_directories() {
     let active = import_fixture_directory(&tmp);
 
     active
-        .with_conn(|conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
             let tree = file_service::get_file_tree_for_case(
                 conn,
                 &active.case_root,
@@ -234,7 +239,7 @@ fn file_tree_real_contains_nested_directories_for_navigation() {
     let active = import_fixture_directory(&tmp);
 
     active
-        .with_conn(|conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
             let tree = file_service::get_file_tree_for_case(
                 conn,
                 &active.case_root,
@@ -281,7 +286,7 @@ fn file_rows_request_returns_direct_children_for_parent() {
     let active = import_fixture_directory(&tmp);
 
     active
-        .with_conn(|conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
             let root = file_service::get_file_tree_for_case(
                 conn,
                 &active.case_root,
@@ -334,7 +339,7 @@ fn file_rows_and_children_are_limited_for_lazy_loading() {
     let active = import_fixture_directory(&tmp);
 
     active
-        .with_conn(|conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
             let root = file_service::get_file_tree_for_case(
                 conn,
                 &active.case_root,
@@ -387,7 +392,7 @@ fn file_browser_visibility_respects_show_hidden_for_rows_and_tree() {
     let active = import_visibility_fixture_directory(&tmp);
 
     active
-        .with_conn(|conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
             let root = file_service::get_file_tree_for_case(
                 conn,
                 &active.case_root,
@@ -505,7 +510,7 @@ fn opened_session_reads_real_logical_file_bytes_with_bound_identity() {
     let service = evidence_service();
 
     active
-        .with_conn(|conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
             let root = file_service::get_file_tree_for_case(
                 conn,
                 &active.case_root,
@@ -601,7 +606,7 @@ fn complete_file_reference_reads_real_logical_file_prefix() {
     let service = evidence_service();
 
     active
-        .with_conn(|conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
             let root = file_service::get_file_tree_for_case(
                 conn,
                 &active.case_root,
@@ -661,7 +666,7 @@ fn catalog_traversal_is_rejected_before_opening_file_handle() {
     let service = evidence_service();
 
     active
-        .with_conn(|conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
             let root = file_service::get_file_tree_for_case(
                 conn,
                 &active.case_root,
@@ -689,7 +694,7 @@ fn catalog_traversal_is_rejected_before_opening_file_handle() {
                 .unwrap();
 
             let source_id = domain::DataSourceId("ds-logical".to_string());
-            let source_conn = persistence_source::control::open_registered_source_db(
+            let source_conn = persistence_source::SourceWriteSession::open_registered(
                 conn,
                 &active.case_root,
                 &source_id,
@@ -736,9 +741,9 @@ fn encrypted_file_export_fails_before_creating_destination() {
     let destination = tmp.path().join("exported.bin");
 
     active
-        .with_conn(|conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
             let source_id = domain::DataSourceId("ds-logical".to_string());
-            let source_conn = persistence_source::control::open_registered_source_db(
+            let source_conn = persistence_source::SourceWriteSession::open_registered(
                 conn,
                 &active.case_root,
                 &source_id,

@@ -1,7 +1,6 @@
 use super::{
-    immutable::{catalog_owner, pin_verified_immutable_catalog},
-    validate_identity, write_manifest, SourceGenerationManifest, SEALED_KEYSPACES,
-    SOURCE_GENERATION_MANIFEST_FILE, SOURCE_GENERATION_SEAL_FILE,
+    immutable::catalog_owner, validate_identity, write_manifest, SourceGenerationManifest,
+    SEALED_KEYSPACES, SOURCE_GENERATION_MANIFEST_FILE, SOURCE_GENERATION_SEAL_FILE,
 };
 use crate::{
     source_store::{ensure_not_cancelled, read_bounded_page},
@@ -96,9 +95,32 @@ pub fn clone_verified_generation_with_control(
     cancel: &AtomicBool,
     progress: impl FnMut(SourceCloneProgress),
 ) -> Result<(SourceStore, VerifiedGenerationClone)> {
+    clone_verified_generation_from_read_with_control(
+        &source.database().read_handle(),
+        snapshot,
+        expected_source,
+        path,
+        config,
+        cancel,
+        progress,
+    )
+}
+
+/// Creates a new writable generation while retaining query-only access to its input.
+pub fn clone_verified_generation_from_read_with_control(
+    source: &crate::SourceReadHandle,
+    snapshot: &SourceReadSnapshot,
+    expected_source: &str,
+    path: impl AsRef<Path>,
+    config: DatabaseConfig,
+    cancel: &AtomicBool,
+    progress: impl FnMut(SourceCloneProgress),
+) -> Result<(SourceStore, VerifiedGenerationClone)> {
     ensure_not_cancelled(cancel)?;
-    let manifest = pin_verified_immutable_catalog(source, expected_source, cancel)?;
-    snapshot.require_database(source.database())?;
+    let source = source.database();
+    let manifest =
+        super::immutable::pin_verified_database_catalog(source, expected_source, cancel)?;
+    snapshot.require_database(source)?;
     let base = catalog_owner(source);
     let path = path.as_ref();
     if path.exists() && std::fs::read_dir(path)?.next().is_some() {
@@ -131,19 +153,45 @@ pub fn clone_catalog_generation_with_control(
     cancel: &AtomicBool,
     progress: impl FnMut(SourceCloneProgress),
 ) -> Result<SourceStore> {
-    pin_verified_immutable_catalog(source, expected_source, cancel)?;
-    let snapshot = source.database().read_snapshot();
+    clone_catalog_generation_from_read_with_control(
+        &source.database().read_handle(),
+        expected_source,
+        path,
+        config,
+        cancel,
+        progress,
+    )
+}
+
+/// Copies a verified catalog into a new writable, unsealed generation.
+pub fn clone_catalog_generation_from_read_with_control(
+    source: &crate::SourceReadHandle,
+    expected_source: &str,
+    path: impl AsRef<Path>,
+    config: DatabaseConfig,
+    cancel: &AtomicBool,
+    progress: impl FnMut(SourceCloneProgress),
+) -> Result<SourceStore> {
+    source.pin_verified_immutable_catalog(expected_source, cancel)?;
+    let snapshot = source.read_snapshot();
     let path = path.as_ref();
     if path.exists() && std::fs::read_dir(path)?.next().is_some() {
         return Err(FjallStorageError::PublicationConflict(path.to_owned()));
     }
     let target = SourceStore::open(path, config)?;
-    copy_keyspaces(source, &snapshot, &target, true, cancel, progress)?;
+    copy_keyspaces(
+        source.database(),
+        &snapshot,
+        &target,
+        true,
+        cancel,
+        progress,
+    )?;
     Ok(target)
 }
 
 fn copy_keyspaces(
-    source: &SourceStore,
+    source: &crate::SourceDatabase,
     snapshot: &SourceReadSnapshot,
     target: &SourceStore,
     include_catalog: bool,
@@ -154,7 +202,6 @@ fn copy_keyspaces(
         .database()
         .begin_write_session(WriteSessionConfig::default())?;
     let mut remaining = source
-        .database()
         .keyspace_names()
         .filter(|name| include_catalog || !SEALED_KEYSPACES.contains(name))
         .collect::<Vec<_>>();
@@ -236,30 +283,13 @@ fn overflow() -> FjallStorageError {
 
 impl SourceStore {
     pub fn catalog_update_sequence(&self) -> Result<u64> {
-        let _permit = self
-            .database()
-            .inner
-            .lifecycle
-            .read()
-            .map_err(|_| FjallStorageError::LockPoisoned)?;
-        self.database().ensure_regular_write()?;
-        Ok(self.database().visible_sequence())
+        self.database().catalog_update_sequence()
     }
 
     pub fn catalog_update_fence(
         &self,
         expected_sequence: u64,
     ) -> Result<std::sync::RwLockWriteGuard<'_, ()>> {
-        let permit = self
-            .database()
-            .inner
-            .lifecycle
-            .write()
-            .map_err(|_| FjallStorageError::LockPoisoned)?;
-        self.database().ensure_regular_write()?;
-        if self.database().visible_sequence() != expected_sequence {
-            return Err(FjallStorageError::WriteConflict);
-        }
-        Ok(permit)
+        self.database().catalog_update_fence(expected_sequence)
     }
 }

@@ -5,7 +5,7 @@ pub(super) fn prepare<P>(
     context: &WorkerContext<'_>,
     item: &ActivityWorkItem<P>,
     output: &ActivityOutput,
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
 ) -> Result<PreparedCompletion, RuntimeError> {
     super::super::completion_fence::require_owner(context.owner, &context.request.case_id, output)?;
     let _scope = item.resource_pool.as_ref().map_or_else(

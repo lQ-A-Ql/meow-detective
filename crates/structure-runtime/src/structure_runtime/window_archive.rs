@@ -15,38 +15,37 @@ pub(super) struct WindowOutput {
 }
 
 pub(super) fn persist(
-    start: &RuntimeStart<'_>,
+    start: &mut RuntimeStart<'_>,
     key: &str,
     output: &WindowOutput,
     guards: Vec<source_kernel::source_runtime::publication_guard::SourcePublicationGuard>,
 ) -> Result<(), RuntimeError> {
     let payload = serde_json::to_value(output)?;
     super::analysis::validate_output_budget(&payload, start.request.resource_policy.page_bytes)?;
-    let _fence = if guards.is_empty() {
-        None
-    } else {
-        Some(
-            source_kernel::source_runtime::lease::SourcePublicationFence::for_guards(
-                start.connection,
-                guards,
-            )
-            .map_err(super::proof_state::classify)?,
-        )
+    let owner = start.owner;
+    let operation = |connection: &mut persistence_sqlite::CaseWriteSession| {
+        connection.with_immediate_tx(|transaction| -> Result<(), RuntimeError> {
+            let repository = StructureRunRepo::new(transaction);
+            repository.record_window_output_in_transaction(owner, key, &payload)?;
+            for (key, failure) in &output.unavailable {
+                repository.record_activity_unavailability_in_transaction(owner, key, failure)?;
+            }
+            Ok(())
+        })
     };
-    let transaction = rusqlite::Transaction::new_unchecked(
-        start.connection,
-        rusqlite::TransactionBehavior::Immediate,
-    )
-    .map_err(persistence_sqlite::DbError::from)?;
-    let repository = StructureRunRepo::new(&transaction);
-    repository.record_window_output_in_transaction(start.owner, key, &payload)?;
-    for (key, failure) in &output.unavailable {
-        repository.record_activity_unavailability_in_transaction(start.owner, key, failure)?;
+    if guards.is_empty() {
+        operation(start.connection)
+    } else {
+        source_kernel::source_runtime::lease::SourcePublicationFence::with_case_guards(
+            start.connection,
+            guards,
+            operation,
+        )
+        .map_err(|error| match error {
+            RuntimeError::Io(error) => super::proof_state::classify(error),
+            error => error,
+        })
     }
-    transaction
-        .commit()
-        .map_err(persistence_sqlite::DbError::from)?;
-    Ok(())
 }
 
 pub(super) fn restore(
@@ -54,7 +53,7 @@ pub(super) fn restore(
     capabilities: &super::frontier::CapabilityIndex,
     report: &mut RuntimeReport,
 ) -> Result<(), RuntimeError> {
-    let repository = StructureRunRepo::new(start.connection);
+    let repository = StructureRunRepo::new(&*start.connection);
     let mut target_indices = BTreeMap::new();
     for (index, target) in report.target_results.iter().enumerate() {
         target_indices

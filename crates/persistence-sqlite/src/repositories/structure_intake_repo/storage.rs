@@ -5,11 +5,14 @@ use super::{
     StructureIntakeError, StructureIntakeRecord, StructureIntakeRepo, StructureIntakeState,
 };
 
-impl StructureIntakeRepo<'_> {
+impl<M: crate::CaseAccessMode> StructureIntakeRepo<'_, M> {
     pub fn insert_pending(
         &self,
         record: &StructureIntakeRecord,
-    ) -> Result<bool, StructureIntakeError> {
+    ) -> Result<bool, StructureIntakeError>
+    where
+        M: crate::CaseWriteMode,
+    {
         record.validate()?;
         if record.state != StructureIntakeState::Pending || record.owner_id.is_some() {
             return Err(StructureIntakeError::InvalidAuthorization);

@@ -15,7 +15,7 @@ use crate::analysis_service::capability::PLUGIN_CAPABILITY_KEY;
 use crate::analysis_service::error::AnalysisServiceError;
 use artifacts_core::ArtifactExtractor;
 use domain::FileEntryId;
-use rusqlite::Connection;
+use persistence_source::SourceReadAccess;
 use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;
 
@@ -36,7 +36,7 @@ type CompanionPath = (String, Option<usize>, String);
 /// path patterns. Returns an empty vector when no plugins are loaded, which
 /// keeps the `plugins.enabled=false` / no-plugin path zero-overhead.
 pub fn discover_plugin_candidates(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     plugins: &[&dyn ArtifactExtractor],
     cancel_token: &AtomicBool,
 ) -> Result<Vec<EvidenceCandidate>, AnalysisServiceError> {
@@ -105,7 +105,7 @@ fn companion_index(records: &[PluginFileRecord]) -> HashMap<CompanionPath, Optio
 }
 
 fn load_plugin_files(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     cancel_token: &AtomicBool,
 ) -> Result<Vec<PluginFileRecord>, AnalysisServiceError> {
     let entries = super::common::collect_file_entries(conn)?;

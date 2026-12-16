@@ -10,7 +10,7 @@ impl PreviewReadContext for SourceReadContext<'_> {
     fn validate_read_scope(&mut self) -> Result<(), FileServiceError> {
         self.validate_scope()
     }
-    fn conn(&self) -> &rusqlite::Connection {
+    fn conn(&self) -> persistence_source::SourceReadView<'_> {
         self.source_conn
     }
 
@@ -45,7 +45,7 @@ impl PreviewReadContext for SourceReadContext<'_> {
         if descriptor.source_kind == "nested_range" {
             use evidence_core::EvidenceReaderFactory;
             let reader = crate::source_runtime::nested_range::NestedRangeFactory::for_source(
-                self.case_conn,
+                &self.case_conn,
                 self.case_root,
                 &self.case_id,
                 &self.data_source_id,
@@ -118,7 +118,7 @@ impl PreviewReadContext for SourceReadContext<'_> {
         }
         if !self.state.cephfs_readers.contains_key(&cache_key) {
             let reader = open_cephfs_file_reader(
-                self.case_conn,
+                &self.case_conn,
                 self.case_root,
                 &self.case_id,
                 &self.data_source_id,

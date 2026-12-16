@@ -6,23 +6,15 @@ use persistence_fjall::{CatalogEntryType, CatalogRecordStore};
 use rusqlite::{params, Connection};
 
 pub(super) fn verify_published_catalog(
-    conn: &Connection,
+    access: &(impl crate::session::SourceReadAccess + ?Sized),
     manifest: &CephFsNamespaceManifest,
     expected_root_name: &str,
 ) -> CephFsNamespaceRepoResult<CephFsFileCatalogSummary> {
-    if expected_root_name.trim().is_empty() || expected_root_name.contains('\0') {
-        return Err(CephFsNamespaceRepoError::Invalid(
-            "CephFS source name is invalid",
-        ));
-    }
-    if crate::detail::source_id(conn)?.as_deref() != Some(&manifest.data_source_id) {
-        return Err(CephFsNamespaceRepoError::Invalid(
-            "CephFS catalog owner is invalid",
-        ));
-    }
-    let store = crate::detail::open_store(conn)?.ok_or(CephFsNamespaceRepoError::Invalid(
-        "CephFS native catalog is missing",
-    ))?;
+    let conn = crate::session::read_conn(access);
+    validate_catalog_scope(conn, manifest, expected_root_name)?;
+    let store = crate::runtime::open_store_from_access_raw(access)?.ok_or(
+        CephFsNamespaceRepoError::Invalid("CephFS native catalog is missing"),
+    )?;
     let catalog = CatalogRecordStore::from_source_store((*store).clone());
     let snapshot = catalog.read_snapshot();
     let mut statement = conn.prepare(
@@ -104,6 +96,24 @@ pub(super) fn verify_published_catalog(
         directory_count,
         total_size,
     })
+}
+
+fn validate_catalog_scope(
+    conn: &Connection,
+    manifest: &CephFsNamespaceManifest,
+    expected_root_name: &str,
+) -> CephFsNamespaceRepoResult<()> {
+    if expected_root_name.trim().is_empty() || expected_root_name.contains('\0') {
+        return Err(CephFsNamespaceRepoError::Invalid(
+            "CephFS source name is invalid",
+        ));
+    }
+    if crate::detail::source_id_raw(conn)?.as_deref() != Some(&manifest.data_source_id) {
+        return Err(CephFsNamespaceRepoError::Invalid(
+            "CephFS catalog owner is invalid",
+        ));
+    }
+    Ok(())
 }
 
 fn native_error(error: persistence_fjall::FjallStorageError) -> CephFsNamespaceRepoError {

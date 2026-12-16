@@ -2,10 +2,12 @@ use std::{path::Path, sync::atomic::AtomicBool};
 
 use ceph_reconstruction::ceph_reconstruction::read_cephfs_presence_evidence;
 use domain::{structure::SourceCaptureRef, CaseId, DataSourceId, DataSourceKind};
-use persistence_sqlite::repositories::{
-    catalog_publication_repo::CatalogPublicationRepo,
+use persistence_source::repositories::{
     ceph_bluestore_omap_repo::CephBluestoreOmapRepo, ceph_osd_repo::CephOsdRepo,
-    ceph_rocksdb_latest_state_repo::CephRocksdbLatestStateRepo, datasource_repo::DataSourceRepo,
+    ceph_rocksdb_latest_state_repo::CephRocksdbLatestStateRepo,
+};
+use persistence_sqlite::repositories::{
+    catalog_publication_repo::CatalogPublicationRepo, datasource_repo::DataSourceRepo,
     source_revision_repo::SourceRevisionRepo,
 };
 
@@ -13,7 +15,7 @@ use super::super::{native_catalog::PublishedCatalogPublication, RuntimeError};
 use super::{NativeCephInventory, NativeCephKvState, NativeCephSourceEvidence};
 
 pub(super) fn query(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     capture: &SourceCaptureRef,
     cancel: &AtomicBool,
@@ -104,8 +106,8 @@ pub(super) fn query(
 }
 
 fn namespace(
-    connection: &rusqlite::Connection,
-    control: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
+    control: &(impl persistence_source::SourceReadAccess + ?Sized),
     root: &Path,
     capture: &SourceCaptureRef,
     kind: &DataSourceKind,
@@ -113,7 +115,7 @@ fn namespace(
     if *kind != DataSourceKind::CephFs {
         return Ok(None);
     }
-    let source = DataSourceRepo::new(control)
+    let source = persistence_source::repositories::datasource_repo::DataSourceRepo::new(control)
         .find_by_case(&CaseId(capture.source.case_id.clone()))?
         .into_iter()
         .find(|source| source.id.0 == capture.source.source_id)
@@ -134,7 +136,7 @@ fn namespace(
 }
 
 fn load_inventories(
-    control: &rusqlite::Connection,
+    control: &(impl persistence_source::SourceReadAccess + ?Sized),
     id: &DataSourceId,
     cancel: &AtomicBool,
 ) -> Result<Vec<NativeCephInventory>, RuntimeError> {
@@ -172,7 +174,7 @@ fn load_inventories(
 }
 
 pub(super) fn require_capture(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     capture: &SourceCaptureRef,
 ) -> Result<(), RuntimeError> {
     capture

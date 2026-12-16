@@ -5,7 +5,7 @@ use persistence_sqlite::repositories::{
 };
 
 pub(super) fn persist_failed_import(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
     data_source_id: &domain::DataSourceId,
     error: &CatalogBuildError,
 ) -> Result<(), CatalogBuildError> {

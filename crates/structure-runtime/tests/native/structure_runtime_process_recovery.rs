@@ -58,7 +58,8 @@ fn child(path: &Path, interruption: &str) -> std::process::ExitStatus {
 }
 
 fn activities(scenario: &Scenario) -> Vec<RunActivity> {
-    let connection = persistence_sqlite::open_existing(&scenario.root.join("app.db")).unwrap();
+    let connection =
+        persistence_sqlite::CaseWriteSession::open_existing(&scenario.root.join("app.db")).unwrap();
     let repository = StructureRunRepo::new(&connection);
     let mut cursor = None;
     let mut records = Vec::new();
@@ -195,7 +196,8 @@ fn assert_process_recovery(replace_parent: bool) {
         );
         assert!(outcome.unavailable.is_empty());
     }
-    let connection = persistence_sqlite::open_existing(&scenario.root.join("app.db")).unwrap();
+    let connection =
+        persistence_sqlite::CaseWriteSession::open_existing(&scenario.root.join("app.db")).unwrap();
     let receipts = StructureReceiptRepo::new(&connection);
     assert!(outcome.targets.iter().filter(|target| target.status == TargetStatus::Verified).any(|target| {
         target.evidence_ids.iter().any(|id| {
@@ -263,19 +265,14 @@ fn assert_running_read_recovery(change_definition: bool) {
     assert!(running.registration.activity.output_receipt.is_none());
     assert!(running.checkpoint.is_none());
     if change_definition {
-        assert!(fixture
-            .connection
-            .execute(
-                "UPDATE structure_run_activity_definitions
-             SET definition_json=json_set(definition_json,'$.parameters.targetSize',1)
-             WHERE case_id=?1 AND run_id=?2 AND work_key=?3",
-                rusqlite::params![
-                    scenario.owner.key.case_id,
-                    scenario.owner.key.run_id,
-                    running.registration.activity.work_key
-                ],
+        assert!(
+            persistence_sqlite::test_fixtures::runtime::attempt_activity_target_size_change(
+                &fixture.connection,
+                &scenario.owner,
+                &running.registration.activity.work_key
             )
-            .is_err());
+            .is_err()
+        );
         assert_eq!(
             activities(&scenario)[0].registration.activity,
             running.registration.activity
@@ -290,7 +287,8 @@ fn assert_running_read_recovery(change_definition: bool) {
     assert!(outcome.unavailable.is_empty());
     assert_eq!(outcome.targets.len(), 1);
     assert_eq!(outcome.targets[0].status, TargetStatus::Verified);
-    let connection = persistence_sqlite::open_existing(&scenario.root.join("app.db")).unwrap();
+    let connection =
+        persistence_sqlite::CaseWriteSession::open_existing(&scenario.root.join("app.db")).unwrap();
     let receipt = StructureReceiptRepo::new(&connection)
         .get_for_run(
             &scenario.owner,
@@ -310,7 +308,7 @@ fn assert_running_read_recovery(change_definition: bool) {
 
 #[test]
 fn an_actual_process_exit_resumes_namespace_pages_from_the_original_previous_receipt() {
-    let fixture = catalog_fixture::Fixture::new();
+    let mut fixture = catalog_fixture::Fixture::new();
     let names = (0..257)
         .map(|index| format!("evidence-{index:04}.txt"))
         .collect::<Vec<_>>();
@@ -371,22 +369,19 @@ fn interrupt_running_read(scenario: &Scenario, namespace: bool) {
     let root = scenario.root.clone();
     let owner = scenario.owner.clone();
     std::thread::spawn(move || {
-        let connection =
-            persistence_sqlite::open_existing_case_read_only(&root.join("app.db")).unwrap();
+        let connection = persistence_sqlite::CaseReadSession::open(&root.join("app.db")).unwrap();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
         while std::time::Instant::now() < deadline {
             let running: bool = if namespace {
                 namespace_checkpoint(&connection, &owner)
                     .is_some_and(|checkpoint| checkpoint.next_page >= 4 && !checkpoint.eof)
             } else {
-                connection
-                    .query_row(
-                        "SELECT EXISTS(SELECT 1 FROM structure_activities
-                 WHERE case_id=?1 AND run_id=?2 AND state='running')",
-                        rusqlite::params![owner.key.case_id, owner.activity_run_id().unwrap()],
-                        |row| row.get(0),
-                    )
-                    .unwrap()
+                persistence_sqlite::test_fixtures::runtime::has_running_activity(
+                    &connection,
+                    &owner.key.case_id,
+                    &owner.activity_run_id().unwrap(),
+                )
+                .unwrap()
             };
             if running {
                 std::process::exit(73);
@@ -398,19 +393,16 @@ fn interrupt_running_read(scenario: &Scenario, namespace: bool) {
 }
 
 fn namespace_checkpoint(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     owner: &RunOwner,
 ) -> Option<persistence_sqlite::repositories::structure_namespace_checkpoint_repo::NamespaceCheckpointRecord>{
-    use rusqlite::OptionalExtension;
     let run = owner.activity_run_id().unwrap();
-    let target: Option<String> = connection
-        .query_row(
-            "SELECT target_id FROM structure_namespace_checkpoints WHERE case_id=?1 AND run_id=?2",
-            rusqlite::params![owner.key.case_id, run],
-            |row| row.get(0),
-        )
-        .optional()
-        .unwrap();
+    let target = persistence_sqlite::test_fixtures::runtime::namespace_checkpoint_target(
+        connection,
+        &owner.key.case_id,
+        &run,
+    )
+    .unwrap();
     target.and_then(|target| {
         persistence_sqlite::repositories::structure_namespace_checkpoint_repo::StructureNamespaceCheckpointRepo::new(connection)
             .get(&owner.key.case_id, &run, &target).unwrap()
@@ -422,39 +414,16 @@ fn namespace_checkpoint(
 fn run_persisted_runtime_in_a_separate_process() {
     let path = PathBuf::from(std::env::var_os("FORENSICS_RUNTIME_RECOVERY_SCENARIO").unwrap());
     let scenario: Scenario = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
-    let connection = persistence_sqlite::open_existing(&scenario.root.join("app.db")).unwrap();
+    let mut connection =
+        persistence_sqlite::CaseWriteSession::open_existing(&scenario.root.join("app.db")).unwrap();
     let interruption = std::env::var("FORENSICS_RUNTIME_RECOVERY_INTERRUPT").unwrap();
     if interruption == "after-parent" {
-        connection
-            .create_scalar_function(
-                "interrupt_runtime_process",
-                0,
-                rusqlite::functions::FunctionFlags::SQLITE_UTF8,
-                |_| -> rusqlite::Result<i64> { std::process::exit(73) },
-            )
-            .unwrap();
-        connection.execute_batch(
-            "CREATE TEMP TABLE interrupted_runtime_view(view_id TEXT NOT NULL);
-             CREATE TEMP TRIGGER interrupt_after_parent_commit
-             AFTER INSERT ON structure_run_events
-             WHEN json_extract(NEW.event_json,'$.kind')='activity_state_changed'
-                AND json_extract(NEW.event_json,'$.state')='running'
-                AND EXISTS(
-                    SELECT 1 FROM structure_run_activity_definitions AS definition
-                    WHERE definition.case_id=NEW.case_id AND definition.run_id=NEW.run_id
-                        AND definition.work_key=NEW.work_key
-                        AND json_extract(definition.definition_json,'$.work.operationId')='complete-block-target'
-                        AND json_extract(definition.definition_json,'$.subject.selector.viewId')=
-                            (SELECT view_id FROM interrupted_runtime_view)
-                )
-             BEGIN SELECT interrupt_runtime_process(); END;",
-        ).unwrap();
-        connection
-            .execute(
-                "INSERT INTO interrupted_runtime_view VALUES (?1)",
-                [&scenario.interrupted_view],
-            )
-            .unwrap();
+        persistence_sqlite::test_fixtures::runtime::exit_after_parent_commit(
+            &connection,
+            &scenario.interrupted_view,
+            73,
+        )
+        .unwrap();
     } else if interruption == "running" || interruption == "namespace" {
         interrupt_running_read(&scenario, interruption == "namespace");
     } else {
@@ -483,7 +452,7 @@ fn run_persisted_runtime_in_a_separate_process() {
     let submission = StructureSubmission::from_registered(&scenario.request).unwrap();
     let report = run(
         RuntimeStart {
-            connection: &connection,
+            connection: &mut connection,
             case_root: &scenario.root,
             request: &scenario.request,
             submission: &submission,

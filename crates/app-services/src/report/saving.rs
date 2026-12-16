@@ -2,7 +2,7 @@ use super::{digest_writer::DigestWriter, ReportError};
 use domain::report::SaveReportRequest;
 use domain::CaseId;
 use persistence_sqlite::repositories::report_repo::ReportRepo;
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 use std::{
     fs::File,
     io::{Read, Write},
@@ -10,7 +10,7 @@ use std::{
 };
 
 pub fn save_report_for_case(
-    connection: &Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     request: &SaveReportRequest,
 ) -> Result<(), ReportError> {

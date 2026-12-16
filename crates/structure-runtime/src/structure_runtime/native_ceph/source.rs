@@ -55,9 +55,9 @@ impl StructureOperation for CephSourceOperation {
         let input: NativeInputBinding = serde_json::from_value(activity.parameters.clone())
             .map_err(|_| RuntimeError::InvalidDefinition)?;
         super::binding::validate_inputs(std::slice::from_ref(&input), activity, context)?;
-        context.require_running_activity(context.connection, activity)?;
+        context.require_running_activity(&context.connection, activity)?;
         let evidence = super::evidence::query(
-            context.connection,
+            &context.connection,
             context.case_root,
             &input.capture,
             context.cancel,
@@ -106,7 +106,7 @@ impl StructureOperation for CephSourceOperation {
                     producer: activity.key()?,
                     scope_id: activity.scope_id.clone(),
                     import_set_id: super::super::native_discovery::collection_scope::import_set(
-                        context.connection,
+                        &context.connection,
                         &evidence.capture,
                     )?,
                 },

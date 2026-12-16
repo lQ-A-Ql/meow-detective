@@ -211,10 +211,11 @@ impl FileNamespaceSnapshot {
 
     pub fn checkpoint(
         &self,
+        writer: &(impl persistence_source::SourceWriteAccess + ?Sized),
         page: &NamespaceSnapshotPage,
     ) -> Result<NamespaceCheckpoint, NamespaceSnapshotError> {
         self.validate()?;
-        let result = checkpoint::persist(self, page)?;
+        let result = checkpoint::persist(self, writer, page)?;
         self.validate()?;
         Ok(result)
     }
@@ -333,7 +334,7 @@ fn open_inputs(
     source: &SourceRevisionRef,
     page_bytes: u64,
 ) -> Result<SnapshotInputs, NamespaceSnapshotError> {
-    let case = persistence_sqlite::open_existing_case_read_only(&case_root.join("app.db"))?;
+    let case = persistence_sqlite::CaseReadSession::open(&case_root.join("app.db"))?;
     SourceRevisionRepo::new(&case).require_current(source)?;
     let storage = DataSourceRepo::new(&case)
         .find_storage(&domain::DataSourceId(source.source_id.clone()))?

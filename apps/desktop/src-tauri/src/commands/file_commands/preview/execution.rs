@@ -20,7 +20,7 @@ pub(in crate::commands::file_commands) async fn execute<T: Send + 'static>(
     handle_id: String,
     operation: impl FnOnce(
             &EvidenceService,
-            &rusqlite::Connection,
+            &persistence_sqlite::CaseReadSession,
             &std::path::Path,
             &CaseId,
             &str,
@@ -37,7 +37,7 @@ pub(in crate::commands::file_commands) async fn execute<T: Send + 'static>(
         );
         operation(
             &service,
-            &connection,
+            connection.session(),
             &active.case_root,
             &active.meta.id,
             &handle_id,

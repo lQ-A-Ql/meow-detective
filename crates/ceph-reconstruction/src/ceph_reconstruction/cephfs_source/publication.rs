@@ -5,9 +5,12 @@ use persistence_source::publication::catalog_publication::{
     CatalogProjection, StructureBuildRequest, StructurePublicationAttempt,
     StructurePublicationError, StructurePublicationValidator,
 };
-use persistence_sqlite::repositories::{
-    ceph_fs_lineage_repo::{CephFsDerivedLineageAggregate, CephFsDerivedLineageRepo},
-    source_revision_repo::SourceRevisionRepo,
+use persistence_sqlite::{
+    repositories::{
+        ceph_fs_lineage_repo::{CephFsDerivedLineageAggregate, CephFsDerivedLineageRepo},
+        source_revision_repo::SourceRevisionRepo,
+    },
+    CaseReadView, CaseWriteSession, CaseWriteTx,
 };
 
 use super::{
@@ -35,7 +38,7 @@ impl StructurePublicationAttempt for CephFsPublicationAttempt<'_> {
 
     fn refresh(
         &self,
-        conn: &rusqlite::Connection,
+        conn: &CaseWriteTx<'_>,
         source: &DataSourceId,
         _fingerprint: &str,
     ) -> Result<(), StructurePublicationError> {
@@ -45,7 +48,7 @@ impl StructurePublicationAttempt for CephFsPublicationAttempt<'_> {
 
     fn finish_ready(
         &self,
-        conn: &rusqlite::Connection,
+        conn: &CaseWriteTx<'_>,
         source: &DataSourceId,
         _fingerprint: &str,
     ) -> Result<(), StructurePublicationError> {
@@ -55,7 +58,7 @@ impl StructurePublicationAttempt for CephFsPublicationAttempt<'_> {
 
     fn finish_failed(
         &self,
-        conn: &rusqlite::Connection,
+        conn: &CaseWriteTx<'_>,
         source: &DataSourceId,
         _fingerprint: &str,
         error: &str,
@@ -74,7 +77,7 @@ pub(super) struct CephFsPublicationValidator<'a> {
 impl StructurePublicationValidator for CephFsPublicationValidator<'_> {
     fn validate(
         &self,
-        conn: &rusqlite::Connection,
+        conn: CaseReadView<'_>,
         case_id: &CaseId,
         source: &DataSource,
         fingerprint: &str,
@@ -82,17 +85,17 @@ impl StructurePublicationValidator for CephFsPublicationValidator<'_> {
         if catalog_input_fingerprint(&self.lineage.lineage.lineage_fingerprint) != fingerprint {
             return Err(StructurePublicationError::InvalidPublication);
         }
-        if CephFsDerivedLineageRepo::new(conn)
+        if CephFsDerivedLineageRepo::new(&conn)
             .find_by_data_source(&source.id.0)?
             .as_ref()
             != Some(self.lineage)
         {
             return Err(StructurePublicationError::InvalidPublication);
         }
-        SourceRevisionRepo::new(conn)
+        SourceRevisionRepo::new(&conn)
             .require_current_inputs(&case_id.0, &source.id.0)
             .map_err(StructurePublicationError::Database)?;
-        let (_, revision) = SourceRevisionRepo::new(conn).current(&case_id.0, &source.id.0)?;
+        let (_, revision) = SourceRevisionRepo::new(&conn).current(&case_id.0, &source.id.0)?;
         if revision.metadata_identity.as_deref()
             != Some(self.lineage.lineage.namespace_projection_sha256.as_str())
         {
@@ -113,7 +116,7 @@ impl StructurePublicationValidator for CephFsPublicationValidator<'_> {
             .collect::<Vec<_>>();
         expected.sort_unstable();
         expected.dedup();
-        let mut actual = SourceRevisionRepo::new(conn)
+        let mut actual = SourceRevisionRepo::new(&conn)
             .inputs(&case_id.0, &source.id.0)
             .map_err(StructurePublicationError::Database)?
             .into_iter()
@@ -126,8 +129,9 @@ impl StructurePublicationValidator for CephFsPublicationValidator<'_> {
         }
         let source_path = persistence_source::control::source_db_path(self.case_root, &source.id);
         if source_path.is_file() {
-            let published = validate_published_database(self.case_root, conn, source, self.lineage)
-                .map_err(|error| StructurePublicationError::Validation(error.to_string()))?;
+            let published =
+                validate_published_database(self.case_root, &conn, source, self.lineage)
+                    .map_err(|error| StructurePublicationError::Validation(error.to_string()))?;
             if published.is_none() {
                 return Err(StructurePublicationError::InvalidPublication);
             }
@@ -138,7 +142,7 @@ impl StructurePublicationValidator for CephFsPublicationValidator<'_> {
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn publication_request<'a>(
-    case_conn: &'a rusqlite::Connection,
+    case_conn: &'a mut CaseWriteSession,
     case_root: &'a Path,
     case_id: &'a CaseId,
     source: &'a DataSource,

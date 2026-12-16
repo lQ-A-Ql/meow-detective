@@ -10,8 +10,8 @@ const MAX_LOCAL_STATE_BYTES: usize = 16 * 1024 * 1024;
 pub(super) fn run() {
     let (active, source, _, output) = super::analysis_diagnostic::open_diagnostic();
     let reports = active
-        .with_conn(|connection| {
-            let sql = persistence_source::control::open_registered_source_db_read_only(
+        .with_write(|connection| -> persistence_sqlite::DbResult<_> {
+            let sql = persistence_source::SourceReadSession::open_registered(
                 connection,
                 &active.case_root,
                 &source.id,
@@ -63,9 +63,12 @@ pub(super) fn run() {
     assert!(!reports.is_empty(), "no Local State catalog entry found");
 }
 
-fn local_state_entries(sql: &rusqlite::Connection, source_id: &str) -> Vec<FileEntryRecord> {
+fn local_state_entries(
+    sql: &(impl persistence_source::SourceReadAccess + ?Sized),
+    source_id: &str,
+) -> Vec<FileEntryRecord> {
     let store = persistence_source::runtime::require_source_store(sql).unwrap();
-    let catalog = CatalogRecordStore::from_source_store((*store).clone());
+    let catalog = CatalogRecordStore::from_read_handle(&store);
     let snapshot = catalog.read_snapshot();
     let mut cursor = None;
     let mut records = Vec::new();

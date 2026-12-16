@@ -1,16 +1,19 @@
 use super::{bind_source_view, ResumeIdentityError, SOURCE_VIEW_KEY};
 use domain::{DataSourceId, DataSourceKind, EntryType, FileEntry, FileEntryId};
 use evidence_access::source_runtime::open_factory;
-use persistence_sqlite::repositories::source_meta_repo::SourceMetaRepo;
+use persistence_source::repositories::source_meta_repo::SourceMetaRepo;
 
-fn setup() -> (tempfile::TempDir, rusqlite::Connection, std::path::PathBuf) {
+fn setup() -> (
+    tempfile::TempDir,
+    persistence_source::SourceWriteSession,
+    std::path::PathBuf,
+) {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("source.raw");
     std::fs::write(&path, [0; 512]).unwrap();
     let database_path = temp.path().join("source.db");
-    let conn = persistence_sqlite::open_or_create_source(&database_path).unwrap();
-    persistence_source::control::identity::configure_source_identity(&conn, "source").unwrap();
-    persistence_source::control::generation::configure_source_fjall(&conn, &database_path).unwrap();
+    let conn =
+        persistence_source::SourceWriteSession::open_at_path(&database_path, "source").unwrap();
     (temp, conn, path)
 }
 

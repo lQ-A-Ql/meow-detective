@@ -22,7 +22,7 @@ pub(super) fn replace(
             return Err(CephFsNamespaceRepoError::DeterminismConflict);
         }
     }
-    let transaction = conn.unchecked_transaction()?;
+    let transaction = crate::detail::AtomicWrite::new(conn)?;
     delete_existing(&transaction, projection)?;
     insert_projection(&transaction, projection)?;
     transaction.commit()?;

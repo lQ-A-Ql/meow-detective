@@ -6,6 +6,7 @@ use std::{
 use domain::{structure::SourceRevisionRef, DataSourceId, DataSourceKind, FileEntry, FileEntryId};
 use evidence_core::EvidenceReader;
 use persistence_source::repositories::file_repo::FileRepo;
+use persistence_sqlite::CaseReadAccess;
 use persistence_sqlite::{
     repositories::{
         datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
@@ -13,7 +14,6 @@ use persistence_sqlite::{
     },
     DbError,
 };
-use rusqlite::Connection;
 use source_kernel::source_runtime::{
     read_scope::SourceReadScope,
     verification::{ValidatedReceipt, VerificationBatch},
@@ -36,7 +36,7 @@ pub struct RegisteredFileSession {
     source: SourceRevisionRef,
     case_root: PathBuf,
     scope: SourceReadScope,
-    control: Connection,
+    control: persistence_source::SourceReadSession,
     backend: FileSessionBackend,
     adapter_version: String,
     target_prefix: &'static str,
@@ -44,7 +44,7 @@ pub struct RegisteredFileSession {
 
 impl RegisteredFileSession {
     pub fn open(
-        connection: &Connection,
+        connection: &(impl CaseReadAccess + ?Sized),
         case_root: &Path,
         source: SourceRevisionRef,
         cancel: &AtomicBool,
@@ -74,9 +74,7 @@ impl RegisteredFileSession {
             return Err(RegisteredFileSessionError::RegistrationChanged);
         }
         let scope = acquire_registered_scope(connection, case_root, &source)?;
-        let control = persistence_source::control::open_registered_source_db_read_only(
-            connection, case_root, &source_id,
-        )?;
+        let control = scope.open_control_reader()?;
         if persistence_source::control::identity::source_id(&control)?.as_deref()
             != Some(source.source_id.as_str())
         {
@@ -128,7 +126,7 @@ impl RegisteredFileSession {
     #[allow(clippy::too_many_arguments)]
     pub fn verify(
         &self,
-        connection: &Connection,
+        connection: &(impl CaseReadAccess + ?Sized),
         case_root: &Path,
         request: RegisteredAccessRequest,
         batch: &VerificationBatch,
@@ -210,7 +208,7 @@ impl RegisteredFileSession {
 
     fn open_file(
         &self,
-        connection: &Connection,
+        connection: &(impl CaseReadAccess + ?Sized),
         entry: &FileEntry,
         selected: Option<Arc<domain::structure::ReadOperationPlan>>,
     ) -> Result<Box<dyn EvidenceReader>, TargetAccessError> {

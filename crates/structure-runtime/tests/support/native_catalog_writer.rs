@@ -17,18 +17,20 @@ impl ImportEventSink for CatalogWriter {
         if percent == 0 || percent == 100 {
             return;
         }
-        let connection = persistence_sqlite::open_existing(&self.database).unwrap();
-        connection.busy_timeout(std::time::Duration::ZERO).unwrap();
-        let transaction = rusqlite::Transaction::new_unchecked(
-            &connection,
-            rusqlite::TransactionBehavior::Immediate,
-        )
-        .unwrap();
-        let repository = CaseRepo::new(&transaction);
-        let mut case = repository.find_by_id(&self.case_id).unwrap().unwrap();
-        case.name = "Updated during native filesystem enumeration".into();
-        repository.update(&case).unwrap();
-        transaction.commit().unwrap();
+        let mut connection =
+            persistence_sqlite::CaseWriteSession::open_existing(&self.database).unwrap();
+        connection
+            .set_busy_timeout(std::time::Duration::ZERO)
+            .unwrap();
+        connection
+            .with_immediate_tx(|transaction| -> persistence_sqlite::DbResult<()> {
+                let repository = CaseRepo::new(transaction);
+                let mut case = repository.find_by_id(&self.case_id)?.unwrap();
+                case.name = "Updated during native filesystem enumeration".into();
+                repository.update(&case)?;
+                Ok(())
+            })
+            .unwrap();
         self.commits.fetch_add(1, Ordering::AcqRel);
     }
 

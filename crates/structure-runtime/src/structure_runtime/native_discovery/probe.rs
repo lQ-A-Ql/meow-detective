@@ -29,7 +29,7 @@ struct Parameters {
 }
 
 pub fn native_source_seed(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     capture: &SourceCaptureRef,
     scope_id: &str,
 ) -> Result<CapabilityEntry, RuntimeError> {
@@ -112,7 +112,7 @@ impl StructureOperation for ProbeOperation {
         let manifest = result.probe["collectionInputIdentitySha256"]
             .as_str()
             .ok_or(RuntimeError::InvalidOutput)?;
-        let kind = DataSourceRepo::new(context.connection).source_kind(&domain::DataSourceId(
+        let kind = DataSourceRepo::new(&context.connection).source_kind(&domain::DataSourceId(
             result.capture.source.source_id.clone(),
         ))?;
         let frozen = if matches!(
@@ -120,14 +120,14 @@ impl StructureOperation for ProbeOperation {
             domain::DataSourceKind::Raw | domain::DataSourceKind::E01
         ) {
             FrozenCollectionSource::registered(
-                context.connection,
+                &context.connection,
                 context.case_root,
                 &result.capture,
                 context.cancel,
             )
         } else {
             FrozenCollectionSource::restore_derived(
-                context.connection,
+                &context.connection,
                 context.case_root,
                 &result.capture,
                 manifest,
@@ -193,7 +193,7 @@ impl ProbeOperation {
 }
 
 pub(super) fn observation_scope(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &std::path::Path,
     capture: &SourceCaptureRef,
 ) -> Result<source_kernel::source_runtime::read_scope::SourceReadScope, RuntimeError> {

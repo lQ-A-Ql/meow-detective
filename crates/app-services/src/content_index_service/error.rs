@@ -71,9 +71,3 @@ impl ServiceErrorCategory for ContentIndexError {
         }
     }
 }
-
-impl From<rusqlite::Error> for ContentIndexError {
-    fn from(error: rusqlite::Error) -> Self {
-        Self::Database(error.into())
-    }
-}

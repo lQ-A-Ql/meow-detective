@@ -14,7 +14,7 @@ use persistence_source::store::{
     test_fixtures::VersionedEnvelope, CatalogEntryType, FileEntryRecord, PersistMode,
     TimelineRecord,
 };
-use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
+use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use source_kernel::source_db;
 
 #[path = "support/query_identity.rs"]
@@ -35,7 +35,7 @@ fn case_aggregators_ignore_sources_until_import_is_ready() {
     .expect("create case");
 
     active
-        .with_conn(|case_conn| {
+        .with_write(|case_conn| -> persistence_sqlite::DbResult<_> {
             register_source(case_conn, &active, "ready", "windows", "ready", true)?;
             register_source(case_conn, &active, "pending", "windows", "pending", false)?;
             register_source(
@@ -154,7 +154,7 @@ fn ready_source_router_rejects_unsupported_platform_before_database_open() {
     .expect("create case");
 
     active
-        .with_conn(|case_conn| {
+        .with_write(|case_conn| -> persistence_sqlite::DbResult<_> {
             register_source(case_conn, &active, "retired", "macos", "ready", false)?;
             let error = source_db::open_ready_source_connections(
                 case_conn,
@@ -181,11 +181,11 @@ fn scoped_reads_reject_importing_source_even_when_source_database_contains_rows(
     .expect("create case");
 
     active
-        .with_conn(|case_conn| {
+        .with_write(|case_conn| -> persistence_sqlite::DbResult<_> {
             register_source(case_conn, &active, "importing", "linux", "importing", true)?;
             let source_id = DataSourceId("importing".to_string());
             let source_conn =
-                persistence_source::control::open_registered_source_db(case_conn, &active.case_root, &source_id)?;
+                persistence_source::SourceWriteSession::open_registered(case_conn, &active.case_root, &source_id)?;
             FileRepo::new(&source_conn).insert_batch(&[FileEntry {
                 id: FileEntryId("file-1".to_string()),
                 parent_id: None,
@@ -319,7 +319,7 @@ fn ready_source_errors_keep_public_service_categories() {
     .expect("create case");
 
     active
-        .with_conn(|case_conn| {
+        .with_write(|case_conn| -> persistence_sqlite::DbResult<_> {
             register_source(case_conn, &active, "unsupported", "macos", "ready", true)?;
             let source_id = DataSourceId("unsupported".to_string());
             let ready_error = unsupported_ready_source_error(case_conn, &active, &source_id);
@@ -385,10 +385,10 @@ fn case_overview_aggregates_ready_source_facts_without_v2_or_graph_payloads() {
     .expect("create case");
 
     active
-        .with_conn(|case_conn| {
+        .with_write(|case_conn| -> persistence_sqlite::DbResult<_> {
             register_source(case_conn, &active, "linux-ready", "linux", "ready", true)?;
             let source_id = DataSourceId("linux-ready".to_string());
-            let source_conn = persistence_source::control::open_registered_source_db(
+            let source_conn = persistence_source::SourceWriteSession::open_registered(
                 case_conn,
                 &active.case_root,
                 &source_id,
@@ -473,10 +473,10 @@ fn case_metrics_and_search_coverage_use_published_fjall_counts() {
     .expect("create case");
 
     active
-        .with_conn(|case_conn| {
+        .with_write(|case_conn| -> persistence_sqlite::DbResult<_> {
             register_source(case_conn, &active, "ready", "windows", "ready", true)?;
             let source_id = DataSourceId("ready".to_string());
-            let source_conn = persistence_source::control::open_registered_source_db(
+            let source_conn = persistence_source::SourceWriteSession::open_registered(
                 case_conn,
                 &active.case_root,
                 &source_id,
@@ -595,7 +595,7 @@ fn catalog_record(id: &str) -> FileEntryRecord {
 }
 
 fn unsupported_ready_source_error(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
     active: &source_kernel::active_case::ActiveCase,
     source_id: &DataSourceId,
 ) -> source_db::ReadySourceError {
@@ -611,7 +611,7 @@ fn unsupported_ready_source_error(
 }
 
 fn register_source(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
     active: &source_kernel::active_case::ActiveCase,
     id: &str,
     platform: &str,
@@ -627,15 +627,16 @@ fn register_source(
         provenance: DataSourceProvenance::unknown(),
     };
     std::fs::create_dir_all(&source.source_path)?;
-    let mut storage = DataSourceStorage::source_db(id, Some(platform), None);
+    let mut storage = persistence_source::control::source_storage(id, Some(platform), None);
     storage.import_state = import_state.to_string();
     DataSourceRepo::new(case_conn).insert_with_storage(&active.meta.id, &source, &storage)?;
     query_identity::register(case_conn, &active.meta.id, &source.id)?;
 
     if create_database {
         let source_conn =
-            persistence_source::control::open_source_db(&active.case_root, &source.id)?;
-        DataSourceRepo::new(&source_conn).upsert_source_local_metadata(&active.meta.id, &source)?;
+            persistence_source::SourceWriteSession::open_or_create(&active.case_root, &source.id)?;
+        persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
+            .upsert_source_local_metadata(&active.meta.id, &source)?;
         if import_state == "ready" {
             publish_source(&source_conn, &source.id);
         }
@@ -647,7 +648,10 @@ fn service_error(error: impl std::fmt::Display) -> persistence_sqlite::DbError {
     persistence_sqlite::DbError::System(error.to_string())
 }
 
-fn publish_source(conn: &rusqlite::Connection, source_id: &DataSourceId) {
+fn publish_source(
+    conn: &(impl persistence_source::SourceWriteAccess + ?Sized),
+    source_id: &DataSourceId,
+) {
     let store = persistence_source::runtime::open_store_for_write(conn)
         .expect("open source store")
         .expect("configured source store");

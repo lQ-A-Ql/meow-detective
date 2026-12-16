@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use persistence_source::repositories::file_repo::FileRepo;
-use rusqlite::Connection;
+use persistence_source::SourceReadAccess;
 use source_kernel::partition_probe::LvmPhysicalVolumeSource;
 
 use crate::file_service::{
@@ -64,8 +64,8 @@ pub(super) fn read_descriptor_range(
 }
 
 pub(super) fn read_entry_range(
-    conn: &Connection,
-    repo: &FileRepo<'_>,
+    conn: &(impl SourceReadAccess + ?Sized),
+    repo: &FileRepo<'_, impl persistence_source::SourceAccessMode>,
     entry: &domain::FileEntry,
     offset: u64,
     length: usize,

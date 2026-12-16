@@ -60,11 +60,11 @@ fn execute(
     job: &DictionaryJob,
 ) -> Result<DictionaryAttackOutcome, bitlocker_service::BitLockerServiceError> {
     job.source.validate()?;
-    let connection =
+    let mut connection =
         source_kernel::connection::open_existing_case_db(&job.case_root.join("app.db"))?;
     bitlocker_service::try_password_dictionary(
         DictionaryAttackRequest {
-            case_conn: &connection,
+            case_conn: &mut connection,
             source: &job.source,
             dictionary_path: &job.dictionary_path,
             backend: job.backend,

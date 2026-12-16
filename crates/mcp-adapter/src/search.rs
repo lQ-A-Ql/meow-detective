@@ -11,7 +11,7 @@ pub(super) fn execute_search_tool(
     let request =
         transport::search::request(request).map_err(|_| McpHostServiceError::InvalidInput)?;
     let result = app_services::search_service::search_files_request_for_case(
-        context.connection,
+        &context.connection,
         context.case_root,
         &context.case_meta.id,
         &request,

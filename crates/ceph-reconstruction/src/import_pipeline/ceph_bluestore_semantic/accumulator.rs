@@ -5,7 +5,7 @@ use ceph_wire::{
     decode_bluestore_latest_value, BlueStoreCollectionId, BlueStoreDecodedRecord,
     BlueStoreKeySpace, BlueStoreSemanticLimits, BlueStoreSharedBlobRecord,
 };
-use persistence_sqlite::repositories::{
+use persistence_source::repositories::{
     ceph_bluestore_semantic_repo::{
         canonical_collection_identity, latest_state_set_sha256, semantic_aggregate_sha256,
         CephBluestoreCollectionRecord, CephBluestoreSemanticAggregate,

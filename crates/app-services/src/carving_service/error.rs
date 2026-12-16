@@ -92,12 +92,6 @@ impl ServiceErrorCategory for CarvingError {
     }
 }
 
-impl From<rusqlite::Error> for CarvingError {
-    fn from(error: rusqlite::Error) -> Self {
-        Self::Database(error.into())
-    }
-}
-
 impl From<domain::SourceScopedIdError> for CarvingError {
     fn from(error: domain::SourceScopedIdError) -> Self {
         Self::Database(error.into())

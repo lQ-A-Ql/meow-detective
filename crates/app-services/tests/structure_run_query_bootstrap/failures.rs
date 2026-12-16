@@ -14,18 +14,18 @@ use super::{
 
 #[test]
 fn all_failed_bootstrap_inputs_keep_their_own_named_goal_failures() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let mut submission = submission(&fixture, &["missing-goals", "changed-goals"]);
     submission.goals.insert(StructureGoal::Analyze);
     submission
         .analysis_profiles
         .insert("native-artifacts".into());
-    let paths = prepare(&fixture, &submission);
+    let paths = prepare(&mut fixture, &submission);
     std::fs::remove_file(&paths[0]).unwrap();
     std::fs::write(&paths[1], b"changed authorized evidence").unwrap();
-    let (owner, state) = run(&fixture, &submission, "bootstrap-named-failures");
+    let (owner, state) = run(&mut fixture, &submission, "bootstrap-named-failures");
     assert_eq!(state, RunState::Failed);
-    assert!(fixture.connection.is_autocommit());
+    assert!(!fixture.connection.in_transaction());
     let repository = StructureRunRepo::new(&fixture.connection);
     let goals = repository
         .goal_results(&owner.key, &owner.attempt_id)

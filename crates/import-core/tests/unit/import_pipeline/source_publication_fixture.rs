@@ -2,6 +2,8 @@ use super::*;
 use domain::{structure::NativeObservation, DataSource, DataSourceKind, DataSourcePlatform};
 use evidence_access::datasource_service::{ImageCollectionPlan, LvmDiscoverySource};
 use evidence_access::source_runtime::SourceIdentity;
+use persistence_source::SourceWriteSession;
+use persistence_sqlite::{CaseReadAccess, CaseWriteSession};
 use std::{fs::File, path::PathBuf, sync::Arc};
 
 use crate::import_pipeline::{
@@ -12,8 +14,8 @@ use crate::native_catalog_service::{CatalogContent, CatalogCounts, CatalogHandof
 
 pub(super) struct Fixture {
     pub root: tempfile::TempDir,
-    pub connection: Connection,
-    pub source_connection: Connection,
+    pub connection: CaseWriteSession,
+    pub source_connection: SourceWriteSession,
     pub publication: CatalogInput,
     pub reference: SourceRevisionRef,
     pub runtime: Arc<SourceRuntime>,
@@ -35,8 +37,8 @@ pub(super) struct CatalogInput {
 impl CatalogInput {
     fn context<'a>(
         &'a self,
-        connection: &'a Connection,
-        source_connection: Option<&'a Connection>,
+        connection: &'a mut CaseWriteSession,
+        source_connection: Option<&'a mut SourceWriteSession>,
         runtime: &Arc<SourceRuntime>,
         cancel: &'a Arc<AtomicBool>,
         counts: &'a mut JobOutcomeCounts,
@@ -56,7 +58,6 @@ impl CatalogInput {
             },
             import_config: self.config.clone(),
             ds: Some(&self.source),
-            job_repo: JobRepo::new(connection),
             counts,
             content_kind: ImportContentKind::Filesystem,
             profiler: None,
@@ -68,20 +69,17 @@ impl CatalogInput {
 
 pub(super) fn publish_catalog(
     publication: CatalogInput,
-    connection: &Connection,
+    connection: &mut CaseWriteSession,
     runtime: &Arc<SourceRuntime>,
     cancel: &Arc<AtomicBool>,
     reference: &SourceRevisionRef,
 ) -> Result<(), CatalogBuildError> {
-    let source_connection = persistence_source::control::open_registered_source_db(
-        connection,
-        &publication.root,
-        &publication.source_id,
-    )?;
+    let mut source_connection =
+        SourceWriteSession::open_registered(connection, &publication.root, &publication.source_id)?;
     let mut counts = JobOutcomeCounts::default();
-    let context = publication.context(
+    let mut context = publication.context(
         connection,
-        Some(&source_connection),
+        Some(&mut source_connection),
         runtime,
         cancel,
         &mut counts,
@@ -109,7 +107,7 @@ pub(super) fn publish_catalog(
         batch_receipt: publication.digest.clone(),
     };
     super::publish_catalog_projection(
-        &context,
+        &mut context,
         &publication.source,
         Some(reference),
         &handoff,
@@ -160,14 +158,10 @@ pub(super) fn fixture() -> Fixture {
         .unwrap()
         .to_vec();
     assert_eq!(native.len(), 2);
-    let connection = persistence_sqlite::open_or_create(&root.path().join("app.db")).unwrap();
-    persistence_sqlite::runner::run_all(&connection).unwrap();
+    let mut connection = CaseWriteSession::open_or_create(&root.path().join("app.db")).unwrap();
+    connection.run_migrations().unwrap();
     let case_id = CaseId(uuid::Uuid::new_v4().to_string());
-    connection
-        .execute(
-            "INSERT INTO cases(id,name) VALUES(?1,'Native publication')",
-            [&case_id.0],
-        )
+    persistence_sqlite::test_fixtures::insert_case(&connection, &case_id.0, "Native publication")
         .unwrap();
     let source = evidence_access::datasource_service::attach_data_source_with_storage(
         &connection,
@@ -233,13 +227,13 @@ pub(super) fn fixture() -> Fixture {
         logical_size: 0,
     };
     let mut counts = JobOutcomeCounts::default();
-    let context = publication.context(&connection, None, &runtime, &cancel, &mut counts);
-    let (source_connection, initialize) =
+    let context = publication.context(&mut connection, None, &runtime, &cancel, &mut counts);
+    let (mut source_connection, initialize) =
         setup::open_source(&context, &publication.source).unwrap();
     drop(context);
     let mut context = publication.context(
-        &connection,
-        Some(&source_connection),
+        &mut connection,
+        Some(&mut source_connection),
         &runtime,
         &cancel,
         &mut counts,
@@ -277,16 +271,17 @@ pub(super) fn fixture() -> Fixture {
     }
 }
 
-pub(super) fn assert_unpublished(connection: &Connection, reference: &SourceRevisionRef) {
+pub(super) fn assert_unpublished(
+    connection: &(impl CaseReadAccess + ?Sized),
+    reference: &SourceRevisionRef,
+) {
     let count = persistence_sqlite::repositories::structure_observation_repo::StructureObservationRepo::new(connection)
         .count_published(reference).unwrap();
     assert_eq!(count, 0);
-    for table in ["storage_objects", "storage_object_versions"] {
-        let count: u64 = connection
-            .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
-                row.get(0)
-            })
+    let (objects, versions) =
+        persistence_sqlite::test_fixtures::import_pipeline::storage_object_counts(connection)
             .unwrap();
+    for count in [objects, versions] {
         assert_eq!(count, 0);
     }
     let operations = StorageControlRepo::new(connection)

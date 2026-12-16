@@ -18,11 +18,12 @@ pub(super) fn resolve(conn: &Connection, receipt: &ReceiptRef) -> LineageRepoRes
 }
 
 fn structure(conn: &Connection, reference: &ReceiptRef) -> LineageRepoResult<()> {
-    let receipt = StructureReceiptRepo::new(conn)
+    let receipt = StructureReceiptRepo::<crate::ReadOnly>::from_conn(conn)
         .get_native(reference.generation().case_id(), reference.id())?
         .ok_or(LineageRepoError::NotFound("native receipt"))?;
     require_structure_reference(reference, &receipt)?;
-    if SourceRevisionRepo::new(conn).dependency_revisions(receipt.source_revision())?
+    if SourceRevisionRepo::<crate::ReadOnly>::from_conn(conn)
+        .dependency_revisions(receipt.source_revision())?
         != receipt.dependency_revisions()
     {
         return Err(LineageRepoError::Binding("receipt dependency closure"));
@@ -95,7 +96,7 @@ fn source_publication(conn: &Connection, reference: &ReceiptRef) -> LineageRepoR
         .optional()?;
     let fingerprint =
         fingerprint.ok_or(LineageRepoError::NotFound("source generation publication"))?;
-    let publications = CatalogPublicationRepo::new(conn);
+    let publications = CatalogPublicationRepo::<crate::ReadOnly>::from_conn(conn);
     let source_id = domain::DataSourceId(source.source_id.clone());
     let publication = publications
         .find(&source_id)?

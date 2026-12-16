@@ -1,18 +1,20 @@
 use domain::structure::{
     AcquisitionId, DigestVerification, SourceRevisionContent, SourceRevisionRef,
 };
-use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
+use persistence_sqlite::{
+    repositories::{case_repo::CaseRepo, source_revision_repo::SourceRevisionRepo},
+    test_fixtures::{insert_case, insert_source, metadata},
+    CaseWriteAccess, CaseWriteSession, DbError,
+};
 
-fn setup() -> rusqlite::Connection {
-    let conn = persistence_sqlite::open_in_memory().unwrap();
-    persistence_sqlite::runner::run_all(&conn).unwrap();
-    conn.execute_batch(
-        "INSERT INTO cases(id,name) VALUES('case-a','A'),('case-b','B');
-        INSERT INTO data_sources(id,case_id,name,kind,source_path) VALUES
-        ('source-a','case-a','A','raw','a.raw'),('source-b','case-b','B','raw','b.raw');",
-    )
-    .unwrap();
-    conn
+fn setup() -> CaseWriteSession {
+    let session = CaseWriteSession::open_in_memory().unwrap();
+    session.run_migrations().unwrap();
+    insert_case(&session, "case-a", "A").unwrap();
+    insert_case(&session, "case-b", "B").unwrap();
+    insert_source(&session, "case-a", "source-a", "A", "raw", "a.raw").unwrap();
+    insert_source(&session, "case-b", "source-b", "B", "raw", "b.raw").unwrap();
+    session
 }
 
 fn content() -> SourceRevisionContent {
@@ -93,9 +95,7 @@ fn immutable_revision_reuses_identical_facts_and_rejects_stale_reference() {
     assert_eq!(next.revision, 2);
     assert!(repo.require_current(&original).is_err());
     repo.require_current(&next).unwrap();
-    assert!(conn
-        .execute("UPDATE source_revisions SET content_json='{}'", [])
-        .is_err());
+    assert!(metadata::attempt_source_revision_content_update(&conn).is_err());
 }
 
 #[test]
@@ -132,11 +132,7 @@ fn case_boundary_and_invalid_range_or_digest_are_rejected() {
 #[test]
 fn fixed_inputs_reject_rebinding_cycles_and_parent_changes() {
     let conn = setup();
-    conn.execute_batch(
-        "INSERT INTO data_sources(id,case_id,name,kind,source_path) VALUES
-        ('derived','case-a','D','md_raid','array.json');",
-    )
-    .unwrap();
+    insert_source(&conn, "case-a", "derived", "D", "md_raid", "array.json").unwrap();
     let repo = SourceRevisionRepo::new(&conn);
     let parent = repo.bind("case-a", "source-a", &content(), true).unwrap();
     let derived = repo.bind("case-a", "derived", &content(), true).unwrap();
@@ -149,34 +145,30 @@ fn fixed_inputs_reject_rebinding_cycles_and_parent_changes() {
         vec![parent.clone()]
     );
     assert!(repo.bind_inputs("case-a", "source-a", &[derived]).is_err());
-    assert!(conn
-        .execute("DELETE FROM data_sources WHERE id='source-a'", [])
-        .is_err());
+    assert!(metadata::delete_source_record(&conn, "source-a").is_err());
     let mut changed = content();
     changed.logical_sha256 = Some("b".repeat(64));
     let updated = repo.bind("case-a", "source-a", &changed, true).unwrap();
     assert!(repo.require_current_inputs("case-a", "derived").is_err());
     assert!(repo.bind_inputs("case-a", "derived", &[updated]).is_err());
-    conn.execute("DELETE FROM cases WHERE id='case-a'", [])
+    CaseRepo::new(&conn)
+        .delete(&domain::CaseId("case-a".into()))
         .unwrap();
-    assert_eq!(
-        conn.query_row("SELECT COUNT(*) FROM structure_view_inputs", [], |row| row
-            .get::<_, u64>(
-            0
-        ))
-        .unwrap(),
-        0
-    );
+    assert_eq!(metadata::structure_view_input_count(&conn).unwrap(), 0);
 }
 
 #[test]
 fn derivation_parents_returns_multi_parent_ownership_with_names_and_kinds() {
     let conn = setup();
-    conn.execute_batch(
-        "INSERT INTO data_sources(id,case_id,name,kind,source_path) VALUES
-        ('pv-a','case-a','PV Disk A','raw','a.raw'),
-        ('pv-b','case-a','PV Disk B','raw','b.raw'),
-        ('lvm','case-a','LVM vg0/root','lvm_logical_volume','lvm.json');",
+    insert_source(&conn, "case-a", "pv-a", "PV Disk A", "raw", "a.raw").unwrap();
+    insert_source(&conn, "case-a", "pv-b", "PV Disk B", "raw", "b.raw").unwrap();
+    insert_source(
+        &conn,
+        "case-a",
+        "lvm",
+        "LVM vg0/root",
+        "lvm_logical_volume",
+        "lvm.json",
     )
     .unwrap();
     let repo = SourceRevisionRepo::new(&conn);
@@ -193,12 +185,8 @@ fn derivation_parents_returns_multi_parent_ownership_with_names_and_kinds() {
     assert_eq!(rows[1].parent_name, "PV Disk B");
 }
 
-fn source_revision(conn: &rusqlite::Connection, source_id: &str) -> SourceRevisionRef {
-    conn.execute(
-        "INSERT INTO data_sources(id,case_id,name,kind,source_path) VALUES(?1,'case-a',?1,'raw',?1)",
-        [source_id],
-    )
-    .unwrap();
+fn source_revision(conn: &(impl CaseWriteAccess + ?Sized), source_id: &str) -> SourceRevisionRef {
+    insert_source(conn, "case-a", source_id, source_id, "raw", source_id).unwrap();
     SourceRevisionRepo::new(conn)
         .bind("case-a", source_id, &content(), true)
         .unwrap()
@@ -255,38 +243,31 @@ fn shared_ancestor_dag_is_valid_and_mixed_revisions_are_rejected() {
     source_revision(&conn, "new-branch");
     repo.bind_inputs("case-a", "new-branch", &[updated])
         .unwrap();
-    conn.execute(
-        "INSERT INTO structure_view_inputs VALUES('derived','new-branch',1)",
-        [],
-    )
-    .unwrap();
+    metadata::insert_unchecked_structure_view_input(&conn, "derived", "new-branch", 1).unwrap();
     assert!(repo.require_current_inputs("case-a", "derived").is_err());
 }
 
 #[test]
 fn persisted_cycles_cross_case_and_missing_ancestors_are_rejected() {
-    let conn = setup();
+    let mut conn = setup();
     let repo = SourceRevisionRepo::new(&conn);
     source_revision(&conn, "first");
     source_revision(&conn, "second");
-    conn.execute_batch(
-        "INSERT INTO structure_view_inputs VALUES('first','second',1),('second','first',1);",
-    )
-    .unwrap();
+    metadata::insert_unchecked_structure_view_input(&conn, "first", "second", 1).unwrap();
+    metadata::insert_unchecked_structure_view_input(&conn, "second", "first", 1).unwrap();
     assert!(repo.require_current_inputs("case-a", "first").is_err());
     let foreign = repo.bind("case-b", "source-b", &content(), true).unwrap();
     source_revision(&conn, "foreign-middle");
     source_revision(&conn, "foreign-root");
-    conn.execute(
-        "INSERT INTO structure_view_inputs VALUES('foreign-middle',?1,?2)",
-        rusqlite::params![foreign.source_id, foreign.revision],
+    metadata::insert_unchecked_structure_view_input(
+        &conn,
+        "foreign-middle",
+        &foreign.source_id,
+        foreign.revision,
     )
     .unwrap();
-    conn.execute(
-        "INSERT INTO structure_view_inputs VALUES('foreign-root','foreign-middle',1)",
-        [],
-    )
-    .unwrap();
+    metadata::insert_unchecked_structure_view_input(&conn, "foreign-root", "foreign-middle", 1)
+        .unwrap();
     assert!(repo
         .require_current_inputs("case-a", "foreign-root")
         .is_err());
@@ -297,113 +278,113 @@ fn persisted_cycles_cross_case_and_missing_ancestors_are_rejected() {
         .unwrap();
     repo.bind_inputs("case-a", "missing-root", &[middle])
         .unwrap();
-    let transaction = conn.unchecked_transaction().unwrap();
-    transaction
-        .execute("DELETE FROM data_sources WHERE id='source-a'", [])
-        .unwrap();
-    assert!(SourceRevisionRepo::new(&transaction)
-        .require_current_inputs("case-a", "missing-root")
-        .is_err());
+    let rollback = conn.with_immediate_tx::<(), DbError>(|transaction| {
+        metadata::delete_source_record(transaction, "source-a")?;
+        assert!(SourceRevisionRepo::new(transaction)
+            .require_current_inputs("case-a", "missing-root")
+            .is_err());
+        Err(DbError::SourceRevisionChanged)
+    });
+    assert!(matches!(rollback, Err(DbError::SourceRevisionChanged)));
 }
 
 #[test]
 fn ancestor_depth_limit_counts_longest_real_path_in_shared_dag() {
-    let conn = setup();
-    let transaction = conn.unchecked_transaction().unwrap();
-    for index in 0..67 {
-        source_revision(&transaction, &format!("node-{index:03}"));
-    }
-    for index in 0..66 {
-        transaction
-            .execute(
-                "INSERT INTO structure_view_inputs VALUES(?1,?2,1)",
-                rusqlite::params![format!("node-{index:03}"), format!("node-{:03}", index + 1)],
-            )
-            .unwrap();
-    }
-    transaction
-        .execute(
-            "INSERT INTO structure_view_inputs VALUES('node-000','node-066',1)",
-            [],
-        )
-        .unwrap();
-    let repo = SourceRevisionRepo::new(&transaction);
-    repo.require_current_inputs("case-a", "node-002").unwrap();
-    for source in ["node-001", "node-000"] {
-        assert!(matches!(
-            repo.require_current_inputs("case-a", source),
-            Err(persistence_sqlite::DbError::SourceDependencyLimit {
-                resource: domain::structure::ResourceKind::DependencyDepth,
-                required: 65,
-                limit: 64,
-            })
-        ));
-    }
+    let mut conn = setup();
+    conn.with_immediate_tx::<_, DbError>(|transaction| {
+        for index in 0..67 {
+            source_revision(transaction, &format!("node-{index:03}"));
+        }
+        for index in 0..66 {
+            metadata::insert_unchecked_structure_view_input(
+                transaction,
+                &format!("node-{index:03}"),
+                &format!("node-{:03}", index + 1),
+                1,
+            )?;
+        }
+        metadata::insert_unchecked_structure_view_input(transaction, "node-000", "node-066", 1)?;
+        let repo = SourceRevisionRepo::new(transaction);
+        repo.require_current_inputs("case-a", "node-002")?;
+        for source in ["node-001", "node-000"] {
+            assert!(matches!(
+                repo.require_current_inputs("case-a", source),
+                Err(DbError::SourceDependencyLimit {
+                    resource: domain::structure::ResourceKind::DependencyDepth,
+                    required: 65,
+                    limit: 64,
+                })
+            ));
+        }
+        Ok(())
+    })
+    .unwrap();
 }
 
 #[test]
 fn ancestor_graph_rejects_excess_unique_nodes_and_edges() {
-    let conn = setup();
-    let transaction = conn.unchecked_transaction().unwrap();
-    source_revision(&transaction, "wide-root");
-    for index in 0..1024 {
-        let source_id = format!("wide-{index:04}");
-        source_revision(&transaction, &source_id);
-        transaction
-            .execute(
-                "INSERT INTO structure_view_inputs VALUES('wide-root',?1,1)",
-                [&source_id],
-            )
-            .unwrap();
-    }
-    assert!(matches!(
-        SourceRevisionRepo::new(&transaction).require_current_inputs("case-a", "wide-root"),
-        Err(persistence_sqlite::DbError::SourceDependencyLimit {
-            resource: domain::structure::ResourceKind::MappingNodes,
-            required: 1025,
-            limit: 1024,
-        })
-    ));
-    transaction
-        .execute("DELETE FROM structure_view_inputs WHERE derived_source_id='wide-root' AND parent_source_id='wide-1023'", [])
-        .unwrap();
-    SourceRevisionRepo::new(&transaction)
-        .require_current_inputs("case-a", "wide-root")
-        .unwrap();
-    source_revision(&transaction, "edge-root");
-    for index in 0..64 {
-        source_revision(&transaction, &format!("edge-leaf-{index:02}"));
-    }
-    for branch in 0..66 {
-        let branch_id = format!("edge-branch-{branch:02}");
-        source_revision(&transaction, &branch_id);
-        transaction
-            .execute(
-                "INSERT INTO structure_view_inputs VALUES('edge-root',?1,1)",
-                [&branch_id],
-            )
-            .unwrap();
-        for leaf in 0..64 {
-            transaction
-                .execute(
-                    "INSERT INTO structure_view_inputs VALUES(?1,?2,1)",
-                    rusqlite::params![branch_id, format!("edge-leaf-{leaf:02}")],
-                )
-                .unwrap();
+    let mut conn = setup();
+    conn.with_immediate_tx::<_, DbError>(|transaction| {
+        source_revision(transaction, "wide-root");
+        for index in 0..1024 {
+            let source_id = format!("wide-{index:04}");
+            source_revision(transaction, &source_id);
+            metadata::insert_unchecked_structure_view_input(
+                transaction,
+                "wide-root",
+                &source_id,
+                1,
+            )?;
         }
-    }
-    assert!(matches!(
-        SourceRevisionRepo::new(&transaction).require_current_inputs("case-a", "edge-root"),
-        Err(persistence_sqlite::DbError::SourceDependencyLimit {
-            resource: domain::structure::ResourceKind::DependencyEdges,
-            required: 4097,
-            limit: 4096,
-        })
-    ));
-    transaction
-        .execute("DELETE FROM structure_view_inputs WHERE derived_source_id='edge-root' AND parent_source_id >= 'edge-branch-62'", [])
-        .unwrap();
-    SourceRevisionRepo::new(&transaction)
-        .require_current_inputs("case-a", "edge-root")
-        .unwrap();
+        assert!(matches!(
+            SourceRevisionRepo::new(transaction).require_current_inputs("case-a", "wide-root"),
+            Err(DbError::SourceDependencyLimit {
+                resource: domain::structure::ResourceKind::MappingNodes,
+                required: 1025,
+                limit: 1024,
+            })
+        ));
+        metadata::delete_structure_view_input(transaction, "wide-root", "wide-1023")?;
+        SourceRevisionRepo::new(transaction).require_current_inputs("case-a", "wide-root")?;
+        source_revision(transaction, "edge-root");
+        for index in 0..64 {
+            source_revision(transaction, &format!("edge-leaf-{index:02}"));
+        }
+        for branch in 0..66 {
+            let branch_id = format!("edge-branch-{branch:02}");
+            source_revision(transaction, &branch_id);
+            metadata::insert_unchecked_structure_view_input(
+                transaction,
+                "edge-root",
+                &branch_id,
+                1,
+            )?;
+            for leaf in 0..64 {
+                metadata::insert_unchecked_structure_view_input(
+                    transaction,
+                    &branch_id,
+                    &format!("edge-leaf-{leaf:02}"),
+                    1,
+                )?;
+            }
+        }
+        assert!(matches!(
+            SourceRevisionRepo::new(transaction).require_current_inputs("case-a", "edge-root"),
+            Err(DbError::SourceDependencyLimit {
+                resource: domain::structure::ResourceKind::DependencyEdges,
+                required: 4097,
+                limit: 4096,
+            })
+        ));
+        for branch in 62..66 {
+            metadata::delete_structure_view_input(
+                transaction,
+                "edge-root",
+                &format!("edge-branch-{branch:02}"),
+            )?;
+        }
+        SourceRevisionRepo::new(transaction).require_current_inputs("case-a", "edge-root")?;
+        Ok(())
+    })
+    .unwrap();
 }

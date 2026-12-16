@@ -13,13 +13,11 @@ use domain::{
     CaseId, CaseMeta, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
 };
 use persistence_sqlite::repositories::{
-    case_repo::CaseRepo,
-    datasource_repo::{DataSourceRepo, DataSourceStorage},
-    source_revision_repo::SourceRevisionRepo,
+    case_repo::CaseRepo, datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
 };
 
 pub struct Fixture {
-    pub connection: rusqlite::Connection,
+    pub connection: persistence_sqlite::CaseWriteSession,
     pub case_id: CaseId,
     pub root: tempfile::TempDir,
     _capture_gate: MutexGuard<'static, ()>,
@@ -35,8 +33,10 @@ impl Fixture {
         std::fs::create_dir_all(&parent).unwrap();
         let root = tempfile::tempdir_in(parent).unwrap();
         std::fs::create_dir_all(root.path().join("artifacts/objects")).unwrap();
-        let connection = persistence_sqlite::open_or_create(&root.path().join("app.db")).unwrap();
-        persistence_sqlite::runner::run_all(&connection).unwrap();
+        let connection =
+            persistence_sqlite::CaseWriteSession::open_or_create(&root.path().join("app.db"))
+                .unwrap();
+        connection.run_migrations().unwrap();
         let case_id = CaseId(uuid::Uuid::new_v4().to_string());
         CaseRepo::new(&connection)
             .create(&CaseMeta {
@@ -68,14 +68,14 @@ impl Fixture {
             imported_at: Utc::now(),
             provenance: DataSourceProvenance::unknown(),
         };
-        let mut storage = DataSourceStorage::source_db(id, None, None);
+        let mut storage = persistence_source::control::source_storage(id, None, None);
         storage.import_state = "ready".into();
         DataSourceRepo::new(&self.connection)
             .insert_with_storage(&self.case_id, &source, &storage)
             .unwrap();
         let control =
             persistence_source::control::open_source_db(self.root.path(), &source.id).unwrap();
-        DataSourceRepo::new(&control)
+        persistence_source::repositories::datasource_repo::DataSourceRepo::new(&control)
             .upsert_source_local_metadata(&self.case_id, &source)
             .unwrap();
         let content = evidence_access::source_runtime::content::capture(

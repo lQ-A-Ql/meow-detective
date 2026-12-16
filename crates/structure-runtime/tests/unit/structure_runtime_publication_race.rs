@@ -1,6 +1,7 @@
 use super::runs;
 use crate as structure_runtime;
 use crate::tests::{capability_index_test_ext, fixture, layers};
+use persistence_sqlite::CaseReadAccess as _;
 
 use std::{
     collections::BTreeMap,
@@ -20,7 +21,7 @@ use persistence_sqlite::repositories::{
     structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo, StructureReceiptScope},
     structure_run_repo::{RunActivityRegistration, RunActivityUpdate, StructureRunRepo},
 };
-use rusqlite::{functions::FunctionFlags, Connection, TransactionBehavior};
+use persistence_sqlite::CaseWriteSession;
 use source_kernel::source_runtime::{
     read_scope::SourceReadScope, verification::VerificationBatch, SourcePublicationLease,
 };
@@ -44,7 +45,7 @@ const RANGE_OPERATION: &str = "verify-captured-range";
 #[test]
 fn one_commit_guard_checks_each_real_input_after_its_receipt_is_released() {
     for revoked in ["first", "second"] {
-        let fixture = Fixture::new();
+        let mut fixture = Fixture::new();
         let first = fixture.source("first", b"first verified physical input");
         let second = fixture.source("second", b"second verified physical input");
         let output =
@@ -64,33 +65,39 @@ fn one_commit_guard_checks_each_real_input_after_its_receipt_is_released() {
         ];
         drop(first_output);
         drop(second_output);
-        let fence = source_kernel::source_runtime::lease::SourcePublicationFence::for_guards(
-            &fixture.connection,
+        let error = source_kernel::source_runtime::lease::SourcePublicationFence::with_case_guards(
+            &mut fixture.connection,
             guards,
+            |connection| {
+                connection.with_immediate_tx(|transaction| {
+                    persistence_sqlite::test_fixtures::runtime::set_case_notes(
+                        transaction,
+                        &fixture.case_id.0,
+                        "guarded publication",
+                    )?;
+                    source_kernel::source_runtime::invalidate_source(&fixture.case_id.0, revoked);
+                    snapshot.validate().unwrap();
+                    Ok::<_, RuntimeError>(())
+                })
+            },
         )
-        .unwrap();
-        let transaction = rusqlite::Transaction::new_unchecked(
-            &fixture.connection,
-            TransactionBehavior::Immediate,
-        )
-        .unwrap();
-        transaction
-            .execute("UPDATE cases SET notes='guarded publication'", [])
-            .unwrap();
-        source_kernel::source_runtime::invalidate_source(&fixture.case_id.0, revoked);
-        snapshot.validate().unwrap();
-        assert_commit_hook_rejection(transaction.commit().unwrap_err());
-        assert!(fixture.connection.is_autocommit());
+        .unwrap_err();
+        assert_commit_hook_rejection(error);
+        assert!(!fixture.connection.in_transaction());
         let observer =
-            persistence_sqlite::open_existing(&fixture.root.path().join("app.db")).unwrap();
-        let notes: Option<String> = observer
-            .query_row("SELECT notes FROM cases", [], |row| row.get(0))
-            .unwrap();
-        assert!(notes.is_none());
-        drop(fence);
-        observer
-            .execute("UPDATE cases SET notes='independent commit'", [])
-            .unwrap();
+            CaseWriteSession::open_existing(&fixture.root.path().join("app.db")).unwrap();
+        assert!(persistence_sqlite::test_fixtures::runtime::case_notes(
+            &observer,
+            &fixture.case_id.0
+        )
+        .unwrap()
+        .is_none());
+        persistence_sqlite::test_fixtures::runtime::set_case_notes(
+            &observer,
+            &fixture.case_id.0,
+            "independent commit",
+        )
+        .unwrap();
     }
 }
 
@@ -114,7 +121,7 @@ fn range_output(
         .execute(
             &definition,
             &ExecutionContext {
-                connection: &fixture.connection,
+                connection: fixture.connection.read(),
                 case_root: fixture.root.path(),
                 request: &request,
                 owner: &RunOwner {
@@ -179,7 +186,7 @@ fn range_definition(
 }
 
 fn running_record(
-    connection: &Connection,
+    connection: &CaseWriteSession,
     request: &StructureRequest,
     definition: &ActivityDefinition,
 ) -> (RunOwner, ActivityRecord) {
@@ -233,14 +240,12 @@ fn running_record(
     (owner, record)
 }
 
-fn assert_commit_hook_rejection(error: rusqlite::Error) {
-    assert!(matches!(
-        error,
-        rusqlite::Error::SqliteFailure(error, _)
-            if error.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_COMMITHOOK
-    ));
+fn assert_commit_hook_rejection(error: RuntimeError) {
+    let RuntimeError::Database(error) = error else {
+        panic!("expected commit rejection, got {error}")
+    };
+    assert!(persistence_sqlite::test_fixtures::runtime::is_commit_rejected(&error));
 }
-
 #[test]
 fn real_raw_receipt_fence_rejects_revocation_after_the_last_validation_and_terminal_cas() {
     let fixture = Fixture::new();
@@ -255,47 +260,57 @@ fn real_raw_receipt_fence_rejects_revocation_after_the_last_validation_and_termi
         SourceReadScope::acquire(fixture.root.path(), &capture.source).unwrap(),
     )
     .unwrap();
-    let writer = persistence_sqlite::open_existing(&fixture.root.path().join("app.db")).unwrap();
-    let fence = output.proof.fence_connection(&writer);
-    publication.validate().unwrap();
-    let transaction =
-        rusqlite::Transaction::new_unchecked(&writer, TransactionBehavior::Immediate).unwrap();
+    let mut writer = CaseWriteSession::open_existing(&fixture.root.path().join("app.db")).unwrap();
+    let guards = vec![output.proof.publication_guard()];
     let receipt_scope = StructureReceiptScope {
         owner: owner.clone(),
         source_revision: capture.source.clone(),
     };
-    StructureReceiptRepo::new(&transaction)
-        .insert_in_transaction(
-            &receipt_scope,
-            &StoredStructureReceipt::Range(output.proof.read_receipt().unwrap().clone()),
-        )
-        .unwrap();
-    StructureRunRepo::new(&transaction)
-        .transition_activity_in_transaction(
-            &owner,
-            RunActivityUpdate {
-                work_key: &record.work_key,
-                expected: ActivityState::Running,
-                next: ActivityState::Succeeded,
-                receipt: Some(output.proof.id()),
-                failure: None,
-            },
-        )
-        .unwrap();
-    assert_eq!(
-        StructureActivityRepo::new(&fixture.connection)
-            .get(&record.case_id, &record.run_id, &record.work_key)
-            .unwrap(),
-        Some(record.clone())
-    );
-    output.proof.validate().unwrap();
-    drop(output);
-    source_kernel::source_runtime::invalidate_source(
-        &capture.source.case_id,
-        &capture.source.source_id,
-    );
-    assert_commit_hook_rejection(transaction.commit().unwrap_err());
-    assert!(writer.is_autocommit());
+    publication.validate().unwrap();
+    let error = source_kernel::source_runtime::lease::SourcePublicationFence::with_case_guards(
+        &mut writer,
+        guards,
+        |writer| {
+            writer.with_immediate_tx(|transaction| {
+                StructureReceiptRepo::new(transaction)
+                    .insert_in_transaction(
+                        &receipt_scope,
+                        &StoredStructureReceipt::Range(
+                            output.proof.read_receipt().unwrap().clone(),
+                        ),
+                    )
+                    .unwrap();
+                StructureRunRepo::new(transaction)
+                    .transition_activity_in_transaction(
+                        &owner,
+                        RunActivityUpdate {
+                            work_key: &record.work_key,
+                            expected: ActivityState::Running,
+                            next: ActivityState::Succeeded,
+                            receipt: Some(output.proof.id()),
+                            failure: None,
+                        },
+                    )
+                    .unwrap();
+                assert_eq!(
+                    StructureActivityRepo::new(&fixture.connection)
+                        .get(&record.case_id, &record.run_id, &record.work_key)
+                        .unwrap(),
+                    Some(record.clone())
+                );
+                output.proof.validate().unwrap();
+                drop(output);
+                source_kernel::source_runtime::invalidate_source(
+                    &capture.source.case_id,
+                    &capture.source.source_id,
+                );
+                Ok::<_, RuntimeError>(())
+            })
+        },
+    )
+    .unwrap_err();
+    assert_commit_hook_rejection(error);
+    assert!(!writer.in_transaction());
     assert_eq!(
         StructureActivityRepo::new(&fixture.connection)
             .get(&record.case_id, &record.run_id, &record.work_key)
@@ -314,13 +329,12 @@ fn real_raw_receipt_fence_rejects_revocation_after_the_last_validation_and_termi
         .unwrap()
         .entries
         .is_empty());
-    drop(fence);
-    writer
-        .execute(
-            "UPDATE cases SET notes='publication fence released' WHERE id=?1",
-            [&request.case_id],
-        )
-        .unwrap();
+    persistence_sqlite::test_fixtures::runtime::set_case_notes(
+        &writer,
+        &request.case_id,
+        "publication fence released",
+    )
+    .unwrap();
 }
 
 #[test]
@@ -343,38 +357,43 @@ fn snapshot_activity_fence_uses_the_existing_scope_and_rejects_a_second_connecti
         SourceReadScope::acquire(fixture.root.path(), &capture.source).unwrap(),
     )
     .unwrap();
-    let writer = persistence_sqlite::open_existing(&fixture.root.path().join("app.db")).unwrap();
-    let fence = proof.fence_connection(&writer);
+    let mut writer = CaseWriteSession::open_existing(&fixture.root.path().join("app.db")).unwrap();
+    let guards = vec![proof.publication_guard()];
     publication.validate().unwrap();
-    let transaction = writer.unchecked_transaction().unwrap();
-    transaction
-        .execute(
-            "UPDATE cases SET notes='uncommitted snapshot output' WHERE id=?1",
-            [&fixture.case_id.0],
+    let error = source_kernel::source_runtime::lease::SourcePublicationFence::with_case_guards(
+        &mut writer,
+        guards,
+        |writer| {
+            writer.with_immediate_tx(|transaction| {
+                persistence_sqlite::test_fixtures::runtime::set_case_notes(
+                    transaction,
+                    &fixture.case_id.0,
+                    "uncommitted snapshot output",
+                )?;
+                proof.validate().unwrap();
+                drop(proof);
+                source_kernel::source_runtime::invalidate_source(
+                    &capture.source.case_id,
+                    &capture.source.source_id,
+                );
+                Ok::<_, RuntimeError>(())
+            })
+        },
+    )
+    .unwrap_err();
+    assert_commit_hook_rejection(error);
+    assert_eq!(
+        persistence_sqlite::test_fixtures::runtime::case_notes(
+            &fixture.connection,
+            &fixture.case_id.0
         )
-        .unwrap();
-    proof.validate().unwrap();
-    drop(proof);
-    source_kernel::source_runtime::invalidate_source(
-        &capture.source.case_id,
-        &capture.source.source_id,
+        .unwrap(),
+        None
     );
-    assert_commit_hook_rejection(transaction.commit().unwrap_err());
-    let notes: Option<String> = fixture
-        .connection
-        .query_row(
-            "SELECT notes FROM cases WHERE id=?1",
-            [&fixture.case_id.0],
-            |row| row.get(0),
-        )
-        .unwrap();
-    assert_eq!(notes, None);
-    drop(fence);
 }
-
 #[test]
 fn revoked_success_transaction_never_publishes_its_capability_or_runs_its_dependent() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let capture = fixture.source("raced-raw", b"RAW source revoked during terminal CAS");
     let independent = fixture.source("independent", b"independent RAW bytes");
     let request = fixture.request(vec![capture.clone(), independent.clone()]);
@@ -384,29 +403,17 @@ fn revoked_success_transaction_never_publishes_its_capability_or_runs_its_depend
     let source_id = capture.source.source_id.clone();
     let revocations = Arc::new(AtomicUsize::new(0));
     let calls = Arc::clone(&revocations);
-    fixture
-        .connection
-        .create_scalar_function(
-            "revoke_publication_input",
-            1,
-            FunctionFlags::SQLITE_UTF8,
-            move |context| {
-                if context.get::<String>(0)? == work_key {
-                    calls.fetch_add(1, Ordering::AcqRel);
-                    source_kernel::source_runtime::invalidate_source(&case_id, &source_id);
-                }
-                Ok(0i64)
-            },
-        )
-        .unwrap();
-    fixture
-        .connection
-        .execute_batch(
-            "CREATE TEMP TRIGGER revoke_succeeded_input
-             AFTER UPDATE OF state ON structure_activities WHEN NEW.state='succeeded'
-             BEGIN SELECT revoke_publication_input(NEW.work_key); END;",
-        )
-        .unwrap();
+    persistence_sqlite::test_fixtures::runtime::after_activity_success(
+        &fixture.connection,
+        move |key| {
+            if key == work_key {
+                calls.fetch_add(1, Ordering::AcqRel);
+                source_kernel::source_runtime::invalidate_source(&case_id, &source_id);
+            }
+            Ok(())
+        },
+    )
+    .unwrap();
     let scope = source_scope_id(&request).unwrap();
     let seeds = [&capture, &independent]
         .into_iter()
@@ -417,7 +424,7 @@ fn revoked_success_transaction_never_publishes_its_capability_or_runs_its_depend
     let activity_run_id = owner.activity_run_id().unwrap();
     let report = run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
@@ -460,7 +467,9 @@ fn revoked_success_transaction_never_publishes_its_capability_or_runs_its_depend
             .count(),
         1
     );
-    let observer = persistence_sqlite::open_existing(&fixture.root.path().join("app.db")).unwrap();
+    let observer =
+        persistence_sqlite::CaseWriteSession::open_existing(&fixture.root.path().join("app.db"))
+            .unwrap();
     assert_eq!(
         StructureActivityRepo::new(&observer)
             .get(&request.case_id, &activity_run_id, &failed.work_key)
@@ -468,12 +477,12 @@ fn revoked_success_transaction_never_publishes_its_capability_or_runs_its_depend
             .as_ref(),
         Some(failed)
     );
-    assert!(fixture.connection.is_autocommit());
+    assert!(!fixture.connection.in_transaction());
 }
 
 #[test]
 fn successful_activity_transactions_hide_uncommitted_receipts_from_a_second_connection() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let capture = fixture.source(
         "committed-raw",
         b"actual RAW bytes for successful publication",
@@ -487,42 +496,30 @@ fn successful_activity_transactions_hide_uncommitted_receipts_from_a_second_conn
     .unwrap();
     let owner = runs::running(&fixture.connection, &request, RUN, ATTEMPT, OWNER);
     let activity_run_id = owner.activity_run_id().unwrap();
-    let observer = persistence_sqlite::open_existing(&fixture.root.path().join("app.db")).unwrap();
+    let observer =
+        persistence_sqlite::CaseWriteSession::open_existing(&fixture.root.path().join("app.db"))
+            .unwrap();
     let observations = Arc::new(AtomicUsize::new(0));
     let observed = Arc::clone(&observations);
     let observed_run = activity_run_id.clone();
-    fixture
-        .connection
-        .create_scalar_function(
-            "observe_uncommitted_success",
-            1,
-            FunctionFlags::SQLITE_UTF8,
-            move |context| {
-                let key = context.get::<String>(0)?;
-                let prior: (String, Option<String>) = observer.query_row(
-                    "SELECT state,output_receipt FROM structure_activities
-                     WHERE run_id=?1 AND work_key=?2",
-                    rusqlite::params![observed_run, key],
-                    |row| Ok((row.get(0)?, row.get(1)?)),
-                )?;
-                assert_eq!(prior, ("running".into(), None));
-                observed.fetch_add(1, Ordering::AcqRel);
-                Ok(0i64)
-            },
-        )
-        .unwrap();
-    fixture
-        .connection
-        .execute_batch(
-            "CREATE TEMP TRIGGER observe_succeeded_input
-             AFTER UPDATE OF state ON structure_activities WHEN NEW.state='succeeded'
-             BEGIN SELECT observe_uncommitted_success(NEW.work_key); END;",
-        )
-        .unwrap();
+    persistence_sqlite::test_fixtures::runtime::after_activity_success(
+        &fixture.connection,
+        move |key| {
+            let prior = persistence_sqlite::test_fixtures::runtime::stored_activity_state(
+                &observer,
+                &observed_run,
+                &key,
+            )?;
+            assert_eq!(prior, ("running".into(), None));
+            observed.fetch_add(1, Ordering::AcqRel);
+            Ok(())
+        },
+    )
+    .unwrap();
     let registry = registered_registry().unwrap();
     let report = run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
@@ -610,7 +607,7 @@ impl StructureOperation for ForeignOwnerRange {
 fn real_receipts_from_foreign_owners_or_attempts_are_rejected_before_revoked_input_validation() {
     for (attempt, owner) in [(ATTEMPT, "foreign-owner"), ("foreign-attempt", OWNER)] {
         for revoke_after_read in [false, true] {
-            let fixture = Fixture::new();
+            let mut fixture = Fixture::new();
             let capture = fixture.source("foreign-receipt", b"real RAW bytes for foreign receipt");
             let request = fixture.request(vec![capture.clone()]);
             let seed = registered_source_seed(
@@ -628,10 +625,9 @@ fn real_receipts_from_foreign_owners_or_attempts_are_rejected_before_revoked_inp
                 }))
                 .unwrap();
             let current = runs::running(&fixture.connection, &request, RUN, ATTEMPT, OWNER);
-            let activity_run_id = current.activity_run_id().unwrap();
             let result = run(
                 RuntimeStart {
-                    connection: &fixture.connection,
+                    connection: &mut fixture.connection,
                     case_root: fixture.root.path(),
                     request: &request,
                     registry: &registry,
@@ -644,14 +640,13 @@ fn real_receipts_from_foreign_owners_or_attempts_are_rejected_before_revoked_inp
                 vec![],
             );
             assert!(matches!(result, Err(RuntimeError::InvalidOutput)));
-            let observer =
-                persistence_sqlite::open_existing(&fixture.root.path().join("app.db")).unwrap();
-            let (count, receipts): (u64, u64) = observer
-                .query_row(
-                    "SELECT COUNT(*),COUNT(output_receipt) FROM structure_activities
-                     WHERE case_id=?1 AND run_id=?2 AND state='running' AND owner_id=?3",
-                    rusqlite::params![request.case_id, activity_run_id, current.owner_id],
-                    |row| Ok((row.get(0)?, row.get(1)?)),
+            let observer = persistence_sqlite::CaseWriteSession::open_existing(
+                &fixture.root.path().join("app.db"),
+            )
+            .unwrap();
+            let (count, receipts): (u64, u64) =
+                persistence_sqlite::test_fixtures::runtime::running_activity_receipt_counts(
+                    &observer, &current,
                 )
                 .unwrap();
             assert_eq!((count, receipts), (1, 0));

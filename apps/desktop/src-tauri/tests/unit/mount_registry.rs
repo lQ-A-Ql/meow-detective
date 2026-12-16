@@ -1,9 +1,13 @@
+use std::cmp::Reverse;
+use std::collections::BTreeSet;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use domain::{CaseId, DataSourceId};
+use domain::{DataSourceId, FileEntryId};
 use evidence_mount::{MountAccess, MountPath, MountReadPolicy};
+use persistence_source::{repositories::file_repo::FileRepo, SourceReadSession};
+use persistence_sqlite::{repositories::case_repo::CaseRepo, CaseReadAccess, CaseReadSession};
 
 use super::{MountRegistry, MountRegistryError};
 use crate::mount_backend::MountBackendError;
@@ -35,13 +39,15 @@ fn real_e01_mount_reads_through_a_read_only_drive_and_releases_it() {
         .parse::<usize>()
         .expect("mount partition index must be an unsigned integer");
     let requested_mount_point = std::env::var(MOUNT_POINT_ENV).ok();
-    let case_conn = persistence_sqlite::connection::open_existing(&case_root.join("app.db"))
-        .expect("case control database must open");
-    let case_id = CaseId(
-        case_conn
-            .query_row("SELECT id FROM cases LIMIT 1", [], |row| row.get(0))
-            .expect("case row must exist"),
-    );
+    let mut case_conn =
+        CaseReadSession::open(&case_root.join("app.db")).expect("case control database must open");
+    let case_id = CaseRepo::new(&case_conn)
+        .list_all()
+        .expect("case rows must be readable")
+        .into_iter()
+        .next()
+        .expect("case row must exist")
+        .id;
     let source_db = source_db_path(&case_conn, &case_root, &data_source_id);
     let expected_root_entries =
         mountable_root_child_count(&source_db, &data_source_id, partition_index);
@@ -49,10 +55,13 @@ fn real_e01_mount_reads_through_a_read_only_drive_and_releases_it() {
         mountable_dense_directory(&source_db, &data_source_id, partition_index);
     let relative_path = readable_file_path(&source_db, &data_source_id, partition_index);
     let mount_path = MountPath::parse(&relative_path).expect("catalog path must be mountable");
-    let session =
-        source_reconstruction::mount_service::MountService::new(&case_conn, &case_root, &case_id)
-            .logical(&data_source_id, partition_index, MountReadPolicy::default())
-            .expect("real E01 mount session must open");
+    let session = source_reconstruction::mount_service::MountService::new(
+        &mut case_conn,
+        &case_root,
+        &case_id,
+    )
+    .logical(&data_source_id, partition_index, MountReadPolicy::default())
+    .expect("real E01 mount session must open");
     let (catalog_dense_entries, catalog_dense_elapsed) =
         enumerate_session_directory(&session, &dense_directory);
     eprintln!(
@@ -133,18 +142,23 @@ fn real_e01_mount_streams_a_large_file_with_bounded_latency() {
         .parse::<usize>()
         .expect("mount partition index must be an unsigned integer");
     let requested_mount_point = std::env::var(MOUNT_POINT_ENV).ok();
-    let case_conn = persistence_sqlite::connection::open_existing(&case_root.join("app.db"))
-        .expect("case control database must open");
-    let case_id = CaseId(
-        case_conn
-            .query_row("SELECT id FROM cases LIMIT 1", [], |row| row.get(0))
-            .expect("case row must exist"),
-    );
+    let mut case_conn =
+        CaseReadSession::open(&case_root.join("app.db")).expect("case control database must open");
+    let case_id = CaseRepo::new(&case_conn)
+        .list_all()
+        .expect("case rows must be readable")
+        .into_iter()
+        .next()
+        .expect("case row must exist")
+        .id;
     let source_db = source_db_path(&case_conn, &case_root, &data_source_id);
-    let session =
-        source_reconstruction::mount_service::MountService::new(&case_conn, &case_root, &case_id)
-            .logical(&data_source_id, partition_index, MountReadPolicy::default())
-            .expect("real E01 mount session must open");
+    let session = source_reconstruction::mount_service::MountService::new(
+        &mut case_conn,
+        &case_root,
+        &case_id,
+    )
+    .logical(&data_source_id, partition_index, MountReadPolicy::default())
+    .expect("real E01 mount session must open");
     let (relative_path, expected_size) =
         readable_large_file_path(&source_db, &data_source_id, partition_index, &session);
 
@@ -178,18 +192,12 @@ fn required_env(name: &str) -> String {
 }
 
 fn source_db_path(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     data_source_id: &DataSourceId,
 ) -> PathBuf {
-    let relative: String = case_conn
-        .query_row(
-            "SELECT source_db_rel_path FROM data_sources WHERE id = ?1",
-            [&data_source_id.0],
-            |row| row.get(0),
-        )
-        .expect("source database path must exist");
-    case_root.join(relative)
+    persistence_source::control::registered_source_db_path(case_conn, case_root, data_source_id)
+        .expect("source database path must exist")
 }
 
 fn readable_file_path(
@@ -197,28 +205,47 @@ fn readable_file_path(
     data_source_id: &DataSourceId,
     partition_index: usize,
 ) -> String {
-    let connection = persistence_sqlite::connection::open_existing_source_read_only(source_db)
-        .expect("source database must open read-only");
-    let mut statement = connection
-        .prepare(
-            "SELECT path FROM file_entries
-             WHERE data_source_id = ?1 AND partition_index = ?2
-               AND LOWER(entry_type) != 'directory' AND encrypted = 0 AND deleted = 0
-               AND size BETWEEN 1 AND 1048576
-             ORDER BY size ASC, path ASC LIMIT 256",
-        )
-        .expect("mount sample query must prepare");
-    let path = statement
-        .query_map(
-            rusqlite::params![data_source_id.0, partition_index as u64],
-            |row| row.get::<_, String>(0),
-        )
-        .expect("mount sample query must run")
-        .filter_map(Result::ok)
-        .map(|path| strip_partition_prefix(&path, partition_index))
+    readable_file_candidates(source_db, data_source_id, partition_index, 1, 1_048_576)
+        .into_iter()
+        .map(|(path, _)| strip_partition_prefix(&path, partition_index))
         .find(|path| MountPath::parse(path).is_ok())
-        .expect("partition must contain a small Windows-representable file");
-    path
+        .expect("partition must contain a small Windows-representable file")
+}
+
+fn readable_file_candidates(
+    source_db: &Path,
+    data_source_id: &DataSourceId,
+    partition_index: usize,
+    minimum_size: u64,
+    maximum_size: u64,
+) -> Vec<(String, u64)> {
+    let connection =
+        SourceReadSession::open_at_path(source_db).expect("source database must open read-only");
+    let repo = FileRepo::new(&connection);
+    let mut candidates = BTreeSet::new();
+    repo.visit_all(Some(&data_source_id.0), |entry| {
+        let Some(size) = entry.size else {
+            return Ok(());
+        };
+        if entry.data_source_id == *data_source_id
+            && !entry.is_directory()
+            && !entry.encrypted
+            && !entry.deleted
+            && (minimum_size..=maximum_size).contains(&size)
+            && repo.find_partition_index_by_id(&entry.id)? == Some(partition_index)
+        {
+            candidates.insert((size, entry.path, entry.id.0));
+            if candidates.len() > 256 {
+                let _ = candidates.pop_last();
+            }
+        }
+        Ok(())
+    })
+    .expect("mount sample catalog must be readable");
+    candidates
+        .into_iter()
+        .map(|(size, path, _)| (path, size))
+        .collect()
 }
 
 fn mountable_root_child_count(
@@ -226,33 +253,17 @@ fn mountable_root_child_count(
     data_source_id: &DataSourceId,
     partition_index: usize,
 ) -> usize {
-    let connection = persistence_sqlite::connection::open_existing_source_read_only(source_db)
-        .expect("source database must open read-only");
-    let root_id: String = connection
-        .query_row(
-            "SELECT id FROM file_entries
-             WHERE parent_id IS NULL AND data_source_id = ?1 AND partition_index = ?2
-               AND deleted = 0
-             ORDER BY id ASC LIMIT 1",
-            rusqlite::params![data_source_id.0, partition_index as u64],
-            |row| row.get(0),
-        )
+    let connection =
+        SourceReadSession::open_at_path(source_db).expect("source database must open read-only");
+    let repo = FileRepo::new(&connection);
+    let root = repo
+        .find_root_for_partition(data_source_id, partition_index)
+        .expect("partition roots must be readable")
         .expect("partition root must exist");
-    let mut statement = connection
-        .prepare(
-            "SELECT name FROM file_entries
-             WHERE parent_id = ?1 AND data_source_id = ?2 AND partition_index = ?3
-               AND deleted = 0",
-        )
-        .expect("root child count query must prepare");
-    statement
-        .query_map(
-            rusqlite::params![root_id, data_source_id.0, partition_index as u64],
-            |row| row.get::<_, String>(0),
-        )
-        .expect("root child count query must run")
-        .filter_map(Result::ok)
-        .filter(|name| MountPath::parse(name).is_ok())
+    repo.find_mount_children_for_partition(&root.id, data_source_id, partition_index)
+        .expect("root children must be readable")
+        .into_iter()
+        .filter(|entry| MountPath::parse(&entry.name).is_ok())
         .count()
 }
 
@@ -261,49 +272,49 @@ fn mountable_dense_directory(
     data_source_id: &DataSourceId,
     partition_index: usize,
 ) -> (String, usize) {
-    let connection = persistence_sqlite::connection::open_existing_source_read_only(source_db)
-        .expect("source database must open read-only");
-    let mut statement = connection
-        .prepare(
-            "SELECT parent.id, parent.path, COUNT(child.id) AS child_count
-             FROM file_entries parent
-             JOIN file_entries child ON child.parent_id = parent.id AND child.deleted = 0
-             WHERE parent.data_source_id = ?1 AND parent.partition_index = ?2
-               AND parent.parent_id IS NOT NULL
-               AND parent.entry_type = 'directory' COLLATE NOCASE
-             GROUP BY parent.id, parent.path
-             ORDER BY child_count DESC LIMIT 32",
-        )
-        .expect("dense directory query must prepare");
-    let candidates = statement
-        .query_map(
-            rusqlite::params![data_source_id.0, partition_index as u64],
-            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
-        )
-        .expect("dense directory query must run")
-        .collect::<Result<Vec<_>, _>>()
-        .expect("dense directory candidates must decode");
+    let connection =
+        SourceReadSession::open_at_path(source_db).expect("source database must open read-only");
+    let repo = FileRepo::new(&connection);
+    let mut candidates = BTreeSet::new();
+    repo.visit_all(Some(&data_source_id.0), |entry| {
+        if entry.data_source_id != *data_source_id
+            || entry.parent_id.is_none()
+            || !entry.is_directory()
+            || repo.find_partition_index_by_id(&entry.id)? != Some(partition_index)
+        {
+            return Ok(());
+        }
+        let child_count = repo
+            .find_children(&entry.id)?
+            .into_iter()
+            .filter(|child| !child.deleted)
+            .count();
+        if child_count > 0 {
+            candidates.insert((Reverse(child_count), entry.id.0, entry.path));
+            if candidates.len() > 32 {
+                let _ = candidates.pop_last();
+            }
+        }
+        Ok(())
+    })
+    .expect("dense directory candidates must be readable");
 
-    for (parent_id, stored_path) in candidates {
+    for (_, parent_id, stored_path) in candidates {
         let path = strip_partition_prefix(&stored_path, partition_index);
         let Ok(parent_path) = MountPath::parse(&path) else {
             continue;
         };
-        let mut child_statement = connection
-            .prepare(
-                "SELECT name FROM file_entries
-                 WHERE parent_id = ?1 AND data_source_id = ?2 AND partition_index = ?3
-                   AND deleted = 0",
+        let count = repo
+            .find_mount_children_for_partition(
+                &FileEntryId(parent_id),
+                data_source_id,
+                partition_index,
             )
-            .expect("dense directory child query must prepare");
-        let count = child_statement
-            .query_map(
-                rusqlite::params![parent_id, data_source_id.0, partition_index as u64],
-                |row| row.get::<_, String>(0),
-            )
-            .expect("dense directory child query must run")
-            .filter_map(Result::ok)
-            .filter(|name| MountPath::parse(&format!("{}/{}", parent_path.as_str(), name)).is_ok())
+            .expect("dense directory children must be readable")
+            .into_iter()
+            .filter(|entry| {
+                MountPath::parse(&format!("{}/{}", parent_path.as_str(), entry.name)).is_ok()
+            })
             .count();
         if count > 0 {
             return (path, count);
@@ -348,24 +359,14 @@ fn readable_large_file_path(
     partition_index: usize,
     session: &evidence_mount::MountSession,
 ) -> (String, u64) {
-    let connection = persistence_sqlite::connection::open_existing_source_read_only(source_db)
-        .expect("source database must open read-only");
-    let mut statement = connection
-        .prepare(
-            "SELECT path, size FROM file_entries
-             WHERE data_source_id = ?1 AND partition_index = ?2
-               AND LOWER(entry_type) != 'directory' AND encrypted = 0 AND deleted = 0
-               AND size BETWEEN 8388608 AND 67108864
-             ORDER BY size ASC, path ASC LIMIT 256",
-        )
-        .expect("large mount sample query must prepare");
-    let candidates = statement
-        .query_map(
-            rusqlite::params![data_source_id.0, partition_index as u64],
-            |row| Ok((row.get::<_, String>(0)?, row.get::<_, u64>(1)?)),
-        )
-        .expect("large mount sample query must run");
-    for candidate in candidates.filter_map(Result::ok) {
+    let candidates = readable_file_candidates(
+        source_db,
+        data_source_id,
+        partition_index,
+        8_388_608,
+        67_108_864,
+    );
+    for candidate in candidates {
         let path = strip_partition_prefix(&candidate.0, partition_index);
         let Ok(mount_path) = MountPath::parse(&path) else {
             continue;

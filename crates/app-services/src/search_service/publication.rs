@@ -1,13 +1,14 @@
 use super::SearchError;
 use domain::{evidence_lineage::GenerationRef, DataSourceId};
-use persistence_source::runtime::search_marker::SearchProjectionMarker;
+use persistence_source::{runtime::search_marker::SearchProjectionMarker, SourceReadSession};
+use persistence_sqlite::CaseReadAccess;
 use source_kernel::source_runtime::read_scope::SourceReadScope;
 use std::path::Path;
 
 pub struct PublishedSearchInput {
     marker: SearchProjectionMarker,
     scope: SourceReadScope,
-    control: rusqlite::Connection,
+    control: SourceReadSession,
 }
 
 impl PublishedSearchInput {
@@ -35,7 +36,7 @@ impl PublishedSearchInput {
 }
 
 pub fn resolve(
-    connection: &rusqlite::Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     root: &Path,
     source_id: &DataSourceId,
 ) -> Result<Option<PublishedSearchInput>, SearchError> {
@@ -85,7 +86,7 @@ pub fn resolve(
 }
 
 pub fn is_current(
-    connection: &rusqlite::Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     root: &Path,
     source_id: &DataSourceId,
 ) -> Result<bool, SearchError> {

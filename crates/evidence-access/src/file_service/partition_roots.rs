@@ -2,15 +2,15 @@ use crate::datasource_service;
 use domain::{DataSourceId, EntryType, FileEntry, FileEntryId};
 use evidence_core::FsNode;
 use persistence_source::repositories::{catalog_file_repo::CatalogFileRepo, file_repo::FileRepo};
+use persistence_source::SourceWriteAccess;
 use persistence_sqlite::DbResult;
-use rusqlite::Connection;
 use std::sync::atomic::AtomicBool;
 use uuid::Uuid;
 
 pub(crate) const PARTITION_PLACEHOLDER_PREFIX: &str = "__partition_placeholder__/";
 
 pub fn insert_partition_placeholder_root(
-    conn: &Connection,
+    conn: &(impl SourceWriteAccess + ?Sized),
     data_source_id: &DataSourceId,
     partition_index: usize,
     root_name: &str,
@@ -46,7 +46,7 @@ pub fn insert_partition_placeholder_root(
 }
 
 pub fn remove_partition_placeholder_root(
-    conn: &Connection,
+    conn: &(impl SourceWriteAccess + ?Sized),
     data_source_id: &DataSourceId,
     partition_index: usize,
 ) -> DbResult<usize> {
@@ -57,7 +57,7 @@ pub fn remove_partition_placeholder_root(
 }
 
 pub fn replace_placeholder_root_with_real(
-    conn: &Connection,
+    conn: &(impl SourceWriteAccess + ?Sized),
     placeholder_id: &FileEntryId,
     fs: &dyn evidence_core::FileSystemReader,
     root_name_override: Option<&str>,
@@ -75,7 +75,7 @@ pub fn replace_placeholder_root_with_real(
 }
 
 pub fn replace_placeholder_root_with_real_and_cancel(
-    conn: &Connection,
+    conn: &(impl SourceWriteAccess + ?Sized),
     placeholder_id: &FileEntryId,
     fs: &dyn evidence_core::FileSystemReader,
     root_name_override: Option<&str>,

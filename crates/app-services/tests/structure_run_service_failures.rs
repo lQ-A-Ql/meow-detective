@@ -28,7 +28,7 @@ fn an_actual_probe_open_failure_is_persisted_as_partial_with_an_independent_rang
     };
     use persistence_sqlite::repositories::job_repo::JobRepo;
     use std::sync::atomic::{AtomicUsize, Ordering};
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let source = std::fs::read(
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../testdata/fixtures/public-small/raw/tiny.raw"),
@@ -36,13 +36,15 @@ fn an_actual_probe_open_failure_is_persisted_as_partial_with_an_independent_rang
     .unwrap();
     let unavailable = fixture.source("probe-unavailable", &source);
     let readable = fixture.source("probe-readable", &source);
-    fixture
-        .connection
-        .execute(
-            "UPDATE data_sources SET platform='linux' WHERE id IN (?1,?2)",
-            [&unavailable.source.source_id, &readable.source.source_id],
-        )
-        .unwrap();
+    persistence_sqlite::test_fixtures::app_services::structure::control::set_source_platform(
+        &fixture.connection,
+        &[
+            domain::DataSourceId(unavailable.source.source_id.clone()),
+            domain::DataSourceId(readable.source.source_id.clone()),
+        ],
+        domain::DataSourcePlatform::Linux,
+    )
+    .unwrap();
     let mut request = fixture.request(vec![unavailable.clone(), readable.clone()]);
     request.goals.insert(StructureGoal::RangeRead);
     let scope = source_scope_id(&request).unwrap();
@@ -88,30 +90,16 @@ fn an_actual_probe_open_failure_is_persisted_as_partial_with_an_independent_rang
     let calls = Arc::new(AtomicUsize::new(0));
     let observed = calls.clone();
     let path = fixture.root.path().join("probe-unavailable.raw");
-    fixture
-        .connection
-        .create_scalar_function(
-            "remove_selected_probe_input",
-            0,
-            rusqlite::functions::FunctionFlags::SQLITE_UTF8,
-            move |_| {
-                std::fs::remove_file(&path).unwrap();
-                observed.fetch_add(1, Ordering::AcqRel);
-                Ok(0i64)
-            },
-        )
-        .unwrap();
-    fixture.connection.execute_batch("CREATE TEMP TABLE selected_input_removed(value INTEGER);
-        CREATE TEMP TRIGGER remove_probe_before_open
-        AFTER UPDATE OF state ON structure_activities WHEN NEW.state='running'
-        AND NOT EXISTS(SELECT 1 FROM selected_input_removed)
-        AND EXISTS(SELECT 1 FROM structure_run_activity_definitions WHERE work_key=NEW.work_key
-            AND (json_extract(definition_json,'$.subject.capture.source.sourceId')='probe-unavailable'
-                OR json_extract(definition_json,'$.parameters.source.sourceId')='probe-unavailable'))
-        BEGIN INSERT INTO selected_input_removed VALUES(1); SELECT remove_selected_probe_input(); END;").unwrap();
+    persistence_sqlite::test_fixtures::app_services::structure::control::before_selected_probe_open(
+        &fixture.connection, &domain::DataSourceId(unavailable.source.source_id.clone()),
+        move || {
+            std::fs::remove_file(&path).unwrap();
+            observed.fetch_add(1, Ordering::AcqRel);
+        },
+    ).unwrap();
     let owner = &creation.run.registration.owner;
     let state = execute_structure_run(StructureRunExecution {
-        connection: &fixture.connection,
+        connection: &mut fixture.connection,
         case_root: fixture.root.path(),
         active_case_id: &fixture.case_id,
         owner,
@@ -172,7 +160,7 @@ fn an_actual_probe_open_failure_is_persisted_as_partial_with_an_independent_rang
 
 #[test]
 fn a_replaced_revision_is_conflicted_while_replay_and_an_independent_target_remain_valid() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let changed = fixture.source("replaced", b"captured original");
     let request = fixture.request(vec![
         changed.clone(),
@@ -221,7 +209,7 @@ fn a_replaced_revision_is_conflicted_while_replay_and_an_independent_target_rema
     let owner = &creation.run.registration.owner;
     assert_eq!(
         execute_structure_run(StructureRunExecution {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             active_case_id: &fixture.case_id,
             owner,
@@ -258,7 +246,7 @@ fn a_replaced_revision_is_conflicted_while_replay_and_an_independent_target_rema
 
 #[test]
 fn unreadable_input_has_a_failed_target_and_independent_actual_bytes_are_published() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let request = fixture.request(vec![
         fixture.source("unavailable", b"unavailable input"),
         fixture.source("readable", b"independent real evidence"),
@@ -274,7 +262,7 @@ fn unreadable_input_has_a_failed_target_and_independent_actual_bytes_are_publish
     std::fs::remove_file(fixture.root.path().join("unavailable.raw")).unwrap();
     assert_eq!(
         execute_structure_run(StructureRunExecution {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             active_case_id: &fixture.case_id,
             owner: &creation.run.registration.owner,
@@ -308,7 +296,7 @@ fn unreadable_input_has_a_failed_target_and_independent_actual_bytes_are_publish
 
 #[test]
 fn automatic_inventory_target_and_explicit_target_share_one_persisted_outcome() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let selected = fixture.source("selected", b"selected source");
     let unreadable = fixture.source("unavailable", b"missing source");
     let mut request = fixture.request(vec![selected.clone(), unreadable]);
@@ -333,7 +321,7 @@ fn automatic_inventory_target_and_explicit_target_share_one_persisted_outcome() 
     std::fs::remove_file(fixture.root.path().join("unavailable.raw")).unwrap();
     assert_eq!(
         execute_structure_run(StructureRunExecution {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             active_case_id: &fixture.case_id,
             owner: &creation.run.registration.owner,
@@ -355,7 +343,7 @@ fn automatic_inventory_target_and_explicit_target_share_one_persisted_outcome() 
 
 #[test]
 fn queued_pending_and_failed_intakes_can_be_cancelled_without_opening_sources() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let request = fixture.request(vec![fixture.source("template", b"template bytes")]);
     for failed in [false, true] {
         let ticket = StructureIntakeRef {
@@ -402,7 +390,7 @@ fn queued_pending_and_failed_intakes_can_be_cancelled_without_opening_sources() 
         .unwrap();
         assert_eq!(
             execute_structure_run(StructureRunExecution {
-                connection: &fixture.connection,
+                connection: &mut fixture.connection,
                 case_root: fixture.root.path(),
                 active_case_id: &fixture.case_id,
                 owner: &creation.run.registration.owner,

@@ -7,7 +7,7 @@ use super::super::{NamespaceRunError, RuntimeError};
 
 pub fn validate_result(
     result: &CatalogBuildResult,
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     cancel: &AtomicBool,
 ) -> Result<(), RuntimeError> {

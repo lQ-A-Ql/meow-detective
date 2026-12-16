@@ -14,8 +14,8 @@ use domain::{
 use evidence_access::structure_access::{
     RegisteredAccessRequest, RegisteredFileSession, RegisteredFileSessionError,
 };
+use persistence_sqlite::CaseReadAccess;
 use persistence_sqlite::{repositories::datasource_repo::DataSourceRepo, DbError};
-use rusqlite::Connection;
 use source_kernel::source_runtime::verification::{ValidatedReceipt, VerificationBatch};
 
 pub struct NamespaceFileVerifier {
@@ -28,7 +28,7 @@ pub struct NamespaceFileVerifier {
 impl NamespaceFileVerifier {
     /// Each namespace page owns a new verifier and its bounded receipt batch.
     pub fn new(
-        connection: &Connection,
+        connection: &(impl CaseReadAccess + ?Sized),
         case_root: &Path,
         source: SourceRevisionRef,
         attempt: StructureAttemptRef,
@@ -61,7 +61,7 @@ impl NamespaceFileVerifier {
 
     pub fn verify(
         &self,
-        connection: &Connection,
+        connection: &(impl CaseReadAccess + ?Sized),
         case_root: &Path,
         entry: &FileEntry,
         ranges: Option<Vec<ByteRange>>,

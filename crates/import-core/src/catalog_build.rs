@@ -13,7 +13,7 @@ pub use publication::build_and_publish;
 pub use evidence_access::file_service::catalog_walk::FilesystemFactory;
 
 pub struct CatalogRequest<'a> {
-    pub connection: &'a rusqlite::Connection,
+    pub connection: &'a mut persistence_source::SourceWriteSession,
     pub source: &'a DataSource,
     pub probe: &'a ImageFilesystemProbe,
     pub reader_bytes: u64,
@@ -80,7 +80,7 @@ pub fn enumerate_block_catalog(
 
 #[allow(clippy::too_many_arguments)]
 pub fn enumerate_partition(
-    connection: &rusqlite::Connection,
+    connection: &mut persistence_source::SourceWriteSession,
     source: &DataSource,
     index: usize,
     name: &str,

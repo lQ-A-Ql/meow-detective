@@ -4,7 +4,8 @@ use domain::{CaseId, DataSourceId};
 use evidence_core::carving::{
     CarveCandidate, CarveError, CarveLimits, CarveScope, CarveStatus, ScanRequest,
 };
-use rusqlite::Connection;
+use persistence_source::SourceWriteSession;
+use persistence_sqlite::CaseReadAccess;
 use std::{
     path::Path,
     sync::atomic::{AtomicBool, Ordering},
@@ -34,7 +35,7 @@ pub(crate) struct CarvingInput<'input> {
 }
 
 pub(crate) fn execute(
-    conn: &Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     root: &Path,
     case: &CaseId,
     input: CarvingInput<'_>,
@@ -57,7 +58,7 @@ pub(crate) fn execute(
         },
         Some(cancel),
     )?;
-    let source = source_kernel::source_db::open_ready_source_by_id(
+    let mut source = source_kernel::source_db::open_ready_source_by_id(
         conn,
         root,
         case,
@@ -65,9 +66,7 @@ pub(crate) fn execute(
     )?;
     source
         .connection
-        .busy_timeout(Duration::from_millis(200))
-        .map_err(persistence_sqlite::DbError::from)?;
-    let _fence = read_scope.fence_connection(&source.connection);
+        .set_busy_timeout(Duration::from_millis(200))?;
     let reader = factory.open_reader_with_cancel(cancel)?;
     let reader = read_scope.wrap(reader)?;
     let stop = AtomicBool::new(false);
@@ -77,31 +76,37 @@ pub(crate) fn execute(
         range_length: scope.length,
         ..Default::default()
     };
-    let result = std::thread::scope(|threads| {
-        let stop_ref = &stop;
-        let scope_ref = &scope;
-        let producer =
-            threads.spawn(move || produce(sender, reader, scope_ref, stop_ref, progress, format));
-        let consumed = consume(
-            ConsumerContext {
-                conn: &source.connection,
-                root,
-                case,
-                source: &DataSourceId(scope.source_id.clone()),
-                source_revision: read_scope.source(),
-                cancel,
-                stop: &stop,
-            },
-            receiver,
-            &mut summary,
-        );
-        stop.store(true, Ordering::Release);
-        let produced = producer
-            .join()
-            .map_err(|_| CarvingError::ProducerTerminated);
-        consumed?;
-        produced?.map_err(core_error)
-    })?;
+    let result = source_kernel::source_runtime::lease::SourcePublicationFence::with_source_guards(
+        &mut source.connection,
+        vec![read_scope.clone().into()],
+        |writer| {
+            std::thread::scope(|threads| {
+                let stop_ref = &stop;
+                let scope_ref = &scope;
+                let producer = threads
+                    .spawn(move || produce(sender, reader, scope_ref, stop_ref, progress, format));
+                let consumed = consume(
+                    ConsumerContext {
+                        conn: writer,
+                        root,
+                        case,
+                        source: &DataSourceId(scope.source_id.clone()),
+                        source_revision: read_scope.source(),
+                        cancel,
+                        stop: &stop,
+                    },
+                    receiver,
+                    &mut summary,
+                );
+                stop.store(true, Ordering::Release);
+                let produced = producer
+                    .join()
+                    .map_err(|_| CarvingError::ProducerTerminated);
+                consumed?;
+                produced?.map_err(core_error)
+            })
+        },
+    )?;
     factory
         .validate_snapshot()
         .map_err(|_| CarvingError::InputChanged)?;
@@ -152,7 +157,7 @@ fn produce(
 }
 
 struct ConsumerContext<'a> {
-    conn: &'a Connection,
+    conn: &'a mut SourceWriteSession,
     root: &'a Path,
     case: &'a CaseId,
     source: &'a DataSourceId,
@@ -162,7 +167,7 @@ struct ConsumerContext<'a> {
 }
 
 fn consume(
-    context: ConsumerContext<'_>,
+    mut context: ConsumerContext<'_>,
     receiver: crossbeam_channel::Receiver<CarveCandidate>,
     summary: &mut CarvingSummary,
 ) -> Result<(), CarvingError> {
@@ -187,13 +192,13 @@ fn consume(
             Err(crossbeam_channel::RecvTimeoutError::Disconnected) => break,
         }
         if batch.len() == 128 {
-            flush(&context, &mut batch, summary)?;
+            flush(&mut context, &mut batch, summary)?;
         }
     }
-    flush(&context, &mut batch, summary)
+    flush(&mut context, &mut batch, summary)
 }
 fn flush(
-    context: &ConsumerContext<'_>,
+    context: &mut ConsumerContext<'_>,
     batch: &mut Vec<CarveCandidate>,
     summary: &mut CarvingSummary,
 ) -> Result<(), CarvingError> {

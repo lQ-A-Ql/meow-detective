@@ -1,5 +1,6 @@
 //! Source and generation scoped metadata conversion. Evidence content is never read here.
 use domain::{evidence_lineage::GenerationRef, DataSourceId, FileEntry};
+use persistence_source::{SourceReadAccess, SourceWriteSession};
 use search::SearchFileDocument;
 use source_kernel::source_runtime::read_scope::SourceReadScope;
 
@@ -8,23 +9,21 @@ pub use persistence_source::runtime::search_marker::{
 };
 
 pub fn publish_generation(
-    connection: &rusqlite::Connection,
+    connection: &(impl SourceReadAccess + ?Sized),
     scope: &SourceReadScope,
     index_path: &std::path::Path,
     input_revision: &str,
     index_generation: &str,
     schema_version: u32,
 ) -> Result<(), crate::import_analysis::ImportAnalysisError> {
-    let database = connection.path().ok_or_else(|| {
+    let database = connection.database_path().ok_or_else(|| {
         crate::import_analysis::ImportAnalysisError::Persistence(
             persistence_sqlite::DbError::System("search source database path is missing".into()),
         )
     })?;
-    let writer = persistence_source::control::opening::open_existing_source_database(
-        std::path::Path::new(database),
-    )?;
+    let mut writer = SourceWriteSession::open_existing_at_path(&database)?;
     publish_with_writer(
-        &writer,
+        &mut writer,
         scope,
         index_path,
         input_revision,
@@ -34,44 +33,45 @@ pub fn publish_generation(
 }
 
 fn publish_with_writer(
-    connection: &rusqlite::Connection,
+    connection: &mut SourceWriteSession,
     scope: &SourceReadScope,
     index_path: &std::path::Path,
     input_revision: &str,
     index_generation: &str,
     schema_version: u32,
 ) -> Result<(), crate::import_analysis::ImportAnalysisError> {
-    let transaction =
-        rusqlite::Transaction::new_unchecked(connection, rusqlite::TransactionBehavior::Immediate)?;
-    scope.validate_full()?;
-    let source_id = DataSourceId(scope.source().source_id.clone());
-    let projection = MetadataProjection::new(scope, input_revision.to_owned())?;
-    projection
-        .validate(&source_id, &self::input_revision(&transaction)?)
+    connection.with_immediate_tx(|transaction| {
+        scope.validate_full()?;
+        let source_id = DataSourceId(scope.source().source_id.clone());
+        let projection = MetadataProjection::new(scope, input_revision.to_owned())?;
+        projection
+            .validate(&source_id, &self::input_revision(transaction)?)
+            .map_err(|error| {
+                crate::import_analysis::ImportAnalysisError::Other(error.to_string())
+            })?;
+        let marker = SearchProjectionMarker {
+            catalog_generation: projection.catalog_generation,
+            input_revision: input_revision.into(),
+            generation: index_generation.into(),
+            schema_version,
+            index_path: index_path.to_string_lossy().into_owned(),
+        };
+        let source = persistence_source::runtime::open_source_for_build(transaction, &source_id)?;
+        persistence_source::store::meta::publish_search_projection_marker(
+            &source,
+            &source_id.0,
+            &marker,
+        )
         .map_err(|error| crate::import_analysis::ImportAnalysisError::Other(error.to_string()))?;
-    let marker = SearchProjectionMarker {
-        catalog_generation: projection.catalog_generation,
-        input_revision: input_revision.into(),
-        generation: index_generation.into(),
-        schema_version,
-        index_path: index_path.to_string_lossy().into_owned(),
-    };
-    let source = persistence_source::runtime::open_source_for_build(&transaction, &source_id)?;
-    persistence_source::store::meta::publish_search_projection_marker(
-        &source,
-        &source_id.0,
-        &marker,
-    )
-    .map_err(|error| crate::import_analysis::ImportAnalysisError::Other(error.to_string()))?;
-    scope.validate_full()?;
-    transaction.commit()?;
-    Ok(())
+        scope.validate_full()?;
+        Ok(())
+    })
 }
 
 pub fn input_revision(
-    connection: &rusqlite::Connection,
+    connection: &(impl SourceReadAccess + ?Sized),
 ) -> Result<String, persistence_sqlite::DbError> {
-    use persistence_sqlite::repositories::source_meta_repo::{
+    use persistence_source::repositories::source_meta_repo::{
         SourceMetaRepo, SEARCH_INPUT_REVISION_KEY,
     };
     SourceMetaRepo::new(connection)

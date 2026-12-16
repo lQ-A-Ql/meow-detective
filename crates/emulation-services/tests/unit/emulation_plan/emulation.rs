@@ -6,10 +6,11 @@ use crate::tests::{concurrent_revision, registered_case::RegisteredCase};
 
 #[test]
 fn prepared_emulation_retains_capture_and_scoped_reader() {
-    let fixture = RegisteredCase::new(&vec![0x71; 1024]);
-    let resources = EmulationService::new(&fixture.connection, fixture.root.path(), &fixture.case)
-        .prepare(&fixture.source.id, false)
-        .unwrap();
+    let mut fixture = RegisteredCase::new(&vec![0x71; 1024]);
+    let resources =
+        EmulationService::new(&mut fixture.connection, fixture.root.path(), &fixture.case)
+            .prepare(&fixture.source.id, false)
+            .unwrap();
     assert_eq!(resources.binding().capture().source, fixture.reference);
     assert_eq!(resources.media().len(), 1);
     assert_eq!(resources.media()[0].revision(), &fixture.reference);
@@ -28,8 +29,9 @@ fn prepared_emulation_retains_capture_and_scoped_reader() {
 
 #[test]
 fn preflight_cache_checks_the_registered_backing_identity() {
-    let fixture = RegisteredCase::new(&vec![0x71; 1024]);
-    let service = EmulationService::new(&fixture.connection, fixture.root.path(), &fixture.case);
+    let mut fixture = RegisteredCase::new(&vec![0x71; 1024]);
+    let mut service =
+        EmulationService::new(&mut fixture.connection, fixture.root.path(), &fixture.case);
     service.preflight(&fixture.source.id).unwrap();
     service.preflight(&fixture.source.id).unwrap();
     std::fs::write(&fixture.source.source_path, vec![0x17; 1024]).unwrap();
@@ -63,10 +65,11 @@ fn direct_ntfs_parent_preserves_the_bound_identity_and_generated_layout() {
     bytes[28..32].copy_from_slice(&649216u32.to_le_bytes());
     let backup = bytes[..512].to_vec();
     bytes[64 * 512..65 * 512].copy_from_slice(&backup);
-    let fixture = RegisteredCase::new(&bytes);
-    let resources = EmulationService::new(&fixture.connection, fixture.root.path(), &fixture.case)
-        .prepare(&fixture.source.id, true)
-        .unwrap();
+    let mut fixture = RegisteredCase::new(&bytes);
+    let resources =
+        EmulationService::new(&mut fixture.connection, fixture.root.path(), &fixture.case)
+            .prepare(&fixture.source.id, true)
+            .unwrap();
     let parent = resources.single_parent().unwrap();
     assert_eq!(parent.provider.len(), 1024 * 1024 + 65 * 512);
     let provenance = parent.derived_ntfs.as_ref().unwrap();
@@ -88,10 +91,11 @@ fn direct_ntfs_parent_preserves_the_bound_identity_and_generated_layout() {
 
 #[test]
 fn cow_cache_and_overlay_reads_validate_the_prepared_source() {
-    let fixture = RegisteredCase::new(&vec![0x71; 256 * 1024]);
-    let resources = EmulationService::new(&fixture.connection, fixture.root.path(), &fixture.case)
-        .prepare(&fixture.source.id, false)
-        .unwrap();
+    let mut fixture = RegisteredCase::new(&vec![0x71; 256 * 1024]);
+    let resources =
+        EmulationService::new(&mut fixture.connection, fixture.root.path(), &fixture.case)
+            .prepare(&fixture.source.id, false)
+            .unwrap();
     let parent = resources.single_parent().unwrap();
     let cached = CowDisk::create(
         &fixture.root.path().join("cached.cow"),
@@ -123,10 +127,11 @@ fn cow_cache_and_overlay_reads_validate_the_prepared_source() {
 
 #[test]
 fn cow_cache_checks_live_backing_changes_without_a_database_revision() {
-    let fixture = RegisteredCase::new(&vec![0x71; 256 * 1024]);
-    let resources = EmulationService::new(&fixture.connection, fixture.root.path(), &fixture.case)
-        .prepare(&fixture.source.id, false)
-        .unwrap();
+    let mut fixture = RegisteredCase::new(&vec![0x71; 256 * 1024]);
+    let resources =
+        EmulationService::new(&mut fixture.connection, fixture.root.path(), &fixture.case)
+            .prepare(&fixture.source.id, false)
+            .unwrap();
     let parent = resources.single_parent().unwrap();
     let disk = CowDisk::create(
         &fixture.root.path().join("cached.cow"),
@@ -146,8 +151,9 @@ fn direct_ntfs_admission_requires_recovery_media() {
     let mut bytes = direct_ntfs();
     let backup = bytes[..512].to_vec();
     bytes[64 * 512..65 * 512].copy_from_slice(&backup);
-    let fixture = RegisteredCase::new(&bytes);
-    let service = EmulationService::new(&fixture.connection, fixture.root.path(), &fixture.case);
+    let mut fixture = RegisteredCase::new(&bytes);
+    let mut service =
+        EmulationService::new(&mut fixture.connection, fixture.root.path(), &fixture.case);
     let error = match service.prepare(&fixture.source.id, false) {
         Ok(_) => panic!("direct volume requires recovery media"),
         Err(error) => error,
@@ -164,10 +170,10 @@ fn direct_ntfs_admission_requires_recovery_media() {
 
 #[test]
 fn emulation_preparation_checks_case_membership() {
-    let fixture = RegisteredCase::new(&vec![0; 1024]);
+    let mut fixture = RegisteredCase::new(&vec![0; 1024]);
     let foreign = domain::CaseId(uuid::Uuid::new_v4().to_string());
     assert!(
-        EmulationService::new(&fixture.connection, fixture.root.path(), &foreign)
+        EmulationService::new(&mut fixture.connection, fixture.root.path(), &foreign)
             .prepare(&fixture.source.id, false)
             .is_err()
     );
@@ -177,11 +183,15 @@ fn emulation_preparation_checks_case_membership() {
 fn emulation_preparation_rejects_a_revision_published_after_source_lookup() {
     let mut fixture = RegisteredCase::new(&vec![0x71; 1024]);
     let published = concurrent_revision::replace_before_revision_query(&mut fixture);
-    let prepared = EmulationService::new(&fixture.connection, fixture.root.path(), &fixture.case)
-        .prepare(&fixture.source.id, false);
+    let prepared =
+        EmulationService::new(&mut fixture.connection, fixture.root.path(), &fixture.case)
+            .prepare(&fixture.source.id, false);
     assert!(published.load(std::sync::atomic::Ordering::Acquire));
     assert!(prepared.is_err());
-    assert!(fixture.connection.is_autocommit());
+    assert!(fixture
+        .connection
+        .with_read_snapshot(|_| Ok::<_, persistence_sqlite::DbError>(()))
+        .is_ok());
 }
 
 fn direct_ntfs() -> Vec<u8> {

@@ -4,11 +4,13 @@ use std::io;
 #[derive(Debug, thiserror::Error)]
 pub enum BitLockerServiceError {
     #[error("BitLocker evidence binding changed: {0}")]
-    EvidenceBinding(#[source] std::io::Error),
+    EvidenceBinding(#[from] std::io::Error),
     #[error(transparent)]
     Database(#[from] persistence_sqlite::DbError),
     #[error(transparent)]
     Source(#[from] source_kernel::source_db::ReadySourceError),
+    #[error("BitLocker operation requires a different storage capability")]
+    InvalidOperation,
     #[error("data source '{data_source_id}' does not contain partition {partition_index}")]
     PartitionNotFound {
         data_source_id: String,
@@ -64,7 +66,8 @@ impl ServiceErrorCategory for BitLockerServiceError {
     fn category(&self) -> ErrorCategory {
         match self {
             Self::EvidenceBinding(_) => ErrorCategory::Validation,
-            Self::PartitionNotFound { .. }
+            Self::InvalidOperation
+            | Self::PartitionNotFound { .. }
             | Self::NotBitLocker { .. }
             | Self::PersistedKeyFingerprintMismatch => ErrorCategory::Validation,
             Self::UnsupportedSourceKind { .. } | Self::UnsupportedFilesystem(_) => {
@@ -113,6 +116,7 @@ impl ServiceErrorCategory for BitLockerServiceError {
 
     fn code(&self) -> Option<&'static str> {
         match self {
+            Self::InvalidOperation => Some("BITLOCKER_OPERATION_INVALID"),
             Self::EvidenceBinding(_) => Some("EVIDENCE_BINDING_CHANGED"),
             Self::PartitionNotFound { .. } => Some("BITLOCKER_PARTITION_NOT_FOUND"),
             Self::NotBitLocker { .. } => Some("BITLOCKER_NOT_A_VOLUME"),

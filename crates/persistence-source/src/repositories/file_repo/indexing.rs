@@ -1,15 +1,15 @@
 use super::FileRepo;
 use domain::FileEntry;
 use persistence_sqlite::DbResult;
-impl FileRepo<'_> {
+impl<M: crate::session::SourceAccessMode> FileRepo<'_, M> {
     pub fn index_page(&self, source: &str, after: &str, limit: u32) -> DbResult<Vec<FileEntry>> {
-        if let Some(owner) = crate::detail::source_id(self.conn)? {
+        if let Some(owner) = crate::detail::source_id_raw(self.conn)? {
             if owner != source {
                 return Err(persistence_sqlite::DbError::System(
                     "source catalog owner mismatch".into(),
                 ));
             }
-            let store = crate::detail::require_source_store(self.conn)?;
+            let store = crate::runtime::require_source_store_from_access_raw(&self.access)?;
             let catalog =
                 persistence_fjall::CatalogRecordStore::from_source_store((*store).clone());
             return catalog

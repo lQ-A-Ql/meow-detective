@@ -1,6 +1,6 @@
 use super::*;
 
-fn other_case(connection: &Connection) {
+fn other_case(connection: &(impl CaseWriteAccess + ?Sized)) {
     CaseRepo::new(connection)
         .create(&CaseMeta {
             id: CaseId("case-2".into()),
@@ -16,7 +16,7 @@ fn other_case(connection: &Connection) {
 
 #[test]
 fn notebook_case_scope_rejects_foreign_updates_parents_threads_and_citations() {
-    let connection = setup();
+    let (_directory, mut connection, mut reader) = setup_step_listing();
     other_case(&connection);
     let entry = create(
         &connection,
@@ -38,7 +38,7 @@ fn notebook_case_scope_rejects_foreign_updates_parents_threads_and_citations() {
         Err(NotebookError::WrongCase)
     ));
     assert!(matches!(
-        get_thread(&connection, "case-2", &entry.id, Some(100), None),
+        get_thread(&mut reader, "case-2", &entry.id, Some(100), None),
         Err(NotebookError::WrongCase)
     ));
     assert!(matches!(
@@ -57,7 +57,7 @@ fn notebook_case_scope_rejects_foreign_updates_parents_threads_and_citations() {
     ));
     assert!(matches!(
         add_citation(
-            &connection,
+            &mut connection,
             std::path::Path::new("."),
             "case-2",
             &entry.id,
@@ -91,7 +91,7 @@ fn notebook_case_scope_rejects_foreign_updates_parents_threads_and_citations() {
 
 #[test]
 fn notebook_cursor_cannot_continue_in_another_case() {
-    let connection = setup();
+    let (_directory, connection, mut reader) = setup_step_listing();
     other_case(&connection);
     for title in ["First", "Second"] {
         create(
@@ -106,9 +106,9 @@ fn notebook_cursor_cannot_continue_in_another_case() {
         limit: Some(1),
         ..Default::default()
     };
-    let page = list_entries(&connection, "case-1", &filters, None).unwrap();
+    let page = list_entries(&mut reader, "case-1", &filters, None).unwrap();
     assert!(matches!(
-        list_entries(&connection, "case-2", &filters, page.next_cursor.as_deref()),
+        list_entries(&mut reader, "case-2", &filters, page.next_cursor.as_deref()),
         Err(NotebookError::StaleCursor)
     ));
 }

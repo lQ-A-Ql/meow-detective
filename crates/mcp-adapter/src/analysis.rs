@@ -91,7 +91,7 @@ fn with_analysis_receipt(
         .and_then(Value::as_str)
         .ok_or(McpHostServiceError::InvalidInput)?;
     let receipt = analysis_core::analysis_service::current_artifacts_receipt(
-        context.query.connection,
+        &context.query.connection,
         &context.query.case_meta.id,
         &domain::DataSourceId(source_id.into()),
     )
@@ -127,7 +127,7 @@ fn classification_board(
         return Err(McpHostServiceError::InvalidInput);
     }
     let board = analysis_core::analysis_service::get_file_classification_board(
-        context.query.connection,
+        &context.query.connection,
         context.query.case_root,
         &context.query.case_meta.id,
         &domain::DataSourceId(request.data_source_id),
@@ -168,7 +168,7 @@ fn source_system_info(
     let request =
         requests::source(&context.query.case_meta.id.0, arguments).map_err(request_error)?;
     to_value(analysis_core::analysis_service::get_source_system_info(
-        context.query.connection,
+        &context.query.connection,
         context.query.case_root,
         &context.query.case_meta.id,
         &request.data_source_id,
@@ -185,7 +185,7 @@ fn source_evidence_summary(
         requests::source(&context.query.case_meta.id.0, arguments).map_err(request_error)?;
     to_value(
         analysis_core::analysis_service::get_source_evidence_summary(
-            context.query.connection,
+            &context.query.connection,
             context.query.case_root,
             &context.query.case_meta.id,
             &request.data_source_id,
@@ -202,7 +202,7 @@ fn registry_structured_summary(
         requests::source(&context.query.case_meta.id.0, arguments).map_err(request_error)?;
     to_value(
         analysis_core::analysis_service::get_source_registry_structured_summary(
-            context.query.connection,
+            &context.query.connection,
             context.query.case_root,
             &context.query.case_meta.id,
             &request.data_source_id,
@@ -237,7 +237,7 @@ fn registry_summary(
         requests::page(&context.query.case_meta.id.0, arguments).map_err(request_error)?;
     to_value(
         analysis_core::analysis_service::get_source_registry_summary(
-            context.query.connection,
+            &context.query.connection,
             context.query.case_root,
             &context.query.case_meta.id,
             &request.source.data_source_id,
@@ -255,7 +255,7 @@ fn browser_summary(
     let request =
         requests::page(&context.query.case_meta.id.0, arguments).map_err(request_error)?;
     to_value(analysis_core::analysis_service::get_source_browser_summary(
-        context.query.connection,
+        &context.query.connection,
         context.query.case_root,
         &context.query.case_meta.id,
         &request.source.data_source_id,
@@ -272,7 +272,7 @@ fn email_summary(
     let request =
         requests::page(&context.query.case_meta.id.0, arguments).map_err(request_error)?;
     to_value(analysis_core::analysis_service::get_source_email_summary(
-        context.query.connection,
+        &context.query.connection,
         context.query.case_root,
         &context.query.case_meta.id,
         &request.source.data_source_id,
@@ -289,7 +289,7 @@ fn event_log_events(
     let request =
         requests::evtx(&context.query.case_meta.id.0, arguments).map_err(request_error)?;
     to_value(analysis_core::analysis_service::get_source_evtx_summary(
-        context.query.connection,
+        &context.query.connection,
         context.query.case_root,
         &context.query.case_meta.id,
         &request.page.source.data_source_id,
@@ -307,7 +307,7 @@ fn linux_summary(
     let request =
         requests::page(&context.query.case_meta.id.0, arguments).map_err(request_error)?;
     to_value(analysis_core::analysis_service::get_source_linux_summary(
-        context.query.connection,
+        &context.query.connection,
         context.query.case_root,
         &context.query.case_meta.id,
         &request.source.data_source_id,
@@ -332,7 +332,7 @@ fn linux_system_config(
     };
     to_value(
         analysis_core::analysis_service::get_source_linux_system_config_page(
-            context.query.connection,
+            &context.query.connection,
             context.query.case_root,
             &context.query.case_meta.id,
             &request.source.data_source_id,
@@ -365,7 +365,7 @@ fn android_device_info(
         requests::source(&context.query.case_meta.id.0, arguments).map_err(request_error)?;
     to_value(
         analysis_core::analysis_service::get_source_android_device_info(
-            context.query.connection,
+            &context.query.connection,
             context.query.case_root,
             &context.query.case_meta.id,
             &request.data_source_id,
@@ -382,7 +382,7 @@ fn android_package_summary(
         requests::page(&context.query.case_meta.id.0, arguments).map_err(request_error)?;
     to_value(
         analysis_core::analysis_service::get_source_android_package_summary(
-            context.query.connection,
+            &context.query.connection,
             context.query.case_root,
             &context.query.case_meta.id,
             &request.source.data_source_id,
@@ -402,7 +402,7 @@ fn plugin_family_entries(
         requests::plugin(&context.query.case_meta.id.0, arguments).map_err(request_error)?;
     to_value(
         analysis_core::analysis_service::get_source_plugin_family_entries(
-            context.query.connection,
+            &context.query.connection,
             context.query.case_root,
             &context.query.case_meta.id,
             &request.page.source.data_source_id,

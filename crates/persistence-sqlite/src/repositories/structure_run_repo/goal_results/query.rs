@@ -7,8 +7,8 @@ use rusqlite::params;
 
 use super::super::{RunEvent, RunRepoError, RunRepoResult, StructureRunRepo};
 
-pub(super) fn read(
-    repository: &StructureRunRepo<'_>,
+pub(super) fn read<M: crate::CaseAccessMode>(
+    repository: &StructureRunRepo<'_, M>,
     key: &RunKey,
     attempt_id: &str,
 ) -> RunRepoResult<Vec<StructureGoalResult>> {

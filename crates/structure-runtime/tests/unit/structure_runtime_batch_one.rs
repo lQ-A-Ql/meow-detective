@@ -1,5 +1,6 @@
 use super::catalog_fixture;
 use crate as structure_runtime;
+use persistence_sqlite::test_fixtures::runtime;
 #[path = "../support/native_catalog_writer.rs"]
 mod catalog_writer;
 use super::runs;
@@ -14,7 +15,6 @@ use domain::structure::{
     ActivityState, CancellationScope, ResourceKind, StructureSubmission, TargetFailure,
     TargetStatus,
 };
-use rusqlite::functions::FunctionFlags;
 use structure_runtime::structure_runtime::{
     native_catalog::{
         published_source_seed, register_native_catalog, register_published_catalog,
@@ -26,7 +26,7 @@ use structure_runtime::structure_runtime::{
 
 #[test]
 fn native_catalog_worker_allows_case_writes_during_actual_filesystem_enumeration() {
-    let fixture = catalog_fixture::Fixture::new();
+    let mut fixture = catalog_fixture::Fixture::new();
     let input = fixture.input("native-writer");
     let request = fixture.request(vec![input.capture.clone()]);
     let mut seed = registered_source_seed(
@@ -52,7 +52,7 @@ fn native_catalog_worker_allows_case_writes_during_actual_filesystem_enumeration
     let owner = fixture.running(&request, "native-writer");
     let report = run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
@@ -65,7 +65,7 @@ fn native_catalog_worker_allows_case_writes_during_actual_filesystem_enumeration
     )
     .unwrap();
     assert!(writer.commits.load(Ordering::Acquire) > 0);
-    assert!(fixture.connection.is_autocommit());
+    assert!(!fixture.connection.in_transaction());
     assert_eq!(fixture.state(&input.capture), "ready");
     assert!(report.activities.iter().all(|activity| {
         activity.state == ActivityState::Succeeded && activity.output_receipt.is_some()
@@ -89,7 +89,7 @@ fn native_catalog_worker_allows_case_writes_during_actual_filesystem_enumeration
     assert!(paths
         .iter()
         .any(|path| path.ends_with("REPORT/DATA/VALUES.BIN")));
-    let observer = persistence_sqlite::open_existing(&writer.database).unwrap();
+    let observer = persistence_sqlite::CaseReadSession::open(&writer.database).unwrap();
     let case = persistence_sqlite::repositories::case_repo::CaseRepo::new(&observer)
         .find_by_id(&fixture.case_id)
         .unwrap()
@@ -99,7 +99,7 @@ fn native_catalog_worker_allows_case_writes_during_actual_filesystem_enumeration
 
 #[test]
 fn catalog_binding_limit_preserves_exact_bytes_without_registering_an_activity() {
-    let fixture = catalog_fixture::Fixture::new();
+    let mut fixture = catalog_fixture::Fixture::new();
     let input = fixture.observed_directory("catalog-output-limit");
     let mut request = fixture.request(vec![input.capture.clone()]);
     request.resource_policy.page_bytes = 64;
@@ -116,7 +116,7 @@ fn catalog_binding_limit_preserves_exact_bytes_without_registering_an_activity()
     let owner = fixture.running(&request, "catalog-output-limit");
     let report = run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
@@ -164,7 +164,7 @@ fn native_probe_binding_limit_preserves_a_target_resource_failure_without_regist
         native_source_seed, register_native_discovery,
     };
 
-    let fixture = catalog_fixture::Fixture::new();
+    let mut fixture = catalog_fixture::Fixture::new();
     let input = fixture.input("probe-output-limit");
     let mut request = fixture.request(vec![input.capture.clone()]);
     request.resource_policy.page_bytes = 64;
@@ -180,7 +180,7 @@ fn native_probe_binding_limit_preserves_a_target_resource_failure_without_regist
     let owner = fixture.running(&request, "probe-output-limit");
     let report = run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
@@ -254,7 +254,7 @@ fn binding_bytes(
 
 #[test]
 fn namespace_policy_bounds_actual_pages_and_reaches_eof_with_every_file() {
-    let fixture = catalog_fixture::Fixture::new();
+    let mut fixture = catalog_fixture::Fixture::new();
     let input = fixture.observed_directory_with_files(
         "bounded-pages",
         &[
@@ -281,7 +281,7 @@ fn namespace_policy_bounds_actual_pages_and_reaches_eof_with_every_file() {
         .unwrap();
         let report = run(
             RuntimeStart {
-                connection: &fixture.connection,
+                connection: &mut fixture.connection,
                 case_root: fixture.root.path(),
                 request: &request,
                 registry: &registry,
@@ -355,7 +355,7 @@ fn run_cancellation_during_terminal_cas_prevents_receipt_and_success_publication
 }
 
 fn publication_control(cancel_run: bool) {
-    let fixture = raw_fixture::Fixture::new();
+    let mut fixture = raw_fixture::Fixture::new();
     let capture = fixture.source("publication-control", &[0x53; 4096]);
     let mut request = fixture.request(vec![capture.clone()]);
     let cancel = Arc::new(AtomicBool::new(false));
@@ -366,33 +366,22 @@ fn publication_control(cancel_run: bool) {
     }
     let calls = Arc::new(AtomicUsize::new(0));
     let observed = calls.clone();
-    fixture
-        .connection
-        .create_scalar_function(
-            "control_at_terminal_cas",
-            0,
-            FunctionFlags::SQLITE_UTF8,
-            move |_| {
-                observed.fetch_add(1, Ordering::AcqRel);
-                if cancel_run {
-                    token.store(true, Ordering::Release);
-                } else {
-                    let remaining =
-                        deadline.saturating_sub(chrono::Utc::now().timestamp_millis() as u64);
-                    std::thread::sleep(std::time::Duration::from_millis(remaining + 2));
-                }
-                Ok(0i64)
-            },
-        )
-        .unwrap();
-    fixture
-        .connection
-        .execute_batch(
-            "CREATE TEMP TRIGGER control_at_success
-             AFTER UPDATE OF state ON structure_activities WHEN NEW.state='succeeded'
-             BEGIN SELECT control_at_terminal_cas(); END;",
-        )
-        .unwrap();
+    persistence_sqlite::test_fixtures::runtime::after_activity_success(
+        &fixture.connection,
+        move |_| {
+            observed.fetch_add(1, Ordering::AcqRel);
+            if cancel_run {
+                token.store(true, Ordering::Release);
+            } else {
+                let remaining =
+                    deadline.saturating_sub(chrono::Utc::now().timestamp_millis() as u64);
+                std::thread::sleep(std::time::Duration::from_millis(remaining + 2));
+            }
+
+            Ok(())
+        },
+    )
+    .unwrap();
     let seed = registered_source_seed(
         &fixture.connection,
         &capture,
@@ -409,7 +398,7 @@ fn publication_control(cancel_run: bool) {
     let registry = registered_registry().unwrap();
     let report = run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
@@ -435,18 +424,11 @@ fn publication_control(cancel_run: bool) {
     assert!(report.activities[0].output_receipt.is_none());
     assert_eq!(report.target_results.len(), 1);
     assert_ne!(report.target_results[0].status, TargetStatus::Verified);
-    let observer = persistence_sqlite::open_existing(&fixture.root.path().join("app.db")).unwrap();
-    for table in [
-        "structure_receipt_bodies",
-        "structure_run_activity_checkpoints",
-    ] {
-        let count: i64 = observer
-            .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
-                row.get(0)
-            })
-            .unwrap();
-        assert_eq!(count, 0, "{table}");
-    }
+    let observer =
+        persistence_sqlite::CaseReadSession::open(&fixture.root.path().join("app.db")).unwrap();
+    let rows = runtime::runtime_rows(&observer).unwrap();
+    assert_eq!(rows.receipt_bodies, 0);
+    assert_eq!(rows.checkpoints, 0);
     let events =
         persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(&observer)
             .list_events(
@@ -462,5 +444,5 @@ fn publication_control(cancel_run: bool) {
             ..
         }
     )));
-    assert!(fixture.connection.is_autocommit());
+    assert!(!fixture.connection.in_transaction());
 }

@@ -2,15 +2,14 @@ use std::{path::Path, sync::atomic::AtomicBool};
 
 use ceph_reconstruction::ceph_reconstruction::{RadosReplicaSource, ReplicaIdentity};
 use domain::{CaseId, DataSourceId};
-use persistence_sqlite::repositories::{
-    ceph_osd_repo::CephOsdRepo, ceph_rbd_lineage_repo::CephRbdReplicaRecord,
-};
+use persistence_source::repositories::ceph_osd_repo::CephOsdRepo;
+use persistence_sqlite::repositories::ceph_rbd_lineage_repo::CephRbdReplicaRecord;
 use source_kernel::source_db;
 
 use super::{ensure_not_cancelled, DerivedSourceError, DerivedSourceResult};
 
 pub(super) fn load_cluster_replicas(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     parent_ids: &[DataSourceId],

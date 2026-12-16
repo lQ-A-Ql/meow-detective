@@ -13,7 +13,7 @@ pub(super) const INPUT_COLUMNS: &str =
         work_key,input_subject_id,definition_sha256,result_sha256,definition_json,
         activity_event_sequence,result_kind,result_json FROM structure_run_inputs";
 
-impl StructureRunInputRepo<'_> {
+impl<M: crate::CaseAccessMode> StructureRunInputRepo<'_, M> {
     /// Historical metadata only; this lookup does not renew a live evidence scope.
     pub fn find(
         &self,
@@ -79,14 +79,14 @@ impl StructureRunInputRepo<'_> {
             .is_autocommit()
             .then(|| self.connection.unchecked_transaction())
             .transpose()?;
-        let run = StructureRunRepo::new(self.connection)
+        let run = StructureRunRepo::<M>::from_conn(self.connection)
             .get(&owner.key)?
             .ok_or(StructureRunInputError::LostOwner)?;
         if run.registration.owner != *owner {
             return Err(StructureRunInputError::LostOwner);
         }
         let required =
-            crate::repositories::structure_run_control_repo::StructureRunControlRepo::new(
+            crate::repositories::structure_run_control_repo::StructureRunControlRepo::<M>::from_conn(
                 self.connection,
             )
             .required_input_source_ids(owner)

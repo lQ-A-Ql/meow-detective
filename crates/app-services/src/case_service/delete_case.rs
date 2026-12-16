@@ -20,8 +20,8 @@ pub fn delete_case_in(root: &Path) -> Result<()> {
         ));
     }
     let active = open_case_for_deletion(root)?;
-    let source_ids = active.with_conn(|connection| {
-        DataSourceRepo::new(connection)
+    let source_ids = active.with_read(|connection| {
+        DataSourceRepo::new(&connection)
             .find_by_case(&active.meta.id)
             .map(|sources| {
                 sources
@@ -50,7 +50,9 @@ pub fn delete_case_in(root: &Path) -> Result<()> {
         "case_root": root.display().to_string(),
     })
     .to_string();
-    if let Ok(connection) = persistence_sqlite::open_existing(&root.join("app.db")) {
+    if let Ok(connection) =
+        persistence_sqlite::CaseWriteSession::open_existing(&root.join("app.db"))
+    {
         let _ = AuditRepo::new(&connection).log(
             Some(&case_id),
             "system",

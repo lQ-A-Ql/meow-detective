@@ -19,7 +19,7 @@ impl Coordinator<'_> {
             .filter(|key| self.dag.get(key).is_none() && !incoming.contains(*key))
             .cloned()
             .collect::<BTreeSet<_>>();
-        let repository = StructureRunRepo::new(self.start.connection);
+        let repository = StructureRunRepo::new(&*self.start.connection);
         for key in &required {
             let stored = repository
                 .get_activity(&self.start.owner.key, &self.start.owner.attempt_id, key)?

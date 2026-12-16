@@ -13,7 +13,7 @@ pub fn read_analysis_report(
         analysis_receipts,
     };
     let document = app_services::report::read_report_document_for_case(
-        &app_services::report::ReportExportContext {
+        &app_services::report::ReportReadContext {
             connection: context.connection,
             case: context.case_meta,
             case_root: context.case_root,

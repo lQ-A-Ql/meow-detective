@@ -5,7 +5,7 @@ use persistence_sqlite::connection::DbResult;
 
 use super::{sort_entries, FileRepo, FileSortDirection, FileSortKey};
 
-impl FileRepo<'_> {
+impl<M: crate::session::SourceAccessMode> FileRepo<'_, M> {
     pub fn find_children(&self, parent_id: &FileEntryId) -> DbResult<Vec<FileEntry>> {
         let mut entries = self.entries_by_parent(Some(&parent_id.0))?;
         sort_entries(
@@ -213,10 +213,10 @@ impl FileRepo<'_> {
         if parent_ids.is_empty() {
             return Ok(HashMap::new());
         }
-        let owner = crate::detail::source_id(self.conn)?.ok_or_else(|| {
+        let owner = crate::detail::source_id_raw(self.conn)?.ok_or_else(|| {
             persistence_sqlite::DbError::System("source identity is missing".into())
         })?;
-        let store = crate::detail::require_source_store(self.conn)?;
+        let store = crate::runtime::require_source_store_from_access_raw(&self.access)?;
         let catalog = persistence_fjall::CatalogRecordStore::from_source_store((*store).clone());
         let snapshot = catalog.read_snapshot();
         let mut result = HashMap::new();

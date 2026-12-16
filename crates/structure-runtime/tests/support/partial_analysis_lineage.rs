@@ -8,7 +8,7 @@ use persistence_sqlite::repositories::evidence_lineage_repo::{
 };
 
 pub fn assert_failed_file_preserves_namespace(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &std::path::Path,
     capture: &SourceCaptureRef,
     analysis: &AnalysisResult,

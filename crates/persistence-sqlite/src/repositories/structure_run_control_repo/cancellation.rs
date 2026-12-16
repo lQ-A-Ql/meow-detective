@@ -5,9 +5,12 @@ use rusqlite::params;
 
 use super::{RunControlError, RunControlResult, RunControlScope, StructureRunControlRepo};
 
-impl StructureRunControlRepo<'_> {
+impl<M: crate::CaseAccessMode> StructureRunControlRepo<'_, M> {
     /// Persist intent only; the existing runtime owns activity cancellation and publication.
-    pub fn cancel(&self, owner: &RunOwner, scope: &RunControlScope) -> RunControlResult<bool> {
+    pub fn cancel(&self, owner: &RunOwner, scope: &RunControlScope) -> RunControlResult<bool>
+    where
+        M: crate::CaseWriteMode,
+    {
         let transaction = self.write()?;
         let changed = self.cancel_in_transaction(owner, scope)?;
         transaction.commit()?;
@@ -18,7 +21,10 @@ impl StructureRunControlRepo<'_> {
         &self,
         owner: &RunOwner,
         scope: &RunControlScope,
-    ) -> RunControlResult<bool> {
+    ) -> RunControlResult<bool>
+    where
+        M: crate::CaseWriteMode,
+    {
         if self.conn.transaction_state(Some(rusqlite::MAIN_DB))?
             != rusqlite::TransactionState::Write
         {
@@ -57,7 +63,10 @@ impl StructureRunControlRepo<'_> {
         owner: &RunOwner,
         target_id: &str,
         kind: &str,
-    ) -> RunControlResult<bool> {
+    ) -> RunControlResult<bool>
+    where
+        M: crate::CaseWriteMode,
+    {
         Ok(self.conn.execute(
             "INSERT INTO structure_run_cancellations
                 (case_id,run_id,attempt_id,owner_id,target_id,scope_kind)

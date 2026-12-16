@@ -10,7 +10,7 @@ use domain::analysis_query::{
 };
 use domain::analysis_query::{AnalysisParseStatusDto, AnalysisSystemInfoDto};
 use domain::{FileEntry, FileEntryId};
-use rusqlite::Connection;
+use persistence_source::SourceReadAccess;
 use std::time::Instant;
 
 mod recovery;
@@ -61,7 +61,7 @@ impl SystemInfoExtraction {
 /// direct boot assertions. This service never manufactures host facts from file
 /// presence alone.
 pub fn extract_system_info_for_case<E: std::fmt::Display>(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     mut read_header_fn: impl FnMut(&FileEntryId, usize) -> Result<Vec<u8>, E>,
 ) -> AnalysisSystemInfoDto {
     let parsed_at = chrono::Utc::now().to_rfc3339();
@@ -157,24 +157,22 @@ pub fn extract_system_info_for_case<E: std::fmt::Display>(
     }
 }
 
-fn find_unique_data_source_id(conn: &Connection) -> Option<String> {
+fn find_unique_data_source_id(conn: &(impl SourceReadAccess + ?Sized)) -> Option<String> {
     unique_data_source_id_from_files(conn).or_else(|| unique_registered_data_source_id(conn))
 }
 
-fn unique_data_source_id_from_files(conn: &Connection) -> Option<String> {
+fn unique_data_source_id_from_files(conn: &(impl SourceReadAccess + ?Sized)) -> Option<String> {
     persistence_source::control::identity::source_id(conn)
         .ok()
         .flatten()
 }
 
-fn unique_registered_data_source_id(conn: &Connection) -> Option<String> {
-    conn.query_row(
-        "SELECT CASE WHEN COUNT(DISTINCT id) = 1 THEN MIN(id) END FROM data_sources",
-        [],
-        |row| row.get::<_, Option<String>>(0),
-    )
-    .ok()
-    .flatten()
+fn unique_registered_data_source_id(conn: &(impl SourceReadAccess + ?Sized)) -> Option<String> {
+    persistence_source::repositories::datasource_repo::DataSourceRepo::new(conn)
+        .unique_registered_data_source_id()
+        .ok()
+        .flatten()
+        .map(|id| id.0)
 }
 
 fn inspect_registry_hive<E: std::fmt::Display>(

@@ -16,7 +16,7 @@ impl PendingInvestigation {
     pub(super) fn advance(&mut self, runtime: &mut Coordinator<'_>) -> Result<bool, RuntimeError> {
         let _scope = self.permit.pool().enter();
         let result = lineage_completion::drain_page(
-            &runtime.start,
+            &mut runtime.start,
             &mut self.lineage,
             &mut runtime.projection,
         );

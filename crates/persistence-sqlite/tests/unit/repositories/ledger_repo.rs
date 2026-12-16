@@ -1,12 +1,10 @@
 use super::*;
-use crate::connection::open_in_memory;
-use crate::migrations::runner;
 use crate::repositories::audit_repo::{AuditAction, AuditRepo};
 
-fn setup_conn() -> rusqlite::Connection {
-    let conn = open_in_memory().unwrap();
-    runner::run_all(&conn).unwrap();
-    conn
+fn setup_conn() -> crate::CaseWriteSession {
+    let session = crate::CaseWriteSession::open_in_memory().unwrap();
+    session.run_migrations().unwrap();
+    session
 }
 
 #[test]
@@ -35,11 +33,12 @@ fn ledger_verification_detects_payload_tampering() {
         .log_simple(Some("case-1"), &AuditAction::CaseCreate, Some("case-1"))
         .unwrap();
 
-    conn.execute(
-        "UPDATE forensic_ledger SET details = ?1 WHERE scope_key = ?2 AND sequence = 1",
-        rusqlite::params![r#"{"tampered":true}"#, "case-1"],
-    )
-    .unwrap();
+    crate::session::write_conn(&conn)
+        .execute(
+            "UPDATE forensic_ledger SET details = ?1 WHERE scope_key = ?2 AND sequence = 1",
+            rusqlite::params![r#"{"tampered":true}"#, "case-1"],
+        )
+        .unwrap();
 
     let verification = LedgerRepo::new(&conn).verify(Some("case-1")).unwrap();
     assert!(!verification.valid);
@@ -88,18 +87,19 @@ fn ledger_chains_are_isolated_by_case_and_global_scope() {
 #[test]
 fn audit_and_ledger_write_roll_back_together() {
     let conn = setup_conn();
-    conn.execute_batch(
-        "CREATE TRIGGER reject_ledger_write
+    crate::session::write_conn(&conn)
+        .execute_batch(
+            "CREATE TRIGGER reject_ledger_write
          BEFORE INSERT ON forensic_ledger
          BEGIN SELECT RAISE(ABORT, 'ledger unavailable'); END;",
-    )
-    .unwrap();
+        )
+        .unwrap();
 
     let result =
         AuditRepo::new(&conn).log_simple(Some("case-1"), &AuditAction::CaseCreate, Some("case-1"));
     assert!(result.is_err());
     assert_eq!(AuditRepo::new(&conn).count(Some("case-1")).unwrap(), 0);
-    let ledger_count: i64 = conn
+    let ledger_count: i64 = crate::session::read_conn(&conn)
         .query_row(
             "SELECT COUNT(*) FROM forensic_ledger WHERE scope_key = 'case-1'",
             [],
@@ -149,11 +149,12 @@ fn tampered_chain_cannot_be_sealed() {
         details: "{}",
     })
     .unwrap();
-    conn.execute(
-        "UPDATE forensic_ledger SET details = 'tampered' WHERE scope_key = 'case-1'",
-        [],
-    )
-    .unwrap();
+    crate::session::write_conn(&conn)
+        .execute(
+            "UPDATE forensic_ledger SET details = 'tampered' WHERE scope_key = 'case-1'",
+            [],
+        )
+        .unwrap();
 
     let error = repo.seal_next_batch(Some("case-1")).unwrap_err();
     assert!(error.to_string().contains("invalid ledger"));
@@ -175,11 +176,12 @@ fn batch_verification_detects_root_tampering() {
     })
     .unwrap();
     let batch = repo.seal_next_batch(Some("case-1")).unwrap().unwrap();
-    conn.execute(
-        "UPDATE forensic_ledger_batches SET merkle_root = ?1 WHERE id = ?2",
-        rusqlite::params!["0".repeat(64), batch.id],
-    )
-    .unwrap();
+    crate::session::write_conn(&conn)
+        .execute(
+            "UPDATE forensic_ledger_batches SET merkle_root = ?1 WHERE id = ?2",
+            rusqlite::params!["0".repeat(64), batch.id],
+        )
+        .unwrap();
 
     let verification = repo.verify_batches(Some("case-1")).unwrap();
     assert!(!verification.valid);

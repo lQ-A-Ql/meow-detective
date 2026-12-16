@@ -14,7 +14,7 @@ struct InspectedMedia {
 }
 
 pub(super) fn inspect(
-    conn: &rusqlite::Connection,
+    conn: &impl persistence_sqlite::CaseReadAccess,
     root: &Path,
     case: &CaseId,
     source: &DataSourceId,
@@ -106,7 +106,7 @@ pub(super) fn inspect(
 }
 
 fn inspect_media(
-    conn: &rusqlite::Connection,
+    conn: &impl persistence_sqlite::CaseReadAccess,
     root: &Path,
     case: &CaseId,
     plan: &EmulationMediaPlan,
@@ -147,7 +147,7 @@ fn inspect_media(
 }
 
 fn media_guest_profile(
-    connection: &rusqlite::Connection,
+    connection: &impl persistence_source::SourceReadAccess,
     context: &super::emulation::EvidenceContext,
     source: &domain::DataSource,
     controllers: super::emulation_linux_controller::LinuxControllerEvidence,
@@ -167,7 +167,7 @@ fn annotate_installs(
     preflight: &mut EmulationPreflightDto,
     inventory: &super::emulation_boot_inventory::BootInventory,
     blockers: &mut BTreeSet<String>,
-    source_conn: &rusqlite::Connection,
+    source_conn: &impl persistence_source::SourceReadAccess,
     source: &domain::DataSource,
     context: &super::emulation::EvidenceContext,
 ) -> Result<super::emulation_linux_controller::LinuxControllerEvidence, EmulationPlanError> {

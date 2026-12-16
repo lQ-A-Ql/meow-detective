@@ -5,7 +5,7 @@ use rusqlite::params;
 
 use super::{GraphRepo, GraphSnapshot};
 
-impl GraphRepo<'_> {
+impl<M: crate::CaseAccessMode> GraphRepo<'_, M> {
     /// Compute aggregate graph statistics for a case.
     pub fn get_snapshot(&self, case_id: &str) -> DbResult<GraphSnapshot> {
         let total_nodes: i64 = self.conn.query_row(

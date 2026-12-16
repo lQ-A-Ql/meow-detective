@@ -26,12 +26,6 @@ impl From<timeline::TimelineProjectionPolicyError> for TimelineProjectionError {
     }
 }
 
-impl From<rusqlite::Error> for TimelineProjectionError {
-    fn from(error: rusqlite::Error) -> Self {
-        Self::Db(persistence_sqlite::DbError::from(error))
-    }
-}
-
 impl domain::error::ServiceErrorCategory for TimelineProjectionError {
     fn category(&self) -> domain::error::ErrorCategory {
         match self {

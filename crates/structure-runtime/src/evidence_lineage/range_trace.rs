@@ -23,7 +23,7 @@ use domain::{
 };
 
 pub(super) fn prepare(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     activity: &ActivityDefinition,
     receipt: &VerificationReceipt,
     cancel: &AtomicBool,

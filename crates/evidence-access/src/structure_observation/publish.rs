@@ -9,7 +9,7 @@ use super::{PreparedSourceObservations, StructureObservationError};
 impl PreparedSourceObservations {
     pub fn publish_in_transaction(
         &self,
-        transaction: &rusqlite::Transaction<'_>,
+        transaction: &persistence_sqlite::CaseWriteTx<'_>,
     ) -> Result<(), StructureObservationError> {
         SourceRevisionRepo::new(transaction).require_current(&self.source)?;
         let observations = StructureObservationRepo::new(transaction);

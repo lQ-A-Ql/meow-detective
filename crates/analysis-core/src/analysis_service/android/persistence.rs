@@ -1,6 +1,7 @@
 use domain::DataSourceId;
 use persistence_source::store::{ParserRecordStore, PersistMode};
-use std::{path::Path, sync::atomic::AtomicBool};
+use persistence_source::SourceWriteAccess;
+use std::sync::atomic::AtomicBool;
 
 use super::{
     model::{AndroidFact, AndroidPackage},
@@ -8,16 +9,28 @@ use super::{
 };
 use crate::analysis_service::{cancellation::ensure_not_cancelled, AnalysisServiceError};
 
+#[cfg(test)]
+#[path = "../../../tests/unit/analysis_service/android/persistence.rs"]
+mod tests;
+
 pub(super) fn persist_android_analysis(
-    case_root: &Path,
+    source_conn: &(impl SourceWriteAccess + ?Sized),
     data_source_id: &DataSourceId,
     facts: &[AndroidFact],
     packages: &[AndroidPackage],
     cancel: &AtomicBool,
 ) -> Result<(), AnalysisServiceError> {
     ensure_not_cancelled(cancel)?;
-    let source = persistence_source::runtime::open_source_read_write(case_root, &data_source_id.0)
-        .map_err(|error| AnalysisServiceError::Other(error.to_string()))?;
+    let owner = persistence_source::control::identity::source_id(source_conn)?;
+    if owner.as_deref() != Some(data_source_id.0.as_str()) {
+        return Err(AnalysisServiceError::InvalidInput(
+            "Android output source does not match the bound source writer".into(),
+        ));
+    }
+    let source =
+        persistence_source::runtime::open_store_for_write(source_conn)?.ok_or_else(|| {
+            AnalysisServiceError::InvalidInput("source detail storage is missing".into())
+        })?;
     let mut output = Vec::with_capacity(facts.len().saturating_add(packages.len()));
     for fact in facts {
         ensure_not_cancelled(cancel)?;
@@ -27,7 +40,7 @@ pub(super) fn persist_android_analysis(
         ensure_not_cancelled(cancel)?;
         output.push(records::package_record(package, data_source_id)?);
     }
-    ParserRecordStore::from_source_store(source.source_store().clone())
+    ParserRecordStore::from_source_store((*source).clone())
         .replace_family_with_control(
             &data_source_id.0,
             records::FAMILY,

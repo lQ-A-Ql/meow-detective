@@ -13,7 +13,7 @@ pub struct PreparedSourceObservations {
 }
 
 pub fn prepare_source_observations(
-    source_conn: &rusqlite::Connection,
+    source_conn: &(impl persistence_source::SourceWriteAccess + ?Sized),
     publication: &ObservationPublication<'_>,
     observations: &[NativeObservation],
 ) -> Result<PreparedSourceObservations, StructureObservationError> {

@@ -175,7 +175,7 @@ impl Targets {
     }
 
     pub fn finish_without_source(
-        &self,
+        &mut self,
         capture: &SourceCaptureRef,
         name: &str,
     ) -> (
@@ -208,7 +208,7 @@ impl Targets {
             .collect();
         let report = run(
             RuntimeStart {
-                connection: &self.fixture.connection,
+                connection: &mut self.fixture.connection,
                 case_root: self.fixture.root.path(),
                 request: &self.request,
                 submission: &domain::structure::StructureSubmission::from_registered(&self.request)

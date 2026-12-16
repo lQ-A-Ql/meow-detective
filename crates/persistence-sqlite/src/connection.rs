@@ -3,7 +3,7 @@ use rusqlite::{Connection, OpenFlags};
 use std::path::{Path, PathBuf};
 use thiserror::Error;
 mod open;
-pub use open::database as open_database;
+pub(crate) use open::database as open_database;
 
 #[derive(Debug, Error)]
 pub enum DbError {
@@ -44,6 +44,27 @@ pub enum DbErrorCategory {
 }
 
 impl DbError {
+    /// Whether SQLite rejected an actual commit through its registered commit hook.
+    pub fn is_commit_hook_rejected(&self) -> bool {
+        matches!(self, Self::Sqlite(rusqlite::Error::SqliteFailure(error, _))
+            if error.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_COMMITHOOK)
+    }
+
+    pub fn is_storage_io_failure(&self) -> bool {
+        matches!(self, Self::Io(_))
+            || matches!(self, Self::Sqlite(rusqlite::Error::SqliteFailure(error, _))
+            if matches!(error.code, rusqlite::ErrorCode::CannotOpen | rusqlite::ErrorCode::SystemIoFailure))
+    }
+
+    pub fn is_busy(&self) -> bool {
+        matches!(self, Self::Sqlite(error) if sqlite_error_is_busy(error))
+    }
+
+    pub fn is_not_found(&self) -> bool {
+        matches!(self, Self::Sqlite(rusqlite::Error::QueryReturnedNoRows))
+            || matches!(self, Self::Io(error) if error.kind() == std::io::ErrorKind::NotFound)
+    }
+
     pub fn category(&self) -> DbErrorCategory {
         match self {
             Self::ReadCancelled => DbErrorCategory::Cancelled,
@@ -125,7 +146,7 @@ pub type DbResult<T> = Result<T, DbError>;
 /// `app.db` sits directly in the case root, while `source.db` lives at
 /// `<case_root>/sources/<source_id>/source.db`. Any other database file has no
 /// defined case-root layout and yields `None`.
-pub fn case_root_from_connection(conn: &Connection) -> DbResult<Option<PathBuf>> {
+pub(crate) fn case_root_from_connection(conn: &Connection) -> DbResult<Option<PathBuf>> {
     let database_path: String = conn.query_row(
         "SELECT file FROM pragma_database_list WHERE name = 'main'",
         [],
@@ -142,7 +163,7 @@ pub fn case_root_from_connection(conn: &Connection) -> DbResult<Option<PathBuf>>
     Ok(root.map(Path::to_path_buf))
 }
 
-pub fn open_or_create(path: &Path) -> DbResult<Connection> {
+pub(crate) fn open_or_create(path: &Path) -> DbResult<Connection> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
@@ -156,33 +177,17 @@ pub fn open_or_create(path: &Path) -> DbResult<Connection> {
     Ok(conn)
 }
 
-pub fn open_or_create_source(path: &Path) -> DbResult<Connection> {
-    let conn = open_or_create(path)?;
-    crate::migrations::runner::run_source_all(&conn)?;
-    Ok(conn)
-}
-
-pub fn open_or_create_case_graph(path: &Path) -> DbResult<Connection> {
+pub(crate) fn open_or_create_case_graph(path: &Path) -> DbResult<Connection> {
     let conn = open_or_create(path)?;
     crate::migrations::runner::run_case_graph_all(&conn)?;
     Ok(conn)
 }
 
-pub fn open_existing_case_graph_read_only(path: &Path) -> DbResult<Connection> {
-    open_existing_source_read_only(path)
+pub(crate) fn open_existing_case_graph_read_only(path: &Path) -> DbResult<Connection> {
+    open_existing_case_read_only(path)
 }
 
-pub fn open_existing_case_read_only(path: &Path) -> DbResult<Connection> {
-    open_existing_source_read_only(path)
-}
-
-pub fn open_existing_source(path: &Path) -> DbResult<Connection> {
-    // Existing source databases are opened as-is. Compatibility migrations
-    // belong to explicit import/build creation paths, never to case reads.
-    open_existing(path)
-}
-
-pub fn open_existing_source_read_only(path: &Path) -> DbResult<Connection> {
+pub(crate) fn open_existing_case_read_only(path: &Path) -> DbResult<Connection> {
     crate::read_operation::ensure_active()?;
     if !path.exists() {
         return Err(DbError::Io(std::io::Error::new(
@@ -201,7 +206,7 @@ pub fn open_existing_source_read_only(path: &Path) -> DbResult<Connection> {
 }
 
 /// Open an existing database file. Returns an error if the file does not exist.
-pub fn open_existing(path: &Path) -> DbResult<Connection> {
+pub(crate) fn open_existing(path: &Path) -> DbResult<Connection> {
     if !path.exists() {
         return Err(DbError::Io(std::io::Error::new(
             std::io::ErrorKind::NotFound,
@@ -218,27 +223,9 @@ pub fn open_existing(path: &Path) -> DbResult<Connection> {
     Ok(conn)
 }
 
-pub fn open_in_memory() -> DbResult<Connection> {
+pub(crate) fn open_in_memory() -> DbResult<Connection> {
     let conn = Connection::open_in_memory()?;
     conn.execute_batch("PRAGMA foreign_keys=ON;")?;
-    Ok(conn)
-}
-
-/// Open or create a staging database for parallel import.
-/// Runs the staging-specific migration (file_entries + staging_meta).
-pub fn open_staging(path: &Path) -> DbResult<Connection> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let conn = open::database(path, OpenFlags::default())?;
-    conn.execute_batch(
-        "PRAGMA busy_timeout=30000;
-         PRAGMA journal_mode=WAL;
-         PRAGMA foreign_keys=ON;
-         PRAGMA synchronous=NORMAL;",
-    )?;
-    // Run staging migration (idempotent)
-    conn.execute_batch(include_str!("migrations/scripts/staging_001.sql"))?;
     Ok(conn)
 }
 

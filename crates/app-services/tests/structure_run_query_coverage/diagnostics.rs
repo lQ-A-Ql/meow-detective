@@ -19,7 +19,7 @@ use super::{active_case, query, Fixture, StructureRunQueryService, INPUT};
 
 #[test]
 fn actual_mixed_range_and_analysis_query_keeps_the_verified_range_and_named_analysis_gap() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let capture = fixture.source("mixed-goal-query", INPUT);
     let mut request = fixture.request(vec![capture.clone()]);
     let seed = registered_source_seed(
@@ -50,7 +50,7 @@ fn actual_mixed_range_and_analysis_query_keeps_the_verified_range_and_named_anal
     .owner;
     assert_eq!(
         execute_structure_run(StructureRunExecution {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             active_case_id: &fixture.case_id,
             owner: &owner,

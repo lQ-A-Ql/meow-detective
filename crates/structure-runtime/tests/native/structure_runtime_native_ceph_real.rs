@@ -213,7 +213,7 @@ fn reconstruct_from_environment(
     domain::structure::StructureRequest,
     structure_runtime::structure_runtime::RuntimeReport,
 ) {
-    let fixture = catalog_fixture::Fixture::new();
+    let mut fixture = catalog_fixture::Fixture::new();
     let paths: Vec<PathBuf> = serde_json::from_str(
         &std::env::var(variable).expect("explicit real Ceph input paths are required"),
     )
@@ -233,7 +233,7 @@ fn reconstruct_from_environment(
                 DataSourceKind::E01 => StructureBootstrapSourceKind::E01File,
                 _ => panic!("Ceph acceptance requires a real RAW/E01 source"),
             };
-            let capture = discovery_fixture::freeze(&fixture, path, bootstrap_kind);
+            let capture = discovery_fixture::freeze(&mut fixture, path, bootstrap_kind);
             let mut config = config;
             config.existing_data_source_id = Some(DataSourceId(capture.source.source_id.clone()));
             NativeCatalogInput {
@@ -265,7 +265,7 @@ fn reconstruct_from_environment(
     let owner = fixture.running(&request, run_name);
     let report = run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,

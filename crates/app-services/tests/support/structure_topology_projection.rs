@@ -1,3 +1,4 @@
+use persistence_sqlite::test_fixtures::app_services::structure::topology as fixture_queries;
 use std::collections::BTreeSet;
 
 use domain::structure::RunOwner;
@@ -25,44 +26,12 @@ pub fn assert_timeline_links(fixture: &Fixture, facts: &SourceTopologyFacts) {
         .unwrap();
     assert!(page.next_cursor.is_none());
     let expected: BTreeSet<_> = page.records.into_iter().map(|record| record.id).collect();
-    let environment = format!("source:{id}@{}", source.revision);
-    let mut query = fixture
-        .connection
-        .prepare(
-            "SELECT analysis_object_id FROM analysis_object_links
-         WHERE analysis_kind='timeline_event' AND environment_object_id=?1
-           AND evidence_source_id=?2 AND relation_kind='observed_on'",
-        )
-        .unwrap();
-    let rows = query
-        .query_map([environment, id.clone()], |row| row.get(0))
-        .unwrap();
-    let linked: BTreeSet<String> = rows.collect::<Result<_, _>>().unwrap();
+    let linked = fixture_queries::timeline_links(&fixture.connection, source).unwrap();
     assert_eq!(linked, expected);
 }
 
-pub fn publication_counts(fixture: &Fixture) -> Vec<u64> {
-    [
-        "linux_topology_scopes",
-        "linux_topology_memberships",
-        "linux_topology_artifacts",
-        "environment_objects",
-        "provenance_assertions",
-        "provenance_assertion_versions",
-        "execution_evidence_links",
-        "structure_receipt_bodies",
-        "structure_receipt_runs",
-        "forensic_ledger",
-    ]
-    .map(|table| {
-        fixture
-            .connection
-            .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
-                row.get(0)
-            })
-            .unwrap()
-    })
-    .to_vec()
+pub fn publication_counts(fixture: &Fixture) -> fixture_queries::PublicationCounts {
+    fixture_queries::publication_counts(&fixture.connection).unwrap()
 }
 
 pub fn assert_read_models(fixture: &Fixture, facts: &SourceTopologyFacts) {
@@ -108,15 +77,12 @@ pub fn assert_read_models(fixture: &Fixture, facts: &SourceTopologyFacts) {
             .find_source_ids(&scope.id)
             .unwrap()
             .contains(&facts.capture.source.source_id));
-        let member_json: String = fixture
-            .connection
-            .query_row(
-                "SELECT provenance_json
-                 FROM linux_topology_memberships WHERE scope_id=?1 AND data_source_id=?2",
-                rusqlite::params![scope.id, facts.capture.source.source_id],
-                |row| row.get(0),
-            )
-            .unwrap();
+        let member_json = fixture_queries::membership_provenance(
+            &fixture.connection,
+            &scope.id,
+            &facts.capture.source.source_id,
+        )
+        .unwrap();
         let member: serde_json::Value = serde_json::from_str(&member_json).unwrap();
         assert_eq!(
             member["assertionVersionId"],
@@ -126,43 +92,12 @@ pub fn assert_read_models(fixture: &Fixture, facts: &SourceTopologyFacts) {
         assert_eq!(member["projectionId"], facts.projection_id);
     }
     for artifact in &facts.artifacts {
-        let present: bool = fixture
-            .connection
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM linux_topology_artifacts
-             WHERE scope_id=?1 AND data_source_id=?2 AND file_id=?3
-               AND artifact_kind=?4 AND parser=?5 AND status=?6)",
-                rusqlite::params![
-                    artifact.scope_id,
-                    artifact.data_source_id,
-                    artifact.file_id,
-                    artifact.artifact_kind,
-                    artifact.parser,
-                    artifact.status
-                ],
-                |row| row.get(0),
-            )
-            .unwrap();
+        let present = fixture_queries::artifact_present(&fixture.connection, artifact).unwrap();
         assert!(present);
     }
     for assertion in &facts.assertions {
-        let version_id: String = fixture
-            .connection
-            .query_row(
-                "SELECT json_extract(details_json,'$.assertionVersionId')
-             FROM provenance_assertions
-             WHERE id=?1 AND case_id=?2 AND subject_id=?3
-               AND source_data_source_id=?4 AND relation_kind=?5",
-                rusqlite::params![
-                    assertion.id,
-                    assertion.case_id,
-                    assertion.subject_id,
-                    assertion.source_data_source_id,
-                    assertion.relation_kind
-                ],
-                |row| row.get(0),
-            )
-            .unwrap();
+        let version_id =
+            fixture_queries::assertion_version_id(&fixture.connection, assertion).unwrap();
         let version = EvidenceLineageRepo::new(&fixture.connection)
             .version(&fixture.case_id.0, &version_id)
             .unwrap()
@@ -191,27 +126,12 @@ pub fn assert_lineage(
             .unwrap(),
         Some(StoredStructureReceipt::Snapshot(receipt.clone()))
     );
-    let mut statement = fixture
-        .connection
-        .prepare(
-            "SELECT link_id FROM execution_evidence_links
-         WHERE case_id=?1 AND run_id=?2 AND attempt_id=?3 AND work_key=?4
-         ORDER BY ledger_sequence",
-        )
-        .unwrap();
-    let ids = statement
-        .query_map(
-            rusqlite::params![
-                owner.key.case_id,
-                owner.key.run_id,
-                owner.attempt_id,
-                activity.registration.activity.work_key
-            ],
-            |row| row.get::<_, String>(0),
-        )
-        .unwrap()
-        .collect::<Result<Vec<_>, _>>()
-        .unwrap();
+    let ids = fixture_queries::execution_link_ids(
+        &fixture.connection,
+        owner,
+        &activity.registration.activity.work_key,
+    )
+    .unwrap();
     let repository = EvidenceLineageRepo::new(&fixture.connection);
     let snapshot = repository.snapshot(&fixture.case_id.0).unwrap();
     let mut topology = 0;
@@ -241,27 +161,14 @@ pub fn assert_lineage(
             .unwrap()
             .items
             .contains(&link));
-        let bound: bool = fixture
-            .connection
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM forensic_ledger
-             WHERE case_id=?1 AND sequence=?2 AND resource_id=?3
-               AND action='lineage.assertion.publish')
-             AND EXISTS(SELECT 1 FROM execution_evidence_links AS execution
-               JOIN forensic_ledger AS ledger ON ledger.case_id=execution.case_id
-                 AND ledger.sequence=execution.ledger_sequence
-               WHERE execution.case_id=?1 AND execution.link_id=?4
-                 AND ledger.action='lineage.execution.record'
-                 AND ledger.resource_id=execution.link_id)",
-                rusqlite::params![
-                    identity.case_id(),
-                    version.ledger_sequence,
-                    identity.version_id(),
-                    id
-                ],
-                |row| row.get(0),
-            )
-            .unwrap();
+        let bound = fixture_queries::lineage_ledger_binding(
+            &fixture.connection,
+            identity.case_id(),
+            version.ledger_sequence,
+            identity.version_id(),
+            &id,
+        )
+        .unwrap();
         assert!(bound);
     }
     assert_eq!(topology, 1);

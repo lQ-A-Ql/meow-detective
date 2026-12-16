@@ -9,18 +9,19 @@ use super::*;
 
 #[test]
 fn e01_start_segment_admission_uses_existing_naming_rules() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let first = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../testdata/fixtures/public-small/e01/tiny.E01");
     for extension in ["E02", "e99", "E100", "EAA", "Ex01"] {
         let path = fixture.root.path().join(format!("secondary.{extension}"));
         std::fs::copy(&first, &path).unwrap();
         let input = fixture.input();
+        let submission = fixture.submission(std::slice::from_ref(&input));
         assert!(matches!(
             prepare_structure_intake(PrepareStructureIntake {
-                connection: &fixture.connection,
+                connection: &mut fixture.connection,
                 active_case_id: &fixture.case_id,
-                submission: &fixture.submission(std::slice::from_ref(&input)),
+                submission: &submission,
                 input: &input,
                 source_kind: StructureBootstrapSourceKind::E01File,
                 source_path: &path,
@@ -55,7 +56,7 @@ fn e01_start_segment_admission_uses_existing_naming_rules() {
 
 #[test]
 fn intake_replay_uses_the_same_run_after_input_order_and_duplicates_are_normalized() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let first = fixture.input();
     let second = fixture.input();
     let submission = fixture.submission(&[first.clone(), second.clone()]);
@@ -90,7 +91,9 @@ fn intake_replay_uses_the_same_run_after_input_order_and_duplicates_are_normaliz
     assert!(created.created);
     assert!(!replay.created);
     assert_eq!(replay.run, created.run);
-    let reopened = persistence_sqlite::open_existing(&fixture.root.path().join("app.db")).unwrap();
+    let reopened =
+        persistence_sqlite::CaseWriteSession::open_existing(&fixture.root.path().join("app.db"))
+            .unwrap();
     let replay = submit_structure_run(
         &reopened,
         &fixture.case_id,
@@ -105,7 +108,7 @@ fn intake_replay_uses_the_same_run_after_input_order_and_duplicates_are_normaliz
 
 #[test]
 fn changed_intake_input_or_policy_requires_a_new_run_identity() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let first = fixture.input();
     let path = fixture.raw("identity", b"original request identity");
     let submission = fixture.submission(std::slice::from_ref(&first));
@@ -179,7 +182,7 @@ fn changed_intake_input_or_policy_requires_a_new_run_identity() {
 
 #[test]
 fn intake_authorization_preserves_exact_and_historical_selection_in_run_requests() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let path = fixture.raw("selection", b"selection-bound bytes");
     let boundary = VersionBoundary::new(
         "registered-source".into(),
@@ -240,7 +243,7 @@ fn intake_authorization_preserves_exact_and_historical_selection_in_run_requests
         };
         assert!(matches!(
             prepare_structure_intake(PrepareStructureIntake {
-                connection: &fixture.connection,
+                connection: &mut fixture.connection,
                 active_case_id: &fixture.case_id,
                 submission: &changed,
                 input: &input,
@@ -254,7 +257,7 @@ fn intake_authorization_preserves_exact_and_historical_selection_in_run_requests
 
 #[test]
 fn intake_authorization_rejects_cross_case_and_cross_set_rebinding() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let path = fixture.raw("set-bound", b"authorized set member");
     let input = fixture.input();
     let mut submission = fixture.submission(std::slice::from_ref(&input));
@@ -288,7 +291,7 @@ fn intake_authorization_rejects_cross_case_and_cross_set_rebinding() {
         .id = "another-set".into();
     assert!(matches!(
         prepare_structure_intake(PrepareStructureIntake {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             active_case_id: &fixture.case_id,
             submission: &changed_set,
             input: &input,
@@ -306,7 +309,7 @@ fn intake_authorization_rejects_cross_case_and_cross_set_rebinding() {
     }];
     assert!(matches!(
         prepare_structure_intake(PrepareStructureIntake {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             active_case_id: &fixture.case_id,
             submission: &foreign_submission,
             input: &foreign,
@@ -324,7 +327,7 @@ fn intake_authorization_rejects_cross_case_and_cross_set_rebinding() {
 
 #[test]
 fn identical_native_images_keep_acquisitions_and_reject_unrequested_capture_supplementation() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let original = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../testdata/fixtures/public-small/e01/tiny.E01");
     let first = fixture.input();

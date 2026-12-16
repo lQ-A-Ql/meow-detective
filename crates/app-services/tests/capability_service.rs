@@ -4,7 +4,7 @@ use domain::capability::{
 };
 use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use persistence_sqlite::repositories::{
-    datasource_repo::{DataSourceRepo, DataSourceStorage},
+    datasource_repo::DataSourceRepo,
     source_capability_repo::{SourceCapabilityRepo, SourceCapabilityRow},
 };
 
@@ -33,15 +33,15 @@ fn fixture(import_state: &str, platform: Option<&str>) -> Fixture {
         imported_at: chrono::Utc::now(),
         provenance: DataSourceProvenance::unknown(),
     };
-    let mut storage = DataSourceStorage::source_db(&source.0, platform, None);
+    let mut storage = persistence_source::control::source_storage(&source.0, platform, None);
     storage.import_state = import_state.into();
-    case.with_conn(|conn| {
+    case.with_write::<_, persistence_sqlite::DbError>(|conn| {
         DataSourceRepo::new(conn).insert_with_storage(&case.meta.id, &data_source, &storage)
     })
     .unwrap();
     let source_conn =
-        persistence_source::control::open_source_db(&case.case_root, &source).unwrap();
-    DataSourceRepo::new(&source_conn)
+        persistence_source::SourceWriteSession::open_or_create(&case.case_root, &source).unwrap();
+    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
         .upsert_source_local_metadata(&case.meta.id, &data_source)
         .unwrap();
     let fjall = persistence_source::runtime::open_source_for_build(&source_conn, &source).unwrap();
@@ -65,7 +65,7 @@ fn fixture(import_state: &str, platform: Option<&str>) -> Fixture {
 fn derive(fixture: &Fixture) -> domain::capability::CapabilityMatrix {
     fixture
         .case
-        .with_conn(|conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
             capability_service::derive_capability_matrix(
                 conn,
                 &fixture.case.case_root,
@@ -114,7 +114,9 @@ fn derived_read_model_does_not_write_presentation_rows() {
     );
     let rows = fixture
         .case
-        .with_conn(|conn| SourceCapabilityRepo::new(conn).list_for_case(&fixture.case.meta.id.0))
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
+            SourceCapabilityRepo::new(conn).list_for_case(&fixture.case.meta.id.0)
+        })
         .unwrap();
     assert!(rows.is_empty());
 }
@@ -146,7 +148,7 @@ fn confirmed_processing_states_remain_independent_of_catalog_and_timeline() {
     let fixture = fixture("ready", Some("windows"));
     fixture
         .case
-        .with_conn(|conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
             let repository = SourceCapabilityRepo::new(conn);
             for (capability, state) in [
                 ("search", "failed"),
@@ -215,7 +217,7 @@ fn unavailable_source_storage_is_a_query_error() {
     std::fs::remove_file(source_database).unwrap();
     fixture
         .case
-        .with_conn(|connection| {
+        .with_write::<_, persistence_sqlite::DbError>(|connection| {
             assert!(capability_service::derive_capability_matrix(
                 connection,
                 &fixture.case.case_root,

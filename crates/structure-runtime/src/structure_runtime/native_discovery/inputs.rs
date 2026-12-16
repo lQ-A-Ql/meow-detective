@@ -50,7 +50,7 @@ pub(super) fn bind_plan(
 }
 
 pub(super) fn validate_plan_parents(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     reference: &NativePlanReference,
 ) -> Result<(), RuntimeError> {
     super::collection_scope::require_same(connection, &reference.parents)?;
@@ -124,7 +124,7 @@ pub(super) fn validate_proofs(
         if proof.source_revision() != &input.capture.source {
             return Err(RuntimeError::InvalidDefinition);
         }
-        super::validation::current_capture(context.connection, &input.capture)?;
+        super::validation::current_capture(&context.connection, &input.capture)?;
     }
     Ok(())
 }

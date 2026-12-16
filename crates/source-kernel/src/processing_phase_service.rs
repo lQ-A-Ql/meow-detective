@@ -10,7 +10,7 @@ const INTERRUPTED_REASON: &str = "Interrupted: application exited unexpectedly";
 ///
 /// Failed phases remain retryable and retain their attempt metadata for diagnostics.
 pub fn recover_interrupted_processing_phases(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
 ) -> Result<usize, DbError> {
     DataSourceProcessingPhaseRepo::new(connection).recover_interrupted(INTERRUPTED_REASON)
 }

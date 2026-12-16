@@ -1,16 +1,18 @@
 use std::{sync::mpsc, thread, time::Duration};
 
-use rusqlite::hooks::{AuthAction, AuthContext, Authorization, TransactionOperation};
+use persistence_source::SourceReadAccess;
 
 use super::*;
 
 #[test]
 fn search_publication_selects_its_generation_after_the_sqlite_writer_is_acquired() {
-    let (fixture, _) = projection();
-    let source =
-        persistence_source::control::open_source_db(&fixture.case_root, &fixture.source.id)
-            .unwrap();
-    let original = persistence_source::runtime::require_source_store(&source).unwrap();
+    let (mut fixture, _) = projection();
+    let mut source = persistence_source::SourceWriteSession::open_or_create(
+        &fixture.case_root,
+        &fixture.source.id,
+    )
+    .unwrap();
+    let original = source.require_store().unwrap();
     let cancel = std::sync::atomic::AtomicBool::new(false);
     let mut staged = analysis_core::analysis_service::stage_source_generation(
         &source,
@@ -24,51 +26,45 @@ fn search_publication_selects_its_generation_after_the_sqlite_writer_is_acquired
         crate::import_analysis::ImportAnalysisMode::MetadataOnly,
     );
     let scope = request.scope.clone();
+    let capture = request.capture.source.clone();
+    drop(request);
     let input = super::super::input_revision(&source).unwrap();
-    let database = source.path().unwrap().to_owned();
+    let database = source.database_path().unwrap();
     let index = fixture.case_root.join("index");
-    let transaction =
-        rusqlite::Transaction::new_unchecked(&source, rusqlite::TransactionBehavior::Immediate)
-            .unwrap();
-    let (entered, writer_entered) = mpsc::channel();
-    let (finished, completion) = mpsc::channel();
-    let worker = thread::spawn(move || {
-        let mut writer = persistence_source::control::opening::open_existing_source_database(
-            std::path::Path::new(&database),
-        )
+    let (publication, worker, completion) = source
+        .with_immediate_tx(|transaction| {
+            let (entered, writer_entered) = mpsc::channel();
+            let (finished, completion) = mpsc::channel();
+            let worker = thread::spawn(move || {
+                let mut writer =
+                    persistence_source::SourceWriteSession::open_existing_at_path(&database)
+                        .unwrap();
+                entered.send(()).unwrap();
+                let result = super::super::publish_with_writer(
+                    &mut writer,
+                    &scope,
+                    &index,
+                    &input,
+                    "published-after-generation-change",
+                    5,
+                );
+                finished.send(result).unwrap();
+            });
+            writer_entered
+                .recv_timeout(Duration::from_secs(30))
+                .unwrap();
+            assert!(matches!(
+                completion.recv_timeout(Duration::from_millis(25)),
+                Err(mpsc::RecvTimeoutError::Timeout)
+            ));
+            let publication = staged.bind(transaction).unwrap();
+            Ok::<_, analysis_core::analysis_service::AnalysisServiceError>((
+                publication,
+                worker,
+                completion,
+            ))
+        })
         .unwrap();
-        writer
-            .authorizer(Some(move |context: AuthContext<'_>| {
-                if matches!(
-                    context.action,
-                    AuthAction::Transaction {
-                        operation: TransactionOperation::Begin
-                    }
-                ) {
-                    entered.send(()).unwrap();
-                }
-                Authorization::Allow
-            }))
-            .unwrap();
-        let result = super::super::publish_with_writer(
-            &writer,
-            &scope,
-            &index,
-            &input,
-            "published-after-generation-change",
-            5,
-        );
-        finished.send(result).unwrap();
-    });
-    writer_entered
-        .recv_timeout(Duration::from_secs(30))
-        .unwrap();
-    assert!(matches!(
-        completion.recv_timeout(Duration::from_millis(25)),
-        Err(mpsc::RecvTimeoutError::Timeout)
-    ));
-    let publication = staged.bind(&transaction).unwrap();
-    transaction.commit().unwrap();
     drop(publication);
     staged.commit();
     completion
@@ -90,10 +86,7 @@ fn search_publication_selects_its_generation_after_the_sqlite_writer_is_acquired
         .unwrap()
         .unwrap();
     assert_eq!(marker.generation, "published-after-generation-change");
-    assert_eq!(
-        marker.catalog_generation.source_revision(),
-        &request.capture.source
-    );
+    assert_eq!(marker.catalog_generation.source_revision(), &capture);
     let key = persistence_source::store::test_fixtures::encode_key(
         "search",
         &[persistence_source::store::test_fixtures::KeyPart::Text(

@@ -1,3 +1,4 @@
+use persistence_sqlite::CaseReadAccess;
 use std::{collections::BTreeMap, path::Path, sync::atomic::AtomicBool};
 
 use crate::source_runtime::content::{prepare_registered_content, PreparedContent};
@@ -23,7 +24,7 @@ pub use selected::{
 pub use domain::structure::NATIVE_READ_PAGE_BYTES as NATIVE_OPERATION_PAGE_BYTES;
 
 pub fn plan_registered_read_operations(
-    connection: &rusqlite::Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     source: &SourceRevisionRef,
     range: ByteRange,
@@ -38,7 +39,7 @@ pub fn plan_registered_read_operations(
 }
 
 pub fn prepare_registered_read_operations(
-    connection: &rusqlite::Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     scope: source_kernel::source_runtime::read_scope::SourceReadScope,
     range: ByteRange,
@@ -51,7 +52,7 @@ pub fn prepare_registered_read_operations(
 }
 
 pub(super) fn project_mapping(
-    connection: &rusqlite::Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     mapping: &RegisteredBlockMapping,
     content: Option<&PreparedContent>,
@@ -63,7 +64,7 @@ pub(super) fn project_mapping(
         .find(|node| node.id == mapping.root_id)
         .ok_or(RegisteredMappingError::MissingInput)?;
     let mut projection = Projection {
-        connection,
+        connection: connection.read(),
         case_root,
         mapping,
         cancel,
@@ -88,7 +89,7 @@ pub(super) fn project_mapping(
 }
 
 struct Projection<'a> {
-    connection: &'a rusqlite::Connection,
+    connection: persistence_sqlite::CaseReadView<'a>,
     case_root: &'a Path,
     mapping: &'a RegisteredBlockMapping,
     cancel: &'a AtomicBool,
@@ -156,7 +157,7 @@ impl Projection<'_> {
         value: &T,
     ) -> Result<NativeMappingRef, RegisteredMappingError> {
         let object = persistence_sqlite::repositories::storage_object_repo::StorageObjectRepo::new(
-            self.connection,
+            &self.connection,
         )
         .version_for_source(&node.source.case_id, &node.source.source_id)?
         .ok_or(RegisteredMappingError::MissingVersion)?;
@@ -210,7 +211,7 @@ impl Projection<'_> {
             Some(content) => content,
             None => {
                 loaded =
-                    prepare_registered_content(self.connection, self.case_root, &source.source)?;
+                    prepare_registered_content(&self.connection, self.case_root, &source.source)?;
                 &loaded
             }
         };

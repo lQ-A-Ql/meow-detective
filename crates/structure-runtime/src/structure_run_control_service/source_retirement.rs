@@ -3,13 +3,13 @@ use persistence_sqlite::repositories::{
     structure_run_control_repo::{RunControlScope, StructureRunControlRepo},
     structure_run_repo::StructureRunRepo,
 };
-use rusqlite::TransactionBehavior;
+use persistence_sqlite::CaseWriteSession;
 use std::path::Path;
 
 use super::{Result, StructureRunControlError};
 
 pub fn cancel_source_runs(
-    connection: &rusqlite::Connection,
+    connection: &mut CaseWriteSession,
     case_root: &Path,
     case_id: &str,
     source_id: &str,
@@ -29,27 +29,27 @@ pub fn cancel_source_runs(
                     .clone()
                     .ok_or(StructureRunControlError::JobBinding)?,
             );
-            let transaction =
-                rusqlite::Transaction::new_unchecked(connection, TransactionBehavior::Immediate)
-                    .map_err(persistence_sqlite::DbError::from)?;
-            let current = StructureRunRepo::new(&transaction)
-                .get(&owner.key)?
-                .ok_or(StructureRunControlError::Unavailable)?;
-            if current.registration.owner != owner
-                || !matches!(current.state, RunState::Queued | RunState::Running)
-            {
+            let changed = connection.with_immediate_tx(|transaction| -> Result<bool> {
+                let current = StructureRunRepo::new(transaction)
+                    .get(&owner.key)?
+                    .ok_or(StructureRunControlError::Unavailable)?;
+                if current.registration.owner != owner
+                    || !matches!(current.state, RunState::Queued | RunState::Running)
+                {
+                    return Ok(false);
+                }
+                StructureRunControlRepo::new(transaction)
+                    .cancel_in_transaction(&owner, &RunControlScope::Run)?;
+                StructureRunRepo::new(transaction).transition_in_transaction(
+                    &owner,
+                    current.state,
+                    RunState::Cancelled,
+                )?;
+                Ok(true)
+            })?;
+            if !changed {
                 continue;
             }
-            StructureRunControlRepo::new(&transaction)
-                .cancel_in_transaction(&owner, &RunControlScope::Run)?;
-            StructureRunRepo::new(&transaction).transition_in_transaction(
-                &owner,
-                current.state,
-                RunState::Cancelled,
-            )?;
-            transaction
-                .commit()
-                .map_err(persistence_sqlite::DbError::from)?;
             super::worker::publish(connection, case_root, &owner, &job, RunState::Cancelled)?;
             cancelled += 1;
         }

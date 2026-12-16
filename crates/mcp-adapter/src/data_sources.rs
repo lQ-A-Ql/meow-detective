@@ -33,7 +33,7 @@ fn load_sources(
     context: &McpHostQueryContext<'_>,
 ) -> Result<Vec<domain::source_query::DataSourceSummary>, McpHostServiceError> {
     evidence_access::file_service::get_data_sources_for_case(
-        context.connection,
+        &context.connection,
         context.case_root,
         &context.case_meta.id,
     )

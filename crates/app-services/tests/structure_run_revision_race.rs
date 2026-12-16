@@ -3,7 +3,6 @@ mod fixture;
 
 use std::{
     collections::BTreeMap,
-    ffi::{c_char, c_int},
     sync::{
         atomic::{AtomicBool, AtomicUsize, Ordering},
         mpsc::{self, Receiver, SyncSender},
@@ -26,12 +25,10 @@ use persistence_sqlite::repositories::{
     },
     structure_run_repo::{RunPageRequest, StructureRunRepo},
 };
-use rusqlite::{
-    auto_extension::{cancel_auto_extension, init_auto_extension, register_auto_extension},
-    ffi,
-    hooks::{AuthAction, AuthContext, Authorization, TransactionOperation},
-    params, Connection,
+use persistence_sqlite::test_fixtures::app_services::structure::revision_race::{
+    clear_coordinator_observer, RevisionRaceHook, RevisionRacePoint as RacePoint,
 };
+use persistence_sqlite::CaseWriteAccess;
 use structure_runtime::structure_run_service::{
     execute_structure_run, submit_structure_run, StructureRunExecution,
 };
@@ -42,28 +39,16 @@ use fixture::Fixture;
 const RACE_TIMEOUT: Duration = Duration::from_secs(15);
 const FIRST_BYTES: &[u8] = b"first actual raw evidence";
 const SECOND_BYTES: &[u8] = b"independent actual raw evidence";
-static ACTIVE_RACE: Mutex<Option<Arc<RaceGate>>> = Mutex::new(None);
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum RacePoint {
-    PreparingInputs,
-    VerifyingRange,
-    OpeningRangeSnapshot,
-}
-
 #[derive(Clone, Debug)]
 struct RevisionUpdate {
     previous: SourceRevisionRef,
     current: SourceRevisionRef,
-    run_state: String,
+    run_state: RunState,
 }
 
 struct RaceGate {
-    point: RacePoint,
-    database_path: String,
     advance: SyncSender<bool>,
     committed: Mutex<Receiver<RevisionUpdate>>,
-    armed: AtomicBool,
     fired: AtomicBool,
     preceding_content_reads: AtomicUsize,
 }
@@ -88,145 +73,39 @@ impl RaceGate {
     }
 }
 
-struct ExtensionRegistration;
-
-impl ExtensionRegistration {
-    fn install(gate: Arc<RaceGate>) -> Self {
-        let mut active = ACTIVE_RACE.lock().unwrap();
-        assert!(active.is_none());
-        *active = Some(gate);
-        // SAFETY: the callback only installs an authorizer on the supplied handle.
-        // It never opens a database or changes the automatic extension registry.
-        unsafe { register_auto_extension(initialize_race_connection) }.unwrap();
-        Self
-    }
-}
-
-impl Drop for ExtensionRegistration {
-    fn drop(&mut self) {
-        drop(ACTIVE_RACE.lock().unwrap().take());
-        assert!(cancel_auto_extension(initialize_race_connection));
-    }
-}
-
-unsafe extern "C" fn initialize_race_connection(
-    database: *mut ffi::sqlite3,
-    error_message: *mut *mut c_char,
-    _: *const ffi::sqlite3_api_routines,
-) -> c_int {
-    // SAFETY: SQLite supplies a live connection and error-message output pointer.
-    // init_auto_extension creates a non-owning wrapper and contains callback panics.
-    unsafe { init_auto_extension(database, error_message, install_reader_authorizer) }
-}
-
-fn install_reader_authorizer(mut connection: Connection) -> rusqlite::Result<()> {
-    let Some(gate) = ACTIVE_RACE.lock().unwrap().clone() else {
-        return Ok(());
-    };
-    if connection.path() != Some(gate.database_path.as_str())
-        || !connection.is_readonly(rusqlite::MAIN_DB)?
-        || !std::thread::current()
-            .name()
-            .is_some_and(|name| name.starts_with("structure-activity-"))
-    {
-        return Ok(());
-    }
-    let mut content_reads = 0;
-    connection.authorizer(Some(move |context: AuthContext<'_>| {
-        match context.action {
-            AuthAction::Read {
-                table_name: "source_revisions",
-                column_name: "content_json",
-            } => content_reads += 1,
-            AuthAction::Transaction {
-                operation: TransactionOperation::Begin,
-            } if gate.armed.load(Ordering::SeqCst) => {
-                let selected = match gate.point {
-                    RacePoint::VerifyingRange => content_reads >= 2,
-                    RacePoint::OpeningRangeSnapshot => content_reads == 0,
-                    RacePoint::PreparingInputs => false,
-                };
-                if selected {
-                    gate.advance_writer(content_reads);
-                }
-            }
-            _ => {}
-        }
-        Authorization::Allow
-    }))?;
-    Ok(())
-}
-
-fn install_coordinator_authorizer(connection: &mut Connection, gate: Arc<RaceGate>) {
-    let mut content_reads = 0;
-    connection
-        .authorizer(Some(move |context: AuthContext<'_>| {
-            match context.action {
-                AuthAction::Read {
-                    table_name: "source_revisions",
-                    column_name: "content_json",
-                } => {
-                    content_reads += 1;
-                    if gate.point == RacePoint::PreparingInputs && gate.armed.load(Ordering::SeqCst)
-                    {
-                        gate.advance_writer(content_reads);
-                    }
-                }
-                AuthAction::Insert {
-                    table_name: "structure_run_attempt_selections",
-                } => gate.armed.store(true, Ordering::SeqCst),
-                AuthAction::Update {
-                    table_name: "structure_runs",
-                    column_name: "state",
-                } => gate.armed.store(true, Ordering::SeqCst),
-                _ => {}
-            }
-            Authorization::Allow
-        }))
-        .unwrap();
-}
-
 fn update_from_second_connection(
-    connection: &Connection,
+    connection: &(impl CaseWriteAccess + ?Sized),
     owner: &RunOwner,
     point: RacePoint,
 ) -> RevisionUpdate {
     let source_id = if point == RacePoint::PreparingInputs {
         "a-first".to_owned()
     } else {
-        let mut statement = connection
-            .prepare(
-                "SELECT json_extract(definition.definition_json,'$.parameters.source.sourceId')
-                 FROM structure_run_activity_links AS link
-                 JOIN structure_run_activity_definitions AS definition
-                    ON definition.case_id=link.case_id AND definition.run_id=link.run_id
-                    AND definition.work_key=link.work_key
-                 JOIN structure_activities AS activity
-                    ON activity.case_id=link.case_id AND activity.run_id=link.activity_run_id
-                    AND activity.work_key=link.work_key
-                 WHERE link.case_id=?1 AND link.run_id=?2 AND link.attempt_id=?3
-                    AND activity.state='running'
-                    AND json_extract(definition.definition_json,'$.work.operationId')='verify-captured-range'",
-            )
-            .unwrap();
-        let active = statement
-            .query_map(
-                params![owner.key.case_id, owner.key.run_id, owner.attempt_id],
-                |row| row.get::<_, String>(0),
-            )
+        let active = StructureRunRepo::new(connection)
+            .list_activities(&owner.key, &owner.attempt_id, RunPageRequest::default())
             .unwrap()
-            .collect::<Result<Vec<_>, _>>()
-            .unwrap();
+            .entries
+            .into_iter()
+            .filter(|entry| {
+                entry.registration.activity.state == ActivityState::Running
+                    && entry.registration.definition["work"]["operationId"]
+                        == "verify-captured-range"
+            })
+            .map(|entry| {
+                entry.registration.definition["parameters"]["source"]["sourceId"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned()
+            })
+            .collect::<Vec<_>>();
         assert_eq!(active.len(), 1);
         active.into_iter().next().unwrap()
     };
-    let run_state: String = connection
-        .query_row(
-            "SELECT state FROM structure_runs WHERE case_id=?1 AND run_id=?2",
-            params![owner.key.case_id, owner.key.run_id],
-            |row| row.get(0),
-        )
-        .unwrap();
+    let run_state = StructureRunRepo::new(connection)
+        .get(&owner.key)
+        .unwrap()
+        .unwrap()
+        .state;
     let revisions = SourceRevisionRepo::new(connection);
     let (previous, mut content) = revisions.current(&owner.key.case_id, &source_id).unwrap();
     content.metadata_identity = Some(format!("updated-during-{point:?}"));
@@ -368,8 +247,10 @@ fn execute_revision_race(point: RacePoint) {
     )
     .unwrap();
     let owner = creation.run.registration.owner;
-    let writer = persistence_sqlite::open_existing(&fixture.root.path().join("app.db")).unwrap();
-    writer.busy_timeout(RACE_TIMEOUT).unwrap();
+    let writer =
+        persistence_sqlite::CaseWriteSession::open_existing(&fixture.root.path().join("app.db"))
+            .unwrap();
+    writer.set_busy_timeout(RACE_TIMEOUT).unwrap();
     let (advance, requested) = mpsc::sync_channel::<bool>(1);
     let (committed, confirmed) = mpsc::sync_channel(1);
     let writer_owner = owner.clone();
@@ -382,28 +263,26 @@ fn execute_revision_race(point: RacePoint) {
         Some(update)
     });
     let gate = Arc::new(RaceGate {
-        point,
-        database_path: fixture.connection.path().unwrap().to_owned(),
         advance,
         committed: Mutex::new(confirmed),
-        armed: AtomicBool::new(false),
         fired: AtomicBool::new(false),
         preceding_content_reads: AtomicUsize::new(0),
     });
-    let extension = ExtensionRegistration::install(gate.clone());
-    install_coordinator_authorizer(&mut fixture.connection, gate.clone());
+    let observed = gate.clone();
+    let extension =
+        RevisionRaceHook::install(&mut fixture.connection, point, move |content_reads| {
+            observed.advance_writer(content_reads);
+        })
+        .unwrap();
     let outcome = execute_structure_run(StructureRunExecution {
-        connection: &fixture.connection,
+        connection: &mut fixture.connection,
         case_root: fixture.root.path(),
         active_case_id: &fixture.case_id,
         owner: &owner,
         cancel: &Arc::new(AtomicBool::new(false)),
         capabilities: &StructureRunCapabilityPort::ordinary(),
     });
-    fixture
-        .connection
-        .authorizer(None::<fn(AuthContext<'_>) -> Authorization>)
-        .unwrap();
+    clear_coordinator_observer(&mut fixture.connection).unwrap();
     drop(extension);
     if !gate.fired.load(Ordering::SeqCst) {
         gate.advance.send(false).unwrap();
@@ -417,15 +296,15 @@ fn execute_revision_race(point: RacePoint) {
     assert_eq!(update.current.revision, update.previous.revision + 1);
     match point {
         RacePoint::PreparingInputs => {
-            assert_eq!(update.run_state, "queued");
+            assert_eq!(update.run_state, RunState::Queued);
             assert_eq!(gate.preceding_content_reads.load(Ordering::SeqCst), 1);
         }
         RacePoint::VerifyingRange => {
-            assert_eq!(update.run_state, "running");
+            assert_eq!(update.run_state, RunState::Running);
             assert!(gate.preceding_content_reads.load(Ordering::SeqCst) >= 2);
         }
         RacePoint::OpeningRangeSnapshot => {
-            assert_eq!(update.run_state, "running");
+            assert_eq!(update.run_state, RunState::Running);
             assert_eq!(gate.preceding_content_reads.load(Ordering::SeqCst), 0);
         }
     }

@@ -30,21 +30,28 @@ use evidence_access::datasource_service::{self, ImageFilesystemKind, PartitionSt
 use import_core::import_analysis::ImportAnalysisMode;
 use persistence_source::control::{self as source_db, GlobalFileId};
 use persistence_source::repositories::{
-    artifact_repo::ArtifactRepo, file_repo::FileRepo, timeline_repo::TimelineRepo,
-};
-use persistence_sqlite::repositories::{
-    audit_repo::AuditRepo,
-    case_repo::CaseRepo,
+    artifact_repo::ArtifactRepo,
+    ceph_bluefs_replay_repo::CephBluefsReplayRepo,
+    ceph_bluefs_repo::CephBluefsRepo,
     ceph_bluestore_semantic_repo::{
         latest_state_set_sha256, BLUESTORE_SEMANTIC_DECODE_PROFILE,
         BLUESTORE_SEMANTIC_SCHEMA_VERSION,
     },
-    ceph_rbd_lineage_repo::CephRbdLineageRepo,
+    ceph_osd_repo::CephOsdRepo,
     ceph_rocksdb_latest_state_repo::CephRocksdbLatestStateRepo,
-    datasource_repo::DataSourceRepo,
-    job_repo::JobRepo,
+    ceph_rocksdb_repo::CephRocksdbRepo,
+    ceph_rocksdb_sst_repo::CephRocksdbSstRepo,
+    ceph_rocksdb_wal_repo::CephRocksdbWalRepo,
+    file_repo::FileRepo,
+    timeline_repo::TimelineRepo,
+};
+use persistence_source::{SourceReadAccess, SourceReadSession, SourceWriteSession};
+use persistence_sqlite::repositories::{
+    audit_repo::AuditRepo, case_repo::CaseRepo, ceph_rbd_lineage_repo::CephRbdLineageRepo,
+    datasource_repo::DataSourceRepo, job_repo::JobRepo, linux_import_set_repo::LinuxImportSetRepo,
     source_revision_repo::SourceRevisionRepo,
 };
+use persistence_sqlite::{CaseReadAccess, CaseReadSession, CaseWriteSession};
 use source_reconstruction::cluster_service::{
     plan_linux_evidence_set_import, LinuxEvidenceSetImportPlan,
 };
@@ -157,33 +164,6 @@ struct RepresentativeSstOracle {
     filter_size: u64,
 }
 
-struct BluefsInventoryRow {
-    inventory_id: String,
-    bluefs_uuid: String,
-    osd_uuid: String,
-    sequence: u64,
-    block_size: u32,
-    crc32c: u32,
-    shared_bdev: Option<u32>,
-    dedicated_db: Option<bool>,
-    dedicated_wal: Option<bool>,
-}
-
-struct RocksDbManifestRow {
-    active_manifest_path: String,
-    identity_uuid: String,
-    manifest_file_number: u64,
-    manifest_file_size: u64,
-    logical_edit_count: u32,
-    comparator_name: String,
-    last_sequence: u64,
-    next_file_number: u64,
-    log_number: u64,
-    prev_log_number: u64,
-    max_column_family_id: u32,
-    min_log_number_to_keep: Option<u64>,
-}
-
 #[derive(Debug)]
 struct RocksDbLatestStateRow {
     column_family_id: u32,
@@ -230,7 +210,7 @@ fn real_pve_cluster_import_attempts_every_member_and_isolates_source_databases()
 
     let (_temp, case_root) = pve_case_root("pve-cluster-case");
     let case_id = CaseId("pve-cluster-import-regression".to_string());
-    let case_conn = create_case_database(&case_root, &case_id);
+    let mut case_conn = create_case_database(&case_root, &case_id);
     let job_id = JobRepo::new(&case_conn)
         .create(&case_id.0, "linux-cluster-import")
         .expect("create cluster import job");
@@ -239,7 +219,7 @@ fn real_pve_cluster_import_attempts_every_member_and_isolates_source_databases()
     let scheduler_before = import_core::native_catalog_service::global_import_activity().snapshot();
     let submission_started = Instant::now();
     let run = submit_structure_import(StructureImportRequest {
-        connection: &case_conn,
+        connection: &mut case_conn,
         case_root: &case_root,
         case_id: &case_id,
         job_id: &job_id,
@@ -258,7 +238,7 @@ fn real_pve_cluster_import_attempts_every_member_and_isolates_source_databases()
     let owner = run.run.registration.owner;
     let execution_started = Instant::now();
     let result = execute_structure_run(StructureRunExecution {
-        connection: &case_conn,
+        connection: &mut case_conn,
         case_root: &case_root,
         active_case_id: &case_id,
         owner: &owner,
@@ -284,7 +264,7 @@ fn real_pve_cluster_import_attempts_every_member_and_isolates_source_databases()
     phase_evidence::emit(&case_conn, &case_id, &owner);
     let state = result.expect("complete PVE unified import and automatic derived processing");
     assert_eq!(state, RunState::Succeeded);
-    publish_import_outcome(&case_conn, &case_root, &owner, state)
+    publish_import_outcome(&mut case_conn, &case_root, &owner, state)
         .expect("publish PVE import outcome");
     let import_set =
         persistence_sqlite::repositories::linux_import_set_repo::LinuxImportSetRepo::new(
@@ -320,7 +300,7 @@ fn real_pve_cluster_import_attempts_every_member_and_isolates_source_databases()
             .expect("diagnostic source storage");
         let source_db_path = source_db::source_db_path(&case_root, &source.id);
         let file_count = if source_db_path.exists() {
-            persistence_sqlite::open_existing_source(&source_db_path)
+            SourceReadSession::open_at_path(&source_db_path)
                 .ok()
                 .and_then(|conn| FileRepo::new(&conn).count_by_data_source(&source.id).ok())
         } else {
@@ -337,7 +317,7 @@ fn real_pve_cluster_import_attempts_every_member_and_isolates_source_databases()
     assert_member_storage_and_content(&case_conn, &case_root, &case_id, &plan);
     let ceph_scope_id = runtime_evidence::ceph_scope(&case_conn, &case_root, &owner);
     assert_derived_rbd_sources(&case_conn, &case_root, &case_id, &ceph_scope_id);
-    assert_derived_rbd_automatic_processing(&case_conn, &case_root, &case_id, &owner);
+    assert_derived_rbd_automatic_processing(&mut case_conn, &case_root, &case_id, &owner);
     assert_parent_source_snapshots_unchanged(&case_conn, &case_root, &case_id, &parent_snapshots);
     assert_job_outcome(&case_conn, &job_id);
 }
@@ -391,12 +371,12 @@ fn real_pve_bluestore_member_persists_semantic_snapshot() {
 
     let (_temp, case_root) = pve_case_root("pve-bluestore-case");
     let case_id = CaseId("pve-bluestore-import-regression".to_string());
-    let case_conn = create_case_database(&case_root, &case_id);
+    let mut case_conn = create_case_database(&case_root, &case_id);
     let job_id = JobRepo::new(&case_conn)
         .create(&case_id.0, "pve-bluestore-import")
         .expect("create import job");
     let run = submit_structure_import(StructureImportRequest {
-        connection: &case_conn,
+        connection: &mut case_conn,
         case_root: &case_root,
         case_id: &case_id,
         job_id: &job_id,
@@ -414,7 +394,7 @@ fn real_pve_bluestore_member_persists_semantic_snapshot() {
     let owner = run.run.registration.owner;
     let cancel = Arc::new(AtomicBool::new(false));
     let state = execute_structure_run(StructureRunExecution {
-        connection: &case_conn,
+        connection: &mut case_conn,
         case_root: &case_root,
         active_case_id: &case_id,
         owner: &owner,
@@ -423,7 +403,7 @@ fn real_pve_bluestore_member_persists_semantic_snapshot() {
     })
     .expect("execute BlueStore import");
     assert_eq!(state, RunState::Succeeded);
-    publish_import_outcome(&case_conn, &case_root, &owner, state)
+    publish_import_outcome(&mut case_conn, &case_root, &owner, state)
         .expect("publish BlueStore import outcome");
     let source = DataSourceRepo::new(&case_conn)
         .find_by_case(&case_id)
@@ -532,9 +512,11 @@ fn real_pve_rbd_materializes_vm_tree_from_retained_cluster() {
     let case_root = std::env::var_os(PVE_RBD_CASE_ROOT_ENV)
         .map(PathBuf::from)
         .expect("FORENSICS_PVE_RBD_CASE_ROOT must point to a retained PVE case root");
-    let case_conn = persistence_sqlite::connection::open_existing(&case_root.join("app.db"))
+    let mut case_conn = CaseWriteSession::open_existing(&case_root.join("app.db"))
         .expect("open retained PVE case database");
-    persistence_sqlite::runner::run_all(&case_conn).expect("migrate retained PVE case database");
+    case_conn
+        .run_migrations()
+        .expect("migrate retained PVE case database");
     let case_id = CaseRepo::new(&case_conn)
         .list_all()
         .expect("list cases")
@@ -572,13 +554,14 @@ fn real_pve_rbd_materializes_vm_tree_from_retained_cluster() {
     let job_id = JobRepo::new(&case_conn)
         .create(&case_id.0, "Retained PVE structure import")
         .expect("create retained PVE run job");
+    let sources = runtime_evidence::registered_inputs(&case_conn, &case_id);
     let run = submit_structure_import(StructureImportRequest {
-        connection: &case_conn,
+        connection: &mut case_conn,
         case_root: &case_root,
         case_id: &case_id,
         job_id: &job_id,
         client_request_key: &job_id.0,
-        sources: runtime_evidence::registered_inputs(&case_conn, &case_id),
+        sources,
         evidence_set: None,
         max_import_workers: None,
         max_analysis_workers: None,
@@ -589,7 +572,7 @@ fn real_pve_rbd_materializes_vm_tree_from_retained_cluster() {
     let owner = run.run.registration.owner;
     let cancel = Arc::new(AtomicBool::new(false));
     let state = execute_structure_run(StructureRunExecution {
-        connection: &case_conn,
+        connection: &mut case_conn,
         case_root: &case_root,
         active_case_id: &case_id,
         owner: &owner,
@@ -598,7 +581,7 @@ fn real_pve_rbd_materializes_vm_tree_from_retained_cluster() {
     })
     .expect("execute retained PVE run");
     assert_eq!(state, RunState::Succeeded);
-    publish_import_outcome(&case_conn, &case_root, &owner, state)
+    publish_import_outcome(&mut case_conn, &case_root, &owner, state)
         .expect("publish retained PVE outcome");
     let materialized = DataSourceRepo::new(&case_conn)
         .find_by_case(&case_id)
@@ -632,13 +615,14 @@ fn real_pve_rbd_materializes_vm_tree_from_retained_cluster() {
     let analysis_job = JobRepo::new(&case_conn)
         .create(&case_id.0, "Retained PVE analysis replay")
         .expect("create retained analysis job");
+    let sources = runtime_evidence::registered_inputs(&case_conn, &case_id);
     let analysis = submit_structure_import(StructureImportRequest {
-        connection: &case_conn,
+        connection: &mut case_conn,
         case_root: &case_root,
         case_id: &case_id,
         job_id: &analysis_job,
         client_request_key: &analysis_job.0,
-        sources: runtime_evidence::registered_inputs(&case_conn, &case_id),
+        sources,
         evidence_set: None,
         max_import_workers: None,
         max_analysis_workers: None,
@@ -648,7 +632,7 @@ fn real_pve_rbd_materializes_vm_tree_from_retained_cluster() {
     assert!(JobRepo::new(&case_conn).start(&analysis_job).unwrap());
     let analysis_owner = analysis.run.registration.owner;
     let state = execute_structure_run(StructureRunExecution {
-        connection: &case_conn,
+        connection: &mut case_conn,
         case_root: &case_root,
         active_case_id: &case_id,
         owner: &analysis_owner,
@@ -657,7 +641,7 @@ fn real_pve_rbd_materializes_vm_tree_from_retained_cluster() {
     })
     .expect("execute retained analysis replay");
     assert_eq!(state, RunState::Succeeded);
-    publish_import_outcome(&case_conn, &case_root, &analysis_owner, state)
+    publish_import_outcome(&mut case_conn, &case_root, &analysis_owner, state)
         .expect("publish retained analysis replay");
     if cold_artifact_replay {
         assert_cold_artifact_phase_metrics(
@@ -670,13 +654,14 @@ fn real_pve_rbd_materializes_vm_tree_from_retained_cluster() {
         let replay_job = JobRepo::new(&case_conn)
             .create(&case_id.0, "Retained PVE checkpoint replay")
             .expect("create checkpoint replay job");
+        let sources = runtime_evidence::registered_inputs(&case_conn, &case_id);
         let replay = submit_structure_import(StructureImportRequest {
-            connection: &case_conn,
+            connection: &mut case_conn,
             case_root: &case_root,
             case_id: &case_id,
             job_id: &replay_job,
             client_request_key: &replay_job.0,
-            sources: runtime_evidence::registered_inputs(&case_conn, &case_id),
+            sources,
             evidence_set: None,
             max_import_workers: None,
             max_analysis_workers: None,
@@ -686,7 +671,7 @@ fn real_pve_rbd_materializes_vm_tree_from_retained_cluster() {
         assert!(JobRepo::new(&case_conn).start(&replay_job).unwrap());
         let replay_owner = replay.run.registration.owner;
         let state = execute_structure_run(StructureRunExecution {
-            connection: &case_conn,
+            connection: &mut case_conn,
             case_root: &case_root,
             active_case_id: &case_id,
             owner: &replay_owner,
@@ -695,7 +680,7 @@ fn real_pve_rbd_materializes_vm_tree_from_retained_cluster() {
         })
         .expect("execute checkpoint replay");
         assert_eq!(state, RunState::Succeeded);
-        publish_import_outcome(&case_conn, &case_root, &replay_owner, state)
+        publish_import_outcome(&mut case_conn, &case_root, &replay_owner, state)
             .expect("publish checkpoint replay outcome");
         assert_idempotent_artifact_phase_metrics(
             &case_conn,
@@ -704,28 +689,23 @@ fn real_pve_rbd_materializes_vm_tree_from_retained_cluster() {
             &materialized[0].id,
         );
     }
-    assert_derived_rbd_automatic_processing(&case_conn, &case_root, &case_id, &analysis_owner);
+    assert_derived_rbd_automatic_processing(&mut case_conn, &case_root, &case_id, &analysis_owner);
     assert_parent_source_snapshots_unchanged(&case_conn, &case_root, &case_id, &parent_snapshots);
 }
 
 fn clear_derived_artifact_checkpoints(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     data_source_id: &DataSourceId,
 ) {
-    let source_conn = source_db::open_registered_source_db(case_conn, case_root, data_source_id)
+    let source_conn = SourceWriteSession::open_registered(case_conn, case_root, data_source_id)
         .expect("open derived source for cold artifact replay");
-    source_conn
-        .execute(
-            "DELETE FROM source_meta
-                 WHERE key LIKE 'analysis_candidate_scan:%'",
-            [],
-        )
+    persistence_source::test_fixtures::clear_analysis_candidate_scan_checkpoints(&source_conn)
         .expect("clear derived artifact checkpoints");
 }
 
 fn assert_cold_artifact_phase_metrics(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     owner: &RunOwner,
     data_source_id: &DataSourceId,
@@ -760,7 +740,7 @@ fn assert_cold_artifact_phase_metrics(
 }
 
 fn assert_idempotent_artifact_phase_metrics(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     owner: &RunOwner,
     data_source_id: &DataSourceId,
@@ -781,7 +761,7 @@ fn assert_idempotent_artifact_phase_metrics(
 }
 
 fn artifact_phase_stats(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     owner: &RunOwner,
     data_source_id: &DataSourceId,
@@ -809,16 +789,11 @@ fn real_pve_cluster_asserts_retained_source_isolation_and_derived_rbd() {
     let case_root = std::env::var_os(PVE_RBD_CASE_ROOT_ENV)
         .map(PathBuf::from)
         .expect("FORENSICS_PVE_RBD_CASE_ROOT must point to a retained PVE case root");
-    let case_conn = persistence_sqlite::connection::open_existing(&case_root.join("app.db"))
-        .expect("open retained PVE case database");
-    let ceph_scope_id = case_conn
-        .query_row(
-            "SELECT id FROM linux_topology_scopes
-             WHERE scope_kind = 'ceph' ORDER BY id LIMIT 1",
-            [],
-            |row| row.get::<_, String>(0),
-        )
-        .expect("query retained Ceph scope id");
+    let case_conn =
+        CaseReadSession::open(&case_root.join("app.db")).expect("open retained PVE case database");
+    let ceph_scope_id = persistence_sqlite::test_fixtures::desktop::first_ceph_scope_id(&case_conn)
+        .expect("query retained Ceph scope id")
+        .expect("retained Ceph scope");
     let case_id = CaseRepo::new(&case_conn)
         .list_all()
         .expect("list retained cases")
@@ -826,13 +801,13 @@ fn real_pve_cluster_asserts_retained_source_isolation_and_derived_rbd() {
         .next()
         .expect("retained case")
         .id;
-    plan.import_set_id = case_conn
-        .query_row(
-            "SELECT id FROM linux_import_sets WHERE case_id = ?1 ORDER BY id LIMIT 1",
-            [&case_id.0],
-            |row| row.get(0),
-        )
-        .expect("query retained evidence set id");
+    plan.import_set_id =
+        persistence_sqlite::test_fixtures::desktop::linux_import_sets(&case_conn, &case_id)
+            .expect("query retained evidence sets")
+            .into_iter()
+            .next()
+            .expect("retained evidence set")
+            .id;
     plan.manifest_rel_path = format!(
         "import-sets/{}/import-set-manifest.json",
         plan.import_set_id
@@ -866,12 +841,12 @@ fn prepare_rbd_oracle_case() -> (Option<TempDir>, PathBuf) {
 
     let (temp, case_root) = pve_case_root("pve-rbd-byte-oracle-case");
     let case_id = CaseId("pve-rbd-byte-oracle-regression".to_string());
-    let case_conn = create_case_database(&case_root, &case_id);
+    let mut case_conn = create_case_database(&case_root, &case_id);
     let job_id = JobRepo::new(&case_conn)
         .create(&case_id.0, "pve-rbd-byte-oracle-import")
         .expect("create RBD oracle import job");
     let run = submit_structure_import(StructureImportRequest {
-        connection: &case_conn,
+        connection: &mut case_conn,
         case_root: &case_root,
         case_id: &case_id,
         job_id: &job_id,
@@ -889,7 +864,7 @@ fn prepare_rbd_oracle_case() -> (Option<TempDir>, PathBuf) {
     let owner = run.run.registration.owner;
     let cancel = Arc::new(AtomicBool::new(false));
     let state = execute_structure_run(StructureRunExecution {
-        connection: &case_conn,
+        connection: &mut case_conn,
         case_root: &case_root,
         active_case_id: &case_id,
         owner: &owner,
@@ -898,22 +873,21 @@ fn prepare_rbd_oracle_case() -> (Option<TempDir>, PathBuf) {
     })
     .expect("execute BlueStore replica import");
     assert_eq!(state, RunState::Succeeded);
-    publish_import_outcome(&case_conn, &case_root, &owner, state)
+    publish_import_outcome(&mut case_conn, &case_root, &owner, state)
         .expect("publish BlueStore replica import outcome");
     (temp, case_root)
 }
 
 fn load_rbd_replicas(case_root: &Path) -> (Vec<RadosReplicaSource>, Vec<u32>) {
-    let case_conn = persistence_sqlite::connection::open_existing(&case_root.join("app.db"))
-        .expect("open RBD oracle case database");
-    let case_id = case_conn
-        .query_row(
-            "SELECT id FROM cases ORDER BY created_at LIMIT 1",
-            [],
-            |row| row.get::<_, String>(0),
-        )
-        .map(CaseId)
-        .expect("RBD oracle case id");
+    let case_conn =
+        CaseReadSession::open(&case_root.join("app.db")).expect("open RBD oracle case database");
+    let case_id = CaseRepo::new(&case_conn)
+        .list_all()
+        .expect("list RBD oracle cases")
+        .into_iter()
+        .min_by_key(|case| case.created_at)
+        .expect("RBD oracle case id")
+        .id;
     let sources = DataSourceRepo::new(&case_conn)
         .find_by_case(&case_id)
         .expect("query RBD replica sources")
@@ -931,23 +905,17 @@ fn load_rbd_replicas(case_root: &Path) -> (Vec<RadosReplicaSource>, Vec<u32>) {
         .into_iter()
         .map(|source| {
             let source_db_path = source_db::source_db_path(case_root, &source.id);
-            let source_conn = persistence_sqlite::open_existing_source(&source_db_path)
+            let source_conn = SourceReadSession::open_at_path(&source_db_path)
                 .expect("open RBD replica source database");
-            let (inventory_id, osd_id, ceph_fsid) = source_conn
-                .query_row(
-                    "SELECT id, whoami, ceph_fsid
-                     FROM ceph_osd_inventory
-                     WHERE data_source_id = ?1",
-                    [&source.id.0],
-                    |row| {
-                        Ok((
-                            row.get::<_, String>(0)?,
-                            row.get::<_, u32>(1)?,
-                            row.get::<_, String>(2)?,
-                        ))
-                    },
-                )
-                .expect("query RBD replica inventory");
+            let inventory = CephOsdRepo::new(&source_conn)
+                .find_by_data_source(&source.id.0)
+                .expect("query RBD replica inventory")
+                .into_iter()
+                .next()
+                .expect("RBD replica inventory");
+            let inventory_id = inventory.id;
+            let osd_id = inventory.whoami.expect("RBD replica OSD id");
+            let ceph_fsid = inventory.ceph_fsid.expect("RBD replica cluster FSID");
             assert_eq!(ceph_fsid, PVE_CLUSTER_FSID);
             let replica = RadosReplicaSource::new(source.id, inventory_id, source_db_path)
                 .expect("bind RBD replica source");
@@ -1072,12 +1040,12 @@ fn assert_plan(fixture_root: &Path, plan: &LinuxEvidenceSetImportPlan) {
     }
 }
 
-fn create_case_database(case_root: &Path, case_id: &CaseId) -> rusqlite::Connection {
+fn create_case_database(case_root: &Path, case_id: &CaseId) -> CaseWriteSession {
     std::fs::create_dir_all(case_root.join("cache"))
         .expect("create case cache directory required by data-source lifecycle");
-    let conn = persistence_sqlite::connection::open_or_create(&case_root.join("app.db"))
-        .expect("create app database");
-    persistence_sqlite::runner::run_all(&conn).expect("run app migrations");
+    let conn =
+        CaseWriteSession::open_or_create(&case_root.join("app.db")).expect("create app database");
+    conn.run_migrations().expect("run app migrations");
     let now = chrono::Utc::now();
     CaseRepo::new(&conn)
         .create(&CaseMeta {
@@ -1093,7 +1061,7 @@ fn create_case_database(case_root: &Path, case_id: &CaseId) -> rusqlite::Connect
     conn
 }
 
-fn assert_job_outcome(case_conn: &rusqlite::Connection, job_id: &domain::JobId) {
+fn assert_job_outcome(case_conn: &(impl CaseReadAccess + ?Sized), job_id: &domain::JobId) {
     let job = JobRepo::new(case_conn)
         .list_recent(20)
         .expect("query jobs")
@@ -1105,15 +1073,10 @@ fn assert_job_outcome(case_conn: &rusqlite::Connection, job_id: &domain::JobId) 
     assert!(!job.partial);
 }
 
-fn assert_control_database_is_tree_free(case_conn: &rusqlite::Connection) {
-    let catalog_objects: u64 = case_conn
-        .query_row(
-            "SELECT COUNT(*) FROM sqlite_master
-             WHERE name = 'file_entries' AND type IN ('table', 'view')",
-            [],
-            |row| row.get(0),
-        )
-        .expect("inspect app catalog objects");
+fn assert_control_database_is_tree_free(case_conn: &(impl CaseReadAccess + ?Sized)) {
+    let catalog_objects =
+        persistence_sqlite::test_fixtures::desktop::file_catalog_object_count(case_conn)
+            .expect("inspect app catalog objects");
     assert_eq!(
         catalog_objects, 0,
         "app.db must not contain a file catalog table or view"
@@ -1137,7 +1100,7 @@ fn assert_manifest(case_root: &Path, plan: &LinuxEvidenceSetImportPlan) {
 }
 
 fn assert_member_storage_and_content(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     plan: &LinuxEvidenceSetImportPlan,
@@ -1217,7 +1180,7 @@ fn assert_member_storage_and_content(
 }
 
 fn assert_derived_rbd_sources(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     ceph_scope_id: &str,
@@ -1258,7 +1221,7 @@ fn assert_derived_rbd_sources(
         PVE_RBD_REPLICA_COUNT
     );
 
-    let source_conn = source_db::open_registered_source_db(case_conn, case_root, &source.id)
+    let source_conn = SourceReadSession::open_registered(case_conn, case_root, &source.id)
         .expect("open derived RBD source database");
     let record_count = FileRepo::new(&source_conn)
         .count_by_data_source(&source.id)
@@ -1351,12 +1314,12 @@ fn assert_derived_rbd_sources(
 }
 
 fn assert_derived_rbd_automatic_processing(
-    case_conn: &rusqlite::Connection,
+    case_conn: &mut CaseWriteSession,
     case_root: &Path,
     case_id: &CaseId,
     owner: &RunOwner,
 ) {
-    let source = DataSourceRepo::new(case_conn)
+    let source = DataSourceRepo::new(&*case_conn)
         .find_by_case(case_id)
         .expect("query derived data sources for analysis")
         .into_iter()
@@ -1401,18 +1364,11 @@ fn assert_derived_rbd_automatic_processing(
         "Search phase accounting is inconsistent: {search_stats}"
     );
 
-    let source_conn = source_db::open_registered_source_db(case_conn, case_root, &source.id)
+    let source_conn = SourceReadSession::open_registered(case_conn, case_root, &source.id)
         .expect("open analyzed derived RBD source database");
-    let completed_timeline_projections: u64 = source_conn
-        .query_row(
-            "SELECT COUNT(*)
-             FROM timeline_projection_meta
-             WHERE projection_key IN ('file_activity_v2', 'timeline_graph_v3')
-               AND status = 'done'",
-            [],
-            |row| row.get(0),
-        )
-        .expect("query completed Timeline projections");
+    let completed_timeline_projections =
+        persistence_source::test_fixtures::completed_timeline_projection_count(&source_conn)
+            .expect("query completed Timeline projections");
     assert_eq!(
         completed_timeline_projections, 2,
         "file-activity and timeline graph projections must both persist completion markers"
@@ -1462,27 +1418,28 @@ fn assert_derived_rbd_automatic_processing(
         "automatic metadata search index cannot resolve retained /etc/passwd path"
     );
 
-    let job_id = JobRepo::new(case_conn)
+    let job_id = JobRepo::new(&*case_conn)
         .create(&case_id.0, "Ready-source structure replay")
         .expect("create ready-source replay job");
+    let sources = runtime_evidence::registered_inputs(&*case_conn, case_id);
     let replay = submit_structure_import(StructureImportRequest {
-        connection: case_conn,
+        connection: &mut *case_conn,
         case_root,
         case_id,
         job_id: &job_id,
         client_request_key: &job_id.0,
-        sources: runtime_evidence::registered_inputs(case_conn, case_id),
+        sources,
         evidence_set: None,
         max_import_workers: None,
         max_analysis_workers: None,
         analysis_mode: ImportAnalysisMode::MetadataOnly,
     })
     .expect("submit ready-source structure replay");
-    assert!(JobRepo::new(case_conn).start(&job_id).unwrap());
+    assert!(JobRepo::new(&*case_conn).start(&job_id).unwrap());
     let replay_owner = replay.run.registration.owner;
     let cancel = Arc::new(AtomicBool::new(false));
     let state = execute_structure_run(StructureRunExecution {
-        connection: case_conn,
+        connection: &mut *case_conn,
         case_root,
         active_case_id: case_id,
         owner: &replay_owner,
@@ -1493,7 +1450,7 @@ fn assert_derived_rbd_automatic_processing(
     assert_eq!(state, RunState::Succeeded);
     publish_import_outcome(case_conn, case_root, &replay_owner, state)
         .expect("publish ready-source replay outcome");
-    let reopened = source_db::open_registered_source_db(case_conn, case_root, &source.id)
+    let reopened = SourceReadSession::open_registered(case_conn, case_root, &source.id)
         .expect("reopen automatically processed derived source");
     assert_eq!(
         ArtifactRepo::new(&reopened)
@@ -1521,7 +1478,10 @@ fn assert_derived_rbd_automatic_processing(
     );
 }
 
-fn assert_unique_source_storage(case_conn: &rusqlite::Connection, sources: &[DataSource]) {
+fn assert_unique_source_storage(
+    case_conn: &(impl CaseReadAccess + ?Sized),
+    sources: &[DataSource],
+) {
     let mut data_source_ids = HashSet::new();
     let mut source_db_paths = HashSet::new();
     for source in sources {
@@ -1545,33 +1505,38 @@ fn source_for_member<'a>(sources: &'a [DataSource], member_path: &Path) -> &'a D
 }
 
 fn assert_member_metadata(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     source: &DataSource,
     plan: &LinuxEvidenceSetImportPlan,
     expected_index: u32,
 ) {
-    let (import_set_id, member_index, member_count): (String, u32, u32) = case_conn
-        .query_row(
-            "SELECT member.import_set_id, member.member_index, import_set.member_count
-             FROM linux_import_set_members AS member
-             JOIN linux_import_sets AS import_set ON import_set.id = member.import_set_id
-             WHERE member.data_source_id = ?1",
-            [&source.id.0],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        )
-        .expect("query member metadata");
+    let import_sets = LinuxImportSetRepo::new(case_conn);
+    let member = import_sets
+        .find_member_by_source(&source.id.0)
+        .expect("query member metadata")
+        .expect("registered import-set member");
+    let import_set_id = member.import_set_id;
+    let member_index = member.member_index;
+    let (_, member_count) = import_sets
+        .identity(&import_set_id)
+        .expect("query import-set identity")
+        .expect("registered import set");
     assert_eq!(import_set_id, plan.import_set_id);
     assert_eq!(member_index, expected_index);
     assert_eq!(member_count as usize, PVE_MEMBER_COUNT);
 }
 
-fn assert_host_source(case_conn: &rusqlite::Connection, case_root: &Path, source: &DataSource) {
+fn assert_host_source(
+    case_conn: &(impl CaseReadAccess + ?Sized),
+    case_root: &Path,
+    source: &DataSource,
+) {
     let storage = DataSourceRepo::new(case_conn)
         .find_storage(&source.id)
         .expect("query host storage")
         .expect("host storage");
     assert_eq!(storage.import_state, "ready");
-    let source_conn = source_db::open_registered_source_db(case_conn, case_root, &source.id)
+    let source_conn = SourceReadSession::open_registered(case_conn, case_root, &source.id)
         .expect("open host source database");
     assert_eq!(
         FileRepo::new(&source_conn)
@@ -1584,7 +1549,7 @@ fn assert_host_source(case_conn: &rusqlite::Connection, case_root: &Path, source
 }
 
 fn assert_logical_lvm_sources(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     sources: &[DataSource],
@@ -1624,7 +1589,7 @@ fn assert_logical_lvm_sources(
             .expect("query logical LVM storage")
             .expect("logical LVM storage");
         assert_eq!(storage.import_state, "ready");
-        let source_conn = source_db::open_registered_source_db(case_conn, case_root, &logical.id)
+        let source_conn = SourceReadSession::open_registered(case_conn, case_root, &logical.id)
             .expect("open logical LVM source database");
         let count = FileRepo::new(&source_conn)
             .count_by_data_source(&logical.id)
@@ -1669,53 +1634,24 @@ fn assert_source_database_health(case_root: &Path, source: &DataSource) {
     assert!(source_db_path.is_file(), "missing retained source database");
     assert_sqlite_wal_quiescent(&source_db_path);
     {
-        let source_conn = persistence_sqlite::open_existing_source(&source_db_path)
+        let source_conn = SourceWriteSession::open_existing_at_path(&source_db_path)
             .expect("open retained source database for health checks");
-        let mut integrity_statement = source_conn
-            .prepare("PRAGMA integrity_check")
-            .expect("prepare source DB integrity_check");
-        let integrity = integrity_statement
-            .query_map([], |row| row.get::<_, String>(0))
-            .expect("run source DB integrity_check")
-            .collect::<Result<Vec<_>, _>>()
-            .expect("read source DB integrity_check");
+        let health = persistence_source::test_fixtures::source_database_health(&source_conn)
+            .expect("inspect retained source database health");
         assert_eq!(
-            integrity,
+            health.integrity_messages,
             vec!["ok".to_string()],
             "source DB integrity_check failed for {}",
             source.name
         );
-        drop(integrity_statement);
-
-        let mut foreign_key_statement = source_conn
-            .prepare("PRAGMA foreign_key_check")
-            .expect("prepare source DB foreign_key_check");
-        let foreign_key_violations = foreign_key_statement
-            .query_map([], |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, Option<i64>>(1)?,
-                    row.get::<_, String>(2)?,
-                    row.get::<_, i64>(3)?,
-                ))
-            })
-            .expect("run source DB foreign_key_check")
-            .collect::<Result<Vec<_>, _>>()
-            .expect("read source DB foreign_key_check");
+        let foreign_key_violations = health.foreign_key_violations;
         assert!(
             foreign_key_violations.is_empty(),
             "source DB foreign_key_check failed for {}: {foreign_key_violations:?}",
             source.name
         );
-        drop(foreign_key_statement);
-
-        let checkpoint: (u32, u64, u64) = source_conn
-            .query_row("PRAGMA wal_checkpoint(PASSIVE)", [], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
-            })
-            .expect("query source DB WAL convergence");
         assert_eq!(
-            checkpoint,
+            health.wal_checkpoint,
             (0, 0, 0),
             "source DB WAL was not fully truncated for {}",
             source.name
@@ -1725,7 +1661,7 @@ fn assert_source_database_health(case_root: &Path, source: &DataSource) {
 }
 
 fn capture_rbd_parent_source_snapshots(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
 ) -> Vec<SourceDbReadOnlySnapshot> {
@@ -1755,7 +1691,7 @@ fn capture_rbd_parent_source_snapshots(
 }
 
 fn assert_parent_source_snapshots_unchanged(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     expected: &[SourceDbReadOnlySnapshot],
@@ -1819,10 +1755,10 @@ fn assert_sqlite_wal_quiescent(database_path: &Path) {
 }
 
 fn assert_file_preview(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
-    source_conn: &rusqlite::Connection,
+    source_conn: &(impl SourceReadAccess + ?Sized),
     data_source_id: &DataSourceId,
     expected_path: &str,
 ) {
@@ -1859,7 +1795,7 @@ fn assert_file_preview(
 }
 
 fn find_file_by_linux_suffix(
-    source_conn: &rusqlite::Connection,
+    source_conn: &(impl SourceReadAccess + ?Sized),
     data_source_id: &DataSourceId,
     linux_path: &str,
 ) -> Option<FileEntryId> {
@@ -1892,7 +1828,7 @@ fn find_file_by_linux_suffix(
 }
 
 fn assert_bluestore_source(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     source: &DataSource,
 ) -> BluestoreSourceSummary {
@@ -1911,7 +1847,7 @@ fn assert_bluestore_source(
         "failed member source database should remain available for diagnostics"
     );
     let source_conn =
-        persistence_sqlite::open_existing_source(&source_db_path).expect("open failed source DB");
+        SourceReadSession::open_at_path(&source_db_path).expect("open failed source DB");
     assert_eq!(
         FileRepo::new(&source_conn)
             .count_by_data_source(&source.id)
@@ -1919,60 +1855,33 @@ fn assert_bluestore_source(
         0
     );
     let oracle = bluestore_oracle(source);
-    let inventory: (
-        String,
-        Option<u32>,
-        Option<String>,
-        Option<i64>,
-        u32,
-        bool,
-        u64,
-    ) = source_conn
-        .query_row(
-            "SELECT osd_uuid, whoami, ceph_fsid, selected_epoch, valid_label_count,
-                    osd_key_present, device_size
-             FROM ceph_osd_inventory WHERE data_source_id = ?1",
-            [&source.id.0],
-            |row| {
-                Ok((
-                    row.get(0)?,
-                    row.get(1)?,
-                    row.get(2)?,
-                    row.get(3)?,
-                    row.get(4)?,
-                    row.get(5)?,
-                    row.get(6)?,
-                ))
-            },
-        )
-        .expect("query BlueStore inventory");
+    let record = CephOsdRepo::new(&source_conn)
+        .find_by_data_source(&source.id.0)
+        .expect("query BlueStore inventory")
+        .into_iter()
+        .next()
+        .expect("BlueStore inventory");
+    let inventory = (
+        record.osd_uuid,
+        record.whoami,
+        record.ceph_fsid,
+        record.selected_epoch,
+        record.valid_label_count,
+        record.osd_key_present,
+        record.device_size,
+    );
     assert_eq!(inventory.0, oracle.osd_uuid);
     assert_eq!(inventory.1, Some(oracle.osd_id));
     assert_eq!(inventory.2.as_deref(), Some(oracle.ceph_fsid));
     assert_eq!(inventory.3, Some(oracle.selected_epoch));
     assert!(inventory.4 >= 1);
     assert!(inventory.5);
-    let bluefs: BluefsInventoryRow = source_conn
-        .query_row(
-            "SELECT inventory_id, bluefs_uuid, osd_uuid, sequence, block_size, crc32c,
-                        shared_bdev, dedicated_db, dedicated_wal
-                 FROM ceph_bluefs_superblocks WHERE data_source_id = ?1",
-            [&source.id.0],
-            |row| {
-                Ok(BluefsInventoryRow {
-                    inventory_id: row.get(0)?,
-                    bluefs_uuid: row.get(1)?,
-                    osd_uuid: row.get(2)?,
-                    sequence: row.get(3)?,
-                    block_size: row.get(4)?,
-                    crc32c: row.get(5)?,
-                    shared_bdev: row.get(6)?,
-                    dedicated_db: row.get(7)?,
-                    dedicated_wal: row.get(8)?,
-                })
-            },
-        )
-        .expect("query BlueFS superblock inventory");
+    let bluefs = CephBluefsRepo::new(&source_conn)
+        .find_by_data_source(&source.id.0)
+        .expect("query BlueFS superblock inventory")
+        .into_iter()
+        .next()
+        .expect("BlueFS superblock inventory");
     assert!(!bluefs.bluefs_uuid.is_empty());
     assert_eq!(bluefs.osd_uuid, inventory.0);
     assert_eq!(bluefs.bluefs_uuid, oracle.bluefs_uuid);
@@ -1984,26 +1893,12 @@ fn assert_bluestore_source(
     assert_eq!(bluefs.dedicated_db, Some(false));
     assert_eq!(bluefs.dedicated_wal, Some(false));
 
-    let mut statement = source_conn
-        .prepare(
-            "SELECT device_id, offset, length
-             FROM ceph_bluefs_log_extents
-             WHERE inventory_id = (SELECT inventory_id FROM ceph_bluefs_superblocks
-                                   WHERE data_source_id = ?1)
-             ORDER BY ordinal",
-        )
-        .expect("prepare BlueFS extent query");
-    let extents = statement
-        .query_map([&source.id.0], |row| {
-            Ok((
-                row.get::<_, u8>(0)?,
-                row.get::<_, u64>(1)?,
-                row.get::<_, u32>(2)?,
-            ))
-        })
-        .expect("query BlueFS extents")
-        .collect::<Result<Vec<_>, _>>()
-        .expect("load BlueFS extents");
+    let extents = CephBluefsRepo::new(&source_conn)
+        .find_log_extents(&bluefs.inventory_id)
+        .expect("load BlueFS extents")
+        .into_iter()
+        .map(|extent| (extent.device_id, extent.offset, extent.length))
+        .collect::<Vec<_>>();
     assert!(!extents.is_empty());
     assert_eq!(extents, vec![(1, oracle.extent_offset, 65_536)]);
     let (device_id, offset, length) = extents[0];
@@ -2017,7 +1912,7 @@ fn assert_bluestore_source(
             .is_some_and(|end| end <= inventory.6),
         "BlueFS extent must remain inside the labeled device"
     );
-    assert_bluefs_replay(&source_conn, &inventory.0, &oracle);
+    assert_bluefs_replay(&source_conn, &bluefs.inventory_id, &oracle);
     assert_rocksdb_inventory(&source_conn, &source.id.0, &oracle);
     assert_bluestore_semantics(&source_conn, source, &bluefs.inventory_id, &oracle);
 
@@ -2030,12 +1925,17 @@ fn assert_bluestore_source(
 }
 
 fn assert_bluestore_semantics(
-    source_conn: &rusqlite::Connection,
+    source_conn: &(impl SourceReadAccess + ?Sized),
     source: &DataSource,
     inventory_id: &str,
     oracle: &BluestoreOracle,
 ) {
-    let scan = persisted_semantic_scan(source_conn, inventory_id);
+    let scan =
+        persistence_source::test_fixtures::bluestore_semantic_scan(source_conn, inventory_id)
+            .expect("query BlueStore semantic scan");
+    let counts =
+        persistence_source::test_fixtures::bluestore_semantic_row_counts(source_conn, inventory_id)
+            .expect("query BlueStore semantic row counts");
     let latest_state = CephRocksdbLatestStateRepo::new(source_conn)
         .find(inventory_id)
         .expect("query BlueStore RocksDB latest state");
@@ -2047,42 +1947,15 @@ fn assert_bluestore_semantics(
         latest_state_set_sha256(&latest_state),
         "semantic snapshot must bind to the persisted latest state"
     );
-    assert_eq!(
-        scan.collection_count,
-        semantic_table_count(source_conn, inventory_id, "ceph_bluestore_collections")
-    );
-    assert_eq!(
-        scan.object_count,
-        semantic_table_count(source_conn, inventory_id, "ceph_bluestore_objects")
-    );
-    assert_eq!(
-        scan.blob_count,
-        semantic_table_count(source_conn, inventory_id, "ceph_bluestore_blobs")
-    );
-    assert_eq!(
-        scan.onode_shard_count,
-        semantic_table_count(source_conn, inventory_id, "ceph_bluestore_onode_shards")
-    );
-    assert_eq!(
-        scan.logical_extent_count,
-        semantic_table_count(source_conn, inventory_id, "ceph_bluestore_logical_extents")
-    );
-    assert_eq!(
-        scan.physical_extent_count,
-        semantic_table_count(source_conn, inventory_id, "ceph_bluestore_physical_extents")
-    );
-    assert_eq!(
-        scan.checksum_chunk_count,
-        semantic_table_count(source_conn, inventory_id, "ceph_bluestore_checksum_chunks")
-    );
-    assert_eq!(
-        scan.shared_blob_count,
-        semantic_table_count(source_conn, inventory_id, "ceph_bluestore_shared_blobs")
-    );
-    assert_eq!(
-        scan.shared_ref_extent_count,
-        semantic_table_count(source_conn, inventory_id, "ceph_bluestore_shared_blob_refs")
-    );
+    assert_eq!(scan.collection_count, counts.collection_count);
+    assert_eq!(scan.object_count, counts.object_count);
+    assert_eq!(scan.blob_count, counts.blob_count);
+    assert_eq!(scan.onode_shard_count, counts.onode_shard_count);
+    assert_eq!(scan.logical_extent_count, counts.logical_extent_count);
+    assert_eq!(scan.physical_extent_count, counts.physical_extent_count);
+    assert_eq!(scan.checksum_chunk_count, counts.checksum_chunk_count);
+    assert_eq!(scan.shared_blob_count, counts.shared_blob_count);
+    assert_eq!(scan.shared_ref_extent_count, counts.shared_ref_extent_count);
     assert!(scan.object_count > 0);
     assert!(scan.blob_count > 0);
     assert!(scan.logical_extent_count > 0);
@@ -2122,107 +1995,22 @@ fn assert_bluestore_semantics(
     );
 }
 
-struct PersistedSemanticScan {
-    schema_version: u32,
-    decode_profile: String,
-    latest_state_sha256: String,
-    semantic_sha256: String,
-    collection_count: u64,
-    object_count: u64,
-    blob_count: u64,
-    onode_shard_count: u64,
-    logical_extent_count: u64,
-    physical_extent_count: u64,
-    checksum_chunk_count: u64,
-    shared_blob_count: u64,
-    shared_ref_extent_count: u64,
-    profile_complete: bool,
-}
-
-fn persisted_semantic_scan(
-    source_conn: &rusqlite::Connection,
-    inventory_id: &str,
-) -> PersistedSemanticScan {
-    source_conn
-        .query_row(
-            "SELECT schema_version, decode_profile, latest_state_sha256,
-                    semantic_sha256, collection_count, object_count, blob_count,
-                    onode_shard_count, logical_extent_count, physical_extent_count,
-                    checksum_chunk_count, shared_blob_count,
-                    shared_ref_extent_count, profile_complete
-             FROM ceph_bluestore_semantic_scans
-             WHERE inventory_id = ?1",
-            [inventory_id],
-            |row| {
-                Ok(PersistedSemanticScan {
-                    schema_version: row.get(0)?,
-                    decode_profile: row.get(1)?,
-                    latest_state_sha256: row.get(2)?,
-                    semantic_sha256: row.get(3)?,
-                    collection_count: row.get(4)?,
-                    object_count: row.get(5)?,
-                    blob_count: row.get(6)?,
-                    onode_shard_count: row.get(7)?,
-                    logical_extent_count: row.get(8)?,
-                    physical_extent_count: row.get(9)?,
-                    checksum_chunk_count: row.get(10)?,
-                    shared_blob_count: row.get(11)?,
-                    shared_ref_extent_count: row.get(12)?,
-                    profile_complete: row.get(13)?,
-                })
-            },
-        )
-        .expect("query BlueStore semantic scan")
-}
-
-fn semantic_table_count(
-    source_conn: &rusqlite::Connection,
-    inventory_id: &str,
-    table: &str,
-) -> u64 {
-    source_conn
-        .query_row(
-            &format!("SELECT COUNT(*) FROM {table} WHERE inventory_id = ?1"),
-            [inventory_id],
-            |row| row.get(0),
-        )
-        .unwrap_or_else(|error| panic!("query {table} row count: {error}"))
-}
-
 fn assert_rocksdb_inventory(
-    source_conn: &rusqlite::Connection,
+    source_conn: &(impl SourceReadAccess + ?Sized),
     data_source_id: &str,
     oracle: &BluestoreOracle,
 ) {
-    let manifest = source_conn
-        .query_row(
-            "SELECT active_manifest_path, identity_uuid, manifest_file_number,
-                    manifest_file_size, logical_edit_count, comparator_name,
-                    last_sequence, next_file_number, log_number, prev_log_number,
-                    max_column_family_id, min_log_number_to_keep
-             FROM ceph_rocksdb_manifests
-             WHERE data_source_id = ?1",
-            [data_source_id],
-            |row| {
-                Ok(RocksDbManifestRow {
-                    active_manifest_path: row.get(0)?,
-                    identity_uuid: row.get(1)?,
-                    manifest_file_number: row.get(2)?,
-                    manifest_file_size: row.get(3)?,
-                    logical_edit_count: row.get(4)?,
-                    comparator_name: row.get(5)?,
-                    last_sequence: row.get(6)?,
-                    next_file_number: row.get(7)?,
-                    log_number: row.get(8)?,
-                    prev_log_number: row.get(9)?,
-                    max_column_family_id: row.get(10)?,
-                    min_log_number_to_keep: row.get(11)?,
-                })
-            },
-        )
-        .expect("query RocksDB manifest inventory");
+    let manifest = CephRocksdbRepo::new(source_conn)
+        .find_by_data_source(data_source_id)
+        .expect("query RocksDB manifest inventory")
+        .into_iter()
+        .next()
+        .expect("RocksDB manifest inventory");
     assert_eq!(manifest.active_manifest_path, oracle.manifest_path);
-    assert_eq!(manifest.identity_uuid, oracle.rocksdb_identity);
+    assert_eq!(
+        manifest.identity_uuid.as_deref(),
+        Some(oracle.rocksdb_identity)
+    );
     assert_eq!(manifest.manifest_file_number, oracle.manifest_file_number);
     assert_eq!(manifest.manifest_file_size, oracle.manifest_file_size);
     assert_eq!(manifest.logical_edit_count, 39);
@@ -2255,50 +2043,71 @@ fn assert_rocksdb_inventory(
             (11, "P".to_string()),
         ]
     );
-    let (live_count, missing_bluefs_files, invalid_metadata): (u64, u64, u64) = source_conn
-        .query_row(
-            "SELECT
-                COUNT(*),
-                SUM(CASE WHEN f.path IS NULL THEN 1 ELSE 0 END),
-                SUM(CASE
-                    WHEN l.path_id NOT BETWEEN 0 AND 3
-                      OR l.format != 'newFile4'
-                      OR l.smallest_sequence IS NULL
-                      OR l.largest_sequence IS NULL
-                      OR l.smallest_internal_key_length < 8
-                      OR l.largest_internal_key_length < 8
-                    THEN 1 ELSE 0 END)
-             FROM ceph_rocksdb_live_files l
-             JOIN ceph_rocksdb_manifests m ON m.inventory_id = l.inventory_id
-             LEFT JOIN ceph_bluefs_files f
-               ON f.inventory_id = l.inventory_id
-              AND f.path = printf('db/%06d.sst', l.file_number)
-             WHERE m.data_source_id = ?1",
-            [data_source_id],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        )
-        .expect("query RocksDB live SST inventory");
+    let manifests = CephRocksdbRepo::new(source_conn)
+        .find_by_data_source(data_source_id)
+        .expect("query RocksDB live-set manifests");
+    let live_files = manifests
+        .iter()
+        .flat_map(|manifest| {
+            CephRocksdbRepo::new(source_conn)
+                .find_live_ssts(&manifest.inventory_id)
+                .expect("query RocksDB live SST inventory")
+        })
+        .collect::<Vec<_>>();
+    let bluefs_files = manifests
+        .iter()
+        .flat_map(|manifest| {
+            CephBluefsReplayRepo::new(source_conn)
+                .find_files(&manifest.inventory_id)
+                .expect("query BlueFS files for RocksDB live set")
+        })
+        .collect::<Vec<_>>();
+    let live_count = live_files.len() as u64;
+    let missing_bluefs_files = live_files
+        .iter()
+        .filter(|live| {
+            let path = format!("db/{:06}.sst", live.file_number);
+            !bluefs_files
+                .iter()
+                .any(|file| file.inventory_id == live.inventory_id && file.path == path)
+        })
+        .count();
+    let invalid_metadata = live_files
+        .iter()
+        .filter(|live| {
+            live.path_id > 3
+                || live.format != "newFile4"
+                || live.smallest_sequence.is_none()
+                || live.largest_sequence.is_none()
+                || live.smallest_internal_key_length < 8
+                || live.largest_internal_key_length < 8
+        })
+        .count();
     assert_eq!(live_count as usize, oracle.rocksdb_live_sst_count);
     assert_eq!(missing_bluefs_files, 0);
     assert_eq!(invalid_metadata, 0);
 
-    let (bluefs_sst_count, missing_manifest_records): (u64, u64) = source_conn
-        .query_row(
-            "SELECT
-                COUNT(*),
-                SUM(CASE WHEN l.file_number IS NULL THEN 1 ELSE 0 END)
-             FROM ceph_bluefs_files f
-             JOIN ceph_rocksdb_manifests m ON m.inventory_id = f.inventory_id
-             LEFT JOIN ceph_rocksdb_live_files l
-               ON l.inventory_id = f.inventory_id
-              AND f.path = printf('db/%06d.sst', l.file_number)
-             WHERE m.data_source_id = ?1
-               AND f.path GLOB 'db/[0-9][0-9][0-9][0-9][0-9][0-9]*.sst'
-               AND substr(f.path, 4, length(f.path) - 7) NOT GLOB '*[^0-9]*'",
-            [data_source_id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .expect("compare BlueFS SST files with the RocksDB live set");
+    let bluefs_ssts = bluefs_files
+        .iter()
+        .filter(|file| {
+            file.path
+                .strip_prefix("db/")
+                .and_then(|name| name.strip_suffix(".sst"))
+                .is_some_and(|digits| {
+                    digits.len() >= 6 && digits.bytes().all(|byte| byte.is_ascii_digit())
+                })
+        })
+        .collect::<Vec<_>>();
+    let bluefs_sst_count = bluefs_ssts.len() as u64;
+    let missing_manifest_records = bluefs_ssts
+        .iter()
+        .filter(|file| {
+            !live_files.iter().any(|live| {
+                live.inventory_id == file.inventory_id
+                    && file.path == format!("db/{:06}.sst", live.file_number)
+            })
+        })
+        .count();
     assert_eq!(bluefs_sst_count as usize, oracle.rocksdb_live_sst_count);
     assert_eq!(missing_manifest_records, 0);
     assert_sst_structure_inventory(source_conn, data_source_id, oracle);
@@ -2314,57 +2123,46 @@ fn assert_rocksdb_inventory(
 }
 
 fn load_latest_state_inventory(
-    source_conn: &rusqlite::Connection,
+    source_conn: &(impl SourceReadAccess + ?Sized),
     data_source_id: &str,
 ) -> Vec<RocksDbLatestStateRow> {
-    let mut statement = source_conn
-        .prepare(
-            "SELECT s.column_family_id, s.column_family_name,
-                    s.point_mutation_count, s.sst_point_mutation_count,
-                    s.wal_point_mutation_count, s.range_mutation_count,
-                    s.sst_range_mutation_count, s.wal_range_mutation_count,
-                    s.latest_value_count, s.deleted_key_count,
-                    s.delete_decision_count, s.single_delete_decision_count,
-                    s.range_delete_decision_count, s.merge_resolved_count,
-                    s.merge_operand_count, s.range_hidden_version_count,
-                    s.smallest_sequence, s.largest_sequence, s.sharding_sha256,
-                    s.point_sha256, s.range_sha256, s.latest_state_sha256
-             FROM ceph_rocksdb_latest_state s
-             JOIN ceph_rocksdb_manifests m ON m.inventory_id = s.inventory_id
-             WHERE m.data_source_id = ?1
-             ORDER BY s.column_family_id",
-        )
-        .expect("prepare RocksDB latest-state query");
-    statement
-        .query_map([data_source_id], |row| {
-            Ok(RocksDbLatestStateRow {
-                column_family_id: row.get(0)?,
-                column_family_name: row.get(1)?,
-                point_mutation_count: row.get(2)?,
-                sst_point_mutation_count: row.get(3)?,
-                wal_point_mutation_count: row.get(4)?,
-                range_mutation_count: row.get(5)?,
-                sst_range_mutation_count: row.get(6)?,
-                wal_range_mutation_count: row.get(7)?,
-                latest_value_count: row.get(8)?,
-                deleted_key_count: row.get(9)?,
-                delete_decision_count: row.get(10)?,
-                single_delete_decision_count: row.get(11)?,
-                range_delete_decision_count: row.get(12)?,
-                merge_resolved_count: row.get(13)?,
-                merge_operand_count: row.get(14)?,
-                range_hidden_version_count: row.get(15)?,
-                smallest_sequence: row.get(16)?,
-                largest_sequence: row.get(17)?,
-                sharding_sha256: row.get(18)?,
-                point_sha256: row.get(19)?,
-                range_sha256: row.get(20)?,
-                latest_state_sha256: row.get(21)?,
-            })
+    let mut rows = CephRocksdbRepo::new(source_conn)
+        .find_by_data_source(data_source_id)
+        .expect("query RocksDB latest-state manifests")
+        .into_iter()
+        .flat_map(|manifest| {
+            CephRocksdbLatestStateRepo::new(source_conn)
+                .find(&manifest.inventory_id)
+                .expect("load RocksDB latest-state rows")
         })
-        .expect("query RocksDB latest-state rows")
-        .collect::<Result<Vec<_>, _>>()
-        .expect("load RocksDB latest-state rows")
+        .collect::<Vec<_>>();
+    rows.sort_by_key(|row| row.column_family_id);
+    rows.into_iter()
+        .map(|row| RocksDbLatestStateRow {
+            column_family_id: row.column_family_id,
+            column_family_name: row.column_family_name,
+            point_mutation_count: row.point_mutation_count,
+            sst_point_mutation_count: row.sst_point_mutation_count,
+            wal_point_mutation_count: row.wal_point_mutation_count,
+            range_mutation_count: row.range_mutation_count,
+            sst_range_mutation_count: row.sst_range_mutation_count,
+            wal_range_mutation_count: row.wal_range_mutation_count,
+            latest_value_count: row.latest_value_count,
+            deleted_key_count: row.deleted_key_count,
+            delete_decision_count: row.delete_decision_count,
+            single_delete_decision_count: row.single_delete_decision_count,
+            range_delete_decision_count: row.range_delete_decision_count,
+            merge_resolved_count: row.merge_resolved_count,
+            merge_operand_count: row.merge_operand_count,
+            range_hidden_version_count: row.range_hidden_version_count,
+            smallest_sequence: row.smallest_sequence,
+            largest_sequence: row.largest_sequence,
+            sharding_sha256: row.sharding_sha256,
+            point_sha256: row.point_sha256,
+            range_sha256: row.range_sha256,
+            latest_state_sha256: row.latest_state_sha256,
+        })
+        .collect()
 }
 
 fn latest_state_oracle_sha256(rows: &[RocksDbLatestStateRow]) -> String {
@@ -2402,35 +2200,36 @@ fn latest_state_oracle_sha256(rows: &[RocksDbLatestStateRow]) -> String {
 }
 
 fn assert_wal_inventory(
-    source_conn: &rusqlite::Connection,
+    source_conn: &(impl SourceReadAccess + ?Sized),
     data_source_id: &str,
     oracle: &BluestoreOracle,
 ) {
-    let actual: (u64, String, bool, u64, u32, u32, u64, u64, u64, u64) = source_conn
-        .query_row(
-            "SELECT w.wal_number, w.bluefs_path, w.post_manifest, w.file_size,
-                    w.logical_record_count, w.empty_batch_count, w.mutation_count,
-                    w.logical_payload_bytes, w.first_sequence, w.last_sequence
-             FROM ceph_rocksdb_wal_files w
-             JOIN ceph_rocksdb_manifests m ON m.inventory_id = w.inventory_id
-             WHERE m.data_source_id = ?1",
-            [data_source_id],
-            |row| {
-                Ok((
-                    row.get(0)?,
-                    row.get(1)?,
-                    row.get(2)?,
-                    row.get(3)?,
-                    row.get(4)?,
-                    row.get(5)?,
-                    row.get(6)?,
-                    row.get(7)?,
-                    row.get(8)?,
-                    row.get(9)?,
-                ))
-            },
-        )
+    let manifest = CephRocksdbRepo::new(source_conn)
+        .find_by_data_source(data_source_id)
+        .expect("query RocksDB WAL manifest")
+        .into_iter()
+        .next()
+        .expect("RocksDB WAL manifest");
+    let aggregate = CephRocksdbWalRepo::new(source_conn)
+        .find_aggregate(&manifest.inventory_id)
         .expect("query RocksDB WAL inventory");
+    let file = aggregate
+        .files
+        .into_iter()
+        .next()
+        .expect("RocksDB WAL file");
+    let actual = (
+        file.wal_number,
+        file.bluefs_path,
+        file.post_manifest,
+        file.file_size,
+        file.logical_record_count,
+        file.empty_batch_count,
+        file.mutation_count,
+        file.logical_payload_bytes,
+        file.first_sequence.expect("RocksDB WAL first sequence"),
+        file.last_sequence.expect("RocksDB WAL last sequence"),
+    );
     assert_eq!(
         actual,
         (
@@ -2446,67 +2245,84 @@ fn assert_wal_inventory(
             oracle.rocksdb_wal_last_sequence,
         )
     );
-    let record_count: u32 = source_conn
-        .query_row(
-            "SELECT COUNT(*)
-             FROM ceph_rocksdb_wal_records r
-             JOIN ceph_rocksdb_manifests m ON m.inventory_id = r.inventory_id
-             WHERE m.data_source_id = ?1",
-            [data_source_id],
-            |row| row.get(0),
-        )
-        .expect("count RocksDB WAL logical records");
+    let record_count = CephRocksdbRepo::new(source_conn)
+        .find_by_data_source(data_source_id)
+        .expect("query RocksDB WAL record manifests")
+        .into_iter()
+        .map(|manifest| {
+            CephRocksdbWalRepo::new(source_conn)
+                .find_records_for_inventory(&manifest.inventory_id)
+                .expect("count RocksDB WAL logical records")
+                .len()
+        })
+        .sum::<usize>();
+    let record_count =
+        u32::try_from(record_count).expect("RocksDB WAL logical record count fits u32");
     assert_eq!(record_count, oracle.rocksdb_wal_record_count);
 }
 
 fn assert_sst_structure_inventory(
-    source_conn: &rusqlite::Connection,
+    source_conn: &(impl SourceReadAccess + ?Sized),
     data_source_id: &str,
     oracle: &BluestoreOracle,
 ) {
-    let (count, incomplete, invalid): (u64, u64, u64) = source_conn
-        .query_row(
-            "SELECT
-                COUNT(*),
-                SUM(CASE WHEN s.scan_complete = 0 THEN 1 ELSE 0 END),
-                SUM(CASE
-                    WHEN s.table_magic_hex != '88e241b785f4cff7'
-                      OR s.format_version != 5
-                      OR s.checksum_type != 'xxh3'
-                      OR s.file_size != l.file_size
-                      OR s.column_family_id != l.column_family_id
-                      OR s.level != l.level
-                      OR s.original_file_number != l.file_number
-                      OR s.data_block_count = 0
-                      OR s.entry_count = 0
-                      OR s.key_space_summary_version != 1
-                      OR json_extract(s.key_space_summary_json, '$.version') != 1
-                      OR json_extract(s.key_space_summary_json, '$.complete') != 1
-                    THEN 1 ELSE 0 END)
-             FROM ceph_rocksdb_sst_inventory s
-             JOIN ceph_rocksdb_live_files l
-               ON l.inventory_id = s.inventory_id
-              AND l.file_number = s.file_number
-             JOIN ceph_rocksdb_manifests m ON m.inventory_id = s.inventory_id
-             WHERE m.data_source_id = ?1",
-            [data_source_id],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        )
-        .expect("query complete RocksDB SST structure inventory");
+    let manifests = CephRocksdbRepo::new(source_conn)
+        .find_by_data_source(data_source_id)
+        .expect("query RocksDB SST manifests");
+    let live_files = manifests
+        .iter()
+        .flat_map(|manifest| {
+            CephRocksdbRepo::new(source_conn)
+                .find_live_ssts(&manifest.inventory_id)
+                .expect("query live RocksDB SST files")
+        })
+        .collect::<Vec<_>>();
+    let inventory = manifests
+        .iter()
+        .flat_map(|manifest| {
+            CephRocksdbSstRepo::new(source_conn)
+                .find_for_inventory(&manifest.inventory_id)
+                .expect("query complete RocksDB SST structure inventory")
+        })
+        .collect::<Vec<_>>();
+    let joined = inventory
+        .iter()
+        .filter_map(|sst| {
+            live_files
+                .iter()
+                .find(|live| {
+                    live.inventory_id == sst.inventory_id && live.file_number == sst.file_number
+                })
+                .map(|live| (sst, live))
+        })
+        .collect::<Vec<_>>();
+    let count = joined.len() as u64;
+    let incomplete = joined.iter().filter(|(sst, _)| !sst.scan_complete).count();
+    let invalid = joined
+        .iter()
+        .filter(|(sst, live)| {
+            let summary: serde_json::Value = serde_json::from_str(&sst.key_space_summary_json)
+                .expect("parse persisted SST key-space summary");
+            sst.table_magic_hex != "88e241b785f4cff7"
+                || sst.format_version != 5
+                || sst.checksum_type != "xxh3"
+                || sst.file_size != live.file_size
+                || sst.column_family_id != live.column_family_id
+                || sst.level != live.level
+                || sst.original_file_number != live.file_number
+                || sst.data_block_count == 0
+                || sst.entry_count == 0
+                || sst.key_space_summary_version != 1
+                || summary["version"].as_u64() != Some(1)
+                || summary["complete"] != true
+        })
+        .count();
     assert_eq!(count as usize, oracle.rocksdb_live_sst_count);
     assert_eq!(incomplete, 0);
     assert_eq!(invalid, 0);
-    let aggregate: (u64, u64) = source_conn
-        .query_row(
-            "SELECT COALESCE(SUM(s.data_block_count), 0),
-                    COALESCE(SUM(s.entry_count), 0)
-             FROM ceph_rocksdb_sst_inventory s
-             JOIN ceph_rocksdb_manifests m ON m.inventory_id = s.inventory_id
-             WHERE m.data_source_id = ?1",
-            [data_source_id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .expect("query aggregate RocksDB SST structure inventory");
+    let aggregate: (u64, u64) = inventory.iter().fold((0, 0), |(blocks, entries), sst| {
+        (blocks + sst.data_block_count, entries + sst.entry_count)
+    });
     assert_eq!(
         aggregate,
         (
@@ -2517,29 +2333,20 @@ fn assert_sst_structure_inventory(
         oracle.osd_uuid
     );
     if let Some(expected) = &oracle.representative_sst {
-        let actual: (u64, u64, u64, u64, u64, u64, u64, u64) = source_conn
-            .query_row(
-                "SELECT data_block_count, entry_count, deletion_count,
-                        raw_key_size, raw_value_size, data_size,
-                        properties_index_size, filter_size
-                 FROM ceph_rocksdb_sst_inventory s
-                 JOIN ceph_rocksdb_manifests m ON m.inventory_id = s.inventory_id
-                 WHERE m.data_source_id = ?1 AND s.file_number = ?2",
-                rusqlite::params![data_source_id, expected.file_number],
-                |row| {
-                    Ok((
-                        row.get(0)?,
-                        row.get(1)?,
-                        row.get(2)?,
-                        row.get(3)?,
-                        row.get(4)?,
-                        row.get(5)?,
-                        row.get(6)?,
-                        row.get(7)?,
-                    ))
-                },
-            )
+        let sst = inventory
+            .iter()
+            .find(|sst| sst.file_number == expected.file_number)
             .expect("query representative SST structure inventory");
+        let actual = (
+            sst.data_block_count,
+            sst.entry_count,
+            sst.deletion_count,
+            sst.raw_key_size,
+            sst.raw_value_size,
+            sst.data_size,
+            sst.properties_index_size,
+            sst.filter_size,
+        );
         assert_eq!(
             actual,
             (
@@ -2557,58 +2364,53 @@ fn assert_sst_structure_inventory(
 }
 
 fn load_rocksdb_column_families(
-    source_conn: &rusqlite::Connection,
+    source_conn: &(impl SourceReadAccess + ?Sized),
     data_source_id: &str,
 ) -> Vec<(u32, String)> {
-    let mut statement = source_conn
-        .prepare(
-            "SELECT c.column_family_id, c.name
-             FROM ceph_rocksdb_column_families c
-             JOIN ceph_rocksdb_manifests m ON m.inventory_id = c.inventory_id
-             WHERE m.data_source_id = ?1
-               AND c.dropped = 0
-               AND c.comparator_name = 'leveldb.BytewiseComparator'
-             ORDER BY c.column_family_id",
-        )
-        .expect("prepare RocksDB column family query");
-    statement
-        .query_map([data_source_id], |row| Ok((row.get(0)?, row.get(1)?)))
-        .expect("query RocksDB column families")
-        .collect::<Result<Vec<_>, _>>()
-        .expect("load RocksDB column families")
+    let mut families = CephRocksdbRepo::new(source_conn)
+        .find_by_data_source(data_source_id)
+        .expect("query RocksDB column-family manifests")
+        .into_iter()
+        .flat_map(|manifest| {
+            CephRocksdbRepo::new(source_conn)
+                .find_column_families(&manifest.inventory_id)
+                .expect("load RocksDB column families")
+        })
+        .filter(|family| !family.dropped && family.comparator_name == "leveldb.BytewiseComparator")
+        .map(|family| (family.column_family_id, family.name))
+        .collect::<Vec<_>>();
+    families.sort_by_key(|(id, _)| *id);
+    families
 }
 
 fn assert_bluefs_replay(
-    source_conn: &rusqlite::Connection,
-    osd_uuid: &str,
+    source_conn: &(impl SourceReadAccess + ?Sized),
+    inventory_id: &str,
     oracle: &BluestoreOracle,
 ) {
-    let replay: (String, u32, u64, u64, u64, String) = source_conn
-        .query_row(
-            "SELECT r.inventory_id, r.transaction_count, r.first_sequence,
-                    r.final_sequence, r.logical_bytes, r.stop_reason
-             FROM ceph_bluefs_replays r
-             JOIN ceph_bluefs_superblocks s ON s.inventory_id = r.inventory_id
-             WHERE s.osd_uuid = ?1",
-            [osd_uuid],
-            |row| {
-                Ok((
-                    row.get(0)?,
-                    row.get(1)?,
-                    row.get(2)?,
-                    row.get(3)?,
-                    row.get(4)?,
-                    row.get(5)?,
-                ))
-            },
-        )
-        .expect("query BlueFS replay summary");
+    let replay_record = CephBluefsReplayRepo::new(source_conn)
+        .find_replay(inventory_id)
+        .expect("query BlueFS replay summary")
+        .expect("BlueFS replay summary");
+    let replay = (
+        replay_record.inventory_id,
+        replay_record.transaction_count,
+        replay_record.first_sequence,
+        replay_record.final_sequence,
+        replay_record.logical_bytes,
+        replay_record.stop_reason,
+    );
     assert_eq!(replay.1, 4);
     assert_eq!(replay.2, 1);
     assert_eq!(replay.3, oracle.final_sequence);
     assert_eq!(replay.4, 0x22_000);
     assert_eq!(replay.5, "invalidTail");
-    let directories = load_bluefs_paths(source_conn, "ceph_bluefs_directories", "path", &replay.0);
+    let directories = CephBluefsReplayRepo::new(source_conn)
+        .find_directories(&replay.0)
+        .expect("load BlueFS directory paths")
+        .into_iter()
+        .map(|directory| directory.path)
+        .collect::<Vec<_>>();
     assert_eq!(
         directories,
         vec![
@@ -2619,7 +2421,12 @@ fn assert_bluefs_replay(
             "sharding".to_string(),
         ]
     );
-    let files = load_bluefs_paths(source_conn, "ceph_bluefs_files", "path", &replay.0);
+    let files = CephBluefsReplayRepo::new(source_conn)
+        .find_files(&replay.0)
+        .expect("load BlueFS file paths")
+        .into_iter()
+        .map(|file| file.path)
+        .collect::<Vec<_>>();
     assert_eq!(files.len(), oracle.file_count);
     assert!(files.iter().any(|path| path == "db/CURRENT"));
     assert!(files.iter().any(|path| path == oracle.manifest_path));
@@ -2634,33 +2441,12 @@ fn assert_bluefs_replay(
         oracle.wal_path,
         sst_path,
     ] {
-        let extent_count: u64 = source_conn
-            .query_row(
-                "SELECT COUNT(*) FROM ceph_bluefs_file_extents
-                 WHERE inventory_id = ?1 AND file_path = ?2",
-                rusqlite::params![&replay.0, path],
-                |row| row.get(0),
-            )
-            .expect("count representative BlueFS file extents");
+        let extent_count = CephBluefsReplayRepo::new(source_conn)
+            .find_file_extents(&replay.0, path)
+            .expect("count representative BlueFS file extents")
+            .len();
         assert!(extent_count > 0, "BlueFS file {path} must retain extents");
     }
-}
-
-fn load_bluefs_paths(
-    source_conn: &rusqlite::Connection,
-    table: &str,
-    column: &str,
-    inventory_id: &str,
-) -> Vec<String> {
-    let sql = format!("SELECT {column} FROM {table} WHERE inventory_id = ?1 ORDER BY {column}");
-    let mut statement = source_conn
-        .prepare(&sql)
-        .expect("prepare BlueFS path query");
-    statement
-        .query_map([inventory_id], |row| row.get(0))
-        .expect("query BlueFS paths")
-        .collect::<Result<Vec<_>, _>>()
-        .expect("load BlueFS paths")
 }
 
 fn bluestore_oracle(source: &DataSource) -> BluestoreOracle {

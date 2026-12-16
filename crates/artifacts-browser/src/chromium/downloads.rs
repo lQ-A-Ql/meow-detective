@@ -16,7 +16,7 @@ pub struct DownloadRow {
     pub url_source: &'static str,
 }
 
-pub fn visit_downloads<E>(
+pub(crate) fn visit_downloads<E>(
     connection: &mut Connection,
     cancel: &AtomicBool,
     mut visit: impl FnMut(DownloadRow) -> std::result::Result<(), E>,

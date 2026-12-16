@@ -10,12 +10,15 @@ use crate::repositories::{
 
 use super::{storage, RunActivityRegistration, RunRepoError, RunRepoResult, StructureRunRepo};
 
-impl StructureRunRepo<'_> {
+impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
     pub fn register_bootstrap_activities(
         &self,
         owner: &RunOwner,
         definitions: &[BootstrapActivityDefinition],
-    ) -> RunRepoResult<usize> {
+    ) -> RunRepoResult<usize>
+    where
+        M: crate::CaseWriteMode,
+    {
         owner.validate()?;
         if definitions.is_empty() || definitions.len() > storage::MAX_REGISTRATION_BATCH {
             return Err(RunRepoError::Limit("bootstrap activity registration batch"));
@@ -48,7 +51,7 @@ impl StructureRunRepo<'_> {
     pub(super) fn require_submitted_input_results(&self, owner: &RunOwner) -> RunRepoResult<()> {
         let run = self.get(&owner.key)?.ok_or(RunRepoError::NotFound)?;
         let required =
-            crate::repositories::structure_run_control_repo::StructureRunControlRepo::new(
+            crate::repositories::structure_run_control_repo::StructureRunControlRepo::<M>::from_conn(
                 self.conn,
             )
             .required_input_source_ids(owner)
@@ -121,8 +124,8 @@ fn registration(
     })
 }
 
-fn require_authorized_input(
-    repository: &StructureRunRepo<'_>,
+fn require_authorized_input<M: crate::CaseAccessMode>(
+    repository: &StructureRunRepo<'_, M>,
     definition: &BootstrapActivityDefinition,
     submission: &StructureSubmission,
     request_sha256: &str,
@@ -137,7 +140,7 @@ fn require_authorized_input(
             "bootstrap input request authorization",
         ));
     }
-    let ticket = StructureIntakeRepo::new(repository.conn)
+    let ticket = StructureIntakeRepo::<M>::from_conn(repository.conn)
         .find(&input.case_id, &input.ticket_id)
         .map_err(intake_error)?
         .ok_or(RunRepoError::NotFound)?;

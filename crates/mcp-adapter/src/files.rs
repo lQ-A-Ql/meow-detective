@@ -31,7 +31,7 @@ pub fn analyze_image_steg(
         context.bitlocker_runtime.clone(),
     )
     .image_steg_for_ref(
-        context.query.connection,
+        &context.query.connection,
         context.query.case_root,
         &context.query.case_meta.id,
         file_ref,
@@ -202,6 +202,7 @@ fn case_request<T>(
 
 pub fn extract_file(
     context: &McpHostFileQueryContext<'_>,
+    writer: &persistence_sqlite::CaseWriteSession,
     request: &McpFileExtractionRequest,
 ) -> Result<domain::file_catalog::FileExtractionResult, McpHostServiceError> {
     let (destination, destination_scope) = match context.managed_destination {
@@ -227,7 +228,7 @@ pub fn extract_file(
     )
     .extract(
         file_service::CaseFileExtractionRequest {
-            case_conn: context.query.connection,
+            case_conn: writer,
             case_root: context.query.case_root,
             case_id: &context.query.case_meta.id,
             file_ref: &request.file_ref,

@@ -12,15 +12,9 @@ fn published_windows_source_summaries() {
         std::env::var_os("FORENSICS_PUBLISHED_SOURCE_DB")
             .expect("set FORENSICS_PUBLISHED_SOURCE_DB to a retained source snapshot"),
     );
-    let connection = persistence_source::control::opening::open_source_database_read_only(&path)
+    let connection = persistence_source::SourceReadSession::open_at_path(&path)
         .expect("open retained source snapshot");
-    let generation: String = connection
-        .query_row(
-            "SELECT value FROM source_meta WHERE key='fjall_root'",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
+    let generation = connection.generation_name().unwrap();
     let artifacts = ArtifactRepo::new(&connection);
     let count = artifacts.count().unwrap();
     let families = artifacts.count_by_family().unwrap();

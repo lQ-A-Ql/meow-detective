@@ -1,4 +1,5 @@
 use crate as structure_runtime;
+use persistence_sqlite::CaseReadAccess as _;
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::{atomic::AtomicBool, Arc},
@@ -45,7 +46,7 @@ pub fn assert_stable_attempts() {
             .execute(
                 &definition,
                 &ExecutionContext {
-                    connection: &native.case.connection,
+                    connection: native.case.connection.read(),
                     case_root: native.case.root.path(),
                     request: &request,
                     owner: &domain::structure::RunOwner {

@@ -24,7 +24,7 @@ impl EvidenceService {
 
     pub fn open(
         &self,
-        connection: &rusqlite::Connection,
+        connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
         case_root: &std::path::Path,
         case_id: &CaseId,
         file_ref: &domain::evidence_lineage::EvidenceRef,

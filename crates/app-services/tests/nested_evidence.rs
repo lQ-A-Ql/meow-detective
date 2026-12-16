@@ -18,6 +18,7 @@ use evidence_access::file_service::PreviewRuntimeRegistry;
 use import_core::import_precheck::ImportSourceConfig;
 use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
+use persistence_sqlite::{CaseReadAccess, CaseWriteSession};
 use std::sync::{atomic::AtomicBool, Arc};
 use volume_bitlocker::{MetadataFingerprint, PersistedKeyBlob};
 
@@ -77,7 +78,7 @@ fn setup() -> fixture::EvidenceCase {
     let bytes = vhd_bytes();
     std::fs::write(evidence.join("child.vhd"), &bytes).unwrap();
     case.active
-        .with_conn(|conn| {
+        .with_write(|conn| -> persistence_sqlite::DbResult<()> {
             let source = case.building_source(
                 conn,
                 "parent",
@@ -99,7 +100,7 @@ fn nested_pipeline_reuses_registered_id_and_exposes_child_catalog_and_bytes() {
     let _logging = tracing::subscriber::set_default(subscriber);
     let case = setup();
     case.active
-        .with_conn(|conn| {
+        .with_write(|conn| -> persistence_sqlite::DbResult<()> {
             let revision = parent_revision(conn, &case);
             let prepared = materialize(conn, &case, &revision).unwrap();
             assert!(prepared
@@ -302,14 +303,15 @@ fn nested_pipeline_reuses_registered_id_and_exposes_child_catalog_and_bytes() {
 fn cancelled_registration_leaves_no_derived_source_and_retry_succeeds() {
     let case = setup();
     case.active
-        .with_conn(|conn| {
+        .with_write(|conn| -> persistence_sqlite::DbResult<()> {
             let cancel = AtomicBool::new(true);
             let revision = parent_revision(conn, &case);
+            let reference = case.file_reference(conn, "ds:parent:child");
             let result = nested_evidence_service::register_fixed_vhd_range(
                 conn,
                 &case.active.case_root,
                 &case.active.meta.id,
-                &case.file_reference(conn, "ds:parent:child"),
+                &reference,
                 &revision,
                 &cancel,
             );
@@ -337,7 +339,7 @@ fn cancelled_registration_leaves_no_derived_source_and_retry_succeeds() {
 fn invalid_fixed_vhd_footer_prevents_registration() {
     let case = setup();
     case.active
-        .with_conn(|conn| {
+        .with_write(|conn| -> persistence_sqlite::DbResult<()> {
             let path = case.temp.path().join("nested-parent/child.vhd");
             let mut bytes = std::fs::read(&path).unwrap();
             let footer = bytes.len() - 512;
@@ -360,7 +362,7 @@ fn invalid_fixed_vhd_footer_prevents_registration() {
 fn changed_parent_revision_rejects_reuse() {
     let case = setup();
     case.active
-        .with_conn(|conn| {
+        .with_write(|conn| -> persistence_sqlite::DbResult<()> {
             let revision = parent_revision(conn, &case);
             materialize(conn, &case, &revision).unwrap();
             change_parent_revision(&case);
@@ -379,24 +381,25 @@ fn change_parent_revision(case: &fixture::EvidenceCase) {
 }
 
 fn materialize(
-    conn: &rusqlite::Connection,
+    conn: &mut CaseWriteSession,
     case: &fixture::EvidenceCase,
     revision: &str,
 ) -> Result<
     nested_evidence_service::NestedEvidenceMaterialized,
     nested_evidence_service::NestedEvidenceError,
 > {
+    let reference = case.file_reference(conn, "ds:parent:child");
     nested_evidence_service::register_fixed_vhd_range(
         conn,
         &case.active.case_root,
         &case.active.meta.id,
-        &case.file_reference(conn, "ds:parent:child"),
+        &reference,
         revision,
         &AtomicBool::new(false),
     )
 }
 
-fn parent_revision(conn: &rusqlite::Connection, case: &fixture::EvidenceCase) -> String {
+fn parent_revision(conn: &(impl CaseReadAccess + ?Sized), case: &fixture::EvidenceCase) -> String {
     evidence_access::digest_service::identity::snapshot(
         conn,
         &case.active.case_root,

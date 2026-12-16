@@ -11,7 +11,7 @@ use super::{
 };
 
 pub(super) fn prepare(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     source: &SourceRevisionRef,
     kind: &str,
     digest: &str,

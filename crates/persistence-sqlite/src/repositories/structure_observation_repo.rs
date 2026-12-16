@@ -19,13 +19,21 @@ impl ObservationState {
     }
 }
 
-pub struct StructureObservationRepo<'a> {
+pub struct StructureObservationRepo<'a, M: crate::CaseAccessMode = crate::ReadOnly> {
     conn: &'a Connection,
+    mode: std::marker::PhantomData<M>,
 }
 
-impl<'a> StructureObservationRepo<'a> {
-    pub fn new(conn: &'a Connection) -> Self {
-        Self { conn }
+impl<'a, M: crate::CaseAccessMode> StructureObservationRepo<'a, M> {
+    pub fn new(session: &'a (impl crate::CaseReadAccess<Mode = M> + ?Sized)) -> Self {
+        Self::from_conn(crate::session::read_conn(session))
+    }
+
+    pub(crate) fn from_conn(conn: &'a Connection) -> Self {
+        Self {
+            conn,
+            mode: std::marker::PhantomData,
+        }
     }
 
     pub fn insert(
@@ -33,7 +41,10 @@ impl<'a> StructureObservationRepo<'a> {
         case_id: &str,
         index: &ObservationIndex,
         state: ObservationState,
-    ) -> DbResult<()> {
+    ) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         validate_index(case_id, index)?;
         require_revision(self.conn, &index.source)?;
         let (location_kind, byte_offset, byte_length, gap_reason) = location_columns(index);
@@ -80,7 +91,10 @@ impl<'a> StructureObservationRepo<'a> {
         Ok(())
     }
 
-    pub fn mark_published(&self, case_id: &str, id: &ObservationId) -> DbResult<()> {
+    pub fn mark_published(&self, case_id: &str, id: &ObservationId) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         let changed = self.conn.execute(
             "UPDATE structure_observations
              SET state='published'

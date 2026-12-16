@@ -1,6 +1,7 @@
 use std::sync::atomic::Ordering;
 
-use persistence_sqlite::repositories::job_repo::JobRepo;
+use persistence_source::SourceWriteSession;
+use persistence_sqlite::{repositories::job_repo::JobRepo, CaseWriteSession};
 
 use super::error::CatalogBuildError;
 use crate::import_pipeline::options::JobOutcomeCounts;
@@ -14,8 +15,8 @@ pub fn source_import_operation_id(
     format!("source-import:{}:{}", source_id.0, job_id.0)
 }
 pub(crate) struct ImportJobContext<'a> {
-    pub conn: &'a rusqlite::Connection,
-    pub source_conn: Option<&'a rusqlite::Connection>,
+    pub conn: &'a mut CaseWriteSession,
+    pub source_conn: Option<&'a mut SourceWriteSession>,
     pub case_id: &'a domain::CaseId,
     pub case_root: &'a std::path::Path,
     pub source_path: &'a str,
@@ -23,7 +24,6 @@ pub(crate) struct ImportJobContext<'a> {
     pub options: ImportJobOptions<'a>,
     pub import_config: import_precheck::ImportSourceConfig,
     pub ds: Option<&'a domain::DataSource>,
-    pub job_repo: JobRepo<'a>,
     pub counts: &'a mut JobOutcomeCounts,
     pub content_kind: ImportContentKind,
     pub profiler: Option<super::ImportProfiler>,
@@ -64,8 +64,15 @@ impl<'a> ImportJobContext<'a> {
         self.options.event_sink
     }
 
-    pub fn source_connection(&self) -> Result<&rusqlite::Connection, CatalogBuildError> {
+    pub fn source_connection(&self) -> Result<&SourceWriteSession, CatalogBuildError> {
         self.source_conn
+            .as_deref()
+            .ok_or(CatalogBuildError::SourceConnectionMissing)
+    }
+
+    pub fn source_connection_mut(&mut self) -> Result<&mut SourceWriteSession, CatalogBuildError> {
+        self.source_conn
+            .as_deref_mut()
             .ok_or(CatalogBuildError::SourceConnectionMissing)
     }
 
@@ -75,8 +82,7 @@ impl<'a> ImportJobContext<'a> {
         detail: &str,
     ) -> Result<(), CatalogBuildError> {
         self.check_active()?;
-        self.job_repo
-            .update_progress(self.job_id, progress, detail)?;
+        JobRepo::new(&*self.conn).update_progress(self.job_id, progress, detail)?;
         if let Some(profiler) = &self.profiler {
             profiler.record_progress(&serde_json::json!({
                 "jobId": self.job_id.0,

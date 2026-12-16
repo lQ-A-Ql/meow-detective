@@ -71,7 +71,7 @@ pub struct TraceCounts {
 }
 
 pub fn assert_sealed(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     receipt: &VerificationReceipt,
     selected: &ReadOperationPlan,
@@ -184,7 +184,7 @@ pub fn assert_sealed(
 }
 
 fn assert_backing_bytes(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     readers: &mut std::collections::BTreeMap<String, Box<dyn evidence_core::EvidenceReader>>,
     attempt: &domain::structure::NativeReadTraceAttempt,
     expected: &str,

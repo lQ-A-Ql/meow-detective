@@ -4,9 +4,9 @@
 //! MCP 调用留痕、导出留痕与问题追溯。
 
 use crate::connection::DbResult;
-use crate::repositories::ledger_repo::{append_in_transaction, LedgerEntry, LedgerEventInput};
+use crate::repositories::ledger_repo::{append_in_transaction_raw, LedgerEntry, LedgerEventInput};
 use crate::sql_builder::ClauseBuilder;
-use rusqlite::{params, Connection, Transaction};
+use rusqlite::{params, Connection};
 use uuid::Uuid;
 
 #[derive(Debug, Clone)]
@@ -144,13 +144,21 @@ impl AuditAction {
     }
 }
 
-pub struct AuditRepo<'a> {
+pub struct AuditRepo<'a, M: crate::CaseAccessMode = crate::ReadOnly> {
     conn: &'a Connection,
+    mode: std::marker::PhantomData<M>,
 }
 
-impl<'a> AuditRepo<'a> {
-    pub fn new(conn: &'a Connection) -> Self {
-        Self { conn }
+impl<'a, M: crate::CaseAccessMode> AuditRepo<'a, M> {
+    pub fn new(session: &'a (impl crate::CaseReadAccess<Mode = M> + ?Sized)) -> Self {
+        Self::from_conn(crate::session::read_conn(session))
+    }
+
+    pub(crate) fn from_conn(conn: &'a Connection) -> Self {
+        Self {
+            conn,
+            mode: std::marker::PhantomData,
+        }
     }
 
     pub fn log(
@@ -160,13 +168,24 @@ impl<'a> AuditRepo<'a> {
         action: &AuditAction,
         resource_id: Option<&str>,
         details: &str,
-    ) -> DbResult<()> {
-        let tx = rusqlite::Transaction::new_unchecked(
-            self.conn,
-            rusqlite::TransactionBehavior::Immediate,
-        )?;
-        self.log_in_transaction(&tx, case_id, user_id, action, resource_id, details)?;
-        tx.commit()?;
+    ) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
+        let owned_tx = self
+            .conn
+            .is_autocommit()
+            .then(|| {
+                rusqlite::Transaction::new_unchecked(
+                    self.conn,
+                    rusqlite::TransactionBehavior::Immediate,
+                )
+            })
+            .transpose()?;
+        self.log_in_transaction_raw(self.conn, case_id, user_id, action, resource_id, details)?;
+        if let Some(tx) = owned_tx {
+            tx.commit()?;
+        }
         Ok(())
     }
 
@@ -177,15 +196,40 @@ impl<'a> AuditRepo<'a> {
     /// nested `BEGIN`.
     pub fn log_in_transaction(
         &self,
-        tx: &Transaction<'_>,
+        tx: &crate::CaseWriteTx<'_>,
         case_id: Option<&str>,
         user_id: &str,
         action: &AuditAction,
         resource_id: Option<&str>,
         details: &str,
-    ) -> DbResult<()> {
+    ) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
+        self.log_in_transaction_raw(
+            tx.transaction(),
+            case_id,
+            user_id,
+            action,
+            resource_id,
+            details,
+        )
+    }
+
+    pub(crate) fn log_in_transaction_raw(
+        &self,
+        tx: &Connection,
+        case_id: Option<&str>,
+        user_id: &str,
+        action: &AuditAction,
+        resource_id: Option<&str>,
+        details: &str,
+    ) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         if ledger_table_exists(tx)? {
-            self.log_with_ledger_in_transaction(
+            self.log_with_ledger_in_transaction_raw(
                 tx,
                 case_id,
                 user_id,
@@ -203,15 +247,40 @@ impl<'a> AuditRepo<'a> {
     /// A caller composing publication writes must abort its transaction on error.
     pub fn log_with_ledger_in_transaction(
         &self,
-        tx: &Transaction<'_>,
+        tx: &crate::CaseWriteTx<'_>,
         case_id: Option<&str>,
         user_id: &str,
         action: &AuditAction,
         resource_id: Option<&str>,
         details: &str,
-    ) -> DbResult<LedgerEntry> {
+    ) -> DbResult<LedgerEntry>
+    where
+        M: crate::CaseWriteMode,
+    {
+        self.log_with_ledger_in_transaction_raw(
+            tx.transaction(),
+            case_id,
+            user_id,
+            action,
+            resource_id,
+            details,
+        )
+    }
+
+    pub(crate) fn log_with_ledger_in_transaction_raw(
+        &self,
+        tx: &Connection,
+        case_id: Option<&str>,
+        user_id: &str,
+        action: &AuditAction,
+        resource_id: Option<&str>,
+        details: &str,
+    ) -> DbResult<LedgerEntry>
+    where
+        M: crate::CaseWriteMode,
+    {
         let id = self.insert_log(tx, case_id, user_id, action, resource_id, details)?;
-        append_in_transaction(
+        append_in_transaction_raw(
             tx,
             LedgerEventInput {
                 case_id,
@@ -227,13 +296,16 @@ impl<'a> AuditRepo<'a> {
 
     fn insert_log(
         &self,
-        tx: &Transaction<'_>,
+        tx: &Connection,
         case_id: Option<&str>,
         user_id: &str,
         action: &AuditAction,
         resource_id: Option<&str>,
         details: &str,
-    ) -> DbResult<String> {
+    ) -> DbResult<String>
+    where
+        M: crate::CaseWriteMode,
+    {
         let id = Uuid::new_v4().to_string();
         tx.prepare_cached(
             "INSERT INTO audit_log (id, case_id, user_id, action, resource_type, resource_id, details)
@@ -257,7 +329,10 @@ impl<'a> AuditRepo<'a> {
         case_id: Option<&str>,
         action: &AuditAction,
         resource_id: Option<&str>,
-    ) -> DbResult<()> {
+    ) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.log(case_id, "system", action, resource_id, "{}")
     }
 
@@ -334,7 +409,10 @@ impl<'a> AuditRepo<'a> {
 
     /// Delete audit log entries older than `days` days.
     /// Enforces a minimum retention of 365 days for forensic compliance.
-    pub fn cleanup_old(&self, days: u32) -> DbResult<usize> {
+    pub fn cleanup_old(&self, days: u32) -> DbResult<usize>
+    where
+        M: crate::CaseWriteMode,
+    {
         let effective_days = days.max(365);
         tracing::info!(
             requested_days = days,
@@ -349,7 +427,7 @@ impl<'a> AuditRepo<'a> {
     }
 }
 
-fn ledger_table_exists(conn: &Transaction<'_>) -> DbResult<bool> {
+fn ledger_table_exists(conn: &Connection) -> DbResult<bool> {
     Ok(conn.query_row(
         "SELECT COUNT(*) > 0 FROM sqlite_master WHERE type = 'table' AND name = 'forensic_ledger'",
         [],

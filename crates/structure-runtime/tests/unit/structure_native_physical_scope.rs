@@ -59,7 +59,7 @@ fn probe(
 
 #[test]
 fn a_verified_physical_probe_remains_valid_after_its_real_catalog_publication() {
-    let fixture = fixture::Fixture::new();
+    let mut fixture = fixture::Fixture::new();
     let input = fixture.input("physical-lifecycle");
     let request = fixture.request(vec![input.capture.clone()]);
     let owner = fixture.running(&request, "physical-lifecycle");
@@ -151,7 +151,7 @@ fn a_verified_physical_probe_remains_valid_after_its_real_catalog_publication() 
 
 #[test]
 fn changing_the_backing_file_invalidates_the_probe_and_its_forked_physical_scope() {
-    let fixture = fixture::Fixture::new();
+    let mut fixture = fixture::Fixture::new();
     let input = fixture.input("physical-file-change");
     let request = fixture.request(vec![input.capture.clone()]);
     let owner = fixture.running(&request, "physical-file-change");

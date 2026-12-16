@@ -2,6 +2,7 @@ use app_services::evidence_tasks::{self, EvidenceTaskError};
 use domain::error::{ErrorCategory, ServiceErrorCategory};
 use domain::evidence_task::{EvidenceTaskRequest, EvidenceTaskResult, TaskInputIdentity};
 use import_core::native_catalog_service::global_import_activity;
+use persistence_sqlite::CaseReadAccess;
 use std::{
     path::PathBuf,
     sync::{
@@ -28,13 +29,13 @@ pub(super) fn run(
     ctx: Arc<TaskContext>,
     cancel: Arc<AtomicBool>,
 ) -> crate::state::task_manager::TaskResult {
-    let conn = source_kernel::connection::open_existing_case_db(&ctx.db_path)
+    let mut conn = source_kernel::connection::open_existing_case_db(&ctx.db_path)
         .map_err(|error| error.to_string())?;
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        execute(&ctx, &conn, &cancel)
+        execute(&ctx, &mut conn, &cancel)
     }))
     .unwrap_or_else(|_| Err(EvidenceTaskError::InvalidState("Evidence task failed")));
-    let result = complete_result(&ctx, &conn, result).map_err(|error| error.to_string())?;
+    let result = complete_result(&ctx, &mut conn, result).map_err(|error| error.to_string())?;
     let success = result.is_ok();
     let cancelled = result
         .as_ref()
@@ -69,7 +70,7 @@ pub(super) fn run(
 
 fn complete_result(
     context: &TaskContext,
-    connection: &rusqlite::Connection,
+    connection: &mut persistence_sqlite::CaseWriteSession,
     result: Result<EvidenceTaskResult, EvidenceTaskError>,
 ) -> Result<Result<EvidenceTaskResult, EvidenceTaskError>, EvidenceTaskError> {
     match evidence_tasks::finish(
@@ -96,7 +97,7 @@ fn complete_result(
 }
 fn execute(
     ctx: &TaskContext,
-    conn: &rusqlite::Connection,
+    conn: &mut persistence_sqlite::CaseWriteSession,
     cancel: &Arc<AtomicBool>,
 ) -> Result<EvidenceTaskResult, EvidenceTaskError> {
     let _activity = global_import_activity().begin();
@@ -118,9 +119,9 @@ fn execute(
             return;
         }
         *last = Instant::now();
-        if let Ok(conn) = source_kernel::connection::open_existing_case_db(&ctx.db_path) {
+        if let Ok(mut conn) = source_kernel::connection::open_existing_case_db(&ctx.db_path) {
             if let Ok(percent) =
-                evidence_tasks::progress(&conn, &ctx.case, &ctx.plan.task.task_id, bytes, total)
+                evidence_tasks::progress(&mut conn, &ctx.case, &ctx.plan.task.task_id, bytes, total)
             {
                 crate::events::event_bridge::emit_job_progress(
                     &ctx.app,
@@ -132,15 +133,16 @@ fn execute(
             }
         }
     };
-    let _fence = ctx.plan.input.scope().fence_connection(conn);
-    let result = dispatch(ctx, conn, cancel, &progress)?;
-    ctx.plan.input.scope().validate_full()?;
-    Ok(result)
+    ctx.plan.input.scope().with_case_fence(conn, |conn| {
+        let result = dispatch(ctx, conn, cancel, &progress)?;
+        ctx.plan.input.scope().validate_full()?;
+        Ok(result)
+    })
 }
 
 fn dispatch(
     ctx: &TaskContext,
-    conn: &rusqlite::Connection,
+    conn: &mut persistence_sqlite::CaseWriteSession,
     cancel: &Arc<AtomicBool>,
     progress: &(dyn Fn(u64, u64) + Sync),
 ) -> Result<EvidenceTaskResult, EvidenceTaskError> {
@@ -188,7 +190,7 @@ fn dispatch(
         .map_err(Into::into),
         EvidenceTaskRequest::RegistrySearch(request) => {
             let context = analysis_core::registry_browser_service::RegistryBrowserContext {
-                case_conn: conn,
+                case_conn: conn.read(),
                 case_root: &ctx.root,
                 case_id: &ctx.case,
                 bitlocker: &ctx.bitlocker,
@@ -227,7 +229,7 @@ fn dispatch(
 
 fn execute_nested(
     ctx: &TaskContext,
-    conn: &rusqlite::Connection,
+    conn: &mut persistence_sqlite::CaseWriteSession,
     cancel: &Arc<AtomicBool>,
     request: &domain::evidence_task::NestedImportRequest,
 ) -> Result<EvidenceTaskResult, EvidenceTaskError> {
@@ -278,7 +280,7 @@ fn execute_nested(
         );
     let run = structure_runtime::structure_import_service::submit_structure_import_for_task(
         structure_runtime::structure_import_service::StructureImportRequest {
-            connection: conn,
+            connection: &mut *conn,
             case_root: &ctx.root,
             case_id: &ctx.case,
             job_id: &job,
@@ -294,7 +296,7 @@ fn execute_nested(
     .map_err(structure_runtime::structure_run_control_service::StructureRunControlError::from)?;
     let state = structure_runtime::structure_run_control_service::execute_and_publish(
         structure_runtime::structure_run_service::StructureRunExecution {
-            connection: conn,
+            connection: &mut *conn,
             case_root: &ctx.root,
             active_case_id: &ctx.case,
             owner: &run.run.registration.owner,
@@ -319,7 +321,7 @@ fn execute_nested(
 
 fn nested_source(
     context: &TaskContext,
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     source_id: &str,
 ) -> Result<
     (

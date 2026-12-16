@@ -3,7 +3,10 @@ use domain::infrastructure_graph::{
     InfrastructureNetworkFact,
 };
 use domain::CaseId;
-use persistence_sqlite::repositories::infrastructure_graph_repo::InfrastructureGraphRepo;
+use persistence_sqlite::{
+    repositories::infrastructure_graph_repo::InfrastructureGraphRepo, CaseReadAccess,
+    CaseWriteSession,
+};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 mod kubernetes_network_facts;
@@ -34,7 +37,7 @@ impl domain::error::ServiceErrorCategory for InfrastructureProjectionError {
 }
 
 pub fn rebuild_infrastructure_graph_for_case(
-    connection: &rusqlite::Connection,
+    connection: &mut CaseWriteSession,
     case_root: &std::path::Path,
     case_id: &CaseId,
     cancel_token: &AtomicBool,
@@ -53,7 +56,7 @@ fn ensure_not_cancelled(cancel_token: &AtomicBool) -> Result<(), InfrastructureP
 }
 
 pub fn get_infrastructure_graph(
-    connection: &rusqlite::Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     case_root: &std::path::Path,
     case_id: &CaseId,
 ) -> Result<InfrastructureGraph, persistence_sqlite::DbError> {
@@ -87,7 +90,7 @@ pub fn get_infrastructure_graph(
             evidence: Vec::new(),
         })
         .collect::<Vec<_>>();
-    let network_facts = persistence_source::repositories::infrastructure_network_fact_repo::InfrastructureNetworkFactRepo::new(connection)
+    let network_facts = persistence_sqlite::repositories::infrastructure_network_fact_repo::InfrastructureNetworkFactRepo::new(connection)
         .list_for_case(&case_id.0)?
         .into_iter()
         .map(|fact| InfrastructureNetworkFact {

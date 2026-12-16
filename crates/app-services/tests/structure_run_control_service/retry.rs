@@ -15,15 +15,9 @@ fn interrupted_confirmation_resumes_original_activities_and_receipts() {
     let planned = service.plan(&active, &request).unwrap();
     let original = record(&active, &planned.reference.run_id);
     let job = original.registration.job_id.clone().unwrap();
-    active
-        .connection()
-        .unwrap()
-        .execute_batch(
-            "CREATE TRIGGER interrupt_confirmation BEFORE INSERT ON structure_run_events
-         WHEN json_extract(NEW.event_json,'$.kind')='goal_result_recorded'
-         BEGIN SELECT RAISE(ABORT,'confirmation interrupted'); END;",
-        )
-        .unwrap();
+    persistence_sqlite::test_fixtures::app_services::structure::control::set_confirmation_interrupted(
+        &*active.write_session().unwrap(), true,
+    ).unwrap();
     service
         .start(
             &active,
@@ -40,23 +34,14 @@ fn interrupted_confirmation_resumes_original_activities_and_receipts() {
     let interrupted = record(&active, &planned.reference.run_id);
     assert_eq!(interrupted.state, RunState::Interrupted);
     let original_receipts = {
-        let connection = active.connection().unwrap();
-        connection
-            .execute_batch("DROP TRIGGER interrupt_confirmation")
-            .unwrap();
-        let receipts = connection
-            .prepare(
-                "SELECT receipt_id,receipt_json FROM structure_receipt_bodies
-            ORDER BY receipt_id",
-            )
-            .unwrap()
-            .query_map([], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-            })
-            .unwrap()
-            .collect::<Result<Vec<_>, _>>()
-            .unwrap();
-        receipts
+        let session = active.write_session().unwrap();
+        persistence_sqlite::test_fixtures::app_services::structure::control::set_confirmation_interrupted(
+            &*session, false,
+        ).unwrap();
+        persistence_sqlite::test_fixtures::app_services::structure::control::saved_receipt_bodies(
+            &*session,
+        )
+        .unwrap()
     };
     assert!(!original_receipts.is_empty());
     let retry = RetryRunRequest {
@@ -71,18 +56,11 @@ fn interrupted_confirmation_resumes_original_activities_and_receipts() {
     let completed = record(&active, &planned.reference.run_id);
     assert_eq!(completed.state, RunState::Succeeded);
     assert_eq!(completed.attempt_number, 1);
-    let connection = active.connection().unwrap();
-    let receipts = connection
-        .prepare(
-            "SELECT receipt_id,receipt_json FROM structure_receipt_bodies
-        ORDER BY receipt_id",
+    let connection = active.write_session().unwrap();
+    let receipts =
+        persistence_sqlite::test_fixtures::app_services::structure::control::saved_receipt_bodies(
+            &*connection,
         )
-        .unwrap()
-        .query_map([], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        })
-        .unwrap()
-        .collect::<Result<Vec<_>, _>>()
         .unwrap();
     assert_eq!(receipts, original_receipts);
     drop(connection);
@@ -132,8 +110,8 @@ fn run_retry_executes_only_the_cancelled_range_and_retains_the_successful_prior_
     let prior = record(&active, &planned.reference.run_id);
     assert_eq!(prior.state, RunState::Partial);
     let (successful, original_receipt) = {
-        let connection = active.connection().unwrap();
-        let runs = StructureRunRepo::new(&connection);
+        let connection = active.write_session().unwrap();
+        let runs = StructureRunRepo::new(&*connection);
         let successful = runs
             .get_target(prior.key(), &prior.registration.owner.attempt_id, &first_id)
             .unwrap()
@@ -148,7 +126,7 @@ fn run_retry_executes_only_the_cancelled_range_and_retains_the_successful_prior_
             .unwrap();
         assert_eq!(successful.status, TargetStatus::Verified);
         assert_eq!(cancelled.status, TargetStatus::Cancelled);
-        let receipt = StructureReceiptRepo::new(&connection)
+        let receipt = StructureReceiptRepo::new(&*connection)
             .get_for_run(
                 &prior.registration.owner,
                 successful.evidence_ids.first().unwrap(),
@@ -173,8 +151,8 @@ fn run_retry_executes_only_the_cancelled_range_and_retains_the_successful_prior_
     assert_eq!(current.state, RunState::Succeeded);
     assert_eq!(current.registration.request, original.registration.request);
     assert_eq!(current.registration.job_id.as_deref(), Some(job.as_str()));
-    let connection = active.connection().unwrap();
-    let runs = StructureRunRepo::new(&connection);
+    let connection = active.write_session().unwrap();
+    let runs = StructureRunRepo::new(&*connection);
     let results = runs
         .list_targets(
             current.key(),
@@ -195,7 +173,7 @@ fn run_retry_executes_only_the_cancelled_range_and_retains_the_successful_prior_
         Some(successful.clone())
     );
     assert_eq!(
-        StructureReceiptRepo::new(&connection)
+        StructureReceiptRepo::new(&*connection)
             .get_for_run(
                 &prior.registration.owner,
                 successful.evidence_ids.first().unwrap()
@@ -204,7 +182,7 @@ fn run_retry_executes_only_the_cancelled_range_and_retains_the_successful_prior_
         Some(original_receipt)
     );
     assert_eq!(
-        StructureRunControlRepo::new(&connection)
+        StructureRunControlRepo::new(&*connection)
             .attempt_selection(&current.registration.owner)
             .unwrap()
             .unwrap()

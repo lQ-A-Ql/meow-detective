@@ -95,14 +95,13 @@ fn publishing_results_preserves_the_namespace_target_and_previous_scope() {
     .unwrap();
     let original = persistence_source::runtime::require_source_store(&control).unwrap();
     let name = format!("source.fjall.build.analysis-{}", uuid::Uuid::new_v4());
-    let path = original.database().path().parent().unwrap().join(&name);
+    let path = original.path().parent().unwrap().join(&name);
     let (results, seal) =
-        persistence_source::store::test_fixtures::clone_verified_generation_with_control(
+        persistence_source::store::generation::clone_verified_generation_from_read_default(
             &original,
-            &original.database().read_snapshot(),
+            &original.read_snapshot(),
             "namespace",
             path,
-            persistence_source::store::test_fixtures::DatabaseConfig::default(),
             &cancel,
             |_| {},
         )

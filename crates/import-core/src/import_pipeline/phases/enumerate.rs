@@ -393,7 +393,7 @@ fn reject_cancelled_after_enumeration(
     if !ctx.cancel_requested() {
         return ctx.check_active();
     }
-    ctx.job_repo.update_outcome_counts(
+    persistence_sqlite::repositories::job_repo::JobRepo::new(&*ctx.conn).update_outcome_counts(
         ctx.job_id,
         ctx.counts.warning_count,
         ctx.counts.skipped_count.saturating_add(1),
@@ -412,7 +412,7 @@ fn reject_cancelled_after_enumeration(
 
 fn mark_draining_enumeration(ctx: &ImportJobContext<'_>) {
     mark_import_cancelling(
-        &ctx.job_repo,
+        &persistence_sqlite::repositories::job_repo::JobRepo::new(&*ctx.conn),
         ctx.job_id,
         "Cancellation acknowledged; draining enumeration workers",
     );
@@ -426,7 +426,7 @@ fn mark_draining_enumeration(ctx: &ImportJobContext<'_>) {
 }
 
 fn persist_outcome_counts(ctx: &ImportJobContext<'_>) -> Result<(), CatalogBuildError> {
-    ctx.job_repo
+    persistence_sqlite::repositories::job_repo::JobRepo::new(&*ctx.conn)
         .update_outcome_counts(
             ctx.job_id,
             ctx.counts.warning_count,

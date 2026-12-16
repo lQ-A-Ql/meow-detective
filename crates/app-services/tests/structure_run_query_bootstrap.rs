@@ -1,3 +1,4 @@
+use persistence_sqlite::CaseReadAccess;
 #[path = "structure_run_query_bootstrap/failures.rs"]
 mod failures;
 #[path = "../../structure-runtime/tests/support/structure_runtime_fixture.rs"]
@@ -25,11 +26,11 @@ use domain::{
     DataSourceId,
 };
 use persistence_sqlite::{
-    open_existing_case_read_only,
     repositories::{
         case_repo::CaseRepo, datasource_repo::DataSourceRepo,
         structure_run_input_repo::StructureRunInputRepo, structure_run_repo::StructureRunRepo,
     },
+    CaseWriteSession,
 };
 use source_kernel::active_case::ActiveCase;
 use structure_runtime::structure_intake_service::{
@@ -71,7 +72,7 @@ fn submission(fixture: &Fixture, labels: &[&str]) -> StructureSubmission {
     }
 }
 
-fn prepare(fixture: &Fixture, submission: &StructureSubmission) -> Vec<PathBuf> {
+fn prepare(fixture: &mut Fixture, submission: &StructureSubmission) -> Vec<PathBuf> {
     submission
         .inputs
         .iter()
@@ -83,7 +84,7 @@ fn prepare(fixture: &Fixture, submission: &StructureSubmission) -> Vec<PathBuf> 
             let path = fixture.root.path().join(format!("{}.raw", input.source_id));
             std::fs::write(&path, RAW_BYTES).unwrap();
             prepare_structure_intake(PrepareStructureIntake {
-                connection: &fixture.connection,
+                connection: &mut fixture.connection,
                 active_case_id: &fixture.case_id,
                 submission,
                 input,
@@ -96,7 +97,11 @@ fn prepare(fixture: &Fixture, submission: &StructureSubmission) -> Vec<PathBuf> 
         .collect()
 }
 
-fn run(fixture: &Fixture, submission: &StructureSubmission, client: &str) -> (RunOwner, RunState) {
+fn run(
+    fixture: &mut Fixture,
+    submission: &StructureSubmission,
+    client: &str,
+) -> (RunOwner, RunState) {
     let owner = submit_structure_run(
         &fixture.connection,
         &fixture.case_id,
@@ -109,7 +114,7 @@ fn run(fixture: &Fixture, submission: &StructureSubmission, client: &str) -> (Ru
     .registration
     .owner;
     let state = execute_structure_run(StructureRunExecution {
-        connection: &fixture.connection,
+        connection: &mut fixture.connection,
         case_root: fixture.root.path(),
         active_case_id: &fixture.case_id,
         owner: &owner,
@@ -127,7 +132,7 @@ fn active(fixture: &Fixture) -> ActiveCase {
             .unwrap()
             .unwrap(),
         fixture.root.path().to_owned(),
-        open_existing_case_read_only(&fixture.root.path().join("app.db")).unwrap(),
+        CaseWriteSession::open_existing(&fixture.root.path().join("app.db")).unwrap(),
     )
 }
 
@@ -156,13 +161,13 @@ fn persisted_result(value: &RunInput) -> StructureBootstrapResult {
 
 #[test]
 fn actual_bootstrap_and_registered_activities_share_query_with_native_input_results() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let mut submission = submission(&fixture, &["new"]);
     submission.inputs.push(StructureInputRef::Registered {
         capture: fixture.source("registered-query", b"existing registered byte oracle"),
     });
-    let paths = prepare(&fixture, &submission);
-    let (owner, state) = run(&fixture, &submission, "mixed-query");
+    let paths = prepare(&mut fixture, &submission);
+    let (owner, state) = run(&mut fixture, &submission, "mixed-query");
     assert_eq!(state, RunState::Succeeded);
     let service = StructureRunQueryService::new();
     let active = active(&fixture);
@@ -257,11 +262,11 @@ fn actual_bootstrap_and_registered_activities_share_query_with_native_input_resu
 
 #[test]
 fn unavailable_raw_input_exposes_the_actual_failed_result_and_activity_reason() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let submission = submission(&fixture, &["missing", "readable"]);
-    let paths = prepare(&fixture, &submission);
+    let paths = prepare(&mut fixture, &submission);
     std::fs::remove_file(&paths[0]).unwrap();
-    let (owner, state) = run(&fixture, &submission, "unavailable-query");
+    let (owner, state) = run(&mut fixture, &submission, "unavailable-query");
     assert_eq!(state, RunState::Partial);
     let service = StructureRunQueryService::new();
     let active = active(&fixture);
@@ -306,11 +311,11 @@ fn unavailable_raw_input_exposes_the_actual_failed_result_and_activity_reason() 
 
 #[test]
 fn changed_authorized_raw_input_reports_native_input_changed_failure() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let submission = submission(&fixture, &["changed"]);
-    let paths = prepare(&fixture, &submission);
+    let paths = prepare(&mut fixture, &submission);
     std::fs::write(&paths[0], b"replaced").unwrap();
-    let (owner, state) = run(&fixture, &submission, "changed-query");
+    let (owner, state) = run(&mut fixture, &submission, "changed-query");
     assert_eq!(state, RunState::Failed);
     let service = StructureRunQueryService::new();
     let active = active(&fixture);
@@ -337,11 +342,11 @@ fn changed_authorized_raw_input_reports_native_input_changed_failure() {
 
 #[test]
 fn historical_input_survives_source_deletion_and_uses_the_requested_attempt() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let submission = submission(&fixture, &["retained", "unavailable"]);
-    let paths = prepare(&fixture, &submission);
+    let paths = prepare(&mut fixture, &submission);
     std::fs::remove_file(&paths[1]).unwrap();
-    let (owner, state) = run(&fixture, &submission, "history-query");
+    let (owner, state) = run(&mut fixture, &submission, "history-query");
     assert_eq!(state, RunState::Partial);
     let service = StructureRunQueryService::new();
     let active = active(&fixture);
@@ -371,20 +376,16 @@ fn historical_input_survives_source_deletion_and_uses_the_requested_attempt() {
 
 #[test]
 fn input_query_is_readonly_and_rejects_foreign_run_attempt_ticket_and_case() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let first = submission(&fixture, &["first"]);
-    prepare(&fixture, &first);
-    let (first_owner, _) = run(&fixture, &first, "first-query");
+    prepare(&mut fixture, &first);
+    let (first_owner, _) = run(&mut fixture, &first, "first-query");
     let second = submission(&fixture, &["second"]);
-    prepare(&fixture, &second);
-    let (second_owner, _) = run(&fixture, &second, "second-query");
+    prepare(&mut fixture, &second);
+    let (second_owner, _) = run(&mut fixture, &second, "second-query");
     let service = StructureRunQueryService::new();
     let active = active(&fixture);
-    let before: u64 = active
-        .connection()
-        .unwrap()
-        .query_row("SELECT total_changes()", [], |row| row.get(0))
-        .unwrap();
+    let before: u64 = active.write_session().unwrap().total_changes();
     service
         .get_input(&active, &input_request(&first_owner, "ticket-first"))
         .unwrap();
@@ -407,16 +408,12 @@ fn input_query_is_readonly_and_rejects_foreign_run_attempt_ticket_and_case() {
     let foreign = ActiveCase::new(
         meta,
         fixture.root.path().to_owned(),
-        open_existing_case_read_only(&fixture.root.path().join("app.db")).unwrap(),
+        CaseWriteSession::open_existing(&fixture.root.path().join("app.db")).unwrap(),
     );
     assert!(matches!(
         service.get_input(&foreign, &input_request(&first_owner, "ticket-first")),
         Err(StructureRunQueryError::Unavailable)
     ));
-    let after: u64 = active
-        .connection()
-        .unwrap()
-        .query_row("SELECT total_changes()", [], |row| row.get(0))
-        .unwrap();
+    let after: u64 = active.write_session().unwrap().total_changes();
     assert_eq!(after, before);
 }

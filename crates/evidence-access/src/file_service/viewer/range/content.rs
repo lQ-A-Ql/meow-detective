@@ -2,7 +2,7 @@ use std::io::Read;
 
 use domain::FileEntry;
 use persistence_source::repositories::file_repo::FileRepo;
-use rusqlite::Connection;
+use persistence_source::SourceReadAccess;
 
 use super::{archive, logical};
 use crate::file_service::{
@@ -132,8 +132,8 @@ fn open_image_descriptor_file(
 }
 
 pub(crate) fn open_file_content_for_entry(
-    conn: &Connection,
-    repo: &FileRepo<'_>,
+    conn: &(impl SourceReadAccess + ?Sized),
+    repo: &FileRepo<'_, impl persistence_source::SourceAccessMode>,
     entry: &FileEntry,
 ) -> Result<Box<dyn Read>, FileServiceError> {
     validate_readable_file_entry(conn, entry)?;
@@ -167,8 +167,8 @@ pub(crate) fn open_file_content_for_entry(
 }
 
 pub(crate) fn open_range_content_for_entry(
-    conn: &Connection,
-    repo: &FileRepo<'_>,
+    conn: &(impl SourceReadAccess + ?Sized),
+    repo: &FileRepo<'_, impl persistence_source::SourceAccessMode>,
     entry: &FileEntry,
 ) -> Result<RangeContentReader, FileServiceError> {
     validate_readable_file_entry(conn, entry)?;
@@ -204,7 +204,7 @@ pub(crate) fn open_range_content_for_entry(
 }
 
 fn source_location(
-    repo: &FileRepo<'_>,
+    repo: &FileRepo<'_, impl persistence_source::SourceAccessMode>,
     entry: &FileEntry,
 ) -> Result<(String, String), FileServiceError> {
     repo.find_data_source_location(&entry.data_source_id)?

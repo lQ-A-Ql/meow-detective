@@ -1,24 +1,31 @@
 use crate::staging::{PartitionEntry, PartitionStatus, StagingManifest};
+use domain::{DataSourceId, EntryType};
+use persistence_source::staging::{test_fixtures, StagingWriteAccess};
 use persistence_source::store::{FileEntryRecord, ScanDirection};
-use rusqlite::{params, Connection};
+use persistence_source::{SourceWriteAccess, SourceWriteSession};
 
 pub struct NativeSourceFixture {
-    pub conn: Connection,
+    pub conn: SourceWriteSession,
     pub storage: persistence_source::runtime::ReadWriteSourceStorageHandle,
 }
 
 impl NativeSourceFixture {
     pub fn new(case_root: &std::path::Path, source_id: &str) -> Self {
-        let id = domain::DataSourceId(source_id.to_string());
-        let conn = persistence_source::control::open_source_db(case_root, &id).unwrap();
-        conn.execute(
-            "INSERT INTO data_sources
-             (id, case_id, name, kind, source_path, imported_at)
-             VALUES (?1, 'case-1', ?1, 'e01', 'source.E01',
-                     '2026-01-01T00:00:00Z')",
-            [source_id],
-        )
-        .unwrap();
+        let id = DataSourceId(source_id.to_string());
+        let conn = SourceWriteSession::open_or_create(case_root, &id).unwrap();
+        persistence_source::repositories::datasource_repo::DataSourceRepo::new(&conn)
+            .upsert_source_local_metadata(
+                &domain::CaseId("case-1".into()),
+                &domain::DataSource {
+                    id: id.clone(),
+                    name: source_id.to_owned(),
+                    kind: domain::DataSourceKind::E01,
+                    source_path: std::path::PathBuf::from("source.E01"),
+                    imported_at: "2026-01-01T00:00:00Z".parse().unwrap(),
+                    provenance: domain::DataSourceProvenance::unknown(),
+                },
+            )
+            .unwrap();
         let storage = persistence_source::runtime::open_source_for_build(&conn, &id).unwrap();
         Self { conn, storage }
     }
@@ -51,30 +58,27 @@ pub fn single_done_manifest(ds_id: &str, name: &str) -> StagingManifest {
 }
 
 pub fn insert_staging_row(
-    conn: &Connection,
+    conn: &impl StagingWriteAccess,
     ds_id: &str,
     id: &str,
     parent: Option<&str>,
     name: &str,
-    entry_type: &str,
+    entry_type: EntryType,
 ) {
-    conn.execute(
-        "INSERT INTO file_entries (id, parent_id, data_source_id, path, name, entry_type)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-        params![id, parent, ds_id, format!("/{name}"), name, entry_type],
-    )
-    .unwrap();
+    let mut file = test_fixtures::StagingFile::new(id, ds_id, format!("/{name}"), name, entry_type);
+    file.parent_id = parent.map(str::to_owned);
+    test_fixtures::insert_file(conn, &file).unwrap();
 }
 
 pub fn seed_placeholder(
-    main_conn: &Connection,
+    main_conn: &impl SourceWriteAccess,
     ds_id: &str,
     partition_index: usize,
     name: &str,
 ) -> String {
     evidence_access::file_service::insert_partition_placeholder_root(
         main_conn,
-        &domain::DataSourceId(ds_id.to_string()),
+        &DataSourceId(ds_id.to_string()),
         partition_index,
         name,
         "queued",
@@ -83,13 +87,11 @@ pub fn seed_placeholder(
     .0
 }
 
-pub fn catalog_records(conn: &Connection) -> Vec<FileEntryRecord> {
+pub fn catalog_records(conn: &impl SourceWriteAccess) -> Vec<FileEntryRecord> {
     let source_id = persistence_source::control::identity::source_id(conn)
         .unwrap()
         .expect("source identity");
-    let store = persistence_source::runtime::open_store(conn)
-        .unwrap()
-        .expect("source store");
+    let store = persistence_source::runtime::require_source_store_for_write(conn).unwrap();
     let catalog =
         persistence_source::store::CatalogRecordStore::from_source_store((*store).clone());
     let snapshot = catalog.read_snapshot();
@@ -115,7 +117,7 @@ pub fn catalog_records(conn: &Connection) -> Vec<FileEntryRecord> {
     records
 }
 
-pub fn first_level_roots(main_conn: &Connection) -> Vec<String> {
+pub fn first_level_roots(main_conn: &impl SourceWriteAccess) -> Vec<String> {
     let mut roots = catalog_records(main_conn)
         .into_iter()
         .filter(|record| record.parent_id.is_none())
@@ -125,10 +127,6 @@ pub fn first_level_roots(main_conn: &Connection) -> Vec<String> {
     roots
 }
 
-pub fn attached_db_names(conn: &Connection) -> Vec<String> {
-    let mut stmt = conn.prepare("PRAGMA database_list").unwrap();
-    stmt.query_map([], |row| row.get::<_, String>(1))
-        .unwrap()
-        .collect::<Result<Vec<_>, _>>()
-        .unwrap()
+pub fn attached_db_names(conn: &impl persistence_source::SourceReadAccess) -> Vec<String> {
+    test_fixtures::merge::source_attached_database_names(conn).unwrap()
 }

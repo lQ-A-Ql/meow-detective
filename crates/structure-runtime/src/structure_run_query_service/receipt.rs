@@ -16,24 +16,24 @@ pub(super) fn get(active: &ActiveCase, request: &ReceiptRequest) -> Result<Struc
         request.attempt_id.as_str(),
         request.receipt_id.as_str(),
     );
-    let connection = snapshot::connection(active, &request.case_id)?;
-    let transaction = snapshot::transaction(&connection)?;
-    let run = snapshot::require_run(&transaction, active, run_id)?;
-    let attempt = StructureRunRepo::new(&transaction)
-        .get_attempt(run.key(), attempt_id)?
-        .ok_or(StructureRunQueryError::Unavailable)?;
-    let receipt = StructureReceiptRepo::new(&transaction)
-        .get_for_run(&attempt.owner, receipt_id)?
-        .ok_or(StructureRunQueryError::Unavailable)?;
-    let result = StructureReceipt {
-        case_id: request.case_id.clone(),
-        run_id: run_id.into(),
-        attempt_id: attempt_id.into(),
-        body: match receipt {
-            StoredStructureReceipt::Range(value) => StructureReceiptBody::Range(value),
-            StoredStructureReceipt::Snapshot(value) => StructureReceiptBody::Snapshot(value),
-        },
-    };
-    transaction.commit()?;
-    Ok(result)
+    let mut connection = snapshot::connection(active, &request.case_id)?;
+    connection.with_read_snapshot(|transaction| {
+        let run = snapshot::require_run(&transaction, active, run_id)?;
+        let attempt = StructureRunRepo::new(&transaction)
+            .get_attempt(run.key(), attempt_id)?
+            .ok_or(StructureRunQueryError::Unavailable)?;
+        let receipt = StructureReceiptRepo::new(&transaction)
+            .get_for_run(&attempt.owner, receipt_id)?
+            .ok_or(StructureRunQueryError::Unavailable)?;
+        let result = StructureReceipt {
+            case_id: request.case_id.clone(),
+            run_id: run_id.into(),
+            attempt_id: attempt_id.into(),
+            body: match receipt {
+                StoredStructureReceipt::Range(value) => StructureReceiptBody::Range(value),
+                StoredStructureReceipt::Snapshot(value) => StructureReceiptBody::Snapshot(value),
+            },
+        };
+        Ok(result)
+    })
 }

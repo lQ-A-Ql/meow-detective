@@ -1,4 +1,4 @@
-use persistence_sqlite::repositories::job_repo::JobRepo;
+use persistence_sqlite::CaseReadAccess;
 
 use crate::import_pipeline::{
     context::{ImportContentKind, ImportJobContext},
@@ -50,7 +50,6 @@ fn execute(request: NativeCatalogRequest<'_>) -> Result<CatalogBuildResult, Nati
         },
         import_config: request.import_config,
         ds: Some(request.source),
-        job_repo: JobRepo::new(request.connection),
         counts: &mut counts,
         content_kind: ImportContentKind::Filesystem,
         profiler: request.profiler.cloned(),
@@ -67,26 +66,24 @@ fn execute(request: NativeCatalogRequest<'_>) -> Result<CatalogBuildResult, Nati
         "Attaching data source".into(),
     )?;
     let mut input = input::prepare(&ctx, request.source, &request.input_policy)?;
-    let (source_connection, initialize) = match setup::open_source(&ctx, request.source) {
+    let (mut source_connection, initialize) = match setup::open_source(&ctx, request.source) {
         Ok(opened) => opened,
-        Err(error) => return finish(&ctx, request.source, Err(error)),
+        Err(error) => return finish(&mut ctx, request.source, Err(error)),
     };
-    ctx.source_conn = Some(&source_connection);
+    ctx.source_conn = Some(&mut source_connection);
     let outcome = execute_catalog(
         &mut ctx,
         request.source,
-        &source_connection,
         initialize,
         &mut input,
         request.validate_publication,
     );
-    finish(&ctx, request.source, outcome)
+    finish(&mut ctx, request.source, outcome)
 }
 
 fn execute_catalog(
     ctx: &mut ImportJobContext<'_>,
     source: &domain::DataSource,
-    source_connection: &rusqlite::Connection,
     initialize: bool,
     input: &mut input::PreparedInput,
     validate_publication: Option<&CatalogPublicationGuard<'_>>,
@@ -97,24 +94,59 @@ fn execute_catalog(
         &source.id.0,
     ));
     let _workspace = setup::admit_workspace(ctx)?;
-    let catalog = {
-        let lease = ctx
-            .runtime
-            .as_ref()
-            .map(|runtime| runtime.publication_lease());
-        let _fence = lease
-            .as_ref()
-            .map(|lease| lease.fence_connection(source_connection));
-        super::build_catalog(ctx, source)?
-    };
+    let catalog = build_fenced(ctx, source)?;
     let result = super::completion::publish(ctx, source, catalog, input, validate_publication)?;
     crate::import_pipeline::phases::emit_data_source_ready(ctx, source)
         .map_err(super::completion::published_error)?;
     Ok(result)
 }
 
+fn build_fenced(
+    ctx: &mut ImportJobContext<'_>,
+    source: &domain::DataSource,
+) -> Result<super::build::BuiltCatalog, NativeCatalogError> {
+    let lease = ctx
+        .runtime
+        .as_ref()
+        .map(|runtime| runtime.publication_lease());
+    let source_session = ctx
+        .source_conn
+        .take()
+        .ok_or(NativeCatalogError::SourceConnectionMissing)?;
+    let mut build = |session: &mut persistence_source::SourceWriteSession| {
+        let mut child = ImportJobContext {
+            conn: &mut *ctx.conn,
+            source_conn: Some(session),
+            case_id: ctx.case_id,
+            case_root: ctx.case_root,
+            source_path: ctx.source_path,
+            job_id: ctx.job_id,
+            options: ctx.options,
+            import_config: ctx.import_config.clone(),
+            ds: ctx.ds,
+            counts: &mut *ctx.counts,
+            content_kind: ctx.content_kind,
+            profiler: ctx.profiler.clone(),
+            runtime: ctx.runtime.clone(),
+            generation_lease: ctx.generation_lease.take(),
+        };
+        let outcome = super::build_catalog(&mut child, source);
+        ctx.import_config = child.import_config;
+        ctx.content_kind = child.content_kind;
+        ctx.runtime = child.runtime;
+        ctx.generation_lease = child.generation_lease;
+        outcome
+    };
+    let outcome = match lease {
+        Some(lease) => lease.with_source_fence(source_session, build),
+        None => build(source_session),
+    };
+    ctx.source_conn = Some(source_session);
+    outcome
+}
+
 fn finish(
-    ctx: &ImportJobContext<'_>,
+    ctx: &mut ImportJobContext<'_>,
     source: &domain::DataSource,
     outcome: Result<CatalogBuildResult, NativeCatalogError>,
 ) -> Result<CatalogBuildResult, NativeCatalogError> {
@@ -133,7 +165,7 @@ fn finish(
 }
 
 fn ensure_active(
-    connection: &rusqlite::Connection,
+    connection: &persistence_sqlite::CaseWriteSession,
     case_root: &std::path::Path,
     cancel: &std::sync::atomic::AtomicBool,
     deadline_unix_ms: Option<u64>,
@@ -143,9 +175,9 @@ fn ensure_active(
     }
     evidence_core::reader::check_read_control(cancel, deadline_unix_ms)?;
     let path = connection
-        .path()
+        .database_path()
         .ok_or(NativeCatalogError::SourceIdentity)?;
-    if std::path::Path::new(path).canonicalize()? != case_root.join("app.db").canonicalize()? {
+    if path.canonicalize()? != case_root.join("app.db").canonicalize()? {
         return Err(NativeCatalogError::SourceIdentity);
     }
     Ok(())

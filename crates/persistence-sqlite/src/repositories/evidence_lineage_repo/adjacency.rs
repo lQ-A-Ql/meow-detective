@@ -7,7 +7,7 @@ use super::{
     LineageRepoError, LineageRepoResult,
 };
 
-impl EvidenceLineageRepo<'_> {
+impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
     pub fn adjacent(
         &self,
         query: &AdjacencyQuery<'_>,

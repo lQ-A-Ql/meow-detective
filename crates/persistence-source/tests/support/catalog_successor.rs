@@ -6,14 +6,14 @@ use persistence_source::{
 use std::sync::atomic::AtomicBool;
 
 pub fn publish(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_source::SourceWriteAccess + ?Sized),
     edit: impl FnOnce(&store::SourceStore),
 ) -> String {
     let source = persistence_source::control::identity::source_id(connection)
         .unwrap()
         .unwrap();
     let parent = generation::generation_name(connection).unwrap();
-    let store = runtime::require_source_store(connection).unwrap();
+    let store = runtime::open_store_for_write(connection).unwrap().unwrap();
     let attempt = uuid::Uuid::new_v4().to_string();
     let name = format!("source.fjall.build.{attempt}");
     let cancel = AtomicBool::new(false);
@@ -62,7 +62,10 @@ pub fn publish(
 }
 
 #[allow(dead_code)]
-pub fn replace_file(connection: &rusqlite::Connection, entry: &domain::FileEntry) -> String {
+pub fn replace_file(
+    connection: &(impl persistence_source::SourceWriteAccess + ?Sized),
+    entry: &domain::FileEntry,
+) -> String {
     publish(connection, |target| {
         store::CatalogRecordStore::from_source_store(target.clone())
             .upsert(

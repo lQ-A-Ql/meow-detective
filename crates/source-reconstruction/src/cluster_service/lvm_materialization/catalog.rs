@@ -8,7 +8,7 @@ use super::LvmPlanError;
 
 pub(super) fn enumerate_lvm_catalog(
     source: &DataSource,
-    source_conn: &rusqlite::Connection,
+    source_conn: &mut persistence_source::SourceWriteSession,
     cancel: &AtomicBool,
     deadline_unix_ms: Option<u64>,
 ) -> Result<(), LvmPlanError> {

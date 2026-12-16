@@ -15,19 +15,21 @@ use persistence_source::repositories::{artifact_repo::ArtifactRepo, file_repo::F
 use std::collections::BTreeMap;
 use std::sync::atomic::AtomicBool;
 
-fn source_connection(root: &std::path::Path) -> rusqlite::Connection {
+fn source_connection(root: &std::path::Path) -> persistence_source::SourceWriteSession {
     let source_id = DataSourceId("source-1".into());
-    let connection = persistence_source::control::open_source_db(root, &source_id)
+    let connection = persistence_source::SourceWriteSession::open_or_create(root, &source_id)
         .expect("open source database");
-    connection
-        .execute(
-            "INSERT INTO data_sources
-             (id, case_id, name, kind, source_path, imported_at)
-             VALUES (
-                 'source-1', 'case-1', 'Windows source', 'raw', 'test.e01',
-                 '2026-08-01T00:00:00Z'
-             )",
-            [],
+    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&connection)
+        .upsert_source_local_metadata(
+            &domain::CaseId("case-1".into()),
+            &domain::DataSource {
+                id: source_id,
+                name: "Windows source".into(),
+                kind: domain::DataSourceKind::Raw,
+                source_path: "test.e01".into(),
+                imported_at: "2026-08-01T00:00:00Z".parse().unwrap(),
+                provenance: domain::DataSourceProvenance::unknown(),
+            },
         )
         .expect("register source database owner");
     connection

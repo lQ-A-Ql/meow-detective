@@ -113,7 +113,7 @@ impl StructureOperation for CephFsPresenceOperation {
         } else {
             let presence = read_presence(&parameters.input, context)?;
             let namespace =
-                select_namespace(context.connection, &presence, &parameters.namespaces)?;
+                select_namespace(&context.connection, &presence, &parameters.namespaces)?;
             (namespace, Some(presence))
         };
         let mut inputs = vec![parameters.input];
@@ -121,16 +121,16 @@ impl StructureOperation for CephFsPresenceOperation {
             inputs.push(namespace.clone());
         }
         super::binding::validate_inputs(&inputs, activity, context)?;
-        context.require_running_activity(context.connection, activity)?;
+        context.require_running_activity(&context.connection, activity)?;
         let evidence = super::evidence::query(
-            context.connection,
+            &context.connection,
             context.case_root,
             &namespace.capture,
             context.cancel,
         )?
         .ok_or_else(|| super::errors::missing(EvidenceRequirement::NamespacePage))?;
         if let Some(presence) = &presence {
-            require_presence(&evidence, presence, context.connection, context.case_root)?;
+            require_presence(&evidence, presence, &context.connection, context.case_root)?;
         }
         super::binding::seal(
             activity,
@@ -175,7 +175,7 @@ fn read_presence(
 }
 
 fn select_namespace(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     presence: &CephFsPresenceAssessment,
     namespaces: &[NativeInputBinding],
 ) -> Result<NativeInputBinding, RuntimeError> {
@@ -208,7 +208,7 @@ fn select_namespace(
 pub(super) fn validate_stored(
     evidence: &NativeCephSourceEvidence,
     presence: Option<&CephFsPresenceAssessment>,
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     cancel: &AtomicBool,
 ) -> Result<(), RuntimeError> {
@@ -229,13 +229,13 @@ pub(super) fn validate_stored(
 fn require_presence(
     evidence: &NativeCephSourceEvidence,
     presence: &CephFsPresenceAssessment,
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
 ) -> Result<(), RuntimeError> {
     let id = domain::DataSourceId(evidence.capture.source.source_id.clone());
     let control =
         persistence_source::control::open_registered_source_db_read_only(connection, root, &id)?;
-    let source = persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&control)
+    let source = persistence_source::repositories::datasource_repo::DataSourceRepo::new(&control)
         .find_by_case(&domain::CaseId(evidence.capture.source.case_id.clone()))?
         .into_iter()
         .find(|source| source.id == id)

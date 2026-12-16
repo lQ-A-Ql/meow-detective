@@ -5,7 +5,7 @@ use persistence_sqlite::repositories::{
 };
 
 pub fn assert_completed_projection(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     owner: &RunOwner,
     work_key: &str,
     receipt_id: &str,

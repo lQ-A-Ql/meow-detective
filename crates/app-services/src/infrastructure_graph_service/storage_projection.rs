@@ -11,12 +11,12 @@ use persistence_sqlite::{
         datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
         storage_object_repo::StorageObjectRepo,
     },
-    DbResult,
+    CaseReadAccess, DbResult,
 };
 use std::collections::BTreeMap;
 
 pub(super) fn append(
-    conn: &rusqlite::Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     root: &std::path::Path,
     case: &CaseId,
     nodes: &mut Vec<Node>,
@@ -74,7 +74,7 @@ pub(super) fn append(
 }
 
 fn append_partitions(
-    conn: &rusqlite::Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     root: &std::path::Path,
     case: &CaseId,
     source: &domain::DataSource,
@@ -131,7 +131,7 @@ fn append_partitions(
 }
 
 fn append_lvm(
-    conn: &rusqlite::Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     case: &CaseId,
     source: &domain::DataSource,
     paths: &BTreeMap<String, String>,

@@ -4,8 +4,7 @@ use domain::{
     DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, EntryType, FileEntry,
     FileEntryId,
 };
-use persistence_source::control as source_db;
-use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
+use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use search::{SearchFileDocument, SearchIndex};
 use source_kernel::active_case::ActiveCase;
 use std::path::PathBuf;
@@ -34,7 +33,7 @@ impl SearchCase {
 
     pub fn add_source(&self, id: &str, documents: &[SearchFileDocument]) {
         self.active
-            .with_conn(|connection| {
+            .with_write(|connection| -> persistence_sqlite::DbResult<_> {
                 let source = DataSource {
                     id: DataSourceId(id.to_owned()),
                     name: id.to_owned(),
@@ -43,7 +42,8 @@ impl SearchCase {
                     imported_at: Utc::now(),
                     provenance: DataSourceProvenance::unknown(),
                 };
-                let mut storage = DataSourceStorage::source_db(id, Some("linux"), None);
+                let mut storage =
+                    persistence_source::control::source_storage(id, Some("linux"), None);
                 storage.import_state = "ready".to_owned();
                 DataSourceRepo::new(connection).insert_with_storage(
                     &self.active.meta.id,
@@ -63,8 +63,11 @@ impl SearchCase {
                     ),
                     false,
                 )?;
-                let local = source_db::open_source_db(&self.active.case_root, &source.id)?;
-                DataSourceRepo::new(&local)
+                let local = persistence_source::SourceWriteSession::open_or_create(
+                    &self.active.case_root,
+                    &source.id,
+                )?;
+                persistence_source::repositories::datasource_repo::DataSourceRepo::new(&local)
                     .upsert_source_local_metadata(&self.active.meta.id, &source)?;
                 Ok(())
             })
@@ -74,7 +77,11 @@ impl SearchCase {
 
     pub fn add_documents(&self, id: &str, documents: &[SearchFileDocument]) {
         let source_id = DataSourceId(id.to_owned());
-        let local = source_db::open_source_db(&self.active.case_root, &source_id).unwrap();
+        let local = persistence_source::SourceWriteSession::open_or_create(
+            &self.active.case_root,
+            &source_id,
+        )
+        .unwrap();
         let entries = documents
             .iter()
             .map(|document| FileEntry {
@@ -112,7 +119,7 @@ impl SearchCase {
         let mut writer = index.metadata_writer().unwrap();
         writer.add_documents(documents).unwrap();
         writer.commit().unwrap();
-        let scope = self.active.with_conn(|connection| {
+        let scope = self.active.with_write(|connection| -> persistence_sqlite::DbResult<_> {
             let (reference, _) =
                 persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(connection)
                     .current(&self.active.meta.id.0, id)?;

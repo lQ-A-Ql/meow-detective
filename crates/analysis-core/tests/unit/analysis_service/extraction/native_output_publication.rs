@@ -11,7 +11,7 @@ use crate::analysis_service::AnalysisServiceError;
 #[test]
 fn publication_rejects_same_generation_metadata_updates_deletions_and_insertions() {
     for change in ["update", "delete", "insert"] {
-        let (_root, connection, source) = setup();
+        let (_root, mut connection, source) = setup();
         let key = encode_key("search", &[KeyPart::Text("source-1".into())]).unwrap();
         source
             .write_raw(
@@ -61,13 +61,12 @@ fn publication_rejects_same_generation_metadata_updates_deletions_and_insertions
         .unwrap();
         let mut state = ExtractionState::new(&[]);
         assert!(matches!(
-            commit_analysis_control(&connection, &mut state, staged),
+            commit_analysis_control(&mut connection, &mut state, staged),
             Err(AnalysisServiceError::InvalidInput(_))
         ));
         let current = persistence_source::runtime::require_source_store(&connection).unwrap();
-        assert_eq!(current.database().path(), source_path);
+        assert_eq!(current.path(), source_path);
         let value = current
-            .database()
             .read_snapshot()
             .get(KeyspaceName::Meta, &expected_key)
             .unwrap();
@@ -91,7 +90,7 @@ fn publication_rejects_same_generation_metadata_updates_deletions_and_insertions
 
 #[test]
 fn publication_keeps_the_metadata_fence_through_the_control_transaction() {
-    let (_root, connection, _source) = setup();
+    let (_root, mut connection, _source) = setup();
     let cancel = AtomicBool::new(false);
     let generation =
         super::super::begin_streaming(&connection, "source-1", &cancel, |_| {}).unwrap();
@@ -103,7 +102,7 @@ fn publication_keeps_the_metadata_fence_through_the_control_transaction() {
         .unwrap();
     let staged = generation.seal(&cancel, |_, _| {}).unwrap();
     let expected = staged.name().to_owned();
-    commit_analysis_control(&connection, &mut ExtractionState::new(&[]), staged).unwrap();
+    commit_analysis_control(&mut connection, &mut ExtractionState::new(&[]), staged).unwrap();
     assert_eq!(
         persistence_source::control::generation::generation_name(&connection).unwrap(),
         expected
@@ -114,10 +113,8 @@ fn publication_keeps_the_metadata_fence_through_the_control_transaction() {
             .as_deref(),
         Some(expected.as_str())
     );
-    let current = persistence_source::runtime::require_source_store(&connection).unwrap();
-    let artifacts = ArtifactRecordStore::from_source_store((*current).clone());
-    assert!(artifacts
-        .get(&artifacts.read_snapshot(), "source-1", "actual-output")
+    assert!(ArtifactRepo::new(&connection)
+        .find_by_id("actual-output")
         .unwrap()
         .is_some());
 }
@@ -127,36 +124,37 @@ fn a_real_metadata_writer_waits_for_the_final_sqlite_and_fjall_publication_guard
     use std::sync::{mpsc, Barrier};
     use std::time::Duration;
 
-    let (_root, connection, source) = setup();
+    let (_root, mut connection, source) = setup();
     let cancel = AtomicBool::new(false);
     let generation =
         super::super::begin_streaming(&connection, "source-1", &cancel, |_| {}).unwrap();
     let mut staged = generation.seal(&cancel, |_, _| {}).unwrap();
-    let transaction =
-        rusqlite::Transaction::new_unchecked(&connection, rusqlite::TransactionBehavior::Immediate)
-            .unwrap();
-    let publication = staged.bind(&transaction).unwrap();
-    let entered = Arc::new(Barrier::new(2));
-    let writer_entered = entered.clone();
-    let (finished, completion) = mpsc::channel();
-    let writer = thread::spawn(move || {
-        writer_entered.wait();
-        source
-            .write_raw(
-                KeyspaceName::Meta,
-                encode_key("search", &[KeyPart::Text("source-1".into())]).unwrap(),
-                b"actual concurrent metadata".to_vec(),
-                PersistMode::SyncAll,
-            )
-            .unwrap();
-        finished.send(()).unwrap();
-    });
-    entered.wait();
-    assert!(matches!(
-        completion.recv_timeout(Duration::from_millis(25)),
-        Err(mpsc::RecvTimeoutError::Timeout)
-    ));
-    transaction.commit().unwrap();
+    let (publication, completion, writer) = connection
+        .with_immediate_tx(|transaction| {
+            let publication = staged.bind(transaction)?;
+            let entered = Arc::new(Barrier::new(2));
+            let writer_entered = entered.clone();
+            let (finished, completion) = mpsc::channel();
+            let writer = thread::spawn(move || {
+                writer_entered.wait();
+                source
+                    .write_raw(
+                        KeyspaceName::Meta,
+                        encode_key("search", &[KeyPart::Text("source-1".into())]).unwrap(),
+                        b"actual concurrent metadata".to_vec(),
+                        PersistMode::SyncAll,
+                    )
+                    .unwrap();
+                finished.send(()).unwrap();
+            });
+            entered.wait();
+            assert!(matches!(
+                completion.recv_timeout(Duration::from_millis(25)),
+                Err(mpsc::RecvTimeoutError::Timeout)
+            ));
+            Ok::<_, AnalysisServiceError>((publication, completion, writer))
+        })
+        .unwrap();
     assert!(matches!(
         completion.recv_timeout(Duration::from_millis(25)),
         Err(mpsc::RecvTimeoutError::Timeout)
@@ -169,7 +167,7 @@ fn a_real_metadata_writer_waits_for_the_final_sqlite_and_fjall_publication_guard
 
 #[test]
 fn sealed_generation_reuses_the_live_database_through_publication_and_counting() {
-    let (_root, connection, _source) = setup();
+    let (_root, mut connection, _source) = setup();
     let cancel = AtomicBool::new(false);
     let generation =
         super::super::begin_streaming(&connection, "source-1", &cancel, |_| {}).unwrap();
@@ -185,10 +183,10 @@ fn sealed_generation_reuses_the_live_database_through_publication_and_counting()
     let mut state = ExtractionState::new(&[]);
     persistence_source::store::instrumentation::enable();
     persistence_source::store::instrumentation::reset();
-    let published = commit_analysis_control(&connection, &mut state, staged).unwrap();
+    let published = commit_analysis_control(&mut connection, &mut state, staged).unwrap();
     let count = crate::analysis_service::extraction::output_persistence::output_artifact_count(
         &connection,
-        &published,
+        &published.database().read_handle(),
     )
     .unwrap();
     let current = persistence_source::runtime::require_source_store(&connection).unwrap();
@@ -196,14 +194,8 @@ fn sealed_generation_reuses_the_live_database_through_publication_and_counting()
     persistence_source::store::instrumentation::disable();
     assert_eq!(counters.database_opens, 0);
     assert_eq!(count, 2);
-    let records = ArtifactRecordStore::from_source_store((*current).clone());
-    assert_eq!(
-        records
-            .count(&current.database().read_snapshot(), Some("source-1"))
-            .unwrap(),
-        2
-    );
-    assert_eq!(current.database().path(), path);
+    assert_eq!(ArtifactRepo::new(&connection).count().unwrap(), 2);
+    assert_eq!(current.path(), path);
     assert_eq!(
         state
             .into_dto(count, "2026-12-13T00:00:00Z".into())

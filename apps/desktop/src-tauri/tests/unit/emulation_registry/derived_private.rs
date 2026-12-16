@@ -34,17 +34,12 @@ fn direct_volume_disk_and_winpe_session() {
     );
     std::fs::create_dir_all(&output).unwrap();
     std::fs::write(output.join("stage.txt"), "verifying-source-fingerprint").unwrap();
-    let conn = rusqlite::Connection::open_with_flags(
-        root.join("app.db"),
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-    )
-    .unwrap();
-    conn.pragma_update(None, "query_only", true).unwrap();
+    let mut conn = persistence_sqlite::CaseReadSession::open(&root.join("app.db")).unwrap();
     let registry = EmulationRegistry::default();
     eprintln!("private VM preparation: validating recovery media and complete source fingerprint");
     let status = registry
         .prepare_session(
-            &conn,
+            &mut conn,
             &root,
             &case,
             &source,

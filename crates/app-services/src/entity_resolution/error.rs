@@ -13,12 +13,6 @@ pub enum EntityResolutionError {
     Other(String),
 }
 
-impl From<rusqlite::Error> for EntityResolutionError {
-    fn from(error: rusqlite::Error) -> Self {
-        Self::Db(persistence_sqlite::DbError::from(error))
-    }
-}
-
 impl domain::error::ServiceErrorCategory for EntityResolutionError {
     fn category(&self) -> domain::error::ErrorCategory {
         match self {

@@ -25,8 +25,8 @@ fn fresh_ext4_image_cache_rejects_changed_or_missing_sources() {
     let bytes = testing::builders::ext4::linux_root_ext4_image_with_initramfs(&initramfs);
     std::fs::write(&image, &bytes).unwrap();
     let active = case_service::create_case(root.path(), "preflight-cache", None).unwrap();
-    let conn = active.connection().unwrap();
-    let job = JobRepo::new(&conn)
+    let mut conn = active.write_session().unwrap();
+    let job = JobRepo::new(&*conn)
         .create(&active.meta.id.0, "Ext4 import")
         .unwrap();
     let config = import_precheck::prepare_import_source_config_from_path(
@@ -35,7 +35,7 @@ fn fresh_ext4_image_cache_rejects_changed_or_missing_sources() {
     )
     .unwrap();
     unified_import_fixture::execute(
-        &conn,
+        &mut conn,
         &active.meta.id,
         &active.case_root,
         config,
@@ -50,18 +50,28 @@ fn fresh_ext4_image_cache_rejects_changed_or_missing_sources() {
         },
     )
     .unwrap();
-    let source = DataSourceRepo::new(&conn)
+    let source = DataSourceRepo::new(&*conn)
         .find_by_case(&active.meta.id)
         .unwrap()
         .remove(0)
         .id;
-    let first =
-        mount_service::emulation_preflight(&conn, &active.case_root, &active.meta.id, &source)
-            .unwrap();
+    drop(conn);
+    let mut reader = persistence_sqlite::CaseReadSession::open(&active.db_path()).unwrap();
+    let first = mount_service::emulation_preflight(
+        &mut reader,
+        &active.case_root,
+        &active.meta.id,
+        &source,
+    )
+    .unwrap();
     let work = ProcessMeasurement::start().unwrap();
-    let second =
-        mount_service::emulation_preflight(&conn, &active.case_root, &active.meta.id, &source)
-            .unwrap();
+    let second = mount_service::emulation_preflight(
+        &mut reader,
+        &active.case_root,
+        &active.meta.id,
+        &source,
+    )
+    .unwrap();
     assert_eq!(
         serde_json::to_value(first).unwrap(),
         serde_json::to_value(second).unwrap()
@@ -70,7 +80,8 @@ fn fresh_ext4_image_cache_rejects_changed_or_missing_sources() {
     drop(work);
     mount_service::clear_emulation_preflight_cache();
     let work = ProcessMeasurement::start().unwrap();
-    mount_service::emulation_preflight(&conn, &active.case_root, &active.meta.id, &source).unwrap();
+    mount_service::emulation_preflight(&mut reader, &active.case_root, &active.meta.id, &source)
+        .unwrap();
     assert!(
         work.snapshot().scan_calls > 0,
         "retirement invalidation requires a new inspection"
@@ -82,23 +93,32 @@ fn fresh_ext4_image_cache_rejects_changed_or_missing_sources() {
         .unwrap()
         .set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(1))
         .unwrap();
-    assert!(
-        mount_service::emulation_preflight(&conn, &active.case_root, &active.meta.id, &source)
-            .is_err()
-    );
+    assert!(mount_service::emulation_preflight(
+        &mut reader,
+        &active.case_root,
+        &active.meta.id,
+        &source
+    )
+    .is_err());
     std::fs::OpenOptions::new()
         .write(true)
         .open(&image)
         .unwrap()
         .set_len(bytes.len() as u64 + 512)
         .unwrap();
-    assert!(
-        mount_service::emulation_preflight(&conn, &active.case_root, &active.meta.id, &source)
-            .is_err()
-    );
+    assert!(mount_service::emulation_preflight(
+        &mut reader,
+        &active.case_root,
+        &active.meta.id,
+        &source
+    )
+    .is_err());
     std::fs::remove_file(&image).unwrap();
-    assert!(
-        mount_service::emulation_preflight(&conn, &active.case_root, &active.meta.id, &source)
-            .is_err()
-    );
+    assert!(mount_service::emulation_preflight(
+        &mut reader,
+        &active.case_root,
+        &active.meta.id,
+        &source
+    )
+    .is_err());
 }

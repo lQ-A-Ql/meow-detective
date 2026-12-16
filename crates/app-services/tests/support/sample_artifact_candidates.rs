@@ -6,7 +6,7 @@ use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::{DbError, DbResult};
 
 pub fn candidate(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_source::SourceReadAccess + ?Sized),
     source: &DataSourceId,
     partition: usize,
     path: &str,
@@ -19,7 +19,7 @@ pub fn candidate(
 }
 
 pub fn entry(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_source::SourceReadAccess + ?Sized),
     source: &DataSourceId,
     partition: usize,
     path: &str,

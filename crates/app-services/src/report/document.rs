@@ -6,17 +6,15 @@ use source_kernel::source_runtime::{
     read_scope::SourceReadScope, snapshot_analysis::acquire_published_scope,
 };
 
-use super::{
-    lineage::ReportLineage, selection::SelectedAnalysis, ReportError, ReportExportContext,
-};
+use super::{lineage::ReportLineage, selection::SelectedAnalysis, ReportError, ReportReadContext};
 
 pub(super) fn load(
-    context: &ReportExportContext<'_>,
+    context: &ReportReadContext<'_>,
     mut lineage: Option<(&str, &mut ReportLineage)>,
 ) -> Result<ReportDocument, ReportError> {
     let mut sources = Vec::new();
     let selected =
-        source_kernel::source_db::ready_data_sources(context.connection, &context.case.id)?
+        source_kernel::source_db::ready_data_sources(&context.connection, &context.case.id)?
             .into_iter()
             .filter(|(source, _)| {
                 context
@@ -59,7 +57,7 @@ pub(super) fn load(
 }
 
 fn read_source(
-    context: &ReportExportContext<'_>,
+    context: &ReportReadContext<'_>,
     source: domain::DataSource,
     storage: DataSourceStorage,
     mut lineage: Option<(&str, &mut ReportLineage)>,
@@ -83,10 +81,10 @@ fn read_source(
     }
     if let Some((_, lineage)) = &mut lineage {
         lineage.begin_source(
-            context.connection,
+            &context.connection,
             scope.clone(),
             source_kernel::source_runtime::object_version::for_revision(
-                context.connection,
+                &context.connection,
                 revision,
             )?,
             &analysis,
@@ -113,7 +111,7 @@ fn read_source(
 }
 
 fn summarize(
-    context: &ReportExportContext<'_>,
+    context: &ReportReadContext<'_>,
     handle: &ReadOnlySourceStorageHandle,
     scope: &SourceReadScope,
     analysis: &SelectedAnalysis,

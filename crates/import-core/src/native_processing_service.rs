@@ -80,7 +80,7 @@ impl NativeProcessingKind {
 }
 
 pub struct NativeProcessingRequest<'a> {
-    pub case_conn: &'a rusqlite::Connection,
+    pub case_conn: &'a mut persistence_sqlite::CaseWriteSession,
     pub case_root: &'a Path,
     pub capture: SourceCaptureRef,
     pub scope: SourceReadScope,

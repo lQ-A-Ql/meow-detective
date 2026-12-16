@@ -8,8 +8,8 @@ use std::collections::BTreeMap;
 pub(super) fn run() {
     let (active, source, _, output) = super::analysis_diagnostic::open_diagnostic();
     let report = active
-        .with_conn(|connection| {
-            let sql = persistence_source::control::open_registered_source_db_read_only(
+        .with_write(|connection| -> persistence_sqlite::DbResult<_> {
+            let sql = persistence_source::SourceReadSession::open_registered(
                 connection,
                 &active.case_root,
                 &source.id,
@@ -137,9 +137,12 @@ pub(super) fn run() {
     eprintln!("INPUT_DIAGNOSTIC_REPORT {}", path.display());
 }
 
-fn selected_entries(connection: &rusqlite::Connection, source: &str) -> Vec<FileEntryRecord> {
+fn selected_entries(
+    connection: &(impl persistence_source::SourceReadAccess + ?Sized),
+    source: &str,
+) -> Vec<FileEntryRecord> {
     let store = persistence_source::runtime::require_source_store(connection).unwrap();
-    let catalog = CatalogRecordStore::from_source_store((*store).clone());
+    let catalog = CatalogRecordStore::from_read_handle(&store);
     let snapshot = catalog.read_snapshot();
     let mut cursor = None;
     let mut entries = Vec::new();

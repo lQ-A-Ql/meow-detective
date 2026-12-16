@@ -1,7 +1,5 @@
 use super::*;
-use crate::migrations::runner;
 use domain::{EdgeType, NodeType};
-use rusqlite::Connection;
 
 fn node(id: &str) -> GraphNode {
     GraphNode {
@@ -17,9 +15,8 @@ fn node(id: &str) -> GraphNode {
 
 #[test]
 fn projection_replacement_is_atomic_and_readable() {
-    let connection = Connection::open_in_memory().unwrap();
-    connection.execute_batch("PRAGMA foreign_keys=ON;").unwrap();
-    runner::run_case_graph_all(&connection).unwrap();
+    let connection = crate::CaseWriteSession::open_in_memory().unwrap();
+    connection.run_case_graph_migrations().unwrap();
     let projection = CaseGraphProjection {
         case_id: "case-1".to_string(),
         projection_version: "case-graph-v1".to_string(),
@@ -84,8 +81,8 @@ fn projection_replacement_is_atomic_and_readable() {
 fn case_graph_schema_reopens_read_only_with_required_indexes() {
     let temp = tempfile::TempDir::new().unwrap();
     let path = temp.path().join("indexes").join("case-graph.db");
-    let writer = crate::open_or_create_case_graph(&path).unwrap();
-    let index_count: i64 = writer
+    let writer = crate::CaseWriteSession::open_or_create_case_graph(&path).unwrap();
+    let index_count: i64 = crate::session::read_conn(&writer)
         .query_row(
             "SELECT COUNT(*) FROM sqlite_master
              WHERE type = 'index'
@@ -101,12 +98,12 @@ fn case_graph_schema_reopens_read_only_with_required_indexes() {
     assert_eq!(index_count, 3);
     drop(writer);
 
-    let reader = crate::open_existing_case_graph_read_only(&path).unwrap();
-    let query_only: i64 = reader
+    let reader = crate::CaseReadSession::open_case_graph(&path).unwrap();
+    let query_only: i64 = crate::session::read_conn(&reader)
         .query_row("PRAGMA query_only", [], |row| row.get(0))
         .unwrap();
     assert_eq!(query_only, 1);
-    assert!(reader
+    assert!(crate::session::read_conn(&reader)
         .execute("INSERT INTO case_graph_projection (singleton, case_id, projection_version, source_manifest, built_at, source_count, cross_source_entity_count, cross_source_edge_count, seed_ids_json) VALUES (1, '', '', '', '', 0, 0, 0, '[]')", [])
         .is_err());
 }

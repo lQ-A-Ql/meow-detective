@@ -7,12 +7,12 @@ use domain::source_query::{
 use persistence_sqlite::repositories::{
     nested_evidence_repo::NestedEvidenceRepo, source_revision_repo::SourceRevisionRepo,
 };
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 
 use super::FileServiceError;
 
 pub(crate) fn enrich_data_source_derivations(
-    conn: &Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     case_id: &str,
     sources: &mut [DataSourceSummary],
 ) -> Result<(), FileServiceError> {

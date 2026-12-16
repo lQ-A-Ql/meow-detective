@@ -11,7 +11,7 @@ pub(super) struct LvmValidator<'a> {
 impl StructurePublicationValidator for LvmValidator<'_> {
     fn validate(
         &self,
-        conn: &rusqlite::Connection,
+        conn: persistence_sqlite::CaseReadView<'_>,
         case_id: &CaseId,
         source: &DataSource,
         fingerprint: &str,
@@ -21,8 +21,8 @@ impl StructurePublicationValidator for LvmValidator<'_> {
         if evidence_access::lvm::lvm_volume_fingerprint(&plan).map_err(map_error)? != fingerprint {
             return Err(StructurePublicationError::InvalidPublication);
         }
-        super::inputs::validate(conn, source).map_err(map_error)?;
-        super::object_version::validate(conn, &case_id.0, &source.id.0, fingerprint)
+        super::inputs::validate(&conn, source).map_err(map_error)?;
+        super::object_version::validate(&conn, &case_id.0, &source.id.0, fingerprint)
             .map_err(map_error)?;
         let _ = self.case_root;
         Ok(())

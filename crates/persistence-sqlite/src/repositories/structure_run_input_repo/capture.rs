@@ -6,19 +6,22 @@ use domain::{
 };
 
 use crate::repositories::{
-    datasource_repo::DataSourceRepo, source_meta_repo::SourceMetaRepo,
-    source_revision_repo::SourceRevisionRepo,
+    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
 };
 
-use super::{StructureRunInputError, StructureRunInputRepo, StructureRunInputResult};
+use super::{
+    RunInputSourceReceipt, StructureRunInputError, StructureRunInputRepo, StructureRunInputResult,
+    MAX_RUN_INPUT_BYTES,
+};
 
-impl StructureRunInputRepo<'_> {
+impl<M: crate::CaseAccessMode> StructureRunInputRepo<'_, M> {
     pub(super) fn require_capture(
         &self,
         receipt: &StructureBootstrapReceipt,
+        original_receipt: Option<&RunInputSourceReceipt>,
     ) -> StructureRunInputResult<()> {
         let source = &receipt.capture.source;
-        let content = SourceRevisionRepo::new(self.connection)
+        let content = SourceRevisionRepo::<M>::from_conn(self.connection)
             .find_revision(source)?
             .ok_or(StructureRunInputError::StaleCapture)?;
         let kind = receipt.definition.source_kind.data_source_kind();
@@ -29,7 +32,7 @@ impl StructureRunInputRepo<'_> {
             || content.logical_sha256.as_deref() != Some(receipt.logical.logical_sha256.as_str())
             || content.metadata_identity.as_deref()
                 != Some(receipt.physical.metadata_identity.as_str())
-            || DataSourceRepo::new(self.connection).source_kind(&source_id)? != kind
+            || DataSourceRepo::<M>::from_conn(self.connection).source_kind(&source_id)? != kind
             || receipt.physical.members.len() == 1
                 && (content.container_sha256.as_deref()
                     != Some(receipt.physical.members[0].sha256.as_str())
@@ -40,34 +43,35 @@ impl StructureRunInputRepo<'_> {
         {
             return Err(StructureRunInputError::StaleCapture);
         }
-        self.require_original_receipt(&source_id, "structure-bootstrap:receipt:v1", receipt)
+        self.require_original_receipt(&source_id, original_receipt, receipt)
     }
 
     pub(super) fn require_observation_capture(
         &self,
         receipt: &StructureBootstrapObservationReceipt,
+        original_receipt: Option<&RunInputSourceReceipt>,
     ) -> StructureRunInputResult<()> {
         let source = &receipt.capture.source;
-        let content = SourceRevisionRepo::new(self.connection)
+        let content = SourceRevisionRepo::<M>::from_conn(self.connection)
             .find_revision(source)?
             .ok_or(StructureRunInputError::StaleCapture)?;
         let id = DataSourceId(source.source_id.clone());
         if content != receipt.content
-            || DataSourceRepo::new(self.connection).source_kind(&id)?
+            || DataSourceRepo::<M>::from_conn(self.connection).source_kind(&id)?
                 != receipt.definition.source_kind.data_source_kind()
         {
             return Err(StructureRunInputError::StaleCapture);
         }
-        self.require_original_receipt(&id, "structure-bootstrap:observation-receipt:v1", receipt)
+        self.require_original_receipt(&id, original_receipt, receipt)
     }
 
     fn require_original_receipt<T: serde::de::DeserializeOwned + PartialEq>(
         &self,
         source_id: &DataSourceId,
-        key: &str,
+        original_receipt: Option<&RunInputSourceReceipt>,
         receipt: &T,
     ) -> StructureRunInputResult<()> {
-        let storage = DataSourceRepo::new(self.connection)
+        let storage = DataSourceRepo::<M>::from_conn(self.connection)
             .find_storage(source_id)?
             .ok_or(StructureRunInputError::StaleCapture)?;
         let relative = format!("sources/{}/source.db", source_id.0);
@@ -85,22 +89,14 @@ impl StructureRunInputRepo<'_> {
         {
             return Err(StructureRunInputError::Authorization);
         }
-        let root = crate::case_root_from_connection(self.connection)?
-            .ok_or(StructureRunInputError::Authorization)?
-            .canonicalize()
-            .map_err(crate::DbError::from)?;
-        let database = root
-            .join(relative)
-            .canonicalize()
-            .map_err(crate::DbError::from)?;
-        if !database.starts_with(&root) {
+        let original_receipt = original_receipt.ok_or(StructureRunInputError::StaleCapture)?;
+        if original_receipt.source_id != source_id.0 {
             return Err(StructureRunInputError::Authorization);
         }
-        let control = crate::open_existing_source_read_only(&database)?;
-        let json = SourceMetaRepo::new(&control)
-            .read(key)?
-            .ok_or(StructureRunInputError::StaleCapture)?;
-        let original: T = serde_json::from_str(&json)?;
+        if original_receipt.receipt_json.len() > MAX_RUN_INPUT_BYTES {
+            return Err(StructureRunInputError::Limit);
+        }
+        let original: T = serde_json::from_str(&original_receipt.receipt_json)?;
         if original != *receipt {
             return Err(StructureRunInputError::StaleCapture);
         }

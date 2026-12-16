@@ -12,6 +12,7 @@ use evidence_access::file_service::{
 use import_core::import_analysis::{current_rss_mb, peak_rss_mb};
 use persistence_source::control::GlobalFileId;
 use persistence_sqlite::repositories::{case_repo::CaseRepo, datasource_repo::DataSourceRepo};
+use persistence_sqlite::CaseReadAccess;
 use prost::Message;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -47,7 +48,7 @@ struct TargetFile {
 
 struct PreviewReadContext<'a> {
     registry: &'a PreviewRuntimeRegistry,
-    case_conn: &'a rusqlite::Connection,
+    case_conn: persistence_sqlite::CaseReadView<'a>,
     case_root: &'a Path,
     case_id: &'a CaseId,
 }
@@ -198,7 +199,7 @@ struct FixedRangeOracle {
 #[ignore = "requires a retained PVE case with a ready derived RBD source"]
 fn retained_pve_rbd_preview_performance() {
     let case_root = required_case_root();
-    let case_conn = persistence_sqlite::connection::open_existing(&case_root.join("app.db"))
+    let case_conn = persistence_sqlite::CaseReadSession::open(&case_root.join("app.db"))
         .expect("open retained PVE case database");
     let case_id = only_case_id(&case_conn);
     let source = only_ready_rbd_source(&case_conn, &case_id);
@@ -235,7 +236,7 @@ fn retained_pve_rbd_preview_performance() {
     let registry = PreviewRuntimeRegistry::default();
     let read_context = PreviewReadContext {
         registry: &registry,
-        case_conn: &case_conn,
+        case_conn: case_conn.read(),
         case_root: &case_root,
         case_id: &case_id,
     };
@@ -645,7 +646,7 @@ fn verify_invalidation_cycle(
 ) -> InvalidationCycleReport {
     let handle = open_target(
         context.registry,
-        context.case_conn,
+        &context.case_conn,
         context.case_root,
         context.case_id,
         target,
@@ -722,7 +723,7 @@ fn verify_invalidation_cycle(
 
     let rebuilt_handle = open_target(
         context.registry,
-        context.case_conn,
+        &context.case_conn,
         context.case_root,
         context.case_id,
         target,
@@ -824,11 +825,11 @@ fn assert_invalidated_handle_rejected(context: &PreviewReadContext<'_>, handle: 
 fn assert_retired_scope_rejects_open(context: &PreviewReadContext<'_>, target: &TargetFile) {
     let error = open_preview_session_for_case(
         context.registry,
-        context.case_conn,
+        &context.case_conn,
         context.case_root,
         context.case_id,
         &evidence_access::file_service::get_file_metadata_for_case(
-            context.case_conn,
+            &context.case_conn,
             context.case_root,
             context.case_id,
             &target.file_id,
@@ -918,7 +919,7 @@ fn required_case_root() -> PathBuf {
     case_root
 }
 
-fn only_case_id(case_conn: &rusqlite::Connection) -> CaseId {
+fn only_case_id(case_conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized)) -> CaseId {
     let cases = CaseRepo::new(case_conn)
         .list_all()
         .expect("query retained cases");
@@ -926,7 +927,10 @@ fn only_case_id(case_conn: &rusqlite::Connection) -> CaseId {
     cases[0].id.clone()
 }
 
-fn only_ready_rbd_source(case_conn: &rusqlite::Connection, case_id: &CaseId) -> domain::DataSource {
+fn only_ready_rbd_source(
+    case_conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
+    case_id: &CaseId,
+) -> domain::DataSource {
     let repo = DataSourceRepo::new(case_conn);
     let sources = repo
         .find_by_case(case_id)
@@ -947,32 +951,33 @@ fn only_ready_rbd_source(case_conn: &rusqlite::Connection, case_id: &CaseId) -> 
 }
 
 fn find_target(
-    source_conn: &rusqlite::Connection,
+    source_conn: &(impl persistence_source::SourceReadAccess + ?Sized),
     data_source_id: &domain::DataSourceId,
     label: &'static str,
     root_name: &str,
     path: &'static str,
 ) -> TargetFile {
-    let (local_id, size) = source_conn
-        .query_row(
-            "WITH RECURSIVE tree(id) AS (
-                 SELECT id
-                 FROM file_entries
-                 WHERE parent_id IS NULL AND data_source_id = ?1 AND name = ?2
-                 UNION ALL
-                 SELECT child.id
-                 FROM file_entries child
-                 JOIN tree parent ON child.parent_id = parent.id
-             )
-             SELECT entry.id, entry.size
-             FROM tree
-             JOIN file_entries entry ON entry.id = tree.id
-             WHERE entry.entry_type = 'file' AND entry.path = ?3
-             LIMIT 1",
-            rusqlite::params![data_source_id.0, root_name, path],
-            |row| Ok((row.get::<_, String>(0)?, row.get::<_, u64>(1)?)),
-        )
-        .unwrap_or_else(|error| panic!("find {label} target '{path}': {error}"));
+    let repo = persistence_source::repositories::file_repo::FileRepo::new(source_conn);
+    let roots = repo.find_roots(data_source_id).expect("read native roots");
+    let root = roots
+        .iter()
+        .find(|entry| entry.name == root_name)
+        .expect("target root");
+    let mut target = None;
+    repo.visit_all(Some(&data_source_id.0), |entry| {
+        if entry.entry_type == domain::EntryType::File && entry.path == path {
+            let (ancestors, truncated) = repo.find_ancestor_chain(&entry.id, 4096)?;
+            assert!(!truncated, "target ancestor chain must be complete");
+            if entry.id == root.id || ancestors.iter().any(|entry| entry.id == root.id) {
+                target = Some(entry);
+            }
+        }
+        Ok(())
+    })
+    .unwrap();
+    let target = target.unwrap_or_else(|| panic!("find {label} target '{path}'"));
+    let local_id = target.id.0;
+    let size = target.size.expect("target size");
     assert!(size > 0, "{label} target must not be empty");
     let file_id = GlobalFileId::new(data_source_id.clone(), FileEntryId(local_id))
         .encode()
@@ -987,7 +992,7 @@ fn find_target(
 
 fn open_target(
     registry: &PreviewRuntimeRegistry,
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     target: &TargetFile,

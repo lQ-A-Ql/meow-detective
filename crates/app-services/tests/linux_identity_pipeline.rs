@@ -47,7 +47,7 @@ fn raw_ext4_import_catalog_and_artifact_identity_agree_on_primary_file_and_symli
         )
         .unwrap();
         active
-            .with_conn(|connection| {
+            .with_write(|connection| -> persistence_sqlite::DbResult<_> {
                 let catalog_job =
                     JobRepo::new(connection).create(&active.meta.id.0, "OS identity catalog")?;
                 let cancel = Arc::new(AtomicBool::new(false));
@@ -73,12 +73,11 @@ fn raw_ext4_import_catalog_and_artifact_identity_agree_on_primary_file_and_symli
                 let sources = DataSourceRepo::new(connection).find_by_case(&active.meta.id)?;
                 assert_eq!(sources.len(), 1);
                 let source_id = &sources[0].id;
-                let initial_control =
-                    persistence_source::control::open_registered_source_db_read_only(
-                        connection,
-                        &active.case_root,
-                        source_id,
-                    )?;
+                let initial_control = persistence_source::SourceReadSession::open_registered(
+                    connection,
+                    &active.case_root,
+                    source_id,
+                )?;
                 let initial_generation =
                     persistence_source::control::generation::generation_name(&initial_control)?;
                 assert!(
@@ -104,7 +103,7 @@ fn raw_ext4_import_catalog_and_artifact_identity_agree_on_primary_file_and_symli
                     "{:?}",
                     facts.diagnostics
                 );
-                let prepared = bound_analysis::PreparedAnalysis::new(
+                let mut prepared = bound_analysis::PreparedAnalysis::new(
                     connection,
                     &active.case_root,
                     &active.meta.id,
@@ -117,7 +116,7 @@ fn raw_ext4_import_catalog_and_artifact_identity_agree_on_primary_file_and_symli
                 })?;
                 let baseline = prepared.baseline().unwrap();
                 let run = analysis_service::run_bound_analysis(
-                    &prepared.input().unwrap(),
+                    &mut prepared.input().unwrap(),
                     analysis_service::AnalysisRequest {
                         baseline: &baseline,
                         categories: &["LinuxSystemConfig"],
@@ -149,7 +148,7 @@ fn raw_ext4_import_catalog_and_artifact_identity_agree_on_primary_file_and_symli
                         "read current artifacts receipt: {error}"
                     ))
                 })?;
-                let identity = analysis_service::get_source_linux_summary(
+                let summary = analysis_service::get_source_linux_summary(
                     connection,
                     &active.case_root,
                     &active.meta.id,
@@ -162,13 +161,45 @@ fn raw_ext4_import_catalog_and_artifact_identity_agree_on_primary_file_and_symli
                     persistence_sqlite::DbError::System(format!(
                         "read pinned Linux summary: {error}"
                     ))
-                })?
-                .system_info
-                .unwrap();
+                })?;
+                assert!(!summary.system_configs.is_empty());
+                let control = persistence_source::SourceReadSession::open_registered(
+                    connection,
+                    &active.case_root,
+                    source_id,
+                )?;
+                let catalog = persistence_source::repositories::file_repo::FileRepo::new(&control);
+                for record in &summary.system_configs {
+                    let reference = record
+                        .evidence_ref
+                        .as_ref()
+                        .expect("confirmed Linux config has a file evidence reference");
+                    assert_eq!(
+                        reference.kind(),
+                        domain::evidence_lineage::EvidenceKind::File
+                    );
+                    assert_eq!(
+                        reference.source(),
+                        Some(receipt.generation().source_revision())
+                    );
+                    let local_id = domain::FileEntryId(
+                        reference
+                            .local_id()
+                            .expect("file reference has a local id")
+                            .to_owned(),
+                    );
+                    let file = catalog
+                        .find_by_id(&local_id)?
+                        .expect("Linux config reference resolves in the bound source catalog");
+                    assert_eq!(file.data_source_id, *source_id);
+                }
+                let identity = summary.system_info.unwrap();
                 assert_eq!(identity.os_pretty_name.as_deref(), Some(expected_name));
                 assert_eq!(identity.os_id.as_deref(), Some(expected_id));
                 assert!(published.is_complete());
-                let prepared = bound_analysis::PreparedAnalysis::new(
+                let current_generation =
+                    persistence_source::control::generation::generation_name(&control)?;
+                let mut prepared = bound_analysis::PreparedAnalysis::new(
                     connection,
                     &active.case_root,
                     &active.meta.id,
@@ -179,20 +210,13 @@ fn raw_ext4_import_catalog_and_artifact_identity_agree_on_primary_file_and_symli
                 })?;
                 let baseline = prepared.baseline().unwrap();
                 assert!(baseline.reference().is_some());
-                let control = persistence_source::control::open_registered_source_db_read_only(
-                    connection,
-                    &active.case_root,
-                    source_id,
-                )?;
-                let current_generation =
-                    persistence_source::control::generation::generation_name(&control)?;
                 assert_ne!(
                     baseline.reference().unwrap().generation_name,
                     current_generation,
                     "fixture must exercise checkpoint reuse after a later publication"
                 );
                 let replay = analysis_service::run_bound_analysis(
-                    &prepared.input().unwrap(),
+                    &mut prepared.input().unwrap(),
                     analysis_service::AnalysisRequest {
                         baseline: &baseline,
                         categories: &["LinuxSystemConfig"],

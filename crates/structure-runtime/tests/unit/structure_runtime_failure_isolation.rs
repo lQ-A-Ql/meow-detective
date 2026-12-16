@@ -23,7 +23,7 @@ use structure_runtime::structure_runtime::{
 
 #[test]
 fn a_real_probe_revision_conflict_preserves_its_consumers_and_independent_receipts() {
-    let fixture = fixture::Fixture::new();
+    let mut fixture = fixture::Fixture::new();
     let failed = fixture.source("changed-probe", b"the captured probe source");
     let intact_bytes = std::fs::read(
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -111,7 +111,7 @@ fn a_real_probe_revision_conflict_preserves_its_consumers_and_independent_receip
     );
     let report = run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,

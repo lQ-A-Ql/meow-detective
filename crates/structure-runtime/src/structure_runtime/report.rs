@@ -22,7 +22,7 @@ pub(super) struct ReportContext<'a> {
 
 pub(super) fn collect(mut context: ReportContext<'_>) -> Result<RuntimeReport, RuntimeError> {
     let mut unavailable_activities = BTreeMap::new();
-    let repository = StructureActivityRepo::new(context.start.connection);
+    let repository = StructureActivityRepo::new(&*context.start.connection);
     let activities = context
         .states
         .keys()

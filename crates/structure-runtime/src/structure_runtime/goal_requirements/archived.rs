@@ -14,7 +14,7 @@ pub(super) fn work<'a>(
     consumer: &'a str,
     profile: Option<&'a str>,
 ) -> impl Iterator<Item = Result<RunActivity, RuntimeError>> + 'a {
-    let repository = StructureRunRepo::new(context.start.connection);
+    let repository = StructureRunRepo::new(&*context.start.connection);
     let owner = context.start.owner;
     context
         .report
@@ -47,7 +47,7 @@ pub(super) fn evaluate(
     operation: &str,
     kind: Option<NativeProcessingKind>,
 ) -> Result<bool, RuntimeError> {
-    let repository = StructureRunRepo::new(context.start.connection);
+    let repository = StructureRunRepo::new(&*context.start.connection);
     let owner = context.start.owner;
     let mut found = false;
     let consumer = result.consumer_id.clone();
@@ -100,6 +100,29 @@ pub(super) fn namespace(
     context: &GoalContext<'_>,
     consumer: &str,
 ) -> Result<Option<CapabilityEntry>, RuntimeError> {
+    // A retiring stage still carries the same qualified namespace input as its
+    // archived definition, even after the original catalog capability is evicted.
+    for activity in &context.report.activities {
+        let definition = context
+            .dag
+            .get(&activity.work_key)
+            .ok_or(RuntimeError::InvalidOutput)?;
+        if definition.work.adapter_id != NATIVE_PROCESSING_ADAPTER
+            || !super::matching::analysis_consumer(
+                context,
+                &activity.work_key,
+                definition,
+                consumer,
+            )?
+        {
+            continue;
+        }
+        return Ok(Some(CapabilityEntry {
+            capability: serde_json::from_value(definition.parameters["input"].clone())?,
+            native_roles: serde_json::from_value(definition.parameters["nativeRoles"].clone())?,
+            scope_id: definition.scope_id.clone(),
+        }));
+    }
     for stored in work(context, consumer, None) {
         let stored = stored?;
         let definition = stored.registration.definition;

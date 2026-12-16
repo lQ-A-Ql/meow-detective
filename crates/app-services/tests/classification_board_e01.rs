@@ -52,9 +52,9 @@ fn liuyang_classification_board_uses_magic_bytes() {
 
     let mut paths = HashMap::new();
     let case = evidence_case::EvidenceCase::new();
-    let connection = case.active.connection().unwrap();
+    let connection = case.active.write_session().unwrap();
     let conn = case.building_source(
-        &connection,
+        &*connection,
         "classification",
         &fixture,
         domain::DataSourceKind::E01,
@@ -80,7 +80,7 @@ fn liuyang_classification_board_uses_magic_bytes() {
         );
     }
     evidence_case::publish_source(&conn, "classification");
-    let reference = case.file_reference(&connection, "ds:classification:file:0");
+    let reference = case.file_reference(&*connection, "ds:classification:file:0");
     let generation = reference.generation().unwrap();
 
     let mut reader = |file_id: &FileEntryId| -> Result<Vec<u8>, String> {

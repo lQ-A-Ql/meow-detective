@@ -1,10 +1,8 @@
 use domain::{structure::StructureNodeKind, CaseId, DataSource, EntryType, FileEntry};
 use evidence_access::file_service::{read_file_bytes_for_case, SourceReadContext};
+use persistence_source::repositories::ceph_osd_repo::CephOsdRepo;
 use persistence_source::repositories::{artifact_repo::ArtifactRepo, file_repo::FileRepo};
-use persistence_sqlite::{
-    repositories::{ceph_osd_repo::CephOsdRepo, source_revision_repo::SourceRevisionRepo},
-    DbError,
-};
+use persistence_sqlite::{repositories::source_revision_repo::SourceRevisionRepo, DbError};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
@@ -16,7 +14,7 @@ const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_SOURCE_BYTES: u64 = 64 * 1024 * 1024;
 
 pub(super) fn collect_source(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &std::path::Path,
     case_id: &CaseId,
     source: &DataSource,
@@ -24,9 +22,9 @@ pub(super) fn collect_source(
     graph: &mut FactProjection,
 ) -> Result<(), StructureFactError> {
     let revisions = SourceRevisionRepo::new(conn);
-    let (reference, revision) = match revisions.current(&case_id.0, &source.id.0) {
-        Ok(revision) => revision,
-        Err(DbError::Sqlite(rusqlite::Error::QueryReturnedNoRows)) => {
+    let (reference, revision) = match revisions.find_current(&case_id.0, &source.id.0) {
+        Ok(Some(revision)) => revision,
+        Ok(None) => {
             graph.node(
                 format!("source:{}@unknown", source.id.0),
                 StructureNodeKind::SourceRevision,
@@ -99,7 +97,7 @@ pub(super) fn collect_source(
 }
 
 fn project_artifacts(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_source::SourceReadAccess + ?Sized),
     evidence: &Evidence,
     graph: &mut FactProjection,
 ) -> Result<(), StructureFactError> {
@@ -123,7 +121,7 @@ fn project_artifacts(
 }
 
 fn project_ceph(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_source::SourceReadAccess + ?Sized),
     source: &DataSource,
     evidence: &Evidence,
     graph: &mut FactProjection,
@@ -161,7 +159,7 @@ fn project_ceph(
 fn project_files(
     context: &mut SourceReadContext<'_>,
     source: &DataSource,
-    source_conn: &rusqlite::Connection,
+    source_conn: &(impl persistence_source::SourceReadAccess + ?Sized),
     evidence: &Evidence,
     graph: &mut FactProjection,
 ) -> Result<(), StructureFactError> {

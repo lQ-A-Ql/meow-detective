@@ -35,8 +35,9 @@ fn select(ids: impl IntoIterator<Item = String>) -> RunControlScope {
 
 #[test]
 fn retry_selects_a_failed_target_and_its_original_input() {
-    let targets = Targets::new();
-    let (owner, report) = targets.finish_without_source(&targets.capture, "failed-output-retry");
+    let mut targets = Targets::new();
+    let capture = targets.capture.clone();
+    let (owner, report) = targets.finish_without_source(&capture, "failed-output-retry");
     let result = report
         .target_results
         .iter()
@@ -89,9 +90,9 @@ fn retry_selects_a_failed_target_and_its_original_input() {
 
 #[test]
 fn a_target_without_a_failure_is_not_accepted_as_an_explicit_retry_target() {
-    let targets = Targets::new();
-    let (owner, report) =
-        targets.finish_without_source(&targets.independent, "complete-target-retry");
+    let mut targets = Targets::new();
+    let independent = targets.independent.clone();
+    let (owner, report) = targets.finish_without_source(&independent, "complete-target-retry");
     let result = report
         .target_results
         .iter()
@@ -176,7 +177,7 @@ fn persisted_cancel_during_a_real_read_keeps_the_other_target_scope_usable() {
             first_read
                 .recv_timeout(std::time::Duration::from_secs(10))
                 .unwrap();
-            let connection = persistence_sqlite::open_existing(&path).unwrap();
+            let connection = persistence_sqlite::CaseWriteSession::open_existing(&path).unwrap();
             StructureRunControlRepo::new(&connection)
                 .cancel(&owner, &select([target_id]))
                 .unwrap();

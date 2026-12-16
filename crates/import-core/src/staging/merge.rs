@@ -3,8 +3,11 @@ use super::partition_root::PartitionMergeStats;
 use super::schema::{
     enum_staging_db_path, open_partition_staging, PartitionStatus, StagingManifest,
 };
-use super::writer::{get_staging_meta, set_staging_meta};
-use rusqlite::Connection;
+use super::writer::get_staging_meta;
+use persistence_source::{
+    staging::{StagingReadAccess, StagingSession},
+    SourceWriteSession,
+};
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
@@ -26,7 +29,7 @@ impl StagingMergeStats {
 
 #[allow(clippy::too_many_arguments)]
 pub fn merge_all_staging_to_main_with_catalog(
-    main_conn: &Connection,
+    main_conn: &mut SourceWriteSession,
     case_root: &Path,
     data_source_id: &str,
     manifest: &StagingManifest,
@@ -41,63 +44,62 @@ pub fn merge_all_staging_to_main_with_catalog(
     let mut stats = StagingMergeStats::default();
     let mut merged_partitions = Vec::new();
     let total = manifest.partitions.len();
-    let transaction = main_conn.unchecked_transaction().map_err(|error| {
-        StagingError::Other(format!("Begin catalog merge transaction: {error}"))
-    })?;
-    let mut catalog = persistence_source::staging::CatalogMerge::new(&transaction, data_source_id)?;
+    main_conn.with_deferred_tx(|transaction| {
+        let mut catalog =
+            persistence_source::staging::CatalogMerge::new(transaction, data_source_id)?;
 
-    for (position, partition) in manifest.partitions.iter().enumerate() {
-        check_active(cancel, deadline_unix_ms)?;
-        if partition.status != PartitionStatus::Done
-            || !enum_staging_db_path(case_root, data_source_id, partition.index).exists()
-        {
-            report_progress(progress_cb, position + 1, total);
-            continue;
-        }
+        for (position, partition) in manifest.partitions.iter().enumerate() {
+            check_active(cancel, deadline_unix_ms)?;
+            if partition.status != PartitionStatus::Done
+                || !enum_staging_db_path(case_root, data_source_id, partition.index).exists()
+            {
+                report_progress(progress_cb, position + 1, total);
+                continue;
+            }
 
-        let started = Instant::now();
-        let staging_conn = open_partition_staging(case_root, data_source_id, partition.index)
-            .map_err(|error| {
+            let started = Instant::now();
+            let staging_conn = open_partition_staging(case_root, data_source_id, partition.index)
+                .map_err(|error| {
                 StagingError::Other(format!("Open staging DB {}: {error}", partition.index))
             })?;
-        if partition_already_merged(&staging_conn, partition.index)? {
+            if partition_already_merged(&staging_conn, partition.index)? {
+                report_progress(progress_cb, position + 1, total);
+                continue;
+            }
+            let partition_stats = super::partition_root::merge_partition(
+                &mut catalog,
+                &staging_conn,
+                partition,
+                cancel,
+            )?;
+            log_enum_merge(partition.index, partition_stats, started.elapsed());
+            stats.add(partition_stats);
+            merged_partitions.push(partition.index);
             report_progress(progress_cb, position + 1, total);
-            continue;
         }
-        let partition_stats =
-            super::partition_root::merge_partition(&mut catalog, &staging_conn, partition, cancel)?;
-        log_enum_merge(partition.index, partition_stats, started.elapsed());
-        stats.add(partition_stats);
-        merged_partitions.push(partition.index);
-        report_progress(progress_cb, position + 1, total);
-    }
 
-    check_active(cancel, deadline_unix_ms)?;
-    catalog.finish(cancel)?;
-    evidence_access::catalog_projection::mirror_catalog_records_from_connection_with_control(
-        &transaction,
-        source,
-        data_source_id,
-        cancel,
-        deadline_unix_ms,
-    )?;
-    source.persist(persistence_source::store::PersistMode::SyncAll)?;
-    crate::import_pipeline::mark_catalog_projection_seeded(source, data_source_id)?;
-    check_active(cancel, deadline_unix_ms)?;
-    transaction.commit()?;
+        check_active(cancel, deadline_unix_ms)?;
+        catalog.finish(cancel)?;
+        evidence_access::catalog_projection::mirror_catalog_records_from_connection_with_control(
+            transaction,
+            source,
+            data_source_id,
+            cancel,
+            deadline_unix_ms,
+        )?;
+        source.persist(persistence_source::store::PersistMode::SyncAll)?;
+        crate::import_pipeline::mark_catalog_projection_seeded(source, data_source_id)?;
+        check_active(cancel, deadline_unix_ms)?;
+        Ok::<_, StagingError>(())
+    })?;
 
     for partition_index in merged_partitions {
         check_active(cancel, deadline_unix_ms)?;
-        let staging_conn = persistence_sqlite::connection::open_database(
-            &enum_staging_db_path(case_root, data_source_id, partition_index),
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE,
-        )
-        .map_err(|error| {
-            StagingError::Other(format!("Open staging DB {partition_index}: {error}"))
-        })?;
-        set_staging_meta(&staging_conn, "merged", "true").map_err(|error| {
-            StagingError::Other(format!("Mark staging DB {partition_index} merged: {error}"))
-        })?;
+        StagingSession::mark_partition_merged(case_root, data_source_id, partition_index).map_err(
+            |error| {
+                StagingError::Other(format!("Mark staging DB {partition_index} merged: {error}"))
+            },
+        )?;
     }
 
     Ok(stats)
@@ -114,7 +116,7 @@ fn check_active(cancel: &AtomicBool, deadline_unix_ms: Option<u64>) -> Result<()
 }
 
 fn partition_already_merged(
-    conn: &Connection,
+    conn: &impl StagingReadAccess,
     partition_index: usize,
 ) -> Result<bool, StagingError> {
     get_staging_meta(conn, "merged")

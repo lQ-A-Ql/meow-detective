@@ -17,7 +17,7 @@ pub enum FileSortDirection {
     Desc,
 }
 
-impl FileRepo<'_> {
+impl<M: crate::session::SourceAccessMode> FileRepo<'_, M> {
     pub fn count_entries_visible(
         &self,
         parent_id: Option<&FileEntryId>,
@@ -66,9 +66,9 @@ impl FileRepo<'_> {
         order: Option<(FileSortKey, FileSortDirection)>,
     ) -> DbResult<CatalogBrowsePage> {
         persistence_sqlite::read_operation::ensure_active()?;
-        let owner = crate::detail::source_id(self.conn)?
+        let owner = crate::detail::source_id_raw(self.conn)?
             .ok_or_else(|| DbError::System("source identity is missing".into()))?;
-        let store = crate::detail::require_source_store(self.conn)?;
+        let store = crate::runtime::require_source_store_from_access_raw(&self.access)?;
         let catalog = CatalogRecordStore::from_source_store((*store).clone());
         let directories_only = order.is_none();
         let (sort, direction) = order.unwrap_or((FileSortKey::Name, FileSortDirection::Asc));

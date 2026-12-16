@@ -1,11 +1,10 @@
 use domain::{CaseId, DataSourceId};
 use persistence_sqlite::repositories::linux_import_set_repo::LinuxImportSetRepo;
-use rusqlite::Connection;
 
 use super::{ClusterServiceError, Result};
 
 pub fn get_linux_import_member_source_id(
-    connection: &Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_id: &CaseId,
     import_set_id: &str,
     member_index: usize,
@@ -18,7 +17,7 @@ pub fn get_linux_import_member_source_id(
 }
 
 pub(super) fn ready_import_members(
-    connection: &Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_id: &CaseId,
     import_set_id: &str,
 ) -> Result<Vec<(u32, String)>> {

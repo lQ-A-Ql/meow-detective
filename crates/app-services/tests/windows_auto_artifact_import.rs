@@ -52,7 +52,7 @@ fn windows_import_automatically_extracts_native_artifacts() {
     .unwrap();
     let cancel = Arc::new(AtomicBool::new(false));
     active
-        .with_conn(|conn| {
+        .with_write(|conn| -> persistence_sqlite::DbResult<_> {
             let job = JobRepo::new(conn).create(&active.meta.id.0, "Automatic Windows import")?;
             let config = prepare_import_source_config_from_path(
                 &evidence.to_string_lossy(),

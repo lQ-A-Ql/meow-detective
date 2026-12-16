@@ -4,7 +4,7 @@ use domain::CaseId;
 use persistence_sqlite::repositories::bitlocker_restore_intent_repo::{
     BitLockerRestoreIntentRepo, BitLockerRestoreStatus,
 };
-use rusqlite::Connection;
+use persistence_sqlite::{CaseWriteAccess, CaseWriteSession};
 
 use super::{
     persistence::restore_persisted_bitlocker_key_for_fingerprint, BitLockerRuntimeContext,
@@ -22,17 +22,16 @@ pub struct BitLockerRestoreSummary {
 /// Restores only volumes explicitly enabled after a verified unlock. A failure
 /// is isolated to its volume so opening a case never depends on a credential.
 pub fn restore_enabled_bitlocker_volumes(
-    case_conn: &Connection,
+    case_conn: &mut CaseWriteSession,
     case_root: &Path,
     case_id: &CaseId,
     runtimes: BitLockerRuntimeContext<'_>,
 ) -> Result<BitLockerRestoreSummary, BitLockerServiceError> {
-    let repo = BitLockerRestoreIntentRepo::new(case_conn);
-    let intents = repo.list_enabled_for_case(case_id)?;
+    let intents = BitLockerRestoreIntentRepo::new(&*case_conn).list_enabled_for_case(case_id)?;
     let mut summary = BitLockerRestoreSummary::default();
     for intent in intents {
         summary.attempted += 1;
-        let restore = || {
+        let mut restore = || {
             let (revision, _) =
                 persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
                     case_conn,
@@ -44,17 +43,19 @@ pub fn restore_enabled_bitlocker_volumes(
                 &revision,
                 intent.partition_index,
             )?;
-            restore_persisted_bitlocker_key_for_fingerprint(
-                case_conn,
-                &source,
-                Some(&intent.metadata_fingerprint),
-                runtimes,
-            )
+            source.scope.with_case_fence(case_conn, |case_conn| {
+                restore_persisted_bitlocker_key_for_fingerprint(
+                    case_conn,
+                    &source,
+                    Some(&intent.metadata_fingerprint),
+                    runtimes,
+                )
+            })
         };
         match restore() {
             Ok(_) => {
                 record_status(
-                    &repo,
+                    &*case_conn,
                     &intent.data_source_id,
                     intent.partition_index,
                     BitLockerRestoreStatus::Restored,
@@ -65,7 +66,7 @@ pub fn restore_enabled_bitlocker_volumes(
             Err(error) => {
                 let status = restore_failure_status(&error);
                 record_status(
-                    &repo,
+                    &*case_conn,
                     &intent.data_source_id,
                     intent.partition_index,
                     status,
@@ -113,13 +114,18 @@ fn stable_error_code(error: &BitLockerServiceError) -> Option<&'static str> {
 }
 
 fn record_status(
-    repo: &BitLockerRestoreIntentRepo<'_>,
+    case_conn: &(impl CaseWriteAccess + ?Sized),
     data_source_id: &domain::DataSourceId,
     partition_index: u32,
     status: BitLockerRestoreStatus,
     error_code: Option<&str>,
 ) {
-    if let Err(error) = repo.mark_status(data_source_id, partition_index, status, error_code) {
+    if let Err(error) = BitLockerRestoreIntentRepo::new(case_conn).mark_status(
+        data_source_id,
+        partition_index,
+        status,
+        error_code,
+    ) {
         tracing::warn!(
             data_source_id = data_source_id.0,
             partition_index,

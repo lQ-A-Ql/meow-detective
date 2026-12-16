@@ -4,6 +4,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use crate::{SourceReadAccess, SourceReadSession};
 use domain::{
     structure::{RevisionReadLease, SnapshotAnalysisReceipt, SourceRevisionRef},
     DataSourceId,
@@ -11,20 +12,20 @@ use domain::{
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
 };
-use rusqlite::Connection;
+use persistence_sqlite::{CaseReadAccess, CaseReadSession};
 
 use super::{AnalysisResultError, AnalysisResultScope, DIRECTORY_NAME};
 
 pub(super) struct AnalysisSource {
-    case: Connection,
-    control: Connection,
+    case: CaseReadSession,
+    control: SourceReadSession,
     source: SourceRevisionRef,
     directory: PathBuf,
     dependencies: Vec<SourceRevisionRef>,
     leases: Vec<RevisionReadLease>,
     scope: AnalysisResultScope,
     current: bool,
-    validated_versions: Cell<Option<(u64, u64)>>,
+    validated_versions: Cell<Option<(i64, i64)>>,
 }
 
 impl AnalysisSource {
@@ -38,7 +39,7 @@ impl AnalysisSource {
             case_root,
             &case_root.join("app.db"),
         )?;
-        let case = persistence_sqlite::open_existing_case_read_only(&case_path)?;
+        let case = CaseReadSession::open(&case_path)?;
         let source_id = DataSourceId(source.source_id.clone());
         require_case(&case, source, require_current)?;
         let dependencies = if require_current {
@@ -233,21 +234,14 @@ impl AnalysisSource {
         if self.leases.iter().any(|lease| !lease.is_current()) {
             return Err(AnalysisResultError::SourceChanged);
         }
-        let versions = (
-            self.case
-                .query_row("PRAGMA data_version", [], |row| row.get(0))
-                .map_err(persistence_sqlite::DbError::from)?,
-            self.control
-                .query_row("PRAGMA data_version", [], |row| row.get(0))
-                .map_err(persistence_sqlite::DbError::from)?,
-        );
+        let versions = (self.case.data_version()?, self.control.data_version()?);
         if self.validated_versions.get() == Some(versions) {
             return Ok(());
         }
         require_case(&self.case, &self.source, require_current)?;
-        if crate::detail::source_id(&self.control)?.as_deref()
+        if crate::control::identity::source_id(&self.control)?.as_deref()
             != Some(self.source.source_id.as_str())
-            || DataSourceRepo::new(&self.control)
+            || crate::repositories::datasource_repo::DataSourceRepo::new(&self.control)
                 .case_id(&DataSourceId(self.source.source_id.clone()))?
                 .0
                 != self.source.case_id
@@ -260,7 +254,7 @@ impl AnalysisSource {
 }
 
 fn require_case(
-    case: &Connection,
+    case: &(impl CaseReadAccess + ?Sized),
     source: &SourceRevisionRef,
     require_current: bool,
 ) -> Result<(), AnalysisResultError> {

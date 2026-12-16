@@ -1,12 +1,10 @@
 use super::super::BitLockerRuntimeContext;
 use domain::{CaseId, DataSourceId};
-use rusqlite::Connection;
 use volume_bitlocker::{
     unlock_volume_with_password as unlock_password,
     unlock_volume_with_recovery_password as unlock_recovery, Passphrase, VerifiedUnlock,
 };
 pub(in crate::bitlocker_service) struct UnlockContext<'a> {
-    pub(in crate::bitlocker_service) case_conn: &'a Connection,
     pub(in crate::bitlocker_service) source: &'a super::super::source::BitLockerSource,
     pub(in crate::bitlocker_service) case_id: &'a CaseId,
     pub(in crate::bitlocker_service) data_source_id: &'a DataSourceId,
@@ -16,12 +14,10 @@ pub(in crate::bitlocker_service) struct UnlockContext<'a> {
 
 impl<'a> UnlockContext<'a> {
     pub(in crate::bitlocker_service) fn new(
-        case_conn: &'a Connection,
         source: &'a super::super::source::BitLockerSource,
         runtimes: BitLockerRuntimeContext<'a>,
     ) -> Self {
         Self {
-            case_conn,
             source,
             case_id: &source.case_id,
             data_source_id: &source.source.id,

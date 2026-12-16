@@ -53,7 +53,7 @@ impl Mapping {
                 let connection = match connections.entry(root) {
                     std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
                     std::collections::btree_map::Entry::Vacant(entry) => entry.insert(
-                        persistence_sqlite::open_existing_case_read_only(&root.join("app.db"))
+                        persistence_sqlite::CaseReadSession::open(&root.join("app.db"))
                             .map_err(io::Error::other)?,
                     ),
                 };
@@ -214,18 +214,9 @@ fn prepare(
         scope.as_ref(),
         verified_inputs.map(|prepared| prepared.handles),
     )?;
-    let discovery = inputs
-        .iter()
-        .map(|(_, _, content)| {
-            crate::datasource_service::LvmDiscoverySource::new(
-                content.source_path(),
-                content.source_kind().clone(),
-            )
-        })
-        .collect::<Vec<_>>();
     let snapshot = match verified_inputs {
         Some(prepared) => prepared.snapshot.clone(),
-        None => SourceSnapshot::capture_images(&discovery)?,
+        None => input_snapshot(&inputs)?,
     };
     snapshot.validate()?;
     let verified_opener = verified_inputs.map(|prepared| prepared.open);
@@ -243,9 +234,16 @@ fn prepare(
         })
         .and_then(|bytes| bytes.checked_add(1024 * 1024))
         .ok_or_else(memory_overflow)?;
+    let reuse_physical = verified_inputs.is_none()
+        && inputs
+            .iter()
+            .all(|(_, _, input)| matches!(input, CollectionInput::PhysicalManifest(_)));
     let mapping = CACHE
         .try_get_with(key, || {
             check_cancel(cancel)?;
+            if reuse_physical {
+                validate_cold_physical_inputs(&inputs)?;
+            }
             let permit = reserve(reader_bytes, Some(cancel))?;
             let readers = open_inputs(&inputs, cancel, scope.clone(), verified_opener)?;
             let pool = fs_lvm::LvmPool::discover(
@@ -276,6 +274,56 @@ fn prepare(
     mapping.validate()?;
     Ok(mapping)
 }
+fn input_snapshot(inputs: &[(u64, String, CollectionInput)]) -> io::Result<SourceSnapshot> {
+    let mut snapshots = Vec::with_capacity(inputs.len());
+    for (_, _, input) in inputs {
+        match input
+            .validated_physical_snapshot()
+            .map_err(io::Error::other)?
+        {
+            Some(snapshot) => snapshots.push(snapshot.clone()),
+            None => {
+                let discovery = inputs
+                    .iter()
+                    .map(|(_, _, input)| {
+                        crate::datasource_service::LvmDiscoverySource::new(
+                            input.source_path(),
+                            input.source_kind().clone(),
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                return SourceSnapshot::capture_images(&discovery);
+            }
+        }
+    }
+    Ok(SourceSnapshot::merged(&snapshots))
+}
+
+fn validate_cold_physical_inputs(inputs: &[(u64, String, CollectionInput)]) -> io::Result<()> {
+    // A warm entry already admitted the complete backing set. A new cache key
+    // must independently bind each claimed snapshot to its actual RAW/E01 members.
+    for (_, _, input) in inputs {
+        let expected = input
+            .validated_physical_snapshot()
+            .map_err(io::Error::other)?
+            .ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidData, "physical input is missing")
+            })?;
+        let actual =
+            SourceSnapshot::capture_images(&[crate::datasource_service::LvmDiscoverySource::new(
+                input.source_path(),
+                input.source_kind().clone(),
+            )])?;
+        if actual != *expected {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "LVM physical input snapshot differs from its backing files",
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn cached_open_error(error: Arc<io::Error>) -> io::Error {
     match source_kernel::resource_budget::ResourceError::find(error.as_ref()) {
         Some(resource) => resource.into_io(),

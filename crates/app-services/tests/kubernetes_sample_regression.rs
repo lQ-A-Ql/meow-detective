@@ -36,7 +36,7 @@ fn real_kubernetes_e01_import_matches_external_identity_and_auto_analysis() {
     let active = timed_stage("create_case", || {
         app_services::case_service::create_case(&output, "k8s", Some("regression")).unwrap()
     });
-    let conn = active.connection().unwrap();
+    let mut conn = active.write_session().unwrap();
     let cancel = Arc::new(AtomicBool::new(false));
     let shared = timed_stage("prepare_shared_sources", || {
         plan.prepare_shared_sources(&cancel).unwrap()
@@ -44,12 +44,12 @@ fn real_kubernetes_e01_import_matches_external_identity_and_auto_analysis() {
     let configs = plan
         .member_import_configs_from_plan(shared.clone())
         .unwrap();
-    let job = JobRepo::new(&conn)
+    let job = JobRepo::new(&*conn)
         .create(&active.meta.id.0, "Kubernetes sample import")
         .unwrap();
     let created = timed_stage("submit_structure_import", || {
         submit_structure_import(StructureImportRequest {
-            connection: &conn,
+            connection: &mut conn,
             case_root: &active.case_root,
             case_id: &active.meta.id,
             job_id: &job,
@@ -66,7 +66,7 @@ fn real_kubernetes_e01_import_matches_external_identity_and_auto_analysis() {
         .with_import_events(Arc::new(KubernetesImportLogSink));
     let state = timed_stage("execute_structure_run", || {
         execute_structure_run(StructureRunExecution {
-            connection: &conn,
+            connection: &mut conn,
             case_root: &active.case_root,
             active_case_id: &active.meta.id,
             owner: &created.run.registration.owner,
@@ -77,14 +77,14 @@ fn real_kubernetes_e01_import_matches_external_identity_and_auto_analysis() {
     });
     assert_eq!(state, RunState::Succeeded);
     publish_import_outcome(
-        &conn,
+        &mut conn,
         &active.case_root,
         &created.run.registration.owner,
         state,
     )
     .unwrap();
     assert_eq!(
-        JobRepo::new(&conn)
+        JobRepo::new(&*conn)
             .find_by_id(&job)
             .unwrap()
             .unwrap()
@@ -94,7 +94,9 @@ fn real_kubernetes_e01_import_matches_external_identity_and_auto_analysis() {
     timed_stage("validate_registered_members", || {
         shared.validate_snapshot().unwrap();
         let members =
-            persistence_sqlite::repositories::linux_import_set_repo::LinuxImportSetRepo::new(&conn);
+            persistence_sqlite::repositories::linux_import_set_repo::LinuxImportSetRepo::new(
+                &*conn,
+            );
         let stored = members.find_members(&plan.import_set_id).unwrap();
         assert_eq!(stored.len(), plan.members.len());
         for member in &plan.members {
@@ -111,7 +113,7 @@ fn real_kubernetes_e01_import_matches_external_identity_and_auto_analysis() {
             assert_eq!(PathBuf::from(&stored.source_path), member.source_path);
             let revisions =
                 persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-                    &conn,
+                    &*conn,
                 );
             let (reference, content) = revisions.current(&active.meta.id.0, &source_id).unwrap();
             revisions.require_current(&reference).unwrap();
@@ -126,7 +128,7 @@ fn real_kubernetes_e01_import_matches_external_identity_and_auto_analysis() {
             assert!(content.logical_sha256.is_none());
             let (registered, _permit) =
                 evidence_access::source_runtime::content::load_registered_content(
-                    &conn,
+                    &*conn,
                     &active.case_root,
                     &reference,
                 )
@@ -135,7 +137,7 @@ fn real_kubernetes_e01_import_matches_external_identity_and_auto_analysis() {
         }
         shared.validate_snapshot().unwrap();
     });
-    let sources = persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&conn)
+    let sources = persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&*conn)
         .find_by_case(&active.meta.id)
         .unwrap()
         .into_iter()
@@ -143,7 +145,7 @@ fn real_kubernetes_e01_import_matches_external_identity_and_auto_analysis() {
         .collect::<Vec<_>>();
     assert_eq!(sources.len(), 4);
     kubernetes_acceptance::process_and_verify(
-        &conn,
+        &mut conn,
         &active.case_root,
         &active.meta.id,
         &plan.import_set_id,
@@ -156,19 +158,20 @@ fn retained_kubernetes_case_matches_external_facts_and_auto_artifacts() {
     kubernetes_import_log::init();
     let root =
         PathBuf::from(std::env::var_os("FORENSICS_K8S_RETAINED_CASE_ROOT").expect("retained case"));
-    let conn = source_kernel::connection::open_existing_case_db(&root.join("app.db")).unwrap();
+    let mut conn =
+        persistence_sqlite::CaseWriteSession::open_existing(&root.join("app.db")).unwrap();
     let case = domain::CaseId(
-        conn.query_row("SELECT id FROM cases ORDER BY id LIMIT 1", [], |row| {
-            row.get(0)
-        })
-        .unwrap(),
+        persistence_sqlite::repositories::case_repo::CaseRepo::new(&conn)
+            .list_all()
+            .unwrap()
+            .first()
+            .expect("retained case")
+            .id
+            .0
+            .clone(),
     );
-    let import_set: String = conn
-        .query_row(
-            "SELECT id FROM linux_import_sets ORDER BY id LIMIT 1",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
-    kubernetes_acceptance::process_and_verify(&conn, &root, &case, &import_set);
+    let import_set =
+        persistence_sqlite::test_fixtures::app_services::support::first_import_set_id(&conn)
+            .unwrap();
+    kubernetes_acceptance::process_and_verify(&mut conn, &root, &case, &import_set);
 }

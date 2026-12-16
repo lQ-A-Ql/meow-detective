@@ -10,7 +10,9 @@ fn page(fixture: &Fixture, index: u64, previous: Option<SealedLineageCursor>) ->
         index,
         previous,
         facts: vec![SealedLineageFact {
-            version: fixture.fact(&format!("page-{index}"), Confidence::Candidate),
+            version: fixture
+                .facts
+                .fact(&format!("page-{index}"), Confidence::Candidate),
             relation: LineageRelationKind::ContentDependency,
             verification: VerificationKind::MetadataAnalysis,
             coverage: None,
@@ -109,7 +111,9 @@ fn parallel_page_decoding_preserves_order_and_rejects_changed_fact_identities() 
     let mut original = page(&fixture, 0, None);
     original.facts = (0..128)
         .map(|position| SealedLineageFact {
-            version: fixture.fact(&format!("parallel-fact-{position}"), Confidence::Candidate),
+            version: fixture
+                .facts
+                .fact(&format!("parallel-fact-{position}"), Confidence::Candidate),
             relation: LineageRelationKind::ContentDependency,
             verification: VerificationKind::MetadataAnalysis,
             coverage: None,
@@ -154,7 +158,7 @@ fn parallel_page_decoding_preserves_order_and_rejects_changed_fact_identities() 
 
 #[test]
 fn verified_page_chain_advances_only_after_the_page_transaction_commits() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let first = page(&fixture, 0, None);
     let (first_bytes, first_cursor) = encoded(&first);
     let last = page(&fixture, 1, Some(first_cursor.clone()));
@@ -180,25 +184,16 @@ fn verified_page_chain_advances_only_after_the_page_transaction_commits() {
     )
     .unwrap();
     let owner = running(&fixture.connection, "verified-page-input");
-    let (receipt, _) = metadata_receipt(
-        &fixture,
-        &owner,
-        ActivitySubject::Source {
-            capture: SourceCaptureRef::new(
-                fixture.source.clone(),
-                content(b"source").acquisition_id,
-            )
-            .unwrap(),
-        },
-    );
-    let metadata: String = fixture
-        .connection
-        .query_row(
-            "SELECT content_json FROM source_revisions WHERE source_id=?1 AND revision=?2",
-            params![fixture.source.source_id, fixture.source.revision],
-            |row| row.get(0),
+    let subject = ActivitySubject::Source {
+        capture: SourceCaptureRef::new(
+            fixture.facts.source.clone(),
+            content(b"source").acquisition_id,
         )
-        .unwrap();
+        .unwrap(),
+    };
+    let (receipt, _) = metadata_receipt(&mut fixture, &owner, subject);
+    let metadata =
+        lineage_fixtures::source_revision_json(&fixture.connection, &fixture.facts.source).unwrap();
     let evidence = SnapshotExecutionEvidence::analysis(
         &receipt,
         "source-revision-metadata",

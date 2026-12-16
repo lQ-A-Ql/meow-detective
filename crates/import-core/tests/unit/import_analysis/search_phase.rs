@@ -10,16 +10,17 @@ use crate::import_analysis::{run_search_index_phase, SearchIndexPhaseOptions};
 
 #[test]
 fn dedicated_search_phase_never_creates_a_missing_source_database() {
-    let fixture = super::Fixture::directory(DataSourcePlatform::Linux);
+    let mut fixture = super::Fixture::directory(DataSourcePlatform::Linux);
     fixture.publish();
     let request = fixture.request(
         super::NativeProcessingKind::Search,
         super::ImportAnalysisMode::MetadataOnly,
     );
+    let scope = request.scope;
     let db_path = fixture.case_root.join("missing-source.db");
     let index_dir = fixture.case_root.join("search-index");
     let error = run_search_index_phase(SearchIndexPhaseOptions {
-        scope: request.scope,
+        scope,
         publication_lease: None,
         case_root: fixture.case_root.clone(),
         db_path: db_path.clone(),
@@ -30,6 +31,15 @@ fn dedicated_search_phase_never_creates_a_missing_source_database() {
     })
     .expect_err("missing source database must fail");
 
+    assert!(
+        matches!(
+            &error,
+            crate::import_analysis::ImportAnalysisError::Persistence(
+                persistence_sqlite::DbError::Io(error)
+            ) if error.kind() == std::io::ErrorKind::NotFound
+        ),
+        "{error:?}"
+    );
     assert!(error.to_string().contains("not found"));
     assert!(!db_path.exists());
     assert!(!index_dir.exists());
@@ -40,8 +50,8 @@ fn dedicated_search_phase_never_creates_a_missing_source_database() {
 fn dedicated_search_phase_indexes_every_metadata_row_without_evidence_reads() {
     let tmp = workspace();
     let (db_path, data_source_id) = setup_source_db(&tmp);
-    let connection =
-        persistence_sqlite::open_existing_source(&db_path).expect("open source database");
+    let connection = persistence_source::SourceWriteSession::open_existing_at_path(&db_path)
+        .expect("open source database");
     insert_file_with_options(
         &connection,
         "directory",

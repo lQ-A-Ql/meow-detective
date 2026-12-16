@@ -2,7 +2,7 @@ use super::{native, TimelineRepo};
 use domain::TimelineEvent;
 use persistence_sqlite::DbResult;
 
-impl TimelineRepo<'_> {
+impl<M: crate::session::SourceAccessMode> TimelineRepo<'_, M> {
     pub fn visit_analysis_outputs_for_sources<F>(
         &self,
         source_object_ids: &[&str],
@@ -15,9 +15,9 @@ impl TimelineRepo<'_> {
         if source_object_ids.is_empty() {
             return Ok(());
         }
-        if crate::detail::source_id(self.conn)?.is_some() {
-            let store = crate::detail::require_source_store(self.conn)?;
-            let source_id = crate::detail::source_id(self.conn)?.ok_or_else(|| {
+        if crate::detail::source_id_raw(self.conn)?.is_some() {
+            let store = crate::runtime::require_source_store_from_access_raw(&self.access)?;
+            let source_id = crate::detail::source_id_raw(self.conn)?.ok_or_else(|| {
                 persistence_sqlite::DbError::System("source identity is missing".into())
             })?;
             let repository =

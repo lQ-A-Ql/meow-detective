@@ -1,13 +1,14 @@
 use super::*;
 use crate::repositories::storage_recovery_repo::StorageRecoveryStatusRecord;
+use crate::session::write_conn;
 
-fn setup() -> rusqlite::Connection {
-    let connection = crate::open_in_memory().expect("open database");
-    crate::runner::run_all(&connection).expect("run migrations");
-    connection
+fn setup() -> crate::CaseWriteSession {
+    let connection = crate::CaseWriteSession::open_in_memory().expect("open database");
+    connection.run_migrations().expect("run migrations");
+    write_conn(&connection)
         .execute("INSERT INTO cases (id, name) VALUES ('case-1', 'Case')", [])
         .expect("insert case");
-    connection
+    write_conn(&connection)
         .execute(
             "INSERT INTO data_sources (id, case_id, name, kind, source_path)
              VALUES ('source-1', 'case-1', 'Source', 'e01', '')",

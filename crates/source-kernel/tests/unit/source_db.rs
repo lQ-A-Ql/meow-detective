@@ -8,11 +8,20 @@ use persistence_source::publication::{
     discard_source_build_db, finalize_source_build_db, open_fresh_source_build_db,
     publish_source_build_db, source_build_db_path, SOURCE_BUILD_WAL_AUTOCHECKPOINT_PAGES,
 };
-use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
+use persistence_source::repositories::source_meta_repo::SourceMetaRepo;
+use persistence_source::{SourceReadSession, SourceWriteSession};
+use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::CaseWriteSession;
 use std::path::{Path, PathBuf};
 
 mod connection_policy;
 mod source_write_admission;
+
+fn case_connection() -> CaseWriteSession {
+    let connection = CaseWriteSession::open_in_memory().unwrap();
+    connection.run_migrations().unwrap();
+    connection
+}
 
 #[test]
 fn global_file_id_round_trips() {
@@ -93,11 +102,8 @@ fn safe_existing_case_path_rejects_canonical_escape() {
 #[test]
 fn registered_source_index_dir_requires_a_safe_registered_path() {
     let tmp = tempfile::TempDir::new().unwrap();
-    let case_conn = persistence_sqlite::connection::open_in_memory().unwrap();
-    persistence_sqlite::runner::run_all(&case_conn).unwrap();
-    case_conn
-        .execute("INSERT INTO cases (id, name) VALUES ('case-1', 'Case')", [])
-        .unwrap();
+    let case_conn = case_connection();
+    persistence_sqlite::test_fixtures::insert_case(&case_conn, "case-1", "Case").unwrap();
     let ds = domain::DataSource {
         id: DataSourceId("ds-index".to_string()),
         name: "Indexed Source".to_string(),
@@ -106,7 +112,7 @@ fn registered_source_index_dir_requires_a_safe_registered_path() {
         imported_at: chrono::Utc::now(),
         provenance: domain::DataSourceProvenance::unknown(),
     };
-    let mut storage = DataSourceStorage::source_db(&ds.id.0, Some("linux"), None);
+    let mut storage = persistence_source::control::source_storage(&ds.id.0, Some("linux"), None);
     storage.index_rel_path = None;
     DataSourceRepo::new(&case_conn)
         .insert_with_storage(&domain::CaseId("case-1".to_string()), &ds, &storage)
@@ -115,21 +121,21 @@ fn registered_source_index_dir_requires_a_safe_registered_path() {
     let missing = registered_source_index_dir(&case_conn, tmp.path(), &ds.id).unwrap_err();
     assert!(missing.to_string().contains("missing search index path"));
 
-    case_conn
-        .execute(
-            "UPDATE data_sources SET index_rel_path='../outside-index' WHERE id=?1",
-            [&ds.id.0],
-        )
-        .unwrap();
+    persistence_sqlite::test_fixtures::metadata::set_source_index_path(
+        &case_conn,
+        &ds.id,
+        Some("../outside-index"),
+    )
+    .unwrap();
     let escaped = registered_source_index_dir(&case_conn, tmp.path(), &ds.id).unwrap_err();
     assert!(escaped.to_string().contains("escapes the case directory"));
 
-    case_conn
-        .execute(
-            "UPDATE data_sources SET index_rel_path='search/custom-index' WHERE id=?1",
-            [&ds.id.0],
-        )
-        .unwrap();
+    persistence_sqlite::test_fixtures::metadata::set_source_index_path(
+        &case_conn,
+        &ds.id,
+        Some("search/custom-index"),
+    )
+    .unwrap();
     assert_eq!(
         registered_source_index_dir(&case_conn, tmp.path(), &ds.id).unwrap(),
         tmp.path().join("search/custom-index")
@@ -139,35 +145,8 @@ fn registered_source_index_dir_requires_a_safe_registered_path() {
 #[test]
 fn open_registered_source_db_rejects_missing_source_db() {
     let tmp = tempfile::TempDir::new().unwrap();
-    let case_conn = persistence_sqlite::connection::open_in_memory().unwrap();
-    case_conn
-        .execute_batch(
-            "CREATE TABLE data_sources (
-                id TEXT PRIMARY KEY NOT NULL,
-                case_id TEXT NOT NULL,
-                name TEXT NOT NULL,
-                kind TEXT NOT NULL,
-                source_path TEXT NOT NULL,
-                imported_at TEXT NOT NULL DEFAULT (datetime('now')),
-                source_hash_sha256 TEXT,
-                hash_status TEXT DEFAULT 'unknown',
-                canonical_source_path TEXT,
-                evidence_size INTEGER,
-                reader_kind TEXT,
-                provenance_status TEXT DEFAULT 'unknown',
-                provenance_warnings TEXT DEFAULT '[]',
-                storage_model TEXT NOT NULL DEFAULT 'source_db',
-                source_db_rel_path TEXT,
-                index_rel_path TEXT,
-                staging_rel_path TEXT,
-                platform TEXT NOT NULL DEFAULT 'unknown',
-                profile TEXT,
-                import_state TEXT NOT NULL DEFAULT 'pending',
-                schema_version TEXT,
-                last_error TEXT
-            );",
-        )
-        .unwrap();
+    let case_conn = case_connection();
+    persistence_sqlite::test_fixtures::insert_case(&case_conn, "case-1", "Case").unwrap();
     let ds = domain::DataSource {
         id: DataSourceId("ds-missing".to_string()),
         name: "Missing Source".to_string(),
@@ -180,7 +159,7 @@ fn open_registered_source_db_rejects_missing_source_db() {
         .insert_with_storage(
             &domain::CaseId("case-1".to_string()),
             &ds,
-            &DataSourceStorage::source_db(&ds.id.0, Some("linux"), None),
+            &persistence_source::control::source_storage(&ds.id.0, Some("linux"), None),
         )
         .unwrap();
 
@@ -192,35 +171,8 @@ fn open_registered_source_db_rejects_missing_source_db() {
 #[test]
 fn open_registered_source_db_rejects_schema_version_mismatch() {
     let tmp = tempfile::TempDir::new().unwrap();
-    let case_conn = persistence_sqlite::connection::open_in_memory().unwrap();
-    case_conn
-        .execute_batch(
-            "CREATE TABLE data_sources (
-                id TEXT PRIMARY KEY NOT NULL,
-                case_id TEXT NOT NULL,
-                name TEXT NOT NULL,
-                kind TEXT NOT NULL,
-                source_path TEXT NOT NULL,
-                imported_at TEXT NOT NULL DEFAULT (datetime('now')),
-                source_hash_sha256 TEXT,
-                hash_status TEXT DEFAULT 'unknown',
-                canonical_source_path TEXT,
-                evidence_size INTEGER,
-                reader_kind TEXT,
-                provenance_status TEXT DEFAULT 'unknown',
-                provenance_warnings TEXT DEFAULT '[]',
-                storage_model TEXT NOT NULL DEFAULT 'source_db',
-                source_db_rel_path TEXT,
-                index_rel_path TEXT,
-                staging_rel_path TEXT,
-                platform TEXT NOT NULL DEFAULT 'unknown',
-                profile TEXT,
-                import_state TEXT NOT NULL DEFAULT 'pending',
-                schema_version TEXT,
-                last_error TEXT
-            );",
-        )
-        .unwrap();
+    let case_conn = case_connection();
+    persistence_sqlite::test_fixtures::insert_case(&case_conn, "case-1", "Case").unwrap();
     let ds = domain::DataSource {
         id: DataSourceId("ds-old-schema".to_string()),
         name: "Old schema".to_string(),
@@ -229,7 +181,7 @@ fn open_registered_source_db_rejects_schema_version_mismatch() {
         imported_at: chrono::Utc::now(),
         provenance: domain::DataSourceProvenance::unknown(),
     };
-    let mut storage = DataSourceStorage::source_db(&ds.id.0, Some("linux"), None);
+    let mut storage = persistence_source::control::source_storage(&ds.id.0, Some("linux"), None);
     storage.schema_version = Some("source_000_legacy".to_string());
     DataSourceRepo::new(&case_conn)
         .insert_with_storage(&domain::CaseId("case-1".to_string()), &ds, &storage)
@@ -244,35 +196,8 @@ fn open_registered_source_db_rejects_schema_version_mismatch() {
 #[test]
 fn reconstruction_route_accepts_ready_metadata_but_ready_route_does_not() {
     let tmp = tempfile::TempDir::new().unwrap();
-    let case_conn = persistence_sqlite::connection::open_in_memory().unwrap();
-    case_conn
-        .execute_batch(
-            "CREATE TABLE data_sources (
-                id TEXT PRIMARY KEY NOT NULL,
-                case_id TEXT NOT NULL,
-                name TEXT NOT NULL,
-                kind TEXT NOT NULL,
-                source_path TEXT NOT NULL,
-                imported_at TEXT NOT NULL DEFAULT (datetime('now')),
-                source_hash_sha256 TEXT,
-                hash_status TEXT DEFAULT 'unknown',
-                canonical_source_path TEXT,
-                evidence_size INTEGER,
-                reader_kind TEXT,
-                provenance_status TEXT DEFAULT 'unknown',
-                provenance_warnings TEXT DEFAULT '[]',
-                storage_model TEXT NOT NULL DEFAULT 'source_db',
-                source_db_rel_path TEXT,
-                index_rel_path TEXT,
-                staging_rel_path TEXT,
-                platform TEXT NOT NULL DEFAULT 'unknown',
-                profile TEXT,
-                import_state TEXT NOT NULL DEFAULT 'pending',
-                schema_version TEXT,
-                last_error TEXT
-            );",
-        )
-        .unwrap();
+    let case_conn = case_connection();
+    persistence_sqlite::test_fixtures::insert_case(&case_conn, "case-1", "Case").unwrap();
     let case_id = domain::CaseId("case-1".to_string());
     let ds = domain::DataSource {
         id: DataSourceId("ds-metadata".to_string()),
@@ -282,7 +207,7 @@ fn reconstruction_route_accepts_ready_metadata_but_ready_route_does_not() {
         imported_at: chrono::Utc::now(),
         provenance: domain::DataSourceProvenance::unknown(),
     };
-    let mut storage = DataSourceStorage::source_db(&ds.id.0, Some("linux"), None);
+    let mut storage = persistence_source::control::source_storage(&ds.id.0, Some("linux"), None);
     storage.import_state = "ready_metadata".to_string();
     DataSourceRepo::new(&case_conn)
         .insert_with_storage(&case_id, &ds, &storage)
@@ -303,19 +228,15 @@ fn reconstruction_route_accepts_ready_metadata_but_ready_route_does_not() {
 fn checkpoint_source_db_requires_wal_convergence() {
     let tmp = tempfile::TempDir::new().unwrap();
     let path = tmp.path().join("source.db");
-    let writer = rusqlite::Connection::open(&path).unwrap();
-    writer.pragma_update(None, "journal_mode", "WAL").unwrap();
-    writer
-        .execute_batch("CREATE TABLE records(value INTEGER); INSERT INTO records VALUES (1);")
+    let writer = SourceWriteSession::open_at_path(&path, "checkpoint").unwrap();
+    SourceMetaRepo::new(&writer)
+        .write("payload", "first")
         .unwrap();
 
     checkpoint_source_db(&writer).unwrap();
 
-    let (busy, log_frames, checkpointed_frames): (u32, u64, u64) = writer
-        .query_row("PRAGMA wal_checkpoint(PASSIVE)", [], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
-        })
-        .unwrap();
+    let (busy, log_frames, checkpointed_frames) =
+        persistence_source::test_fixtures::passive_checkpoint(&writer).unwrap();
     assert_eq!(busy, 0);
     assert_eq!(log_frames, checkpointed_frames);
 }
@@ -324,24 +245,28 @@ fn checkpoint_source_db_requires_wal_convergence() {
 fn checkpoint_source_db_fails_when_a_reader_pins_wal_frames() {
     let tmp = tempfile::TempDir::new().unwrap();
     let path = tmp.path().join("source.db");
-    let writer = rusqlite::Connection::open(&path).unwrap();
-    writer.pragma_update(None, "journal_mode", "WAL").unwrap();
-    writer
-        .execute_batch("CREATE TABLE records(value INTEGER); INSERT INTO records VALUES (1);")
+    let writer = SourceWriteSession::open_at_path(&path, "checkpoint").unwrap();
+    persistence_source::test_fixtures::disable_busy_wait(&writer).unwrap();
+    SourceMetaRepo::new(&writer)
+        .write("payload", "first")
         .unwrap();
 
-    let reader = rusqlite::Connection::open(&path).unwrap();
-    let read_tx = reader.unchecked_transaction().unwrap();
-    let _: i64 = read_tx
-        .query_row("SELECT COUNT(*) FROM records", [], |row| row.get(0))
-        .unwrap();
-    writer
-        .execute("INSERT INTO records VALUES (2)", [])
+    let mut reader = SourceReadSession::open_at_path(&path).unwrap();
+    reader.begin_snapshot().unwrap();
+    assert_eq!(
+        SourceMetaRepo::new(&reader)
+            .read("payload")
+            .unwrap()
+            .as_deref(),
+        Some("first")
+    );
+    SourceMetaRepo::new(&writer)
+        .write("payload", "second")
         .unwrap();
 
     let error = checkpoint_source_db(&writer).unwrap_err();
     assert!(error.to_string().contains("did not converge"));
-    drop(read_tx);
+    drop(reader);
 }
 
 #[test]
@@ -352,15 +277,13 @@ fn source_build_database_is_hidden_until_atomic_publish() {
     let build_path = source_build_db_path(tmp.path(), &data_source_id, attempt_id).unwrap();
     let final_path = source_db_path(tmp.path(), &data_source_id);
     let connection = open_fresh_source_build_db(tmp.path(), &data_source_id, attempt_id).unwrap();
-    let wal_autocheckpoint: u32 = connection
-        .query_row("PRAGMA wal_autocheckpoint", [], |row| row.get(0))
-        .unwrap();
-    assert_eq!(wal_autocheckpoint, SOURCE_BUILD_WAL_AUTOCHECKPOINT_PAGES);
-    connection
-        .execute(
-            "INSERT INTO source_meta (key, value) VALUES ('catalogState', 'complete')",
-            [],
-        )
+    let policy = persistence_source::test_fixtures::connection_policy(&connection).unwrap();
+    assert_eq!(
+        u32::try_from(policy.wal_autocheckpoint).unwrap(),
+        SOURCE_BUILD_WAL_AUTOCHECKPOINT_PAGES
+    );
+    SourceMetaRepo::new(&connection)
+        .write("catalogState", "complete")
         .unwrap();
 
     assert!(build_path.is_file());
@@ -372,17 +295,13 @@ fn source_build_database_is_hidden_until_atomic_publish() {
     assert_eq!(published, final_path);
     assert!(final_path.is_file());
     assert!(!build_path.exists());
-    let published_connection =
-        persistence_sqlite::open_existing_source_read_only(&final_path).unwrap();
+    let published_connection = SourceReadSession::open_at_path(&final_path).unwrap();
     assert_eq!(
-        published_connection
-            .query_row(
-                "SELECT value FROM source_meta WHERE key = 'catalogState'",
-                [],
-                |row| row.get::<_, String>(0),
-            )
-            .unwrap(),
-        "complete"
+        SourceMetaRepo::new(&published_connection)
+            .read("catalogState")
+            .unwrap()
+            .as_deref(),
+        Some("complete")
     );
 }
 
@@ -392,11 +311,8 @@ fn source_build_rejects_duplicate_attempt_without_overwriting_the_first_build() 
     let data_source_id = DataSourceId("derived-duplicate-attempt".to_string());
     let attempt_id = "77777777-7777-4777-8777-777777777777";
     let first = open_fresh_source_build_db(tmp.path(), &data_source_id, attempt_id).unwrap();
-    first
-        .execute(
-            "INSERT INTO source_meta (key, value) VALUES ('sentinel', 'keep')",
-            [],
-        )
+    SourceMetaRepo::new(&first)
+        .write("sentinel", "keep")
         .unwrap();
     drop(first);
 
@@ -404,19 +320,16 @@ fn source_build_rejects_duplicate_attempt_without_overwriting_the_first_build() 
         .expect_err("duplicate attempt must not replace its build database");
 
     assert!(error.to_string().contains("already has a build database"));
-    let preserved = persistence_sqlite::open_existing_source_read_only(
+    let preserved = SourceReadSession::open_at_path(
         &source_build_db_path(tmp.path(), &data_source_id, attempt_id).unwrap(),
     )
     .unwrap();
     assert_eq!(
-        preserved
-            .query_row(
-                "SELECT value FROM source_meta WHERE key = 'sentinel'",
-                [],
-                |row| row.get::<_, String>(0),
-            )
-            .unwrap(),
-        "keep"
+        SourceMetaRepo::new(&preserved)
+            .read("sentinel")
+            .unwrap()
+            .as_deref(),
+        Some("keep")
     );
 }
 
@@ -467,11 +380,8 @@ fn controlled_discard_removes_unpublished_source_build_files() {
     let attempt_id = "33333333-3333-4333-8333-333333333333";
     let build_path = source_build_db_path(tmp.path(), &data_source_id, attempt_id).unwrap();
     let connection = open_fresh_source_build_db(tmp.path(), &data_source_id, attempt_id).unwrap();
-    connection
-        .execute(
-            "INSERT INTO source_meta (key, value) VALUES ('catalogState', 'partial')",
-            [],
-        )
+    SourceMetaRepo::new(&connection)
+        .write("catalogState", "partial")
         .unwrap();
     drop(connection);
 

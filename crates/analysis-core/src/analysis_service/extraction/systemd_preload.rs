@@ -75,20 +75,24 @@ impl SystemdPreload {
     }
     pub(super) fn persist_markers(
         &self,
-        conn: &rusqlite::Connection,
+        conn: &mut persistence_source::SourceWriteSession,
     ) -> Result<(), AnalysisServiceError> {
-        persistence_sqlite::repositories::source_meta_repo::SourceMetaRepo::new(conn)
+        persistence_source::repositories::source_meta_repo::SourceMetaRepo::new(conn)
             .read("data_source_id")?
             .filter(|identity| !identity.is_empty())
             .ok_or_else(|| {
                 AnalysisServiceError::InvalidInput("source identity is missing".into())
             })?;
-        let tx = conn.unchecked_transaction()?;
-        for (source, (count, complete)) in &self.markers {
-            persistence_sqlite::repositories::source_meta_repo::SourceMetaRepo::new(&tx).write(&format!("systemd.inventory:{source}"),&serde_json::json!({"schemaVersion":2,"unitCount":count,"complete":complete,"generatedAt":chrono::Utc::now().to_rfc3339()}).to_string())?;
-        }
-        tx.commit()?;
-        Ok(())
+        conn.with_immediate_tx(|tx| -> Result<(), AnalysisServiceError> {
+            let metadata = persistence_source::repositories::source_meta_repo::SourceMetaRepo::new(tx);
+            for (source, (count, complete)) in &self.markers {
+                metadata.write(
+                    &format!("systemd.inventory:{source}"),
+                    &serde_json::json!({"schemaVersion":2,"unitCount":count,"complete":complete,"generatedAt":chrono::Utc::now().to_rfc3339()}).to_string(),
+                )?;
+            }
+            Ok(())
+        })
     }
 }
 pub(super) fn prepare(

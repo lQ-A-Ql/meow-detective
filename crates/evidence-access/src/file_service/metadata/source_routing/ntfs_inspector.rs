@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use domain::CaseId;
 use fs_ntfs::{NtfsReader, NtfsTechnicalFile};
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 
 use crate::file_service::{
     metadata::source_routing::open_source_for_file_id,
@@ -15,7 +15,7 @@ use crate::file_service::{
 
 pub fn inspect_ntfs_file_for_case(
     bitlocker_runtime: &Arc<crate::bitlocker_runtime::BitLockerUnlockRegistry>,
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     file_id: &str,

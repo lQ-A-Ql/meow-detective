@@ -5,7 +5,7 @@ use std::{
 };
 
 use domain::{CaseId, DataSourceId};
-use persistence_sqlite::repositories::case_graph_repo::CaseGraphSourceState;
+use persistence_sqlite::{repositories::case_graph_repo::CaseGraphSourceState, CaseReadAccess};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
@@ -47,7 +47,7 @@ struct ManifestSource<'a> {
 }
 
 pub(super) fn collect_case_graph_manifest(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &str,
 ) -> Result<CaseGraphManifest, GraphServiceError> {

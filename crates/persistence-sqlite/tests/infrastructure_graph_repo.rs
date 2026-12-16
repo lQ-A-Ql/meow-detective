@@ -1,21 +1,17 @@
 use persistence_sqlite::{
-    open_in_memory,
     repositories::{
         environment_object_repo::{EnvironmentObjectRecord, EnvironmentObjectRepo},
         infrastructure_graph_repo::InfrastructureGraphRepo,
     },
-    runner,
+    test_fixtures::insert_case,
+    CaseWriteSession,
 };
 
 #[test]
 fn infrastructure_graph_leaves_environment_entities_to_the_structure_fact_projection() {
-    let conn = open_in_memory().unwrap();
-    runner::run_all(&conn).unwrap();
-    conn.execute(
-        "INSERT INTO cases (id, name) VALUES ('case-graph', 'graph')",
-        [],
-    )
-    .unwrap();
+    let conn = CaseWriteSession::open_in_memory().unwrap();
+    conn.run_migrations().unwrap();
+    insert_case(&conn, "case-graph", "graph").unwrap();
     EnvironmentObjectRepo::new(&conn)
         .insert_if_absent(&EnvironmentObjectRecord {
             id: "env:os:1".to_string(),

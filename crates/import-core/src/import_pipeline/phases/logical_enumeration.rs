@@ -23,9 +23,7 @@ pub(super) fn enumerate_logical_source(
         )?),
         _ => return Err(CatalogBuildError::UnsupportedSourceKind),
     };
-    let source_conn = ctx
-        .source_conn
-        .ok_or(CatalogBuildError::SourceConnectionMissing)?;
+    let source_conn = ctx.source_connection()?;
     let layout = persistence_source::store::SourceBuildLayout::for_case_source(
         ctx.case_root,
         &data_source.id.0,

@@ -1,9 +1,10 @@
 use super::*;
+use crate::session::write_conn;
 
-fn setup() -> Connection {
-    let connection = crate::connection::open_in_memory().unwrap();
-    crate::runner::run_all(&connection).unwrap();
-    connection.execute("INSERT INTO cases (id, name, created_at, updated_at) VALUES ('case-1', 'Report case', datetime('now'), datetime('now'))", []).unwrap();
+fn setup() -> crate::CaseWriteSession {
+    let connection = crate::CaseWriteSession::open_in_memory().unwrap();
+    connection.run_migrations().unwrap();
+    write_conn(&connection).execute("INSERT INTO cases (id, name, created_at, updated_at) VALUES ('case-1', 'Report case', datetime('now'), datetime('now'))", []).unwrap();
     connection
 }
 
@@ -48,14 +49,18 @@ fn completed_report_preserves_size_hash_and_case_scope() {
 
 #[test]
 fn report_completion_uses_the_callers_transaction() {
-    let connection = setup();
+    let mut connection = setup();
     ReportRepo::new(&connection).insert(&record()).unwrap();
-    {
-        let tx = connection.unchecked_transaction().unwrap();
-        ReportRepo::new(&tx)
+    let rollback: crate::DbResult<()> = connection.with_deferred_tx(|tx| {
+        ReportRepo::new(tx)
             .complete("report-1", 123, &"a".repeat(64))
             .unwrap();
-    }
+        Err(crate::DbError::System("rollback test transaction".into()))
+    });
+    assert!(matches!(
+        rollback,
+        Err(crate::DbError::System(message)) if message == "rollback test transaction"
+    ));
     assert_eq!(
         ReportRepo::new(&connection)
             .find_by_id("case-1", "report-1")

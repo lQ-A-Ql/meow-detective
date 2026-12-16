@@ -1,3 +1,4 @@
+use persistence_sqlite::CaseReadAccess;
 use std::{io::Write, sync::Arc, time::Duration};
 
 use crate::support::Fixture;
@@ -104,8 +105,8 @@ fn mcp_source_revision_change_rejects_continuation_with_unchanged_file_bytes() {
             McpFileReadEncoding::Base64,
         )
         .unwrap();
-    let connection = fixture.case.connection().unwrap();
-    let revisions = SourceRevisionRepo::new(&connection);
+    let connection = fixture.case.write_session().unwrap();
+    let revisions = SourceRevisionRepo::new(&*connection);
     let (_, mut content) = revisions
         .current(&fixture.case.meta.id.0, "mcp-files")
         .unwrap();
@@ -361,12 +362,12 @@ fn with_context<Output>(
     registry: &Arc<PreviewRuntimeRegistry>,
     operation: impl FnOnce(&McpHostFileQueryContext<'_>) -> Output,
 ) -> Output {
-    let connection = fixture.case.connection().unwrap();
+    let connection = fixture.case.write_session().unwrap();
     let bitlocker = Arc::new(BitLockerUnlockRegistry::default());
     let registry_browser = RegistryBrowserRegistry::default();
     operation(&McpHostFileQueryContext {
         query: McpHostQueryContext {
-            connection: &connection,
+            connection: connection.read(),
             case_root: &fixture.case.case_root,
             case_meta: &fixture.case.meta,
         },

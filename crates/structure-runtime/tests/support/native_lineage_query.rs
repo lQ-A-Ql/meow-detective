@@ -8,7 +8,7 @@ use persistence_sqlite::repositories::evidence_lineage_repo::{
 use persistence_sqlite::repositories::structure_receipt_repo::StoredStructureReceipt;
 
 pub fn assert_artifact_file(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     artifact: &EvidenceRef,
     file: &EvidenceRef,
 ) {
@@ -45,7 +45,7 @@ pub fn assert_artifact_file(
 }
 
 pub fn assert_automatic_sources(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     subject: &EvidenceRef,
     originals: &[SourceCaptureRef],
     receipt_id: &str,

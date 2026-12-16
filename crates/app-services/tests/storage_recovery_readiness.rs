@@ -6,7 +6,7 @@ use persistence_source::store::{
     test_fixtures::{encode_key, KeyPart, KeyspaceName, VersionedEnvelope, WriteAction},
     PersistMode, SourceBuildLayout, SourceStore,
 };
-use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
+use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use persistence_sqlite::repositories::storage_control_repo::{
     StorageControlRepo, StorageOperationRecord, StorageOperationState,
 };
@@ -32,18 +32,19 @@ fn fixture(initial: &str, target: ImportedSourceState, published: bool) -> Fixtu
         imported_at: chrono::Utc::now(),
         provenance: DataSourceProvenance::unknown(),
     };
-    let mut storage = DataSourceStorage::source_db(&source.0, Some("linux"), None);
+    let mut storage = persistence_source::control::source_storage(&source.0, Some("linux"), None);
     storage.import_state = initial.into();
-    case.with_conn(|conn| {
+    case.with_write(|conn| -> persistence_sqlite::DbResult<_> {
         DataSourceRepo::new(conn).insert_with_storage(&case.meta.id, &data_source, &storage)
     })
     .unwrap();
-    let control = persistence_source::control::open_source_db(&case.case_root, &source).unwrap();
+    let control =
+        persistence_source::SourceWriteSession::open_or_create(&case.case_root, &source).unwrap();
     record_import_target(&control, target).unwrap();
     let input_revision =
-        persistence_sqlite::repositories::source_meta_repo::SourceMetaRepo::new(&control)
+        persistence_source::repositories::source_meta_repo::SourceMetaRepo::new(&control)
             .read_revision(
-                persistence_sqlite::repositories::source_meta_repo::SEARCH_INPUT_REVISION_KEY,
+                persistence_source::repositories::source_meta_repo::SEARCH_INPUT_REVISION_KEY,
             )
             .unwrap();
     drop(control);
@@ -52,7 +53,7 @@ fn fixture(initial: &str, target: ImportedSourceState, published: bool) -> Fixtu
         SourceBuildLayout::for_case_source(&case.case_root, &source.0, "recovery-attempt").unwrap();
     let store = SourceStore::open(layout.build_path(), Default::default()).unwrap();
     let index_path = case
-        .with_conn(|conn| {
+        .with_write(|conn| -> persistence_sqlite::DbResult<_> {
             persistence_source::control::registered_source_index_dir(conn, &case.case_root, &source)
         })
         .unwrap();
@@ -118,7 +119,7 @@ fn fixture(initial: &str, target: ImportedSourceState, published: bool) -> Fixtu
         )
         .unwrap();
     }
-    case.with_conn(|conn| {
+    case.with_write(|conn| -> persistence_sqlite::DbResult<_> {
         StorageControlRepo::new(conn).insert_operation(&StorageOperationRecord {
             operation_id: import_core::native_catalog_service::source_import_operation_id(
                 &source,
@@ -148,7 +149,7 @@ fn fixture(initial: &str, target: ImportedSourceState, published: bool) -> Fixtu
 fn recover(fixture: &Fixture) -> RecoveryDisposition {
     let report = fixture
         .case
-        .with_conn(|conn| {
+        .with_write(|conn| -> persistence_sqlite::DbResult<_> {
             scan_case(conn, &fixture.case.case_root, &fixture.case.meta.id.0)
                 .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))
         })
@@ -160,7 +161,7 @@ fn recover(fixture: &Fixture) -> RecoveryDisposition {
 fn assert_published(fixture: &Fixture, readiness: &str) {
     fixture
         .case
-        .with_conn(|conn| {
+        .with_write(|conn| -> persistence_sqlite::DbResult<_> {
             let operation = StorageControlRepo::new(conn)
                 .find_operation(
                     &import_core::native_catalog_service::source_import_operation_id(
@@ -213,10 +214,9 @@ fn publication_failure_rolls_back_the_source_readiness_update() {
     let fixture = fixture("importing", ImportedSourceState::Ready, true);
     fixture
         .case
-        .with_conn(|conn| {
-            conn.execute_batch(
-                "CREATE TRIGGER reject_publication BEFORE UPDATE OF state ON storage_operations
-            WHEN NEW.state='published' BEGIN SELECT RAISE(ABORT, 'publication rejected'); END;",
+        .with_write(|conn| -> persistence_sqlite::DbResult<_> {
+            persistence_sqlite::test_fixtures::app_services::support::reject_storage_publication(
+                &*conn,
             )?;
             assert!(scan_case(conn, &fixture.case.case_root, &fixture.case.meta.id.0).is_err());
             assert_eq!(

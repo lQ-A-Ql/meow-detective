@@ -3,6 +3,7 @@ use crate::{
     commands::command_support::{write_emulation_edit_audit_log, EmulationAuditEvent},
     state::AppState,
 };
+use persistence_sqlite::CaseReadAccess;
 use tauri::{
     ipc::{Request, Response},
     State,
@@ -30,7 +31,7 @@ pub fn apply_emulation_bypass(
                 .emulation_registry()
                 .apply_bypass(
                     &crate::emulation_registry::BypassCaseRef {
-                        case_conn: &connection,
+                        case_conn: connection.session().read(),
                         case_root: &active.case_root,
                         case_id: &active.meta.id,
                     },
@@ -79,7 +80,7 @@ pub fn cleanup_emulation_osdata(
                 .emulation_registry()
                 .cleanup_osdata(
                     &crate::emulation_registry::BypassCaseRef {
-                        case_conn: &connection,
+                        case_conn: connection.session().read(),
                         case_root: &active.case_root,
                         case_id: &active.meta.id,
                     },
@@ -128,7 +129,7 @@ pub fn apply_emulation_linux_bypass(
                 .emulation_registry()
                 .apply_linux_bypass(
                     &crate::emulation_registry::BypassCaseRef {
-                        case_conn: &connection,
+                        case_conn: connection.session().read(),
                         case_root: &active.case_root,
                         case_id: &active.meta.id,
                     },

@@ -1,6 +1,6 @@
 use crate::import_pipeline::CephMetadataError;
 use ceph_wire::{BlueStoreKeySpace, BlueStoreOmapMode, BlueStoreSuperRecord};
-use persistence_sqlite::repositories::ceph_bluestore_semantic_repo::{
+use persistence_source::repositories::ceph_bluestore_semantic_repo::{
     CephBluestoreSharedBlobRecord, CephBluestoreSharedBlobRefRecord, CephBluestoreSuperRecord,
 };
 

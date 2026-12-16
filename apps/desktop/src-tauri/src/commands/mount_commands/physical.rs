@@ -20,22 +20,29 @@ pub fn mount_physical_image(
             if input.data_source_id.trim().is_empty() {
                 return Err(CommandError::invalid_input("mount source is required"));
             }
-            let connection = state.get_connection()?;
+            let mut read_connection = state.get_read_connection()?;
+            let mut connection = state.get_connection()?;
             let registry = state.physical_mount_registry();
             let status = registry
                 .mount(
-                    &connection,
+                    read_connection.session_mut(),
                     &active.case_root,
                     &active.meta.id,
                     &domain::DataSourceId(input.data_source_id),
                 )
                 .map_err(CommandError::from_typed_service_error)?;
+            drop(read_connection);
             let audit = registry
                 .binding(&status.target.mount_id)
                 .map_err(CommandError::from_typed_service_error)
                 .and_then(|binding| {
-                    record_physical_mount_audit(&connection, &active.meta.id, &status, &binding)
-                        .map_err(CommandError::from_typed_service_error)
+                    record_physical_mount_audit(
+                        connection.session_mut(),
+                        &active.meta.id,
+                        &status,
+                        &binding,
+                    )
+                    .map_err(CommandError::from_typed_service_error)
                 });
             if let Err(error) = audit {
                 if let Err(cleanup_error) = registry.unmount(&status.target.mount_id) {

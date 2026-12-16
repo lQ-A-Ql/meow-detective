@@ -11,10 +11,10 @@ use persistence_sqlite::repositories::{
 pub(crate) fn open_source(
     ctx: &ImportJobContext<'_>,
     source: &domain::DataSource,
-) -> Result<(rusqlite::Connection, bool), CatalogBuildError> {
+) -> Result<(persistence_source::SourceWriteSession, bool), CatalogBuildError> {
     let conn = measure_command(ctx.profiler.as_ref(), Phase::SourceDatabaseOpen, || {
         // Includes connection configuration, migrations and bulk-load recovery.
-        persistence_source::control::open_source_db(ctx.case_root, &source.id)
+        persistence_source::SourceWriteSession::open_or_create(ctx.case_root, &source.id)
             .map_err(CatalogBuildError::from)
     })?;
     let operation_id =
@@ -41,7 +41,8 @@ pub(crate) fn open_source(
         ctx.profiler.as_ref(),
         Phase::SourceMetadataInitialize,
         || {
-            DataSourceRepo::new(&conn).upsert_source_local_metadata(ctx.case_id, source)?;
+            persistence_source::repositories::datasource_repo::DataSourceRepo::new(&conn)
+                .upsert_source_local_metadata(ctx.case_id, source)?;
             let initialize = super::runtime::source_needs_initial_view(ctx.conn, &source.id)?;
             DataSourceRepo::new(ctx.conn).update_import_state(&source.id, "importing", None)?;
             Ok::<_, CatalogBuildError>(initialize)
@@ -51,7 +52,7 @@ pub(crate) fn open_source(
 }
 
 pub(crate) fn register_source_import_operation(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
     case_id: &domain::CaseId,
     source_id: &domain::DataSourceId,
     job_id: &domain::JobId,

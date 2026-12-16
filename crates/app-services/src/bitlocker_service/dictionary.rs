@@ -10,7 +10,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use domain::bitlocker::BitLockerDictionaryBackend;
-use rusqlite::Connection;
+use persistence_sqlite::CaseWriteSession;
 use volume_bitlocker::{read_volume_identities, BitLockerError, ProtectorKind};
 
 mod dictionary_audit;
@@ -46,7 +46,7 @@ pub struct DictionaryAttackProgress {
 }
 
 pub struct DictionaryAttackRequest<'a> {
-    pub case_conn: &'a Connection,
+    pub case_conn: &'a mut CaseWriteSession,
     pub source: &'a BitLockerSource,
     pub dictionary_path: &'a Path,
     pub backend: BitLockerDictionaryBackend,
@@ -81,7 +81,7 @@ pub fn validate_dictionary_path(path: &Path) -> Result<u64, BitLockerServiceErro
 /// until a candidate authenticates; then the normal activation/persistence path
 /// is used exactly once.
 pub fn try_password_dictionary(
-    request: DictionaryAttackRequest<'_>,
+    mut request: DictionaryAttackRequest<'_>,
     mut on_progress: impl FnMut(DictionaryAttackProgress),
 ) -> Result<DictionaryAttackOutcome, BitLockerServiceError> {
     let _read_lease = request
@@ -93,7 +93,7 @@ pub fn try_password_dictionary(
     let mut tested_candidates = 0;
     let mut volume_fingerprint = None;
     let result = try_password_dictionary_inner(
-        &request,
+        &mut request,
         &mut identity,
         &mut tested_candidates,
         &mut volume_fingerprint,
@@ -110,7 +110,7 @@ pub fn try_password_dictionary(
 }
 
 fn try_password_dictionary_inner(
-    request: &DictionaryAttackRequest<'_>,
+    request: &mut DictionaryAttackRequest<'_>,
     identity: &mut Option<DictionaryIdentity>,
     tested_candidates: &mut u64,
     volume_fingerprint: &mut Option<String>,
@@ -183,15 +183,20 @@ fn try_password_dictionary_inner(
                 if request.cancel_token.load(Ordering::Acquire) {
                     return Ok(DictionaryAttackOutcome::Cancelled { progress });
                 }
-                let context = UnlockContext::new(request.case_conn, source, request.runtimes);
-                complete_verified_unlock(
-                    &context,
-                    source,
-                    &identities,
-                    verified,
-                    UnlockMethod::Password,
-                    None,
-                )?;
+                source
+                    .scope
+                    .with_case_fence(request.case_conn, |case_conn| {
+                        let context = UnlockContext::new(source, request.runtimes);
+                        complete_verified_unlock(
+                            &context,
+                            case_conn,
+                            source,
+                            &identities,
+                            verified,
+                            UnlockMethod::Password,
+                            None,
+                        )
+                    })?;
                 return Ok(DictionaryAttackOutcome::Found { progress });
             }
             None => {

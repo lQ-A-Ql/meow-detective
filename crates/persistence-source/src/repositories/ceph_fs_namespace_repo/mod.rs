@@ -1,10 +1,3 @@
-mod catalog;
-mod digest;
-mod query;
-mod records;
-mod validation;
-mod write;
-
 use rusqlite::Connection;
 use thiserror::Error;
 
@@ -36,13 +29,36 @@ impl From<rusqlite::Error> for CephFsNamespaceRepoError {
 
 pub type CephFsNamespaceRepoResult<T> = Result<T, CephFsNamespaceRepoError>;
 
-pub struct CephFsNamespaceRepo<'a> {
+pub struct CephFsNamespaceRepo<'a, M: crate::session::SourceAccessMode = crate::session::ReadOnly> {
     conn: &'a Connection,
+    access: crate::session::SourceReadView<'a>,
+    _mode: std::marker::PhantomData<M>,
 }
 
-impl<'a> CephFsNamespaceRepo<'a> {
-    pub fn new(conn: &'a Connection) -> Self {
-        Self { conn }
+impl<'a> CephFsNamespaceRepo<'a, crate::session::ReadOnly> {
+    pub fn from_read_view(access: crate::session::SourceReadView<'a>) -> Self {
+        Self::from_view(access)
+    }
+}
+
+mod catalog;
+mod digest;
+mod query;
+mod records;
+mod validation;
+mod write;
+
+impl<'a, M: crate::session::SourceAccessMode> CephFsNamespaceRepo<'a, M> {
+    pub fn new(access: &'a (impl crate::session::SourceReadAccess<Mode = M> + ?Sized)) -> Self {
+        Self::from_view(access.read())
+    }
+
+    fn from_view(access: crate::session::SourceReadView<'a>) -> Self {
+        Self {
+            conn: access.into_connection(),
+            access,
+            _mode: std::marker::PhantomData,
+        }
     }
 
     pub fn find(
@@ -96,7 +112,8 @@ impl<'a> CephFsNamespaceRepo<'a> {
             .ok_or(CephFsNamespaceRepoError::Invalid(
                 "published namespace manifest is missing",
             ))?;
-        let summary = catalog::verify_published_catalog(self.conn, &manifest, expected_root_name)?;
+        let summary =
+            catalog::verify_published_catalog(&self.access, &manifest, expected_root_name)?;
         Ok(CephFsPublishedCatalog { manifest, summary })
     }
 
@@ -111,7 +128,10 @@ impl<'a> CephFsNamespaceRepo<'a> {
     pub fn replace(
         &self,
         projection: &CephFsNamespaceProjection,
-    ) -> CephFsNamespaceRepoResult<CephFsNamespaceWriteOutcome> {
+    ) -> CephFsNamespaceRepoResult<CephFsNamespaceWriteOutcome>
+    where
+        M: crate::session::SourceWriteMode,
+    {
         validation::validate_projection(projection)?;
         write::replace(self.conn, projection)
     }

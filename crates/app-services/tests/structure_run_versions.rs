@@ -47,7 +47,7 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
-        let case = case::Fixture::new();
+        let mut case = case::Fixture::new();
         let directory = case.root.path().join("historical-namespace");
         std::fs::create_dir(&directory).unwrap();
         std::fs::write(
@@ -71,7 +71,7 @@ impl Fixture {
             .create(&case.case_id.0, "Publish versioned directory")
             .unwrap();
         let imported = unified_import::execute_terminal(
-            &case.connection,
+            &mut case.connection,
             &case.case_id,
             case.root.path(),
             config,
@@ -135,7 +135,7 @@ impl Fixture {
     }
 
     fn execute(
-        &self,
+        &mut self,
         key: &str,
         boundary: VersionBoundary,
         goals: BTreeSet<StructureGoal>,
@@ -164,7 +164,7 @@ impl Fixture {
         assert!(created.created);
         let owner = created.run.registration.owner;
         let state = execute_structure_run(StructureRunExecution {
-            connection: &self.case.connection,
+            connection: &mut self.case.connection,
             case_root: self.case.root.path(),
             active_case_id: &self.case.case_id,
             owner: &owner,
@@ -190,7 +190,8 @@ fn query(
             .unwrap()
             .unwrap(),
         case.root.path().to_owned(),
-        persistence_sqlite::open_existing_case_read_only(&case.root.path().join("app.db")).unwrap(),
+        persistence_sqlite::CaseWriteSession::open_existing(&case.root.path().join("app.db"))
+            .unwrap(),
     );
     let service = StructureRunQueryService::new();
     let summary = service
@@ -222,7 +223,7 @@ fn query(
 
 #[test]
 fn historical_namespace_reads_the_original_published_boundary_after_import_analysis() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let (owner, state) = fixture.execute(
         "historical-match",
         fixture.boundary.clone(),
@@ -265,7 +266,7 @@ fn historical_namespace_reads_the_original_published_boundary_after_import_analy
 
 #[test]
 fn historical_namespace_rejects_tampered_boundaries_and_keeps_unsupported_goals() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     for (index, field) in ["adapter", "kind", "value", "witness"]
         .into_iter()
         .enumerate()

@@ -10,7 +10,7 @@ use structure_runtime::structure_runtime::{
 
 #[test]
 fn investigation_write_failure_preserves_canonical_facts_and_retries_without_revising_them() {
-    let case = fixture::Fixture::new();
+    let mut case = fixture::Fixture::new();
     let input = case.observed_directory_with_files(
         "graph-failure",
         &[("home/analyst/.bash_history", b"whoami\nid\n")],
@@ -37,15 +37,21 @@ fn investigation_write_failure_preserves_canonical_facts_and_retries_without_rev
         None,
     )
     .unwrap();
-    case.connection
-        .execute_batch(
-            "CREATE TRIGGER reject_investigation BEFORE INSERT ON analysis_object_links
-         BEGIN SELECT RAISE(ABORT,'investigation unavailable'); END;",
-        )
-        .unwrap();
+    persistence_sqlite::test_fixtures::runtime::set_runtime_fault(
+        &case.connection,
+        persistence_sqlite::test_fixtures::runtime::RuntimeFault::InvestigationWrite,
+        true,
+    )
+    .unwrap();
+    let seed = published_source_seed(
+        &case.connection,
+        &input.capture,
+        &source_scope_id(&request).unwrap(),
+    )
+    .unwrap();
     let report = run(
         RuntimeStart {
-            connection: &case.connection,
+            connection: &mut case.connection,
             case_root: case.root.path(),
             request: &request,
             registry: &registry,
@@ -53,12 +59,7 @@ fn investigation_write_failure_preserves_canonical_facts_and_retries_without_rev
             submission: &domain::structure::StructureSubmission::from_registered(&request).unwrap(),
             cancel: &case.cancel,
         },
-        vec![published_source_seed(
-            &case.connection,
-            &input.capture,
-            &source_scope_id(&request).unwrap(),
-        )
-        .unwrap()],
+        vec![seed],
         vec![],
     )
     .unwrap();
@@ -81,10 +82,11 @@ fn investigation_write_failure_preserves_canonical_facts_and_retries_without_rev
         .clone();
     let facts = versions(&case.connection);
     assert!(facts.len() > 2);
-    let failed:u64=case.connection.query_row(
-        "SELECT count(*) FROM lineage_projection_intents WHERE projection='native-investigation-v1'
-         AND state='failed' AND failure_code='investigation_write_failed'",[],|row|row.get(0),
-    ).unwrap();
+    let failed: u64 = persistence_sqlite::test_fixtures::runtime::failed_investigation_count(
+        &case.connection,
+        "investigation_write_failed",
+    )
+    .unwrap();
     assert_eq!(failed, 1);
     let store = persistence_source::runtime::open_source_read_only(
         case.root.path(),
@@ -109,11 +111,14 @@ fn investigation_write_failure_preserves_canonical_facts_and_retries_without_rev
             .unwrap()
             .is_available());
     }
-    case.connection
-        .execute_batch("DROP TRIGGER reject_investigation")
-        .unwrap();
-    let recovered = structure_runtime::evidence_lineage::recover_pending_for_run(
+    persistence_sqlite::test_fixtures::runtime::set_runtime_fault(
         &case.connection,
+        persistence_sqlite::test_fixtures::runtime::RuntimeFault::InvestigationWrite,
+        false,
+    )
+    .unwrap();
+    let recovered = structure_runtime::evidence_lineage::recover_pending_for_run(
+        &mut case.connection,
         case.root.path(),
         &owner,
         &request.resource_policy,
@@ -123,16 +128,13 @@ fn investigation_write_failure_preserves_canonical_facts_and_retries_without_rev
     assert_eq!(recovered.completed_intents, 1);
     assert_eq!(recovered.failed_investigation_intents, 0);
     assert_eq!(versions(&case.connection), facts);
-    let links: u64 = case
-        .connection
-        .query_row("SELECT count(*) FROM analysis_object_links", [], |row| {
-            row.get(0)
-        })
-        .unwrap();
+    let links: u64 =
+        persistence_sqlite::test_fixtures::runtime::investigation_link_count(&case.connection)
+            .unwrap();
     assert_eq!(links, 2);
     assert_eq!(
         structure_runtime::evidence_lineage::recover_pending_for_run(
-            &case.connection,
+            &mut case.connection,
             case.root.path(),
             &owner,
             &request.resource_policy,
@@ -146,7 +148,7 @@ fn investigation_write_failure_preserves_canonical_facts_and_retries_without_rev
 
 #[test]
 fn replaced_source_during_investigation_recovery_preserves_an_independent_projection() {
-    let case = fixture::Fixture::new();
+    let mut case = fixture::Fixture::new();
     let inputs = ["replaced", "independent"].map(|name| {
         case.observed_directory_with_files(name, &[("home/analyst/.bash_history", b"whoami\nid\n")])
     });
@@ -172,12 +174,12 @@ fn replaced_source_during_investigation_recovery_preserves_an_independent_projec
         None,
     )
     .unwrap();
-    case.connection
-        .execute_batch(
-            "CREATE TRIGGER reject_investigation BEFORE INSERT ON analysis_object_links
-             BEGIN SELECT RAISE(ABORT,'investigation unavailable'); END;",
-        )
-        .unwrap();
+    persistence_sqlite::test_fixtures::runtime::set_runtime_fault(
+        &case.connection,
+        persistence_sqlite::test_fixtures::runtime::RuntimeFault::InvestigationWrite,
+        true,
+    )
+    .unwrap();
     let scope = source_scope_id(&request).unwrap();
     let seeds = inputs
         .iter()
@@ -185,7 +187,7 @@ fn replaced_source_during_investigation_recovery_preserves_an_independent_projec
         .collect();
     let report = run(
         RuntimeStart {
-            connection: &case.connection,
+            connection: &mut case.connection,
             case_root: case.root.path(),
             request: &request,
             registry: &registry,
@@ -201,22 +203,28 @@ fn replaced_source_during_investigation_recovery_preserves_an_independent_projec
     assert_eq!(report.analysis_results.len(), 2);
     let facts = versions(&case.connection);
     let replaced = &inputs[0].capture.source;
-    let revisions = persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-        &case.connection,
-    );
-    let (_, mut content) = revisions
-        .current(&replaced.case_id, &replaced.source_id)
+    {
+        let revisions =
+            persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+                &case.connection,
+            );
+        let (_, mut content) = revisions
+            .current(&replaced.case_id, &replaced.source_id)
+            .unwrap();
+        content.metadata_identity = Some("replaced-after-canonical-publication".into());
+        revisions
+            .bind(&replaced.case_id, &replaced.source_id, &content, true)
+            .unwrap();
+        persistence_sqlite::test_fixtures::runtime::set_runtime_fault(
+            &case.connection,
+            persistence_sqlite::test_fixtures::runtime::RuntimeFault::InvestigationWrite,
+            false,
+        )
         .unwrap();
-    content.metadata_identity = Some("replaced-after-canonical-publication".into());
-    revisions
-        .bind(&replaced.case_id, &replaced.source_id, &content, true)
-        .unwrap();
-    case.connection
-        .execute_batch("DROP TRIGGER reject_investigation")
-        .unwrap();
+    }
     for expected_completed in [1, 0] {
         let recovered = structure_runtime::evidence_lineage::recover_pending_for_run(
-            &case.connection,
+            &mut case.connection,
             case.root.path(),
             &owner,
             &request.resource_policy,
@@ -228,24 +236,15 @@ fn replaced_source_during_investigation_recovery_preserves_an_independent_projec
         assert_eq!(recovered.failed_investigation_intents, 0);
         assert_eq!(versions(&case.connection), facts);
     }
-    let failed: u64 = case
-        .connection
-        .query_row(
-            "SELECT count(*) FROM lineage_projection_intents
-         WHERE projection='native-investigation-v1' AND state='failed'
-         AND failure_code='source_unavailable'",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
+    let failed: u64 = persistence_sqlite::test_fixtures::runtime::failed_investigation_count(
+        &case.connection,
+        "source_unavailable",
+    )
+    .unwrap();
     assert_eq!(failed, 1);
-    let linked_sources: Vec<String> = case.connection
-        .prepare("SELECT DISTINCT evidence_source_id FROM analysis_object_links ORDER BY evidence_source_id")
-        .unwrap()
-        .query_map([], |row| row.get(0))
-        .unwrap()
-        .map(Result::unwrap)
-        .collect();
+    let linked_sources =
+        persistence_sqlite::test_fixtures::runtime::investigation_link_sources(&case.connection)
+            .unwrap();
     assert_eq!(
         linked_sources,
         vec![inputs[1].capture.source.source_id.clone()]
@@ -257,20 +256,18 @@ fn replaced_source_during_investigation_recovery_preserves_an_independent_projec
             &result.receipt.id,
         );
         if &result.source_revision == replaced {
-            assert!(revisions.require_current(&result.source_revision).is_err());
+            assert!(
+                persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+                    &case.connection,
+                )
+                .require_current(&result.source_revision)
+                .is_err()
+            );
         }
         assert_eq!(stored.unwrap().receipt, result.receipt);
     }
 }
 
-fn versions(connection: &rusqlite::Connection) -> Vec<(String, String)> {
-    connection
-        .prepare(
-            "SELECT version_id,version_json FROM provenance_assertion_versions ORDER BY version_id",
-        )
-        .unwrap()
-        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
-        .unwrap()
-        .map(Result::unwrap)
-        .collect()
+fn versions(connection: &persistence_sqlite::CaseWriteSession) -> Vec<(String, String)> {
+    persistence_sqlite::test_fixtures::runtime::assertion_versions(connection).unwrap()
 }

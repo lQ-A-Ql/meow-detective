@@ -1,7 +1,10 @@
 use domain::DataSourceId;
-use persistence_sqlite::repositories::processing_phase_repo::{
-    DataSourceProcessingPhaseRepo, ProcessingPhase, ProcessingPhaseClaim,
-    ProcessingPhaseCompletion, ProcessingPhaseTransition,
+use persistence_sqlite::{
+    repositories::processing_phase_repo::{
+        DataSourceProcessingPhaseRepo, ProcessingPhase, ProcessingPhaseClaim,
+        ProcessingPhaseCompletion, ProcessingPhaseTransition,
+    },
+    CaseWriteAccess,
 };
 use sha2::{Digest, Sha256};
 
@@ -34,7 +37,7 @@ pub(super) fn catalog_input_fingerprint(lineage_fingerprint: &str) -> String {
 }
 
 pub(super) fn claim_catalog(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl CaseWriteAccess + ?Sized),
     data_source_id: &DataSourceId,
     input_fingerprint: &str,
 ) -> CephFsSourceResult<CatalogClaim> {
@@ -61,7 +64,7 @@ pub(super) fn claim_catalog(
 }
 
 pub(super) fn refresh_catalog(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl CaseWriteAccess + ?Sized),
     data_source_id: &DataSourceId,
     attempt: &CatalogAttempt,
 ) -> CephFsSourceResult<()> {
@@ -77,7 +80,7 @@ pub(super) fn refresh_catalog(
 }
 
 pub(super) fn complete_catalog(
-    conn: &rusqlite::Connection,
+    conn: &(impl CaseWriteAccess + ?Sized),
     data_source_id: &DataSourceId,
     attempt: &CatalogAttempt,
     summary: &MaterializedCephFsSource,
@@ -106,7 +109,7 @@ pub(super) fn complete_catalog(
 }
 
 pub(super) fn defer_incomplete_catalog(
-    conn: &rusqlite::Connection,
+    conn: &(impl CaseWriteAccess + ?Sized),
     data_source_id: &DataSourceId,
     attempt: &CatalogAttempt,
     summary: &MaterializedCephFsSource,
@@ -136,7 +139,7 @@ pub(super) fn defer_incomplete_catalog(
 }
 
 pub(super) fn fail_catalog_message(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl CaseWriteAccess + ?Sized),
     data_source_id: &DataSourceId,
     attempt: &CatalogAttempt,
     message: &str,

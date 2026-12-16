@@ -1,8 +1,7 @@
 use super::network_input::{NetworkFile, NetworkInput};
 use domain::{CaseId, DataSourceId, FileEntry};
-use persistence_source::repositories::infrastructure_network_fact_repo::{
-    InfrastructureNetworkConfigRow as ConfigRow, InfrastructureNetworkFactRecord as Fact,
-};
+use persistence_source::repositories::infrastructure_network_fact_repo::InfrastructureNetworkConfigRow as ConfigRow;
+use persistence_sqlite::repositories::infrastructure_network_fact_repo::InfrastructureNetworkFactRecord as Fact;
 use persistence_sqlite::DbResult;
 
 use source_reconstruction::cluster_service::{

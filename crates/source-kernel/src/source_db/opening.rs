@@ -2,12 +2,12 @@
 
 use domain::DataSource;
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 
 use super::ready::{validate_ready_storage, ReadySourceError};
 
 pub fn ready_data_sources(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_id: &domain::CaseId,
 ) -> Result<Vec<(DataSource, DataSourceStorage)>, ReadySourceError> {
     let repo = DataSourceRepo::new(case_conn);

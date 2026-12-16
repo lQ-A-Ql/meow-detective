@@ -1,4 +1,4 @@
-use persistence_sqlite::repositories::ceph_bluestore_omap_repo::{
+use persistence_source::repositories::ceph_bluestore_omap_repo::{
     CephBluestoreOmapAggregate, CephBluestoreOmapScanRecord, CephBluestoreOmapScopeRecord,
     CephBluestoreRbdDirectoryRecord, CephBluestoreRbdHeaderRecord,
 };
@@ -13,9 +13,9 @@ fn aggregate() -> CephBluestoreOmapAggregate {
             inventory_id: INVENTORY_ID.to_string(),
             data_source_id: "source-test".to_string(),
             schema_version:
-                persistence_sqlite::repositories::ceph_bluestore_omap_repo::BLUESTORE_OMAP_SCHEMA_VERSION,
+                persistence_source::repositories::ceph_bluestore_omap_repo::BLUESTORE_OMAP_SCHEMA_VERSION,
             decode_profile:
-                persistence_sqlite::repositories::ceph_bluestore_omap_repo::BLUESTORE_OMAP_DECODE_PROFILE
+                persistence_source::repositories::ceph_bluestore_omap_repo::BLUESTORE_OMAP_DECODE_PROFILE
                     .to_string(),
             sharding_sha256: "a".repeat(64),
             latest_state_sha256: "b".repeat(64),

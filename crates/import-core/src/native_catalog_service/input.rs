@@ -72,9 +72,9 @@ impl PreparedInput {
         source_revision::validate_collection_inputs(ctx)?;
         self.observation.validate()?;
         if let Some(capture) = &self.expected {
-            SourceRevisionRepo::new(ctx.conn).require_current(&capture.source)?;
+            SourceRevisionRepo::new(&*ctx.conn).require_current(&capture.source)?;
         }
-        runtime::validate_current(ctx.conn, ctx.runtime.as_deref())?;
+        runtime::validate_current(&*ctx.conn, ctx.runtime.as_deref())?;
         Ok(())
     }
 
@@ -87,7 +87,7 @@ fn validate_registration(
     ctx: &ImportJobContext<'_>,
     source: &DataSource,
 ) -> Result<(), NativeCatalogError> {
-    validate_registered_source(ctx.conn, ctx.case_id, source)?;
+    validate_registered_source(&*ctx.conn, ctx.case_id, source)?;
     if ctx.import_config.kind != source.kind
         || !same_input_path(
             &source.kind,
@@ -102,7 +102,7 @@ fn validate_registration(
     {
         return Err(NativeCatalogError::SourceIdentity);
     }
-    if DataSourceRepo::new(ctx.conn)
+    if DataSourceRepo::new(&*ctx.conn)
         .find_storage(&source.id)?
         .is_some_and(|storage| matches!(storage.import_state.as_str(), "ready" | "ready_metadata"))
     {
@@ -143,7 +143,7 @@ fn same_input_path(
 }
 
 pub(super) fn validate_registered_source(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_id: &domain::CaseId,
     source: &DataSource,
 ) -> Result<(), NativeCatalogError> {
@@ -175,7 +175,7 @@ fn frozen(
     ) {
         return Err(NativeCatalogError::ObservationRequired);
     }
-    let repo = SourceRevisionRepo::new(ctx.conn);
+    let repo = SourceRevisionRepo::new(&*ctx.conn);
     repo.require_current(&capture.source)?;
     let (_, content) = repo.current(&ctx.case_id.0, &source.id.0)?;
     if content.acquisition_id != capture.acquisition_id {
@@ -207,7 +207,7 @@ fn frozen(
     }
     let factory = if matches!(source.kind, DataSourceKind::Raw | DataSourceKind::E01) {
         let (content, _permit) = evidence_access::source_runtime::content::load_registered_content(
-            ctx.conn,
+            &*ctx.conn,
             ctx.case_root,
             &capture.source,
         )?;
@@ -242,7 +242,7 @@ fn observed(
     } else {
         None
     };
-    let repo = SourceRevisionRepo::new(ctx.conn);
+    let repo = SourceRevisionRepo::new(&*ctx.conn);
     let content = match &factory {
         Some(factory) => Some(block_observation(ctx, source, acquisition, factory)?),
         None => observation.revision_content(acquisition),
@@ -287,8 +287,8 @@ fn existing_capture(
     source: &DataSource,
     acquisition: &AcquisitionId,
 ) -> Result<Option<SourceCaptureRef>, NativeCatalogError> {
-    match SourceRevisionRepo::new(ctx.conn).current(&ctx.case_id.0, &source.id.0) {
-        Ok((reference, content)) => {
+    match SourceRevisionRepo::new(&*ctx.conn).find_current(&ctx.case_id.0, &source.id.0)? {
+        Some((reference, content)) => {
             if content.acquisition_id != *acquisition {
                 return Err(NativeCatalogError::AcquisitionIdentity);
             }
@@ -296,7 +296,6 @@ fn existing_capture(
                 .map(Some)
                 .map_err(|_| NativeCatalogError::SourceIdentity)
         }
-        Err(persistence_sqlite::DbError::Sqlite(rusqlite::Error::QueryReturnedNoRows)) => Ok(None),
-        Err(error) => Err(error.into()),
+        None => Ok(None),
     }
 }

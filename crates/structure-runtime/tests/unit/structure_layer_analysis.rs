@@ -4,6 +4,7 @@ use crate::tests::{
     analysis_page_visitor, analysis_results as analysis_pages, capability_index_test_ext, fixture,
     layers,
 };
+use persistence_sqlite::CaseReadAccess as _;
 
 use std::sync::{atomic::AtomicBool, Arc};
 
@@ -25,7 +26,7 @@ const MANIFEST: &[u8] = b"apiVersion: v1\nkind: Pod\nmetadata:\n  name: kube-api
 
 #[test]
 fn control_plane_metadata_analysis_completes_without_a_guest_platform_or_disk_backend() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let unrelated = fixture.source(
         "unrelated",
         b"another acquired source outside the selected scope",
@@ -61,7 +62,7 @@ fn control_plane_metadata_analysis_completes_without_a_guest_platform_or_disk_ba
     );
     let report = run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
@@ -101,7 +102,7 @@ fn control_plane_metadata_analysis_completes_without_a_guest_platform_or_disk_ba
 
 #[test]
 fn running_analysis_activity_resumes_with_its_original_owner_and_attempt() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let capture = layers::logical_source(
         &fixture,
         "resumable",
@@ -203,7 +204,7 @@ fn running_analysis_activity_resumes_with_its_original_owner_and_attempt() {
     }
     let report = run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
@@ -257,7 +258,7 @@ fn snapshot_analysis_proof_rejects_generation_invalidation_and_releases_ownershi
 #[test]
 fn exact_analysis_view_filters_other_sources_and_keeps_one_summary_proof() {
     use domain::structure::VersionSelection;
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let first = layers::logical_source(
         &fixture,
         "first",
@@ -301,7 +302,7 @@ fn exact_analysis_view_filters_other_sources_and_keeps_one_summary_proof() {
     );
     let report = run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
@@ -390,7 +391,7 @@ fn namespace_summary_rejects_changed_counts_and_unbound_page_proofs() {
         .execute(
             &activities[0],
             &ExecutionContext {
-                connection: &fixture.connection,
+                connection: fixture.connection.read(),
                 case_root: fixture.root.path(),
                 request: &request,
                 owner: &domain::structure::RunOwner {
@@ -425,7 +426,7 @@ fn namespace_summary_rejects_changed_counts_and_unbound_page_proofs() {
 
 #[test]
 fn guest_linux_uses_shared_artifact_parser_and_unknown_guest_does_not_block_metadata() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let capture = layers::logical_source_with_platform(
         &fixture,
         "linux-guest",
@@ -498,7 +499,7 @@ fn guest_linux_uses_shared_artifact_parser_and_unknown_guest_does_not_block_meta
     );
     let report = run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
@@ -558,18 +559,16 @@ fn assert_current_layer_facts_available(fixture: &Fixture) {
             .unwrap()
             .unwrap(),
         fixture.root.path().to_owned(),
-        persistence_sqlite::open_existing_case_read_only(&fixture.root.path().join("app.db"))
+        persistence_sqlite::CaseWriteSession::open_existing(&fixture.root.path().join("app.db"))
             .unwrap(),
     );
     let service = structure_runtime::evidence_lineage_service::EvidenceLineageService::new();
-    let facts: Vec<AssertionSemanticVersion> = fixture
-        .connection
-        .prepare("SELECT version_json FROM provenance_assertion_versions ORDER BY version_id")
-        .unwrap()
-        .query_map([], |row| row.get::<_, String>(0))
-        .unwrap()
-        .map(|row| serde_json::from_str(&row.unwrap()).unwrap())
-        .collect();
+    let facts: Vec<AssertionSemanticVersion> =
+        persistence_sqlite::test_fixtures::runtime::assertion_versions(&fixture.connection)
+            .unwrap()
+            .into_iter()
+            .map(|(_, json)| serde_json::from_str(&json).unwrap())
+            .collect();
     let mut profiles = std::collections::BTreeSet::new();
     for fact in facts {
         let profile = &fact.definition().parser_id;
@@ -619,7 +618,7 @@ fn assert_current_layer_facts_available(fixture: &Fixture) {
 #[test]
 fn member_metadata_waits_for_its_own_view_kv_evidence_and_preserves_an_independent_target() {
     use domain::structure::{CapabilityKind, TargetFailure};
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let member = layers::logical_source(
         &fixture,
         "member",
@@ -686,7 +685,7 @@ fn member_metadata_waits_for_its_own_view_kv_evidence_and_preserves_an_independe
     );
     let report = run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,

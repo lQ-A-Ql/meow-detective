@@ -30,7 +30,7 @@ pub(super) fn cancel_run(
     root: &Path,
     run: &RunRecord,
 ) -> Result<bool, PostImportError> {
-    let connection = source_kernel::connection::open_existing_case_db(&root.join("app.db"))?;
+    let mut connection = source_kernel::connection::open_existing_case_db(&root.join("app.db"))?;
     let runs = StructureRunRepo::new(&connection);
     let current = runs.get(run.key())?.ok_or(PostImportError::Interrupted)?;
     if current.registration.owner != run.registration.owner
@@ -42,7 +42,7 @@ pub(super) fn cancel_run(
     Ok(
         structure_runtime::structure_run_control_service::cancel_owned_run(
             &runtime.tasks,
-            &connection,
+            &mut connection,
             root,
             &current.registration.owner,
             capabilities.as_ref(),

@@ -1,11 +1,11 @@
 use super::*;
 use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
+use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 
 fn with_raw_exfat_case_file(
     test: impl FnOnce(
         &AppState,
-        &rusqlite::Connection,
+        &persistence_sqlite::CaseWriteSession,
         &std::path::Path,
         domain::CaseId,
         String,
@@ -15,18 +15,26 @@ fn with_raw_exfat_case_file(
     let raw_path = tmp.path().join("exfat.raw");
     write_exfat_raw_fixture(&raw_path).unwrap();
 
-    let conn = persistence_sqlite::open_or_create(&tmp.path().join("app.db")).unwrap();
-    persistence_sqlite::runner::run_all(&conn).unwrap();
-    conn.execute(
-        "INSERT INTO cases (id, name, created_at, updated_at)
-         VALUES ('case-protocol-raw', 'Protocol Raw', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
-        [],
-    )
-    .unwrap();
-
+    let mut conn =
+        persistence_sqlite::CaseWriteSession::open_or_create(&tmp.path().join("app.db")).unwrap();
+    conn.run_migrations().unwrap();
     let case_id = domain::CaseId("case-protocol-raw".to_string());
+    let timestamp = chrono::DateTime::parse_from_rfc3339("2026-01-01T00:00:00Z")
+        .unwrap()
+        .with_timezone(&chrono::Utc);
+    persistence_sqlite::repositories::case_repo::CaseRepo::new(&conn)
+        .create(&domain::CaseMeta {
+            id: case_id.clone(),
+            name: "Protocol Raw".to_string(),
+            number: None,
+            examiner: None,
+            notes: None,
+            created_at: timestamp,
+            updated_at: timestamp,
+        })
+        .unwrap();
     let ds_id = domain::DataSourceId("ds-protocol-raw-exfat".to_string());
-    let mut storage = DataSourceStorage::source_db(&ds_id.0, Some("windows"), None);
+    let mut storage = persistence_source::control::source_storage(&ds_id.0, Some("windows"), None);
     storage.import_state = "ready".to_string();
     DataSourceRepo::new(&conn)
         .insert_with_storage(
@@ -43,8 +51,9 @@ fn with_raw_exfat_case_file(
         )
         .unwrap();
 
-    let source_conn = persistence_source::control::open_source_db(tmp.path(), &ds_id).unwrap();
-    DataSourceRepo::new(&source_conn)
+    let mut source_conn =
+        persistence_source::SourceWriteSession::open_or_create(tmp.path(), &ds_id).unwrap();
+    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
         .upsert_source_local_metadata(
             &case_id,
             &domain::DataSource {
@@ -86,7 +95,7 @@ fn with_raw_exfat_case_file(
     FileRepo::new(&source_conn)
         .set_partition_index_by_id(&file_id, 0)
         .unwrap();
-    crate::tests::source_fixture::seal_source(&source_conn, &ds_id).unwrap();
+    crate::tests::source_fixture::seal_source(&mut conn, &mut source_conn, &ds_id).unwrap();
 
     let state = AppState::default();
     let global_file_id = persistence_source::control::GlobalFileId::new(ds_id, file_id)
@@ -96,7 +105,7 @@ fn with_raw_exfat_case_file(
 }
 
 fn publish_exfat_partition_metadata(
-    connection: &rusqlite::Connection,
+    connection: &persistence_source::SourceWriteSession,
     data_source_id: &domain::DataSourceId,
 ) {
     let storage = persistence_source::runtime::open_source_for_build(connection, data_source_id)

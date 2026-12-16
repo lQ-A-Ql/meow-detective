@@ -6,6 +6,8 @@ use std::{
     path::Path,
     sync::{Arc, LazyLock, Mutex, Weak},
 };
+mod usn;
+
 use windows_sys::Win32::Storage::FileSystem::{
     FileBasicInfo, FileIdInfo, GetFileInformationByHandle, GetFileInformationByHandleEx,
     GetVolumeInformationByHandleW, BY_HANDLE_FILE_INFORMATION, FILE_BASIC_INFO,
@@ -13,14 +15,20 @@ use windows_sys::Win32::Storage::FileSystem::{
 };
 
 pub(super) fn file_identity(path: &Path) -> io::Result<Vec<u8>> {
+    file_observation(path).map(|(_, identity)| identity)
+}
+
+pub(super) fn file_observation(path: &Path) -> io::Result<(std::fs::Metadata, Vec<u8>)> {
     let file = OpenOptions::new()
         .read(true)
+        .share_mode(FILE_SHARE_READ)
         .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
         .open(path)?;
-    match filesystem(&file)?.as_str() {
-        "exFAT" | "FAT" | "FAT32" => locked_identity(&file),
-        _ => change_identity(&file),
-    }
+    let identity = match filesystem(&file)?.as_str() {
+        "exFAT" | "FAT" | "FAT32" => locked_identity(&file)?,
+        _ => change_identity(&file)?,
+    };
+    Ok((file.metadata()?, identity))
 }
 
 pub(super) enum PhysicalFile {
@@ -180,12 +188,14 @@ fn change_identity(file: &File) -> io::Result<Vec<u8>> {
     if !ok {
         return Err(io::Error::last_os_error());
     }
-    let mut value = vec![0];
+    let sequence = usn::read(file, &id)?;
+    let mut value = vec![2];
     value.extend_from_slice(&id.VolumeSerialNumber.to_le_bytes());
     value.extend_from_slice(&id.FileId.Identifier);
     value.extend_from_slice(&basic.ChangeTime.to_le_bytes());
     value.extend_from_slice(&basic.LastWriteTime.to_le_bytes());
     value.extend_from_slice(&file.metadata()?.len().to_le_bytes());
+    value.extend_from_slice(&sequence.to_le_bytes());
     Ok(value)
 }
 

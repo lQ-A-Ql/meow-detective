@@ -13,7 +13,7 @@ use super::definition::requested_coverage;
 
 /// Describes an authorized capture. Its scheduled operation verifies current availability.
 pub fn registered_source_seed(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     capture: &SourceCaptureRef,
     scope_id: &str,
 ) -> Result<CapabilityEntry, RuntimeError> {

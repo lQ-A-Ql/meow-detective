@@ -11,7 +11,7 @@ fn observations_and_unselected_replicas_do_not_invalidate_independent_content() 
     let observer = fact(
         "observer",
         subject.clone(),
-        vec![EvidenceRef::source_revision(fixture.parent.clone()).unwrap()],
+        vec![EvidenceRef::source_revision(fixture.facts.parent.clone()).unwrap()],
         Confidence::Candidate,
     );
     fixture
@@ -75,7 +75,7 @@ fn native_mapping_and_version_changes_preserve_history_and_report_the_exact_gap(
             original.adapter_version.clone(),
             original.policy_version.clone(),
             original.mapping_sha256.clone(),
-            vec![fixture.parent.clone()],
+            vec![fixture.facts.parent.clone()],
             original.native_versions.clone(),
             original.consistency,
             StorageObjectVersionKind::DerivedOutput,
@@ -135,25 +135,24 @@ fn native_mapping_and_version_changes_preserve_history_and_report_the_exact_gap(
             Some(original)
         );
         next.mapping_sha256 = "e".repeat(64);
-        fixture
-            .connection
-            .execute(
-                "UPDATE storage_object_versions SET mapping_sha256=?2 WHERE id=?1",
-                params![next.id.0, next.mapping_sha256],
-            )
-            .unwrap_err();
+        lineage_fixtures::try_replace_object_mapping(
+            &fixture.connection,
+            &next.id.0,
+            &next.mapping_sha256,
+        )
+        .unwrap_err();
     }
 }
 
 #[test]
 fn installed_evaluator_changes_propagate_only_through_required_assertion_inputs() {
     let fixture = Fixture::new();
-    let upstream = fixture.fact("parser-result", Confidence::Candidate);
+    let upstream = fixture.facts.fact("parser-result", Confidence::Candidate);
     fixture.publish(&upstream);
     let upstream_ref = EvidenceRef::assertion(upstream.identity().clone()).unwrap();
     let downstream = fact(
         "consumer",
-        EvidenceRef::source_revision(fixture.source.clone()).unwrap(),
+        EvidenceRef::source_revision(fixture.facts.source.clone()).unwrap(),
         vec![upstream_ref.clone()],
         Confidence::Candidate,
     );
@@ -191,19 +190,16 @@ fn installed_evaluator_changes_propagate_only_through_required_assertion_inputs(
 
 #[test]
 fn unlinked_legacy_outputs_remain_unlinked_without_creating_history() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let owner = running(&fixture.connection, "legacy-generation");
-    let (receipt, _) = metadata_receipt(
-        &fixture,
-        &owner,
-        ActivitySubject::Source {
-            capture: SourceCaptureRef::new(
-                fixture.source.clone(),
-                content(b"source").acquisition_id,
-            )
-            .unwrap(),
-        },
-    );
+    let subject = ActivitySubject::Source {
+        capture: SourceCaptureRef::new(
+            fixture.facts.source.clone(),
+            content(b"source").acquisition_id,
+        )
+        .unwrap(),
+    };
+    let (receipt, _) = metadata_receipt(&mut fixture, &owner, subject);
     let generation = ReceiptRef::from_snapshot(&receipt)
         .unwrap()
         .generation()
@@ -212,8 +208,8 @@ fn unlinked_legacy_outputs_remain_unlinked_without_creating_history() {
         .repo()
         .record_receipt(&ReceiptRef::from_snapshot(&receipt).unwrap())
         .unwrap();
-    let before = count(&fixture.connection, "provenance_assertion_versions");
-    let runs = count(&fixture.connection, "structure_runs");
+    let before = count(&fixture.connection, LineageRows::AssertionVersions);
+    let runs = count(&fixture.connection, LineageRows::StructureRuns);
     for subject in [
         EvidenceRef::file(
             generation.clone(),
@@ -245,28 +241,25 @@ fn unlinked_legacy_outputs_remain_unlinked_without_creating_history() {
     }
     assert_eq!(
         before,
-        count(&fixture.connection, "provenance_assertion_versions")
+        count(&fixture.connection, LineageRows::AssertionVersions)
     );
-    assert_eq!(runs, count(&fixture.connection, "structure_runs"));
+    assert_eq!(runs, count(&fixture.connection, LineageRows::StructureRuns));
 }
 
 #[test]
 fn missing_and_misbound_receipts_have_distinct_current_availability_reasons() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let owner = running(&fixture.connection, "receipt-availability");
-    let (receipt, _) = metadata_receipt(
-        &fixture,
-        &owner,
-        ActivitySubject::Source {
-            capture: SourceCaptureRef::new(fixture.source.clone(), content(b"x").acquisition_id)
-                .unwrap(),
-        },
-    );
+    let subject = ActivitySubject::Source {
+        capture: SourceCaptureRef::new(fixture.facts.source.clone(), content(b"x").acquisition_id)
+            .unwrap(),
+    };
+    let (receipt, _) = metadata_receipt(&mut fixture, &owner, subject);
     let valid = ReceiptRef::from_snapshot(&receipt).unwrap();
     fixture.repo().record_receipt(&valid).unwrap();
     let changed = ReceiptRef::new(
         valid.kind(),
-        GenerationRef::new(fixture.source.clone(), "other-generation").unwrap(),
+        GenerationRef::new(fixture.facts.source.clone(), "other-generation").unwrap(),
         valid.id(),
     )
     .unwrap();
@@ -291,23 +284,20 @@ fn missing_and_misbound_receipts_have_distinct_current_availability_reasons() {
 
 #[test]
 fn output_assertions_are_validated_before_required_input_availability_is_reported() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let owner = running(&fixture.connection, "output-availability");
-    let (receipt, _) = metadata_receipt(
-        &fixture,
-        &owner,
-        ActivitySubject::Source {
-            capture: SourceCaptureRef::new(fixture.source.clone(), content(b"x").acquisition_id)
-                .unwrap(),
-        },
-    );
+    let subject = ActivitySubject::Source {
+        capture: SourceCaptureRef::new(fixture.facts.source.clone(), content(b"x").acquisition_id)
+            .unwrap(),
+    };
+    let (receipt, _) = metadata_receipt(&mut fixture, &owner, subject);
     let receipt_ref = ReceiptRef::from_snapshot(&receipt).unwrap();
     fixture.repo().record_receipt(&receipt_ref).unwrap();
     let subject = EvidenceRef::finding(receipt_ref.generation().clone(), "actual-output").unwrap();
     let version = fact(
         "output-dependency",
         subject.clone(),
-        vec![EvidenceRef::source_revision(fixture.parent.clone()).unwrap()],
+        vec![EvidenceRef::source_revision(fixture.facts.parent.clone()).unwrap()],
         Confidence::Candidate,
     );
     fixture.publish(&version);
@@ -328,29 +318,20 @@ fn output_assertions_are_validated_before_required_input_availability_is_reporte
     assert_eq!(availability.gaps().len(), 1);
     assert_eq!(
         availability.gaps()[0].subject(),
-        &EvidenceRef::source_revision(fixture.parent.clone()).unwrap()
+        &EvidenceRef::source_revision(fixture.facts.parent.clone()).unwrap()
     );
     assert_eq!(
         availability.gaps()[0].reason(),
         UnavailableReason::RevisionChanged
     );
-    fixture
-        .connection
-        .execute_batch(
-            "DROP TRIGGER provenance_assertion_versions_no_update;
-             PRAGMA ignore_check_constraints=ON;",
-        )
-        .unwrap();
     assert_eq!(
-        fixture
-            .connection
-            .execute(
-                "UPDATE provenance_assertion_versions
-                 SET version_json=json_set(version_json,'$.definition.payload.observation','changed')
-                 WHERE case_id=?1 AND version_id=?2",
-                params![version.identity().case_id(), version.identity().version_id()],
-            )
-            .unwrap(),
+        lineage_fixtures::corrupt_version_body(
+            &fixture.connection,
+            version.identity().case_id(),
+            version.identity().version_id(),
+            true,
+        )
+        .unwrap(),
         1
     );
     assert!(fixture.repo().availability(&subject).is_err());

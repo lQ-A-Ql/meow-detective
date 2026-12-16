@@ -2,12 +2,12 @@ use domain::source_query::DataSourceSummary;
 use domain::structure::RunReference;
 use domain::CaseId;
 use persistence_sqlite::repositories::structure_run_repo::StructureRunRepo;
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 
 use super::FileServiceError;
 
 pub(super) fn enrich(
-    connection: &Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     case: &CaseId,
     sources: &mut [DataSourceSummary],
 ) -> Result<(), FileServiceError> {

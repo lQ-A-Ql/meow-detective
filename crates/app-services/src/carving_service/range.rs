@@ -5,7 +5,7 @@ use domain::{
     evidence_task::CarvedArtifact,
 };
 use evidence_core::EvidenceReader;
-use rusqlite::Connection;
+use persistence_sqlite::{CaseReadAccess, CaseWriteSession};
 use sha2::{Digest, Sha256};
 use std::{
     io::{Read, Seek, SeekFrom, Write},
@@ -13,7 +13,7 @@ use std::{
 };
 
 fn reader(
-    conn: &Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     root: &Path,
     case: &CaseId,
     artifact: &CarvedArtifact,
@@ -39,7 +39,7 @@ fn reader(
     scope.wrap(reader).map_err(CarvingError::from)
 }
 pub fn read_carved_artifact_range(
-    conn: &Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     root: &Path,
     case: &CaseId,
     request: &CarvedRangeRequest,
@@ -83,7 +83,7 @@ pub fn read_carved_artifact_range(
     })
 }
 pub fn export_carved_artifact(
-    conn: &Connection,
+    conn: &mut CaseWriteSession,
     root: &Path,
     case: &CaseId,
     request: &CarvedExportRequest,

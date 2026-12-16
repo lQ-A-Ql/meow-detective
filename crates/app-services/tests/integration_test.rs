@@ -10,10 +10,10 @@ mod source_generation;
 fn open_source_connection(
     active: &source_kernel::active_case::ActiveCase,
     data_source: &domain::DataSource,
-) -> Result<rusqlite::Connection, persistence_sqlite::DbError> {
+) -> Result<persistence_source::SourceWriteSession, persistence_sqlite::DbError> {
     let connection =
-        persistence_source::control::open_source_db(&active.case_root, &data_source.id)?;
-    persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&connection)
+        persistence_source::SourceWriteSession::open_or_create(&active.case_root, &data_source.id)?;
+    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&connection)
         .upsert_source_local_metadata(&active.meta.id, data_source)?;
     Ok(connection)
 }
@@ -38,7 +38,7 @@ fn full_case_lifecycle() {
     let case_id = active.meta.id.clone();
 
     active
-        .with_conn(|conn| {
+        .with_write(|conn| -> persistence_sqlite::DbResult<_> {
             let ds_id = domain::DataSourceId(uuid::Uuid::new_v4().to_string());
             let data_source = domain::DataSource {
                 id: ds_id.clone(),
@@ -51,8 +51,12 @@ fn full_case_lifecycle() {
 
             // Insert data source record to satisfy FK
             persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(conn)
-                .insert(&case_id, &data_source)?;
-            let source_conn = open_source_connection(&active, &data_source)?;
+                .insert_with_storage(
+                    &case_id,
+                    &data_source,
+                    &persistence_source::control::source_storage(&data_source.id.0, None, None),
+                )?;
+            let mut source_conn = open_source_connection(&active, &data_source)?;
 
             // Import
             let fs = LogicalFsReader::open(&evidence_dir, "test-evidence")
@@ -80,7 +84,7 @@ fn full_case_lifecycle() {
 
             // Timeline
             source_generation::seal(&source_conn, &ds_id);
-            let tl_count = timeline_service::materialize_file_activity_unknown(&source_conn)
+            let tl_count = timeline_service::materialize_file_activity_unknown(&mut source_conn)
                 .map(|projection| projection.inserted_count)
                 .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
             assert!(tl_count > 0, "Expected timeline events");

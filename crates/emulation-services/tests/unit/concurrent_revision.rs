@@ -1,21 +1,20 @@
 use std::sync::{
     atomic::{AtomicBool, Ordering},
-    Arc, Mutex,
+    Arc,
 };
 
 use domain::structure::{AcquisitionId, SourceRevisionContent};
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
+use persistence_sqlite::{
+    repositories::{datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo},
+    test_fixtures::concurrency::on_next_source_revision_read,
+    CaseWriteSession,
 };
-use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 use sha2::{Digest, Sha256};
 
 use super::registered_case::RegisteredCase;
 
 pub fn replace_before_revision_query(fixture: &mut RegisteredCase) -> Arc<AtomicBool> {
-    let writer = Arc::new(Mutex::new(
-        persistence_sqlite::open_existing(&fixture.root.path().join("app.db")).unwrap(),
-    ));
+    let mut writer = CaseWriteSession::open_existing(&fixture.root.path().join("app.db")).unwrap();
     let mut replacement = fixture.source.clone();
     replacement.source_path = fixture.root.path().join("replacement.raw");
     let bytes = vec![0x87; 1024];
@@ -36,47 +35,33 @@ pub fn replace_before_revision_query(fixture: &mut RegisteredCase) -> Arc<Atomic
     let root = fixture.root.path().to_path_buf();
     let completed = Arc::new(AtomicBool::new(false));
     let publication = completed.clone();
-    let mut started = false;
-    let _ = fixture
-        .connection
-        .authorizer(Some(move |context: AuthContext<'_>| {
-            if !started
-                && matches!(
-                    context.action,
-                    AuthAction::Read {
-                        table_name: "source_revisions",
-                        ..
-                    }
-                )
-            {
-                started = true;
-                let writer = writer.lock().unwrap();
-                let transaction = writer.unchecked_transaction().unwrap();
-                transaction
-                    .execute(
-                        "UPDATE data_sources SET source_path=?1 WHERE id=?2",
-                        rusqlite::params![
-                            replacement.source_path.to_string_lossy(),
-                            replacement.id.0,
-                        ],
-                    )
-                    .unwrap();
-                let reference = SourceRevisionRepo::new(&transaction)
-                    .bind(&case.0, &replacement.id.0, &revision, true)
-                    .unwrap();
+    on_next_source_revision_read(&mut fixture.connection, move || {
+        writer
+            .with_immediate_tx(|transaction| {
+                DataSourceRepo::new(transaction).replace_source_path(
+                    &case,
+                    &replacement.id,
+                    &replacement.source_path,
+                )?;
+                let reference = SourceRevisionRepo::new(transaction).bind(
+                    &case.0,
+                    &replacement.id.0,
+                    &revision,
+                    true,
+                )?;
                 let control =
-                    persistence_source::control::open_source_db(&root, &replacement.id).unwrap();
-                DataSourceRepo::new(&control)
-                    .upsert_source_local_metadata(&case, &replacement)
-                    .unwrap();
+                    persistence_source::SourceWriteSession::open_or_create(&root, &replacement.id)?;
+                persistence_source::repositories::datasource_repo::DataSourceRepo::new(&control)
+                    .upsert_source_local_metadata(&case, &replacement)?;
                 evidence_access::source_runtime::content::persist_registered_content(
                     &control, &reference, &content,
                 )
                 .unwrap();
-                transaction.commit().unwrap();
-                publication.store(true, Ordering::Release);
-            }
-            Authorization::Allow
-        }));
+                Ok::<_, persistence_sqlite::DbError>(())
+            })
+            .unwrap();
+        publication.store(true, Ordering::Release);
+    })
+    .unwrap();
     completed
 }

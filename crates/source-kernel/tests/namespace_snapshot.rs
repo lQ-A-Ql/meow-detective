@@ -525,7 +525,7 @@ fn persisted_checkpoint_resumes_after_the_original_snapshot_is_released() {
     let fixture = Fixture::new(1200);
     let mut original = open(&fixture, 512);
     let first = original.page(None).unwrap();
-    let checkpoint = original.checkpoint(&first).unwrap();
+    let checkpoint = original.checkpoint(&fixture.control(), &first).unwrap();
     let native = persistence_source::runtime::open_source_read_only(
         fixture.root.path(),
         &fixture.source.source_id,
@@ -556,14 +556,14 @@ fn persisted_checkpoint_resumes_after_the_original_snapshot_is_released() {
         serde_json::to_value(&resumed).unwrap(),
         serde_json::to_value(&second).unwrap()
     );
-    let next_checkpoint = restored.checkpoint(&resumed).unwrap();
+    let next_checkpoint = restored.checkpoint(&fixture.control(), &resumed).unwrap();
     assert_eq!(next_checkpoint.next_ordinal, 1024);
     let final_page = restored.page(resumed.next_cursor.as_deref()).unwrap();
     assert_eq!(final_page.first_ordinal, 1024);
     assert_eq!(final_page.entries.len(), 176);
     assert!(final_page.eof_witness.is_some());
     assert!(matches!(
-        restored.checkpoint(&final_page),
+        restored.checkpoint(&fixture.control(), &final_page),
         Err(NamespaceSnapshotError::CompleteCheckpoint)
     ));
 }
@@ -573,11 +573,11 @@ fn checkpoint_receipt_rejects_changed_ordinals_hashes_cursors_and_unissued_pages
     let fixture = Fixture::new(4);
     let mut original = open(&fixture, 1);
     let page = original.page(None).unwrap();
-    let saved = original.checkpoint(&page).unwrap();
+    let saved = original.checkpoint(&fixture.control(), &page).unwrap();
     let mut forged_page = page.clone();
     forged_page.first_ordinal = 90;
     assert!(matches!(
-        original.checkpoint(&forged_page),
+        original.checkpoint(&fixture.control(), &forged_page),
         Err(NamespaceSnapshotError::InvalidCheckpoint)
     ));
     for index in 0..3 {
@@ -621,7 +621,7 @@ fn persisted_checkpoint_survives_cursor_eviction_but_retains_expiration() {
     let fixture = Fixture::new(300);
     let mut original = open(&fixture, 1);
     let first = original.page(None).unwrap();
-    let checkpoint = original.checkpoint(&first).unwrap();
+    let checkpoint = original.checkpoint(&fixture.control(), &first).unwrap();
     let mut cursor = first.next_cursor;
     while let Some(token) = cursor {
         cursor = original.page(Some(&token)).unwrap().next_cursor;
@@ -653,7 +653,7 @@ fn persisted_checkpoint_survives_cursor_eviction_but_retains_expiration() {
     )
     .unwrap();
     let page = expiring.page(None).unwrap();
-    let expired = expiring.checkpoint(&page).unwrap();
+    let expired = expiring.checkpoint(&fixture.control(), &page).unwrap();
     drop(expiring);
     std::thread::sleep(Duration::from_millis(1100));
     assert!(matches!(
@@ -670,11 +670,38 @@ fn persisted_checkpoint_survives_cursor_eviction_but_retains_expiration() {
 }
 
 #[test]
+fn checkpoint_rejects_writers_bound_to_a_different_source_or_case() {
+    let fixture = Fixture::new(3);
+    let mut original = open(&fixture, 1);
+    let page = original.page(None).unwrap();
+    let other_source = persistence_source::SourceWriteSession::open_or_create(
+        fixture.root.path(),
+        &domain::DataSourceId("different-source".into()),
+    )
+    .unwrap();
+    assert!(matches!(
+        original.checkpoint(&other_source, &page),
+        Err(NamespaceSnapshotError::SourceInvalidated),
+    ));
+    let other_case = Fixture::new(3);
+    let same_source_id = persistence_source::SourceWriteSession::open_or_create(
+        other_case.root.path(),
+        &domain::DataSourceId(fixture.source.source_id.clone()),
+    )
+    .unwrap();
+    assert!(matches!(
+        original.checkpoint(&same_source_id, &page),
+        Err(NamespaceSnapshotError::SourceInvalidated),
+    ));
+    original.checkpoint(&fixture.control(), &page).unwrap();
+}
+
+#[test]
 fn checkpoint_receipt_objects_are_verified_before_rebuilding_the_cursor() {
     let fixture = Fixture::new(3);
     let mut original = open(&fixture, 1);
     let page = original.page(None).unwrap();
-    let checkpoint = original.checkpoint(&page).unwrap();
+    let checkpoint = original.checkpoint(&fixture.control(), &page).unwrap();
     drop(original);
     let native = persistence_source::runtime::open_source_read_only(
         fixture.root.path(),
@@ -707,7 +734,7 @@ fn newly_addressed_receipt_cannot_forge_a_different_native_ordinal() {
     let fixture = Fixture::new(3);
     let mut original = open(&fixture, 1);
     let page = original.page(None).unwrap();
-    let checkpoint = original.checkpoint(&page).unwrap();
+    let checkpoint = original.checkpoint(&fixture.control(), &page).unwrap();
     let native = persistence_source::runtime::open_source_read_only(
         fixture.root.path(),
         &fixture.source.source_id,
@@ -748,7 +775,13 @@ fn newly_addressed_receipt_cannot_forge_a_different_native_ordinal() {
     )
     .unwrap();
     receipt["page"]["nextCursor"] = serde_json::json!(cursor);
-    let stored = native
+    let writer = fixture.control();
+    let writable = persistence_source::runtime::open_source_for_build(
+        &writer,
+        &domain::DataSourceId(fixture.source.source_id.clone()),
+    )
+    .unwrap();
+    let stored = writable
         .artifacts()
         .put_bytes(&serde_json::to_vec(&receipt).unwrap())
         .unwrap();

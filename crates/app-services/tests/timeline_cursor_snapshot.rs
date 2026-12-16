@@ -1,10 +1,10 @@
 use app_services::{case_service, timeline_service};
 use chrono::{TimeZone, Utc};
 use domain::{CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
-use persistence_source::control as source_db;
 use persistence_source::repositories::timeline_repo::TimelineRepo;
-use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
-use rusqlite::Connection;
+use persistence_source::SourceWriteAccess;
+use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::CaseWriteAccess;
 use std::path::Path;
 use timeline_service::{TimelineQuery, TimelineServiceError};
 
@@ -15,7 +15,12 @@ mod query_identity_change;
 #[path = "support/timeline_projection.rs"]
 mod timeline_projection;
 
-fn register_source(conn: &Connection, root: &Path, case: &CaseId, id: &str) -> Connection {
+fn register_source(
+    conn: &(impl CaseWriteAccess + ?Sized),
+    root: &Path,
+    case: &CaseId,
+    id: &str,
+) -> persistence_source::SourceWriteSession {
     let source = DataSource {
         id: DataSourceId(id.into()),
         name: id.into(),
@@ -24,14 +29,15 @@ fn register_source(conn: &Connection, root: &Path, case: &CaseId, id: &str) -> C
         imported_at: Utc::now(),
         provenance: DataSourceProvenance::unknown(),
     };
-    let mut storage = DataSourceStorage::source_db(id, Some("windows"), None);
+    let mut storage = persistence_source::control::source_storage(id, Some("windows"), None);
     storage.import_state = "ready".into();
     DataSourceRepo::new(conn)
         .insert_with_storage(case, &source, &storage)
         .unwrap();
     query_identity::register(conn, case, &source.id).unwrap();
-    let database = source_db::open_source_db(root, &source.id).unwrap();
-    DataSourceRepo::new(&database)
+    let database =
+        persistence_source::SourceWriteSession::open_or_create(root, &source.id).unwrap();
+    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&database)
         .upsert_source_local_metadata(case, &source)
         .unwrap();
     database
@@ -58,7 +64,7 @@ fn timeline_cursor_rejects_changed_source_revision_and_equal_revision_generation
     for replace_generation in [false, true] {
         let workspace = tempfile::tempdir().unwrap();
         let case = case_service::create_case(workspace.path(), "timeline-reference", None).unwrap();
-        case.with_conn(|connection| {
+        case.with_write(|connection| {
             let source = domain::DataSourceId("source".into());
             let database = register_source(connection, &case.case_root, &case.meta.id, &source.0);
             TimelineRepo::new(&database).insert_batch_with_case(
@@ -130,7 +136,7 @@ fn timeline_cursor_rejects_changed_source_revision_and_equal_revision_generation
                 before.items[0].origin.as_ref().unwrap().record_revision,
                 after.items[0].origin.as_ref().unwrap().record_revision
             );
-            Ok(())
+            Ok::<_, persistence_sqlite::DbError>(())
         })
         .unwrap();
     }
@@ -141,7 +147,7 @@ fn equal_timestamp_pages_cross_lookahead_boundaries() {
     let temp = tempfile::tempdir().unwrap();
     let active = case_service::create_case(temp.path(), "cursor-ties", None).unwrap();
     active
-        .with_conn(|conn| {
+        .with_write(|conn| {
             for id in ["c", "a", "b"] {
                 let db = register_source(conn, &active.case_root, &active.meta.id, id);
                 let events = (0..80)
@@ -176,7 +182,7 @@ fn equal_timestamp_pages_cross_lookahead_boundaries() {
                 .collect::<Vec<_>>();
             assert_eq!(ids, expected);
             assert!(cursor.is_none());
-            Ok(())
+            Ok::<_, persistence_sqlite::DbError>(())
         })
         .unwrap();
 }
@@ -185,7 +191,7 @@ fn equal_timestamp_pages_cross_lookahead_boundaries() {
 fn source_retirement_invalidates_existing_cursor_with_a_validation_error() {
     let temp = tempfile::tempdir().unwrap();
     let active = case_service::create_case(temp.path(), "cursor-retired-source", None).unwrap();
-    active.with_conn(|conn| {
+    active.with_write(|conn| {
         for id in ["a", "b"] {
             let db = register_source(conn, &active.case_root, &active.meta.id, id);
             TimelineRepo::new(&db).insert_batch_with_case(
@@ -209,7 +215,7 @@ fn source_retirement_invalidates_existing_cursor_with_a_validation_error() {
         ).unwrap();
         assert_eq!(fresh.total, 2);
         assert!(fresh.items.iter().all(|row| row.id.starts_with("ds:a:")));
-        Ok(())
+        Ok::<_, persistence_sqlite::DbError>(())
     }).unwrap();
 }
 
@@ -219,7 +225,7 @@ fn insertion_at_any_timestamp_invalidates_cursor() {
         let temp = tempfile::tempdir().unwrap();
         let active = case_service::create_case(temp.path(), "cursor-insert", None).unwrap();
         active
-            .with_conn(|conn| {
+            .with_write(|conn| {
                 let db = register_source(conn, &active.case_root, &active.meta.id, "a");
                 let events = [30, 20, 10].map(|day| {
                     let mut record = event(format!("event-{day}"));
@@ -251,13 +257,13 @@ fn insertion_at_any_timestamp_invalidates_cursor() {
                 .unwrap();
                 assert_eq!(fresh.total, 4);
                 assert_eq!(fresh.items.len(), 4);
-                Ok(())
+                Ok::<_, persistence_sqlite::DbError>(())
             })
             .unwrap();
     }
 }
 
-fn publish_source(conn: &Connection, source_id: &str) {
+fn publish_source(conn: &(impl SourceWriteAccess + ?Sized), source_id: &str) {
     let store = persistence_source::runtime::open_store_for_write(conn)
         .unwrap()
         .unwrap();

@@ -20,8 +20,8 @@ use fixture::Fixture;
 
 #[test]
 fn directory_import_publishes_queryable_topology_versions_and_preserves_every_file() {
-    let fixture = Fixture::new();
-    let run = import::directory_sources(&fixture, &["host"]);
+    let mut fixture = Fixture::new();
+    let run = import::directory_sources(&mut fixture, &["host"]);
     assert_eq!(run.state, RunState::Succeeded);
     let publications = import::topology_outputs(&fixture, &run.owner);
     assert_eq!(publications.len(), 1);
@@ -48,8 +48,8 @@ fn directory_import_publishes_queryable_topology_versions_and_preserves_every_fi
 
 #[test]
 fn two_sources_in_one_run_retain_both_topology_scope_memberships() {
-    let fixture = Fixture::new();
-    let run = import::directory_sources(&fixture, &["first", "second"]);
+    let mut fixture = Fixture::new();
+    let run = import::directory_sources(&mut fixture, &["first", "second"]);
     assert_eq!(run.state, RunState::Succeeded);
     let publications = import::topology_outputs(&fixture, &run.owner);
     assert_eq!(publications.len(), 2);
@@ -93,7 +93,7 @@ fn two_sources_in_one_run_retain_both_topology_scope_memberships() {
     .unwrap();
     assert!(shared.created);
     let owner = &shared.run.registration.owner;
-    assert_eq!(import::execute(&fixture, owner), RunState::Succeeded);
+    assert_eq!(import::execute(&mut fixture, owner), RunState::Succeeded);
     let shared_outputs = import::topology_outputs(&fixture, owner);
     assert_eq!(shared_outputs.len(), 2);
     for (activity, output, facts) in &shared_outputs {
@@ -163,8 +163,8 @@ fn two_sources_in_one_run_retain_both_topology_scope_memberships() {
 
 #[test]
 fn topology_page_limit_failure_keeps_the_published_namespace_and_file_bytes_available() {
-    let fixture = Fixture::new();
-    let imported = import::directory_sources(&fixture, &["bounded"]);
+    let mut fixture = Fixture::new();
+    let imported = import::directory_sources(&mut fixture, &["bounded"]);
     assert_eq!(imported.state, RunState::Succeeded);
     let publications = import::topology_outputs(&fixture, &imported.owner);
     let (_, output, facts) = &publications[0];
@@ -187,7 +187,7 @@ fn topology_page_limit_failure_keeps_the_published_namespace_and_file_bytes_avai
     )
     .unwrap();
     let owner = &retry.run.registration.owner;
-    assert_eq!(import::execute(&fixture, owner), RunState::Partial);
+    assert_eq!(import::execute(&mut fixture, owner), RunState::Partial);
     let activities = import::topology_activities(&fixture, owner);
     assert_eq!(activities.len(), 1);
     let activity = &activities[0].registration.activity;
@@ -201,20 +201,14 @@ fn topology_page_limit_failure_keeps_the_published_namespace_and_file_bytes_avai
         })
     );
     assert!(activity.output_receipt.is_none());
-    let links: u64 = fixture
-        .connection
-        .query_row(
-            "SELECT COUNT(*) FROM execution_evidence_links
-             WHERE case_id=?1 AND run_id=?2 AND attempt_id=?3 AND work_key=?4",
-            rusqlite::params![
-                owner.key.case_id,
-                owner.key.run_id,
-                owner.attempt_id,
-                activity.work_key
-            ],
-            |row| row.get(0),
+    let links =
+        persistence_sqlite::test_fixtures::app_services::structure::topology::execution_link_ids(
+            &fixture.connection,
+            owner,
+            &activity.work_key,
         )
-        .unwrap();
+        .unwrap()
+        .len();
     assert_eq!(links, 0);
     projection::assert_read_models(&fixture, facts);
     import::assert_catalog_bytes(&fixture, &facts.capture);

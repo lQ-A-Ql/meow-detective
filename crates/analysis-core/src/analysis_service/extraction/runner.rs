@@ -28,7 +28,7 @@ use domain::analysis_query::{
 };
 use domain::DataSourcePlatform;
 use evidence_access::file_service::FileServiceError;
-use rusqlite::Connection;
+use persistence_source::{SourceReadAccess, SourceReadView, SourceWriteSession};
 use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
@@ -80,7 +80,7 @@ impl AnalysisExtractionExecution {
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn run_analysis_extraction_with_source_and_progress<E: Into<FileServiceError>>(
-    conn: &Connection,
+    conn: &mut SourceWriteSession,
     _case_id: &str,
     platform: DataSourcePlatform,
     categories: &[&str],
@@ -109,7 +109,7 @@ pub(crate) fn run_analysis_extraction_with_source_and_progress<E: Into<FileServi
 
 #[allow(clippy::too_many_arguments)]
 fn run_analysis_extraction_with_plugin_loader_with_password(
-    conn: &Connection,
+    conn: &mut SourceWriteSession,
     _case_id: &str,
     platform: DataSourcePlatform,
     categories: &[&str],
@@ -181,7 +181,7 @@ fn run_analysis_extraction_with_plugin_loader_with_password(
 /// or platform/plugin side effects (Linux catalog or loaded plugins).
 #[allow(clippy::too_many_arguments)]
 fn extract_discovered_candidates(
-    conn: &Connection,
+    conn: &mut SourceWriteSession,
     platform: DataSourcePlatform,
     selected: &[AnalysisCapability],
     mut candidates: Vec<EvidenceCandidate>,
@@ -233,7 +233,7 @@ fn extract_discovered_candidates(
         .then(|| {
             reuse::try_reuse(
                 reuse::ReuseRequest {
-                    conn,
+                    conn: conn.read(),
                     selected,
                     candidates: &candidates,
                     linux_catalog: linux_catalog.as_ref(),

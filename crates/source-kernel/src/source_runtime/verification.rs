@@ -49,14 +49,33 @@ impl ValidatedReceipt {
         &self.receipt
     }
 
-    pub fn fence_connection<'a>(
+    pub fn with_case_fence<T, E>(
         &self,
-        connection: &'a rusqlite::Connection,
-    ) -> super::lease::SourcePublicationFence<'a> {
-        super::lease::SourcePublicationFence::install_verified_scope(
-            connection,
-            self.scope.clone(),
-            self.failed.clone(),
+        session: &mut persistence_sqlite::CaseWriteSession,
+        operation: impl FnOnce(&mut persistence_sqlite::CaseWriteSession) -> Result<T, E>,
+    ) -> Result<T, E>
+    where
+        E: From<persistence_sqlite::DbError> + From<io::Error>,
+    {
+        super::lease::SourcePublicationFence::with_case_guards(
+            session,
+            vec![self.publication_guard()],
+            operation,
+        )
+    }
+
+    pub fn with_source_fence<T, E>(
+        &self,
+        session: &mut persistence_source::SourceWriteSession,
+        operation: impl FnOnce(&mut persistence_source::SourceWriteSession) -> Result<T, E>,
+    ) -> Result<T, E>
+    where
+        E: From<persistence_sqlite::DbError> + From<io::Error>,
+    {
+        super::lease::SourcePublicationFence::with_source_guards(
+            session,
+            vec![self.publication_guard()],
+            operation,
         )
     }
 

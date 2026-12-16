@@ -12,7 +12,7 @@ use evidence_access::mdraid::{self, MdRaidArrayPlan, MdRaidDiscoveryMember};
 use persistence_source::{runtime::partition_marker::partition_projection_marker, store};
 use persistence_sqlite::repositories::{
     catalog_publication_repo::CatalogPublicationRepo,
-    datasource_repo::{DataSourceRepo, DataSourceStorage},
+    datasource_repo::DataSourceRepo,
     processing_phase_repo::{
         DataSourceProcessingPhaseRepo, ProcessingPhase, ProcessingPhaseClaim,
         ProcessingPhaseCompletion, ProcessingPhaseTransition,
@@ -162,7 +162,8 @@ fn register_array(
         imported_at: Utc::now(),
         provenance: DataSourceProvenance::unknown(),
     };
-    let mut storage = DataSourceStorage::source_db(&source.id.0, Some("linux"), None);
+    let mut storage =
+        persistence_source::control::source_storage(&source.id.0, Some("linux"), None);
     storage.import_state = "ready_metadata".into();
     DataSourceRepo::new(&fixture.conn)
         .insert_with_storage(&fixture.case_id, &source, &storage)
@@ -245,7 +246,7 @@ fn bind_version(
 pub(super) fn publish_metadata(fixture: &Fixture, source: &DataSource, fingerprint: &str) {
     let control =
         persistence_source::control::open_source_db(fixture.root.path(), &source.id).unwrap();
-    DataSourceRepo::new(&control)
+    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&control)
         .upsert_source_local_metadata(&fixture.case_id, source)
         .unwrap();
     let phases = DataSourceProcessingPhaseRepo::new(&fixture.conn);
@@ -273,7 +274,7 @@ pub(super) fn publish_metadata(fixture: &Fixture, source: &DataSource, fingerpri
     super::support::registered_source::seal(&control, &source.id.0, attempt, fingerprint);
     let store = persistence_source::runtime::require_source_store(&control).unwrap();
     let generation = persistence_source::control::generation::generation_name(&control).unwrap();
-    let digest = store::read_source_generation_manifest(&store, &source.id.0)
+    let digest = store::read_source_generation_manifest_at_path(store.path(), &source.id.0)
         .unwrap()
         .immutable_data_digest;
     StructureViewAttemptRepo::new(&fixture.conn)

@@ -1,4 +1,3 @@
-use super::source_registry::SOURCE_MIGRATIONS;
 use crate::connection::{DbError, DbResult};
 use rusqlite::Connection;
 use std::collections::HashSet;
@@ -283,31 +282,12 @@ pub(super) const MIGRATIONS: &[(&str, &str)] = &[
     ),
 ];
 
-pub use super::case_graph::{
-    latest_version as latest_case_graph_version, run_all as run_case_graph_all,
-};
-
-pub fn source_version_is_at_least(actual: &str, minimum: &str) -> bool {
-    super::source_registry::version_is_at_least(actual, minimum)
-}
+pub use super::case_graph::latest_version as latest_case_graph_version;
+pub(crate) use super::case_graph::run_all as run_case_graph_all;
 
 pub const MIGRATION_COUNT: usize = MIGRATIONS.len();
-pub use super::run_case::{current_version, latest_source_version, latest_version, run_all};
-
-pub fn run_source_all(conn: &Connection) -> DbResult<u32> {
-    let has_sqlite_details: bool = conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table'
-         AND name IN ('file_entries','artifacts','timeline_events'))",
-        [],
-        |row| row.get(0),
-    )?;
-    if has_sqlite_details {
-        return Err(DbError::Migration(
-            "source format requires Fjall detail ownership; re-import is required".into(),
-        ));
-    }
-    run_migrations(conn, SOURCE_MIGRATIONS)
-}
+pub use super::run_case::latest_version;
+pub(crate) use super::run_case::{current_version, run_all};
 
 pub(super) fn run_migrations(conn: &Connection, migrations: &[(&str, &str)]) -> DbResult<u32> {
     if all_migrations_recorded(conn, migrations) {

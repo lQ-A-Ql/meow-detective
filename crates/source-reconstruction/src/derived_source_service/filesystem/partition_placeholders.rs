@@ -5,7 +5,7 @@ use evidence_access::{datasource_service::PartitionRecord, file_service};
 use std::{collections::HashMap, sync::atomic::AtomicBool};
 
 pub(super) fn seed_placeholders(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_source::SourceWriteAccess + ?Sized),
     data_source_id: &DataSourceId,
     partitions: &[PartitionRecord],
     cancel_token: &AtomicBool,

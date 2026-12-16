@@ -7,16 +7,16 @@ use std::path::{Path, PathBuf};
 use super::EvidenceService;
 
 impl EvidenceService {
-    pub fn extract(
+    pub fn extract<C: persistence_sqlite::CaseWriteAccess + ?Sized>(
         &self,
-        request: file_service::CaseFileExtractionRequest<'_>,
+        request: file_service::CaseFileExtractionRequest<'_, C>,
         progress: &mut dyn FnMut(file_service::FileExtractionProgressUpdate),
     ) -> Result<FileExtractionResult, file_service::FileServiceError> {
         file_service::extract_file_for_case_with_audit(&self.bitlocker, request, progress)
     }
 
     pub fn record_extraction_audit(
-        connection: &rusqlite::Connection,
+        connection: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
         case_id: Option<&str>,
         file_id: &str,
         details: &serde_json::Value,
@@ -26,7 +26,7 @@ impl EvidenceService {
 }
 
 pub fn resolve_managed_export_destination(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     file_ref: &EvidenceRef,

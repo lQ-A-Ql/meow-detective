@@ -12,7 +12,8 @@ pub(super) fn execute(
 ) -> Result<ActivityOutput, RuntimeError> {
     context.check_active()?;
     let parameters = super::definition::parameters(operation, activity, context)?;
-    let writer = persistence_sqlite::open_existing(&context.case_root.join("app.db"))?;
+    let mut writer =
+        persistence_sqlite::CaseWriteSession::open_existing(&context.case_root.join("app.db"))?;
     let owner = context.require_running_activity(&writer, activity)?;
     let scope = source_kernel::source_runtime::snapshot_analysis::acquire_published_scope(
         context.case_root,
@@ -21,7 +22,7 @@ pub(super) fn execute(
     .map_err(super::super::proof_state::classify)?;
     let session = context.snapshot_session(activity, scope.clone())?;
     let result = execute_native_processing(NativeProcessingRequest {
-        case_conn: &writer,
+        case_conn: &mut writer,
         case_root: context.case_root,
         capture: parameters.capture.clone(),
         scope,

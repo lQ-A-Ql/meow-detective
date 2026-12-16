@@ -10,8 +10,9 @@ pub struct NestedRangeLocator {
     pub length: u64,
 }
 
-pub struct NestedEvidenceRepo<'a> {
+pub struct NestedEvidenceRepo<'a, M: crate::CaseAccessMode = crate::ReadOnly> {
     conn: &'a Connection,
+    mode: std::marker::PhantomData<M>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -25,12 +26,15 @@ pub struct NestedEvidenceDerivedRow {
     pub probe_kind: String,
 }
 
-impl<'a> NestedEvidenceRepo<'a> {
+impl<'a, M: crate::CaseAccessMode> NestedEvidenceRepo<'a, M> {
     pub fn bind_parent_reference(
         &self,
         id: &DataSourceId,
         reference: &domain::evidence_lineage::EvidenceRef,
-    ) -> DbResult<()> {
+    ) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         reference
             .validate()
             .map_err(|error| crate::DbError::System(error.to_string()))?;
@@ -58,11 +62,21 @@ impl<'a> NestedEvidenceRepo<'a> {
         serde_json::from_str(&encoded).map_err(|error| crate::DbError::System(error.to_string()))
     }
 
-    pub fn new(conn: &'a Connection) -> Self {
-        Self { conn }
+    pub fn new(session: &'a (impl crate::CaseReadAccess<Mode = M> + ?Sized)) -> Self {
+        Self::from_conn(crate::session::read_conn(session))
     }
 
-    pub fn insert_range(&self, id: &DataSourceId, locator: &NestedRangeLocator) -> DbResult<()> {
+    pub(crate) fn from_conn(conn: &'a Connection) -> Self {
+        Self {
+            conn,
+            mode: std::marker::PhantomData,
+        }
+    }
+
+    pub fn insert_range(&self, id: &DataSourceId, locator: &NestedRangeLocator) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         let length = i64::try_from(locator.length)
             .map_err(|_| crate::connection::DbError::System("nested range is too large".into()))?;
         self.conn.execute(
@@ -92,7 +106,10 @@ impl<'a> NestedEvidenceRepo<'a> {
             .map_err(Into::into)
     }
 
-    pub fn upsert(&self, lineage: &NestedEvidenceLineage) -> DbResult<()> {
+    pub fn upsert(&self, lineage: &NestedEvidenceLineage) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         if lineage.nested_file_path.trim().is_empty()
             || lineage.probe_kind.trim().is_empty()
             || lineage.length == 0

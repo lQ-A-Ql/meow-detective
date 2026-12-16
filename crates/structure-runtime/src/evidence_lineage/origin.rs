@@ -30,7 +30,7 @@ pub(super) fn verification(
 }
 
 pub(super) fn from_output(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     output: &ActivityOutput,
 ) -> LineagePublicationResult<LineageOrigin> {

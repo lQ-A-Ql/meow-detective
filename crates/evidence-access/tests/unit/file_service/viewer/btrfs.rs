@@ -58,7 +58,7 @@ fn btrfs_catalog_partition_prefix_reads_the_public_native_file() {
     assert_eq!(reader.read(&mut boundary).unwrap(), 0);
 }
 
-fn catalog(root: &Path, image_path: &Path, size: u64) -> rusqlite::Connection {
+fn catalog(root: &Path, image_path: &Path, size: u64) -> SourceWriteSession {
     let source_id = DataSourceId("btrfs-preview-source".into());
     let connection = persistence_source::control::open_source_db(root, &source_id).unwrap();
     DataSourceRepo::new(&connection)
@@ -99,7 +99,9 @@ fn catalog(root: &Path, image_path: &Path, size: u64) -> rusqlite::Connection {
             hash_sha256: None,
         }])
         .unwrap();
-    let store = persistence_source::runtime::require_source_store(&connection).unwrap();
+    let store = persistence_source::runtime::open_store_for_write(&connection)
+        .unwrap()
+        .unwrap();
     let records =
         persistence_source::store::CatalogRecordStore::from_source_store((*store).clone());
     let mut file = records

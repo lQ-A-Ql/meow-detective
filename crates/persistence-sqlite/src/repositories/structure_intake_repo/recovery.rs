@@ -5,14 +5,17 @@ use rusqlite::{params, OptionalExtension, Transaction, TransactionBehavior};
 
 use super::{StructureIntakeError, StructureIntakeRepo, StructureIntakeState};
 
-impl StructureIntakeRepo<'_> {
+impl<M: crate::CaseAccessMode> StructureIntakeRepo<'_, M> {
     /// Claims an unowned pending ticket or recovers it from an earlier attempt in the same run.
     /// Returns true only when an existing different owner was replaced.
     pub fn recover_pending_for_run(
         &self,
         owner: &RunOwner,
         definition: &BootstrapActivityDefinition,
-    ) -> Result<bool, StructureIntakeError> {
+    ) -> Result<bool, StructureIntakeError>
+    where
+        M: crate::CaseWriteMode,
+    {
         owner
             .validate()
             .map_err(|_| StructureIntakeError::InvalidAuthorization)?;

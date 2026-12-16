@@ -1,11 +1,13 @@
 //! Versioned, bounded diagnostic sidecar. Full v2 table hashes remain authoritative.
 use super::streaming::Normalizer;
-use rusqlite::{types::Value, Connection};
+use super::Value;
+use persistence_source::SourceReadAccess;
+use persistence_sqlite::CaseReadAccess;
 use serde_json::{json, Value as Json};
 use sha2::{Digest, Sha256};
 use std::{collections::HashSet, path::Path};
 
-pub(super) fn catalog(conn: &Connection, normalizer: &Normalizer) -> Json {
+pub(super) fn catalog(conn: &(impl SourceReadAccess + ?Sized), normalizer: &Normalizer) -> Json {
     catalog_from_rows(&super::native_catalog_snapshot(
         conn,
         &normalizer.replacements(),
@@ -90,8 +92,8 @@ pub(super) fn catalog_from_rows(rows: &[Vec<Value>]) -> Json {
 }
 
 pub(super) fn capture(
-    conn: &Connection,
-    case_conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
+    case_conn: &(impl CaseReadAccess + ?Sized),
     root: &Path,
     case: &str,
     source: &str,
@@ -161,9 +163,11 @@ pub(super) fn search_ids(
     // cases those ids are intentionally different. Fingerprint the canonical
     // result set in a disk-backed sorter; API ordering is verified separately.
     let temporary = tempfile::tempdir().unwrap();
-    let ids = Connection::open(temporary.path().join("search-ids.db")).unwrap();
-    ids.execute_batch("PRAGMA cache_size=-16384; PRAGMA journal_mode=OFF; CREATE TABLE ids(id TEXT PRIMARY KEY) WITHOUT ROWID; BEGIN;").unwrap();
-    let mut insert = ids.prepare("INSERT INTO ids VALUES(?1)").unwrap();
+    let ids =
+        persistence_source::test_fixtures::app_services::support::benchmark::SearchIdSorter::open(
+            &temporary.path().join("search-ids.db"),
+        )
+        .unwrap();
     let mut count = 0u64;
     let mut coverage = [0u8; 32];
     loop {
@@ -175,24 +179,13 @@ pub(super) fn search_ids(
         for hit in page.hits {
             after = Some(hit.after_key());
             let id = normalizer.normalize(hit.file_id());
-            insert.execute([&id]).expect("duplicate Search document id");
+            ids.insert(&id).expect("duplicate Search document id");
             add_id(&mut coverage, &id);
             count += 1;
         }
     }
-    drop(insert);
-    ids.execute_batch("COMMIT").unwrap();
-    let mut hash = Sha256::new();
-    for id in ids
-        .prepare("SELECT id FROM ids ORDER BY id COLLATE BINARY")
-        .unwrap()
-        .query_map([], |r| r.get::<_, String>(0))
-        .unwrap()
-    {
-        hash.update(id.unwrap().as_bytes());
-        hash.update(b"\n");
-    }
-    json!({"query": query, "documents": count, "idsOrder":"canonical-id-binary", "idsSha256": hex::encode(hash.finalize()), "coverageSetSha256": hex::encode(coverage)})
+    let ids_sha256 = ids.finish().unwrap();
+    json!({"query": query, "documents": count, "idsOrder":"canonical-id-binary", "idsSha256": ids_sha256, "coverageSetSha256": hex::encode(coverage)})
 }
 
 // Order independent 256-bit sum of SHA256(id), with document count checked separately.
@@ -206,8 +199,8 @@ fn add_id(sum: &mut [u8; 32], id: &str) {
 }
 
 fn preview(
-    conn: &Connection,
-    case_conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
+    case_conn: &(impl CaseReadAccess + ?Sized),
     root: &Path,
     case: &str,
     source: &str,

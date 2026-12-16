@@ -20,7 +20,7 @@ impl<T> AnalysisTaskOutcome<T> {
 }
 
 pub(super) fn settle<T>(
-    repo: &JobRepo<'_>,
+    repo: &JobRepo<'_, persistence_sqlite::ReadWrite>,
     case_id: &str,
     job: &JobId,
     kind: &str,

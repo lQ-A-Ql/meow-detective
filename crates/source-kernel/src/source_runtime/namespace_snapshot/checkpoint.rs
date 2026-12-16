@@ -1,6 +1,6 @@
 use artifact_storage::ObjectAddress;
 use domain::structure::SourceRevisionRef;
-use persistence_source::store::SourceGenerationManifest;
+use persistence_source::{store::SourceGenerationManifest, SourceWriteAccess};
 use serde::{Deserialize, Serialize};
 
 use super::{
@@ -52,6 +52,7 @@ impl PageReceipt {
 
 pub(super) fn persist(
     owner: &FileNamespaceSnapshot,
+    writer: &(impl SourceWriteAccess + ?Sized),
     page: &NamespaceSnapshotPage,
 ) -> Result<NamespaceCheckpoint, NamespaceSnapshotError> {
     let receipt = owner
@@ -65,8 +66,8 @@ pub(super) fn persist(
         .next
         .as_ref()
         .ok_or(NamespaceSnapshotError::CompleteCheckpoint)?;
-    let object = owner
-        .native
+    let native = checkpoint_writer(owner, writer)?;
+    let object = native
         .artifacts()
         .put_bytes(&serde_json::to_vec(receipt)?)?;
     Ok(NamespaceCheckpoint {
@@ -78,6 +79,36 @@ pub(super) fn persist(
         last_page_sha256: page.page_sha256.clone(),
         next_ordinal: next.ordinal,
     })
+}
+
+fn checkpoint_writer(
+    owner: &FileNamespaceSnapshot,
+    writer: &(impl SourceWriteAccess + ?Sized),
+) -> Result<persistence_source::runtime::ReadWriteSourceStorageHandle, NamespaceSnapshotError> {
+    let source = owner.scope.source();
+    if persistence_source::control::identity::source_id(writer)?.as_deref()
+        != Some(source.source_id.as_str())
+    {
+        return Err(NamespaceSnapshotError::SourceInvalidated);
+    }
+    let root = writer
+        .case_root()?
+        .ok_or(NamespaceSnapshotError::Unavailable)?;
+    let actual_root = std::fs::canonicalize(root).map_err(NamespaceSnapshotError::CheckpointIo)?;
+    let expected_root = std::fs::canonicalize(owner.native.artifacts().case_root())
+        .map_err(NamespaceSnapshotError::CheckpointIo)?;
+    if actual_root != expected_root {
+        return Err(NamespaceSnapshotError::SourceInvalidated);
+    }
+    let source_id = domain::DataSourceId(source.source_id.clone());
+    let current = persistence_source::runtime::open_source_for_read(writer)?;
+    let generation = crate::source_runtime::read_scope::catalog_generation(source, &current)
+        .map_err(NamespaceSnapshotError::Scope)?;
+    crate::source_runtime::read_scope::require_generation(&owner.scope, &generation)
+        .map_err(|_| NamespaceSnapshotError::SourceInvalidated)?;
+    Ok(persistence_source::runtime::open_source_for_build(
+        writer, &source_id,
+    )?)
 }
 
 pub(super) fn restore(

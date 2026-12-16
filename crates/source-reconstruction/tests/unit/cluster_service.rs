@@ -164,18 +164,17 @@ fn evidence_set_manifest_hash_update_rewrites_digest_and_member_status() {
     let case_root = tempfile::tempdir_in(source_root.path()).unwrap();
     write_linux_evidence_set_manifest(case_root.path(), &plan).unwrap();
 
-    let conn = persistence_sqlite::open_in_memory().unwrap();
-    persistence_sqlite::runner::run_all(&conn).unwrap();
-    conn.execute(
-        "INSERT INTO cases (id, name) VALUES ('case-manifest', 'manifest')",
-        [],
-    )
-    .unwrap();
+    let conn = persistence_sqlite::CaseWriteSession::open_in_memory().unwrap();
+    conn.run_migrations().unwrap();
+    persistence_sqlite::test_fixtures::insert_case(&conn, "case-manifest", "manifest").unwrap();
     let member = &plan.members[0];
-    conn.execute(
-        "INSERT INTO data_sources (id, case_id, name, kind, source_path, imported_at)
-         VALUES ('source-manifest', 'case-manifest', 'a', 'raw', ?1, datetime('now'))",
-        [member.source_path.display().to_string()],
+    persistence_sqlite::test_fixtures::insert_source(
+        &conn,
+        "case-manifest",
+        "source-manifest",
+        "a",
+        "raw",
+        member.source_path.to_string_lossy().as_ref(),
     )
     .unwrap();
     let repo =

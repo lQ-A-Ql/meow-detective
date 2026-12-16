@@ -1,11 +1,19 @@
-crate::native_source_test_support!();
+use domain::{DataSourceId, TimelineEvent, TimelineEventId};
+use persistence_source::{store::replace_source_generation, SourceWriteSession};
 
-use domain::{TimelineEvent, TimelineEventId};
-use test_support::NativeSourceFixture;
+fn source_fixture() -> (tempfile::TempDir, SourceWriteSession) {
+    let root = tempfile::tempdir().unwrap();
+    let source_id = DataSourceId("derived-test-source".into());
+    let connection =
+        SourceWriteSession::open_or_create(&root.path().join("case"), &source_id).unwrap();
+    let store = connection.open_store_for_write().unwrap().unwrap();
+    replace_source_generation(&store, &source_id.0, "fixture", &"a".repeat(64)).unwrap();
+    (root, connection)
+}
 
 #[test]
 fn timeline_counts_include_file_activity_and_analysis_events() {
-    let fixture = NativeSourceFixture::new("derived-test-source", "case-1");
+    let (_root, connection) = source_fixture();
     let events = [
         ("file-1", "FILE_MODIFIED", "timeline.file_modified"),
         ("file-2", "FILE_ACCESSED", "timeline.file_accessed"),
@@ -28,14 +36,14 @@ fn timeline_counts_include_file_activity_and_analysis_events() {
         attrs: std::collections::BTreeMap::new(),
     })
     .collect::<Vec<_>>();
-    persistence_source::repositories::timeline_repo::TimelineRepo::new(&fixture.connection)
+    persistence_source::repositories::timeline_repo::TimelineRepo::new(&connection)
         .insert_batch_with_case(&events, "case-1")
         .unwrap();
 
     persistence_source::store::instrumentation::enable();
     persistence_source::store::instrumentation::reset();
     assert_eq!(
-        super::event_counts(&fixture.connection).expect("count timeline events"),
+        super::event_counts(&connection).expect("count timeline events"),
         (2, 2)
     );
     let counters = persistence_source::store::instrumentation::snapshot();
@@ -46,6 +54,6 @@ fn timeline_counts_include_file_activity_and_analysis_events() {
 
 #[test]
 fn timeline_counts_return_zero_for_an_empty_source() {
-    let fixture = NativeSourceFixture::new("derived-test-source", "case-1");
-    assert_eq!(super::event_counts(&fixture.connection).unwrap(), (0, 0));
+    let (_root, connection) = source_fixture();
+    assert_eq!(super::event_counts(&connection).unwrap(), (0, 0));
 }

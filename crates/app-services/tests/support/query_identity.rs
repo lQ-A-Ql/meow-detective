@@ -1,5 +1,5 @@
 pub fn register(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
     case: &domain::CaseId,
     source: &domain::DataSourceId,
 ) -> persistence_sqlite::DbResult<domain::structure::SourceRevisionRef> {

@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use domain::{DataSource, DataSourceId, DataSourceKind};
 use evidence_core::{EvidenceReader, FileSystemReader};
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_source::repositories::datasource_repo::DataSourceRepo;
 
 use evidence_access::{
     datasource_service::{
@@ -27,7 +27,7 @@ use ceph_reconstruction::ceph_reconstruction::{
 };
 
 struct RbdEnumerationContext<'a> {
-    source_conn: &'a rusqlite::Connection,
+    source_conn: &'a mut persistence_source::SourceWriteSession,
     data_source: &'a DataSource,
     provider: &'a SharedRadosObjectProvider,
     descriptor: &'a RbdImageDescriptor,
@@ -39,7 +39,7 @@ struct RbdEnumerationContext<'a> {
 }
 
 struct RbdCandidateContext<'a> {
-    source_conn: &'a rusqlite::Connection,
+    source_conn: &'a mut persistence_source::SourceWriteSession,
     data_source_id: &'a DataSourceId,
     fs: &'a dyn FileSystemReader,
     root_name: &'a str,
@@ -106,7 +106,7 @@ pub(super) fn build_catalog_on_connection(
         context.cancel_token,
     )?;
     enumerate_rbd_candidates(RbdEnumerationContext {
-        source_conn: context.source_conn,
+        source_conn: &mut *context.source_conn,
         data_source: context.data_source,
         provider: &provider,
         descriptor: context.descriptor,
@@ -153,7 +153,7 @@ fn enumerate_rbd_candidates(context: RbdEnumerationContext<'_>) -> DerivedSource
         let enumeration_started = Instant::now();
         let root_name = import_core::native_catalog_service::format_partition_root_name(candidate);
         let stats = enumerate_rbd_candidate(RbdCandidateContext {
-            source_conn: context.source_conn,
+            source_conn: &mut *context.source_conn,
             data_source_id: &context.data_source.id,
             fs: fs.as_ref(),
             root_name: &root_name,

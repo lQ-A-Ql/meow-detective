@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, path::Path};
 
 use domain::{artifact_query::FamilyCount, CaseId, DataSourceId, DataSourcePlatform};
 use persistence_source::runtime::StorageRuntimeError;
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 
 use source_kernel::source_db;
 
@@ -17,7 +17,7 @@ pub(crate) struct SourceArtifactFamilyCount {
 }
 
 pub fn get_artifact_families_for_case(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
 ) -> Result<Vec<String>, ArtifactServiceError> {
@@ -30,7 +30,7 @@ pub fn get_artifact_families_for_case(
 }
 
 pub fn get_artifact_family_counts_for_case(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
 ) -> Result<Vec<FamilyCount>, ArtifactServiceError> {
@@ -50,7 +50,7 @@ pub fn get_artifact_family_counts_for_case(
 }
 
 pub(crate) fn get_source_attributed_artifact_family_counts_for_case(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
 ) -> Result<Vec<SourceArtifactFamilyCount>, ArtifactServiceError> {

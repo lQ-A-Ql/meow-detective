@@ -6,55 +6,63 @@ use super::{
 };
 
 pub(super) fn execute(
-    request: &NativeProcessingRequest<'_>,
-    input: &ProcessingInput,
+    request: &mut NativeProcessingRequest<'_>,
+    input: &mut ProcessingInput,
     baseline: &analysis_core::analysis_service::AnalysisBaseline,
 ) -> Result<WorkOutput, NativeProcessingError> {
     let runtime = request
         .read_runtime
         .clone()
         .with_max_workers(request.max_workers);
-    let analysis = AnalysisInput::new(
-        request.case_conn,
-        &input.source,
-        request.case_root,
-        input.scope.clone(),
-        input.publication.clone(),
-        input.platform,
-    )?;
-    let extraction = AnalysisRequest {
-        baseline,
-        categories: &[],
-        runtime: &runtime,
-        cancel: request.cancel.clone(),
-        run_id: request.run_id,
-        browser_password: None,
-    };
-    let execution = if matches!(
-        request.kind,
-        NativeProcessingKind::Email | NativeProcessingKind::Plugins
-    ) {
-        let categories: &'static [&'static str] = if request.kind == NativeProcessingKind::Plugins {
-            &["PluginArtifacts"]
-        } else {
-            &["Email"]
+    let progress = request.progress;
+    let execution = {
+        let mut analysis = AnalysisInput::new(
+            &mut *request.case_conn,
+            &mut input.source,
+            request.case_root,
+            input.scope.clone(),
+            input.publication.clone(),
+            input.platform,
+        )?;
+        let extraction = AnalysisRequest {
+            baseline,
+            categories: &[],
+            runtime: &runtime,
+            cancel: request.cancel.clone(),
+            run_id: request.run_id,
+            browser_password: None,
         };
-        crate::source_processing::artifact_execution::execute_selected(
-            &analysis,
-            extraction,
-            categories,
-            |update| {
-                if let Some(progress) = request.progress {
-                    progress.analysis(update);
-                }
-            },
-        )?
-    } else {
-        crate::source_processing::artifact_execution::execute(&analysis, extraction, |update| {
-            if let Some(progress) = request.progress {
-                progress.analysis(update);
-            }
-        })?
+        if matches!(
+            request.kind,
+            NativeProcessingKind::Email | NativeProcessingKind::Plugins
+        ) {
+            let categories: &'static [&'static str] =
+                if request.kind == NativeProcessingKind::Plugins {
+                    &["PluginArtifacts"]
+                } else {
+                    &["Email"]
+                };
+            crate::source_processing::artifact_execution::execute_selected(
+                &mut analysis,
+                extraction,
+                categories,
+                |update| {
+                    if let Some(progress) = progress {
+                        progress.analysis(update);
+                    }
+                },
+            )?
+        } else {
+            crate::source_processing::artifact_execution::execute(
+                &mut analysis,
+                extraction,
+                |update| {
+                    if let Some(progress) = progress {
+                        progress.analysis(update);
+                    }
+                },
+            )?
+        }
     };
     if crate::source_processing::artifact_execution::has_retryable_failures(&execution) {
         return Err(NativeProcessingError::ArtifactReadFailures {
@@ -79,23 +87,32 @@ pub(super) fn execute(
         && persistence_source::control::generation::generation_name(&input.source)?
             != baseline.generation_name()
     {
-        input.publication.validate()?;
-        let _fence = input.publication.fence_connection(&input.source);
-        analysis_service::warm_linux_artifact_summary(&input.source, 200)?;
-        let facts = analysis_core::linux_evidence_facts::collect_linux_evidence_facts(
-            request.case_conn,
-            request.case_root,
-            &input.case_id,
-            &input.source_id,
-        );
-        super::admission::check_cancel(&request.cancel)?;
-        input.publication.validate()?;
-        analysis_core::linux_evidence_facts::persist_linux_evidence_facts(
-            &input.source,
-            &input.source_id,
-            &facts,
-        )?;
-        output.diagnostics.extend(facts.diagnostics);
+        output.diagnostics.extend(warm_linux_facts(request, input)?);
     }
     Ok(output)
+}
+
+fn warm_linux_facts(
+    request: &NativeProcessingRequest<'_>,
+    input: &mut ProcessingInput,
+) -> Result<Vec<String>, NativeProcessingError> {
+    let publication = &input.publication;
+    let case_id = &input.case_id;
+    let source_id = &input.source_id;
+    publication.validate()?;
+    publication.with_source_fence(&mut input.source, |source| {
+        analysis_service::warm_linux_artifact_summary(source, 200)?;
+        let facts = analysis_core::linux_evidence_facts::collect_linux_evidence_facts(
+            &*request.case_conn,
+            request.case_root,
+            case_id,
+            source_id,
+        );
+        super::admission::check_cancel(&request.cancel)?;
+        publication.validate()?;
+        analysis_core::linux_evidence_facts::persist_linux_evidence_facts(
+            source, source_id, &facts,
+        )?;
+        Ok(facts.diagnostics)
+    })
 }

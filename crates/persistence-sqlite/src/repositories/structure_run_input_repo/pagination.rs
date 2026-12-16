@@ -40,7 +40,7 @@ pub struct RunInputPage {
     pub next_cursor: Option<RunInputCursor>,
 }
 
-impl StructureRunInputRepo<'_> {
+impl<M: crate::CaseAccessMode> StructureRunInputRepo<'_, M> {
     pub fn list(
         &self,
         owner: &RunOwner,

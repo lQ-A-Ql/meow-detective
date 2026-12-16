@@ -9,7 +9,7 @@ use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
 use super::super::super::{LineagePublicationError, LineagePublicationResult};
 
 pub(super) fn groups(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     receipt: &VerificationReceipt,
     attempt: &domain::structure::NativeReadTraceAttempt,
     operation: &ReadOperation,

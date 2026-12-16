@@ -1,11 +1,11 @@
 use domain::artifact_query::{ArtifactRow, FamilyCount};
 use persistence_source::repositories::artifact_repo::ArtifactRepo;
-use rusqlite::Connection;
+use persistence_source::SourceReadAccess;
 
 use super::ArtifactServiceError;
 
 pub fn get_artifact_families_from_db(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
 ) -> Result<Vec<String>, ArtifactServiceError> {
     ArtifactRepo::new(conn)
         .families()
@@ -13,7 +13,7 @@ pub fn get_artifact_families_from_db(
 }
 
 pub fn get_artifact_rows_from_db(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     family: Option<&str>,
 ) -> Result<Vec<ArtifactRow>, ArtifactServiceError> {
     Ok(ArtifactRepo::new(conn)
@@ -24,7 +24,7 @@ pub fn get_artifact_rows_from_db(
 }
 
 pub fn get_artifact_family_counts(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
 ) -> Result<Vec<FamilyCount>, ArtifactServiceError> {
     Ok(ArtifactRepo::new(conn)
         .count_by_family()?

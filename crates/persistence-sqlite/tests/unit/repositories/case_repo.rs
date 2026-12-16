@@ -7,7 +7,7 @@ fn timestamps_preserve_valid_formats_and_reject_corruption() {
     let case = make_case("date-case", "Date case");
     repository.create(&case).unwrap();
     for timestamp in ["2026-12-05T08:30:00+08:00", "2026-12-05 00:30:00"] {
-        connection
+        crate::session::write_conn(&connection)
             .execute("UPDATE cases SET created_at=?1,updated_at=?1", [timestamp])
             .unwrap();
         let stored = repository.find_by_id(&case.id).unwrap().unwrap();
@@ -15,28 +15,17 @@ fn timestamps_preserve_valid_formats_and_reject_corruption() {
         assert_eq!(stored.updated_at, stored.created_at);
     }
     for update in ["created_at='invalid'", "updated_at='2026-99-99'"] {
-        connection.execute(&format!(
+        crate::session::write_conn(&connection).execute(&format!(
             "UPDATE cases SET created_at='2026-12-05 00:30:00',updated_at='2026-12-05 00:30:00',{update}"
         ), []).unwrap();
         assert!(repository.find_by_id(&case.id).is_err());
         assert!(repository.list_all().is_err());
     }
 }
-fn setup_db() -> rusqlite::Connection {
-    let conn = crate::connection::open_in_memory().unwrap();
-    conn.execute_batch(
-        "CREATE TABLE cases (
-            id TEXT PRIMARY KEY NOT NULL,
-            name TEXT NOT NULL,
-            number TEXT,
-            examiner TEXT,
-            notes TEXT,
-            created_at TEXT NOT NULL DEFAULT (datetime('now')),
-            updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-        );",
-    )
-    .unwrap();
-    conn
+fn setup_db() -> crate::CaseWriteSession {
+    let session = crate::CaseWriteSession::open_in_memory().unwrap();
+    session.run_migrations().unwrap();
+    session
 }
 
 fn make_case(id: &str, name: &str) -> CaseMeta {

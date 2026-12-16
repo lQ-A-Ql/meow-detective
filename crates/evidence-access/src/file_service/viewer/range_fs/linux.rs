@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use persistence_source::repositories::file_repo::FileRepo;
-use rusqlite::Connection;
+use persistence_source::SourceReadAccess;
 
 use crate::file_service::{
     viewer::{is_linux_filesystem_kind, PreviewDescriptor, PreviewPartitionCandidate},
@@ -23,8 +23,8 @@ pub(crate) fn try_read_linux_image_range_for_descriptor(
 }
 
 pub(crate) fn try_read_linux_image_range_for_entry(
-    conn: &Connection,
-    repo: &FileRepo<'_>,
+    conn: &(impl SourceReadAccess + ?Sized),
+    repo: &FileRepo<'_, impl persistence_source::SourceAccessMode>,
     entry: &domain::FileEntry,
     offset: u64,
     length: usize,

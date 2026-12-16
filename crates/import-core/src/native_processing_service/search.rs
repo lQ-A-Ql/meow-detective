@@ -22,7 +22,7 @@ fn project(
     request: &NativeProcessingRequest<'_>,
     input: &ProcessingInput,
 ) -> Result<WorkOutput, NativeProcessingError> {
-    if persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(request.case_conn)
+    if persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&*request.case_conn)
         .case_id(&input.source_id)?
         != input.case_id
     {
@@ -33,14 +33,14 @@ fn project(
         publication_lease: Some(input.publication.clone()),
         case_root: request.case_root.to_owned(),
         db_path: source_db::registered_source_db_path(
-            request.case_conn,
+            &*request.case_conn,
             request.case_root,
             &input.source_id,
         )?,
         data_source_id: input.source_id.clone(),
         platform: input.platform,
         index_dir: source_db::registered_source_index_dir(
-            request.case_conn,
+            &*request.case_conn,
             request.case_root,
             &input.source_id,
         )?,

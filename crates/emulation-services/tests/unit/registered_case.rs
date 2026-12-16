@@ -10,14 +10,13 @@ use domain::{
 };
 use persistence_source::store::{self, test_fixtures};
 use persistence_sqlite::repositories::{
-    case_repo::CaseRepo,
-    datasource_repo::{DataSourceRepo, DataSourceStorage},
-    source_revision_repo::SourceRevisionRepo,
+    case_repo::CaseRepo, datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
 };
+use persistence_sqlite::{CaseReadSession, CaseWriteSession};
 use sha2::{Digest, Sha256};
 
 pub struct RegisteredCase {
-    pub connection: rusqlite::Connection,
+    pub connection: CaseReadSession,
     pub case: CaseId,
     pub source: DataSource,
     pub reference: SourceRevisionRef,
@@ -37,8 +36,8 @@ impl RegisteredCase {
         std::fs::create_dir_all(&workspace).unwrap();
         let root = tempfile::tempdir_in(workspace).unwrap();
         std::fs::create_dir_all(root.path().join("artifacts/objects")).unwrap();
-        let connection = persistence_sqlite::open_or_create(&root.path().join("app.db")).unwrap();
-        persistence_sqlite::runner::run_all(&connection).unwrap();
+        let connection = CaseWriteSession::open_or_create(&root.path().join("app.db")).unwrap();
+        connection.run_migrations().unwrap();
         let case = CaseId(uuid::Uuid::new_v4().to_string());
         CaseRepo::new(&connection)
             .create(&CaseMeta {
@@ -61,13 +60,16 @@ impl RegisteredCase {
             imported_at: Utc::now(),
             provenance: DataSourceProvenance::unknown(),
         };
-        let mut storage = DataSourceStorage::source_db(&source.id.0, Some("windows"), None);
+        let mut storage =
+            persistence_source::control::source_storage(&source.id.0, Some("windows"), None);
         storage.import_state = "ready".into();
         DataSourceRepo::new(&connection)
             .insert_with_storage(&case, &source, &storage)
             .unwrap();
-        let control = persistence_source::control::open_source_db(root.path(), &source.id).unwrap();
-        DataSourceRepo::new(&control)
+        let control =
+            persistence_source::SourceWriteSession::open_or_create(root.path(), &source.id)
+                .unwrap();
+        persistence_source::repositories::datasource_repo::DataSourceRepo::new(&control)
             .upsert_source_local_metadata(&case, &source)
             .unwrap();
         let content = evidence_access::source_runtime::content::capture(
@@ -95,6 +97,7 @@ impl RegisteredCase {
         )
         .unwrap();
         seal(&control, &source.id.0, &digest);
+        let connection = CaseReadSession::open(&root.path().join("app.db")).unwrap();
         Self {
             connection,
             case,
@@ -105,7 +108,8 @@ impl RegisteredCase {
     }
 
     pub fn replace_revision(&self) {
-        let revisions = SourceRevisionRepo::new(&self.connection);
+        let writer = CaseWriteSession::open_existing(&self.root.path().join("app.db")).unwrap();
+        let revisions = SourceRevisionRepo::new(&writer);
         let (_, mut content) = revisions.current(&self.case.0, &self.source.id.0).unwrap();
         content.acquisition_id = AcquisitionId(format!("replacement:{}", uuid::Uuid::new_v4()));
         revisions
@@ -120,7 +124,7 @@ impl Drop for RegisteredCase {
     }
 }
 
-fn seal(control: &rusqlite::Connection, source: &str, digest: &str) {
+fn seal(control: &impl persistence_source::SourceWriteAccess, source: &str, digest: &str) {
     let store = persistence_source::runtime::open_store_for_write(control)
         .unwrap()
         .unwrap();

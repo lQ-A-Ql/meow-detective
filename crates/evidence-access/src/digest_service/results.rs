@@ -9,7 +9,7 @@ use std::{
     path::Path,
 };
 pub fn list(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     case: &CaseId,
     request: DigestResultsRequest,

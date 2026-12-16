@@ -87,7 +87,7 @@ fn real_raw_bitlocker_dictionary_attack_uses_parallel_kdf() {
     )
     .expect("case");
     let source = active
-        .with_conn(|conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
             evidence_access::datasource_service::attach_data_source(
                 conn,
                 &active.meta.id,
@@ -99,9 +99,10 @@ fn real_raw_bitlocker_dictionary_attack_uses_parallel_kdf() {
             .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))
         })
         .expect("attach source");
-    let source_conn = persistence_source::control::open_source_db(&active.case_root, &source.id)
-        .expect("source db");
-    DataSourceRepo::new(&source_conn)
+    let source_conn =
+        persistence_source::SourceWriteSession::open_or_create(&active.case_root, &source.id)
+            .expect("source db");
+    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
         .upsert_source_local_metadata(&active.meta.id, &source)
         .expect("source metadata");
     let partition_storage =
@@ -139,7 +140,9 @@ fn real_raw_bitlocker_dictionary_attack_uses_parallel_kdf() {
         .partition_projection_publish(&source.id.0)
         .expect("publish partition metadata");
     active
-        .with_conn(|conn| DataSourceRepo::new(conn).update_import_state(&source.id, "ready", None))
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
+            DataSourceRepo::new(conn).update_import_state(&source.id, "ready", None)
+        })
         .expect("ready state");
     let preview = Arc::new(PreviewRuntimeRegistry::default());
     let unlock = Arc::new(BitLockerUnlockRegistry::default());
@@ -148,7 +151,7 @@ fn real_raw_bitlocker_dictionary_attack_uses_parallel_kdf() {
     let started = Instant::now();
     let mut last_report = Instant::now();
     let result = active
-        .with_conn(|conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
             let revision =
                 persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
                     conn,
@@ -253,7 +256,7 @@ fn real_raw_bitlocker_dictionary_attack_uses_parallel_kdf() {
     );
 
     let audits = active
-        .with_conn(|conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
             AuditRepo::new(conn).query(
                 Some(&active.meta.id.0),
                 Some("bitlocker.password_dictionary"),
@@ -271,7 +274,7 @@ fn real_raw_bitlocker_dictionary_attack_uses_parallel_kdf() {
 
     if outcome_name == "found" {
         let status = active
-            .with_conn(|conn| {
+            .with_write::<_, persistence_sqlite::DbError>(|conn| {
                 let revision = persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(conn)
                     .current(&active.meta.id.0, &source.id.0)?.0;
                 let volume = app_services::bitlocker_service::resolve_bitlocker_volume(

@@ -7,7 +7,7 @@ use domain::{
 };
 use evidence_access::btrfs_pool::{self, BtrfsPoolPlan, BtrfsSourceError};
 use persistence_sqlite::repositories::{
-    datasource_repo::{DataSourceRepo, DataSourceStorage},
+    datasource_repo::DataSourceRepo,
     source_revision_repo::SourceRevisionRepo,
     storage_object_repo::{StorageObjectRecord, StorageObjectRepo},
 };
@@ -15,7 +15,7 @@ use sha2::{Digest, Sha256};
 use std::path::Path;
 
 pub(super) fn register(
-    conn: &rusqlite::Connection,
+    conn: &mut persistence_sqlite::CaseWriteSession,
     root: &Path,
     case_id: &CaseId,
     plan: &BtrfsPoolPlan,
@@ -55,24 +55,26 @@ pub(super) fn register(
         imported_at: chrono::Utc::now(),
         provenance: Default::default(),
     };
-    let transaction = conn
-        .unchecked_transaction()
-        .map_err(persistence_sqlite::DbError::from)?;
-    DataSourceRepo::new(&transaction).insert_with_storage(
-        case_id,
-        &source,
-        &DataSourceStorage::source_db(&source.id.0, Some("linux"), Some("btrfs_pool".into())),
-    )?;
-    SourceRevisionRepo::new(&transaction).bind_inputs(&case_id.0, &source.id.0, &parents)?;
-    bind_version(&transaction, case_id, &source, plan, &fingerprint, &parents)?;
-    transaction
-        .commit()
-        .map_err(persistence_sqlite::DbError::from)?;
+    conn.with_immediate_tx(|transaction| {
+        DataSourceRepo::new(transaction).insert_with_storage(
+            case_id,
+            &source,
+            &persistence_source::control::source_storage(
+                &source.id.0,
+                Some("linux"),
+                Some("btrfs_pool".into()),
+            ),
+        )?;
+        SourceRevisionRepo::new(transaction).bind_inputs(&case_id.0, &source.id.0, &parents)?;
+        bind_version(transaction, case_id, &source, plan, &fingerprint, &parents)?;
+
+        Ok::<_, BtrfsSourceError>(())
+    })?;
     Ok(source)
 }
 
 fn bind_version(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
     case_id: &CaseId,
     source: &DataSource,
     plan: &BtrfsPoolPlan,

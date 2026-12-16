@@ -12,6 +12,7 @@ use import_core::import_analysis::ImportAnalysisMode;
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo,
     job_repo::JobRepo,
+    linux_cluster_query_repo::LinuxClusterQueryRepo,
     linux_import_set_repo::LinuxImportSetRepo,
     structure_run_input_repo::StructureRunInputRepo,
     structure_run_repo::{RunPageRequest, StructureRunRepo},
@@ -42,13 +43,12 @@ fn native_lvm_collection_queues_and_finishes_its_independent_source() {
     }
     let plan = cluster_service::plan_linux_evidence_set_import(&images, None).unwrap();
     let case = case_service::create_case(root.path(), "Native LV collection", None).unwrap();
-    let connection = case.connection().unwrap();
-    let jobs = JobRepo::new(&connection);
-    let job_id = jobs
+    let mut connection = case.write_session().unwrap();
+    let job_id = JobRepo::new(&*connection)
         .create(&case.meta.id.0, "Native LV collection")
         .unwrap();
     let run = submit_structure_import(StructureImportRequest {
-        connection: &connection,
+        connection: &mut *connection,
         case_root: &case.case_root,
         case_id: &case.meta.id,
         job_id: &job_id,
@@ -60,11 +60,11 @@ fn native_lvm_collection_queues_and_finishes_its_independent_source() {
         analysis_mode: ImportAnalysisMode::MetadataOnly,
     })
     .unwrap();
-    assert!(jobs.start(&job_id).unwrap());
+    assert!(JobRepo::new(&*connection).start(&job_id).unwrap());
     let owner = run.run.registration.owner;
     let cancel = Arc::new(AtomicBool::new(false));
     let state = execute_structure_run(StructureRunExecution {
-        connection: &connection,
+        connection: &mut connection,
         case_root: &case.case_root,
         active_case_id: &case.meta.id,
         owner: &owner,
@@ -73,8 +73,8 @@ fn native_lvm_collection_queues_and_finishes_its_independent_source() {
     })
     .unwrap();
     assert_eq!(state, RunState::Succeeded);
-    publish_import_outcome(&connection, &case.case_root, &owner, state).unwrap();
-    let logical = DataSourceRepo::new(&connection)
+    publish_import_outcome(&mut connection, &case.case_root, &owner, state).unwrap();
+    let logical = DataSourceRepo::new(&*connection)
         .find_by_case(&case.meta.id)
         .unwrap()
         .into_iter()
@@ -83,29 +83,29 @@ fn native_lvm_collection_queues_and_finishes_its_independent_source() {
     assert_eq!(logical.len(), 1);
     let logical = &logical[0].id;
     assert_eq!(
-        DataSourceRepo::new(&connection)
+        DataSourceRepo::new(&*connection)
             .source_kind(logical)
             .unwrap(),
         DataSourceKind::LvmLogicalVolume
     );
     persistence_source::publication::catalog_publication::verify_registered_catalog(
-        &connection,
+        &*connection,
         &case.case_root,
         &case.meta.id,
         logical,
     )
     .unwrap();
     let outputs =
-        super::runtime_evidence::processing(&connection, &case.case_root, &owner, logical);
+        super::runtime_evidence::processing(&*connection, &case.case_root, &owner, logical);
     super::runtime_evidence::assert_linux_processing(&outputs);
-    let members = LinuxImportSetRepo::new(&connection)
+    let members = LinuxImportSetRepo::new(&*connection)
         .find_members(&plan.import_set_id)
         .unwrap();
     assert_eq!(members.len(), 2);
     assert!(members
         .iter()
         .all(|member| matches!(member.import_state.as_str(), "ready" | "ready_metadata")));
-    super::assert_job_outcome(&connection, &job_id);
+    super::assert_job_outcome(&*connection, &job_id);
 }
 
 #[test]
@@ -119,13 +119,12 @@ fn collection_member_failures_and_cancellation_publish_their_actual_outcomes() {
         let input = iso_collection_images(root.path());
         let plan = cluster_service::plan_linux_evidence_set_import(&input, None).unwrap();
         let case = case_service::create_case(root.path(), "Collection admission", None).unwrap();
-        let connection = case.connection().unwrap();
-        let jobs = JobRepo::new(&connection);
-        let job_id = jobs
+        let mut connection = case.write_session().unwrap();
+        let job_id = JobRepo::new(&*connection)
             .create(&case.meta.id.0, "Collection admission")
             .unwrap();
         let run = submit_structure_import(StructureImportRequest {
-            connection: &connection,
+            connection: &mut *connection,
             case_root: &case.case_root,
             case_id: &case.meta.id,
             job_id: &job_id,
@@ -137,7 +136,7 @@ fn collection_member_failures_and_cancellation_publish_their_actual_outcomes() {
             analysis_mode: ImportAnalysisMode::MetadataOnly,
         })
         .unwrap();
-        assert!(jobs.start(&job_id).unwrap());
+        assert!(JobRepo::new(&*connection).start(&job_id).unwrap());
         let submission: StructureSubmission =
             serde_json::from_value(run.run.registration.request.payload).unwrap();
         for member in plan.members.iter().take(removed) {
@@ -146,7 +145,7 @@ fn collection_member_failures_and_cancellation_publish_their_actual_outcomes() {
         let owner = run.run.registration.owner;
         let cancel = Arc::new(AtomicBool::new(cancelled));
         let state = execute_structure_run(StructureRunExecution {
-            connection: &connection,
+            connection: &mut connection,
             case_root: &case.case_root,
             active_case_id: &case.meta.id,
             owner: &owner,
@@ -155,8 +154,11 @@ fn collection_member_failures_and_cancellation_publish_their_actual_outcomes() {
         })
         .unwrap();
         assert_eq!(state, expected_state);
-        publish_import_outcome(&connection, &case.case_root, &owner, state).unwrap();
-        let outcome = jobs.find_by_id(&job_id).unwrap().unwrap();
+        publish_import_outcome(&mut connection, &case.case_root, &owner, state).unwrap();
+        let outcome = JobRepo::new(&*connection)
+            .find_by_id(&job_id)
+            .unwrap()
+            .unwrap();
         assert_eq!(
             outcome.status,
             match expected_state {
@@ -168,7 +170,7 @@ fn collection_member_failures_and_cancellation_publish_their_actual_outcomes() {
         );
         assert_eq!(outcome.partial, expected_state == RunState::Partial);
         assert_eq!(outcome.failed_count, removed as u32);
-        let members = LinuxImportSetRepo::new(&connection)
+        let members = LinuxImportSetRepo::new(&*connection)
             .find_members(&plan.import_set_id)
             .unwrap();
         assert_eq!(members.len(), 2);
@@ -186,14 +188,14 @@ fn collection_member_failures_and_cancellation_publish_their_actual_outcomes() {
             if !cancelled && index >= removed {
                 let source = domain::DataSourceId(member.data_source_id.clone().unwrap());
                 persistence_source::publication::catalog_publication::verify_registered_catalog(
-                    &connection,
+                    &*connection,
                     &case.case_root,
                     &case.meta.id,
                     &source,
                 )
                 .unwrap();
                 let outputs = super::runtime_evidence::processing(
-                    &connection,
+                    &*connection,
                     &case.case_root,
                     &owner,
                     &source,
@@ -201,13 +203,11 @@ fn collection_member_failures_and_cancellation_publish_their_actual_outcomes() {
                 super::runtime_evidence::assert_linux_processing(&outputs);
             }
         }
-        let (set_state, ready_count, failed_count): (String, u32, u32) = connection
-            .query_row(
-                "SELECT import_state,ready_count,failed_count FROM linux_import_sets WHERE id=?1",
-                [&plan.import_set_id],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .unwrap();
+        let set = LinuxClusterQueryRepo::new(&*connection)
+            .import_set(&case.meta.id, &plan.import_set_id)
+            .unwrap()
+            .expect("registered collection outcome");
+        let (set_state, ready_count, failed_count) = (set.state, set.ready_count, set.failed_count);
         assert_eq!(
             set_state,
             match expected_state {
@@ -240,7 +240,7 @@ fn collection_member_failures_and_cancellation_publish_their_actual_outcomes() {
             else {
                 panic!("new collection inputs require authorized intake tickets");
             };
-            let result = StructureRunInputRepo::new(&connection)
+            let result = StructureRunInputRepo::new(&*connection)
                 .find(&owner, &intake.ticket_id)
                 .unwrap()
                 .unwrap();
@@ -262,13 +262,12 @@ fn collection_replay_rejects_changed_members_and_honors_cancellation() {
         let input = iso_collection_images(root.path());
         let plan = cluster_service::plan_linux_evidence_set_import(&input, None).unwrap();
         let case = case_service::create_case(root.path(), "Collection verification", None).unwrap();
-        let connection = case.connection().unwrap();
-        let jobs = JobRepo::new(&connection);
-        let job_id = jobs
+        let mut connection = case.write_session().unwrap();
+        let job_id = JobRepo::new(&*connection)
             .create(&case.meta.id.0, "Collection verification")
             .unwrap();
         let run = submit_structure_import(StructureImportRequest {
-            connection: &connection,
+            connection: &mut *connection,
             case_root: &case.case_root,
             case_id: &case.meta.id,
             job_id: &job_id,
@@ -280,11 +279,11 @@ fn collection_replay_rejects_changed_members_and_honors_cancellation() {
             analysis_mode: ImportAnalysisMode::MetadataOnly,
         })
         .unwrap();
-        assert!(jobs.start(&job_id).unwrap());
+        assert!(JobRepo::new(&*connection).start(&job_id).unwrap());
         let baseline_owner = run.run.registration.owner;
         let cancel = Arc::new(AtomicBool::new(false));
         let baseline = execute_structure_run(StructureRunExecution {
-            connection: &connection,
+            connection: &mut connection,
             case_root: &case.case_root,
             active_case_id: &case.meta.id,
             owner: &baseline_owner,
@@ -293,8 +292,9 @@ fn collection_replay_rejects_changed_members_and_honors_cancellation() {
         })
         .unwrap();
         assert_eq!(baseline, RunState::Succeeded);
-        publish_import_outcome(&connection, &case.case_root, &baseline_owner, baseline).unwrap();
-        let goals = StructureRunRepo::new(&connection)
+        publish_import_outcome(&mut connection, &case.case_root, &baseline_owner, baseline)
+            .unwrap();
+        let goals = StructureRunRepo::new(&*connection)
             .goal_results(&baseline_owner.key, &baseline_owner.attempt_id)
             .unwrap();
         for goal in [StructureGoal::Inventory, StructureGoal::Analyze] {
@@ -307,30 +307,31 @@ fn collection_replay_rejects_changed_members_and_honors_cancellation() {
                 result.status == TargetStatus::Verified && !result.evidence_ids.is_empty()
             }));
         }
-        let baseline_members = LinuxImportSetRepo::new(&connection)
+        let baseline_members = LinuxImportSetRepo::new(&*connection)
             .find_members(&plan.import_set_id)
             .unwrap();
         assert_eq!(baseline_members.len(), 2);
         assert!(baseline_members
             .iter()
             .all(|member| member.import_state == "ready"));
-        let replay_job = jobs
+        let replay_job = JobRepo::new(&*connection)
             .create(&case.meta.id.0, "Frozen collection verification")
             .unwrap();
+        let sources = super::runtime_evidence::registered_inputs(&*connection, &case.meta.id);
         let replay = submit_structure_import(StructureImportRequest {
-            connection: &connection,
+            connection: &mut *connection,
             case_root: &case.case_root,
             case_id: &case.meta.id,
             job_id: &replay_job,
             client_request_key: &replay_job.0,
-            sources: super::runtime_evidence::registered_inputs(&connection, &case.meta.id),
+            sources,
             evidence_set: None,
             max_import_workers: Some(1),
             max_analysis_workers: Some(1),
             analysis_mode: ImportAnalysisMode::MetadataOnly,
         })
         .unwrap();
-        assert!(jobs.start(&replay_job).unwrap());
+        assert!(JobRepo::new(&*connection).start(&replay_job).unwrap());
         let submission: StructureSubmission =
             serde_json::from_value(replay.run.registration.request.payload).unwrap();
         let changed_source_id = baseline_members[0].data_source_id.as_ref().unwrap();
@@ -346,7 +347,7 @@ fn collection_replay_rejects_changed_members_and_honors_cancellation() {
         let owner = replay.run.registration.owner;
         let cancel = Arc::new(AtomicBool::new(cancelled));
         let state = execute_structure_run(StructureRunExecution {
-            connection: &connection,
+            connection: &mut connection,
             case_root: &case.case_root,
             active_case_id: &case.meta.id,
             owner: &owner,
@@ -362,9 +363,13 @@ fn collection_replay_rejects_changed_members_and_honors_cancellation() {
                 RunState::Partial
             }
         );
-        publish_import_outcome(&connection, &case.case_root, &owner, state).unwrap();
+        publish_import_outcome(&mut connection, &case.case_root, &owner, state).unwrap();
         assert_eq!(
-            jobs.find_by_id(&replay_job).unwrap().unwrap().status,
+            JobRepo::new(&*connection)
+                .find_by_id(&replay_job)
+                .unwrap()
+                .unwrap()
+                .status,
             if cancelled { "cancelled" } else { "completed" }
         );
         assert!(submission
@@ -372,7 +377,7 @@ fn collection_replay_rejects_changed_members_and_honors_cancellation() {
             .iter()
             .all(|input| matches!(input, StructureInputRef::Registered { .. })));
         if !cancelled {
-            let activities = StructureRunRepo::new(&connection)
+            let activities = StructureRunRepo::new(&*connection)
                 .list_activities(
                     &owner.key,
                     &owner.attempt_id,
@@ -400,7 +405,10 @@ fn collection_replay_rejects_changed_members_and_honors_cancellation() {
                     && row.registration.activity.state == ActivityState::Succeeded
                     && row.registration.activity.output_receipt.is_some()
             }));
-            let outcome = jobs.find_by_id(&replay_job).unwrap().unwrap();
+            let outcome = JobRepo::new(&*connection)
+                .find_by_id(&replay_job)
+                .unwrap()
+                .unwrap();
             assert!(outcome.failed_count > 0);
             assert!(outcome.partial);
         }

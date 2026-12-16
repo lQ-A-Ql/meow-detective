@@ -48,7 +48,7 @@ fn setup(e01_path: &std::path::Path) -> (TempDir, source_kernel::active_case::Ac
     let case_id = active.meta.id.clone();
 
     let ds_id_result = active
-        .with_conn(|conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
             // 1. Attach data source
             let ds = datasource_service::attach_data_source(
                 conn,
@@ -59,13 +59,13 @@ fn setup(e01_path: &std::path::Path) -> (TempDir, source_kernel::active_case::Ac
                 domain::DataSourcePlatform::Windows,
             )
             .map_err(|e| persistence_sqlite::DbError::System(format!("attach: {e}")))?;
-            let source_conn =
-                persistence_source::control::open_source_db(&active.case_root, &ds.id)
+            let mut source_conn =
+                persistence_source::SourceWriteSession::open_or_create(&active.case_root, &ds.id)
                     .map_err(|e| persistence_sqlite::DbError::System(format!("source db: {e}")))?;
             DataSourceRepo::new(conn)
                 .update_import_state(&ds.id, "ready", None)
                 .map_err(|e| persistence_sqlite::DbError::System(format!("ready: {e}")))?;
-            DataSourceRepo::new(&source_conn)
+            persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
                 .upsert_source_local_metadata(&case_id, &ds)
                 .map_err(|e| {
                     persistence_sqlite::DbError::System(format!("source metadata: {e}"))
@@ -154,7 +154,7 @@ fn setup(e01_path: &std::path::Path) -> (TempDir, source_kernel::active_case::Ac
                 })?;
 
             let stats = ntfs_catalog::enumerate(
-                &source_conn,
+                &mut source_conn,
                 &stored_ds.id,
                 e01_path,
                 ntfs.offset,
@@ -176,8 +176,8 @@ fn setup(e01_path: &std::path::Path) -> (TempDir, source_kernel::active_case::Ac
 
 fn preview_and_assert(active: &source_kernel::active_case::ActiveCase, ds_id: &str, label: &str) {
     active
-        .with_conn(|_conn| {
-            let source_conn = persistence_source::control::open_source_db(
+        .with_write::<_, persistence_sqlite::DbError>(|_conn| {
+            let source_conn = persistence_source::SourceWriteSession::open_or_create(
                 &active.case_root,
                 &domain::DataSourceId(ds_id.to_string()),
             )
@@ -214,8 +214,8 @@ fn preview_and_assert(active: &source_kernel::active_case::ActiveCase, ds_id: &s
 
 fn preview_chinese_path(active: &source_kernel::active_case::ActiveCase, ds_id: &str, label: &str) {
     active
-        .with_conn(|_conn| {
-            let source_conn = persistence_source::control::open_source_db(
+        .with_write::<_, persistence_sqlite::DbError>(|_conn| {
+            let source_conn = persistence_source::SourceWriteSession::open_or_create(
                 &active.case_root,
                 &domain::DataSourceId(ds_id.to_string()),
             )
@@ -262,8 +262,8 @@ fn preview_large_7z_head_range(
     label: &str,
 ) {
     active
-        .with_conn(|_conn| {
-            let source_conn = persistence_source::control::open_source_db(
+        .with_write::<_, persistence_sqlite::DbError>(|_conn| {
+            let source_conn = persistence_source::SourceWriteSession::open_or_create(
                 &active.case_root,
                 &domain::DataSourceId(ds_id.to_string()),
             )
@@ -351,8 +351,8 @@ fn is_liuyang_attribute_list_7z_target(file: &domain::FileEntry) -> bool {
 
 fn preview_liuyang_attribute_list_7z(active: &source_kernel::active_case::ActiveCase, ds_id: &str) {
     active
-        .with_conn(|_conn| {
-            let source_conn = persistence_source::control::open_source_db(
+        .with_write::<_, persistence_sqlite::DbError>(|_conn| {
+            let source_conn = persistence_source::SourceWriteSession::open_or_create(
                 &active.case_root,
                 &domain::DataSourceId(ds_id.to_string()),
             )
@@ -530,9 +530,9 @@ fn liuyang_seeded_app_services_inode_128026_reads_open_and_ranges() {
     let file_id = domain::FileEntryId(format!("mft:{partition_index}:128026"));
 
     active
-        .with_conn(|conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
             DataSourceRepo::new(conn)
-                .insert(
+                .insert_with_storage(
                     &case_id,
                     &domain::DataSource {
                         id: data_source_id.clone(),
@@ -542,15 +542,22 @@ fn liuyang_seeded_app_services_inode_128026_reads_open_and_ranges() {
                         imported_at: chrono::Utc::now(),
                         provenance: domain::DataSourceProvenance::unknown(),
                     },
+                    &persistence_source::control::source_storage(
+                        &data_source_id.0,
+                        Some("windows"),
+                        None,
+                    ),
                 )
                 .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
             DataSourceRepo::new(conn)
                 .update_import_state(&data_source_id, "ready", None)
                 .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
-            let source_conn =
-                persistence_source::control::open_source_db(&active.case_root, &data_source_id)
-                    .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
-            DataSourceRepo::new(&source_conn)
+            let source_conn = persistence_source::SourceWriteSession::open_or_create(
+                &active.case_root,
+                &data_source_id,
+            )
+            .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
+            persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
                 .upsert_source_local_metadata(
                     &case_id,
                     &domain::DataSource {

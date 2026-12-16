@@ -2,7 +2,7 @@ use super::{ManifestHandoff, StructureLifecycleRepo};
 use crate::DbResult;
 use rusqlite::{params, OptionalExtension};
 
-impl StructureLifecycleRepo<'_> {
+impl<M: crate::CaseAccessMode> StructureLifecycleRepo<'_, M> {
     pub fn find_manifest(&self, case_id: &str, run_id: &str) -> DbResult<Option<ManifestHandoff>> {
         Ok(self
             .conn
@@ -23,7 +23,10 @@ impl StructureLifecycleRepo<'_> {
         manifest_schema: &str,
         manifest_payload: &str,
         manifest_sha256: &str,
-    ) -> DbResult<()> {
+    ) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.conn.execute(
             "INSERT INTO structure_import_manifest_handoffs(
                 run_id,case_id,import_set_id,manifest_schema,manifest_payload,manifest_sha256,status)
@@ -33,7 +36,10 @@ impl StructureLifecycleRepo<'_> {
         Ok(())
     }
 
-    pub fn mark_manifest_written(&self, case_id: &str, run_id: &str) -> DbResult<()> {
+    pub fn mark_manifest_written(&self, case_id: &str, run_id: &str) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.conn.execute(
             "UPDATE structure_import_manifest_handoffs SET status='written',error_message=NULL,updated_at=datetime('now')
              WHERE case_id=?1 AND run_id=?2 AND status IN ('prepared','failed')",
@@ -42,7 +48,10 @@ impl StructureLifecycleRepo<'_> {
         Ok(())
     }
 
-    pub fn mark_manifest_failed(&self, case_id: &str, run_id: &str, message: &str) -> DbResult<()> {
+    pub fn mark_manifest_failed(&self, case_id: &str, run_id: &str, message: &str) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.conn.execute(
             "UPDATE structure_import_manifest_handoffs SET status='failed',error_message=?3,updated_at=datetime('now')
              WHERE case_id=?1 AND run_id=?2 AND status<>'written'",

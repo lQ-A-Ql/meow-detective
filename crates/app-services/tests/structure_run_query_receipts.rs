@@ -1,3 +1,4 @@
+use persistence_sqlite::CaseReadAccess;
 #[path = "../../structure-runtime/tests/support/structure_runtime_fixture.rs"]
 mod runtime_fixture;
 
@@ -13,7 +14,6 @@ use domain::structure::{
 };
 use domain::structure_query::{ReceiptRequest, StructureReceiptBody};
 use persistence_sqlite::{
-    open_existing_case_read_only,
     repositories::{
         case_repo::CaseRepo,
         source_revision_repo::SourceRevisionRepo,
@@ -22,6 +22,7 @@ use persistence_sqlite::{
         },
         structure_run_repo::{RunPageRequest, StructureRunRepo},
     },
+    CaseWriteSession,
 };
 use source_kernel::{
     active_case::ActiveCase, source_runtime::snapshot_analysis::SnapshotAnalysisSession,
@@ -45,7 +46,7 @@ fn read_case(fixture: &Fixture) -> ActiveCase {
     ActiveCase::new(
         meta,
         fixture.root.path().to_owned(),
-        open_existing_case_read_only(&fixture.root.path().join("app.db")).unwrap(),
+        CaseWriteSession::open_existing(&fixture.root.path().join("app.db")).unwrap(),
     )
 }
 
@@ -113,12 +114,12 @@ fn snapshot_receipt(
 
 #[test]
 fn actual_runtime_range_receipt_is_retrieved_with_its_original_body_and_byte_digest() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let capture = fixture.source("history-raw", INPUT);
     let owner = submit(&fixture, capture, "range-query");
     assert_eq!(
         execute_structure_run(StructureRunExecution {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             active_case_id: &fixture.case_id,
             owner: &owner,
@@ -231,7 +232,7 @@ fn receipt_lookup_rejects_other_run_attempt_case_and_unknown_identity() {
     let other_case = ActiveCase::new(
         other_meta,
         fixture.root.path().to_owned(),
-        open_existing_case_read_only(&fixture.root.path().join("app.db")).unwrap(),
+        CaseWriteSession::open_existing(&fixture.root.path().join("app.db")).unwrap(),
     );
     assert!(matches!(
         service.get_receipt(&other_case, &query(&owner, &id)),
@@ -249,11 +250,7 @@ fn actual_snapshot_receipt_query_is_readonly_and_preserves_the_stored_body() {
         .unwrap()
         .unwrap();
     let active = read_case(&fixture);
-    let before: u64 = active
-        .connection()
-        .unwrap()
-        .query_row("SELECT total_changes()", [], |row| row.get(0))
-        .unwrap();
+    let before: u64 = active.write_session().unwrap().total_changes();
     let result = StructureRunQueryService::new()
         .get_receipt(&active, &query(&owner, &id))
         .unwrap();
@@ -262,11 +259,7 @@ fn actual_snapshot_receipt_query_is_readonly_and_preserves_the_stored_body() {
     };
     body.validate().unwrap();
     assert_eq!(StoredStructureReceipt::Snapshot(body), stored);
-    let after: u64 = active
-        .connection()
-        .unwrap()
-        .query_row("SELECT total_changes()", [], |row| row.get(0))
-        .unwrap();
+    let after: u64 = active.write_session().unwrap().total_changes();
     assert_eq!(after, before);
     assert_eq!(
         StructureReceiptRepo::new(&fixture.connection)

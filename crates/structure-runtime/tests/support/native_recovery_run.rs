@@ -26,7 +26,7 @@ pub struct Execution {
 }
 
 pub fn execute(
-    case: &Fixture,
+    case: &mut Fixture,
     capture: SourceCaptureRef,
     range: ByteRange,
     expected: &[u8],
@@ -60,7 +60,7 @@ pub fn execute(
     );
     let report = run(
         RuntimeStart {
-            connection: &case.connection,
+            connection: &mut case.connection,
             case_root: case.root.path(),
             request: &request,
             submission: &StructureSubmission::from_registered(&request).unwrap(),
@@ -96,22 +96,16 @@ pub fn execute(
     );
     assert_eq!(receipt.bytes_verified, range.length());
     let repository = EvidenceLineageRepo::new(&case.connection);
-    let mut statement = case
-        .connection
-        .prepare(
-            "SELECT version_id FROM provenance_assertion_versions
-         WHERE case_id=?1 AND json_extract(version_json,'$.definition.predicate') IN
-         ('native-operation-content','native-range-content','native-read-attempt')
-         ORDER BY ledger_sequence",
-        )
-        .unwrap();
-    let ids = statement
-        .query_map([&case.case_id.0], |row| row.get::<_, String>(0))
-        .unwrap();
+    let ids = persistence_sqlite::test_fixtures::runtime::native_read_assertion_ids(
+        &case.connection,
+        &case.case_id.0,
+    )
+    .unwrap();
     let facts = ids
+        .into_iter()
         .map(|id| {
             repository
-                .version(&case.case_id.0, &id.unwrap())
+                .version(&case.case_id.0, &id)
                 .unwrap()
                 .unwrap()
                 .version

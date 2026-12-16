@@ -8,12 +8,12 @@ use crate::analysis_service::{
 use analysis_plugins::plugin_loader::PluginLoadReport;
 use domain::{analysis_query::AnalysisExtractionRunDto, DataSourcePlatform, FileEntryId};
 use evidence_access::file_service::FileServiceError;
-use rusqlite::Connection;
+use persistence_source::SourceWriteSession;
 use std::io::Read;
 use std::sync::atomic::AtomicBool;
 
 pub(crate) fn run_analysis_extraction<E: Into<FileServiceError>>(
-    connection: &Connection,
+    connection: &mut SourceWriteSession,
     case_id: &str,
     platform: DataSourcePlatform,
     categories: &[&str],
@@ -29,7 +29,7 @@ pub(crate) fn run_analysis_extraction<E: Into<FileServiceError>>(
 }
 
 pub(crate) fn run_analysis_extraction_with_reader_limits<E: Into<FileServiceError>>(
-    connection: &Connection,
+    connection: &mut SourceWriteSession,
     case_id: &str,
     platform: DataSourcePlatform,
     categories: &[&str],
@@ -46,7 +46,7 @@ pub(crate) fn run_analysis_extraction_with_reader_limits<E: Into<FileServiceErro
 }
 
 pub(crate) fn run_analysis_extraction_with_cancel<E: Into<FileServiceError>>(
-    connection: &Connection,
+    connection: &mut SourceWriteSession,
     case_id: &str,
     platform: DataSourcePlatform,
     categories: &[&str],
@@ -70,7 +70,7 @@ pub(crate) fn run_analysis_extraction_with_cancel<E: Into<FileServiceError>>(
 }
 
 pub(crate) fn run_analysis_extraction_with_source(
-    connection: &Connection,
+    connection: &mut SourceWriteSession,
     case_id: &str,
     platform: DataSourcePlatform,
     categories: &[&str],
@@ -93,7 +93,7 @@ pub(crate) fn run_analysis_extraction_with_source(
 }
 
 pub(crate) struct ExtractionTestInput<'input> {
-    pub connection: &'input Connection,
+    pub connection: &'input mut SourceWriteSession,
     pub case_id: &'input str,
     pub platform: DataSourcePlatform,
     pub categories: &'input [&'input str],
@@ -106,9 +106,7 @@ pub(crate) fn run_analysis_extraction_with_plugin_loader(
     file_reader: impl FnMut(&EvidenceCandidate, usize) -> CandidateReadResult,
     plugin_loader: &dyn Fn() -> PluginLoadReport,
 ) -> Result<AnalysisExtractionExecution, AnalysisServiceError> {
-    if input.connection.path().is_some_and(|path| !path.is_empty()) {
-        super::reseal_source_generation(input.connection);
-    }
+    super::reseal_source_generation(input.connection);
     run_analysis_extraction_with_source_and_progress(
         input.connection,
         input.case_id,

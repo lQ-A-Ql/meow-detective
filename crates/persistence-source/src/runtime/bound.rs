@@ -1,16 +1,17 @@
 use std::path::Path;
 
+use crate::session::{write_conn, SourceWriteAccess};
 use domain::DataSourceId;
-use rusqlite::Connection;
 
 use super::{ReadOnlySourceStorageHandle, ReadWriteSourceStorageHandle, StorageRuntimeError};
 
 pub fn open_source_for_build(
-    connection: &Connection,
+    access: &(impl SourceWriteAccess + ?Sized),
     source: &DataSourceId,
 ) -> Result<ReadWriteSourceStorageHandle, StorageRuntimeError> {
-    let root = crate::control::bound_source_generation_root(connection, source)
-        .map_err(StorageRuntimeError::Control)?;
+    let root =
+        crate::control::generation::bound_source_generation_root_raw(write_conn(access), source)
+            .map_err(StorageRuntimeError::Control)?;
     super::open_source_read_write_at_path(root)
 }
 

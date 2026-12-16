@@ -3,13 +3,13 @@ use domain::{
     notebook::CitationTarget,
 };
 use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 use std::path::Path;
 
 use super::NotebookError;
 
 pub(super) fn validate(
-    connection: &Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     root: &Path,
     case_id: &str,
     target: &CitationTarget,
@@ -45,7 +45,7 @@ pub(super) fn validate(
 }
 
 fn evidence(
-    connection: &Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     root: &Path,
     case_id: &str,
     reference: &EvidenceRef,

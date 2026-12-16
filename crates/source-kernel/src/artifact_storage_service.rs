@@ -4,7 +4,7 @@ use artifact_storage::{ArtifactStorageError, ArtifactStore, ObjectAddress};
 use persistence_sqlite::repositories::storage_control_repo::{
     ArtifactObjectRecord, ArtifactReferenceRecord, StorageControlRepo,
 };
-use rusqlite::Connection;
+use persistence_sqlite::{CaseReadAccess, CaseWriteAccess};
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -36,12 +36,6 @@ impl From<ArtifactStorageError> for ArtifactStorageServiceError {
 impl From<persistence_sqlite::DbError> for ArtifactStorageServiceError {
     fn from(error: persistence_sqlite::DbError) -> Self {
         Self::Database(error)
-    }
-}
-
-impl From<rusqlite::Error> for ArtifactStorageServiceError {
-    fn from(error: rusqlite::Error) -> Self {
-        Self::Database(error.into())
     }
 }
 
@@ -78,7 +72,7 @@ pub struct ArtifactReferenceRequest<'a> {
 }
 
 pub fn write_object(
-    connection: &Connection,
+    connection: &(impl CaseWriteAccess + ?Sized),
     store: &ArtifactStore,
     case_id: &str,
     bytes: &[u8],
@@ -92,7 +86,7 @@ pub fn write_object(
 }
 
 pub fn write_file(
-    connection: &Connection,
+    connection: &(impl CaseWriteAccess + ?Sized),
     store: &ArtifactStore,
     case_id: &str,
     path: &std::path::Path,
@@ -105,7 +99,7 @@ pub fn write_file(
 }
 
 fn register_stored_object(
-    connection: &Connection,
+    connection: &(impl CaseWriteAccess + ?Sized),
     case_id: &str,
     stored: artifact_storage::StoredObject,
     media_type: &str,
@@ -137,7 +131,7 @@ fn register_stored_object(
 }
 
 pub fn create_reference(
-    connection: &Connection,
+    connection: &(impl CaseWriteAccess + ?Sized),
     store: &ArtifactStore,
     request: ArtifactReferenceRequest<'_>,
 ) -> Result<ArtifactReference, ArtifactStorageServiceError> {
@@ -195,7 +189,7 @@ pub fn create_reference(
 }
 
 pub fn release_reference(
-    connection: &Connection,
+    connection: &(impl CaseWriteAccess + ?Sized),
     case_id: &str,
     reference_id: &str,
 ) -> Result<(), ArtifactStorageServiceError> {
@@ -210,7 +204,7 @@ pub fn release_reference(
 }
 
 pub fn read_object(
-    connection: &Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     store: &ArtifactStore,
     case_id: &str,
     object_id: &str,

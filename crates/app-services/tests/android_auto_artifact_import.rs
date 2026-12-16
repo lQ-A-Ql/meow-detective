@@ -79,7 +79,7 @@ fn android_logical_import_automatically_populates_device_and_package_queries() {
     .expect("create case");
     let cancel = Arc::new(AtomicBool::new(false));
     active
-        .with_conn(|conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
             let job = JobRepo::new(conn).create(&active.meta.id.0, "Automatic Android import")?;
             let outcome = unified_import::execute(
                 conn,

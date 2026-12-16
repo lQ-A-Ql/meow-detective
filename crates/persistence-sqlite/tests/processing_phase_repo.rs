@@ -1,13 +1,19 @@
 use domain::DataSourceId;
+use persistence_sqlite::test_fixtures::{
+    insert_case, insert_source,
+    structure::processing::{
+        delete_processing_phase_source, expire_processing_phase_lease,
+        insert_default_processing_phase, insert_invalid_processing_phase, processing_phase_columns,
+        processing_phase_row_count, processing_phase_state_index_exists, InvalidProcessingPhase,
+    },
+};
 use persistence_sqlite::{
-    open_in_memory,
     repositories::processing_phase_repo::{
         DataSourceProcessingPhaseRepo, ProcessingPhase, ProcessingPhaseClaim,
         ProcessingPhaseCompletion, ProcessingPhaseState, ProcessingPhaseTransition,
     },
-    runner,
+    runner, CaseWriteSession,
 };
-use rusqlite::{params, Connection};
 
 const DERIVED_SOURCE_ID: &str = "derived-vm-100";
 const ORDINARY_SOURCE_ID: &str = "source-osd-0";
@@ -18,27 +24,19 @@ fn fingerprint(byte: char) -> String {
     std::iter::repeat_n(byte, 64).collect()
 }
 
-fn setup_case_db() -> Connection {
-    let conn = open_in_memory().expect("open case database");
-    runner::run_all(&conn).expect("run case migrations");
-    conn.execute(
-        "INSERT INTO cases (id, name) VALUES ('case-1', 'PVE Case')",
-        [],
-    )
-    .expect("insert case");
+fn setup_case_db() -> CaseWriteSession {
+    let session = CaseWriteSession::open_in_memory().expect("open case database");
+    session.run_migrations().expect("run case migrations");
+    insert_case(&session, "case-1", "PVE Case").expect("insert case");
     for (source_id, kind) in [(DERIVED_SOURCE_ID, "ceph_rbd"), (ORDINARY_SOURCE_ID, "e01")] {
-        conn.execute(
-            "INSERT INTO data_sources (id, case_id, name, kind, source_path)
-             VALUES (?1, 'case-1', ?1, ?2, '')",
-            params![source_id, kind],
-        )
-        .expect("insert data source");
+        insert_source(&session, "case-1", source_id, source_id, kind, "")
+            .expect("insert data source");
     }
-    conn
+    session
 }
 
 fn acquire(
-    repo: &DataSourceProcessingPhaseRepo<'_>,
+    repo: &DataSourceProcessingPhaseRepo<'_, persistence_sqlite::ReadWrite>,
     source_id: &DataSourceId,
     phase: ProcessingPhase,
     version: u32,
@@ -58,17 +56,11 @@ fn acquire(
 fn migration_installs_constrained_phase_ledger_with_cascade_delete() {
     let conn = setup_case_db();
     assert_eq!(
-        runner::current_version(&conn).unwrap().as_deref(),
+        conn.current_schema_version().unwrap().as_deref(),
         Some(runner::latest_version())
     );
 
-    let columns = conn
-        .prepare("SELECT name FROM pragma_table_info('data_source_processing_phases')")
-        .expect("prepare column query")
-        .query_map([], |row| row.get::<_, String>(0))
-        .expect("query columns")
-        .collect::<Result<Vec<_>, _>>()
-        .expect("collect columns");
+    let columns = processing_phase_columns(&conn).expect("query phase columns");
     assert_eq!(
         columns,
         [
@@ -89,63 +81,22 @@ fn migration_installs_constrained_phase_ledger_with_cascade_delete() {
         ]
     );
 
-    let valid_fingerprint = fingerprint('a');
-    for (phase, state, version, input_fingerprint, stats_json) in [
-        ("unknown", "pending", 1, valid_fingerprint.as_str(), "{}"),
-        ("catalog", "unknown", 1, valid_fingerprint.as_str(), "{}"),
-        ("catalog", "pending", 0, valid_fingerprint.as_str(), "{}"),
-        ("catalog", "pending", 1, "not-a-fingerprint", "{}"),
-        ("catalog", "pending", 1, valid_fingerprint.as_str(), "[]"),
+    let source_id = DataSourceId(DERIVED_SOURCE_ID.into());
+    for invalid in [
+        InvalidProcessingPhase::UnknownPhase,
+        InvalidProcessingPhase::UnknownState,
+        InvalidProcessingPhase::ZeroVersion,
+        InvalidProcessingPhase::InvalidFingerprint,
+        InvalidProcessingPhase::ArrayStatistics,
     ] {
-        assert!(conn
-            .execute(
-                "INSERT INTO data_source_processing_phases (
-                    data_source_id, phase, state, version, input_fingerprint, stats_json
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![
-                    DERIVED_SOURCE_ID,
-                    phase,
-                    state,
-                    version,
-                    input_fingerprint,
-                    stats_json
-                ],
-            )
-            .is_err());
+        assert!(insert_invalid_processing_phase(&conn, &source_id, invalid).is_err());
     }
 
-    conn.execute(
-        "INSERT INTO data_source_processing_phases (
-            data_source_id, phase, version, input_fingerprint
-         ) VALUES (?1, 'catalog', 1, ?2)",
-        params![DERIVED_SOURCE_ID, valid_fingerprint],
-    )
-    .expect("insert valid phase");
-    let index_exists: bool = conn
-        .query_row(
-            "SELECT EXISTS(
-                SELECT 1 FROM sqlite_master
-                WHERE type = 'index'
-                  AND name = 'idx_data_source_processing_phases_state'
-             )",
-            [],
-            |row| row.get(0),
-        )
-        .expect("query phase index");
-    assert!(index_exists);
-
-    conn.execute(
-        "DELETE FROM data_sources WHERE id = ?1",
-        [DERIVED_SOURCE_ID],
-    )
-    .expect("delete derived source");
-    let remaining: u32 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM data_source_processing_phases",
-            [],
-            |row| row.get(0),
-        )
-        .expect("count processing phases");
+    insert_default_processing_phase(&conn, &source_id, &fingerprint('a'))
+        .expect("insert valid phase");
+    assert!(processing_phase_state_index_exists(&conn).expect("query phase index"));
+    delete_processing_phase_source(&conn, &source_id).expect("delete derived source");
+    let remaining = processing_phase_row_count(&conn).expect("count processing phases");
     assert_eq!(remaining, 0);
 }
 
@@ -238,13 +189,8 @@ fn claim_is_single_owner_and_reclaims_only_after_lease_expiry() {
         .expect("different owner cannot steal an active lease");
     assert!(matches!(other_owner_busy, ProcessingPhaseClaim::Busy(_)));
 
-    conn.execute(
-        "UPDATE data_source_processing_phases
-         SET lease_expires_at = datetime('now', '-1 second')
-         WHERE data_source_id = ?1 AND phase = 'graph'",
-        [&source_id.0],
-    )
-    .expect("expire graph lease");
+    expire_processing_phase_lease(&conn, &source_id, ProcessingPhase::Graph)
+        .expect("expire graph lease");
 
     let replacement = acquire(
         &repo,
@@ -299,13 +245,8 @@ fn recovery_marks_interrupted_phases_failed_and_retryable() {
         &input,
         OWNER_A,
     );
-    conn.execute(
-        "UPDATE data_source_processing_phases
-         SET lease_expires_at = datetime('now', '-1 second')
-         WHERE data_source_id = ?1 AND phase = 'search'",
-        [&source_id.0],
-    )
-    .expect("expire interrupted phase lease");
+    expire_processing_phase_lease(&conn, &source_id, ProcessingPhase::Search)
+        .expect("expire interrupted phase lease");
 
     let recovered = repo
         .recover_interrupted("Interrupted: application exited unexpectedly")

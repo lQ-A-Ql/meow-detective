@@ -1,7 +1,9 @@
 use app_services::evidence::EvidenceService;
 use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
-use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
+use persistence_source::repositories::{
+    datasource_repo::DataSourceRepo as SourceDataSourceRepo, file_repo::FileRepo,
+};
+use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use prost::Message;
 use std::sync::Arc;
 use transport::preview::{image as image_codec, steg as steg_codec};
@@ -36,7 +38,8 @@ fn actual_image_session_encodes_original_reports_and_the_opened_binding() {
         None,
     )
     .unwrap();
-    let connection = active.connection().unwrap();
+    let mut case_session = active.write_session().unwrap();
+    let connection = &mut *case_session;
     let source = DataSource {
         id: DataSourceId("preview".into()),
         name: "evidence".into(),
@@ -45,19 +48,21 @@ fn actual_image_session_encodes_original_reports_and_the_opened_binding() {
         imported_at: chrono::Utc::now(),
         provenance: DataSourceProvenance::unknown(),
     };
-    let mut storage = DataSourceStorage::source_db(&source.id.0, Some("windows"), None);
+    let mut storage =
+        persistence_source::control::source_storage(&source.id.0, Some("windows"), None);
     storage.import_state = "ready".into();
-    DataSourceRepo::new(&connection)
+    DataSourceRepo::new(connection)
         .insert_with_storage(&active.meta.id, &source, &storage)
         .unwrap();
-    let control =
-        persistence_source::control::open_source_db(&active.case_root, &source.id).unwrap();
-    DataSourceRepo::new(&control)
+    let mut control =
+        persistence_source::SourceWriteSession::open_or_create(&active.case_root, &source.id)
+            .unwrap();
+    SourceDataSourceRepo::new(&control)
         .upsert_source_local_metadata(&active.meta.id, &source)
         .unwrap();
     let filesystem = evidence_core::LogicalFsReader::open(&source.source_path, "evidence").unwrap();
     evidence_access::file_service::enumerate_filesystem(&control, &source.id, &filesystem).unwrap();
-    crate::tests::source_fixture::seal_source(&control, &source.id).unwrap();
+    crate::tests::source_fixture::seal_source(connection, &mut control, &source.id).unwrap();
     let entry = FileRepo::new(&control)
         .find_by_data_source(&source.id)
         .unwrap()
@@ -66,7 +71,7 @@ fn actual_image_session_encodes_original_reports_and_the_opened_binding() {
         .unwrap();
     let global = persistence_source::control::GlobalFileId::new(source.id, entry.id).encode();
     let reference = evidence_access::file_service::get_file_metadata_for_case(
-        &connection,
+        connection,
         &active.case_root,
         &active.meta.id,
         &global.0,
@@ -79,7 +84,7 @@ fn actual_image_session_encodes_original_reports_and_the_opened_binding() {
     );
     let opened = service
         .open(
-            &connection,
+            connection,
             &active.case_root,
             &active.meta.id,
             &reference,
@@ -88,7 +93,7 @@ fn actual_image_session_encodes_original_reports_and_the_opened_binding() {
         .unwrap();
     let metadata = service
         .image_metadata_preview(
-            &connection,
+            connection,
             &active.case_root,
             &active.meta.id,
             &opened.info.handle_id,
@@ -110,7 +115,7 @@ fn actual_image_session_encodes_original_reports_and_the_opened_binding() {
     );
     let report = service
         .image_steg_preview(
-            &connection,
+            connection,
             &active.case_root,
             &active.meta.id,
             &opened.info.handle_id,

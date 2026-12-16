@@ -5,7 +5,7 @@ use std::io::Read;
 
 #[test]
 fn source_analysis_compiles_links_and_dropins_and_invalidates_multi_file_checkpoints() {
-    let source = super::source_connection();
+    let mut source = super::source_connection();
     let evidence = source._root.path().join("systemd-inputs");
     std::fs::create_dir(&evidence).unwrap();
     let rows = [
@@ -45,11 +45,11 @@ fn source_analysis_compiles_links_and_dropins_and_invalidates_multi_file_checkpo
         let mut entry = super::file_entry(id, path, text.len() as u64, false);
         entry.unix_mode = Some(if link { 0o120777 } else { 0o100644 });
         entry.hash_sha256 = Some(infrastructure::hashing::sha256_bytes(text.as_bytes()));
-        super::insert_file(&source, entry);
+        super::insert_file(&source.connection, entry);
     }
-    let run = || {
+    let run = |connection: &mut persistence_source::SourceWriteSession| {
         run_analysis_extraction_with_reader_limits(
-            &source,
+            connection,
             "case-1",
             DataSourcePlatform::Linux,
             &["LinuxArtifacts"],
@@ -60,8 +60,8 @@ fn source_analysis_compiles_links_and_dropins_and_invalidates_multi_file_checkpo
         )
         .unwrap()
     };
-    run();
-    let records = ArtifactRepo::new(&source)
+    run(&mut source.connection);
+    let records = ArtifactRepo::new(&source.connection)
         .list_by_family(Some("LinuxSystemConfig"))
         .unwrap();
     let worker = records
@@ -80,10 +80,11 @@ fn source_analysis_compiles_links_and_dropins_and_invalidates_multi_file_checkpo
             .count(),
         2
     );
-    let marker = persistence_sqlite::repositories::source_meta_repo::SourceMetaRepo::new(&source)
-        .read("systemd.inventory:source-linux")
-        .unwrap()
-        .unwrap();
+    let marker =
+        persistence_source::repositories::source_meta_repo::SourceMetaRepo::new(&source.connection)
+            .read("systemd.inventory:source-linux")
+            .unwrap()
+            .unwrap();
     assert!(
         serde_json::from_str::<serde_json::Value>(&marker).unwrap()["complete"]
             .as_bool()
@@ -94,9 +95,9 @@ fn source_analysis_compiles_links_and_dropins_and_invalidates_multi_file_checkpo
     let mut changed = super::file_entry("drop", rows[2].1, updated.len() as u64, false);
     changed.unix_mode = Some(0o100644);
     changed.hash_sha256 = Some(infrastructure::hashing::sha256_bytes(updated));
-    super::publish_catalog_change(&source, changed);
-    run();
-    let changed = ArtifactRepo::new(&source)
+    super::publish_catalog_change(&source.connection, changed);
+    run(&mut source.connection);
+    let changed = ArtifactRepo::new(&source.connection)
         .list_by_family(Some("LinuxSystemConfig"))
         .unwrap();
     let worker = changed

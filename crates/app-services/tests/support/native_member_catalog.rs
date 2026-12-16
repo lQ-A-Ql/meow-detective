@@ -10,7 +10,7 @@ use import_core::{
 use persistence_sqlite::repositories::linux_import_set_repo::LinuxImportSetRepo;
 
 pub fn build(
-    connection: &rusqlite::Connection,
+    connection: &mut persistence_sqlite::CaseWriteSession,
     root: &Path,
     case: &CaseId,
     config: ImportSourceConfig,
@@ -28,8 +28,7 @@ pub fn build(
     )
     .unwrap();
     let member = config.import_set.as_ref().unwrap().clone();
-    let members = LinuxImportSetRepo::new(connection);
-    members
+    LinuxImportSetRepo::new(&*connection)
         .bind_member_source(
             &case.0,
             &domain::structure::StructureImportSetMember {
@@ -56,7 +55,7 @@ pub fn build(
         validate_publication: None,
     })
     .unwrap();
-    members
+    LinuxImportSetRepo::new(&*connection)
         .update_member_state(&member.import_set_id, member.member_index, "ready", None)
         .unwrap();
     (source, result)

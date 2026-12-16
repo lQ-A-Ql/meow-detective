@@ -17,7 +17,7 @@ fn public_native_record_staging_rejects_current_metadata_changes_before_binding(
 
 fn verify_publication(records: bool) {
     for change in ["update", "delete", "insert"] {
-        let (root, connection, source) = setup();
+        let (root, mut connection, source) = setup();
         let key = encode_key("search", &[KeyPart::Text("source-1".into())]).unwrap();
         source
             .write_raw(
@@ -51,20 +51,13 @@ fn verify_publication(records: bool) {
             .database()
             .write_batch(&[action], PersistMode::SyncAll)
             .unwrap();
-        let transaction = rusqlite::Transaction::new_unchecked(
-            &connection,
-            rusqlite::TransactionBehavior::Immediate,
-        )
-        .unwrap();
         assert!(matches!(
-            staged.bind(&transaction),
+            connection.with_immediate_tx(|transaction| staged.bind(transaction)),
             Err(AnalysisServiceError::InvalidInput(_))
         ));
-        drop(transaction);
         let current = persistence_source::runtime::require_source_store(&connection).unwrap();
-        assert_eq!(current.database().path(), source_path);
+        assert_eq!(current.path(), source_path);
         let value = current
-            .database()
             .read_snapshot()
             .get(KeyspaceName::Meta, &changed)
             .unwrap();
@@ -89,7 +82,7 @@ fn verify_publication(records: bool) {
 
 fn stage(
     root: &tempfile::TempDir,
-    connection: &Connection,
+    connection: &(impl SourceReadAccess + ?Sized),
     records: bool,
 ) -> StagedSourceGeneration {
     if records {

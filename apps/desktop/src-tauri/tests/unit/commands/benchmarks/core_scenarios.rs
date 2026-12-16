@@ -26,7 +26,7 @@ pub(super) fn run(config: &RunConfig, scenario: &str) -> serde_json::Value {
     };
     let workload =
         serde_json::json!({"files": config.scale.core_files, "sources": 1, "requests": 1});
-    fixture.active.with_conn(|connection| {
+    fixture.active.with_write::<_, persistence_sqlite::DbError>(|connection| {
         Ok(measure(config, scenario, workload, || {
             let rows = match scenario {
                 "search_query" => {
@@ -70,7 +70,7 @@ pub(super) fn run(config: &RunConfig, scenario: &str) -> serde_json::Value {
                     page.items.len()
                 }
                 "report_export" => {
-                    let report = app_services::report::export_report_for_case(app_services::report::ReportExportContext { connection, case: &fixture.active.meta, case_root: &fixture.active.case_root, request: &request, cancel: &std::sync::atomic::AtomicBool::new(false) }).unwrap();
+                    let report = app_services::report::export_report_for_case(app_services::report::ReportExportContext { connection: &mut *connection, case: &fixture.active.meta, case_root: &fixture.active.case_root, request: &request, cancel: &std::sync::atomic::AtomicBool::new(false) }).unwrap();
                     assert!(std::fs::metadata(fixture.active.case_root.join("reports").join(report.file_name)).unwrap().len() > 0);
                     1
                 }

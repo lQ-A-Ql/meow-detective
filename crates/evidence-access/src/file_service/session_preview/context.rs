@@ -1,7 +1,7 @@
 use std::{path::Path, sync::Arc};
 
 use domain::{evidence_io::BoundFilePreview, CaseId};
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 
 use crate::{
     bitlocker_runtime::BitLockerUnlockRegistry,
@@ -12,7 +12,7 @@ use persistence_source::control::GlobalFileId;
 pub(crate) fn with_session_file<T>(
     registry: &PreviewRuntimeRegistry,
     bitlocker: &Arc<BitLockerUnlockRegistry>,
-    connection: &Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     root: &Path,
     case_id: &CaseId,
     handle_id: &str,

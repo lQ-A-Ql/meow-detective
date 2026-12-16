@@ -58,7 +58,7 @@ pub(super) fn open_candidate_block_reader(
             &mut lvm_cache,
         )
         .map_err(FileServiceError::Io)?;
-    let Some(partition) = PartitionRepo::new(context.source_conn)
+    let Some(partition) = PartitionRepo::new(&context.source_conn)
         .find_by_data_source_and_index(&context.data_source_id.0, candidate.partition_index)?
     else {
         return Err(FileServiceError::not_found(format!(
@@ -95,7 +95,7 @@ pub(super) fn is_bitlocker_candidate(
     context: &SourceReadContext<'_>,
     candidate: &PreviewPartitionCandidate,
 ) -> Result<bool, FileServiceError> {
-    Ok(PartitionRepo::new(context.source_conn)
+    Ok(PartitionRepo::new(&context.source_conn)
         .find_by_data_source_and_index(&context.data_source_id.0, candidate.partition_index)?
         .is_some_and(|partition| crate::partition_capabilities::is_bitlocker_partition(&partition)))
 }

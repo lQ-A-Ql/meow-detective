@@ -4,7 +4,7 @@ use rusqlite::{params, OptionalExtension};
 
 use super::{storage, EvidenceLineageRepo, LineageRepoError, LineageRepoResult};
 
-impl EvidenceLineageRepo<'_> {
+impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
     pub fn snapshot(&self, case_id: &str) -> LineageRepoResult<LineageSnapshot> {
         storage::consistent_read(self.conn, || self.current_snapshot(case_id))
     }

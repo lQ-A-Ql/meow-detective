@@ -7,8 +7,11 @@ use domain::structure::{
     StorageObjectVersion, StorageObjectVersionKind,
 };
 
-impl StorageObjectRepo<'_> {
-    pub fn bind_version(&self, case_id: &str, version: &StorageObjectVersion) -> DbResult<()> {
+impl<M: crate::CaseAccessMode> StorageObjectRepo<'_, M> {
+    pub fn bind_version(&self, case_id: &str, version: &StorageObjectVersion) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         version
             .validate()
             .map_err(|error| DbError::System(error.to_string()))?;
@@ -25,7 +28,7 @@ impl StorageObjectRepo<'_> {
         }
         require_source_case(self.conn, case_id, &version.owner_source_id)?;
         require_source_case(self.conn, case_id, &version.derived_source_id)?;
-        let revisions = SourceRevisionRepo::new(self.conn);
+        let revisions = SourceRevisionRepo::<M>::from_conn(self.conn);
         for parent in &version.parent_source_revisions {
             if parent.case_id != case_id {
                 return Err(DbError::System(
@@ -158,7 +161,10 @@ impl StorageObjectRepo<'_> {
         case_id: &str,
         version: &StorageObjectVersion,
         native_json: &str,
-    ) -> DbResult<()> {
+    ) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         let conflicting: bool = self.conn.query_row(
             "SELECT EXISTS(
                  SELECT 1 FROM storage_object_versions
@@ -242,7 +248,8 @@ fn require_source_case(
     case_id: &str,
     source_id: &str,
 ) -> DbResult<()> {
-    let source_case = DataSourceRepo::new(conn).case_id(&domain::DataSourceId(source_id.into()))?;
+    let source_case = DataSourceRepo::<crate::ReadOnly>::from_conn(conn)
+        .case_id(&domain::DataSourceId(source_id.into()))?;
     if source_case.0 != case_id {
         return Err(DbError::System(
             "storage version source belongs to another case".into(),

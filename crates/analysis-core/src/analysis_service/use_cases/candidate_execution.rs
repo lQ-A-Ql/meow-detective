@@ -6,7 +6,7 @@ use crate::analysis_service::{
     },
     AnalysisServiceError,
 };
-use evidence_access::file_service::{FileServiceError, SourceReadContext};
+use evidence_access::file_service::FileServiceError;
 use std::{
     sync::atomic::AtomicBool,
     time::{Duration, Instant},
@@ -14,14 +14,14 @@ use std::{
 
 pub(super) struct CandidateExecutionRequest<'a> {
     pub baseline: &'a crate::analysis_service::AnalysisBaseline,
-    pub source: &'a rusqlite::Connection,
+    pub source: &'a mut persistence_source::SourceWriteSession,
     pub platform: domain::DataSourcePlatform,
     pub case_id: &'a str,
     pub categories: &'a [&'a str],
     pub cancel: &'a AtomicBool,
     pub password: Option<&'a str>,
     pub runtime: &'a crate::analysis_service::AnalysisSourceReadRuntime,
-    pub parallel: Option<&'a ParallelArtifactReads>,
+    pub parallel: &'a ParallelArtifactReads,
 }
 
 pub(super) struct CandidateExecution {
@@ -33,7 +33,6 @@ pub(super) struct CandidateExecution {
 
 pub(super) fn run(
     request: CandidateExecutionRequest<'_>,
-    reader: &mut SourceReadContext<'_>,
     progress: &mut dyn FnMut(ExtractionProgressUpdate),
 ) -> CandidateExecution {
     let mut terminal = Vec::new();
@@ -66,14 +65,11 @@ pub(super) fn run(
                 if let Some(warning) = encrypted_candidate_warning(candidate) {
                     return Err(FileServiceError::Unsupported(warning));
                 }
-                if let Some(source) = request
-                    .parallel
-                    .and_then(|reads| reads.deferred(candidate, limit))
-                {
+                if let Some(source) = request.parallel.deferred(candidate, limit) {
                     return Ok(source);
                 }
                 let started = Instant::now();
-                let result = super::candidate_reader::read(reader, candidate, limit);
+                let result = request.parallel.read_serial(candidate, limit);
                 read_count = read_count.saturating_add(1);
                 read_elapsed = read_elapsed.saturating_add(started.elapsed());
                 result

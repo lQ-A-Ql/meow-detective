@@ -29,8 +29,8 @@ fn native_three_osd_rbd_records_real_object_versions_sparse_proofs_and_leaf_read
         .with_writer(std::io::stderr)
         .init();
     let started = std::time::Instant::now();
-    let fixture = catalog_fixture::Fixture::new();
-    let inputs = rbd_fixture::inputs(&fixture);
+    let mut fixture = catalog_fixture::Fixture::new();
+    let inputs = rbd_fixture::inputs(&mut fixture);
     eprintln!(
         "stage-d RBD native inputs ready elapsed_ms={}",
         started.elapsed().as_millis()
@@ -52,7 +52,7 @@ fn native_three_osd_rbd_records_real_object_versions_sparse_proofs_and_leaf_read
     let owner = fixture.running(&request, "stage-d-native-ceph");
     let report = run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
@@ -123,7 +123,7 @@ fn native_three_osd_rbd_records_real_object_versions_sparse_proofs_and_leaf_read
     let owner = fixture.running(&request, "stage-d-native-rbd-read");
     let report = run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registered_registry().unwrap(),
@@ -213,18 +213,14 @@ fn native_three_osd_rbd_records_real_object_versions_sparse_proofs_and_leaf_read
     assert_eq!(devices.len(), 3);
     assert!(objects > 1 && holes > 1);
     let repo = EvidenceLineageRepo::new(&fixture.connection);
-    let mut statement = fixture.connection.prepare(
-        "SELECT version_id FROM provenance_assertion_versions WHERE case_id=?1 AND json_extract(version_json,'$.definition.predicate')='native-operation-content'",
-    ).unwrap();
-    let ids = statement
-        .query_map([&fixture.case_id.0], |row| row.get::<_, String>(0))
-        .unwrap();
+    let ids = persistence_sqlite::test_fixtures::runtime::native_content_assertion_ids(
+        &fixture.connection,
+        &fixture.case_id.0,
+    )
+    .unwrap();
     let facts = ids
-        .map(|id| {
-            repo.version(&fixture.case_id.0, &id.unwrap())
-                .unwrap()
-                .unwrap()
-        })
+        .into_iter()
+        .map(|id| repo.version(&fixture.case_id.0, &id).unwrap().unwrap())
         .filter(|fact| fact.version.definition().subject.source() == Some(&capture.source))
         .collect::<Vec<_>>();
     assert!(!facts.is_empty());

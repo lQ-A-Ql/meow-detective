@@ -2,7 +2,7 @@ use super::scheduler::{emit, CaseProjectionRuntime, CaseProjectionScheduleError,
 use super::{CaseProjectionBuildReport, CaseProjectionError, CaseProjectionJobOutcome};
 use crate::post_import_service::CAPABILITY_TASK_GROUP_PREFIX;
 use import_core::application_events::JobChange;
-use persistence_sqlite::repositories::job_repo::JobRepo;
+use persistence_sqlite::{repositories::job_repo::JobRepo, CaseWriteSession};
 use std::{
     path::Path,
     sync::{
@@ -19,7 +19,7 @@ pub(super) fn run(
     requests: &Mutex<Requests>,
     cancel: &AtomicBool,
 ) -> Result<(), CaseProjectionScheduleError> {
-    let conn = source_kernel::connection::open_existing_case_db(&root.join("app.db"))?;
+    let mut conn = source_kernel::connection::open_existing_case_db(&root.join("app.db"))?;
     let repo = JobRepo::new(&conn);
     if !repo.start(job)? {
         return Ok(());
@@ -31,7 +31,7 @@ pub(super) fn run(
             &job.0,
             JobChange::Started("Building case projections".into()),
         )?;
-        build_latest(runtime, &conn, case_id, root, job, requests, cancel)
+        build_latest(runtime, &mut conn, case_id, root, job, requests, cancel)
     })();
     match super::finish_case_projection_job(&conn, job, result)? {
         CaseProjectionJobOutcome::Completed(detail) => {
@@ -59,7 +59,7 @@ pub(super) fn run(
 
 fn build_latest(
     runtime: &CaseProjectionRuntime,
-    conn: &rusqlite::Connection,
+    conn: &mut CaseWriteSession,
     case_id: &str,
     root: &Path,
     job: &domain::JobId,

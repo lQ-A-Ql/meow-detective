@@ -1,3 +1,4 @@
+use persistence_sqlite::CaseReadAccess;
 #[path = "structure_run_query_coverage/diagnostics.rs"]
 mod diagnostics;
 #[path = "structure_run_query_coverage/lineage.rs"]
@@ -21,8 +22,8 @@ use domain::structure::{
 };
 use domain::structure_query::{RunPage, RunPageRequest, StructureTarget};
 use persistence_sqlite::{
-    open_existing_case_read_only,
     repositories::{case_repo::CaseRepo, structure_run_repo::StructureRunRepo},
+    CaseWriteSession,
 };
 use source_kernel::active_case::ActiveCase;
 use structure_runtime::{
@@ -58,7 +59,7 @@ fn active_case(fixture: &Fixture) -> ActiveCase {
     ActiveCase::new(
         meta,
         fixture.root.path().to_owned(),
-        open_existing_case_read_only(&fixture.root.path().join("app.db")).unwrap(),
+        CaseWriteSession::open_existing(&fixture.root.path().join("app.db")).unwrap(),
     )
 }
 
@@ -81,12 +82,12 @@ fn query(fixture: &Fixture, owner: &RunOwner) -> RunPage<StructureTarget> {
 
 #[test]
 fn actual_raw_execution_queries_its_verified_bytes_and_original_saved_result() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let owner = submit(&fixture, "actual-coverage-query");
     let cancel = Arc::new(AtomicBool::new(false));
     assert_eq!(
         execute_structure_run(StructureRunExecution {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             active_case_id: &fixture.case_id,
             owner: &owner,
@@ -218,11 +219,7 @@ fn verify_pages(fixture: &Fixture, owner: &RunOwner, complete: &RunPage<Structur
         limit: 2,
         page_bytes: 1024 * 1024,
     };
-    let before: u64 = active
-        .connection()
-        .unwrap()
-        .query_row("SELECT total_changes()", [], |row| row.get(0))
-        .unwrap();
+    let before: u64 = active.write_session().unwrap().total_changes();
     let mut entries = Vec::new();
     for _ in 0..3 {
         let page = service
@@ -239,11 +236,7 @@ fn verify_pages(fixture: &Fixture, owner: &RunOwner, complete: &RunPage<Structur
     }
     assert!(request.cursor.is_none());
     assert_eq!(entries, complete.entries);
-    let after: u64 = active
-        .connection()
-        .unwrap()
-        .query_row("SELECT total_changes()", [], |row| row.get(0))
-        .unwrap();
+    let after: u64 = active.write_session().unwrap().total_changes();
     assert_eq!(after, before);
 }
 

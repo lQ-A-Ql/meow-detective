@@ -1,15 +1,16 @@
 use super::*;
+use crate::session::write_conn;
 
-fn setup() -> rusqlite::Connection {
-    let connection = crate::connection::open_in_memory().unwrap();
-    crate::runner::run_all(&connection).unwrap();
-    connection
+fn setup() -> crate::CaseWriteSession {
+    let connection = crate::CaseWriteSession::open_in_memory().unwrap();
+    connection.run_migrations().unwrap();
+    write_conn(&connection)
         .execute(
             "INSERT INTO cases(id,name,number,examiner) VALUES ('case-1','Case','1','qa')",
             [],
         )
         .unwrap();
-    connection
+    write_conn(&connection)
         .execute(
             "INSERT INTO jobs(id,case_id,kind,status,progress,detail)
              VALUES ('job-1','case-1','contentIndex','pending',0,'')",

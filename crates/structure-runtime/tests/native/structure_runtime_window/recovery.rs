@@ -31,7 +31,7 @@ fn range_consumer_requires_its_own_published_capability_and_receipt() {
         structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo},
     };
 
-    let fixture = fixture::Fixture::new();
+    let mut fixture = fixture::Fixture::new();
     let capture = fixture.source("range-owner", b"verified range");
     let mut request = fixture.request(vec![capture.clone()]);
     request.goals = [StructureGoal::RangeRead].into_iter().collect();
@@ -43,9 +43,10 @@ fn range_consumer_requires_its_own_published_capability_and_receipt() {
     let owner = runs::running(connection, &request, "range-owner", "attempt", "owner");
     let seed =
         registered_source_seed(connection, &capture, &source_scope_id(&request).unwrap()).unwrap();
-    let report = execute(&fixture, &request, &owner, seed);
+    let report = execute(&mut fixture, &request, &owner, seed);
     assert!(report.goals_complete());
-    let consumer = StructureRunRepo::new(connection)
+    let connection = &mut fixture.connection;
+    let consumer = StructureRunRepo::new(&*connection)
         .list_activities(&owner.key, &owner.attempt_id, RunPageRequest::default())
         .unwrap()
         .entries
@@ -56,7 +57,7 @@ fn range_consumer_requires_its_own_published_capability_and_receipt() {
         .unwrap()
         .registration
         .activity;
-    let StoredStructureReceipt::Range(receipt) = StructureReceiptRepo::new(connection)
+    let StoredStructureReceipt::Range(receipt) = StructureReceiptRepo::new(&*connection)
         .get_for_run(&owner, consumer.output_receipt.as_ref().unwrap())
         .unwrap()
         .unwrap()
@@ -78,42 +79,48 @@ fn range_consumer_requires_its_own_published_capability_and_receipt() {
         .unwrap(),
     )
     .unwrap();
-    let transaction = connection.unchecked_transaction().unwrap();
-    assert!(EvidenceLineageRepo::new(&transaction)
-        .record_execution_in_transaction(&transaction, &link, "system")
-        .unwrap());
-    transaction.rollback().unwrap();
-    let transaction = connection.unchecked_transaction().unwrap();
-    assert_eq!(
-        transaction
-            .execute(
-                "DELETE FROM structure_run_capabilities
-                 WHERE case_id=?1 AND run_id=?2 AND attempt_id=?3 AND capability_id=?4",
-                rusqlite::params![
-                    owner.key.case_id,
-                    owner.key.run_id,
-                    owner.attempt_id,
+    let rollback = |transaction: &mut persistence_sqlite::CaseWriteTx<'_>,
+                    remove: bool|
+     -> Result<(), persistence_sqlite::DbError> {
+        if remove {
+            assert_eq!(
+                persistence_sqlite::test_fixtures::runtime::remove_run_capability(
+                    &*transaction,
+                    &owner,
                     consumer.input_capability_ids.first().unwrap(),
-                ],
-            )
-            .unwrap(),
-        1
-    );
-    let repository = EvidenceLineageRepo::new(&transaction);
-    assert!(matches!(
-        repository.record_execution_in_transaction(&transaction, &link, "system"),
-        Err(LineageRepoError::Binding("range proof producer"))
-    ));
-    assert!(repository
-        .execution_link(&owner.key.case_id, link.id())
-        .unwrap()
-        .is_none());
-    transaction.rollback().unwrap();
+                )
+                .unwrap(),
+                1
+            );
+            let repository = EvidenceLineageRepo::new(&*transaction);
+            assert!(matches!(
+                repository.record_execution_in_transaction(transaction, &link, "system"),
+                Err(LineageRepoError::Binding("range proof producer"))
+            ));
+            assert!(repository
+                .execution_link(&owner.key.case_id, link.id())
+                .unwrap()
+                .is_none());
+        } else {
+            assert!(EvidenceLineageRepo::new(&*transaction)
+                .record_execution_in_transaction(transaction, &link, "system")
+                .unwrap());
+        }
+        Err(persistence_sqlite::DbError::System(
+            "rollback binding inspection".into(),
+        ))
+    };
+    for remove in [false, true] {
+        let result = connection.with_immediate_tx(|transaction| rollback(transaction, remove));
+        assert!(
+            matches!(result, Err(persistence_sqlite::DbError::System(message)) if message == "rollback binding inspection")
+        );
+    }
 }
 
 #[test]
 fn unavailable_recovered_inputs_release_their_resident_capabilities_after_each_target_window() {
-    let fixture = fixture::Fixture::new();
+    let mut fixture = fixture::Fixture::new();
     let count = 25;
     let capture = fixture.source("retired-recovery", &[7; 25]);
     let mut request = fixture.request(vec![capture.clone()]);
@@ -140,7 +147,7 @@ fn unavailable_recovered_inputs_release_their_resident_capabilities_after_each_t
         &source_scope_id(&request).unwrap(),
     )
     .unwrap();
-    let original = execute(&fixture, &request, &owner, seed.clone());
+    let original = execute(&mut fixture, &request, &owner, seed.clone());
     assert_eq!(original.activity_count, count * 2);
     assert!(original.goals_complete());
     let saved = receipts(&fixture, &owner);
@@ -160,7 +167,7 @@ fn unavailable_recovered_inputs_release_their_resident_capabilities_after_each_t
             true,
         )
         .unwrap();
-    let restored = execute(&fixture, &request, &owner, seed);
+    let restored = execute(&mut fixture, &request, &owner, seed);
     assert_eq!(restored.activity_count, count * 2);
     assert_eq!(restored.failed_activity_count, 0);
     assert_eq!(restored.target_results.len(), count as usize);
@@ -186,7 +193,7 @@ fn unavailable_recovered_inputs_release_their_resident_capabilities_after_each_t
 }
 
 fn execute(
-    fixture: &fixture::Fixture,
+    fixture: &mut fixture::Fixture,
     request: &StructureRequest,
     owner: &RunOwner,
     seed: CapabilityEntry,
@@ -194,7 +201,7 @@ fn execute(
     let registry = registered_registry().unwrap();
     run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request,
             submission: &StructureSubmission::from_registered(request).unwrap(),

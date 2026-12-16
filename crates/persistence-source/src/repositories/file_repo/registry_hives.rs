@@ -3,13 +3,13 @@ use super::FileRepo;
 use domain::{DataSourceId, FileEntry};
 use persistence_sqlite::DbResult;
 
-impl FileRepo<'_> {
+impl<M: crate::session::SourceAccessMode> FileRepo<'_, M> {
     pub fn registry_log_companions(
         &self,
         source: &DataSourceId,
         hive_path: &str,
     ) -> DbResult<Vec<FileEntry>> {
-        let owner = crate::detail::source_id(self.conn)?.ok_or_else(|| {
+        let owner = crate::detail::source_id_raw(self.conn)?.ok_or_else(|| {
             persistence_sqlite::DbError::System("source identity is missing".into())
         })?;
         if owner != source.0 {
@@ -31,7 +31,7 @@ impl FileRepo<'_> {
     }
 
     fn exact_path_entries(&self, source: &str, path: &str) -> DbResult<Vec<FileEntry>> {
-        let store = crate::detail::require_source_store(self.conn)?;
+        let store = crate::runtime::require_source_store_from_access_raw(&self.access)?;
         let catalog = persistence_fjall::CatalogRecordStore::from_source_store((*store).clone());
         let snapshot = catalog.read_snapshot();
         let page = catalog

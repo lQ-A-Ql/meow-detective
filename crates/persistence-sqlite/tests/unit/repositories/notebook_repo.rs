@@ -1,11 +1,12 @@
 use super::*;
-use crate::{connection::open_in_memory, runner};
+use crate::session::write_conn;
 use domain::notebook::CitationTarget;
 use domain::NotebookEntryType;
 
 #[test]
 fn invalid_notebook_fields_return_storage_errors() {
-    let (connection, repository) = setup();
+    let connection = setup();
+    let repository = NotebookRepo::new(&connection);
     let entry = make_entry(
         "invalid",
         "case-1",
@@ -20,24 +21,22 @@ fn invalid_notebook_fields_return_storage_errors() {
         "UPDATE notebook_entries SET tags='[]',entry_type='unknown' WHERE id='invalid'",
         "UPDATE notebook_entries SET entry_type='observation',status='unknown' WHERE id='invalid'",
     ] {
-        connection.execute(update, []).unwrap();
+        write_conn(&connection).execute(update, []).unwrap();
         assert!(repository.get_entry("invalid").is_err());
     }
 }
 
-fn setup() -> (&'static Connection, NotebookRepo<'static>) {
-    let conn = Box::new(open_in_memory().unwrap());
-    let conn_ref: &'static Connection = Box::leak(conn);
-    runner::run_all(conn_ref).unwrap();
+fn setup() -> crate::CaseWriteSession {
+    let conn = crate::CaseWriteSession::open_in_memory().unwrap();
+    conn.run_migrations().unwrap();
     // Insert a dummy case for foreign key
-    conn_ref
+    write_conn(&conn)
         .execute(
             "INSERT INTO cases (id, name, created_at, updated_at) VALUES ('case-1', 'Test', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
             [],
         )
         .unwrap();
-    let repo = NotebookRepo::new(conn_ref);
-    (conn_ref, repo)
+    conn
 }
 
 fn make_entry(
@@ -90,7 +89,8 @@ fn make_step(id: &str, case_id: &str, step_kind: &str) -> InvestigationStep {
 
 #[test]
 fn create_and_get_entry() {
-    let (_conn, repo) = setup();
+    let conn = setup();
+    let repo = NotebookRepo::new(&conn);
     let entry = make_entry(
         "e1",
         "case-1",
@@ -111,7 +111,8 @@ fn create_and_get_entry() {
 
 #[test]
 fn update_entry_fields() {
-    let (_conn, repo) = setup();
+    let conn = setup();
+    let repo = NotebookRepo::new(&conn);
     let entry = make_entry(
         "e1",
         "case-1",
@@ -143,7 +144,8 @@ fn update_entry_fields() {
 
 #[test]
 fn list_entries_with_filters() {
-    let (_conn, repo) = setup();
+    let conn = setup();
+    let repo = NotebookRepo::new(&conn);
     let e1 = make_entry(
         "e1",
         "case-1",
@@ -201,7 +203,8 @@ fn list_entries_with_filters() {
 
 #[test]
 fn get_thread_recursive_cte() {
-    let (_conn, repo) = setup();
+    let conn = setup();
+    let repo = NotebookRepo::new(&conn);
     let root = make_entry(
         "root",
         "case-1",
@@ -239,7 +242,8 @@ fn get_thread_recursive_cte() {
 
 #[test]
 fn deleted_entry_is_absent_from_reads() {
-    let (conn, repo) = setup();
+    let conn = setup();
+    let repo = NotebookRepo::new(&conn);
     let entry = make_entry(
         "e1",
         "case-1",
@@ -250,11 +254,12 @@ fn deleted_entry_is_absent_from_reads() {
     );
     repo.create_entry(&entry).unwrap();
 
-    conn.execute(
-        "UPDATE notebook_entries SET status='deleted' WHERE id='e1'",
-        [],
-    )
-    .unwrap();
+    write_conn(&conn)
+        .execute(
+            "UPDATE notebook_entries SET status='deleted' WHERE id='e1'",
+            [],
+        )
+        .unwrap();
     assert!(repo.get_entry("e1").unwrap().is_none());
     assert!(repo
         .get_thread_page("case-1", "e1", None, 100)
@@ -268,7 +273,8 @@ fn deleted_entry_is_absent_from_reads() {
 
 #[test]
 fn add_and_list_citations() {
-    let (_conn, repo) = setup();
+    let conn = setup();
+    let repo = NotebookRepo::new(&conn);
     let entry = make_entry(
         "e1",
         "case-1",
@@ -295,7 +301,8 @@ fn add_and_list_citations() {
 
 #[test]
 fn record_and_list_steps() {
-    let (_conn, repo) = setup();
+    let conn = setup();
+    let repo = NotebookRepo::new(&conn);
     let s1 = make_step("s1", "case-1", "import");
     let s2 = make_step("s2", "case-1", "search");
     repo.record_step(&s1).unwrap();
@@ -317,7 +324,8 @@ fn record_and_list_steps() {
 
 #[test]
 fn batch_citations_maps_correctly() {
-    let (_conn, repo) = setup();
+    let conn = setup();
+    let repo = NotebookRepo::new(&conn);
     let e1 = make_entry(
         "e1",
         "case-1",
@@ -354,14 +362,16 @@ fn batch_citations_maps_correctly() {
 
 #[test]
 fn get_nonexistent_entry_returns_none() {
-    let (_conn, repo) = setup();
+    let conn = setup();
+    let repo = NotebookRepo::new(&conn);
     let result = repo.get_entry("no-such").unwrap();
     assert!(result.is_none());
 }
 
 #[test]
 fn thread_preserves_valid_descendants_of_deleted_entries() {
-    let (conn, repo) = setup();
+    let conn = setup();
+    let repo = NotebookRepo::new(&conn);
     for (id, parent) in [
         ("root", None),
         ("middle", Some("root")),
@@ -377,11 +387,12 @@ fn thread_preserves_valid_descendants_of_deleted_entries() {
         ))
         .unwrap();
     }
-    conn.execute(
-        "UPDATE notebook_entries SET status='deleted' WHERE id IN ('root', 'middle')",
-        [],
-    )
-    .unwrap();
+    write_conn(&conn)
+        .execute(
+            "UPDATE notebook_entries SET status='deleted' WHERE id IN ('root', 'middle')",
+            [],
+        )
+        .unwrap();
     let thread = repo.get_thread_page("case-1", "child", None, 100).unwrap();
     assert_eq!(thread.len(), 1);
     assert_eq!(thread[0].0.id, "child");
@@ -400,8 +411,9 @@ fn thread_preserves_valid_descendants_of_deleted_entries() {
 
 #[test]
 fn case_counts_exclude_deleted_entries_and_other_cases() {
-    let (conn, repo) = setup();
-    conn.execute(
+    let conn = setup();
+    let repo = NotebookRepo::new(&conn);
+    write_conn(&conn).execute(
         "INSERT INTO cases (id, name, created_at, updated_at) VALUES ('case-2', 'Other', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
         [],
     )
@@ -455,11 +467,12 @@ fn case_counts_exclude_deleted_entries_and_other_cases() {
     ] {
         repo.add_citation(&citation).unwrap();
     }
-    conn.execute(
-        "UPDATE notebook_entries SET status='deleted' WHERE id='deleted-1'",
-        [],
-    )
-    .unwrap();
+    write_conn(&conn)
+        .execute(
+            "UPDATE notebook_entries SET status='deleted' WHERE id='deleted-1'",
+            [],
+        )
+        .unwrap();
 
     assert_eq!(repo.count_active_entries_for_case("case-1").unwrap(), 1);
     assert_eq!(repo.count_citations_for_case("case-1").unwrap(), 1);

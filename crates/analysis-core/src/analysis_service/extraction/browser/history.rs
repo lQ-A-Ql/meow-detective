@@ -4,13 +4,15 @@ use crate::analysis_service::{
     candidates::EvidenceCandidate,
     error::AnalysisServiceError,
 };
-use artifacts_browser::history::{BrowserFamily, HistoryKind, HistoryRow, VisitError};
-use rusqlite::Connection;
+use artifacts_browser::{
+    history::{BrowserFamily, HistoryKind, HistoryRow, VisitError},
+    sqlite::DatabaseSnapshot,
+};
 use serde_json::Value;
 use std::sync::atomic::AtomicBool;
 
 pub(super) fn visit_history(
-    connection: &mut Connection,
+    database: &mut DatabaseSnapshot,
     candidate: &EvidenceCandidate,
     browser: &str,
     profile: &str,
@@ -22,7 +24,7 @@ pub(super) fn visit_history(
     } else {
         BrowserFamily::Chromium
     };
-    let result = artifacts_browser::history::visit_history(connection, family, cancel, |row| {
+    let result = database.visit_history(family, cancel, |row| {
         sink(project(candidate, browser, profile, row))
     });
     match result {

@@ -9,6 +9,10 @@ use domain::evidence_task::{
 use domain::{CaseId, DataSourceId};
 pub use error::ContentIndexError;
 use persistence_source::repositories::{content_index_repo::ContentIndexRepo, file_repo::FileRepo};
+use persistence_sqlite::{
+    repositories::content_index_repo::ContentIndexRepo as CaseContentIndexRepo, CaseReadAccess,
+    CaseReadSession, CaseReadView, CaseWriteSession,
+};
 use search::SearchIndex;
 use std::{
     path::Path,
@@ -16,7 +20,7 @@ use std::{
 };
 
 pub fn build(
-    connection: &rusqlite::Connection,
+    connection: &mut CaseWriteSession,
     root: &Path,
     case: &CaseId,
     input: &crate::evidence_tasks::PreparedTaskInput,
@@ -45,9 +49,12 @@ pub fn build(
     let expected = FileRepo::new(&source.connection).count_by_data_source(&source_id)?;
     let key = manifest::fingerprint(&source_id.0, revision);
     let next = current.with_extension(format!("content-{}", &key[..32]));
-    let repository = ContentIndexRepo::new(connection);
+    let database = connection
+        .database_path()
+        .ok_or(ContentIndexError::InvalidWorkspace)?;
+    let reader = CaseReadSession::open(&database)?;
     let publication = Publication {
-        connection,
+        connection: reader.read(),
         root,
         case,
         source: &source_id,
@@ -57,30 +64,30 @@ pub fn build(
             &source.connection,
         )?,
         current: &current,
+        next: &next,
         key: &key,
     };
-    let prepared =
-        workspace::prepare(&repository, &source_id, revision, &current, &next, expected)?;
+    let prepared = workspace::prepare(connection, &source_id, revision, &current, &next, expected)?;
     build_prepared(
+        connection,
         prepared,
         &source.connection,
         &publication,
-        &next,
         cancel,
         progress,
     )
 }
 
 fn build_prepared(
+    connection: &mut CaseWriteSession,
     prepared: workspace::Prepared,
-    source: &rusqlite::Connection,
+    source: &(impl persistence_source::SourceReadAccess + ?Sized),
     publication: &Publication<'_>,
-    next: &Path,
     cancel: &AtomicBool,
     progress: &(dyn Fn(u64, u64) + Sync),
 ) -> Result<ContentIndexSummary, ContentIndexError> {
     if let workspace::Prepared::Published { index, summary } = prepared {
-        publication.finish(&index)?;
+        publication.finish(connection, &index)?;
         return Ok(summary);
     }
     let workspace::Prepared::Build {
@@ -103,7 +110,7 @@ fn build_prepared(
         IndexPageContext {
             source_id: &publication.source.0,
             projection: &projection,
-            repository: ContentIndexRepo::new(publication.connection),
+            connection: &mut *connection,
             key: publication.key,
             cancel,
             progress,
@@ -118,9 +125,9 @@ fn build_prepared(
     )?;
     publication.scope.validate_full()?;
     let summary = seal_build(
-        &ContentIndexRepo::new(publication.connection),
+        connection,
         publication.key,
-        next,
+        publication.next,
         &index,
         manifest::Manifest {
             source_revision: publication.revision.into(),
@@ -131,12 +138,12 @@ fn build_prepared(
         },
     )?;
     drop(index);
-    publication.replace(next)?;
+    publication.replace(connection, publication.next)?;
     Ok(summary)
 }
 
 struct Publication<'a> {
-    connection: &'a rusqlite::Connection,
+    connection: CaseReadView<'a>,
     root: &'a Path,
     case: &'a CaseId,
     source: &'a DataSourceId,
@@ -144,23 +151,32 @@ struct Publication<'a> {
     revision: &'a str,
     search_revision: String,
     current: &'a Path,
+    next: &'a Path,
     key: &'a str,
 }
 
 impl Publication<'_> {
-    fn replace(&self, next: &Path) -> Result<(), ContentIndexError> {
+    fn replace(
+        &self,
+        connection: &mut CaseWriteSession,
+        next: &Path,
+    ) -> Result<(), ContentIndexError> {
         crate::search_service::clear_source_file_search_cache(self.root, &self.source.0)?;
         import_core::import_analysis::replace_index_generation(next, self.current)?;
         let index = SearchIndex::open(self.current).map_err(index_error)?;
-        self.finish(&index)
+        self.finish(connection, &index)
     }
 
-    fn finish(&self, index: &SearchIndex) -> Result<(), ContentIndexError> {
+    fn finish(
+        &self,
+        connection: &mut CaseWriteSession,
+        index: &SearchIndex,
+    ) -> Result<(), ContentIndexError> {
         let request = EvidenceTaskRequest::ContentIndex(ContentIndexRequest {
             source_revision: self.scope.source().clone(),
         });
         if crate::evidence_tasks::source_fingerprint(
-            self.connection,
+            &self.connection,
             self.root,
             self.case,
             &request,
@@ -168,8 +184,8 @@ impl Publication<'_> {
         {
             return Err(ContentIndexError::InputChanged);
         }
-        let control = persistence_source::control::open_registered_source_db_read_only(
-            self.connection,
+        let control = persistence_source::SourceReadSession::open_registered(
+            &self.connection,
             self.root,
             self.source,
         )?;
@@ -181,13 +197,17 @@ impl Publication<'_> {
             index.generation(),
             index.schema_version(),
         )?;
-        ContentIndexRepo::new(self.connection).publish(self.key)?;
-        Ok(())
+        self.scope.with_case_fence(connection, |connection| {
+            connection.with_immediate_tx(|transaction| {
+                CaseContentIndexRepo::new(transaction).publish(self.key)?;
+                Ok(())
+            })
+        })
     }
 }
 
 fn seal_build(
-    repository: &ContentIndexRepo<'_>,
+    connection: &mut CaseWriteSession,
     key: &str,
     next: &Path,
     index: &SearchIndex,
@@ -200,7 +220,14 @@ fn seal_build(
     }
     marker.summary.complete = true;
     manifest::write(next, &marker)?;
-    repository.seal(key, &encode(&marker.summary)?, marker.index_opstamp)?;
+    connection.with_immediate_tx(|transaction| {
+        CaseContentIndexRepo::new(transaction).seal(
+            key,
+            &encode(&marker.summary)?,
+            marker.index_opstamp,
+        )?;
+        Ok::<_, ContentIndexError>(())
+    })?;
     Ok(marker.summary)
 }
 
@@ -220,14 +247,14 @@ fn index_error(error: search::indexer::tantivy_writer::IndexError) -> ContentInd
 struct IndexPageContext<'a> {
     source_id: &'a str,
     projection: &'a import_core::search_metadata_projection::MetadataProjection,
-    repository: ContentIndexRepo<'a>,
+    connection: &'a mut CaseWriteSession,
     key: &'a str,
     cancel: &'a AtomicBool,
     progress: &'a (dyn Fn(u64, u64) + Sync),
 }
 
 fn index_source(
-    source: &rusqlite::Connection,
+    source: &(impl persistence_source::SourceReadAccess + ?Sized),
     publication: &Publication<'_>,
     index: &SearchIndex,
     run: IndexPageContext<'_>,
@@ -236,7 +263,7 @@ fn index_source(
 ) -> Result<u64, ContentIndexError> {
     let mut context = evidence_access::file_service::SourceReadContext::new_bound(
         source,
-        publication.connection,
+        &publication.connection,
         publication.root,
         publication.scope.clone(),
     )?;
@@ -255,7 +282,7 @@ fn index_remaining(
     loop {
         ensure_active(run.cancel)?;
         let entries =
-            FileRepo::new(context.source_connection()).index_page(run.source_id, after, 128)?;
+            FileRepo::new(&context.source_connection()).index_page(run.source_id, after, 128)?;
         if entries.is_empty() {
             break;
         }
@@ -268,7 +295,7 @@ fn index_remaining(
                 &DataSourceId(run.source_id.into()),
                 &entry.id.0,
             );
-            let artifacts = ContentIndexRepo::new(context.source_connection()).artifact_text(
+            let artifacts = ContentIndexRepo::new(&context.source_connection()).artifact_text(
                 run.source_id,
                 &entry.id.0,
                 &global,
@@ -280,8 +307,16 @@ fn index_remaining(
             statuses.push((entry.id.0, status.into()));
         }
         let opstamp = writer.checkpoint().map_err(index_error)?;
-        run.repository
-            .save_page(run.key, after, &encode(summary)?, &statuses, opstamp)?;
+        run.connection.with_immediate_tx(|transaction| {
+            CaseContentIndexRepo::new(transaction).save_page(
+                run.key,
+                after,
+                &encode(summary)?,
+                &statuses,
+                opstamp,
+            )?;
+            Ok::<_, ContentIndexError>(())
+        })?;
         (run.progress)(projection::processed(summary), summary.expected);
     }
     Ok(())

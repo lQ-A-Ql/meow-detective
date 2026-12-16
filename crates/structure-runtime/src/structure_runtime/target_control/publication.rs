@@ -1,5 +1,4 @@
 use domain::structure::{CancellationScope, RunOwner, StructureRequest, TargetResult};
-use rusqlite::Connection;
 
 use super::{
     super::{ActivityDag, RuntimeError},
@@ -10,16 +9,13 @@ impl RuntimeTargetControl {
     /// Call inside the existing Immediate transaction before persisting checkpoint metadata.
     pub(in crate::structure_runtime) fn guard_publication(
         &self,
-        connection: &Connection,
+        connection: &persistence_sqlite::CaseWriteTx<'_>,
         owner: &RunOwner,
         request: &StructureRequest,
         dag: &ActivityDag,
         key: &str,
         results: &mut Vec<TargetResult>,
     ) -> Result<(), RuntimeError> {
-        if connection.is_autocommit() {
-            return Err(RuntimeError::InvalidDefinition);
-        }
         let control = PersistedTargetControl::load(connection, owner)?;
         let changed = if self.demand_changed || self.last_control.as_ref() != Some(&control) {
             Some(self.demand(&control, request, dag)?)

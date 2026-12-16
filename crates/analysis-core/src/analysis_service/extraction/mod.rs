@@ -58,7 +58,7 @@ use super::error::AnalysisServiceError;
 use domain::{Artifact, TimelineEvent};
 
 pub fn stage_native_records(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_source::SourceReadAccess + ?Sized),
     case_root: &std::path::Path,
     source_id: &str,
     artifacts: &[Artifact],
@@ -69,7 +69,7 @@ pub fn stage_native_records(
 
 /// Prepare a verified mutable generation without changing its SQL publication.
 pub fn stage_source_generation(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_source::SourceReadAccess + ?Sized),
     source_id: &str,
     cancel: &std::sync::atomic::AtomicBool,
 ) -> Result<StagedSourceGeneration, AnalysisServiceError> {
@@ -77,7 +77,7 @@ pub fn stage_source_generation(
 }
 
 pub fn stage_source_generation_with_progress(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_source::SourceReadAccess + ?Sized),
     source_id: &str,
     cancel: &std::sync::atomic::AtomicBool,
     progress: impl FnMut(persistence_source::store::SourceCloneProgress),

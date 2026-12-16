@@ -2,6 +2,7 @@
 mod fixture;
 
 use domain::structure::{StructureNodeKind, StructureRelationKind};
+use persistence_sqlite::CaseReadAccess;
 use serde_json::json;
 
 use super::{get_structure_fact_graph, StructureFactError};
@@ -11,7 +12,7 @@ use fixture::{audit_event, CaseFixture};
 fn missing_requested_source_retains_its_typed_identity() {
     let fixture = CaseFixture::new();
     let result = get_structure_fact_graph(
-        &fixture.connection,
+        &fixture.readonly(),
         fixture.root.path(),
         &fixture.case_id,
         &["missing-source".into()],
@@ -24,7 +25,10 @@ fn missing_requested_source_retains_its_typed_identity() {
 
 #[test]
 fn unavailable_fact_schema_preserves_the_database_error() {
-    let connection = rusqlite::Connection::open_in_memory().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("app.db");
+    let writer = persistence_sqlite::CaseWriteSession::open_or_create(&path).unwrap();
+    let connection = persistence_sqlite::CaseReadSession::open(&path).unwrap();
     let result = get_structure_fact_graph(
         &connection,
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")),
@@ -37,14 +41,12 @@ fn unavailable_fact_schema_preserves_the_database_error() {
             persistence_sqlite::DbError::Sqlite(_)
         )),
     ));
-    let missing = connection
-        .query_row("SELECT 1 WHERE 0", [], |row| row.get::<_, i64>(0))
-        .unwrap_err();
+    let missing =
+        persistence_sqlite::test_fixtures::reconstruction::missing_required_row_error(&writer);
     assert!(matches!(
         StructureFactError::from(missing),
-        StructureFactError::Database(persistence_sqlite::DbError::Sqlite(
-            rusqlite::Error::QueryReturnedNoRows
-        )),
+        StructureFactError::Database(error)
+            if persistence_sqlite::test_fixtures::reconstruction::is_missing_required_row_error(&error),
     ));
 }
 
@@ -56,7 +58,7 @@ fn invalid_resource_json_preserves_the_parser_error() {
         &[("etc/kubernetes/resources.json", b"{invalid-json}")],
     );
     let result = get_structure_fact_graph(
-        &fixture.connection,
+        &fixture.readonly(),
         fixture.root.path(),
         &fixture.case_id,
         &[],
@@ -378,9 +380,11 @@ fn fact_graph_reads_do_not_modify_original_evidence_or_case_rows() {
         "control-plane",
         &[("var/log/kubernetes/audit.log", bytes.as_bytes())],
     );
-    let before = fixture.connection.total_changes();
-    fixture.graph();
-    assert_eq!(fixture.connection.total_changes(), before);
+    let before = fixture.connection.data_version().unwrap();
+    let reader = fixture.readonly();
+    get_structure_fact_graph(&reader, fixture.root.path(), &fixture.case_id, &[]).unwrap();
+    assert_eq!(reader.total_changes(), 0);
+    assert_eq!(fixture.connection.data_version().unwrap(), before);
     let original = std::fs::read(
         fixture
             .root

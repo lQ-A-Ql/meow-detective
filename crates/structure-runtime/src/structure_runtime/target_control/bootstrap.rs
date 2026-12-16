@@ -8,14 +8,15 @@ use persistence_sqlite::repositories::{
     structure_run_control_repo::StructureRunControlRepo,
     structure_run_input_repo::StructureRunInputRepo,
 };
-use rusqlite::Connection;
+
+use persistence_sqlite::CaseReadAccess;
 
 use super::{super::RuntimeError, TargetControlError};
 
 /// Converts actual failed required bootstrap work into unresolved selected target results.
 /// Source/input failures remain in their original input records and never create captures.
 pub fn bootstrap_failed_targets(
-    connection: &Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     owner: &RunOwner,
     submission: &StructureSubmission,
 ) -> Result<Vec<TargetResult>, RuntimeError> {

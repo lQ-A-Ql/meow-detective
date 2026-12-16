@@ -4,7 +4,7 @@ use domain::{structure::SourceCaptureRef, CaseId, DataSourceId};
 use evidence_access::bitlocker_runtime::BitLockerUnlockRegistry;
 use import_core::bitlocker_catalog_service::BitLockerCatalogIdentity;
 use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 use volume_bitlocker::read_volume_identities;
 
 use super::super::{
@@ -20,7 +20,7 @@ pub struct PreparedBitLockerCatalog {
 }
 
 pub fn prepare_unlocked_bitlocker_catalog(
-    connection: &Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     root: &Path,
     expected: &domain::structure::SourceRevisionRef,
     partition: u32,

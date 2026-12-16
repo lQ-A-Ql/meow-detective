@@ -3,7 +3,7 @@ use rusqlite::{params, OptionalExtension};
 
 use super::{storage, EvidenceLineageRepo, LineageRepoError, LineageRepoResult};
 
-impl EvidenceLineageRepo<'_> {
+impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
     pub fn reference(
         &self,
         case_id: &str,
@@ -22,10 +22,10 @@ impl EvidenceLineageRepo<'_> {
             .transpose()
     }
 
-    pub(super) fn store_reference_body(
-        &self,
-        reference: &EvidenceRef,
-    ) -> LineageRepoResult<String> {
+    pub(super) fn store_reference_body(&self, reference: &EvidenceRef) -> LineageRepoResult<String>
+    where
+        M: crate::CaseWriteMode,
+    {
         let id = reference.canonical_id()?;
         let json = storage::encode(reference)?;
         self.store_encoded_reference(reference, &id, &json)?;
@@ -37,7 +37,10 @@ impl EvidenceLineageRepo<'_> {
         reference: &EvidenceRef,
         id: &str,
         json: &str,
-    ) -> LineageRepoResult<()> {
+    ) -> LineageRepoResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         if let Some(prior) = self.reference_json(reference.case_id(), id)? {
             if prior != json {
                 return Err(LineageRepoError::Conflict("reference body"));

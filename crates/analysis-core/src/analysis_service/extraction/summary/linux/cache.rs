@@ -1,9 +1,9 @@
 use crate::analysis_service::error::AnalysisServiceError;
 use crate::analysis_service::AnalysisQuerySource;
 use domain::analysis_query::LinuxArtifactSummaryDto;
+use persistence_source::repositories::analysis_scan_repo::AnalysisScanRepo;
 use persistence_source::store::meta;
-use persistence_sqlite::repositories::analysis_scan_repo::AnalysisScanRepo;
-use rusqlite::Connection;
+use persistence_source::SourceWriteSession;
 use serde::{de::DeserializeOwned, Serialize};
 
 const CACHE_SCHEMA_VERSION: u32 = 3;
@@ -18,7 +18,7 @@ impl LinuxSummaryRevisions {
     pub(super) fn load(conn: &dyn AnalysisQuerySource) -> Result<Self, AnalysisServiceError> {
         Ok(Self {
             artifact: conn.artifacts().cursor_revision()?,
-            analysis: AnalysisScanRepo::new(conn.connection()).revision()?,
+            analysis: AnalysisScanRepo::new(&conn.connection()).revision()?,
         })
     }
 
@@ -39,11 +39,12 @@ pub(super) fn read_static<T: DeserializeOwned>(
 }
 
 pub(super) fn write_static<T: Serialize>(
-    conn: &Connection,
+    conn: &mut SourceWriteSession,
     revisions: LinuxSummaryRevisions,
     value: &T,
 ) -> Result<(), AnalysisServiceError> {
-    write(conn, static_key(conn, revisions)?, value)
+    let key = static_key(conn, revisions)?;
+    write(conn, key, value)
 }
 
 pub(super) fn read_page<T: DeserializeOwned>(
@@ -56,13 +57,14 @@ pub(super) fn read_page<T: DeserializeOwned>(
 }
 
 pub(super) fn write_page<T: Serialize>(
-    conn: &Connection,
+    conn: &mut SourceWriteSession,
     revisions: LinuxSummaryRevisions,
     offset: u64,
     limit: u32,
     value: &T,
 ) -> Result<(), AnalysisServiceError> {
-    write(conn, page_key(conn, revisions, offset, limit)?, value)
+    let key = page_key(conn, revisions, offset, limit)?;
+    write(conn, key, value)
 }
 
 fn static_key(
@@ -98,7 +100,7 @@ fn page_key(
 }
 
 fn source_id(conn: &dyn AnalysisQuerySource) -> Result<String, AnalysisServiceError> {
-    persistence_source::control::identity::source_id(conn.connection())?
+    persistence_source::control::identity::source_id(&conn.connection())?
         .ok_or_else(|| AnalysisServiceError::InvalidInput("source identity is missing".into()))
 }
 
@@ -115,11 +117,11 @@ fn read<T: DeserializeOwned>(
 }
 
 fn write<T: Serialize>(
-    conn: &Connection,
+    conn: &mut SourceWriteSession,
     key: Vec<u8>,
     value: &T,
 ) -> Result<(), AnalysisServiceError> {
-    let Some(store) = persistence_source::runtime::open_store(conn)? else {
+    let Some(store) = persistence_source::runtime::open_store_for_write(conn)? else {
         return Err(AnalysisServiceError::InvalidInput(
             "source detail storage is missing".into(),
         ));

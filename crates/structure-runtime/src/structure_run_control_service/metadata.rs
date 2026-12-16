@@ -9,13 +9,14 @@ use domain::{
 use persistence_sqlite::repositories::{
     job_repo::JobRepo, structure_run_control_repo::RunControlScope, structure_run_repo::RunRecord,
 };
+use persistence_sqlite::CaseReadAccess;
 use source_kernel::active_case::ActiveCase;
 
 use super::{Result, StructureRunControlError};
 use crate::structure_run_service::ValidatedRun;
 
 pub(super) fn run(
-    connection: &rusqlite::Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     case_id: &domain::CaseId,
     run_id: &str,
 ) -> Result<ValidatedRun> {
@@ -26,7 +27,10 @@ pub(super) fn run(
     Ok(ValidatedRun::load(connection, &key)?)
 }
 
-pub(super) fn job(connection: &rusqlite::Connection, record: &RunRecord) -> Result<JobId> {
+pub(super) fn job(
+    connection: &(impl CaseReadAccess + ?Sized),
+    record: &RunRecord,
+) -> Result<JobId> {
     let job = JobId(
         record
             .registration

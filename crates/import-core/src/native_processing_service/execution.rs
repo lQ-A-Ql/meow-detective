@@ -7,10 +7,10 @@ use super::{
 };
 
 pub fn execute_native_processing(
-    request: NativeProcessingRequest<'_>,
+    mut request: NativeProcessingRequest<'_>,
 ) -> Result<NativeProcessingResult, NativeProcessingError> {
     let _budget = request.run_budget.enter();
-    let input = admission::open(&request)?;
+    let mut input = admission::open(&request)?;
     let artifact_processing = matches!(
         request.kind,
         NativeProcessingKind::Artifacts
@@ -20,7 +20,7 @@ pub fn execute_native_processing(
     let baseline = artifact_processing
         .then(|| {
             analysis_core::analysis_service::AnalysisBaseline::resolve(
-                request.case_conn,
+                &*request.case_conn,
                 request.case_root,
                 &request.scope,
                 &request.cancel,
@@ -36,7 +36,7 @@ pub fn execute_native_processing(
         persistence_source::runtime::open_source_read_only(request.case_root, &input.source_id.0)?;
     let before = native.verified_catalog_manifest(&input.source_id.0, &request.cancel)?;
     drop(native);
-    let output = execute_kind(&request, &input, baseline.as_ref());
+    let output = execute_kind(&mut request, &mut input, baseline.as_ref());
     admission::check_cancel(&request.cancel)?;
     let output = output?;
     if plugin_policy.as_ref().is_some_and(|expected| {
@@ -166,15 +166,16 @@ fn selected_categories(
 }
 
 fn execute_kind(
-    request: &NativeProcessingRequest<'_>,
-    input: &ProcessingInput,
+    request: &mut NativeProcessingRequest<'_>,
+    input: &mut ProcessingInput,
     baseline: Option<&analysis_core::analysis_service::AnalysisBaseline>,
 ) -> Result<WorkOutput, NativeProcessingError> {
     match request.kind {
-        NativeProcessingKind::Graph => {
-            let _fence = input.publication.fence_connection(&input.source);
-            graph::project(&input.source, &input.source_id, &request.cancel)
-        }
+        NativeProcessingKind::Graph => input
+            .publication
+            .with_source_fence(&mut input.source, |source| {
+                graph::project(source, &input.source_id, &request.cancel)
+            }),
         NativeProcessingKind::Platform => Ok(platform::inspect(input.platform)),
         NativeProcessingKind::Artifacts
         | NativeProcessingKind::Email
@@ -185,21 +186,26 @@ fn execute_kind(
         ),
         NativeProcessingKind::Search => search::execute(request, input),
         NativeProcessingKind::Timeline => {
-            let _fence = input.publication.fence_connection(&input.source);
+            let case_id = &input.case_id.0;
+            let source_id = &input.source_id.0;
             let progress = |work, done, total| {
                 if let Some(progress) = request.progress {
-                    progress.timeline(&input.case_id.0, &input.source_id.0, work, done, total);
+                    progress.timeline(case_id, source_id, work, done, total);
                 }
             };
-            timeline::project(
-                &input.source,
-                input.platform,
-                &request.cancel,
-                request.projection_policy,
-                request.progress.map(|_| {
-                    &progress as &crate::timeline_projection::TimelineProgressCallback<'_>
-                }),
-            )
+            input
+                .publication
+                .with_source_fence(&mut input.source, |source| {
+                    timeline::project(
+                        source,
+                        input.platform,
+                        &request.cancel,
+                        request.projection_policy,
+                        request.progress.map(|_| {
+                            &progress as &crate::timeline_projection::TimelineProgressCallback<'_>
+                        }),
+                    )
+                })
         }
         NativeProcessingKind::Android => android::execute(request, input),
     }

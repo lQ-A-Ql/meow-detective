@@ -5,7 +5,9 @@ use domain::{
     FileEntryId,
 };
 use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
+use persistence_source::SourceWriteSession;
+use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::{CaseReadAccess, CaseWriteSession};
 use std::path::Path;
 pub struct EvidenceCase {
     pub temp: tempfile::TempDir,
@@ -14,7 +16,7 @@ pub struct EvidenceCase {
 impl EvidenceCase {
     pub fn file_reference(
         &self,
-        connection: &rusqlite::Connection,
+        connection: &(impl CaseReadAccess + ?Sized),
         file_id: &str,
     ) -> domain::evidence_lineage::EvidenceRef {
         evidence_access::file_service::get_file_metadata_for_case(
@@ -42,11 +44,11 @@ impl EvidenceCase {
     }
     pub fn source(
         &self,
-        conn: &rusqlite::Connection,
+        conn: &CaseWriteSession,
         id: &str,
         path: &Path,
         kind: DataSourceKind,
-    ) -> rusqlite::Connection {
+    ) -> SourceWriteSession {
         let local = self.building_source(conn, id, path, kind);
         publish_source(&local, id);
         local
@@ -54,11 +56,11 @@ impl EvidenceCase {
 
     pub fn building_source(
         &self,
-        conn: &rusqlite::Connection,
+        conn: &CaseWriteSession,
         id: &str,
         path: &Path,
         kind: DataSourceKind,
-    ) -> rusqlite::Connection {
+    ) -> SourceWriteSession {
         let source = DataSource {
             id: DataSourceId(id.into()),
             name: id.into(),
@@ -67,7 +69,7 @@ impl EvidenceCase {
             imported_at: chrono::Utc::now(),
             provenance: DataSourceProvenance::unknown(),
         };
-        let mut storage = DataSourceStorage::source_db(id, Some("windows"), None);
+        let mut storage = persistence_source::control::source_storage(id, Some("windows"), None);
         storage.import_state = "ready".into();
         DataSourceRepo::new(conn)
             .insert_with_storage(&self.active.meta.id, &source, &storage)
@@ -99,9 +101,8 @@ impl EvidenceCase {
                     true,
                 )
                 .unwrap();
-        let local = persistence_source::control::open_source_db(&self.active.case_root, &source.id)
-            .unwrap();
-        DataSourceRepo::new(&local)
+        let local = SourceWriteSession::open_or_create(&self.active.case_root, &source.id).unwrap();
+        persistence_source::repositories::datasource_repo::DataSourceRepo::new(&local)
             .upsert_source_local_metadata(&self.active.meta.id, &source)
             .unwrap();
         if let Some(content) = &content {
@@ -113,13 +114,13 @@ impl EvidenceCase {
         local
     }
 }
-pub fn entry(conn: &rusqlite::Connection, source: &str, id: &str, path: &str, size: u64) {
+pub fn entry(conn: &SourceWriteSession, source: &str, id: &str, path: &str, size: u64) {
     entry_with_metadata(conn, source, id, path, size, EntryType::File, None);
     publish_source(conn, source);
 }
 
 pub fn entry_with_metadata(
-    conn: &rusqlite::Connection,
+    conn: &SourceWriteSession,
     source: &str,
     id: &str,
     path: &str,
@@ -163,11 +164,9 @@ pub fn entry_with_metadata(
     }
 }
 
-pub fn publish_source(conn: &rusqlite::Connection, id: &str) {
+pub fn publish_source(conn: &SourceWriteSession, id: &str) {
     let source_id = DataSourceId(id.into());
-    let store = persistence_source::runtime::open_store_for_write(conn)
-        .unwrap()
-        .unwrap();
+    let store = conn.open_store_for_write().unwrap().unwrap();
     let key = persistence_source::store::test_fixtures::encode_key(
         "projection",
         &[persistence_source::store::test_fixtures::KeyPart::Text(

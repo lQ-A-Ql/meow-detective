@@ -92,15 +92,18 @@ impl ProcessingRunLifecycle {
         }
         let change = match event.phase {
             RunTaskPhase::Queued => {
-                super::result::active(event.connection, &self.work)?;
+                super::result::active(&event.connection, &self.work)?;
                 JobChange::Created("Source processing".into())
             }
             RunTaskPhase::Started => {
-                super::result::active(event.connection, &self.work)?;
+                super::result::active(&event.connection, &self.work)?;
                 JobChange::Started("Source processing started".into())
             }
             RunTaskPhase::Finished(state) => {
-                super::result::publish(event.connection, &self.work, state)?;
+                let mut connection = source_kernel::connection::open_existing_case_db(
+                    &self.work.root.join("app.db"),
+                )?;
+                super::result::publish(&mut connection, &self.work, state)?;
                 if let Some(error) = self.progress.take_error() {
                     return Err(error.into());
                 }

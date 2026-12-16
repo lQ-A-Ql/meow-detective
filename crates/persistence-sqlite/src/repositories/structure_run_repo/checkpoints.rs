@@ -3,13 +3,16 @@ use rusqlite::{params, OptionalExtension};
 
 use super::{storage, RunCheckpoint, RunEvent, RunRepoError, RunRepoResult, StructureRunRepo};
 
-impl StructureRunRepo<'_> {
+impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
     pub fn save_checkpoint(
         &self,
         owner: &RunOwner,
         work_key: &str,
         checkpoint: &RunCheckpoint,
-    ) -> RunRepoResult<bool> {
+    ) -> RunRepoResult<bool>
+    where
+        M: crate::CaseWriteMode,
+    {
         let transaction = self.write()?;
         let inserted = self.save_checkpoint_in_transaction(owner, work_key, checkpoint)?;
         transaction.commit()?;
@@ -21,7 +24,10 @@ impl StructureRunRepo<'_> {
         owner: &RunOwner,
         work_key: &str,
         checkpoint: &RunCheckpoint,
-    ) -> RunRepoResult<bool> {
+    ) -> RunRepoResult<bool>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.require_transaction()?;
         owner.validate()?;
         storage::label(work_key)?;
@@ -63,7 +69,10 @@ impl StructureRunRepo<'_> {
         work_key: &str,
         checkpoint: &RunCheckpoint,
         json: &str,
-    ) -> RunRepoResult<()> {
+    ) -> RunRepoResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         let sequence = self.append_event(
             owner,
             &RunEvent::CheckpointSaved {

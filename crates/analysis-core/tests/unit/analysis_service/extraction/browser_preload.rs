@@ -1,26 +1,25 @@
 use super::*;
 use crate::analysis_service::extraction::reader::CandidateSource;
 use domain::{DataSourceId, EntryType, FileEntry, FileEntryId};
-use rusqlite::Connection;
+use persistence_source::{SourceReadAccess, SourceWriteSession};
 
-fn native_source() -> (tempfile::TempDir, Connection) {
+fn native_source() -> (tempfile::TempDir, SourceWriteSession) {
     let root = tempfile::tempdir().expect("create native source root");
     let source_dir = root.path().join("case/sources/source-1");
     std::fs::create_dir_all(&source_dir).expect("create source directory");
     let database_path = source_dir.join("source.db");
     let connection =
-        persistence_sqlite::open_or_create_source(&database_path).expect("open source database");
-    persistence_source::control::identity::configure_source_identity(&connection, "source-1")
-        .expect("configure source identity");
-    persistence_source::control::generation::configure_source_fjall(&connection, &database_path)
-        .expect("configure source details");
-    connection
-        .execute(
-            "INSERT INTO data_sources
-             (id, case_id, name, kind, source_path, imported_at)
-             VALUES ('source-1', 'case-1', 'source', 'e01', '', '2026-01-01T00:00:00Z')",
-            [],
-        )
+        SourceWriteSession::open_at_path(&database_path, "source-1").expect("open source database");
+    let source = domain::DataSource {
+        id: DataSourceId("source-1".into()),
+        name: "source".into(),
+        kind: domain::DataSourceKind::E01,
+        source_path: "".into(),
+        imported_at: chrono::Utc::now(),
+        provenance: domain::DataSourceProvenance::unknown(),
+    };
+    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&connection)
+        .upsert_source_local_metadata(&domain::CaseId("case-1".into()), &source)
         .expect("register source");
     (root, connection)
 }
@@ -406,7 +405,7 @@ fn elevation_service_selection_is_bound_to_the_chromium_family() {
     assert_eq!(edge.as_deref(), Some(b"edge".as_slice()));
 }
 
-fn preparation_catalog(conn: &rusqlite::Connection) -> PreparationCatalog {
+fn preparation_catalog(conn: &(impl SourceReadAccess + ?Sized)) -> PreparationCatalog {
     crate::analysis_service::candidates::evidence_candidates_for_categories_with_preparation_and_probe(
         conn,
         &["Registry", "BrowserHistory"],

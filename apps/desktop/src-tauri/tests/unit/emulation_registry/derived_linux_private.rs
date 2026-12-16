@@ -1,7 +1,11 @@
 use super::super::{EmulationRegistry, EmulationState};
 use app_services::case_service;
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, job_repo::JobRepo, source_revision_repo::SourceRevisionRepo,
+use persistence_sqlite::{
+    repositories::{
+        datasource_repo::DataSourceRepo, job_repo::JobRepo,
+        source_revision_repo::SourceRevisionRepo,
+    },
+    CaseReadAccess, CaseReadSession,
 };
 use source_reconstruction::cluster_service;
 use std::{
@@ -29,7 +33,7 @@ fn linux_lv_uses_parent_boot_media_and_releases_it_when_the_parent_is_retired() 
     std::fs::create_dir_all(&output).unwrap();
     let cancel = Arc::new(AtomicBool::new(false));
     let case = case_service::create_case(&output, "Derived Linux boot", None).unwrap();
-    let conn = case.connection().unwrap();
+    let mut conn = case.write_session().unwrap();
     let set_id = uuid::Uuid::new_v4().to_string();
     let selection = cluster_service::LinuxEvidenceSetImportPlan {
         import_set_id: set_id.clone(),
@@ -44,7 +48,7 @@ fn linux_lv_uses_parent_boot_media_and_releases_it_when_the_parent_is_retired() 
         }],
         skipped_entries: Vec::new(),
     };
-    cluster_service::register_linux_evidence_set_import(&conn, &case.meta.id, &selection).unwrap();
+    cluster_service::register_linux_evidence_set_import(&*conn, &case.meta.id, &selection).unwrap();
     cluster_service::write_linux_evidence_set_manifest(&case.case_root, &selection).unwrap();
     let start = Instant::now();
     eprintln!("phase=prepare-collection");
@@ -54,11 +58,11 @@ fn linux_lv_uses_parent_boot_media_and_releases_it_when_the_parent_is_retired() 
         .member_import_configs_from_plan(collection.clone())
         .unwrap()
         .remove(0);
-    let job = JobRepo::new(&conn)
+    let job = JobRepo::new(&*conn)
         .create(&case.meta.id.0, "Linux boot member")
         .unwrap();
     unified_import::execute(
-        &conn,
+        &mut conn,
         &case.meta.id,
         &case.case_root,
         config,
@@ -74,7 +78,7 @@ fn linux_lv_uses_parent_boot_media_and_releases_it_when_the_parent_is_retired() 
     )
     .unwrap();
     eprintln!("phase=import-parent elapsed={:?}", start.elapsed());
-    let parent = DataSourceRepo::new(&conn)
+    let parent = DataSourceRepo::new(&*conn)
         .find_by_case(&case.meta.id)
         .unwrap()
         .remove(0);
@@ -85,12 +89,12 @@ fn linux_lv_uses_parent_boot_media_and_releases_it_when_the_parent_is_retired() 
         .iter()
         .find(|plan| plan.lv_name == "root")
         .expect("native root LV");
-    let revision = SourceRevisionRepo::new(&conn)
+    let revision = SourceRevisionRepo::new(&*conn)
         .current(&case.meta.id.0, &parent.id.0)
         .unwrap()
         .0;
     let source = cluster_service::materialize_lvm_volume(
-        &conn,
+        &mut conn,
         &case.case_root,
         &case.meta.id,
         plan,
@@ -98,9 +102,11 @@ fn linux_lv_uses_parent_boot_media_and_releases_it_when_the_parent_is_retired() 
     )
     .unwrap();
     eprintln!("phase=materialize-lv elapsed={:?}", start.elapsed());
-    complete_source_search(&conn, &case.case_root, &case.meta.id, &source.id);
+    complete_source_search(&*conn, &case.case_root, &case.meta.id, &source.id);
     eprintln!("phase=search-projection elapsed={:?}", start.elapsed());
-    validate_vm(&case, &conn, &source.id, &parent.id, &output);
+    drop(conn);
+    let mut reader = CaseReadSession::open(&case.db_path()).unwrap();
+    validate_vm(&case, &mut reader, &source.id, &parent.id, &output);
 }
 
 #[test]
@@ -120,7 +126,7 @@ fn retained_linux_lv_uses_current_parent_media_and_releases_the_session() {
     let metadata: domain::CaseMeta =
         serde_json::from_slice(&std::fs::read(root.join("case.json")).unwrap()).unwrap();
     {
-        let conn = persistence_sqlite::open_existing(&root.join("app.db")).unwrap();
+        let conn = CaseReadSession::open(&root.join("app.db")).unwrap();
         for source in DataSourceRepo::new(&conn)
             .find_by_case(&metadata.id)
             .unwrap()
@@ -131,7 +137,7 @@ fn retained_linux_lv_uses_current_parent_media_and_releases_the_session() {
         }
     }
     let case = case_service::open_case(&root).unwrap();
-    let conn = case.connection().unwrap();
+    let mut conn = CaseReadSession::open(&case.db_path()).unwrap();
     let source = DataSourceRepo::new(&conn)
         .find_by_case(&case.meta.id)
         .unwrap()
@@ -150,7 +156,7 @@ fn retained_linux_lv_uses_current_parent_media_and_releases_the_session() {
     assert_eq!(parents.len(), 1);
     validate_vm(
         &case,
-        &conn,
+        &mut conn,
         &source.id,
         &domain::DataSourceId(parents[0].source_id.clone()),
         &output,
@@ -158,7 +164,7 @@ fn retained_linux_lv_uses_current_parent_media_and_releases_the_session() {
 }
 
 fn complete_source_search(
-    conn: &rusqlite::Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     root: &std::path::Path,
     case: &domain::CaseId,
     source: &domain::DataSourceId,
@@ -202,7 +208,7 @@ fn complete_source_search(
 
 fn validate_vm(
     case: &source_kernel::active_case::ActiveCase,
-    conn: &rusqlite::Connection,
+    conn: &mut CaseReadSession,
     source: &domain::DataSourceId,
     parent: &domain::DataSourceId,
     output: &std::path::Path,

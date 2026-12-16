@@ -4,10 +4,9 @@ use std::sync::atomic::AtomicBool;
 use app_services::case_service;
 use chrono::{Duration, TimeZone, Utc};
 use domain::{CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
-use persistence_source::control as source_db;
 use persistence_source::store::{PersistMode, TimelineRecord};
 use persistence_sqlite::repositories::{
-    datasource_repo::{DataSourceRepo, DataSourceStorage},
+    datasource_repo::DataSourceRepo,
     linux_import_set_repo::{LinuxImportSetMemberRecord, LinuxImportSetRecord, LinuxImportSetRepo},
 };
 use source_reconstruction::cluster_service;
@@ -17,7 +16,11 @@ mod projection_support;
 #[path = "support/timeline_projection.rs"]
 mod timeline_projection;
 
-fn register_set(conn: &rusqlite::Connection, case_id: &CaseId, set: &str) {
+fn register_set(
+    conn: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
+    case_id: &CaseId,
+    set: &str,
+) {
     LinuxImportSetRepo::new(conn)
         .insert(&LinuxImportSetRecord {
             id: set.into(),
@@ -35,7 +38,7 @@ fn register_set(conn: &rusqlite::Connection, case_id: &CaseId, set: &str) {
 
 fn publish_source(
     case: &source_kernel::active_case::ActiveCase,
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
     set: &str,
     index: u32,
     records: &[TimelineRecord],
@@ -49,7 +52,7 @@ fn publish_source(
         imported_at: Utc::now(),
         provenance: DataSourceProvenance::unknown(),
     };
-    let mut storage = DataSourceStorage::source_db(&source_id, Some("linux"), None);
+    let mut storage = persistence_source::control::source_storage(&source_id, Some("linux"), None);
     storage.import_state = "ready".into();
     DataSourceRepo::new(conn)
         .insert_with_storage(&case.meta.id, &source, &storage)
@@ -65,8 +68,10 @@ fn publish_source(
             last_error: None,
         })
         .unwrap();
-    let source_conn = source_db::open_source_db(&case.case_root, &source.id).unwrap();
-    DataSourceRepo::new(&source_conn)
+    let source_conn =
+        persistence_source::SourceWriteSession::open_or_create(&case.case_root, &source.id)
+            .unwrap();
+    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
         .upsert_source_local_metadata(&case.meta.id, &source)
         .unwrap();
     let native =
@@ -111,15 +116,15 @@ fn records(set: &str, source: u32, count: usize) -> Vec<TimelineRecord> {
 fn event_merge_reaches_beyond_two_thousand_records_and_keeps_set_and_case_ownership() {
     let root = tempfile::tempdir().unwrap();
     let case = case_service::create_case(root.path(), "Event merge", None).unwrap();
-    let conn = case.connection().unwrap();
-    register_set(&conn, &case.meta.id, "set-a");
-    register_set(&conn, &case.meta.id, "set-ab");
+    let conn = case.write_session().unwrap();
+    register_set(&*conn, &case.meta.id, "set-a");
+    register_set(&*conn, &case.meta.id, "set-ab");
     let mut expected = Vec::new();
     for index in 0..2 {
         let events = records("set-a", index, 2300);
         expected.extend(events.clone());
-        publish_source(&case, &conn, "set-a", index, &events);
-        publish_source(&case, &conn, "set-ab", index, &records("set-ab", index, 3));
+        publish_source(&case, &*conn, "set-a", index, &events);
+        publish_source(&case, &*conn, "set-ab", index, &records("set-ab", index, 3));
     }
     expected.sort_by(|left, right| {
         right
@@ -130,7 +135,7 @@ fn event_merge_reaches_beyond_two_thousand_records_and_keeps_set_and_case_owners
     });
     for (offset, limit) in [(0, 7), (2001, 201), (4200, 300), (4595, 10), (4600, 8)] {
         let actual = cluster_service::get_linux_evidence_events(
-            &conn,
+            &*conn,
             &case.case_root,
             &case.meta.id,
             "set-a",
@@ -153,7 +158,7 @@ fn event_merge_reaches_beyond_two_thousand_records_and_keeps_set_and_case_owners
         );
     }
     assert!(cluster_service::get_linux_evidence_events(
-        &conn,
+        &*conn,
         &case.case_root,
         &CaseId("other-case".into()),
         "set-a",
@@ -161,7 +166,7 @@ fn event_merge_reaches_beyond_two_thousand_records_and_keeps_set_and_case_owners
         10,
     )
     .is_err());
-    DataSourceRepo::new(&conn)
+    DataSourceRepo::new(&*conn)
         .update_import_state(
             &DataSourceId("set-a-0".into()),
             "failed",
@@ -169,7 +174,7 @@ fn event_merge_reaches_beyond_two_thousand_records_and_keeps_set_and_case_owners
         )
         .unwrap();
     assert!(cluster_service::get_linux_evidence_events(
-        &conn,
+        &*conn,
         &case.case_root,
         &case.meta.id,
         "set-a",
@@ -177,17 +182,15 @@ fn event_merge_reaches_beyond_two_thousand_records_and_keeps_set_and_case_owners
         10,
     )
     .is_err());
-    DataSourceRepo::new(&conn)
+    DataSourceRepo::new(&*conn)
         .update_import_state(&DataSourceId("set-a-0".into()), "ready", None)
         .unwrap();
-    conn.execute(
-        "UPDATE linux_import_set_members SET import_state='failed'
-        WHERE import_set_id='set-a' AND member_index=1",
-        [],
+    persistence_sqlite::test_fixtures::app_services::support::fail_import_set_member(
+        &*conn, "set-a", 1,
     )
     .unwrap();
     assert!(cluster_service::get_linux_evidence_events(
-        &conn,
+        &*conn,
         &case.case_root,
         &case.meta.id,
         "set-a",

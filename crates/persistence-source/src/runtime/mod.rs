@@ -2,15 +2,19 @@
 //! and source-scoped projection helpers.
 
 mod artifact_pages;
+mod artifact_read;
 mod artifact_root;
+pub use artifact_read::ReadOnlyArtifactStore;
 mod bound;
 mod catalog_browse;
+mod catalog_facts;
 mod catalog_identity;
 mod connection;
 mod extensions;
 mod generation;
 mod open;
 pub mod partition_marker;
+mod read_fences;
 mod read_metadata;
 mod registry;
 pub mod search_marker;
@@ -21,10 +25,19 @@ mod timeline_gate;
 mod timeline_pages;
 
 pub use bound::{open_source_for_build, open_source_read_only_from_source_db_path};
-pub use connection::{open_store, open_store_for_write, require_source_store};
+pub use connection::{
+    open_source_for_read, open_store, open_store_for_write, require_source_store,
+    require_source_store_for_write,
+};
+pub(crate) use connection::{
+    open_store_for_write_raw, open_store_from_access_raw, open_store_raw,
+    pin_source_store_at_path_raw, require_source_store_from_access_raw, require_source_store_raw,
+};
 pub use generation::open_source_generation_read_only;
 use std::path::{Path, PathBuf};
-pub use timeline_gate::require_timeline_projection_complete;
+pub use timeline_gate::{
+    require_timeline_projection_complete, require_timeline_projection_complete_read,
+};
 
 pub use registry::{
     close_case_source_stores, close_source_store, close_source_store_at_path, SourceStoreCloseGuard,

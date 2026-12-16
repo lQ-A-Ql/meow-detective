@@ -76,8 +76,8 @@ impl StructureOperation for DerivedRangeOperation {
         let parameters: RegisteredParameters = serde_json::from_value(activity.parameters.clone())
             .map_err(|_| RuntimeError::InvalidDefinition)?;
         let capture = capture(activity, context, &parameters)?;
-        let version = derived::version(context.connection, &capture)?;
-        let view_id = derived::view_id(context.connection, &capture)?;
+        let version = derived::version(&context.connection, &capture)?;
+        let view_id = derived::view_id(&context.connection, &capture)?;
         let target = activity
             .subject
             .target()
@@ -107,7 +107,7 @@ impl StructureOperation for DerivedRangeOperation {
         proof
             .validate()
             .map_err(super::super::proof_state::classify)?;
-        if derived::version(context.connection, &capture)? != version {
+        if derived::version(&context.connection, &capture)? != version {
             return Err(derived::conflict(ConflictReason::NativeVersion));
         }
         let integrity = CapabilityIntegrity::NativeVerified {
@@ -135,7 +135,7 @@ fn capture(
     context: &ExecutionContext<'_>,
     parameters: &RegisteredParameters,
 ) -> Result<SourceCaptureRef, RuntimeError> {
-    let (_, content) = SourceRevisionRepo::new(context.connection)
+    let (_, content) = SourceRevisionRepo::new(&context.connection)
         .current(&parameters.source.case_id, &parameters.source.source_id)?;
     let capture = SourceCaptureRef::new(parameters.source.clone(), content.acquisition_id)
         .map_err(|_| RuntimeError::InvalidDefinition)?;

@@ -1,4 +1,4 @@
-use persistence_sqlite::repositories::{
+use persistence_source::repositories::{
     ceph_bluefs_replay_repo::{
         CephBluefsDirectoryRecord, CephBluefsFileExtentRecord, CephBluefsFileRecord,
         CephBluefsReplayAggregate, CephBluefsReplayRecord,

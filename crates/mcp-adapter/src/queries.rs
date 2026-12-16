@@ -1,11 +1,11 @@
 use super::{arguments::validate_arguments, McpHostServiceError};
 use domain::CaseMeta;
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadView;
 use serde_json::Value;
 use std::path::Path;
 
 pub struct McpHostQueryContext<'a> {
-    pub connection: &'a Connection,
+    pub connection: CaseReadView<'a>,
     pub case_root: &'a Path,
     pub case_meta: &'a CaseMeta,
 }
@@ -22,7 +22,7 @@ pub fn execute_tool(
         | "forensics.get_timeline_facets" => super::timeline::execute(&context, name, arguments),
         "forensics.get_current_case" => Ok(super::current_case::get_current_case(&context)),
         "forensics.list_jobs" => {
-            let jobs = app_services::job_service::get_jobs_from_db(context.connection)
+            let jobs = app_services::job_service::get_jobs_from_db(&context.connection)
                 .map_err(|error| McpHostServiceError::Invalid(error.to_string()))?;
             jobs.into_iter()
                 .map(|job| {
@@ -38,7 +38,7 @@ pub fn execute_tool(
                 transport::proto_json::from_value("meow.mcp.v1.HostJobRequest", arguments.clone())
                     .map_err(|_| McpHostServiceError::InvalidInput)?;
             let job = app_services::job_service::get_job_from_db(
-                context.connection,
+                &context.connection,
                 &domain::JobId(request.job_id),
             )
             .map_err(|error| match error {
@@ -56,7 +56,7 @@ pub fn execute_tool(
                 transport::proto_json::from_value("meow.mcp.v1.HostTaskRequest", arguments.clone())
                     .map_err(|_| McpHostServiceError::InvalidInput)?;
             let task = app_services::evidence_tasks::get(
-                context.connection,
+                &context.connection,
                 &context.case_meta.id,
                 &request.task_id,
             )
@@ -87,7 +87,7 @@ pub fn execute_tool(
             serde_json::json!([{ "id": "report-summary", "name": "结构化摘要", "formats": ["html", "csv", "json", "markdown"] }]),
         ),
         "forensics.get_report_history" => serde_json::to_value(
-            app_services::report::get_report_history(context.connection, &context.case_meta.id.0)
+            app_services::report::get_report_history(&context.connection, &context.case_meta.id.0)
                 .map_err(|error| McpHostServiceError::Invalid(error.to_string()))?,
         )
         .map_err(McpHostServiceError::from),

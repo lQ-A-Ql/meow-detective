@@ -28,7 +28,7 @@ const OWNER: &str = "review-owner";
 
 #[test]
 fn range_verification_byte_limit_returns_a_failed_activity_and_target_report() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let capture = fixture.source("capacity-input", b"real RAW bytes for capacity failure");
     let mut request = fixture.request(vec![capture.clone()]);
     request.resource_policy.active_work_items = 1;
@@ -60,7 +60,7 @@ fn range_verification_byte_limit_returns_a_failed_activity_and_target_report() {
     let activity_run_id = owner.activity_run_id().unwrap();
     let report = run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
@@ -107,12 +107,12 @@ fn range_verification_byte_limit_returns_a_failed_activity_and_target_report() {
         Some(&activity)
     );
     assert_eq!(activity_count(&fixture, &report.run_id), 1);
-    assert!(fixture.connection.is_autocommit());
+    assert!(!fixture.connection.in_transaction());
 }
 
 #[test]
 fn batch_owner_conflict_preserves_existing_activity_and_removes_all_new_batch_rows() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let first = fixture.source("batch-first", b"first real RAW input");
     let second = fixture.source("batch-second", b"second independent real RAW input");
     let request = fixture.request(vec![first.clone(), second.clone()]);
@@ -148,15 +148,16 @@ fn batch_owner_conflict_preserves_existing_activity_and_removes_all_new_batch_ro
         output_receipt: None,
         failure: None,
     };
-    let repository = StructureActivityRepo::new(&fixture.connection);
-    assert!(repository.insert_pending(&prior).unwrap());
-    assert!(repository
+    assert!(StructureActivityRepo::new(&fixture.connection)
+        .insert_pending(&prior)
+        .unwrap());
+    assert!(StructureActivityRepo::new(&fixture.connection)
         .get(&request.case_id, &prior.run_id, &first_key)
         .unwrap()
         .is_none());
     let outcome = run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
@@ -171,23 +172,23 @@ fn batch_owner_conflict_preserves_existing_activity_and_removes_all_new_batch_ro
         outcome,
         Err(RuntimeError::RunStorage(RunRepoError::LostOwner))
     ));
-    assert!(repository
+    assert!(StructureActivityRepo::new(&fixture.connection)
         .get(&request.case_id, &prior.run_id, &first_key)
         .unwrap()
         .is_none());
     assert_eq!(
-        repository
+        StructureActivityRepo::new(&fixture.connection)
             .get(&request.case_id, &prior.run_id, &later_key)
             .unwrap(),
         Some(prior.clone())
     );
     assert_eq!(activity_count(&fixture, &prior.run_id), 1);
-    assert!(fixture.connection.is_autocommit());
+    assert!(!fixture.connection.in_transaction());
 }
 
 #[test]
 fn run_cancellation_marks_both_parent_and_dependent_cancelled_with_run_scope() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let first = fixture.source("cancel-parent", b"parent real RAW bytes");
     let second = fixture.source("cancel-dependent", b"dependent real RAW bytes");
     let request = fixture.request(vec![first.clone(), second.clone()]);
@@ -219,7 +220,7 @@ fn run_cancellation_marks_both_parent_and_dependent_cancelled_with_run_scope() {
     );
     let report = run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
@@ -245,13 +246,12 @@ fn run_cancellation_marks_both_parent_and_dependent_cancelled_with_run_scope() {
     let reason = TargetFailure::Cancelled {
         scope: CancellationScope::Run,
     };
-    let repository = StructureActivityRepo::new(&fixture.connection);
     for activity in &report.activities {
         assert_eq!(activity.state, ActivityState::Cancelled);
         assert_eq!(activity.failure.as_ref(), Some(&reason));
         assert_eq!(activity.output_receipt, None);
         assert_eq!(
-            repository
+            StructureActivityRepo::new(&fixture.connection)
                 .get(&request.case_id, &report.run_id, &activity.work_key)
                 .unwrap()
                 .as_ref(),
@@ -273,7 +273,7 @@ fn run_cancellation_marks_both_parent_and_dependent_cancelled_with_run_scope() {
         assert!(!result.coverage.has_proven_portion().unwrap());
     }
     assert_eq!(activity_count(&fixture, &report.run_id), 2);
-    assert!(fixture.connection.is_autocommit());
+    assert!(!fixture.connection.in_transaction());
 }
 
 fn bound_source_activities(
@@ -323,13 +323,11 @@ fn bound_source_activities(
     definitions
 }
 
-fn activity_count(fixture: &Fixture, run_id: &str) -> i64 {
-    fixture
-        .connection
-        .query_row(
-            "SELECT COUNT(*) FROM structure_activities WHERE case_id=?1 AND run_id=?2",
-            rusqlite::params![fixture.case_id.0, run_id],
-            |row| row.get(0),
-        )
-        .unwrap()
+fn activity_count(fixture: &Fixture, run_id: &str) -> u64 {
+    persistence_sqlite::test_fixtures::runtime::activity_count(
+        &fixture.connection,
+        &fixture.case_id.0,
+        run_id,
+    )
+    .unwrap()
 }

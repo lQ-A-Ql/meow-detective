@@ -11,7 +11,6 @@ use domain::structure::{
 };
 use domain::{CaseId, DataSourceId};
 use persistence_sqlite::{
-    open_existing, open_in_memory, open_or_create,
     repositories::{
         audit_repo::AuditRepo,
         case_repo::CaseRepo,
@@ -26,16 +25,16 @@ use persistence_sqlite::{
         },
         structure_run_repo::{RunRegistration, StructureRunRepo},
     },
-    runner,
+    test_fixtures::{self, structure::receipt as receipt_fixtures},
+    CaseReadAccess, CaseWriteAccess, CaseWriteSession, DbError, DbResult,
 };
-use rusqlite::{params, Connection, Transaction, TransactionBehavior};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
 const INPUT: &[u8] = b"immutable structure receipt storage";
 
 fn assert_stored(
-    conn: &Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     scope: &StructureReceiptScope,
     receipt: &StoredStructureReceipt,
 ) {
@@ -49,53 +48,17 @@ fn assert_stored(
     assert_eq!(stored.as_ref(), Some(receipt));
 }
 
-fn raw_insert(
-    conn: &Connection,
+fn insert_unvalidated_receipt(
+    conn: &mut CaseWriteSession,
     scope: &StructureReceiptScope,
     receipt: &StoredStructureReceipt,
-) -> rusqlite::Result<usize> {
-    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
-    tx.execute(
-        "INSERT INTO structure_receipt_bodies(case_id,attempt_id,owner_id,source_id,
-            source_revision,receipt_id,receipt_kind,receipt_json)
-         VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
-        params![
-            scope.owner.key.case_id,
-            scope.owner.attempt_id,
-            scope.owner.owner_id,
-            scope.source_revision.source_id,
-            scope.source_revision.revision,
-            receipt.id(),
-            receipt.kind(),
-            serde_json::to_string(receipt).unwrap(),
-        ],
-    )?;
-    let inserted = raw_run_binding(&tx, scope, receipt.id())?;
-    tx.commit()?;
-    Ok(inserted)
+) -> DbResult<usize> {
+    conn.with_immediate_tx(|tx| {
+        receipt_fixtures::insert_body_and_run_binding_without_validation(tx, scope, receipt)
+    })
 }
 
-fn raw_run_binding(
-    conn: &Connection,
-    scope: &StructureReceiptScope,
-    receipt_id: &str,
-) -> rusqlite::Result<usize> {
-    conn.execute(
-        "INSERT INTO structure_receipt_runs(case_id,run_id,attempt_id,owner_id,
-            source_id,source_revision,receipt_id) VALUES(?1,?2,?3,?4,?5,?6,?7)",
-        params![
-            scope.owner.key.case_id,
-            scope.owner.key.run_id,
-            scope.owner.attempt_id,
-            scope.owner.owner_id,
-            scope.source_revision.source_id,
-            scope.source_revision.revision,
-            receipt_id,
-        ],
-    )
-}
-
-fn register_run(conn: &Connection, owner: &RunOwner) {
+fn register_run(conn: &(impl CaseWriteAccess + ?Sized), owner: &RunOwner) {
     let registration = RunRegistration {
         owner: owner.clone(),
         client_request_key: format!("client:{}", owner.key.run_id),
@@ -113,7 +76,7 @@ fn register_run(conn: &Connection, owner: &RunOwner) {
 }
 
 fn start_another_run(
-    conn: &Connection,
+    conn: &(impl CaseWriteAccess + ?Sized),
     original: &StructureReceiptScope,
     run_id: &str,
 ) -> StructureReceiptScope {
@@ -126,15 +89,8 @@ fn start_another_run(
     scope
 }
 
-fn assert_counts(conn: &Connection, bodies: u64, usages: u64) {
-    let actual: (u64, u64) = conn
-        .query_row(
-            "SELECT (SELECT COUNT(*) FROM structure_receipt_bodies),
-                (SELECT COUNT(*) FROM structure_receipt_runs)",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .unwrap();
+fn assert_counts(conn: &(impl CaseReadAccess + ?Sized), bodies: u64, usages: u64) {
+    let actual = receipt_fixtures::stored_receipt_counts(conn).unwrap();
     assert_eq!(actual, (bodies, usages));
 }
 
@@ -146,16 +102,17 @@ fn page_request(limit: u16, cursor: Option<StructureReceiptCursor>) -> Structure
     }
 }
 
-fn setup(conn: &Connection) -> StructureReceiptScope {
-    runner::run_all(conn).unwrap();
-    conn.execute_batch(
-        "INSERT INTO cases(id,name) VALUES('case-a','A'),('case-b','B');
-         INSERT INTO data_sources(id,case_id,name,kind,source_path) VALUES
-         ('source-a','case-a','A','raw','source-a.raw'),
-         ('parent-a','case-a','Parent','raw','parent-a.raw'),
-         ('source-b','case-b','B','raw','source-b.raw');",
-    )
-    .unwrap();
+fn setup(conn: &CaseWriteSession) -> StructureReceiptScope {
+    conn.run_migrations().unwrap();
+    test_fixtures::insert_case(conn, "case-a", "A").unwrap();
+    test_fixtures::insert_case(conn, "case-b", "B").unwrap();
+    for (case_id, id, name, path) in [
+        ("case-a", "source-a", "A", "source-a.raw"),
+        ("case-a", "parent-a", "Parent", "parent-a.raw"),
+        ("case-b", "source-b", "B", "source-b.raw"),
+    ] {
+        test_fixtures::insert_source(conn, case_id, id, name, "raw", path).unwrap();
+    }
     let revisions = SourceRevisionRepo::new(conn);
     let source = revisions
         .bind("case-a", "source-a", &content(), false)
@@ -193,7 +150,11 @@ fn content() -> SourceRevisionContent {
     )
 }
 
-fn range(conn: &Connection, scope: &StructureReceiptScope, target: &str) -> StoredStructureReceipt {
+fn range(
+    conn: &(impl CaseReadAccess + ?Sized),
+    scope: &StructureReceiptScope,
+    target: &str,
+) -> StoredStructureReceipt {
     let dependencies = SourceRevisionRepo::new(conn)
         .dependency_revisions(&scope.source_revision)
         .unwrap();
@@ -240,7 +201,7 @@ fn range(conn: &Connection, scope: &StructureReceiptScope, target: &str) -> Stor
 }
 
 fn snapshot(
-    conn: &Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     scope: &StructureReceiptScope,
     target: &str,
 ) -> StoredStructureReceipt {
@@ -270,7 +231,7 @@ fn disk_case() -> (tempfile::TempDir, PathBuf, StructureReceiptScope) {
     std::fs::create_dir_all(&root).unwrap();
     let directory = tempfile::tempdir_in(root).unwrap();
     let path = directory.path().join("app.db");
-    let conn = open_or_create(&path).unwrap();
+    let conn = CaseWriteSession::open_or_create(&path).unwrap();
     let scope = setup(&conn);
     (directory, path, scope)
 }
@@ -278,7 +239,7 @@ fn disk_case() -> (tempfile::TempDir, PathBuf, StructureReceiptScope) {
 #[test]
 fn both_receipt_variants_keep_natural_ids_and_complete_bodies_across_reopen() {
     let (_directory, path, scope) = disk_case();
-    let conn = open_existing(&path).unwrap();
+    let conn = CaseWriteSession::open_existing(&path).unwrap();
     let receipts = [
         range(&conn, &scope, "range-target"),
         snapshot(&conn, &scope, "metadata-target"),
@@ -293,7 +254,7 @@ fn both_receipt_variants_keep_natural_ids_and_complete_bodies_across_reopen() {
         .id()
         .starts_with("snapshot-analysis-receipt-v1-"));
     drop(conn);
-    let conn = open_existing(&path).unwrap();
+    let conn = CaseWriteSession::open_existing(&path).unwrap();
     for receipt in &receipts {
         assert_stored(&conn, &scope, receipt);
     }
@@ -301,7 +262,7 @@ fn both_receipt_variants_keep_natural_ids_and_complete_bodies_across_reopen() {
 
 #[test]
 fn same_natural_id_with_different_output_cannot_replace_the_first_body() {
-    let conn = open_in_memory().unwrap();
+    let conn = CaseWriteSession::open_in_memory().unwrap();
     let scope = setup(&conn);
     let receipt = range(&conn, &scope, "target");
     let repo = StructureReceiptRepo::new(&conn);
@@ -322,7 +283,7 @@ fn same_natural_id_with_different_output_cannot_replace_the_first_body() {
 
 #[test]
 fn case_source_attempt_and_owner_bindings_are_required_for_writes_and_reads() {
-    let conn = open_in_memory().unwrap();
+    let conn = CaseWriteSession::open_in_memory().unwrap();
     let scope = setup(&conn);
     let receipt = range(&conn, &scope, "target");
     let repo = StructureReceiptRepo::new(&conn);
@@ -354,7 +315,7 @@ fn case_source_attempt_and_owner_bindings_are_required_for_writes_and_reads() {
 
 #[test]
 fn dependencies_must_equal_the_complete_current_source_closure() {
-    let conn = open_in_memory().unwrap();
+    let conn = CaseWriteSession::open_in_memory().unwrap();
     let scope = setup(&conn);
     let old = range(&conn, &scope, "before-parent-binding");
     let parent = SourceRevisionRepo::new(&conn)
@@ -384,7 +345,7 @@ fn dependencies_must_equal_the_complete_current_source_closure() {
 
 #[test]
 fn retry_revokes_new_writes_by_the_previous_owner_and_preserves_history() {
-    let conn = open_in_memory().unwrap();
+    let conn = CaseWriteSession::open_in_memory().unwrap();
     let scope = setup(&conn);
     let recorded = range(&conn, &scope, "recorded");
     let pending = snapshot(&conn, &scope, "uncommitted");
@@ -413,66 +374,55 @@ fn retry_revokes_new_writes_by_the_previous_owner_and_preserves_history() {
 
 #[test]
 fn transaction_entry_points_have_explicit_boundaries_and_rollback_is_atomic() {
-    let conn = open_in_memory().unwrap();
+    let mut conn = CaseWriteSession::open_in_memory().unwrap();
     let scope = setup(&conn);
     let receipt = range(&conn, &scope, "target");
     assert!(StructureReceiptRepo::new(&conn)
         .insert_in_transaction(&scope, &receipt)
         .is_err());
-    {
-        let tx = Transaction::new_unchecked(&conn, TransactionBehavior::Immediate).unwrap();
-        let repo = StructureReceiptRepo::new(&tx);
+    let rolled_back = conn.with_immediate_tx(|tx| -> DbResult<()> {
+        let repo = StructureReceiptRepo::new(tx);
         assert!(repo.insert(&scope, &receipt).is_err());
         assert!(repo.insert_in_transaction(&scope, &receipt).unwrap());
         assert!(!repo.insert_in_transaction(&scope, &receipt).unwrap());
-        assert_stored(&tx, &scope, &receipt);
-        tx.rollback().unwrap();
-    }
+        assert_stored(tx, &scope, &receipt);
+        Err(DbError::System("deliberate receipt rollback".into()))
+    });
+    assert!(
+        matches!(rolled_back, Err(DbError::System(message)) if message == "deliberate receipt rollback")
+    );
     assert!(StructureReceiptRepo::new(&conn)
         .get(&scope, receipt.id())
         .unwrap()
         .is_none());
-    let tx = Transaction::new_unchecked(&conn, TransactionBehavior::Immediate).unwrap();
-    StructureReceiptRepo::new(&tx)
-        .insert_in_transaction(&scope, &receipt)
-        .unwrap();
-    tx.commit().unwrap();
+    conn.with_immediate_tx(|tx| -> DbResult<()> {
+        StructureReceiptRepo::new(tx)
+            .insert_in_transaction(&scope, &receipt)
+            .unwrap();
+        Ok(())
+    })
+    .unwrap();
     assert_stored(&conn, &scope, &receipt);
 }
 
 #[test]
 fn sql_update_delete_and_replace_are_rejected_with_recursive_triggers_disabled() {
-    let conn = open_in_memory().unwrap();
+    let conn = CaseWriteSession::open_in_memory().unwrap();
     let scope = setup(&conn);
     let receipt = range(&conn, &scope, "target");
     StructureReceiptRepo::new(&conn)
         .insert(&scope, &receipt)
         .unwrap();
     start_another_run(&conn, &scope, "run-b");
-    conn.pragma_update(None, "recursive_triggers", false)
+    receipt_fixtures::assert_receipt_mutations_rejected_with_recursive_triggers_disabled(&conn)
         .unwrap();
-    for sql in [
-        "UPDATE structure_receipts SET receipt_json=receipt_json",
-        "DELETE FROM structure_receipts",
-        "INSERT OR REPLACE INTO structure_receipts SELECT * FROM structure_receipts",
-        "UPDATE structure_receipt_bodies SET receipt_json=receipt_json",
-        "DELETE FROM structure_receipt_bodies",
-        "INSERT OR REPLACE INTO structure_receipt_bodies SELECT * FROM structure_receipt_bodies",
-        "UPDATE structure_receipt_runs SET run_id=run_id",
-        "DELETE FROM structure_receipt_runs",
-        "INSERT OR REPLACE INTO structure_receipt_runs SELECT * FROM structure_receipt_runs",
-        "INSERT OR REPLACE INTO structure_receipt_runs SELECT sequence,case_id,'run-b',
-            attempt_id,owner_id,source_id,source_revision,receipt_id FROM structure_receipt_runs",
-    ] {
-        assert!(conn.execute(sql, []).is_err(), "{sql}");
-    }
     assert_stored(&conn, &scope, &receipt);
     assert_counts(&conn, 1, 1);
 }
 
 #[test]
 fn two_runs_reuse_each_immutable_body_with_independent_idempotent_bindings() {
-    let conn = open_in_memory().unwrap();
+    let conn = CaseWriteSession::open_in_memory().unwrap();
     let first = setup(&conn);
     let second = start_another_run(&conn, &first, "run-b");
     let receipts = [
@@ -503,7 +453,7 @@ fn two_runs_reuse_each_immutable_body_with_independent_idempotent_bindings() {
 
 #[test]
 fn native_lookup_returns_one_body_and_all_its_recorded_run_scopes() {
-    let conn = open_in_memory().unwrap();
+    let conn = CaseWriteSession::open_in_memory().unwrap();
     let first = setup(&conn);
     let second = start_another_run(&conn, &first, "run-b");
     let repo = StructureReceiptRepo::new(&conn);
@@ -539,7 +489,7 @@ fn native_lookup_returns_one_body_and_all_its_recorded_run_scopes() {
 
 #[test]
 fn run_scope_pages_pin_the_receipt_and_high_water_across_new_associations() {
-    let conn = open_in_memory().unwrap();
+    let conn = CaseWriteSession::open_in_memory().unwrap();
     let first = setup(&conn);
     let second = start_another_run(&conn, &first, "run-b");
     let receipt = range(&conn, &first, "shared");
@@ -612,7 +562,7 @@ fn run_scope_pages_pin_the_receipt_and_high_water_across_new_associations() {
 
 #[test]
 fn run_scope_page_limits_apply_to_the_returned_scopes_without_copying_native_bodies() {
-    let conn = open_in_memory().unwrap();
+    let conn = CaseWriteSession::open_in_memory().unwrap();
     let first = setup(&conn);
     let second = start_another_run(&conn, &first, "run-b");
     let receipt = range(&conn, &first, "shared");
@@ -667,7 +617,7 @@ fn run_scope_page_limits_apply_to_the_returned_scopes_without_copying_native_bod
 
 #[test]
 fn an_existing_body_requires_the_new_run_to_have_an_active_owner() {
-    let conn = open_in_memory().unwrap();
+    let conn = CaseWriteSession::open_in_memory().unwrap();
     let first = setup(&conn);
     let receipt = range(&conn, &first, "shared");
     let repo = StructureReceiptRepo::new(&conn);
@@ -679,7 +629,10 @@ fn an_existing_body_requires_the_new_run_to_have_an_active_owner() {
         repo.insert(&second, &receipt),
         Err(StructureReceiptError::LostOwner)
     ));
-    assert!(raw_run_binding(&conn, &second, receipt.id()).is_err());
+    assert!(
+        receipt_fixtures::insert_run_binding_without_validation(&conn, &second, receipt.id())
+            .is_err()
+    );
     assert_counts(&conn, 1, 1);
     let runs = StructureRunRepo::new(&conn);
     runs.transition(&second.owner, RunState::Queued, RunState::Running)
@@ -693,7 +646,7 @@ fn an_existing_body_requires_the_new_run_to_have_an_active_owner() {
 
 #[test]
 fn another_run_cannot_record_a_different_body_under_the_existing_native_id() {
-    let conn = open_in_memory().unwrap();
+    let conn = CaseWriteSession::open_in_memory().unwrap();
     let first = setup(&conn);
     let second = start_another_run(&conn, &first, "run-b");
     let receipt = range(&conn, &first, "shared");
@@ -723,7 +676,7 @@ fn another_run_cannot_record_a_different_body_under_the_existing_native_id() {
 
 #[test]
 fn a_reused_body_must_still_match_the_complete_current_dependency_closure() {
-    let conn = open_in_memory().unwrap();
+    let conn = CaseWriteSession::open_in_memory().unwrap();
     let first = setup(&conn);
     let second = start_another_run(&conn, &first, "run-b");
     let receipt = range(&conn, &first, "shared");
@@ -749,29 +702,35 @@ fn a_reused_body_must_still_match_the_complete_current_dependency_closure() {
         .bind("case-a", "parent-a", &replacement, true)
         .unwrap();
     assert!(repo.insert(&second, &complete).is_err());
-    assert!(raw_run_binding(&conn, &second, complete.id()).is_err());
+    assert!(
+        receipt_fixtures::insert_run_binding_without_validation(&conn, &second, complete.id())
+            .is_err()
+    );
     assert_stored(&conn, &first, &complete);
     assert_counts(&conn, 2, 2);
 }
 
 #[test]
 fn rolling_back_a_new_run_binding_keeps_the_shared_body_and_earlier_binding() {
-    let conn = open_in_memory().unwrap();
+    let mut conn = CaseWriteSession::open_in_memory().unwrap();
     let first = setup(&conn);
     let second = start_another_run(&conn, &first, "run-b");
     let receipt = snapshot(&conn, &first, "shared");
-    let repo = StructureReceiptRepo::new(&conn);
-    repo.insert(&first, &receipt).unwrap();
-    {
-        let tx = Transaction::new_unchecked(&conn, TransactionBehavior::Immediate).unwrap();
-        assert!(StructureReceiptRepo::new(&tx)
+    StructureReceiptRepo::new(&conn)
+        .insert(&first, &receipt)
+        .unwrap();
+    let rolled_back = conn.with_immediate_tx(|tx| -> DbResult<()> {
+        assert!(StructureReceiptRepo::new(tx)
             .insert_in_transaction(&second, &receipt)
             .unwrap());
-        assert_counts(&tx, 1, 2);
-        tx.rollback().unwrap();
-    }
+        assert_counts(tx, 1, 2);
+        Err(DbError::System("deliberate run binding rollback".into()))
+    });
+    assert!(
+        matches!(rolled_back, Err(DbError::System(message)) if message == "deliberate run binding rollback")
+    );
     assert_stored(&conn, &first, &receipt);
-    assert!(repo
+    assert!(StructureReceiptRepo::new(&conn)
         .get_for_run(&second.owner, receipt.id())
         .unwrap()
         .is_none());
@@ -780,7 +739,7 @@ fn rolling_back_a_new_run_binding_keeps_the_shared_body_and_earlier_binding() {
 
 #[test]
 fn pagination_high_water_uses_run_bindings_even_when_bodies_were_recorded_earlier() {
-    let conn = open_in_memory().unwrap();
+    let conn = CaseWriteSession::open_in_memory().unwrap();
     let first = setup(&conn);
     let second = start_another_run(&conn, &first, "run-b");
     let receipts = [
@@ -813,7 +772,7 @@ fn pagination_high_water_uses_run_bindings_even_when_bodies_were_recorded_earlie
 
 #[test]
 fn shared_receipt_bodies_and_all_run_bindings_survive_source_and_case_deletion() {
-    let conn = open_in_memory().unwrap();
+    let conn = CaseWriteSession::open_in_memory().unwrap();
     let first = setup(&conn);
     let second = start_another_run(&conn, &first, "run-b");
     let receipts = [
@@ -839,7 +798,12 @@ fn shared_receipt_bodies_and_all_run_bindings_survive_source_and_case_deletion()
         .unwrap();
     for receipt in &receipts {
         assert!(repo.insert(&third, receipt).is_err());
-        assert!(raw_run_binding(&conn, &third, receipt.id()).is_err());
+        assert!(receipt_fixtures::insert_run_binding_without_validation(
+            &conn,
+            &third,
+            receipt.id()
+        )
+        .is_err());
     }
     CaseRepo::new(&conn)
         .delete(&CaseId(first.owner.key.case_id.clone()))
@@ -870,7 +834,7 @@ fn shared_receipt_bodies_and_all_run_bindings_survive_source_and_case_deletion()
 
 #[test]
 fn audited_source_deletion_preserves_both_receipts_and_the_existing_page_snapshot() {
-    let conn = open_in_memory().unwrap();
+    let mut conn = CaseWriteSession::open_in_memory().unwrap();
     let scope = setup(&conn);
     let receipts = [
         range(&conn, &scope, "range"),
@@ -907,12 +871,12 @@ fn audited_source_deletion_preserves_both_receipts_and_the_existing_page_snapsho
     assert_eq!(next.entries, [receipts[1].clone()]);
     assert_eq!(next.high_water, first.high_water);
     assert!(repo.insert(&scope, &pending).is_err());
-    assert!(raw_insert(&conn, &scope, &pending).is_err());
+    assert!(insert_unvalidated_receipt(&mut conn, &scope, &pending).is_err());
 }
 
 #[test]
 fn case_repository_deletion_keeps_receipt_history_without_retaining_case_or_run_rows() {
-    let conn = open_in_memory().unwrap();
+    let mut conn = CaseWriteSession::open_in_memory().unwrap();
     let scope = setup(&conn);
     let receipts = [
         range(&conn, &scope, "range"),
@@ -945,12 +909,12 @@ fn case_repository_deletion_keeps_receipt_history_without_retaining_case_or_run_
         repo.insert(&scope, &pending),
         Err(StructureReceiptError::LostOwner)
     ));
-    assert!(raw_insert(&conn, &scope, &pending).is_err());
+    assert!(insert_unvalidated_receipt(&mut conn, &scope, &pending).is_err());
 }
 
 #[test]
 fn pages_pin_the_high_water_and_do_not_include_later_inserts() {
-    let conn = open_in_memory().unwrap();
+    let conn = CaseWriteSession::open_in_memory().unwrap();
     let scope = setup(&conn);
     let repo = StructureReceiptRepo::new(&conn);
     let first = range(&conn, &scope, "first");
@@ -976,7 +940,7 @@ fn pages_pin_the_high_water_and_do_not_include_later_inserts() {
 
 #[test]
 fn byte_budget_stops_before_a_second_record_and_can_resume_without_losing_it() {
-    let conn = open_in_memory().unwrap();
+    let conn = CaseWriteSession::open_in_memory().unwrap();
     let scope = setup(&conn);
     let repo = StructureReceiptRepo::new(&conn);
     let first = range(&conn, &scope, "first");
@@ -1000,7 +964,7 @@ fn byte_budget_stops_before_a_second_record_and_can_resume_without_losing_it() {
 
 #[test]
 fn pagination_limits_and_cross_scope_or_invalid_cursors_are_rejected() {
-    let conn = open_in_memory().unwrap();
+    let conn = CaseWriteSession::open_in_memory().unwrap();
     let scope = setup(&conn);
     let repo = StructureReceiptRepo::new(&conn);
     repo.insert(&scope, &range(&conn, &scope, "one")).unwrap();
@@ -1047,26 +1011,15 @@ fn pagination_limits_and_cross_scope_or_invalid_cursors_are_rejected() {
 
 #[test]
 fn persisted_revisions_above_javascript_precision_are_exact_and_old_revisions_remain_queryable() {
-    let conn = open_in_memory().unwrap();
+    let conn = CaseWriteSession::open_in_memory().unwrap();
     let mut scope = setup(&conn);
     scope.source_revision.revision = 9_007_199_254_740_993;
-    conn.execute(
-        "INSERT INTO source_revisions(source_id,revision,content_json) VALUES(?1,?2,?3)",
-        params![
-            "source-a",
-            scope.source_revision.revision,
-            serde_json::to_string(&content()).unwrap()
-        ],
-    )
-    .unwrap();
+    receipt_fixtures::insert_exact_source_revision(&conn, &scope.source_revision, &content())
+        .unwrap();
     let receipt = range(&conn, &scope, "exact-revision");
     let repo = StructureReceiptRepo::new(&conn);
     repo.insert(&scope, &receipt).unwrap();
-    let text: String = conn
-        .query_row("SELECT receipt_json FROM structure_receipts", [], |row| {
-            row.get(0)
-        })
-        .unwrap();
+    let text = receipt_fixtures::sole_receipt_json(&conn).unwrap();
     assert!(text.contains("9007199254740993"));
     assert_stored(&conn, &scope, &receipt);
     let mut content = content();
@@ -1080,7 +1033,7 @@ fn persisted_revisions_above_javascript_precision_are_exact_and_old_revisions_re
 #[test]
 fn independent_connections_racing_the_same_receipt_commit_one_body() {
     let (_directory, path, scope) = disk_case();
-    let conn = open_existing(&path).unwrap();
+    let conn = CaseWriteSession::open_existing(&path).unwrap();
     let receipt = range(&conn, &scope, "same-target");
     drop(conn);
     let barrier = Arc::new(Barrier::new(2));
@@ -1091,8 +1044,8 @@ fn independent_connections_racing_the_same_receipt_commit_one_body() {
             let receipt = receipt.clone();
             let barrier = barrier.clone();
             std::thread::spawn(move || {
-                let conn = open_existing(&path).unwrap();
-                conn.busy_timeout(std::time::Duration::from_secs(5))
+                let conn = CaseWriteSession::open_existing(&path).unwrap();
+                conn.set_busy_timeout(std::time::Duration::from_secs(5))
                     .unwrap();
                 barrier.wait();
                 StructureReceiptRepo::new(&conn)
@@ -1106,13 +1059,13 @@ fn independent_connections_racing_the_same_receipt_commit_one_body() {
         .map(|handle| usize::from(handle.join().unwrap()))
         .sum::<usize>();
     assert_eq!(inserted, 1);
-    let conn = open_existing(&path).unwrap();
+    let conn = CaseWriteSession::open_existing(&path).unwrap();
     assert_stored(&conn, &scope, &receipt);
 }
 
 #[test]
 fn invalid_native_ids_and_oversized_bodies_fail_without_recording_a_receipt() {
-    let conn = open_in_memory().unwrap();
+    let conn = CaseWriteSession::open_in_memory().unwrap();
     let scope = setup(&conn);
     let repo = StructureReceiptRepo::new(&conn);
     let mut invalid_range = range(&conn, &scope, "target");

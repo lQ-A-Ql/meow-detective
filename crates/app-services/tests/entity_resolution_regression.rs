@@ -55,7 +55,7 @@ fn merge_keeps_distinct_values_and_types_separate() {
 
 #[test]
 fn deduplication_repoints_edges_and_persists_resolution() {
-    let conn = case_db();
+    let mut conn = case_db();
     insert_graph_node(
         &conn,
         "entity-a",
@@ -87,25 +87,16 @@ fn deduplication_repoints_edges_and_persists_resolution() {
     );
 
     assert_eq!(
-        EntityMergeEngine::deduplicate_entity_nodes(&conn, CASE_ID).expect("deduplicate"),
+        EntityMergeEngine::deduplicate_entity_nodes(&mut conn, CASE_ID).expect("deduplicate"),
         1
     );
-    let resolved_count: i64 = conn
-        .query_row("SELECT COUNT(*) FROM resolved_entities", [], |row| {
-            row.get(0)
-        })
-        .expect("count resolved");
-    let merge_count: i64 = conn
-        .query_row("SELECT COUNT(*) FROM entity_merge_log", [], |row| {
-            row.get(0)
-        })
-        .expect("count merge log");
-    assert_eq!((resolved_count, merge_count), (1, 1));
+    let counts = persistence_sqlite::test_fixtures::app_services::integration::case_state::entity_resolution_counts(&conn).expect("count persisted resolution");
+    assert_eq!(counts, (1, 1));
 }
 
 #[test]
 fn relationship_inference_and_persistence_are_deterministic() {
-    let conn = case_db();
+    let mut conn = case_db();
     insert_graph_node(
         &conn,
         "entity-alice",
@@ -151,7 +142,7 @@ fn relationship_inference_and_persistence_are_deterministic() {
     );
     assert_eq!(relationships[0].evidence_edge_ids, vec!["edge-a", "edge-b"]);
     assert_eq!(
-        EntityRelationshipEngine::persist_relationships(&conn, CASE_ID, &relationships)
+        EntityRelationshipEngine::persist_relationships(&mut conn, CASE_ID, &relationships)
             .expect("persist"),
         1
     );

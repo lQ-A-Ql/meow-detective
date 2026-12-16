@@ -6,23 +6,23 @@ use super::{
 };
 
 pub(super) fn execute(
-    request: &NativeProcessingRequest<'_>,
-    input: &ProcessingInput,
+    request: &mut NativeProcessingRequest<'_>,
+    input: &mut ProcessingInput,
 ) -> Result<WorkOutput, NativeProcessingError> {
     let runtime = request
         .read_runtime
         .clone()
         .with_max_workers(request.max_workers);
-    let analysis = AnalysisInput::new(
-        request.case_conn,
-        &input.source,
+    let mut analysis = AnalysisInput::new(
+        &mut *request.case_conn,
+        &mut input.source,
         request.case_root,
         input.scope.clone(),
         input.publication.clone(),
         input.platform,
     )?;
     let result =
-        analysis_service::run_bound_android_analysis(&analysis, &runtime, &request.cancel)?;
+        analysis_service::run_bound_android_analysis(&mut analysis, &runtime, &request.cancel)?;
     let mut output = WorkOutput::new(serde_json::json!({
         "analysis": result, "parser": "android.system-packages.v1",
     }));

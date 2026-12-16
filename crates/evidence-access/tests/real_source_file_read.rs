@@ -10,8 +10,7 @@ fn retained_source_file_reads_header_and_stream_from_one_registered_scope() {
     let root = PathBuf::from(std::env::var_os("FORENSICS_ANALYSIS_CASE_ROOT").unwrap());
     let source = DataSourceId(std::env::var("FORENSICS_ANALYSIS_SOURCE_ID").unwrap());
     let file = FileEntryId(std::env::var("FORENSICS_FILE_ID").unwrap());
-    let connection =
-        persistence_sqlite::open_existing_case_read_only(&root.join("app.db")).unwrap();
+    let connection = persistence_sqlite::CaseReadSession::open(&root.join("app.db")).unwrap();
     let case = DataSourceRepo::new(&connection).case_id(&source).unwrap();
     let revision = SourceRevisionRepo::new(&connection)
         .current(&case.0, &source.0)

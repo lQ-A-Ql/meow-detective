@@ -7,8 +7,14 @@
 //! - `entity_relationships` — inferred semantic relationships between entities.
 //! - Entity-related graph operations (delete entity nodes, edge repointing).
 
+mod query;
+pub use query::{
+    relationship_candidates, resolved_entities, RelationshipCandidate, RelationshipPattern,
+    ResolvedEntitySummary,
+};
+
 use crate::connection::{DbError, DbResult};
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, OptionalExtension};
 
 // ── entity_index ──────────────────────────────────────────────────────
 
@@ -24,10 +30,11 @@ pub struct EntityIndexEntry {
 /// Check whether an entity_index row exists for a (hash, entity_type) pair and
 /// return the serialized source_artifact_ids JSON if present.
 pub fn get_entity_index_row(
-    conn: &Connection,
+    access: &(impl crate::CaseReadAccess + ?Sized),
     value_hash: &str,
     entity_type: &str,
 ) -> DbResult<Option<String>> {
+    let conn = crate::session::read_conn(access);
     conn.query_row(
         "SELECT source_artifact_ids FROM entity_index
          WHERE value_hash = ?1 AND entity_type = ?2",
@@ -40,7 +47,7 @@ pub fn get_entity_index_row(
 
 /// Upsert a row into entity_index.
 pub fn upsert_entity_index(
-    conn: &Connection,
+    access: &(impl crate::CaseWriteAccess + ?Sized),
     value_hash: &str,
     entity_type: &str,
     value_normalized: &str,
@@ -48,6 +55,7 @@ pub fn upsert_entity_index(
     created_at: &str,
     updated_at: &str,
 ) -> DbResult<()> {
+    let conn = crate::session::write_conn(access);
     conn.execute(
         "INSERT INTO entity_index
          (value_hash, entity_type, value_normalized, source_artifact_ids, created_at, updated_at)
@@ -70,12 +78,13 @@ pub fn upsert_entity_index(
 
 /// Update the source_artifact_ids for an existing entity_index row.
 pub fn update_entity_index_source_ids(
-    conn: &Connection,
+    access: &(impl crate::CaseWriteAccess + ?Sized),
     value_hash: &str,
     entity_type: &str,
     merged_json: &str,
     updated_at: &str,
 ) -> DbResult<()> {
+    let conn = crate::session::write_conn(access);
     conn.execute(
         "UPDATE entity_index
          SET source_artifact_ids = ?1, updated_at = ?2
@@ -88,15 +97,18 @@ pub fn update_entity_index_source_ids(
 /// Look up an entity by its normalized hash and type, returning the
 /// source_artifact_ids JSON string.
 pub fn find_entity_index_row(
-    conn: &Connection,
+    access: &(impl crate::CaseReadAccess + ?Sized),
     value_hash: &str,
     entity_type: &str,
 ) -> DbResult<Option<String>> {
-    get_entity_index_row(conn, value_hash, entity_type)
+    get_entity_index_row(access, value_hash, entity_type)
 }
 
 /// Load all entity_index rows.
-pub fn list_all_entity_index_rows(conn: &Connection) -> DbResult<Vec<EntityIndexEntry>> {
+pub fn list_all_entity_index_rows(
+    access: &(impl crate::CaseReadAccess + ?Sized),
+) -> DbResult<Vec<EntityIndexEntry>> {
+    let conn = crate::session::read_conn(access);
     let mut stmt = conn.prepare(
         "SELECT value_hash, entity_type, value_normalized, source_artifact_ids FROM entity_index",
     )?;
@@ -118,7 +130,11 @@ pub fn list_all_entity_index_rows(conn: &Connection) -> DbResult<Vec<EntityIndex
 // ── Entity graph operations ───────────────────────────────────────────
 
 /// Delete all entity-type graph nodes for a case (used before re-extraction).
-pub fn delete_entity_nodes(conn: &Connection, case_id: &str) -> DbResult<()> {
+pub fn delete_entity_nodes(
+    access: &(impl crate::CaseWriteAccess + ?Sized),
+    case_id: &str,
+) -> DbResult<()> {
+    let conn = crate::session::write_conn(access);
     conn.execute(
         "DELETE FROM graph_nodes WHERE case_id = ?1 AND node_type = 'entity'",
         params![case_id],
@@ -127,7 +143,11 @@ pub fn delete_entity_nodes(conn: &Connection, case_id: &str) -> DbResult<()> {
 }
 
 /// Get IDs of existing artifact graph nodes for a case.
-pub fn get_existing_artifact_node_ids(conn: &Connection, case_id: &str) -> DbResult<Vec<String>> {
+pub fn get_existing_artifact_node_ids(
+    access: &(impl crate::CaseReadAccess + ?Sized),
+    case_id: &str,
+) -> DbResult<Vec<String>> {
+    let conn = crate::session::read_conn(access);
     let mut stmt =
         conn.prepare("SELECT id FROM graph_nodes WHERE case_id = ?1 AND node_type = 'artifact'")?;
     let ids: Vec<String> = stmt
@@ -140,11 +160,12 @@ pub fn get_existing_artifact_node_ids(conn: &Connection, case_id: &str) -> DbRes
 
 /// Repoint outgoing edges from one node to another within a case.
 pub fn repoint_outgoing_edges(
-    conn: &Connection,
+    access: &(impl crate::CaseWriteAccess + ?Sized),
     kept_id: &str,
     merged_id: &str,
     case_id: &str,
 ) -> DbResult<()> {
+    let conn = crate::session::write_conn(access);
     conn.execute(
         "UPDATE graph_edges SET source_id = ?1
          WHERE source_id = ?2 AND case_id = ?3",
@@ -155,11 +176,12 @@ pub fn repoint_outgoing_edges(
 
 /// Repoint incoming edges from one node to another within a case.
 pub fn repoint_incoming_edges(
-    conn: &Connection,
+    access: &(impl crate::CaseWriteAccess + ?Sized),
     kept_id: &str,
     merged_id: &str,
     case_id: &str,
 ) -> DbResult<()> {
+    let conn = crate::session::write_conn(access);
     conn.execute(
         "UPDATE graph_edges SET target_id = ?1
          WHERE target_id = ?2 AND case_id = ?3",
@@ -169,7 +191,12 @@ pub fn repoint_incoming_edges(
 }
 
 /// Delete a single graph node by id and case_id.
-pub fn delete_graph_node(conn: &Connection, node_id: &str, case_id: &str) -> DbResult<()> {
+pub fn delete_graph_node(
+    access: &(impl crate::CaseWriteAccess + ?Sized),
+    node_id: &str,
+    case_id: &str,
+) -> DbResult<()> {
+    let conn = crate::session::write_conn(access);
     conn.execute(
         "DELETE FROM graph_nodes WHERE id = ?1 AND case_id = ?2",
         params![node_id, case_id],
@@ -179,7 +206,7 @@ pub fn delete_graph_node(conn: &Connection, node_id: &str, case_id: &str) -> DbR
 
 /// Insert a merge log entry.
 pub fn insert_merge_log(
-    conn: &Connection,
+    access: &(impl crate::CaseWriteAccess + ?Sized),
     merge_id: &str,
     case_id: &str,
     kept_entity_id: &str,
@@ -187,6 +214,7 @@ pub fn insert_merge_log(
     confidence: f64,
     merged_at: &str,
 ) -> DbResult<()> {
+    let conn = crate::session::write_conn(access);
     conn.execute(
         "INSERT INTO entity_merge_log
          (merge_id, case_id, kept_entity_id, merged_entity_id,
@@ -209,7 +237,7 @@ pub fn insert_merge_log(
 /// Upsert a resolved entity into the denormalized lookup table.
 #[allow(clippy::too_many_arguments)]
 pub fn upsert_resolved_entity(
-    conn: &Connection,
+    access: &(impl crate::CaseWriteAccess + ?Sized),
     id: &str,
     case_id: &str,
     entity_type: &str,
@@ -218,6 +246,7 @@ pub fn upsert_resolved_entity(
     confidence: f64,
     attributes_json: &str,
 ) -> DbResult<()> {
+    let conn = crate::session::write_conn(access);
     conn.execute(
         "INSERT OR REPLACE INTO resolved_entities
          (id, case_id, entity_type, canonical_value, source_count,
@@ -241,7 +270,7 @@ pub fn upsert_resolved_entity(
 /// Insert or replace an entity relationship row.
 #[allow(clippy::too_many_arguments)]
 pub fn upsert_entity_relationship(
-    conn: &Connection,
+    access: &(impl crate::CaseWriteAccess + ?Sized),
     id: &str,
     case_id: &str,
     source_entity_id: &str,
@@ -251,6 +280,7 @@ pub fn upsert_entity_relationship(
     evidence_edge_ids_json: &str,
     created_at: &str,
 ) -> DbResult<()> {
+    let conn = crate::session::write_conn(access);
     conn.execute(
         "INSERT OR REPLACE INTO entity_relationships
          (id, case_id, source_entity_id, target_entity_id,
@@ -272,9 +302,10 @@ pub fn upsert_entity_relationship(
 
 /// Query entity nodes for a case (id, label, tags).
 pub fn query_entity_nodes(
-    conn: &Connection,
+    access: &(impl crate::CaseReadAccess + ?Sized),
     case_id: &str,
 ) -> DbResult<Vec<(String, String, String)>> {
+    let conn = crate::session::read_conn(access);
     let mut stmt = conn.prepare(
         "SELECT id, label, tags FROM graph_nodes
          WHERE case_id = ?1 AND node_type = 'entity'",

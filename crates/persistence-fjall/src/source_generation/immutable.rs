@@ -1,35 +1,48 @@
-use super::{
-    digest::immutable_data_digest, read_source_generation_manifest, SourceGenerationManifest,
-};
+use super::SourceGenerationManifest;
 use crate::{FjallStorageError, Result, SourceStore};
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    Arc,
-};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 pub fn pin_verified_immutable_catalog(
     source: &SourceStore,
     source_id: &str,
     cancel: &AtomicBool,
 ) -> Result<SourceGenerationManifest> {
+    pin_verified_database_catalog(source.database(), source_id, cancel)
+}
+
+impl crate::SourceReadHandle {
+    pub fn pin_verified_immutable_catalog(
+        &self,
+        source_id: &str,
+        cancel: &AtomicBool,
+    ) -> Result<SourceGenerationManifest> {
+        pin_verified_database_catalog(self.database(), source_id, cancel)
+    }
+}
+
+pub(super) fn pin_verified_database_catalog(
+    source: &crate::SourceDatabase,
+    source_id: &str,
+    cancel: &AtomicBool,
+) -> Result<SourceGenerationManifest> {
     crate::source_store::ensure_not_cancelled(cancel)?;
-    let manifest = read_source_generation_manifest(source, source_id)?;
-    let base = source.database().inner.catalog.as_deref().unwrap_or(source);
-    let database = &base.database().inner;
+    let manifest = super::read_source_generation_manifest_at_path(source.path(), source_id)?;
+    let base = catalog_owner(source);
+    let database = &base.inner;
     let _guard = database
         .lifecycle
         .write()
         .map_err(|_| FjallStorageError::LockPoisoned)?;
-    base.database().ensure_regular_write()?;
+    base.ensure_regular_write()?;
     let mut verified = database
         .verified_catalog
         .lock()
         .map_err(|_| FjallStorageError::LockPoisoned)?;
-    let epoch = base.database().immutable_epoch();
+    let epoch = base.immutable_epoch();
     let digest = if let Some((_, digest)) = verified.as_ref().filter(|(bound, _)| *bound == epoch) {
         digest.clone()
     } else {
-        let digest = immutable_data_digest(base, cancel, &mut |_, _| {})?;
+        let digest = super::digest::immutable_database_digest(&base, cancel, &mut |_, _| {})?;
         if digest != manifest.immutable_data_digest {
             return Err(FjallStorageError::ManifestDigestMismatch {
                 expected: manifest.immutable_data_digest,
@@ -50,11 +63,11 @@ pub fn pin_verified_immutable_catalog(
     Ok(manifest)
 }
 
-pub(super) fn catalog_owner(source: &SourceStore) -> Arc<SourceStore> {
+pub(super) fn catalog_owner(source: &crate::SourceDatabase) -> crate::SourceDatabase {
     source
-        .database()
         .inner
         .catalog
-        .clone()
-        .unwrap_or_else(|| Arc::new(source.clone()))
+        .as_ref()
+        .map(|store| store.database().clone())
+        .unwrap_or_else(|| source.clone())
 }

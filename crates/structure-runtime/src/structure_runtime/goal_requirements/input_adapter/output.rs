@@ -26,7 +26,7 @@ pub(super) fn execute(
     context: &ExecutionContext<'_>,
 ) -> Result<ActivityOutput, RuntimeError> {
     let parameters = parameters(activity, context)?;
-    context.require_running_activity(context.connection, activity)?;
+    context.require_running_activity(&context.connection, activity)?;
     let entries = entries(activity, context, &parameters)?;
     let payload = serde_json::to_value(Payload {
         capture: parameters.capture.clone(),
@@ -53,7 +53,7 @@ pub(super) fn execute(
         proof.receipt(),
         &payload,
     )?;
-    context.require_running_activity(context.connection, activity)?;
+    context.require_running_activity(&context.connection, activity)?;
     Ok(ActivityOutput {
         analysis: Some(LayerAnalysisResult {
             profile_id: super::ADAPTER.into(),
@@ -169,7 +169,7 @@ fn parameters(
                 || parameters.input.integrity != CapabilityIntegrity::Observed
                 || coverage.context.version.native_value
                     != super::super::super::analysis::generation_identity(
-                        context.connection,
+                        &context.connection,
                         context.case_root,
                         &parameters.capture.source,
                     )?
@@ -192,7 +192,7 @@ fn entries(
     let plan =
         super::super::validate_analysis_profiles(&context.request.goals, &parameters.profiles)?;
     super::super::seeds::seeds_for_capture(
-        context.connection,
+        &context.connection,
         context.case_root,
         context.request,
         &parameters.capture,

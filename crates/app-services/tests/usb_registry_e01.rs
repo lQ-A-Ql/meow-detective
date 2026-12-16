@@ -104,8 +104,8 @@ fn usb_storage_history_survives_extraction_and_summary() {
     let case =
         app_services::case_service::create_case(&temp.path().join("cases"), "usb-history", None)
             .unwrap();
-    case.with_conn(|conn| {
-        DataSourceRepo::new(conn).insert(
+    case.with_write(|conn| -> persistence_sqlite::DbResult<_> {
+        DataSourceRepo::new(conn).insert_with_storage(
             &case.meta.id,
             &domain::DataSource {
                 id: domain::DataSourceId("usb-source".into()),
@@ -115,9 +115,22 @@ fn usb_storage_history_survives_extraction_and_summary() {
                 imported_at: chrono::Utc::now(),
                 provenance: domain::DataSourceProvenance::unknown(),
             },
+            &persistence_source::control::source_storage(
+                &(domain::DataSourceId("usb-source".into())).0,
+                None,
+                None,
+            ),
         )?;
-        ArtifactRepo::new(conn).insert_batch(&artifacts, &case.meta.id.0, "usb-source")?;
-        let summary = analysis_service::get_registry_structured_summary(conn).unwrap();
+        let source_control = persistence_source::SourceWriteSession::open_or_create(
+            &case.case_root,
+            &domain::DataSourceId("usb-source".into()),
+        )?;
+        ArtifactRepo::new(&source_control).insert_batch(
+            &artifacts,
+            &case.meta.id.0,
+            "usb-source",
+        )?;
+        let summary = analysis_service::get_registry_structured_summary(&source_control).unwrap();
         assert_eq!(summary.usb_devices.len(), 1);
         assert_eq!(summary.usb_devices[0].drive_letter.as_deref(), Some("D:"));
         assert_eq!(

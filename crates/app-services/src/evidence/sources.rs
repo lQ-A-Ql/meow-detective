@@ -3,7 +3,7 @@ use domain::CaseId;
 use evidence_access::file_service;
 
 pub fn recent(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &std::path::Path,
     case_id: &CaseId,
 ) -> Result<Vec<RecentObject>, file_service::FileServiceError> {
@@ -11,7 +11,7 @@ pub fn recent(
 }
 
 pub fn sources(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &std::path::Path,
     case_id: &CaseId,
 ) -> Result<Vec<DataSourceSummary>, file_service::FileServiceError> {
@@ -19,9 +19,11 @@ pub fn sources(
 }
 
 pub fn rename(
-    connection: &rusqlite::Connection,
+    connection: &mut persistence_sqlite::CaseWriteSession,
     data_source_id: &str,
     name: &str,
 ) -> Result<(), file_service::FileServiceError> {
-    file_service::rename_data_source_real(connection, data_source_id, name)
+    connection.with_immediate_tx(|transaction| {
+        file_service::rename_data_source_real(transaction, data_source_id, name)
+    })
 }

@@ -11,7 +11,7 @@ use persistence_sqlite::repositories::{
 };
 
 pub fn artifacts(
-    connection: &rusqlite::Connection,
+    connection: &mut persistence_sqlite::CaseWriteSession,
     root: &Path,
     case: &CaseId,
     source: &DataSourceId,
@@ -33,7 +33,7 @@ pub fn artifacts(
 }
 
 fn run_processing(
-    connection: &rusqlite::Connection,
+    connection: &mut persistence_sqlite::CaseWriteSession,
     root: &Path,
     case: &CaseId,
     source: &DataSourceId,
@@ -68,7 +68,7 @@ fn run_processing(
 }
 
 pub fn catalog(
-    connection: &rusqlite::Connection,
+    connection: &mut persistence_sqlite::CaseWriteSession,
     root: &Path,
     case: &CaseId,
     source: &DataSourceId,
@@ -118,7 +118,7 @@ pub fn catalog(
 }
 
 fn finish(
-    connection: &rusqlite::Connection,
+    connection: &mut persistence_sqlite::CaseWriteSession,
     root: &Path,
     case: &CaseId,
     source: &DataSourceId,

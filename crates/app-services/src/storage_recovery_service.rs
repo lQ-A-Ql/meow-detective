@@ -4,7 +4,7 @@ use persistence_sqlite::repositories::storage_control_repo::{
     StorageControlRepo, StorageOperationState,
 };
 use persistence_sqlite::repositories::storage_recovery_repo::StorageRecoveryStatusRecord;
-use rusqlite::Connection;
+use persistence_sqlite::{CaseReadAccess, CaseWriteSession, CaseWriteTx};
 use std::path::Path;
 use thiserror::Error;
 use uuid::Uuid;
@@ -44,7 +44,7 @@ pub struct StorageRecoveryReport {
 }
 
 pub fn scan_case(
-    connection: &Connection,
+    connection: &mut CaseWriteSession,
     case_root: &Path,
     case_id: &str,
 ) -> Result<StorageRecoveryReport, StorageRecoveryError> {
@@ -52,7 +52,7 @@ pub fn scan_case(
 }
 
 pub fn scan_case_preflight(
-    connection: &Connection,
+    connection: &mut CaseWriteSession,
     case_root: &Path,
     case_id: &str,
 ) -> Result<StorageRecoveryReport, StorageRecoveryError> {
@@ -60,7 +60,7 @@ pub fn scan_case_preflight(
 }
 
 fn scan_case_with_artifacts(
-    connection: &Connection,
+    connection: &mut CaseWriteSession,
     case_root: &Path,
     case_id: &str,
     verify_object_content: bool,
@@ -97,7 +97,17 @@ fn scan_case_with_artifacts(
 }
 
 fn persist_recovery_status(
-    connection: &Connection,
+    connection: &mut CaseWriteSession,
+    case_id: &str,
+    report: &StorageRecoveryReport,
+) -> Result<(), StorageRecoveryError> {
+    connection.with_immediate_tx(|transaction| {
+        persist_recovery_status_in_transaction(transaction, case_id, report)
+    })
+}
+
+fn persist_recovery_status_in_transaction(
+    connection: &CaseWriteTx<'_>,
     case_id: &str,
     report: &StorageRecoveryReport,
 ) -> Result<(), StorageRecoveryError> {
@@ -159,7 +169,7 @@ fn disposition_name(disposition: RecoveryDisposition) -> &'static str {
 }
 
 fn verify_manifests(
-    connection: &Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &str,
     items: &mut Vec<StorageRecoveryItem>,
@@ -180,7 +190,18 @@ fn verify_manifests(
 }
 
 pub fn repair_operation(
-    connection: &Connection,
+    connection: &mut CaseWriteSession,
+    case_id: &str,
+    operation_id: &str,
+    reason: &str,
+) -> Result<(), StorageRecoveryError> {
+    connection.with_immediate_tx(|transaction| {
+        repair_operation_in_transaction(transaction, case_id, operation_id, reason)
+    })
+}
+
+fn repair_operation_in_transaction(
+    connection: &CaseWriteTx<'_>,
     case_id: &str,
     operation_id: &str,
     reason: &str,
@@ -216,7 +237,7 @@ pub fn repair_operation(
 }
 
 fn verify_artifacts(
-    connection: &Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &str,
     verify_content: bool,

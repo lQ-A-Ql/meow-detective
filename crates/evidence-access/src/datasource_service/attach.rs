@@ -3,12 +3,12 @@ use domain::{
     CaseId, DataSource, DataSourceHashStatus, DataSourceId, DataSourceKind, DataSourcePlatform,
     DataSourceProvenance, DataSourceProvenanceStatus,
 };
-use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
+use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use std::io::Read;
 use std::path::Path;
 
 pub fn attach_data_source(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
     case_id: &CaseId,
     name: &str,
     source_path: &Path,
@@ -19,7 +19,7 @@ pub fn attach_data_source(
 }
 
 pub fn attach_data_source_with_storage(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
     case_id: &CaseId,
     name: &str,
     source_path: &Path,
@@ -42,7 +42,7 @@ pub fn attach_data_source_with_storage(
         provenance,
     };
 
-    let storage = DataSourceStorage::source_db(&ds.id.0, platform, profile);
+    let storage = persistence_source::control::source_storage(&ds.id.0, platform, profile);
     DataSourceRepo::new(conn).insert_with_storage(case_id, &ds, &storage)?;
     Ok(ds)
 }

@@ -10,6 +10,7 @@ use persistence_sqlite::repositories::{
     structure_run_control_repo::{RunControlError, StructureRunControlRepo},
     structure_run_repo::StructureRunRepo,
 };
+use persistence_sqlite::CaseWriteTx;
 use source_kernel::active_case::ActiveCase;
 
 use crate::structure_runtime::RuntimeCapabilityPort;
@@ -33,17 +34,17 @@ pub(super) fn retry(
         return Ok(reference);
     }
     {
-        let connection = active
-            .connection()
+        let mut connection = active
+            .write_session()
             .map_err(|_| StructureRunControlError::SessionUnavailable)?;
-        let run = metadata::run(&connection, &active.meta.id, &request.run_id)?;
-        let job = metadata::job(&connection, &run.record)?;
-        let controls = StructureRunControlRepo::new(&connection);
+        let run = metadata::run(&*connection, &active.meta.id, &request.run_id)?;
+        let job = metadata::job(&*connection, &run.record)?;
+        let controls = StructureRunControlRepo::new(&*connection);
         if let Some(intent) = controls.find_retry(run.record.key(), &request.client_request_key)? {
             if intent.scope != scope {
                 return Err(RunControlError::Conflict.into());
             }
-            let attempt = StructureRunRepo::new(&connection)
+            let attempt = StructureRunRepo::new(&*connection)
                 .get_attempt(run.record.key(), &intent.next.attempt_id)?
                 .ok_or(StructureRunControlError::Unavailable)?;
             if attempt.owner != intent.next {
@@ -57,15 +58,9 @@ pub(super) fn retry(
                     attempt.state,
                 ));
             }
-            let transaction = rusqlite::Transaction::new_unchecked(
-                &connection,
-                rusqlite::TransactionBehavior::Immediate,
-            )
-            .map_err(persistence_sqlite::DbError::from)?;
-            complete_attempt_metadata(&transaction, active, &intent.next)?;
-            transaction
-                .commit()
-                .map_err(persistence_sqlite::DbError::from)?;
+            connection.with_immediate_tx(|transaction| {
+                complete_attempt_metadata(transaction, active, &intent.next)
+            })?;
         } else {
             if service.tasks.is_running(&job.0) {
                 return Err(StructureRunControlError::WorkerActive);
@@ -73,29 +68,24 @@ pub(super) fn retry(
             let owner = run.record.registration.owner.clone();
             let state = run.record.state;
             if state.allows_retry()
-                && StructureLifecycleRepo::new(&connection)
+                && StructureLifecycleRepo::new(&*connection)
                     .get_publication(&owner)?
                     .is_none_or(|publication| publication.status != "published")
             {
-                super::worker::publish(&connection, &active.case_root, &owner, &job, state)?;
+                super::worker::publish(&mut connection, &active.case_root, &owner, &job, state)?;
             }
             let next = next_retry_owner(&owner, &request.client_request_key)?;
-            let transaction = rusqlite::Transaction::new_unchecked(
-                &connection,
-                rusqlite::TransactionBehavior::Immediate,
-            )
-            .map_err(persistence_sqlite::DbError::from)?;
-            StructureRunControlRepo::new(&transaction).retry_in_transaction(
-                &owner,
-                state,
-                &next,
-                &scope,
-                &request.client_request_key,
-            )?;
-            complete_attempt_metadata(&transaction, active, &next)?;
-            transaction
-                .commit()
-                .map_err(persistence_sqlite::DbError::from)?;
+            connection.with_immediate_tx(|transaction| -> Result<()> {
+                StructureRunControlRepo::new(transaction).retry_in_transaction(
+                    &owner,
+                    state,
+                    &next,
+                    &scope,
+                    &request.client_request_key,
+                )?;
+                complete_attempt_metadata(transaction, active, &next)?;
+                Ok(())
+            })?;
         }
     }
     super::start::start_with_capabilities(
@@ -119,22 +109,22 @@ fn resume_completed(
     use persistence_sqlite::repositories::structure_run_control_repo::RunControlScope;
     let resumed = {
         let connection = active
-            .connection()
+            .write_session()
             .map_err(|_| StructureRunControlError::SessionUnavailable)?;
         crate::structure_import_service::recover_pending_manifests(
-            &connection,
+            &*connection,
             &active.case_root,
             &active.meta.id.0,
         )?;
-        let run = metadata::run(&connection, &active.meta.id, &request.run_id)?;
-        let controls = StructureRunControlRepo::new(&connection);
+        let run = metadata::run(&*connection, &active.meta.id, &request.run_id)?;
+        let controls = StructureRunControlRepo::new(&*connection);
         if let Some(owner) =
             controls.resumed_request(run.record.key(), &request.client_request_key)?
         {
             if scope != &RunControlScope::Run {
                 return Err(RunControlError::Conflict.into());
             }
-            let attempt = StructureRunRepo::new(&connection)
+            let attempt = StructureRunRepo::new(&*connection)
                 .get_attempt(&owner.key, &owner.attempt_id)?
                 .ok_or(StructureRunControlError::Unavailable)?;
             if run.record.registration.owner != owner || attempt.state != RunState::Queued {
@@ -152,7 +142,7 @@ fn resume_completed(
                 .find_retry(run.record.key(), &request.client_request_key)?
                 .is_none()
         {
-            let job = metadata::job(&connection, &run.record)?;
+            let job = metadata::job(&*connection, &run.record)?;
             if service.tasks.is_running(&job.0) {
                 return Err(StructureRunControlError::WorkerActive);
             }
@@ -189,7 +179,7 @@ fn next_retry_owner(owner: &RunOwner, client_request_key: &str) -> Result<RunOwn
 }
 
 fn complete_attempt_metadata(
-    transaction: &rusqlite::Transaction<'_>,
+    transaction: &CaseWriteTx<'_>,
     active: &ActiveCase,
     owner: &RunOwner,
 ) -> Result<()> {

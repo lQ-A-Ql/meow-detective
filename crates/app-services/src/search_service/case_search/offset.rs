@@ -1,5 +1,5 @@
 use domain::file_search::{SearchFileResultPage, SearchFilesRequest};
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 use std::path::Path;
 
 use super::{
@@ -8,7 +8,7 @@ use super::{
 use crate::search_service::SearchError;
 
 pub(super) fn query(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &domain::CaseId,
     request: &SearchFilesRequest,

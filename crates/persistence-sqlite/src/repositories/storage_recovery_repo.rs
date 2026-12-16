@@ -14,8 +14,11 @@ pub struct StorageRecoveryStatusRecord {
     pub scanned_at: String,
 }
 
-impl<'a> StorageControlRepo<'a> {
-    pub fn upsert_recovery_status(&self, record: &StorageRecoveryStatusRecord) -> DbResult<()> {
+impl<'a, M: crate::CaseAccessMode> StorageControlRepo<'a, M> {
+    pub fn upsert_recovery_status(&self, record: &StorageRecoveryStatusRecord) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.connection.execute(
             "INSERT INTO storage_recovery_status (
                 case_id, scope_key, source_id, operation_id, disposition,
@@ -42,7 +45,10 @@ impl<'a> StorageControlRepo<'a> {
         Ok(())
     }
 
-    pub fn clear_recovery_status(&self, case_id: &str) -> DbResult<()> {
+    pub fn clear_recovery_status(&self, case_id: &str) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.connection.execute(
             "DELETE FROM storage_recovery_status WHERE case_id = ?1",
             [case_id],

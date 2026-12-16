@@ -4,8 +4,9 @@ use std::sync::Arc;
 use domain::{CaseId, DataSource, DataSourceId, DataSourceKind};
 use evidence_access::partition_query_service::PartitionQueryRepo as PartitionRepo;
 use evidence_core::{EvidenceReader, PartitionWindowReader};
+use persistence_source::SourceReadSession;
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 use source_kernel::source_runtime::read_scope::{binding_for_scope, SourceReadScope};
 
 use super::BitLockerServiceError;
@@ -15,7 +16,7 @@ pub struct BitLockerSource {
     pub(super) partition: evidence_access::partition_query_service::PartitionRecord,
     pub(super) case_id: CaseId,
     pub(super) scope: SourceReadScope,
-    _source_conn: Connection,
+    _source_conn: SourceReadSession,
     factory: evidence_core::SharedReaderFactory,
 }
 
@@ -44,7 +45,7 @@ impl BitLockerSource {
 }
 
 pub fn open_source_read_only(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     revision: &domain::structure::SourceRevisionRef,
     partition_index: u32,
@@ -145,7 +146,7 @@ pub(crate) fn probe_plaintext_filesystem(
 }
 
 fn open_source_factory(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     source: &DataSource,

@@ -1,6 +1,6 @@
 use domain::analysis_query::{AnalysisParseStatusDto, AndroidAnalysisRunDto};
 use domain::DataSourceId;
-use rusqlite::Connection;
+use persistence_source::SourceWriteSession;
 
 use super::device_facts::collect_device_facts;
 use super::model::AndroidFact;
@@ -10,8 +10,7 @@ use crate::analysis_service::AnalysisServiceError;
 use evidence_access::file_service::SourceReadContext;
 
 pub(crate) fn run_android_source_analysis(
-    source_conn: &Connection,
-    case_root: &std::path::Path,
+    source_conn: &mut SourceWriteSession,
     source_reader: &mut SourceReadContext<'_>,
     data_source_id: &DataSourceId,
     cancel: &std::sync::atomic::AtomicBool,
@@ -32,7 +31,7 @@ pub(crate) fn run_android_source_analysis(
         &mut scanned_file_count,
     )?;
     sort_device_facts(&mut facts);
-    persist_android_analysis(case_root, data_source_id, &facts, &packages, cancel)?;
+    persist_android_analysis(source_conn, data_source_id, &facts, &packages, cancel)?;
 
     Ok(AndroidAnalysisRunDto {
         status: parse_status(facts.is_empty(), packages.is_empty(), &warnings),

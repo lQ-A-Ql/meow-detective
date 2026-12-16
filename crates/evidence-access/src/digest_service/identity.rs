@@ -21,7 +21,7 @@ pub struct DigestIdentity {
 }
 
 pub fn snapshot(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     case: &CaseId,
     target: &DigestTarget<'_>,
@@ -57,7 +57,7 @@ pub fn snapshot(
 }
 
 pub fn snapshot_files(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     case: &CaseId,
     source_id: &DataSourceId,
@@ -127,7 +127,7 @@ pub fn snapshot_files(
 }
 
 fn source_base(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case: &CaseId,
     source_id: &DataSourceId,
     include_tree: bool,
@@ -186,7 +186,7 @@ fn source_base(
 }
 
 fn capture(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case: &CaseId,
     source_id: &DataSourceId,
     physical_paths: Option<&[PathBuf]>,

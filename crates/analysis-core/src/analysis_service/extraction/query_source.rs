@@ -1,10 +1,11 @@
-use persistence_source::{repositories::artifact_repo::ArtifactRepo, store::meta};
-use rusqlite::Connection;
+use persistence_source::{
+    repositories::artifact_repo::ArtifactRepo, store::meta, SourceReadAccess, SourceReadView,
+};
 
 use crate::analysis_service::AnalysisServiceError;
 
 pub trait AnalysisQuerySource {
-    fn connection(&self) -> &Connection;
+    fn connection(&self) -> SourceReadView<'_>;
     fn artifacts(&self) -> ArtifactRepo<'_>;
     fn read_summary_cache(&self, key: &[u8]) -> Result<Option<Vec<u8>>, AnalysisServiceError>;
     fn result(&self) -> Option<domain::evidence_lineage::ReceiptRef>;
@@ -14,7 +15,7 @@ pub trait AnalysisQuerySource {
     ) -> Result<Option<domain::analysis_query::AnalysisRecordIdentityDto>, AnalysisServiceError>;
 }
 
-impl AnalysisQuerySource for Connection {
+impl<T: SourceReadAccess> AnalysisQuerySource for T {
     fn result(&self) -> Option<domain::evidence_lineage::ReceiptRef> {
         None
     }
@@ -27,17 +28,17 @@ impl AnalysisQuerySource for Connection {
         Ok(None)
     }
 
-    fn connection(&self) -> &Connection {
-        self
+    fn connection(&self) -> SourceReadView<'_> {
+        self.read()
     }
 
     fn artifacts(&self) -> ArtifactRepo<'_> {
-        ArtifactRepo::new(self)
+        ArtifactRepo::read_only(self)
     }
 
     fn read_summary_cache(&self, key: &[u8]) -> Result<Option<Vec<u8>>, AnalysisServiceError> {
         let store = persistence_source::runtime::require_source_store(self)?;
-        let snapshot = store.database().read_snapshot();
+        let snapshot = store.read_snapshot();
         meta::read_summary_cache_raw(&store, &snapshot, key)
             .map_err(|error| AnalysisServiceError::Other(error.to_string()))
     }

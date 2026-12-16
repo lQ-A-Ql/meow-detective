@@ -4,7 +4,7 @@ use crate::native_processing_service::ProcessingPublicationError;
 use persistence_sqlite::repositories::source_capability_repo::{
     SourceCapabilityRepo, SourceCapabilityRow,
 };
-use rusqlite::Connection;
+use persistence_sqlite::CaseWriteAccess;
 
 use super::error::CatalogBuildError;
 
@@ -15,7 +15,7 @@ pub(crate) const READY: &str = "ready";
 /// `derived = 0` marks the row as task-confirmed; revision is carried over and
 /// only bumped on a transition into `ready`.
 pub(crate) fn mark_capability(
-    conn: &Connection,
+    conn: &(impl CaseWriteAccess + ?Sized),
     case_id: &domain::CaseId,
     source_id: &domain::DataSourceId,
     capability: &str,

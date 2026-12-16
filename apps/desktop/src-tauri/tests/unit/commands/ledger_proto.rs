@@ -1,8 +1,5 @@
 use domain::{verify_merkle_proof, MerkleProof, MerkleProofStep};
-use persistence_sqlite::{
-    migrations::runner,
-    repositories::audit_repo::{AuditAction, AuditRepo},
-};
+use persistence_sqlite::repositories::audit_repo::{AuditAction, AuditRepo};
 use prost::Message;
 use tauri::ipc::InvokeBody;
 use transport::proto::meow::ledger::v1 as wire;
@@ -14,8 +11,8 @@ fn ledger_binary_adapter_preserves_real_chain_and_merkle_proof() {
     std::fs::create_dir_all(&root).unwrap();
     let directory = tempfile::tempdir_in(root).unwrap();
     let database = directory.path().join("app.db");
-    let connection = persistence_sqlite::open_or_create(&database).unwrap();
-    runner::run_all(&connection).unwrap();
+    let mut connection = persistence_sqlite::CaseWriteSession::open_or_create(&database).unwrap();
+    connection.run_migrations().unwrap();
     let audit = AuditRepo::new(&connection);
     for action in [AuditAction::CaseCreate, AuditAction::CaseOpen] {
         audit
@@ -43,7 +40,7 @@ fn ledger_binary_adapter_preserves_real_chain_and_merkle_proof() {
         .unwrap()
         .entry_hash
         .clone();
-    let sealed = app_services::ledger_service::seal_next_batch(&connection, "case-1")
+    let sealed = app_services::ledger_service::seal_next_batch(&mut connection, "case-1")
         .map_err(transport::CommandError::from_typed_service_error);
     let response = wire::SealResponse::decode(super::seal_response(sealed).as_slice()).unwrap();
     let Some(wire::seal_response::Result::Value(sealed)) = response.result else {
@@ -72,7 +69,7 @@ fn ledger_binary_adapter_preserves_real_chain_and_merkle_proof() {
             .collect(),
     };
     assert!(verify_merkle_proof(&merkle_proof, &proof.merkle_root));
-    let empty = app_services::ledger_service::seal_next_batch(&connection, "case-1")
+    let empty = app_services::ledger_service::seal_next_batch(&mut connection, "case-1")
         .map_err(transport::CommandError::from_typed_service_error);
     let response = wire::SealResponse::decode(super::seal_response(empty).as_slice()).unwrap();
     assert!(matches!(

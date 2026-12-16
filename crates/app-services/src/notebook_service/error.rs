@@ -3,8 +3,6 @@
 pub enum NotebookError {
     #[error("database error: {0}")]
     Db(#[from] persistence_sqlite::DbError),
-    #[error("SQLite error: {0}")]
-    Sqlite(#[from] rusqlite::Error),
     #[error("not found: {0}")]
     NotFound(String),
     #[error("{0}")]
@@ -41,7 +39,7 @@ impl domain::error::ServiceErrorCategory for NotebookError {
             Self::Db(persistence_sqlite::DbError::SourceRevisionChanged) => {
                 domain::error::ErrorCategory::Validation
             }
-            Self::Db(_) | Self::Sqlite(_) => domain::error::ErrorCategory::Io,
+            Self::Db(_) => domain::error::ErrorCategory::Io,
             Self::NotFound(_)
             | Self::Invalid(_)
             | Self::StaleCursor

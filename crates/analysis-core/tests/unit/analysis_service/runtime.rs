@@ -36,16 +36,29 @@ fn artifact_publication_rejects_revoked_import_generation_at_commit() {
         evidence_access::source_runtime::open_factory(&path, &domain::DataSourceKind::Raw).unwrap(),
     );
     let publication = source.publication_lease();
-    let c = rusqlite::Connection::open_in_memory().unwrap();
-    c.execute_batch("CREATE TABLE output(id INTEGER)").unwrap();
-    let _fence = publication.fence_connection(&c);
-    c.execute_batch("BEGIN; INSERT INTO output VALUES(1)")
-        .unwrap();
-    source.bump_generation();
-    assert!(c.execute_batch("COMMIT").is_err());
+    let mut connection = persistence_sqlite::CaseWriteSession::open_in_memory().unwrap();
+    connection.run_migrations().unwrap();
+    let result: persistence_sqlite::DbResult<()> =
+        publication.with_case_fence(&mut connection, |connection| {
+            connection.with_immediate_tx(|transaction| {
+                use persistence_sqlite::repositories::audit_repo::{AuditAction, AuditRepo};
+                AuditRepo::new(transaction).log_in_transaction(
+                    transaction,
+                    None,
+                    "analysis-test",
+                    &AuditAction::ArtifactView,
+                    Some("pending-result"),
+                    "Pending analysis publication",
+                )?;
+                source.bump_generation();
+                Ok(())
+            })
+        });
+    assert!(result.is_err());
     assert!(publication.validate().is_err());
     assert_eq!(
-        c.query_row("SELECT COUNT(*) FROM output", [], |r| r.get::<_, u64>(0))
+        persistence_sqlite::repositories::audit_repo::AuditRepo::new(&connection)
+            .count(None)
             .unwrap(),
         0
     );

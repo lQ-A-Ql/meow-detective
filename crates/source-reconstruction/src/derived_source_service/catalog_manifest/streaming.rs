@@ -9,7 +9,7 @@ use crate::derived_source_service::{
 const PAGE_ROWS: usize = 512;
 
 pub(super) fn summarize(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_source::SourceReadAccess + ?Sized),
     data_source: DataSource,
 ) -> DerivedSourceResult<MaterializedRbdSource> {
     let owner = persistence_source::control::identity::source_id(connection)?;
@@ -19,7 +19,7 @@ pub(super) fn summarize(
         ));
     }
     let store = persistence_source::runtime::require_source_store(connection)?;
-    let catalog = CatalogRecordStore::from_source_store((*store).clone());
+    let catalog = CatalogRecordStore::from_read_handle(&store);
     let snapshot = catalog.read_snapshot();
     let mut after = None;
     let mut accumulator = CatalogAccumulator::default();

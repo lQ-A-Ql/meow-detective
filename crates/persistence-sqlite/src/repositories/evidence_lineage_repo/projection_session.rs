@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
-use rusqlite::{Connection, Transaction};
+use rusqlite::Transaction;
 
 use super::{
     projection_registration::RegisteredReferences, EvidenceLineageRepo, LineageRepoError,
@@ -22,8 +22,8 @@ pub(super) struct SessionPage {
     sequence: u64,
 }
 
-pub struct InvestigationPageCommit<'connection> {
-    connection: &'connection Connection,
+pub struct InvestigationPageCommit {
+    owner_identity: u64,
     changes: u64,
     claim: ProjectionClaim,
     progress: ProjectionProgress,
@@ -31,13 +31,14 @@ pub struct InvestigationPageCommit<'connection> {
     reset: bool,
 }
 
-pub enum ProjectionPageCommit<'connection> {
-    Canonical(Box<ProjectionExecutionCache<'connection>>),
-    Investigation(InvestigationPageCommit<'connection>),
+pub enum ProjectionPageCommit {
+    Canonical(Box<ProjectionExecutionCache>),
+    Investigation(InvestigationPageCommit),
 }
 
 pub struct InvestigationPage<'tx, 'connection> {
     transaction: &'tx Transaction<'connection>,
+    owner_identity: u64,
     claim: ProjectionClaim,
     changes: u64,
     session: SessionPage,
@@ -56,32 +57,33 @@ impl InvestigationPage<'_, '_> {
     }
 }
 
-pub struct ProjectionSession<'connection> {
-    connection: &'connection Connection,
+pub struct ProjectionSession {
+    owner_identity: u64,
     case_id: String,
     changes: u64,
     data_version: u64,
     limit: usize,
-    caches: BTreeMap<String, ProjectionExecutionCache<'connection>>,
+    caches: BTreeMap<String, ProjectionExecutionCache>,
     registered: RegisteredReferences,
     identity: Rc<()>,
     sequence: u64,
     current: Option<ProjectionClaim>,
 }
 
-impl<'connection> ProjectionSession<'connection> {
+impl ProjectionSession {
     pub fn new(
-        connection: &'connection Connection,
+        session: &crate::CaseWriteSession,
         case_id: &str,
         limit: usize,
         reference_bytes: usize,
     ) -> LineageRepoResult<Self> {
+        let connection = crate::session::write_conn(session);
         if !connection.is_autocommit() || limit == 0 || reference_bytes == 0 {
             return Err(LineageRepoError::Invalid("projection session limits"));
         }
         super::storage::require_case(connection, case_id)?;
         Ok(Self {
-            connection,
+            owner_identity: session.identity(),
             case_id: case_id.into(),
             changes: connection.total_changes(),
             data_version: connection.pragma_query_value(None, "data_version", |row| row.get(0))?,
@@ -96,10 +98,11 @@ impl<'connection> ProjectionSession<'connection> {
 
     fn observe(
         &mut self,
-        transaction: &Transaction<'connection>,
+        transaction: &Transaction<'_>,
+        owner_identity: u64,
         claim: &ProjectionClaim,
     ) -> LineageRepoResult<SessionPage> {
-        if !std::ptr::eq(self.connection, &**transaction) || claim.case_id != self.case_id {
+        if self.owner_identity != owner_identity || claim.case_id != self.case_id {
             return Err(LineageRepoError::Binding("projection session owner"));
         }
         let version = transaction.pragma_query_value(None, "data_version", |row| row.get(0))?;
@@ -121,13 +124,17 @@ impl<'connection> ProjectionSession<'connection> {
         }
     }
 
-    pub fn authority<'tx>(
+    pub fn authority<'tx, 'connection>(
         &mut self,
-        transaction: &'tx Transaction<'connection>,
+        transaction: &'tx crate::CaseWriteTx<'connection>,
         claim: &ProjectionClaim,
         now_ms: u64,
     ) -> LineageRepoResult<ProjectionExecutionAuthority<'tx, 'connection>> {
-        let page = self.observe(transaction, claim)?;
+        let page = self.observe(
+            transaction.transaction(),
+            transaction.owner_identity(),
+            claim,
+        )?;
         let cache = self.caches.remove(&claim.intent_id).map(|mut cache| {
             cache.rebase(self.changes, self.data_version);
             cache
@@ -143,16 +150,21 @@ impl<'connection> ProjectionSession<'connection> {
         Ok(authority)
     }
 
-    pub fn begin_investigation<'tx>(
+    pub fn begin_investigation<'tx, 'connection>(
         &mut self,
-        transaction: &'tx Transaction<'connection>,
+        transaction: &'tx crate::CaseWriteTx<'connection>,
         claim: &ProjectionClaim,
         now_ms: u64,
     ) -> LineageRepoResult<InvestigationPage<'tx, 'connection>> {
-        let session = self.observe(transaction, claim)?;
-        self.require_investigation(transaction, claim, now_ms)?;
+        let session = self.observe(
+            transaction.transaction(),
+            transaction.owner_identity(),
+            claim,
+        )?;
+        self.require_investigation(transaction.transaction(), claim, now_ms)?;
         Ok(InvestigationPage {
-            transaction,
+            transaction: transaction.transaction(),
+            owner_identity: transaction.owner_identity(),
             claim: claim.clone(),
             changes: self.changes,
             session,
@@ -161,11 +173,11 @@ impl<'connection> ProjectionSession<'connection> {
 
     fn require_investigation(
         &self,
-        transaction: &Transaction<'connection>,
+        transaction: &Transaction<'_>,
         claim: &ProjectionClaim,
         now_ms: u64,
     ) -> LineageRepoResult<()> {
-        let intent = EvidenceLineageRepo::new(transaction)
+        let intent = EvidenceLineageRepo::<crate::ReadWrite>::from_conn(transaction)
             .projection_intent(&claim.case_id, &claim.intent_id)?
             .ok_or(LineageRepoError::NotFound("investigation projection"))?;
         if intent.projection != NATIVE_INVESTIGATION_PROJECTION
@@ -197,26 +209,27 @@ impl<'connection> ProjectionSession<'connection> {
 
     pub fn complete_investigation(
         &self,
-        page: InvestigationPage<'_, 'connection>,
+        page: InvestigationPage<'_, '_>,
         progress: &ProjectionProgress,
         page_count: u64,
         now_ms: u64,
         lease_ms: u32,
-    ) -> LineageRepoResult<ProjectionPageCommit<'connection>> {
+    ) -> LineageRepoResult<ProjectionPageCommit> {
         let transaction = page.transaction;
         let claim = &page.claim;
         if page_count == 0
             || progress.completed_items > page_count
             || (progress.cursor.is_none() != (progress.completed_items == page_count))
+            || self.owner_identity != page.owner_identity
             || !Rc::ptr_eq(&self.identity, &page.session.owner)
             || self.sequence != page.session.sequence
         {
             return Err(LineageRepoError::Binding("investigation page checkpoint"));
         }
         let reset = transaction.total_changes() != page.changes;
-        let repository = EvidenceLineageRepo::new(transaction);
+        let repository = EvidenceLineageRepo::<crate::ReadWrite>::from_conn(transaction);
         if progress.completed_items == page_count {
-            repository.finish_projection_in_transaction(
+            repository.finish_projection_in_transaction_raw(
                 transaction,
                 claim,
                 progress,
@@ -224,7 +237,7 @@ impl<'connection> ProjectionSession<'connection> {
                 None,
             )?;
         } else {
-            repository.checkpoint_projection_in_transaction(
+            repository.checkpoint_projection_in_transaction_raw(
                 transaction,
                 claim,
                 progress,
@@ -234,7 +247,7 @@ impl<'connection> ProjectionSession<'connection> {
         }
         Ok(ProjectionPageCommit::Investigation(
             InvestigationPageCommit {
-                connection: self.connection,
+                owner_identity: self.owner_identity,
                 changes: transaction.total_changes(),
                 claim: claim.clone(),
                 progress: progress.clone(),
@@ -244,14 +257,39 @@ impl<'connection> ProjectionSession<'connection> {
         ))
     }
 
-    pub fn commit(
+    /// Runs a projection page transaction and admits its cache only after commit succeeds.
+    pub fn commit<E>(
         &mut self,
-        transaction: Transaction<'connection>,
-        page: ProjectionPageCommit<'connection>,
+        session: &mut crate::CaseWriteSession,
+        operation: impl FnOnce(&mut Self, &crate::CaseWriteTx<'_>) -> Result<ProjectionPageCommit, E>,
+    ) -> Result<(), E>
+    where
+        E: From<crate::DbError> + From<LineageRepoError>,
+    {
+        if session.identity() != self.owner_identity {
+            return Err(E::from(LineageRepoError::Binding(
+                "projection session owner",
+            )));
+        }
+        let page = session.with_immediate_tx(|transaction| {
+            let page = operation(self, transaction)?;
+            self.validate_commit(transaction, &page).map_err(E::from)?;
+            Ok::<_, E>(page)
+        })?;
+        self.apply_commit(page);
+        Ok(())
+    }
+
+    fn validate_commit(
+        &self,
+        transaction: &crate::CaseWriteTx<'_>,
+        page: &ProjectionPageCommit,
     ) -> LineageRepoResult<()> {
-        let (connection, changes, claim, progress, identity) = match &page {
+        let owner_identity = transaction.owner_identity();
+        let transaction = transaction.transaction();
+        let (page_owner, changes, claim, progress, identity) = match page {
             ProjectionPageCommit::Canonical(cache) => (
-                cache.connection,
+                cache.owner_identity,
                 cache.changes,
                 &cache.claim,
                 &cache.progress,
@@ -261,15 +299,15 @@ impl<'connection> ProjectionSession<'connection> {
                     .ok_or(LineageRepoError::Binding("projection session page"))?,
             ),
             ProjectionPageCommit::Investigation(page) => (
-                page.connection,
+                page.owner_identity,
                 page.changes,
                 &page.claim,
                 &page.progress,
                 &page.session,
             ),
         };
-        if !std::ptr::eq(self.connection, connection)
-            || !std::ptr::eq(connection, &*transaction)
+        if self.owner_identity != page_owner
+            || owner_identity != page_owner
             || changes != transaction.total_changes()
             || claim.case_id != self.case_id
             || !Rc::ptr_eq(&self.identity, &identity.owner)
@@ -278,7 +316,7 @@ impl<'connection> ProjectionSession<'connection> {
         {
             return Err(LineageRepoError::Binding("projection page commit"));
         }
-        let intent = EvidenceLineageRepo::new(&transaction)
+        let intent = EvidenceLineageRepo::<crate::ReadOnly>::from_conn(transaction)
             .projection_intent(&claim.case_id, &claim.intent_id)?
             .ok_or(LineageRepoError::NotFound("projection page commit"))?;
         if intent.claim.as_ref() != Some(claim)
@@ -289,12 +327,18 @@ impl<'connection> ProjectionSession<'connection> {
                 } else {
                     ProjectionState::Running
                 }
-            || matches!(&page, ProjectionPageCommit::Canonical(cache) if cache.manifest_sha256 != intent.manifest_sha256)
+            || matches!(page, ProjectionPageCommit::Canonical(cache) if cache.manifest_sha256 != intent.manifest_sha256)
         {
             return Err(LineageRepoError::Binding("projection page commit state"));
         }
-        transaction.commit()?;
-        self.changes = changes;
+        Ok(())
+    }
+
+    fn apply_commit(&mut self, page: ProjectionPageCommit) {
+        self.changes = match &page {
+            ProjectionPageCommit::Canonical(cache) => cache.changes,
+            ProjectionPageCommit::Investigation(page) => page.changes,
+        };
         self.current = None;
         let reset = match &page {
             ProjectionPageCommit::Canonical(cache) => cache.effects.reset,
@@ -317,6 +361,5 @@ impl<'connection> ProjectionSession<'connection> {
                 self.caches.insert(cache.claim.intent_id.clone(), *cache);
             }
         }
-        Ok(())
     }
 }

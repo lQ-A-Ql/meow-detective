@@ -10,7 +10,7 @@ use source_reconstruction::cluster_service::LinuxEvidenceSetImportPlan;
 use std::path::Path;
 
 pub struct ImportJobRequest<'a> {
-    pub connection: &'a rusqlite::Connection,
+    pub connection: &'a mut persistence_sqlite::CaseWriteSession,
     pub root: &'a Path,
     pub case_id: &'a CaseId,
     pub request_key: &'a str,
@@ -23,7 +23,7 @@ pub struct ImportJobRequest<'a> {
 }
 
 pub fn replay_import_job(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_id: &CaseId,
     key: &str,
     input_sha256: &str,
@@ -48,47 +48,44 @@ pub fn replay_import_job(
 }
 
 pub fn submit_import_job(request: ImportJobRequest<'_>) -> StructureImportResult {
-    let transaction = rusqlite::Transaction::new_unchecked(
-        request.connection,
-        rusqlite::TransactionBehavior::Immediate,
-    )
-    .map_err(persistence_sqlite::DbError::from)?;
-    if let Some(existing) = replay_import_job(
-        &transaction,
-        request.case_id,
-        request.request_key,
-        request.input_sha256,
-    )? {
-        transaction
-            .commit()
-            .map_err(persistence_sqlite::DbError::from)?;
-        super::recover_pending_manifests(request.connection, request.root, &request.case_id.0)?;
-        return Ok(existing);
-    }
-    let job: JobId = JobRepo::new(&transaction).create(&request.case_id.0, "Import data source")?;
-    let created = super::submission::submit_structure_import_in_transaction(
-        &transaction,
-        StructureImportRequest {
-            connection: &transaction,
-            case_root: request.root,
-            case_id: request.case_id,
-            job_id: &job,
-            client_request_key: request.request_key,
-            sources: request.sources,
-            evidence_set: request.evidence_set,
-            analysis_mode: request.analysis_mode,
-            max_import_workers: request.max_import_workers,
-            max_analysis_workers: request.max_analysis_workers,
-        },
-    )?;
-    StructureLifecycleRepo::new(&transaction).bind_desktop_request(
-        &request.case_id.0,
-        request.request_key,
-        request.input_sha256,
-    )?;
-    transaction
-        .commit()
-        .map_err(persistence_sqlite::DbError::from)?;
-    super::recover_pending_manifests(request.connection, request.root, &request.case_id.0)?;
+    let ImportJobRequest {
+        connection,
+        root,
+        case_id,
+        request_key,
+        input_sha256,
+        sources,
+        evidence_set,
+        analysis_mode,
+        max_import_workers,
+        max_analysis_workers,
+    } = request;
+    let created = connection.with_immediate_tx(|transaction| {
+        if let Some(existing) = replay_import_job(transaction, case_id, request_key, input_sha256)?
+        {
+            return Ok(existing);
+        }
+        let job: JobId = JobRepo::new(transaction).create(&case_id.0, "Import data source")?;
+        let created =
+            super::submission::submit_structure_import_in_transaction(StructureImportRequest {
+                connection: transaction,
+                case_root: root,
+                case_id,
+                job_id: &job,
+                client_request_key: request_key,
+                sources,
+                evidence_set,
+                analysis_mode,
+                max_import_workers,
+                max_analysis_workers,
+            })?;
+        StructureLifecycleRepo::new(transaction).bind_desktop_request(
+            &case_id.0,
+            request_key,
+            input_sha256,
+        )?;
+        Ok::<_, StructureImportError>(created)
+    })?;
+    super::recover_pending_manifests(connection, root, &case_id.0)?;
     Ok(created)
 }

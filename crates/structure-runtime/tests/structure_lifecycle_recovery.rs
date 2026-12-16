@@ -19,13 +19,14 @@ use structure_runtime::{
 
 #[test]
 fn recovery_visits_all_pending_runs_across_multiple_pages_and_is_idempotent() {
-    let fixture = fixture::Fixture::new();
+    let mut fixture = fixture::Fixture::new();
     let capture = fixture.source("recovery-pages", b"actual recovery evidence");
     let submission = StructureSubmission::from_registered(&fixture.request(vec![capture])).unwrap();
-    let jobs = JobRepo::new(&fixture.connection);
     let mut owners = Vec::new();
     for index in 0..257 {
-        let job = jobs.create(&fixture.case_id.0, "Recovery page").unwrap();
+        let job = JobRepo::new(&fixture.connection)
+            .create(&fixture.case_id.0, "Recovery page")
+            .unwrap();
         let run = submit_structure_run(
             &fixture.connection,
             &fixture.case_id,
@@ -39,7 +40,12 @@ fn recovery_visits_all_pending_runs_across_multiple_pages_and_is_idempotent() {
     }
 
     assert_eq!(
-        recover_case_runs(&fixture.connection, fixture.root.path(), &fixture.case_id.0,).unwrap(),
+        recover_case_runs(
+            &mut fixture.connection,
+            fixture.root.path(),
+            &fixture.case_id.0,
+        )
+        .unwrap(),
         257
     );
     let runs = StructureRunRepo::new(&fixture.connection);
@@ -49,29 +55,40 @@ fn recovery_visits_all_pending_runs_across_multiple_pages_and_is_idempotent() {
             runs.get(&owner.key).unwrap().unwrap().state,
             RunState::Interrupted
         );
-        assert_eq!(jobs.find_by_id(&job).unwrap().unwrap().status, "failed");
+        assert_eq!(
+            JobRepo::new(&fixture.connection)
+                .find_by_id(&job)
+                .unwrap()
+                .unwrap()
+                .status,
+            "failed"
+        );
         assert_eq!(
             lifecycle.get_publication(&owner).unwrap().unwrap().status,
             "published"
         );
     }
     assert_eq!(
-        recover_case_runs(&fixture.connection, fixture.root.path(), &fixture.case_id.0,).unwrap(),
+        recover_case_runs(
+            &mut fixture.connection,
+            fixture.root.path(),
+            &fixture.case_id.0,
+        )
+        .unwrap(),
         0
     );
 }
 
 #[test]
 fn source_retirement_cancels_only_runs_bound_to_that_registered_source() {
-    let fixture = fixture::Fixture::new();
+    let mut fixture = fixture::Fixture::new();
     let retired = fixture.source("retired-source", b"retired source bytes");
     let independent = fixture.source("independent-source", b"independent source bytes");
-    let jobs = JobRepo::new(&fixture.connection);
     let mut owners = Vec::new();
     for capture in [retired.clone(), independent] {
         let submission =
             StructureSubmission::from_registered(&fixture.request(vec![capture])).unwrap();
-        let job = jobs
+        let job = JobRepo::new(&fixture.connection)
             .create(&fixture.case_id.0, "Source retirement")
             .unwrap();
         let owner = submit_structure_run(
@@ -89,7 +106,7 @@ fn source_retirement_cancels_only_runs_bound_to_that_registered_source() {
     }
     assert_eq!(
         cancel_source_runs(
-            &fixture.connection,
+            &mut fixture.connection,
             fixture.root.path(),
             &fixture.case_id.0,
             &retired.source.source_id,
@@ -103,7 +120,11 @@ fn source_retirement_cancels_only_runs_bound_to_that_registered_source() {
         RunState::Cancelled
     );
     assert_eq!(
-        jobs.find_by_id(&owners[0].1).unwrap().unwrap().status,
+        JobRepo::new(&fixture.connection)
+            .find_by_id(&owners[0].1)
+            .unwrap()
+            .unwrap()
+            .status,
         "cancelled"
     );
     assert_eq!(
@@ -111,14 +132,18 @@ fn source_retirement_cancels_only_runs_bound_to_that_registered_source() {
         RunState::Queued
     );
     assert_eq!(
-        jobs.find_by_id(&owners[1].1).unwrap().unwrap().status,
+        JobRepo::new(&fixture.connection)
+            .find_by_id(&owners[1].1)
+            .unwrap()
+            .unwrap()
+            .status,
         "pending"
     );
 }
 
 #[test]
 fn recovery_preserves_partial_target_cancellation_and_distinguishes_run_cancellation() {
-    let fixture = fixture::Fixture::new();
+    let mut fixture = fixture::Fixture::new();
     let capture = fixture.source("cancel-recovery", b"two independent target ranges");
     let view = canonical_identity("registered-source-view-v1", &capture).unwrap();
     let mut request = fixture.request(vec![capture]);
@@ -132,8 +157,6 @@ fn recovery_preserves_partial_target_cancellation_and_distinguishes_run_cancella
         .collect();
     let submission = StructureSubmission::from_registered(&request).unwrap();
     let first = request.targets[0].identity().unwrap();
-    let runs = StructureRunRepo::new(&fixture.connection);
-    let controls = StructureRunControlRepo::new(&fixture.connection);
     for state in [RunState::Queued, RunState::Running] {
         for scope in [
             RunControlScope::Targets {
@@ -156,12 +179,20 @@ fn recovery_preserves_partial_target_cancellation_and_distinguishes_run_cancella
             .registration
             .owner;
             if state == RunState::Running {
-                runs.transition(&owner, RunState::Queued, state).unwrap();
+                StructureRunRepo::new(&fixture.connection)
+                    .transition(&owner, RunState::Queued, state)
+                    .unwrap();
             }
-            controls.cancel(&owner, &scope).unwrap();
+            StructureRunControlRepo::new(&fixture.connection)
+                .cancel(&owner, &scope)
+                .unwrap();
             assert_eq!(
-                recover_case_runs(&fixture.connection, fixture.root.path(), &fixture.case_id.0,)
-                    .unwrap(),
+                recover_case_runs(
+                    &mut fixture.connection,
+                    fixture.root.path(),
+                    &fixture.case_id.0,
+                )
+                .unwrap(),
                 1
             );
             let expected = if scope == RunControlScope::Run {
@@ -169,9 +200,19 @@ fn recovery_preserves_partial_target_cancellation_and_distinguishes_run_cancella
             } else {
                 RunState::Interrupted
             };
-            assert_eq!(runs.get(&owner.key).unwrap().unwrap().state, expected);
             assert_eq!(
-                controls.snapshot(&owner).unwrap().cancellation,
+                StructureRunRepo::new(&fixture.connection)
+                    .get(&owner.key)
+                    .unwrap()
+                    .unwrap()
+                    .state,
+                expected
+            );
+            assert_eq!(
+                StructureRunControlRepo::new(&fixture.connection)
+                    .snapshot(&owner)
+                    .unwrap()
+                    .cancellation,
                 Some(scope.clone())
             );
         }

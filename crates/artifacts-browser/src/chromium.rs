@@ -16,7 +16,7 @@ pub use cookies::parse_chrome_cookies;
 pub use cookies::parse_chrome_cookies_with_decryptor;
 pub use history::parse_chrome_history;
 pub use passwords::parse_chrome_passwords;
-pub use passwords::parse_chrome_passwords_from_connection;
+pub(crate) use passwords::parse_chrome_passwords_from_connection;
 pub use passwords::parse_chrome_passwords_with_decryptor;
 pub use session::parse_chrome_session;
 pub use types::BrowserDecryptionStatus;

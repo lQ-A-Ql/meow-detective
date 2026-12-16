@@ -2,10 +2,7 @@ use super::*;
 
 use evidence_core::LogicalFsReader;
 use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::{
-    audit_repo::AuditRepo,
-    datasource_repo::{DataSourceRepo, DataSourceStorage},
-};
+use persistence_sqlite::repositories::{audit_repo::AuditRepo, datasource_repo::DataSourceRepo};
 use tempfile::TempDir;
 
 fn extraction() -> FileExtractionResult {
@@ -63,8 +60,11 @@ fn completed_extraction_marks_audit_as_persisted_only_after_success() {
 
 #[test]
 fn outcome_audit_records_success_payload() {
-    let connection = persistence_sqlite::open_in_memory().expect("open audit database");
-    persistence_sqlite::runner::run_all(&connection).expect("run audit schema migrations");
+    let connection =
+        persistence_sqlite::CaseWriteSession::open_in_memory().expect("open audit database");
+    connection
+        .run_migrations()
+        .expect("run audit schema migrations");
     let outcome = Ok(extraction());
 
     audit_extraction_outcome(
@@ -94,8 +94,11 @@ fn outcome_audit_records_success_payload() {
 
 #[test]
 fn outcome_audit_records_failure_payload_with_typed_error_identity() {
-    let connection = persistence_sqlite::open_in_memory().expect("open audit database");
-    persistence_sqlite::runner::run_all(&connection).expect("run audit schema migrations");
+    let connection =
+        persistence_sqlite::CaseWriteSession::open_in_memory().expect("open audit database");
+    connection
+        .run_migrations()
+        .expect("run audit schema migrations");
     let outcome: Result<FileExtractionResult, FileServiceError> =
         Err(FileServiceError::Io(std::io::Error::other("write failed")));
 
@@ -132,7 +135,7 @@ fn audited_extraction_writes_destination_and_persists_audit() {
         crate::tests::support::create_case(&temporary.path().join("cases"), "audited-extract");
 
     active
-        .with_conn(|connection| {
+        .with_write(|connection| -> persistence_sqlite::DbResult<()> {
             let data_source_id = domain::DataSourceId("ds-extract".to_string());
             let data_source = domain::DataSource {
                 id: data_source_id.clone(),
@@ -142,18 +145,25 @@ fn audited_extraction_writes_destination_and_persists_audit() {
                 imported_at: chrono::Utc::now(),
                 provenance: domain::DataSourceProvenance::unknown(),
             };
-            let mut storage =
-                DataSourceStorage::source_db(&data_source_id.0, Some("windows"), None);
+            let mut storage = persistence_source::control::source_storage(
+                &data_source_id.0,
+                Some("windows"),
+                None,
+            );
             storage.import_state = "ready".to_string();
             DataSourceRepo::new(connection).insert_with_storage(
                 &active.meta.id,
                 &data_source,
                 &storage,
             )?;
-            let source_connection =
-                persistence_source::control::open_source_db(&active.case_root, &data_source_id)?;
-            DataSourceRepo::new(&source_connection)
-                .upsert_source_local_metadata(&active.meta.id, &data_source)?;
+            let source_connection = persistence_source::SourceWriteSession::open_or_create(
+                &active.case_root,
+                &data_source_id,
+            )?;
+            persistence_source::repositories::datasource_repo::DataSourceRepo::new(
+                &source_connection,
+            )
+            .upsert_source_local_metadata(&active.meta.id, &data_source)?;
 
             let filesystem = LogicalFsReader::open(&evidence_dir, "evidence")
                 .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
@@ -175,7 +185,8 @@ fn audited_extraction_writes_destination_and_persists_audit() {
                 ),
                 true,
             )?;
-            let store = persistence_source::runtime::require_source_store(&source_connection)?;
+            let store = persistence_source::runtime::open_store_for_write(&source_connection)?
+                .expect("source storage exists");
             let key = persistence_source::store::test_fixtures::encode_key(
                 "projection",
                 &[persistence_source::store::test_fixtures::KeyPart::Text(

@@ -19,6 +19,7 @@ mod close;
 mod independent;
 mod memory_metrics;
 mod native_write;
+mod read_access;
 mod read_view;
 mod transaction;
 mod write_session;

@@ -66,13 +66,21 @@ pub struct FollowupProjection {
     pub last_error: Option<String>,
 }
 
-pub struct StructureLifecycleRepo<'a> {
+pub struct StructureLifecycleRepo<'a, M: crate::CaseAccessMode = crate::ReadOnly> {
     conn: &'a Connection,
+    mode: std::marker::PhantomData<M>,
 }
 
-impl<'a> StructureLifecycleRepo<'a> {
-    pub fn new(conn: &'a Connection) -> Self {
-        Self { conn }
+impl<'a, M: crate::CaseAccessMode> StructureLifecycleRepo<'a, M> {
+    pub fn new(session: &'a (impl crate::CaseReadAccess<Mode = M> + ?Sized)) -> Self {
+        Self::from_conn(crate::session::read_conn(session))
+    }
+
+    pub(crate) fn from_conn(conn: &'a Connection) -> Self {
+        Self {
+            conn,
+            mode: std::marker::PhantomData,
+        }
     }
 
     pub fn find_request(
@@ -108,7 +116,10 @@ impl<'a> StructureLifecycleRepo<'a> {
         job_id: &str,
         request_sha256: &str,
         input_sha256: &str,
-    ) -> DbResult<()> {
+    ) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.conn.execute(
             "INSERT INTO structure_request_bindings(
                 case_id,client_request_key,run_id,job_id,request_sha256,input_sha256
@@ -125,7 +136,10 @@ impl<'a> StructureLifecycleRepo<'a> {
         Ok(())
     }
 
-    pub fn bind_desktop_request(&self, case_id: &str, key: &str, digest: &str) -> DbResult<()> {
+    pub fn bind_desktop_request(&self, case_id: &str, key: &str, digest: &str) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         let changed = self.conn.execute(
             "UPDATE structure_request_bindings SET desktop_sha256=?3
              WHERE case_id=?1 AND client_request_key=?2 AND desktop_sha256 IS NULL",
@@ -145,7 +159,10 @@ impl<'a> StructureLifecycleRepo<'a> {
         attempt_id: &str,
         handoff_json: &str,
         handoff_sha256: &str,
-    ) -> DbResult<()> {
+    ) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.conn.execute(
             "INSERT INTO structure_source_catalog_handoffs(
                 data_source_id,case_id,operation_id,attempt_id,handoff_json,handoff_sha256,status
@@ -172,7 +189,10 @@ impl<'a> StructureLifecycleRepo<'a> {
         data_source_id: &str,
         operation_id: &str,
         attempt_id: &str,
-    ) -> DbResult<()> {
+    ) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         let updated = self.conn.execute(
             "UPDATE structure_source_catalog_handoffs
              SET status='published',error_message=NULL,updated_at=datetime('now')
@@ -218,7 +238,10 @@ impl<'a> StructureLifecycleRepo<'a> {
         &self,
         data_source_id: &str,
         message: &str,
-    ) -> DbResult<()> {
+    ) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.conn.execute(
             "UPDATE structure_source_catalog_handoffs
              SET status='failed',error_message=?2,updated_at=datetime('now')
@@ -255,7 +278,10 @@ impl<'a> StructureLifecycleRepo<'a> {
         summary_schema: &str,
         summary_json: &str,
         summary_sha256: &str,
-    ) -> DbResult<()> {
+    ) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.conn.execute(
             "INSERT INTO structure_run_attempt_outcomes(
                 case_id,run_id,attempt_id,owner_id,state,summary_schema,summary_json,summary_sha256
@@ -321,7 +347,10 @@ impl<'a> StructureLifecycleRepo<'a> {
         owner: &RunOwner,
         state: RunState,
         summary_sha256: &str,
-    ) -> DbResult<()> {
+    ) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.conn.execute(
             "INSERT INTO structure_run_attempt_publications(
                 case_id,run_id,attempt_id,owner_id,state,summary_sha256,status
@@ -339,7 +368,10 @@ impl<'a> StructureLifecycleRepo<'a> {
         Ok(())
     }
 
-    pub fn mark_published(&self, owner: &RunOwner, summary_sha256: &str) -> DbResult<()> {
+    pub fn mark_published(&self, owner: &RunOwner, summary_sha256: &str) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         let updated = self.conn.execute(
             "UPDATE structure_run_attempt_publications
              SET status='published',summary_sha256=?4,error_code=NULL,error_message=NULL,
@@ -366,7 +398,10 @@ impl<'a> StructureLifecycleRepo<'a> {
         owner: &RunOwner,
         code: &str,
         message: &str,
-    ) -> DbResult<()> {
+    ) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.conn.execute(
             "UPDATE structure_run_attempt_publications
              SET status='failed',error_code=?4,error_message=?5,updated_at=datetime('now')
@@ -382,7 +417,10 @@ impl<'a> StructureLifecycleRepo<'a> {
         Ok(())
     }
 
-    pub fn bind_evidence_task(&self, owner: &RunOwner, task_id: &str) -> DbResult<()> {
+    pub fn bind_evidence_task(&self, owner: &RunOwner, task_id: &str) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.conn.execute(
             "INSERT INTO structure_run_evidence_tasks(
                 task_id,case_id,run_id,attempt_id,owner_id

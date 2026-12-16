@@ -73,7 +73,7 @@ fn run_extraction(
         )
         .extract(
             CaseFileExtractionRequest {
-                case_conn: &connection,
+                case_conn: connection.session(),
                 case_root: &active.case_root,
                 case_id: &active.meta.id,
                 file_ref: &request.file_ref,

@@ -37,7 +37,7 @@ impl StructurePublicationAttempt for RbdPublicationAttempt<'_> {
 
     fn refresh(
         &self,
-        conn: &rusqlite::Connection,
+        conn: &persistence_sqlite::CaseWriteTx<'_>,
         source: &DataSourceId,
         _fingerprint: &str,
     ) -> Result<(), StructurePublicationError> {
@@ -47,7 +47,7 @@ impl StructurePublicationAttempt for RbdPublicationAttempt<'_> {
 
     fn finish_ready(
         &self,
-        conn: &rusqlite::Connection,
+        conn: &persistence_sqlite::CaseWriteTx<'_>,
         source: &DataSourceId,
         _fingerprint: &str,
     ) -> Result<(), StructurePublicationError> {
@@ -63,7 +63,7 @@ impl StructurePublicationAttempt for RbdPublicationAttempt<'_> {
 
     fn finish_failed(
         &self,
-        conn: &rusqlite::Connection,
+        conn: &persistence_sqlite::CaseWriteTx<'_>,
         source: &DataSourceId,
         _fingerprint: &str,
         error: &str,
@@ -86,7 +86,7 @@ pub(super) struct RbdPublicationValidator<'a> {
 impl StructurePublicationValidator for RbdPublicationValidator<'_> {
     fn validate(
         &self,
-        conn: &rusqlite::Connection,
+        conn: persistence_sqlite::CaseReadView<'_>,
         case_id: &CaseId,
         source: &DataSource,
         fingerprint: &str,
@@ -94,16 +94,16 @@ impl StructurePublicationValidator for RbdPublicationValidator<'_> {
         if let Some(guard) = self.publication_guard {
             guard(conn)?;
         }
-        let lineage_fingerprint = load_lineage_fingerprint(conn, &source.id)
+        let lineage_fingerprint = load_lineage_fingerprint(&conn, &source.id)
             .map_err(|error| StructurePublicationError::Validation(error.to_string()))?;
-        self.validate_with_fingerprints(conn, case_id, source, fingerprint, &lineage_fingerprint)
+        self.validate_with_fingerprints(&conn, case_id, source, fingerprint, &lineage_fingerprint)
     }
 }
 
 impl RbdPublicationValidator<'_> {
     fn validate_with_fingerprints(
         &self,
-        conn: &rusqlite::Connection,
+        conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
         case_id: &CaseId,
         source: &DataSource,
         fingerprint: &str,
@@ -158,7 +158,7 @@ impl RbdPublicationValidator<'_> {
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn publication_request<'a>(
-    case_conn: &'a rusqlite::Connection,
+    case_conn: &'a mut persistence_sqlite::CaseWriteSession,
     case_root: &'a Path,
     case_id: &'a CaseId,
     source: &'a DataSource,

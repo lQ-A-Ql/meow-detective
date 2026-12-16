@@ -1,15 +1,14 @@
 use std::path::Path;
 
 use domain::{CaseId, GraphNode};
-use persistence_source::runtime::ReadOnlyStorageRuntime;
-use persistence_sqlite::repositories::graph_repo::GraphRepo;
-use rusqlite::Connection;
+use persistence_source::repositories::graph_repo;
+use persistence_sqlite::{repositories::graph_repo::GraphRepo, CaseReadAccess};
 use source_kernel::source_db;
 
 use super::{case_graph::open_case_graph_if_current, GraphServiceError};
 
 pub fn get_graph_node_for_case_read_only(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &str,
     node_id: &str,
@@ -19,7 +18,10 @@ pub fn get_graph_node_for_case_read_only(
             open_case_graph_if_current(case_conn, case_root, case_id)?.ok_or_else(|| {
                 GraphServiceError::NotFound("current case graph projection is unavailable".into())
             })?;
-        return lookup_node(&overlay.connection, case_id, node_id);
+        return validate_case_node(
+            GraphRepo::new(&overlay.connection).get_node(node_id)?,
+            case_id,
+        );
     }
     let (source_id, local_id) =
         persistence_source::control::parse_source_scoped_id("Graph node id", node_id)
@@ -30,23 +32,22 @@ pub fn get_graph_node_for_case_read_only(
         &CaseId(case_id.into()),
         &source_id,
     )?;
-    let store = persistence_source::runtime::require_source_store(&source.connection)?;
-    let native = ReadOnlyStorageRuntime::open(store.database().path())?.source();
+    let native = persistence_source::runtime::open_source_for_read(&source.connection)?;
     native.require_projection_complete(&native.snapshot(), &source_id.0)?;
-    Ok(
-        lookup_node(&source.connection, case_id, &local_id)?.map(|mut node| {
-            node.id = persistence_source::control::encode_source_scoped_id(&source_id, &node.id);
-            node
-        }),
-    )
+    Ok(validate_case_node(
+        graph_repo::GraphRepo::new(&source.connection).get_node(&local_id)?,
+        case_id,
+    )?
+    .map(|mut node| {
+        node.id = persistence_source::control::encode_source_scoped_id(&source_id, &node.id);
+        node
+    }))
 }
 
-fn lookup_node(
-    connection: &Connection,
+fn validate_case_node(
+    node: Option<GraphNode>,
     case_id: &str,
-    node_id: &str,
 ) -> Result<Option<GraphNode>, GraphServiceError> {
-    let node = GraphRepo::new(connection).get_node(node_id)?;
     if node.as_ref().is_some_and(|node| node.case_id != case_id) {
         return Err(GraphServiceError::InvalidInput(
             "graph node belongs to another case".into(),

@@ -86,7 +86,7 @@ async fn rejected_requests_return_typed_errors_and_audit_safe_metadata() {
         "CANCELLED"
     );
     let connection = state.get_connection().unwrap();
-    let events = persistence_sqlite::repositories::audit_repo::AuditRepo::new(&connection)
+    let events = persistence_sqlite::repositories::audit_repo::AuditRepo::new(connection.session())
         .query(None, Some("mcp.tool.call"), 30, 0)
         .unwrap();
     assert_eq!(events.len(), 19);
@@ -207,10 +207,12 @@ async fn cancellation_interrupts_sql() {
     let invocation = Invocation::new(&state, None, cancel.clone(), false).unwrap();
     let (ready, started) = tokio::sync::oneshot::channel();
     let task = tokio::task::spawn_blocking(move || {
-        let mut conn = rusqlite::Connection::open_in_memory().unwrap();
-        let _guard = invocation.interrupt_sql(&mut conn);
-        ready.send(()).unwrap();
-        conn.query_row("WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<100000000) SELECT sum(x) FROM n", [], |row| row.get::<_, i64>(0))
+        let mut conn = persistence_sqlite::CaseWriteSession::open_in_memory().unwrap();
+        let _guard = invocation.interrupt_sql(&conn);
+        persistence_sqlite::test_fixtures::desktop::run_interruptible_calculation(
+            &mut conn,
+            move || ready.send(()).unwrap(),
+        )
     });
     started.await.unwrap();
     cancel.cancel();
@@ -218,7 +220,7 @@ async fn cancellation_interrupts_sql() {
         .await
         .unwrap()
         .unwrap();
-    assert!(
-        matches!(result, Err(rusqlite::Error::SqliteFailure(error, _)) if error.code == rusqlite::ErrorCode::OperationInterrupted)
-    );
+    assert!(persistence_sqlite::test_fixtures::desktop::is_interrupt(
+        &result.unwrap_err()
+    ));
 }

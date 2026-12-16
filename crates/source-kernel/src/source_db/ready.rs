@@ -1,12 +1,12 @@
 use domain::{CaseId, DataSourceId, DataSourceKind, DataSourcePlatform};
-use persistence_source::control::{
-    open_registered_source_db, open_registered_source_db_read_only, GlobalFileId, SourceDbLocator,
+use persistence_source::{
+    control::{GlobalFileId, SourceDbLocator},
+    SourceReadAccess, SourceReadSession, SourceWriteSession,
 };
 use persistence_sqlite::{
     repositories::datasource_repo::{DataSourceRepo, DataSourceStorage},
-    DbError,
+    CaseReadAccess, DbError,
 };
-use rusqlite::Connection;
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -45,20 +45,20 @@ impl ReadySourceError {
     }
 }
 
-pub struct ReadySourceConnection {
+pub struct ReadySourceConnection<S: SourceReadAccess = SourceWriteSession> {
     pub data_source_id: DataSourceId,
     pub platform: DataSourcePlatform,
-    pub connection: Connection,
+    pub connection: S,
 }
 
-pub struct ReconstructionSourceConnection {
+pub struct ReconstructionSourceConnection<S: SourceReadAccess = SourceReadSession> {
     pub data_source_id: DataSourceId,
     pub platform: DataSourcePlatform,
-    pub connection: Connection,
+    pub connection: S,
 }
 
 pub fn open_ready_source_by_id(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &std::path::Path,
     case_id: &CaseId,
     data_source_id: &DataSourceId,
@@ -71,7 +71,7 @@ pub fn open_ready_source_by_id(
         data_source_id,
     )
     .map_err(|error| DbError::System(error.to_string()))?;
-    let connection = open_registered_source_db(case_conn, case_root, data_source_id)?;
+    let connection = SourceWriteSession::open_registered(case_conn, case_root, data_source_id)?;
 
     Ok(ReadySourceConnection {
         data_source_id: data_source_id.clone(),
@@ -81,11 +81,11 @@ pub fn open_ready_source_by_id(
 }
 
 pub fn open_ready_source_read_only_by_id(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &std::path::Path,
     case_id: &CaseId,
     data_source_id: &DataSourceId,
-) -> Result<ReadySourceConnection, ReadySourceError> {
+) -> Result<ReadySourceConnection<SourceReadSession>, ReadySourceError> {
     let platform = resolve_ready_source_platform(case_conn, case_id, data_source_id)?;
     persistence_source::publication::catalog_publication::verify_registered_catalog(
         case_conn,
@@ -94,7 +94,7 @@ pub fn open_ready_source_read_only_by_id(
         data_source_id,
     )
     .map_err(|error| DbError::System(error.to_string()))?;
-    let connection = open_registered_source_db_read_only(case_conn, case_root, data_source_id)?;
+    let connection = SourceReadSession::open_registered(case_conn, case_root, data_source_id)?;
 
     Ok(ReadySourceConnection {
         data_source_id: data_source_id.clone(),
@@ -104,14 +104,14 @@ pub fn open_ready_source_read_only_by_id(
 }
 
 pub fn open_reconstruction_source_by_id(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &std::path::Path,
     case_id: &CaseId,
     data_source_id: &DataSourceId,
 ) -> Result<ReconstructionSourceConnection, ReadySourceError> {
     let storage = source_storage_for_case(case_conn, case_id, data_source_id)?;
     let platform = validate_reconstruction_storage(data_source_id, &storage)?;
-    let connection = open_registered_source_db_read_only(case_conn, case_root, data_source_id)?;
+    let connection = SourceReadSession::open_registered(case_conn, case_root, data_source_id)?;
 
     Ok(ReconstructionSourceConnection {
         data_source_id: data_source_id.clone(),
@@ -121,18 +121,15 @@ pub fn open_reconstruction_source_by_id(
 }
 
 pub fn open_reconstruction_source_for_write_by_id(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &std::path::Path,
     case_id: &CaseId,
     data_source_id: &DataSourceId,
-) -> Result<ReconstructionSourceConnection, ReadySourceError> {
+) -> Result<ReconstructionSourceConnection<SourceWriteSession>, ReadySourceError> {
     let storage = source_storage_for_case(case_conn, case_id, data_source_id)?;
     let platform = validate_reconstruction_storage(data_source_id, &storage)?;
-    let connection = persistence_source::control::opening::open_registered_source_db_with_storage(
-        case_root,
-        data_source_id,
-        &storage,
-    )?;
+    let connection =
+        SourceWriteSession::open_registered_with_storage(case_root, data_source_id, &storage)?;
     Ok(ReconstructionSourceConnection {
         data_source_id: data_source_id.clone(),
         platform,
@@ -141,11 +138,11 @@ pub fn open_reconstruction_source_for_write_by_id(
 }
 
 pub fn open_catalog_recovery_source_by_id(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &std::path::Path,
     case_id: &CaseId,
     data_source_id: &DataSourceId,
-) -> Result<Connection, ReadySourceError> {
+) -> Result<SourceWriteSession, ReadySourceError> {
     let repo = DataSourceRepo::new(case_conn);
     let source = repo
         .find_by_case(case_id)?
@@ -162,7 +159,7 @@ pub fn open_catalog_recovery_source_by_id(
             data_source_id: data_source_id.0.clone(),
         })?;
     validate_catalog_recovery_source(&source.kind, data_source_id, &storage)?;
-    Ok(open_registered_source_db(
+    Ok(SourceWriteSession::open_registered(
         case_conn,
         case_root,
         data_source_id,
@@ -170,7 +167,7 @@ pub fn open_catalog_recovery_source_by_id(
 }
 
 pub fn resolve_ready_source_platform(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_id: &CaseId,
     data_source_id: &DataSourceId,
 ) -> Result<DataSourcePlatform, ReadySourceError> {
@@ -179,7 +176,7 @@ pub fn resolve_ready_source_platform(
 }
 
 fn source_storage_for_case(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_id: &CaseId,
     data_source_id: &DataSourceId,
 ) -> Result<DataSourceStorage, ReadySourceError> {
@@ -270,15 +267,15 @@ fn parse_platform(
 
 /// Open only fully imported source databases for case-wide aggregation.
 pub fn open_ready_source_connections(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &std::path::Path,
     case_id: &CaseId,
-) -> Result<Vec<(DataSourceId, Connection)>, ReadySourceError> {
+) -> Result<Vec<(DataSourceId, SourceWriteSession)>, ReadySourceError> {
     open_ready_source_connections_with(
         case_conn,
         case_root,
         case_id,
-        persistence_source::control::opening::open_registered_source_db_with_storage,
+        SourceWriteSession::open_registered_with_storage,
     )
 }
 
@@ -286,24 +283,24 @@ pub fn open_ready_source_connections(
 /// paths. Migrations are intentionally not run here; callers must open a case
 /// whose source databases already match the current schema.
 pub fn open_ready_source_connections_read_only(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &std::path::Path,
     case_id: &CaseId,
-) -> Result<Vec<(DataSourceId, Connection)>, ReadySourceError> {
+) -> Result<Vec<(DataSourceId, SourceReadSession)>, ReadySourceError> {
     open_ready_source_connections_with(
         case_conn,
         case_root,
         case_id,
-        persistence_source::control::opening::open_registered_source_db_read_only_with_storage,
+        SourceReadSession::open_registered_with_storage,
     )
 }
 
-fn open_ready_source_connections_with(
-    case_conn: &Connection,
+fn open_ready_source_connections_with<S: SourceReadAccess>(
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &std::path::Path,
     case_id: &CaseId,
-    open: fn(&std::path::Path, &DataSourceId, &DataSourceStorage) -> Result<Connection, DbError>,
-) -> Result<Vec<(DataSourceId, Connection)>, ReadySourceError> {
+    open: fn(&std::path::Path, &DataSourceId, &DataSourceStorage) -> Result<S, DbError>,
+) -> Result<Vec<(DataSourceId, S)>, ReadySourceError> {
     let sources = super::ready_data_sources(case_conn, case_id)?;
     let mut connections = Vec::with_capacity(sources.len());
     for (source, storage) in sources {
@@ -331,10 +328,10 @@ impl SourceConnectionManager {
 
     pub fn open_ready(
         &self,
-        case_conn: &Connection,
+        case_conn: &(impl CaseReadAccess + ?Sized),
         case_id: &CaseId,
         data_source_id: &DataSourceId,
-    ) -> Result<Connection, ReadySourceError> {
+    ) -> Result<SourceWriteSession, ReadySourceError> {
         Ok(
             open_ready_source_by_id(case_conn, &self.locator.case_root, case_id, data_source_id)?
                 .connection,
@@ -346,10 +343,10 @@ impl SourceConnectionManager {
     /// migrations or journal-mode changes on open.
     pub fn open_ready_read_only(
         &self,
-        case_conn: &Connection,
+        case_conn: &(impl CaseReadAccess + ?Sized),
         case_id: &CaseId,
         data_source_id: &DataSourceId,
-    ) -> Result<Connection, ReadySourceError> {
+    ) -> Result<SourceReadSession, ReadySourceError> {
         Ok(open_ready_source_read_only_by_id(
             case_conn,
             &self.locator.case_root,
@@ -361,10 +358,10 @@ impl SourceConnectionManager {
 
     pub fn open_ready_for_global_file_id(
         &self,
-        case_conn: &Connection,
+        case_conn: &(impl CaseReadAccess + ?Sized),
         case_id: &CaseId,
         file_id: &domain::FileEntryId,
-    ) -> Result<(GlobalFileId, Connection), ReadySourceError> {
+    ) -> Result<(GlobalFileId, SourceWriteSession), ReadySourceError> {
         let global_id = GlobalFileId::parse(file_id)?;
         let conn = self.open_ready(case_conn, case_id, &global_id.data_source_id)?;
         Ok((global_id, conn))
@@ -373,10 +370,10 @@ impl SourceConnectionManager {
     /// Read-only variant of [`SourceConnectionManager::open_ready_for_global_file_id`].
     pub fn open_ready_for_global_file_id_read_only(
         &self,
-        case_conn: &Connection,
+        case_conn: &(impl CaseReadAccess + ?Sized),
         case_id: &CaseId,
         file_id: &domain::FileEntryId,
-    ) -> Result<(GlobalFileId, Connection), ReadySourceError> {
+    ) -> Result<(GlobalFileId, SourceReadSession), ReadySourceError> {
         let global_id = GlobalFileId::parse(file_id)?;
         let conn = self.open_ready_read_only(case_conn, case_id, &global_id.data_source_id)?;
         Ok((global_id, conn))

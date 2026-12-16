@@ -14,7 +14,7 @@ use super::{
 };
 
 pub(super) fn query(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     capture: &SourceCaptureRef,
     cancel: &AtomicBool,
@@ -100,7 +100,7 @@ pub(super) fn query(
 }
 
 fn imported(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     capture: &SourceCaptureRef,
     cancel: &AtomicBool,

@@ -3,7 +3,9 @@ use domain::structure::{
     StructureBootstrapObservationReceipt,
 };
 use persistence_sqlite::repositories::{
-    structure_run_input_repo::{StructureRunInputError, StructureRunInputRepo},
+    structure_run_input_repo::{
+        RunInputSourceReceipt, StructureRunInputError, StructureRunInputRepo,
+    },
     structure_run_repo::{RunActivityUpdate, RunRegistration, StructureRunRepo},
 };
 
@@ -75,37 +77,70 @@ fn register_run(
 }
 
 fn record(
-    fixture: &Fixture,
+    fixture: &mut Fixture,
     owner: &RunOwner,
     activity: &BootstrapActivityDefinition,
     result: &StructureBootstrapResult,
 ) -> Result<bool, StructureRunInputError> {
-    let transaction = rusqlite::Transaction::new_unchecked(
-        &fixture.connection,
-        rusqlite::TransactionBehavior::Immediate,
-    )
-    .unwrap();
-    StructureRunRepo::new(&transaction)
-        .transition_activity_in_transaction(
+    let original_receipt = original_source_receipt(fixture, result)?;
+    fixture.connection.with_immediate_tx(|transaction| {
+        StructureRunRepo::new(transaction)
+            .transition_activity_in_transaction(
+                owner,
+                RunActivityUpdate {
+                    work_key: &activity.key().unwrap(),
+                    expected: ActivityState::Running,
+                    next: ActivityState::Succeeded,
+                    receipt: result.receipt_id(),
+                    failure: None,
+                },
+            )
+            .unwrap();
+        StructureRunInputRepo::new(transaction).insert_in_transaction(
             owner,
-            RunActivityUpdate {
-                work_key: &activity.key().unwrap(),
-                expected: ActivityState::Running,
-                next: ActivityState::Succeeded,
-                receipt: result.receipt_id(),
-                failure: None,
-            },
+            activity,
+            result,
+            original_receipt.as_ref(),
         )
-        .unwrap();
-    let inserted =
-        StructureRunInputRepo::new(&transaction).insert_in_transaction(owner, activity, result)?;
-    transaction.commit().unwrap();
-    Ok(inserted)
+    })
+}
+
+fn original_source_receipt(
+    fixture: &Fixture,
+    result: &StructureBootstrapResult,
+) -> Result<Option<RunInputSourceReceipt>, StructureRunInputError> {
+    let (source_id, key) = match result {
+        StructureBootstrapResult::Frozen { receipt } => (
+            &receipt.capture.source.source_id,
+            "structure-bootstrap:receipt:v1",
+        ),
+        StructureBootstrapResult::Observed { receipt } => (
+            &receipt.capture.source.source_id,
+            "structure-bootstrap:observation-receipt:v1",
+        ),
+        StructureBootstrapResult::Failed { .. } => return Ok(None),
+    };
+    let source = persistence_source::SourceReadSession::open_registered(
+        &fixture.connection,
+        fixture.root.path(),
+        &domain::DataSourceId(source_id.clone()),
+    )?;
+    if source.source_id()?.as_deref() != Some(source_id.as_str()) {
+        return Err(StructureRunInputError::Authorization);
+    }
+    let receipt_json =
+        persistence_source::repositories::source_meta_repo::SourceMetaRepo::new(&source)
+            .read(key)?
+            .ok_or(StructureRunInputError::StaleCapture)?;
+    Ok(Some(RunInputSourceReceipt {
+        source_id: source_id.clone(),
+        receipt_json,
+    }))
 }
 
 #[test]
 fn actual_observation_preserves_producer_and_historical_revision_in_run_input_storage() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let path = fixture.root.path().join("run-input-source");
     std::fs::create_dir(&path).unwrap();
     std::fs::write(path.join("original.txt"), b"native run input source").unwrap();
@@ -121,7 +156,11 @@ fn actual_observation_preserves_producer_and_historical_revision_in_run_input_st
             &fixture.connection,
         );
     assert!(controls.bootstrap_aliases(&owner).unwrap().is_empty());
-    assert!(record(&fixture, &owner, &activity, &result).unwrap());
+    assert!(record(&mut fixture, &owner, &activity, &result).unwrap());
+    let controls =
+        persistence_sqlite::repositories::structure_run_control_repo::StructureRunControlRepo::new(
+            &fixture.connection,
+        );
     let aliases = std::collections::BTreeMap::from([(
         activity.input_subject_id.clone(),
         domain::structure::canonical_identity("source-capture-v1", result.capture().unwrap())
@@ -157,7 +196,7 @@ fn actual_observation_preserves_producer_and_historical_revision_in_run_input_st
         .unwrap();
     std::fs::remove_file(path.join("original.txt")).unwrap();
     std::fs::remove_dir(path).unwrap();
-    let reopened = persistence_sqlite::open_existing(&fixture.root.path().join("app.db")).unwrap();
+    let reopened = CaseWriteSession::open_existing(&fixture.root.path().join("app.db")).unwrap();
     let historical = StructureRunInputRepo::new(&reopened)
         .find(&owner, &definition.input.ticket_id)
         .unwrap()
@@ -176,7 +215,7 @@ fn actual_observation_preserves_producer_and_historical_revision_in_run_input_st
 
 #[test]
 fn recomputed_observation_cannot_replace_the_original_native_revision_and_receipt() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let path = fixture.root.path().join("altered-run-input");
     std::fs::create_dir(&path).unwrap();
     std::fs::write(path.join("original.txt"), b"real catalog bytes").unwrap();
@@ -204,14 +243,14 @@ fn recomputed_observation_cannot_replace_the_original_native_revision_and_receip
     };
     let (owner, activity) = register_run(&fixture, &definition);
     assert!(matches!(
-        record(&fixture, &owner, &activity, &changed),
+        record(&mut fixture, &owner, &activity, &changed),
         Err(StructureRunInputError::StaleCapture)
     ));
     assert!(StructureRunInputRepo::new(&fixture.connection)
         .find(&owner, &definition.input.ticket_id)
         .unwrap()
         .is_none());
-    assert!(record(&fixture, &owner, &activity, &original).unwrap());
+    assert!(record(&mut fixture, &owner, &activity, &original).unwrap());
 }
 
 #[test]
@@ -219,7 +258,7 @@ fn observed_intake_retry_selection_accepts_only_its_actual_capture_alias_for_can
     use persistence_sqlite::repositories::structure_run_control_repo::{
         RunControlScope, StructureRunControlRepo,
     };
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let path = fixture.root.path().join("selected-native-source");
     std::fs::create_dir(&path).unwrap();
     std::fs::write(path.join("original.txt"), b"actual selected native input").unwrap();
@@ -230,7 +269,7 @@ fn observed_intake_retry_selection_accepts_only_its_actual_capture_alias_for_can
     );
     let (observed, _) = fixture.complete(&definition);
     let (previous, activity) = register_run(&fixture, &definition);
-    record(&fixture, &previous, &activity, &observed).unwrap();
+    record(&mut fixture, &previous, &activity, &observed).unwrap();
     let runs = StructureRunRepo::new(&fixture.connection);
     runs.transition(&previous, RunState::Running, RunState::Interrupted)
         .unwrap();
@@ -283,7 +322,7 @@ fn an_input_selection_keeps_its_fixed_root_when_bootstrap_later_records_the_actu
     use persistence_sqlite::repositories::structure_run_control_repo::{
         RunAttemptSelection, RunControlScope, StructureRunControlRepo,
     };
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let path = fixture.root.path().join("late-selected-native-source");
     std::fs::create_dir(&path).unwrap();
     std::fs::write(path.join("original.txt"), b"actual late selected input").unwrap();
@@ -345,7 +384,8 @@ fn an_input_selection_keeps_its_fixed_root_when_bootstrap_later_records_the_actu
         )
         .unwrap();
     }
-    record(&fixture, &owner, &activity, &observed).unwrap();
+    record(&mut fixture, &owner, &activity, &observed).unwrap();
+    let controls = StructureRunControlRepo::new(&fixture.connection);
     assert_eq!(controls.bootstrap_aliases(&owner).unwrap().len(), 1);
     selection.work_keys.insert(activity.key().unwrap());
     assert!(controls

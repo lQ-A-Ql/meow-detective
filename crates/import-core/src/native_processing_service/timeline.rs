@@ -1,11 +1,11 @@
 use domain::DataSourcePlatform;
-use persistence_source::store::TimelineRecordStore;
+use persistence_source::{SourceReadAccess, SourceWriteSession};
 use serde_json::json;
 
 use super::{result::WorkOutput, NativeProcessingError};
 
 pub(crate) fn project(
-    source: &rusqlite::Connection,
+    source: &mut SourceWriteSession,
     platform: DataSourcePlatform,
     cancel: &std::sync::atomic::AtomicBool,
     policy: super::TimelineProjectionPolicy,
@@ -20,7 +20,7 @@ pub(crate) fn project(
         ));
     }
     let (file_count, analysis_count) = event_counts(source)?;
-    persistence_source::control::checkpoint_source_db(source)?;
+    source.checkpoint_wal()?;
     let warning_details = stats.warnings.iter().take(100).cloned().collect::<Vec<_>>();
     let mut output = WorkOutput::new(json!({
         "fileActivityInsertedCount": stats.inserted_count, "fileActivityCount": file_count,
@@ -35,19 +35,16 @@ pub(crate) fn project(
 }
 
 pub(crate) fn event_counts(
-    connection: &rusqlite::Connection,
+    connection: &(impl SourceReadAccess + ?Sized),
 ) -> Result<(u64, u64), NativeProcessingError> {
     let source = persistence_source::control::identity::source_id(connection)?.ok_or(
         NativeProcessingError::OutputUnavailable("timeline source identity"),
     )?;
-    let store = persistence_source::runtime::require_source_store(connection)?;
-    let repository = TimelineRecordStore::from_source_store((*store).clone());
-    let snapshot = repository.read_snapshot();
+    let repository = persistence_source::runtime::open_source_for_read(connection)?;
+    let snapshot = repository.snapshot();
     let count = |kinds: &[&str]| -> Result<u64, NativeProcessingError> {
         kinds.iter().try_fold(0u64, |total, kind| {
-            let value = repository
-                .count_by_type(&snapshot, &source, kind, None, None)
-                .map_err(persistence_source::runtime::StorageRuntimeError::from)?;
+            let value = repository.timeline_count_by_type(&snapshot, &source, kind, None, None)?;
             total
                 .checked_add(value)
                 .ok_or(NativeProcessingError::CountOverflow)

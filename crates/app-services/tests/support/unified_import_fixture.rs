@@ -28,7 +28,7 @@ pub struct ImportSettings<'a> {
 }
 
 pub fn execute(
-    connection: &rusqlite::Connection,
+    connection: &mut persistence_sqlite::CaseWriteSession,
     case_id: &CaseId,
     case_root: &Path,
     config: ImportSourceConfig,
@@ -51,7 +51,7 @@ pub fn execute(
 }
 
 fn processing_diagnostics(
-    connection: &rusqlite::Connection,
+    connection: &mut persistence_sqlite::CaseWriteSession,
     case_root: &Path,
     owner: &domain::structure::RunOwner,
 ) -> DbResult<Vec<serde_json::Value>> {
@@ -100,7 +100,7 @@ pub struct ImportOutcome {
 }
 
 pub fn execute_terminal(
-    connection: &rusqlite::Connection,
+    connection: &mut persistence_sqlite::CaseWriteSession,
     case_id: &CaseId,
     case_root: &Path,
     config: ImportSourceConfig,

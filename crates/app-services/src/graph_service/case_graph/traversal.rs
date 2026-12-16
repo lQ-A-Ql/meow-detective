@@ -5,8 +5,12 @@ use domain::{
     graph_query::{GraphQuery, GraphQueryResult},
     DataSourceId, EdgeType, GraphEdge, GraphNode,
 };
-use persistence_sqlite::repositories::graph_repo::{Direction, GraphNeighborPage, GraphRepo};
-use rusqlite::Connection;
+use persistence_source::repositories::graph_repo;
+use persistence_source::SourceReadSession;
+use persistence_sqlite::{
+    repositories::graph_repo::{Direction, GraphNeighborPage, GraphRepo},
+    CaseReadAccess, CaseReadView,
+};
 
 use source_kernel::source_db;
 
@@ -19,7 +23,7 @@ const MAX_NODE_LIMIT: u32 = 500;
 const MAX_EDGE_LIMIT: u32 = 2_000;
 
 pub(crate) fn query_case_graph(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &str,
     query: GraphQuery,
@@ -30,7 +34,7 @@ pub(crate) fn query_case_graph(
 }
 
 pub(crate) fn query_case_graph_read_only(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &str,
     query: GraphQuery,
@@ -58,7 +62,7 @@ pub(crate) fn query_case_graph_read_only(
 }
 
 fn query_with_overlay(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &str,
     settings: QuerySettings,
@@ -73,7 +77,7 @@ fn query_with_overlay(
     .map(|(source_id, connection)| (source_id.0, connection))
     .collect();
     let reader = HybridGraphReader {
-        overlay: &overlay.connection,
+        overlay: overlay.connection.read(),
         sources: source_connections,
     };
     traverse(&reader, settings)
@@ -135,20 +139,20 @@ impl QuerySettings {
 }
 
 struct HybridGraphReader<'a> {
-    overlay: &'a Connection,
-    sources: BTreeMap<String, Connection>,
+    overlay: CaseReadView<'a>,
+    sources: BTreeMap<String, SourceReadSession>,
 }
 
 impl HybridGraphReader<'_> {
     fn get_node(&self, node_id: &str) -> Result<Option<GraphNode>, GraphServiceError> {
         if node_id.starts_with("case:entity:") {
-            return GraphRepo::new(self.overlay)
+            return GraphRepo::new(&self.overlay)
                 .get_node(node_id)
                 .map_err(Into::into);
         }
         let (source_id, local_id) = parse_scoped_node_id(node_id)?;
         let connection = self.source_connection(&source_id)?;
-        Ok(GraphRepo::new(connection)
+        Ok(graph_repo::GraphRepo::new(connection)
             .get_node(&local_id)?
             .map(|node| scope_node(node, &source_id)))
     }
@@ -163,7 +167,7 @@ impl HybridGraphReader<'_> {
         let mut truncated = false;
         let mut neighbors = Vec::new();
         if node_id.starts_with("case:entity:") {
-            let page = GraphRepo::new(self.overlay).get_neighbors_bounded(
+            let page = GraphRepo::new(&self.overlay).get_neighbors_bounded(
                 node_id,
                 edge_types,
                 Direction::Both,
@@ -174,11 +178,11 @@ impl HybridGraphReader<'_> {
         }
 
         let (source_id, local_id) = parse_scoped_node_id(node_id)?;
-        let local_page = GraphRepo::new(self.source_connection(&source_id)?)
+        let local_page = graph_repo::GraphRepo::new(self.source_connection(&source_id)?)
             .get_neighbors_bounded(
                 &local_id,
                 edge_types,
-                Direction::Both,
+                graph_repo::Direction::Both,
                 confidence_floor,
                 limit,
             )?;
@@ -190,7 +194,7 @@ impl HybridGraphReader<'_> {
                 .map(|(edge, node)| (scope_edge(edge, &source_id), scope_node(node, &source_id))),
         );
 
-        let overlay_page = GraphRepo::new(self.overlay).get_neighbors_bounded(
+        let overlay_page = GraphRepo::new(&self.overlay).get_neighbors_bounded(
             node_id,
             edge_types,
             Direction::Both,
@@ -214,7 +218,7 @@ impl HybridGraphReader<'_> {
     fn source_connection(
         &self,
         source_id: &DataSourceId,
-    ) -> Result<&Connection, GraphServiceError> {
+    ) -> Result<&SourceReadSession, GraphServiceError> {
         self.sources.get(&source_id.0).ok_or_else(|| {
             GraphServiceError::InvalidInput(format!(
                 "graph node data source '{}' is not ready or unavailable",

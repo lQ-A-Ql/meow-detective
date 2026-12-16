@@ -33,9 +33,9 @@ fn mdraid_btrfs_catalog_materializes_to_completion() {
     let temporary = tempfile::tempdir_in(scratch).expect("temporary directory");
     let case_root = temporary.path().join("case");
     std::fs::create_dir_all(&case_root).expect("case root");
-    let conn = persistence_sqlite::connection::open_or_create(&case_root.join("app.db"))
+    let mut conn = persistence_sqlite::CaseWriteSession::open_or_create(&case_root.join("app.db"))
         .expect("case database");
-    persistence_sqlite::runner::run_all(&conn).expect("case migrations");
+    conn.run_migrations().expect("case migrations");
     let case_id = CaseId("mdraid-btrfs-materialization".into());
     let now = chrono::Utc::now();
     CaseRepo::new(&conn)
@@ -63,7 +63,11 @@ fn mdraid_btrfs_catalog_materializes_to_completion() {
             provenance: Default::default(),
         };
         DataSourceRepo::new(&conn)
-            .insert(&case_id, &source)
+            .insert_with_storage(
+                &case_id,
+                &source,
+                &persistence_source::control::source_storage(&source.id.0, None, None),
+            )
             .unwrap();
         let reference =
             persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&conn)
@@ -80,12 +84,12 @@ fn mdraid_btrfs_catalog_materializes_to_completion() {
                 .unwrap();
         inputs.push(reference);
     }
-    let source = materialize_mdraid_array(&conn, &case_root, &case_id, &array, &inputs)
+    let source = materialize_mdraid_array(&mut conn, &case_root, &case_id, &array, &inputs)
         .expect("materialize MD RAID Btrfs");
     let elapsed = started.elapsed();
     let source_path = persistence_source::control::source_db_path(&case_root, &source.id);
-    let source_conn =
-        persistence_sqlite::connection::open_existing(&source_path).expect("open source database");
+    let source_conn = persistence_source::SourceReadSession::open_at_path(&source_path)
+        .expect("open source database");
     let count = FileRepo::new(&source_conn)
         .count_by_data_source(&source.id)
         .expect("count catalog records");

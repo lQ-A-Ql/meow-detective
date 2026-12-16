@@ -1,3 +1,4 @@
+use persistence_sqlite::CaseReadAccess;
 use std::{collections::HashMap, sync::Arc};
 
 use analysis_core::registry_browser_service::RegistryBrowserRegistry;
@@ -10,9 +11,10 @@ use mcp_adapter::{
     McpFileReadRequest, McpFileReadTarget, McpHostFileQueryContext, McpHostQueryContext,
     McpHostServiceError,
 };
-use persistence_source::control::{self as source_db, GlobalFileId};
+use persistence_source::control::GlobalFileId;
 use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
+use persistence_source::SourceWriteSession;
+use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use serde_json::Value;
 use source_kernel::active_case::ActiveCase;
 
@@ -57,13 +59,14 @@ impl Fixture {
             imported_at: chrono::Utc::now(),
             provenance: DataSourceProvenance::unknown(),
         };
-        let mut storage = DataSourceStorage::source_db(&source.id.0, Some("windows"), None);
+        let mut storage =
+            persistence_source::control::source_storage(&source.id.0, Some("windows"), None);
         storage.import_state = "ready".into();
-        DataSourceRepo::new(&case.connection().unwrap())
+        DataSourceRepo::new(&*case.write_session().unwrap())
             .insert_with_storage(&case.meta.id, &source, &storage)
             .unwrap();
-        let conn = source_db::open_source_db(&case.case_root, &source.id).unwrap();
-        DataSourceRepo::new(&conn)
+        let conn = SourceWriteSession::open_or_create(&case.case_root, &source.id).unwrap();
+        persistence_source::repositories::datasource_repo::DataSourceRepo::new(&conn)
             .upsert_source_local_metadata(&case.meta.id, &source)
             .unwrap();
         let filesystem =
@@ -73,7 +76,7 @@ impl Fixture {
             .find_by_data_source(&source.id)
             .unwrap();
         persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-            &case.connection().unwrap(),
+            &*case.write_session().unwrap(),
         )
         .bind(
             &case.meta.id.0,
@@ -86,7 +89,7 @@ impl Fixture {
             true,
         )
         .unwrap();
-        let store = persistence_source::runtime::require_source_store(&conn).unwrap();
+        let store = conn.open_store_for_write().unwrap().unwrap();
         let key = persistence_source::store::test_fixtures::encode_key(
             "projection",
             &[persistence_source::store::test_fixtures::KeyPart::Text(
@@ -143,9 +146,9 @@ impl Fixture {
     }
 
     pub fn file_reference(&self, name: &str) -> domain::evidence_lineage::EvidenceRef {
-        let connection = self.case.connection().unwrap();
+        let connection = self.case.write_session().unwrap();
         evidence_access::file_service::get_file_metadata_for_case(
-            &connection,
+            &*connection,
             &self.case.case_root,
             &self.case.meta.id,
             self.id(name),
@@ -164,10 +167,10 @@ impl Fixture {
 
     pub fn call(&self, name: &str, args: Value) -> Result<Value, McpHostServiceError> {
         let sessions = self.registry.stats().unwrap().session_count;
-        let conn = self.case.connection().unwrap();
+        let conn = self.case.write_session().unwrap();
         let context = McpHostFileQueryContext {
             query: McpHostQueryContext {
-                connection: &conn,
+                connection: conn.read(),
                 case_root: &self.case.case_root,
                 case_meta: &self.case.meta,
             },
@@ -228,7 +231,7 @@ impl Fixture {
                     relative_path: request.relative_path,
                     overwrite: request.overwrite,
                 };
-                let result = mcp_adapter::extract_file(&context, &request)?;
+                let result = mcp_adapter::extract_file(&context, &conn, &request)?;
                 let extraction = transport::catalog::extraction(result)
                     .map_err(|error| McpHostServiceError::Invalid(error.message))?;
                 transport::proto_json::to_value(
@@ -254,11 +257,11 @@ impl Fixture {
         length: u32,
         encoding: McpFileReadEncoding,
     ) -> Result<McpFileChunk, McpHostServiceError> {
-        let conn = self.case.connection().unwrap();
+        let conn = self.case.write_session().unwrap();
         read_file(
             &McpHostFileQueryContext {
                 query: McpHostQueryContext {
-                    connection: &conn,
+                    connection: conn.read(),
                     case_root: &self.case.case_root,
                     case_meta: &self.case.meta,
                 },
@@ -278,11 +281,11 @@ impl Fixture {
     }
 
     pub fn close_file(&self, handle_id: &str) -> Result<bool, McpHostServiceError> {
-        let conn = self.case.connection().unwrap();
+        let conn = self.case.write_session().unwrap();
         close_file(
             &McpHostFileQueryContext {
                 query: McpHostQueryContext {
-                    connection: &conn,
+                    connection: conn.read(),
                     case_root: &self.case.case_root,
                     case_meta: &self.case.meta,
                 },

@@ -8,6 +8,7 @@
 //! cargo test -p app-services --test linux_shadow_bypass_direct_e01 -- --include-ignored --nocapture
 //! ```
 
+use persistence_sqlite::CaseReadAccess;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -60,7 +61,7 @@ fn linux_shadow_bypass_with_direct_partition_registration() {
     )
     .unwrap();
     let ds = active
-        .with_conn(|case_conn| {
+        .with_write(|case_conn| -> persistence_sqlite::DbResult<_> {
             evidence_access::datasource_service::attach_data_source(
                 case_conn,
                 &active.meta.id,
@@ -75,8 +76,9 @@ fn linux_shadow_bypass_with_direct_partition_registration() {
     let source_db = persistence_source::control::source_db_path(&active.case_root, &ds.id);
     std::fs::create_dir_all(source_db.parent().unwrap()).unwrap();
     {
-        let _source_conn = persistence_sqlite::connection::open_or_create_source(&source_db)
-            .expect("create the source database");
+        let _source_conn =
+            persistence_source::SourceWriteSession::open_at_path(&source_db, &ds.id.0)
+                .expect("create the source database");
         evidence_access::partition_storage_service::replace_from_probe(
             &persistence_source::runtime::open_source_read_write(&active.case_root, &ds.id.0)
                 .expect("open source Fjall store"),
@@ -87,17 +89,17 @@ fn linux_shadow_bypass_with_direct_partition_registration() {
         .expect("store the probed partitions");
     }
     active
-        .with_conn(|case_conn| {
+        .with_write(|case_conn| -> persistence_sqlite::DbResult<_> {
             DataSourceRepo::new(case_conn).update_import_state(&ds.id, "ready", None)
         })
         .expect("mark the source ready");
 
     let (case_id, case_root) = (active.meta.id.clone(), active.case_root.clone());
     let accounts = active
-        .with_conn(|case_conn| {
+        .with_write(|case_conn| -> persistence_sqlite::DbResult<_> {
             emulation_services::emulation_linux_bypass::list_linux_accounts(
                 &emulation_services::emulation_bypass::BypassCaseContext {
-                    case_conn,
+                    case_conn: case_conn.read(),
                     case_root: &case_root,
                     case_id: &case_id,
                     data_source_id: &ds.id,
@@ -137,11 +139,11 @@ fn linux_shadow_bypass_with_direct_partition_registration() {
         .unwrap(),
     );
     let result = active
-        .with_conn(|case_conn| {
+        .with_write(|case_conn| -> persistence_sqlite::DbResult<_> {
             emulation_services::emulation_linux_bypass::apply_linux_bypass(
                 &disk,
                 &emulation_services::emulation_bypass::BypassCaseContext {
-                    case_conn,
+                    case_conn: case_conn.read(),
                     case_root: &case_root,
                     case_id: &case_id,
                     data_source_id: &ds.id,

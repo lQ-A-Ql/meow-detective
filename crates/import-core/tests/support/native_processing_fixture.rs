@@ -16,7 +16,7 @@ use import_core::{
 use persistence_sqlite::repositories::job_repo::JobRepo;
 
 pub struct Fixture {
-    pub conn: rusqlite::Connection,
+    pub conn: persistence_sqlite::CaseWriteSession,
     _root: tempfile::TempDir,
     pub case_root: PathBuf,
     pub evidence: PathBuf,
@@ -35,14 +35,12 @@ impl Fixture {
         let evidence = root.path().join("evidence");
         std::fs::create_dir_all(&case_root).unwrap();
         std::fs::create_dir_all(&evidence).unwrap();
-        let conn = persistence_sqlite::open_or_create(&case_root.join("app.db")).unwrap();
-        persistence_sqlite::runner::run_all(&conn).unwrap();
+        let conn = persistence_sqlite::CaseWriteSession::open_or_create(&case_root.join("app.db"))
+            .unwrap();
+        conn.run_migrations().unwrap();
         let case_id = CaseId(uuid::Uuid::new_v4().to_string());
-        conn.execute(
-            "INSERT INTO cases(id,name) VALUES(?1,'Native processing')",
-            [&case_id.0],
-        )
-        .unwrap();
+        persistence_sqlite::test_fixtures::insert_case(&conn, &case_id.0, "Native processing")
+            .unwrap();
         Self {
             _root: root,
             case_root,
@@ -82,7 +80,7 @@ impl Fixture {
             .create(&self.case_id.0, "native_catalog")
             .unwrap();
         build_native_catalog(NativeCatalogRequest {
-            connection: &self.conn,
+            connection: &mut self.conn,
             case_root: &self.case_root,
             case_id: &self.case_id,
             source: &source,
@@ -105,13 +103,13 @@ impl Fixture {
     }
 
     pub fn run(
-        &self,
+        &mut self,
         kind: NativeProcessingKind,
     ) -> Result<NativeProcessingResult, NativeProcessingError> {
         execute_native_processing(self.request(kind))
     }
 
-    pub fn request(&self, kind: NativeProcessingKind) -> NativeProcessingRequest<'_> {
+    pub fn request(&mut self, kind: NativeProcessingKind) -> NativeProcessingRequest<'_> {
         let reference =
             persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
                 &self.conn,
@@ -128,7 +126,7 @@ impl Fixture {
             .capture()
             .clone();
         NativeProcessingRequest {
-            case_conn: &self.conn,
+            case_conn: &mut self.conn,
             case_root: &self.case_root,
             capture,
             scope,
@@ -144,8 +142,8 @@ impl Fixture {
         }
     }
 
-    pub fn source_connection(&self) -> rusqlite::Connection {
-        persistence_source::control::open_registered_source_db_read_only(
+    pub fn source_connection(&self) -> persistence_source::SourceReadSession {
+        persistence_source::SourceReadSession::open_registered(
             &self.conn,
             &self.case_root,
             &self.source().id,

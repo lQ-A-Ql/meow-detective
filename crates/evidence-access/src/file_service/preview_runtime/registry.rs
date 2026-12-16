@@ -160,7 +160,7 @@ impl PreviewRuntimeRegistry {
 
     pub fn resolve_derived_runtime(
         &self,
-        case_conn: &rusqlite::Connection,
+        case_conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
         case_root: &Path,
         case_id: &CaseId,
         data_source_id: &DataSourceId,

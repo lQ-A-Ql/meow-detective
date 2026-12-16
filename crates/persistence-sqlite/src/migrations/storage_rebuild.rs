@@ -8,7 +8,7 @@ pub(super) struct StorageRebuild<'a> {
 }
 
 impl<'a> StorageRebuild<'a> {
-    pub fn prepare(conn: &'a Connection, name: &str) -> DbResult<Self> {
+    pub(super) fn prepare(conn: &'a Connection, name: &str) -> DbResult<Self> {
         let enabled = matches!(
             name,
             "0072_storage_object_versions"
@@ -39,7 +39,7 @@ impl<'a> StorageRebuild<'a> {
         Ok(rebuild)
     }
 
-    pub fn validate(&self) -> DbResult<()> {
+    pub(super) fn validate(&self) -> DbResult<()> {
         if self.enabled {
             let invalid: bool = self.conn.query_row(
                 "SELECT EXISTS(SELECT 1 FROM pragma_foreign_key_check)",

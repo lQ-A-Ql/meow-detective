@@ -4,7 +4,7 @@ use rusqlite::{params, OptionalExtension};
 use super::{model::label, RunControlError, RunControlResult, StructureRunControlRepo};
 use crate::repositories::structure_run_repo::StructureRunRepo;
 
-impl StructureRunControlRepo<'_> {
+impl<M: crate::CaseAccessMode> StructureRunControlRepo<'_, M> {
     pub fn resumed_request(
         &self,
         key: &RunKey,
@@ -29,7 +29,10 @@ impl StructureRunControlRepo<'_> {
             .optional()?)
     }
 
-    pub fn resume_completed(&self, owner: &RunOwner, request_key: &str) -> RunControlResult<bool> {
+    pub fn resume_completed(&self, owner: &RunOwner, request_key: &str) -> RunControlResult<bool>
+    where
+        M: crate::CaseWriteMode,
+    {
         label(request_key)?;
         let transaction = self.write()?;
         if let Some(previous) = self.resumed_request(&owner.key, request_key)? {
@@ -74,7 +77,7 @@ impl StructureRunControlRepo<'_> {
              WHERE case_id=?1 AND run_id=?2 AND attempt_id=?3 AND state='interrupted'",
             params![owner.key.case_id, owner.key.run_id, owner.attempt_id],
         )?;
-        StructureRunRepo::new(self.conn).transition_in_transaction(
+        StructureRunRepo::<M>::from_conn(self.conn).transition_in_transaction(
             owner,
             RunState::Interrupted,
             RunState::Queued,

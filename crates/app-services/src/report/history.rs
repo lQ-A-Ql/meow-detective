@@ -1,10 +1,10 @@
 use super::ReportError;
 use domain::report::{ReportHistoryItem, ReportStatus};
 use persistence_sqlite::repositories::report_repo::{ReportRecord, ReportRepo};
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 
 pub fn get_report_history(
-    connection: &Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     case_id: &str,
 ) -> Result<Vec<ReportHistoryItem>, ReportError> {
     ReportRepo::new(connection)

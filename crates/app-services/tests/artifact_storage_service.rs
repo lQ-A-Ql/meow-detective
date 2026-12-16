@@ -1,18 +1,16 @@
 use artifact_storage::ArtifactStore;
 use persistence_sqlite::repositories::storage_control_repo::StorageControlRepo;
-use rusqlite::Connection;
+use persistence_sqlite::CaseWriteSession;
 use source_kernel::artifact_storage_service::{
     create_reference, read_object, release_reference, write_file, write_object,
     ArtifactReferenceRequest, ArtifactStorageServiceError,
 };
 use tempfile::tempdir;
 
-fn database() -> Connection {
-    let connection = persistence_sqlite::open_in_memory().unwrap();
-    persistence_sqlite::runner::run_all(&connection).unwrap();
-    connection
-        .execute("INSERT INTO cases(id,name) VALUES('case-1','Case')", [])
-        .unwrap();
+fn database() -> CaseWriteSession {
+    let connection = persistence_sqlite::CaseWriteSession::open_in_memory().unwrap();
+    connection.run_migrations().unwrap();
+    persistence_sqlite::test_fixtures::insert_case(&connection, "case-1", "Case").unwrap();
     connection
 }
 
@@ -29,13 +27,11 @@ fn writes_registers_references_reads_and_releases() {
         "application/octet-stream",
     )
     .unwrap();
-    let state: String = connection
-        .query_row(
-            "SELECT write_state FROM artifact_objects WHERE object_id=?1",
-            [&object.object_id],
-            |row| row.get(0),
-        )
-        .unwrap();
+    let state = StorageControlRepo::new(&connection)
+        .find_artifact_by_id("case-1", &object.object_id)
+        .unwrap()
+        .unwrap()
+        .write_state;
     assert_eq!(state, "ready");
     let reference = create_reference(
         &connection,
@@ -69,13 +65,7 @@ fn writes_registers_references_reads_and_releases() {
         b"artifact bytes"
     );
     release_reference(&connection, "case-1", &reference.reference_id).unwrap();
-    let released: Option<String> = connection
-        .query_row(
-            "SELECT released_at FROM artifact_references WHERE reference_id=?1",
-            [&reference.reference_id],
-            |row| row.get(0),
-        )
-        .unwrap();
+    let released = persistence_sqlite::test_fixtures::app_services::integration::case_state::released_artifact_reference_at(&connection, &reference.reference_id).unwrap();
     assert!(released.is_some());
 }
 

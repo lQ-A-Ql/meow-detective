@@ -26,7 +26,7 @@ use fixture::Fixture;
 
 #[test]
 fn actual_parser_diagnostics_and_search_skips_survive_the_final_job_projection() {
-    let fixture = Fixture::directory(true);
+    let mut fixture = Fixture::directory(true);
     let state = fixture.execute(false).unwrap();
     assert!(matches!(state, RunState::Succeeded | RunState::Partial));
     let outputs = fixture.saved_outputs();
@@ -75,7 +75,7 @@ fn actual_parser_diagnostics_and_search_skips_survive_the_final_job_projection()
         }
     }
     publish_import_outcome(
-        &fixture.runtime.connection,
+        &mut fixture.runtime.connection,
         fixture.runtime.root.path(),
         &fixture.owner,
         state,
@@ -89,7 +89,7 @@ fn actual_parser_diagnostics_and_search_skips_survive_the_final_job_projection()
     assert_eq!(job.partial, state == RunState::Partial);
     std::fs::remove_file(fixture.input_root.join("var/log/wtmp")).unwrap();
     publish_import_outcome(
-        &fixture.runtime.connection,
+        &mut fixture.runtime.connection,
         fixture.runtime.root.path(),
         &fixture.owner,
         state,
@@ -108,7 +108,7 @@ fn actual_parser_diagnostics_and_search_skips_survive_the_final_job_projection()
 
 #[test]
 fn successful_run_keeps_binary_search_skips_separate_from_job_partial() {
-    let fixture = Fixture::directory(false);
+    let mut fixture = Fixture::directory(false);
     let state = fixture.execute(false).unwrap();
     assert_eq!(state, RunState::Succeeded);
     let outputs = fixture.saved_outputs();
@@ -123,7 +123,7 @@ fn successful_run_keeps_binary_search_skips_separate_from_job_partial() {
             > 0
     );
     publish_import_outcome(
-        &fixture.runtime.connection,
+        &mut fixture.runtime.connection,
         fixture.runtime.root.path(),
         &fixture.owner,
         state,
@@ -138,7 +138,7 @@ fn successful_run_keeps_binary_search_skips_separate_from_job_partial() {
 
 #[test]
 fn a_real_failed_input_keeps_its_reason_while_the_independent_published_member_stays_ready() {
-    let fixture = Fixture::evidence_set(true);
+    let mut fixture = Fixture::evidence_set(true);
     std::fs::remove_file(fixture.input_root.join("b-unavailable.raw")).unwrap();
     let state = fixture.execute(false).unwrap();
     assert_eq!(state, RunState::Partial);
@@ -178,7 +178,7 @@ fn a_real_failed_input_keeps_its_reason_while_the_independent_published_member_s
         Some(catalog.publication.batch_receipt.as_str())
     );
     publish_import_outcome(
-        &fixture.runtime.connection,
+        &mut fixture.runtime.connection,
         fixture.runtime.root.path(),
         &fixture.owner,
         state,
@@ -254,15 +254,14 @@ fn a_real_failed_input_keeps_its_reason_while_the_independent_published_member_s
             && goal.status == TargetStatus::Verified
             && !goal.evidence_ids.is_empty()
     }));
-    let totals: (String, u32, u32) = fixture
-        .runtime
-        .connection
-        .query_row(
-            "SELECT import_state,ready_count,failed_count FROM linux_import_sets WHERE id=?1",
-            [&plan.import_set_id],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    let stored =
+        persistence_sqlite::test_fixtures::app_services::structure::import::import_set_outcome(
+            &fixture.runtime.connection,
+            &fixture.runtime.case_id.0,
+            &plan.import_set_id,
         )
         .unwrap();
+    let totals = (stored.0, stored.1, stored.2);
     assert_eq!(totals, ("partial".into(), 1, 1));
     assert_eq!(fixture.job().status, "completed");
     assert!(fixture.job().failed_count > 0);
@@ -271,17 +270,11 @@ fn a_real_failed_input_keeps_its_reason_while_the_independent_published_member_s
 
 #[test]
 fn interrupted_finalization_projects_the_real_published_member_without_an_invalid_sql_state() {
-    let fixture = Fixture::evidence_set(false);
-    fixture
-        .runtime
-        .connection
-        .execute_batch(
-            "CREATE TEMP TRIGGER reject_import_run_completion
-         BEFORE UPDATE OF state ON structure_runs
-         WHEN NEW.state IN ('succeeded','partial')
-         BEGIN SELECT RAISE(ABORT,'actual finalization storage failure'); END;",
-        )
-        .unwrap();
+    let mut fixture = Fixture::evidence_set(false);
+    persistence_sqlite::test_fixtures::app_services::structure::import::reject_run_completion(
+        &fixture.runtime.connection,
+    )
+    .unwrap();
     assert!(fixture.execute(false).is_err());
     assert_eq!(
         StructureRunRepo::new(&fixture.runtime.connection)
@@ -294,7 +287,7 @@ fn interrupted_finalization_projects_the_real_published_member_without_an_invali
     let saved = fixture.saved_outputs();
     assert!(!saved.is_empty());
     structure_runtime::structure_run_control_service::recover_case_runs(
-        &fixture.runtime.connection,
+        &mut fixture.runtime.connection,
         fixture.runtime.root.path(),
         &fixture.runtime.case_id.0,
     )
@@ -321,7 +314,7 @@ fn interrupted_finalization_projects_the_real_published_member_without_an_invali
     );
     assert_eq!(
         structure_runtime::structure_run_control_service::recover_case_runs(
-            &fixture.runtime.connection,
+            &mut fixture.runtime.connection,
             fixture.runtime.root.path(),
             &fixture.runtime.case_id.0,
         )
@@ -329,7 +322,12 @@ fn interrupted_finalization_projects_the_real_published_member_without_an_invali
         0
     );
     assert_eq!(
-        lifecycle.get_outcome(&fixture.owner).unwrap().unwrap(),
+        persistence_sqlite::repositories::structure_lifecycle_repo::StructureLifecycleRepo::new(
+            &fixture.runtime.connection
+        )
+        .get_outcome(&fixture.owner)
+        .unwrap()
+        .unwrap(),
         outcome
     );
     let members = LinuxImportSetRepo::new(&fixture.runtime.connection)
@@ -339,24 +337,23 @@ fn interrupted_finalization_projects_the_real_published_member_without_an_invali
     assert!(members.iter().all(|member| member.import_state == "ready"));
     assert_eq!(fixture.job().status, "failed");
     assert_eq!(fixture.job().detail, "Import interrupted");
-    let set_state: String = fixture
-        .runtime
-        .connection
-        .query_row(
-            "SELECT import_state FROM linux_import_sets WHERE id=?1",
-            [&fixture.plan.as_ref().unwrap().import_set_id],
-            |row| row.get(0),
+    let set_state =
+        persistence_sqlite::test_fixtures::app_services::structure::import::import_set_outcome(
+            &fixture.runtime.connection,
+            &fixture.runtime.case_id.0,
+            &fixture.plan.as_ref().unwrap().import_set_id,
         )
-        .unwrap();
+        .unwrap()
+        .0;
     assert_eq!(set_state, "interrupted");
 }
 
 #[test]
 fn cancellation_before_bootstrap_preserves_zero_observed_failures_and_cancelled_members() {
-    let fixture = Fixture::evidence_set(false);
+    let mut fixture = Fixture::evidence_set(false);
     assert_eq!(fixture.execute(true).unwrap(), RunState::Cancelled);
     publish_import_outcome(
-        &fixture.runtime.connection,
+        &mut fixture.runtime.connection,
         fixture.runtime.root.path(),
         &fixture.owner,
         RunState::Cancelled,
@@ -379,29 +376,29 @@ fn cancellation_before_bootstrap_preserves_zero_observed_failures_and_cancelled_
 
 #[test]
 fn rejected_job_completion_rolls_back_member_and_job_projection_together() {
-    let fixture = Fixture::evidence_set(false);
+    let mut fixture = Fixture::evidence_set(false);
     let state = fixture.execute(false).unwrap();
     let original = fixture.job();
     let sets = LinuxImportSetRepo::new(&fixture.runtime.connection);
     let set_id = &fixture.plan.as_ref().unwrap().import_set_id;
     let members = sets.find_members(set_id).unwrap();
-    fixture
-        .runtime
-        .connection
-        .execute_batch(
-            "CREATE TEMP TRIGGER reject_import_job_completion
-         BEFORE UPDATE OF status ON jobs WHEN NEW.status='completed'
-         BEGIN SELECT RAISE(ABORT,'actual job projection storage failure'); END;",
-        )
-        .unwrap();
-    assert!(publish_import_outcome(
+    persistence_sqlite::test_fixtures::app_services::structure::import::reject_job_completion(
         &fixture.runtime.connection,
+    )
+    .unwrap();
+    assert!(publish_import_outcome(
+        &mut fixture.runtime.connection,
         fixture.runtime.root.path(),
         &fixture.owner,
         state,
     )
     .is_err());
-    assert_eq!(sets.find_members(set_id).unwrap(), members);
+    assert_eq!(
+        LinuxImportSetRepo::new(&fixture.runtime.connection)
+            .find_members(set_id)
+            .unwrap(),
+        members
+    );
     let job = fixture.job();
     assert_eq!(job.status, original.status);
     assert_eq!(
@@ -416,9 +413,9 @@ fn rejected_job_completion_rolls_back_member_and_job_projection_together() {
 
 #[test]
 fn foreign_owners_and_unfinished_run_states_cannot_publish_the_jobs_outcome() {
-    let fixture = Fixture::evidence_set(false);
+    let mut fixture = Fixture::evidence_set(false);
     assert!(publish_import_outcome(
-        &fixture.runtime.connection,
+        &mut fixture.runtime.connection,
         fixture.runtime.root.path(),
         &fixture.owner,
         RunState::Queued,
@@ -428,7 +425,7 @@ fn foreign_owners_and_unfinished_run_states_cannot_publish_the_jobs_outcome() {
     let mut wrong = fixture.owner.clone();
     wrong.owner_id = "unregistered-import-owner".into();
     assert!(publish_import_outcome(
-        &fixture.runtime.connection,
+        &mut fixture.runtime.connection,
         fixture.runtime.root.path(),
         &wrong,
         state,

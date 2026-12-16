@@ -64,12 +64,6 @@ impl From<DbError> for StructureRunQueryError {
     }
 }
 
-impl From<rusqlite::Error> for StructureRunQueryError {
-    fn from(error: rusqlite::Error) -> Self {
-        Self::from(DbError::from(error))
-    }
-}
-
 impl ServiceErrorCategory for StructureRunQueryError {
     fn category(&self) -> ErrorCategory {
         match self {

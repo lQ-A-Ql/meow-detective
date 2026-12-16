@@ -16,7 +16,7 @@ pub(super) fn apply_after(
     }
 }
 
-impl NotebookRepo<'_> {
+impl<M: crate::CaseAccessMode> NotebookRepo<'_, M> {
     pub fn entries_revision(&self, case_id: &str) -> DbResult<u64> {
         self.conn
             .query_row(

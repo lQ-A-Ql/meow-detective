@@ -160,6 +160,10 @@ impl StorageRuntime<ReadWrite> {
 }
 
 impl<Mode> CaseStorageHandle<Mode> {
+    pub(super) fn artifact_store(&self) -> &ArtifactStore {
+        self.artifact_store.as_ref()
+    }
+
     fn new(source_root: &Path, artifact_store: Arc<ArtifactStore>) -> Self {
         Self {
             source_root: source_root.to_path_buf(),
@@ -171,13 +175,13 @@ impl<Mode> CaseStorageHandle<Mode> {
     pub fn source_root(&self) -> &Path {
         &self.source_root
     }
-
-    pub fn artifacts(&self) -> &ArtifactStore {
-        self.artifact_store.as_ref()
-    }
 }
 
 impl<Mode> SourceStorageHandle<Mode> {
+    pub(super) fn artifact_store(&self) -> &ArtifactStore {
+        self.artifact_store.as_ref()
+    }
+
     pub fn catalog_contains(
         &self,
         snapshot: &SourceReadSnapshot,
@@ -189,7 +193,7 @@ impl<Mode> SourceStorageHandle<Mode> {
             .map_err(StorageRuntimeError::Source)
     }
 
-    pub(super) fn store(&self) -> &SourceStore {
+    pub(crate) fn store(&self) -> &SourceStore {
         self.source_store.as_ref()
     }
     pub fn read_handle(&self) -> persistence_fjall::SourceReadHandle {
@@ -212,8 +216,8 @@ impl<Mode> SourceStorageHandle<Mode> {
         &self.source_root
     }
 
-    pub fn artifacts(&self) -> &ArtifactStore {
-        self.artifact_store.as_ref()
+    pub fn read_snapshot(&self) -> SourceReadSnapshot {
+        self.snapshot()
     }
 
     pub fn snapshot(&self) -> SourceReadSnapshot {
@@ -386,7 +390,7 @@ impl<Mode> SourceStorageHandle<Mode> {
 }
 
 impl SourceStorageHandle<ReadOnly> {
-    pub fn source_store(&self) -> &SourceStore {
+    pub(crate) fn source_store(&self) -> &SourceStore {
         self.store()
     }
 }

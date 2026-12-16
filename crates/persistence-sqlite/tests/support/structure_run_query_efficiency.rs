@@ -1,15 +1,14 @@
-use std::sync::atomic::{AtomicU64, Ordering};
-
 use domain::structure::{CapabilityIntegrity, CapabilityRef};
-use persistence_sqlite::repositories::evidence_lineage_repo::{
-    EvidenceLineageRepo, LineagePageRequest,
+use persistence_sqlite::{
+    repositories::evidence_lineage_repo::{EvidenceLineageRepo, LineagePageRequest},
+    test_fixtures::structure::run::{capability_role_counts, measure_run_operations},
 };
 
 use super::*;
 
 #[test]
 fn window_pages_keep_the_original_sequence_boundary_across_later_checkpoints() {
-    let connection = setup();
+    let mut connection = setup();
     let owner = running(&connection);
     let registration = activity(&owner, "window-view", BTreeSet::new());
     let work = &registration.activity.work_key;
@@ -32,16 +31,20 @@ fn window_pages_keep_the_original_sequence_boundary_across_later_checkpoints() {
             },
         )
         .unwrap();
-    let append = |position| {
-        let transaction =
-            Transaction::new_unchecked(&connection, TransactionBehavior::Immediate).unwrap();
-        StructureRunRepo::new(&transaction)
-            .record_window_output_in_transaction(&owner, work, &json!({"position":position}))
+    let append = |connection: &mut CaseWriteSession, position| {
+        connection
+            .with_immediate_tx(|transaction| -> Result<(), RunRepoError> {
+                StructureRunRepo::new(transaction).record_window_output_in_transaction(
+                    &owner,
+                    work,
+                    &json!({"position":position}),
+                )?;
+                Ok(())
+            })
             .unwrap();
-        transaction.commit().unwrap();
     };
-    let page = |cursor| {
-        repository
+    let page = |connection: &CaseWriteSession, cursor| {
+        StructureRunRepo::new(connection)
             .list_window_outputs(
                 &owner.key,
                 &owner.attempt_id,
@@ -53,16 +56,16 @@ fn window_pages_keep_the_original_sequence_boundary_across_later_checkpoints() {
             )
             .unwrap()
     };
-    append(1);
-    append(2);
-    let first = page(None);
+    append(&mut connection, 1);
+    append(&mut connection, 2);
+    let first = page(&connection, None);
     assert_eq!(first.entries, [json!({"position":1})]);
-    append(3);
-    let second = page(Some(first.next_cursor.unwrap()));
+    append(&mut connection, 3);
+    let second = page(&connection, Some(first.next_cursor.unwrap()));
     assert_eq!(second.high_water, first.high_water);
     assert_eq!(second.entries, [json!({"position":2})]);
     assert!(second.next_cursor.is_none());
-    let current = repository
+    let current = StructureRunRepo::new(&connection)
         .list_window_outputs(&owner.key, &owner.attempt_id, Default::default())
         .unwrap();
     assert_eq!(current.entries.len(), 3);
@@ -119,14 +122,8 @@ fn capability_role_indexing_is_bounded_by_the_current_checkpoint() {
         repository.save_checkpoint(&owner, work_key, &conflicting),
         Err(RunRepoError::Conflict("capability identity"))
     ));
-    let (roles, foreign_roles): (u64, u64) = connection
-        .query_row(
-            "SELECT COUNT(*),COUNT(*) FILTER(WHERE native_role='foreign-role')
-             FROM structure_run_capability_roles WHERE case_id=?1 AND run_id=?2 AND attempt_id=?3",
-            params![owner.key.case_id, owner.key.run_id, owner.attempt_id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .unwrap();
+    let (roles, foreign_roles) =
+        capability_role_counts(&connection, &owner, "foreign-role").unwrap();
     assert_eq!(roles, 161);
     assert_eq!(foreign_roles, 0);
     assert!(repository
@@ -191,48 +188,26 @@ fn capability_checkpoint(position: u64) -> RunCheckpoint {
     }
 }
 
-fn begin_counting(connection: &mut Connection) -> Arc<AtomicU64> {
-    let operations = Arc::new(AtomicU64::new(0));
-    let counter = operations.clone();
-    connection
-        .progress_handler(
-            1,
-            Some(move || {
-                counter.fetch_add(1, Ordering::Relaxed);
-                false
-            }),
-        )
-        .unwrap();
-    operations
-}
-
-fn finish_counting(connection: &mut Connection, operations: &AtomicU64) -> u64 {
-    connection
-        .progress_handler(0, None::<fn() -> bool>)
-        .unwrap();
-    operations.load(Ordering::Relaxed)
-}
-
 fn save_operations(
-    connection: &mut Connection,
+    connection: &mut CaseWriteSession,
     owner: &RunOwner,
     work_key: &str,
     checkpoint: &RunCheckpoint,
 ) -> u64 {
-    let operations = begin_counting(connection);
-    assert!(StructureRunRepo::new(connection)
-        .save_checkpoint(owner, work_key, checkpoint)
-        .unwrap());
-    finish_counting(connection, &operations)
+    let (saved, operations) = measure_run_operations(connection, |session| {
+        StructureRunRepo::new(session).save_checkpoint(owner, work_key, checkpoint)
+    })
+    .unwrap();
+    assert!(saved.unwrap());
+    operations
 }
 
-fn recovery_operations(connection: &mut Connection, owner: &RunOwner) -> u64 {
+fn recovery_operations(connection: &mut CaseWriteSession, owner: &RunOwner) -> u64 {
     let snapshot = EvidenceLineageRepo::new(connection)
         .snapshot(&owner.key.case_id)
         .unwrap();
-    let operations = begin_counting(connection);
-    let pending = EvidenceLineageRepo::new(connection)
-        .recoverable_projections_for_run(
+    let (pending, operations) = measure_run_operations(connection, |session| {
+        EvidenceLineageRepo::new(session).recoverable_projections_for_run(
             &owner.key,
             "native-investigation-v1",
             1,
@@ -243,8 +218,10 @@ fn recovery_operations(connection: &mut Connection, owner: &RunOwner) -> u64 {
                 cursor: None,
             },
         )
-        .unwrap();
+    })
+    .unwrap();
+    let pending = pending.unwrap();
     assert!(pending.items.is_empty());
     assert!(pending.next.is_none());
-    finish_counting(connection, &operations)
+    operations
 }

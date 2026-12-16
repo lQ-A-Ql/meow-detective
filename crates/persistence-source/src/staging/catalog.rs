@@ -1,10 +1,12 @@
-use crate::detail::{file_record, open_store_for_write};
+use super::{NtfsStagingRepo, StagingReadAccess};
+use crate::detail::file_record;
+use crate::runtime::open_store_for_write;
+use crate::SourceWriteAccess;
 use persistence_fjall::{
     CatalogEntryType, CatalogRecordStore, CatalogWriteSession, FileEntryRecord, ScanDirection,
 };
-use persistence_sqlite::repositories::ntfs_staging_repo::NtfsStagingRepo;
 use persistence_sqlite::{DbError, DbResult};
-use rusqlite::{Connection, Row};
+use rusqlite::Row;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 const PAGE_SIZE: usize = 512;
@@ -16,8 +18,8 @@ pub struct CatalogMerge {
 }
 
 impl CatalogMerge {
-    pub fn new(main: &Connection, source_id: &str) -> DbResult<Self> {
-        let owner = crate::detail::source_id(main)?
+    pub fn new(main: &(impl SourceWriteAccess + ?Sized), source_id: &str) -> DbResult<Self> {
+        let owner = crate::control::identity::source_id(main)?
             .ok_or_else(|| DbError::System("source identity is missing".into()))?;
         if owner != source_id {
             return Err(DbError::System(
@@ -35,7 +37,7 @@ impl CatalogMerge {
 
     pub fn append_partition(
         &mut self,
-        staging: &Connection,
+        staging: &(impl StagingReadAccess + ?Sized),
         partition: usize,
         partition_name: &str,
         cancel: &AtomicBool,
@@ -47,6 +49,7 @@ impl CatalogMerge {
         let partition = u32::try_from(partition)
             .map_err(|_| DbError::System("partition index exceeds Fjall range".into()))?;
         validate_staging(staging, source_id, partition)?;
+        let staging = super::session::read_conn(staging);
         let root = partition_root(&self.catalog, source_id, partition, partition_name)?;
         let transaction = staging.unchecked_transaction()?;
         let mut statement = transaction.prepare(include_str!("catalog_staging.sql"))?;
@@ -173,7 +176,11 @@ fn group_record(
     }
 }
 
-fn validate_staging(staging: &Connection, source: &str, partition: u32) -> DbResult<()> {
+fn validate_staging(
+    staging: &(impl StagingReadAccess + ?Sized),
+    source: &str,
+    partition: u32,
+) -> DbResult<()> {
     if NtfsStagingRepo::is_numeric(staging)? {
         if NtfsStagingRepo::meta(staging, "source_id")?.as_deref() != Some(source)
             || NtfsStagingRepo::meta(staging, "partition")?.as_deref()
@@ -183,7 +190,7 @@ fn validate_staging(staging: &Connection, source: &str, partition: u32) -> DbRes
         }
         NtfsStagingRepo::validate_paths(staging)?;
     }
-    let foreign: bool = staging.query_row(
+    let foreign: bool = super::session::read_conn(staging).query_row(
         "SELECT EXISTS(SELECT 1 FROM file_entries WHERE data_source_id <> ?1
          OR (partition_index IS NOT NULL AND partition_index <> ?2))",
         rusqlite::params![source, partition],

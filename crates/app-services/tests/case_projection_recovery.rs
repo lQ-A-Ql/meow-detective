@@ -23,10 +23,7 @@ fn projection_recovery_skips_completed_cases_and_propagates_storage_errors() {
             .unwrap()
             .is_none()
     );
-    case.connection()
-        .unwrap()
-        .execute("DROP TABLE structure_followup_projections", [])
-        .unwrap();
+    persistence_sqlite::test_fixtures::app_services::integration::case_state::drop_followup_projections(&*case.write_session().unwrap()).unwrap();
     assert!(matches!(
         recover_pending_case_projections(&runtime, &case.meta.id.0, &case.case_root),
         Err(CaseProjectionScheduleError::Database(_))
@@ -38,30 +35,32 @@ fn source_publication_requests_survive_reopen_and_preserve_newer_generations() {
     let case = fixture::EvidenceCase::new();
     let evidence = case.temp.path().join("evidence");
     std::fs::create_dir(&evidence).unwrap();
-    let connection = case.active.connection().unwrap();
-    let source = case.source(
-        &connection,
+    let connection = case.active.write_session().unwrap();
+    let mut source = case.source(
+        &*connection,
         "source",
         &evidence,
         domain::DataSourceKind::LogicalDirectory,
     );
-    let transaction = source.unchecked_transaction().unwrap();
-    persistence_source::publication::case_projection::request_in_transaction(
-        &transaction,
-        "generation-a",
-    )
-    .unwrap();
-    transaction.commit().unwrap();
-    let transaction = source.unchecked_transaction().unwrap();
-    persistence_source::publication::case_projection::request_in_transaction(
-        &transaction,
-        "generation-b",
-    )
-    .unwrap();
-    transaction.commit().unwrap();
+    source
+        .with_deferred_tx(|transaction| {
+            persistence_source::publication::case_projection::request_in_transaction(
+                transaction,
+                "generation-a",
+            )
+        })
+        .unwrap();
+    source
+        .with_deferred_tx(|transaction| {
+            persistence_source::publication::case_projection::request_in_transaction(
+                transaction,
+                "generation-b",
+            )
+        })
+        .unwrap();
     let repository =
         persistence_sqlite::repositories::structure_lifecycle_repo::StructureLifecycleRepo::new(
-            &connection,
+            &*connection,
         );
     repository
         .complete_source_projection(&case.active.meta.id.0, "source", "generation-a")

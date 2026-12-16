@@ -1,15 +1,14 @@
 use domain::DataSourceId;
 use evidence_access::file_service::EnumerationStats;
 use evidence_core::{EvidenceReader, FileSystemDiagnostic, FileSystemDiagnosticKind};
-use persistence_source::staging::CatalogMerge;
-use rusqlite::Connection;
+use persistence_source::{staging::CatalogMerge, SourceWriteAccess};
 use std::{path::Path, sync::atomic::AtomicBool};
 
 use super::BitLockerCatalogError;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn enumerate(
-    connection: &Connection,
+    connection: &(impl SourceWriteAccess + ?Sized),
     workspace: &Path,
     id: &DataSourceId,
     partition: u32,
@@ -18,11 +17,11 @@ pub(super) fn enumerate(
     cancel: &AtomicBool,
     deadline_unix_ms: Option<u64>,
 ) -> Result<EnumerationStats, BitLockerCatalogError> {
-    let staging = crate::staging::open_partition_staging(workspace, &id.0, partition as usize)?;
-    crate::staging::reset_partition_staging(&staging)?;
+    let mut staging = crate::staging::open_partition_staging(workspace, &id.0, partition as usize)?;
+    crate::staging::reset_partition_staging(&mut staging)?;
     crate::staging::set_staging_meta(&staging, "status", "running")?;
     let stats = crate::parallel_enum::enumerate_ntfs_reader_to_staging(
-        &staging,
+        &mut staging,
         reader,
         &id.0,
         partition as usize,

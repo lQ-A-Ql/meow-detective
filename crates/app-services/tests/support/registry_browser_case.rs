@@ -5,7 +5,7 @@ use domain::{
 };
 use evidence_access::bitlocker_runtime::BitLockerUnlockRegistry;
 use evidence_access::file_service::PreviewRuntimeRegistry;
-use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
+use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use source_kernel::active_case::ActiveCase;
 use std::{path::Path, sync::Arc};
 
@@ -34,9 +34,12 @@ impl BrowserCase {
             preview: PreviewRuntimeRegistry::default(),
         }
     }
-    pub fn context<'a>(&'a self, conn: &'a rusqlite::Connection) -> RegistryBrowserContext<'a> {
+    pub fn context<'a>(
+        &'a self,
+        conn: &'a (impl persistence_sqlite::CaseReadAccess + ?Sized),
+    ) -> RegistryBrowserContext<'a> {
         RegistryBrowserContext {
-            case_conn: conn,
+            case_conn: conn.read(),
             case_root: &self.active.case_root,
             case_id: &self.active.meta.id,
             bitlocker: &self.bitlocker,
@@ -45,11 +48,11 @@ impl BrowserCase {
     }
     pub fn source(
         &self,
-        conn: &rusqlite::Connection,
+        conn: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
         id: &str,
         path: &Path,
         kind: DataSourceKind,
-    ) -> rusqlite::Connection {
+    ) -> persistence_source::SourceWriteSession {
         let source = DataSource {
             id: DataSourceId(id.into()),
             name: id.into(),
@@ -58,7 +61,7 @@ impl BrowserCase {
             imported_at: chrono::Utc::now(),
             provenance: DataSourceProvenance::unknown(),
         };
-        let mut storage = DataSourceStorage::source_db(id, Some("windows"), None);
+        let mut storage = persistence_source::control::source_storage(id, Some("windows"), None);
         storage.import_state = "ready".into();
         DataSourceRepo::new(conn)
             .insert_with_storage(&self.active.meta.id, &source, &storage)
@@ -85,10 +88,12 @@ impl BrowserCase {
                     true,
                 )
                 .unwrap();
-        let source_conn =
-            persistence_source::control::open_source_db(&self.active.case_root, &source.id)
-                .unwrap();
-        DataSourceRepo::new(&source_conn)
+        let source_conn = persistence_source::SourceWriteSession::open_or_create(
+            &self.active.case_root,
+            &source.id,
+        )
+        .unwrap();
+        persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
             .upsert_source_local_metadata(&CaseId(self.active.meta.id.0.clone()), &source)
             .unwrap();
         if let Some(content) = &physical {
@@ -104,7 +109,7 @@ impl BrowserCase {
 
     pub fn source_revision(
         &self,
-        conn: &rusqlite::Connection,
+        conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
         source: &str,
     ) -> domain::structure::SourceRevisionRef {
         persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(conn)
@@ -115,7 +120,7 @@ impl BrowserCase {
 
     pub fn file_reference(
         &self,
-        conn: &rusqlite::Connection,
+        conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
         source: &str,
         file_id: &str,
     ) -> domain::evidence_lineage::EvidenceRef {
@@ -133,7 +138,13 @@ impl BrowserCase {
         .unwrap()
     }
 }
-pub fn entry(conn: &rusqlite::Connection, source: &str, id: &str, path: &str, size: u64) {
+pub fn entry(
+    conn: &(impl persistence_source::SourceWriteAccess + ?Sized),
+    source: &str,
+    id: &str,
+    path: &str,
+    size: u64,
+) {
     let name = path.rsplit('/').next().unwrap();
     persistence_source::repositories::file_repo::FileRepo::new(conn)
         .insert_batch(&[FileEntry {
@@ -161,8 +172,8 @@ pub fn entry(conn: &rusqlite::Connection, source: &str, id: &str, path: &str, si
         .unwrap();
 }
 
-pub fn publish(conn: &rusqlite::Connection, source: &str) {
-    let store = persistence_source::runtime::require_source_store(conn).unwrap();
+pub fn publish(conn: &(impl persistence_source::SourceWriteAccess + ?Sized), source: &str) {
+    let store = persistence_source::runtime::require_source_store_for_write(conn).unwrap();
     let key = persistence_source::store::test_fixtures::encode_key(
         "projection",
         &[persistence_source::store::test_fixtures::KeyPart::Text(

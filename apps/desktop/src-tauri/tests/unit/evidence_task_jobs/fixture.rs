@@ -9,7 +9,7 @@ use domain::{
     CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
 };
 use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
+use persistence_sqlite::CaseReadAccess;
 
 use crate::{
     events::streams::EventStreams,
@@ -46,7 +46,7 @@ impl Fixture {
         );
         let original = std::fs::read(fixture).unwrap();
         std::fs::write(&evidence, &original).unwrap();
-        let connection = active.connection().unwrap();
+        let mut connection = active.write_session().unwrap();
         let source = DataSource {
             id: DataSourceId("registry-task-source".into()),
             name: "Registry task evidence".into(),
@@ -55,20 +55,23 @@ impl Fixture {
             imported_at: chrono::Utc::now(),
             provenance: DataSourceProvenance::unknown(),
         };
-        let mut storage = DataSourceStorage::source_db(&source.id.0, Some("windows"), None);
+        let mut storage =
+            persistence_source::control::source_storage(&source.id.0, Some("windows"), None);
         storage.import_state = "ready".into();
-        DataSourceRepo::new(&connection)
+        persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&*connection)
             .insert_with_storage(&case, &source, &storage)
             .unwrap();
-        let control = persistence_source::control::open_source_db(&root, &source.id).unwrap();
-        DataSourceRepo::new(&control)
+        let mut control =
+            persistence_source::SourceWriteSession::open_or_create(&root, &source.id).unwrap();
+        persistence_source::repositories::datasource_repo::DataSourceRepo::new(&control)
             .upsert_source_local_metadata(&case, &source)
             .unwrap();
         let filesystem =
             evidence_core::LogicalFsReader::open(&source.source_path, "registry").unwrap();
         evidence_access::file_service::enumerate_filesystem(&control, &source.id, &filesystem)
             .unwrap();
-        crate::tests::source_fixture::seal_source(&control, &source.id).unwrap();
+        crate::tests::source_fixture::seal_source(&mut connection, &mut control, &source.id)
+            .unwrap();
         let entry = FileRepo::new(&control)
             .find_by_data_source(&source.id)
             .unwrap()
@@ -77,7 +80,7 @@ impl Fixture {
             .unwrap();
         let global = persistence_source::control::GlobalFileId::new(source.id, entry.id).encode();
         let file_ref = evidence_access::file_service::get_file_metadata_for_case(
-            &connection,
+            &*connection,
             &root,
             &case,
             &global.0,
@@ -106,7 +109,7 @@ impl Fixture {
         }
     }
 
-    pub fn connection(&self) -> rusqlite::Connection {
+    pub fn connection(&self) -> persistence_sqlite::CaseWriteSession {
         source_kernel::connection::open_existing_case_db(&self.root.join("app.db")).unwrap()
     }
 
@@ -115,7 +118,7 @@ impl Fixture {
         registry_browser_service::open_hive(
             self.state.registry_browser(),
             &registry_browser_service::RegistryBrowserContext {
-                case_conn: &connection,
+                case_conn: connection.read(),
                 case_root: &self.root,
                 case_id: &self.case,
                 bitlocker: self.state.bitlocker_runtime(),
@@ -141,11 +144,11 @@ impl Fixture {
             session_id: session_id.into(),
             query: query.into(),
         });
-        let connection = self.connection();
+        let mut connection = self.connection();
         let registry =
             super::super::registry_input(&self.state, &connection, &active, &request).unwrap();
-        let plan =
-            evidence_tasks::plan(&connection, &self.root, &self.case, request, registry).unwrap();
+        let plan = evidence_tasks::plan(&mut connection, &self.root, &self.case, request, registry)
+            .unwrap();
         assert!(plan.launch);
         (active, plan)
     }

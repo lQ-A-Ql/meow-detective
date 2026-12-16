@@ -59,7 +59,7 @@ impl PreparedTaskInput {
 
     pub(crate) fn validate_content_index(
         &self,
-        connection: &rusqlite::Connection,
+        connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
         root: &Path,
         case: &CaseId,
     ) -> Result<(), crate::content_index_service::ContentIndexError> {
@@ -80,9 +80,9 @@ impl PreparedTaskInput {
             return Err(crate::content_index_service::ContentIndexError::InputChanged);
         };
         let path = connection
-            .path()
+            .database_path()
             .ok_or(crate::content_index_service::ContentIndexError::InputChanged)?;
-        if Path::new(path).canonicalize()? != self.case_root.join("app.db").canonicalize()? {
+        if path.canonicalize()? != self.case_root.join("app.db").canonicalize()? {
             return Err(crate::content_index_service::ContentIndexError::InputChanged);
         }
         self.scope.validate_full()?;
@@ -94,7 +94,7 @@ impl PreparedTaskInput {
 
     pub fn validate(
         &self,
-        connection: &rusqlite::Connection,
+        connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
         root: &Path,
         case: &CaseId,
         request: &EvidenceTaskRequest,
@@ -106,12 +106,12 @@ impl PreparedTaskInput {
         {
             return Err(changed());
         }
-        let database = connection.path().ok_or(EvidenceTaskError::InvalidState(
-            "evidence task requires a case database",
-        ))?;
-        if std::path::Path::new(database).canonicalize()?
-            != self.case_root.join("app.db").canonicalize()?
-        {
+        let database = connection
+            .database_path()
+            .ok_or(EvidenceTaskError::InvalidState(
+                "evidence task requires a case database",
+            ))?;
+        if database.canonicalize()? != self.case_root.join("app.db").canonicalize()? {
             return Err(changed());
         }
         require_match(&self.scope, Some(self.binding()))?;
@@ -128,7 +128,7 @@ impl PreparedTaskInput {
 }
 
 pub(super) fn prepare(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     case: &CaseId,
     request: &EvidenceTaskRequest,
@@ -194,7 +194,7 @@ pub(super) fn prepare(
 }
 
 fn bind_file(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     case: &CaseId,
     reference: &domain::evidence_lineage::EvidenceRef,
@@ -242,7 +242,7 @@ fn bind_file(
 }
 
 pub fn fingerprint(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     case: &CaseId,
     request: &EvidenceTaskRequest,
@@ -251,7 +251,7 @@ pub fn fingerprint(
 }
 
 pub(crate) fn source_fingerprint(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     case: &CaseId,
     request: &EvidenceTaskRequest,

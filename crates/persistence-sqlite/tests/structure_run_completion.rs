@@ -9,7 +9,6 @@ use domain::structure::{
     VersionSelection, WorkIdentity,
 };
 use persistence_sqlite::{
-    open_in_memory,
     repositories::{
         source_revision_repo::SourceRevisionRepo,
         structure_activity_repo::ActivityRecord,
@@ -21,9 +20,9 @@ use persistence_sqlite::{
             RunRepoError, StructureRunRepo,
         },
     },
-    runner,
+    test_fixtures::{insert_case, insert_source, structure::bootstrap::target_result_count},
+    CaseWriteSession,
 };
-use rusqlite::{params, Connection, Transaction, TransactionBehavior};
 use serde_json::json;
 
 fn target(view: &str) -> TargetSelector {
@@ -33,12 +32,10 @@ fn target(view: &str) -> TargetSelector {
     }
 }
 
-fn setup(selected: &[TargetSelector]) -> (Connection, RunOwner) {
-    let connection = open_in_memory().unwrap();
-    runner::run_all(&connection).unwrap();
-    connection
-        .execute("INSERT INTO cases(id,name) VALUES('case','completion')", [])
-        .unwrap();
+fn setup(selected: &[TargetSelector]) -> (CaseWriteSession, RunOwner) {
+    let connection = CaseWriteSession::open_in_memory().unwrap();
+    connection.run_migrations().unwrap();
+    insert_case(&connection, "case", "completion").unwrap();
     let owner = RunOwner {
         key: RunKey {
             case_id: "case".into(),
@@ -121,7 +118,7 @@ fn result(selector: &TargetSelector, verified: bool) -> TargetResult {
     }
 }
 
-fn failed_activity(connection: &Connection, owner: &RunOwner, selector: &TargetSelector) {
+fn failed_activity(connection: &CaseWriteSession, owner: &RunOwner, selector: &TargetSelector) {
     let work = WorkIdentity {
         operation_id: "verify-range".into(),
         adapter_id: "registered-source".into(),
@@ -183,7 +180,7 @@ fn failed_activity(connection: &Connection, owner: &RunOwner, selector: &TargetS
         .unwrap();
 }
 
-fn failed_source_activity(connection: &Connection, owner: &RunOwner) {
+fn failed_source_activity(connection: &CaseWriteSession, owner: &RunOwner) {
     let subject = domain::structure::ActivitySubject::Source {
         capture: domain::structure::SourceCaptureRef::new(
             domain::structure::SourceRevisionRef {
@@ -252,7 +249,7 @@ fn failed_source_activity(connection: &Connection, owner: &RunOwner) {
 }
 
 fn succeeded_source_activity(
-    connection: &Connection,
+    connection: &mut CaseWriteSession,
     owner: &RunOwner,
     operation: &str,
     source_complete: Option<bool>,
@@ -261,7 +258,7 @@ fn succeeded_source_activity(
 }
 
 fn succeeded_source_output(
-    connection: &Connection,
+    connection: &mut CaseWriteSession,
     owner: &RunOwner,
     operation: &str,
     source_complete: Option<bool>,
@@ -357,53 +354,57 @@ fn succeeded_source_output(
         "1".into(),
     )
     .unwrap();
-    let transaction =
-        Transaction::new_unchecked(connection, TransactionBehavior::Immediate).unwrap();
-    StructureReceiptRepo::new(&transaction)
-        .insert_in_transaction(
-            &StructureReceiptScope {
-                owner: owner.clone(),
-                source_revision: source,
-            },
-            &StoredStructureReceipt::Snapshot(receipt.clone()),
-        )
+    connection
+        .with_immediate_tx(|transaction| {
+            StructureReceiptRepo::new(transaction)
+                .insert_in_transaction(
+                    &StructureReceiptScope {
+                        owner: owner.clone(),
+                        source_revision: source,
+                    },
+                    &StoredStructureReceipt::Snapshot(receipt.clone()),
+                )
+                .unwrap();
+            let pending = StructureRunRepo::new(transaction);
+            pending
+                .save_checkpoint_in_transaction(
+                    owner,
+                    &work_key,
+                    &RunCheckpoint {
+                        checkpoint_id: receipt.id.clone(),
+                        payload,
+                    },
+                )
+                .unwrap();
+            pending
+                .transition_activity_in_transaction(
+                    owner,
+                    RunActivityUpdate {
+                        work_key: &work_key,
+                        expected: ActivityState::Running,
+                        next: ActivityState::Succeeded,
+                        receipt: Some(&receipt.id),
+                        failure: None,
+                    },
+                )
+                .unwrap();
+            Ok::<_, RunRepoError>(())
+        })
         .unwrap();
-    let pending = StructureRunRepo::new(&transaction);
-    pending
-        .save_checkpoint_in_transaction(
-            owner,
-            &work_key,
-            &RunCheckpoint {
-                checkpoint_id: receipt.id.clone(),
-                payload,
-            },
-        )
-        .unwrap();
-    pending
-        .transition_activity_in_transaction(
-            owner,
-            RunActivityUpdate {
-                work_key: &work_key,
-                expected: ActivityState::Running,
-                next: ActivityState::Succeeded,
-                receipt: Some(&receipt.id),
-                failure: None,
-            },
-        )
-        .unwrap();
-    transaction.commit().unwrap();
     (work_key, receipt.id)
 }
 
-fn source_capture(connection: &Connection, case_id: &str) -> SourceCaptureRef {
+fn source_capture(connection: &CaseWriteSession, case_id: &str) -> SourceCaptureRef {
     let source_id = format!("catalog-source-{}", uuid::Uuid::new_v4());
-    connection
-        .execute(
-            "INSERT INTO data_sources(id,case_id,name,kind,source_path)
-             VALUES(?1,?2,'catalog source','raw','catalog-source.raw')",
-            params![source_id, case_id],
-        )
-        .unwrap();
+    insert_source(
+        connection,
+        case_id,
+        &source_id,
+        "catalog source",
+        "raw",
+        "catalog-source.raw",
+    )
+    .unwrap();
     let acquisition = AcquisitionId::new("catalog-acquisition").unwrap();
     let source = SourceRevisionRepo::new(connection)
         .bind(
@@ -423,8 +424,8 @@ fn source_capture(connection: &Connection, case_id: &str) -> SourceCaptureRef {
 
 #[test]
 fn complete_source_catalog_checkpoint_finishes_inventory_without_target_results() {
-    let (connection, owner) = setup(&[]);
-    succeeded_source_activity(&connection, &owner, "build-source-catalog", Some(true));
+    let (mut connection, owner) = setup(&[]);
+    succeeded_source_activity(&mut connection, &owner, "build-source-catalog", Some(true));
     let repository = StructureRunRepo::new(&connection);
     repository
         .transition(&owner, RunState::Running, RunState::Succeeded)
@@ -439,8 +440,8 @@ fn complete_source_catalog_checkpoint_finishes_inventory_without_target_results(
 #[test]
 fn partial_source_catalog_remains_partial_with_other_verified_targets() {
     for verified_target in [false, true] {
-        let (connection, owner) = setup(&[]);
-        succeeded_source_activity(&connection, &owner, "build-source-catalog", Some(false));
+        let (mut connection, owner) = setup(&[]);
+        succeeded_source_activity(&mut connection, &owner, "build-source-catalog", Some(false));
         let repository = StructureRunRepo::new(&connection);
         if verified_target {
             repository
@@ -461,8 +462,8 @@ fn partial_source_catalog_remains_partial_with_other_verified_targets() {
 
 #[test]
 fn successful_probe_does_not_supply_a_completed_inventory_source() {
-    let (connection, owner) = setup(&[]);
-    succeeded_source_activity(&connection, &owner, "probe-native-source", None);
+    let (mut connection, owner) = setup(&[]);
+    succeeded_source_activity(&mut connection, &owner, "probe-native-source", None);
     let repository = StructureRunRepo::new(&connection);
     assert!(repository
         .transition(&owner, RunState::Running, RunState::Succeeded)
@@ -474,8 +475,8 @@ fn successful_probe_does_not_supply_a_completed_inventory_source() {
 
 #[test]
 fn successful_source_catalog_requires_its_receipt_bound_completeness_checkpoint() {
-    let (connection, owner) = setup(&[]);
-    succeeded_source_activity(&connection, &owner, "build-source-catalog", None);
+    let (mut connection, owner) = setup(&[]);
+    succeeded_source_activity(&mut connection, &owner, "build-source-catalog", None);
     let repository = StructureRunRepo::new(&connection);
     for next in [RunState::Succeeded, RunState::Partial, RunState::Failed] {
         assert!(matches!(
@@ -490,8 +491,8 @@ fn successful_source_catalog_requires_its_receipt_bound_completeness_checkpoint(
 #[test]
 fn explicit_target_completion_does_not_count_source_catalog_as_an_additional_target() {
     let selected = target("explicit");
-    let (connection, owner) = setup(std::slice::from_ref(&selected));
-    succeeded_source_activity(&connection, &owner, "build-source-catalog", Some(false));
+    let (mut connection, owner) = setup(std::slice::from_ref(&selected));
+    succeeded_source_activity(&mut connection, &owner, "build-source-catalog", Some(false));
     let repository = StructureRunRepo::new(&connection);
     repository
         .record_target(&owner, &result(&selected, true))
@@ -509,17 +510,22 @@ fn incomplete_processing_keeps_its_receipt_and_prevents_complete_inventory_or_ex
         } else {
             vec![]
         };
-        let (connection, owner) = setup(&selected);
-        let repository = StructureRunRepo::new(&connection);
+        let (mut connection, owner) = setup(&selected);
         if explicit {
-            repository
+            StructureRunRepo::new(&connection)
                 .record_target(&owner, &result(&selected[0], true))
                 .unwrap();
         } else {
-            succeeded_source_activity(&connection, &owner, "build-source-catalog", Some(true));
+            succeeded_source_activity(&mut connection, &owner, "build-source-catalog", Some(true));
         }
-        let (work_key, receipt_id) =
-            succeeded_source_output(&connection, &owner, "process-artifacts", None, Some(false));
+        let (work_key, receipt_id) = succeeded_source_output(
+            &mut connection,
+            &owner,
+            "process-artifacts",
+            None,
+            Some(false),
+        );
+        let repository = StructureRunRepo::new(&connection);
         let original = StructureReceiptRepo::new(&connection)
             .get_for_run(&owner, &receipt_id)
             .unwrap();
@@ -560,8 +566,8 @@ fn complete_processing_is_not_an_extra_import_target_and_allows_explicit_success
         } else {
             vec![]
         };
-        let (connection, owner) = setup(&selected);
-        succeeded_source_output(&connection, &owner, "process-search", None, Some(true));
+        let (mut connection, owner) = setup(&selected);
+        succeeded_source_output(&mut connection, &owner, "process-search", None, Some(true));
         let repository = StructureRunRepo::new(&connection);
         if explicit {
             repository
@@ -584,8 +590,8 @@ fn complete_processing_is_not_an_extra_import_target_and_allows_explicit_success
 #[test]
 fn succeeded_native_processing_requires_its_own_completeness_checkpoint() {
     let selected = target("selected");
-    let (connection, owner) = setup(std::slice::from_ref(&selected));
-    succeeded_source_output(&connection, &owner, "process-artifacts", None, None);
+    let (mut connection, owner) = setup(std::slice::from_ref(&selected));
+    succeeded_source_output(&mut connection, &owner, "process-artifacts", None, None);
     let repository = StructureRunRepo::new(&connection);
     repository
         .record_target(&owner, &result(&selected, true))
@@ -600,11 +606,11 @@ fn succeeded_native_processing_requires_its_own_completeness_checkpoint() {
 
 #[test]
 fn unavailable_source_and_independent_publication_finish_partial_with_historical_success_intact() {
-    let (connection, owner) = setup(&[]);
+    let (mut connection, owner) = setup(&[]);
     let (unavailable, receipt_id) =
-        succeeded_source_activity(&connection, &owner, "build-source-catalog", Some(true));
+        succeeded_source_activity(&mut connection, &owner, "build-source-catalog", Some(true));
     let (independent, _) =
-        succeeded_source_activity(&connection, &owner, "materialize-ceph-rbd", Some(true));
+        succeeded_source_activity(&mut connection, &owner, "materialize-ceph-rbd", Some(true));
     let repository = StructureRunRepo::new(&connection);
     let original = repository
         .get_checkpoint(&owner.key, &owner.attempt_id, &unavailable, &receipt_id)
@@ -615,25 +621,28 @@ fn unavailable_source_and_independent_publication_finish_partial_with_historical
         .unwrap()
         .unwrap();
     let failure = TargetFailure::IoUnavailable;
-    let transaction =
-        Transaction::new_unchecked(&connection, TransactionBehavior::Immediate).unwrap();
-    let pending = StructureRunRepo::new(&transaction);
-    assert!(pending
-        .record_activity_unavailability_in_transaction(&owner, &unavailable, &failure)
-        .unwrap());
-    assert!(!pending
-        .record_activity_unavailability_in_transaction(&owner, &unavailable, &failure)
-        .unwrap());
-    assert!(matches!(
-        pending.transition_in_transaction(&owner, RunState::Running, RunState::Succeeded),
-        Err(RunRepoError::Invalid(
-            "run outcome disagrees with persisted content and input results"
-        ))
-    ));
-    pending
-        .transition_in_transaction(&owner, RunState::Running, RunState::Partial)
+    connection
+        .with_immediate_tx(|transaction| {
+            let pending = StructureRunRepo::new(transaction);
+            assert!(pending
+                .record_activity_unavailability_in_transaction(&owner, &unavailable, &failure)
+                .unwrap());
+            assert!(!pending
+                .record_activity_unavailability_in_transaction(&owner, &unavailable, &failure)
+                .unwrap());
+            assert!(matches!(
+                pending.transition_in_transaction(&owner, RunState::Running, RunState::Succeeded),
+                Err(RunRepoError::Invalid(
+                    "run outcome disagrees with persisted content and input results"
+                ))
+            ));
+            pending
+                .transition_in_transaction(&owner, RunState::Running, RunState::Partial)
+                .unwrap();
+            Ok::<_, RunRepoError>(())
+        })
         .unwrap();
-    transaction.commit().unwrap();
+    let repository = StructureRunRepo::new(&connection);
     assert_eq!(
         repository
             .activity_unavailability(&owner.key, &owner.attempt_id, &unavailable)
@@ -676,27 +685,33 @@ fn unavailable_source_and_independent_publication_finish_partial_with_historical
 #[test]
 fn unavailable_complete_or_partial_source_can_finish_failed_without_rewriting_its_output() {
     for complete in [true, false] {
-        let (connection, owner) = setup(&[]);
-        let (work_key, receipt_id) =
-            succeeded_source_activity(&connection, &owner, "build-source-catalog", Some(complete));
+        let (mut connection, owner) = setup(&[]);
+        let (work_key, receipt_id) = succeeded_source_activity(
+            &mut connection,
+            &owner,
+            "build-source-catalog",
+            Some(complete),
+        );
+        connection
+            .with_immediate_tx(|transaction| {
+                let pending = StructureRunRepo::new(transaction);
+                pending
+                    .record_activity_unavailability_in_transaction(
+                        &owner,
+                        &work_key,
+                        &TargetFailure::IoUnavailable,
+                    )
+                    .unwrap();
+                assert!(pending
+                    .transition_in_transaction(&owner, RunState::Running, RunState::Partial)
+                    .is_err());
+                pending
+                    .transition_in_transaction(&owner, RunState::Running, RunState::Failed)
+                    .unwrap();
+                Ok::<_, RunRepoError>(())
+            })
+            .unwrap();
         let repository = StructureRunRepo::new(&connection);
-        let transaction =
-            Transaction::new_unchecked(&connection, TransactionBehavior::Immediate).unwrap();
-        let pending = StructureRunRepo::new(&transaction);
-        pending
-            .record_activity_unavailability_in_transaction(
-                &owner,
-                &work_key,
-                &TargetFailure::IoUnavailable,
-            )
-            .unwrap();
-        assert!(pending
-            .transition_in_transaction(&owner, RunState::Running, RunState::Partial)
-            .is_err());
-        pending
-            .transition_in_transaction(&owner, RunState::Running, RunState::Failed)
-            .unwrap();
-        transaction.commit().unwrap();
         let saved = repository
             .get_checkpoint(&owner.key, &owner.attempt_id, &work_key, &receipt_id)
             .unwrap()
@@ -713,9 +728,9 @@ fn unavailable_complete_or_partial_source_can_finish_failed_without_rewriting_it
 
 #[test]
 fn activity_unavailability_requires_its_owner_transaction_and_preserves_immutable_content() {
-    let (connection, owner) = setup(&[]);
+    let (mut connection, owner) = setup(&[]);
     let (work_key, _) =
-        succeeded_source_activity(&connection, &owner, "build-source-catalog", Some(true));
+        succeeded_source_activity(&mut connection, &owner, "build-source-catalog", Some(true));
     let repository = StructureRunRepo::new(&connection);
     assert!(matches!(
         repository.record_activity_unavailability_in_transaction(
@@ -728,41 +743,46 @@ fn activity_unavailability_requires_its_owner_transaction_and_preserves_immutabl
         ))
     ));
     let before = repository.get(&owner.key).unwrap().unwrap().event_sequence;
-    let transaction =
-        Transaction::new_unchecked(&connection, TransactionBehavior::Immediate).unwrap();
-    let pending = StructureRunRepo::new(&transaction);
-    let foreign = RunOwner {
-        owner_id: "foreign-owner".into(),
-        ..owner.clone()
-    };
+    let rolled_back = connection.with_immediate_tx(|transaction| {
+        let pending = StructureRunRepo::new(transaction);
+        let foreign = RunOwner {
+            owner_id: "foreign-owner".into(),
+            ..owner.clone()
+        };
+        assert!(matches!(
+            pending.record_activity_unavailability_in_transaction(
+                &foreign,
+                &work_key,
+                &TargetFailure::IoUnavailable,
+            ),
+            Err(RunRepoError::LostOwner)
+        ));
+        pending
+            .record_activity_unavailability_in_transaction(
+                &owner,
+                &work_key,
+                &TargetFailure::IoUnavailable,
+            )
+            .unwrap();
+        assert!(matches!(
+            pending.record_activity_unavailability_in_transaction(
+                &owner,
+                &work_key,
+                &TargetFailure::RequiredDependencyFailed,
+            ),
+            Err(RunRepoError::Conflict("activity availability"))
+        ));
+        assert_eq!(
+            pending.get(&owner.key).unwrap().unwrap().event_sequence,
+            before + 1
+        );
+        Err::<(), _>(RunRepoError::Invalid("fixture rollback"))
+    });
     assert!(matches!(
-        pending.record_activity_unavailability_in_transaction(
-            &foreign,
-            &work_key,
-            &TargetFailure::IoUnavailable,
-        ),
-        Err(RunRepoError::LostOwner)
+        rolled_back,
+        Err(RunRepoError::Invalid("fixture rollback"))
     ));
-    pending
-        .record_activity_unavailability_in_transaction(
-            &owner,
-            &work_key,
-            &TargetFailure::IoUnavailable,
-        )
-        .unwrap();
-    assert!(matches!(
-        pending.record_activity_unavailability_in_transaction(
-            &owner,
-            &work_key,
-            &TargetFailure::RequiredDependencyFailed,
-        ),
-        Err(RunRepoError::Conflict("activity availability"))
-    ));
-    assert_eq!(
-        pending.get(&owner.key).unwrap().unwrap().event_sequence,
-        before + 1
-    );
-    drop(transaction);
+    let repository = StructureRunRepo::new(&connection);
     assert_eq!(
         repository.get(&owner.key).unwrap().unwrap().event_sequence,
         before
@@ -778,15 +798,13 @@ fn activity_unavailability_requires_its_owner_transaction_and_preserves_immutabl
 #[test]
 fn rejected_final_state_rolls_back_availability_targets_and_events_together() {
     let selected = target("independent-target");
-    let (connection, owner) = setup(std::slice::from_ref(&selected));
+    let (mut connection, owner) = setup(std::slice::from_ref(&selected));
     let (work_key, _) =
-        succeeded_source_activity(&connection, &owner, "build-source-catalog", Some(true));
+        succeeded_source_activity(&mut connection, &owner, "build-source-catalog", Some(true));
     let repository = StructureRunRepo::new(&connection);
     let before = repository.get(&owner.key).unwrap().unwrap();
-    {
-        let transaction =
-            Transaction::new_unchecked(&connection, TransactionBehavior::Immediate).unwrap();
-        let pending = StructureRunRepo::new(&transaction);
+    let rolled_back = connection.with_immediate_tx(|transaction| {
+        let pending = StructureRunRepo::new(transaction);
         pending
             .record_activity_unavailability_in_transaction(
                 &owner,
@@ -800,7 +818,13 @@ fn rejected_final_state_rolls_back_availability_targets_and_events_together() {
         assert!(pending
             .transition_in_transaction(&owner, RunState::Running, RunState::Succeeded)
             .is_err());
-    }
+        Err::<(), _>(RunRepoError::Invalid("fixture rollback"))
+    });
+    assert!(matches!(
+        rolled_back,
+        Err(RunRepoError::Invalid("fixture rollback"))
+    ));
+    let repository = StructureRunRepo::new(&connection);
     assert_eq!(repository.get(&owner.key).unwrap().unwrap(), before);
     assert_eq!(
         repository
@@ -1001,13 +1025,11 @@ fn automatic_inventory_results_can_finish_a_request_without_explicit_targets() {
 #[test]
 fn rejected_completion_does_not_commit_new_results_or_events() {
     let selected = [target("first"), target("second")];
-    let (connection, owner) = setup(&selected);
+    let (mut connection, owner) = setup(&selected);
     let repository = StructureRunRepo::new(&connection);
     let before = repository.get(&owner.key).unwrap().unwrap();
-    {
-        let transaction =
-            Transaction::new_unchecked(&connection, TransactionBehavior::Immediate).unwrap();
-        let pending = StructureRunRepo::new(&transaction);
+    let rolled_back = connection.with_immediate_tx(|transaction| {
+        let pending = StructureRunRepo::new(transaction);
         pending
             .record_target_in_transaction(&owner, &result(&selected[0], true))
             .unwrap();
@@ -1017,15 +1039,15 @@ fn rejected_completion_does_not_commit_new_results_or_events() {
         assert!(pending
             .transition_in_transaction(&owner, RunState::Running, RunState::Succeeded)
             .is_err());
-    }
+        Err::<(), _>(RunRepoError::Invalid("fixture rollback"))
+    });
+    assert!(matches!(
+        rolled_back,
+        Err(RunRepoError::Invalid("fixture rollback"))
+    ));
+    let repository = StructureRunRepo::new(&connection);
     assert_eq!(repository.get(&owner.key).unwrap().unwrap(), before);
-    let count: u64 = connection
-        .query_row(
-            "SELECT COUNT(*) FROM structure_run_targets WHERE case_id=?1 AND run_id=?2",
-            params![owner.key.case_id, owner.key.run_id],
-            |row| row.get(0),
-        )
-        .unwrap();
+    let count = target_result_count(&connection, &owner.key).unwrap();
     assert_eq!(count, 0);
 }
 

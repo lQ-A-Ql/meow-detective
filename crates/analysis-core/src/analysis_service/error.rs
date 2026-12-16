@@ -30,12 +30,6 @@ pub enum AnalysisServiceError {
     Other(String),
 }
 
-impl From<rusqlite::Error> for AnalysisServiceError {
-    fn from(e: rusqlite::Error) -> Self {
-        Self::Db(persistence_sqlite::DbError::from(e))
-    }
-}
-
 impl From<domain::SourceScopedIdError> for AnalysisServiceError {
     fn from(error: domain::SourceScopedIdError) -> Self {
         Self::InvalidInput(error.to_string())

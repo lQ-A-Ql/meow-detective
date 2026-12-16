@@ -1,10 +1,9 @@
 use std::collections::{BTreeMap, HashMap};
 
-use persistence_source::repositories::{artifact_repo::ArtifactRepo, timeline_repo::TimelineRepo};
-use persistence_sqlite::repositories::analysis_scan_repo::{
+use persistence_source::repositories::analysis_scan_repo::{
     AnalysisScanRepo, CompleteAnalysisCandidateScan,
 };
-use rusqlite::Connection;
+use persistence_source::repositories::{artifact_repo::ArtifactRepo, timeline_repo::TimelineRepo};
 
 use super::output_digest::OutputDigestAccumulator;
 use crate::analysis_service::{
@@ -16,7 +15,7 @@ type CompleteScanKey = (String, String, u64, String);
 const CHECKPOINT_VALIDATION_BATCH_SIZE: usize = 128;
 
 pub(super) fn existing_complete_scan_keys(
-    conn: &Connection,
+    conn: &(impl persistence_source::SourceReadAccess + ?Sized),
 ) -> Result<HashMap<CompleteScanKey, CompleteAnalysisCandidateScan>, AnalysisServiceError> {
     let mut scans = Vec::new();
     for version in checkpoint_versions() {
@@ -59,7 +58,7 @@ fn scans_by_capability(
 }
 
 fn validate_checkpoint_batch(
-    conn: &Connection,
+    conn: &(impl persistence_source::SourceReadAccess + ?Sized),
     capability: AnalysisCapability,
     scans: &[CompleteAnalysisCandidateScan],
     valid: &mut HashMap<CompleteScanKey, CompleteAnalysisCandidateScan>,

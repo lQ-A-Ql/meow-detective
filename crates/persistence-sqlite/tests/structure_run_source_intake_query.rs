@@ -78,7 +78,7 @@ fn source_query_matches_authorized_pending_and_failed_intakes() {
     std::fs::write(&path, b"reacquired physical source bytes").unwrap();
     let size = std::fs::metadata(&path).unwrap().len();
     DataSourceRepo::new(&fixture.connection)
-        .insert(
+        .insert_with_storage(
             &CaseId(input.case_id.clone()),
             &DataSource {
                 id: DataSourceId(input.source_id.clone()),
@@ -88,6 +88,7 @@ fn source_query_matches_authorized_pending_and_failed_intakes() {
                 imported_at: Utc::now(),
                 provenance: DataSourceProvenance::unknown(),
             },
+            &persistence_source::control::source_storage(&input.source_id, None, None),
         )
         .unwrap();
     let revisions = SourceRevisionRepo::new(&fixture.connection);

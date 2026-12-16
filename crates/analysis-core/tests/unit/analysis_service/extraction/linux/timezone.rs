@@ -51,7 +51,9 @@ fn bytes_reader(
     move |_, _| Ok(CandidateSource::Bytes(content.as_bytes().to_vec()))
 }
 
-fn preparation_catalog(conn: &rusqlite::Connection) -> PreparationCatalog {
+fn preparation_catalog(
+    conn: &(impl persistence_source::SourceReadAccess + ?Sized),
+) -> PreparationCatalog {
     crate::analysis_service::candidates::evidence_candidates_for_categories_with_preparation_and_probe(
         conn,
         &["LinuxArtifacts"],
@@ -104,7 +106,7 @@ fn missing_timezone_sources_fall_back_to_utc_with_warning() {
     let conn = conn_with_files(&["/var/log/syslog"]);
     let mut reader = bytes_reader("");
     let (context, warnings) = resolve_linux_log_time(
-        &preparation_catalog(&conn),
+        &preparation_catalog(&conn.connection),
         &AtomicBool::new(false),
         &mut reader,
     );
@@ -125,7 +127,7 @@ fn resolves_zone_from_localtime_symlink_text() {
     let conn = conn_with_files(&["/etc/localtime"]);
     let mut reader = bytes_reader("../usr/share/zoneinfo/Asia/Shanghai\n");
     let (context, warnings) = resolve_linux_log_time(
-        &preparation_catalog(&conn),
+        &preparation_catalog(&conn.connection),
         &AtomicBool::new(false),
         &mut reader,
     );
@@ -150,7 +152,7 @@ fn resolves_zone_from_etc_timezone_when_localtime_absent() {
     let conn = conn_with_files(&["/etc/timezone"]);
     let mut reader = bytes_reader("Asia/Shanghai\n");
     let (context, _) = resolve_linux_log_time(
-        &preparation_catalog(&conn),
+        &preparation_catalog(&conn.connection),
         &AtomicBool::new(false),
         &mut reader,
     );
@@ -162,7 +164,7 @@ fn resolves_zone_from_sysconfig_clock_when_others_absent() {
     let conn = conn_with_files(&["/etc/sysconfig/clock"]);
     let mut reader = bytes_reader("ZONE=\"Asia/Shanghai\"\n");
     let (context, _) = resolve_linux_log_time(
-        &preparation_catalog(&conn),
+        &preparation_catalog(&conn.connection),
         &AtomicBool::new(false),
         &mut reader,
     );
@@ -181,7 +183,7 @@ fn unknown_zone_falls_through_to_next_source() {
         Ok(CandidateSource::Bytes(text.as_bytes().to_vec()))
     };
     let (context, warnings) = resolve_linux_log_time(
-        &preparation_catalog(&conn),
+        &preparation_catalog(&conn.connection),
         &AtomicBool::new(false),
         &mut reader,
     );

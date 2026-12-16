@@ -1,7 +1,6 @@
 use analysis_core::analysis_service;
 use app_services::case_service;
 use domain::{DataSourceId, DataSourcePlatform};
-use persistence_source::control as source_db;
 use persistence_source::store::{CatalogRecordStore, ScanDirection};
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
 use serde_json::json;
@@ -119,8 +118,8 @@ fn run_diagnostic(
     let mut last_output = Instant::now() - Duration::from_secs(2);
     let mut progress_events = 0u64;
     let result = active
-        .with_conn(|connection| {
-            let prepared = bound_analysis::PreparedAnalysis::new(
+        .with_write(|connection| -> persistence_sqlite::DbResult<_> {
+            let mut prepared = bound_analysis::PreparedAnalysis::new(
                 connection,
                 &active.case_root,
                 &active.meta.id,
@@ -129,7 +128,7 @@ fn run_diagnostic(
             .unwrap();
             let baseline = prepared.baseline().unwrap();
             Ok(analysis_service::run_bound_analysis(
-                &prepared.input().unwrap(),
+                &mut prepared.input().unwrap(),
                 analysis_service::AnalysisRequest {
                     baseline: &baseline,
                     categories,
@@ -201,14 +200,14 @@ fn write_registry_metadata(
     output: &std::path::Path,
 ) {
     let records = active
-        .with_conn(|connection| {
-            let sql = source_db::open_registered_source_db_read_only(
+        .with_write(|connection| -> persistence_sqlite::DbResult<_> {
+            let sql = persistence_source::SourceReadSession::open_registered(
                 connection,
                 &active.case_root,
                 source_id,
             )?;
             let store = persistence_source::runtime::require_source_store(&sql)?;
-            let catalog = CatalogRecordStore::from_source_store((*store).clone());
+            let catalog = CatalogRecordStore::from_read_handle(&store);
             let snapshot = catalog.read_snapshot();
             let mut cursor = None;
             let mut records = Vec::new();
@@ -270,7 +269,7 @@ fn selected_source(
     source_id: &DataSourceId,
 ) -> (domain::DataSource, DataSourcePlatform) {
     active
-        .with_conn(|connection| {
+        .with_write(|connection| -> persistence_sqlite::DbResult<_> {
             assert!(
                 JobRepo::new(connection).find_interrupted()?.is_empty(),
                 "case has active jobs"
@@ -293,7 +292,7 @@ fn selected_source(
                 "linux" => DataSourcePlatform::Linux,
                 _ => panic!("diagnostic requires a Windows or Linux source"),
             };
-            let sql = source_db::open_registered_source_db_read_only(
+            let sql = persistence_source::SourceReadSession::open_registered(
                 connection,
                 &active.case_root,
                 source_id,
@@ -309,21 +308,17 @@ fn selected_source(
 
 fn source_bindings(active: &ActiveCase) -> BTreeMap<String, String> {
     active
-        .with_conn(|connection| {
+        .with_write(|connection| -> persistence_sqlite::DbResult<_> {
             DataSourceRepo::new(connection)
                 .find_by_case(&active.meta.id)?
                 .into_iter()
                 .map(|source| {
-                    let sql = source_db::open_registered_source_db_read_only(
+                    let sql = persistence_source::SourceReadSession::open_registered(
                         connection,
                         &active.case_root,
                         &source.id,
                     )?;
-                    let binding = sql.query_row(
-                        "SELECT value FROM source_meta WHERE key='fjall_root'",
-                        [],
-                        |row| row.get(0),
-                    )?;
+                    let binding = persistence_source::control::generation::generation_name(&sql)?;
                     Ok((source.id.0, binding))
                 })
                 .collect()

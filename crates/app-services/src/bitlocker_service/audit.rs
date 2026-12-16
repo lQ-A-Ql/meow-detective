@@ -1,4 +1,7 @@
-use persistence_sqlite::repositories::audit_repo::{AuditAction, AuditRepo};
+use persistence_sqlite::{
+    repositories::audit_repo::{AuditAction, AuditRepo},
+    CaseWriteAccess,
+};
 
 pub(crate) struct BitLockerAudit<'a> {
     pub case_id: &'a str,
@@ -11,7 +14,7 @@ pub(crate) struct BitLockerAudit<'a> {
     pub extra_details: Option<&'a serde_json::Value>,
 }
 
-pub(crate) fn record(conn: &rusqlite::Connection, entry: BitLockerAudit<'_>) {
+pub(crate) fn record(conn: &(impl CaseWriteAccess + ?Sized), entry: BitLockerAudit<'_>) {
     let action = match entry.operation {
         "lock" => AuditAction::BitLockerLock,
         "passwordDictionary" => AuditAction::BitLockerPasswordDictionary,

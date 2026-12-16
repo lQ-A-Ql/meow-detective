@@ -5,12 +5,15 @@ use rusqlite::params;
 
 use super::{RunAttemptSelection, RunControlError, RunControlResult, StructureRunControlRepo};
 
-impl StructureRunControlRepo<'_> {
+impl<M: crate::CaseAccessMode> StructureRunControlRepo<'_, M> {
     pub fn record_work_members_in_transaction(
         &self,
         owner: &RunOwner,
         work_keys: &BTreeSet<String>,
-    ) -> RunControlResult<()> {
+    ) -> RunControlResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         if self.conn.transaction_state(Some(rusqlite::MAIN_DB))?
             != rusqlite::TransactionState::Write
         {
@@ -55,7 +58,10 @@ impl StructureRunControlRepo<'_> {
         owner: &RunOwner,
         selection: &RunAttemptSelection,
         prior: Option<&RunAttemptSelection>,
-    ) -> RunControlResult<bool> {
+    ) -> RunControlResult<bool>
+    where
+        M: crate::CaseWriteMode,
+    {
         let mut union = selection.clone();
         if let Some(prior) = prior {
             union

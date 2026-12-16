@@ -11,16 +11,16 @@ use evidence_access::source_runtime::nested_range::NestedRangeFactory;
 use evidence_core::EvidenceReaderFactory;
 use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::{
-    datasource_repo::{DataSourceRepo, DataSourceStorage},
+    datasource_repo::DataSourceRepo,
     nested_evidence_repo::{NestedEvidenceRepo, NestedRangeLocator},
     source_revision_repo::SourceRevisionRepo,
 };
-use rusqlite::Connection;
+use persistence_sqlite::{CaseWriteSession, CaseWriteTx};
 
 use super::{NestedEvidenceError, NestedEvidenceMaterialized};
 
 pub fn register_fixed_vhd_range(
-    conn: &Connection,
+    conn: &mut CaseWriteSession,
     case_root: &Path,
     case_id: &CaseId,
     reference: &domain::evidence_lineage::EvidenceRef,
@@ -86,28 +86,18 @@ pub fn register_fixed_vhd_range(
     expected_scope.validate_full()?;
     parent_scope.validate_full()?;
     check_cancel(cancel)?;
-    let _fence = source_kernel::source_runtime::lease::SourcePublicationFence::for_guards(
+    publish_range(
         conn,
-        vec![expected_scope.into(), parent_scope.clone().into()],
+        NestedRangePublication {
+            source_id: &source_id,
+            locator: &locator,
+            lineage: &lineage,
+            platform: detected.as_ref().map(|detected| detected.platform),
+            reference,
+        },
+        expected_scope,
+        &parent_scope,
     )?;
-    let tx = conn
-        .unchecked_transaction()
-        .map_err(persistence_sqlite::DbError::from)?;
-    if let Some(detected) = &detected {
-        persist_range(
-            &tx,
-            &source_id,
-            &locator,
-            &lineage,
-            detected.platform,
-            parent_scope.source(),
-        )?;
-    } else {
-        bind_nested_parent(&tx, &source_id, parent_scope.source())?;
-    }
-    NestedEvidenceRepo::new(&tx).bind_parent_reference(&source_id, reference)?;
-    parent_scope.validate_full()?;
-    tx.commit().map_err(persistence_sqlite::DbError::from)?;
     Ok(NestedEvidenceMaterialized {
         result: domain::evidence_task::NestedMaterialized {
             lineage: super::lineage(lineage, reference.clone()),
@@ -119,6 +109,46 @@ pub fn register_fixed_vhd_range(
     })
 }
 
+struct NestedRangePublication<'a> {
+    source_id: &'a DataSourceId,
+    locator: &'a NestedRangeLocator,
+    lineage: &'a NestedEvidenceLineage,
+    platform: Option<&'a str>,
+    reference: &'a domain::evidence_lineage::EvidenceRef,
+}
+
+fn publish_range(
+    conn: &mut CaseWriteSession,
+    range: NestedRangePublication<'_>,
+    expected_scope: source_kernel::source_runtime::read_scope::SourceReadScope,
+    parent_scope: &source_kernel::source_runtime::read_scope::SourceReadScope,
+) -> Result<(), NestedEvidenceError> {
+    source_kernel::source_runtime::lease::SourcePublicationFence::with_case_guards(
+        conn,
+        vec![expected_scope.into(), parent_scope.clone().into()],
+        |session| {
+            session.with_deferred_tx(|transaction| {
+                if let Some(platform) = range.platform {
+                    persist_range(
+                        transaction,
+                        range.source_id,
+                        range.locator,
+                        range.lineage,
+                        platform,
+                        parent_scope.source(),
+                    )?;
+                } else {
+                    bind_nested_parent(transaction, range.source_id, parent_scope.source())?;
+                }
+                NestedEvidenceRepo::new(transaction)
+                    .bind_parent_reference(range.source_id, range.reference)?;
+                parent_scope.validate_full()?;
+                Ok(())
+            })
+        },
+    )
+}
+
 fn fixed_vhd_payload_length(file_length: Option<u64>) -> Result<u64, NestedEvidenceError> {
     file_length
         .and_then(|size| size.checked_sub(512))
@@ -127,7 +157,7 @@ fn fixed_vhd_payload_length(file_length: Option<u64>) -> Result<u64, NestedEvide
 }
 
 fn persist_range(
-    conn: &Connection,
+    conn: &CaseWriteTx<'_>,
     id: &DataSourceId,
     locator: &NestedRangeLocator,
     lineage: &NestedEvidenceLineage,
@@ -146,7 +176,11 @@ fn persist_range(
         provenance,
     };
     let case_id = CaseId(parent.case_id.clone());
-    let storage = DataSourceStorage::source_db(&id.0, Some(platform), Some("nested_range".into()));
+    let storage = persistence_source::control::source_storage(
+        &id.0,
+        Some(platform),
+        Some("nested_range".into()),
+    );
     DataSourceRepo::new(conn).insert_with_storage(&case_id, &source, &storage)?;
     let repo = NestedEvidenceRepo::new(conn);
     repo.insert_range(id, locator)?;
@@ -156,7 +190,7 @@ fn persist_range(
 }
 
 fn bind_nested_parent(
-    conn: &Connection,
+    conn: &CaseWriteTx<'_>,
     derived_id: &DataSourceId,
     parent: &SourceRevisionRef,
 ) -> Result<(), NestedEvidenceError> {

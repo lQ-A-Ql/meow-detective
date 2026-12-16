@@ -8,7 +8,7 @@ pub(super) fn validate_generation(
     source: &SourceRevisionRef,
     expected: &str,
 ) -> Result<(), RuntimeError> {
-    if super::planning::generation_identity(context.connection, context.case_root, source)?
+    if super::planning::generation_identity(&context.connection, context.case_root, source)?
         != expected
     {
         return Err(RuntimeError::conflicted(ConflictReason::InputChanged));
@@ -41,7 +41,7 @@ pub(super) fn validate(
             .map_err(super::super::proof_state::classify)?;
     }
     let (current, content) =
-        SourceRevisionRepo::new(context.connection).current(&source.case_id, &source.source_id)?;
+        SourceRevisionRepo::new(&context.connection).current(&source.case_id, &source.source_id)?;
     if current != *source
         || capture.is_some_and(|capture| capture.acquisition_id != content.acquisition_id)
     {

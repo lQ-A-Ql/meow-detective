@@ -7,7 +7,7 @@ use domain::analysis_query::{
 };
 use domain::{CaseId, DataSourceId, DataSourcePlatform};
 use persistence_sqlite::repositories::audit_repo::{AuditAction, AuditRepo};
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 use std::collections::BTreeMap;
 
 use super::result_read::AnalysisResultRead;
@@ -22,7 +22,7 @@ use analysis_plugins::plugin_loader::PluginModuleMeta;
 use domain::evidence_lineage::ReceiptRef;
 
 fn open_for_capability(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     data_source_id: &DataSourceId,
@@ -40,7 +40,7 @@ fn open_for_capability(
 }
 
 pub fn get_source_registry_summary(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     data_source_id: &DataSourceId,
@@ -60,7 +60,7 @@ pub fn get_source_registry_summary(
 }
 
 pub fn get_source_registry_structured_summary(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     data_source_id: &DataSourceId,
@@ -80,7 +80,7 @@ pub fn get_source_registry_structured_summary(
 macro_rules! paged_summary {
     ($name:ident, $capability:literal, $return_type:ty, $query:path) => {
         pub fn $name(
-            case_conn: &Connection,
+            case_conn: &(impl CaseReadAccess + ?Sized),
             case_root: &Path,
             case_id: &CaseId,
             data_source_id: &DataSourceId,
@@ -115,7 +115,7 @@ paged_summary!(
 );
 #[allow(clippy::too_many_arguments)]
 pub fn get_source_evtx_summary(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     data_source_id: &DataSourceId,
@@ -135,7 +135,7 @@ pub fn get_source_evtx_summary(
     get_evtx_event_summary(&source, view, offset, limit)
 }
 pub fn get_source_linux_summary(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     data_source_id: &DataSourceId,
@@ -168,9 +168,8 @@ pub fn get_source_linux_summary(
                 record.artifact_id
             ))
         })?;
-        let global = persistence_source::control::GlobalFileId::parse(&source_object_id)?;
         record.evidence_ref = Some(
-            domain::evidence_lineage::EvidenceRef::file(generation.clone(), global.local_id)
+            domain::evidence_lineage::EvidenceRef::file(generation.clone(), source_object_id)
                 .map_err(|error| AnalysisServiceError::InvalidInput(error.to_string()))?,
         );
     }
@@ -180,7 +179,7 @@ pub fn get_source_linux_summary(
 
 #[allow(clippy::too_many_arguments)]
 pub fn get_source_linux_system_config_page(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     data_source_id: &DataSourceId,
@@ -208,7 +207,7 @@ const PLUGIN_DIAGNOSTIC_AUDIT_LIMIT: u32 = 50;
 /// the source platform, joined with its source-database artifact counts and
 /// the extraction diagnostics recorded in the case audit trail.
 pub fn get_source_plugin_modules(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     data_source_id: &DataSourceId,
@@ -233,7 +232,7 @@ pub fn get_source_plugin_modules(
 /// One page of generic artifact entries for one plugin family of one source.
 #[allow(clippy::too_many_arguments)]
 pub fn get_source_plugin_family_entries(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     data_source_id: &DataSourceId,
@@ -284,7 +283,7 @@ fn plugin_metas_for_platform(platform: DataSourcePlatform) -> Vec<PluginModuleMe
 /// plugin id. Audit reads degrade to empty on any problem: module listings
 /// must stay available even when the audit log is unreadable.
 fn plugin_extraction_warnings(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_id: &str,
 ) -> BTreeMap<String, Vec<String>> {
     let mut warnings: BTreeMap<String, Vec<String>> = BTreeMap::new();

@@ -3,26 +3,26 @@ use domain::DataSourceId;
 use persistence_sqlite::repositories::processing_phase_repo::{
     DataSourceProcessingPhaseRepo, ProcessingPhase, ProcessingPhaseState,
 };
+use persistence_sqlite::CaseWriteSession;
 
 const SOURCE_ID: &str = "derived-test-source";
 const FINGERPRINT: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
-fn database(path: Option<&std::path::Path>) -> rusqlite::Connection {
+fn database(path: Option<&std::path::Path>) -> CaseWriteSession {
     let conn = match path {
-        Some(path) => persistence_sqlite::open_or_create(path),
-        None => persistence_sqlite::open_in_memory(),
+        Some(path) => CaseWriteSession::open_or_create(path),
+        None => CaseWriteSession::open_in_memory(),
     }
     .unwrap();
-    persistence_sqlite::runner::run_all(&conn).unwrap();
-    conn.execute(
-        "INSERT INTO cases(id,name) VALUES('case-1','Native catalog')",
-        [],
-    )
-    .unwrap();
-    conn.execute(
-        "INSERT INTO data_sources(id,case_id,name,kind,source_path)
-         VALUES(?1,'case-1','VM disk','ceph_rbd','ceph-rbd://cluster/image')",
-        [SOURCE_ID],
+    conn.run_migrations().unwrap();
+    persistence_sqlite::test_fixtures::insert_case(&conn, "case-1", "Native catalog").unwrap();
+    persistence_sqlite::test_fixtures::insert_source(
+        &conn,
+        "case-1",
+        SOURCE_ID,
+        "VM disk",
+        "ceph_rbd",
+        "ceph-rbd://cluster/image",
     )
     .unwrap();
     conn
@@ -82,7 +82,7 @@ fn unrelated_source_schema_migration_does_not_invalidate_catalog_fingerprint() {
     let latest = fingerprint::phase_input_fingerprint_with_contract(
         FINGERPRINT,
         ProcessingPhase::Catalog,
-        persistence_sqlite::runner::latest_source_version(),
+        persistence_source::control::latest_source_schema_version(),
         source_kernel::derived_source_catalog::CATALOG_POLICY_VERSION,
     );
     assert_eq!(current, source_015);
@@ -113,11 +113,10 @@ fn processing_phase_heartbeat_refreshes_a_file_backed_lease() {
     let PhaseClaim::Acquired(attempt) = runner.claim(ProcessingPhase::Catalog).unwrap() else {
         panic!("real catalog claim must be acquired");
     };
-    conn.execute(
-        "UPDATE data_source_processing_phases
-         SET heartbeat_at='2000-01-01 00:00:00',lease_expires_at='2000-01-01 00:00:01'
-         WHERE data_source_id=?1 AND phase='catalog'",
-        [&source.0],
+    persistence_sqlite::test_fixtures::metadata::expire_processing_phase_lease(
+        &conn,
+        &source,
+        ProcessingPhase::Catalog,
     )
     .unwrap();
     let heartbeat = runner

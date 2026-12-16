@@ -3,32 +3,27 @@ use super::{
 };
 use domain::graph::{GraphProvenance, GraphProvenanceKind};
 use domain::{EdgeType, GraphEdge, GraphNode, NodeType};
+use persistence_source::repositories::graph_repo::GraphRepo;
 use persistence_source::store::{TimelineRecord, TimelineRecordStore};
-use persistence_sqlite::repositories::graph_repo::GraphRepo;
-use rusqlite::Connection;
+use persistence_source::{repositories::timeline_projection_ops, SourceWriteAccess};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 pub(super) fn project(
-    conn: &Connection,
+    conn: &(impl SourceWriteAccess + ?Sized),
     timeline: &TimelineRecordStore,
     source: &str,
     cancel: &AtomicBool,
     timings: &mut TimelineWriteTimings,
     progress: Option<&TimelineProgressCallback<'_>>,
 ) -> Result<(), TimelineProjectionError> {
-    let previous: i64 = conn.pragma_query_value(None, "cache_size", |row| row.get(0))?;
-    conn.pragma_update(
-        None,
-        "cache_size",
-        -super::workspace::GRAPH_SQLITE_CACHE_KIB,
-    )?;
+    let cache = timeline_projection_ops::begin_graph_cache(conn)?;
     let result = write_graph(conn, timeline, source, cancel, timings, progress);
-    conn.pragma_update(None, "cache_size", previous)?;
+    cache.restore()?;
     result
 }
 
 fn write_graph(
-    conn: &Connection,
+    conn: &(impl SourceWriteAccess + ?Sized),
     timeline: &TimelineRecordStore,
     source: &str,
     cancel: &AtomicBool,
@@ -38,17 +33,9 @@ fn write_graph(
     if let Some(progress) = progress {
         progress(TimelineWork::TimelineGraphPrepare, 0, None);
     }
-    let case: String = conn.query_row(
-        "SELECT case_id FROM data_sources WHERE id = ?1",
-        [source],
-        |row| row.get(0),
-    )?;
+    let case = timeline_projection_ops::source_case_id(conn, source)?;
     let created = chrono::Utc::now().to_rfc3339();
-    conn.execute("DELETE FROM graph_edges WHERE source_id IN (SELECT id FROM graph_nodes WHERE case_id = ?1 AND node_type = 'timeline_event')",[&case])?;
-    conn.execute(
-        "DELETE FROM graph_nodes WHERE case_id = ?1 AND node_type = 'timeline_event'",
-        [&case],
-    )?;
+    timeline_projection_ops::clear_timeline_graph(conn, &case)?;
     let graph = GraphRepo::new(conn);
     let snapshot = timeline.read_snapshot();
     let total = timeline.count_by_time(&snapshot, source, None, None)?;

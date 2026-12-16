@@ -1,16 +1,20 @@
 use std::collections::HashMap;
 
 use ceph_wire::{classify_cephfs_metadata_object_name, CephFsMetadataObjectClass};
-use persistence_sqlite::repositories::{
-    ceph_bluestore_semantic_repo::{
-        CephBluestoreObjectInventoryEntry, CephBluestoreObjectPageCursor, CephBluestoreSemanticRepo,
+use persistence_source::{
+    repositories::{
+        ceph_bluestore_semantic_repo::{
+            CephBluestoreObjectInventoryEntry, CephBluestoreObjectPageCursor,
+            CephBluestoreSemanticRepo,
+        },
+        ceph_fs_metadata_inventory_repo::{
+            cephfs_metadata_inventory_sha256, CephFsMetadataInventory,
+            CephFsMetadataInventoryManifest, CephFsMetadataInventoryRepo,
+            CephFsMetadataInventoryRepoError, CephFsMetadataObjectProjection,
+            CEPHFS_METADATA_CLASSIFIER_PROFILE, CEPHFS_METADATA_SCHEMA_VERSION,
+        },
     },
-    ceph_fs_metadata_inventory_repo::{
-        cephfs_metadata_inventory_sha256, CephFsMetadataInventory, CephFsMetadataInventoryManifest,
-        CephFsMetadataInventoryRepo, CephFsMetadataInventoryRepoError,
-        CephFsMetadataObjectProjection, CEPHFS_METADATA_CLASSIFIER_PROFILE,
-        CEPHFS_METADATA_SCHEMA_VERSION,
-    },
+    ReadWrite, SourceReadAccess, SourceWriteAccess, SourceWriteSession,
 };
 use thiserror::Error;
 
@@ -63,23 +67,24 @@ impl domain::error::ServiceErrorCategory for CephFsInventoryError {
     }
 }
 
+impl From<persistence_sqlite::DbError> for CephFsInventoryError {
+    fn from(_: persistence_sqlite::DbError) -> Self {
+        Self::Database
+    }
+}
+
 pub fn inventory_cephfs_metadata_pool(
-    conn: &rusqlite::Connection,
+    session: &mut SourceWriteSession,
     descriptor: &CephFsDescriptor,
     data_source_id: &str,
     bluestore_inventory_id: &str,
 ) -> Result<CephFsMetadataInventory, CephFsInventoryError> {
     validate_source_binding(descriptor, data_source_id, bluestore_inventory_id)?;
-    let read_transaction = conn
-        .unchecked_transaction()
-        .map_err(|_| CephFsInventoryError::Database)?;
-    let (semantic_sha256, objects) =
-        load_projections(&read_transaction, descriptor, bluestore_inventory_id)?;
-    read_transaction
-        .commit()
-        .map_err(|_| CephFsInventoryError::Database)?;
+    let (semantic_sha256, objects) = session.with_deferred_tx(|transaction| {
+        load_projections(transaction, descriptor, bluestore_inventory_id)
+    })?;
     persist_inventory(
-        conn,
+        session,
         descriptor,
         data_source_id,
         bluestore_inventory_id,
@@ -89,11 +94,11 @@ pub fn inventory_cephfs_metadata_pool(
 }
 
 fn load_projections(
-    conn: &rusqlite::Connection,
+    session: &(impl SourceReadAccess + ?Sized),
     descriptor: &CephFsDescriptor,
     bluestore_inventory_id: &str,
 ) -> Result<(String, Vec<CephFsMetadataObjectProjection>), CephFsInventoryError> {
-    let semantic_repo = CephBluestoreSemanticRepo::new(conn);
+    let semantic_repo = CephBluestoreSemanticRepo::new(session);
     let mut cursor = None;
     let mut semantic_sha256 = None;
     let mut objects = Vec::new();
@@ -137,7 +142,7 @@ fn load_projections(
 }
 
 fn persist_inventory(
-    conn: &rusqlite::Connection,
+    session: &(impl SourceWriteAccess<Mode = ReadWrite> + ?Sized),
     descriptor: &CephFsDescriptor,
     data_source_id: &str,
     bluestore_inventory_id: &str,
@@ -165,7 +170,7 @@ fn persist_inventory(
     };
     manifest.inventory_sha256 = cephfs_metadata_inventory_sha256(&manifest, &objects);
     let inventory = CephFsMetadataInventory { manifest, objects };
-    CephFsMetadataInventoryRepo::new(conn)
+    CephFsMetadataInventoryRepo::new(session)
         .replace(&inventory)
         .map_err(map_repo_error)?;
     Ok(inventory)

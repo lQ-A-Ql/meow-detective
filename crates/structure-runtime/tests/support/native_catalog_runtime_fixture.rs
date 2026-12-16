@@ -17,7 +17,7 @@ use persistence_sqlite::repositories::{
 };
 
 pub struct Fixture {
-    pub connection: rusqlite::Connection,
+    pub connection: persistence_sqlite::CaseWriteSession,
     pub root: tempfile::TempDir,
     pub case_id: CaseId,
     pub job_id: JobId,
@@ -29,15 +29,17 @@ impl Fixture {
         let workspace = repository().join("target/test-workspaces/native-catalog-runtime");
         std::fs::create_dir_all(&workspace).unwrap();
         let root = tempfile::tempdir_in(workspace).unwrap();
-        let connection = persistence_sqlite::open_or_create(&root.path().join("app.db")).unwrap();
-        persistence_sqlite::runner::run_all(&connection).unwrap();
+        let connection =
+            persistence_sqlite::CaseWriteSession::open_or_create(&root.path().join("app.db"))
+                .unwrap();
+        connection.run_migrations().unwrap();
         let case_id = CaseId(uuid::Uuid::new_v4().to_string());
-        connection
-            .execute(
-                "INSERT INTO cases(id,name) VALUES(?1,'Native catalog runtime')",
-                [&case_id.0],
-            )
-            .unwrap();
+        persistence_sqlite::test_fixtures::insert_case(
+            &connection,
+            &case_id.0,
+            "Native catalog runtime",
+        )
+        .unwrap();
         let job_id = JobRepo::new(&connection)
             .create(&case_id.0, "structure_run")
             .unwrap();

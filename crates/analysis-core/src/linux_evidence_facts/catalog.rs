@@ -2,7 +2,6 @@ use domain::{DataSourceId, FileEntry};
 use persistence_source::repositories::file_repo::MAX_FILE_QUERY_ROWS;
 use persistence_source::store::{CatalogRecordStore, FileEntryRecord};
 use persistence_sqlite::{DbError, DbResult};
-use rusqlite::Connection;
 
 const PAGE_SIZE: usize = 512;
 const NAMES: [(&str, bool); 6] = [
@@ -15,14 +14,14 @@ const NAMES: [(&str, bool); 6] = [
 ];
 
 pub(super) fn collect_entries(
-    connection: &Connection,
+    connection: &(impl persistence_source::SourceReadAccess + ?Sized),
     source: &DataSourceId,
 ) -> DbResult<Vec<FileEntry>> {
     read_entries(connection, source, MAX_FILE_QUERY_ROWS)
 }
 
 fn read_entries(
-    connection: &Connection,
+    connection: &(impl persistence_source::SourceReadAccess + ?Sized),
     source: &DataSourceId,
     limit: usize,
 ) -> DbResult<Vec<FileEntry>> {
@@ -31,8 +30,8 @@ fn read_entries(
     {
         return Err(DbError::System("source catalog owner mismatch".into()));
     }
-    let store = persistence_source::runtime::require_source_store(connection)?;
-    let catalog = CatalogRecordStore::from_source_store((*store).clone());
+    let handle = persistence_source::runtime::require_source_store(connection)?;
+    let catalog = CatalogRecordStore::from_read_handle(&handle);
     let snapshot = catalog.read_snapshot();
     let mut entries = Vec::new();
     for query in NAMES.into_iter().map(Some).chain(std::iter::once(None)) {

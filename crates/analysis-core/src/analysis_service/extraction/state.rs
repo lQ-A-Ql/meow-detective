@@ -7,12 +7,11 @@ use crate::analysis_service::error::AnalysisServiceError;
 use domain::analysis_query::{
     AnalysisExtractionRunDto, AnalysisExtractionSectionRunDto, AnalysisParseStatusDto,
 };
-use persistence_source::repositories::{artifact_repo::ArtifactRepo, timeline_repo::TimelineRepo};
-use persistence_sqlite::repositories::analysis_scan_repo::{
+use persistence_source::repositories::analysis_scan_repo::{
     AnalysisScanRepo, CleanAnalysisCandidateScan, CompleteAnalysisCandidateScan,
     DiagnosticAnalysisCandidateScan,
 };
-use rusqlite::Connection;
+use persistence_source::repositories::{artifact_repo::ArtifactRepo, timeline_repo::TimelineRepo};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 pub(super) type AnalysisCheckpointKey = (String, String, u64, String);
@@ -391,7 +390,7 @@ impl ExtractionState {
 }
 
 pub(super) fn existing_clean_scan_keys(
-    conn: &Connection,
+    conn: &(impl persistence_source::SourceReadAccess + ?Sized),
 ) -> Result<CleanScanKeys, AnalysisServiceError> {
     let mut valid = HashSet::new();
     let mut scans = Vec::new();
@@ -417,7 +416,7 @@ pub(super) fn existing_clean_scan_keys(
 }
 
 pub(super) fn existing_diagnostic_scan_keys(
-    conn: &Connection,
+    conn: &(impl persistence_source::SourceReadAccess + ?Sized),
 ) -> Result<DiagnosticScanKeys, AnalysisServiceError> {
     let mut valid = HashMap::new();
     let mut scans = Vec::new();
@@ -447,7 +446,7 @@ pub(super) fn existing_diagnostic_scan_keys(
 }
 
 fn scan_has_no_outputs(
-    conn: &Connection,
+    conn: &(impl persistence_source::SourceReadAccess + ?Sized),
     source_object_id: &str,
     capability_key: &str,
 ) -> Result<bool, AnalysisServiceError> {

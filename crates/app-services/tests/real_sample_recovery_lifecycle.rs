@@ -32,8 +32,8 @@ fn retained_real_import_recovery_completes_case_lifecycle() {
         run_id: run_id.clone(),
     };
     let prior = {
-        let connection = active.connection().unwrap();
-        StructureRunRepo::new(&connection)
+        let connection = active.write_session().unwrap();
+        StructureRunRepo::new(&*connection)
             .get(&key)
             .unwrap()
             .unwrap()
@@ -62,8 +62,8 @@ fn retained_real_import_recovery_completes_case_lifecycle() {
         }
         assert!(tasks.is_running(job), "run worker exited without a result");
     };
-    let connection = active.connection().unwrap();
-    let current = StructureRunRepo::new(&connection)
+    let connection = active.write_session().unwrap();
+    let current = StructureRunRepo::new(&*connection)
         .get(&key)
         .unwrap()
         .unwrap();
@@ -86,11 +86,11 @@ fn retained_real_import_recovery_completes_case_lifecycle() {
     )
     .unwrap();
     result.unwrap();
-    let completion = completion::require_confirmed_completion(&connection, &root, &current);
+    let completion = completion::require_confirmed_completion(&*connection, &root, &current);
     assert_eq!(current.registration.job_id, prior.registration.job_id);
     assert_eq!(current.registration.request, prior.registration.request);
-    let source = case_lifecycle::select_source(&connection, &root, &active.meta.id);
-    let original = query_checks::run(&connection, &root, &active.meta.id, &source);
+    let source = case_lifecycle::select_source(&*connection, &root, &active.meta.id);
+    let original = query_checks::run(&*connection, &root, &active.meta.id, &source);
     assert_eq!(original["allRequiredPassed"], true);
     drop(connection);
     let output = root.parent().unwrap().parent().unwrap();

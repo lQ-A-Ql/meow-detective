@@ -4,7 +4,7 @@ use super::*;
 use crate::analysis_service::extraction::AnalysisBaseline;
 
 pub(in crate::analysis_service::extraction) fn begin_streaming_from_baseline(
-    connection: &Connection,
+    connection: &(impl persistence_source::SourceReadAccess + ?Sized),
     source_id: &str,
     baseline: &AnalysisBaseline,
     cancel: &AtomicBool,
@@ -18,12 +18,12 @@ pub(in crate::analysis_service::extraction) fn begin_streaming_from_baseline(
     }
     let source = baseline.store().clone();
     let attempt = format!("analysis-{}", Uuid::new_v4());
-    let layout = SourceCaseLayout::from_published_store(&source, source_id, &attempt)?;
+    let layout = SourceCaseLayout::from_published_root(source.path(), source_id, &attempt)?;
     let (metadata, published) =
         super::metadata::capture_current(connection, baseline.read_scope(), cancel)?;
     let staged = PendingGeneration::create(&layout, metadata)?;
     let (store, verified_clone) =
-        persistence_source::store::generation::clone_verified_generation_default(
+        persistence_source::store::generation::clone_verified_generation_from_read_default(
             &source,
             baseline.snapshot(),
             source_id,

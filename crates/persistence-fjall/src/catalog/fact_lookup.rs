@@ -36,7 +36,7 @@ fn prefix(family: &str, source: &str, value: &str) -> Result<Vec<u8>> {
     Ok(key)
 }
 
-impl CatalogRecordStore {
+impl<S: crate::read_capability::SourceRecordRead> CatalogRecordStore<S> {
     pub fn get(
         &self,
         snapshot: &SourceReadSnapshot,

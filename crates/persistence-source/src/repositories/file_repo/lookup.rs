@@ -5,14 +5,14 @@ use std::collections::BTreeMap;
 
 use super::{FileRepo, MAX_FILE_QUERY_ROWS};
 
-impl FileRepo<'_> {
+impl<M: crate::session::SourceAccessMode> FileRepo<'_, M> {
     pub fn find_ancestor_chain(
         &self,
         entry_id: &FileEntryId,
         max_depth: usize,
     ) -> DbResult<(Vec<FileEntry>, bool)> {
-        if let Some(owner) = crate::detail::source_id(self.conn)? {
-            let store = crate::detail::require_source_store(self.conn)?;
+        if let Some(owner) = crate::detail::source_id_raw(self.conn)? {
+            let store = crate::runtime::require_source_store_from_access_raw(&self.access)?;
             let catalog =
                 persistence_fjall::CatalogRecordStore::from_source_store((*store).clone());
             let snapshot = catalog.read_snapshot();
@@ -90,8 +90,8 @@ impl FileRepo<'_> {
     }
 
     pub fn find_by_id(&self, id: &FileEntryId) -> DbResult<Option<FileEntry>> {
-        if let Some(source_id) = crate::detail::source_id(self.conn)? {
-            let store = crate::detail::require_source_store(self.conn)?;
+        if let Some(source_id) = crate::detail::source_id_raw(self.conn)? {
+            let store = crate::runtime::require_source_store_from_access_raw(&self.access)?;
             let snapshot = store.database().read_snapshot();
             let source = persistence_fjall::CatalogRecordStore::from_source_store((*store).clone());
             return source
@@ -123,12 +123,12 @@ impl FileRepo<'_> {
                 "file id batch query exceeds the bounded row limit".into(),
             ));
         }
-        let Some(source_id) = crate::detail::source_id(self.conn)? else {
+        let Some(source_id) = crate::detail::source_id_raw(self.conn)? else {
             return Err(persistence_sqlite::DbError::System(
                 "source identity is missing".into(),
             ));
         };
-        let store = crate::detail::require_source_store(self.conn)?;
+        let store = crate::runtime::require_source_store_from_access_raw(&self.access)?;
         let snapshot = store.database().read_snapshot();
         let catalog = persistence_fjall::CatalogRecordStore::from_source_store((*store).clone());
         let mut resolved = BTreeMap::new();
@@ -147,8 +147,8 @@ impl FileRepo<'_> {
         &self,
         id: &FileEntryId,
     ) -> DbResult<Option<FileEncryptionStatus>> {
-        if let Some(owner) = crate::detail::source_id(self.conn)? {
-            let store = crate::detail::require_source_store(self.conn)?;
+        if let Some(owner) = crate::detail::source_id_raw(self.conn)? {
+            let store = crate::runtime::require_source_store_from_access_raw(&self.access)?;
             let repository =
                 persistence_fjall::CatalogRecordStore::from_source_store((*store).clone());
             return repository
@@ -170,8 +170,8 @@ impl FileRepo<'_> {
     }
 
     pub fn find_partition_index_by_id(&self, id: &FileEntryId) -> DbResult<Option<usize>> {
-        if crate::detail::source_id(self.conn)?.is_some() {
-            return crate::detail::partition_index(self.conn, &id.0);
+        if crate::detail::source_id_raw(self.conn)?.is_some() {
+            return crate::detail::partition_index(&self.access, &id.0);
         }
         Err(persistence_sqlite::DbError::System(
             "source identity is missing".into(),
@@ -182,8 +182,11 @@ impl FileRepo<'_> {
         &self,
         id: &FileEntryId,
         partition_index: usize,
-    ) -> DbResult<()> {
-        if crate::detail::set_partition_index(self.conn, &id.0, partition_index)? {
+    ) -> DbResult<()>
+    where
+        M: crate::session::SourceWriteMode,
+    {
+        if crate::detail::set_partition_index_raw(self.conn, &id.0, partition_index)? {
             return Ok(());
         }
         Err(persistence_sqlite::DbError::System(
@@ -195,8 +198,11 @@ impl FileRepo<'_> {
         &self,
         root_id: &FileEntryId,
         partition_index: usize,
-    ) -> DbResult<usize> {
-        if let Some(updated) = crate::detail::assign_partition_index_to_subtree(
+    ) -> DbResult<usize>
+    where
+        M: crate::session::SourceWriteMode,
+    {
+        if let Some(updated) = crate::detail::assign_partition_index_to_subtree_raw(
             self.conn,
             &root_id.0,
             partition_index,

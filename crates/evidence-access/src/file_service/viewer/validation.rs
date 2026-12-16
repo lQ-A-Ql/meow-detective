@@ -1,11 +1,11 @@
 use domain::{EntryType, FileEncryptionStatus, FileEntry};
 use persistence_source::repositories::file_repo::FileRepo;
-use rusqlite::Connection;
+use persistence_source::SourceReadAccess;
 
 use crate::file_service::FileServiceError;
 
 pub(crate) fn validate_readable_file_entry(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     entry: &FileEntry,
 ) -> Result<(), FileServiceError> {
     if entry.entry_type != EntryType::File {

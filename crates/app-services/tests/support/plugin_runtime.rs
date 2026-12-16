@@ -17,7 +17,7 @@ use import_core::native_catalog_service::{
 use import_core::native_processing_service::NativeProcessingResult;
 use persistence_source::analysis_results::AnalysisResult;
 use persistence_sqlite::repositories::{
-    datasource_repo::{DataSourceRepo, DataSourceStorage},
+    datasource_repo::DataSourceRepo,
     job_repo::JobRepo,
     source_capability_repo::SourceCapabilityRepo,
     source_revision_repo::SourceRevisionRepo,
@@ -65,8 +65,8 @@ impl PluginCase {
             None,
         )
         .unwrap();
-        let connection = active.connection().unwrap();
-        let job = JobRepo::new(&connection)
+        let mut connection = active.write_session().unwrap();
+        let job = JobRepo::new(&*connection)
             .create(&active.meta.id.0, "Plugin input catalog")
             .unwrap();
         let config = import_core::import_precheck::prepare_import_source_config_from_path(
@@ -82,15 +82,15 @@ impl PluginCase {
             imported_at: chrono::Utc::now(),
             provenance: DataSourceProvenance::unknown(),
         };
-        DataSourceRepo::new(&connection)
+        DataSourceRepo::new(&*connection)
             .insert_with_storage(
                 &active.meta.id,
                 &source,
-                &DataSourceStorage::source_db(&source.id.0, Some("windows"), None),
+                &persistence_source::control::source_storage(&source.id.0, Some("windows"), None),
             )
             .unwrap();
         build_native_catalog(NativeCatalogRequest {
-            connection: &connection,
+            connection: &mut connection,
             case_root: &active.case_root,
             case_id: &active.meta.id,
             source: &source,
@@ -108,7 +108,7 @@ impl PluginCase {
             validate_publication: None,
         })
         .unwrap();
-        let (revision, content) = SourceRevisionRepo::new(&connection)
+        let (revision, content) = SourceRevisionRepo::new(&*connection)
             .current(&active.meta.id.0, &source.id.0)
             .unwrap();
         let capture = SourceCaptureRef::new(revision, content.acquisition_id).unwrap();
@@ -168,7 +168,7 @@ impl PluginCase {
     }
 
     pub fn run(&self, reference: &RunReference) -> RunRecord {
-        StructureRunRepo::new(&self.active.connection().unwrap())
+        StructureRunRepo::new(&*self.active.write_session().unwrap())
             .get(&RunKey {
                 case_id: reference.case_id.clone(),
                 run_id: reference.run_id.clone(),
@@ -178,13 +178,13 @@ impl PluginCase {
     }
 
     pub fn confirmed(&self) -> (AnalysisResult, NativeProcessingResult) {
-        let connection = self.active.connection().unwrap();
-        let capability = SourceCapabilityRepo::new(&connection)
+        let connection = self.active.write_session().unwrap();
+        let capability = SourceCapabilityRepo::new(&*connection)
             .get(&self.active.meta.id.0, &self.source_id().0, "artifacts")
             .unwrap()
             .unwrap();
         let receipt_id = capability.result_receipt_id.as_deref().unwrap();
-        let receipt = StructureReceiptRepo::new(&connection)
+        let receipt = StructureReceiptRepo::new(&*connection)
             .confirmed_snapshot(&self.active.meta.id.0, receipt_id)
             .unwrap()
             .unwrap();

@@ -1,4 +1,5 @@
 use crate as structure_runtime;
+use persistence_sqlite::CaseReadAccess as _;
 use std::collections::{BTreeMap, BTreeSet};
 
 use domain::structure::{canonical_identity, SourceCaptureRef, StructureGoal, StructureRequest};
@@ -183,7 +184,7 @@ pub fn bound_with_published(
             capabilities: &capabilities,
             admitted_captures: &captures,
             source_queries: Some(&SourceBindingQueries {
-                connection: &fixture.connection,
+                connection: fixture.connection.read(),
                 case_root: fixture.root.path(),
                 owner,
                 cancel: &fixture.cancel,
@@ -199,19 +200,20 @@ pub fn bound_with_published(
 }
 
 pub fn graph_count(fixture: &Fixture, capture: &SourceCaptureRef) -> u64 {
-    let connection = persistence_source::control::open_registered_source_db_read_only(
+    let connection = persistence_source::SourceReadSession::open_registered(
         &fixture.connection,
         fixture.root.path(),
         &domain::DataSourceId(capture.source.source_id.clone()),
     )
     .unwrap();
-    connection
-        .query_row("SELECT COUNT(*) FROM graph_nodes", [], |row| row.get(0))
+    persistence_source::repositories::graph_repo::GraphRepo::new(&connection)
+        .get_snapshot(&fixture.case_id.0)
         .unwrap()
+        .total_nodes
 }
 
 pub fn catalog_with_inputs(
-    fixture: &Fixture,
+    fixture: &mut Fixture,
     name: &str,
     platform: domain::DataSourcePlatform,
     files: &[(&str, &[u8])],
@@ -238,7 +240,7 @@ pub fn catalog_with_inputs(
             .unwrap();
     import_core::native_catalog_service::build_native_catalog(
         import_core::native_catalog_service::NativeCatalogRequest {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             case_id: &fixture.case_id,
             source: &source,

@@ -60,8 +60,9 @@ fn deletes_ceph_rbd_managed_storage_without_opening_virtual_source_path() {
     let temp = tempfile::TempDir::new().unwrap();
     let case_root = temp.path().join("case");
     std::fs::create_dir_all(case_root.join("cache")).unwrap();
-    let conn = persistence_sqlite::open_or_create(&case_root.join("app.db")).unwrap();
-    persistence_sqlite::runner::run_all(&conn).unwrap();
+    let mut conn =
+        persistence_sqlite::CaseWriteSession::open_or_create(&case_root.join("app.db")).unwrap();
+    conn.run_migrations().unwrap();
     let case = domain::CaseMeta {
         id: domain::CaseId("case-rbd-delete".to_string()),
         name: "RBD deletion".to_string(),
@@ -84,7 +85,7 @@ fn deletes_ceph_rbd_managed_storage_without_opening_virtual_source_path() {
         imported_at: chrono::Utc::now(),
         provenance: domain::DataSourceProvenance::unknown(),
     };
-    let storage = persistence_sqlite::repositories::datasource_repo::DataSourceStorage::source_db(
+    let storage = persistence_source::control::source_storage(
         &data_source_id.0,
         Some("linux"),
         Some("vm_disk".to_string()),
@@ -101,7 +102,7 @@ fn deletes_ceph_rbd_managed_storage_without_opening_virtual_source_path() {
     )
     .unwrap();
 
-    delete_data_source_in(&conn, &case_root, &data_source_id.0).unwrap();
+    delete_data_source_in(&mut conn, &case_root, &data_source_id.0).unwrap();
 
     assert!(
         persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&conn)
@@ -117,7 +118,7 @@ fn deletes_ceph_rbd_managed_storage_without_opening_virtual_source_path() {
 fn gc_timeout_retains_source_registration_and_reports_io_error() {
     let workspace = tempfile::TempDir::new().unwrap();
     let case = crate::case_service::create_case(workspace.path(), "source-close", None).unwrap();
-    let conn = case.connection().unwrap();
+    let mut conn = case.write_session().unwrap();
     let source_path = workspace.path().join("evidence.raw");
     std::fs::write(&source_path, [0; 512]).unwrap();
     let id = domain::DataSourceId("gc-close".into());
@@ -129,19 +130,19 @@ fn gc_timeout_retains_source_registration_and_reports_io_error() {
         imported_at: chrono::Utc::now(),
         provenance: domain::DataSourceProvenance::unknown(),
     };
-    let repo = DataSourceRepo::new(&conn);
-    repo.insert_with_storage(
-        &case.meta.id,
-        &source,
-        &DataSourceStorage::source_db(&id.0, Some("linux"), None),
-    )
-    .unwrap();
+    DataSourceRepo::new(&*conn)
+        .insert_with_storage(
+            &case.meta.id,
+            &source,
+            &persistence_source::control::source_storage(&id.0, Some("linux"), None),
+        )
+        .unwrap();
     drop(persistence_source::control::open_source_db(&case.case_root, &id).unwrap());
     let directory = persistence_source::control::source_dir(&case.case_root, &id);
     let reclamation = persistence_source::control::connections::try_begin_generation_gc(&directory)
         .unwrap()
         .unwrap();
-    let error = delete_data_source_in(&conn, &case.case_root, &id.0).unwrap_err();
+    let error = delete_data_source_in(&mut conn, &case.case_root, &id.0).unwrap_err();
     assert!(matches!(
         domain::error::ServiceErrorCategory::category(&error),
         domain::error::ErrorCategory::Io
@@ -155,10 +156,16 @@ fn gc_timeout_retains_source_registration_and_reports_io_error() {
         .downcast_ref::<persistence_source::control::connections::SourceGenerationBusy>()
         .is_some());
     assert!(directory.is_dir());
-    assert!(repo.find_storage(&id).unwrap().is_some());
+    assert!(DataSourceRepo::new(&*conn)
+        .find_storage(&id)
+        .unwrap()
+        .is_some());
     drop(reclamation);
-    delete_data_source_in(&conn, &case.case_root, &id.0).unwrap();
+    delete_data_source_in(&mut conn, &case.case_root, &id.0).unwrap();
     assert!(!directory.exists());
-    assert!(repo.find_storage(&id).unwrap().is_none());
+    assert!(DataSourceRepo::new(&*conn)
+        .find_storage(&id)
+        .unwrap()
+        .is_none());
     assert_eq!(std::fs::read(source_path).unwrap(), [0; 512]);
 }

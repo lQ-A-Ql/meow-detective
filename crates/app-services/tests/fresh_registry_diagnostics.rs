@@ -5,9 +5,9 @@ use domain::registry_browser::{RegistryHiveOpenRequest, RegistryHiveView};
 use domain::DataSourcePlatform;
 use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
 use infrastructure::logging::{LogConfig, LogDirection, LogFilter, LogQuery, LogRuntime};
-use persistence_sqlite::repositories::{
-    analysis_scan_repo::AnalysisScanRepo, datasource_repo::DataSourceRepo, job_repo::JobRepo,
-};
+use persistence_source::repositories::analysis_scan_repo::AnalysisScanRepo;
+use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
+use persistence_sqlite::CaseReadAccess;
 use std::{
     path::{Path, PathBuf},
     sync::{atomic::AtomicBool, Arc},
@@ -33,18 +33,18 @@ fn fresh_windows_import_classifies_registry_damage_and_preserves_diagnostics() {
     tracing_subscriber::registry().with(logs.layer()).init();
     let active =
         case_service::create_case(&output.join("cases"), "registry-diagnostics", None).unwrap();
-    let connection = active.connection().unwrap();
+    let mut connection = active.write_session().unwrap();
     let started = Instant::now();
     let config = import_precheck::prepare_import_source_config_from_path(
         image.to_str().unwrap(),
         DataSourcePlatform::Windows,
     )
     .unwrap();
-    let job = JobRepo::new(&connection)
+    let job = JobRepo::new(&*connection)
         .create(&active.meta.id.0, "Registry diagnostic acceptance")
         .unwrap();
     unified_import_fixture::execute(
-        &connection,
+        &mut connection,
         &active.meta.id,
         &active.case_root,
         config,
@@ -61,7 +61,7 @@ fn fresh_windows_import_classifies_registry_damage_and_preserves_diagnostics() {
     .inspect_err(|_| logs.flush().unwrap())
     .unwrap();
     let import_ms = started.elapsed().as_millis();
-    let source = DataSourceRepo::new(&connection)
+    let source = DataSourceRepo::new(&*connection)
         .find_by_case(&active.meta.id)
         .unwrap()
         .remove(0)
@@ -73,8 +73,8 @@ fn fresh_windows_import_classifies_registry_damage_and_preserves_diagnostics() {
     );
     let _entered = span.enter();
     let extraction_started = Instant::now();
-    let prepared = bound_analysis::PreparedAnalysis::new(
-        &connection,
+    let mut prepared = bound_analysis::PreparedAnalysis::new(
+        &mut connection,
         &active.case_root,
         &active.meta.id,
         &source,
@@ -83,7 +83,7 @@ fn fresh_windows_import_classifies_registry_damage_and_preserves_diagnostics() {
     let baseline = prepared.baseline().unwrap();
     let runtime = analysis_service::AnalysisSourceReadRuntime::default();
     let execution = analysis_service::run_bound_analysis(
-        &prepared.input().unwrap(),
+        &mut prepared.input().unwrap(),
         analysis_service::AnalysisRequest {
             baseline: &baseline,
             categories: &["Registry"],
@@ -97,7 +97,7 @@ fn fresh_windows_import_classifies_registry_damage_and_preserves_diagnostics() {
     .inspect_err(|_| logs.flush().unwrap())
     .unwrap();
     let extraction_ms = extraction_started.elapsed().as_millis();
-    let source_connection = source_kernel::connection::open_existing_case_read_only(
+    let source_connection = persistence_source::SourceReadSession::open_at_path(
         &active
             .case_root
             .join("sources")
@@ -116,20 +116,20 @@ fn fresh_windows_import_classifies_registry_damage_and_preserves_diagnostics() {
         Arc::new(evidence_access::bitlocker_runtime::BitLockerUnlockRegistry::default());
     let registry = registry_browser_service::RegistryBrowserRegistry::default();
     let context = registry_browser_service::RegistryBrowserContext {
-        case_conn: &connection,
+        case_conn: connection.read(),
         case_root: &active.case_root,
         case_id: &active.meta.id,
         bitlocker: &bitlocker,
         preview: &preview,
     };
     let revision = persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-        &connection,
+        &*connection,
     )
     .current(&active.meta.id.0, &source.0)
     .unwrap()
     .0;
     let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
-        &connection,
+        &*connection,
         &active.case_root,
         &revision,
     )

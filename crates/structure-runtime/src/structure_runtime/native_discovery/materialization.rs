@@ -12,6 +12,7 @@ use persistence_sqlite::repositories::{
     catalog_publication_repo::CatalogPublicationRepo, datasource_repo::DataSourceRepo,
     source_revision_repo::SourceRevisionRepo, storage_object_repo::StorageObjectRepo,
 };
+
 use serde::{Deserialize, Serialize};
 
 use super::super::{
@@ -90,7 +91,8 @@ impl StructureOperation for MaterializeOperation {
             .filter(|plan| plan.fingerprint == parameters.fingerprint)
             .ok_or(RuntimeError::InvalidDefinition)?;
         super::inputs::validate_proofs(&plan.parents, activity, context)?;
-        let writer = persistence_sqlite::open_existing(&context.case_root.join("app.db"))?;
+        let mut writer =
+            persistence_sqlite::CaseWriteSession::open_existing(&context.case_root.join("app.db"))?;
         context.require_running_activity(&writer, activity)?;
         super::inputs::validate_plan_parents(&writer, &plan)?;
         let guards = activity
@@ -105,11 +107,12 @@ impl StructureOperation for MaterializeOperation {
                     .ok_or(RuntimeError::InvalidDefinition)
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let _fence = source_kernel::source_runtime::lease::SourcePublicationFence::for_guards(
-            &writer, guards,
-        )
-        .map_err(super::super::proof_state::classify)?;
-        let source = materialize(&writer, &plan, activity, context)?;
+        let source =
+            source_kernel::source_runtime::lease::SourcePublicationFence::with_case_guards(
+                &mut writer,
+                guards,
+                |writer| materialize(writer, &plan, activity, context),
+            )?;
         context.require_running_activity(&writer, activity)?;
         let result = published_result(&writer, context, &source, plan)?;
         let capture = &result.capture;
@@ -158,7 +161,7 @@ impl StructureOperation for MaterializeOperation {
 }
 
 fn materialize(
-    writer: &rusqlite::Connection,
+    writer: &mut persistence_sqlite::CaseWriteSession,
     plan: &NativePlanReference,
     activity: &ActivityDefinition,
     context: &ExecutionContext<'_>,
@@ -170,9 +173,9 @@ fn materialize(
         .collect::<Vec<_>>();
     let case = domain::CaseId(context.request.case_id.clone());
     let publication_error = RefCell::new(None);
-    let guard = |connection: &rusqlite::Connection| {
+    let guard = |connection: persistence_sqlite::CaseReadView<'_>| {
         context
-            .require_running_activity(connection, activity)
+            .require_running_activity(&connection, activity)
             .map(|_| ())
             .map_err(|error| {
                 *publication_error.borrow_mut() = Some(error);
@@ -229,7 +232,7 @@ fn materialize(
 }
 
 fn published_result(
-    writer: &rusqlite::Connection,
+    writer: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     context: &ExecutionContext<'_>,
     source: &domain::DataSource,
     plan: NativePlanReference,
@@ -285,7 +288,7 @@ fn published_result(
 
 pub(super) fn validate_publication(
     result: &DerivedPublicationResult,
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     cancel: &std::sync::atomic::AtomicBool,
 ) -> Result<(), RuntimeError> {

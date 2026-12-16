@@ -7,7 +7,7 @@ pub enum V3GovernanceError {
     #[error("{0}")]
     Bolt(#[from] evidence_access::bolt_reader_service::BoltReadError),
     #[error("database error: {0}")]
-    Db(#[from] rusqlite::Error),
+    Db(#[from] persistence_sqlite::DbError),
     #[error("I/O error: {0}")]
     Io(String),
     #[error("parser error: {0}")]

@@ -10,8 +10,7 @@
 
 pub(crate) use ::ceph_reconstruction::ceph_reconstruction;
 pub(crate) use source_kernel::{
-    connection, derived_source_catalog, e01_reader_cache, resource_budget, runtime_resources,
-    source_db,
+    derived_source_catalog, e01_reader_cache, resource_budget, runtime_resources, source_db,
 };
 
 pub mod bitlocker_runtime;

@@ -1,6 +1,6 @@
 use domain::DataSourceId;
 use evidence_core::{FileSystemDirectoryLocator, FileSystemFileLocator, FileSystemReader};
-use persistence_sqlite::repositories::filesystem_locator_repo::{
+use persistence_source::repositories::filesystem_locator_repo::{
     FilesystemDirectoryLocatorRecord, FilesystemFileLocatorRecord, FilesystemLocatorRepo,
 };
 use sha2::{Digest, Sha256};
@@ -18,7 +18,7 @@ pub(crate) struct RestoredFilesystemLocatorCounts {
 }
 
 pub fn persist_filesystem_locators(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_source::SourceWriteAccess + ?Sized),
     data_source_id: &DataSourceId,
     candidate: &PreviewPartitionCandidate,
     scope_identity: &str,
@@ -49,7 +49,7 @@ pub fn persist_filesystem_locators(
 }
 
 pub(crate) fn load_directory_locators(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_source::SourceReadAccess + ?Sized),
     data_source_id: &DataSourceId,
     candidate: &PreviewPartitionCandidate,
     scope_identity: &str,
@@ -66,7 +66,7 @@ pub(crate) fn load_directory_locators(
 }
 
 pub(crate) fn load_file_locators(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_source::SourceReadAccess + ?Sized),
     data_source_id: &DataSourceId,
     candidate: &PreviewPartitionCandidate,
     scope_identity: &str,
@@ -83,7 +83,7 @@ pub(crate) fn load_file_locators(
 }
 
 pub(crate) fn restore_filesystem_locators(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_source::SourceReadAccess + ?Sized),
     data_source_id: &DataSourceId,
     candidate: &PreviewPartitionCandidate,
     scope_identity: &str,
@@ -102,7 +102,7 @@ pub(crate) fn restore_filesystem_locators(
 }
 
 pub(crate) fn restore_directory_locators(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_source::SourceReadAccess + ?Sized),
     data_source_id: &DataSourceId,
     candidate: &PreviewPartitionCandidate,
     scope_identity: &str,
@@ -137,7 +137,7 @@ pub(crate) fn restore_directory_locators(
 }
 
 pub(crate) fn restore_file_locators(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_source::SourceReadAccess + ?Sized),
     data_source_id: &DataSourceId,
     candidate: &PreviewPartitionCandidate,
     scope_identity: &str,

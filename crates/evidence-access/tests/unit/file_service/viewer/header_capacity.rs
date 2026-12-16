@@ -108,9 +108,7 @@ fn prepare_files(count: usize) -> (tempfile::TempDir, NativeSourceFixture) {
 
 fn read_files(database: &std::path::Path, count: usize) -> WorkerResult {
     let started = Instant::now();
-    let connection =
-        rusqlite::Connection::open_with_flags(database, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
-            .unwrap();
+    let connection = persistence_source::SourceReadSession::open_at_path(database).unwrap();
     let cache = FileHeaderReadCache::new(CASE_ID);
     let mut peak_entries = 0;
     let mut peak_rss = crate::runtime_resources::current_rss_mb();

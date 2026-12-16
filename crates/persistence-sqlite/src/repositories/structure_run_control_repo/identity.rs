@@ -7,7 +7,7 @@ use rusqlite::{params, OptionalExtension};
 
 use super::{RunControlError, RunControlResult, RunControlScope, StructureRunControlRepo};
 
-impl StructureRunControlRepo<'_> {
+impl<M: crate::CaseAccessMode> StructureRunControlRepo<'_, M> {
     /// Historical input associations do not renew content access or source revisions.
     pub fn bootstrap_aliases(
         &self,

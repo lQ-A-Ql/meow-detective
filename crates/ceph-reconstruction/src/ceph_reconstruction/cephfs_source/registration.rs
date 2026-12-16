@@ -2,19 +2,22 @@ use domain::{
     structure::{AcquisitionId, SourceRevisionContent},
     CaseId, DataSource, DataSourceId, DataSourceKind,
 };
-use persistence_sqlite::repositories::{
-    ceph_fs_lineage_repo::{
-        insert_cephfs_lineage_in_transaction, CephFsDerivedLineageAggregate,
-        CephFsDerivedLineageRepo,
+use persistence_sqlite::{
+    repositories::{
+        ceph_fs_lineage_repo::{
+            insert_cephfs_lineage_in_transaction, CephFsDerivedLineageAggregate,
+            CephFsDerivedLineageRepo,
+        },
+        datasource_repo::{DataSourceRepo, DataSourceStorage},
+        source_revision_repo::SourceRevisionRepo,
     },
-    datasource_repo::{DataSourceRepo, DataSourceStorage},
-    source_revision_repo::SourceRevisionRepo,
+    CaseReadAccess, CaseWriteAccess, CaseWriteSession, CaseWriteTx,
 };
 
 use super::{CephFsSourceError, CephFsSourceResult};
 
 pub(super) fn ensure_registration(
-    case_conn: &rusqlite::Connection,
+    case_conn: &mut CaseWriteSession,
     case_id: &CaseId,
     source: &DataSource,
     storage: &DataSourceStorage,
@@ -46,26 +49,21 @@ pub(super) fn ensure_registration(
 }
 
 fn insert_registration(
-    case_conn: &rusqlite::Connection,
+    case_conn: &mut CaseWriteSession,
     case_id: &CaseId,
     source: &DataSource,
     storage: &DataSourceStorage,
     lineage: &CephFsDerivedLineageAggregate,
 ) -> CephFsSourceResult<()> {
-    let transaction = case_conn
-        .unchecked_transaction()
-        .map_err(persistence_sqlite::DbError::from)?;
-    DataSourceRepo::new(&transaction).insert_with_storage(case_id, source, storage)?;
-    insert_cephfs_lineage_in_transaction(&transaction, lineage)?;
-    bind_parent_inputs(&transaction, case_id, &source.id, lineage)?;
-    transaction
-        .commit()
-        .map_err(persistence_sqlite::DbError::from)?;
-    Ok(())
+    case_conn.with_deferred_tx(|transaction| {
+        DataSourceRepo::new(transaction).insert_with_storage(case_id, source, storage)?;
+        insert_cephfs_lineage_in_transaction(transaction, lineage)?;
+        bind_parent_inputs(transaction, case_id, &source.id, lineage)
+    })
 }
 
 fn bind_parent_inputs(
-    conn: &rusqlite::Connection,
+    conn: &(impl CaseWriteAccess + ?Sized),
     case_id: &CaseId,
     source_id: &DataSourceId,
     lineage: &CephFsDerivedLineageAggregate,
@@ -98,7 +96,7 @@ fn bind_parent_inputs(
 }
 
 fn validate_existing(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     existing: &DataSource,
     desired: &DataSource,
     desired_storage: &DataSourceStorage,
@@ -141,7 +139,7 @@ fn validate_existing(
 }
 
 pub(super) fn import_state(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     data_source_id: &DataSourceId,
 ) -> CephFsSourceResult<String> {
     DataSourceRepo::new(case_conn)
@@ -155,17 +153,30 @@ pub(super) fn import_state(
 }
 
 pub(super) fn bind_derived_revision(
-    conn: &rusqlite::Connection,
+    conn: &mut CaseWriteSession,
     case_id: &CaseId,
     source_id: &DataSourceId,
     logical_size: u64,
     metadata_identity: String,
 ) -> CephFsSourceResult<()> {
-    let transaction = conn
-        .is_autocommit()
-        .then(|| conn.unchecked_transaction())
-        .transpose()
-        .map_err(persistence_sqlite::DbError::from)?;
+    conn.with_deferred_tx(|transaction| {
+        bind_derived_revision_in_tx(
+            transaction,
+            case_id,
+            source_id,
+            logical_size,
+            metadata_identity,
+        )
+    })
+}
+
+fn bind_derived_revision_in_tx(
+    conn: &CaseWriteTx<'_>,
+    case_id: &CaseId,
+    source_id: &DataSourceId,
+    logical_size: u64,
+    metadata_identity: String,
+) -> CephFsSourceResult<()> {
     let revisions = SourceRevisionRepo::new(conn);
     let inputs = revisions.inputs(&case_id.0, &source_id.0)?;
     let acquisition = AcquisitionId(format!(
@@ -186,7 +197,7 @@ pub(super) fn bind_derived_revision(
         .find_by_data_source(&source_id.0)?
         .ok_or_else(|| CephFsSourceError::InconsistentState("CephFS lineage is missing".into()))?;
     let lineage = aggregate.lineage;
-    super::super::bind_ceph_object_version(
+    super::super::bind_ceph_object_version_in_tx(
         conn,
         &case_id.0,
         &source_id.0,
@@ -205,10 +216,5 @@ pub(super) fn bind_derived_revision(
             journal_boundary_sha256: lineage.journal_boundary_sha256,
         },
     )?;
-    if let Some(transaction) = transaction {
-        transaction
-            .commit()
-            .map_err(persistence_sqlite::DbError::from)?;
-    }
     Ok(())
 }

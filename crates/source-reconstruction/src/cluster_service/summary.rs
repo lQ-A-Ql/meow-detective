@@ -2,42 +2,24 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use domain::analysis_query::{
     LinuxDerivedSourceSummaryDto, LinuxEvidenceSetListItemDto, LinuxEvidenceSetMemberSummaryDto,
-    LinuxEvidenceSetSummaryDto, LinuxTopologyEdgeSummaryDto, LinuxTopologyMemberSummaryDto,
-    LinuxTopologyScopeSummaryDto,
+    LinuxEvidenceSetSummaryDto, LinuxTopologyEdgeSummaryDto, LinuxTopologyScopeSummaryDto,
 };
 use domain::CaseId;
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
-use rusqlite::{params, Connection, OptionalExtension};
+use persistence_sqlite::repositories::{
+    linux_cluster_query_repo::{
+        LinuxClusterQueryRepo, LinuxImportSetSummaryRecord as ImportSetRow,
+    },
+    linux_import_set_repo::LinuxImportSetRepo,
+};
 
 use super::collect_linux_evidence_facts;
 use super::{ClusterServiceError, Result};
 
 mod mdraid;
 
-#[derive(Debug, Clone)]
-struct ImportSetRow {
-    id: String,
-    name: String,
-    root_path: String,
-    state: String,
-    member_count: u32,
-    ready_count: u32,
-    failed_count: u32,
-}
-
-#[derive(Debug, Clone)]
-struct ScopeRow {
-    id: String,
-    kind: String,
-    name: String,
-    identity_state: String,
-    status: String,
-    completeness: String,
-    diagnostics: Vec<String>,
-}
-
 pub fn get_linux_evidence_set_summary(
-    conn: &Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &std::path::Path,
     case_id: &CaseId,
     import_set_id: &str,
@@ -127,135 +109,91 @@ pub fn get_linux_evidence_set_summary(
 }
 
 pub fn list_linux_evidence_sets(
-    conn: &Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_id: &CaseId,
 ) -> Result<Vec<LinuxEvidenceSetListItemDto>> {
-    let mut statement = conn.prepare(
-        "SELECT id, name, import_state, member_count, ready_count, failed_count
-         FROM linux_import_sets WHERE case_id = ?1 ORDER BY updated_at DESC, id DESC",
-    )?;
-    let rows = statement.query_map([&case_id.0], |row| {
-        Ok(LinuxEvidenceSetListItemDto {
-            import_set_id: row.get(0)?,
-            name: row.get(1)?,
-            state: row.get(2)?,
-            member_count: row.get::<_, i64>(3)?.max(0) as u32,
-            ready_count: row.get::<_, i64>(4)?.max(0) as u32,
-            failed_count: row.get::<_, i64>(5)?.max(0) as u32,
-        })
-    })?;
-    rows.collect::<std::result::Result<Vec<_>, _>>()
-        .map_err(Into::into)
+    Ok(LinuxClusterQueryRepo::new(conn).list_import_sets(case_id)?)
 }
 
 fn load_import_set(
-    conn: &Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_id: &CaseId,
     import_set_id: &str,
 ) -> Result<ImportSetRow> {
-    conn.query_row(
-        "SELECT id, name, root_path, import_state, member_count, ready_count, failed_count
-         FROM linux_import_sets WHERE id = ?1 AND case_id = ?2",
-        params![import_set_id, case_id.0],
-        |row| {
-            Ok(ImportSetRow {
-                id: row.get(0)?,
-                name: row.get(1)?,
-                root_path: row.get(2)?,
-                state: row.get(3)?,
-                member_count: row.get::<_, i64>(4)?.max(0) as u32,
-                ready_count: row.get::<_, i64>(5)?.max(0) as u32,
-                failed_count: row.get::<_, i64>(6)?.max(0) as u32,
-            })
-        },
-    )
-    .optional()?
-    .ok_or(ClusterServiceError::InvalidClusterId)
+    LinuxClusterQueryRepo::new(conn)
+        .import_set(case_id, import_set_id)?
+        .ok_or(ClusterServiceError::InvalidClusterId)
 }
 
 fn load_members(
-    conn: &Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &std::path::Path,
     case_id: &CaseId,
     import_set_id: &str,
     root_path: &str,
     sources: &BTreeMap<String, domain::DataSource>,
 ) -> Result<Vec<LinuxEvidenceSetMemberSummaryDto>> {
-    let mut statement = conn.prepare(
-        "SELECT member_index, source_path, source_kind, data_source_id, import_state
-         FROM linux_import_set_members WHERE import_set_id = ?1 ORDER BY member_index",
-    )?;
-    let rows = statement
-        .query_map([import_set_id], |row| {
-            Ok((
-                row.get::<_, i64>(0)?.max(0) as u32,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, Option<String>>(3)?,
-                row.get::<_, String>(4)?,
-            ))
-        })?
-        .collect::<std::result::Result<Vec<_>, _>>()?;
-    drop(statement);
+    let rows = LinuxImportSetRepo::new(conn).find_members(import_set_id)?;
     rows.into_iter()
-        .map(
-            |(member_index, source_path, source_kind, source_id, import_state)| {
-                let source = source_id.as_ref().and_then(|id| sources.get(id));
-                let facts = source_id.as_ref().map(|source_id| {
-                    collect_linux_evidence_facts(
-                        conn,
-                        case_root,
-                        case_id,
-                        &domain::DataSourceId(source_id.clone()),
-                    )
-                });
-                Ok(LinuxEvidenceSetMemberSummaryDto {
-                    member_index,
-                    data_source_id: source_id,
-                    source_name: source
-                        .map(|value| value.name.clone())
-                        .unwrap_or_else(|| format!("member-{}", member_index + 1)),
-                    source_path: root_relative_path(root_path, &source_path),
-                    source_kind,
-                    import_state,
-                    hash_status: source
-                        .map(|value| {
-                            format!("{:?}", value.provenance.hash_status).to_ascii_lowercase()
-                        })
-                        .unwrap_or_else(|| "unknown".to_string()),
-                    provenance_status: source
-                        .map(|value| {
-                            format!("{:?}", value.provenance.provenance_status).to_ascii_lowercase()
-                        })
-                        .unwrap_or_else(|| "unknown".to_string()),
-                    hostname: facts.as_ref().and_then(|facts| facts.hostname.clone()),
-                    operating_system: facts
-                        .as_ref()
-                        .and_then(|facts| facts.operating_system.clone()),
-                    os_version: facts.as_ref().and_then(|facts| facts.os_version.clone()),
-                    kernel_version: facts
-                        .as_ref()
-                        .and_then(|facts| facts.kernel_version.clone()),
-                    addresses: facts
-                        .as_ref()
-                        .map(|facts| facts.addresses.clone())
-                        .unwrap_or_default(),
-                    roles: facts
-                        .as_ref()
-                        .map(|facts| facts.roles.clone())
-                        .unwrap_or_default(),
-                    services: facts
-                        .as_ref()
-                        .map(|facts| facts.services.clone())
-                        .unwrap_or_default(),
-                    containers: facts
-                        .as_ref()
-                        .map(|facts| facts.containers.clone())
-                        .unwrap_or_default(),
-                    diagnostics: facts.map(|facts| facts.diagnostics).unwrap_or_default(),
-                })
-            },
-        )
+        .map(|member| {
+            let member_index = member.member_index;
+            let source_path = member.source_path;
+            let source_kind = member.source_kind;
+            let source_id = member.data_source_id;
+            let import_state = member.import_state;
+            let source = source_id.as_ref().and_then(|id| sources.get(id));
+            let facts = source_id.as_ref().map(|source_id| {
+                collect_linux_evidence_facts(
+                    conn,
+                    case_root,
+                    case_id,
+                    &domain::DataSourceId(source_id.clone()),
+                )
+            });
+            Ok(LinuxEvidenceSetMemberSummaryDto {
+                member_index,
+                data_source_id: source_id,
+                source_name: source
+                    .map(|value| value.name.clone())
+                    .unwrap_or_else(|| format!("member-{}", member_index + 1)),
+                source_path: root_relative_path(root_path, &source_path),
+                source_kind,
+                import_state,
+                hash_status: source
+                    .map(|value| format!("{:?}", value.provenance.hash_status).to_ascii_lowercase())
+                    .unwrap_or_else(|| "unknown".to_string()),
+                provenance_status: source
+                    .map(|value| {
+                        format!("{:?}", value.provenance.provenance_status).to_ascii_lowercase()
+                    })
+                    .unwrap_or_else(|| "unknown".to_string()),
+                hostname: facts.as_ref().and_then(|facts| facts.hostname.clone()),
+                operating_system: facts
+                    .as_ref()
+                    .and_then(|facts| facts.operating_system.clone()),
+                os_version: facts.as_ref().and_then(|facts| facts.os_version.clone()),
+                kernel_version: facts
+                    .as_ref()
+                    .and_then(|facts| facts.kernel_version.clone()),
+                addresses: facts
+                    .as_ref()
+                    .map(|facts| facts.addresses.clone())
+                    .unwrap_or_default(),
+                roles: facts
+                    .as_ref()
+                    .map(|facts| facts.roles.clone())
+                    .unwrap_or_default(),
+                services: facts
+                    .as_ref()
+                    .map(|facts| facts.services.clone())
+                    .unwrap_or_default(),
+                containers: facts
+                    .as_ref()
+                    .map(|facts| facts.containers.clone())
+                    .unwrap_or_default(),
+                diagnostics: facts.map(|facts| facts.diagnostics).unwrap_or_default(),
+            })
+        })
         .collect::<Result<Vec<_>>>()
 }
 
@@ -276,113 +214,22 @@ fn root_relative_path(root_path: &str, source_path: &str) -> String {
 }
 
 fn load_scopes(
-    conn: &Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_id: &CaseId,
     import_set_id: &str,
 ) -> Result<Vec<LinuxTopologyScopeSummaryDto>> {
-    let mut statement = conn.prepare(
-        "SELECT id, scope_kind, name, identity_state, status,
-                evidence_completeness, diagnostics_json
-         FROM linux_topology_scopes
-         WHERE case_id = ?1
-           AND substr(id, 1, 6) = 'scope:'
-           AND (
-               substr(id, 7 + instr(substr(id, 7), ':')) = ?2
-               OR substr(id, 7 + instr(substr(id, 7), ':'), length(?2) + 1) = ?2 || ':'
-           )
-         ORDER BY id",
-    )?;
-    let rows = statement.query_map(params![case_id.0, import_set_id], |row| {
-        Ok(ScopeRow {
-            id: row.get(0)?,
-            kind: row.get(1)?,
-            name: row.get(2)?,
-            identity_state: row.get(3)?,
-            status: row.get(4)?,
-            completeness: row.get(5)?,
-            diagnostics: parse_diagnostics(&row.get::<_, String>(6)?),
-        })
-    })?;
-    let mut scopes = Vec::new();
-    for row in rows {
-        let row = row?;
-        let member_roles = load_scope_members(conn, &row.id)?;
-        let member_source_ids = member_roles
-            .iter()
-            .map(|member| member.data_source_id.clone())
-            .collect::<Vec<_>>();
-        scopes.push(LinuxTopologyScopeSummaryDto {
-            id: row.id,
-            kind: row.kind,
-            name: row.name,
-            identity_state: row.identity_state,
-            status: row.status,
-            evidence_completeness: row.completeness,
-            member_count: member_source_ids.len() as u32,
-            member_source_ids,
-            member_roles,
-            diagnostics: row.diagnostics,
-        });
-    }
-    Ok(scopes)
-}
-
-fn load_scope_members(
-    conn: &Connection,
-    scope_id: &str,
-) -> Result<Vec<LinuxTopologyMemberSummaryDto>> {
-    let mut statement = conn.prepare(
-        "SELECT data_source_id, role, member_index, confidence
-         FROM linux_topology_memberships
-         WHERE scope_id = ?1 ORDER BY member_index, data_source_id",
-    )?;
-    let rows = statement.query_map([scope_id], |row| {
-        Ok(LinuxTopologyMemberSummaryDto {
-            data_source_id: row.get(0)?,
-            role: row.get(1)?,
-            member_index: row
-                .get::<_, Option<i64>>(2)?
-                .and_then(|value| u32::try_from(value).ok()),
-            confidence: row.get(3)?,
-        })
-    })?;
-    rows.collect::<std::result::Result<Vec<_>, _>>()
-        .map_err(Into::into)
+    Ok(LinuxClusterQueryRepo::new(conn).scopes(case_id, import_set_id)?)
 }
 
 fn load_edges(
-    conn: &Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     scope_ids: &BTreeSet<String>,
 ) -> Result<Vec<LinuxTopologyEdgeSummaryDto>> {
-    let mut statement = conn.prepare(
-        "SELECT source_scope_id, target_scope_id, edge_kind, confidence, provenance_json
-         FROM linux_topology_edges ORDER BY source_scope_id, target_scope_id, edge_kind",
-    )?;
-    let rows = statement.query_map([], |row| {
-        Ok(LinuxTopologyEdgeSummaryDto {
-            source_scope_id: row.get(0)?,
-            target_scope_id: row.get(1)?,
-            kind: row.get(2)?,
-            confidence: row.get(3)?,
-            provenance: row.get(4)?,
-        })
-    })?;
-    rows.filter_map(|row| match row {
-        Ok(edge)
-            if scope_ids.contains(&edge.source_scope_id)
-                && scope_ids.contains(&edge.target_scope_id) =>
-        {
-            Some(Ok(edge))
-        }
-        Ok(_) => None,
-        Err(error) => Some(Err(error)),
-    })
-    .collect::<std::result::Result<Vec<_>, _>>()
-    .map_err(Into::into)
+    Ok(LinuxClusterQueryRepo::new(conn).edges(scope_ids)?)
 }
 
 fn load_derived_sources(
-    conn: &Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     import_set_id: &str,
     sources: &BTreeMap<String, domain::DataSource>,
 ) -> Result<Vec<LinuxDerivedSourceSummaryDto>> {
@@ -401,10 +248,11 @@ fn load_derived_sources(
             .or_default()
             .push(input.parent_source_id);
     }
-    let mut owned = conn
-        .prepare("SELECT data_source_id FROM linux_import_set_members WHERE import_set_id = ?1 AND data_source_id IS NOT NULL")?
-        .query_map([import_set_id], |row| row.get::<_, String>(0))?
-        .collect::<std::result::Result<BTreeSet<_>, _>>()?;
+    let mut owned = LinuxImportSetRepo::new(conn)
+        .find_members(import_set_id)?
+        .into_iter()
+        .filter_map(|member| member.data_source_id)
+        .collect::<BTreeSet<_>>();
     loop {
         let next = parents
             .iter()
@@ -454,8 +302,4 @@ fn capability_level(
     } else {
         "unsupported".to_string()
     }
-}
-
-fn parse_diagnostics(value: &str) -> Vec<String> {
-    serde_json::from_str(value).unwrap_or_else(|_| vec![value.to_string()])
 }

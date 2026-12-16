@@ -31,7 +31,8 @@ fn already_published_cephfs_is_readable_through_the_unified_runtime() {
         std::env::var("FORENSICS_CEPHFS_SOURCE_ID")
             .expect("explicit existing CephFS source is required"),
     );
-    let connection = persistence_sqlite::open_existing(&root.join("app.db")).unwrap();
+    let mut connection =
+        persistence_sqlite::CaseWriteSession::open_existing(&root.join("app.db")).unwrap();
     let sources = DataSourceRepo::new(&connection);
     assert_eq!(
         sources.source_kind(&source_id).unwrap(),
@@ -99,7 +100,7 @@ fn already_published_cephfs_is_readable_through_the_unified_runtime() {
     let cancel = Arc::new(AtomicBool::new(false));
     let report = run(
         RuntimeStart {
-            connection: &connection,
+            connection: &mut connection,
             case_root: &root,
             request: &request,
             registry: &registry,

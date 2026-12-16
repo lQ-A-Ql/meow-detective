@@ -4,7 +4,7 @@ use super::{
     StoredStructureReceipt, StructureReceiptError, StructureReceiptRepo, StructureReceiptResult,
 };
 
-impl StructureReceiptRepo<'_> {
+impl<M: crate::CaseAccessMode> StructureReceiptRepo<'_, M> {
     pub(super) fn find_body(
         &self,
         case_id: &str,
@@ -49,7 +49,10 @@ impl StructureReceiptRepo<'_> {
         &self,
         receipt: &StoredStructureReceipt,
         json: &str,
-    ) -> StructureReceiptResult<()> {
+    ) -> StructureReceiptResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         let source = receipt.source_revision();
         let attempt = receipt.attempt();
         self.conn.execute(

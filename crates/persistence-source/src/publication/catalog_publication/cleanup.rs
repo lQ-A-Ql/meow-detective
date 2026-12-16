@@ -3,10 +3,12 @@ use std::path::Path;
 use domain::DataSourceId;
 use persistence_sqlite::repositories::catalog_publication_repo::CatalogPublicationRepo;
 
+use persistence_sqlite::CaseReadAccess;
+
 use super::StructurePublicationError;
 
 pub fn discard_unpublished_catalog_build(
-    conn: &rusqlite::Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     source_id: &DataSourceId,
     attempt_id: &str,

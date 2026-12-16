@@ -88,9 +88,9 @@ fn linux_candidates_cross_activity_windows_empty_pages_and_exact_full_final_page
     .unwrap();
     let submission = StructureSubmission::from_registered(&request).unwrap();
     let cancel = Arc::new(AtomicBool::new(false));
-    let execute = || {
+    let execute = |connection: &mut persistence_sqlite::CaseWriteSession| {
         let mut seeds = analysis_source_seeds(
-            &fixture.connection,
+            &*connection,
             fixture.root.path(),
             &capture,
             &source_scope_id(&request).unwrap(),
@@ -100,7 +100,7 @@ fn linux_candidates_cross_activity_windows_empty_pages_and_exact_full_final_page
         .unwrap();
         seeds.extend(
             analysis_source_seeds(
-                &fixture.connection,
+                &*connection,
                 fixture.root.path(),
                 &control,
                 &source_scope_id(&request).unwrap(),
@@ -111,7 +111,7 @@ fn linux_candidates_cross_activity_windows_empty_pages_and_exact_full_final_page
         );
         run(
             RuntimeStart {
-                connection: &fixture.connection,
+                connection,
                 case_root: fixture.root.path(),
                 request: &request,
                 submission: &submission,
@@ -123,7 +123,7 @@ fn linux_candidates_cross_activity_windows_empty_pages_and_exact_full_final_page
             vec![],
         )
     };
-    let report = execute().unwrap_or_else(|error| {
+    let report = execute(&mut fixture.connection).unwrap_or_else(|error| {
         panic!(
             "runtime failed with {error:?}, retained case {}",
             fixture.root.path().display()
@@ -135,7 +135,7 @@ fn linux_candidates_cross_activity_windows_empty_pages_and_exact_full_final_page
     assert!(report.resident_window.peak_activities <= 4);
     assert!(report.resident_window.retained_publication_guards <= 2);
     assert!(report.goals_complete(), "{:?}", report.goal_results);
-    let restored = execute().unwrap();
+    let restored = execute(&mut fixture.connection).unwrap();
     assert_eq!(restored.failed_activity_count, 0);
     assert!(restored.resident_window.retained_publication_guards <= 2);
     assert!(restored.goals_complete(), "{:?}", restored.goal_results);

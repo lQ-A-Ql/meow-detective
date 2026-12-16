@@ -1,15 +1,15 @@
 use persistence_sqlite::{
     repositories::notebook_repo::{InvestigationStep, NotebookRepo},
-    runner,
+    test_fixtures::insert_case,
+    CaseWriteSession,
 };
-use rusqlite::Connection;
 use serde_json::json;
 
-fn database() -> Connection {
-    let conn = Connection::open_in_memory().unwrap();
-    runner::run_all(&conn).unwrap();
+fn database() -> CaseWriteSession {
+    let conn = CaseWriteSession::open_in_memory().unwrap();
+    conn.run_migrations().unwrap();
     for case in ["case-a", "case-b"] {
-        conn.execute("INSERT INTO cases (id, name, created_at, updated_at) VALUES (?1, ?1, '2026-10-07', '2026-10-07')", [case]).unwrap();
+        insert_case(&conn, case, case).unwrap();
     }
     conn
 }
@@ -76,7 +76,7 @@ fn phase_attempts_are_isolated_by_case_step_kind_import_set_and_phase() {
 
 #[test]
 fn failed_phase_query_is_not_reported_as_zero_attempts() {
-    let conn = Connection::open_in_memory().unwrap();
+    let conn = CaseWriteSession::open_in_memory().unwrap();
     assert!(NotebookRepo::new(&conn)
         .count_import_phase_steps("case", "kind", "set", "phase")
         .is_err());

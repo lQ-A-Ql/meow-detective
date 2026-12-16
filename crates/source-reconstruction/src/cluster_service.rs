@@ -140,12 +140,6 @@ pub enum ClusterServiceError {
     Cancelled,
 }
 
-impl From<rusqlite::Error> for ClusterServiceError {
-    fn from(error: rusqlite::Error) -> Self {
-        Self::Db(error.into())
-    }
-}
-
 impl domain::error::ServiceErrorCategory for ClusterServiceError {
     fn category(&self) -> domain::error::ErrorCategory {
         match self {

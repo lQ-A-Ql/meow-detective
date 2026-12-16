@@ -1,6 +1,7 @@
 use super::context::CaseContext;
 use crate::state::AppState;
 use persistence_sqlite::read_operation::{ReadCancellation, ReadStopReason};
+use persistence_sqlite::CaseReadAccess;
 use std::sync::{Arc, Mutex};
 use tokio_util::sync::CancellationToken;
 use transport::CommandError;
@@ -144,10 +145,8 @@ impl Invocation {
         Ok(())
     }
 
-    pub fn interrupt_sql(&self, connection: &mut rusqlite::Connection) -> SqlInterruption {
-        let progress_cancel = self.cancel.clone();
-        let _ = connection.progress_handler(1000, Some(move || progress_cancel.is_cancelled()));
-        let interrupt = connection.get_interrupt_handle();
+    pub fn interrupt_sql(&self, connection: &(impl CaseReadAccess + ?Sized)) -> SqlInterruption {
+        let interrupt = connection.interrupt_handle();
         let cancel = self.cancel.clone();
         SqlInterruption(tokio::spawn(async move {
             cancel.cancelled().await;

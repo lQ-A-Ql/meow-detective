@@ -48,7 +48,7 @@ pub struct RegisteredLvmMapping {
 }
 
 pub fn plan_registered_lvm_mapping(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     source: &SourceRevisionRef,
     requested: ByteRange,
     cancel: &AtomicBool,

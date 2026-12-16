@@ -1,4 +1,4 @@
-use std::{ops::Deref, path::Path, sync::Arc};
+use std::{ops::Deref, path::Path};
 
 use domain::structure::{PhysicalContentBinding, SourceRevisionRef};
 use persistence_sqlite::repositories::{
@@ -12,7 +12,7 @@ pub(crate) struct PreparedContent {
     pub content: SourceContent,
     pub binding: PhysicalContentBinding,
     pub permit: source_kernel::resource_budget::ResourcePermit,
-    pub _store: Arc<persistence_source::store::SourceStore>,
+    pub _store: persistence_source::store::SourceReadHandle,
 }
 
 impl Deref for PreparedContent {
@@ -24,7 +24,7 @@ impl Deref for PreparedContent {
 }
 
 pub fn persist_registered_content(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_source::SourceWriteAccess + ?Sized),
     source: &SourceRevisionRef,
     content: &SourceContent,
 ) -> persistence_sqlite::DbResult<()> {
@@ -51,7 +51,7 @@ pub(crate) fn physical_manifest_sha256(content: &SourceContent) -> std::io::Resu
 }
 
 pub fn load_registered_content(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     source: &SourceRevisionRef,
 ) -> persistence_sqlite::DbResult<(
@@ -63,7 +63,7 @@ pub fn load_registered_content(
 }
 
 pub(crate) fn prepare_registered_content(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     source: &SourceRevisionRef,
 ) -> persistence_sqlite::DbResult<PreparedContent> {
@@ -120,7 +120,7 @@ pub(crate) fn prepare_registered_content(
 }
 
 pub(crate) fn physical_backing_paths(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     source: &SourceRevisionRef,
 ) -> persistence_sqlite::DbResult<Vec<std::path::PathBuf>> {
@@ -155,7 +155,7 @@ pub(crate) fn physical_backing_paths(
 }
 
 pub fn acquire_catalog_scope(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     source: &SourceRevisionRef,
 ) -> persistence_sqlite::DbResult<source_kernel::source_runtime::read_scope::SourceReadScope> {

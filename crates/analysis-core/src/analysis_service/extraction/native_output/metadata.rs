@@ -2,7 +2,7 @@ use std::sync::{atomic::AtomicBool, Arc, RwLockWriteGuard};
 
 use persistence_source::{
     store::analysis_baseline::{self, AnalysisBaselineError},
-    store::{SourceReadSnapshot, SourceStore},
+    store::{SourceReadHandle, SourceReadSnapshot, SourceStore},
 };
 use source_kernel::source_runtime::read_scope::SourceReadScope;
 
@@ -14,14 +14,13 @@ use crate::analysis_service::ensure_not_cancelled;
 mod tests;
 
 pub(super) struct MetadataPublication {
-    source: Arc<SourceStore>,
+    source: Arc<SourceReadHandle>,
     sequence: u64,
 }
 
 impl MetadataPublication {
     pub(super) fn generation_name(&self) -> Result<&str, AnalysisServiceError> {
         self.source
-            .database()
             .path()
             .file_name()
             .and_then(|name| name.to_str())
@@ -31,11 +30,11 @@ impl MetadataPublication {
     }
 
     pub(super) fn capture(
-        source: Arc<SourceStore>,
+        source: Arc<SourceReadHandle>,
     ) -> Result<(Self, SourceReadSnapshot), AnalysisServiceError> {
         let sequence = source.catalog_update_sequence().map_err(clone_error)?;
         let fence = source.catalog_update_fence(sequence).map_err(clone_error)?;
-        let snapshot = source.database().read_snapshot();
+        let snapshot = source.read_snapshot();
         drop(fence);
         Ok((Self { source, sequence }, snapshot))
     }
@@ -55,7 +54,7 @@ impl MetadataPublication {
 }
 
 pub(super) fn capture_current(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_source::SourceReadAccess + ?Sized),
     scope: &SourceReadScope,
     cancel: &AtomicBool,
 ) -> Result<(MetadataPublication, SourceReadSnapshot), AnalysisServiceError> {
@@ -63,8 +62,7 @@ pub(super) fn capture_current(
     scope.validate_full()?;
     let source = &scope.source().source_id;
     let current = persistence_source::runtime::require_source_store(connection)?;
-    let manifest = persistence_source::store::read_source_generation_manifest(&current, source)
-        .map_err(clone_error)?;
+    let manifest = current.generation_manifest(source).map_err(clone_error)?;
     let catalog_identity =
         serde_json::json!({"immutable":manifest.immutable_data_digest}).to_string();
     if catalog_identity != scope.generation_identity() {
@@ -72,7 +70,7 @@ pub(super) fn capture_current(
             "current metadata belongs to another catalog".into(),
         ));
     }
-    MetadataPublication::capture(current)
+    MetadataPublication::capture(Arc::new(current))
 }
 
 pub(super) fn merge_snapshot(

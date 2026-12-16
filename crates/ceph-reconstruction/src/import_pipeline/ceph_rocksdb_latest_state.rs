@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use super::CephMetadataError;
-use persistence_sqlite::repositories::{
+use persistence_source::repositories::{
     ceph_bluestore_semantic_repo::CephBluestoreSemanticAggregate,
     ceph_rocksdb_latest_state_repo::CephRocksdbLatestStateRecord,
     ceph_rocksdb_repo::CephRocksdbAggregate,
@@ -16,7 +16,7 @@ mod summary;
 use super::ceph_bluestore_omap::BlueStoreOmapSnapshot;
 use super::ceph_rocksdb_range_state::RangeCoverage;
 use super::ceph_rocksdb_sharding::RocksdbShardingDefinition;
-use super::ceph_rocksdb_spool::{RocksdbRecoverySpool, SpoolPoint, SpoolRange};
+use persistence_source::recovery_spool::{RocksdbRecoverySpool, SpoolPoint, SpoolRange};
 use summary::{is_hidden, ColumnFamilySummary};
 
 pub(super) struct RecoveredLatestState {

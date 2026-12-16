@@ -4,11 +4,11 @@ use domain::analysis_query::{CorrelationConfidence, CorrelationLead};
 use domain::graph::{GraphProvenance, GraphProvenanceKind};
 use domain::{EdgeType, GraphEdge};
 use persistence_source::repositories::correlation_repo;
-use persistence_sqlite::repositories::graph_repo::GraphRepo;
-use rusqlite::Connection;
+use persistence_source::repositories::graph_repo::GraphRepo;
+use persistence_source::SourceReadAccess;
 
 pub(crate) fn persist_correlation_edges(
-    conn: &Connection,
+    conn: &(impl persistence_source::SourceWriteAccess + ?Sized),
     leads: &[CorrelationLead],
 ) -> Result<(), CorrelationError> {
     if leads.is_empty() {
@@ -27,7 +27,9 @@ pub(crate) fn persist_correlation_edges(
     Ok(())
 }
 
-fn resolve_case_id(conn: &Connection) -> Result<Option<String>, CorrelationError> {
+fn resolve_case_id(
+    conn: &(impl SourceReadAccess + ?Sized),
+) -> Result<Option<String>, CorrelationError> {
     correlation_repo::resolve_case_id(conn).map_err(|error| {
         CorrelationError::Other(format!("resolve case_id for correlation edges: {error}"))
     })

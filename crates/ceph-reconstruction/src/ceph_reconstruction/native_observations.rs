@@ -8,7 +8,7 @@ use domain::{
     DataSourceId, DataSourceKind,
 };
 use evidence_core::{reader::NativeReadLog, EvidenceReader};
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::{repositories::datasource_repo::DataSourceRepo, CaseReadAccess};
 
 use super::{
     source_bound_lvm::CaseScopedFilesystemEvidenceOpener, BoundEvidenceOpenError,
@@ -25,7 +25,7 @@ pub(super) struct CephReadObservations {
 
 impl CephReadObservations {
     pub fn new(
-        connection: &rusqlite::Connection,
+        connection: &(impl CaseReadAccess + ?Sized),
         inputs: &[SourceRevisionRef],
         log: NativeReadLog,
         policy_sha256: String,

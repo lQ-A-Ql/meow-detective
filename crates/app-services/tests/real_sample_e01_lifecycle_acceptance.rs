@@ -241,7 +241,7 @@ fn run_sample(variable: &str, platform: DataSourcePlatform) {
     });
     write_report(&output.join("analysis.json"), &analysis);
     let timeline_build = active
-        .with_conn(|connection| {
+        .with_write(|connection| -> persistence_sqlite::DbResult<_> {
             app_services::timeline_service::get_timeline_projection_status(
                 connection,
                 &active.case_root,
@@ -257,7 +257,7 @@ fn run_sample(variable: &str, platform: DataSourcePlatform) {
     .unwrap();
     write_report(&output.join("timeline-build.json"), &timeline_json);
     let queries = active
-        .with_conn(|connection| {
+        .with_write(|connection| -> persistence_sqlite::DbResult<_> {
             Ok(query_checks::run(
                 connection,
                 &active.case_root,
@@ -335,7 +335,7 @@ fn run_import(
     profiler: &ImportProfiler,
     sink: &Arc<ProgressSink>,
 ) -> persistence_sqlite::DbResult<(DataSourceId, Value)> {
-    active.with_conn(|connection| {
+    active.with_write(|connection| -> persistence_sqlite::DbResult<_> {
         let job = JobRepo::new(connection).create(&active.meta.id.0, "real sample acceptance")?;
         let config = import_precheck::prepare_import_source_config_from_path(fixture.to_str().unwrap(), platform)
             .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
@@ -361,7 +361,7 @@ fn run_import(
         let selected = case_lifecycle::select_source(connection, &active.case_root, &active.meta.id);
         let source = sources.iter().find(|source| source.id == selected).unwrap();
         let storage = DataSourceRepo::new(connection).find_storage(&source.id)?.unwrap();
-        let source_conn = source_db::open_registered_source_db_read_only(connection, &active.case_root, &source.id)?;
+        let source_conn = persistence_source::SourceReadSession::open_registered(connection, &active.case_root, &source.id)?;
         let owner = persistence_source::control::identity::source_id(&source_conn)?.unwrap();
         assert_eq!(owner, source.id.0, "source storage owner mismatch");
         let source_path = source_db::source_db_path(&active.case_root, &source.id);

@@ -9,7 +9,7 @@ use domain::{
 use evidence_access::file_service;
 use persistence_source::control::{self as source_db, GlobalFileId};
 use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
+use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
 use transport::proto::meow::{evidence::v1 as evidence_wire, mcp::v1 as wire};
@@ -45,18 +45,24 @@ fn attach_evidence(state: &AppState, temporary: &tempfile::TempDir) -> String {
         imported_at: chrono::Utc::now(),
         provenance: DataSourceProvenance::unknown(),
     };
-    let mut storage = DataSourceStorage::source_db(&source.id.0, Some("windows"), None);
+    let mut storage =
+        persistence_source::control::source_storage(&source.id.0, Some("windows"), None);
     storage.import_state = "ready".into();
-    DataSourceRepo::new(&case.connection().unwrap())
+    DataSourceRepo::new(&*case.write_session().unwrap())
         .insert_with_storage(&case.meta.id, &source, &storage)
         .unwrap();
-    let conn = source_db::open_source_db(&case.case_root, &source.id).unwrap();
-    DataSourceRepo::new(&conn)
+    let mut conn = source_db::open_source_db(&case.case_root, &source.id).unwrap();
+    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&conn)
         .upsert_source_local_metadata(&case.meta.id, &source)
         .unwrap();
     let fs = evidence_core::LogicalFsReader::open(&source.source_path, "evidence").unwrap();
     file_service::enumerate_filesystem(&conn, &source.id, &fs).unwrap();
-    crate::tests::source_fixture::seal_source(&conn, &source.id).unwrap();
+    crate::tests::source_fixture::seal_source(
+        &mut case.write_session().unwrap(),
+        &mut conn,
+        &source.id,
+    )
+    .unwrap();
     let entry = FileRepo::new(&conn)
         .find_by_data_source(&source.id)
         .unwrap()
@@ -311,7 +317,7 @@ async fn http_reads_evidence_and_preserves_tool_settings_case_scope_and_audit() 
         "MCP_TOOL_DISABLED"
     );
     let connection = state.get_connection().unwrap();
-    let events = persistence_sqlite::repositories::audit_repo::AuditRepo::new(&connection)
+    let events = persistence_sqlite::repositories::audit_repo::AuditRepo::new(connection.session())
         .query(None, Some("mcp.tool.call"), 20, 0)
         .unwrap();
     assert_eq!(events.len(), 17);
@@ -352,11 +358,7 @@ fn open_evidence_handle(
         let active = crate::state::case_access::require_active_case(state).unwrap();
         (active.case_root, active.meta)
     };
-    let connection = rusqlite::Connection::open_with_flags(
-        case_root.join("app.db"),
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-    )
-    .unwrap();
+    let connection = persistence_sqlite::CaseReadSession::open(&case_root.join("app.db")).unwrap();
     let evidence = EvidenceService::new(
         state.preview_runtime().clone(),
         state.bitlocker_runtime().clone(),
@@ -574,11 +576,15 @@ async fn http_extract_uses_source_relative_paths_and_rejects_escape_and_overwrit
             imported_at: chrono::Utc::now(),
             provenance: DataSourceProvenance::unknown(),
         };
-        DataSourceRepo::new(&connection)
+        DataSourceRepo::new(connection.session())
             .insert_with_storage(
                 &active.meta.id,
                 &protected_source,
-                &DataSourceStorage::source_db(&protected_source.id.0, Some("windows"), None),
+                &persistence_source::control::source_storage(
+                    &protected_source.id.0,
+                    Some("windows"),
+                    None,
+                ),
             )
             .unwrap();
     }

@@ -13,8 +13,9 @@ fn real_pve_remove_failed_rbd_output() {
         .canonicalize()
         .expect("resolve test workspace");
     assert!(case_root.starts_with(workspace));
-    let connection = persistence_sqlite::connection::open_existing(&case_root.join("app.db"))
-        .expect("open disposable retained PVE case");
+    let mut connection =
+        persistence_sqlite::CaseWriteSession::open_existing(&case_root.join("app.db"))
+            .expect("open disposable retained PVE case");
     let cases = CaseRepo::new(&connection)
         .list_all()
         .expect("read retained case");
@@ -39,7 +40,7 @@ fn real_pve_remove_failed_rbd_output() {
         .map(|entry| entry.id.0.clone())
         .collect::<HashSet<_>>();
     assert_eq!(preserved.len(), PVE_MEMBER_COUNT + PVE_HOST_COUNT);
-    app_services::case_service::delete_data_source_in(&connection, &case_root, &source.id.0)
+    app_services::case_service::delete_data_source_in(&mut connection, &case_root, &source.id.0)
         .expect("remove failed RBD output through source lifecycle");
     let remaining = DataSourceRepo::new(&connection)
         .find_by_case(&cases[0].id)
@@ -61,30 +62,18 @@ fn real_pve_retained_member_catalogs_and_previews() {
     let case_root = std::env::var_os(PVE_RBD_CASE_ROOT_ENV)
         .map(PathBuf::from)
         .expect("set FORENSICS_PVE_RBD_CASE_ROOT to a retained PVE case");
-    let connection =
-        persistence_sqlite::connection::open_existing_case_read_only(&case_root.join("app.db"))
-            .expect("open retained PVE control database read-only");
+    let connection = persistence_sqlite::CaseReadSession::open(&case_root.join("app.db"))
+        .expect("open retained PVE control database read-only");
     let cases = CaseRepo::new(&connection)
         .list_all()
         .expect("read retained PVE case");
     assert_eq!(cases.len(), 1);
     let case_id = &cases[0].id;
-    let mut statement = connection
-        .prepare("SELECT id, name, root_path FROM linux_import_sets WHERE case_id = ?1")
-        .expect("prepare retained import-set query");
-    let sets = statement
-        .query_map([&case_id.0], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-            ))
-        })
-        .expect("query retained import set")
-        .collect::<Result<Vec<_>, _>>()
+    let sets = persistence_sqlite::test_fixtures::desktop::linux_import_sets(&connection, case_id)
         .expect("read retained import set");
     assert_eq!(sets.len(), 1);
-    let (import_set_id, import_set_name, root_path) = sets.into_iter().next().unwrap();
+    let set = sets.into_iter().next().unwrap();
+    let (import_set_id, import_set_name, root_path) = (set.id, set.name, set.root_path);
     source_reconstruction::cluster_service::validate_linux_evidence_set_manifest(
         &case_root,
         &import_set_id,

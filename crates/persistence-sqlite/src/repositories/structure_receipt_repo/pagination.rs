@@ -39,7 +39,7 @@ pub struct StructureReceiptPage {
     pub next_cursor: Option<StructureReceiptCursor>,
 }
 
-impl StructureReceiptRepo<'_> {
+impl<M: crate::CaseAccessMode> StructureReceiptRepo<'_, M> {
     pub fn list(
         &self,
         scope: &StructureReceiptScope,

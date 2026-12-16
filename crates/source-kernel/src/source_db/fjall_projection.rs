@@ -11,12 +11,12 @@ pub struct SourceProjectionCounts {
 }
 
 pub fn ready_source_counts(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_source::SourceReadAccess + ?Sized),
     data_source_id: &DataSourceId,
 ) -> Result<SourceProjectionCounts, StorageRuntimeError> {
     let store = persistence_source::runtime::require_source_store(connection)
         .map_err(StorageRuntimeError::Control)?;
-    let source = ReadOnlyStorageRuntime::open(store.database().path())?.source();
+    let source = ReadOnlyStorageRuntime::open(store.path())?.source();
     let snapshot = source.snapshot();
     source.require_projection_complete(&snapshot, &data_source_id.0)?;
     Ok(SourceProjectionCounts {

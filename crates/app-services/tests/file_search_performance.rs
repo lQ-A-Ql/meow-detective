@@ -33,9 +33,9 @@ fn page(
     case: &SearchCase,
     request: &SearchFilesRequest,
 ) -> Result<SearchFileResultPage, SearchError> {
-    let connection = case.active.connection().unwrap();
+    let connection = case.active.write_session().unwrap();
     search_files_for_case_cursor(
-        &connection,
+        &*connection,
         &case.active.case_root,
         &case.active.meta.id,
         request,
@@ -97,9 +97,9 @@ fn real_source_indexes_reuse_sessions_merge_pages_and_expire_generations() {
     assert_eq!(actual, expected);
     let mut offset = request(31);
     offset.offset = 137;
-    let connection = case.active.connection().unwrap();
+    let connection = case.active.write_session().unwrap();
     let result = search_files_for_case(
-        &connection,
+        &*connection,
         &case.active.case_root,
         &case.active.meta.id,
         &offset,
@@ -160,9 +160,13 @@ fn real_source_indexes_reuse_sessions_merge_pages_and_expire_generations() {
         page(&case, &oversized),
         Err(SearchError::Resources(_))
     ));
-    let connection = case.active.connection().unwrap();
-    app_services::case_service::delete_data_source_in(&connection, &case.active.case_root, "s64")
-        .unwrap();
+    let mut connection = case.active.write_session().unwrap();
+    app_services::case_service::delete_data_source_in(
+        &mut connection,
+        &case.active.case_root,
+        "s64",
+    )
+    .unwrap();
     drop(connection);
     let mut stale = request(1);
     stale.cursor = many.next_cursor;

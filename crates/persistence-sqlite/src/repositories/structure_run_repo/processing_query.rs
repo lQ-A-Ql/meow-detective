@@ -14,7 +14,7 @@ const PROCESSING_REQUEST: &str = "json_type(run.request_json,'$.importOptions') 
      AND json_extract(run.request_json,'$.analysisProfiles[0]')
         IN ('native-artifacts','native-timeline','native-search')";
 
-impl StructureRunRepo<'_> {
+impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
     pub fn list_active_runs_for_source(
         &self,
         case_id: &str,

@@ -14,13 +14,21 @@ pub struct CatalogPublication {
     pub state: String,
 }
 
-pub struct CatalogPublicationRepo<'a> {
+pub struct CatalogPublicationRepo<'a, M: crate::CaseAccessMode = crate::ReadOnly> {
     conn: &'a Connection,
+    mode: std::marker::PhantomData<M>,
 }
 
-impl<'a> CatalogPublicationRepo<'a> {
-    pub fn new(conn: &'a Connection) -> Self {
-        Self { conn }
+impl<'a, M: crate::CaseAccessMode> CatalogPublicationRepo<'a, M> {
+    pub fn new(session: &'a (impl crate::CaseReadAccess<Mode = M> + ?Sized)) -> Self {
+        Self::from_conn(crate::session::read_conn(session))
+    }
+
+    pub(crate) fn from_conn(conn: &'a Connection) -> Self {
+        Self {
+            conn,
+            mode: std::marker::PhantomData,
+        }
     }
 
     pub fn prepare(
@@ -30,7 +38,10 @@ impl<'a> CatalogPublicationRepo<'a> {
         input_fingerprint: &str,
         source_db_rel_path: &str,
         catalog_digest: &str,
-    ) -> DbResult<CatalogPublication> {
+    ) -> DbResult<CatalogPublication>
+    where
+        M: crate::CaseWriteMode,
+    {
         validate_hex("input fingerprint", input_fingerprint)?;
         validate_hex("catalog digest", catalog_digest)?;
         if attempt_id.trim().is_empty() || source_db_rel_path.trim().is_empty() {
@@ -93,7 +104,10 @@ impl<'a> CatalogPublicationRepo<'a> {
         data_source_id: &DataSourceId,
         attempt_id: &str,
         seal: &str,
-    ) -> DbResult<CatalogPublication> {
+    ) -> DbResult<CatalogPublication>
+    where
+        M: crate::CaseWriteMode,
+    {
         let affected = self.conn.execute(
             "UPDATE data_source_catalog_publications
              SET state = 'published', published_at = datetime('now')

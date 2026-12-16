@@ -5,7 +5,7 @@ use domain::{
     evidence_lineage::{EvidenceKind, EvidenceRef},
     CaseId, DataSourceId,
 };
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 
 use persistence_source::control::encode_source_scoped_id;
 use source_kernel::source_db;
@@ -14,7 +14,7 @@ use super::{query::artifact_to_row, ArtifactServiceError};
 use crate::result_query::{native_from_connection, storage_generation, ResultReadIdentity};
 
 pub fn get_artifact_row_by_id_for_case(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     reference: &EvidenceRef,

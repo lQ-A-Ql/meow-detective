@@ -9,12 +9,12 @@ use structure_runtime::structure_runtime::native_catalog::NativeCatalogInput;
 use super::catalog_fixture::Fixture;
 
 impl Fixture {
-    pub fn observed_directory(&self, name: &str) -> NativeCatalogInput {
+    pub fn observed_directory(&mut self, name: &str) -> NativeCatalogInput {
         self.observed_directory_with_files(name, &[("evidence.txt", b"actual namespace evidence")])
     }
 
     pub fn observed_directory_with_files(
-        &self,
+        &mut self,
         name: &str,
         files: &[(&str, &[u8])],
     ) -> NativeCatalogInput {
@@ -43,7 +43,7 @@ impl Fixture {
         )
         .unwrap();
         let result = build_native_catalog(NativeCatalogRequest {
-            connection: &self.connection,
+            connection: &mut self.connection,
             case_root: self.root.path(),
             case_id: &self.case_id,
             source: &source,

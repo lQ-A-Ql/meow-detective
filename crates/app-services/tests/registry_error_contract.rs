@@ -2,9 +2,8 @@ use analysis_core::analysis_service;
 use app_services::case_service;
 use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
 use infrastructure::logging::{LogConfig, LogDirection, LogFilter, LogQuery, LogRuntime};
-use persistence_sqlite::repositories::{
-    analysis_scan_repo::AnalysisScanRepo, datasource_repo::DataSourceRepo, job_repo::JobRepo,
-};
+use persistence_source::repositories::analysis_scan_repo::AnalysisScanRepo;
+use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
 use std::sync::{atomic::AtomicBool, Arc};
 use tracing_subscriber::prelude::*;
 
@@ -33,8 +32,8 @@ fn registry_pipeline_persists_failure_logs_and_preserves_browser_errors() {
     tracing_subscriber::registry().with(logs.layer()).init();
     let active =
         case_service::create_case(&root.path().join("cases"), "registry-logs", None).unwrap();
-    let connection = active.connection().unwrap();
-    let job = JobRepo::new(&connection)
+    let mut connection = active.write_session().unwrap();
+    let job = JobRepo::new(&*connection)
         .create(&active.meta.id.0, "Registry logs")
         .unwrap();
     let config = import_precheck::prepare_import_source_config_from_path(
@@ -43,7 +42,7 @@ fn registry_pipeline_persists_failure_logs_and_preserves_browser_errors() {
     )
     .unwrap();
     unified_import_fixture::execute(
-        &connection,
+        &mut connection,
         &active.meta.id,
         &active.case_root,
         config,
@@ -58,14 +57,14 @@ fn registry_pipeline_persists_failure_logs_and_preserves_browser_errors() {
         },
     )
     .unwrap();
-    let source = DataSourceRepo::new(&connection)
+    let source = DataSourceRepo::new(&*connection)
         .find_by_case(&active.meta.id)
         .unwrap()
         .remove(0)
         .id;
     std::fs::remove_file(evidence.join(format!("{software}.LOG1"))).unwrap();
-    let prepared = bound_analysis::PreparedAnalysis::new(
-        &connection,
+    let mut prepared = bound_analysis::PreparedAnalysis::new(
+        &mut connection,
         &active.case_root,
         &active.meta.id,
         &source,
@@ -74,7 +73,7 @@ fn registry_pipeline_persists_failure_logs_and_preserves_browser_errors() {
     let baseline = prepared.baseline().unwrap();
     let runtime = analysis_service::AnalysisSourceReadRuntime::default();
     let execution = analysis_service::run_bound_analysis(
-        &prepared.input().unwrap(),
+        &mut prepared.input().unwrap(),
         analysis_service::AnalysisRequest {
             baseline: &baseline,
             categories: &["Registry"],
@@ -87,7 +86,7 @@ fn registry_pipeline_persists_failure_logs_and_preserves_browser_errors() {
     )
     .unwrap();
     assert_eq!(execution.retryable_failure_count, 1);
-    let source_connection = source_kernel::connection::open_existing_case_read_only(
+    let source_connection = persistence_source::SourceReadSession::open_at_path(
         &active
             .case_root
             .join("sources")

@@ -6,7 +6,7 @@ use persistence_sqlite::{
         source_revision_repo::SourceRevisionRepo,
         storage_object_repo::{StorageObjectRecord, StorageObjectRepo},
     },
-    DbError, DbResult,
+    CaseWriteSession, CaseWriteTx, DbError, DbResult,
 };
 
 fn ceph_native_object_id(adapter: &str, scope: &str, native_id: &str) -> NativeObjectId {
@@ -41,7 +41,7 @@ pub fn rbd_native_object_id(scope: &str, descriptor: &super::RbdImageDescriptor)
 
 #[allow(clippy::too_many_arguments)]
 pub fn bind_ceph_object_version(
-    conn: &rusqlite::Connection,
+    session: &mut CaseWriteSession,
     case_id: &str,
     source_id: &str,
     native_id: NativeObjectId,
@@ -49,11 +49,30 @@ pub fn bind_ceph_object_version(
     mapping_sha256: &str,
     native_version: NativeVersion,
 ) -> DbResult<()> {
-    let transaction = conn
-        .is_autocommit()
-        .then(|| conn.unchecked_transaction())
-        .transpose()?;
-    let revisions = SourceRevisionRepo::new(conn);
+    session.with_deferred_tx(|transaction| {
+        bind_ceph_object_version_in_tx(
+            transaction,
+            case_id,
+            source_id,
+            native_id,
+            name,
+            mapping_sha256,
+            native_version,
+        )
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn bind_ceph_object_version_in_tx(
+    transaction: &CaseWriteTx<'_>,
+    case_id: &str,
+    source_id: &str,
+    native_id: NativeObjectId,
+    name: &str,
+    mapping_sha256: &str,
+    native_version: NativeVersion,
+) -> DbResult<()> {
+    let revisions = SourceRevisionRepo::new(transaction);
     let (_, output) = revisions.current(case_id, source_id)?;
     let parents = revisions.inputs(case_id, source_id)?;
     let acquisitions = revisions.acquisition_ids(&parents)?;
@@ -71,7 +90,7 @@ pub fn bind_ceph_object_version(
         StorageObjectVersionKind::DerivedOutput,
     )
     .map_err(|error| DbError::System(error.to_string()))?;
-    let repo = StorageObjectRepo::new(conn);
+    let repo = StorageObjectRepo::new(transaction);
     repo.insert_if_absent(&StorageObjectRecord {
         id: version.storage_object_id.clone(),
         case_id: case_id.into(),
@@ -86,8 +105,5 @@ pub fn bind_ceph_object_version(
         .to_string(),
     })?;
     repo.bind_version(case_id, &version)?;
-    if let Some(transaction) = transaction {
-        transaction.commit()?;
-    }
     Ok(())
 }

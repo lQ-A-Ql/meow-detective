@@ -73,7 +73,11 @@ pub fn raw_source(fixture: &Fixture, case_id: &str, source_id: &str) -> SourceCa
         provenance: DataSourceProvenance::unknown(),
     };
     DataSourceRepo::new(&fixture.connection)
-        .insert(&CaseId(case_id.into()), &source)
+        .insert_with_storage(
+            &CaseId(case_id.into()),
+            &source,
+            &persistence_source::control::source_storage(&source.id.0, None, None),
+        )
         .unwrap();
     let acquisition = AcquisitionId::new(format!("{source_id}-acquisition")).unwrap();
     let reference = SourceRevisionRepo::new(&fixture.connection)
@@ -113,7 +117,11 @@ pub fn derived_source(
         provenance: DataSourceProvenance::unknown(),
     };
     DataSourceRepo::new(&fixture.connection)
-        .insert(&CaseId(case_id.clone()), &source)
+        .insert_with_storage(
+            &CaseId(case_id.clone()),
+            &source,
+            &persistence_source::control::source_storage(&source.id.0, None, None),
+        )
         .unwrap();
     let revisions = SourceRevisionRepo::new(&fixture.connection);
     revisions

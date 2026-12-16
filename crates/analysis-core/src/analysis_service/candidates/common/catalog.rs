@@ -2,10 +2,10 @@ use super::{AnalysisServiceError, FileEntry};
 use persistence_source::store::{
     CatalogEntryType, CatalogRecordStore, FileEntryRecord, ScanDirection,
 };
-use rusqlite::Connection;
+use persistence_source::SourceReadAccess;
 
 pub(super) fn collect_file_entries_from_fjall(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
 ) -> Result<Vec<FileEntry>, AnalysisServiceError> {
     let mut entries = Vec::new();
     visit_file_entries_from_fjall(conn, |entry| {
@@ -16,7 +16,7 @@ pub(super) fn collect_file_entries_from_fjall(
 }
 
 pub(super) fn visit_file_entries_from_fjall(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     mut visit: impl FnMut(FileEntry) -> Result<(), AnalysisServiceError>,
 ) -> Result<(), AnalysisServiceError> {
     visit_catalog_records_from_fjall(conn, |record| {
@@ -30,15 +30,15 @@ pub(super) fn visit_file_entries_from_fjall(
 }
 
 pub(crate) fn visit_catalog_records_from_fjall(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     mut visit: impl FnMut(FileEntryRecord) -> Result<(), AnalysisServiceError>,
 ) -> Result<(), AnalysisServiceError> {
     let store = persistence_source::runtime::open_store(conn)?.ok_or_else(|| {
         AnalysisServiceError::InvalidInput("source detail storage is missing".into())
     })?;
+    let catalog = CatalogRecordStore::from_read_handle(&store);
     let owner = persistence_source::control::identity::source_id(conn)?
         .ok_or_else(|| AnalysisServiceError::InvalidInput("source identity is missing".into()))?;
-    let catalog = CatalogRecordStore::from_source_store((*store).clone());
     let snapshot = catalog.read_snapshot();
     let mut cursor = None;
     loop {

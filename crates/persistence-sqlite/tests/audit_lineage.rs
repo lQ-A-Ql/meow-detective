@@ -1,55 +1,55 @@
+use domain::CaseId;
 use persistence_sqlite::{
-    open_in_memory,
     repositories::{
         audit_repo::{AuditAction, AuditRepo},
+        case_repo::CaseRepo,
         ledger_repo::LedgerRepo,
     },
-    runner,
+    test_fixtures::{audit::remove_required_ledger, insert_case},
+    CaseWriteSession, DbError, DbResult,
 };
-use rusqlite::{Connection, Transaction, TransactionBehavior};
 
-fn connection() -> Connection {
-    let connection = open_in_memory().unwrap();
-    runner::run_all(&connection).unwrap();
-    connection
-        .execute(
-            "INSERT INTO cases(id,name) VALUES('case-a','Lineage audit')",
-            [],
-        )
-        .unwrap();
+fn connection() -> CaseWriteSession {
+    let connection = CaseWriteSession::open_in_memory().unwrap();
+    connection.run_migrations().unwrap();
+    insert_case(&connection, "case-a", "Lineage audit").unwrap();
     connection
 }
 
 #[test]
 fn lineage_actions_return_the_existing_forensic_ledger_entry_and_resource() {
-    let connection = connection();
-    let repository = AuditRepo::new(&connection);
-    let tx = Transaction::new_unchecked(&connection, TransactionBehavior::Immediate).unwrap();
-    for (index, action) in [
-        AuditAction::LineageAssertionPublish,
-        AuditAction::LineageAssertionHead,
-        AuditAction::LineageExecutionRecord,
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let entry = repository
-            .log_with_ledger_in_transaction(
-                &tx,
-                Some("case-a"),
-                "system",
-                &action,
-                Some("semantic-version-a"),
-                "{}",
-            )
-            .unwrap();
-        assert_eq!(entry.sequence, index as u64 + 1);
-        assert_eq!(entry.action, action.as_str());
-        assert_eq!(entry.resource_type, "evidence_lineage");
-        assert_eq!(entry.case_id.as_deref(), Some("case-a"));
-    }
-    tx.commit().unwrap();
-    assert_eq!(repository.count(Some("case-a")).unwrap(), 3);
+    let mut connection = connection();
+    connection
+        .with_immediate_tx(|tx| -> DbResult<()> {
+            let repository = AuditRepo::new(tx);
+            for (index, action) in [
+                AuditAction::LineageAssertionPublish,
+                AuditAction::LineageAssertionHead,
+                AuditAction::LineageExecutionRecord,
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let entry = repository.log_with_ledger_in_transaction(
+                    tx,
+                    Some("case-a"),
+                    "system",
+                    &action,
+                    Some("semantic-version-a"),
+                    "{}",
+                )?;
+                assert_eq!(entry.sequence, index as u64 + 1);
+                assert_eq!(entry.action, action.as_str());
+                assert_eq!(entry.resource_type, "evidence_lineage");
+                assert_eq!(entry.case_id.as_deref(), Some("case-a"));
+            }
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(
+        AuditRepo::new(&connection).count(Some("case-a")).unwrap(),
+        3
+    );
     assert!(
         LedgerRepo::new(&connection)
             .verify(Some("case-a"))
@@ -60,23 +60,27 @@ fn lineage_actions_return_the_existing_forensic_ledger_entry_and_resource() {
 
 #[test]
 fn caller_rollback_removes_audit_ledger_and_case_projection_together() {
-    let connection = connection();
-    let repository = AuditRepo::new(&connection);
-    let tx = Transaction::new_unchecked(&connection, TransactionBehavior::Immediate).unwrap();
-    tx.execute("UPDATE cases SET notes='published' WHERE id='case-a'", [])
-        .unwrap();
-    repository
-        .log_with_ledger_in_transaction(
-            &tx,
+    let mut connection = connection();
+    let result = connection.with_immediate_tx(|tx| -> DbResult<()> {
+        let repository = CaseRepo::new(tx);
+        let mut case = repository.find_by_id(&CaseId("case-a".into()))?.unwrap();
+        case.notes = Some("published".into());
+        repository.update(&case)?;
+        AuditRepo::new(tx).log_with_ledger_in_transaction(
+            tx,
             Some("case-a"),
             "system",
             &AuditAction::LineageAssertionPublish,
             Some("semantic-version-a"),
             "{}",
-        )
-        .unwrap();
-    tx.rollback().unwrap();
-    assert_eq!(repository.count(Some("case-a")).unwrap(), 0);
+        )?;
+        Err(DbError::System("rollback fixture publication".into()))
+    });
+    assert!(result.is_err());
+    assert_eq!(
+        AuditRepo::new(&connection).count(Some("case-a")).unwrap(),
+        0
+    );
     assert_eq!(
         LedgerRepo::new(&connection)
             .verify(Some("case-a"))
@@ -84,32 +88,28 @@ fn caller_rollback_removes_audit_ledger_and_case_projection_together() {
             .entry_count,
         0
     );
-    let notes: Option<String> = connection
-        .query_row("SELECT notes FROM cases WHERE id='case-a'", [], |row| {
-            row.get(0)
-        })
+    let case = CaseRepo::new(&connection)
+        .find_by_id(&CaseId("case-a".into()))
+        .unwrap()
         .unwrap();
-    assert!(notes.is_none());
+    assert!(case.notes.is_none());
 }
 
 #[test]
 fn ledger_required_audit_reports_missing_schema_to_the_publication_caller() {
-    let connection = connection();
-    connection
-        .execute_batch("DROP TABLE forensic_ledger")
-        .unwrap();
-    let tx = Transaction::new_unchecked(&connection, TransactionBehavior::Immediate).unwrap();
-    assert!(AuditRepo::new(&connection)
-        .log_with_ledger_in_transaction(
-            &tx,
+    let mut connection = connection();
+    remove_required_ledger(&connection).unwrap();
+    let result = connection.with_immediate_tx(|tx| {
+        AuditRepo::new(tx).log_with_ledger_in_transaction(
+            tx,
             Some("case-a"),
             "system",
             &AuditAction::LineageAssertionPublish,
             Some("semantic-version-a"),
             "{}",
         )
-        .is_err());
-    tx.rollback().unwrap();
+    });
+    assert!(result.is_err());
     assert_eq!(
         AuditRepo::new(&connection).count(Some("case-a")).unwrap(),
         0

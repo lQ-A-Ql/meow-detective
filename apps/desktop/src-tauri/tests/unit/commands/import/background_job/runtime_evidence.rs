@@ -7,10 +7,13 @@ use domain::{
 use persistence_source::analysis_results::{
     read_analysis_result_with_scope, AnalysisResult, AnalysisResultRef, AnalysisResultScope,
 };
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo,
-    structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo},
-    structure_run_repo::{RunCheckpoint, RunPageRequest, StructureRunRepo},
+use persistence_sqlite::{
+    repositories::{
+        datasource_repo::DataSourceRepo,
+        structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo},
+        structure_run_repo::{RunCheckpoint, RunPageRequest, StructureRunRepo},
+    },
+    CaseReadAccess,
 };
 use serde::Deserialize;
 
@@ -22,7 +25,7 @@ struct Checkpoint {
 }
 
 pub(super) fn processing(
-    connection: &rusqlite::Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     root: &Path,
     owner: &RunOwner,
     source: &DataSourceId,
@@ -91,7 +94,7 @@ pub(super) fn processing(
 }
 
 fn snapshot(
-    connection: &rusqlite::Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     root: &Path,
     owner: &RunOwner,
     checkpoint: RunCheckpoint,
@@ -118,7 +121,7 @@ fn snapshot(
 }
 
 pub(super) fn ceph_scope(
-    connection: &rusqlite::Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     root: &Path,
     owner: &RunOwner,
 ) -> String {
@@ -186,7 +189,7 @@ pub(super) fn assert_linux_processing(outputs: &BTreeMap<String, serde_json::Val
 }
 
 pub(super) fn registered_inputs(
-    connection: &rusqlite::Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     case: &CaseId,
 ) -> Vec<import_core::import_precheck::ImportSourceConfig> {
     let sources = DataSourceRepo::new(connection);

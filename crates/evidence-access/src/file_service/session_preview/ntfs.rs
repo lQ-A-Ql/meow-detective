@@ -11,7 +11,7 @@ use crate::{
 pub fn ntfs_for_session(
     registry: &PreviewRuntimeRegistry,
     bitlocker: &Arc<BitLockerUnlockRegistry>,
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &std::path::Path,
     case_id: &CaseId,
     handle_id: &str,

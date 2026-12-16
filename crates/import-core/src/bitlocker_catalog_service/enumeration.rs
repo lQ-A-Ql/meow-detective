@@ -4,14 +4,13 @@ use evidence_access::{
     partition_query_service::PartitionQueryRepo,
 };
 use evidence_core::{EvidenceReader, FileSystemReader};
-use persistence_source::repositories::file_repo::FileRepo;
-use rusqlite::Connection;
+use persistence_source::{repositories::file_repo::FileRepo, SourceReadAccess, SourceWriteAccess};
 use std::{path::Path, sync::atomic::AtomicBool};
 
 use super::{BitLockerCatalogError, BitLockerCatalogIdentity};
 
 pub(super) fn partition_root(
-    connection: &Connection,
+    connection: &(impl SourceReadAccess + ?Sized),
     id: &DataSourceId,
     index: u32,
 ) -> Result<Option<(FileEntryId, bool)>, BitLockerCatalogError> {
@@ -31,7 +30,7 @@ pub(super) fn partition_root(
 }
 
 pub(super) fn enumerate(
-    connection: &Connection,
+    connection: &(impl SourceWriteAccess + ?Sized),
     workspace: &Path,
     identity: &BitLockerCatalogIdentity,
     reader: Box<dyn EvidenceReader>,
@@ -83,7 +82,8 @@ pub(super) fn enumerate(
         )?
     };
     super::active(cancel, deadline_unix_ms)?;
-    if !PartitionQueryRepo::new(connection).mark_catalog_ready(
+    if !PartitionQueryRepo::mark_catalog_ready(
+        connection,
         &id.0,
         identity.partition_index,
         &identity.filesystem,

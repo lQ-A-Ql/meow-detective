@@ -1,5 +1,6 @@
 use app_services::evidence::{rows, EvidenceContext};
 use domain::file_catalog::FileRowsPage;
+use persistence_sqlite::CaseReadAccess;
 use tauri::{
     ipc::{Request, Response},
     State,
@@ -30,7 +31,7 @@ pub fn get_file_rows_request(
                 run_optional_read_case_command(app_state, empty, move |connection, active| {
                     rows(
                         &EvidenceContext {
-                            connection,
+                            connection: connection.read(),
                             case_root: &active.case_root,
                             case_id: &active.meta.id,
                         },

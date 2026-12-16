@@ -3,7 +3,7 @@ use rusqlite::params;
 use super::NotebookRepo;
 use crate::connection::DbResult;
 
-impl NotebookRepo<'_> {
+impl<M: crate::CaseAccessMode> NotebookRepo<'_, M> {
     /// Count only this case, step kind, import set and phase's recorded attempts.
     pub fn count_import_phase_steps(
         &self,

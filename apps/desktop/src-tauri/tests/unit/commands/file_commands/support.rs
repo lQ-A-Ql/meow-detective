@@ -3,15 +3,18 @@ use std::path::{Path, PathBuf};
 use app_services::case_service;
 use evidence_access::file_service;
 use evidence_core::LogicalFsReader;
-use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
+use persistence_source::repositories::{
+    datasource_repo::DataSourceRepo as SourceDataSourceRepo, file_repo::FileRepo,
+};
+use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use tempfile::TempDir;
 
 use crate::state::AppState;
 
 pub(super) fn test_state_with_case(case_id: &str, case_root: impl Into<PathBuf>) -> AppState {
     let state = AppState::default();
-    let connection = persistence_sqlite::open_in_memory().expect("runtime cache test db");
+    let connection =
+        persistence_sqlite::CaseWriteSession::open_in_memory().expect("runtime cache test db");
     let active = source_kernel::active_case::ActiveCase::new(
         domain::CaseMeta {
             id: domain::CaseId(case_id.to_string()),
@@ -34,7 +37,7 @@ pub(super) fn with_logical_case_file(
     file_name: &str,
     content: &[u8],
     test: impl FnOnce(
-        &rusqlite::Connection,
+        &persistence_sqlite::CaseWriteSession,
         String,
         String,
         PathBuf,
@@ -53,7 +56,7 @@ pub(super) fn with_logical_case_file(
     let case_root = active.case_root.clone();
 
     active
-        .with_conn(|connection| {
+        .with_write(|connection| {
             let data_source_id = domain::DataSourceId("ds-media".to_string());
             let data_source = domain::DataSource {
                 id: data_source_id.clone(),
@@ -63,8 +66,11 @@ pub(super) fn with_logical_case_file(
                 imported_at: chrono::Utc::now(),
                 provenance: domain::DataSourceProvenance::unknown(),
             };
-            let mut storage =
-                DataSourceStorage::source_db(&data_source_id.0, Some("windows"), None);
+            let mut storage = persistence_source::control::source_storage(
+                &data_source_id.0,
+                Some("windows"),
+                None,
+            );
             storage.import_state = "ready".to_string();
             DataSourceRepo::new(connection).insert_with_storage(
                 &case_id,
@@ -72,15 +78,21 @@ pub(super) fn with_logical_case_file(
                 &storage,
             )?;
 
-            let source_connection =
-                persistence_source::control::open_source_db(&case_root, &data_source_id)?;
-            DataSourceRepo::new(&source_connection)
+            let mut source_connection = persistence_source::SourceWriteSession::open_or_create(
+                &case_root,
+                &data_source_id,
+            )?;
+            SourceDataSourceRepo::new(&source_connection)
                 .upsert_source_local_metadata(&case_id, &data_source)?;
 
             let filesystem = LogicalFsReader::open(&evidence_dir, "evidence")
                 .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
             file_service::enumerate_filesystem(&source_connection, &data_source_id, &filesystem)?;
-            crate::tests::source_fixture::seal_source(&source_connection, &data_source_id)?;
+            crate::tests::source_fixture::seal_source(
+                connection,
+                &mut source_connection,
+                &data_source_id,
+            )?;
 
             let local_file_id = FileRepo::new(&source_connection)
                 .find_by_data_source(&data_source_id)?
@@ -110,7 +122,7 @@ pub(super) fn with_raw_exfat_case_file(
     case_name: &str,
     extension: &str,
     test: impl FnOnce(
-        &rusqlite::Connection,
+        &persistence_sqlite::CaseWriteSession,
         String,
         String,
         PathBuf,
@@ -127,7 +139,7 @@ pub(super) fn with_raw_exfat_case_file(
     let case_root = active.case_root.clone();
 
     active
-        .with_conn(|connection| {
+        .with_write(|connection| {
             let data_source_id = domain::DataSourceId("ds-raw-exfat-media".to_string());
             let data_source = domain::DataSource {
                 id: data_source_id.clone(),
@@ -137,17 +149,22 @@ pub(super) fn with_raw_exfat_case_file(
                 imported_at: chrono::Utc::now(),
                 provenance: domain::DataSourceProvenance::unknown(),
             };
-            let mut storage =
-                DataSourceStorage::source_db(&data_source_id.0, Some("windows"), None);
+            let mut storage = persistence_source::control::source_storage(
+                &data_source_id.0,
+                Some("windows"),
+                None,
+            );
             storage.import_state = "ready".to_string();
             DataSourceRepo::new(connection).insert_with_storage(
                 &case_id,
                 &data_source,
                 &storage,
             )?;
-            let source_connection =
-                persistence_source::control::open_source_db(&case_root, &data_source_id)?;
-            DataSourceRepo::new(&source_connection)
+            let mut source_connection = persistence_source::SourceWriteSession::open_or_create(
+                &case_root,
+                &data_source_id,
+            )?;
+            SourceDataSourceRepo::new(&source_connection)
                 .upsert_source_local_metadata(&case_id, &data_source)?;
             publish_exfat_partition_metadata(&source_connection, &data_source_id)?;
 
@@ -175,7 +192,11 @@ pub(super) fn with_raw_exfat_case_file(
                 hash_sha256: None,
             }])?;
             FileRepo::new(&source_connection).set_partition_index_by_id(&file_id, 0)?;
-            crate::tests::source_fixture::seal_source(&source_connection, &data_source_id)?;
+            crate::tests::source_fixture::seal_source(
+                connection,
+                &mut source_connection,
+                &data_source_id,
+            )?;
             let global_file_id =
                 persistence_source::control::GlobalFileId::new(data_source_id, file_id)
                     .encode()
@@ -192,7 +213,7 @@ pub(super) fn with_raw_exfat_case_file(
 }
 
 fn publish_exfat_partition_metadata(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_source::SourceWriteAccess + ?Sized),
     data_source_id: &domain::DataSourceId,
 ) -> Result<(), persistence_sqlite::DbError> {
     let storage = persistence_source::runtime::open_source_for_build(connection, data_source_id)

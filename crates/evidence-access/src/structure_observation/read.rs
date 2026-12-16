@@ -3,12 +3,12 @@ use domain::{
     DataSourceId,
 };
 use persistence_sqlite::repositories::structure_observation_repo::StructureObservationRepo;
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 
 use super::StructureObservationError;
 
 pub fn read_source_observations(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &std::path::Path,
     source: &SourceRevisionRef,
 ) -> Result<Vec<NativeObservation>, StructureObservationError> {
@@ -23,8 +23,10 @@ pub fn read_source_observations(
     )?;
     let store = persistence_source::runtime::open_store(&source_conn)?
         .ok_or(StructureObservationError::InvalidGeneration)?;
-    let manifest =
-        persistence_source::store::read_source_generation_manifest(&store, &source.source_id)?;
+    let manifest = persistence_source::store::read_source_generation_manifest_at_path(
+        store.path(),
+        &source.source_id,
+    )?;
     let generation = persistence_source::control::generation::generation_name(&source_conn)?;
     let mut observations = Vec::with_capacity(indexes.len());
     for index in indexes {

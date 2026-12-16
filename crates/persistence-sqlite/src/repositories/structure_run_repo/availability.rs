@@ -25,7 +25,7 @@ enum ActivityAvailability {
     },
 }
 
-impl StructureRunRepo<'_> {
+impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
     /// The caller commits current availability, final targets and the run outcome together.
     /// The immutable successful activity and its receipt remain unchanged.
     pub fn record_activity_unavailability_in_transaction(
@@ -33,7 +33,10 @@ impl StructureRunRepo<'_> {
         owner: &RunOwner,
         work_key: &str,
         failure: &TargetFailure,
-    ) -> RunRepoResult<bool> {
+    ) -> RunRepoResult<bool>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.require_transaction()?;
         self.require_owner(owner, RunState::Running)?;
         failure
@@ -44,7 +47,7 @@ impl StructureRunRepo<'_> {
             .output_receipt
             .as_deref()
             .ok_or(RunRepoError::Invalid("activity availability receipt"))?;
-        StructureReceiptRepo::new(self.conn)
+        StructureReceiptRepo::<M>::from_conn(self.conn)
             .get_for_run(owner, output_receipt)?
             .ok_or(RunRepoError::Invalid(
                 "activity availability receipt association",
@@ -114,7 +117,7 @@ impl StructureRunRepo<'_> {
         work_key: &str,
     ) -> RunRepoResult<ActivityRecord> {
         self.require_activity_link(owner, work_key)?;
-        let activity = StructureActivityRepo::new(self.conn)
+        let activity = StructureActivityRepo::<M>::from_conn(self.conn)
             .get(&owner.key.case_id, &owner.activity_run_id()?, work_key)?
             .ok_or(RunRepoError::NotFound)?;
         if activity.state != ActivityState::Succeeded

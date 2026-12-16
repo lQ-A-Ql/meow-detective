@@ -10,13 +10,16 @@ use crate::repositories::{
 
 use super::{validate_owner, StructureIntakeError, StructureIntakeRepo, StructureIntakeState};
 
-impl StructureIntakeRepo<'_> {
+impl<M: crate::CaseAccessMode> StructureIntakeRepo<'_, M> {
     pub fn claim(
         &self,
         case_id: &str,
         ticket_id: &str,
         owner_id: &str,
-    ) -> Result<bool, StructureIntakeError> {
+    ) -> Result<bool, StructureIntakeError>
+    where
+        M: crate::CaseWriteMode,
+    {
         validate_owner(owner_id)?;
         let updated = self
             .connection
@@ -36,7 +39,10 @@ impl StructureIntakeRepo<'_> {
         ticket_id: &str,
         owner_id: &str,
         capture: &SourceCaptureRef,
-    ) -> Result<(), StructureIntakeError> {
+    ) -> Result<(), StructureIntakeError>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.complete_capture(case_id, ticket_id, owner_id, capture, false)
     }
 
@@ -46,7 +52,10 @@ impl StructureIntakeRepo<'_> {
         ticket_id: &str,
         owner_id: &str,
         capture: &SourceCaptureRef,
-    ) -> Result<(), StructureIntakeError> {
+    ) -> Result<(), StructureIntakeError>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.complete_capture(case_id, ticket_id, owner_id, capture, true)
     }
 
@@ -57,7 +66,10 @@ impl StructureIntakeRepo<'_> {
         owner_id: &str,
         capture: &SourceCaptureRef,
         observed: bool,
-    ) -> Result<(), StructureIntakeError> {
+    ) -> Result<(), StructureIntakeError>
+    where
+        M: crate::CaseWriteMode,
+    {
         validate_owner(owner_id)?;
         let transaction = self
             .connection
@@ -85,7 +97,7 @@ impl StructureIntakeRepo<'_> {
         {
             return Err(StructureIntakeError::SourceMismatch);
         }
-        let revisions = SourceRevisionRepo::new(self.connection);
+        let revisions = SourceRevisionRepo::<M>::from_conn(self.connection);
         revisions.require_current(&capture.source)?;
         let (_, content) = revisions.current(&capture.source.case_id, &capture.source.source_id)?;
         if content.acquisition_id != capture.acquisition_id {
@@ -134,7 +146,7 @@ impl StructureIntakeRepo<'_> {
         capture: &SourceCaptureRef,
         content: &SourceRevisionContent,
     ) -> Result<(), StructureIntakeError> {
-        let kind = DataSourceRepo::new(self.connection)
+        let kind = DataSourceRepo::<M>::from_conn(self.connection)
             .source_kind(&DataSourceId(capture.source.source_id.clone()))?;
         if !matches!(
             kind,
@@ -163,7 +175,10 @@ impl StructureIntakeRepo<'_> {
         ticket_id: &str,
         owner_id: &str,
         failure: &TargetFailure,
-    ) -> Result<(), StructureIntakeError> {
+    ) -> Result<(), StructureIntakeError>
+    where
+        M: crate::CaseWriteMode,
+    {
         validate_owner(owner_id)?;
         failure
             .validate()

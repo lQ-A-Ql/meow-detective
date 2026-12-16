@@ -1,10 +1,10 @@
 use super::EnumerationStats;
-use domain::{EntryType, FileEntry, FileEntryId};
+use domain::{FileEntry, FileEntryId};
 use evidence_core::{FileSystemReader, FsNode};
 use infrastructure::constants::FILE_INSERT_BATCH_SIZE;
 use persistence_source::repositories::{catalog_file_repo::CatalogFileRepo, file_repo::FileRepo};
+use persistence_source::SourceWriteAccess;
 use persistence_sqlite::{DbError, DbResult};
-use rusqlite::Connection;
 use std::sync::atomic::AtomicBool;
 
 // Amortize WAL commits while bounding both row count and long-path heap usage.
@@ -12,7 +12,7 @@ const CATALOG_COMMIT_BATCH_ROWS: usize = FILE_INSERT_BATCH_SIZE * 8;
 const CATALOG_COMMIT_BATCH_BYTES: usize = 16 * 1024 * 1024;
 
 pub fn replace_placeholder_root_checkpointed(
-    conn: &Connection,
+    conn: &(impl SourceWriteAccess + ?Sized),
     placeholder_id: &FileEntryId,
     fs: &dyn FileSystemReader,
     root_name_override: Option<&str>,
@@ -38,9 +38,10 @@ pub fn replace_placeholder_root_checkpointed(
         })?;
 
     let database = conn
-        .path()
+        .database_path()
         .ok_or_else(|| DbError::System("Catalog database path is missing".into()))?;
-    let workspace = std::path::Path::new(database)
+    let workspace = database
+        .as_path()
         .parent()
         .ok_or_else(|| DbError::System("Catalog workspace is missing".into()))?;
     let mut writer = CatalogBatchWriter::new(partition_index);
@@ -66,33 +67,27 @@ pub fn replace_placeholder_root_checkpointed(
 }
 
 fn promote_root(
-    conn: &Connection,
+    conn: &(impl SourceWriteAccess + ?Sized),
     placeholder_id: &FileEntryId,
     root: &FsNode,
     root_name: &str,
 ) -> DbResult<FileEntry> {
-    let transaction = conn.unchecked_transaction()?;
-    let repo = FileRepo::new(&transaction);
-    let mut entry = repo
-        .find_by_id(placeholder_id)?
-        .ok_or_else(|| DbError::System("Partition placeholder root not found".to_string()))?;
-    entry.path = String::new();
-    entry.name = root_name.to_string();
-    entry.entry_type = EntryType::Directory;
-    entry.size = None;
-    entry.ext = None;
-    entry.deleted = false;
-    entry.hidden = root.hidden;
-    entry.system = root.system;
-    entry.encrypted = root.encrypted;
-    entry.created_at = root.created_at;
-    entry.modified_at = root.modified_at;
-    entry.accessed_at = root.accessed_at;
-    entry.changed_at = root.changed_at;
-    entry.hash_sha256 = None;
-    CatalogFileRepo::new(&transaction).update_root_in_transaction(&entry)?;
-    transaction.commit()?;
-    Ok(entry)
+    CatalogFileRepo::new(conn).update_root_with(placeholder_id, |entry| {
+        entry.path = String::new();
+        entry.name = root_name.to_string();
+        entry.entry_type = domain::EntryType::Directory;
+        entry.size = None;
+        entry.ext = None;
+        entry.deleted = false;
+        entry.hidden = root.hidden;
+        entry.system = root.system;
+        entry.encrypted = root.encrypted;
+        entry.created_at = root.created_at;
+        entry.modified_at = root.modified_at;
+        entry.accessed_at = root.accessed_at;
+        entry.changed_at = root.changed_at;
+        entry.hash_sha256 = None;
+    })
 }
 
 fn enumeration_progress(processed: u64) -> u32 {
@@ -118,7 +113,7 @@ impl CatalogBatchWriter {
 
     fn extend(
         &mut self,
-        conn: &Connection,
+        conn: &(impl SourceWriteAccess + ?Sized),
         entries: Vec<FileEntry>,
         cancel_token: &AtomicBool,
         deadline_unix_ms: Option<u64>,
@@ -146,7 +141,7 @@ impl CatalogBatchWriter {
 
     fn finish(
         &mut self,
-        conn: &Connection,
+        conn: &(impl SourceWriteAccess + ?Sized),
         cancel_token: &AtomicBool,
         deadline_unix_ms: Option<u64>,
         progress_fn: Option<&dyn Fn(u32)>,
@@ -161,7 +156,7 @@ impl CatalogBatchWriter {
 
     fn flush(
         &mut self,
-        conn: &Connection,
+        conn: &(impl SourceWriteAccess + ?Sized),
         cancel_token: &AtomicBool,
         deadline_unix_ms: Option<u64>,
         progress_fn: Option<&dyn Fn(u32)>,
@@ -170,10 +165,8 @@ impl CatalogBatchWriter {
             return Ok(());
         }
         super::catalog_walk::check_control(cancel_token, deadline_unix_ms)?;
-        let transaction = conn.unchecked_transaction()?;
-        CatalogFileRepo::new(&transaction)
-            .insert_batch_with_partition_index_in_transaction(&self.batch, self.partition_index)?;
-        transaction.commit()?;
+        CatalogFileRepo::new(conn)
+            .insert_batch_with_partition_index(&self.batch, self.partition_index)?;
         self.committed = self.committed.saturating_add(self.batch.len() as u64);
         self.batch.clear();
         self.batch_bytes = 0;

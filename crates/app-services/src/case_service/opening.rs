@@ -4,14 +4,12 @@ use super::{
 };
 use domain::{CaseId, CaseMeta};
 use persistence_sqlite::{
-    open_existing,
     repositories::{
         audit_repo::{AuditAction, AuditRepo},
         case_repo::CaseRepo,
     },
-    runner,
+    runner, CaseReadAccess, CaseWriteSession,
 };
-use rusqlite::Connection;
 use source_kernel::active_case::ActiveCase;
 use std::{fs, path::Path};
 
@@ -29,7 +27,7 @@ pub fn open_case(root: &Path) -> Result<ActiveCase> {
         total_ms = started.elapsed().as_millis(),
         "case open stage timing"
     );
-    let _ = active.with_conn(|conn| {
+    let _ = active.with_write(|conn| {
         AuditRepo::new(conn).log_simple(
             Some(&active.meta.id.0),
             &AuditAction::CaseOpen,
@@ -42,7 +40,7 @@ pub fn open_case(root: &Path) -> Result<ActiveCase> {
 pub(super) fn open_case_for_deletion(root: &Path) -> Result<ActiveCase> {
     let (case_from_json, db_path) = validate_case_workspace(root)?;
     ensure_storage_manifest(root, &case_from_json.id)?;
-    let conn = open_existing(&db_path)?;
+    let conn = CaseWriteSession::open_existing(&db_path)?;
     let stored = load_case_record(&conn, &case_from_json.id)?;
     Ok(ActiveCase::new(stored, root.to_path_buf(), conn))
 }
@@ -67,9 +65,9 @@ fn preflight_case_workspace(
     root: &Path,
     db_path: &Path,
     case_id: &CaseId,
-) -> Result<(CaseMeta, Connection)> {
+) -> Result<(CaseMeta, CaseWriteSession)> {
     ensure_storage_manifest(root, case_id)?;
-    let conn = open_existing(db_path)?;
+    let mut conn = CaseWriteSession::open_existing(db_path)?;
     ensure_current_schema(&conn)?;
     let stored = load_case_record(&conn, case_id)?;
     ensure_current_source_schemas(&conn, root, case_id)?;
@@ -82,10 +80,12 @@ fn preflight_case_workspace(
     .map_err(|error| {
         CaseServiceError::InvalidCaseDir(format!("catalog handoff recovery failed: {error}"))
     })?;
-    let recovery = crate::storage_recovery_service::scan_case_preflight(&conn, root, &case_id.0)
-        .map_err(|error| {
-            CaseServiceError::InvalidCaseDir(format!("storage recovery scan failed: {error}"))
-        })?;
+    let recovery = crate::storage_recovery_service::scan_case_preflight(
+        &mut conn, root, &case_id.0,
+    )
+    .map_err(|error| {
+        CaseServiceError::InvalidCaseDir(format!("storage recovery scan failed: {error}"))
+    })?;
     if !matches!(
         recovery.disposition,
         crate::storage_recovery_service::RecoveryDisposition::Ready
@@ -97,10 +97,12 @@ fn preflight_case_workspace(
     }
     ensure_global_detail_boundary(&conn)?;
     ensure_supported_data_source_platforms_for_case(&conn, case_id)?;
-    structure_runtime::structure_run_control_service::recover_case_runs(&conn, root, &case_id.0)
-        .map_err(|error| {
-            CaseServiceError::InvalidCaseDir(format!("structure run recovery failed: {error}"))
-        })?;
+    structure_runtime::structure_run_control_service::recover_case_runs(
+        &mut conn, root, &case_id.0,
+    )
+    .map_err(|error| {
+        CaseServiceError::InvalidCaseDir(format!("structure run recovery failed: {error}"))
+    })?;
     crate::report::recover_reports_for_case(&conn, root, case_id).map_err(|error| {
         CaseServiceError::InvalidCaseDir(format!("report recovery failed: {error}"))
     })?;
@@ -109,7 +111,7 @@ fn preflight_case_workspace(
 }
 
 fn queue_retired_generation_cleanup(
-    conn: &Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     root: &Path,
     case_id: &CaseId,
 ) -> persistence_sqlite::DbResult<()> {
@@ -139,14 +141,8 @@ fn ensure_storage_manifest(root: &Path, case_id: &CaseId) -> Result<()> {
         .map_err(|error| CaseServiceError::UnsupportedStorageFormat(error.to_string()))
 }
 
-fn ensure_global_detail_boundary(conn: &Connection) -> Result<()> {
-    let detail_tables: i64 = conn.query_row(
-        "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('file_entries','artifacts','timeline_events')",
-        [],
-        |row| row.get(0),
-    )
-    .map_err(persistence_sqlite::DbError::from)?;
-    if detail_tables > 0 {
+fn ensure_global_detail_boundary(conn: &(impl CaseReadAccess + ?Sized)) -> Result<()> {
+    if conn.has_legacy_detail_tables()? {
         return Err(CaseServiceError::InvalidCaseDir(
             "case database contains forbidden global detail tables; re-import is required"
                 .to_owned(),
@@ -155,7 +151,11 @@ fn ensure_global_detail_boundary(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
-fn ensure_current_source_schemas(conn: &Connection, root: &Path, case_id: &CaseId) -> Result<()> {
+fn ensure_current_source_schemas(
+    conn: &(impl CaseReadAccess + ?Sized),
+    root: &Path,
+    case_id: &CaseId,
+) -> Result<()> {
     let repo = persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(conn);
     for source in repo.find_by_case(case_id)? {
         let Some(storage) = repo.find_storage(&source.id)? else {
@@ -178,8 +178,8 @@ fn ensure_current_source_schemas(conn: &Connection, root: &Path, case_id: &CaseI
     Ok(())
 }
 
-fn ensure_current_schema(conn: &Connection) -> Result<()> {
-    let current = runner::current_version(conn)?;
+fn ensure_current_schema(conn: &(impl CaseReadAccess + ?Sized)) -> Result<()> {
+    let current = conn.current_schema_version()?;
     if current.as_deref() != Some(runner::latest_version()) {
         return Err(CaseServiceError::InvalidCaseDir(format!(
             "Case schema is incompatible with this development version (found {}, expected {}); re-import is required",
@@ -190,7 +190,7 @@ fn ensure_current_schema(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
-fn load_case_record(conn: &Connection, case_id: &CaseId) -> Result<CaseMeta> {
+fn load_case_record(conn: &(impl CaseReadAccess + ?Sized), case_id: &CaseId) -> Result<CaseMeta> {
     CaseRepo::new(conn)
         .find_by_id(case_id)?
         .ok_or_else(|| CaseServiceError::InvalidCaseDir("Case not in database".to_string()))

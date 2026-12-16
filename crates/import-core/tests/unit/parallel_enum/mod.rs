@@ -9,7 +9,7 @@ mod path_projection;
 mod staging_lifecycle;
 mod writer_cost;
 use super::{
-    batch_sink::{prepare_mft_insert, EnumerationStats},
+    batch_sink::EnumerationStats,
     ntfs::{
         mft_scan::{
             open_partition_evidence_reader, read_ntfs_mft_parameters_at, read_ntfs_mft_stream,
@@ -32,6 +32,7 @@ use evidence_core::{EvidenceReader, FileSystemReader, FsNode, PartitionWindowRea
 use fs_ntfs::mft_scanner::{MftRecord, MftScanner};
 use fs_ntfs::{NtfsDirectoryEntry, NtfsReader};
 use image_e01::E01Reader;
+use persistence_source::staging::{test_fixtures as fixtures, NtfsStagingRepo, StagingWriteAccess};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{self, Cursor, Read, Seek, SeekFrom};
 use std::path::PathBuf;
@@ -326,11 +327,7 @@ fn test_resolve_worker_count_one() {
 
 #[test]
 fn ntfs_mft_fast_path_writes_partition_prefixed_ids() {
-    let conn = persistence_sqlite::connection::open_in_memory().unwrap();
-    conn.execute_batch(include_str!(
-        "../../../../persistence-sqlite/src/migrations/scripts/staging_001.sql"
-    ))
-    .unwrap();
+    let conn = fixtures::in_memory().unwrap();
     let mut encrypted_record = fake_mft_record(43, 42, "notepad.exe", false);
     encrypted_record.encrypted = true;
     let records = vec![
@@ -340,47 +337,30 @@ fn ntfs_mft_fast_path_writes_partition_prefixed_ids() {
     ];
     stage_mft_records_for_test(&conn, &records, "ds-1", 3);
 
-    let root_parent: Option<String> = conn
-        .query_row(
-            "SELECT parent_id FROM file_entries WHERE id = 'mft:3:5'",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
-    let child_parent: Option<String> = conn
-        .query_row(
-            "SELECT parent_id FROM file_entries WHERE id = 'mft:3:43'",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
+    let root_parent: Option<String> = fixtures::file(&conn, "mft:3:5").unwrap().unwrap().parent_id;
+    let child_parent: Option<String> = fixtures::file(&conn, "mft:3:43")
+        .unwrap()
+        .unwrap()
+        .parent_id;
     assert!(root_parent.is_none());
     assert_eq!(child_parent.as_deref(), Some("mft:3:42"));
-    let partition_indexes: Vec<i64> = conn
-        .prepare("SELECT partition_index FROM file_entries ORDER BY id")
+    let partition_indexes: Vec<i64> = fixtures::files(&conn)
         .unwrap()
-        .query_map([], |row| row.get(0))
-        .unwrap()
-        .collect::<Result<Vec<_>, _>>()
-        .unwrap();
+        .into_iter()
+        .map(|entry| entry.partition_index.unwrap())
+        .collect();
     assert_eq!(partition_indexes, vec![3, 3, 3]);
-    let encrypted: bool = conn
-        .query_row(
-            "SELECT encrypted <> 0 FROM file_entries WHERE id = 'mft:3:43'",
-            [],
-            |row| row.get(0),
-        )
+    let encrypted: bool = fixtures::file(&conn, "mft:3:43")
+        .unwrap()
+        .unwrap()
+        .encrypted
         .unwrap();
     assert!(encrypted);
 }
 
 #[test]
 fn authoritative_external_data_size_updates_staging_and_statistics() {
-    let conn = persistence_sqlite::connection::open_in_memory().unwrap();
-    conn.execute_batch(include_str!(
-        "../../../../persistence-sqlite/src/migrations/scripts/staging_001.sql"
-    ))
-    .unwrap();
+    let conn = fixtures::in_memory().unwrap();
     let mut record = fake_mft_record(34_971, 5, "SOFTWARE", false);
     record.size = 8_192;
     record.has_attribute_list = true;
@@ -395,12 +375,10 @@ fn authoritative_external_data_size_updates_staging_and_statistics() {
         apply_authoritative_size(&conn, "ds-size", 3, 34_971, 8_192, 75_497_472, &mut stats,)
             .unwrap()
     );
-    let size: u64 = conn
-        .query_row(
-            "SELECT size FROM file_entries WHERE id = 'mft:3:34971'",
-            [],
-            |row| row.get(0),
-        )
+    let size: u64 = fixtures::file(&conn, "mft:3:34971")
+        .unwrap()
+        .unwrap()
+        .size
         .unwrap();
     assert_eq!(size, 75_497_472);
     assert_eq!(stats.total_size, 75_497_472);
@@ -425,62 +403,67 @@ fn recursive_enum_persists_partition_index_for_every_row() {
     assert!(result.error.is_none());
     let conn =
         staging::open_partition_staging(tmp.path(), "ds-recursive-partition-index", 7).unwrap();
-    let missing: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM file_entries WHERE partition_index IS NULL",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
-    let wrong: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM file_entries WHERE partition_index <> 7",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
+    let rows = fixtures::files(&conn).unwrap();
+    let missing = rows
+        .iter()
+        .filter(|entry| entry.partition_index.is_none())
+        .count();
+    let wrong = rows
+        .iter()
+        .filter(|entry| entry.partition_index.is_some_and(|index| index != 7))
+        .count();
     assert_eq!(missing, 0);
     assert_eq!(wrong, 0);
 }
 
-fn insert_staging_entry(conn: &rusqlite::Connection, id: &str, ds_id: &str) {
+fn insert_staging_entry(conn: &impl StagingWriteAccess, id: &str, ds_id: &str) {
     if !id.starts_with("mft:") {
-        conn.execute("INSERT INTO file_entries(id,data_source_id,path,name,entry_type) VALUES(?1,?2,'',?1,'file')", rusqlite::params![id,ds_id]).unwrap();
+        fixtures::insert_file(
+            conn,
+            &fixtures::StagingFile::new(id, ds_id, "", id, domain::EntryType::File),
+        )
+        .unwrap();
         return;
     }
     let mut fields = id.split(':');
     assert_eq!(fields.next(), Some("mft"));
     let partition: usize = fields.next().unwrap().parse().unwrap();
     let record: u64 = fields.next().unwrap().parse().unwrap();
-    let is_view: bool = conn
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='view' AND name='file_entries')",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
-    if !is_view {
-        persistence_sqlite::repositories::ntfs_staging_repo::NtfsStagingRepo::begin(
-            conn, ds_id, partition,
-        )
-        .unwrap();
+    if !NtfsStagingRepo::is_numeric(conn).unwrap() {
+        NtfsStagingRepo::begin(conn, ds_id, partition).unwrap();
     }
-    conn.execute("INSERT INTO ntfs_entries(record_num,sequence_num,name,entry_type,deleted,hidden,system,read_only,archive) VALUES(?1,0,?2,0,0,0,0,0,0)", rusqlite::params![record,id]).unwrap();
+    conn.mft_writer()
+        .unwrap()
+        .insert(&persistence_source::staging::MftFact {
+            record_number: record,
+            parent_record: None,
+            sequence_number: 0,
+            name: id,
+            is_directory: false,
+            size: None,
+            extension: None,
+            deleted: false,
+            hidden: false,
+            system: false,
+            read_only: false,
+            archive: false,
+            encrypted: false,
+            created: None,
+            modified: None,
+            accessed: None,
+            changed: None,
+        })
+        .unwrap();
 }
 
 fn stage_mft_records_for_test(
-    conn: &rusqlite::Connection,
+    conn: &impl StagingWriteAccess,
     records: &[MftRecord],
     data_source_id: &str,
     partition_index: usize,
 ) -> MftCatalog {
-    persistence_sqlite::repositories::ntfs_staging_repo::NtfsStagingRepo::begin(
-        conn,
-        data_source_id,
-        partition_index,
-    )
-    .unwrap();
-    let mut statement = prepare_mft_insert(conn).unwrap();
+    NtfsStagingRepo::begin(conn, data_source_id, partition_index).unwrap();
+    let mut statement = conn.mft_writer().unwrap();
     let mut catalog = MftCatalog::default();
     catalog.stage_records(&mut statement, records).unwrap();
     drop(statement);
@@ -489,11 +472,7 @@ fn stage_mft_records_for_test(
 
 #[test]
 fn ntfs_mft_updates_paths_and_parent_ids() {
-    let conn = persistence_sqlite::connection::open_in_memory().unwrap();
-    conn.execute_batch(include_str!(
-        "../../../../persistence-sqlite/src/migrations/scripts/staging_001.sql"
-    ))
-    .unwrap();
+    let conn = fixtures::in_memory().unwrap();
 
     let records = vec![
         fake_mft_record(5, 5, ".", true),
@@ -505,13 +484,10 @@ fn ntfs_mft_updates_paths_and_parent_ids() {
         .update_staging_paths(&conn, "ds-mft", 3, &AtomicBool::new(false), None)
         .unwrap();
 
-    let (path, parent_id): (String, Option<String>) = conn
-        .query_row(
-            "SELECT path, parent_id FROM file_entries WHERE id = 'mft:3:43'",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .unwrap();
+    let (path, parent_id): (String, Option<String>) = {
+        let entry = fixtures::file(&conn, "mft:3:43").unwrap().unwrap();
+        (entry.path, entry.parent_id)
+    };
     assert_eq!(path, "Windows/notepad.exe");
     assert_eq!(parent_id.as_deref(), Some("mft:3:42"));
 }
@@ -552,11 +528,7 @@ fn ntfs_directory_index_backfill_traverses_newly_discovered_directories() {
 
 #[test]
 fn ntfs_directory_index_parentage_corrects_existing_misparented_rows() {
-    let conn = persistence_sqlite::connection::open_in_memory().unwrap();
-    conn.execute_batch(include_str!(
-        "../../../../persistence-sqlite/src/migrations/scripts/staging_001.sql"
-    ))
-    .unwrap();
+    let conn = fixtures::in_memory().unwrap();
     let ds_id = "ds-index-parentage";
     insert_staging_entry(&conn, "mft:4:5", ds_id);
     insert_staging_entry(&conn, "mft:4:42", ds_id);
@@ -589,13 +561,10 @@ fn ntfs_directory_index_parentage_corrects_existing_misparented_rows() {
         None,
     )
     .unwrap();
-    let (path, parent_id): (String, Option<String>) = conn
-        .query_row(
-            "SELECT path, parent_id FROM file_entries WHERE id = 'mft:4:43'",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .unwrap();
+    let (path, parent_id): (String, Option<String>) = {
+        let entry = fixtures::file(&conn, "mft:4:43").unwrap().unwrap();
+        (entry.path, entry.parent_id)
+    };
 
     assert_eq!(path, "Users/Liu Yang");
     assert_eq!(parent_id.as_deref(), Some("mft:4:42"));
@@ -679,11 +648,7 @@ fn ntfs_directory_reference_sequence_rejects_reused_record() {
 
 #[test]
 fn ntfs_directory_index_backfill_updates_persisted_mft_name() {
-    let conn = persistence_sqlite::connection::open_in_memory().unwrap();
-    conn.execute_batch(include_str!(
-        "../../../../persistence-sqlite/src/migrations/scripts/staging_001.sql"
-    ))
-    .unwrap();
+    let conn = fixtures::in_memory().unwrap();
     let ds_id = "ds-index-name";
     insert_staging_entry(&conn, "mft:4:5", ds_id);
     insert_staging_entry(&conn, "mft:4:42", ds_id);
@@ -708,23 +673,13 @@ fn ntfs_directory_index_backfill_updates_persisted_mft_name() {
     )
     .unwrap();
 
-    let name: String = conn
-        .query_row(
-            "SELECT name FROM file_entries WHERE id = 'mft:4:42'",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
+    let name: String = fixtures::file(&conn, "mft:4:42").unwrap().unwrap().name;
     assert_eq!(name, "Program Files");
 }
 
 #[test]
 fn mft_large_record_count_uses_sqlite_resolver() {
-    let conn = persistence_sqlite::connection::open_in_memory().unwrap();
-    conn.execute_batch(include_str!(
-        "../../../../persistence-sqlite/src/migrations/scripts/staging_001.sql"
-    ))
-    .unwrap();
+    let conn = fixtures::in_memory().unwrap();
     let ds_id = "ds-mft-large";
     insert_staging_entry(&conn, "mft:9:5", ds_id);
     insert_staging_entry(&conn, "mft:9:42", ds_id);
@@ -746,24 +701,17 @@ fn mft_large_record_count_uses_sqlite_resolver() {
     )
     .unwrap();
 
-    let (path, parent_id): (String, Option<String>) = conn
-        .query_row(
-            "SELECT path, parent_id FROM file_entries WHERE id = 'mft:9:43'",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .unwrap();
+    let (path, parent_id): (String, Option<String>) = {
+        let entry = fixtures::file(&conn, "mft:9:43").unwrap().unwrap();
+        (entry.path, entry.parent_id)
+    };
     assert_eq!(path, "Windows/notepad.exe");
     assert_eq!(parent_id.as_deref(), Some("mft:9:42"));
 }
 
 #[test]
 fn numeric_mft_key_does_not_conflate_zero_with_another_record() {
-    let conn = persistence_sqlite::connection::open_in_memory().unwrap();
-    conn.execute_batch(include_str!(
-        "../../../../persistence-sqlite/src/migrations/scripts/staging_001.sql"
-    ))
-    .unwrap();
+    let conn = fixtures::in_memory().unwrap();
     insert_staging_entry(&conn, "mft:8:0", "ds-mft");
     insert_staging_entry(&conn, "mft:8:77", "ds-mft");
 
@@ -783,20 +731,11 @@ fn numeric_mft_key_does_not_conflate_zero_with_another_record() {
     )
     .unwrap();
 
-    let bad: (String, Option<String>) = conn
-        .query_row(
-            "SELECT path, parent_id FROM file_entries WHERE id = 'mft:8:77'",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .unwrap();
-    let zero_path: String = conn
-        .query_row(
-            "SELECT path FROM file_entries WHERE id = 'mft:8:0'",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
+    let bad: (String, Option<String>) = {
+        let entry = fixtures::file(&conn, "mft:8:77").unwrap().unwrap();
+        (entry.path, entry.parent_id)
+    };
+    let zero_path: String = fixtures::file(&conn, "mft:8:0").unwrap().unwrap().path;
     assert_eq!(bad.0, "orphan.bin");
     assert_eq!(bad.1.as_deref(), Some("mft:8:5"));
     assert_eq!(zero_path, "");
@@ -804,11 +743,7 @@ fn numeric_mft_key_does_not_conflate_zero_with_another_record() {
 
 #[test]
 fn ntfs_mft_deleted_orphan_uses_deleted_orphans_path() {
-    let conn = persistence_sqlite::connection::open_in_memory().unwrap();
-    conn.execute_batch(include_str!(
-        "../../../../persistence-sqlite/src/migrations/scripts/staging_001.sql"
-    ))
-    .unwrap();
+    let conn = fixtures::in_memory().unwrap();
     let ds_id = "ds-deleted-orphan";
     let records = vec![
         fake_mft_record(5, 5, ".", true),
@@ -819,75 +754,61 @@ fn ntfs_mft_deleted_orphan_uses_deleted_orphans_path() {
         .update_staging_paths(&conn, ds_id, 2, &AtomicBool::new(false), None)
         .unwrap();
 
-    let (path, parent_id): (String, Option<String>) = conn
-        .query_row(
-            "SELECT path, parent_id FROM file_entries WHERE id = 'mft:2:77'",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .unwrap();
+    let (path, parent_id): (String, Option<String>) = {
+        let entry = fixtures::file(&conn, "mft:2:77").unwrap().unwrap();
+        (entry.path, entry.parent_id)
+    };
     assert_eq!(path, "/$DeletedOrphans/77-old.txt");
     assert_eq!(parent_id.as_deref(), Some("mft:2:5"));
-    let deleted: i64 = conn
-        .query_row(
-            "SELECT deleted FROM file_entries WHERE id = 'mft:2:77'",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
+    let deleted: i64 = i64::from(fixtures::file(&conn, "mft:2:77").unwrap().unwrap().deleted);
     assert_eq!(deleted, 1);
 }
 
 #[test]
 fn ntfs_mft_data_volume_without_windows_directories_is_accepted() {
-    let conn = persistence_sqlite::connection::open_in_memory().unwrap();
-    conn.execute_batch(include_str!(
-        "../../../../persistence-sqlite/src/migrations/scripts/staging_001.sql"
-    ))
-    .unwrap();
+    let conn = fixtures::in_memory().unwrap();
     let ds_id = "ds-flat-mft";
-    conn.execute(
-        "INSERT INTO file_entries (id, parent_id, data_source_id, path, name, entry_type)
-             VALUES ('mft:3:5', NULL, ?1, '\\', '\\', 'directory')",
-        rusqlite::params![ds_id],
-    )
-    .unwrap();
-    conn.execute(
-        "INSERT INTO file_entries (id, parent_id, data_source_id, path, name, entry_type)
-             VALUES ('mft:3:5662', 'mft:3:5', ?1, 'Media', 'Media', 'directory')",
-        rusqlite::params![ds_id],
-    )
-    .unwrap();
-    conn.execute(
-        "INSERT INTO file_entries (id, parent_id, data_source_id, path, name, entry_type)
-             VALUES ('mft:3:109959', 'mft:3:5662', ?1, 'Media/video.mp4', 'video.mp4', 'file')",
-        rusqlite::params![ds_id],
-    )
-    .unwrap();
+    let entry =
+        fixtures::StagingFile::new("mft:3:5", ds_id, "\\", "\\", domain::EntryType::Directory);
+    fixtures::insert_file(&conn, &entry).unwrap();
+    let mut entry = fixtures::StagingFile::new(
+        "mft:3:5662",
+        ds_id,
+        "Media",
+        "Media",
+        domain::EntryType::Directory,
+    );
+    entry.parent_id = Some("mft:3:5".into());
+    fixtures::insert_file(&conn, &entry).unwrap();
+    let mut entry = fixtures::StagingFile::new(
+        "mft:3:109959",
+        ds_id,
+        "Media/video.mp4",
+        "video.mp4",
+        domain::EntryType::File,
+    );
+    entry.parent_id = Some("mft:3:5662".into());
+    fixtures::insert_file(&conn, &entry).unwrap();
 
     validate_mft_staging_shape(&conn, ds_id, 3).unwrap();
 }
 
 #[test]
 fn ntfs_mft_orphaned_tree_is_rejected() {
-    let conn = persistence_sqlite::connection::open_in_memory().unwrap();
-    conn.execute_batch(include_str!(
-        "../../../../persistence-sqlite/src/migrations/scripts/staging_001.sql"
-    ))
-    .unwrap();
+    let conn = fixtures::in_memory().unwrap();
     let ds_id = "ds-orphan-mft";
-    conn.execute(
-        "INSERT INTO file_entries (id, parent_id, data_source_id, path, name, entry_type)
-         VALUES ('mft:4:5', NULL, ?1, '\\', '\\', 'directory')",
-        rusqlite::params![ds_id],
-    )
-    .unwrap();
-    conn.execute(
-        "INSERT INTO file_entries (id, parent_id, data_source_id, path, name, entry_type)
-         VALUES ('mft:4:42', 'mft:4:999', ?1, 'orphan.txt', 'orphan.txt', 'file')",
-        rusqlite::params![ds_id],
-    )
-    .unwrap();
+    let entry =
+        fixtures::StagingFile::new("mft:4:5", ds_id, "\\", "\\", domain::EntryType::Directory);
+    fixtures::insert_file(&conn, &entry).unwrap();
+    let mut entry = fixtures::StagingFile::new(
+        "mft:4:42",
+        ds_id,
+        "orphan.txt",
+        "orphan.txt",
+        domain::EntryType::File,
+    );
+    entry.parent_id = Some("mft:4:999".into());
+    fixtures::insert_file(&conn, &entry).unwrap();
 
     let error = validate_mft_staging_shape(&conn, ds_id, 4).unwrap_err();
     assert!(error.to_string().contains("reachable=1"));
@@ -981,10 +902,10 @@ fn real_liuyang_bitlocker_reader_uses_mft_catalog_path() {
     );
 
     let temp = tempfile::TempDir::new().unwrap();
-    let conn = staging::open_partition_staging(temp.path(), "source-liuyang", 5).unwrap();
+    let mut conn = staging::open_partition_staging(temp.path(), "source-liuyang", 5).unwrap();
     let started = Instant::now();
     let stats = enumerate_ntfs_reader_to_staging(
-        &conn,
+        &mut conn,
         plaintext,
         "source-liuyang",
         5,
@@ -1006,95 +927,28 @@ fn real_liuyang_bitlocker_reader_uses_mft_catalog_path() {
 
     assert!(stats.file_count > 0, "catalog must contain files");
     assert!(stats.dir_count > 0, "catalog must contain directories");
-    let root_count: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM file_entries
-             WHERE data_source_id = 'source-liuyang'
-               AND partition_index = 5
-               AND parent_id IS NULL",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
-    let root_child_count: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM file_entries
-             WHERE data_source_id = 'source-liuyang'
-               AND partition_index = 5
-               AND parent_id = 'mft:5:5'",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
-    let reachable_count: i64 = conn
-        .query_row(
-            "WITH RECURSIVE reachable(id) AS (
-                 SELECT id FROM file_entries
-                  WHERE data_source_id = 'source-liuyang'
-                    AND partition_index = 5
-                    AND parent_id IS NULL
-                 UNION ALL
-                 SELECT child.id FROM file_entries child
-                 JOIN reachable parent ON child.parent_id = parent.id
-                  WHERE child.data_source_id = 'source-liuyang'
-                    AND child.partition_index = 5
-             )
-             SELECT COUNT(*) FROM reachable",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
-    let orphan_count: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM file_entries child
-              WHERE child.data_source_id = 'source-liuyang'
-                AND child.partition_index = 5
-                AND child.parent_id IS NOT NULL
-                AND NOT EXISTS (
-                    SELECT 1 FROM file_entries parent WHERE parent.id = child.parent_id
-                )",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
+    let shape = fixtures::tree_shape(&conn, "source-liuyang", 5, "mft:5:5").unwrap();
+    let root_count = shape.roots;
+    let root_child_count = shape.root_children;
+    let reachable_count = shape.reachable;
+    let orphan_count = shape.orphans;
     eprintln!(
         "Liu Yang BitLocker tree: rootChildren={root_child_count} reachable={reachable_count} orphans={orphan_count} total={rows}"
     );
     assert_eq!(root_count, 1, "catalog must contain one NTFS root");
-    assert_eq!(
-        reachable_count as u64, rows,
-        "all catalog rows must be reachable"
-    );
+    assert_eq!(reachable_count, rows, "all catalog rows must be reachable");
     assert_eq!(orphan_count, 0, "catalog must not contain orphan rows");
     assert!(
         root_child_count > 0,
         "catalog must contain at least one reachable root child"
     );
 
-    let (target_id, target_path, target_size, target_is_media): (String, String, u64, bool) = conn
-        .query_row(
-            "SELECT id, path, size,
-                    CASE WHEN LOWER(name) GLOB '*.mp4'
-                           OR LOWER(name) GLOB '*.mov'
-                           OR LOWER(name) GLOB '*.avi'
-                           OR LOWER(name) GLOB '*.mkv'
-                           OR LOWER(name) GLOB '*.wmv'
-                           OR LOWER(name) GLOB '*.webm'
-                           OR LOWER(name) GLOB '*.mp3'
-                           OR LOWER(name) GLOB '*.wav'
-                           OR LOWER(name) GLOB '*.flac'
-                           OR LOWER(name) GLOB '*.m4a'
-                         THEN 1 ELSE 0 END AS is_media
-               FROM file_entries
-              WHERE data_source_id = 'source-liuyang'
-                AND partition_index = 5
-                AND entry_type = 'file'
-                AND size > 0
-              ORDER BY is_media DESC, size DESC LIMIT 1",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
-        )
+    let (target, target_is_media) = fixtures::nonempty_media_target(&conn, "source-liuyang", 5)
+        .unwrap()
         .expect("find a non-empty Liu Yang BitLocker file");
+    let target_id = target.id;
+    let target_path = target.path;
+    let target_size = target.size.unwrap();
     let target_inode = target_id
         .rsplit(':')
         .next()
@@ -1131,20 +985,42 @@ fn real_liuyang_bitlocker_reader_uses_mft_catalog_path() {
         assert!(!bytes.is_empty(), "{label} file range must return bytes");
     }
 
-    let source_conn = persistence_sqlite::connection::open_in_memory().unwrap();
-    source_conn
-        .execute_batch(include_str!(
-            "../../../../persistence-sqlite/src/migrations/scripts/staging_001.sql"
-        ))
-        .unwrap();
-    source_conn
-        .execute(
-            "INSERT INTO file_entries
-             (id, parent_id, data_source_id, path, name, entry_type, partition_index)
-             VALUES ('placeholder-5', NULL, 'source-liuyang',
-                     '__partition_placeholder__/5/unlocked', 'Encrypted volume', 'directory', 5)",
-            [],
-        )
+    let source_conn = persistence_source::SourceWriteSession::open_or_create(
+        temp.path(),
+        &DataSourceId("source-liuyang".into()),
+    )
+    .unwrap();
+    let _source_storage = persistence_source::runtime::open_source_for_build(
+        &source_conn,
+        &DataSourceId("source-liuyang".into()),
+    )
+    .unwrap();
+    let placeholder = domain::FileEntry {
+        id: domain::FileEntryId("placeholder-5".into()),
+        parent_id: None,
+        data_source_id: DataSourceId("source-liuyang".into()),
+        path: "__partition_placeholder__/5/unlocked".into(),
+        name: "Encrypted volume".into(),
+        entry_type: domain::EntryType::Directory,
+        size: None,
+        ext: None,
+        deleted: false,
+        hidden: false,
+        system: false,
+        encrypted: false,
+        read_only: false,
+        archive: false,
+        unix_mode: None,
+        created_at: None,
+        modified_at: None,
+        accessed_at: None,
+        changed_at: None,
+        hash_sha256: None,
+    };
+    let source_files = persistence_source::repositories::file_repo::FileRepo::new(&source_conn);
+    source_files.insert_batch(&[placeholder]).unwrap();
+    source_files
+        .set_partition_index_by_id(&domain::FileEntryId("placeholder-5".into()), 5)
         .unwrap();
     drop(conn);
     let merge_conn = staging::open_partition_staging(temp.path(), "source-liuyang", 5).unwrap();
@@ -1156,22 +1032,14 @@ fn real_liuyang_bitlocker_reader_uses_mft_catalog_path() {
         .append_partition(&merge_conn, 5, "Partition 5 (NTFS, unlocked)", &cancel)
         .expect("fold Liu Yang staging catalog into the partition root");
     catalog.finish(&cancel).unwrap();
-    let merged_roots: Vec<(String, String)> = source_conn
-        .prepare(
-            "SELECT id, name FROM file_entries
-             WHERE data_source_id = 'source-liuyang' AND parent_id IS NULL",
-        )
+    let merged_roots: Vec<(String, String)> = source_files
+        .find_roots(&DataSourceId("source-liuyang".into()))
         .unwrap()
-        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
-        .unwrap()
-        .collect::<Result<_, _>>()
-        .unwrap();
-    let merged_root_children: i64 = source_conn
-        .query_row(
-            "SELECT COUNT(*) FROM file_entries WHERE parent_id = 'placeholder-5'",
-            [],
-            |row| row.get(0),
-        )
+        .into_iter()
+        .map(|entry| (entry.id.0, entry.name))
+        .collect();
+    let merged_root_children = source_files
+        .count_children(&domain::FileEntryId("placeholder-5".into()))
         .unwrap();
     assert_eq!(
         merged_roots,
@@ -1652,56 +1520,46 @@ fn single_partition_emits_entry_progress() {
 
 #[test]
 fn test_staging_db_insert_and_count() {
-    let conn = persistence_sqlite::connection::open_in_memory().unwrap();
-    conn.execute_batch(include_str!(
-        "../../../../persistence-sqlite/src/migrations/scripts/staging_001.sql"
-    ))
-    .unwrap();
+    let mut conn = fixtures::in_memory().unwrap();
 
-    conn.execute_batch("BEGIN TRANSACTION").unwrap();
-    for i in 0..5 {
-        conn.execute(
-                "INSERT INTO file_entries (id, data_source_id, path, name, entry_type) VALUES (?1, ?2, ?3, ?4, 'File')",
-                rusqlite::params![
-                    format!("f{}", i),
+    conn.with_deferred_tx(|tx| -> persistence_sqlite::DbResult<()> {
+        for i in 0..5 {
+            fixtures::insert_file(
+                tx,
+                &fixtures::StagingFile::new(
+                    format!("f{i}"),
                     "ds-1",
-                    format!("/test/file{}.txt", i),
-                    format!("file{}.txt", i),
-                ],
-            )
-            .unwrap();
-    }
-    conn.execute_batch("COMMIT").unwrap();
-
-    let count: i64 = conn
-        .query_row("SELECT COUNT(*) FROM file_entries", [], |row| row.get(0))
-        .unwrap();
-    assert_eq!(count, 5);
+                    format!("/test/file{i}.txt"),
+                    format!("file{i}.txt"),
+                    domain::EntryType::File,
+                ),
+            )?;
+        }
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(fixtures::file_count(&conn).unwrap(), 5);
 }
 
 #[test]
 fn test_staging_db_preserves_data() {
-    let conn = persistence_sqlite::connection::open_in_memory().unwrap();
-    conn.execute_batch(include_str!(
-        "../../../../persistence-sqlite/src/migrations/scripts/staging_001.sql"
-    ))
-    .unwrap();
+    let conn = fixtures::in_memory().unwrap();
 
-    conn.execute(
-            "INSERT INTO file_entries (id, parent_id, data_source_id, path, name, entry_type, size, ext)
-             VALUES (?1, ?2, ?3, ?4, ?5, 'File', 4096, 'pdf')",
-            rusqlite::params!["data-test", "parent-1", "ds-x", "/root/doc.pdf", "doc.pdf"],
-        )
-        .unwrap();
+    let mut expected = fixtures::StagingFile::new(
+        "data-test",
+        "ds-x",
+        "/root/doc.pdf",
+        "doc.pdf",
+        domain::EntryType::File,
+    );
+    expected.parent_id = Some("parent-1".into());
+    expected.size = Some(4096);
+    expected.ext = Some("pdf".into());
+    fixtures::insert_file(&conn, &expected).unwrap();
 
-    let (path, name, entry_type): (String, String, String) = conn
-        .query_row(
-            "SELECT path, name, entry_type FROM file_entries WHERE id = 'data-test'",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        )
-        .unwrap();
-    assert_eq!(path, "/root/doc.pdf");
-    assert_eq!(name, "doc.pdf");
-    assert_eq!(entry_type, "File");
+    let actual = fixtures::file(&conn, "data-test").unwrap().unwrap();
+    assert_eq!(actual.path, "/root/doc.pdf");
+    assert_eq!(actual.name, "doc.pdf");
+    assert_eq!(actual.entry_type, domain::EntryType::File);
+    assert_eq!(actual, expected);
 }

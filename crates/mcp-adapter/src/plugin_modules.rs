@@ -34,13 +34,13 @@ fn load_modules(
 ) -> Result<Vec<domain::analysis_query::PluginModuleDto>, McpHostServiceError> {
     let id = DataSourceId(required_string(arguments, "dataSourceId")?.into());
     let receipt = analysis_core::analysis_service::current_artifacts_receipt(
-        context.connection,
+        &context.connection,
         &context.case_meta.id,
         &id,
     )
     .map_err(McpHostServiceError::Analysis)?;
     analysis_core::analysis_service::get_source_plugin_modules(
-        context.connection,
+        &context.connection,
         context.case_root,
         &context.case_meta.id,
         &id,

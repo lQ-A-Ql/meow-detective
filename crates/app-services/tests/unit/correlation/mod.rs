@@ -14,11 +14,9 @@ use domain::{
 use persistence_source::repositories::{
     artifact_repo::ArtifactRepo, file_repo::FileRepo, timeline_repo::TimelineRepo,
 };
-use persistence_sqlite::repositories::{
-    case_repo::CaseRepo,
-    datasource_repo::{DataSourceRepo, DataSourceStorage},
-};
-use rusqlite::Connection;
+use persistence_source::SourceWriteAccess;
+use persistence_sqlite::repositories::{case_repo::CaseRepo, datasource_repo::DataSourceRepo};
+use persistence_sqlite::{CaseWriteAccess, CaseWriteSession};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use test_support::NativeSourceFixture;
@@ -27,9 +25,10 @@ fn setup_case_db() -> NativeSourceFixture {
     NativeSourceFixture::new("ds-1", "case-1")
 }
 
-fn setup_case_db_without_source() -> Connection {
-    let conn = Connection::open_in_memory().unwrap();
-    persistence_sqlite::runner::run_all(&conn).unwrap();
+fn setup_case_db_without_source() -> CaseWriteSession {
+    let conn = CaseWriteSession::open_in_memory().unwrap();
+    conn.run_migrations().unwrap();
+
     CaseRepo::new(&conn)
         .create(&domain::CaseMeta {
             id: CaseId("case-1".to_string()),
@@ -44,7 +43,7 @@ fn setup_case_db_without_source() -> Connection {
     conn
 }
 
-fn insert_file(conn: &Connection, id: &str, path: &str, deleted: bool) {
+fn insert_file(conn: &(impl SourceWriteAccess + ?Sized), id: &str, path: &str, deleted: bool) {
     FileRepo::new(conn)
         .insert_batch(&[FileEntry {
             id: FileEntryId(id.to_string()),
@@ -72,7 +71,7 @@ fn insert_file(conn: &Connection, id: &str, path: &str, deleted: bool) {
 }
 
 fn insert_artifact(
-    conn: &Connection,
+    conn: &(impl SourceWriteAccess + ?Sized),
     id: &str,
     family: &str,
     source_object_id: Option<&str>,
@@ -99,7 +98,7 @@ fn insert_artifact(
         .unwrap();
 }
 
-fn register_source(case_conn: &Connection, case_id: &CaseId, source_id: &str) {
+fn register_source(case_conn: &(impl CaseWriteAccess + ?Sized), case_id: &CaseId, source_id: &str) {
     let ds_id = DataSourceId(source_id.to_string());
     DataSourceRepo::new(case_conn)
         .insert_with_storage(
@@ -112,11 +111,11 @@ fn register_source(case_conn: &Connection, case_id: &CaseId, source_id: &str) {
                 imported_at: Utc::now(),
                 provenance: DataSourceProvenance::unknown(),
             },
-            &DataSourceStorage::source_db(&ds_id.0, Some("linux"), None),
+            &persistence_source::control::source_storage(&ds_id.0, Some("linux"), None),
         )
         .unwrap();
-    case_conn
-        .execute_batch("UPDATE data_sources SET import_state='ready'")
+    DataSourceRepo::new(case_conn)
+        .update_import_state(&ds_id, "ready", None)
         .unwrap();
     query_identity::register(case_conn, case_id, &ds_id).unwrap();
 }
@@ -236,15 +235,20 @@ fn case_correlation_scopes_duplicate_local_ids_by_data_source() {
 #[test]
 fn correlation_snapshot_groups_artifact_and_timeline_by_source_object() {
     let conn = setup_case_db();
-    insert_file(&conn, "file-1", "C:/Windows/System32/cmd.exe", true);
+    insert_file(
+        &conn.connection,
+        "file-1",
+        "C:/Windows/System32/cmd.exe",
+        true,
+    );
     insert_artifact(
-        &conn,
+        &conn.connection,
         "artifact-1",
         "Prefetch",
         Some("file-1"),
         BTreeMap::new(),
     );
-    TimelineRepo::new(&conn)
+    TimelineRepo::new(&conn.connection)
         .insert_batch_with_case(
             &[TimelineEvent {
                 id: TimelineEventId("timeline-1".to_string()),
@@ -263,7 +267,7 @@ fn correlation_snapshot_groups_artifact_and_timeline_by_source_object() {
         )
         .unwrap();
 
-    let snapshot = get_correlation_snapshot(&conn).unwrap();
+    let snapshot = get_correlation_snapshot(&conn.connection).unwrap();
 
     assert_eq!(snapshot.cluster_count, 1);
     assert_eq!(snapshot.lead_count, 1);
@@ -287,17 +291,33 @@ fn correlation_snapshot_groups_artifact_and_timeline_by_source_object() {
 #[test]
 fn correlation_snapshot_matches_lnk_target_path_to_file() {
     let conn = setup_case_db();
-    insert_file(&conn, "file-lnk", "C:/Users/Admin/Desktop/cmd.lnk", false);
-    insert_file(&conn, "file-cmd", "C:/Windows/System32/cmd.exe", false);
+    insert_file(
+        &conn.connection,
+        "file-lnk",
+        "C:/Users/Admin/Desktop/cmd.lnk",
+        false,
+    );
+    insert_file(
+        &conn.connection,
+        "file-cmd",
+        "C:/Windows/System32/cmd.exe",
+        false,
+    );
 
     let mut attrs = BTreeMap::new();
     attrs.insert(
         "target_path".to_string(),
         Value::String("C:/Windows/System32/cmd.exe".to_string()),
     );
-    insert_artifact(&conn, "artifact-lnk", "LNK", Some("file-lnk"), attrs);
+    insert_artifact(
+        &conn.connection,
+        "artifact-lnk",
+        "LNK",
+        Some("file-lnk"),
+        attrs,
+    );
 
-    let snapshot = get_correlation_snapshot(&conn).unwrap();
+    let snapshot = get_correlation_snapshot(&conn.connection).unwrap();
     let lead = snapshot
         .leads
         .iter()
@@ -312,7 +332,7 @@ fn correlation_snapshot_matches_lnk_target_path_to_file() {
             && edge.from_node_id == "artifact:artifact-lnk"
             && edge.to_node_id == "file:file-cmd"
     }));
-    let edge = persistence_sqlite::repositories::graph_repo::GraphRepo::new(&conn)
+    let edge = persistence_source::repositories::graph_repo::GraphRepo::new(&conn.connection)
         .find_edge_by_id("correlates_with:artifact-lnk:file-cmd")
         .unwrap()
         .unwrap();
@@ -334,7 +354,7 @@ fn correlation_snapshot_matches_lnk_target_path_to_file() {
 fn correlation_snapshot_matches_registry_value_path_to_file() {
     let conn = setup_case_db();
     insert_file(
-        &conn,
+        &conn.connection,
         "file-reg",
         "C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe",
         false,
@@ -348,14 +368,14 @@ fn correlation_snapshot_matches_registry_value_path_to_file() {
         ),
     );
     insert_artifact(
-        &conn,
+        &conn.connection,
         "artifact-reg",
         "RegistryValue",
         Some("registry-hive"),
         attrs,
     );
 
-    let snapshot = get_correlation_snapshot(&conn).unwrap();
+    let snapshot = get_correlation_snapshot(&conn.connection).unwrap();
 
     assert!(snapshot.edges.iter().any(|edge| {
         edge.kind == CorrelationEdgeKind::PathMatch
@@ -368,7 +388,7 @@ fn correlation_snapshot_matches_registry_value_path_to_file() {
 fn correlation_snapshot_matches_recycle_bin_original_path_to_deleted_file() {
     let conn = setup_case_db();
     insert_file(
-        &conn,
+        &conn.connection,
         "file-deleted",
         "C:/Users/Admin/Desktop/secrets.txt",
         true,
@@ -379,9 +399,15 @@ fn correlation_snapshot_matches_recycle_bin_original_path_to_deleted_file() {
         "original_path".to_string(),
         Value::String("C:/Users/Admin/Desktop/secrets.txt".to_string()),
     );
-    insert_artifact(&conn, "artifact-rb", "RecycleBin", Some("recycle-i"), attrs);
+    insert_artifact(
+        &conn.connection,
+        "artifact-rb",
+        "RecycleBin",
+        Some("recycle-i"),
+        attrs,
+    );
 
-    let snapshot = get_correlation_snapshot(&conn).unwrap();
+    let snapshot = get_correlation_snapshot(&conn.connection).unwrap();
 
     assert!(snapshot.edges.iter().any(|edge| {
         edge.kind == CorrelationEdgeKind::RecoveredOriginalPath
@@ -393,16 +419,27 @@ fn correlation_snapshot_matches_recycle_bin_original_path_to_deleted_file() {
 #[test]
 fn correlation_snapshot_matches_prefetch_executable_name_to_file_name() {
     let conn = setup_case_db();
-    insert_file(&conn, "file-cmd", "C:/Windows/System32/cmd.exe", false);
+    insert_file(
+        &conn.connection,
+        "file-cmd",
+        "C:/Windows/System32/cmd.exe",
+        false,
+    );
 
     let mut attrs = BTreeMap::new();
     attrs.insert(
         "executable".to_string(),
         Value::String("CMD.EXE".to_string()),
     );
-    insert_artifact(&conn, "artifact-pf", "Prefetch", Some("pf-file"), attrs);
+    insert_artifact(
+        &conn.connection,
+        "artifact-pf",
+        "Prefetch",
+        Some("pf-file"),
+        attrs,
+    );
 
-    let snapshot = get_correlation_snapshot(&conn).unwrap();
+    let snapshot = get_correlation_snapshot(&conn.connection).unwrap();
     let edge = snapshot
         .edges
         .iter()
@@ -419,7 +456,12 @@ fn correlation_snapshot_matches_prefetch_executable_name_to_file_name() {
 #[test]
 fn correlation_snapshot_rule_group_uses_related_timeline_as_context() {
     let conn = setup_case_db();
-    insert_file(&conn, "file-payload", "C:/Temp/payload.exe", false);
+    insert_file(
+        &conn.connection,
+        "file-payload",
+        "C:/Temp/payload.exe",
+        false,
+    );
 
     let mut attrs = BTreeMap::new();
     attrs.insert(
@@ -427,14 +469,14 @@ fn correlation_snapshot_rule_group_uses_related_timeline_as_context() {
         Value::String("C:/Temp/payload.exe".to_string()),
     );
     insert_artifact(
-        &conn,
+        &conn.connection,
         "artifact-download",
         "BrowserDownload",
         Some("browser-db"),
         attrs,
     );
 
-    TimelineRepo::new(&conn)
+    TimelineRepo::new(&conn.connection)
         .insert_batch_with_case(
             &[TimelineEvent {
                 id: TimelineEventId("timeline-download".to_string()),
@@ -453,7 +495,7 @@ fn correlation_snapshot_rule_group_uses_related_timeline_as_context() {
         )
         .unwrap();
 
-    let snapshot = get_correlation_snapshot(&conn).unwrap();
+    let snapshot = get_correlation_snapshot(&conn.connection).unwrap();
     let cluster = snapshot
         .clusters
         .iter()
@@ -476,7 +518,7 @@ fn correlation_snapshot_rule_group_uses_related_timeline_as_context() {
 fn correlation_snapshot_matches_jumplist_target_path_to_file() {
     let conn = setup_case_db();
     insert_file(
-        &conn,
+        &conn.connection,
         "file-report",
         "C:/Users/Admin/Documents/report.docx",
         false,
@@ -488,14 +530,14 @@ fn correlation_snapshot_matches_jumplist_target_path_to_file() {
         Value::String("C:/Users/Admin/Documents/report.docx".to_string()),
     );
     insert_artifact(
-        &conn,
+        &conn.connection,
         "artifact-jumplist",
         "JumpList",
         Some("jumplist-file"),
         attrs,
     );
 
-    let snapshot = get_correlation_snapshot(&conn).unwrap();
+    let snapshot = get_correlation_snapshot(&conn.connection).unwrap();
 
     assert!(snapshot.edges.iter().any(|edge| {
         edge.kind == CorrelationEdgeKind::PathMatch
@@ -507,9 +549,14 @@ fn correlation_snapshot_matches_jumplist_target_path_to_file() {
 #[test]
 fn correlation_snapshot_adds_proximity_timeline_signal_for_browser_download() {
     let conn = setup_case_db();
-    insert_file(&conn, "file-payload", "C:/Temp/payload.exe", false);
     insert_file(
-        &conn,
+        &conn.connection,
+        "file-payload",
+        "C:/Temp/payload.exe",
+        false,
+    );
+    insert_file(
+        &conn.connection,
         "file-history",
         "C:/Users/Admin/AppData/Local/Edge/User Data/Default/History",
         false,
@@ -525,14 +572,14 @@ fn correlation_snapshot_adds_proximity_timeline_signal_for_browser_download() {
         Value::String("2026-06-12T10:00:00Z".to_string()),
     );
     insert_artifact(
-        &conn,
+        &conn.connection,
         "artifact-download-proximity",
         "BrowserDownload",
         Some("file-history"),
         attrs,
     );
 
-    TimelineRepo::new(&conn)
+    TimelineRepo::new(&conn.connection)
         .insert_batch_with_case(
             &[TimelineEvent {
                 id: TimelineEventId("timeline-near-download".to_string()),
@@ -553,7 +600,7 @@ fn correlation_snapshot_adds_proximity_timeline_signal_for_browser_download() {
         )
         .unwrap();
 
-    let snapshot = get_correlation_snapshot(&conn).unwrap();
+    let snapshot = get_correlation_snapshot(&conn.connection).unwrap();
     let lead = snapshot
         .leads
         .iter()
@@ -569,9 +616,14 @@ fn correlation_snapshot_adds_proximity_timeline_signal_for_browser_download() {
 #[test]
 fn correlation_snapshot_adds_proximity_timeline_signal_for_email_message() {
     let conn = setup_case_db();
-    insert_file(&conn, "file-triage", "C:/Cases/triage.csv", false);
     insert_file(
-        &conn,
+        &conn.connection,
+        "file-triage",
+        "C:/Cases/triage.csv",
+        false,
+    );
+    insert_file(
+        &conn.connection,
         "file-mail",
         "C:/Users/Admin/Documents/incident-response.eml",
         false,
@@ -591,14 +643,14 @@ fn correlation_snapshot_adds_proximity_timeline_signal_for_email_message() {
         Value::String("2026-06-12T11:00:00Z".to_string()),
     );
     insert_artifact(
-        &conn,
+        &conn.connection,
         "artifact-email-proximity",
         "EmailMessage",
         Some("file-mail"),
         attrs,
     );
 
-    TimelineRepo::new(&conn)
+    TimelineRepo::new(&conn.connection)
         .insert_batch_with_case(
             &[TimelineEvent {
                 id: TimelineEventId("timeline-near-email".to_string()),
@@ -619,7 +671,7 @@ fn correlation_snapshot_adds_proximity_timeline_signal_for_email_message() {
         )
         .unwrap();
 
-    let snapshot = get_correlation_snapshot(&conn).unwrap();
+    let snapshot = get_correlation_snapshot(&conn.connection).unwrap();
     let lead = snapshot
         .leads
         .iter()
@@ -636,13 +688,13 @@ fn correlation_snapshot_adds_proximity_timeline_signal_for_email_message() {
 fn correlation_snapshot_adds_proximity_timeline_signal_for_browser_history() {
     let conn = setup_case_db();
     insert_file(
-        &conn,
+        &conn.connection,
         "file-browser-cache",
         "C:/Users/Admin/AppData/Local/Edge/User Data/Default/History",
         false,
     );
     insert_file(
-        &conn,
+        &conn.connection,
         "file-report",
         "C:/Cases/browser-incident-report.docx",
         false,
@@ -662,14 +714,14 @@ fn correlation_snapshot_adds_proximity_timeline_signal_for_browser_history() {
         Value::String("2026-06-12T12:00:00Z".to_string()),
     );
     insert_artifact(
-        &conn,
+        &conn.connection,
         "artifact-browser-history-proximity",
         "BrowserHistory",
         Some("file-browser-cache"),
         attrs,
     );
 
-    TimelineRepo::new(&conn)
+    TimelineRepo::new(&conn.connection)
         .insert_batch_with_case(
             &[TimelineEvent {
                 id: TimelineEventId("timeline-near-browser-history".to_string()),
@@ -690,7 +742,7 @@ fn correlation_snapshot_adds_proximity_timeline_signal_for_browser_history() {
         )
         .unwrap();
 
-    let snapshot = get_correlation_snapshot(&conn).unwrap();
+    let snapshot = get_correlation_snapshot(&conn.connection).unwrap();
     let lead = snapshot
         .leads
         .iter()
@@ -713,19 +765,30 @@ fn correlation_snapshot_adds_proximity_timeline_signal_for_browser_history() {
 #[test]
 fn cached_snapshot_matches_recomputed() {
     let conn = setup_case_db();
-    insert_file(&conn, "file-1", "C:/Windows/System32/cmd.exe", false);
+    insert_file(
+        &conn.connection,
+        "file-1",
+        "C:/Windows/System32/cmd.exe",
+        false,
+    );
 
     let mut attrs = BTreeMap::new();
     attrs.insert(
         "target_path".to_string(),
         Value::String("C:/Windows/System32/cmd.exe".to_string()),
     );
-    insert_artifact(&conn, "artifact-lnk", "LNK", Some("file-lnk"), attrs);
+    insert_artifact(
+        &conn.connection,
+        "artifact-lnk",
+        "LNK",
+        Some("file-lnk"),
+        attrs,
+    );
 
-    let first = get_correlation_snapshot(&conn).unwrap();
+    let first = get_correlation_snapshot(&conn.connection).unwrap();
 
-    let second = get_correlation_snapshot(&conn).unwrap();
-    let read_only = get_correlation_snapshot_read_only(&conn).unwrap();
+    let second = get_correlation_snapshot(&conn.connection).unwrap();
+    let read_only = get_correlation_snapshot_read_only(&conn.connection).unwrap();
 
     assert_eq!(first.nodes.len(), second.nodes.len());
     assert_eq!(first.edges.len(), second.edges.len());
@@ -748,62 +811,81 @@ fn cached_snapshot_matches_recomputed() {
 #[test]
 fn cache_invalidates_on_new_import() {
     let conn = setup_case_db();
-    insert_file(&conn, "file-1", "C:/Windows/System32/cmd.exe", false);
+    insert_file(
+        &conn.connection,
+        "file-1",
+        "C:/Windows/System32/cmd.exe",
+        false,
+    );
 
     let mut attrs = BTreeMap::new();
     attrs.insert(
         "target_path".to_string(),
         Value::String("C:/Windows/System32/cmd.exe".to_string()),
     );
-    insert_artifact(&conn, "artifact-lnk", "LNK", Some("file-lnk"), attrs);
+    insert_artifact(
+        &conn.connection,
+        "artifact-lnk",
+        "LNK",
+        Some("file-lnk"),
+        attrs,
+    );
 
     // Populate cache
-    let first = get_correlation_snapshot(&conn).unwrap();
+    let first = get_correlation_snapshot(&conn.connection).unwrap();
     assert!(first.node_count > 0);
 
     // Verify cache row exists
-    let cached_hash: String = conn
-        .query_row(
-            "SELECT artifact_hash FROM correlation_snapshots WHERE case_id = 'case-1'",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
+    let cached_hash = persistence_source::test_fixtures::app_services::unit::correlation_cache(
+        &conn.connection,
+        "case-1",
+    )
+    .unwrap()
+    .unwrap()
+    .artifact_hash;
     assert!(!cached_hash.is_empty());
 
     // Simulate new data source import by invalidating the cache
-    invalidate_correlation_cache(&conn, "case-1").unwrap();
+    invalidate_correlation_cache(&conn.connection, "case-1").unwrap();
 
     // Verify cache is cleared
-    let cached: Option<String> = conn
-        .query_row(
-            "SELECT artifact_hash FROM correlation_snapshots WHERE case_id = 'case-1'",
-            [],
-            |row| row.get(0),
-        )
-        .ok();
+    let cached = persistence_source::test_fixtures::app_services::unit::correlation_cache(
+        &conn.connection,
+        "case-1",
+    )
+    .unwrap();
     assert!(cached.is_none(), "cache should be empty after invalidation");
 
     // Next call should recompute (not return from cache)
-    let second = get_correlation_snapshot(&conn).unwrap();
+    let second = get_correlation_snapshot(&conn.connection).unwrap();
     assert_eq!(second.node_count, first.node_count);
 
     // Cache should be repopulated
-    let repopulated: String = conn
-        .query_row(
-            "SELECT artifact_hash FROM correlation_snapshots WHERE case_id = 'case-1'",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
+    let repopulated = persistence_source::test_fixtures::app_services::unit::correlation_cache(
+        &conn.connection,
+        "case-1",
+    )
+    .unwrap()
+    .unwrap()
+    .artifact_hash;
     assert!(!repopulated.is_empty());
 }
 
 #[test]
 fn cache_refresh_includes_new_artifacts_and_preserves_existing_relations() {
     let conn = setup_case_db();
-    insert_file(&conn, "file-lnk", "C:/Users/Admin/Desktop/cmd.lnk", false);
-    insert_file(&conn, "file-cmd", "C:/Windows/System32/cmd.exe", false);
+    insert_file(
+        &conn.connection,
+        "file-lnk",
+        "C:/Users/Admin/Desktop/cmd.lnk",
+        false,
+    );
+    insert_file(
+        &conn.connection,
+        "file-cmd",
+        "C:/Windows/System32/cmd.exe",
+        false,
+    );
 
     // First artifact: LNK pointing to cmd.exe
     let mut attrs = BTreeMap::new();
@@ -811,23 +893,29 @@ fn cache_refresh_includes_new_artifacts_and_preserves_existing_relations() {
         "target_path".to_string(),
         Value::String("C:/Windows/System32/cmd.exe".to_string()),
     );
-    insert_artifact(&conn, "artifact-lnk", "LNK", Some("file-lnk"), attrs);
+    insert_artifact(
+        &conn.connection,
+        "artifact-lnk",
+        "LNK",
+        Some("file-lnk"),
+        attrs,
+    );
 
     // Build initial snapshot (and cache)
-    let initial = get_correlation_snapshot(&conn).unwrap();
+    let initial = get_correlation_snapshot(&conn.connection).unwrap();
     let initial_node_count = initial.node_count;
     let initial_edge_count = initial.edge_count;
     assert!(initial_node_count > 0);
 
     // Add a new LNK artifact (different file target)
     insert_file(
-        &conn,
+        &conn.connection,
         "file-lnk-2",
         "C:/Users/Admin/Desktop/powershell.lnk",
         false,
     );
     insert_file(
-        &conn,
+        &conn.connection,
         "file-powershell",
         "C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe",
         false,
@@ -837,9 +925,15 @@ fn cache_refresh_includes_new_artifacts_and_preserves_existing_relations() {
         "target_path".to_string(),
         Value::String("C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe".to_string()),
     );
-    insert_artifact(&conn, "artifact-lnk-2", "LNK", Some("file-lnk-2"), attrs2);
+    insert_artifact(
+        &conn.connection,
+        "artifact-lnk-2",
+        "LNK",
+        Some("file-lnk-2"),
+        attrs2,
+    );
 
-    let updated = get_correlation_snapshot(&conn).unwrap();
+    let updated = get_correlation_snapshot(&conn.connection).unwrap();
 
     // Should have more nodes and edges than the initial snapshot
     assert!(
@@ -887,7 +981,7 @@ fn second_call_reuses_cached_snapshot() {
     // Insert a modest number of artifacts and files to make the first call non-trivial
     for i in 0..10 {
         insert_file(
-            &conn,
+            &conn.connection,
             &format!("file-{i}"),
             &format!("C:/Test/file{i}.exe"),
             false,
@@ -900,7 +994,7 @@ fn second_call_reuses_cached_snapshot() {
             Value::String(format!("C:/Test/file{i}.exe")),
         );
         insert_artifact(
-            &conn,
+            &conn.connection,
             &format!("artifact-lnk-{i}"),
             "LNK",
             Some(&format!("file-{i}")),
@@ -909,24 +1003,24 @@ fn second_call_reuses_cached_snapshot() {
     }
 
     // First call: populate cache
-    let first = get_correlation_snapshot(&conn).unwrap();
-    let stored_before: String = conn
-        .query_row(
-            "SELECT snapshot_json FROM correlation_snapshots WHERE case_id = 'case-1'",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
+    let first = get_correlation_snapshot(&conn.connection).unwrap();
+    let stored_before = persistence_source::test_fixtures::app_services::unit::correlation_cache(
+        &conn.connection,
+        "case-1",
+    )
+    .unwrap()
+    .unwrap()
+    .snapshot_json;
 
     std::thread::sleep(std::time::Duration::from_millis(2));
-    let second = get_correlation_snapshot(&conn).unwrap();
-    let stored_after: String = conn
-        .query_row(
-            "SELECT snapshot_json FROM correlation_snapshots WHERE case_id = 'case-1'",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
+    let second = get_correlation_snapshot(&conn.connection).unwrap();
+    let stored_after = persistence_source::test_fixtures::app_services::unit::correlation_cache(
+        &conn.connection,
+        "case-1",
+    )
+    .unwrap()
+    .unwrap()
+    .snapshot_json;
 
     assert_eq!(
         stored_after, stored_before,
@@ -1021,7 +1115,12 @@ fn artifact_family_maps_linux_types_to_linux_families() {
 #[test]
 fn correlation_groups_registry_sam_and_timeline_into_registry_family() {
     let conn = setup_case_db();
-    insert_file(&conn, "file-sam", "C:/Windows/System32/config/SAM", false);
+    insert_file(
+        &conn.connection,
+        "file-sam",
+        "C:/Windows/System32/config/SAM",
+        false,
+    );
 
     let mut attrs = BTreeMap::new();
     attrs.insert(
@@ -1033,14 +1132,14 @@ fn correlation_groups_registry_sam_and_timeline_into_registry_family() {
         Value::String("alice".to_string()),
     );
     insert_artifact(
-        &conn,
+        &conn.connection,
         "artifact-sam",
         "RegistrySamUser",
         Some("file-sam"),
         attrs,
     );
 
-    TimelineRepo::new(&conn)
+    TimelineRepo::new(&conn.connection)
         .insert_batch_with_case(
             &[TimelineEvent {
                 id: TimelineEventId("timeline-sam-login".to_string()),
@@ -1059,7 +1158,7 @@ fn correlation_groups_registry_sam_and_timeline_into_registry_family() {
         )
         .unwrap();
 
-    let snapshot = get_correlation_snapshot(&conn).unwrap();
+    let snapshot = get_correlation_snapshot(&conn.connection).unwrap();
     let lead = snapshot
         .leads
         .iter()
@@ -1073,12 +1172,12 @@ fn correlation_groups_registry_sam_and_timeline_into_registry_family() {
 fn correlation_snapshot_matches_linux_journal_executable_to_file() {
     let conn = setup_case_db();
     insert_file(
-        &conn,
+        &conn.connection,
         "file-journal",
         "[P1]/var/log/journal/9f2/system.journal",
         false,
     );
-    insert_file(&conn, "file-sshd", "[P1]/usr/sbin/sshd", false);
+    insert_file(&conn.connection, "file-sshd", "[P1]/usr/sbin/sshd", false);
 
     let mut attrs = BTreeMap::new();
     attrs.insert(
@@ -1090,14 +1189,14 @@ fn correlation_snapshot_matches_linux_journal_executable_to_file() {
         Value::String("2026-09-10T08:00:00Z".to_string()),
     );
     insert_artifact(
-        &conn,
+        &conn.connection,
         "artifact-journal",
         "LinuxJournal",
         Some("file-journal"),
         attrs,
     );
 
-    let snapshot = get_correlation_snapshot(&conn).unwrap();
+    let snapshot = get_correlation_snapshot(&conn.connection).unwrap();
 
     assert!(snapshot.edges.iter().any(|edge| {
         edge.kind == CorrelationEdgeKind::PathMatch
@@ -1127,8 +1226,13 @@ fn correlation_snapshot_matches_linux_journal_executable_to_file() {
 #[test]
 fn correlation_snapshot_matches_linux_cron_absolute_command_to_file() {
     let conn = setup_case_db();
-    insert_file(&conn, "file-crontab", "[P1]/etc/crontab", false);
-    insert_file(&conn, "file-backup", "[P1]/usr/local/bin/backup.sh", false);
+    insert_file(&conn.connection, "file-crontab", "[P1]/etc/crontab", false);
+    insert_file(
+        &conn.connection,
+        "file-backup",
+        "[P1]/usr/local/bin/backup.sh",
+        false,
+    );
 
     let mut attrs = BTreeMap::new();
     attrs.insert(
@@ -1140,14 +1244,14 @@ fn correlation_snapshot_matches_linux_cron_absolute_command_to_file() {
         Value::String("0 3 * * *".to_string()),
     );
     insert_artifact(
-        &conn,
+        &conn.connection,
         "artifact-cron",
         "LinuxCronJob",
         Some("file-crontab"),
         attrs,
     );
 
-    let snapshot = get_correlation_snapshot(&conn).unwrap();
+    let snapshot = get_correlation_snapshot(&conn.connection).unwrap();
     let edge = snapshot
         .edges
         .iter()
@@ -1169,8 +1273,13 @@ fn correlation_snapshot_matches_linux_cron_absolute_command_to_file() {
 #[test]
 fn correlation_snapshot_matches_linux_sudo_bare_command_to_file_name() {
     let conn = setup_case_db();
-    insert_file(&conn, "file-authlog", "[P1]/var/log/auth.log", false);
-    insert_file(&conn, "file-vim", "[P1]/usr/bin/vim", false);
+    insert_file(
+        &conn.connection,
+        "file-authlog",
+        "[P1]/var/log/auth.log",
+        false,
+    );
+    insert_file(&conn.connection, "file-vim", "[P1]/usr/bin/vim", false);
 
     let mut attrs = BTreeMap::new();
     attrs.insert(
@@ -1183,14 +1292,14 @@ fn correlation_snapshot_matches_linux_sudo_bare_command_to_file_name() {
         Value::String("2026-09-10T09:00:00Z".to_string()),
     );
     insert_artifact(
-        &conn,
+        &conn.connection,
         "artifact-sudo",
         "LinuxSudoEvent",
         Some("file-authlog"),
         attrs,
     );
 
-    let snapshot = get_correlation_snapshot(&conn).unwrap();
+    let snapshot = get_correlation_snapshot(&conn.connection).unwrap();
     let edge = snapshot
         .edges
         .iter()
@@ -1213,7 +1322,12 @@ fn correlation_snapshot_matches_linux_sudo_bare_command_to_file_name() {
 #[test]
 fn correlation_snapshot_splits_text_log_fallback_into_text_log_family() {
     let conn = setup_case_db();
-    insert_file(&conn, "file-syslog", "[P1]/var/log/syslog", false);
+    insert_file(
+        &conn.connection,
+        "file-syslog",
+        "[P1]/var/log/syslog",
+        false,
+    );
 
     let mut attrs = BTreeMap::new();
     attrs.insert("logKind".to_string(), Value::String("log".to_string()));
@@ -1222,13 +1336,13 @@ fn correlation_snapshot_splits_text_log_fallback_into_text_log_family() {
         Value::String("sshd[812]: Accepted password for alice".to_string()),
     );
     insert_artifact(
-        &conn,
+        &conn.connection,
         "artifact-textlog",
         "LinuxJournal",
         Some("file-syslog"),
         attrs,
     );
-    TimelineRepo::new(&conn)
+    TimelineRepo::new(&conn.connection)
         .insert_batch_with_case(
             &[TimelineEvent {
                 id: TimelineEventId("timeline-textlog".to_string()),
@@ -1247,7 +1361,7 @@ fn correlation_snapshot_splits_text_log_fallback_into_text_log_family() {
         )
         .unwrap();
 
-    let snapshot = get_correlation_snapshot(&conn).unwrap();
+    let snapshot = get_correlation_snapshot(&conn.connection).unwrap();
 
     // The sourceObjectId bridge links artifact and timeline on the same file.
     assert!(snapshot.edges.iter().any(|edge| {
@@ -1277,17 +1391,33 @@ fn correlation_snapshot_splits_text_log_fallback_into_text_log_family() {
 #[test]
 fn correlation_family_coverage_keeps_windows_baseline_without_linux_artifacts() {
     let conn = setup_case_db();
-    insert_file(&conn, "file-lnk", "C:/Users/Admin/Desktop/cmd.lnk", false);
-    insert_file(&conn, "file-cmd", "C:/Windows/System32/cmd.exe", false);
+    insert_file(
+        &conn.connection,
+        "file-lnk",
+        "C:/Users/Admin/Desktop/cmd.lnk",
+        false,
+    );
+    insert_file(
+        &conn.connection,
+        "file-cmd",
+        "C:/Windows/System32/cmd.exe",
+        false,
+    );
 
     let mut attrs = BTreeMap::new();
     attrs.insert(
         "target_path".to_string(),
         Value::String("C:/Windows/System32/cmd.exe".to_string()),
     );
-    insert_artifact(&conn, "artifact-lnk", "LNK", Some("file-lnk"), attrs);
+    insert_artifact(
+        &conn.connection,
+        "artifact-lnk",
+        "LNK",
+        Some("file-lnk"),
+        attrs,
+    );
 
-    let snapshot = get_correlation_snapshot(&conn).unwrap();
+    let snapshot = get_correlation_snapshot(&conn.connection).unwrap();
 
     assert_eq!(snapshot.family_coverage.len(), 8);
     assert!(snapshot

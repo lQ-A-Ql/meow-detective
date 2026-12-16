@@ -22,13 +22,19 @@ pub use outcome::publish_import_outcome;
 pub(crate) use outcome::publish_validated_import_outcome;
 pub(crate) use outcome_counts::collect as collect_outcome;
 pub(crate) use outcome_counts::OutcomeReport;
-pub use processing::{submit_structure_processing, StructureProcessingRequest};
+pub use processing::{
+    submit_structure_processing, submit_structure_processing_in_transaction,
+    StructureProcessingRequest,
+};
 pub use recovery::recover_pending_manifests;
 pub use recovery::request_identity as import_request_identity;
 pub use submission::{submit_structure_import, submit_structure_import_for_task};
 
-pub struct StructureImportRequest<'a> {
-    pub connection: &'a rusqlite::Connection,
+pub struct StructureImportRequest<
+    'a,
+    S: persistence_sqlite::CaseReadAccess + ?Sized = persistence_sqlite::CaseWriteSession,
+> {
+    pub connection: &'a mut S,
     pub case_root: &'a Path,
     pub case_id: &'a CaseId,
     pub job_id: &'a JobId,

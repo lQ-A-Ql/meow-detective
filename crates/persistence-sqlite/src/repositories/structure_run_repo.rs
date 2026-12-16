@@ -20,6 +20,7 @@ mod processing_query;
 mod records;
 mod registration;
 mod retry_inputs;
+mod runtime_queries;
 mod source_query;
 mod storage;
 mod targets;
@@ -70,7 +71,7 @@ pub enum RunRepoError {
 
 impl From<rusqlite::Error> for RunRepoError {
     fn from(error: rusqlite::Error) -> Self {
-        Self::Database(DbError::Sqlite(error))
+        Self::Database(DbError::from(error))
     }
 }
 
@@ -80,12 +81,20 @@ impl From<serde_json::Error> for RunRepoError {
     }
 }
 
-pub struct StructureRunRepo<'a> {
+pub struct StructureRunRepo<'a, M: crate::CaseAccessMode = crate::ReadOnly> {
     conn: &'a Connection,
+    mode: std::marker::PhantomData<M>,
 }
 
-impl<'a> StructureRunRepo<'a> {
-    pub fn new(conn: &'a Connection) -> Self {
-        Self { conn }
+impl<'a, M: crate::CaseAccessMode> StructureRunRepo<'a, M> {
+    pub fn new(session: &'a (impl crate::CaseReadAccess<Mode = M> + ?Sized)) -> Self {
+        Self::from_conn(crate::session::read_conn(session))
+    }
+
+    pub(crate) fn from_conn(conn: &'a Connection) -> Self {
+        Self {
+            conn,
+            mode: std::marker::PhantomData,
+        }
     }
 }

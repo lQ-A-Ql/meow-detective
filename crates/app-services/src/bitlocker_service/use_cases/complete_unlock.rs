@@ -6,10 +6,12 @@ use super::unlock_audit::audit_unlock;
 use super::{UnlockContext, UnlockMethod};
 use domain::bitlocker::{BitLockerVolumeStatus, RecoveryPasswordReconstruction};
 use persistence_sqlite::repositories::bitlocker_restore_intent_repo::BitLockerRestoreIntentRepo;
+use persistence_sqlite::CaseWriteAccess;
 use volume_bitlocker::{MetadataFingerprint, VerifiedUnlock};
 #[allow(clippy::too_many_arguments)]
 pub(in crate::bitlocker_service) fn complete_verified_unlock(
     context: &UnlockContext<'_>,
+    case_conn: &(impl CaseWriteAccess + ?Sized),
     source: &BitLockerSource,
     identities: &[volume_bitlocker::VolumeIdentity],
     verified: VerifiedUnlock,
@@ -17,7 +19,6 @@ pub(in crate::bitlocker_service) fn complete_verified_unlock(
     recovery_reveal: Option<RecoveryPasswordReconstruction>,
 ) -> Result<BitLockerVolumeStatus, BitLockerServiceError> {
     source.validate()?;
-    let _fence = source.scope.fence_connection(context.case_conn);
     let fingerprint = MetadataFingerprint::from_metadata(&verified.identity().metadata);
     let persisted_blob = verified.persisted_key_blob();
     let activated = match activate_verified(
@@ -31,6 +32,7 @@ pub(in crate::bitlocker_service) fn complete_verified_unlock(
         Ok(value) => value,
         Err(error) => {
             audit_unlock(
+                case_conn,
                 context,
                 fingerprint.as_str(),
                 method,
@@ -51,6 +53,7 @@ pub(in crate::bitlocker_service) fn complete_verified_unlock(
             context.partition_index as usize,
         )?;
         audit_unlock(
+            case_conn,
             context,
             activated.fingerprint.as_str(),
             method,
@@ -59,7 +62,7 @@ pub(in crate::bitlocker_service) fn complete_verified_unlock(
         );
         return Err(error.into());
     }
-    if let Err(error) = BitLockerRestoreIntentRepo::new(context.case_conn).upsert_enabled(
+    if let Err(error) = BitLockerRestoreIntentRepo::new(case_conn).upsert_enabled(
         context.data_source_id,
         context.partition_index,
         activated.fingerprint.as_str(),
@@ -71,6 +74,7 @@ pub(in crate::bitlocker_service) fn complete_verified_unlock(
             context.partition_index as usize,
         )?;
         audit_unlock(
+            case_conn,
             context,
             activated.fingerprint.as_str(),
             method,
@@ -80,6 +84,7 @@ pub(in crate::bitlocker_service) fn complete_verified_unlock(
         return Err(error.into());
     }
     audit_unlock(
+        case_conn,
         context,
         activated.fingerprint.as_str(),
         method,

@@ -85,14 +85,18 @@ pub struct CatalogPage {
 }
 
 #[derive(Clone)]
-pub struct CatalogRecordStore {
-    source_store: SourceStore,
+pub struct CatalogRecordStore<S = SourceStore> {
+    source_store: S,
 }
+
+/// Query-only record access retaining the source generation owner.
+pub type ReadCatalogRecordStore = CatalogRecordStore<crate::SourceReadHandle>;
 
 impl CatalogRecordStore {
     pub fn upsert(&self, record: &FileEntryRecord, mode: PersistMode) -> Result<()> {
         self.upsert_batch(std::slice::from_ref(record), mode)
     }
+
     pub fn open(path: impl AsRef<Path>, config: DatabaseConfig) -> Result<Self> {
         Ok(Self {
             source_store: SourceStore::open(path, config)?,
@@ -103,12 +107,14 @@ impl CatalogRecordStore {
         Self { source_store }
     }
 
-    pub fn source_store(&self) -> &SourceStore {
-        &self.source_store
+    pub fn from_read_handle(handle: &crate::SourceReadHandle) -> ReadCatalogRecordStore {
+        CatalogRecordStore {
+            source_store: handle.clone(),
+        }
     }
 
-    pub fn read_snapshot(&self) -> SourceReadSnapshot {
-        self.source_store.database().read_snapshot()
+    pub fn source_store(&self) -> &SourceStore {
+        &self.source_store
     }
 
     pub fn delete(&self, source_id: &str, record_id: &str, mode: PersistMode) -> Result<bool> {
@@ -148,6 +154,109 @@ impl CatalogRecordStore {
                 Ok(actions)
             })?;
         Ok(deleted)
+    }
+
+    fn index_writes(actions: &mut Vec<WriteAction>, record: &FileEntryRecord) -> Result<()> {
+        browse_keys::write_indexes(actions, record, false)?;
+        let record_key = record_key(&record.data_source_id, &record.id)?;
+        actions.push(index_write(
+            id_feed::key(&record.data_source_id, &record.id)?,
+            record_key.clone(),
+        ));
+        actions.push(index_write(parent_key(record)?, record_key.clone()));
+        if record.entry_type == CatalogEntryType::Directory {
+            actions.push(index_write(directory_key(record)?, record_key.clone()));
+            if record.parent_id.is_none() {
+                actions.push(index_write(root_directory_key(record)?, record_key.clone()));
+            }
+        }
+        actions.push(index_write(path_key(record)?, record_key.clone()));
+        actions.push(index_write(path_lookup::key(record)?, record_key.clone()));
+        for key in fact_lookup::keys(record)? {
+            actions.push(index_write(key, record_key.clone()));
+        }
+        if record.entry_type == CatalogEntryType::File {
+            actions.push(index_write(file_feed::key(record)?, record_key.clone()));
+        }
+        if record
+            .hash_sha256
+            .as_deref()
+            .is_some_and(|hash| !hash.is_empty())
+        {
+            actions.push(index_write(hash_key(record)?, record_key));
+        }
+        Ok(())
+    }
+
+    fn index_deletes(
+        &self,
+        actions: &mut Vec<WriteAction>,
+        record: &FileEntryRecord,
+    ) -> Result<()> {
+        browse_keys::write_indexes(actions, record, true)?;
+        actions.push(WriteAction::Delete {
+            keyspace: KeyspaceName::CatalogIndexes,
+            key: id_feed::key(&record.data_source_id, &record.id)?,
+        });
+        actions.push(WriteAction::Delete {
+            keyspace: KeyspaceName::CatalogIndexes,
+            key: parent_key(record)?,
+        });
+        if record.entry_type == CatalogEntryType::Directory {
+            actions.push(WriteAction::Delete {
+                keyspace: KeyspaceName::CatalogIndexes,
+                key: directory_key(record)?,
+            });
+            if record.parent_id.is_none() {
+                actions.push(WriteAction::Delete {
+                    keyspace: KeyspaceName::CatalogIndexes,
+                    key: root_directory_key(record)?,
+                });
+            }
+        }
+        actions.push(WriteAction::Delete {
+            keyspace: KeyspaceName::CatalogIndexes,
+            key: path_key(record)?,
+        });
+        actions.push(WriteAction::Delete {
+            keyspace: KeyspaceName::CatalogIndexes,
+            key: path_lookup::key(record)?,
+        });
+        for key in fact_lookup::keys(record)? {
+            actions.push(WriteAction::Delete {
+                keyspace: KeyspaceName::CatalogIndexes,
+                key,
+            });
+        }
+        if record.entry_type == CatalogEntryType::File {
+            actions.push(WriteAction::Delete {
+                keyspace: KeyspaceName::CatalogIndexes,
+                key: file_feed::key(record)?,
+            });
+        }
+        if record.parent_id.is_some() {
+            actions.push(WriteAction::Delete {
+                keyspace: KeyspaceName::CatalogIndexes,
+                key: orphan_key(record)?,
+            });
+        }
+        if record
+            .hash_sha256
+            .as_deref()
+            .is_some_and(|hash| !hash.is_empty())
+        {
+            actions.push(WriteAction::Delete {
+                keyspace: KeyspaceName::CatalogIndexes,
+                key: hash_key(record)?,
+            });
+        }
+        Ok(())
+    }
+}
+
+impl<S: crate::read_capability::SourceRecordRead> CatalogRecordStore<S> {
+    pub fn read_snapshot(&self) -> SourceReadSnapshot {
+        self.source_store.record_snapshot()
     }
 
     pub fn list_by_parent(
@@ -378,102 +487,5 @@ impl CatalogRecordStore {
             return Err(FjallStorageError::CatalogRecordIdentityMismatch);
         }
         Ok(Some(decode_record(envelope)?))
-    }
-
-    fn index_writes(actions: &mut Vec<WriteAction>, record: &FileEntryRecord) -> Result<()> {
-        browse_keys::write_indexes(actions, record, false)?;
-        let record_key = record_key(&record.data_source_id, &record.id)?;
-        actions.push(index_write(
-            id_feed::key(&record.data_source_id, &record.id)?,
-            record_key.clone(),
-        ));
-        actions.push(index_write(parent_key(record)?, record_key.clone()));
-        if record.entry_type == CatalogEntryType::Directory {
-            actions.push(index_write(directory_key(record)?, record_key.clone()));
-            if record.parent_id.is_none() {
-                actions.push(index_write(root_directory_key(record)?, record_key.clone()));
-            }
-        }
-        actions.push(index_write(path_key(record)?, record_key.clone()));
-        actions.push(index_write(path_lookup::key(record)?, record_key.clone()));
-        for key in fact_lookup::keys(record)? {
-            actions.push(index_write(key, record_key.clone()));
-        }
-        if record.entry_type == CatalogEntryType::File {
-            actions.push(index_write(file_feed::key(record)?, record_key.clone()));
-        }
-        if record
-            .hash_sha256
-            .as_deref()
-            .is_some_and(|hash| !hash.is_empty())
-        {
-            actions.push(index_write(hash_key(record)?, record_key));
-        }
-        Ok(())
-    }
-
-    fn index_deletes(
-        &self,
-        actions: &mut Vec<WriteAction>,
-        record: &FileEntryRecord,
-    ) -> Result<()> {
-        browse_keys::write_indexes(actions, record, true)?;
-        actions.push(WriteAction::Delete {
-            keyspace: KeyspaceName::CatalogIndexes,
-            key: id_feed::key(&record.data_source_id, &record.id)?,
-        });
-        actions.push(WriteAction::Delete {
-            keyspace: KeyspaceName::CatalogIndexes,
-            key: parent_key(record)?,
-        });
-        if record.entry_type == CatalogEntryType::Directory {
-            actions.push(WriteAction::Delete {
-                keyspace: KeyspaceName::CatalogIndexes,
-                key: directory_key(record)?,
-            });
-            if record.parent_id.is_none() {
-                actions.push(WriteAction::Delete {
-                    keyspace: KeyspaceName::CatalogIndexes,
-                    key: root_directory_key(record)?,
-                });
-            }
-        }
-        actions.push(WriteAction::Delete {
-            keyspace: KeyspaceName::CatalogIndexes,
-            key: path_key(record)?,
-        });
-        actions.push(WriteAction::Delete {
-            keyspace: KeyspaceName::CatalogIndexes,
-            key: path_lookup::key(record)?,
-        });
-        for key in fact_lookup::keys(record)? {
-            actions.push(WriteAction::Delete {
-                keyspace: KeyspaceName::CatalogIndexes,
-                key,
-            });
-        }
-        if record.entry_type == CatalogEntryType::File {
-            actions.push(WriteAction::Delete {
-                keyspace: KeyspaceName::CatalogIndexes,
-                key: file_feed::key(record)?,
-            });
-        }
-        if record.parent_id.is_some() {
-            actions.push(WriteAction::Delete {
-                keyspace: KeyspaceName::CatalogIndexes,
-                key: orphan_key(record)?,
-            });
-        }
-        if record
-            .hash_sha256
-            .as_deref()
-            .is_some_and(|hash| !hash.is_empty())
-        {
-            actions.push(WriteAction::Delete {
-                keyspace: KeyspaceName::CatalogIndexes,
-                key: hash_key(record)?,
-            });
-        }
-        Ok(())
     }
 }

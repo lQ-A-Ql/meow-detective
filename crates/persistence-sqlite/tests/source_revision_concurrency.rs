@@ -1,6 +1,8 @@
 use domain::structure::{AcquisitionId, SourceRevisionContent};
-use persistence_sqlite::repositories::{
-    job_repo::JobRepo, source_revision_repo::SourceRevisionRepo,
+use persistence_sqlite::{
+    repositories::{job_repo::JobRepo, source_revision_repo::SourceRevisionRepo},
+    test_fixtures::{concurrency::on_next_transaction_start, insert_case, insert_source},
+    CaseReadSession, CaseWriteSession, DbError,
 };
 use std::{path::PathBuf, sync::mpsc, time::Duration};
 
@@ -13,16 +15,11 @@ fn write_revision_while_another_writer_is_active(bind_inputs: bool) {
         .tempdir_in(workspace)
         .unwrap();
     let path = root.path().join("app.db");
-    let connection = persistence_sqlite::open_or_create(&path).unwrap();
-    persistence_sqlite::runner::run_all(&connection).unwrap();
-    connection
-        .execute_batch(
-            "INSERT INTO cases(id,name) VALUES('case','Revision admission');
-         INSERT INTO data_sources(id,case_id,name,kind,source_path) VALUES
-         ('parent','case','Parent','raw','tiny.raw'),
-         ('source','case','Source','raw','tiny.raw');",
-        )
-        .unwrap();
+    let mut connection = CaseWriteSession::open_or_create(&path).unwrap();
+    connection.run_migrations().unwrap();
+    insert_case(&connection, "case", "Revision admission").unwrap();
+    insert_source(&connection, "case", "parent", "Parent", "raw", "tiny.raw").unwrap();
+    insert_source(&connection, "case", "source", "Source", "raw", "tiny.raw").unwrap();
     let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../testdata/fixtures/public-small/raw/tiny.raw");
     let content = SourceRevisionContent::observed(
@@ -41,46 +38,42 @@ fn write_revision_while_another_writer_is_active(bind_inputs: bool) {
     let job = JobRepo::new(&connection)
         .create("case", "Concurrent case writer")
         .unwrap();
-    let writer = connection.unchecked_transaction().unwrap();
-    JobRepo::new(&writer)
-        .update_progress(&job, 25, "active writer")
-        .unwrap();
     let (started_tx, started_rx) = mpsc::channel();
     let (result_tx, result_rx) = mpsc::channel();
+    let worker_path = path.clone();
     std::thread::scope(|scope| {
-        scope.spawn(move || {
-            let mut connection = persistence_sqlite::connection::open_existing(&path).unwrap();
-            connection
-                .authorizer(Some(move |context: rusqlite::hooks::AuthContext<'_>| {
-                    if matches!(
-                        context.action,
-                        rusqlite::hooks::AuthAction::Transaction { .. }
-                    ) {
+        connection
+            .with_immediate_tx::<_, DbError>(|writer| {
+                JobRepo::new(writer).update_progress(&job, 25, "active writer")?;
+                scope.spawn(move || {
+                    let mut session = CaseWriteSession::open_existing(&worker_path).unwrap();
+                    on_next_transaction_start(&mut session, move || {
                         let _ = started_tx.send(());
-                    }
-                    rusqlite::hooks::Authorization::Allow
-                }))
-                .unwrap();
-            let repo = SourceRevisionRepo::new(&connection);
-            let result = if bind_inputs {
-                repo.bind_inputs("case", "source", &[parent])
-            } else {
-                repo.bind("case", "source", &content, true).map(|_| ())
-            };
-            result_tx.send(result).unwrap();
-        });
-        started_rx.recv_timeout(Duration::from_secs(5)).unwrap();
-        assert!(matches!(
-            result_rx.recv_timeout(Duration::from_millis(100)),
-            Err(mpsc::RecvTimeoutError::Timeout)
-        ));
-        writer.commit().unwrap();
+                    })
+                    .unwrap();
+                    let repo = SourceRevisionRepo::new(&session);
+                    let result = if bind_inputs {
+                        repo.bind_inputs("case", "source", &[parent])
+                    } else {
+                        repo.bind("case", "source", &content, true).map(|_| ())
+                    };
+                    result_tx.send(result).unwrap();
+                });
+                started_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+                assert!(matches!(
+                    result_rx.recv_timeout(Duration::from_millis(100)),
+                    Err(mpsc::RecvTimeoutError::Timeout)
+                ));
+                Ok(())
+            })
+            .unwrap();
         result_rx
             .recv_timeout(Duration::from_secs(5))
             .unwrap()
             .unwrap();
     });
-    let repo = SourceRevisionRepo::new(&connection);
+    let reader = CaseReadSession::open(&path).unwrap();
+    let repo = SourceRevisionRepo::new(&reader);
     let (reference, _) = repo.current("case", "source").unwrap();
     repo.require_current(&reference).unwrap();
     if bind_inputs {

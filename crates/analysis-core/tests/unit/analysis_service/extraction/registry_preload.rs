@@ -5,8 +5,12 @@ use crate::analysis_service::extraction::{
 use domain::{
     CaseId, DataSource, DataSourceId, DataSourceKind, DataSourcePlatform, DataSourceProvenance,
 };
-use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_source::{
+    repositories::{
+        analysis_scan_repo::AnalysisScanRepo, datasource_repo::DataSourceRepo, file_repo::FileRepo,
+    },
+    SourceWriteAccess, SourceWriteSession,
+};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -15,7 +19,7 @@ use std::{
 use crate::tests::registry_hive as hive_fixture;
 
 struct Fixture {
-    connection: rusqlite::Connection,
+    connection: SourceWriteSession,
     evidence: PathBuf,
     _root: tempfile::TempDir,
 }
@@ -74,7 +78,9 @@ impl Fixture {
                 .into_iter()
                 .find(|entry| entry.path == format!("{SOFTWARE}.LOG1"))
                 .unwrap();
-            let store = persistence_source::runtime::require_source_store(&connection).unwrap();
+            let store = persistence_source::runtime::open_store_for_write(&connection)
+                .unwrap()
+                .unwrap();
             let catalog =
                 persistence_source::store::CatalogRecordStore::from_source_store((*store).clone());
             let mut log = catalog
@@ -110,11 +116,12 @@ impl Fixture {
     }
 
     fn run(
-        &self,
+        &mut self,
         reads: &mut Vec<String>,
     ) -> crate::analysis_service::extraction::AnalysisExtractionExecution {
+        let evidence = &self.evidence;
         run_analysis_extraction_with_source_and_progress(
-            &self.connection,
+            &mut self.connection,
             "case",
             DataSourcePlatform::Windows,
             &["Registry"],
@@ -126,7 +133,7 @@ impl Fixture {
             &mut |_| {},
             |candidate, _| {
                 reads.push(candidate.path.clone());
-                fs::File::open(self.evidence.join(&candidate.path))
+                fs::File::open(evidence.join(&candidate.path))
                     .map(|file| CandidateSource::Reader(Box::new(file)))
             },
         )
@@ -134,7 +141,7 @@ impl Fixture {
     }
 }
 
-fn seal(connection: &rusqlite::Connection, source_id: &str) {
+fn seal(connection: &impl SourceWriteAccess, source_id: &str) {
     use persistence_source::store::{
         test_fixtures::{KeyPart, KeyspaceName, VersionedEnvelope},
         PersistMode,
@@ -181,7 +188,7 @@ fn physical_log_read_failures_persist_each_pending_candidate_once() {
             "Users/test/NTUSER.DAT",
         ],
     ] {
-        let fixture = Fixture::new(&hives, 8);
+        let mut fixture = Fixture::new(&hives, 8);
         assert_eq!(fixture.candidates().len(), hives.len());
         for path in &hives {
             fs::remove_file(fixture.evidence.join(format!("{path}.LOG1"))).unwrap();
@@ -200,21 +207,16 @@ fn physical_log_read_failures_persist_each_pending_candidate_once() {
                 1
             );
         }
-        let checkpoints: u64 = fixture
-            .connection
-            .query_row(
-                "SELECT COUNT(*) FROM source_meta WHERE key GLOB 'analysis_candidate_scan:*'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
+        let checkpoints =
+            persistence_source::test_fixtures::count_analysis_checkpoints(&fixture.connection)
+                .unwrap();
         assert_eq!(checkpoints, hives.len() as u64);
     }
 }
 
 #[test]
 fn physical_primary_read_failure_keeps_one_original_reason() {
-    let fixture = Fixture::new(&[SOFTWARE], 0);
+    let mut fixture = Fixture::new(&[SOFTWARE], 0);
     fs::remove_file(fixture.evidence.join(SOFTWARE)).unwrap();
     let execution = fixture.run(&mut Vec::new());
     assert_eq!(execution.retryable_failure_count, 1);
@@ -224,17 +226,16 @@ fn physical_primary_read_failure_keeps_one_original_reason() {
 
 #[test]
 fn physical_log_failure_is_persisted_and_retried_after_restore() {
-    use persistence_sqlite::repositories::analysis_scan_repo::AnalysisScanRepo;
-
-    let fixture = Fixture::new(&[SOFTWARE], 0);
+    let mut fixture = Fixture::new(&[SOFTWARE], 0);
     let candidate = fixture.candidates().remove(0);
     let log_path = fixture.evidence.join(format!("{SOFTWARE}.LOG1"));
     fs::remove_file(&log_path).unwrap();
     let failed = fixture.run(&mut Vec::new());
     assert_eq!(failed.retryable_failure_count, 1);
-    let repository = AnalysisScanRepo::new(&fixture.connection);
     let version = crate::analysis_service::capability::REGISTRY_EXTRACTOR_VERSION;
-    let diagnostics = repository.list_diagnostics_for_version(version).unwrap();
+    let diagnostics = AnalysisScanRepo::new(&fixture.connection)
+        .list_diagnostics_for_version(version)
+        .unwrap();
     assert_eq!(diagnostics.len(), 1);
     assert_eq!(diagnostics[0].source_object_id, candidate.file_id.0);
     assert_eq!(diagnostics[0].diagnostic_counts, [0, 0, 1, 0, 0]);
@@ -244,6 +245,7 @@ fn physical_log_failure_is_persisted_and_retried_after_restore() {
     let recovered = fixture.run(&mut reads);
     assert_eq!(recovered.retryable_failure_count, 0);
     assert!(reads.contains(&format!("{SOFTWARE}.LOG1")));
+    let repository = AnalysisScanRepo::new(&fixture.connection);
     assert!(repository
         .list_diagnostics_for_version(version)
         .unwrap()
@@ -256,7 +258,7 @@ fn physical_log_failure_is_persisted_and_retried_after_restore() {
 
 #[test]
 fn physical_hive_length_change_is_persisted_as_corrupt_input() {
-    let fixture = Fixture::new(&[SOFTWARE], 0);
+    let mut fixture = Fixture::new(&[SOFTWARE], 0);
     let candidate = fixture.candidates().remove(0);
     let actual_size = candidate.size - 512;
     fs::File::options()
@@ -273,11 +275,11 @@ fn physical_hive_length_change_is_persisted_as_corrupt_input() {
         "registry hive length mismatch: expected {} bytes, read {actual_size} bytes",
         candidate.size
     )));
-    let diagnostics = persistence_sqlite::repositories::analysis_scan_repo::AnalysisScanRepo::new(
-        &fixture.connection,
-    )
-    .list_diagnostics_for_version(crate::analysis_service::capability::REGISTRY_EXTRACTOR_VERSION)
-    .unwrap();
+    let diagnostics = AnalysisScanRepo::new(&fixture.connection)
+        .list_diagnostics_for_version(
+            crate::analysis_service::capability::REGISTRY_EXTRACTOR_VERSION,
+        )
+        .unwrap();
     assert_eq!(diagnostics.len(), 1);
     assert_eq!(diagnostics[0].diagnostic_counts, [0, 1, 0, 0, 0]);
     assert_eq!(diagnostics[0].warnings, execution.dto.warnings);
@@ -285,7 +287,7 @@ fn physical_hive_length_change_is_persisted_as_corrupt_input() {
 
 #[test]
 fn zero_length_registry_logs_read_eof_and_preserve_hive_parsing() {
-    let fixture = Fixture::new(&[SOFTWARE], 0);
+    let mut fixture = Fixture::new(&[SOFTWARE], 0);
     let mut reads = Vec::new();
     let execution = fixture.run(&mut reads);
     assert_eq!(execution.retryable_failure_count, 0);
@@ -302,7 +304,7 @@ fn zero_length_registry_logs_read_eof_and_preserve_hive_parsing() {
 
 #[test]
 fn unknown_catalog_size_nonempty_log_is_read_and_rejected() {
-    let fixture = Fixture::build(&[SOFTWARE], 8, true);
+    let mut fixture = Fixture::build(&[SOFTWARE], 8, true);
     let log = FileRepo::new(&fixture.connection)
         .find_by_data_source(&DataSourceId("registry-source".into()))
         .unwrap()
@@ -387,7 +389,7 @@ fn second_system_read_failure_does_not_complete_sam_checkpoint() {
     use std::os::windows::fs::OpenOptionsExt;
     let system_path = "Windows/System32/config/SYSTEM";
     let sam_path = "Windows/System32/config/SAM";
-    let fixture = Fixture::new(&[system_path, sam_path], 0);
+    let mut fixture = Fixture::new(&[system_path, sam_path], 0);
     let sam_id = fixture
         .candidates()
         .into_iter()
@@ -396,8 +398,9 @@ fn second_system_read_failure_does_not_complete_sam_checkpoint() {
         .file_id;
     let mut system_reads = 0;
     let mut locked = None;
+    let evidence = &fixture.evidence;
     let execution = run_analysis_extraction_with_source_and_progress(
-        &fixture.connection,
+        &mut fixture.connection,
         "case",
         DataSourcePlatform::Windows,
         &["Registry"],
@@ -415,22 +418,20 @@ fn second_system_read_failure_does_not_complete_sam_checkpoint() {
                         fs::OpenOptions::new()
                             .read(true)
                             .share_mode(0)
-                            .open(fixture.evidence.join(system_path))
+                            .open(evidence.join(system_path))
                             .unwrap(),
                     );
                 }
             }
-            fs::File::open(fixture.evidence.join(&candidate.path))
+            fs::File::open(evidence.join(&candidate.path))
                 .map(|file| CandidateSource::Reader(Box::new(file)))
         },
     )
     .unwrap();
     assert!(execution.retryable_failure_count > 0);
-    let checkpoints = persistence_sqlite::repositories::analysis_scan_repo::AnalysisScanRepo::new(
-        &fixture.connection,
-    )
-    .list_complete_for_version(crate::analysis_service::capability::REGISTRY_EXTRACTOR_VERSION)
-    .unwrap();
+    let checkpoints = AnalysisScanRepo::new(&fixture.connection)
+        .list_complete_for_version(crate::analysis_service::capability::REGISTRY_EXTRACTOR_VERSION)
+        .unwrap();
     assert!(!checkpoints
         .iter()
         .any(|checkpoint| checkpoint.source_object_id == sam_id.0));

@@ -8,9 +8,9 @@ use domain::{
 };
 use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::{
-    datasource_repo::{DataSourceRepo, DataSourceStorage},
-    source_revision_repo::SourceRevisionRepo,
+    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
 };
+use persistence_sqlite::CaseReadAccess;
 use std::{
     path::PathBuf,
     sync::{
@@ -27,8 +27,8 @@ struct Fixture {
     registry: RegistryBrowserRegistry,
     preview: Arc<evidence_access::file_service::PreviewRuntimeRegistry>,
     bitlocker: Arc<evidence_access::bitlocker_runtime::BitLockerUnlockRegistry>,
-    conn: rusqlite::Connection,
-    source_conn: rusqlite::Connection,
+    conn: persistence_sqlite::CaseWriteSession,
+    source_conn: persistence_source::SourceWriteSession,
     case: domain::CaseMeta,
     root: PathBuf,
     file_ref: EvidenceRef,
@@ -54,7 +54,8 @@ impl Fixture {
             imported_at: chrono::Utc::now(),
             provenance: domain::DataSourceProvenance::unknown(),
         };
-        let mut storage = DataSourceStorage::source_db("source", Some("windows"), None);
+        let mut storage =
+            persistence_source::control::source_storage("source", Some("windows"), None);
         storage.import_state = "ready".into();
         DataSourceRepo::new(&conn)
             .insert_with_storage(&case.id, &source, &storage)
@@ -71,8 +72,9 @@ impl Fixture {
                 true,
             )
             .unwrap();
-        let source_conn = persistence_source::control::open_source_db(&root, &source.id).unwrap();
-        DataSourceRepo::new(&source_conn)
+        let source_conn =
+            persistence_source::SourceWriteSession::open_or_create(&root, &source.id).unwrap();
+        persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
             .upsert_source_local_metadata(&case.id, &source)
             .unwrap();
         FileRepo::new(&source_conn)
@@ -138,7 +140,7 @@ impl Fixture {
 
     fn context(&self) -> RegistryBrowserContext<'_> {
         RegistryBrowserContext {
-            case_conn: &self.conn,
+            case_conn: self.conn.read(),
             case_root: &self.root,
             case_id: &self.case.id,
             bitlocker: &self.bitlocker,

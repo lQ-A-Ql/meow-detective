@@ -42,12 +42,6 @@ impl From<DbError> for EvidenceLineageQueryError {
     }
 }
 
-impl From<rusqlite::Error> for EvidenceLineageQueryError {
-    fn from(error: rusqlite::Error) -> Self {
-        Self::from(DbError::from(error))
-    }
-}
-
 impl ServiceErrorCategory for EvidenceLineageQueryError {
     fn category(&self) -> ErrorCategory {
         match self {

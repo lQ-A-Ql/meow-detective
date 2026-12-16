@@ -20,15 +20,14 @@ use crate::analysis_service::tests::runner_support::{
 };
 use chrono::Utc;
 use domain::{
-    Artifact, ArtifactId, DataSourceId, EntryType, FileEntry, FileEntryId, TimelineEvent,
-    TimelineEventId,
+    Artifact, ArtifactId, CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
+    EntryType, FileEntry, FileEntryId, TimelineEvent, TimelineEventId,
 };
 use persistence_source::repositories::{
     artifact_repo::ArtifactRepo, file_repo::FileRepo, timeline_repo::TimelineRepo,
 };
-use rusqlite::Connection;
+use persistence_source::{SourceReadAccess, SourceWriteAccess, SourceWriteSession};
 use std::collections::BTreeMap;
-use std::ops::Deref;
 use std::sync::atomic::AtomicBool;
 
 #[test]
@@ -70,12 +69,12 @@ fn owned_candidate_bytes_are_reused_without_a_second_content_copy() {
 
 #[test]
 fn systemd_preparation_collects_dracut_symlink_targets_outside_systemd_directories() {
-    let connection = source_connection();
+    let mut connection = source_connection();
     let root = tempfile::tempdir().unwrap();
     std::fs::create_dir(root.path().join("etc")).unwrap();
     let mut directory = file_entry("etc-directory", "etc", 0, false);
     directory.entry_type = EntryType::Directory;
-    insert_file(&connection, directory);
+    insert_file(&connection.connection, directory);
     let inputs = [
         ("escaped-unit", r"usr/lib/systemd/system/run-vmblock\x2dfuse.mount",
             "[Unit]\nDescription=Escaped unit name\n[Mount]\nWhat=vmblock\nWhere=/run/vmblock-fuse\n", 0o100644),
@@ -90,12 +89,12 @@ fn systemd_preparation_collects_dracut_symlink_targets_outside_systemd_directori
         std::fs::write(&physical, bytes).unwrap();
         let mut entry = file_entry(id, path, bytes.len() as u64, false);
         entry.unix_mode = Some(mode);
-        insert_file(&connection, entry);
+        insert_file(&connection.connection, entry);
         paths.insert(id.to_owned(), physical);
     }
     let mut progress = |_| {};
     let result = run_analysis_extraction_with_source(
-        &connection,
+        &mut connection.connection,
         "case-1",
         DataSourcePlatform::Linux,
         &["LinuxSystemConfig"],
@@ -114,7 +113,7 @@ fn systemd_preparation_collects_dracut_symlink_targets_outside_systemd_directori
         .warnings
         .iter()
         .all(|warning| !warning.contains("dangling")));
-    assert!(native_files(&connection)
+    assert!(native_files(&connection.connection)
         .iter()
         .any(|artifact| { artifact.title.contains("dracut-cmdline.service") }));
 }
@@ -122,15 +121,13 @@ fn systemd_preparation_collects_dracut_symlink_targets_outside_systemd_directori
 #[test]
 fn systemd_markers_require_current_source_identity() {
     let preload = crate::analysis_service::extraction::systemd_preload::SystemdPreload::default();
-    let missing_table = Connection::open_in_memory().unwrap();
-    assert!(preload.persist_markers(&missing_table).is_err());
-    let source = source_connection();
-    preload.persist_markers(&source).unwrap();
-    source
-        .execute("DELETE FROM source_meta WHERE key='data_source_id'", [])
-        .unwrap();
+    let mut missing_table = persistence_source::test_fixtures::bare_source_session().unwrap();
+    assert!(preload.persist_markers(&mut missing_table).is_err());
+    let mut source = source_connection();
+    preload.persist_markers(&mut source.connection).unwrap();
+    persistence_source::test_fixtures::remove_source_identity(&source.connection).unwrap();
     assert!(matches!(
-        preload.persist_markers(&source),
+        preload.persist_markers(&mut source.connection),
         Err(AnalysisServiceError::InvalidInput(_))
     ));
 }
@@ -191,7 +188,7 @@ fn output_candidate() -> EvidenceCandidate {
 }
 
 fn persist_outcome_for_test(
-    connection: &Connection,
+    connection: &mut SourceWriteSession,
     candidate: &EvidenceCandidate,
     capability: AnalysisCapability,
     outcome: ExtractionOutcome,
@@ -224,7 +221,7 @@ fn persist_outcome_for_test(
 }
 
 fn persist_plugin_outcome_for_test(
-    connection: &Connection,
+    connection: &mut SourceWriteSession,
     candidate: &EvidenceCandidate,
     capability: AnalysisCapability,
     outcome: ExtractionOutcome,
@@ -297,15 +294,7 @@ fn event(id: &str, source_id: &str, parser_id: &str, version: &str) -> TimelineE
 
 struct SourceFixture {
     _root: tempfile::TempDir,
-    connection: Connection,
-}
-
-impl Deref for SourceFixture {
-    type Target = Connection;
-
-    fn deref(&self) -> &Self::Target {
-        &self.connection
-    }
+    connection: SourceWriteSession,
 }
 
 fn source_connection() -> SourceFixture {
@@ -314,20 +303,20 @@ fn source_connection() -> SourceFixture {
     std::fs::create_dir_all(&source_dir).expect("create source directory");
     let db_path = source_dir.join("source.db");
     let connection =
-        persistence_sqlite::open_or_create_source(&db_path).expect("open source database");
-    persistence_source::control::identity::configure_source_identity(&connection, "source-linux")
-        .expect("configure source identity");
-    persistence_source::control::generation::configure_source_fjall(&connection, &db_path)
-        .expect("configure source storage");
-    connection
-        .execute(
-            "INSERT INTO data_sources
-             (id, case_id, name, kind, source_path, imported_at)
-             VALUES (
-                 'source-linux', 'case-1', 'Linux source', 'raw', 'test.raw',
-                 '2026-07-18T00:00:00Z'
-             )",
-            [],
+        SourceWriteSession::open_at_path(&db_path, "source-linux").expect("open source database");
+    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&connection)
+        .upsert_source_local_metadata(
+            &CaseId("case-1".into()),
+            &DataSource {
+                id: DataSourceId("source-linux".into()),
+                name: "Linux source".into(),
+                kind: DataSourceKind::Raw,
+                source_path: "test.raw".into(),
+                imported_at: chrono::DateTime::parse_from_rfc3339("2026-07-18T00:00:00Z")
+                    .expect("parse source import timestamp")
+                    .with_timezone(&Utc),
+                provenance: DataSourceProvenance::unknown(),
+            },
         )
         .expect("register source database owner");
     persistence_source::runtime::ReadWriteStorageRuntime::open(source_dir.join("source.fjall"))
@@ -338,19 +327,19 @@ fn source_connection() -> SourceFixture {
     }
 }
 
-fn native_files(connection: &Connection) -> Vec<Artifact> {
+fn native_files(connection: &(impl SourceReadAccess + ?Sized)) -> Vec<Artifact> {
     ArtifactRepo::new(connection)
         .list_by_family(None)
         .expect("list native artifacts")
 }
 
-fn native_events(connection: &Connection) -> Vec<TimelineEvent> {
+fn native_events(connection: &(impl SourceReadAccess + ?Sized)) -> Vec<TimelineEvent> {
     TimelineRepo::new(connection)
         .query_filtered(0, 10_000, None, None, None)
         .expect("list native timeline")
 }
 
-fn native_artifact_ids(connection: &Connection) -> Vec<String> {
+fn native_artifact_ids(connection: &(impl SourceReadAccess + ?Sized)) -> Vec<String> {
     let mut ids = native_files(connection)
         .into_iter()
         .map(|artifact| artifact.id.0)
@@ -359,7 +348,7 @@ fn native_artifact_ids(connection: &Connection) -> Vec<String> {
     ids
 }
 
-fn native_event_ids(connection: &Connection) -> Vec<String> {
+fn native_event_ids(connection: &(impl SourceReadAccess + ?Sized)) -> Vec<String> {
     let mut ids = native_events(connection)
         .into_iter()
         .map(|event| event.id.0)
@@ -368,37 +357,21 @@ fn native_event_ids(connection: &Connection) -> Vec<String> {
     ids
 }
 
-fn native_event_exists(connection: &Connection, id: &str) -> bool {
-    let store = persistence_source::runtime::open_store(connection)
-        .expect("open source store")
-        .expect("configured source store");
-    let source_id = persistence_source::control::identity::source_id(connection)
-        .expect("read source identity")
-        .expect("source identity");
-    let repository =
-        persistence_source::store::TimelineRecordStore::from_source_store((*store).clone());
-    repository
-        .get(&repository.read_snapshot(), &source_id, id)
-        .expect("read native timeline event")
+fn native_event_exists(connection: &(impl SourceReadAccess + ?Sized), id: &str) -> bool {
+    TimelineRepo::new(connection)
+        .find_by_id(id)
+        .expect("read native event")
         .is_some()
 }
 
-fn native_artifact_exists(connection: &Connection, id: &str) -> bool {
-    let store = persistence_source::runtime::open_store(connection)
-        .expect("open source store")
-        .expect("configured source store");
-    let source_id = persistence_source::control::identity::source_id(connection)
-        .expect("read source identity")
-        .expect("source identity");
-    let repository =
-        persistence_source::store::ArtifactRecordStore::from_source_store((*store).clone());
-    repository
-        .get(&repository.read_snapshot(), &source_id, id)
+fn native_artifact_exists(connection: &(impl SourceReadAccess + ?Sized), id: &str) -> bool {
+    ArtifactRepo::new(connection)
+        .find_by_id(id)
         .expect("read native artifact")
         .is_some()
 }
 
-fn tamper_native_artifact(connection: &Connection, artifact_id: &str) {
+fn tamper_native_artifact(connection: &(impl SourceWriteAccess + ?Sized), artifact_id: &str) {
     let mut artifact = native_files(connection)
         .into_iter()
         .find(|artifact| artifact.id.0 == artifact_id)
@@ -409,7 +382,7 @@ fn tamper_native_artifact(connection: &Connection, artifact_id: &str) {
         .expect("tamper native artifact");
 }
 
-fn inject_corrupt_timeline(connection: &Connection) {
+fn inject_corrupt_timeline(connection: &(impl SourceWriteAccess + ?Sized)) {
     let mut corrupt = native_events(connection)
         .into_iter()
         .next()
@@ -439,18 +412,20 @@ fn inject_corrupt_timeline(connection: &Connection) {
         .expect("inject corrupt timeline record");
 }
 
-fn insert_file(connection: &Connection, file: FileEntry) {
+fn insert_file(connection: &(impl SourceWriteAccess + ?Sized), file: FileEntry) {
     FileRepo::new(connection)
         .insert_batch(&[file])
         .expect("insert native file catalog entry");
 }
 
-fn publish_catalog_change(connection: &Connection, file: FileEntry) {
+fn publish_catalog_change(connection: &(impl SourceWriteAccess + ?Sized), file: FileEntry) {
     use persistence_source::store::{
         test_fixtures::DatabaseConfig, ArtifactRecordStore, CatalogRecordStore, PersistMode,
         ScanDirection, SourceStore, TimelineRecordStore,
     };
-    let current = persistence_source::runtime::require_source_store(connection).unwrap();
+    let current = persistence_source::runtime::open_store_for_write(connection)
+        .unwrap()
+        .expect("configured source store");
     let catalog = CatalogRecordStore::from_source_store((*current).clone());
     let page = catalog
         .list_all(
@@ -512,7 +487,11 @@ fn publish_catalog_change(connection: &Connection, file: FileEntry) {
     .unwrap();
 }
 
-fn insert_partitioned_file(connection: &Connection, file: FileEntry, partition: usize) {
+fn insert_partitioned_file(
+    connection: &(impl SourceWriteAccess + ?Sized),
+    file: FileEntry,
+    partition: usize,
+) {
     persistence_source::repositories::catalog_file_repo::upsert_files_with_partition(
         connection,
         &[file],
@@ -553,7 +532,7 @@ fn unreadable_changed_candidate_preserves_last_published_records() {
     use std::io::Read;
     use std::os::windows::fs::OpenOptionsExt;
 
-    let connection = source_connection();
+    let mut connection = source_connection();
     let path = connection._root.path().join("inbox.mbox");
     let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../testdata/fixtures/public-small/email/simple.mbox");
@@ -564,9 +543,9 @@ fn unreadable_changed_candidate_preserves_last_published_records() {
         path.metadata().unwrap().len(),
         false,
     );
-    insert_file(&connection, file.clone());
+    insert_file(&connection.connection, file.clone());
     let first = run_analysis_extraction(
-        &connection,
+        &mut connection.connection,
         "case-1",
         DataSourcePlatform::Windows,
         &["Email"],
@@ -574,7 +553,7 @@ fn unreadable_changed_candidate_preserves_last_published_records() {
     )
     .expect("extract the readable mbox");
     assert!(first.artifact_count > 0);
-    let before = native_artifact_ids(&connection);
+    let before = native_artifact_ids(&connection.connection);
 
     let modified = std::time::SystemTime::now();
     File::options()
@@ -584,14 +563,14 @@ fn unreadable_changed_candidate_preserves_last_published_records() {
         .set_modified(modified)
         .unwrap();
     file.modified_at = Some(modified.into());
-    publish_catalog_change(&connection, file);
+    publish_catalog_change(&connection.connection, file);
     let _exclusive = OpenOptions::new()
         .read(true)
         .share_mode(0)
         .open(&path)
         .unwrap();
     let second = run_analysis_extraction(
-        &connection,
+        &mut connection.connection,
         "case-1",
         DataSourcePlatform::Windows,
         &["Email"],
@@ -599,7 +578,7 @@ fn unreadable_changed_candidate_preserves_last_published_records() {
     )
     .expect("report the read failure without removing the prior result");
     assert!(!second.warnings.is_empty());
-    assert_eq!(native_artifact_ids(&connection), before);
+    assert_eq!(native_artifact_ids(&connection.connection), before);
 }
 
 #[test]
@@ -627,13 +606,17 @@ fn plugin_only_preparation_uses_partition_timezones_without_systemd_parsing() {
         std::fs::write(&input_path, bytes).unwrap();
         paths.insert(id.to_string(), input_path);
         insert_partitioned_file(
-            &connection,
+            &connection.connection,
             file_entry(id, path, bytes.len() as u64, false),
             partition,
         );
     }
-    let catalog =
-        PreparationCatalog::load_from_source(&connection, &AtomicBool::new(false), |_| {}).unwrap();
+    let catalog = PreparationCatalog::load_from_source(
+        &connection.connection,
+        &AtomicBool::new(false),
+        |_| {},
+    )
+    .unwrap();
     assert_eq!(catalog.scanned_records(), 3);
     let selected = analyzer_for(DataSourcePlatform::Linux)
         .unwrap()
@@ -656,7 +639,7 @@ fn plugin_only_preparation_uses_partition_timezones_without_systemd_parsing() {
     let mut updates = |_| {};
     let mut progress =
         ExtractionProgressReporter::new(DataSourcePlatform::Linux, &selected, &mut updates);
-    let scans = load_checkpoint_scans(&connection, &mut progress, None).unwrap();
+    let scans = load_checkpoint_scans(&connection.connection, &mut progress, None).unwrap();
     let checkpoints = scans.existing();
     let mut reads = Vec::new();
     let mut reader = |candidate: &EvidenceCandidate, _| {
@@ -697,15 +680,15 @@ fn plugin_only_preparation_uses_partition_timezones_without_systemd_parsing() {
 
 #[test]
 fn empty_plugin_run_preserves_native_linux_catalog_metadata() {
-    use persistence_sqlite::repositories::source_meta_repo::SourceMetaRepo;
-    let connection = source_connection();
+    use persistence_source::repositories::source_meta_repo::SourceMetaRepo;
+    let mut connection = source_connection();
     let previous = LinuxCatalogMetadata {
         kernel_image_versions: vec!["6.1.0".into()],
         ..Default::default()
     };
     let previous = serde_json::to_string(&previous).unwrap();
     let key = crate::analysis_service::candidates::LINUX_CATALOG_METADATA_KEY;
-    SourceMetaRepo::new(&connection)
+    SourceMetaRepo::new(&connection.connection)
         .write(key, &previous)
         .unwrap();
     let mut updates = |_| {};
@@ -714,7 +697,7 @@ fn empty_plugin_run_preserves_native_linux_catalog_metadata() {
     std::fs::write(&path, b"input").unwrap();
     run_analysis_extraction_with_plugin_loader(
         ExtractionTestInput {
-            connection: &connection,
+            connection: &mut connection.connection,
             case_id: "case-1",
             platform: DataSourcePlatform::Linux,
             categories: &["PluginArtifacts"],
@@ -732,7 +715,7 @@ fn empty_plugin_run_preserves_native_linux_catalog_metadata() {
     .unwrap();
     assert_eq!(reads, 0);
     assert_eq!(
-        SourceMetaRepo::new(&connection)
+        SourceMetaRepo::new(&connection.connection)
             .read(key)
             .unwrap()
             .as_deref(),
@@ -742,9 +725,9 @@ fn empty_plugin_run_preserves_native_linux_catalog_metadata() {
 
 #[test]
 fn output_replacement_commits_artifacts_timeline_and_checkpoint_atomically() {
-    let connection = source_connection();
+    let mut connection = source_connection();
     let candidate = output_candidate();
-    ArtifactRepo::new(&connection)
+    ArtifactRepo::new(&connection.connection)
         .insert_batch(
             &[artifact(
                 "old-artifact",
@@ -756,7 +739,7 @@ fn output_replacement_commits_artifacts_timeline_and_checkpoint_atomically() {
             &candidate.data_source_id,
         )
         .expect("insert old artifact");
-    TimelineRepo::new(&connection)
+    TimelineRepo::new(&connection.connection)
         .insert_batch_with_case(
             &[event(
                 "old-event",
@@ -770,7 +753,7 @@ fn output_replacement_commits_artifacts_timeline_and_checkpoint_atomically() {
     let capability = crate::analysis_service::capability::find_capability("LinuxWebServices")
         .expect("web capability");
     persist_outcome_for_test(
-        &connection,
+        &mut connection.connection,
         &candidate,
         capability,
         ExtractionOutcome {
@@ -793,35 +776,31 @@ fn output_replacement_commits_artifacts_timeline_and_checkpoint_atomically() {
     .expect("replace analysis outputs");
 
     assert_eq!(
-        ArtifactRepo::new(&connection)
+        ArtifactRepo::new(&connection.connection)
             .count()
             .expect("count artifacts"),
         1
     );
     assert_eq!(
-        TimelineRepo::new(&connection)
+        TimelineRepo::new(&connection.connection)
             .count()
             .expect("count timeline"),
         1
     );
     assert_eq!(
-        connection
-            .query_row(
-                "SELECT COUNT(*) FROM source_meta
-                 WHERE key LIKE 'analysis_candidate_scan:complete:%'",
-                [],
-                |row| row.get::<_, i64>(0)
-            )
-            .expect("count complete checkpoints"),
+        persistence_source::test_fixtures::count_complete_analysis_checkpoints(
+            &connection.connection
+        )
+        .expect("count complete checkpoints"),
         1
     );
 }
 
 #[test]
 fn output_replacement_rolls_back_when_timeline_insert_fails() {
-    let connection = source_connection();
+    let mut connection = source_connection();
     let candidate = output_candidate();
-    ArtifactRepo::new(&connection)
+    ArtifactRepo::new(&connection.connection)
         .insert_batch(
             &[artifact(
                 "old-artifact",
@@ -833,7 +812,7 @@ fn output_replacement_rolls_back_when_timeline_insert_fails() {
             &candidate.data_source_id,
         )
         .expect("insert old artifact");
-    TimelineRepo::new(&connection)
+    TimelineRepo::new(&connection.connection)
         .insert_batch_with_case(
             &[event(
                 "old-event",
@@ -844,11 +823,11 @@ fn output_replacement_rolls_back_when_timeline_insert_fails() {
             "case-1",
         )
         .expect("insert old event");
-    inject_corrupt_timeline(&connection);
+    inject_corrupt_timeline(&connection.connection);
     let capability = crate::analysis_service::capability::find_capability("LinuxWebServices")
         .expect("web capability");
     persist_outcome_for_test(
-        &connection,
+        &mut connection.connection,
         &candidate,
         capability,
         ExtractionOutcome {
@@ -871,28 +850,24 @@ fn output_replacement_rolls_back_when_timeline_insert_fails() {
     .expect_err("timeline failure must roll back the replacement");
 
     assert_eq!(
-        native_artifact_ids(&connection),
+        native_artifact_ids(&connection.connection),
         vec!["old-artifact".to_string()]
     );
-    assert!(native_event_exists(&connection, "old-event"));
+    assert!(native_event_exists(&connection.connection, "old-event"));
     assert_eq!(
-        connection
-            .query_row(
-                "SELECT COUNT(*) FROM source_meta
-                 WHERE key LIKE 'analysis_candidate_scan:complete:%'",
-                [],
-                |row| row.get::<_, i64>(0)
-            )
-            .expect("count complete checkpoints"),
+        persistence_source::test_fixtures::count_complete_analysis_checkpoints(
+            &connection.connection
+        )
+        .expect("count complete checkpoints"),
         0
     );
 }
 
 #[test]
 fn output_replacement_rolls_back_when_artifact_source_attribution_conflicts() {
-    let connection = source_connection();
+    let mut connection = source_connection();
     let candidate = output_candidate();
-    ArtifactRepo::new(&connection)
+    ArtifactRepo::new(&connection.connection)
         .insert_batch(
             &[artifact(
                 "old-artifact",
@@ -904,7 +879,7 @@ fn output_replacement_rolls_back_when_artifact_source_attribution_conflicts() {
             &candidate.data_source_id,
         )
         .expect("insert old artifact");
-    TimelineRepo::new(&connection)
+    TimelineRepo::new(&connection.connection)
         .insert_batch_with_case(
             &[event(
                 "old-event",
@@ -928,7 +903,7 @@ fn output_replacement_rolls_back_when_artifact_source_attribution_conflicts() {
         serde_json::Value::String("source-windows".to_string()),
     );
     let error = persist_outcome_for_test(
-        &connection,
+        &mut connection.connection,
         &candidate,
         capability,
         ExtractionOutcome {
@@ -948,31 +923,30 @@ fn output_replacement_rolls_back_when_artifact_source_attribution_conflicts() {
     assert!(error.to_string().contains("source-windows"));
     assert!(error.to_string().contains("source-linux"));
     assert_eq!(
-        native_artifact_ids(&connection),
+        native_artifact_ids(&connection.connection),
         vec!["old-artifact".to_string()]
     );
-    assert_eq!(native_event_ids(&connection), vec!["old-event".to_string()]);
     assert_eq!(
-        connection
-            .query_row(
-                "SELECT COUNT(*) FROM source_meta
-                 WHERE key LIKE 'analysis_candidate_scan:complete:%'",
-                [],
-                |row| row.get::<_, i64>(0)
-            )
-            .expect("count complete checkpoints"),
+        native_event_ids(&connection.connection),
+        vec!["old-event".to_string()]
+    );
+    assert_eq!(
+        persistence_source::test_fixtures::count_complete_analysis_checkpoints(
+            &connection.connection
+        )
+        .expect("count complete checkpoints"),
         0
     );
 }
 
 #[test]
 fn complete_checkpoint_is_ignored_after_persisted_output_tampering() {
-    let connection = source_connection();
+    let mut connection = source_connection();
     let candidate = output_candidate();
     let capability = crate::analysis_service::capability::find_capability("LinuxWebServices")
         .expect("web capability");
     persist_outcome_for_test(
-        &connection,
+        &mut connection.connection,
         &candidate,
         capability,
         ExtractionOutcome {
@@ -1000,25 +974,25 @@ fn complete_checkpoint_is_ignored_after_persisted_output_tampering() {
         candidate.size,
         candidate.content_identity.clone(),
     );
-    assert!(existing_complete_scan_keys(&connection)
+    assert!(existing_complete_scan_keys(&connection.connection)
         .expect("validate complete checkpoint")
         .contains_key(&key));
 
-    tamper_native_artifact(&connection, "new-artifact");
+    tamper_native_artifact(&connection.connection, "new-artifact");
 
-    assert!(!existing_complete_scan_keys(&connection)
+    assert!(!existing_complete_scan_keys(&connection.connection)
         .expect("revalidate complete checkpoint")
         .contains_key(&key));
 }
 
 #[test]
 fn complete_checkpoint_is_ignored_when_stale_producer_output_remains() {
-    let connection = source_connection();
+    let mut connection = source_connection();
     let candidate = output_candidate();
     let capability = crate::analysis_service::capability::find_capability("LinuxWebServices")
         .expect("web capability");
     persist_outcome_for_test(
-        &connection,
+        &mut connection.connection,
         &candidate,
         capability,
         ExtractionOutcome {
@@ -1034,7 +1008,7 @@ fn complete_checkpoint_is_ignored_when_stale_producer_output_remains() {
         },
     )
     .expect("persist current output");
-    ArtifactRepo::new(&connection)
+    ArtifactRepo::new(&connection.connection)
         .insert_batch(
             &[artifact(
                 "stale-artifact",
@@ -1053,16 +1027,16 @@ fn complete_checkpoint_is_ignored_when_stale_producer_output_remains() {
         candidate.size,
         candidate.content_identity.clone(),
     );
-    assert!(!existing_complete_scan_keys(&connection)
+    assert!(!existing_complete_scan_keys(&connection.connection)
         .expect("validate complete checkpoint")
         .contains_key(&key));
 }
 
 #[test]
 fn internal_execution_persists_retryable_read_diagnostics() {
-    let connection = source_connection();
+    let mut connection = source_connection();
     insert_file(
-        &connection,
+        &connection.connection,
         file_entry("read-failure", "var/www/html/index.php", 128, false),
     );
     let cancel = AtomicBool::new(false);
@@ -1070,7 +1044,7 @@ fn internal_execution_persists_retryable_read_diagnostics() {
     let mut collect_progress = |update: super::ExtractionProgressUpdate| updates.push(update);
 
     let execution = run_analysis_extraction_with_source(
-        &connection,
+        &mut connection.connection,
         "case-1",
         DataSourcePlatform::Linux,
         &["LinuxWebServices"],
@@ -1096,34 +1070,28 @@ fn internal_execution_persists_retryable_read_diagnostics() {
         update.phase != domain::analysis_query::AnalysisExtractionPhaseDto::Completed
     }));
     assert_eq!(
-        connection
-            .query_row(
-                "SELECT COUNT(*) FROM source_meta
-                 WHERE key GLOB 'analysis_candidate_scan:*'",
-                [],
-                |row| row.get::<_, i64>(0)
-            )
+        persistence_source::test_fixtures::count_analysis_checkpoints(&connection.connection)
             .expect("count checkpoints"),
         1
     );
 }
 
-fn insert_rbd_web_candidate(connection: &rusqlite::Connection, encrypted: bool) {
-    connection
-        .execute(
-            "UPDATE data_sources SET kind = 'ceph_rbd' WHERE id = 'source-linux'",
-            [],
-        )
-        .expect("mark source as derived RBD");
+fn insert_rbd_web_candidate(connection: &(impl SourceWriteAccess + ?Sized), encrypted: bool) {
+    persistence_source::test_fixtures::set_source_kind(
+        connection,
+        &DataSourceId("source-linux".into()),
+        DataSourceKind::CephRbd,
+    )
+    .expect("mark source as derived RBD");
     let entry = file_entry("rbd-web", "var/www/html/index.php", 128, encrypted);
     insert_partitioned_file(connection, entry, 2);
 }
 
 #[test]
 fn encrypted_rbd_candidate_never_opens_provider_and_removes_stale_outputs() {
-    let connection = source_connection();
-    insert_rbd_web_candidate(&connection, true);
-    ArtifactRepo::new(&connection)
+    let mut connection = source_connection();
+    insert_rbd_web_candidate(&connection.connection, true);
+    ArtifactRepo::new(&connection.connection)
         .insert_batch(
             &[artifact(
                 "stale-artifact",
@@ -1135,7 +1103,7 @@ fn encrypted_rbd_candidate_never_opens_provider_and_removes_stale_outputs() {
             "source-linux",
         )
         .expect("insert stale artifact from the pre-fix analysis path");
-    TimelineRepo::new(&connection)
+    TimelineRepo::new(&connection.connection)
         .insert_batch_with_case(
             &[event("stale-event", "rbd-web", "linux.web.old", "0.9.0")],
             "case-1",
@@ -1146,7 +1114,7 @@ fn encrypted_rbd_candidate_never_opens_provider_and_removes_stale_outputs() {
     let mut provider_calls = 0usize;
 
     let execution = run_analysis_extraction_with_source(
-        &connection,
+        &mut connection.connection,
         "case-1",
         DataSourcePlatform::Linux,
         &["LinuxWebServices"],
@@ -1175,20 +1143,26 @@ fn encrypted_rbd_candidate_never_opens_provider_and_removes_stale_outputs() {
         .warnings
         .iter()
         .all(|warning| !warning.contains("var/www/html/index.php")));
-    assert_eq!(ArtifactRepo::new(&connection).count().unwrap(), 0);
-    assert_eq!(TimelineRepo::new(&connection).count().unwrap(), 0);
+    assert_eq!(
+        ArtifactRepo::new(&connection.connection).count().unwrap(),
+        0
+    );
+    assert_eq!(
+        TimelineRepo::new(&connection.connection).count().unwrap(),
+        0
+    );
 }
 
 #[test]
 fn unencrypted_rbd_candidate_still_reads_through_provider() {
-    let connection = source_connection();
-    insert_rbd_web_candidate(&connection, false);
+    let mut connection = source_connection();
+    insert_rbd_web_candidate(&connection.connection, false);
     let cancel = AtomicBool::new(false);
     let mut ignore_progress = |_update: super::ExtractionProgressUpdate| {};
     let mut provider_calls = 0usize;
 
     let execution = run_analysis_extraction_with_source(
-        &connection,
+        &mut connection.connection,
         "case-1",
         DataSourcePlatform::Linux,
         &["LinuxWebServices"],
@@ -1213,26 +1187,26 @@ fn unencrypted_rbd_candidate_still_reads_through_provider() {
 
 #[test]
 fn encrypted_rbd_event_log_never_opens_seekable_provider() {
-    let connection = source_connection();
-    connection
-        .execute(
-            "UPDATE data_sources SET kind = 'ceph_rbd' WHERE id = 'source-linux'",
-            [],
-        )
-        .expect("mark source as derived RBD");
+    let mut connection = source_connection();
+    persistence_source::test_fixtures::set_source_kind(
+        &connection.connection,
+        &DataSourceId("source-linux".into()),
+        DataSourceKind::CephRbd,
+    )
+    .expect("mark source as derived RBD");
     let entry = file_entry(
         "rbd-evtx",
         "Windows/System32/winevt/Logs/Security.evtx",
         4096,
         true,
     );
-    insert_partitioned_file(&connection, entry, 2);
+    insert_partitioned_file(&connection.connection, entry, 2);
     let cancel = AtomicBool::new(false);
     let mut ignore_progress = |_update: super::ExtractionProgressUpdate| {};
     let mut provider_calls = 0usize;
 
     let execution = run_analysis_extraction_with_source(
-        &connection,
+        &mut connection.connection,
         "case-1",
         DataSourcePlatform::Windows,
         &["EventLogs"],
@@ -1259,15 +1233,15 @@ fn encrypted_rbd_event_log_never_opens_seekable_provider() {
 
 #[test]
 fn seekable_evtx_persists_atomically_and_replays_complete_checkpoint() {
-    let connection = source_connection();
+    let mut connection = source_connection();
     let bytes = std::fs::read(testing::fixtures::tiny_system_evtx())
         .expect("read public System.evtx fixture");
-    insert_event_log_candidate(&connection, bytes.len() as u64);
+    insert_event_log_candidate(&connection.connection, bytes.len() as u64);
     let cancel = AtomicBool::new(false);
     let mut ignore_progress = |_update: super::ExtractionProgressUpdate| {};
 
     let first = run_analysis_extraction_with_source(
-        &connection,
+        &mut connection.connection,
         "case-1",
         DataSourcePlatform::Windows,
         &["EventLogs"],
@@ -1286,7 +1260,7 @@ fn seekable_evtx_persists_atomically_and_replays_complete_checkpoint() {
     assert_eq!(first.dto.timeline_event_count, 0);
     let mut provider_calls = 0usize;
     let second = run_analysis_extraction_with_source(
-        &connection,
+        &mut connection.connection,
         "case-1",
         DataSourcePlatform::Windows,
         &["EventLogs"],
@@ -1310,11 +1284,11 @@ fn seekable_evtx_persists_atomically_and_replays_complete_checkpoint() {
 
 #[test]
 fn seekable_evtx_insert_failure_rolls_back_output_replacement() {
-    let connection = source_connection();
+    let mut connection = source_connection();
     let bytes = std::fs::read(testing::fixtures::tiny_system_evtx())
         .expect("read public System.evtx fixture");
-    insert_event_log_candidate(&connection, bytes.len() as u64);
-    ArtifactRepo::new(&connection)
+    insert_event_log_candidate(&connection.connection, bytes.len() as u64);
+    ArtifactRepo::new(&connection.connection)
         .insert_batch(
             &[artifact(
                 "old-evtx-artifact",
@@ -1326,7 +1300,7 @@ fn seekable_evtx_insert_failure_rolls_back_output_replacement() {
             "source-linux",
         )
         .expect("insert previous EVTX artifact");
-    TimelineRepo::new(&connection)
+    TimelineRepo::new(&connection.connection)
         .insert_batch_with_case(
             &[event(
                 "old-evtx-event",
@@ -1337,12 +1311,12 @@ fn seekable_evtx_insert_failure_rolls_back_output_replacement() {
             "case-1",
         )
         .expect("insert previous EVTX event");
-    inject_corrupt_timeline(&connection);
+    inject_corrupt_timeline(&connection.connection);
     let cancel = AtomicBool::new(false);
     let mut ignore_progress = |_update: super::ExtractionProgressUpdate| {};
 
     let result = run_analysis_extraction_with_source(
-        &connection,
+        &mut connection.connection,
         "case-1",
         DataSourcePlatform::Windows,
         &["EventLogs"],
@@ -1359,19 +1333,25 @@ fn seekable_evtx_insert_failure_rolls_back_output_replacement() {
         "injected batch failure must abort extraction"
     );
 
-    assert!(native_artifact_exists(&connection, "old-evtx-artifact"));
-    assert!(native_event_exists(&connection, "old-evtx-event"));
+    assert!(native_artifact_exists(
+        &connection.connection,
+        "old-evtx-artifact"
+    ));
+    assert!(native_event_exists(
+        &connection.connection,
+        "old-evtx-event"
+    ));
 }
 
 #[test]
 fn corrupt_evtx_is_classified_and_replayed_without_retryable_read_failure() {
-    let connection = source_connection();
+    let mut connection = source_connection();
     let bytes = vec![0u8; 4096];
-    insert_event_log_candidate(&connection, bytes.len() as u64);
+    insert_event_log_candidate(&connection.connection, bytes.len() as u64);
     let cancel = AtomicBool::new(false);
     let mut progress = |_| {};
     let first = run_analysis_extraction_with_source(
-        &connection,
+        &mut connection.connection,
         "case-1",
         DataSourcePlatform::Windows,
         &["EventLogs"],
@@ -1387,7 +1367,7 @@ fn corrupt_evtx_is_classified_and_replayed_without_retryable_read_failure() {
     assert_eq!(first.retryable_failure_count, 0);
     assert_eq!(first.dto.diagnostic_counts.corrupt_inputs, 1);
     let second = run_analysis_extraction_with_source(
-        &connection,
+        &mut connection.connection,
         "case-1",
         DataSourcePlatform::Windows,
         &["EventLogs"],
@@ -1404,13 +1384,13 @@ fn corrupt_evtx_is_classified_and_replayed_without_retryable_read_failure() {
 
 #[test]
 fn seekable_evtx_reparses_checkpoint_from_before_ntfs_valid_data_fix() {
-    let connection = source_connection();
+    let mut connection = source_connection();
     let bytes = std::fs::read(testing::fixtures::tiny_system_evtx()).unwrap();
-    insert_event_log_candidate(&connection, bytes.len() as u64);
+    insert_event_log_candidate(&connection.connection, bytes.len() as u64);
     let cancel = AtomicBool::new(false);
     let mut ignore_progress = |_update: super::ExtractionProgressUpdate| {};
     let first = run_analysis_extraction_with_source(
-        &connection,
+        &mut connection.connection,
         "case-1",
         DataSourcePlatform::Windows,
         &["EventLogs"],
@@ -1423,18 +1403,15 @@ fn seekable_evtx_reparses_checkpoint_from_before_ntfs_valid_data_fix() {
         },
     )
     .unwrap();
-    let repository =
-        persistence_sqlite::repositories::analysis_scan_repo::AnalysisScanRepo::new(&connection);
+    let repository = persistence_source::repositories::analysis_scan_repo::AnalysisScanRepo::new(
+        &connection.connection,
+    );
     let mut previous = repository
         .list_complete_for_version(crate::analysis_service::ANALYSIS_EXTRACTOR_VERSION)
         .unwrap()
         .pop()
         .expect("complete EVTX checkpoint");
-    connection
-        .execute(
-            "DELETE FROM source_meta WHERE key LIKE 'analysis_candidate_scan:complete:%'",
-            [],
-        )
+    persistence_source::test_fixtures::remove_complete_analysis_checkpoints(&connection.connection)
         .unwrap();
     previous.extractor_version = "1.3.0".to_string();
     previous.warnings = vec!["[EVTX-CHUNK] System.evtx: uninitialized allocation tail".to_string()];
@@ -1443,7 +1420,7 @@ fn seekable_evtx_reparses_checkpoint_from_before_ntfs_valid_data_fix() {
         .unwrap();
     let mut provider_calls = 0;
     let second = run_analysis_extraction_with_source(
-        &connection,
+        &mut connection.connection,
         "case-1",
         DataSourcePlatform::Windows,
         &["EventLogs"],
@@ -1466,12 +1443,12 @@ fn seekable_evtx_reparses_checkpoint_from_before_ntfs_valid_data_fix() {
         first.dto.timeline_event_count
     );
     assert_eq!(
-        ArtifactRepo::new(&connection).count().unwrap(),
+        ArtifactRepo::new(&connection.connection).count().unwrap(),
         first.dto.artifact_count
     );
 }
 
-fn insert_event_log_candidate(connection: &Connection, size: u64) {
+fn insert_event_log_candidate(connection: &(impl SourceWriteAccess + ?Sized), size: u64) {
     let entry = file_entry(
         "system-evtx",
         "Windows/System32/winevt/Logs/System.evtx",
@@ -1481,7 +1458,7 @@ fn insert_event_log_candidate(connection: &Connection, size: u64) {
     insert_partitioned_file(connection, entry, 2);
 }
 
-fn insert_plugin_shaped_candidate(connection: &Connection) {
+fn insert_plugin_shaped_candidate(connection: &(impl SourceWriteAccess + ?Sized)) {
     insert_file(
         connection,
         file_entry("plugin-mfx", "[P0]/Evidence/FOO.MFX", 64, false),
@@ -1490,8 +1467,8 @@ fn insert_plugin_shaped_candidate(connection: &Connection) {
 
 #[test]
 fn plugin_capability_stays_zero_overhead_without_loaded_plugins() {
-    let connection = source_connection();
-    insert_plugin_shaped_candidate(&connection);
+    let mut connection = source_connection();
+    insert_plugin_shaped_candidate(&connection.connection);
     let cancel = AtomicBool::new(false);
     let loader_calls = std::cell::Cell::new(0u32);
     let plugin_loader = || {
@@ -1502,7 +1479,7 @@ fn plugin_capability_stays_zero_overhead_without_loaded_plugins() {
 
     let execution = run_analysis_extraction_with_plugin_loader(
         ExtractionTestInput {
-            connection: &connection,
+            connection: &mut connection.connection,
             case_id: "case-1",
             platform: DataSourcePlatform::Windows,
             categories: &[],
@@ -1523,12 +1500,15 @@ fn plugin_capability_stays_zero_overhead_without_loaded_plugins() {
     assert!(execution.plugin_loads.is_empty());
     assert!(execution.plugin_rejections.is_empty());
     assert!(execution.plugin_extract_failures.is_empty());
-    assert_eq!(ArtifactRepo::new(&connection).count().unwrap(), 0);
+    assert_eq!(
+        ArtifactRepo::new(&connection.connection).count().unwrap(),
+        0
+    );
 }
 
 #[test]
 fn plugin_loader_is_never_invoked_when_capability_not_selected() {
-    let connection = source_connection();
+    let mut connection = source_connection();
     let cancel = AtomicBool::new(false);
     let plugin_loader = || -> analysis_plugins::plugin_loader::PluginLoadReport {
         panic!("plugin loader must not run for built-in-only selections")
@@ -1537,7 +1517,7 @@ fn plugin_loader_is_never_invoked_when_capability_not_selected() {
 
     let execution = run_analysis_extraction_with_plugin_loader(
         ExtractionTestInput {
-            connection: &connection,
+            connection: &mut connection.connection,
             case_id: "case-1",
             platform: DataSourcePlatform::Windows,
             categories: &["Registry"],
@@ -1555,8 +1535,8 @@ fn plugin_loader_is_never_invoked_when_capability_not_selected() {
 
 #[test]
 fn empty_candidate_run_skips_streamed_output_generation() {
-    let fixture = source_connection();
-    let connection = &*fixture;
+    let mut fixture = source_connection();
+    let connection = &mut fixture.connection;
     let cancel = AtomicBool::new(false);
     let mut updates = Vec::new();
     let mut collect_progress = |update: super::ExtractionProgressUpdate| updates.push(update);
@@ -1621,8 +1601,8 @@ fn empty_candidate_run_skips_streamed_output_generation() {
 
 #[test]
 fn copy_progress_cancellation_stops_the_real_extraction_run() {
-    let fixture = source_connection();
-    insert_event_log_candidate(&fixture, 128);
+    let mut fixture = source_connection();
+    insert_event_log_candidate(&fixture.connection, 128);
     let cancel = AtomicBool::new(false);
     let mut preparation_updates = 0;
     let mut progress = |update: super::ExtractionProgressUpdate| {
@@ -1637,7 +1617,7 @@ fn copy_progress_cancellation_stops_the_real_extraction_run() {
     };
     let result = run_analysis_extraction_with_plugin_loader(
         ExtractionTestInput {
-            connection: &fixture,
+            connection: &mut fixture.connection,
             case_id: "case-1",
             platform: DataSourcePlatform::Windows,
             categories: &["EventLogs"],
@@ -1663,10 +1643,10 @@ fn copy_progress_cancellation_stops_the_real_extraction_run() {
 
 #[test]
 fn persisting_progress_cancellation_preserves_the_published_generation() {
-    let fixture = source_connection();
+    let mut fixture = source_connection();
     let bytes = std::fs::read(testing::fixtures::tiny_system_evtx()).unwrap();
-    insert_event_log_candidate(&fixture, bytes.len() as u64);
-    let original = persistence_source::runtime::require_source_store(&fixture).unwrap();
+    insert_event_log_candidate(&fixture.connection, bytes.len() as u64);
+    let original = persistence_source::runtime::require_source_store(&fixture.connection).unwrap();
     let cancel = AtomicBool::new(false);
     let mut reads = 0;
     let mut progress = |update: super::ExtractionProgressUpdate| {
@@ -1675,7 +1655,7 @@ fn persisting_progress_cancellation_preserves_the_published_generation() {
         }
     };
     let result = run_analysis_extraction_with_source(
-        &fixture,
+        &mut fixture.connection,
         "case-1",
         DataSourcePlatform::Windows,
         &["EventLogs"],
@@ -1690,9 +1670,9 @@ fn persisting_progress_cancellation_preserves_the_published_generation() {
     );
     assert_eq!(reads, 1);
     assert!(matches!(result, Err(AnalysisServiceError::Cancelled)));
-    let current = persistence_source::runtime::require_source_store(&fixture).unwrap();
-    assert_eq!(current.database().path(), original.database().path());
-    assert_eq!(ArtifactRepo::new(&fixture).count().unwrap(), 0);
+    let current = persistence_source::runtime::require_source_store(&fixture.connection).unwrap();
+    assert_eq!(current.path(), original.path());
+    assert_eq!(ArtifactRepo::new(&fixture.connection).count().unwrap(), 0);
     let source_dir = fixture._root.path().join("case/sources/source-linux");
     assert!(std::fs::read_dir(source_dir).unwrap().all(|entry| {
         !entry
@@ -1705,9 +1685,9 @@ fn persisting_progress_cancellation_preserves_the_published_generation() {
 
 #[test]
 fn plugin_reextraction_replaces_outputs_by_exact_extractor_id() {
-    let connection = source_connection();
+    let mut connection = source_connection();
     let candidate = output_candidate();
-    ArtifactRepo::new(&connection)
+    ArtifactRepo::new(&connection.connection)
         .insert_batch(
             &[
                 artifact(
@@ -1728,7 +1708,7 @@ fn plugin_reextraction_replaces_outputs_by_exact_extractor_id() {
             &candidate.data_source_id,
         )
         .expect("seed previous run outputs");
-    TimelineRepo::new(&connection)
+    TimelineRepo::new(&connection.connection)
         .insert_batch_with_case(
             &[event(
                 "old-plugin-event",
@@ -1743,7 +1723,7 @@ fn plugin_reextraction_replaces_outputs_by_exact_extractor_id() {
     let capability = crate::analysis_service::capability::find_capability("PluginArtifacts")
         .expect("plugin capability");
     persist_plugin_outcome_for_test(
-        &connection,
+        &mut connection.connection,
         &candidate,
         capability,
         ExtractionOutcome {
@@ -1766,7 +1746,7 @@ fn plugin_reextraction_replaces_outputs_by_exact_extractor_id() {
     )
     .expect("persist plugin outputs");
 
-    let artifact_ids = native_artifact_ids(&connection);
+    let artifact_ids = native_artifact_ids(&connection.connection);
     assert_eq!(
         artifact_ids,
         vec![
@@ -1776,16 +1756,12 @@ fn plugin_reextraction_replaces_outputs_by_exact_extractor_id() {
         ],
         "exact-id replacement drops only this source's outputs by this plugin"
     );
-    let event_ids = native_event_ids(&connection);
+    let event_ids = native_event_ids(&connection.connection);
     assert_eq!(event_ids, vec!["new-plugin-event".to_string()]);
 
-    let checkpoint_count: i64 = connection
-        .query_row(
-            "SELECT COUNT(*) FROM source_meta WHERE key GLOB 'analysis_candidate_scan:*'",
-            [],
-            |row| row.get(0),
-        )
-        .expect("count checkpoints");
+    let checkpoint_count =
+        persistence_source::test_fixtures::count_analysis_checkpoints(&connection.connection)
+            .expect("count checkpoints");
     assert_eq!(
         checkpoint_count, 0,
         "plugin candidates record no checkpoints"
@@ -1912,10 +1888,10 @@ fn jpeg_with_trailing(trailing: usize) -> Vec<u8> {
 
 #[test]
 fn image_metadata_extraction_emits_one_artifact_without_timeline_events() {
-    let connection = source_connection();
+    let mut connection = source_connection();
     let bytes = tiff_with_orientation(6);
     insert_file(
-        &connection,
+        &connection.connection,
         file_entry(
             "image-tiff",
             "evidence/photo.tif",
@@ -1927,7 +1903,7 @@ fn image_metadata_extraction_emits_one_artifact_without_timeline_events() {
     let mut ignore_progress = |_update: ExtractionProgressUpdate| {};
 
     let execution = run_analysis_extraction_with_source(
-        &connection,
+        &mut connection.connection,
         "case-1",
         DataSourcePlatform::Windows,
         &["ImageMetadata"],
@@ -1939,7 +1915,7 @@ fn image_metadata_extraction_emits_one_artifact_without_timeline_events() {
 
     assert_eq!(execution.dto.artifact_count, 1);
     assert_eq!(execution.dto.timeline_event_count, 0);
-    let artifacts = native_files(&connection);
+    let artifacts = native_files(&connection.connection);
     assert_eq!(artifacts.len(), 1);
     let artifact = &artifacts[0];
     assert_eq!(artifact.family, "ImageMetadata");
@@ -1966,15 +1942,15 @@ fn image_metadata_extraction_emits_one_artifact_without_timeline_events() {
         artifact.attrs["structure"]["truncated"],
         serde_json::json!(false)
     );
-    assert!(native_events(&connection).is_empty());
+    assert!(native_events(&connection.connection).is_empty());
 }
 
 #[test]
 fn clean_image_writes_a_checkpoint_and_skips_the_second_extraction() {
-    let connection = source_connection();
+    let mut connection = source_connection();
     let bytes = vec![0xff, 0xd8, 0xff, 0xd9];
     insert_file(
-        &connection,
+        &connection.connection,
         file_entry("image-clean", "evidence/clean.jpg", 4, false),
     );
     let cancel = AtomicBool::new(false);
@@ -1993,7 +1969,7 @@ fn clean_image_writes_a_checkpoint_and_skips_the_second_extraction() {
     };
 
     let first = run_analysis_extraction_with_source(
-        &connection,
+        &mut connection.connection,
         "case-1",
         DataSourcePlatform::Windows,
         &["ImageMetadata"],
@@ -2009,7 +1985,7 @@ fn clean_image_writes_a_checkpoint_and_skips_the_second_extraction() {
     );
 
     let second = run_analysis_extraction_with_source(
-        &connection,
+        &mut connection.connection,
         "case-1",
         DataSourcePlatform::Windows,
         &["ImageMetadata"],
@@ -2024,12 +2000,12 @@ fn clean_image_writes_a_checkpoint_and_skips_the_second_extraction() {
         1,
         "a clean scan checkpoint must skip re-extraction"
     );
-    assert!(native_files(&connection).is_empty());
+    assert!(native_files(&connection.connection).is_empty());
 }
 
 #[test]
 fn changed_image_content_replaces_the_previous_artifact() {
-    let connection = source_connection();
+    let mut connection = source_connection();
     let first_bytes = jpeg_with_trailing(5);
     let mut entry = file_entry(
         "image-jpeg",
@@ -2037,12 +2013,12 @@ fn changed_image_content_replaces_the_previous_artifact() {
         first_bytes.len() as u64,
         false,
     );
-    insert_file(&connection, entry.clone());
+    insert_file(&connection.connection, entry.clone());
     let cancel = AtomicBool::new(false);
     let mut ignore_progress = |_update: ExtractionProgressUpdate| {};
 
     let first = run_analysis_extraction_with_source(
-        &connection,
+        &mut connection.connection,
         "case-1",
         DataSourcePlatform::Windows,
         &["ImageMetadata"],
@@ -2056,9 +2032,9 @@ fn changed_image_content_replaces_the_previous_artifact() {
     let second_bytes = jpeg_with_trailing(9);
     entry.size = Some(second_bytes.len() as u64);
     entry.modified_at = Some(Utc::now());
-    publish_catalog_change(&connection, entry);
+    publish_catalog_change(&connection.connection, entry);
     let second = run_analysis_extraction_with_source(
-        &connection,
+        &mut connection.connection,
         "case-1",
         DataSourcePlatform::Windows,
         &["ImageMetadata"],
@@ -2069,7 +2045,7 @@ fn changed_image_content_replaces_the_previous_artifact() {
     .expect("second image metadata run");
 
     assert_eq!(second.dto.artifact_count, 1);
-    let artifacts = native_files(&connection);
+    let artifacts = native_files(&connection.connection);
     assert_eq!(artifacts.len(), 1, "prefix replacement must not accumulate");
     assert_eq!(
         artifacts[0].attrs["structure"]["trailingBytes"],
@@ -2079,10 +2055,10 @@ fn changed_image_content_replaces_the_previous_artifact() {
 
 #[test]
 fn trailing_image_data_records_findings_and_hashes() {
-    let connection = source_connection();
+    let mut connection = source_connection();
     let bytes = jpeg_with_trailing(7);
     insert_file(
-        &connection,
+        &connection.connection,
         file_entry(
             "image-trailing",
             "evidence/carved.jpg",
@@ -2094,7 +2070,7 @@ fn trailing_image_data_records_findings_and_hashes() {
     let mut ignore_progress = |_update: ExtractionProgressUpdate| {};
 
     let execution = run_analysis_extraction_with_source(
-        &connection,
+        &mut connection.connection,
         "case-1",
         DataSourcePlatform::Windows,
         &["ImageMetadata"],
@@ -2105,7 +2081,7 @@ fn trailing_image_data_records_findings_and_hashes() {
     .expect("extract trailing image data");
 
     assert_eq!(execution.dto.artifact_count, 1);
-    let artifacts = native_files(&connection);
+    let artifacts = native_files(&connection.connection);
     let structure = artifacts[0].attrs["structure"]
         .as_object()
         .expect("structure object");
@@ -2124,10 +2100,10 @@ fn trailing_image_data_records_findings_and_hashes() {
 
 #[test]
 fn non_seekable_image_reader_falls_back_within_the_buffer_limit() {
-    let connection = source_connection();
+    let mut connection = source_connection();
     let bytes = jpeg_with_trailing(4);
     insert_file(
-        &connection,
+        &connection.connection,
         file_entry(
             "image-streamed",
             "evidence/streamed.jpg",
@@ -2139,7 +2115,7 @@ fn non_seekable_image_reader_falls_back_within_the_buffer_limit() {
     let mut ignore_progress = |_update: ExtractionProgressUpdate| {};
 
     let execution = run_analysis_extraction_with_source(
-        &connection,
+        &mut connection.connection,
         "case-1",
         DataSourcePlatform::Windows,
         &["ImageMetadata"],
@@ -2155,10 +2131,10 @@ fn non_seekable_image_reader_falls_back_within_the_buffer_limit() {
 
 #[test]
 fn deferred_image_analysis_opens_and_parses_on_a_worker() {
-    let connection = source_connection();
+    let mut connection = source_connection();
     let bytes = jpeg_with_trailing(7);
     insert_file(
-        &connection,
+        &connection.connection,
         file_entry(
             "deferred-image",
             "evidence/worker.jpg",
@@ -2170,7 +2146,7 @@ fn deferred_image_analysis_opens_and_parses_on_a_worker() {
     let opened = std::sync::Arc::new(AtomicBool::new(false));
     let observed = opened.clone();
     let execution = run_analysis_extraction_with_source(
-        &connection,
+        &mut connection.connection,
         "case-1",
         DataSourcePlatform::Windows,
         &["ImageMetadata"],
@@ -2196,17 +2172,17 @@ fn deferred_image_analysis_opens_and_parses_on_a_worker() {
     assert_eq!(execution.retryable_failure_count, 0);
     assert_eq!(execution.dto.artifact_count, 1);
     assert_eq!(
-        native_files(&connection)[0].attrs["structure"]["trailingBytes"],
+        native_files(&connection.connection)[0].attrs["structure"]["trailingBytes"],
         7
     );
 }
 
 #[test]
 fn oversized_streamed_image_is_deferred_without_failing_the_run() {
-    let connection = source_connection();
+    let mut connection = source_connection();
     let bytes = jpeg_with_trailing(4);
     insert_file(
-        &connection,
+        &connection.connection,
         file_entry(
             "image-oversized-stream",
             "evidence/huge.jpg",
@@ -2218,7 +2194,7 @@ fn oversized_streamed_image_is_deferred_without_failing_the_run() {
     let mut ignore_progress = |_update: ExtractionProgressUpdate| {};
 
     let execution = run_analysis_extraction_with_source(
-        &connection,
+        &mut connection.connection,
         "case-1",
         DataSourcePlatform::Windows,
         &["ImageMetadata"],
@@ -2239,17 +2215,17 @@ fn oversized_streamed_image_is_deferred_without_failing_the_run() {
         .warnings
         .iter()
         .any(|warning| warning.contains("buffered fallback limit")));
-    assert!(native_files(&connection).is_empty());
+    assert!(native_files(&connection.connection).is_empty());
 }
 
 #[test]
 fn cancelled_image_metadata_run_returns_cancelled() {
-    let connection = source_connection();
+    let mut connection = source_connection();
     let cancel = AtomicBool::new(true);
     let mut ignore_progress = |_update: ExtractionProgressUpdate| {};
 
     let result = run_analysis_extraction_with_source(
-        &connection,
+        &mut connection.connection,
         "case-1",
         DataSourcePlatform::Windows,
         &["ImageMetadata"],

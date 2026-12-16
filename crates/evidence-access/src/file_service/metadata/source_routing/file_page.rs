@@ -3,7 +3,7 @@ use std::path::Path;
 use domain::file_catalog::FileRowsPage;
 use domain::{CaseId, DataSourceId, EntryType, FileEntryId};
 use persistence_source::repositories::file_repo::FileRepo;
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 
 use super::{
     file_metadata::scoped_row,
@@ -13,7 +13,7 @@ use crate::file_service::FileServiceError;
 use persistence_source::control::GlobalFileId;
 
 pub fn list_file_entries_page_for_case(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     source_id: &DataSourceId,

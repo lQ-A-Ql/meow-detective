@@ -11,12 +11,12 @@ pub fn run(active: &ActiveCase, source: &DataSourceId, output: &Path) -> Value {
     eprintln!("REAL_SAMPLE_LIFECYCLE extracting");
     let record = select_file(&active.case_root, source);
     let size = record.size.unwrap();
-    let connection = active.connection().unwrap();
+    let connection = active.write_session().unwrap();
     let id = persistence_source::control::GlobalFileId::new(source.clone(), FileEntryId(record.id))
         .encode()
         .0;
     let reference = evidence_access::file_service::get_file_metadata_for_case(
-        &connection,
+        &*connection,
         &active.case_root,
         &active.meta.id,
         &id,
@@ -30,7 +30,7 @@ pub fn run(active: &ActiveCase, source: &DataSourceId, output: &Path) -> Value {
     );
     let opened = evidence
         .open(
-            &connection,
+            &*connection,
             &active.case_root,
             &active.meta.id,
             &reference,
@@ -57,7 +57,7 @@ pub fn run(active: &ActiveCase, source: &DataSourceId, output: &Path) -> Value {
     let result = evidence
         .extract(
             CaseFileExtractionRequest {
-                case_conn: &connection,
+                case_conn: &*connection,
                 case_root: &active.case_root,
                 case_id: &active.meta.id,
                 file_ref: &reference,
@@ -75,7 +75,7 @@ pub fn run(active: &ActiveCase, source: &DataSourceId, output: &Path) -> Value {
     assert_eq!(result.sha256, hex::encode(Sha256::digest(&bytes)));
     let repeated = evidence.extract(
         CaseFileExtractionRequest {
-            case_conn: &connection,
+            case_conn: &*connection,
             case_root: &active.case_root,
             case_id: &active.meta.id,
             file_ref: &reference,

@@ -9,14 +9,17 @@ pub(crate) async fn run_active_case_command<T, F>(
 ) -> Result<T, CommandError>
 where
     T: Send + 'static,
-    F: FnOnce(&rusqlite::Connection, &ActiveCaseSnapshot) -> Result<T, CommandError>
+    F: FnOnce(
+            &mut persistence_sqlite::CaseWriteSession,
+            &ActiveCaseSnapshot,
+        ) -> Result<T, CommandError>
         + Send
         + 'static,
 {
     tauri::async_runtime::spawn_blocking(move || {
-        let connection = get_case_connection(&state)?;
+        let mut connection = get_case_connection(&state)?;
         let active = require_active_case(&state)?;
-        operation(&connection, &active)
+        operation(connection.session_mut(), &active)
     })
     .await
     .map_err(CommandError::from_join_error)?
@@ -29,7 +32,10 @@ pub(crate) async fn run_bound_case_write_command<T, F>(
 ) -> Result<T, CommandError>
 where
     T: Send + 'static,
-    F: FnOnce(&rusqlite::Connection, &ActiveCaseSnapshot) -> Result<T, CommandError>
+    F: FnOnce(
+            &mut persistence_sqlite::CaseWriteSession,
+            &ActiveCaseSnapshot,
+        ) -> Result<T, CommandError>
         + Send
         + 'static,
 {
@@ -38,8 +44,8 @@ where
         if active.case_id != expected.case_id || active.session_id != expected.session_id {
             return Err(CommandError::conflict("Case context changed"));
         }
-        let connection = get_case_connection(&state)?;
-        operation(&connection, &expected)
+        let mut connection = get_case_connection(&state)?;
+        operation(connection.session_mut(), &expected)
     })
     .await
     .map_err(CommandError::from_join_error)?

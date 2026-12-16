@@ -6,7 +6,7 @@ use super::{
     LineageRepoResult,
 };
 
-impl EvidenceLineageRepo<'_> {
+impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
     pub fn head(
         &self,
         case_id: &str,
@@ -84,7 +84,10 @@ impl EvidenceLineageRepo<'_> {
         actor_id: &str,
         newly_validated: bool,
         prior: Option<&AssertionHeadChange>,
-    ) -> LineageRepoResult<bool> {
+    ) -> LineageRepoResult<bool>
+    where
+        M: crate::CaseWriteMode,
+    {
         if matches!(expected, HeadExpectation::Preserve) {
             return Ok(false);
         }

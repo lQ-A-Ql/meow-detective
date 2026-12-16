@@ -1,5 +1,4 @@
 use super::schema::staging_dir;
-use rusqlite::Connection;
 use std::path::Path;
 
 /// Clean up staging directory for a data source.
@@ -28,19 +27,12 @@ fn checkpoint_staging_wal_files(dir: &Path) {
             continue;
         }
 
-        match Connection::open(&path) {
-            Ok(conn) => {
-                if let Err(err) = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);") {
-                    tracing::debug!(
-                        "Failed to checkpoint staging WAL {}: {}",
-                        path.display(),
-                        err
-                    );
-                }
-            }
-            Err(err) => {
-                tracing::debug!("Failed to open staging DB {}: {}", path.display(), err);
-            }
+        if let Err(err) = persistence_source::staging::checkpoint_workspace(&path) {
+            tracing::debug!(
+                "Failed to checkpoint staging WAL {}: {}",
+                path.display(),
+                err
+            );
         }
     }
 }

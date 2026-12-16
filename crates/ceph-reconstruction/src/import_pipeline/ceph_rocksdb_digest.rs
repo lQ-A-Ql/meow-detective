@@ -1,6 +1,6 @@
 use sha2::{Digest, Sha256};
 
-use super::ceph_rocksdb_spool::{SpoolPointRef, SpoolProvenance, SpoolRange};
+use persistence_source::recovery_spool::{SpoolPointRef, SpoolProvenance, SpoolRange};
 
 const DIGEST_SCHEMA_VERSION: u32 = 1;
 

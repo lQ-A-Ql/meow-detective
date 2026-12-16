@@ -55,11 +55,11 @@ pub(super) fn start_content_index(
     {
         return Err(CommandError::invalid_input("内容索引数据源或幂等键无效"));
     }
-    let connection = source_kernel::connection::open_existing_case_db(&active.db_path())
+    let mut connection = source_kernel::connection::open_existing_case_db(&active.db_path())
         .map_err(CommandError::from_typed_service_error)?;
     let plan = task_submission::content(
         TaskSubmission {
-            connection: &connection,
+            connection: &mut connection,
             root: &active.case_root,
             case_id: &active.meta.id,
             session_id: &active.session_id,
@@ -108,11 +108,11 @@ pub(super) fn start_report_export(
         "markdown" => ReportFormat::Markdown,
         _ => return Err(CommandError::invalid_input("报告格式无效")),
     };
-    let connection = source_kernel::connection::open_existing_case_db(&active.db_path())
+    let mut connection = source_kernel::connection::open_existing_case_db(&active.db_path())
         .map_err(CommandError::from_typed_service_error)?;
     let admitted = task_submission::report(
         TaskSubmission {
-            connection: &connection,
+            connection: &mut connection,
             root: &active.case_root,
             case_id: &active.meta.id,
             session_id: &active.session_id,

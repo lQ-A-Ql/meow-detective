@@ -1,86 +1,33 @@
 use persistence_fjall::{ArtifactRecordStore, ScanDirection};
 use persistence_sqlite::DbResult;
-use rusqlite::{params, Connection, OptionalExtension};
-pub struct ContentIndexCheckpoint {
-    pub after_id: String,
-    pub summary_json: String,
-    pub published: bool,
-    pub build_id: Option<String>,
-    pub index_generation: Option<String>,
-    pub directory_published: bool,
-    pub sealed: bool,
-    pub index_opstamp: u64,
-}
-pub struct ContentIndexRepo<'a> {
+use rusqlite::Connection;
+
+pub struct ContentIndexRepo<'a, M: crate::session::SourceAccessMode = crate::session::ReadOnly> {
     conn: &'a Connection,
+    access: crate::session::SourceReadView<'a>,
+    _mode: std::marker::PhantomData<M>,
 }
-impl<'a> ContentIndexRepo<'a> {
-    pub fn new(conn: &'a Connection) -> Self {
-        Self { conn }
+impl<'a> ContentIndexRepo<'a, crate::session::ReadOnly> {
+    pub fn from_read_view(access: crate::session::SourceReadView<'a>) -> Self {
+        Self::from_view(access)
     }
-    pub fn checkpoint(&self, key: &str) -> DbResult<Option<ContentIndexCheckpoint>> {
-        self.conn.query_row("SELECT after_id,summary_json,published,build_id,index_generation,directory_published,sealed,index_opstamp FROM content_index_checkpoints WHERE fingerprint=?1",[key],|row|Ok(ContentIndexCheckpoint{after_id:row.get(0)?,summary_json:row.get(1)?,published:row.get(2)?,build_id:row.get(3)?,index_generation:row.get(4)?,directory_published:row.get(5)?,sealed:row.get(6)?,index_opstamp:row.get(7)?})).optional().map_err(Into::into)
+}
+
+impl<'a, M: crate::session::SourceAccessMode> ContentIndexRepo<'a, M> {
+    pub fn new(access: &'a (impl crate::session::SourceReadAccess<Mode = M> + ?Sized)) -> Self {
+        Self::from_view(access.read())
     }
-    pub fn restart(
-        &self,
-        key: &str,
-        source: &str,
-        revision: &str,
-        summary: &str,
-        build_id: &str,
-        generation: &str,
-    ) -> DbResult<()> {
-        let transaction = self.conn.unchecked_transaction()?;
-        transaction.execute(
-            "DELETE FROM content_index_checkpoints WHERE fingerprint=?1",
-            [key],
-        )?;
-        transaction.execute("INSERT INTO content_index_checkpoints(fingerprint,data_source_id,source_revision,summary_json,build_id,index_generation) VALUES(?1,?2,?3,?4,?5,?6)",params![key,source,revision,summary,build_id,generation])?;
-        transaction.commit()?;
-        Ok(())
-    }
-    pub fn save_page(
-        &self,
-        key: &str,
-        after: &str,
-        summary: &str,
-        entries: &[(String, String)],
-        opstamp: u64,
-    ) -> DbResult<()> {
-        let tx = self.conn.unchecked_transaction()?;
-        for (file, status) in entries {
-            tx.execute("INSERT INTO content_index_entries(fingerprint,file_id,status) VALUES(?1,?2,?3) ON CONFLICT(fingerprint,file_id) DO UPDATE SET status=excluded.status",params![key,file,status])?;
+
+    fn from_view(access: crate::session::SourceReadView<'a>) -> Self {
+        Self {
+            conn: access.into_connection(),
+            access,
+            _mode: std::marker::PhantomData,
         }
-        tx.execute(
-            "UPDATE content_index_checkpoints SET after_id=?2,summary_json=?3,index_opstamp=?4 WHERE fingerprint=?1 AND sealed=0",
-            params![key, after, summary, opstamp],
-        )?;
-        tx.commit()?;
-        Ok(())
     }
-    pub fn publish(&self, key: &str) -> DbResult<()> {
-        let changed = self.conn.execute(
-            "UPDATE content_index_checkpoints SET published=1,directory_published=1 WHERE fingerprint=?1 AND sealed=1",
-            [key],
-        )?;
-        if changed != 1 {
-            return Err(persistence_sqlite::DbError::System(
-                "content index publication has no seal".into(),
-            ));
-        }
-        Ok(())
-    }
-    pub fn seal(&self, key: &str, summary: &str, opstamp: u64) -> DbResult<()> {
-        let changed = self.conn.execute("UPDATE content_index_checkpoints SET sealed=1,summary_json=?2,index_opstamp=?3 WHERE fingerprint=?1 AND index_generation IS NOT NULL",params![key,summary,opstamp])?;
-        if changed != 1 {
-            return Err(persistence_sqlite::DbError::System(
-                "content index seal has no build identity".into(),
-            ));
-        }
-        Ok(())
-    }
+
     pub fn artifact_text(&self, source: &str, local: &str, global: &str) -> DbResult<String> {
-        if crate::detail::source_id(self.conn)?.is_some() {
+        if crate::detail::source_id_raw(self.conn)?.is_some() {
             return self.native_artifact_text(source, local, global);
         }
         Err(persistence_sqlite::DbError::System(
@@ -89,7 +36,7 @@ impl<'a> ContentIndexRepo<'a> {
     }
 
     fn native_artifact_text(&self, source: &str, local: &str, global: &str) -> DbResult<String> {
-        let owner = crate::detail::source_id(self.conn)?.ok_or_else(|| {
+        let owner = crate::detail::source_id_raw(self.conn)?.ok_or_else(|| {
             persistence_sqlite::DbError::System("source identity is missing".into())
         })?;
         if owner != source {
@@ -97,7 +44,7 @@ impl<'a> ContentIndexRepo<'a> {
                 "content index artifact source owner mismatch".into(),
             ));
         }
-        let store = crate::detail::require_source_store(self.conn)?;
+        let store = crate::runtime::require_source_store_from_access_raw(&self.access)?;
         let repository = ArtifactRecordStore::from_source_store((*store).clone());
         let snapshot = repository.read_snapshot();
         let mut result = String::new();

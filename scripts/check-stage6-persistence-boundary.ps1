@@ -79,41 +79,113 @@ function Assert-NoRustReference([string]$RelativeRoot, [string]$Pattern, [string
   }
 }
 
-function Test-UntrackedSourceOpen([string]$RelativePath, [string]$Content) {
-  $allowed = @(
-    'crates/persistence-sqlite/src/connection.rs',
-    'crates/persistence-source/src/control/opening.rs',
-    'crates/persistence-source/src/control/connections.rs'
-  )
-  if ($allowed -ccontains $RelativePath) { return $false }
-  $code = [Stage0.RustGuardLexicalMasker]::Mask($Content)
-  $openers = '(?:open_existing_source_read_only|open_existing_source|open_or_create_source)'
+function Test-NamespacedSourceOpen(
+  [string]$Code,
+  [string[]]$Roots,
+  [string]$Modules,
+  [string]$Openers
+) {
   $namespaces = New-Object System.Collections.Generic.List[string]
-  $namespaces.Add('persistence_sqlite')
-  foreach ($alias in [regex]::Matches($code, '\b(?:use|extern\s+crate)\s+persistence_sqlite(?:\s*::\s*connection)?\s+as\s+(?<name>[A-Za-z_][A-Za-z0-9_]*)\s*;')) {
-    $namespaces.Add($alias.Groups['name'].Value)
-  }
+  foreach ($root in $Roots) { $namespaces.Add($root) }
   for ($namespaceIndex = 0; $namespaceIndex -lt $namespaces.Count; $namespaceIndex++) {
-    $namespace = $namespaces[$namespaceIndex]
-    $prefix = [regex]::Escape($namespace)
-    if ([regex]::IsMatch($code, '\b' + $prefix + '\s*::\s*(?:connection\s*::\s*)?' + $openers + '\b')) {
+    $prefix = [regex]::Escape($namespaces[$namespaceIndex])
+    if ([regex]::IsMatch($Code, '\b' + $prefix + '\s*::\s*' + $Modules + $Openers + '\b')) {
       return $true
     }
-    $groups = [regex]::Matches($code, '\buse\s+' + $prefix + '\s*::\s*(?:connection\s*::\s*)?\{(?<body>[^;]*)\}\s*;')
-    foreach ($group in $groups) {
-      if ([regex]::IsMatch($group.Groups['body'].Value, '\b' + $openers + '\b')) { return $true }
-      foreach ($alias in [regex]::Matches($group.Groups['body'].Value, '\b(?:self|connection)\s+as\s+(?<name>[A-Za-z_][A-Za-z0-9_]*)')) {
+    foreach ($alias in [regex]::Matches($Code, '\b(?:use|extern\s+crate)\s+' + $prefix + '(?:\s*::\s*(?:connection|control|database))*\s+as\s+(?<name>[A-Za-z_][A-Za-z0-9_]*)\s*;')) {
+      if (-not $namespaces.Contains($alias.Groups['name'].Value)) {
+        $namespaces.Add($alias.Groups['name'].Value)
+      }
+    }
+    foreach ($group in [regex]::Matches($Code, '\buse\s+' + $prefix + '\s*::\s*' + $Modules + '\{(?<body>[^;]*)\}\s*;')) {
+      $body = $group.Groups['body'].Value
+      if ([regex]::IsMatch($body, '\b' + $Openers + '\b')) { return $true }
+      foreach ($alias in [regex]::Matches($body, '\b(?:self|connection|control|database)\s+as\s+(?<name>[A-Za-z_][A-Za-z0-9_]*)')) {
         if (-not $namespaces.Contains($alias.Groups['name'].Value)) {
           $namespaces.Add($alias.Groups['name'].Value)
         }
       }
+      foreach ($module in [regex]::Matches($body, '(?:^|[,\{])\s*(?<name>connection|control|database)\s*(?=[,\}]|$)')) {
+        if (-not $namespaces.Contains($module.Groups['name'].Value)) {
+          $namespaces.Add($module.Groups['name'].Value)
+        }
+      }
     }
-    if ([regex]::IsMatch($code, '\buse\s+' + $prefix + '\s*::\s*(?:connection\s*::\s*)?\*\s*;') -and
-        [regex]::IsMatch($code, '\b' + $openers + '\s*\(')) {
+    foreach ($module in [regex]::Matches($Code, '\buse\s+' + $prefix + '\s*::\s*' + $Modules + '(?<name>connection|control|database)\s*;')) {
+      if (-not $namespaces.Contains($module.Groups['name'].Value)) {
+        $namespaces.Add($module.Groups['name'].Value)
+      }
+    }
+    if ([regex]::IsMatch($Code, '\buse\s+' + $prefix + '\s*::\s*' + $Modules + '\*\s*;') -and
+        [regex]::IsMatch($Code, '\b' + $Openers + '\s*\(')) {
       return $true
     }
   }
   return $false
+}
+
+function Test-UntrackedSourceOpen([string]$RelativePath, [string]$Content) {
+  $sourceOwners = @(
+    'crates/persistence-source/src/control/database.rs',
+    'crates/persistence-source/src/control/opening.rs',
+    'crates/persistence-source/src/control/connections.rs'
+  )
+  $code = [Stage0.RustGuardLexicalMasker]::Mask($Content)
+  if ($sourceOwners -cnotcontains $RelativePath) {
+    if (Test-NamespacedSourceOpen $code @('persistence_sqlite') '(?:connection\s*::\s*)?' '(?:open_existing_source_read_only|open_existing_source|open_or_create_source)') {
+      return $true
+    }
+  }
+  $roots = @('persistence_source')
+  if ($RelativePath.StartsWith('crates/persistence-source/src/', [System.StringComparison]::Ordinal)) {
+    $roots += @('crate', 'super')
+  }
+  $modules = '(?:(?:control|database)\s*::\s*)*'
+  if ($sourceOwners -cnotcontains $RelativePath) {
+    if (Test-NamespacedSourceOpen $code $roots $modules '(?:open_or_create|open_existing|open_read_only)') {
+      return $true
+    }
+  }
+  # These existing owners open disposable queue/staging databases, never source.db lifecycle sessions.
+  $mechanicsOwners = $sourceOwners + @(
+    'crates/persistence-source/src/directory_queue.rs',
+    'crates/persistence-source/src/staging/policy.rs',
+    'crates/persistence-source/src/staging/session.rs',
+    'crates/persistence-source/src/repositories/staging_repo.rs',
+    'crates/persistence-source/src/test_fixtures/wal_observation.rs'
+  )
+  if ($mechanicsOwners -cnotcontains $RelativePath) {
+    if (Test-NamespacedSourceOpen $code $roots $modules 'open_database') { return $true }
+  }
+  return $false
+}
+
+$trackedSourceOpenRequirements = @(
+  'super::connections::open_tracked(path,true,super::database::open_or_create)',
+  'super::connections::open_tracked(path,false,super::database::open_existing)',
+  'super::connections::open_tracked(path,false,super::database::open_read_only)',
+  'super::identity::configure_source_identity_raw(&connection,source_id)?;',
+  'super::generation::configure_source_fjall_raw(&connection,path)?;'
+)
+$trackedSourcePinRequirements = @(
+  'letpin=ConnectionPin::acquire(path)?;',
+  'letconnection=open(path)?;',
+  'connection.create_scalar_function(',
+  'move|_|Ok(pin.keep_alive())'
+)
+
+function Test-TrackedSourceOpenRoute([string]$Opening, [string]$Connections) {
+  $openingCode = [regex]::Replace([Stage0.RustGuardLexicalMasker]::Mask($Opening), '\s+', '')
+  $openingCode = [regex]::Replace($openingCode, ',\)', ')')
+  $connectionCode = [regex]::Replace([Stage0.RustGuardLexicalMasker]::Mask($Connections), '\s+', '')
+  foreach ($required in $trackedSourceOpenRequirements) {
+    if (-not $openingCode.Contains($required)) { return $false }
+  }
+  foreach ($required in $trackedSourcePinRequirements) {
+    if (-not $connectionCode.Contains($required)) { return $false }
+  }
+  return $connectionCode.IndexOf('letpin=ConnectionPin::acquire(path)?;') -lt
+    $connectionCode.IndexOf('letconnection=open(path)?;')
 }
 
 function Assert-TrackedSourceConnections {
@@ -126,6 +198,11 @@ function Assert-TrackedSourceConnections {
         $errors.Add("source SQL connections must use persistence-source tracked openers: $relative")
       }
     }
+  }
+  $opening = Read-StrictUtf8 (Join-Path $repoRoot 'crates/persistence-source/src/control/opening.rs')
+  $connections = Read-StrictUtf8 (Join-Path $repoRoot 'crates/persistence-source/src/control/connections.rs')
+  if (-not (Test-TrackedSourceOpenRoute $opening $connections)) {
+    $errors.Add('source SQL factories must retain open_tracked, source identity, generation binding, and the connection lifetime pin')
   }
 }
 
@@ -163,17 +240,75 @@ function Invoke-TrackedSourceSelfTest {
     @{ Code = 'let note = r#"persistence_sqlite::open_existing_source(path)"#;'; Reject = $false },
     @{ Code = 'persistence_sqlite::open_existing(case_path)?;'; Reject = $false },
     @{ Code = 'rusqlite::Connection::open(evidence_path)?;'; Reject = $false },
-    @{ Code = 'persistence_source::control::opening::open_source_database_read_only(path)?;'; Reject = $false }
+    @{ Code = 'persistence_source::control::opening::open_source_database_read_only(path)?;'; Reject = $false },
+    @{ Code = 'use persistence_sqlite::connection as db; db::open_existing_source(path)?;'; Reject = $true },
+    @{ Code = 'persistence_source::control::database::open_read_only(path)?;'; Reject = $true },
+    @{ Code = 'persistence_source::control::database::open_existing(path)?;'; Reject = $true },
+    @{ Code = 'persistence_source::control::database::open_or_create(path)?;'; Reject = $true },
+    @{ Code = 'persistence_source::control::database::open_database(path, flags)?;'; Reject = $true },
+    @{ Code = 'use persistence_source::control::database as db; db::open_read_only(path)?;'; Reject = $true },
+    @{ Code = 'use persistence_source::{control::{database as db}}; db::open_existing(path)?;'; Reject = $true },
+    @{ Code = 'use persistence_source::control::database; database::open_or_create(path)?;'; Reject = $true },
+    @{ Code = 'use persistence_source::control::{database}; database::open_read_only(path)?;'; Reject = $true },
+    @{ Code = 'use persistence_source as source; use source::control as control; use control::database as db; db::open_existing(path)?;'; Reject = $true },
+    @{ Code = 'use persistence_source::control::database::{open_existing as open}; open(path)?;'; Reject = $true },
+    @{ Code = 'use persistence_source::control::database::*; open_read_only(path)?;'; Reject = $true },
+    @{ Code = '// persistence_source::control::database::open_read_only(path)'; Reject = $false },
+    @{ Code = 'let note = r#"persistence_source::control::database::open_existing(path)"#;'; Reject = $false },
+    @{ Code = 'SourceReadSession::open_registered(case, root, id)?;'; Reject = $false },
+    @{ Code = 'SourceWriteSession::open_or_create(root, id)?;'; Reject = $false }
   )
   foreach ($case in $cases) {
     if ((Test-UntrackedSourceOpen $path $case.Code) -ne $case.Reject) {
       throw "tracked source connection self-test failed: $($case.Code)"
     }
   }
-  foreach ($allowed in @('crates/persistence-sqlite/src/connection.rs', 'crates/persistence-source/src/control/opening.rs', 'crates/persistence-source/src/control/connections.rs')) {
-    if (Test-UntrackedSourceOpen $allowed 'persistence_sqlite::open_existing_source(path)?;') {
-      throw "tracked source connection exception self-test failed: $allowed"
+  foreach ($allowed in @('crates/persistence-source/src/control/database.rs', 'crates/persistence-source/src/control/opening.rs', 'crates/persistence-source/src/control/connections.rs')) {
+    foreach ($code in @('persistence_sqlite::open_existing_source(path)?;', 'super::database::open_existing(path)?;', 'crate::control::database::open_read_only(path)?;')) {
+      if (Test-UntrackedSourceOpen $allowed $code) {
+        throw "tracked source connection owner self-test failed: $allowed"
+      }
     }
+  }
+  foreach ($path in @('crates/persistence-sqlite/src/connection.rs', 'crates/persistence-source/src/runtime/registry.rs', 'crates/persistence-source/src/session.rs')) {
+    if (-not (Test-UntrackedSourceOpen $path 'persistence_sqlite::open_existing_source(path)?;')) {
+      throw "tracked source connection self-test accepted a legacy opener in $path"
+    }
+  }
+  foreach ($code in @('crate::control::database::open_existing(path)?;', 'super::database::open_read_only(path)?;', 'use super::database as db; db::open_or_create(path)?;')) {
+    if (-not (Test-UntrackedSourceOpen 'crates/persistence-source/src/session.rs' $code)) {
+      throw "tracked source connection self-test accepted an untracked internal opener: $code"
+    }
+  }
+  foreach ($path in @('crates/persistence-source/src/directory_queue.rs', 'crates/persistence-source/src/staging/policy.rs', 'crates/persistence-source/src/staging/session.rs', 'crates/persistence-source/src/repositories/staging_repo.rs', 'crates/persistence-source/src/test_fixtures/wal_observation.rs')) {
+    if (Test-UntrackedSourceOpen $path 'crate::control::database::open_database(queue_path, flags)?;') {
+      throw "tracked source connection self-test rejected a queue/staging mechanic owner: $path"
+    }
+    if (-not (Test-UntrackedSourceOpen $path 'crate::control::database::open_existing(source_path)?;')) {
+      throw "tracked source connection self-test accepted source lifecycle access in a queue/staging owner: $path"
+    }
+  }
+  $opening = Read-StrictUtf8 (Join-Path $repoRoot 'crates/persistence-source/src/control/opening.rs')
+  $connections = Read-StrictUtf8 (Join-Path $repoRoot 'crates/persistence-source/src/control/connections.rs')
+  if (-not (Test-TrackedSourceOpenRoute $opening $connections)) { throw 'Current tracked source opener route is invalid' }
+  $compactOpening = [regex]::Replace([regex]::Replace([Stage0.RustGuardLexicalMasker]::Mask($opening), '\s+', ''), ',\)', ')')
+  $compactConnections = [regex]::Replace([Stage0.RustGuardLexicalMasker]::Mask($connections), '\s+', '')
+  if (-not (Test-TrackedSourceOpenRoute $compactOpening $compactConnections)) {
+    throw 'tracked source opener self-test compaction changed executable Rust'
+  }
+  foreach ($required in $trackedSourceOpenRequirements) {
+    if (Test-TrackedSourceOpenRoute $compactOpening.Replace($required, 'removed_tracking') $connections) {
+      throw "tracked source opener self-test accepted a missing boundary: $required"
+    }
+  }
+  foreach ($required in $trackedSourcePinRequirements) {
+    if (Test-TrackedSourceOpenRoute $opening $compactConnections.Replace($required, 'removed_pin')) {
+      throw "tracked source pin self-test accepted a missing boundary: $required"
+    }
+  }
+  $reordered = $compactConnections.Replace('letpin=ConnectionPin::acquire(path)?;letconnection=open(path)?;', 'letconnection=open(path)?;letpin=ConnectionPin::acquire(path)?;')
+  if (Test-TrackedSourceOpenRoute $opening $reordered) {
+    throw 'tracked source pin self-test accepted opening before lifetime admission'
   }
   Write-Host 'Stage 6 tracked source connection self-tests passed'
 }

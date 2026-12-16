@@ -74,7 +74,7 @@ impl PreparedCephFsFileReader {
 }
 
 pub fn open_cephfs_file_reader(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     data_source_id: &DataSourceId,
@@ -109,7 +109,7 @@ pub fn open_cephfs_file_reader(
             "CephFS namespace projection is stale".to_string(),
         ));
     }
-    let validation_connection = persistence_source::control::open_registered_source_db_read_only(
+    let validation_connection = persistence_source::SourceReadSession::open_registered(
         case_conn,
         case_root,
         data_source_id,
@@ -171,7 +171,7 @@ pub fn open_cephfs_file_reader(
 }
 
 fn read_scope(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     case_id: &CaseId,
     source_id: &DataSourceId,

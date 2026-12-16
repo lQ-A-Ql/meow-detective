@@ -5,7 +5,7 @@ use super::StructureImportError;
 use persistence_sqlite::repositories::structure_lifecycle_repo::StructureLifecycleRepo;
 
 pub fn recover_pending_manifests(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
     case_root: &Path,
     case_id: &str,
 ) -> Result<u64, StructureImportError> {
@@ -54,7 +54,7 @@ pub fn recover_pending_manifests(
 }
 
 pub fn request_identity(
-    request: &super::StructureImportRequest<'_>,
+    request: &super::StructureImportRequest<'_, impl persistence_sqlite::CaseReadAccess + ?Sized>,
 ) -> Result<String, StructureImportError> {
     use serde::Serialize;
     #[derive(Serialize)]

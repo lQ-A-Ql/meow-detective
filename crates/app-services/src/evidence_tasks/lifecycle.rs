@@ -4,10 +4,13 @@ use domain::{
     evidence_task::{EvidenceTask, EvidenceTaskResult},
     CaseId,
 };
-use persistence_sqlite::repositories::{evidence_task_repo::EvidenceTaskRepo, job_repo::JobRepo};
+use persistence_sqlite::{
+    repositories::{evidence_task_repo::EvidenceTaskRepo, job_repo::JobRepo},
+    CaseReadAccess, CaseWriteSession,
+};
 
 pub fn get(
-    connection: &rusqlite::Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     case: &CaseId,
     task_id: &str,
 ) -> Result<EvidenceTask, EvidenceTaskError> {
@@ -20,93 +23,113 @@ pub fn get(
     super::record::task(record)
 }
 
+pub fn request_cancel(
+    connection: &mut CaseWriteSession,
+    case: &CaseId,
+    task_id: &str,
+) -> Result<EvidenceTask, EvidenceTaskError> {
+    connection.with_immediate_tx(|transaction| {
+        let task = get(transaction, case, task_id)?;
+        if !task.state.is_terminal() {
+            EvidenceTaskRepo::new(transaction).request_cancel(&case.0, task_id)?;
+            JobRepo::new(transaction)
+                .mark_cancelling(&domain::JobId(task_id.into()), "Cancellation requested")?;
+        }
+        get(transaction, case, task_id)
+    })
+}
+
 pub fn progress(
-    connection: &rusqlite::Connection,
+    connection: &mut CaseWriteSession,
     case: &CaseId,
     task_id: &str,
     bytes: u64,
     total: u64,
 ) -> Result<u32, EvidenceTaskError> {
-    EvidenceTaskRepo::new(connection).progress(&case.0, task_id, bytes, total)?;
     let percent = if total == 0 {
         0
     } else {
         ((u128::from(bytes) * 100 / u128::from(total)).min(99)) as u32
     };
-    JobRepo::new(connection).update_progress(
-        &domain::JobId(task_id.into()),
-        percent,
-        "Processing evidence",
-    )?;
-    Ok(percent)
+    connection.with_immediate_tx(|transaction| {
+        EvidenceTaskRepo::new(transaction).progress(&case.0, task_id, bytes, total)?;
+        JobRepo::new(transaction).update_progress(
+            &domain::JobId(task_id.into()),
+            percent,
+            "Processing evidence",
+        )?;
+        Ok(percent)
+    })
 }
 
 pub fn finish(
-    connection: &rusqlite::Connection,
+    connection: &mut CaseWriteSession,
     case: &CaseId,
     task_id: &str,
     input: &super::PreparedTaskInput,
     result: &Result<EvidenceTaskResult, EvidenceTaskError>,
 ) -> Result<(), EvidenceTaskError> {
-    let _fence = result
-        .is_ok()
-        .then(|| input.scope().fence_connection(connection));
-    let transaction =
-        rusqlite::Transaction::new_unchecked(connection, rusqlite::TransactionBehavior::Immediate)
-            .map_err(persistence_sqlite::DbError::from)?;
-    let repository = EvidenceTaskRepo::new(&transaction);
-    let job = JobRepo::new(&transaction);
-    let id = domain::JobId(task_id.into());
-    let stored = repository
-        .find(&case.0, task_id)?
-        .ok_or(EvidenceTaskError::NotFound)?;
-    let request: domain::evidence_task::EvidenceTaskRequest =
-        serde_json::from_str(&stored.request_json)?;
-    let task = super::record::task(stored)?;
-    if &task.input != input.identity() || input.request() != &request {
-        return Err(EvidenceTaskError::InputChanged);
+    let operation = |connection: &mut CaseWriteSession| {
+        connection.with_immediate_tx(|transaction| {
+            let repository = EvidenceTaskRepo::new(transaction);
+            let job = JobRepo::new(transaction);
+            let id = domain::JobId(task_id.into());
+            let stored = repository
+                .find(&case.0, task_id)?
+                .ok_or(EvidenceTaskError::NotFound)?;
+            let request: domain::evidence_task::EvidenceTaskRequest =
+                serde_json::from_str(&stored.request_json)?;
+            let task = super::record::task(stored)?;
+            if &task.input != input.identity() || input.request() != &request {
+                return Err(EvidenceTaskError::InputChanged);
+            }
+            let run_owns_job =
+                persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(
+                    transaction,
+                )
+                .find_by_job(task_id)?
+                .is_some();
+            match result {
+                Ok(result) => {
+                    if result.kind() != task.kind {
+                        return Err(EvidenceTaskError::InvalidState(
+                            "Evidence task result differs from its kind",
+                        ));
+                    }
+                    super::result::require_result(transaction, input, result)?;
+                    input.scope().validate_full()?;
+                    let total = result.processed();
+                    repository.progress(&case.0, task_id, total, total)?;
+                    let json = serde_json::to_string(&result)?;
+                    repository.finish(&case.0, task_id, "completed", Some(&json), None)?;
+                    if !run_owns_job {
+                        job.complete_committed(&id, "Evidence task completed")?;
+                    }
+                }
+                Err(error) => {
+                    let cancelled = error.category() == ErrorCategory::Cancelled;
+                    repository.finish(
+                        &case.0,
+                        task_id,
+                        if cancelled { "cancelled" } else { "failed" },
+                        None,
+                        Some(error.code().unwrap_or("EVIDENCE_TASK_FAILED")),
+                    )?;
+                    if !run_owns_job {
+                        if cancelled {
+                            job.cancel(&id, "Evidence task cancelled").map(|_| ())
+                        } else {
+                            job.fail_interrupted(&id, "Evidence task failed")
+                        }?;
+                    }
+                }
+            }
+            Ok(())
+        })
+    };
+    if result.is_ok() {
+        input.scope().with_case_fence(connection, operation)
+    } else {
+        operation(connection)
     }
-    let run_owns_job =
-        persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(&transaction)
-            .find_by_job(task_id)?
-            .is_some();
-    match result {
-        Ok(result) => {
-            if result.kind() != task.kind {
-                return Err(EvidenceTaskError::InvalidState(
-                    "Evidence task result differs from its kind",
-                ));
-            }
-            super::result::require_result(&transaction, input, result)?;
-            input.scope().validate_full()?;
-            let total = result.processed();
-            repository.progress(&case.0, task_id, total, total)?;
-            let json = serde_json::to_string(&result)?;
-            repository.finish(&case.0, task_id, "completed", Some(&json), None)?;
-            if !run_owns_job {
-                job.complete_committed(&id, "Evidence task completed")?;
-            }
-        }
-        Err(error) => {
-            let cancelled = error.category() == ErrorCategory::Cancelled;
-            repository.finish(
-                &case.0,
-                task_id,
-                if cancelled { "cancelled" } else { "failed" },
-                None,
-                Some(error.code().unwrap_or("EVIDENCE_TASK_FAILED")),
-            )?;
-            if !run_owns_job {
-                if cancelled {
-                    job.cancel(&id, "Evidence task cancelled").map(|_| ())
-                } else {
-                    job.fail_interrupted(&id, "Evidence task failed")
-                }?;
-            }
-        }
-    }
-    transaction
-        .commit()
-        .map_err(persistence_sqlite::DbError::from)?;
-    Ok(())
 }

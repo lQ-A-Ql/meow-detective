@@ -25,13 +25,21 @@ pub struct LinuxTopologyScopeSummary {
     pub member_count: u32,
 }
 
-pub struct LinuxTopologyScopeRepo<'a> {
+pub struct LinuxTopologyScopeRepo<'a, M: crate::CaseAccessMode = crate::ReadOnly> {
     conn: &'a Connection,
+    mode: std::marker::PhantomData<M>,
 }
 
-impl<'a> LinuxTopologyScopeRepo<'a> {
-    pub fn new(conn: &'a Connection) -> Self {
-        Self { conn }
+impl<'a, M: crate::CaseAccessMode> LinuxTopologyScopeRepo<'a, M> {
+    pub fn new(session: &'a (impl crate::CaseReadAccess<Mode = M> + ?Sized)) -> Self {
+        Self::from_conn(crate::session::read_conn(session))
+    }
+
+    pub(crate) fn from_conn(conn: &'a Connection) -> Self {
+        Self {
+            conn,
+            mode: std::marker::PhantomData,
+        }
     }
 
     pub fn case_memberships(&self, case_id: &str) -> DbResult<Vec<LinuxTopologyScopeMembership>> {
@@ -55,7 +63,10 @@ impl<'a> LinuxTopologyScopeRepo<'a> {
         rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
     }
 
-    pub fn insert(&self, record: &LinuxTopologyScopeRecord) -> DbResult<()> {
+    pub fn insert(&self, record: &LinuxTopologyScopeRecord) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.conn.execute(
             "INSERT INTO linux_topology_scopes (
                 id, case_id, scope_kind, name, identity_state, identity_fingerprint,
@@ -76,7 +87,10 @@ impl<'a> LinuxTopologyScopeRepo<'a> {
         Ok(())
     }
 
-    pub fn delete(&self, scope_id: &str) -> DbResult<()> {
+    pub fn delete(&self, scope_id: &str) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.conn.execute(
             "DELETE FROM linux_topology_scopes WHERE id = ?1",
             [scope_id],
@@ -93,6 +107,24 @@ impl<'a> LinuxTopologyScopeRepo<'a> {
             )
             .optional()
             .map_err(Into::into)
+    }
+
+    pub fn find_summary_by_id(
+        &self,
+        scope_id: &str,
+    ) -> DbResult<Option<LinuxTopologyScopeSummary>> {
+        let case_id: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT case_id FROM linux_topology_scopes WHERE id=?1",
+                [scope_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        match case_id {
+            Some(case_id) => self.find_summary(&case_id, scope_id),
+            None => Ok(None),
+        }
     }
 
     pub fn find_summary(

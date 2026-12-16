@@ -3,8 +3,9 @@ use domain::{structure::RunState, JobId};
 use rusqlite::{params, Connection, OptionalExtension};
 use uuid::Uuid;
 
-pub struct JobRepo<'a> {
+pub struct JobRepo<'a, M: crate::CaseAccessMode = crate::ReadOnly> {
     conn: &'a Connection,
+    mode: std::marker::PhantomData<M>,
 }
 
 #[derive(Debug, Clone)]
@@ -26,12 +27,22 @@ pub struct JobSummaryRow {
     pub finished_at: Option<String>,
 }
 
-impl<'a> JobRepo<'a> {
-    pub fn new(conn: &'a Connection) -> Self {
-        Self { conn }
+impl<'a, M: crate::CaseAccessMode> JobRepo<'a, M> {
+    pub fn new(session: &'a (impl crate::CaseReadAccess<Mode = M> + ?Sized)) -> Self {
+        Self::from_conn(crate::session::read_conn(session))
     }
 
-    pub fn create(&self, case_id: &str, kind: &str) -> DbResult<JobId> {
+    pub(crate) fn from_conn(conn: &'a Connection) -> Self {
+        Self {
+            conn,
+            mode: std::marker::PhantomData,
+        }
+    }
+
+    pub fn create(&self, case_id: &str, kind: &str) -> DbResult<JobId>
+    where
+        M: crate::CaseWriteMode,
+    {
         let id = JobId(Uuid::new_v4().to_string());
         self.conn.execute(
             "INSERT INTO jobs (id, case_id, kind, status, progress, detail) VALUES (?1, ?2, ?3, 'pending', 0, '')",
@@ -41,7 +52,10 @@ impl<'a> JobRepo<'a> {
     }
 
     /// Admission has completed and the worker is about to execute.
-    pub fn start(&self, id: &JobId) -> DbResult<bool> {
+    pub fn start(&self, id: &JobId) -> DbResult<bool>
+    where
+        M: crate::CaseWriteMode,
+    {
         Ok(self.conn.execute(
             "UPDATE jobs SET status='running', started_at=COALESCE(started_at,datetime('now'))
              WHERE id=?1 AND status='pending'",
@@ -49,7 +63,10 @@ impl<'a> JobRepo<'a> {
         )? == 1)
     }
 
-    pub fn update_progress(&self, id: &JobId, progress: u32, detail: &str) -> DbResult<()> {
+    pub fn update_progress(&self, id: &JobId, progress: u32, detail: &str) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.conn.execute(
             "UPDATE jobs SET progress = ?1, detail = ?2 WHERE id = ?3 AND status IN ('pending','running')",
             params![progress, detail, id.0],
@@ -82,7 +99,10 @@ impl<'a> JobRepo<'a> {
         skipped_count: u32,
         failed_count: u32,
         partial: bool,
-    ) -> DbResult<()> {
+    ) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.conn.execute(
             "UPDATE jobs SET warning_count = ?1, skipped_count = ?2, failed_count = ?3, partial = ?4
              WHERE id = ?5 AND status IN ('pending','running','cancelling')",
@@ -104,7 +124,10 @@ impl<'a> JobRepo<'a> {
         completed: u32,
         total: u32,
         partition_pct: u32,
-    ) -> DbResult<()> {
+    ) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.conn.execute(
             "UPDATE jobs SET current_partition = ?1, completed_partitions = ?2, total_partitions = ?3, partition_progress = ?4
              WHERE id = ?5 AND status IN ('pending','running','cancelling')",
@@ -113,12 +136,18 @@ impl<'a> JobRepo<'a> {
         Ok(())
     }
 
-    pub fn complete(&self, id: &JobId, detail: &str) -> DbResult<()> {
+    pub fn complete(&self, id: &JobId, detail: &str) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         require_transition(self.complete_if_active(id, detail)?)
     }
 
     /// A committed result wins a cancellation requested after publication.
-    pub fn complete_committed(&self, id: &JobId, detail: &str) -> DbResult<()> {
+    pub fn complete_committed(&self, id: &JobId, detail: &str) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         let updated = self.conn.execute("UPDATE jobs SET status='completed',progress=100,detail=?1,finished_at=datetime('now') WHERE id=?2 AND status IN ('running','pending','cancelling')", params![detail,id.0])?;
         require_transition(updated == 1)
     }
@@ -131,7 +160,10 @@ impl<'a> JobRepo<'a> {
         warning_count: u32,
         skipped_count: u32,
         failed_count: u32,
-    ) -> DbResult<()> {
+    ) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         let status = match state {
             RunState::Succeeded | RunState::Partial => "completed",
             RunState::Cancelled => "cancelled",
@@ -161,7 +193,10 @@ impl<'a> JobRepo<'a> {
         Ok(())
     }
 
-    pub fn complete_if_active(&self, id: &JobId, detail: &str) -> DbResult<bool> {
+    pub fn complete_if_active(&self, id: &JobId, detail: &str) -> DbResult<bool>
+    where
+        M: crate::CaseWriteMode,
+    {
         let updated = self.conn.execute(
             "UPDATE jobs
              SET status = 'completed', progress = 100, detail = ?1, finished_at = datetime('now')
@@ -171,7 +206,10 @@ impl<'a> JobRepo<'a> {
         Ok(updated > 0)
     }
 
-    pub fn fail(&self, id: &JobId, detail: &str) -> DbResult<()> {
+    pub fn fail(&self, id: &JobId, detail: &str) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.conn.execute(
             "UPDATE jobs
              SET status = 'failed', detail = ?1, finished_at = datetime('now')
@@ -182,7 +220,10 @@ impl<'a> JobRepo<'a> {
     }
 
     /// Recover a job whose worker disappeared while cancellation was draining.
-    pub fn fail_interrupted(&self, id: &JobId, detail: &str) -> DbResult<()> {
+    pub fn fail_interrupted(&self, id: &JobId, detail: &str) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.conn.execute(
             "UPDATE jobs
              SET status = 'failed', detail = ?1, finished_at = datetime('now')
@@ -192,7 +233,10 @@ impl<'a> JobRepo<'a> {
         Ok(())
     }
 
-    pub fn mark_cancelling(&self, id: &JobId, detail: &str) -> DbResult<bool> {
+    pub fn mark_cancelling(&self, id: &JobId, detail: &str) -> DbResult<bool>
+    where
+        M: crate::CaseWriteMode,
+    {
         let updated = self.conn.execute(
             "UPDATE jobs
              SET status = 'cancelling', detail = ?1
@@ -202,7 +246,10 @@ impl<'a> JobRepo<'a> {
         Ok(updated > 0)
     }
 
-    pub fn cancel(&self, id: &JobId, detail: &str) -> DbResult<bool> {
+    pub fn cancel(&self, id: &JobId, detail: &str) -> DbResult<bool>
+    where
+        M: crate::CaseWriteMode,
+    {
         let updated = self.conn.execute(
             "UPDATE jobs
              SET status = 'cancelled', detail = ?1, finished_at = datetime('now')

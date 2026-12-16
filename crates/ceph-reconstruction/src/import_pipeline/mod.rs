@@ -18,7 +18,6 @@ pub mod ceph_rocksdb_merge;
 pub mod ceph_rocksdb_range_state;
 pub mod ceph_rocksdb_records;
 pub mod ceph_rocksdb_sharding;
-pub mod ceph_rocksdb_spool;
 pub mod ceph_rocksdb_sst_inventory;
 pub mod ceph_rocksdb_sst_locator;
 pub mod ceph_rocksdb_sst_reader;

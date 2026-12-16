@@ -22,7 +22,20 @@ pub struct CatalogBrowsePage {
     pub total: u64,
 }
 
-impl CatalogRecordStore {
+impl<S: crate::read_capability::SourceRecordRead> CatalogRecordStore<S> {
+    pub(super) fn browse_record(
+        &self,
+        snapshot: &SourceReadSnapshot,
+        entry: &SnapshotEntry,
+    ) -> Result<FileEntryRecord> {
+        let bytes = snapshot
+            .get(KeyspaceName::CatalogRecords, &entry.value)?
+            .ok_or(FjallStorageError::CatalogIndexCorrupt)?;
+        decode_record(VersionedEnvelope::decode(&bytes)?)
+    }
+}
+
+impl<S: crate::read_capability::SourceRecordRead> CatalogRecordStore<S> {
     pub fn entry_position(
         &self,
         snapshot: &SourceReadSnapshot,
@@ -127,17 +140,6 @@ impl CatalogRecordStore {
             }
         }
         Ok(CatalogBrowsePage { records, total })
-    }
-
-    pub(super) fn browse_record(
-        &self,
-        snapshot: &SourceReadSnapshot,
-        entry: &SnapshotEntry,
-    ) -> Result<FileEntryRecord> {
-        let bytes = snapshot
-            .get(KeyspaceName::CatalogRecords, &entry.value)?
-            .ok_or(FjallStorageError::CatalogIndexCorrupt)?;
-        decode_record(VersionedEnvelope::decode(&bytes)?)
     }
 
     fn browse_directories(

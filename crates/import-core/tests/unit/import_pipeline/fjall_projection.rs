@@ -6,18 +6,19 @@ use crate::{
     timeline_projection::{FILE_PROJECTION_KEY, GRAPH_PROJECTION_KEY},
 };
 use domain::DataSourcePlatform;
+use persistence_source::repositories::timeline_projection_repo::{
+    TimelineProjectionMetaState, TimelineProjectionRepo,
+};
 use persistence_source::store::{
     test_fixtures::{KeyspaceName, WriteAction},
     BatchReceiptState, PersistMode,
 };
-use persistence_sqlite::repositories::{
-    source_revision_repo::SourceRevisionRepo,
-    timeline_projection_repo::{TimelineProjectionMetaState, TimelineProjectionRepo},
-};
+use persistence_source::SourceWriteSession;
+use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
 
 #[test]
 fn native_timeline_and_analysis_clone_preserve_the_published_catalog_receipt() {
-    let fixture = Fixture::directory(DataSourcePlatform::Linux);
+    let mut fixture = Fixture::directory(DataSourcePlatform::Linux);
     fixture.write("report.txt", b"actual catalog receipt oracle\n");
     let published = fixture.publish();
     let expected = published.publication.batch_receipt.clone();
@@ -31,7 +32,7 @@ fn native_timeline_and_analysis_clone_preserve_the_published_catalog_receipt() {
         .join(&published.publication.generation)
         .join(persistence_source::store::test_fixtures::SOURCE_GENERATION_MANIFEST_FILE);
     let manifest_bytes = std::fs::read(&manifest_path).unwrap();
-    let control = persistence_source::control::open_registered_source_db(
+    let mut control = SourceWriteSession::open_registered(
         &fixture.connection,
         &fixture.case_root,
         &fixture.source.id,
@@ -72,11 +73,9 @@ fn native_timeline_and_analysis_clone_preserve_the_published_catalog_receipt() {
     )
     .unwrap();
     let bound_generation = staged.name().to_owned();
-    let transaction =
-        rusqlite::Transaction::new_unchecked(&control, rusqlite::TransactionBehavior::Immediate)
-            .unwrap();
-    let publication = staged.bind(&transaction).unwrap();
-    transaction.commit().unwrap();
+    let publication = control
+        .with_immediate_tx(|transaction| staged.bind(transaction))
+        .unwrap();
     drop(publication);
     staged.commit();
     drop(control);
@@ -156,7 +155,7 @@ fn native_timeline_and_analysis_clone_preserve_the_published_catalog_receipt() {
 
 #[test]
 fn timeline_rebuild_requires_the_current_generation_completion_marker() {
-    let fixture = Fixture::directory(DataSourcePlatform::Windows);
+    let mut fixture = Fixture::directory(DataSourcePlatform::Windows);
     fixture.write("report.txt", b"actual timeline replacement evidence\n");
     fixture.publish();
     let first = fixture
@@ -222,7 +221,7 @@ fn timeline_rebuild_requires_the_current_generation_completion_marker() {
 
 #[test]
 fn a_manifest_without_its_physical_batch_receipt_is_rejected() {
-    let fixture = Fixture::directory(DataSourcePlatform::Linux);
+    let mut fixture = Fixture::directory(DataSourcePlatform::Linux);
     fixture.write("report.txt", b"actual catalog receipt oracle\n");
     let published = fixture.publish();
     let mut digest = [0; 32];

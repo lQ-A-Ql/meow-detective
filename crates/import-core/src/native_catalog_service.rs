@@ -55,10 +55,10 @@ pub enum CatalogInputPolicy {
 }
 
 pub type CatalogPublicationGuard<'a> =
-    dyn Fn(&rusqlite::Connection) -> Result<(), CatalogPublicationError> + 'a;
+    dyn Fn(&persistence_sqlite::CaseWriteTx<'_>) -> Result<(), CatalogPublicationError> + 'a;
 
 pub struct NativeCatalogRequest<'a> {
-    pub connection: &'a rusqlite::Connection,
+    pub connection: &'a mut persistence_sqlite::CaseWriteSession,
     pub case_id: &'a domain::CaseId,
     pub case_root: &'a Path,
     pub source: &'a domain::DataSource,
@@ -181,12 +181,6 @@ pub enum NativeCatalogError {
     Artifact(#[from] artifact_storage::ArtifactStorageError),
     #[error("catalog publication result is invalid: {0}")]
     ResultEncoding(#[from] serde_json::Error),
-}
-
-impl From<rusqlite::Error> for NativeCatalogError {
-    fn from(error: rusqlite::Error) -> Self {
-        Self::Database(error.into())
-    }
 }
 
 mod error_category;

@@ -19,16 +19,16 @@ pub(super) fn plan(active: &ActiveCase, request: &PlanRunRequest) -> Result<RunS
     }
     let creation = {
         let connection = active
-            .connection()
+            .write_session()
             .map_err(|_| StructureRunControlError::SessionUnavailable)?;
-        let existing = StructureRunRepo::new(&connection)
+        let existing = StructureRunRepo::new(&*connection)
             .find_by_client_key(&active.meta.id.0, &request.client_request_key)?;
         let job = match &existing {
-            Some(record) => metadata::job(&connection, record)?,
-            None => JobRepo::new(&connection).create(&active.meta.id.0, "Structure run")?,
+            Some(record) => metadata::job(&*connection, record)?,
+            None => JobRepo::new(&*connection).create(&active.meta.id.0, "Structure run")?,
         };
         let creation = submit_structure_run(
-            &connection,
+            &*connection,
             &active.meta.id,
             &submission,
             &request.client_request_key,
@@ -38,7 +38,7 @@ pub(super) fn plan(active: &ActiveCase, request: &PlanRunRequest) -> Result<RunS
             Ok(creation) => creation,
             Err(error) => {
                 if existing.is_none() {
-                    JobRepo::new(&connection).fail(&job, "Structure request rejected")?;
+                    JobRepo::new(&*connection).fail(&job, "Structure request rejected")?;
                 }
                 return Err(error.into());
             }

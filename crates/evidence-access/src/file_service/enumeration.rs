@@ -1,8 +1,8 @@
 use super::catalog_walk::{self, WalkReader, WalkSettings};
 use domain::{DataSourceId, FileEntryId};
 use evidence_core::{FileSystemDiagnostic, FileSystemReader};
+use persistence_source::SourceWriteAccess;
 use persistence_sqlite::{DbError, DbResult};
-use rusqlite::Connection;
 use std::sync::atomic::AtomicBool;
 
 type EnumerationOptions<'a> = (
@@ -30,7 +30,7 @@ impl EnumerationStats {
 }
 
 pub fn enumerate_filesystem(
-    conn: &Connection,
+    conn: &(impl SourceWriteAccess + ?Sized),
     source: &DataSourceId,
     fs: &dyn FileSystemReader,
 ) -> DbResult<EnumerationStats> {
@@ -38,7 +38,7 @@ pub fn enumerate_filesystem(
 }
 
 pub fn enumerate_filesystem_with_root_name(
-    conn: &Connection,
+    conn: &(impl SourceWriteAccess + ?Sized),
     source: &DataSourceId,
     fs: &dyn FileSystemReader,
     name: Option<&str>,
@@ -48,7 +48,7 @@ pub fn enumerate_filesystem_with_root_name(
 }
 
 pub fn enumerate_filesystem_with_root_name_and_cancel(
-    conn: &Connection,
+    conn: &(impl SourceWriteAccess + ?Sized),
     source: &DataSourceId,
     fs: &dyn FileSystemReader,
     name: Option<&str>,
@@ -68,7 +68,7 @@ pub fn enumerate_filesystem_with_root_name_and_cancel(
 
 #[allow(clippy::too_many_arguments)]
 pub fn enumerate_filesystem_with_root_name_and_cancel_with_catalog(
-    conn: &Connection,
+    conn: &(impl SourceWriteAccess + ?Sized),
     source: &DataSourceId,
     fs: &dyn FileSystemReader,
     name: Option<&str>,
@@ -87,7 +87,7 @@ pub fn enumerate_filesystem_with_root_name_and_cancel_with_catalog(
 }
 
 fn enumerate(
-    conn: &Connection,
+    conn: &(impl SourceWriteAccess + ?Sized),
     source: &DataSourceId,
     fs: &dyn FileSystemReader,
     options: EnumerationOptions<'_>,
@@ -111,9 +111,10 @@ fn enumerate(
     root.path.clear();
     root.name = name.unwrap_or(&root_node.name).into();
     let database = conn
-        .path()
+        .database_path()
         .ok_or_else(|| DbError::System("Catalog database has no path".into()))?;
-    let workspace = std::path::Path::new(database)
+    let workspace = database
+        .as_path()
         .parent()
         .ok_or_else(|| DbError::System("Catalog workspace is missing".into()))?;
     let token = AtomicBool::new(false);

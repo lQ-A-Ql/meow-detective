@@ -1,7 +1,8 @@
 use domain::timeline::query::{TimelineAggregated, TimelineRow};
 use domain::QueryPage;
 use infrastructure::paging::validate_page_offset;
-use rusqlite::Connection;
+use persistence_source::SourceReadAccess;
+use persistence_sqlite::CaseReadAccess;
 use std::path::Path;
 
 use super::{TimelineQuery, TimelineServiceError};
@@ -18,7 +19,7 @@ pub(super) struct ClusterRow {
 }
 
 pub fn query_timeline_for_case(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &domain::CaseId,
     offset: u64,
@@ -33,7 +34,7 @@ pub fn query_timeline_for_case(
 }
 
 pub fn query_timeline_filtered_for_case(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &domain::CaseId,
     query: TimelineQuery<'_>,
@@ -49,7 +50,7 @@ pub fn query_timeline_filtered_for_case(
 }
 
 pub fn query_timeline_aggregated(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     offset: u64,
     limit: u32,
 ) -> Result<TimelineAggregated, TimelineServiceError> {

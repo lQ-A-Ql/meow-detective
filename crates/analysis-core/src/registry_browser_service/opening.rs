@@ -16,7 +16,7 @@ pub fn open_hive(
     request: RegistryHiveOpenRequest,
 ) -> Result<RegistryHiveSession, RegistryBrowserError> {
     let (global, scope) = evidence_access::file_service::resolve_catalog_file_reference(
-        ctx.case_conn,
+        &ctx.case_conn,
         ctx.case_root,
         ctx.case_id,
         &request.file_ref,
@@ -41,7 +41,7 @@ pub fn open_hive(
     let mut state = registry.lock()?;
     let mut context = evidence_access::file_service::SourceReadContext::new_bound(
         &conn,
-        ctx.case_conn,
+        &ctx.case_conn,
         ctx.case_root,
         read_scope.clone(),
     )

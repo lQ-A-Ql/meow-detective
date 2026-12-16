@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use domain::hex_search::HexSearchPhase;
 use domain::CaseId;
+use persistence_sqlite::CaseReadAccess;
 
 use crate::state::AppState;
 
@@ -34,11 +35,12 @@ pub(super) fn run_hex_search(app_state: AppState, job: HexSearchJob) -> Result<(
             }
         },
     );
-    let connection =
-        match source_kernel::connection::open_existing_case_db(&job.case_root.join("app.db")) {
-            Ok(connection) => connection,
-            Err(_) => return fail(&app_state, &job, "hex_search_failed"),
-        };
+    let connection = match source_kernel::connection::open_existing_case_read_only(
+        &job.case_root.join("app.db"),
+    ) {
+        Ok(connection) => connection,
+        Err(_) => return fail(&app_state, &job, "hex_search_failed"),
+    };
     let case_id = CaseId(job.case_id.clone());
     let mut last_emit: Option<Instant> = None;
     let mut on_progress = |progress: app_services::evidence::HexScanProgress<'_>| {
@@ -67,7 +69,7 @@ pub(super) fn run_hex_search(app_state: AppState, job: HexSearchJob) -> Result<(
     )
     .scan(
         &app_services::evidence::EvidenceContext {
-            connection: &connection,
+            connection: connection.read(),
             case_root: &job.case_root,
             case_id: &case_id,
         },

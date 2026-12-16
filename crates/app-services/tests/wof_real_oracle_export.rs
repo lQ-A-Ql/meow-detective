@@ -21,11 +21,7 @@ fn export_owned_wof_stream_for_independent_oracle() {
     );
     let meta: CaseMeta =
         serde_json::from_slice(&std::fs::read(root.join("case.json")).unwrap()).unwrap();
-    let conn = rusqlite::Connection::open_with_flags(
-        root.join("app.db"),
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-    )
-    .unwrap();
+    let conn = persistence_sqlite::CaseReadSession::open(&root.join("app.db")).unwrap();
     let global = GlobalFileId::parse(&FileEntryId(id)).unwrap();
     let source = DataSourceRepo::new(&conn)
         .find_by_case(&meta.id)

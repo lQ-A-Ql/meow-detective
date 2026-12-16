@@ -3,7 +3,6 @@ use domain::file_catalog::{FileJumpContext, FileJumpRequest, FileRowsPage, FileR
 use domain::{CaseId, DataSourceId, EntryType};
 use evidence_access::file_service;
 use persistence_source::repositories::file_repo::FileRepo;
-use rusqlite::Connection;
 use serde_json::{json, Value};
 use source_kernel::source_db;
 use std::{collections::BTreeSet, io::Write, path::Path};
@@ -18,7 +17,7 @@ fn scoped(source: &DataSourceId, local: &str) -> String {
 }
 
 fn rows(
-    conn: &Connection,
+    conn: &impl persistence_sqlite::CaseReadAccess,
     root: &Path,
     case: &CaseId,
     parent: &str,
@@ -40,7 +39,7 @@ fn rows(
 }
 
 fn context(
-    conn: &Connection,
+    conn: &impl persistence_sqlite::CaseReadAccess,
     root: &Path,
     case: &CaseId,
     id: &str,
@@ -63,7 +62,7 @@ fn context(
     .unwrap()
 }
 
-fn snapshot(conn: &Connection, root: &Path, case: &CaseId) -> Value {
+fn snapshot(conn: &impl persistence_sqlite::CaseReadAccess, root: &Path, case: &CaseId) -> Value {
     let sources = file_service::get_data_sources_for_case(conn, root, case).unwrap();
     let before = sources
         .iter()
@@ -195,7 +194,9 @@ fn export_real_file_browser_service_snapshots() {
         .map(|path| {
             let active = case_service::open_case(&path).unwrap();
             active
-                .with_conn(|conn| Ok(snapshot(conn, &path, &active.meta.id)))
+                .with_write::<_, persistence_sqlite::DbError>(|conn| {
+                    Ok(snapshot(conn, &path, &active.meta.id))
+                })
                 .unwrap()
         })
         .collect::<Vec<_>>();

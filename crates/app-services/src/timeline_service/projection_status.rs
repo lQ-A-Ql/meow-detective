@@ -9,13 +9,13 @@ use domain::timeline::query::{
 };
 use domain::{CaseId, DataSourceId};
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 use std::path::Path;
 
 use super::TimelineServiceError;
 
 pub fn get_timeline_projection_status(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
 ) -> Result<TimelineProjectionStatus, TimelineServiceError> {

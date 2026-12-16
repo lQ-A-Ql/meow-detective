@@ -65,7 +65,7 @@ pub struct MappedCollectionInput {
 
 impl MappedCollectionInput {
     pub fn registered(
-        connection: &rusqlite::Connection,
+        connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
         root: &Path,
         capture: &SourceCaptureRef,
     ) -> Result<Self, ContentError> {
@@ -128,7 +128,7 @@ impl MappedCollectionInput {
 
     pub fn validate_stored(
         &self,
-        connection: &rusqlite::Connection,
+        connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
         root: &Path,
     ) -> Result<(), ContentError> {
         self.validate()?;
@@ -223,7 +223,7 @@ impl MappedCollectionInput {
                 .map_err(|error| ContentError::Io(error.into_io()))?,
         );
         let root = self.case_root()?;
-        let connection = persistence_sqlite::open_existing_case_read_only(&root.join("app.db"))
+        let connection = persistence_sqlite::CaseReadSession::open(&root.join("app.db"))
             .map_err(content_error)?;
         self.validate_stored(&connection, root)?;
         let scope = crate::structure_access::acquire_registered_scope(
@@ -247,7 +247,7 @@ impl MappedCollectionInput {
         allocation: Option<Arc<dyn evidence_core::reader::ReaderAllocationScope>>,
     ) -> Result<Box<dyn EvidenceReader>, ContentError> {
         let root = self.case_root()?;
-        let connection = persistence_sqlite::open_existing_case_read_only(&root.join("app.db"))
+        let connection = persistence_sqlite::CaseReadSession::open(&root.join("app.db"))
             .map_err(content_error)?;
         self.validate_stored(&connection, root)?;
         let scope = crate::structure_access::acquire_registered_scope(

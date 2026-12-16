@@ -10,7 +10,7 @@ use evidence_access::digest_service;
 use evidence_access::file_service;
 use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
 use persistence_source::control as source_db;
-use persistence_source::{repositories::file_repo::FileRepo, runtime::require_source_store};
+use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo, evidence_digest_repo::EvidenceDigestRepo, job_repo::JobRepo,
 };
@@ -33,7 +33,7 @@ fn file_digests_are_persisted_without_changing_the_sealed_catalog() {
     let active =
         case_service::create_case(&temporary.path().join("cases"), "file-digest", None).unwrap();
     active
-        .with_conn(|connection| {
+        .with_write::<_, persistence_sqlite::DbError>(|connection| {
             let job = JobRepo::new(connection).create(&active.meta.id.0, "digest fixture")?;
             assert!(JobRepo::new(connection).start(&job)?);
             let config = import_precheck::prepare_import_source_config_from_path(
@@ -60,7 +60,7 @@ fn file_digests_are_persisted_without_changing_the_sealed_catalog() {
             let source = DataSourceRepo::new(connection).find_by_case(&active.meta.id)?;
             assert_eq!(source.len(), 1);
             let source_id = &source[0].id;
-            let source_connection = source_db::open_registered_source_db_read_only(
+            let source_connection = persistence_source::SourceReadSession::open_registered(
                 connection,
                 &active.case_root,
                 source_id,
@@ -70,13 +70,7 @@ fn file_digests_are_persisted_without_changing_the_sealed_catalog() {
                 .into_iter()
                 .find(|file| file.name == "payload.txt")
                 .unwrap();
-            let store = require_source_store(&source_connection)?;
-            let before = persistence_source::store::verify_source_generation_with_control(
-                &store,
-                &source_id.0,
-                &AtomicBool::new(false),
-                |_, _| {},
-            )
+            let before = persistence_source::test_fixtures::app_services::integration::case_state::verified_generation_manifest(&source_connection, &source_id.0)
             .unwrap();
             let global = source_db::GlobalFileId::new(source_id.clone(), file.id.clone())
                 .encode()
@@ -134,12 +128,7 @@ fn file_digests_are_persisted_without_changing_the_sealed_catalog() {
             .unwrap();
             let row = page.rows.iter().find(|row| row.id == global).unwrap();
             assert_eq!(row.hash_sha256.as_deref(), Some(digest.value.as_str()));
-            let after = persistence_source::store::verify_source_generation_with_control(
-                &store,
-                &source_id.0,
-                &AtomicBool::new(false),
-                |_, _| {},
-            )
+            let after = persistence_source::test_fixtures::app_services::integration::case_state::verified_generation_manifest(&source_connection, &source_id.0)
             .unwrap();
             assert_eq!(before, after);
             assert!(FileRepo::new(&source_connection)

@@ -5,12 +5,14 @@
 //! only then atomically renamed into place.
 
 use crate::control::identity::validate_source_storage_id;
-use crate::control::opening::{checkpoint_source_db, verify_source_db_integrity};
+use crate::control::opening::{checkpoint_source_db_raw, verify_source_db_integrity_raw};
 use crate::control::paths::{source_db_path, source_dir};
 use domain::DataSourceId;
 use persistence_sqlite::{DbError, DbResult};
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::OptionalExtension;
 use std::path::{Path, PathBuf};
+
+use crate::session::{SourceWriteAccess, SourceWriteSession};
 
 const SOURCE_BUILD_DB_FILE_NAME: &str = "source.db.build";
 const SOURCE_BUILD_FINALIZED_META_KEY: &str = "source.build.finalized";
@@ -32,7 +34,7 @@ pub fn open_fresh_source_build_db(
     case_root: &Path,
     data_source_id: &DataSourceId,
     attempt_id: &str,
-) -> DbResult<Connection> {
+) -> DbResult<SourceWriteSession> {
     validate_source_storage_id(data_source_id)?;
     let final_path = source_db_path(case_root, data_source_id);
     if final_path.exists() {
@@ -51,17 +53,19 @@ pub fn open_fresh_source_build_db(
             data_source_id.0, attempt_id
         )));
     }
-    let connection = crate::control::opening::open_source_database(&build_path, &data_source_id.0)?;
+    let connection =
+        crate::control::opening::open_source_database_raw(&build_path, &data_source_id.0)?;
     connection.pragma_update(
         None,
         "wal_autocheckpoint",
         SOURCE_BUILD_WAL_AUTOCHECKPOINT_PAGES,
     )?;
-    Ok(connection)
+    Ok(SourceWriteSession::from_connection(connection))
 }
 
-pub fn finalize_source_build_db(conn: &Connection) -> DbResult<()> {
-    let source_id = crate::control::identity::source_id(conn)?
+pub fn finalize_source_build_db(conn: &(impl SourceWriteAccess + ?Sized)) -> DbResult<()> {
+    let conn = crate::session::write_conn(conn);
+    let source_id = crate::control::identity::source_id_raw(conn)?
         .ok_or_else(|| DbError::System("source identity is missing".to_string()))?;
     let database_path: String = conn.query_row(
         "SELECT file FROM pragma_database_list WHERE name = 'main'",
@@ -81,7 +85,7 @@ pub fn finalize_source_build_db(conn: &Connection) -> DbResult<()> {
             .is_some_and(|parent| parent.join(name).is_dir())
     });
     if generation_exists {
-        let store = crate::runtime::open_store_for_write(conn)?
+        let store = crate::runtime::open_store_for_write_raw(conn)?
             .ok_or_else(|| DbError::System("source store is missing".to_string()))?;
         persistence_fjall::pin_verified_immutable_catalog(
             &store,
@@ -90,9 +94,9 @@ pub fn finalize_source_build_db(conn: &Connection) -> DbResult<()> {
         )
         .map_err(|error| DbError::System(error.to_string()))?;
     }
-    crate::control::generation::bind_generation(conn, "source.fjall")?;
-    verify_source_db_integrity(conn)?;
-    checkpoint_source_db(conn)?;
+    crate::control::generation::bind_generation_raw(conn, "source.fjall")?;
+    verify_source_db_integrity_raw(conn)?;
+    checkpoint_source_db_raw(conn)?;
     let journal_mode: String =
         conn.query_row("PRAGMA journal_mode=DELETE", [], |row| row.get(0))?;
     if !journal_mode.eq_ignore_ascii_case("delete") {
@@ -199,7 +203,7 @@ fn sqlite_file_set_has_sidecars(path: &Path) -> bool {
 }
 
 pub fn verify_finalized_source_db(path: &Path, data_source_id: &DataSourceId) -> DbResult<()> {
-    let connection = crate::control::opening::open_source_database_read_only(path)?;
+    let connection = crate::control::opening::open_source_database_read_only_raw(path)?;
     let marker = connection
         .query_row(
             "SELECT value FROM source_meta WHERE key = ?1",

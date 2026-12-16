@@ -6,7 +6,7 @@ use domain::{
     evidence_io::{BoundFilePreview, ImagePreview},
     CaseId,
 };
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 
 use super::context::with_session_file;
 use crate::{
@@ -17,7 +17,7 @@ use crate::{
 pub fn text_preview_for_session(
     registry: &PreviewRuntimeRegistry,
     bitlocker: &Arc<BitLockerUnlockRegistry>,
-    connection: &Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     root: &Path,
     case_id: &CaseId,
     handle_id: &str,
@@ -37,7 +37,7 @@ pub fn text_preview_for_session(
 pub fn image_preview_for_session(
     registry: &PreviewRuntimeRegistry,
     bitlocker: &Arc<BitLockerUnlockRegistry>,
-    connection: &Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     root: &Path,
     case_id: &CaseId,
     handle_id: &str,
@@ -56,7 +56,7 @@ pub fn image_preview_for_session(
 pub fn document_preview_for_session(
     registry: &PreviewRuntimeRegistry,
     bitlocker: &Arc<BitLockerUnlockRegistry>,
-    connection: &Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     root: &Path,
     case_id: &CaseId,
     handle_id: &str,
@@ -75,7 +75,7 @@ pub fn document_preview_for_session(
 pub fn image_metadata_for_session(
     registry: &PreviewRuntimeRegistry,
     bitlocker: &Arc<BitLockerUnlockRegistry>,
-    connection: &Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     root: &Path,
     case_id: &CaseId,
     handle_id: &str,
@@ -94,7 +94,7 @@ pub fn image_metadata_for_session(
 pub fn image_steg_for_session(
     registry: &PreviewRuntimeRegistry,
     bitlocker: &Arc<BitLockerUnlockRegistry>,
-    connection: &Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     root: &Path,
     case_id: &CaseId,
     handle_id: &str,

@@ -27,13 +27,13 @@ pub struct RecoveredLineage {
 }
 
 pub fn recover(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     checkpoint: &LineageCheckpoint,
     policy: &StructureResourcePolicy,
     cancel: &AtomicBool,
 ) -> LineagePublicationResult<RecoveredLineage> {
-    if !connection.is_autocommit() {
+    if connection.in_transaction() {
         return Err(LineagePublicationError::Binding);
     }
     let resolved =
@@ -45,7 +45,7 @@ pub fn recover(
 }
 
 pub(super) fn recover_resolved(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     resolved: super::recovery_manifest::ResolvedManifest,
     policy: &StructureResourcePolicy,

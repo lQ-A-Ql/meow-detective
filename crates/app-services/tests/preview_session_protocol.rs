@@ -17,7 +17,7 @@ fn text_document_and_media_commands_reuse_the_opened_source_binding() {
         std::sync::Arc::new(evidence_access::bitlocker_runtime::BitLockerUnlockRegistry::default()),
     );
     case.active
-        .with_conn(|connection| {
+        .with_write(|connection| {
             let source = case.building_source(
                 connection,
                 "source",
@@ -68,7 +68,7 @@ fn text_document_and_media_commands_reuse_the_opened_source_binding() {
                     None,
                 )
                 .is_err());
-            Ok(())
+            Ok::<_, persistence_sqlite::DbError>(())
         })
         .unwrap();
 }

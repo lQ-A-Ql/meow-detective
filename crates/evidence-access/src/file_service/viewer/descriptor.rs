@@ -6,10 +6,10 @@ use crate::file_service::viewer::{
 use crate::file_service::{metadata::lookup::mime_for_entry, FileServiceError};
 use domain::{FileEntry, FileEntryId};
 use persistence_source::repositories::file_repo::FileRepo;
-use rusqlite::Connection;
+use persistence_source::SourceReadAccess;
 
 pub fn preview_descriptor_for_case(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     case_id: &str,
     file_id: &FileEntryId,
 ) -> Result<PreviewDescriptor, FileServiceError> {
@@ -22,8 +22,8 @@ pub fn preview_descriptor_for_case(
 }
 
 fn preview_descriptor_for_entry(
-    conn: &Connection,
-    repo: &FileRepo<'_>,
+    conn: &(impl SourceReadAccess + ?Sized),
+    repo: &FileRepo<'_, impl persistence_source::SourceAccessMode>,
     case_id: &str,
     entry: &FileEntry,
 ) -> Result<PreviewDescriptor, FileServiceError> {
@@ -83,44 +83,36 @@ fn preview_descriptor_for_entry(
 }
 
 fn cephfs_descriptor(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     entry: &FileEntry,
 ) -> Result<PreviewCephFsDescriptor, FileServiceError> {
-    if let Some(case_root) = persistence_sqlite::connection::case_root_from_connection(conn)
-        .ok()
-        .flatten()
+    let source = persistence_source::runtime::open_source_for_read(conn)?;
+    let snapshot = source.snapshot();
+    if source
+        .source_projection_complete(&snapshot, &entry.data_source_id.0)
+        .map_err(|error| FileServiceError::other(error.to_string()))?
     {
-        if let Ok(source) =
-            persistence_source::runtime::open_source_read_only(&case_root, &entry.data_source_id.0)
-        {
-            let snapshot = source.snapshot();
-            if source
-                .source_projection_complete(&snapshot, &entry.data_source_id.0)
-                .map_err(|error| FileServiceError::other(error.to_string()))?
-            {
-                let page = source
-                    .parser_list_by_field(
-                        &snapshot,
-                        persistence_source::store::ParserFieldQuery {
-                            source_id: &entry.data_source_id.0,
-                            kind: "ceph_fs_namespace_locator",
-                            field: "entry_id",
-                            value: &entry.id.0,
-                        },
-                        None,
-                        persistence_source::store::ScanDirection::Forward,
-                        2,
-                    )
-                    .map_err(|error| FileServiceError::other(error.to_string()))?;
-                if page.records.len() > 1 {
-                    return Err(FileServiceError::other(
-                        "Multiple CephFS namespace locators matched the file entry",
-                    ));
-                }
-                if let Some(record) = page.records.into_iter().next() {
-                    return cephfs_descriptor_from_parser_record(&record, entry);
-                }
-            }
+        let page = source
+            .parser_list_by_field(
+                &snapshot,
+                persistence_source::store::ParserFieldQuery {
+                    source_id: &entry.data_source_id.0,
+                    kind: "ceph_fs_namespace_locator",
+                    field: "entry_id",
+                    value: &entry.id.0,
+                },
+                None,
+                persistence_source::store::ScanDirection::Forward,
+                2,
+            )
+            .map_err(|error| FileServiceError::other(error.to_string()))?;
+        if page.records.len() > 1 {
+            return Err(FileServiceError::other(
+                "Multiple CephFS namespace locators matched the file entry",
+            ));
+        }
+        if let Some(record) = page.records.into_iter().next() {
+            return cephfs_descriptor_from_parser_record(&record, entry);
         }
     }
     let locator =
@@ -273,7 +265,7 @@ where
             Ok(descriptor)
                 if descriptor.case_id == case_id
                     && descriptor.file_id == file_id.0
-                    && descriptor_is_fresh(context.conn(), file_id, &descriptor) =>
+                    && descriptor_is_fresh(&context.conn(), file_id, &descriptor) =>
             {
                 return Ok(descriptor);
             }
@@ -293,7 +285,7 @@ where
         }
     }
 
-    let descriptor = preview_descriptor_for_case(context.conn(), &case_id, file_id)?;
+    let descriptor = preview_descriptor_for_case(&context.conn(), &case_id, file_id)?;
     if let Ok(value) = serde_json::to_value(&descriptor) {
         context.set_cached_preview_descriptor(&key, &value);
     }
@@ -304,7 +296,7 @@ where
 /// entry metadata. A mismatch indicates the entry was updated in place (for
 /// example by a re-import or staging merge) and the descriptor must be rebuilt.
 pub(crate) fn descriptor_is_fresh(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     file_id: &FileEntryId,
     descriptor: &PreviewDescriptor,
 ) -> bool {
@@ -360,7 +352,7 @@ pub(crate) fn descriptor_is_fresh(
 }
 
 fn cephfs_descriptor_is_fresh(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     entry: &FileEntry,
     cached: Option<&PreviewCephFsDescriptor>,
 ) -> bool {

@@ -3,6 +3,7 @@ use crate::structure_runtime::{
     BindingContext, BindingDecision, SourceBindingQueries,
 };
 use domain::structure::{canonical_identity, ByteRange, TargetSelector};
+use persistence_sqlite::CaseReadAccess as _;
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::atomic::AtomicBool,
@@ -50,7 +51,7 @@ fn raw_binding_cursor_preserves_selected_targets_across_other_views_and_byte_pag
         "owner",
     );
     let queries = SourceBindingQueries {
-        connection: &fixture.connection,
+        connection: fixture.connection.read(),
         case_root: fixture.root.path(),
         owner: &owner,
         cancel: &cancel,

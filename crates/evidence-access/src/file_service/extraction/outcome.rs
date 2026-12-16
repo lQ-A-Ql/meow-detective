@@ -23,9 +23,9 @@ const AUDIT_PERSISTENCE_WARNING: &str =
 /// be persisted is still returned as a success carrying a warning; a failed
 /// extraction keeps its original error whether or not the failure audit
 /// could be written.
-pub fn extract_file_for_case_with_audit(
+pub fn extract_file_for_case_with_audit<C: persistence_sqlite::CaseWriteAccess + ?Sized>(
     bitlocker_runtime: &Arc<BitLockerUnlockRegistry>,
-    request: CaseFileExtractionRequest<'_>,
+    request: CaseFileExtractionRequest<'_, C>,
     report_progress: FileExtractionProgressCallback<'_>,
 ) -> Result<FileExtractionResult, FileServiceError> {
     let case_conn = request.case_conn;
@@ -64,7 +64,7 @@ pub fn extract_file_for_case_with_audit(
 
 /// Build the outcome-specific audit details and persist them.
 fn audit_extraction_outcome(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
     case_id: Option<&str>,
     file_id: &str,
     destination: &Path,

@@ -3,8 +3,11 @@ use persistence_sqlite::repositories::audit_repo::AuditRepo;
 
 #[test]
 fn audit_record_preserves_case_resource_and_details() {
-    let connection = persistence_sqlite::open_in_memory().expect("open audit database");
-    persistence_sqlite::runner::run_all(&connection).expect("run audit schema migrations");
+    let connection =
+        persistence_sqlite::CaseWriteSession::open_in_memory().expect("open audit database");
+    connection
+        .run_migrations()
+        .expect("run audit schema migrations");
 
     record_file_extraction_audit(
         &connection,
@@ -24,7 +27,8 @@ fn audit_record_preserves_case_resource_and_details() {
 
 #[test]
 fn audit_record_reports_missing_schema() {
-    let connection = rusqlite::Connection::open_in_memory().expect("open unmigrated database");
+    let connection =
+        persistence_sqlite::CaseWriteSession::open_in_memory().expect("open unmigrated database");
     let error = record_file_extraction_audit(
         &connection,
         Some("case-extract"),

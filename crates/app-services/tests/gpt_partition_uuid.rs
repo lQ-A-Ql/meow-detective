@@ -2,7 +2,6 @@ use domain::DataSourceId;
 use evidence_access::{
     datasource_service::detect_image_filesystem, partition_query_service::PartitionQueryRepo,
 };
-use persistence_source::control as source_db;
 use std::io::Cursor;
 
 fn image(unique: [u8; 16]) -> Vec<u8> {
@@ -62,7 +61,8 @@ fn gpt_unique_uuid_survives_probe_and_source_partition_storage() {
     let temp = tempfile::TempDir::new().unwrap();
     let case_root = temp.path().join("case");
     let source_id = DataSourceId("source".into());
-    let connection = source_db::open_source_db(&case_root, &source_id).unwrap();
+    let connection =
+        persistence_source::SourceWriteSession::open_or_create(&case_root, &source_id).unwrap();
     let source =
         persistence_source::runtime::open_source_for_build(&connection, &source_id).unwrap();
     evidence_access::partition_storage_service::replace_from_probe(

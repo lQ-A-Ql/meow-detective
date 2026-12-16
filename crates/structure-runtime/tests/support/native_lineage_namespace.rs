@@ -6,7 +6,7 @@ use domain::structure::{SnapshotAnalysisReceipt, SourceCaptureRef};
 use structure_runtime::structure_runtime::native_catalog::NativeNamespaceResult;
 
 pub fn assert_file_sources(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     result: &NativeNamespaceResult,
     receipt: &SnapshotAnalysisReceipt,

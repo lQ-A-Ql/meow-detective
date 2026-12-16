@@ -7,13 +7,13 @@ use persistence_sqlite::repositories::{
     provenance_assertion_repo::{ProvenanceAssertionRecord, ProvenanceAssertionRepo},
     storage_object_repo::StorageObjectRepo,
 };
-use rusqlite::Transaction;
+use persistence_sqlite::CaseWriteTx;
 use source_reconstruction::cluster_service::SourceTopologyFacts;
 
 use super::{pages::PreparedFact, LineagePublicationError, LineagePublicationResult};
 
 pub(super) fn project(
-    transaction: &Transaction<'_>,
+    transaction: &CaseWriteTx<'_>,
     fact: &PreparedFact,
 ) -> LineagePublicationResult<()> {
     let definition = fact.version.definition();
@@ -40,7 +40,7 @@ pub(super) fn project(
 }
 
 fn project_source(
-    transaction: &Transaction<'_>,
+    transaction: &CaseWriteTx<'_>,
     facts: &SourceTopologyFacts,
     version: &AssertionSemanticVersion,
 ) -> LineagePublicationResult<()> {

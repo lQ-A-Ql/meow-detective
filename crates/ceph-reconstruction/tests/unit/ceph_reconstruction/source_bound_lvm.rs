@@ -1,13 +1,16 @@
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
+use domain::{CaseId, DataSource, DataSourceProvenance};
 use evidence_core::{EvidenceReader, ReaderInfo};
-use persistence_sqlite::repositories::{
+use persistence_source::repositories::{
     ceph_osd_device_binding_repo::{
         CephOsdDeviceBindingAggregate, CephOsdDeviceBindingRecord, CephOsdPvBindingRecord,
     },
     ceph_osd_repo::{CephOsdInventoryRecord, CephOsdRepo},
+    datasource_repo::DataSourceRepo,
 };
+use persistence_source::{SourceWriteAccess, SourceWriteSession};
 
 use super::*;
 
@@ -131,11 +134,13 @@ fn rejects_stale_binding_when_source_registration_changes() {
     let replacement = create_evidence_placeholder(temp.path(), "replacement.raw");
     let conn = setup_source_db(DATA_SOURCE_ID, &original);
     persist_binding(&conn, DATA_SOURCE_ID, INVENTORY_ID, &original, PV_UUID);
-    conn.execute(
-        "UPDATE data_sources SET source_path = ?1 WHERE id = ?2",
-        rusqlite::params![replacement.display().to_string(), DATA_SOURCE_ID],
-    )
-    .expect("change source registration");
+    assert!(DataSourceRepo::new(&conn)
+        .replace_source_path(
+            &CaseId("case-1".to_string()),
+            &DataSourceId(DATA_SOURCE_ID.to_string()),
+            &replacement,
+        )
+        .expect("change source registration"));
 
     let error = expect_open_error(
         open_source_bound_bluestore_lvm_with_opener(
@@ -242,7 +247,7 @@ fn source_id_cannot_route_to_another_sources_binding() {
     assert!(matches!(error, SourceBoundLvmError::BindingNotFound));
 }
 
-fn setup_source_db(data_source_id: &str, source_path: &Path) -> rusqlite::Connection {
+fn setup_source_db(data_source_id: &str, source_path: &Path) -> SourceWriteSession {
     let canonical_path = canonical(source_path);
     setup_source_db_with_canonical(data_source_id, source_path, &canonical_path)
 }
@@ -251,34 +256,38 @@ fn setup_source_db_with_canonical(
     data_source_id: &str,
     source_path: &Path,
     canonical_path: &Path,
-) -> rusqlite::Connection {
-    let conn = persistence_sqlite::open_in_memory().expect("open source database");
-    persistence_sqlite::runner::run_source_all(&conn).expect("run source migrations");
+) -> SourceWriteSession {
+    let conn = SourceWriteSession::open_in_memory(data_source_id).expect("open source database");
     insert_source_metadata(&conn, data_source_id, source_path, canonical_path);
     conn
 }
 
 fn insert_source_metadata(
-    conn: &rusqlite::Connection,
+    conn: &(impl SourceWriteAccess + ?Sized),
     data_source_id: &str,
     source_path: &Path,
     canonical_path: &Path,
 ) {
-    conn.execute(
-        "INSERT INTO data_sources (
-            id, case_id, name, kind, source_path, canonical_source_path, imported_at
-         ) VALUES (?1, 'case-1', ?1, 'raw', ?2, ?3, '2026-07-15T00:00:00Z')",
-        rusqlite::params![
-            data_source_id,
-            source_path.display().to_string(),
-            canonical_path.display().to_string()
-        ],
-    )
-    .expect("insert source metadata");
+    let source = DataSource {
+        id: DataSourceId(data_source_id.to_string()),
+        name: data_source_id.to_string(),
+        kind: DataSourceKind::Raw,
+        source_path: source_path.to_path_buf(),
+        imported_at: chrono::DateTime::parse_from_rfc3339("2026-07-15T00:00:00Z")
+            .expect("fixture timestamp")
+            .with_timezone(&chrono::Utc),
+        provenance: DataSourceProvenance {
+            canonical_source_path: Some(canonical_path.to_path_buf()),
+            ..DataSourceProvenance::unknown()
+        },
+    };
+    DataSourceRepo::new(conn)
+        .upsert_source_local_metadata(&CaseId("case-1".to_string()), &source)
+        .expect("insert source metadata");
 }
 
 fn persist_binding(
-    conn: &rusqlite::Connection,
+    conn: &(impl SourceWriteAccess + ?Sized),
     data_source_id: &str,
     inventory_id: &str,
     source_path: &Path,
@@ -296,7 +305,7 @@ fn persist_binding(
 }
 
 fn persist_binding_with_canonical(
-    conn: &rusqlite::Connection,
+    conn: &(impl SourceWriteAccess + ?Sized),
     data_source_id: &str,
     inventory_id: &str,
     source_path: &Path,

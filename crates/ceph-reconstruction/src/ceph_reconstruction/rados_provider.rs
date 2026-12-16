@@ -5,8 +5,11 @@ use std::time::Instant;
 use ceph_wire::RBD_HEAD_SNAP_HEX;
 use domain::DataSourceId;
 use evidence_core::EvidenceReader;
-use persistence_sqlite::repositories::ceph_bluestore_semantic_repo::{
-    CephBluestoreObjectReadPlan, CephBluestoreReadPlanSession,
+use persistence_source::{
+    repositories::ceph_bluestore_semantic_repo::{
+        CephBluestoreObjectReadPlan, CephBluestoreReadPlanSession,
+    },
+    SourceReadAccess, SourceReadRef, SourceReadSession,
 };
 use thiserror::Error;
 
@@ -300,7 +303,7 @@ impl SourceDbRadosObjectProvider {
         if runtime.device.is_none() {
             let device = device_opener
                 .open(
-                    session.connection(),
+                    session.connection().read(),
                     &replica.data_source_id,
                     &replica.inventory_id,
                 )
@@ -349,15 +352,14 @@ fn ensure_replica_read_plan_session(
         return Ok(None);
     }
     let started = Instant::now();
-    let connection = persistence_source::control::opening::open_source_database_read_only(
-        &replica.source_db_path,
-    )
-    .map_err(|error| RadosProviderError::SourceDb {
-        inventory_id: replica.inventory_id.clone(),
-        detail: format!(
-            "source database could not be opened: {}",
-            source_db_error_detail(&error)
-        ),
+    let connection = SourceReadSession::open_at_path(&replica.source_db_path).map_err(|error| {
+        RadosProviderError::SourceDb {
+            inventory_id: replica.inventory_id.clone(),
+            detail: format!(
+                "source database could not be opened: {}",
+                source_db_error_detail(&error)
+            ),
+        }
     })?;
     runtime.read_plan_session = Some(
         CephBluestoreReadPlanSession::new(connection, &replica.inventory_id).map_err(|error| {
@@ -376,7 +378,7 @@ fn ensure_replica_read_plan_session(
 pub trait BluestoreDeviceOpener: Send {
     fn open(
         &self,
-        source_connection: &rusqlite::Connection,
+        source_connection: SourceReadRef<'_>,
         data_source_id: &DataSourceId,
         inventory_id: &str,
     ) -> Result<Box<dyn EvidenceReader>, SourceBoundLvmError>;
@@ -388,11 +390,11 @@ pub struct FilesystemBluestoreDeviceOpener;
 impl BluestoreDeviceOpener for FilesystemBluestoreDeviceOpener {
     fn open(
         &self,
-        source_connection: &rusqlite::Connection,
+        source_connection: SourceReadRef<'_>,
         data_source_id: &DataSourceId,
         inventory_id: &str,
     ) -> Result<Box<dyn EvidenceReader>, SourceBoundLvmError> {
-        open_source_bound_bluestore_lvm(source_connection, data_source_id, inventory_id)
+        open_source_bound_bluestore_lvm(&source_connection, data_source_id, inventory_id)
     }
 }
 

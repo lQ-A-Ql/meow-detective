@@ -1,6 +1,6 @@
 use domain::structure::{RunKey, RunOwner, RunState, StructureSubmission};
 use persistence_sqlite::repositories::structure_run_repo::{RunRecord, StructureRunRepo};
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 
 use super::{
     StructureRunServiceError, STRUCTURE_ENGINE_VERSION, STRUCTURE_RUN_POLICY,
@@ -15,7 +15,7 @@ pub(crate) struct ValidatedRun {
 
 impl ValidatedRun {
     pub(crate) fn load(
-        connection: &Connection,
+        connection: &(impl CaseReadAccess + ?Sized),
         key: &RunKey,
     ) -> Result<Self, StructureRunServiceError> {
         let runs = StructureRunRepo::new(connection);

@@ -16,7 +16,6 @@ rayon.workspace = true
 hex.workspace = true
 sha2.workspace = true
 uuid.workspace = true
-rusqlite.workspace = true
 
 domain.workspace = true
 infrastructure.workspace = true
@@ -36,10 +35,11 @@ image-e01.workspace = true
 image-android.workspace = true
 
 [dev-dependencies]
+persistence-sqlite = { workspace = true, features = ["test-fixtures"] }
+persistence-source = { workspace = true, features = ["test-support"] }
 transport.workspace = true
 structure-runtime.workspace = true
 volume-bitlocker.workspace = true
-rusqlite = { workspace = true, features = ["functions"] }
 flate2.workspace = true
 tempfile.workspace = true
 sha2.workspace = true

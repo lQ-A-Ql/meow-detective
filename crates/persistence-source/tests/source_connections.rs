@@ -77,7 +77,8 @@ fn old_sqlite_transactions_and_fjall_handles_both_block_retirement() {
     seal(&next, &id);
     let pinned = open_source_read_only(root.path(), &id.0).unwrap();
     let mut old = open_source_database_read_only(&source_db_path(root.path(), &id)).unwrap();
-    let snapshot = old.transaction().unwrap();
+    old.begin_snapshot().unwrap();
+    let snapshot = &old;
     let before = bound_source_generation_root(&snapshot, &id).unwrap();
     bind_generation(&writer, "source.fjall.build.analysis-next").unwrap();
     assert_eq!(
@@ -86,7 +87,6 @@ fn old_sqlite_transactions_and_fjall_handles_both_block_retirement() {
     );
     let directory = original.parent().unwrap();
     assert!(try_begin_generation_gc(directory).unwrap().is_none());
-    drop(snapshot);
     drop(old);
     assert!(try_begin_generation_gc(directory).unwrap().is_none());
     drop(writer);

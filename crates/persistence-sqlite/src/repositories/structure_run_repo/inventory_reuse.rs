@@ -4,7 +4,7 @@ use rusqlite::{params, OptionalExtension};
 use super::{RunRepoError, RunRepoResult, StructureRunRepo};
 use crate::repositories::structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo};
 
-impl StructureRunRepo<'_> {
+impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
     pub fn has_published_inventory(
         &self,
         owner: &RunOwner,
@@ -60,7 +60,7 @@ impl StructureRunRepo<'_> {
         let prior = self
             .get_attempt(&owner.key, &attempt)?
             .ok_or(RunRepoError::NotFound)?;
-        let stored = StructureReceiptRepo::new(self.conn)
+        let stored = StructureReceiptRepo::<M>::from_conn(self.conn)
             .get_for_run(&prior.owner, &receipt)?
             .ok_or(RunRepoError::Invalid("inventory receipt association"))?;
         let StoredStructureReceipt::Snapshot(stored) = stored else {

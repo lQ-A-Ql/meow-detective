@@ -6,7 +6,7 @@ use domain::{CaseId, DataSourceId};
 use evidence_core::FileSystemReader;
 use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
-use rusqlite::Connection;
+use persistence_sqlite::{CaseReadAccess, CaseReadSession};
 
 use super::EmulationPlanError;
 use evidence_access::partition_query_service::PartitionQueryRepo as PartitionRepo;
@@ -19,7 +19,7 @@ use source_kernel::source_db::{self, ReadySourceError};
 /// `unknown` platform is probed for Windows first, then Linux — the
 /// persisted platform is never rewritten.
 pub fn emulation_preflight(
-    case_conn: &Connection,
+    case_conn: &mut CaseReadSession,
     case_root: &std::path::Path,
     case_id: &CaseId,
     data_source_id: &DataSourceId,
@@ -28,7 +28,7 @@ pub fn emulation_preflight(
 }
 
 pub(super) fn inspect_preflight(
-    case_conn: &Connection,
+    case_conn: &impl CaseReadAccess,
     case_root: &std::path::Path,
     case_id: &CaseId,
     input: &super::emulation_resources::ResolvedInput,
@@ -107,7 +107,7 @@ pub(super) fn inspect_preflight(
 
 fn windows_preflight(
     context: &EvidenceContext,
-    source: &source_kernel::source_db::ReadySourceConnection,
+    source: &source_kernel::source_db::ReadySourceConnection<persistence_source::SourceReadSession>,
     repo: &FileRepo<'_>,
     data_source_id: &DataSourceId,
 ) -> Result<EmulationPreflightDto, EmulationPlanError> {
@@ -181,7 +181,7 @@ fn windows_preflight(
 /// maintenance CD is a Windows PE concept.
 pub(super) fn linux_preflight(
     context: &EvidenceContext,
-    source: &source_kernel::source_db::ReadySourceConnection,
+    source: &source_kernel::source_db::ReadySourceConnection<persistence_source::SourceReadSession>,
     repo: &FileRepo<'_>,
     data_source_id: &DataSourceId,
 ) -> Result<super::preflight_cache::Facts, EmulationPlanError> {
@@ -247,7 +247,7 @@ fn path_present(
 fn enrich_installs_from_fs(
     context: &EvidenceContext,
     data_source_id: &DataSourceId,
-    source: &source_kernel::source_db::ReadySourceConnection,
+    source: &source_kernel::source_db::ReadySourceConnection<persistence_source::SourceReadSession>,
     installs: &mut [EmulationInstallDto],
 ) -> Result<(), EmulationPlanError> {
     if installs.is_empty() {

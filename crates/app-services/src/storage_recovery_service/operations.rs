@@ -8,7 +8,7 @@ use persistence_source::store::{
 use persistence_sqlite::repositories::storage_control_repo::{
     StorageControlRepo, StorageOperationRecord, StorageOperationState,
 };
-use rusqlite::Connection;
+use persistence_sqlite::CaseWriteSession;
 use std::path::Path;
 
 mod readiness;
@@ -22,7 +22,7 @@ struct OperationStorage {
 }
 
 pub(super) fn scan_open_operations(
-    connection: &Connection,
+    connection: &mut CaseWriteSession,
     case_root: &Path,
     operations: Vec<StorageOperationRecord>,
 ) -> Result<Vec<StorageRecoveryItem>, StorageRecoveryError> {
@@ -33,7 +33,7 @@ pub(super) fn scan_open_operations(
 }
 
 fn scan_operation(
-    connection: &Connection,
+    connection: &mut CaseWriteSession,
     case_root: &Path,
     operation: StorageOperationRecord,
 ) -> Result<StorageRecoveryItem, StorageRecoveryError> {
@@ -93,7 +93,7 @@ fn scan_operation(
 }
 
 fn operation_storage(
-    connection: &Connection,
+    connection: &mut CaseWriteSession,
     case_root: &Path,
     operation: &StorageOperationRecord,
     source_id: &str,
@@ -122,16 +122,19 @@ fn operation_storage(
     )?;
     drop(build_store);
     if let Some(digest) = recovered_digest.as_deref() {
-        let repo = StorageControlRepo::new(connection);
-        repo.update_expected_batch_digest(&operation.operation_id, digest)?;
-        if operation.state != StorageOperationState::Committed {
-            repo.update_operation_state(
-                &operation.operation_id,
-                StorageOperationState::Committed,
-                &chrono::Utc::now().to_rfc3339(),
-                None,
-            )?;
-        }
+        connection.with_immediate_tx(|transaction| {
+            let repo = StorageControlRepo::new(transaction);
+            repo.update_expected_batch_digest(&operation.operation_id, digest)?;
+            if operation.state != StorageOperationState::Committed {
+                repo.update_operation_state(
+                    &operation.operation_id,
+                    StorageOperationState::Committed,
+                    &chrono::Utc::now().to_rfc3339(),
+                    None,
+                )?;
+            }
+            Ok::<_, StorageRecoveryError>(())
+        })?;
     }
     Ok(Some(OperationStorage {
         layout,

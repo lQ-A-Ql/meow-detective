@@ -5,15 +5,16 @@
 //! - `correlation_edges_cache` — cached correlation edges.
 
 use persistence_sqlite::connection::{DbError, DbResult};
-use rusqlite::{params, Connection};
+use rusqlite::params;
 
 // ── Public API ────────────────────────────────────────────────────────
 
 /// Retrieve a cached correlation snapshot for a case, if one exists.
 pub fn get_correlation_snapshot_cache(
-    conn: &Connection,
+    access: &(impl crate::session::SourceReadAccess + ?Sized),
     case_id: &str,
 ) -> DbResult<Option<CachedSnapshotRow>> {
+    let conn = crate::session::read_conn(access);
     use rusqlite::OptionalExtension;
     conn.query_row(
         "SELECT snapshot_json, artifact_hash
@@ -30,12 +31,13 @@ pub fn get_correlation_snapshot_cache(
     .map_err(DbError::from)
 }
 pub fn store_correlation_snapshot_cache(
-    conn: &Connection,
+    access: &(impl crate::session::SourceWriteAccess + ?Sized),
     case_id: &str,
     snapshot_json: &str,
     generated_at: &str,
     artifact_hash: &str,
 ) -> DbResult<()> {
+    let conn = crate::session::write_conn(access);
     conn.execute(
         "INSERT OR REPLACE INTO correlation_snapshots
          (case_id, snapshot_json, generated_at, artifact_hash)
@@ -46,7 +48,11 @@ pub fn store_correlation_snapshot_cache(
 }
 
 /// Clear correlation cache for a case (both snapshots and edges).
-pub fn clear_correlation_cache(conn: &Connection, case_id: &str) -> DbResult<()> {
+pub fn clear_correlation_cache(
+    access: &(impl crate::session::SourceWriteAccess + ?Sized),
+    case_id: &str,
+) -> DbResult<()> {
+    let conn = crate::session::write_conn(access);
     conn.execute(
         "DELETE FROM correlation_snapshots WHERE case_id = ?1",
         params![case_id],
@@ -59,9 +65,12 @@ pub fn clear_correlation_cache(conn: &Connection, case_id: &str) -> DbResult<()>
 }
 
 /// Resolve the case_id from the artifacts table (returns the first distinct id).
-pub fn resolve_case_id(conn: &Connection) -> DbResult<Option<String>> {
-    if let Some(source_id) = crate::detail::source_id(conn)? {
-        let artifact_count = super::artifact_repo::ArtifactRepo::new(conn).count()?;
+pub fn resolve_case_id(
+    access: &(impl crate::session::SourceReadAccess + ?Sized),
+) -> DbResult<Option<String>> {
+    let conn = crate::session::read_conn(access);
+    if let Some(source_id) = crate::detail::source_id_raw(conn)? {
+        let artifact_count = super::artifact_repo::ArtifactRepo::read_only(access).count()?;
         if artifact_count == 0 {
             return Ok(None);
         }

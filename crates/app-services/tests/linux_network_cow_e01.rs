@@ -1,6 +1,7 @@
 //! Real Linux E01 validation for the emulation network COW rewrite.
 //! Run with `FORENSICS_LINUX_E01_FIXTURE` and `--include-ignored`.
 
+use persistence_sqlite::CaseReadAccess;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -25,7 +26,7 @@ fn linux_static_network_profile_is_cleared_in_cow_only() {
     )
     .expect("case");
     let source = active
-        .with_conn(|conn| {
+        .with_write(|conn| -> persistence_sqlite::DbResult<_> {
             evidence_access::datasource_service::attach_data_source(
                 conn,
                 &active.meta.id,
@@ -38,7 +39,8 @@ fn linux_static_network_profile_is_cleared_in_cow_only() {
         })
         .expect("attach source");
     let db_path = persistence_source::control::source_db_path(&active.case_root, &source.id);
-    let _db = persistence_sqlite::open_or_create_source(&db_path).expect("source db");
+    let _db = persistence_source::SourceWriteSession::open_at_path(&db_path, &source.id.0)
+        .expect("source db");
     evidence_access::partition_storage_service::replace_from_probe(
         &persistence_source::runtime::open_source_read_write(&active.case_root, &source.id.0)
             .expect("source Fjall store"),
@@ -48,7 +50,7 @@ fn linux_static_network_profile_is_cleared_in_cow_only() {
     )
     .expect("partitions");
     active
-        .with_conn(|conn| {
+        .with_write(|conn| -> persistence_sqlite::DbResult<_> {
             persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(conn)
                 .update_import_state(&source.id, "ready", None)
         })
@@ -67,7 +69,7 @@ fn linux_static_network_profile_is_cleared_in_cow_only() {
         .expect("cow"),
     );
     let changed = active
-        .with_conn(|conn| {
+        .with_write(|conn| -> persistence_sqlite::DbResult<_> {
             let source_conn = source_kernel::source_db::open_ready_source_read_only_by_id(
                 conn,
                 &active.case_root,
@@ -88,7 +90,7 @@ fn linux_static_network_profile_is_cleared_in_cow_only() {
             emulation_services::emulation_linux_bypass::prepare_network_for_emulation(
                 &disk,
                 &emulation_services::emulation_bypass::BypassCaseContext {
-                    case_conn: conn,
+                    case_conn: conn.read(),
                     case_root: &active.case_root,
                     case_id: &active.meta.id,
                     data_source_id: &source.id,

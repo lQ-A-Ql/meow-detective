@@ -14,16 +14,27 @@ pub struct LinuxTopologyArtifactRecord {
     pub content_digest: Option<String>,
 }
 
-pub struct LinuxTopologyArtifactRepo<'a> {
+pub struct LinuxTopologyArtifactRepo<'a, M: crate::CaseAccessMode = crate::ReadOnly> {
     conn: &'a Connection,
+    mode: std::marker::PhantomData<M>,
 }
 
-impl<'a> LinuxTopologyArtifactRepo<'a> {
-    pub fn new(conn: &'a Connection) -> Self {
-        Self { conn }
+impl<'a, M: crate::CaseAccessMode> LinuxTopologyArtifactRepo<'a, M> {
+    pub fn new(session: &'a (impl crate::CaseReadAccess<Mode = M> + ?Sized)) -> Self {
+        Self::from_conn(crate::session::read_conn(session))
     }
 
-    pub fn insert(&self, record: &LinuxTopologyArtifactRecord) -> DbResult<()> {
+    pub(crate) fn from_conn(conn: &'a Connection) -> Self {
+        Self {
+            conn,
+            mode: std::marker::PhantomData,
+        }
+    }
+
+    pub fn insert(&self, record: &LinuxTopologyArtifactRecord) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         let same_case: bool = self.conn.query_row(
             "SELECT COUNT(*) = 1
              FROM linux_topology_scopes AS scope

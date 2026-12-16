@@ -31,8 +31,10 @@ use image_e01::E01Reader;
 use import_core::native_catalog_service::{
     format_partition_record_root_name, format_partition_root_name,
 };
+use persistence_source::test_fixtures::app_services::linux_e01 as linux_fixture;
+use persistence_source::{SourceReadAccess, SourceReadView, SourceWriteSession};
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
-use rusqlite::Connection;
+use persistence_sqlite::CaseWriteSession;
 use source_reconstruction::cluster_service::{
     discover_linux_evidence_set_mdraid, open_mdraid_reader, plan_linux_evidence_set_import,
     MdRaidMemberOrigin,
@@ -92,8 +94,7 @@ struct CachedEnumerationStats {
 
 struct CachedRootCatalog {
     fixture_identity: FixtureIdentity,
-    _directory: tempfile::TempDir,
-    database_path: PathBuf,
+    catalog: linux_fixture::LinuxCatalogSnapshot,
     stats: CachedEnumerationStats,
 }
 
@@ -1115,7 +1116,7 @@ fn linux_e01_xfs_special_file_directories_preserve_catalog_completeness() {
     }
 }
 
-fn create_linux_test_data_source(conn: &Connection, case_id: &str, ds_id: &DataSourceId) {
+fn create_linux_test_data_source(conn: &SourceWriteSession, case_id: &str, ds_id: &DataSourceId) {
     let source = DataSource {
         id: ds_id.clone(),
         name: "Linux E01".to_string(),
@@ -1124,16 +1125,16 @@ fn create_linux_test_data_source(conn: &Connection, case_id: &str, ds_id: &DataS
         imported_at: chrono::Utc::now(),
         provenance: domain::DataSourceProvenance::unknown(),
     };
-    DataSourceRepo::new(conn)
+    persistence_source::repositories::datasource_repo::DataSourceRepo::new(conn)
         .upsert_source_local_metadata(&CaseId(case_id.to_string()), &source)
         .unwrap();
 }
 
 struct LinuxFixtureSource {
     _root: tempfile::TempDir,
-    connection: Connection,
+    connection: SourceWriteSession,
     partition_storage: persistence_source::runtime::ReadWriteSourceStorageHandle,
-    case_connection: Connection,
+    case_connection: CaseWriteSession,
     case_root: PathBuf,
     case_id: CaseId,
     source_id: DataSourceId,
@@ -1141,10 +1142,14 @@ struct LinuxFixtureSource {
 }
 
 impl LinuxFixtureSource {
-    fn analyze(&self) -> AnalysisExtractionRunDto {
+    fn source(&self) -> SourceReadView<'_> {
+        self.connection.read()
+    }
+
+    fn analyze(&mut self) -> AnalysisExtractionRunDto {
         source_generation::seal(&self.connection, &self.source_id);
-        let prepared = bound_analysis::PreparedAnalysis::new(
-            &self.case_connection,
+        let mut prepared = bound_analysis::PreparedAnalysis::new(
+            &mut self.case_connection,
             &self.case_root,
             &self.case_id,
             &self.source_id,
@@ -1152,7 +1157,7 @@ impl LinuxFixtureSource {
         .unwrap();
         let baseline = prepared.baseline().unwrap();
         run_bound_analysis(
-            &prepared.input().unwrap(),
+            &mut prepared.input().unwrap(),
             AnalysisRequest {
                 baseline: &baseline,
                 categories: &["LinuxArtifacts"],
@@ -1168,32 +1173,13 @@ impl LinuxFixtureSource {
     }
 }
 
-impl std::ops::Deref for LinuxFixtureSource {
-    type Target = Connection;
-
-    fn deref(&self) -> &Self::Target {
-        &self.connection
-    }
-}
-
 fn setup_linux_fixture_case(case_id: &str, ds_id: &DataSourceId) -> LinuxFixtureSource {
     let root = tempfile::TempDir::new().unwrap();
     let case_root = root.path().join(case_id);
     std::fs::create_dir_all(&case_root).unwrap();
-    let case_connection = persistence_sqlite::open_or_create(&case_root.join("app.db")).unwrap();
-    persistence_sqlite::runner::run_all(&case_connection).unwrap();
+    let mut case_connection = CaseWriteSession::open_or_create(&case_root.join("app.db")).unwrap();
+    case_connection.run_migrations().unwrap();
     let case = CaseId(case_id.to_owned());
-    persistence_sqlite::repositories::case_repo::CaseRepo::new(&case_connection)
-        .create(&domain::CaseMeta {
-            id: case.clone(),
-            name: case_id.to_owned(),
-            number: None,
-            examiner: None,
-            notes: None,
-            created_at: chrono::Utc::now(),
-            updated_at: chrono::Utc::now(),
-        })
-        .unwrap();
     let source = DataSource {
         id: ds_id.clone(),
         name: "Linux E01".to_owned(),
@@ -1202,37 +1188,35 @@ fn setup_linux_fixture_case(case_id: &str, ds_id: &DataSourceId) -> LinuxFixture
         imported_at: chrono::Utc::now(),
         provenance: domain::DataSourceProvenance::unknown(),
     };
-    let mut storage =
-        persistence_sqlite::repositories::datasource_repo::DataSourceStorage::source_db(
-            &ds_id.0,
-            Some("linux"),
-            None,
-        );
+    let mut storage = persistence_source::control::source_storage(&ds_id.0, Some("linux"), None);
     storage.import_state = "ready".to_owned();
-    DataSourceRepo::new(&case_connection)
-        .insert_with_storage(&case, &source, &storage)
-        .unwrap();
     let content = evidence_access::source_runtime::content::capture(
         &source.source_path,
         &source.kind,
         &AtomicBool::new(false),
     )
     .unwrap();
-    let revision = persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-        &case_connection,
-    )
-    .bind(
-        &case.0,
-        &ds_id.0,
+    let revision = persistence_sqlite::test_fixtures::app_services::linux_e01::register_source(
+        &mut case_connection,
+        &domain::CaseMeta {
+            id: case.clone(),
+            name: case_id.to_owned(),
+            number: None,
+            examiner: None,
+            notes: None,
+            created_at: chrono::Utc::now(),
+            updated_at: chrono::Utc::now(),
+        },
+        &source,
+        &storage,
         &domain::structure::SourceRevisionContent::observed(
             domain::structure::AcquisitionId::new("linux-e01-fixture").unwrap(),
             content.logical_size,
             Some(content.metadata_identity()),
         ),
-        true,
     )
     .unwrap();
-    let conn = persistence_source::control::open_source_db(&case_root, ds_id).unwrap();
+    let conn = persistence_source::SourceWriteSession::open_or_create(&case_root, ds_id).unwrap();
     create_linux_test_data_source(&conn, case_id, ds_id);
     evidence_access::source_runtime::content::persist_registered_content(
         &conn, &revision, &content,
@@ -1328,7 +1312,7 @@ fn enumerate_root_lv_into_case(
 
     let fs = open_root_lv_xfs();
     let stats = file_service::enumerate_filesystem_with_root_name(
-        conn,
+        &conn.connection,
         ds_id,
         &fs,
         Some(&format_partition_root_name(root_lv)),
@@ -1354,21 +1338,14 @@ fn fixture_identity(path: &Path) -> FixtureIdentity {
 }
 
 fn snapshot_root_catalog(
-    conn: &Connection,
+    conn: &LinuxFixtureSource,
     fixture_identity: FixtureIdentity,
     stats: &evidence_access::file_service::EnumerationStats,
 ) -> CachedRootCatalog {
-    let directory = tempfile::TempDir::new().expect("create Linux catalog cache directory");
-    let database_path = directory.path().join("root-catalog.db");
-    conn.execute(
-        "VACUUM main INTO ?1",
-        [database_path.to_string_lossy().as_ref()],
-    )
-    .expect("snapshot Linux root catalog");
     CachedRootCatalog {
         fixture_identity,
-        _directory: directory,
-        database_path,
+        catalog: linux_fixture::LinuxCatalogSnapshot::capture(&conn.connection)
+            .expect("snapshot Linux root catalog"),
         stats: CachedEnumerationStats {
             file_count: stats.file_count,
             dir_count: stats.dir_count,
@@ -1380,57 +1357,15 @@ fn snapshot_root_catalog(
 }
 
 fn restore_cached_root_catalog(
-    conn: &Connection,
+    conn: &LinuxFixtureSource,
     ds_id: &DataSourceId,
     cached: &CachedRootCatalog,
 ) {
-    let case_id: String = conn
-        .query_row(
-            "SELECT case_id FROM data_sources WHERE id = ?1",
-            [&ds_id.0],
-            |row| row.get(0),
-        )
-        .expect("read target source case id");
-    conn.execute(
-        "ATTACH DATABASE ?1 AS root_catalog_cache",
-        [cached.database_path.to_string_lossy().as_ref()],
-    )
-    .expect("attach Linux root catalog cache");
-    let result = (|| -> rusqlite::Result<()> {
-        conn.execute_batch("BEGIN IMMEDIATE")?;
-        conn.execute(
-            "INSERT INTO main.file_entries
-             (id, parent_id, data_source_id, path, name, entry_type, size, ext,
-              deleted, hidden, system, read_only, encrypted, created_at, modified_at,
-              accessed_at, changed_at, hash_sha256, partition_index)
-             SELECT id, parent_id, ?1, path, name, entry_type, size, ext,
-                    deleted, hidden, system, read_only, encrypted, created_at, modified_at,
-                    accessed_at, changed_at, hash_sha256, partition_index
-             FROM root_catalog_cache.file_entries",
-            [&ds_id.0],
-        )?;
-        conn.execute(
-            "INSERT INTO main.graph_nodes
-             (id, case_id, node_type, label, summary, tags, created_at)
-             SELECT id, ?1, node_type, label, summary, tags, created_at
-             FROM root_catalog_cache.graph_nodes",
-            [&case_id],
-        )?;
-        conn.execute(
-            "INSERT INTO main.graph_edges
-             (id, case_id, source_id, target_id, edge_type, confidence, provenance, created_at)
-             SELECT id, ?1, source_id, target_id, edge_type, confidence, provenance, created_at
-             FROM root_catalog_cache.graph_edges",
-            [&case_id],
-        )?;
-        conn.execute_batch("COMMIT")?;
-        Ok(())
-    })();
-    if result.is_err() {
-        let _ = conn.execute_batch("ROLLBACK");
-    }
-    let _ = conn.execute_batch("DETACH DATABASE root_catalog_cache");
-    result.expect("restore Linux root catalog cache");
+    assert_eq!(ds_id, &conn.source_id);
+    cached
+        .catalog
+        .restore(&conn.connection, &ds_id.0, &conn.case_id.0)
+        .expect("restore Linux root catalog cache");
 }
 
 fn enumeration_stats_from_cache(
@@ -1499,11 +1434,15 @@ fn enumerate_registered_fixture(
             .partition_index
             .expect("detected partition has an index");
         let root = file_service::insert_partition_placeholder_root(
-            conn, source_id, index, &name, "queued",
+            &conn.connection,
+            source_id,
+            index,
+            &name,
+            "queued",
         )
         .unwrap();
         let partition = file_service::replace_placeholder_root_with_real_and_cancel(
-            conn,
+            &conn.connection,
             &root,
             filesystem.as_ref(),
             Some(&name),
@@ -1521,54 +1460,55 @@ fn enumerate_registered_fixture(
     stats
 }
 
-fn count_entries_like(conn: &Connection, ds_id: &DataSourceId, like: &str) -> i64 {
-    conn.query_row(
-        "SELECT COUNT(*)
-         FROM file_entries
-         WHERE data_source_id = ?1
-           AND LOWER(REPLACE(path, '\\', '/')) LIKE ?2",
-        rusqlite::params![ds_id.0, like],
-        |row| row.get(0),
-    )
-    .unwrap()
+fn count_entries_containing(
+    conn: &(impl SourceReadAccess + ?Sized),
+    ds_id: &DataSourceId,
+    needle: &str,
+) -> i64 {
+    assert_eq!(
+        persistence_source::control::identity::source_id(conn)
+            .unwrap()
+            .as_deref(),
+        Some(ds_id.0.as_str())
+    );
+    linux_fixture::count_paths_containing(conn, needle).unwrap() as i64
 }
 
-fn count_root_entries_named(conn: &Connection, ds_id: &DataSourceId, name: &str) -> i64 {
-    conn.query_row(
-        "SELECT COUNT(*)
-         FROM file_entries
-         WHERE data_source_id = ?1
-           AND parent_id IS NULL
-           AND name = ?2
-           AND path NOT LIKE '__partition_placeholder__/%'",
-        rusqlite::params![ds_id.0, name],
-        |row| row.get(0),
-    )
-    .unwrap()
+fn count_root_entries_named(
+    conn: &(impl SourceReadAccess + ?Sized),
+    ds_id: &DataSourceId,
+    name: &str,
+) -> i64 {
+    assert_eq!(
+        persistence_source::control::identity::source_id(conn)
+            .unwrap()
+            .as_deref(),
+        Some(ds_id.0.as_str())
+    );
+    linux_fixture::count_visible_roots_named(conn, name).unwrap() as i64
 }
 
-fn total_file_entries(conn: &Connection, ds_id: &DataSourceId) -> i64 {
-    conn.query_row(
-        "SELECT COUNT(*)
-         FROM file_entries
-         WHERE data_source_id = ?1
-           AND path NOT LIKE '__partition_placeholder__/%'",
-        rusqlite::params![ds_id.0],
-        |row| row.get(0),
-    )
-    .unwrap()
+fn total_file_entries(conn: &(impl SourceReadAccess + ?Sized), ds_id: &DataSourceId) -> i64 {
+    assert_eq!(
+        persistence_source::control::identity::source_id(conn)
+            .unwrap()
+            .as_deref(),
+        Some(ds_id.0.as_str())
+    );
+    linux_fixture::catalog_counts(conn).unwrap().visible as i64
 }
 
-fn partition_placeholder_entries(conn: &Connection, ds_id: &DataSourceId) -> i64 {
-    conn.query_row(
-        "SELECT COUNT(*)
-         FROM file_entries
-         WHERE data_source_id = ?1
-           AND path LIKE '__partition_placeholder__/%'",
-        rusqlite::params![ds_id.0],
-        |row| row.get(0),
-    )
-    .unwrap()
+fn partition_placeholder_entries(
+    conn: &(impl SourceReadAccess + ?Sized),
+    ds_id: &DataSourceId,
+) -> i64 {
+    assert_eq!(
+        persistence_source::control::identity::source_id(conn)
+            .unwrap()
+            .as_deref(),
+        Some(ds_id.0.as_str())
+    );
+    linux_fixture::catalog_counts(conn).unwrap().placeholder as i64
 }
 
 fn normalize_linux_path_suffix(path: &str) -> String {
@@ -1584,84 +1524,48 @@ fn path_has_linux_suffix(path: &str, linux_path: &str) -> bool {
 }
 
 fn find_linux_file_entry(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     ds_id: &DataSourceId,
     linux_path: &str,
 ) -> Option<LinuxPathEntry> {
-    let suffix = normalize_linux_path_suffix(linux_path);
-    let slash_suffix = format!("%/{suffix}");
-    conn.query_row(
-        "SELECT id, path, COALESCE(size, 0)
-         FROM file_entries
-         WHERE data_source_id = ?1
-           AND entry_type = 'file' COLLATE NOCASE
-           AND (
-                LOWER(REPLACE(path, '\\', '/')) = ?2
-                OR LOWER(REPLACE(path, '\\', '/')) LIKE ?3
-           )
-         ORDER BY LENGTH(path) ASC
-         LIMIT 1",
-        rusqlite::params![&ds_id.0, suffix, slash_suffix],
-        |row| {
-            Ok(LinuxPathEntry {
-                file_id: FileEntryId(row.get(0)?),
-                path: row.get(1)?,
-                size: row.get(2)?,
-            })
-        },
-    )
-    .ok()
+    assert_eq!(
+        persistence_source::control::identity::source_id(conn)
+            .unwrap()
+            .as_deref(),
+        Some(ds_id.0.as_str())
+    );
+    linux_fixture::find_shortest_file_with_suffix(conn, linux_path)
+        .unwrap()
+        .map(|entry| LinuxPathEntry {
+            file_id: entry.id,
+            path: entry.path,
+            size: entry.size.unwrap_or(0),
+        })
 }
 
 fn find_largest_linux_file_entry(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     ds_id: &DataSourceId,
     min_size: u64,
 ) -> LinuxPathEntry {
-    conn.query_row(
-        "SELECT id, path, COALESCE(size, 0)
-         FROM file_entries
-         WHERE data_source_id = ?1
-           AND entry_type = 'file' COLLATE NOCASE
-           AND COALESCE(size, 0) >= ?2
-           AND LOWER(REPLACE(path, '\\', '/')) LIKE '%/var/%'
-         ORDER BY COALESCE(size, 0) DESC, LENGTH(path) ASC
-         LIMIT 1",
-        rusqlite::params![&ds_id.0, min_size],
-        |row| {
-            Ok(LinuxPathEntry {
-                file_id: FileEntryId(row.get(0)?),
-                path: row.get(1)?,
-                size: row.get(2)?,
-            })
-        },
-    )
-    .or_else(|_| {
-        conn.query_row(
-            "SELECT id, path, COALESCE(size, 0)
-             FROM file_entries
-             WHERE data_source_id = ?1
-               AND entry_type = 'file' COLLATE NOCASE
-               AND COALESCE(size, 0) >= ?2
-             ORDER BY COALESCE(size, 0) DESC, LENGTH(path) ASC
-             LIMIT 1",
-            rusqlite::params![&ds_id.0, min_size],
-            |row| {
-                Ok(LinuxPathEntry {
-                    file_id: FileEntryId(row.get(0)?),
-                    path: row.get(1)?,
-                    size: row.get(2)?,
-                })
-            },
-        )
-    })
-    .unwrap_or_else(|error| {
-        panic!("root LV enumeration should include a large previewable Linux file: {error}")
-    })
+    assert_eq!(
+        persistence_source::control::identity::source_id(conn)
+            .unwrap()
+            .as_deref(),
+        Some(ds_id.0.as_str())
+    );
+    let entry = linux_fixture::find_largest_file(conn, min_size)
+        .unwrap()
+        .expect("root LV enumeration should include a large previewable Linux file");
+    LinuxPathEntry {
+        file_id: entry.id,
+        path: entry.path,
+        size: entry.size.unwrap_or(0),
+    }
 }
 
 fn assert_high_value_linux_paths_enumerated(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     ds_id: &DataSourceId,
 ) -> Vec<LinuxPathEntry> {
     let mut entries = Vec::new();
@@ -1684,13 +1588,13 @@ fn assert_high_value_linux_paths_enumerated(
 }
 
 fn assert_preview_range(
-    conn: &Connection,
+    conn: &LinuxFixtureSource,
     entry: &LinuxPathEntry,
     offset: u64,
     length: u32,
 ) -> Vec<u8> {
     let response = file_service::read_file_range_for_case(
-        conn,
+        &conn.source(),
         &FileRangeRequest {
             handle_id: format!("file:{}", entry.file_id.0),
             offset,
@@ -1720,7 +1624,7 @@ struct DescriptorCacheProbe<'a> {
 }
 
 fn read_with_counted_descriptor_cache(
-    conn: &Connection,
+    conn: &LinuxFixtureSource,
     case_id: &str,
     entry: &LinuxPathEntry,
     offset: u64,
@@ -1742,7 +1646,7 @@ fn read_with_counted_descriptor_cache(
             .insert(key.to_string(), value.clone());
     };
     file_service::read_file_bytes_for_case(
-        (conn, case_id, get_cache, set_cache),
+        (&conn.source(), case_id, get_cache, set_cache),
         &entry.file_id,
         offset,
         length,
@@ -1756,7 +1660,7 @@ fn read_with_counted_descriptor_cache(
 }
 
 fn assert_liuyang_root_lv_tree_is_complete(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     ds_id: &DataSourceId,
     stats: &evidence_access::file_service::EnumerationStats,
 ) {
@@ -1782,14 +1686,14 @@ fn assert_liuyang_root_lv_tree_is_complete(
 
     for segment in ["boot", "dev", "etc", "root", "usr", "var"] {
         assert!(
-            count_entries_like(conn, ds_id, &format!("%{segment}%")) > 0,
+            count_entries_containing(conn, ds_id, segment) > 0,
             "complete root LV import should expose Linux path segment {segment}"
         );
     }
 }
 
 fn assert_full_image_partition_root_contract(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     ds_id: &DataSourceId,
     stats: &evidence_access::file_service::EnumerationStats,
     progress_events: &[String],
@@ -1816,30 +1720,14 @@ fn assert_full_image_partition_root_contract(
         .iter()
         .filter(|partition| partition.status == "supported")
         .count();
-    let visible_roots: i64 = conn
-        .query_row(
-            "SELECT COUNT(*)
-             FROM file_entries
-             WHERE data_source_id = ?1
-               AND parent_id IS NULL
-               AND path NOT LIKE '__partition_placeholder__/%'",
-            rusqlite::params![ds_id.0],
-            |row| row.get(0),
-        )
-        .unwrap();
+    let visible_roots = linux_fixture::catalog_counts(conn).unwrap().visible_roots;
     assert_eq!(
         visible_roots as usize, supported_partitions,
         "each supported imported partition should have one visible catalog root"
     );
 
     let placeholders = partition_placeholder_entries(conn, ds_id);
-    let all_entries: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM file_entries WHERE data_source_id = ?1",
-            rusqlite::params![ds_id.0],
-            |row| row.get(0),
-        )
-        .unwrap();
+    let all_entries = linux_fixture::catalog_counts(conn).unwrap().all as i64;
     assert_eq!(
         all_entries,
         total_entries + placeholders,
@@ -1943,19 +1831,22 @@ fn assert_root_lv_lists_system_info_paths(fs: &dyn FileSystemReader) {
     }
 }
 
-fn assert_linux_paths_preview_readable(conn: &Connection, ds_id: &DataSourceId, paths: &[&str]) {
+fn assert_linux_paths_preview_readable(
+    conn: &LinuxFixtureSource,
+    ds_id: &DataSourceId,
+    paths: &[&str],
+) {
     for linux_path in paths {
-        let entry = find_linux_file_entry(conn, ds_id, linux_path).unwrap_or_else(|| {
+        let entry = find_linux_file_entry(&conn.source(), ds_id, linux_path).unwrap_or_else(|| {
             panic!("root LV enumeration should include preview target {linux_path}")
         });
-        let bytes = file_service::read_file_header_by_id(conn, &entry.file_id, 512).unwrap_or_else(
-            |error| {
+        let bytes = file_service::read_file_header_by_id(&conn.source(), &entry.file_id, 512)
+            .unwrap_or_else(|error| {
                 panic!(
                     "app-service preview read for arbitrary root LV file {} ({}) failed: {}",
                     linux_path, entry.path, error
                 )
-            },
-        );
+            });
         eprintln!(
             "  arbitrary preview read {} via stored entry {} returned {} bytes",
             linux_path,
@@ -2008,7 +1899,7 @@ fn assert_linux_artifact_candidates_cover_critical_paths(
     }
 }
 
-fn assert_linux_artifact_extraction_has_real_families(conn: &Connection) {
+fn assert_linux_artifact_extraction_has_real_families(conn: &(impl SourceReadAccess + ?Sized)) {
     for artifact_type in [
         "LinuxJournal",
         "LinuxWtmp",
@@ -2017,13 +1908,7 @@ fn assert_linux_artifact_extraction_has_real_families(conn: &Connection) {
         "LinuxSudoEvent",
         "LinuxSystemConfig",
     ] {
-        let count: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM artifacts WHERE artifact_type = ?1",
-                rusqlite::params![artifact_type],
-                |row| row.get(0),
-            )
-            .unwrap();
+        let count = linux_fixture::artifact_count_by_type(conn, artifact_type).unwrap();
         assert!(
             count > 0,
             "real Linux extraction should persist at least one {artifact_type} artifact"
@@ -2082,22 +1967,13 @@ fn assert_linux_extraction_sections_cover_real_sample(run: &AnalysisExtractionRu
     }
 }
 
-fn assert_linux_artifact_source_paths_include(conn: &Connection, paths: &[&str]) {
+fn assert_linux_artifact_source_paths_include(
+    conn: &(impl SourceReadAccess + ?Sized),
+    paths: &[&str],
+) {
     for linux_path in paths {
-        let suffix = normalize_linux_path_suffix(linux_path);
-        let count: i64 = conn
-            .query_row(
-                "SELECT COUNT(*)
-                 FROM artifacts
-                 WHERE artifact_type LIKE 'Linux%'
-                   AND (
-                        LOWER(json_extract(attrs, '$.sourcePath')) = ?1
-                        OR LOWER(json_extract(attrs, '$.sourcePath')) LIKE ?2
-                   )",
-                rusqlite::params![suffix, format!("%/{suffix}")],
-                |row| row.get(0),
-            )
-            .unwrap();
+        let count =
+            linux_fixture::count_linux_artifact_source_paths_with_suffix(conn, linux_path).unwrap();
         assert!(
             count > 0,
             "real Linux extraction should persist artifact sourcePath ending with {linux_path}"
@@ -2106,7 +1982,7 @@ fn assert_linux_artifact_source_paths_include(conn: &Connection, paths: &[&str])
 }
 
 fn lvm_root_partition_record(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     ds_id: &DataSourceId,
 ) -> persistence_source::store::PartitionRecord {
     evidence_access::partition_query_service::PartitionQueryRepo::new(conn)
@@ -2134,8 +2010,8 @@ fn linux_e01_full_image_import_has_expected_partition_roots_and_warning_contract
         eprintln!("  progress {event}");
     }
 
-    assert_full_image_partition_root_contract(&conn, &ds_id, &stats, &progress_events);
-    assert_high_value_linux_paths_enumerated(&conn, &ds_id);
+    assert_full_image_partition_root_contract(&conn.source(), &ds_id, &stats, &progress_events);
+    assert_high_value_linux_paths_enumerated(&conn.source(), &ds_id);
     assert_linux_paths_preview_readable(&conn, &ds_id, HIGH_VALUE_LINUX_SYSTEM_INFO_PATHS);
 }
 
@@ -2145,9 +2021,10 @@ fn linux_e01_preview_reads_large_file_head_middle_tail_ranges() {
     let ds_id = DataSourceId("e01-linux-preview-ranges-ds".to_string());
     let conn = setup_linux_fixture_case("linux-e01-preview-ranges", &ds_id);
     let stats = enumerate_root_lv_into_case(&conn, &ds_id);
-    assert_liuyang_root_lv_tree_is_complete(&conn, &ds_id, &stats);
+    assert_liuyang_root_lv_tree_is_complete(&conn.source(), &ds_id, &stats);
 
-    let entry = find_largest_linux_file_entry(&conn, &ds_id, MIN_LIUYANG_LARGE_PREVIEW_FILE_BYTES);
+    let entry =
+        find_largest_linux_file_entry(&conn.source(), &ds_id, MIN_LIUYANG_LARGE_PREVIEW_FILE_BYTES);
     eprintln!(
         "Large preview target: id={} path='{}' size={}",
         entry.file_id.0, entry.path, entry.size
@@ -2177,11 +2054,11 @@ fn linux_e01_preview_descriptor_cache_reads_lvm_xfs_files() {
     let ds_id = DataSourceId("e01-linux-preview-cache-ds".to_string());
     let conn = setup_linux_fixture_case(case_id, &ds_id);
     let stats = enumerate_root_lv_into_case(&conn, &ds_id);
-    assert_liuyang_root_lv_tree_is_complete(&conn, &ds_id, &stats);
+    assert_liuyang_root_lv_tree_is_complete(&conn.source(), &ds_id, &stats);
 
-    let entry = find_linux_file_entry(&conn, &ds_id, "/etc/os-release")
+    let entry = find_linux_file_entry(&conn.source(), &ds_id, "/etc/os-release")
         .expect("root LV should include /etc/os-release for descriptor-cache preview");
-    let partition = lvm_root_partition_record(&conn, &ds_id);
+    let partition = lvm_root_partition_record(&conn.source(), &ds_id);
     assert_eq!(partition.filesystem.as_deref(), Some("XFS"));
     assert_eq!(partition.lvm_lv_name.as_deref(), Some(LIUYANG_ROOT_LV_NAME));
     assert!(
@@ -2218,14 +2095,15 @@ fn linux_e01_preview_descriptor_cache_reads_lvm_xfs_files() {
 fn linux_e01_analysis_summary_reports_candidate_coverage_and_unsupported_sources() {
     let case_id = "linux-e01-analysis-summary-coverage";
     let ds_id = DataSourceId("e01-linux-summary-coverage-ds".to_string());
-    let conn = setup_linux_fixture_case(case_id, &ds_id);
+    let mut conn = setup_linux_fixture_case(case_id, &ds_id);
     let stats = enumerate_root_lv_into_case(&conn, &ds_id);
-    assert_liuyang_root_lv_tree_is_complete(&conn, &ds_id, &stats);
+    assert_liuyang_root_lv_tree_is_complete(&conn.source(), &ds_id, &stats);
 
-    let candidates = evidence_candidates_for_categories(&conn, &["LinuxArtifacts"]).unwrap();
+    let candidates =
+        evidence_candidates_for_categories(&conn.source(), &["LinuxArtifacts"]).unwrap();
     assert_linux_artifact_candidates_cover_critical_paths(&candidates);
 
-    let pre_summary = get_linux_artifact_summary(&*conn, 0, 50).unwrap();
+    let pre_summary = get_linux_artifact_summary(&conn.source(), 0, 50).unwrap();
     assert_eq!(pre_summary.total_count, 0);
     assert_eq!(
         pre_summary.status,
@@ -2262,7 +2140,7 @@ fn linux_e01_analysis_summary_reports_candidate_coverage_and_unsupported_sources
     assert!(run.scanned_count > 0);
     assert!(run.artifact_count > 0);
 
-    let summary = get_linux_artifact_summary(&*conn, 0, 200).unwrap();
+    let summary = get_linux_artifact_summary(&conn.source(), 0, 200).unwrap();
     eprintln!(
         "Linux summary coverage: total={} coverage={} truncated={} warnings={:?}",
         summary.total_count, summary.coverage_ratio, summary.truncated, summary.warnings
@@ -2437,7 +2315,7 @@ fn linux_e01_enumerates_file_tree_and_reconstructs_paths() {
     );
 
     let stats = file_service::enumerate_filesystem_with_root_name(
-        &conn,
+        &conn.connection,
         &ds_id,
         &fs,
         Some(&root_name),
@@ -2449,11 +2327,11 @@ fn linux_e01_enumerates_file_tree_and_reconstructs_paths() {
         "Enumerated {} files, {} dirs, total={}",
         stats.file_count, stats.dir_count, stats.total_size
     );
-    assert_liuyang_root_lv_tree_is_complete(&conn, &ds_id, &stats);
+    assert_liuyang_root_lv_tree_is_complete(&conn.source(), &ds_id, &stats);
 
     // Query the file tree to verify path reconstruction
-    let generation = catalog_reference::from_published(&conn, &conn.revision);
-    let tree = file_service::get_file_tree_real(&conn, &generation).unwrap();
+    let generation = catalog_reference::from_published(&conn.connection, &conn.revision);
+    let tree = file_service::get_file_tree_real(&conn.source(), &generation).unwrap();
     eprintln!("File tree root count: {}", tree.len());
     for node in &tree {
         eprintln!(
@@ -2463,7 +2341,7 @@ fn linux_e01_enumerates_file_tree_and_reconstructs_paths() {
     }
 
     // Verify files are tagged with the expected data_source_id.
-    let count = total_file_entries(&conn, &ds_id);
+    let count = total_file_entries(&conn.source(), &ds_id);
     assert!(
         count > 0,
         "file_entries should be tagged with the data source ID"
@@ -2471,13 +2349,7 @@ fn linux_e01_enumerates_file_tree_and_reconstructs_paths() {
 
     let required_root_paths = ["boot", "dev", "etc", "usr", "var"];
     for path_segment in &required_root_paths {
-        let found: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM file_entries WHERE LOWER(path) LIKE ?1 AND data_source_id = ?2",
-                [format!("%{}%", path_segment), ds_id.0.clone()],
-                |row| row.get(0),
-            )
-            .unwrap();
+        let found = count_entries_containing(&conn.source(), &ds_id, path_segment);
         eprintln!("  path '{}' found {} entries", path_segment, found);
         assert!(
             found > 0,
@@ -2487,14 +2359,14 @@ fn linux_e01_enumerates_file_tree_and_reconstructs_paths() {
 
     let high_value_linux_paths = ["etc/passwd", "etc/os-release", "etc/hostname"];
     for path in high_value_linux_paths {
-        let found = count_entries_like(&conn, &ds_id, &format!("%{path}%"));
+        let found = count_entries_containing(&conn.source(), &ds_id, path);
         eprintln!("  high-value path '{}' found {} entries", path, found);
         assert!(
             found > 0,
             "root LV import should contain high-value Linux path '{path}'"
         );
     }
-    assert_high_value_linux_paths_enumerated(&conn, &ds_id);
+    assert_high_value_linux_paths_enumerated(&conn.source(), &ds_id);
     assert_linux_paths_preview_readable(&conn, &ds_id, ARBITRARY_PREVIEW_READ_PATHS);
 }
 
@@ -2884,15 +2756,16 @@ fn linux_e01_probe_locate_inode_diagnostics() {
 #[ignore = "requires FORENSICS_LINUX_E01_FIXTURE real Linux E01 sample"]
 fn linux_e01_analysis_extraction_produces_linux_artifacts() {
     let ds_id = DataSourceId("e01-linux-analysis-ds".to_string());
-    let conn = setup_linux_fixture_case("linux-e01-analysis", &ds_id);
+    let mut conn = setup_linux_fixture_case("linux-e01-analysis", &ds_id);
     let stats = enumerate_root_lv_into_case(&conn, &ds_id);
     eprintln!(
         "Root LV enumeration for extraction: files={} dirs={} warnings={:?}",
         stats.file_count, stats.dir_count, stats.warnings
     );
-    assert_liuyang_root_lv_tree_is_complete(&conn, &ds_id, &stats);
+    assert_liuyang_root_lv_tree_is_complete(&conn.source(), &ds_id, &stats);
 
-    let candidates = evidence_candidates_for_categories(&conn, &["LinuxArtifacts"]).unwrap();
+    let candidates =
+        evidence_candidates_for_categories(&conn.source(), &["LinuxArtifacts"]).unwrap();
     eprintln!(
         "Linux artifact candidates from real root LV traversal: {}",
         candidates.len()
@@ -2936,7 +2809,7 @@ fn linux_e01_analysis_extraction_produces_linux_artifacts() {
     );
     assert_linux_extraction_sections_cover_real_sample(&run);
 
-    let summary = get_linux_artifact_summary(&*conn, 0, 200).unwrap();
+    let summary = get_linux_artifact_summary(&conn.source(), 0, 200).unwrap();
     eprintln!(
         "Linux artifact summary: total={} journal={} login={} bash={} package={} cron={} sudo={} config={} web={}",
         summary.total_count,
@@ -2968,9 +2841,9 @@ fn linux_e01_analysis_extraction_produces_linux_artifacts() {
         summary.system_config_count > 0,
         "real sample should expose Linux system config artifacts in summary"
     );
-    assert_linux_artifact_extraction_has_real_families(&conn);
+    assert_linux_artifact_extraction_has_real_families(&conn.source());
     assert_linux_artifact_source_paths_include(
-        &conn,
+        &conn.source(),
         &[
             "/etc/passwd",
             "/etc/os-release",
@@ -3021,20 +2894,21 @@ fn linux_e01_root_lv_system_info_paths_are_enumerated_readable_and_candidates() 
         "Root LV DB enumeration: files={} dirs={} total={} warnings={:?}",
         stats.file_count, stats.dir_count, stats.total_size, stats.warnings
     );
-    assert_liuyang_root_lv_tree_is_complete(&conn, &ds_id, &stats);
+    assert_liuyang_root_lv_tree_is_complete(&conn.source(), &ds_id, &stats);
 
-    let entries = assert_high_value_linux_paths_enumerated(&conn, &ds_id);
+    let entries = assert_high_value_linux_paths_enumerated(&conn.source(), &ds_id);
     for (linux_path, entry) in HIGH_VALUE_LINUX_SYSTEM_INFO_PATHS
         .iter()
         .zip(entries.iter())
     {
-        let preview_bytes = file_service::read_file_header_by_id(&conn, &entry.file_id, 512)
-            .unwrap_or_else(|error| {
-                panic!(
-                    "app-service preview read for {} ({}) failed: {}",
-                    linux_path, entry.path, error
-                )
-            });
+        let preview_bytes =
+            file_service::read_file_header_by_id(&conn.source(), &entry.file_id, 512)
+                .unwrap_or_else(|error| {
+                    panic!(
+                        "app-service preview read for {} ({}) failed: {}",
+                        linux_path, entry.path, error
+                    )
+                });
         eprintln!(
             "  preview read {} via stored entry {} returned {} bytes",
             linux_path,
@@ -3047,7 +2921,8 @@ fn linux_e01_root_lv_system_info_paths_are_enumerated_readable_and_candidates() 
         );
     }
 
-    let candidates = evidence_candidates_for_categories(&conn, &["LinuxArtifacts"]).unwrap();
+    let candidates =
+        evidence_candidates_for_categories(&conn.source(), &["LinuxArtifacts"]).unwrap();
     eprintln!(
         "Linux artifact candidates after root LV system-info enumeration: {}",
         candidates.len()
@@ -3078,15 +2953,16 @@ fn linux_e01_linux_artifact_candidates_survive_lvm_root_prefixes() {
         stats.file_count, stats.dir_count, stats.total_size, stats.warnings
     );
 
-    assert_liuyang_root_lv_tree_is_complete(&conn, &ds_id, &stats);
+    assert_liuyang_root_lv_tree_is_complete(&conn.source(), &ds_id, &stats);
     for segment in ["boot", "dev", "etc", "usr", "var"] {
         assert!(
-            count_entries_like(&conn, &ds_id, &format!("%{segment}%")) > 0,
+            count_entries_containing(&conn.source(), &ds_id, segment) > 0,
             "root LV import should expose path segment {segment}"
         );
     }
 
-    let real_candidates = evidence_candidates_for_categories(&conn, &["LinuxArtifacts"]).unwrap();
+    let real_candidates =
+        evidence_candidates_for_categories(&conn.source(), &["LinuxArtifacts"]).unwrap();
     eprintln!(
         "Linux artifact candidates from current root LV traversal: {}",
         real_candidates.len()
@@ -3120,9 +2996,9 @@ fn linux_e01_reads_bytes_from_root_lv_file_entries() {
         "Root LV enumeration for byte-read coverage: files={} dirs={} total={} warnings={:?}",
         stats.file_count, stats.dir_count, stats.total_size, stats.warnings
     );
-    assert_liuyang_root_lv_tree_is_complete(&conn, &ds_id, &stats);
+    assert_liuyang_root_lv_tree_is_complete(&conn.source(), &ds_id, &stats);
 
-    let partition = lvm_root_partition_record(&conn, &ds_id);
+    let partition = lvm_root_partition_record(&conn.source(), &ds_id);
     assert_eq!(partition.partition_index, 2);
     assert_eq!(partition.filesystem.as_deref(), Some("XFS"));
     assert_eq!(partition.lvm_lv_name.as_deref(), Some(LIUYANG_ROOT_LV_NAME));
@@ -3132,12 +3008,12 @@ fn linux_e01_reads_bytes_from_root_lv_file_entries() {
         "preview/open path needs stored LVM PV offsets for root LV byte reads"
     );
 
-    let entries = assert_high_value_linux_paths_enumerated(&conn, &ds_id);
+    let entries = assert_high_value_linux_paths_enumerated(&conn.source(), &ds_id);
     for (linux_path, entry) in HIGH_VALUE_LINUX_SYSTEM_INFO_PATHS
         .iter()
         .zip(entries.iter())
     {
-        let bytes = file_service::read_file_header_by_id(&conn, &entry.file_id, 512)
+        let bytes = file_service::read_file_header_by_id(&conn.source(), &entry.file_id, 512)
             .unwrap_or_else(|error| {
                 panic!(
                     "root LV file entry {} for {} should be preview-readable through stored LVM metadata: {}",
@@ -3875,13 +3751,13 @@ fn pve_cluster_representative_host_imports_tree_and_previews_by_file_id() {
     });
     let cancel = Arc::new(AtomicBool::new(false));
     let job_id = active
-        .with_conn(|conn| {
+        .with_write(|conn| {
             persistence_sqlite::repositories::job_repo::JobRepo::new(conn)
                 .create(&active.meta.id.0, "PVE host import")
         })
         .unwrap();
     let counts = active
-        .with_conn(|conn| {
+        .with_write(|conn| {
             unified_import::execute(
                 conn,
                 &active.meta.id,
@@ -3904,19 +3780,21 @@ fn pve_cluster_representative_host_imports_tree_and_previews_by_file_id() {
             )
         });
     let source = active
-        .with_conn(|conn| {
+        .with_write(|conn| {
             let sources = DataSourceRepo::new(conn).find_by_case(&active.meta.id)?;
             assert_eq!(
                 sources.len(),
                 1,
                 "representative PVE case should register one source"
             );
-            Ok(sources.into_iter().next().expect("registered PVE source"))
+            Ok::<_, persistence_sqlite::DbError>(
+                sources.into_iter().next().expect("registered PVE source"),
+            )
         })
         .unwrap();
     let ds_id = source.id.clone();
     let (file_count, dir_count, total_size) = active
-        .with_conn(|case_conn| {
+        .with_write(|case_conn| {
             let source_conn = source_kernel::source_db::open_ready_source_by_id(
                 case_conn,
                 &active.case_root,
@@ -3925,29 +3803,11 @@ fn pve_cluster_representative_host_imports_tree_and_previews_by_file_id() {
             )
             .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?
             .connection;
-            let file_count: u64 = source_conn.query_row(
-                "SELECT COUNT(*) FROM file_entries
-                 WHERE data_source_id = ?1 AND entry_type = 'file' COLLATE NOCASE",
-                [&ds_id.0],
-                |row| row.get(0),
-            )?;
-            let dir_count: u64 = source_conn.query_row(
-                "SELECT COUNT(*) FROM file_entries
-                 WHERE data_source_id = ?1 AND entry_type = 'directory' COLLATE NOCASE",
-                [&ds_id.0],
-                |row| row.get(0),
-            )?;
-            let total_size: u64 = source_conn.query_row(
-                "SELECT COALESCE(SUM(size), 0) FROM file_entries
-                 WHERE data_source_id = ?1 AND entry_type = 'file' COLLATE NOCASE",
-                [&ds_id.0],
-                |row| row.get(0),
-            )?;
-            let config_artifacts: u64 = source_conn.query_row(
-                "SELECT COUNT(*) FROM artifacts WHERE artifact_type = 'LinuxSystemConfig'",
-                [],
-                |row| row.get(0),
-            )?;
+            let catalog = linux_fixture::catalog_counts(&source_conn)?;
+            let file_count = catalog.file_count;
+            let dir_count = catalog.dir_count;
+            let total_size = catalog.total_file_bytes;
+            let config_artifacts = linux_fixture::artifact_count_by_type(&source_conn, "LinuxSystemConfig")?;
             assert!(
                 config_artifacts > 0,
                 "Linux artifact analysis should run automatically after import"
@@ -4038,7 +3898,7 @@ fn pve_cluster_representative_host_imports_tree_and_previews_by_file_id() {
                     .close(&active.meta.id, &opened.info.handle_id)
                     .unwrap());
             }
-            Ok((file_count, dir_count, total_size))
+            Ok::<_, persistence_sqlite::DbError>((file_count, dir_count, total_size))
         })
         .unwrap();
     eprintln!(
@@ -4094,8 +3954,9 @@ fn assert_lvm_root_lv_visible_without_expanded_pool_root(
         stats.dir_count
     );
 
-    let generation = catalog_reference::from_published(&conn, &conn.revision);
-    let tree = file_service::get_file_tree_real_with_visibility(&conn, false, &generation).unwrap();
+    let generation = catalog_reference::from_published(&conn.connection, &conn.revision);
+    let tree = file_service::get_file_tree_real_with_visibility(&conn.source(), false, &generation)
+        .unwrap();
     let visible_roots = tree
         .iter()
         .map(|node| node.name.as_str())
@@ -4108,7 +3969,7 @@ fn assert_lvm_root_lv_visible_without_expanded_pool_root(
     assert_eq!(root_lv_tree.node_type.as_deref(), Some("partition"));
     assert_eq!(root_lv_tree.status.as_deref(), Some("ready"));
     let root_lv_children = file_service::get_file_children_lazy_with_visibility(
-        &conn,
+        &conn.source(),
         &root_lv_tree.id,
         0,
         100,
@@ -4131,17 +3992,13 @@ fn assert_lvm_root_lv_visible_without_expanded_pool_root(
         .find(|child| child.name == "etc")
         .expect("visible cl/root tree should include /etc");
     for required_name in ["passwd", "os-release", "hostname"] {
-        let child_rows: i64 = conn
-            .query_row(
-                "SELECT COUNT(*)
-                 FROM file_entries
-                 WHERE parent_id = ?1
-                   AND entry_type = 'file' COLLATE NOCASE
-                   AND name = ?2",
-                rusqlite::params![root_lv_etc.id, required_name],
-                |row| row.get(0),
-            )
-            .unwrap();
+        let child_rows = linux_fixture::count_file_children_named(
+            &conn.source(),
+            &root_lv_etc.id,
+            required_name,
+            "file",
+        )
+        .unwrap();
         assert!(
             child_rows > 0,
             "stored cl/root /etc tree should expose file child {required_name}"
@@ -4153,7 +4010,7 @@ fn assert_lvm_root_lv_visible_without_expanded_pool_root(
     );
 
     assert_no_visible_expanded_pool_root_row(
-        &conn,
+        &conn.source(),
         &ds_id,
         expanded_pool,
         &expanded_pool_root_name,
@@ -4161,23 +4018,12 @@ fn assert_lvm_root_lv_visible_without_expanded_pool_root(
 }
 
 fn assert_no_visible_expanded_pool_root_row(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     ds_id: &DataSourceId,
     expanded_pool: &PartitionRecord,
     expanded_pool_root_name: &str,
 ) {
-    let pool_root_rows: i64 = conn
-        .query_row(
-            "SELECT COUNT(*)
-             FROM file_entries
-             WHERE data_source_id = ?1
-               AND parent_id IS NULL
-               AND name = ?2
-               AND path NOT LIKE '__partition_placeholder__/%'",
-            rusqlite::params![ds_id.0, expanded_pool_root_name],
-            |row| row.get(0),
-        )
-        .unwrap();
+    let pool_root_rows = count_root_entries_named(conn, ds_id, expanded_pool_root_name);
     assert_eq!(
         pool_root_rows, 0,
         "Expanded LVM pool partition index {} should not become a visible root row",

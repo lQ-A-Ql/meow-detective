@@ -3,7 +3,7 @@ use domain::analysis_query::{
     BenchmarkRequirementStatusDto, BenchmarkSummaryDto, SecurityAuditSummaryDto,
     V2GovernanceSnapshotDto,
 };
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 
 use super::error::GovernanceError;
 use super::fact_loader::*;
@@ -11,7 +11,7 @@ use super::runtime::security_audit_snapshot;
 use super::scoring::{benchmark_required_checks, release_gates, release_scorecard};
 
 pub(super) fn build_v2_governance_snapshot_with_runtime(
-    conn: &Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     case_id: &str,
     runtime_signals: domain::analysis_query::GovernanceRuntimeSignalsDto,
 ) -> Result<V2GovernanceSnapshotDto, GovernanceError> {

@@ -3,8 +3,8 @@ use persistence_source::store::{
     PersistMode, SourceStore,
 };
 
-pub fn prepare_update(connection: &rusqlite::Connection) {
-    let current = persistence_source::runtime::require_source_store(connection).unwrap();
+pub fn prepare_update(connection: &(impl persistence_source::SourceWriteAccess + ?Sized)) {
+    let current = persistence_source::runtime::require_source_store_for_write(connection).unwrap();
     let generation = format!("source.fjall.build.{}", uuid::Uuid::new_v4());
     let next = SourceStore::open(
         current

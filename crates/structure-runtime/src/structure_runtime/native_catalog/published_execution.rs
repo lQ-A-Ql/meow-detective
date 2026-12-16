@@ -28,9 +28,9 @@ pub(super) fn execute(
             return Err(RuntimeError::InvalidDefinition);
         }
     }
-    context.require_running_activity(context.connection, activity)?;
+    context.require_running_activity(&context.connection, activity)?;
     let result = super::published_query::query(
-        context.connection,
+        &context.connection,
         context.case_root,
         &input.capture,
         context.cancel,
@@ -45,6 +45,6 @@ pub(super) fn execute(
         scope,
         NativeActivityResult::PublishedCatalog(result),
     )?;
-    context.require_running_activity(context.connection, activity)?;
+    context.require_running_activity(&context.connection, activity)?;
     Ok(output)
 }

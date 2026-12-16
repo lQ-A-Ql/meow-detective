@@ -1,3 +1,4 @@
+use persistence_sqlite::CaseReadAccess;
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::atomic::AtomicBool,
@@ -64,7 +65,7 @@ pub struct RegisteredBlockMapping {
 }
 
 pub fn plan_registered_block_mapping(
-    connection: &rusqlite::Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     source: &SourceRevisionRef,
     requested: ByteRange,
     cancel: &AtomicBool,
@@ -79,14 +80,14 @@ pub fn plan_registered_block_mapping(
 }
 
 pub(super) fn plan_registered_block_mapping_cached(
-    connection: &rusqlite::Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     source: &SourceRevisionRef,
     requested: ByteRange,
     cancel: &AtomicBool,
     cache: &crate::mdraid::read_plan::MdReadPlanCache,
 ) -> Result<RegisteredBlockMapping, RegisteredMappingError> {
     let mut builder = Builder {
-        connection,
+        connection: connection.read(),
         cancel,
         nodes: BTreeMap::new(),
         active: BTreeSet::new(),
@@ -101,7 +102,7 @@ pub(super) fn plan_registered_block_mapping_cached(
 }
 
 struct Builder<'a> {
-    connection: &'a rusqlite::Connection,
+    connection: persistence_sqlite::CaseReadView<'a>,
     cancel: &'a AtomicBool,
     nodes: BTreeMap<String, BlockMappingNode>,
     active: BTreeSet<(String, String, u64)>,
@@ -116,7 +117,7 @@ impl Builder<'_> {
         requested: ByteRange,
     ) -> Result<String, RegisteredMappingError> {
         source_kernel::source_runtime::range_view::check_active(self.cancel, None)?;
-        SourceRevisionRepo::new(self.connection).require_current(source)?;
+        SourceRevisionRepo::new(&self.connection).require_current(source)?;
         let id = canonical_identity("registered-block-range-v1", &(source, requested))?;
         if self.nodes.contains_key(&id) {
             return Ok(id);
@@ -180,7 +181,7 @@ impl Builder<'_> {
                 source_range: range,
             });
         }
-        SourceRevisionRepo::new(self.connection).require_current(source)?;
+        SourceRevisionRepo::new(&self.connection).require_current(source)?;
         self.nodes.insert(
             id.clone(),
             BlockMappingNode {
@@ -200,7 +201,7 @@ impl Builder<'_> {
         source: &SourceRevisionRef,
         requested: ByteRange,
     ) -> Result<NativeBlockMapping, RegisteredMappingError> {
-        let sources = DataSourceRepo::new(self.connection);
+        let sources = DataSourceRepo::new(&self.connection);
         let id = DataSourceId(source.source_id.clone());
         if sources.case_id(&id)?.0 != source.case_id {
             return Err(RegisteredMappingError::MissingInput);
@@ -208,7 +209,7 @@ impl Builder<'_> {
         match sources.source_kind(&id)? {
             DataSourceKind::MdRaid => Ok(NativeBlockMapping::Md(
                 super::md_mapping::plan_registered_md_mapping_cached(
-                    self.connection,
+                    &self.connection,
                     source,
                     requested,
                     self.cancel,
@@ -216,14 +217,14 @@ impl Builder<'_> {
                 )?,
             )),
             DataSourceKind::LvmLogicalVolume => Ok(NativeBlockMapping::Lvm(
-                plan_registered_lvm_mapping(self.connection, source, requested, self.cancel)?,
+                plan_registered_lvm_mapping(&self.connection, source, requested, self.cancel)?,
             )),
             kind @ (DataSourceKind::Raw | DataSourceKind::E01) => {
-                let (_, content) = SourceRevisionRepo::new(self.connection)
+                let (_, content) = SourceRevisionRepo::new(&self.connection)
                     .current(&source.case_id, &source.source_id)?;
                 requested.validate(content.logical_size)?;
                 Ok(NativeBlockMapping::Backing {
-                    view_id: super::registered_block_view_id(self.connection, source)?,
+                    view_id: super::registered_block_view_id(&self.connection, source)?,
                     source: BoundMappingSource {
                         source: source.clone(),
                         source_kind: kind,

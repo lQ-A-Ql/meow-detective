@@ -68,15 +68,18 @@ impl CapturedEvidenceDigest {
     }
 }
 
-impl EvidenceDigestRepo<'_> {
+impl<M: crate::CaseAccessMode> EvidenceDigestRepo<'_, M> {
     /// Publish immutable capture provenance and its current-query projection atomically.
-    pub fn publish_captured(&self, value: &CapturedEvidenceDigest) -> DbResult<AssertionIdentity> {
+    pub fn publish_captured(&self, value: &CapturedEvidenceDigest) -> DbResult<AssertionIdentity>
+    where
+        M: crate::CaseWriteMode,
+    {
         let version = value.assertion()?;
         let transaction = rusqlite::Transaction::new_unchecked(
             self.conn,
             rusqlite::TransactionBehavior::Immediate,
         )?;
-        let revisions = SourceRevisionRepo::new(&transaction);
+        let revisions = SourceRevisionRepo::<M>::from_conn(&transaction);
         revisions.require_current(&value.capture.source)?;
         let (source, content) = revisions.current(
             &value.capture.source.case_id,
@@ -86,7 +89,7 @@ impl EvidenceDigestRepo<'_> {
         {
             return Err(DbError::SourceRevisionChanged);
         }
-        let lineage = EvidenceLineageRepo::new(&transaction);
+        let lineage = EvidenceLineageRepo::<M>::from_conn(&transaction);
         let head = lineage
             .head(
                 &value.capture.source.case_id,
@@ -94,7 +97,7 @@ impl EvidenceDigestRepo<'_> {
             )
             .map_err(model_error)?;
         lineage
-            .publish_in_transaction(
+            .publish_in_transaction_raw(
                 &transaction,
                 &AssertionPublication {
                     version: &version,

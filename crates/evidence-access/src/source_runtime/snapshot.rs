@@ -1,10 +1,11 @@
 //! Native metadata observations for image backing members.
 //!
-//! Content verification relies on the owning read scope. FAT/exFAT metadata has
-//! no persistent change stamp, so equality alone cannot establish absence of
-//! same-size, preserved-mtime rewrites between read windows.
+//! NTFS/ReFS observations include the file's last USN so completed same-size,
+//! preserved-mtime writes invalidate the observation even when ChangeTime collides.
+//! USNs do not prove journal continuity or content immutability. FAT/exFAT has no
+//! persistent change sequence; content verification remains a read-scope concern.
 use sha2::{Digest, Sha256};
-use source_kernel::source_runtime::read_scope::physical_file_identity;
+use source_kernel::source_runtime::read_scope::physical_file_observation;
 use std::{io, path::PathBuf, time::SystemTime};
 
 type SnapshotMember = (PathBuf, u64, SystemTime, Option<SystemTime>, Vec<u8>);
@@ -120,13 +121,14 @@ impl SourceSnapshot {
         paths
             .iter()
             .map(|path| {
-                let metadata = std::fs::metadata(path)?;
+                let path = path.canonicalize()?;
+                let (metadata, identity) = physical_file_observation(&path)?;
                 Ok((
-                    path.canonicalize()?,
+                    path,
                     metadata.len(),
                     metadata.modified()?,
                     metadata.created().ok(),
-                    physical_file_identity(path)?,
+                    identity,
                 ))
             })
             .collect::<io::Result<Vec<_>>>()
@@ -134,11 +136,11 @@ impl SourceSnapshot {
     }
     pub fn validate(&self) -> io::Result<()> {
         for (path, length, modified, created, identity) in &self.0 {
-            let metadata = std::fs::metadata(path)?;
+            let (metadata, current_identity) = physical_file_observation(path)?;
             if metadata.len() != *length
                 || metadata.modified()? != *modified
                 || metadata.created().ok() != *created
-                || physical_file_identity(path)? != *identity
+                || current_identity != *identity
             {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidData,

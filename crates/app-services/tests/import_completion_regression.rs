@@ -91,7 +91,7 @@ fn finalization_cancellation_retains_cancelled_outcome_and_no_ready_event() {
         .with_import_events(sink.clone())
         .with_import_profiler(profiler.clone());
     active
-        .with_conn(|connection| {
+        .with_write::<_, persistence_sqlite::DbError>(|connection| {
             let job = JobRepo::new(connection)
                 .create(&active.meta.id.0, "Import")
                 .unwrap();
@@ -128,12 +128,7 @@ fn finalization_cancellation_retains_cancelled_outcome_and_no_ready_event() {
             assert_eq!(steps.len(), 1);
             assert_eq!(steps[0].success, Some(false));
             assert_eq!(steps[0].error_code.as_deref(), Some("CANCELLED"));
-            let (source_state, operation_state): (String, String) = connection.query_row(
-                "SELECT import_state, state FROM data_sources
-                 JOIN storage_operations ON storage_operations.source_id=data_sources.id",
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )?;
+            let (source_state, operation_state) = persistence_sqlite::test_fixtures::app_services::structure::import::import_source_operation_states(connection)?;
             assert_eq!(source_state, "cancelled");
             assert_eq!(operation_state, "cancelled");
             let capabilities = persistence_sqlite::repositories::source_capability_repo::SourceCapabilityRepo::new(connection)
@@ -197,7 +192,7 @@ fn finalization_journal_failure_prevents_ready_and_successful_outcome() {
         .with_import_events(sink.clone())
         .with_import_profiler(profiler.clone());
     active
-        .with_conn(|connection| {
+        .with_write::<_, persistence_sqlite::DbError>(|connection| {
             let job = JobRepo::new(connection)
                 .create(&active.meta.id.0, "Import")
                 .unwrap();

@@ -17,16 +17,11 @@ pub(super) enum CompletionStatus {
 
 impl<'case> Coordinator<'case> {
     pub(super) fn restore_persisted(&mut self) -> Result<(), RuntimeError> {
-        let start = super::RuntimeStart {
-            connection: self.start.connection,
-            case_root: self.start.case_root,
-            request: self.start.request,
-            submission: self.start.submission,
-            registry: self.start.registry,
-            owner: self.start.owner,
-            cancel: self.start.cancel,
-        };
-        super::persistence::visit_persisted_activities(&start, |page| {
+        let connection =
+            persistence_sqlite::CaseReadSession::open(&self.start.case_root.join("app.db"))?;
+        let owner = self.start.owner;
+        let policy = &self.start.request.resource_policy;
+        super::persistence::visit_persisted_activities(&connection, owner, policy, |page| {
             for stored in page {
                 if self.dag.node_count() >= self.window_limit() / 2 {
                     if self.states.values().all(|state| state.is_terminal()) {

@@ -1,6 +1,6 @@
 use super::*;
 use domain::FileEntryId;
-use persistence_sqlite::repositories::filesystem_locator_repo::{
+use persistence_source::repositories::filesystem_locator_repo::{
     FilesystemFileLocatorRecord, FilesystemLocatorRepo,
 };
 
@@ -24,21 +24,25 @@ fn candidate(id: &str, partition_index: Option<usize>, path: &str) -> EvidenceCa
     }
 }
 
-fn derived_source_connection() -> (tempfile::TempDir, Connection) {
+fn derived_source_connection() -> (tempfile::TempDir, persistence_source::SourceWriteSession) {
     let root = tempfile::tempdir().expect("create case root");
     let connection = persistence_source::control::open_source_db(
         root.path(),
         &domain::DataSourceId("derived-linux".to_owned()),
     )
     .expect("open source database");
-    connection
-        .execute(
-            "INSERT INTO data_sources
-             (id, case_id, name, kind, source_path, imported_at)
-             VALUES ('derived-linux', 'case-1', 'VM root', 'ceph_rbd', 'derived.rbd',
-                     '2026-07-18T00:00:00Z')",
-            [],
-        )
+    let source = domain::DataSource {
+        id: domain::DataSourceId("derived-linux".into()),
+        name: "VM root".into(),
+        kind: domain::DataSourceKind::CephRbd,
+        source_path: "derived.rbd".into(),
+        imported_at: chrono::DateTime::parse_from_rfc3339("2026-07-18T00:00:00Z")
+            .expect("parse fixture timestamp")
+            .with_timezone(&chrono::Utc),
+        provenance: domain::DataSourceProvenance::unknown(),
+    };
+    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&connection)
+        .upsert_source_local_metadata(&domain::CaseId("case-1".into()), &source)
         .expect("insert derived source");
     let storage = persistence_source::runtime::open_source_read_write_at_path(
         root.path().join("sources/derived-linux/source.fjall"),
@@ -113,16 +117,16 @@ fn derived_source_connection() -> (tempfile::TempDir, Connection) {
         "partitionCount": 2,
         "partitionDigest": "",
     });
-    connection
-        .execute(
-            "INSERT INTO source_meta (key, value) VALUES ('derived.catalog.manifest', ?1)",
-            [manifest.to_string()],
-        )
+    persistence_source::repositories::source_meta_repo::SourceMetaRepo::new(&connection)
+        .write("derived.catalog.manifest", &manifest.to_string())
         .expect("insert derived Catalog manifest");
     (root, connection)
 }
 
-fn locator_scope(connection: &Connection, partition_index: usize) -> String {
+fn locator_scope(
+    connection: &(impl persistence_source::SourceReadAccess + ?Sized),
+    partition_index: usize,
+) -> String {
     let partition = PartitionRepo::new(connection)
         .find_by_data_source("derived-linux")
         .unwrap()

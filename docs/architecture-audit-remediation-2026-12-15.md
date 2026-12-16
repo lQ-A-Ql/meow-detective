@@ -70,20 +70,20 @@
 - **更改内容**
   1. 在 `crates/mcp-adapter` 与 `apps/desktop/src-tauri/src/mcp_host` 中将剩余裸 `file_id` 读工具（含 `forensics.analyze_image_steg` 等）统一升级为强绑定 `EvidenceRef`（复用 `app-services` / `evidence-access` 的 `SourceBinding` / `SourceReadScope` 校验），与 Desktop 共享同一套只读服务入口。
   2. 移除 `crates/mcp-adapter` 中对 `persistence_sqlite::repositories::{source_revision_repo, datasource_repo, job_repo, mcp_task_binding_repo}` 的直接调用，下沉到 `crates/app-services` 用例/幂等任务绑定服务。
-  3. 说明：因 `McpHostQueryContext.connection: &'a Connection` 需继续传递给 `app-services` 直至 Stage 2.2 会话句柄落地，**`mcp-adapter` 移除 `rusqlite` 与 `persistence-sqlite` 依赖安排在 Stage 2.2 原子完成**。
+  3. 说明：因 `McpHostQueryContext.connection: &'a Connection` 需继续传递给 `app-services` 直至 Stage 2.2 会话句柄落地，**`mcp-adapter` 移除 `rusqlite` 依赖安排在 Stage 2.2 原子完成**。Stage 2 保留对 `persistence-sqlite` 不透明会话类型的依赖；上层持久层依赖收口随后续门面与壳层治理执行。
 - **阶段边界**
   - **允许改动**：`proto/meow/mcp/v1/**`（若需对齐 MCP schema）、`crates/transport`、`crates/mcp-adapter`、`crates/app-services`、`apps/desktop/src-tauri/src/mcp_host` 及受影响测试。
   - **禁止改动**：MCP 传输层框架（`rmcp`）及过早改动 `app-services` 全仓 `Connection` 签名。
 
 ### Stage 2：持久层句柄隔离与 `rusqlite` 逐层退网
 
-**阶段目标**：将直接依赖 `rusqlite` 的业务/服务/壳层 crate 从 13 个压减至仅 2 个持久层 crate（`persistence-sqlite`、`persistence-source`），彻底消除跨 crate 裸 `&rusqlite::Connection`、裸 `source.db` 连接与 `Transaction::new_unchecked` 透传。
+**阶段目标**：清除 11 个业务/引擎/壳层 crate 的常规及开发 `rusqlite` 依赖。最终直接依赖白名单为 4 个 crate：案件存储所有者 `persistence-sqlite`、来源存储所有者 `persistence-source`，以及只读解析证据内部 SQLite 的 `artifacts-browser`、`artifacts-windows`。彻底消除跨 crate 裸 `&rusqlite::Connection`、裸 `source.db` 连接与 `Transaction::new_unchecked` 透传。
 
 #### Phase 2.1：定义不透明会话与事务句柄（案件库 + 来源控制库）
 
 - **更改内容**
   1. 在 `crates/persistence-sqlite` 顶层定义并导出 `CaseReadSession`（封装只读连接池借用）与 `CaseWriteSession`（封装写连接与闭包式不透明写事务 `with_immediate_tx` / `CaseWriteTx`），删除 `ReadOnlyDbConnection` 的 `Deref<Target = Connection>`，底层 `rusqlite::Connection` / `Transaction` 严格保持 `pub(crate)`。
-  2. 在 `crates/persistence-source` 中定义并导出 `SourceReadSession` 与 `SourceWriteSession`（受控托管 `source.db` 连接与跨 SQLite 控制面/Fjall 数据面的原子操作及事务），继续受 `scripts/check-stage6-persistence-boundary.ps1` 追踪打开边界校验。
+  2. 在 `crates/persistence-source` 中定义并导出 `SourceReadSession` 与 `SourceWriteSession`（受控托管 `source.db` 连接、SQLite 事务及既有 Fjall 暂存代次的密封/发布），继续受 `scripts/check-stage6-persistence-boundary.ps1` 追踪打开边界校验。SQLite 回滚不会撤销独立的 Fjall 写入；保持既有发布协议，不引入跨存储 ACID 承诺。
 - **阶段边界**
   - **允许改动**：`crates/persistence-sqlite`、`crates/persistence-source`。
   - **严禁后门**：会话与事务类型禁止提供 `as_raw_connection()`、`Deref<Target = Connection>` 或通用 `execute_sql(&str)` 方法。
@@ -104,7 +104,7 @@
 - **更改内容**
   1. 按依赖拓扑清理剩余 8 个中层 crate 的 `&Connection`、`source.db` 裸连接与 49+ 处 `Transaction::new_unchecked` / `unchecked_transaction()`：`structure-runtime` → `source-reconstruction` → `import-core` → `analysis-core` → `evidence-access` → `ceph-reconstruction` → `emulation-services` → `source-kernel`。
   2. 从上述 8 个 crate 的 `Cargo.toml` 中彻底移除 `rusqlite`。
-  3. 仅保留 `artifacts-browser` 与 `artifacts-windows` 的 `rusqlite` 依赖（用于只读解析取证样本内部 SQLite 数据库，与案件存储隔离）。
+  3. 业务消费者退网后，允许 `persistence-sqlite` / `persistence-source` 持有各自存储驱动，`artifacts-browser` / `artifacts-windows` 仅用于只读解析取证样本内部 SQLite 数据库；合计 4 个直接依赖所有者。
 - **阶段边界**
   - **允许改动**：上述 8 个中层 crate 及 `persistence-sqlite` / `persistence-source` 补充的持久化方法与会话/事务 API。
   - **禁止改动**：禁止在本阶段顺带修改文件系统解析算法、并发调度策略或 Fjall 索引格式。
@@ -114,8 +114,23 @@
 - Phase 2.1 已建立会话与事务所有者；旧 `ReadOnlyDbConnection` 及其 `Deref` 在最后一个调用方迁移的同一提交删除，不能为维持单次提交可编译而新增裸连接转换入口。
 - 外部编译验证确认，私有模块内的公开父 trait 方法仍可经公开访问 trait 的泛型或 trait 对象调用。内部连接访问必须要求外部无法构造的私有能力参数；负例测试同时覆盖泛型、trait 对象、错误参数、伪造实现以及只读句柄提升为写句柄。来源只读会话和快照只返回现有 `SourceReadHandle`，不返回可写 `SourceStore`。
 - Phase 2.2 的上层服务实际依赖 Phase 2.3 中尚接收裸连接的引擎；因此按完整用例迁移：持久层类型化读写入口 → 服务签名 → Desktop/MCP 调用方 → 回归测试。允许在所属调用链内先调整直接下游签名；每个用例原子替换，所有用例完成后再移除 crate 的 `rusqlite` 依赖。
+- 来源 SQL 仓储、迁移脚本及连接打开实现归 `persistence-source`；案件 SQL 保留在 `persistence-sqlite`。来源会话不实现案件访问能力，两个所有者之间不传递裸句柄。源注册通过来源所有者的 `control::source_storage` 构造当前 schema 版本，再调用案件仓储的显式 `insert_with_storage`。
+- 同一写会话的嵌套发布保护共用一个 COMMIT hook，按 LIFO 管理当前保护条件；每次实际提交检查全部活动条件，任一条件拒绝或 panic 后，活动作用域保留拒绝状态。进入保护前要求不存在外部活动事务，注册失败不得执行受保护操作，退出时清理遗留事务和 hook。
+- 历史读取保持既有精确原生代次固定与控制库快照语义；普通目录绑定允许不可变目录摘要相同的后继代次，不引入历史 SQL 归档或 schema 变更。只读原生句柄及快照持续持有底层数据库生命周期引用。
 - 首条上层迁移为调查步骤分页读取：复用既有案件只读池，在捕获的案件生命周期租约内取得 `CaseReadSession`，将游标修订读取和记录分页纳入同一只读快照；不改变写入用例、IPC 或游标格式。
-- 当前进度：Stage 1 提交 `5ffe5eabb`、`3d3b80224`；会话基础提交 `334b1fb0d`；会话父 trait 方法及来源只读存储能力修正提交 `29cc22e57`。调查步骤读取已迁移至不透明会话入口，旧仓储读方法改为 crate 内部可见，SQL 继续只有一个实现；包含游标失效、快照一致性、跨案件拒绝和取消后的租约释放回归。Phase 2.2/2.3 整体尚未验收。
+- 当前进度：Stage 1 提交 `5ffe5eabb`、`3d3b80224`；会话基础提交 `334b1fb0d`；能力封装修正提交 `29cc22e57`；调查步骤读取提交 `dc849cabd`。Stage 2 全调用链迁移已完成，11 个消费者的常规及开发 `rusqlite` 依赖均已移除，驱动所有者仅保留两类持久层和两类证据 SQLite 解析器；25 份迁移 SQL 搬迁前后逐字节一致。2026-12-16 用户明确要求跳过再次全工作区验证，修复后通过必要定向检查即创建 Stage 2 本地提交，不推送、不进入 Stage 3。
+
+#### Stage 2 验证记录（2026-12-16，已完成；按用户要求定向验收）
+
+- **验收范围**：2026-12-16 用户明确要求跳过再次全工作区验证，修复完成后直接创建 Stage 2 本地提交。本记录区分已完成的完整运行、修复后定向验证和未执行的样本测试，不把定向通过表述为最终全工作区全绿。
+- **完整运行与记录限制**：先前完整 Rust 回归执行 6797 项，6794 通过、3 失败，另有 281 项既有跳过。其能力清单过期路径/函数锚点已修正，相关 8 项复验通过；两项跨窗口归档失败已完成下述修复。后续使用 601 个重新生成的二进制启动 6803 项回归，执行中发现两项原生快照失败和一项 LVM 资源准入失败。该轮包装脚本因运行期间被编辑，在测试返回后错误执行尾部命令并覆盖主日志，退出 9009，最终计数无法核验；原失败输出、独立调试记录与各专项日志保留，不据此声称完整通过。
+- **跨窗口归档**：修复共享 target result 早于实际所有者退休被删除、晚期 native processing namespace 输入见证丢失，以及显式 Namespace 元数据绑定随 capability 淘汰失效。保留精确 work key、receipt、状态、异源/过滤范围和恢复一致性断言；组合专项 21/21 通过，两个原失败测试 30/30 轮压力复验通过，共 60 次执行零失败。
+- **原生快照**：原始快照在等长改写并恢复 mtime 后可能遇到 NTFS `ChangeTime` 碰撞，故并非 serde 丢失字段。修复使用新身份标记并加入经过长度/版本/FileId/名称范围校验的文件 USN，大小、时间和身份从同一个临时只读句柄采集；已有写句柄或不可用/畸形 USN 明确返回错误，不退回时间戳，不读取整个镜像。两个原测试保持全部断言，修复后 100/100 轮通过，共 200 次执行零失败；快照专项 3/3、USN 解析 4/4、原生文件及锁 5/5、内核与 scope 130/130、证据读取/摘要 21/21、注册读取/回执 34/34 通过。该身份仍为元数据变更观察，不替代内容摘要、不承诺 journal 重建连续性；保留中的 Native 句柄共享语义未调整。旧身份比较失效后需重新采集。
+- **LVM 准入**：历史直接执行失败发生在第 4 个 4 MiB 区间，申请 RAW 解析预算 384 MiB、metadata 256 MiB、32 handles。活动子池申请后未超限，祖先历史聚合向量未记录。独立 CDB 重放确认分页映射在缓存查询前反复解析已验证物理输入；后续并发发布的父运行池 handles 暂缓已恢复，不能混同历史失败。真实双 PV 压力回归在修复前稳定返回 `Busy`，修复复用经过当前校验的物理快照和句柄清单，保留 reader、RAW 32-handle 水位、原缓存键及真实冷打开准入；不提高预算或吞掉错误。压力两例 20/20 轮通过，共 40 次执行零失败；证据层扩展回归 344/344 通过，7 项既有跳过。冷缓存对每个物理输入独立解析实际 backing 集合并与声明快照比较，遗漏 extent 的真实 flat-VMDK 负例修复前失败、修复后通过；最终来源身份专项 7/7 通过，保留 80 MiB 固定摘要。父池拒绝诊断补充活动状态、当前/申请后聚合向量和有效限额，准入规则不变。
+- **最终定向门禁**：资源层级 14/14 通过；最新代码的原 LVM DeepVerify 用例已通过（62.355 秒），`evidence-access`、`source-kernel`、`structure-runtime` 全部 target 的严格 Clippy（`-D warnings`）通过。模块/函数/测试布局、SQLite 封装、文档与格式检查通过，基线和例外未新增。Phase 2.2/2.3 按上述验证范围完成并创建本地提交，依用户要求不再启动全工作区重跑。
+- **其他已通过检查**：会话与原生只读编译契约 29 项；案件/来源事务保护 13/7 项；内核租约与提交保护 14 项；分析库 330 项；artifact 查询 16 项；时间线只读标记 4 项；时间线、嵌套证据与 Btrfs 大目录 25 项；桌面笔记协议及 SQL 中断 4 项。单 CPU 会话池复用、Linux 本地文件 ID 绑定、COMMIT 错误优先级、待发布项 Busy 暂缓和时间线原生只读路径均保留原断言。15 项架构/文档守卫、依赖政策和格式检查已通过，25 份迁移 SQL 逐字节一致。
+- **前端与协议**：未修改前端和协议；前端 typecheck、lint、format:check、生产构建通过，测试 1160 通过、30 既有跳过。
+- **验证限制**：私有 E01/PVE 样本变量未配置，相应 opt-in 测试未运行。额外全工作区 doctest 为 8 通过、1 忽略，3 项未修改的 EVTX 上游示例因缺少 `crates/evtx-patched/samples/security.evtx` 失败；未新增跳过或修改示例隐藏限制。
 
 ### Stage 3：Crate 门面（Facade）收口与可见性治理
 
@@ -184,7 +199,7 @@
 
 | 审计维度 | 当前基线 | 最终验收红线 | 自动化验证守卫 |
 | :--- | :---: | :---: | :--- |
-| 依赖 `rusqlite` 的业务/服务/壳层 crate 数 | 13 个 | **2 个**（仅 `persistence-sqlite`、`persistence-source`） | `check-sqlite-encapsulation-guard.ps1` |
+| 依赖 `rusqlite` 的业务/引擎/壳层消费者数 | 11 个 | **0 个消费者；4 个白名单所有者**（两类持久层 + 两类证据 SQLite 解析器） | `check-sqlite-encapsulation-guard.ps1` |
 | 持久层外裸 `Connection` / `unchecked_transaction` | 全仓穿透 | **0 处** | `check-sqlite-encapsulation-guard.ps1` |
 | 跨 crate 深路径导入（深度 >= 3） | 460+ 处 | **0 处**（`domain`/`transport` 外） | `check-crate-facade-guard.ps1` |
 | Proto 裸 `file_id` 请求 / 双轨响应 | 2 / 6 处 | **0 / 0 处** | `check-proto-evidence-ref-guard.ps1` |

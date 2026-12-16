@@ -6,7 +6,6 @@ use persistence_sqlite::repositories::{
     audit_repo::{AuditAction, AuditRepo},
     datasource_repo::DataSourceRepo,
 };
-use rusqlite::Connection;
 
 use super::source_validation::{validate_source_identity, validate_source_kind};
 use super::MountServiceError;
@@ -19,7 +18,7 @@ pub(super) enum PreparedPhysicalImageKind {
 }
 
 pub(super) fn prepare_physical_mount_source(
-    case_conn: &Connection,
+    case_conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     data_source_id: &DataSourceId,
 ) -> Result<PreparedPhysicalImageKind, MountServiceError> {
     let repo = DataSourceRepo::new(case_conn);
@@ -39,7 +38,7 @@ pub(super) fn prepare_physical_mount_source(
 }
 
 pub fn record_physical_mount_audit(
-    case_conn: &Connection,
+    case_conn: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
     case_id: &domain::CaseId,
     status: &MountStatusDto,
     binding: &domain::structure::SourceBinding,

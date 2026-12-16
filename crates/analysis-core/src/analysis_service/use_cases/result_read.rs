@@ -9,9 +9,10 @@ use persistence_source::{
     runtime::{ReadOnlySourceStorageHandle, StorageRuntimeError},
     store::SourceReadSnapshot,
 };
+use persistence_source::{SourceReadAccess, SourceReadSession, SourceReadView};
 use persistence_sqlite::repositories::source_capability_repo::SourceCapabilityRepo;
 use persistence_sqlite::repositories::structure_receipt_repo::StructureReceiptRepo;
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 use std::{io, path::Path};
 
 use super::source::open_ready_analysis_source_read_only;
@@ -21,7 +22,7 @@ use crate::analysis_service::{
 };
 
 pub(crate) struct AnalysisResultRead {
-    pub(crate) connection: Connection,
+    pub(crate) connection: SourceReadSession,
     pub(crate) platform: DataSourcePlatform,
     pub(crate) handle: ReadOnlySourceStorageHandle,
     pub(crate) scope: source_kernel::source_runtime::read_scope::SourceReadScope,
@@ -33,7 +34,7 @@ pub(crate) struct AnalysisResultRead {
 
 impl AnalysisResultRead {
     pub(crate) fn open(
-        case_conn: &Connection,
+        case_conn: &(impl CaseReadAccess + ?Sized),
         case_root: &Path,
         case_id: &CaseId,
         data_source_id: &DataSourceId,
@@ -51,7 +52,7 @@ impl AnalysisResultRead {
     }
 
     pub(crate) fn open_for_capabilities(
-        case_conn: &Connection,
+        case_conn: &(impl CaseReadAccess + ?Sized),
         case_root: &Path,
         case_id: &CaseId,
         data_source_id: &DataSourceId,
@@ -109,7 +110,7 @@ impl AnalysisResultRead {
     }
 
     fn from_generation(
-        analysis_source: super::source::AnalysisSource,
+        analysis_source: super::source::AnalysisSource<SourceReadSession>,
         case_root: &Path,
         receipt: &ReceiptRef,
         confirmed: &domain::structure::SnapshotAnalysisReceipt,
@@ -135,6 +136,7 @@ impl AnalysisResultRead {
             &confirmed.generation_identity,
         )
         .map_err(|error| AnalysisServiceError::Other(error.to_string()))?;
+        let connection = scope.open_control_reader()?;
         let snapshot = handle.snapshot();
         let storage_generation = manifest.generation;
         let record_revision = handle
@@ -155,7 +157,7 @@ impl AnalysisResultRead {
         )
         .map_err(|error| AnalysisServiceError::Other(error.to_string()))?;
         Ok(Self {
-            connection: analysis_source.connection,
+            connection,
             platform: analysis_source.platform,
             handle,
             scope,
@@ -180,7 +182,7 @@ impl AnalysisResultRead {
 
     pub(crate) fn catalog_scope(
         &self,
-        case_conn: &Connection,
+        case_conn: &(impl CaseReadAccess + ?Sized),
         case_root: &Path,
     ) -> Result<source_kernel::source_runtime::read_scope::SourceReadScope, AnalysisServiceError>
     {
@@ -192,7 +194,6 @@ impl AnalysisResultRead {
                 }
                 error => error.into(),
             })?;
-        self.connection.execute_batch("BEGIN DEFERRED")?;
         let name = persistence_source::control::generation::generation_name(&self.connection)?;
         let handle = persistence_source::runtime::open_source_generation_read_only(
             case_root,
@@ -239,17 +240,17 @@ impl AnalysisQuerySource for AnalysisResultRead {
         }))
     }
 
-    fn connection(&self) -> &Connection {
-        &self.connection
+    fn connection(&self) -> SourceReadView<'_> {
+        self.connection.read()
     }
 
     fn artifacts(&self) -> ArtifactRepo<'_> {
-        ArtifactRepo::from_snapshot(&self.connection, self.handle.source_store(), &self.snapshot)
+        ArtifactRepo::from_snapshot(&self.connection, &self.handle, &self.snapshot)
     }
 
     fn read_summary_cache(&self, key: &[u8]) -> Result<Option<Vec<u8>>, AnalysisServiceError> {
         persistence_source::store::meta::read_summary_cache_raw(
-            self.handle.source_store(),
+            &self.handle.read_handle(),
             &self.snapshot,
             key,
         )
@@ -258,7 +259,7 @@ impl AnalysisQuerySource for AnalysisResultRead {
 }
 
 pub fn current_artifacts_receipt(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_id: &CaseId,
     data_source_id: &DataSourceId,
 ) -> Result<ReceiptRef, AnalysisServiceError> {

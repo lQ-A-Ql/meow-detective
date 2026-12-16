@@ -2,24 +2,18 @@
 use super::*;
 impl<'a> SourceReadContext<'a> {
     pub fn new_bound(
-        source_conn: &'a rusqlite::Connection,
-        case_conn: &'a rusqlite::Connection,
+        source_conn: &'a (impl persistence_source::SourceReadAccess + ?Sized),
+        case_conn: &'a (impl persistence_sqlite::CaseReadAccess + ?Sized),
         case_root: &'a Path,
         read_scope: source_kernel::source_runtime::read_scope::SourceReadScope,
     ) -> Result<Self, FileServiceError> {
         read_scope.validate_cached()?;
         persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(case_conn)
             .require_current(read_scope.source())?;
-        if persistence_source::control::identity::source_id(source_conn)?.as_deref()
-            != Some(read_scope.source().source_id.as_str())
-        {
-            return Err(FileServiceError::security(
-                "source database does not belong to the bound read scope",
-            ));
-        }
+        validate_source_catalog(&read_scope, source_conn)?;
         Ok(Self {
-            source_conn,
-            case_conn,
+            source_conn: source_conn.read(),
+            case_conn: case_conn.read(),
             case_root,
             case_id: CaseId(read_scope.source().case_id.clone()),
             data_source_id: DataSourceId(read_scope.source().source_id.clone()),
@@ -28,7 +22,7 @@ impl<'a> SourceReadContext<'a> {
         })
     }
 
-    pub fn source_connection(&self) -> &rusqlite::Connection {
+    pub fn source_connection(&self) -> persistence_source::SourceReadView<'_> {
         self.source_conn
     }
 
@@ -58,7 +52,7 @@ impl<'a> SourceReadContext<'a> {
         if descriptor.source_kind == "ceph_rbd" {
             let runtime = self.derived_runtime()?.clone();
             return self.state.derived_reads.read_file_header(
-                self.source_conn,
+                &self.source_conn,
                 &self.data_source_id,
                 &runtime,
                 &descriptor,
@@ -81,7 +75,7 @@ impl<'a> SourceReadContext<'a> {
                 "Source-read hint does not belong to the bound data source",
             ));
         }
-        metadata::validate_hint_encryption(self.source_conn, &hint)?;
+        metadata::validate_hint_encryption(&self.source_conn, &hint)?;
         self.validate_scope()?;
         let previous = std::mem::replace(&mut self.state.bounded_readers, true);
         let result = self.read_file_header_metadata_inner(hint, max_bytes);
@@ -113,7 +107,7 @@ impl<'a> SourceReadContext<'a> {
         }
         let runtime = self.derived_runtime()?.clone();
         self.state.derived_reads.read_file_header(
-            self.source_conn,
+            &self.source_conn,
             &self.data_source_id,
             &runtime,
             &descriptor,
@@ -121,10 +115,16 @@ impl<'a> SourceReadContext<'a> {
         )
     }
 
-    pub fn flush_derived_filesystem_locators(&mut self) -> Result<(), FileServiceError> {
+    pub fn flush_derived_filesystem_locators(
+        &mut self,
+        source_writer: &(impl persistence_source::SourceWriteAccess + ?Sized),
+    ) -> Result<(), FileServiceError> {
+        self.validate_scope()?;
+        validate_source_catalog(&self.read_scope, source_writer)?;
         self.state
             .derived_reads
-            .flush_filesystem_locators(self.source_conn, &self.data_source_id)
+            .flush_filesystem_locators(source_writer, &self.data_source_id)?;
+        self.validate_scope()
     }
 
     pub fn filesystem_read_metrics(&self) -> evidence_core::FileSystemReadMetrics {
@@ -144,7 +144,7 @@ impl<'a> SourceReadContext<'a> {
     pub(super) fn derived_runtime(&mut self) -> Result<&Arc<DerivedRbdRuntime>, FileServiceError> {
         if self.state.derived_runtime.is_none() {
             let runtime = build_derived_rbd_runtime_bound(
-                self.case_conn,
+                &self.case_conn,
                 self.case_root,
                 self.read_scope.clone(),
             )
@@ -226,7 +226,7 @@ impl<'a> SourceReadContext<'a> {
     pub(super) fn source_location(&mut self) -> Result<&(String, String), FileServiceError> {
         if self.state.source_location.is_none() {
             self.state.source_location =
-                FileRepo::new(self.source_conn).find_data_source_location(&self.data_source_id)?;
+                FileRepo::new(&self.source_conn).find_data_source_location(&self.data_source_id)?;
         }
         self.state
             .source_location
@@ -247,7 +247,7 @@ impl<'a> SourceReadContext<'a> {
         let candidates = match source_kind {
             "e01" | "ceph_rbd" | "nested_range" | "raw" | "local_disk" | "android_sparse" => {
                 crate::file_service::viewer::published_partition_candidates(
-                    self.source_conn,
+                    &self.source_conn,
                     &entry,
                     Some(partition_index),
                 )?
@@ -267,6 +267,26 @@ impl<'a> SourceReadContext<'a> {
         );
         Ok(candidates)
     }
+}
+
+fn validate_source_catalog(
+    scope: &source_kernel::source_runtime::read_scope::SourceReadScope,
+    source: &(impl persistence_source::SourceReadAccess + ?Sized),
+) -> Result<(), FileServiceError> {
+    if persistence_source::control::identity::source_id(source)?.as_deref()
+        != Some(scope.source().source_id.as_str())
+    {
+        return Err(FileServiceError::security(
+            "source database does not belong to the bound read scope",
+        ));
+    }
+    if scope.generation_name().is_some() {
+        let native = persistence_source::runtime::open_source_for_read(source)?;
+        let generation =
+            source_kernel::source_runtime::read_scope::catalog_generation(scope.source(), &native)?;
+        source_kernel::source_runtime::read_scope::require_generation(scope, &generation)?;
+    }
+    Ok(())
 }
 
 impl SourceReadState {

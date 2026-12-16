@@ -17,7 +17,6 @@ serde_json.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
-rusqlite.workspace = true
 xz2.workspace = true
 zstd.workspace = true
 
@@ -43,6 +42,6 @@ tempfile.workspace = true
 ceph-wire.workspace = true
 fs-btrfs.workspace = true
 image-e01.workspace = true
-rusqlite = { workspace = true, features = ["functions"] }
+persistence-sqlite = { workspace = true, features = ["test-fixtures"] }
 testing.workspace = true
 uuid.workspace = true

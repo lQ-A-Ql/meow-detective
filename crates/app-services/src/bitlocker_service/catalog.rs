@@ -47,7 +47,7 @@ pub fn register_unlocked_bitlocker_catalog(
 }
 
 pub fn unlocked_bitlocker_catalog_seed(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     prepared: &PreparedBitLockerCatalog,
     scope_id: &str,
 ) -> Result<CapabilityEntry, BitLockerServiceError> {
@@ -62,7 +62,7 @@ pub fn unlocked_bitlocker_catalog_seed(
 }
 
 pub fn unlocked_bitlocker_catalog_response(
-    connection: &rusqlite::Connection,
+    connection: &mut persistence_sqlite::CaseWriteSession,
     case_root: &Path,
     prepared: PreparedBitLockerCatalog,
     cancel: &std::sync::atomic::AtomicBool,

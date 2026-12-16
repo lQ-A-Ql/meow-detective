@@ -7,7 +7,10 @@ fn with_logical_case_file(
     case_name: &str,
     file_name: &str,
     content: &[u8],
-    test: impl FnOnce(&rusqlite::Connection, String) -> Result<(), persistence_sqlite::DbError>,
+    test: impl FnOnce(
+        &persistence_source::SourceWriteSession,
+        String,
+    ) -> Result<(), persistence_sqlite::DbError>,
 ) {
     let workspace =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.codex-tmp/preview-tests");

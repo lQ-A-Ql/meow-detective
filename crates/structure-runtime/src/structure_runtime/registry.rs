@@ -45,7 +45,7 @@ pub struct BindingContext<'a> {
 }
 
 pub(crate) struct SourceBindingQueries<'a> {
-    pub connection: &'a rusqlite::Connection,
+    pub connection: persistence_sqlite::CaseReadView<'a>,
     pub case_root: &'a std::path::Path,
     pub owner: &'a RunOwner,
     pub cancel: &'a std::sync::atomic::AtomicBool,

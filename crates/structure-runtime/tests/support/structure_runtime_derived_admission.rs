@@ -1,4 +1,5 @@
 use crate as structure_runtime;
+use persistence_sqlite::CaseReadAccess as _;
 use std::{
     collections::BTreeMap,
     sync::{atomic::AtomicBool, Arc},
@@ -47,7 +48,7 @@ pub fn assert_immutable_versions_and_owner_checks() {
         owner_id: "owner".into(),
     };
     let mut context = ExecutionContext {
-        connection: &native.case.connection,
+        connection: native.case.connection.read(),
         case_root: native.case.root.path(),
         request: &request,
         owner: &owner,
@@ -116,13 +117,12 @@ fn assert_immutable_record(native: &NativeDerived) -> StorageObjectVersion {
         .version_for_source(&native.case.case_id.0, &native.source.id.0)
         .unwrap()
         .unwrap();
-    let update = native.case.connection.execute(
-        "UPDATE storage_object_versions SET adapter_version='unknown-native-adapter' WHERE id=?1",
-        [&version.id.0],
+    let update = persistence_sqlite::test_fixtures::metadata::attempt_storage_object_adapter_update(
+        &native.case.connection,
     );
-    assert!(matches!(update,
-        Err(rusqlite::Error::SqliteFailure(error, _))
-            if error.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_TRIGGER));
+    assert!(update.as_ref().is_err_and(|error| {
+        persistence_sqlite::test_fixtures::runtime::is_constraint_failure(error)
+    }));
     assert_eq!(
         repo.version_by_id(&native.case.case_id.0, &version.id.0)
             .unwrap()
@@ -162,7 +162,7 @@ fn assert_immutable_record(native: &NativeDerived) -> StorageObjectVersion {
 }
 
 pub fn assert_raw_source_execution() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let bytes = b"Actual RAW content retained independently of the native derived block views";
     let capture = fixture.source("independent-raw", bytes);
     let request = fixture.request(vec![capture.clone()]);
@@ -215,7 +215,7 @@ pub fn assert_raw_source_execution() {
             .execute(
                 &definitions[0],
                 &ExecutionContext {
-                    connection: &fixture.connection,
+                    connection: fixture.connection.read(),
                     case_root: fixture.root.path(),
                     request: &request,
                     owner: &domain::structure::RunOwner {
@@ -285,7 +285,7 @@ pub fn assert_raw_source_execution() {
     );
     let report = run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,

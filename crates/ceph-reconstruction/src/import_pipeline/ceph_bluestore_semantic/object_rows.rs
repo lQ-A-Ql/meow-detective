@@ -5,7 +5,7 @@ use ceph_wire::{
     BlueStoreBlobIdentity, BlueStoreExtentPayload, BlueStoreExtentStorage, BlueStoreObjectId,
     BlueStoreOnodeHeader, BlueStoreOnodeTail,
 };
-use persistence_sqlite::repositories::ceph_bluestore_semantic_repo::{
+use persistence_source::repositories::ceph_bluestore_semantic_repo::{
     object_identity_sha256, CephBluestoreLogicalExtentRecord, CephBluestoreObjectRecord,
     CephBluestoreOnodeShardRecord,
 };

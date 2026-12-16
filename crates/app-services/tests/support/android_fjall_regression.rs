@@ -5,12 +5,8 @@ use domain::analysis_query::{
     AnalysisParseStatusDto, AndroidDeviceInfoDto, AndroidPackageSummaryDto,
 };
 use domain::{CaseId, CaseMeta, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
-use persistence_source::control as source_db;
 use persistence_source::store::{ParserRecord, ParserRecordStore, PersistMode, ScanDirection};
-use persistence_sqlite::repositories::{
-    case_repo::CaseRepo,
-    datasource_repo::{DataSourceRepo, DataSourceStorage},
-};
+use persistence_sqlite::repositories::{case_repo::CaseRepo, datasource_repo::DataSourceRepo};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -19,7 +15,7 @@ use std::{
 use super::confirmed_analysis;
 
 struct Fixture {
-    connection: rusqlite::Connection,
+    connection: persistence_sqlite::CaseWriteSession,
     root: PathBuf,
     evidence: PathBuf,
     case: CaseId,
@@ -56,8 +52,9 @@ impl Fixture {
         fs::write(evidence.join("system/packages.list"), "org.example.app 10042 0 /data/user/0/org.example.app\norg.example.old 10043 0 /data/user/0/org.example.old\n").unwrap();
         fs::write(evidence.join("system/users/0/package-restrictions.xml"), "<package-restrictions><pkg name=\"org.example.app\" installed=\"true\" enabled=\"2\"/></package-restrictions>").unwrap();
         configure(&evidence);
-        let connection = persistence_sqlite::open_or_create(&root.join("app.db")).unwrap();
-        persistence_sqlite::runner::run_all(&connection).unwrap();
+        let connection =
+            persistence_sqlite::CaseWriteSession::open_or_create(&root.join("app.db")).unwrap();
+        connection.run_migrations().unwrap();
         let case = CaseId(format!("android-fjall-case-{}", uuid::Uuid::new_v4()));
         CaseRepo::new(&connection)
             .create(&CaseMeta {
@@ -78,13 +75,15 @@ impl Fixture {
             imported_at: chrono::Utc::now(),
             provenance: DataSourceProvenance::unknown(),
         };
-        let mut storage = DataSourceStorage::source_db(&source.id.0, Some("android"), None);
+        let mut storage =
+            persistence_source::control::source_storage(&source.id.0, Some("android"), None);
         storage.import_state = "pending".into();
         DataSourceRepo::new(&connection)
             .insert_with_storage(&case, &source, &storage)
             .unwrap();
-        let source_connection = source_db::open_source_db(&root, &source.id).unwrap();
-        DataSourceRepo::new(&source_connection)
+        let source_connection =
+            persistence_source::SourceWriteSession::open_or_create(&root, &source.id).unwrap();
+        persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_connection)
             .upsert_source_local_metadata(&case, &source)
             .unwrap();
         drop(source_connection);
@@ -98,9 +97,9 @@ impl Fixture {
         }
     }
 
-    fn run(&self) {
+    fn run(&mut self) {
         confirmed_analysis::artifacts(
-            &self.connection,
+            &mut self.connection,
             &self.root,
             &self.case,
             &self.source,
@@ -149,7 +148,7 @@ impl Fixture {
         ParserRecordStore::from_source_store(handle.source_store().clone())
     }
 
-    fn overwrite(&self, relative: &str, content: &[u8]) {
+    fn overwrite(&mut self, relative: &str, content: &[u8]) {
         let path = self.evidence.join(relative);
         let size = fs::metadata(&path).unwrap().len() as usize;
         assert!(content.len() <= size);
@@ -161,7 +160,7 @@ impl Fixture {
 
 #[test]
 fn android_reanalysis_replaces_removed_facts_and_packages_and_can_publish_empty_results() {
-    let fixture = Fixture::new(|_| {});
+    let mut fixture = Fixture::new(|_| {});
     assert!(matches!(
         analysis_core::analysis_service::current_artifacts_receipt(
             &fixture.connection,
@@ -243,7 +242,7 @@ fn android_reanalysis_replaces_removed_facts_and_packages_and_can_publish_empty_
 
 #[test]
 fn android_queries_ignore_other_families_with_the_same_kind_and_reject_bad_payloads() {
-    let fixture = Fixture::new(|_| {});
+    let mut fixture = Fixture::new(|_| {});
     fixture.run();
     let store = fixture.store();
     for kind in ["system_fact", "package"] {
@@ -327,7 +326,7 @@ fn android_queries_ignore_other_families_with_the_same_kind_and_reject_bad_paylo
 
 #[test]
 fn android_property_precedence_and_source_file_attribution_are_preserved() {
-    let fixture = Fixture::new(|root| {
+    let mut fixture = Fixture::new(|root| {
         fs::create_dir(root.join("vendor")).unwrap();
         fs::write(
             root.join("vendor/build.prop"),

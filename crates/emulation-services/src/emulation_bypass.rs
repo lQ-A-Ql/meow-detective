@@ -19,7 +19,7 @@ use domain::{CaseId, DataSourceId};
 use evidence_access::partition_query_service::PartitionQueryRepo as PartitionRepo;
 use evidence_emulation::CowDisk;
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadView;
 
 const SYSTEM_HIVE_PATH: &str = "Windows/System32/config/SYSTEM";
 const SAM_HIVE_PATH: &str = "Windows/System32/config/SAM";
@@ -63,7 +63,7 @@ pub(crate) struct PartitionFilesystem {
 
 /// Everything the bypass flow needs to reach the case and the source catalog.
 pub struct BypassCaseContext<'a> {
-    pub case_conn: &'a Connection,
+    pub case_conn: CaseReadView<'a>,
     pub case_root: &'a std::path::Path,
     pub case_id: &'a CaseId,
     pub data_source_id: &'a DataSourceId,
@@ -147,13 +147,13 @@ pub(crate) fn open_partition_filesystem(
     context: &BypassCaseContext<'_>,
     partition_index: u32,
 ) -> Result<PartitionFilesystem, EmulationBypassError> {
-    let source = DataSourceRepo::new(context.case_conn)
+    let source = DataSourceRepo::new(&context.case_conn)
         .find_by_case(context.case_id)?
         .into_iter()
         .find(|candidate| candidate.id == *context.data_source_id)
         .ok_or(EmulationBypassError::PartitionNotFound { partition_index })?;
     let source_conn = source_kernel::source_db::open_ready_source_read_only_by_id(
-        context.case_conn,
+        &context.case_conn,
         context.case_root,
         context.case_id,
         context.data_source_id,

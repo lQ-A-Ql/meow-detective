@@ -14,7 +14,7 @@ pub(super) fn key(source: &str, id: &str) -> Result<Vec<u8>> {
     Ok(key)
 }
 
-impl CatalogRecordStore {
+impl<S: crate::read_capability::SourceRecordRead> CatalogRecordStore<S> {
     pub fn list_by_id(
         &self,
         snapshot: &SourceReadSnapshot,

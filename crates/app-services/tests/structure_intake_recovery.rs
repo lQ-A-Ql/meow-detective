@@ -1,3 +1,4 @@
+use persistence_source::repositories::source_meta_repo::SourceMetaRepo;
 #[path = "../../structure-runtime/tests/support/structure_case_fixture.rs"]
 mod fixture;
 #[path = "../../structure-runtime/tests/support/structure_runtime_request.rs"]
@@ -12,7 +13,6 @@ use domain::structure::{
     StructureSubmission, TargetFailure,
 };
 use persistence_sqlite::repositories::{
-    source_meta_repo::SourceMetaRepo,
     structure_intake_repo::{StructureIntakeRepo, StructureIntakeState},
     structure_run_input_repo::StructureRunInputRepo,
     structure_run_repo::{RunActivityUpdate, StructureRunRepo},
@@ -38,7 +38,7 @@ struct Recovery {
 
 impl Recovery {
     fn new() -> Self {
-        let fixture = Fixture::new();
+        let mut fixture = Fixture::new();
         let options = fixture.request(vec![]);
         let inputs = (0..2)
             .map(|index| StructureInputRef::Intake {
@@ -76,7 +76,7 @@ impl Recovery {
                 )
                 .unwrap();
                 let definition = prepare_structure_intake(PrepareStructureIntake {
-                    connection: &fixture.connection,
+                    connection: &mut fixture.connection,
                     active_case_id: &fixture.case_id,
                     submission: &submission,
                     input: intake,
@@ -118,13 +118,13 @@ impl Recovery {
     }
 
     fn execution<'a>(
-        &'a self,
+        &'a mut self,
         owner: &'a RunOwner,
         index: usize,
         cancel: &'a AtomicBool,
     ) -> StructureIntakeExecution<'a> {
         StructureIntakeExecution {
-            connection: &self.fixture.connection,
+            connection: &mut self.fixture.connection,
             case_root: self.fixture.root.path(),
             active_case_id: &self.fixture.case_id,
             definition: &self.definitions[index].bootstrap,
@@ -135,7 +135,7 @@ impl Recovery {
         }
     }
 
-    fn scan(&self, owner: &RunOwner, index: usize) -> CapturedStructureIntake {
+    fn scan(&mut self, owner: &RunOwner, index: usize) -> CapturedStructureIntake {
         match scan_structure_intake(self.execution(owner, index, &AtomicBool::new(false))).unwrap()
         {
             StructureIntakeScan::Captured(captured) => *captured,
@@ -184,11 +184,11 @@ fn start(fixture: &Fixture, owner: &RunOwner, definition: &BootstrapActivityDefi
 
 #[test]
 fn interrupted_real_scan_retries_with_a_new_owner_and_independent_input_completes() {
-    let recovery = Recovery::new();
-    let old_captured = recovery.scan(&recovery.owner, 0);
+    let mut recovery = Recovery::new();
+    let old_captured = recovery.scan(&recovery.owner.clone(), 0);
     let next = recovery.retry();
     let result = execute_structure_run(StructureRunExecution {
-        connection: &recovery.fixture.connection,
+        connection: &mut recovery.fixture.connection,
         case_root: recovery.fixture.root.path(),
         active_case_id: &recovery.fixture.case_id,
         owner: &next,
@@ -199,7 +199,7 @@ fn interrupted_real_scan_retries_with_a_new_owner_and_independent_input_complete
     assert_eq!(result, RunState::Succeeded);
     assert!(matches!(
         freeze_structure_intake(
-            recovery.execution(&recovery.owner, 0, &AtomicBool::new(false)),
+            recovery.execution(&recovery.owner.clone(), 0, &AtomicBool::new(false)),
             old_captured,
         ),
         Err(StructureIntakeServiceError::LostOwner)
@@ -231,9 +231,9 @@ fn interrupted_real_scan_retries_with_a_new_owner_and_independent_input_complete
 
 #[test]
 fn recovery_cas_revokes_old_source_leases_and_new_scan_uses_actual_authorization() {
-    let recovery = Recovery::new();
-    let old_captured = recovery.scan(&recovery.owner, 0);
-    let input = &recovery.definitions[0].bootstrap.input;
+    let mut recovery = Recovery::new();
+    let old_captured = recovery.scan(&recovery.owner.clone(), 0);
+    let input = recovery.definitions[0].bootstrap.input.clone();
     let factory = evidence_access::source_runtime::open_factory(
         &recovery.fixture.root.path().join("source-0.raw"),
         &domain::DataSourceKind::Raw,
@@ -249,7 +249,6 @@ fn recovery_cas_revokes_old_source_leases_and_new_scan_uses_actual_authorization
         .unwrap();
     start(&recovery.fixture, &next, &recovery.definitions[0]);
     let cancel = AtomicBool::new(false);
-    let execution = recovery.execution(&next, 0, &cancel);
     assert!(StructureIntakeRepo::new(&recovery.fixture.connection)
         .recover_pending_for_run(&next, &recovery.definitions[0])
         .unwrap());
@@ -259,13 +258,13 @@ fn recovery_cas_revokes_old_source_leases_and_new_scan_uses_actual_authorization
         .unwrap());
     assert!(matches!(
         freeze_structure_intake(
-            recovery.execution(&recovery.owner, 0, &cancel),
+            recovery.execution(&recovery.owner.clone(), 0, &cancel),
             old_captured,
         ),
         Err(StructureIntakeServiceError::LostOwner)
     ));
     let captured = recovery.scan(&next, 0);
-    let result = freeze_structure_intake(execution, captured).unwrap();
+    let result = freeze_structure_intake(recovery.execution(&next, 0, &cancel), captured).unwrap();
     let StructureBootstrapResult::Observed { receipt } = result else {
         unreachable!()
     };
@@ -291,7 +290,7 @@ fn recovery_cas_revokes_old_source_leases_and_new_scan_uses_actual_authorization
             .len()
     );
     drop(content_permit);
-    let control = persistence_source::control::open_registered_source_db_read_only(
+    let control = persistence_source::SourceReadSession::open_registered(
         &recovery.fixture.connection,
         recovery.fixture.root.path(),
         &domain::DataSourceId(input.source_id.clone()),
@@ -311,8 +310,8 @@ fn recovery_cas_revokes_old_source_leases_and_new_scan_uses_actual_authorization
 
 #[test]
 fn changed_input_after_recovery_is_reported_and_an_independent_ticket_is_observed() {
-    let recovery = Recovery::new();
-    drop(recovery.scan(&recovery.owner, 0));
+    let mut recovery = Recovery::new();
+    drop(recovery.scan(&recovery.owner.clone(), 0));
     let next = recovery.retry();
     let runs = StructureRunRepo::new(&recovery.fixture.connection);
     runs.transition(&next, RunState::Queued, RunState::Running)
@@ -321,7 +320,6 @@ fn changed_input_after_recovery_is_reported_and_an_independent_ticket_is_observe
         .unwrap();
     start(&recovery.fixture, &next, &recovery.definitions[0]);
     let cancel = AtomicBool::new(false);
-    let execution = recovery.execution(&next, 0, &cancel);
     assert!(StructureIntakeRepo::new(&recovery.fixture.connection)
         .recover_pending_for_run(&next, &recovery.definitions[0])
         .unwrap());
@@ -330,7 +328,7 @@ fn changed_input_after_recovery_is_reported_and_an_independent_ticket_is_observe
         b"evidence content changed after interrupted scan",
     )
     .unwrap();
-    let result = execute_structure_intake(execution).unwrap();
+    let result = execute_structure_intake(recovery.execution(&next, 0, &cancel)).unwrap();
     assert!(matches!(
         result,
         StructureBootstrapResult::Failed {

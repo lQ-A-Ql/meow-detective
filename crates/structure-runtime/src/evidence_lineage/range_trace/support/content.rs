@@ -26,7 +26,7 @@ pub(super) fn build(
     budget: &PreparationBudget<'_, '_>,
     event: &Event,
     plan: &VerifiedNativeTracePlan,
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
 ) -> LineagePublicationResult<Option<Content>> {
     let spool = budget.spool();
     let record = &event.record;
@@ -156,7 +156,7 @@ fn make_fact(
 }
 
 fn leaf(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     event: &Event,
 ) -> LineagePublicationResult<SupportGroup> {
     let attempt = &event.record.attempt;

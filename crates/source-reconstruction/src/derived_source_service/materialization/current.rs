@@ -12,7 +12,7 @@ use crate::derived_source_service::{
 use ceph_reconstruction::ceph_reconstruction::load_lineage_fingerprint;
 
 pub(in crate::derived_source_service) fn ready_source_summary_if_current(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &Path,
     data_source: DataSource,
 ) -> DerivedSourceResult<Option<MaterializedRbdSource>> {
@@ -71,7 +71,7 @@ pub(in crate::derived_source_service) fn ready_source_summary_if_current(
 }
 
 pub fn verify_derived_source_catalog(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &domain::CaseId,
     data_source_id: &domain::DataSourceId,

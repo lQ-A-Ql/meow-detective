@@ -1,8 +1,7 @@
 use super::error::StagingError;
 use infrastructure::constants::{MANIFEST_FILE_NAME, STAGING_DIR_NAME};
-use persistence_source::repositories::staging_repo::StagingRepo;
+use persistence_source::staging::StagingSession;
 use persistence_sqlite::DbResult;
-use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -113,7 +112,7 @@ pub fn open_partition_staging(
     case_root: &Path,
     data_source_id: &str,
     partition_index: usize,
-) -> DbResult<Connection> {
+) -> DbResult<StagingSession> {
     open_enum_staging(case_root, data_source_id, partition_index)
 }
 
@@ -121,6 +120,6 @@ pub fn open_enum_staging(
     case_root: &Path,
     data_source_id: &str,
     partition_index: usize,
-) -> DbResult<Connection> {
-    StagingRepo::open_partition_staging_conn(case_root, data_source_id, partition_index)
+) -> DbResult<StagingSession> {
+    StagingSession::open_partition(case_root, data_source_id, partition_index)
 }

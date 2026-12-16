@@ -11,8 +11,6 @@ pub enum ParallelEnumError {
     MftParams(String),
     #[error("NTFS materialization resource limit: {0}")]
     MftResourceLimit(&'static str),
-    #[error("Database error: {0}")]
-    Db(#[from] rusqlite::Error),
     #[error("Staging persistence error: {0}")]
     Staging(#[from] persistence_sqlite::DbError),
     #[error("Invalid deferred NTFS partition plan")]
@@ -74,7 +72,7 @@ impl domain::error::ServiceErrorCategory for ParallelEnumError {
             Self::Io(error) if error.kind() == std::io::ErrorKind::Interrupted => {
                 domain::error::ErrorCategory::Cancelled
             }
-            Self::Io(_) | Self::Db(_) => domain::error::ErrorCategory::Io,
+            Self::Io(_) => domain::error::ErrorCategory::Io,
             Self::MftParams(_) | Self::MftResourceLimit(_) | Self::InvalidPlan => {
                 domain::error::ErrorCategory::Validation
             }

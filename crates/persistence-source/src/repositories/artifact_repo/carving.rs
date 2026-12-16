@@ -2,10 +2,10 @@ use super::ArtifactRepo;
 use domain::Artifact;
 use persistence_fjall::{ArtifactRecordStore, ScanDirection};
 use persistence_sqlite::{DbError, DbResult};
-impl ArtifactRepo<'_> {
+impl<M: crate::session::SourceAccessMode> ArtifactRepo<'_, M> {
     /// Bounded metadata search, separate from FileEntry search documents.
     pub fn carving_page(&self, source: &str, after: &str, query: &str) -> DbResult<Vec<Artifact>> {
-        if crate::detail::source_id(self.conn)?.is_some() {
+        if crate::detail::source_id_raw(self.conn)?.is_some() {
             let store = self
                 .open_store()?
                 .ok_or_else(|| DbError::System("source detail storage is missing".into()))?;

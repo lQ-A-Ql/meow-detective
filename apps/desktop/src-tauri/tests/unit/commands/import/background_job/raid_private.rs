@@ -10,10 +10,13 @@ use domain::{
     structure::{RunOwner, RunState},
     CaseId, DataSourceKind,
 };
-use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, job_repo::JobRepo, linux_import_set_repo::LinuxImportSetRepo,
-    source_revision_repo::SourceRevisionRepo,
+use persistence_source::{repositories::file_repo::FileRepo, SourceReadAccess, SourceReadSession};
+use persistence_sqlite::{
+    repositories::{
+        datasource_repo::DataSourceRepo, job_repo::JobRepo,
+        linux_import_set_repo::LinuxImportSetRepo, source_revision_repo::SourceRevisionRepo,
+    },
+    CaseReadAccess,
 };
 use source_kernel::source_db;
 use source_reconstruction::cluster_service;
@@ -45,16 +48,15 @@ fn real_raid_collection_import_matches_native_md_oracles_and_finishes_processing
     let case = case_service::create_case(&output, "raid", Some("private-regression"))
         .expect("create RAID case");
     eprintln!("[raid-import][case] root={}", case.case_root.display());
-    let conn = case.connection().expect("case connection");
-    let jobs = JobRepo::new(&conn);
-    let job_id = jobs
+    let mut conn = case.write_session().expect("case connection");
+    let job_id = JobRepo::new(&*conn)
         .create(&case.meta.id.0, "RAID collection import")
         .expect("create RAID import job");
     let cancel = Arc::new(AtomicBool::new(false));
     let started = Instant::now();
     eprintln!("[raid-import][stage] state=started name=structure_import");
     let run = submit_structure_import(StructureImportRequest {
-        connection: &conn,
+        connection: &mut *conn,
         case_root: &case.case_root,
         case_id: &case.meta.id,
         job_id: &job_id,
@@ -68,10 +70,10 @@ fn real_raid_collection_import_matches_native_md_oracles_and_finishes_processing
         analysis_mode: import_core::import_analysis::ImportAnalysisMode::MetadataOnly,
     })
     .expect("submit RAID collection import");
-    assert!(jobs.start(&job_id).unwrap());
+    assert!(JobRepo::new(&*conn).start(&job_id).unwrap());
     let owner = run.run.registration.owner;
     let state = execute_structure_run(StructureRunExecution {
-        connection: &conn,
+        connection: &mut conn,
         case_root: &case.case_root,
         active_case_id: &case.meta.id,
         owner: &owner,
@@ -80,22 +82,22 @@ fn real_raid_collection_import_matches_native_md_oracles_and_finishes_processing
     })
     .expect("execute RAID collection import");
     assert_eq!(state, RunState::Succeeded);
-    publish_import_outcome(&conn, &case.case_root, &owner, state)
+    publish_import_outcome(&mut conn, &case.case_root, &owner, state)
         .expect("publish RAID collection outcome");
     eprintln!(
         "[raid-import][stage] state=completed name=structure_import elapsed_ms={}",
         started.elapsed().as_millis()
     );
-    super::phase_evidence::emit(&conn, &case.meta.id, &owner);
+    super::phase_evidence::emit(&*conn, &case.meta.id, &owner);
     assert_import(
-        &conn,
+        &*conn,
         &case.case_root,
         &case.meta.id,
         &plan.import_set_id,
         &owner,
     );
-    super::assert_job_outcome(&conn, &job_id);
-    super::assert_control_database_is_tree_free(&conn);
+    super::assert_job_outcome(&*conn, &job_id);
+    super::assert_control_database_is_tree_free(&*conn);
     eprintln!(
         "[raid-import][complete] elapsed_ms={} rss_mb={} peak_rss_mb={}",
         started.elapsed().as_millis(),
@@ -105,7 +107,7 @@ fn real_raid_collection_import_matches_native_md_oracles_and_finishes_processing
 }
 
 fn assert_import(
-    conn: &rusqlite::Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     root: &Path,
     case: &CaseId,
     import_set: &str,
@@ -144,7 +146,7 @@ fn assert_import(
                 .require_current(input)
                 .unwrap();
         }
-        let control = persistence_source::control::open_source_db(root, &source.id).unwrap();
+        let control = SourceReadSession::open_registered(conn, root, &source.id).unwrap();
         let records = FileRepo::new(&control)
             .count_by_data_source(&source.id)
             .unwrap();
@@ -204,7 +206,11 @@ fn assert_import(
     assert_eq!(summary.failed_count, 0);
 }
 
-fn assert_native_files(conn: &rusqlite::Connection, case: &CaseId, source: &domain::DataSourceId) {
+fn assert_native_files(
+    conn: &(impl SourceReadAccess + ?Sized),
+    case: &CaseId,
+    source: &domain::DataSourceId,
+) {
     use sha2::{Digest, Sha256};
     use std::io::Read;
 

@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
 use domain::{CaseId, DataSourceId};
-use rusqlite::Connection;
+use persistence_sqlite::CaseWriteAccess;
 
 use crate::analysis_service::extraction::{
     AnalysisExtractionExecution, ExtractionProgressUpdate, PluginExtractFailure, PluginLoadRecord,
@@ -11,12 +11,12 @@ use analysis_plugins::plugin_loader::PluginRejection;
 use domain::analysis_query::{
     AnalysisExtractionProgressDto, AnalysisWorkProgressDto, AnalysisWorkStageDto,
 };
-use evidence_access::file_service::SourceReadContext;
+
 use persistence_sqlite::repositories::audit_repo::{AuditAction, AuditRepo};
 
 use super::extraction_progress::analysis_progress_dto;
 pub fn run_bound_analysis(
-    input: &AnalysisInput<'_>,
+    input: &mut AnalysisInput<'_>,
     request: AnalysisRequest<'_>,
     mut progress: impl FnMut(AnalysisExtractionProgressDto),
 ) -> Result<AnalysisExtractionExecution, AnalysisServiceError> {
@@ -34,17 +34,17 @@ pub fn run_bound_analysis(
     crate::analysis_service::validate_analysis_categories(input.platform(), request.categories)?;
     input.validate()?;
     request.baseline.require_input(input)?;
-    let case_id = input.case_id();
-    let source_id = input.source_id();
+    let case_id = input.case_id().clone();
+    let source_id = input.source_id().clone();
     let run_id = request.run_id;
     let mut emit = |update: ExtractionProgressUpdate| {
-        progress(analysis_progress_dto(case_id, source_id, run_id, update));
+        progress(analysis_progress_dto(&case_id, &source_id, run_id, update));
     };
     execute(input, request, &mut emit)
 }
 
 fn execute(
-    input: &AnalysisInput<'_>,
+    input: &mut AnalysisInput<'_>,
     request: AnalysisRequest<'_>,
     progress: &mut dyn FnMut(ExtractionProgressUpdate),
 ) -> Result<AnalysisExtractionExecution, AnalysisServiceError> {
@@ -56,8 +56,6 @@ fn execute(
     let _source_owner = source_gate.acquire(&request.cancel, |_| {})?;
     let _budget = input.admit_extraction(&request.cancel)?;
     let admission_ms = u64::try_from(admission.elapsed().as_millis()).unwrap_or(u64::MAX);
-    let _source_fence = input.fence_source();
-    let _audit_fence = input.fence_case();
     let parallel = super::parallel_reads::ParallelArtifactReads::new(
         input.case_connection(),
         input.case_root(),
@@ -66,35 +64,34 @@ fn execute(
         request.cancel.clone(),
         input.scope().clone(),
     )?;
-    let _parallel_source_fence = parallel.fence(input.source_connection());
-    let _parallel_case_fence = parallel.fence(input.case_connection());
-    let mut source_reader = request.runtime.bind(
-        SourceReadContext::new_bound(
-            input.source_connection(),
-            input.case_connection(),
-            input.case_root(),
-            input.scope().clone(),
-        )
-        .map_err(|error| AnalysisServiceError::Read(error.to_string()))?,
-    );
-    source_reader = parallel
-        .bind(source_reader)
-        .map_err(|error| AnalysisServiceError::Read(error.to_string()))?;
-    let processing = super::candidate_execution::run(
-        super::candidate_execution::CandidateExecutionRequest {
-            baseline: request.baseline,
-            source: input.source_connection(),
-            platform: input.platform(),
-            case_id: &input.case_id().0,
-            categories: request.categories,
-            cancel: &request.cancel,
-            password: request.browser_password,
-            runtime: request.runtime,
-            parallel: Some(&parallel),
-        },
-        &mut source_reader,
-        progress,
-    );
+    execute_with_readers(input, request, progress, &parallel, admission_ms)
+}
+
+fn execute_with_readers(
+    input: &mut AnalysisInput<'_>,
+    request: AnalysisRequest<'_>,
+    progress: &mut dyn FnMut(ExtractionProgressUpdate),
+    parallel: &super::parallel_reads::ParallelArtifactReads,
+    admission_ms: u64,
+) -> Result<AnalysisExtractionExecution, AnalysisServiceError> {
+    let platform = input.platform();
+    let case_id = input.case_id().0.clone();
+    let processing = input.with_source_fence(|source| {
+        Ok(super::candidate_execution::run(
+            super::candidate_execution::CandidateExecutionRequest {
+                baseline: request.baseline,
+                source,
+                platform,
+                case_id: &case_id,
+                categories: request.categories,
+                cancel: &request.cancel,
+                password: request.browser_password,
+                runtime: request.runtime,
+                parallel,
+            },
+            progress,
+        ))
+    })?;
     let mut extraction = processing.result;
     if extraction.is_ok() {
         request.baseline.require_reused_generation(
@@ -109,7 +106,7 @@ fn execute(
             source_read_elapsed: processing.read_elapsed,
         },
         &mut extraction,
-        &mut source_reader,
+        parallel,
         progress,
         processing.terminal,
     )?;
@@ -120,15 +117,19 @@ fn execute(
     extraction
 }
 
-pub(super) fn finish_extraction<'a>(
+pub(super) fn finish_extraction(
     extraction: &mut Result<AnalysisExtractionExecution, AnalysisServiceError>,
     data_source_id: &DataSourceId,
-    input: &AnalysisInput<'_>,
-    source_reader: &mut SourceReadContext<'a>,
+    input: &mut AnalysisInput<'_>,
+    readers: &super::parallel_reads::ParallelArtifactReads,
 ) -> Result<(), AnalysisServiceError> {
     if extraction.is_ok() {
         input.validate()?;
-        if let Err(error) = source_reader.flush_derived_filesystem_locators() {
+        if let Err(error) = input.with_source_fence(|source| {
+            readers
+                .flush_derived_filesystem_locators(source)
+                .map_err(|error| AnalysisServiceError::Read(error.to_string()))
+        }) {
             tracing::warn!(data_source_id = %data_source_id.0, error = %error, "Derived filesystem locator acceleration hints could not be persisted");
         }
     }
@@ -140,7 +141,6 @@ pub(super) fn record_extraction_metrics(
     admission_ms: u64,
     source_read_count: u64,
     source_read_elapsed: Duration,
-    source_reader: &SourceReadContext<'_>,
 ) {
     execution.work_metrics.insert(
         0,
@@ -155,15 +155,13 @@ pub(super) fn record_extraction_metrics(
     execution.source_read_count = source_read_count;
     execution.source_read_elapsed_ms =
         u64::try_from(source_read_elapsed.as_millis()).unwrap_or(u64::MAX);
-    execution.filesystem_read_metrics = source_reader.filesystem_read_metrics();
-    execution.rados_read_metrics = source_reader.rados_read_metrics();
 }
 
 /// Write the plugin audit trail of one extraction run into the case audit
 /// log (design doc §5: plugin load / refusal / extraction failure). Audit
 /// writes are non-fatal: a failing audit insert must never fail the run.
 pub(super) fn record_plugin_audit_trail(
-    case_conn: &Connection,
+    case_conn: &(impl CaseWriteAccess + ?Sized),
     case_id: &CaseId,
     data_source_id: &DataSourceId,
     plugin_loads: &[PluginLoadRecord],

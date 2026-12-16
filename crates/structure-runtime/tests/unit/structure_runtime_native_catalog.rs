@@ -1,5 +1,6 @@
 use crate as structure_runtime;
 use crate::tests::capability_index_test_ext;
+use persistence_sqlite::CaseReadAccess as _;
 #[path = "../support/native_catalog_prepared.rs"]
 mod catalog_prepared;
 use super::catalog_fixture as fixture;
@@ -40,7 +41,7 @@ fn an_actual_empty_directory_retains_a_valid_namespace_eof() {
         published_source_seed, register_published_catalog,
     };
 
-    let fixture = fixture::Fixture::new();
+    let mut fixture = fixture::Fixture::new();
     let input = fixture.observed_directory_with_files("empty-directory", &[]);
     let request = fixture.request(vec![input.capture.clone()]);
     let owner = fixture.running(&request, "empty-directory");
@@ -54,7 +55,7 @@ fn an_actual_empty_directory_retains_a_valid_namespace_eof() {
     .unwrap();
     let report = run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
@@ -103,7 +104,7 @@ fn an_actual_empty_directory_retains_a_valid_namespace_eof() {
 
 #[test]
 fn real_raw_bootstrap_catalog_runs_on_worker_reader_and_namespace_reaches_eof() {
-    let fixture = fixture::Fixture::new();
+    let mut fixture = fixture::Fixture::new();
     let input = fixture.input("source");
     let request = fixture.request(vec![input.capture.clone()]);
     let entry = seed(&fixture, &request, &input.capture);
@@ -111,7 +112,7 @@ fn real_raw_bootstrap_catalog_runs_on_worker_reader_and_namespace_reaches_eof() 
     let owner = fixture.running(&request, "catalog-eof");
     let report = run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
@@ -207,7 +208,7 @@ fn real_raw_bootstrap_catalog_runs_on_worker_reader_and_namespace_reaches_eof() 
 
 #[test]
 fn catalog_publication_uses_the_same_real_job_for_two_independent_sources() {
-    let fixture = fixture::Fixture::new();
+    let mut fixture = fixture::Fixture::new();
     let first = fixture.input("first");
     let second = fixture.input("second");
     let request = fixture.request(vec![first.capture.clone(), second.capture.clone()]);
@@ -242,7 +243,7 @@ fn catalog_publication_uses_the_same_real_job_for_two_independent_sources() {
 
 #[test]
 fn catalog_import_worker_setting_is_bound_and_enforced_by_the_actual_builder() {
-    let fixture = fixture::Fixture::new();
+    let mut fixture = fixture::Fixture::new();
     let mut input = fixture.input("import-worker-setting");
     input.max_import_workers = Some(1);
     let request = fixture.request(vec![input.capture.clone()]);
@@ -315,7 +316,7 @@ fn catalog_import_worker_setting_is_bound_and_enforced_by_the_actual_builder() {
 
 #[test]
 fn published_catalog_reuses_manifest_and_receipt_without_rebuilding_a_generation() {
-    let fixture = fixture::Fixture::new();
+    let mut fixture = fixture::Fixture::new();
     let input = fixture.input("published");
     let request = fixture.request(vec![input.capture.clone()]);
     let entry = seed(&fixture, &request, &input.capture);
@@ -352,7 +353,7 @@ fn published_catalog_reuses_manifest_and_receipt_without_rebuilding_a_generation
 
 #[test]
 fn catalog_proof_witness_and_published_locator_reject_changed_payloads() {
-    let fixture = fixture::Fixture::new();
+    let mut fixture = fixture::Fixture::new();
     let input = fixture.input("proof");
     let request = fixture.request(vec![input.capture.clone()]);
     let activity = native_catalog_activity(
@@ -431,7 +432,7 @@ fn published_catalog_snapshot_scope_reports_busy_and_reuses_generation_after_rel
     use structure_runtime::structure_runtime::{
         run_resources::RunResources, target_control::ActivityConsumers, ExecutionContext,
     };
-    let fixture = fixture::Fixture::new();
+    let mut fixture = fixture::Fixture::new();
     let input = fixture.input("published-admission");
     let initial_request = fixture.request(vec![input.capture.clone()]);
     let entry = seed(&fixture, &initial_request, &input.capture);
@@ -510,7 +511,7 @@ fn published_catalog_snapshot_scope_reports_busy_and_reuses_generation_after_rel
     let consumers = ActivityConsumers::direct(&activity).unwrap();
     let proofs = BTreeMap::new();
     let context = ExecutionContext {
-        connection: &fixture.connection,
+        connection: fixture.connection.read(),
         case_root: fixture.root.path(),
         request: &request,
         owner: &owner,
@@ -536,7 +537,7 @@ fn published_catalog_snapshot_scope_reports_busy_and_reuses_generation_after_rel
 fn catalogue_registration_covers_observed_bytes_blocks_and_namespaces() {
     use structure_runtime::structure_runtime::native_discovery::BLUESTORE_CANDIDATE_ROLE;
 
-    let fixture = fixture::Fixture::new();
+    let mut fixture = fixture::Fixture::new();
     let input = fixture.input("descriptors");
     let registry = fixture.registry(vec![input]);
     let kinds = registry
@@ -580,7 +581,7 @@ fn catalogue_registration_covers_observed_bytes_blocks_and_namespaces() {
 
 #[test]
 fn pre_cancelled_catalog_and_lost_activity_owner_cannot_publish() {
-    let fixture = fixture::Fixture::new();
+    let mut fixture = fixture::Fixture::new();
     let input = fixture.input("cancelled");
     let request = fixture.request(vec![input.capture.clone()]);
     let activity = native_catalog_activity(
@@ -609,7 +610,7 @@ fn pre_cancelled_catalog_and_lost_activity_owner_cannot_publish() {
 
 #[test]
 fn catalog_input_capability_must_reference_the_actual_source_view() {
-    let fixture = fixture::Fixture::new();
+    let mut fixture = fixture::Fixture::new();
     let first = fixture.input("first");
     let second = fixture.input("second");
     let request = fixture.request(vec![first.capture.clone(), second.capture.clone()]);
@@ -624,7 +625,7 @@ fn catalog_input_capability_must_reference_the_actual_source_view() {
 
 #[test]
 fn observed_directory_namespace_seed_reuses_the_published_native_catalog() {
-    let fixture = fixture::Fixture::new();
+    let mut fixture = fixture::Fixture::new();
     let input = fixture.observed_directory("logical");
     let request = fixture.request(vec![input.capture.clone()]);
     let entry = structure_runtime::structure_runtime::native_discovery::native_source_seed(
@@ -639,7 +640,7 @@ fn observed_directory_namespace_seed_reuses_the_published_native_catalog() {
     let registry = fixture.registry(vec![input]);
     let report = run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
@@ -664,7 +665,7 @@ fn a_pure_block_target_skips_the_catalog_adapter() {
     use structure_runtime::structure_runtime::{
         frontier::CapabilityIndex, BindingContext, BindingDecision,
     };
-    let fixture = fixture::Fixture::new();
+    let mut fixture = fixture::Fixture::new();
     let input = fixture.input("block-only");
     let mut request = fixture.request(vec![input.capture.clone()]);
     let entry = seed(&fixture, &request, &input.capture);
@@ -701,7 +702,7 @@ fn a_pure_block_target_skips_the_catalog_adapter() {
 
 #[test]
 fn repeated_runs_reuse_catalog_and_keep_namespace_checkpoint_owners_independent() {
-    let fixture = fixture::Fixture::new();
+    let mut fixture = fixture::Fixture::new();
     let input = fixture.input("two-runs");
     let request = fixture.request(vec![input.capture.clone()]);
     let registry = fixture.registry(vec![input.clone()]);
@@ -709,9 +710,10 @@ fn repeated_runs_reuse_catalog_and_keep_namespace_checkpoint_owners_independent(
     let mut publications = BTreeSet::new();
     for name in ["first-run", "second-run"] {
         let owner = fixture.running(&request, name);
+        let entry = seed(&fixture, &request, &input.capture);
         let report = run(
             RuntimeStart {
-                connection: &fixture.connection,
+                connection: &mut fixture.connection,
                 case_root: fixture.root.path(),
                 request: &request,
                 registry: &registry,
@@ -720,7 +722,7 @@ fn repeated_runs_reuse_catalog_and_keep_namespace_checkpoint_owners_independent(
                     .unwrap(),
                 cancel: &fixture.cancel,
             },
-            vec![seed(&fixture, &request, &input.capture)],
+            vec![entry],
             vec![],
         )
         .unwrap();
@@ -748,7 +750,7 @@ fn unsupported_file_stream_and_range_selectors_do_not_bind_namespace_activities(
     use structure_runtime::structure_runtime::{
         frontier::CapabilityIndex, BindingContext, BindingDecision,
     };
-    let fixture = fixture::Fixture::new();
+    let mut fixture = fixture::Fixture::new();
     let input = fixture.observed_directory("unsupported-file-selection");
     let (entry, _, file) = fixture.namespace_targets(&input);
     let mut stream = file.clone();
@@ -810,7 +812,7 @@ fn unsupported_file_selectors_preserve_supported_targets_in_the_same_binding_bat
     use structure_runtime::structure_runtime::{
         frontier::CapabilityIndex, BindingContext, BindingDecision,
     };
-    let fixture = fixture::Fixture::new();
+    let mut fixture = fixture::Fixture::new();
     let input = fixture.observed_directory("mixed-file-selection");
     let (entry, namespace, file) = fixture.namespace_targets(&input);
     let mut stream = file.clone();
@@ -892,7 +894,7 @@ fn unsupported_file_selectors_preserve_supported_targets_in_the_same_binding_bat
     .unwrap();
     let report = run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
@@ -970,8 +972,8 @@ fn assert_published_derived_namespace(
         native_discovery::{native_source_seed, register_native_discovery, NativeStoragePlan},
         ExecutableRegistry,
     };
-    let fixture = fixture::Fixture::new();
-    let parents = discovery_fixture::images(&fixture, profile, prefix, 2);
+    let mut fixture = fixture::Fixture::new();
+    let parents = discovery_fixture::images(&mut fixture, profile, prefix, 2);
     let mut request = fixture.request(parents.clone());
     request.resource_policy.active_work_items = 256;
     let owner = fixture.running(&request, "materialize-native-catalog");
@@ -986,7 +988,7 @@ fn assert_published_derived_namespace(
         .collect();
     let report = run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
@@ -1090,7 +1092,7 @@ fn assert_published_derived_namespace(
     .unwrap();
     let report = run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
@@ -1190,7 +1192,7 @@ fn actual_linux_artifact_runtime_records_retain_automatic_file_and_receipt_linea
         ExecutableRegistry,
     };
 
-    let fixture = fixture::Fixture::new();
+    let mut fixture = fixture::Fixture::new();
     let input = fixture.observed_directory_with_files(
         "artifact-lineage",
         &[("home/analyst/.bash_history", b"whoami\nls -la /var/log\n")],
@@ -1225,7 +1227,7 @@ fn actual_linux_artifact_runtime_records_retain_automatic_file_and_receipt_linea
     .unwrap();
     let report = run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
@@ -1366,7 +1368,7 @@ fn namespace_over_the_previous_total_page_boundary_keeps_every_record_and_real_e
         ExecutableRegistry,
     };
 
-    let fixture = fixture::Fixture::new();
+    let mut fixture = fixture::Fixture::new();
     let names = (0..4097)
         .map(|index| format!("evidence-{index:04}.txt"))
         .collect::<Vec<_>>();
@@ -1389,7 +1391,7 @@ fn namespace_over_the_previous_total_page_boundary_keeps_every_record_and_real_e
     .unwrap();
     let report = run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
@@ -1498,7 +1500,7 @@ fn namespace_targets_cross_windows_without_retaining_one_source_guard_per_activi
         ExecutableRegistry,
     };
 
-    let fixture = fixture::Fixture::new();
+    let mut fixture = fixture::Fixture::new();
     let input = fixture.observed_directory_with_files(
         "namespace-window",
         &[("evidence.txt", b"actual namespace evidence")],
@@ -1529,7 +1531,7 @@ fn namespace_targets_cross_windows_without_retaining_one_source_guard_per_activi
     .unwrap();
     let report = run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
@@ -1580,8 +1582,8 @@ fn paged_native_lineage_resumes_from_saved_manifest_without_opening_original_evi
         },
     };
 
-    let fixture = fixture::Fixture::new();
-    let captures = discovery_fixture::images(&fixture, "lvm-native/shared-ext4", "pv", 1);
+    let mut fixture = fixture::Fixture::new();
+    let captures = discovery_fixture::images(&mut fixture, "lvm-native/shared-ext4", "pv", 1);
     let capture = &captures[0];
     let mut request = fixture.request(captures.clone());
     request.resource_policy.page_rows = 1;
@@ -1632,7 +1634,7 @@ fn paged_native_lineage_resumes_from_saved_manifest_without_opening_original_evi
         .execute(
             activity,
             &ExecutionContext {
-                connection: &fixture.connection,
+                connection: fixture.connection.read(),
                 case_root: fixture.root.path(),
                 request: &request,
                 owner: &owner,
@@ -1676,18 +1678,21 @@ fn paged_native_lineage_resumes_from_saved_manifest_without_opening_original_evi
     assert!(prepared.manifest().page_count > 1);
     let checkpoint = prepared.checkpoint().unwrap();
     let key = activity.key().unwrap();
-    let fence = output.proof.fence_connection(&fixture.connection);
-    let tx = fixture.connection.unchecked_transaction().unwrap();
-    StructureReceiptRepo::new(&tx)
-        .insert_in_transaction(
-            &StructureReceiptScope {
-                owner: owner.clone(),
-                source_revision: capture.source.clone(),
-            },
-            &StoredStructureReceipt::Snapshot(proof.receipt().clone()),
-        )
-        .unwrap();
-    StructureRunRepo::new(&tx)
+    output
+        .proof
+        .with_case_fence(&mut fixture.connection, |session| {
+            session.with_immediate_tx(
+                |tx| -> Result<(), structure_runtime::evidence_lineage::LineagePublicationError> {
+                    StructureReceiptRepo::new(tx)
+                        .insert_in_transaction(
+                            &StructureReceiptScope {
+                                owner: owner.clone(),
+                                source_revision: capture.source.clone(),
+                            },
+                            &StoredStructureReceipt::Snapshot(proof.receipt().clone()),
+                        )
+                        .unwrap();
+                    StructureRunRepo::new(tx)
         .save_checkpoint_in_transaction(
             &owner,
             &key,
@@ -1704,35 +1709,38 @@ fn paged_native_lineage_resumes_from_saved_manifest_without_opening_original_evi
             },
         )
         .unwrap();
-    StructureRunRepo::new(&tx)
-        .save_checkpoint_in_transaction(
-            &owner,
-            &key,
-            &RunCheckpoint {
-                checkpoint_id: format!("lineage:{}", checkpoint.intent_id),
-                payload: serde_json::to_value(&checkpoint).unwrap(),
-            },
-        )
+                    StructureRunRepo::new(tx)
+                        .save_checkpoint_in_transaction(
+                            &owner,
+                            &key,
+                            &RunCheckpoint {
+                                checkpoint_id: format!("lineage:{}", checkpoint.intent_id),
+                                payload: serde_json::to_value(&checkpoint).unwrap(),
+                            },
+                        )
+                        .unwrap();
+                    StructureRunRepo::new(tx)
+                        .transition_activity_in_transaction(
+                            &owner,
+                            RunActivityUpdate {
+                                work_key: &key,
+                                expected: ActivityState::Running,
+                                next: ActivityState::Succeeded,
+                                receipt: Some(output.proof.id()),
+                                failure: None,
+                            },
+                        )
+                        .unwrap();
+                    assert_eq!(
+                        stage_in_transaction(tx, &owner, activity, &output, &prepared).unwrap(),
+                        checkpoint
+                    );
+                    output.proof.validate().unwrap();
+                    Ok(())
+                },
+            )
+        })
         .unwrap();
-    StructureRunRepo::new(&tx)
-        .transition_activity_in_transaction(
-            &owner,
-            RunActivityUpdate {
-                work_key: &key,
-                expected: ActivityState::Running,
-                next: ActivityState::Succeeded,
-                receipt: Some(output.proof.id()),
-                failure: None,
-            },
-        )
-        .unwrap();
-    assert_eq!(
-        stage_in_transaction(&tx, &owner, activity, &output, &prepared).unwrap(),
-        checkpoint
-    );
-    output.proof.validate().unwrap();
-    tx.commit().unwrap();
-    drop(fence);
     drop(output);
     drop(registry);
     assert_eq!(
@@ -1746,7 +1754,7 @@ fn paged_native_lineage_resumes_from_saved_manifest_without_opening_original_evi
     );
     let mut projection = prepared.into_projection().unwrap();
     let partial = drain(
-        &fixture.connection,
+        &mut fixture.connection,
         &mut projection,
         "first-projector",
         &request.resource_policy,
@@ -1756,25 +1764,30 @@ fn paged_native_lineage_resumes_from_saved_manifest_without_opening_original_evi
     .unwrap();
     assert!(!partial.complete);
     assert_eq!(partial.completed_pages, 1);
-    let repository = EvidenceLineageRepo::new(&fixture.connection);
-    let running = repository
+    let running = EvidenceLineageRepo::new(&fixture.connection)
         .projection_intent(&fixture.case_id.0, &checkpoint.intent_id)
         .unwrap()
         .unwrap();
-    let tx = fixture.connection.unchecked_transaction().unwrap();
-    EvidenceLineageRepo::new(&tx)
-        .finish_projection_in_transaction(
-            &tx,
-            running.claim.as_ref().unwrap(),
-            &running.progress,
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_millis() as u64,
-            Some("interrupted"),
+    fixture
+        .connection
+        .with_immediate_tx(
+            |tx| -> persistence_sqlite::repositories::evidence_lineage_repo::LineageRepoResult<()> {
+                EvidenceLineageRepo::new(tx)
+                    .finish_projection_in_transaction(
+                        tx,
+                        running.claim.as_ref().unwrap(),
+                        &running.progress,
+                        std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .unwrap()
+                            .as_millis() as u64,
+                        Some("interrupted"),
+                    )
+                    .unwrap();
+                Ok(())
+            },
         )
         .unwrap();
-    tx.commit().unwrap();
     drop(projection);
     let runs = StructureRunRepo::new(&fixture.connection);
     runs.transition(
@@ -1800,81 +1813,84 @@ fn paged_native_lineage_resumes_from_saved_manifest_without_opening_original_evi
         domain::structure::RunState::Running,
     )
     .unwrap();
-    let snapshot = repository.snapshot(&fixture.case_id.0).unwrap();
-    let pending = repository
-        .recoverable_projections_for_run(
-            &retry.key,
-            structure_runtime::evidence_lineage::NATIVE_LINEAGE_PROJECTION,
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_millis() as u64,
-            &snapshot,
-            LineagePageRequest {
-                limit: 1,
-                max_bytes: 4096,
-                cursor: None,
-            },
-        )
-        .unwrap();
-    assert_eq!(pending.items.len(), 1);
-    assert_eq!(pending.items[0].intent_id, checkpoint.intent_id);
-    assert_eq!(pending.items[0].state, ProjectionState::Failed);
-    assert!(pending.next.is_none());
-    let mut other_run = retry.key.clone();
-    other_run.run_id = "independent-run-without-native-projection".into();
-    assert!(repository
-        .recoverable_projections_for_run(
-            &other_run,
-            structure_runtime::evidence_lineage::NATIVE_LINEAGE_PROJECTION,
-            1,
-            &snapshot,
-            LineagePageRequest::default(),
-        )
-        .unwrap()
-        .items
-        .is_empty());
     let original = fixture.root.path().join("input-0.raw");
     let offline = fixture.root.path().join("input-0.offline");
-    std::fs::rename(&original, &offline).unwrap();
-    let restored = recover(
-        &fixture.connection,
-        fixture.root.path(),
-        &checkpoint,
-        &request.resource_policy,
-        &fixture.cancel,
-    )
-    .unwrap();
     let mut different_policy = request.resource_policy.clone();
     different_policy.page_rows += 1;
-    assert!(recover(
-        &fixture.connection,
-        fixture.root.path(),
-        &checkpoint,
-        &different_policy,
-        &fixture.cancel
-    )
-    .is_err());
-    let mut changed_checkpoint = checkpoint.clone();
-    changed_checkpoint.manifest_sha256.replace_range(
-        ..1,
-        if &checkpoint.manifest_sha256[..1] == "0" {
-            "1"
-        } else {
-            "0"
-        },
-    );
-    assert!(recover(
-        &fixture.connection,
-        fixture.root.path(),
-        &changed_checkpoint,
-        &request.resource_policy,
-        &fixture.cancel
-    )
-    .is_err());
-    drop(restored);
+    {
+        let repository = EvidenceLineageRepo::new(&fixture.connection);
+        let snapshot = repository.snapshot(&fixture.case_id.0).unwrap();
+        let pending = repository
+            .recoverable_projections_for_run(
+                &retry.key,
+                structure_runtime::evidence_lineage::NATIVE_LINEAGE_PROJECTION,
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_millis() as u64,
+                &snapshot,
+                LineagePageRequest {
+                    limit: 1,
+                    max_bytes: 4096,
+                    cursor: None,
+                },
+            )
+            .unwrap();
+        assert_eq!(pending.items.len(), 1);
+        assert_eq!(pending.items[0].intent_id, checkpoint.intent_id);
+        assert_eq!(pending.items[0].state, ProjectionState::Failed);
+        assert!(pending.next.is_none());
+        let mut other_run = retry.key.clone();
+        other_run.run_id = "independent-run-without-native-projection".into();
+        assert!(repository
+            .recoverable_projections_for_run(
+                &other_run,
+                structure_runtime::evidence_lineage::NATIVE_LINEAGE_PROJECTION,
+                1,
+                &snapshot,
+                LineagePageRequest::default(),
+            )
+            .unwrap()
+            .items
+            .is_empty());
+        std::fs::rename(&original, &offline).unwrap();
+        let restored = recover(
+            &fixture.connection,
+            fixture.root.path(),
+            &checkpoint,
+            &request.resource_policy,
+            &fixture.cancel,
+        )
+        .unwrap();
+        assert!(recover(
+            &fixture.connection,
+            fixture.root.path(),
+            &checkpoint,
+            &different_policy,
+            &fixture.cancel
+        )
+        .is_err());
+        let mut changed_checkpoint = checkpoint.clone();
+        changed_checkpoint.manifest_sha256.replace_range(
+            ..1,
+            if &checkpoint.manifest_sha256[..1] == "0" {
+                "1"
+            } else {
+                "0"
+            },
+        );
+        assert!(recover(
+            &fixture.connection,
+            fixture.root.path(),
+            &changed_checkpoint,
+            &request.resource_policy,
+            &fixture.cancel
+        )
+        .is_err());
+        drop(restored);
+    }
     assert!(recover_pending_for_run(
-        &fixture.connection,
+        &mut fixture.connection,
         fixture.root.path(),
         &owner,
         &request.resource_policy,
@@ -1882,7 +1898,7 @@ fn paged_native_lineage_resumes_from_saved_manifest_without_opening_original_evi
     )
     .is_err());
     assert!(recover_pending_for_run(
-        &fixture.connection,
+        &mut fixture.connection,
         fixture.root.path(),
         &retry,
         &different_policy,
@@ -1890,7 +1906,7 @@ fn paged_native_lineage_resumes_from_saved_manifest_without_opening_original_evi
     )
     .is_err());
     let recovered_run = recover_pending_for_run(
-        &fixture.connection,
+        &mut fixture.connection,
         fixture.root.path(),
         &retry,
         &request.resource_policy,
@@ -1900,7 +1916,7 @@ fn paged_native_lineage_resumes_from_saved_manifest_without_opening_original_evi
     assert_eq!(recovered_run.completed_intents, 1);
     assert_eq!(
         recover_pending_for_run(
-            &fixture.connection,
+            &mut fixture.connection,
             fixture.root.path(),
             &retry,
             &request.resource_policy,
@@ -1919,7 +1935,7 @@ fn paged_native_lineage_resumes_from_saved_manifest_without_opening_original_evi
     )
     .unwrap();
     let finished = drain(
-        &fixture.connection,
+        &mut fixture.connection,
         &mut restored,
         "recovered-projector",
         &request.resource_policy,
@@ -1929,7 +1945,7 @@ fn paged_native_lineage_resumes_from_saved_manifest_without_opening_original_evi
     .unwrap();
     assert!(finished.complete);
     assert_eq!(finished.completed_pages, finished.page_count);
-    let completed = repository
+    let completed = EvidenceLineageRepo::new(&fixture.connection)
         .projection_intent(&fixture.case_id.0, &checkpoint.intent_id)
         .unwrap()
         .unwrap();
@@ -1960,7 +1976,7 @@ fn registered_published_namespace_and_file_queries_need_no_import_options_or_job
         ExecutableRegistry,
     };
     for raw in [true, false] {
-        let fixture = fixture::Fixture::new();
+        let mut fixture = fixture::Fixture::new();
         let input = if raw {
             fixture.input("registered-iso")
         } else {
@@ -2003,7 +2019,7 @@ fn registered_published_namespace_and_file_queries_need_no_import_options_or_job
         register_published_catalog(&mut registry).unwrap();
         let report = run(
             RuntimeStart {
-                connection: &fixture.connection,
+                connection: &mut fixture.connection,
                 case_root: fixture.root.path(),
                 request: &request,
                 registry: &registry,
@@ -2060,7 +2076,7 @@ fn published_candidate_seeds_keep_a_stale_source_independent_from_a_readable_nam
         native_catalog::{published_source_seed, register_published_catalog},
         ExecutableRegistry,
     };
-    let fixture = fixture::Fixture::new();
+    let mut fixture = fixture::Fixture::new();
     let changed = fixture.observed_directory("changed-published");
     let intact = fixture.observed_directory("intact-published");
     let revisions = persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
@@ -2093,7 +2109,7 @@ fn published_candidate_seeds_keep_a_stale_source_independent_from_a_readable_nam
     register_published_catalog(&mut registry).unwrap();
     let report = run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,

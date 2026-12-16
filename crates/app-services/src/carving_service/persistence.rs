@@ -2,18 +2,17 @@ use super::CarvingError;
 use domain::{evidence_task::CarvedArtifact, structure::SourceRevisionRef};
 use domain::{Artifact, ArtifactId, CaseId, DataSourceId, GraphNode, NodeType};
 use evidence_core::carving::CarveCandidate;
-use persistence_source::repositories::artifact_repo::ArtifactRepo;
-use persistence_sqlite::repositories::{
-    fingerprint_repo::ForensicFingerprintRepo,
+use persistence_source::repositories::{
+    artifact_repo::ArtifactRepo,
     graph_repo::GraphRepo,
     source_meta_repo::{SourceMetaRepo, ARTIFACT_CURSOR_REVISION_KEY},
 };
-use rusqlite::Connection;
+use persistence_source::SourceWriteSession;
 use sha2::{Digest, Sha256};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 pub(super) fn persist(
-    conn: &Connection,
+    conn: &mut SourceWriteSession,
     case_root: &std::path::Path,
     case: &CaseId,
     source: &DataSourceId,
@@ -64,43 +63,23 @@ pub(super) fn persist(
         &artifacts,
         &[],
     )?;
-    let transaction =
-        rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)
-            .map_err(persistence_sqlite::DbError::from)?;
-    let publication = staged.bind(&transaction)?;
-    persist_artifact_fingerprints(&transaction, case, source, &artifacts)?;
-    GraphRepo::new(&transaction).insert_nodes_in_transaction(&nodes)?;
-    if !nodes.is_empty() {
-        SourceMetaRepo::new(&transaction).bump_revision(ARTIFACT_CURSOR_REVISION_KEY)?;
-    }
-    if cancel.load(Ordering::Acquire) {
-        return Err(CarvingError::Cancelled);
-    }
-    transaction
-        .commit()
-        .map_err(persistence_sqlite::DbError::from)?;
+    let mut publication = None;
+    conn.with_immediate_tx(|transaction| {
+        publication = Some(staged.bind(transaction)?);
+        GraphRepo::new(transaction).insert_nodes_in_transaction(&nodes)?;
+        if !nodes.is_empty() {
+            SourceMetaRepo::new(transaction).bump_revision(ARTIFACT_CURSOR_REVISION_KEY)?;
+        }
+        if cancel.load(Ordering::Acquire) {
+            return Err(CarvingError::Cancelled);
+        }
+        Ok(())
+    })?;
     drop(publication);
     staged.commit();
     Ok(output)
 }
 
-fn persist_artifact_fingerprints(
-    conn: &rusqlite::Transaction<'_>,
-    case: &CaseId,
-    source: &DataSourceId,
-    artifacts: &[Artifact],
-) -> Result<(), CarvingError> {
-    let repository = ForensicFingerprintRepo::new(conn);
-    if !repository.is_available()? {
-        return Ok(());
-    }
-    for artifact in artifacts {
-        repository.upsert_in_transaction(&domain::ForensicFingerprint::for_artifact(
-            artifact, &case.0, &source.0,
-        ))?;
-    }
-    Ok(())
-}
 fn artifact(
     candidate: &CarveCandidate,
     source_revision: &SourceRevisionRef,

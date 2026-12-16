@@ -2,11 +2,11 @@ use domain::structure::{BootstrapActivityDefinition, RunOwner, StructureBootstra
 use rusqlite::{params, TransactionState, MAIN_DB};
 
 use super::{
-    record, StructureRunInputError, StructureRunInputRepo, StructureRunInputResult,
-    MAX_RUN_INPUT_BYTES,
+    record, RunInputSourceReceipt, StructureRunInputError, StructureRunInputRepo,
+    StructureRunInputResult, MAX_RUN_INPUT_BYTES,
 };
 
-impl StructureRunInputRepo<'_> {
+impl<M: crate::CaseAccessMode> StructureRunInputRepo<'_, M> {
     /// Call after StructureRunRepo's terminal activity transition in the same BEGIN IMMEDIATE.
     /// The caller owns the input fence and must abort its transaction on any error.
     pub fn insert_in_transaction(
@@ -14,7 +14,11 @@ impl StructureRunInputRepo<'_> {
         owner: &RunOwner,
         definition: &BootstrapActivityDefinition,
         result: &StructureBootstrapResult,
-    ) -> StructureRunInputResult<bool> {
+        original_receipt: Option<&RunInputSourceReceipt>,
+    ) -> StructureRunInputResult<bool>
+    where
+        M: crate::CaseWriteMode,
+    {
         if self.connection.is_autocommit()
             || self.connection.transaction_state(Some(MAIN_DB))? != TransactionState::Write
         {
@@ -38,7 +42,7 @@ impl StructureRunInputRepo<'_> {
             return Err(StructureRunInputError::Limit);
         }
         let (producer, activity_event_sequence) =
-            self.require_authorization(owner, definition, result)?;
+            self.require_authorization(owner, definition, result, original_receipt)?;
         let result_kind = match result {
             StructureBootstrapResult::Frozen { .. } => "frozen",
             StructureBootstrapResult::Observed { .. } => "observed",

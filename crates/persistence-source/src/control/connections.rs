@@ -1,6 +1,6 @@
 //! Source SQL connection lifetimes and exclusive generation reclamation.
 
-use super::generation::bound_source_generation_root;
+use super::generation::bound_source_generation_root_raw;
 use domain::DataSourceId;
 use persistence_sqlite::{DbError, DbResult};
 use rusqlite::{functions::FunctionFlags, Connection};
@@ -176,10 +176,9 @@ pub(crate) fn begin_source_close(
 
 impl SourceGenerationGcGuard {
     pub fn current_generation_root(&self, source_id: &DataSourceId) -> DbResult<PathBuf> {
-        let connection = persistence_sqlite::open_existing_source_read_only(
-            &self.source_directory.join("source.db"),
-        )?;
-        let path = bound_source_generation_root(&connection, source_id)?;
+        let connection =
+            crate::control::database::open_read_only(&self.source_directory.join("source.db"))?;
+        let path = bound_source_generation_root_raw(&connection, source_id)?;
         let actual = std::fs::canonicalize(&path)?;
         if actual.parent() != Some(self.source_directory.as_path()) {
             return Err(DbError::System(
@@ -195,10 +194,9 @@ impl SourceGenerationGcGuard {
         &self,
         path: &Path,
     ) -> DbResult<Option<crate::runtime::SourceStoreCloseGuard>> {
-        let connection = persistence_sqlite::open_existing_source_read_only(
-            &self.source_directory.join("source.db"),
-        )?;
-        let source = super::identity::source_id(&connection)?
+        let connection =
+            crate::control::database::open_read_only(&self.source_directory.join("source.db"))?;
+        let source = super::identity::source_id_raw(&connection)?
             .ok_or_else(|| DbError::System("source identity is missing".into()))?;
         let source_id = DataSourceId(source);
         let current = self.current_generation_root(&source_id)?;

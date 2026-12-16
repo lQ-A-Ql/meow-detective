@@ -8,7 +8,7 @@ fn projection() -> (
     crate::tests::support::native_processing::Fixture,
     MetadataProjection,
 ) {
-    let fixture = crate::tests::support::native_processing::Fixture::directory(
+    let mut fixture = crate::tests::support::native_processing::Fixture::directory(
         domain::DataSourcePlatform::Windows,
     );
     fixture.write("report.txt", b"metadata");
@@ -18,6 +18,7 @@ fn projection() -> (
         crate::import_analysis::ImportAnalysisMode::MetadataOnly,
     );
     let projection = MetadataProjection::new(&request.scope, "revision-1".into()).unwrap();
+    drop(request);
     (fixture, projection)
 }
 
@@ -71,23 +72,27 @@ fn nullable_metadata_and_partition_identity_are_retained() {
 
 #[test]
 fn publication_rejects_a_replaced_input_revision_before_writing_a_marker() {
-    let (fixture, _) = projection();
-    let connection =
-        persistence_source::control::open_source_db(&fixture.case_root, &fixture.source.id)
-            .unwrap();
+    let (mut fixture, _) = projection();
+    let connection = persistence_source::SourceWriteSession::open_or_create(
+        &fixture.case_root,
+        &fixture.source.id,
+    )
+    .unwrap();
     let request = fixture.request(
         crate::native_processing_service::NativeProcessingKind::Search,
         crate::import_analysis::ImportAnalysisMode::MetadataOnly,
     );
-    persistence_sqlite::repositories::source_meta_repo::SourceMetaRepo::new(&connection)
+    let scope = request.scope.clone();
+    drop(request);
+    persistence_source::repositories::source_meta_repo::SourceMetaRepo::new(&connection)
         .write(
-            persistence_sqlite::repositories::source_meta_repo::SEARCH_INPUT_REVISION_KEY,
+            persistence_source::repositories::source_meta_repo::SEARCH_INPUT_REVISION_KEY,
             "7",
         )
         .unwrap();
     assert!(super::publish_generation(
         &connection,
-        &request.scope,
+        &scope,
         &fixture.case_root.join("index"),
         "6",
         "generation",

@@ -1,8 +1,9 @@
 use crate::DbResult;
 use rusqlite::{params, Connection, OptionalExtension};
 
-pub struct McpTaskBindingRepo<'a> {
+pub struct McpTaskBindingRepo<'a, M: crate::CaseAccessMode = crate::ReadOnly> {
     conn: &'a Connection,
+    mode: std::marker::PhantomData<M>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -16,9 +17,16 @@ pub struct McpTaskBinding {
     pub task_id: String,
 }
 
-impl<'a> McpTaskBindingRepo<'a> {
-    pub fn new(conn: &'a Connection) -> Self {
-        Self { conn }
+impl<'a, M: crate::CaseAccessMode> McpTaskBindingRepo<'a, M> {
+    pub fn new(session: &'a (impl crate::CaseReadAccess<Mode = M> + ?Sized)) -> Self {
+        Self::from_conn(crate::session::read_conn(session))
+    }
+
+    pub(crate) fn from_conn(conn: &'a Connection) -> Self {
+        Self {
+            conn,
+            mode: std::marker::PhantomData,
+        }
     }
 
     pub fn find(
@@ -41,7 +49,10 @@ impl<'a> McpTaskBindingRepo<'a> {
             .map_err(Into::into)
     }
 
-    pub fn insert(&self, binding: &McpTaskBinding) -> DbResult<()> {
+    pub fn insert(&self, binding: &McpTaskBinding) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.conn.execute(
             "INSERT INTO mcp_task_bindings(
                 case_id, case_session_id, principal_id, operation,
@@ -70,7 +81,10 @@ impl<'a> McpTaskBindingRepo<'a> {
             statement.query_map([case_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
         rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
     }
-    pub fn prepare_dispatch(&self, task_id: &str, request_json: &str) -> DbResult<()> {
+    pub fn prepare_dispatch(&self, task_id: &str, request_json: &str) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.conn.execute(
             "INSERT INTO mcp_task_dispatch(task_id,request_json) VALUES(?1,?2) ON CONFLICT(task_id) DO NOTHING",
             params![task_id, request_json],
@@ -92,9 +106,12 @@ impl<'a> McpTaskBindingRepo<'a> {
             |row| row.get(0),
         )?)
     }
-    pub fn start_job(&self, task_id: &domain::JobId) -> DbResult<bool> {
-        let transaction = self.conn.unchecked_transaction()?;
-        let started = super::job_repo::JobRepo::new(&transaction).start(task_id)?;
+    pub fn start_job(&self, task_id: &domain::JobId) -> DbResult<bool>
+    where
+        M: crate::CaseWriteMode,
+    {
+        let transaction = crate::atomic::AtomicWrite::new(self.conn)?;
+        let started = super::job_repo::JobRepo::<M>::from_conn(&transaction).start(task_id)?;
         if started {
             transaction.execute(
                 "UPDATE mcp_task_dispatch SET started=1 WHERE task_id=?1",

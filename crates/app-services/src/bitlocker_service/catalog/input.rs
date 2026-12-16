@@ -24,7 +24,7 @@ pub(super) struct UnlockedCatalogInput {
 }
 
 pub(super) fn open(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     capture: &SourceCaptureRef,
     partition: u32,

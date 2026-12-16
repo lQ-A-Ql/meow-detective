@@ -45,7 +45,7 @@ pub(super) fn applicable(
     consumer: &str,
 ) -> Result<Vec<LayerAnalysisProfile>, RuntimeError> {
     let plan = &context.profiles;
-    let archived = super::archived::work(context, consumer, Some("native-import"))
+    let mut producers = super::archived::work(context, consumer, Some("native-import"))
         .map(|stored| {
             let definition = stored?.registration.definition;
             Ok(definition["work"]["adapterId"]
@@ -54,17 +54,37 @@ pub(super) fn applicable(
                 .to_owned())
         })
         .collect::<Result<std::collections::BTreeSet<_>, RuntimeError>>()?;
+    for activity in &context.report.activities {
+        let definition = context
+            .dag
+            .get(&activity.work_key)
+            .ok_or(RuntimeError::InvalidOutput)?;
+        if plan
+            .layers
+            .iter()
+            .any(|profile| profile.id() == definition.work.adapter_id)
+            && definition.work.operation_id == "analyze-published-native-state"
+            && super::matching::analysis_consumer(
+                context,
+                &activity.work_key,
+                definition,
+                consumer,
+            )?
+        {
+            producers.insert(definition.work.adapter_id.clone());
+        }
+    }
     let mut profiles = plan
         .layers
         .iter()
         .copied()
-        .filter(|profile| archived.contains(profile.id()))
+        .filter(|profile| producers.contains(profile.id()))
         .collect::<Vec<_>>();
     let Some(capture) = super::native_scope::consumer_capture(context, consumer)? else {
         return Ok(profiles);
     };
     for profile in plan.layers.iter().copied().filter(|profile| {
-        *profile != LayerAnalysisProfile::GuestLinuxArtifacts && !archived.contains(profile.id())
+        *profile != LayerAnalysisProfile::GuestLinuxArtifacts && !producers.contains(profile.id())
     }) {
         for entry in context.capabilities.entries().filter(|entry| {
             entry.native_roles.contains(profile.id())

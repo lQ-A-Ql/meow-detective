@@ -9,6 +9,8 @@ use persistence_source::runtime::{
     close_source_store_at_path, open_source_read_only, open_source_read_write, source_storage_root,
     ReadOnlyStorageRuntime, ReadWriteStorageRuntime, StorageRuntimeError,
 };
+use persistence_source::SourceWriteSession;
+use persistence_sqlite::{repositories::datasource_repo::DataSourceRepo, CaseWriteSession};
 use serde_json::json;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -16,7 +18,7 @@ use tempfile::tempdir;
 
 fn prepare_source(root: &Path, source_id: &str) {
     let id = domain::DataSourceId(source_id.into());
-    let control = persistence_source::control::open_source_db(root, &id).unwrap();
+    let control = SourceWriteSession::open_or_create(root, &id).unwrap();
     let path = persistence_source::control::bound_source_generation_root(&control, &id).unwrap();
     let runtime = ReadWriteStorageRuntime::open(path).unwrap();
     let source = runtime.source();
@@ -52,10 +54,10 @@ fn read_write_runtime_exposes_case_and_source_handles() {
 fn detail_store_handle_prevents_path_close() {
     let root = tempdir().unwrap();
     let id = domain::DataSourceId("source-detail-close".into());
-    let control = persistence_source::control::open_source_db(root.path(), &id).unwrap();
+    let control = SourceWriteSession::open_or_create(root.path(), &id).unwrap();
     let path = persistence_source::control::bound_source_generation_root(&control, &id).unwrap();
     drop(ReadWriteStorageRuntime::open(&path).unwrap());
-    let held = persistence_source::runtime::require_source_store(&control).unwrap();
+    let held = persistence_source::runtime::require_source_store_for_write(&control).unwrap();
     drop(control);
     assert!(close_source_store_at_path(&path).unwrap().is_none());
     drop(held);
@@ -67,28 +69,27 @@ fn explicit_generation_snapshot_survives_connection_moves_and_current_publicatio
     let root = tempdir().unwrap();
     let source_id = "pinned-source";
     let id = domain::DataSourceId(source_id.into());
-    let case = persistence_sqlite::open_or_create(&root.path().join("app.db")).unwrap();
-    persistence_sqlite::runner::run_all(&case).unwrap();
-    case.execute("INSERT INTO cases(id,name) VALUES('case','Pinned')", [])
+    let case = CaseWriteSession::open_or_create(&root.path().join("app.db")).unwrap();
+    case.run_migrations().unwrap();
+    persistence_sqlite::test_fixtures::insert_case(&case, "case", "Pinned").unwrap();
+    let mut storage = persistence_source::control::source_storage(source_id, Some("windows"), None);
+    storage.import_state = "ready".into();
+    DataSourceRepo::new(&case)
+        .insert_with_storage(
+            &domain::CaseId("case".into()),
+            &domain::DataSource {
+                id: id.clone(),
+                name: "Pinned".into(),
+                kind: domain::DataSourceKind::Raw,
+                source_path: "evidence.raw".into(),
+                imported_at: Utc::now(),
+                provenance: Default::default(),
+            },
+            &storage,
+        )
         .unwrap();
-    case.execute(
-        "INSERT INTO data_sources(
-             id,case_id,name,kind,source_path,schema_version,platform,import_state,
-             source_db_rel_path,index_rel_path,staging_rel_path
-         ) VALUES(
-             ?1,'case','Pinned','raw','evidence.raw',?2,'windows','ready',
-             'sources/' || ?1 || '/source.db',
-             'sources/' || ?1 || '/index',
-             'staging/' || ?1
-         )",
-        rusqlite::params![
-            source_id,
-            persistence_sqlite::migrations::runner::latest_source_version().to_string()
-        ],
-    )
-    .unwrap();
     prepare_source(root.path(), source_id);
-    let control = persistence_source::control::open_source_db(root.path(), &id).unwrap();
+    let control = SourceWriteSession::open_or_create(root.path(), &id).unwrap();
     let current = persistence_source::control::bound_source_generation_root(&control, &id).unwrap();
     let name = format!("source.fjall.build.analysis-{}", uuid::Uuid::new_v4());
     let pinned_path = current.parent().unwrap().join(&name);
@@ -138,9 +139,7 @@ fn explicit_generation_snapshot_survives_connection_moves_and_current_publicatio
     let snapshot = handle.snapshot();
     let moved = Box::new((control, handle, snapshot));
     let repository = persistence_source::repositories::artifact_repo::ArtifactRepo::from_snapshot(
-        &moved.0,
-        moved.1.source_store(),
-        &moved.2,
+        &moved.0, &moved.1, &moved.2,
     );
     assert_eq!(repository.count().unwrap(), 1);
     assert_eq!(
@@ -242,7 +241,7 @@ fn source_id_must_be_a_single_path_component() {
 fn read_only_source_reuses_an_active_write_handle() {
     let root = tempdir().unwrap();
     let id = domain::DataSourceId("source-shared".into());
-    let control = persistence_source::control::open_source_db(root.path(), &id).unwrap();
+    let control = SourceWriteSession::open_or_create(root.path(), &id).unwrap();
     let writable = persistence_source::runtime::open_source_for_build(&control, &id).unwrap();
     let readonly = ReadOnlyStorageRuntime::open(writable.source_root())
         .unwrap()
@@ -379,7 +378,7 @@ fn incomplete_analysis_projection_hides_fjall_source_data_until_complete() {
 fn source_facade_reads_and_writes_catalog_records_with_keyset_pages() {
     let root = tempdir().unwrap();
     let id = domain::DataSourceId("source-catalog".into());
-    let control = persistence_source::control::open_source_db(root.path(), &id).unwrap();
+    let control = SourceWriteSession::open_or_create(root.path(), &id).unwrap();
     let path = persistence_source::control::bound_source_generation_root(&control, &id).unwrap();
     let runtime = ReadWriteStorageRuntime::open(path).unwrap();
     let source = runtime.source();

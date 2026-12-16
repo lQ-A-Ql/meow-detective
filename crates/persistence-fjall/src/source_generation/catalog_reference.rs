@@ -72,8 +72,13 @@ pub(crate) fn open(path: &Path, config: DatabaseConfig) -> Result<Option<Arc<Sou
         .transpose()
 }
 
-pub(super) fn write(target: &Path, base: &SourceStore, source: &str, digest: &str) -> Result<()> {
-    let base_path = base.database().path();
+pub(super) fn write(
+    target: &Path,
+    base: &crate::SourceDatabase,
+    source: &str,
+    digest: &str,
+) -> Result<()> {
+    let base_path = base.path();
     let parent = target
         .parent()
         .ok_or_else(|| invalid("generation has no parent"))?

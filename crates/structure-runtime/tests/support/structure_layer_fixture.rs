@@ -8,8 +8,7 @@ use domain::{
 };
 use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::{
-    datasource_repo::{DataSourceRepo, DataSourceStorage},
-    source_revision_repo::SourceRevisionRepo,
+    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
 };
 use sha2::{Digest, Sha256};
 
@@ -35,14 +34,14 @@ pub fn logical_source_with_platform(
         imported_at: Utc::now(),
         provenance: DataSourceProvenance::unknown(),
     };
-    let mut storage = DataSourceStorage::source_db(id, platform, None);
+    let mut storage = persistence_source::control::source_storage(id, platform, None);
     storage.import_state = "ready".into();
     DataSourceRepo::new(&fixture.connection)
         .insert_with_storage(&fixture.case_id, &source, &storage)
         .unwrap();
     let control =
         persistence_source::control::open_source_db(fixture.root.path(), &source.id).unwrap();
-    DataSourceRepo::new(&control)
+    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&control)
         .upsert_source_local_metadata(&fixture.case_id, &source)
         .unwrap();
     let mut content = Sha256::new();

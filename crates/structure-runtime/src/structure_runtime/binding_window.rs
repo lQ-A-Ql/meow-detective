@@ -10,7 +10,7 @@ impl Coordinator<'_> {
         anchor: String,
         pending: Option<String>,
     ) -> Result<(), RuntimeError> {
-        let repository = StructureRunRepo::new(self.start.connection);
+        let repository = StructureRunRepo::new(&*self.start.connection);
         let progress =
             repository.binding_progress(self.start.owner, &adapter, &operation, &anchor)?;
         if progress.complete && pending.is_none() {
@@ -38,7 +38,9 @@ impl Coordinator<'_> {
                     capabilities: &self.capabilities,
                     admitted_captures: &self.authorized_captures,
                     source_queries: Some(&super::SourceBindingQueries {
-                        connection: self.start.connection,
+                        connection: persistence_sqlite::CaseReadAccess::read(
+                            &*self.start.connection,
+                        ),
                         case_root: self.start.case_root,
                         owner: self.start.owner,
                         cancel: self.start.cancel,
@@ -81,7 +83,7 @@ impl Coordinator<'_> {
             self.apply_binding(page.decision, adapter, operation, anchor.clone(), pending);
         if outcome.is_ok() && save && !bound {
             super::persistence::register(
-                &self.start,
+                &mut self.start,
                 &self.activity_run_id,
                 &self.dag,
                 &Default::default(),

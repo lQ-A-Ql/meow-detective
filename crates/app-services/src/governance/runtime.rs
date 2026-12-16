@@ -6,7 +6,7 @@ use domain::DataSourceHashStatus;
 use persistence_sqlite::repositories::{
     audit_repo::AuditRepo, datasource_repo::DataSourceRepo, report_repo::ReportRepo,
 };
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 use std::path::Path;
 
 use crate::governance::error::GovernanceError;
@@ -25,7 +25,7 @@ pub(crate) struct CorrelationRuntimeSnapshot {
 }
 
 pub(crate) fn build_runtime_signals_for_case(
-    conn: &Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &str,
 ) -> Result<GovernanceRuntimeSignalsDto, GovernanceError> {
@@ -38,7 +38,7 @@ pub(crate) fn build_runtime_signals_for_case(
 }
 
 pub(crate) fn build_runtime_signals_for_case_read_only(
-    conn: &Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &str,
 ) -> Result<GovernanceRuntimeSignalsDto, GovernanceError> {
@@ -51,7 +51,7 @@ pub(crate) fn build_runtime_signals_for_case_read_only(
 }
 
 fn build_runtime_signals_with_correlation(
-    conn: &Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     case_id: &str,
     correlation: CorrelationRuntimeSnapshot,
 ) -> Result<GovernanceRuntimeSignalsDto, GovernanceError> {
@@ -110,7 +110,7 @@ fn build_runtime_signals_with_correlation(
 }
 
 pub(crate) fn correlation_runtime_snapshot_for_case(
-    conn: &Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &domain::CaseId,
 ) -> Result<CorrelationRuntimeSnapshot, GovernanceError> {
@@ -119,7 +119,7 @@ pub(crate) fn correlation_runtime_snapshot_for_case(
 }
 
 pub(crate) fn correlation_runtime_snapshot_for_case_read_only(
-    conn: &Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &domain::CaseId,
 ) -> Result<CorrelationRuntimeSnapshot, GovernanceError> {
@@ -192,7 +192,7 @@ pub(crate) struct SecurityAuditSnapshot {
 }
 
 pub(crate) fn security_audit_snapshot(
-    conn: &Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     case_id: &str,
 ) -> Result<SecurityAuditSnapshot, GovernanceError> {
     let repo = AuditRepo::new(conn);

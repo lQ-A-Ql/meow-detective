@@ -8,7 +8,7 @@
 use domain::timeline::query::TimelineProjectionStatus;
 use domain::{CaseId, DataSourceId};
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 use std::{
     collections::HashSet,
     path::Path,
@@ -56,7 +56,7 @@ pub fn acquire_rebuild_guard(
 }
 
 pub fn rebuild_timeline_projection(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     data_source_id: Option<&str>,
@@ -75,7 +75,7 @@ pub fn rebuild_timeline_projection(
 }
 
 pub fn rebuild_timeline_projection_with_progress(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     data_source_id: Option<&str>,
@@ -95,7 +95,8 @@ pub fn rebuild_timeline_projection_with_progress(
         } else if !needs_rebuild(case_root, &source.id)? {
             continue;
         }
-        let ready = source_db::open_ready_source_by_id(case_conn, case_root, case_id, &source.id)?;
+        let mut ready =
+            source_db::open_ready_source_by_id(case_conn, case_root, case_id, &source.id)?;
         let _budget = source_kernel::resource_budget::global_pool().acquire(
             source_kernel::resource_budget::Resources {
                 bytes: import_core::timeline_projection::plan_required_bytes(),
@@ -105,7 +106,7 @@ pub fn rebuild_timeline_projection_with_progress(
             Some(cancel),
         )?;
         let projected = import_core::timeline_projection::materialize_file_activity_with_progress(
-            &ready.connection,
+            &mut ready.connection,
             ready.platform,
             cancel,
             policy,

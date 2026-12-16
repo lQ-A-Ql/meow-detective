@@ -1,4 +1,4 @@
-use persistence_sqlite::repositories::ceph_rocksdb_repo::{
+use persistence_source::repositories::ceph_rocksdb_repo::{
     CephRocksdbAggregate, CephRocksdbColumnFamilyRecord, CephRocksdbManifestRecord,
 };
 

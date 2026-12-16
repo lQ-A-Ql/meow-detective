@@ -25,10 +25,17 @@ fn retained_kubernetes_artifacts_publish_complete_results_and_reuse_parallel_che
     kubernetes_import_log::init();
     let root =
         PathBuf::from(std::env::var_os("FORENSICS_K8S_RETAINED_CASE_ROOT").expect("retained case"));
-    let conn = source_kernel::connection::open_existing_case_db(&root.join("app.db")).unwrap();
+    let mut conn =
+        persistence_sqlite::CaseWriteSession::open_existing(&root.join("app.db")).unwrap();
     let case = domain::CaseId(
-        conn.query_row("SELECT id FROM cases LIMIT 1", [], |row| row.get(0))
-            .unwrap(),
+        persistence_sqlite::repositories::case_repo::CaseRepo::new(&conn)
+            .list_all()
+            .unwrap()
+            .first()
+            .expect("retained case")
+            .id
+            .0
+            .clone(),
     );
     let sources = DataSourceRepo::new(&conn)
         .find_by_case(&case)
@@ -40,11 +47,11 @@ fn retained_kubernetes_artifacts_publish_complete_results_and_reuse_parallel_che
     for source in sources {
         let before = source_db::ready_source_artifact_count(&root, &source.id).unwrap();
         let output = kubernetes_import_log::timed_stage("reanalyze_artifacts", || {
-            let prepared =
-                bound_analysis::PreparedAnalysis::new(&conn, &root, &case, &source.id).unwrap();
+            let mut prepared =
+                bound_analysis::PreparedAnalysis::new(&mut conn, &root, &case, &source.id).unwrap();
             let baseline = prepared.baseline().unwrap();
             analysis_service::run_bound_analysis(
-                &prepared.input().unwrap(),
+                &mut prepared.input().unwrap(),
                 analysis_service::AnalysisRequest {
                     baseline: &baseline,
                     categories: &["LinuxArtifacts"],
@@ -64,7 +71,7 @@ fn retained_kubernetes_artifacts_publish_complete_results_and_reuse_parallel_che
         );
         assert!(output.dto.scanned_count > 0);
         confirmed_analysis::artifacts(
-            &conn,
+            &mut conn,
             &root,
             &case,
             &source.id,
@@ -74,12 +81,12 @@ fn retained_kubernetes_artifacts_publish_complete_results_and_reuse_parallel_che
         let published = artifact_inventory(&conn, &root, &source.id);
         assert_eq!(published.0, after);
         let repeated = kubernetes_import_log::timed_stage("reuse_artifact_checkpoints", || {
-            let prepared =
-                bound_analysis::PreparedAnalysis::new(&conn, &root, &case, &source.id).unwrap();
+            let mut prepared =
+                bound_analysis::PreparedAnalysis::new(&mut conn, &root, &case, &source.id).unwrap();
             let baseline = prepared.baseline().unwrap();
             assert!(baseline.reference().is_some());
             analysis_service::run_bound_analysis(
-                &prepared.input().unwrap(),
+                &mut prepared.input().unwrap(),
                 analysis_service::AnalysisRequest {
                     baseline: &baseline,
                     categories: &["LinuxArtifacts"],
@@ -115,13 +122,12 @@ fn retained_kubernetes_artifacts_publish_complete_results_and_reuse_parallel_che
 }
 
 fn artifact_inventory(
-    case: &rusqlite::Connection,
+    case: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &std::path::Path,
     source: &domain::DataSourceId,
 ) -> (u64, String) {
     let control =
-        persistence_source::control::open_registered_source_db_read_only(case, root, source)
-            .unwrap();
+        persistence_source::SourceReadSession::open_registered(case, root, source).unwrap();
     let mut digest = Sha256::new();
     let mut count = 0;
     persistence_source::repositories::artifact_repo::ArtifactRepo::new(&control)

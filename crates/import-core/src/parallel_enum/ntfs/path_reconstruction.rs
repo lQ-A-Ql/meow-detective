@@ -3,7 +3,7 @@ use super::super::error::ParallelEnumError;
 use super::size_reconciliation::ExternalFileSizes;
 use fs_ntfs::mft_scanner::MftRecord;
 use fs_ntfs::NtfsDirectoryEntry;
-use rusqlite::{CachedStatement, Connection};
+use persistence_source::staging::{MftFactWriter, NtfsIndexWriter, StagingWriteAccess};
 use std::collections::{HashMap, HashSet};
 
 pub(in crate::parallel_enum) type PathMap = HashMap<u64, (Option<u64>, String, bool)>;
@@ -26,7 +26,7 @@ impl MftCatalog {
 
     pub(in crate::parallel_enum) fn stage_records(
         &mut self,
-        statement: &mut CachedStatement<'_>,
+        statement: &mut MftFactWriter<'_>,
         records: &[MftRecord],
     ) -> Result<u64, ParallelEnumError> {
         let mut staged_rows = 0u64;
@@ -57,7 +57,7 @@ impl MftCatalog {
 
     pub(in crate::parallel_enum) fn update_staging_paths(
         &mut self,
-        conn: &Connection,
+        conn: &impl StagingWriteAccess,
         data_source_id: &str,
         partition_index: usize,
         cancel: &std::sync::atomic::AtomicBool,
@@ -97,7 +97,7 @@ impl MftCatalog {
 
     fn insert_backfill_action(
         &mut self,
-        statement: &mut CachedStatement<'_>,
+        statement: &mut NtfsIndexWriter<'_>,
         data_source_id: &str,
         partition_index: usize,
         parent_ref: u64,

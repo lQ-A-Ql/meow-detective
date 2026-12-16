@@ -2,7 +2,7 @@ use super::FileRepo;
 use domain::{DataSourceId, FileEntry, FileEntryId};
 use persistence_sqlite::{DbError, DbResult};
 
-impl FileRepo<'_> {
+impl<M: crate::session::SourceAccessMode> FileRepo<'_, M> {
     pub(super) fn native_partition_path(
         &self,
         source: &DataSourceId,
@@ -10,12 +10,12 @@ impl FileRepo<'_> {
         paths: &[String],
         case_insensitive: bool,
     ) -> DbResult<Option<FileEntry>> {
-        let owner = crate::detail::source_id(self.conn)?
+        let owner = crate::detail::source_id_raw(self.conn)?
             .ok_or_else(|| DbError::System("source identity is missing".into()))?;
         if owner != source.0 {
             return Err(DbError::System("catalog source identity mismatch".into()));
         }
-        let store = crate::detail::require_source_store(self.conn)?;
+        let store = crate::runtime::require_source_store_from_access_raw(&self.access)?;
         let partition = u32::try_from(partition)
             .map_err(|_| DbError::System("partition index exceeds Fjall range".into()))?;
         let catalog = persistence_fjall::CatalogRecordStore::from_source_store((*store).clone());
@@ -119,12 +119,12 @@ impl FileRepo<'_> {
         parent: Option<&FileEntryId>,
         partition: usize,
     ) -> DbResult<Vec<FileEntry>> {
-        let owner = crate::detail::source_id(self.conn)?
+        let owner = crate::detail::source_id_raw(self.conn)?
             .ok_or_else(|| DbError::System("source identity is missing".into()))?;
         if owner != source.0 {
             return Err(DbError::System("catalog source identity mismatch".into()));
         }
-        let store = crate::detail::require_source_store(self.conn)?;
+        let store = crate::runtime::require_source_store_from_access_raw(&self.access)?;
         let partition = u32::try_from(partition)
             .map_err(|_| DbError::System("partition index exceeds Fjall range".into()))?;
         let catalog = persistence_fjall::CatalogRecordStore::from_source_store((*store).clone());

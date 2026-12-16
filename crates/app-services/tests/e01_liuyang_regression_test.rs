@@ -90,9 +90,9 @@ fn liuyang_e01_mft_enumeration_surfaces_expected_path() {
     let case_id = active.meta.id.clone();
 
     active
-        .with_conn(|conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
             let data_source_id = domain::DataSourceId(uuid::Uuid::new_v4().to_string());
-            DataSourceRepo::new(conn).insert(
+            DataSourceRepo::new(conn).insert_with_storage(
                 &case_id,
                 &domain::DataSource {
                     id: data_source_id.clone(),
@@ -102,9 +102,10 @@ fn liuyang_e01_mft_enumeration_surfaces_expected_path() {
                     imported_at: chrono::Utc::now(),
                     provenance: domain::DataSourceProvenance::unknown(),
                 },
+                &persistence_source::control::source_storage(&data_source_id.0, Some("windows"), None),
             )?;
 
-            let source = source_connection::open(conn, &active, &data_source_id);
+            let mut source = source_connection::open(conn, &active, &data_source_id);
             let revision = sample_e01_revision::register(
                 conn,
                 &source,
@@ -112,7 +113,7 @@ fn liuyang_e01_mft_enumeration_surfaces_expected_path() {
                 &data_source_id,
                 &fixture_path,
             );
-            let conn = &source;
+            let conn = &mut source;
             let stats = ntfs_catalog::enumerate(
                 conn,
                 &data_source_id,
@@ -299,9 +300,9 @@ fn liuyang_e01_prints_parsed_system_info_and_evidence_summary() {
     let case_id = active.meta.id.clone();
 
     active
-        .with_conn(|conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
             let data_source_id = domain::DataSourceId(uuid::Uuid::new_v4().to_string());
-            DataSourceRepo::new(conn).insert(
+            DataSourceRepo::new(conn).insert_with_storage(
                 &case_id,
                 &domain::DataSource {
                     id: data_source_id.clone(),
@@ -311,10 +312,11 @@ fn liuyang_e01_prints_parsed_system_info_and_evidence_summary() {
                     imported_at: chrono::Utc::now(),
                     provenance: domain::DataSourceProvenance::unknown(),
                 },
+                &persistence_source::control::source_storage(&data_source_id.0, Some("windows"), None),
             )?;
 
-            let source = source_connection::open(conn, &active, &data_source_id);
-            let conn = &source;
+            let mut source = source_connection::open(conn, &active, &data_source_id);
+            let conn = &mut source;
             let stats = ntfs_catalog::enumerate(
                 conn,
                 &data_source_id,
@@ -420,9 +422,9 @@ fn liuyang_e01_visibility_filters_surface_hidden_system_entries_only_when_reques
     let case_id = active.meta.id.clone();
 
     active
-        .with_conn(|conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
             let data_source_id = domain::DataSourceId(uuid::Uuid::new_v4().to_string());
-            DataSourceRepo::new(conn).insert(
+            DataSourceRepo::new(conn).insert_with_storage(
                 &case_id,
                 &domain::DataSource {
                     id: data_source_id.clone(),
@@ -432,9 +434,10 @@ fn liuyang_e01_visibility_filters_surface_hidden_system_entries_only_when_reques
                     imported_at: chrono::Utc::now(),
                     provenance: domain::DataSourceProvenance::unknown(),
                 },
+                &persistence_source::control::source_storage(&data_source_id.0, Some("windows"), None),
             )?;
 
-            let source = source_connection::open(conn, &active, &data_source_id);
+            let mut source = source_connection::open(conn, &active, &data_source_id);
             let revision = sample_e01_revision::register(
                 conn,
                 &source,
@@ -442,7 +445,7 @@ fn liuyang_e01_visibility_filters_surface_hidden_system_entries_only_when_reques
                 &data_source_id,
                 &fixture_path,
             );
-            let conn = &source;
+            let conn = &mut source;
             let stats = ntfs_catalog::enumerate(
                 conn,
                 &data_source_id,
@@ -648,9 +651,9 @@ fn liuyang_e01_correlation_snapshot_and_governance() {
     let case_id = active.meta.id.clone();
 
     active
-        .with_conn(|conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
             let data_source_id = domain::DataSourceId(uuid::Uuid::new_v4().to_string());
-            DataSourceRepo::new(conn).insert(
+            DataSourceRepo::new(conn).insert_with_storage(
                 &case_id,
                 &domain::DataSource {
                     id: data_source_id.clone(),
@@ -660,9 +663,11 @@ fn liuyang_e01_correlation_snapshot_and_governance() {
                     imported_at: chrono::Utc::now(),
                     provenance: domain::DataSourceProvenance::unknown(),
                 },
+                &persistence_source::control::source_storage(&data_source_id.0, Some("windows"), None),
             )?;
-            let source = source_connection::open(conn, &active, &data_source_id);
-            let conn = &source;
+            let case_connection = &*conn;
+            let mut source = source_connection::open(case_connection, &active, &data_source_id);
+            let conn = &mut source;
 
             // Import MFT
             let stats = ntfs_catalog::enumerate(
@@ -741,7 +746,7 @@ fn liuyang_e01_correlation_snapshot_and_governance() {
 
             // Run governance snapshot
             let gov_start = Instant::now();
-            let governance = governance::get_v2_governance_snapshot_for_case_read_only(conn, &active.case_root, &case_id.0)
+            let governance = governance::get_v2_governance_snapshot_for_case_read_only(case_connection, &active.case_root, &case_id.0)
                 .unwrap();
             let gov_elapsed = gov_start.elapsed();
             eprintln!(
@@ -805,9 +810,9 @@ fn liuyang_e01_artifact_extraction_and_correlation_rules() {
     let case_id = active.meta.id.clone();
 
     active
-        .with_conn(|conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
             let data_source_id = domain::DataSourceId(uuid::Uuid::new_v4().to_string());
-            DataSourceRepo::new(conn).insert(
+            DataSourceRepo::new(conn).insert_with_storage(
                 &case_id,
                 &domain::DataSource {
                     id: data_source_id.clone(),
@@ -817,9 +822,11 @@ fn liuyang_e01_artifact_extraction_and_correlation_rules() {
                     imported_at: chrono::Utc::now(),
                     provenance: domain::DataSourceProvenance::unknown(),
                 },
+                &persistence_source::control::source_storage(&data_source_id.0, Some("windows"), None),
             )?;
-            let source = source_connection::open(conn, &active, &data_source_id);
-            let conn = &source;
+            let case_connection = &*conn;
+            let mut source = source_connection::open(case_connection, &active, &data_source_id);
+            let conn = &mut source;
 
             // Step 1: Import MFT
             let stats = ntfs_catalog::enumerate(
@@ -922,7 +929,7 @@ fn liuyang_e01_artifact_extraction_and_correlation_rules() {
 
             // Step 7: Run governance snapshot
             let governance =
-                governance::get_v2_governance_snapshot_for_case_read_only(conn, &active.case_root, &case_id.0).unwrap();
+                governance::get_v2_governance_snapshot_for_case_read_only(case_connection, &active.case_root, &case_id.0).unwrap();
             eprintln!(
                 "governance: score={}/100 grade={} gates={}/{} correlation_leads={} correlation_families={}/{}",
                 governance.release_scorecard.total_score,
@@ -966,9 +973,9 @@ fn liuyang_e01_lnk_extraction_and_correlation() {
     let case_id = active.meta.id.clone();
 
     active
-        .with_conn(|conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
             let data_source_id = domain::DataSourceId(uuid::Uuid::new_v4().to_string());
-            DataSourceRepo::new(conn).insert(
+            DataSourceRepo::new(conn).insert_with_storage(
                 &case_id,
                 &domain::DataSource {
                     id: data_source_id.clone(),
@@ -978,9 +985,10 @@ fn liuyang_e01_lnk_extraction_and_correlation() {
                     imported_at: chrono::Utc::now(),
                     provenance: domain::DataSourceProvenance::unknown(),
                 },
+                &persistence_source::control::source_storage(&data_source_id.0, Some("windows"), None),
             )?;
-            let source = source_connection::open(conn, &active, &data_source_id);
-            let conn = &source;
+            let mut source = source_connection::open(conn, &active, &data_source_id);
+            let conn = &mut source;
 
             // Step 1: Import MFT
             let stats = ntfs_catalog::enumerate(
@@ -1130,9 +1138,9 @@ fn liuyang_e01_browser_history_extraction() {
     let case_id = active.meta.id.clone();
 
     active
-        .with_conn(|conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
             let data_source_id = domain::DataSourceId(uuid::Uuid::new_v4().to_string());
-            DataSourceRepo::new(conn).insert(
+            DataSourceRepo::new(conn).insert_with_storage(
                 &case_id,
                 &domain::DataSource {
                     id: data_source_id.clone(),
@@ -1142,9 +1150,10 @@ fn liuyang_e01_browser_history_extraction() {
                     imported_at: chrono::Utc::now(),
                     provenance: domain::DataSourceProvenance::unknown(),
                 },
+                &persistence_source::control::source_storage(&data_source_id.0, Some("windows"), None),
             )?;
-            let source = source_connection::open(conn, &active, &data_source_id);
-            let conn = &source;
+            let mut source = source_connection::open(conn, &active, &data_source_id);
+            let conn = &mut source;
 
             // Step 1: Import MFT
             let stats = ntfs_catalog::enumerate(
@@ -1367,9 +1376,9 @@ fn liuyang_e01_prefetch_extraction() {
     let case_id = active.meta.id.clone();
 
     active
-        .with_conn(|conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
             let data_source_id = domain::DataSourceId(uuid::Uuid::new_v4().to_string());
-            DataSourceRepo::new(conn).insert(
+            DataSourceRepo::new(conn).insert_with_storage(
                 &case_id,
                 &domain::DataSource {
                     id: data_source_id.clone(),
@@ -1379,9 +1388,10 @@ fn liuyang_e01_prefetch_extraction() {
                     imported_at: chrono::Utc::now(),
                     provenance: domain::DataSourceProvenance::unknown(),
                 },
+                &persistence_source::control::source_storage(&data_source_id.0, Some("windows"), None),
             )?;
-            let source = source_connection::open(conn, &active, &data_source_id);
-            let conn = &source;
+            let mut source = source_connection::open(conn, &active, &data_source_id);
+            let conn = &mut source;
 
             // Step 1: Import MFT
             let stats = ntfs_catalog::enumerate(
@@ -1551,9 +1561,9 @@ fn liuyang_e01_recycle_bin_extraction() {
     let case_id = active.meta.id.clone();
 
     active
-        .with_conn(|conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
             let data_source_id = domain::DataSourceId(uuid::Uuid::new_v4().to_string());
-            DataSourceRepo::new(conn).insert(
+            DataSourceRepo::new(conn).insert_with_storage(
                 &case_id,
                 &domain::DataSource {
                     id: data_source_id.clone(),
@@ -1563,9 +1573,10 @@ fn liuyang_e01_recycle_bin_extraction() {
                     imported_at: chrono::Utc::now(),
                     provenance: domain::DataSourceProvenance::unknown(),
                 },
+                &persistence_source::control::source_storage(&data_source_id.0, Some("windows"), None),
             )?;
-            let source = source_connection::open(conn, &active, &data_source_id);
-            let conn = &source;
+            let mut source = source_connection::open(conn, &active, &data_source_id);
+            let conn = &mut source;
 
             // Step 1: Import MFT
             let stats = ntfs_catalog::enumerate(
@@ -1738,10 +1749,10 @@ fn liuyang_e01_email_extraction_regression() {
     let case_id = active.meta.id.clone();
 
     active
-        .with_conn(|conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
             let data_source_id = domain::DataSourceId(uuid::Uuid::new_v4().to_string());
             let mut storage =
-                persistence_sqlite::repositories::datasource_repo::DataSourceStorage::source_db(
+                persistence_source::control::source_storage(
                     &data_source_id.0,
                     Some("windows"),
                     None,
@@ -1779,8 +1790,8 @@ fn liuyang_e01_email_extraction_regression() {
                         true,
                     )
                     .unwrap();
-            let case_connection = conn;
-            let source = source_connection::open(conn, &active, &data_source_id);
+            let case_connection = &mut *conn;
+            let mut source = source_connection::open(&*case_connection, &active, &data_source_id);
             evidence_access::source_runtime::content::persist_registered_content(
                 &source,
                 &revision,
@@ -1799,7 +1810,7 @@ fn liuyang_e01_email_extraction_regression() {
                 probe.gpt_disk_guid.as_deref(),
             )
             .unwrap();
-            let conn = &source;
+            let conn = &mut source;
             let stats = ntfs_catalog::enumerate(
                 conn,
                 &data_source_id,
@@ -1825,7 +1836,7 @@ fn liuyang_e01_email_extraction_regression() {
                 );
             }
 
-            let prepared = bound_analysis::PreparedAnalysis::new(
+            let mut prepared = bound_analysis::PreparedAnalysis::new(
                 case_connection,
                 &active.case_root,
                 &case_id,
@@ -1834,7 +1845,7 @@ fn liuyang_e01_email_extraction_regression() {
             .unwrap();
             let baseline = prepared.baseline().unwrap();
             let run = analysis_service::run_bound_analysis(
-                &prepared.input().unwrap(),
+                &mut prepared.input().unwrap(),
                 analysis_service::AnalysisRequest {
                     baseline: &baseline,
                     categories: &["Email"],

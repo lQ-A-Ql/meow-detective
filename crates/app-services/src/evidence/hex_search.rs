@@ -16,7 +16,7 @@ impl EvidenceService {
             file_service::HexScanSessionRequest {
                 bitlocker_runtime: &self.bitlocker,
                 registry: &self.preview,
-                case_conn: context.connection,
+                case_conn: &context.connection,
                 case_root: context.case_root,
                 case_id: context.case_id,
                 file_ref,

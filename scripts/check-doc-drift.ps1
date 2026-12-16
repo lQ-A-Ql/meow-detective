@@ -190,7 +190,19 @@ $repositoryNames = @(
   }
 )
 $repoCount = @($repositoryNames | Sort-Object -Unique).Count
-$migrationCount = (Get-ChildItem -LiteralPath (Join-Path $repoRoot 'crates/persistence-sqlite/src/migrations/scripts') -Filter '*.sql' | Measure-Object).Count
+$migrationRoots = @(
+  (Join-Path $repoRoot 'crates/persistence-sqlite/src/migrations/scripts'),
+  (Join-Path $repoRoot 'crates/persistence-source/src/migrations/scripts')
+)
+$migrationScripts = @(
+  foreach ($migrationRoot in $migrationRoots) {
+    if (-not (Test-Path -LiteralPath $migrationRoot -PathType Container)) {
+      throw "Migration script directory is missing: $migrationRoot"
+    }
+    Get-ChildItem -LiteralPath $migrationRoot -File -Filter '*.sql'
+  }
+)
+$migrationCount = $migrationScripts.Count
 $pageCount = (Get-ChildItem -LiteralPath (Join-Path $repoRoot 'frontend/src/app/pages') -Filter '*.tsx' | Where-Object { $_.Name -notlike '*.test.tsx' } | Measure-Object).Count
 $frontendTestCount = (
   Get-ChildItem -LiteralPath (Join-Path $repoRoot 'frontend/tests') -Recurse -File |

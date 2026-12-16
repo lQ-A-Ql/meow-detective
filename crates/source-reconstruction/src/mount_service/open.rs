@@ -4,7 +4,6 @@ use std::sync::Arc;
 use domain::{CaseId, DataSourceId};
 use evidence_mount::{MountPlan, MountReadPolicy, MountSession};
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
-use rusqlite::Connection;
 
 use evidence_access::partition_query_service::PartitionQueryRepo as PartitionRepo;
 use source_kernel::source_db::{open_ready_source_read_only_by_id, ReadySourceError};
@@ -16,7 +15,7 @@ use super::filesystem_factory::open_partition_filesystem;
 use super::source_validation::{validate_source_identity, validate_source_kind};
 
 pub(super) fn prepare_mount_session(
-    case_conn: &Connection,
+    case_conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     data_source_id: &DataSourceId,

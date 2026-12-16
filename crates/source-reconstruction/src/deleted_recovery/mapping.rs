@@ -3,7 +3,7 @@ use domain::deleted_recovery::{
     RecoveryCompleteness, RecoveryIssue, RecoveryIssueSeverity, RecoveryProvenanceRange,
     RecoveryScanState,
 };
-use persistence_sqlite::repositories::deleted_recovery_repo::{
+use persistence_source::repositories::deleted_recovery_repo::{
     DeletedRecoveryPageRecord, DeletedRecoveryRecord, RecoveryIssueRecord, RecoveryRangeRecord,
     RecoveryScanRecord,
 };

@@ -6,13 +6,13 @@ use crate::correlation::rules::{build_artifact_rule_matches, FileLookup};
 use domain::FileEntryId;
 use domain::{artifact_query::ArtifactRow, timeline::query::TimelineRow};
 use persistence_source::repositories::file_repo::FileRepo;
+use persistence_source::SourceReadAccess;
 use rayon::prelude::*;
-use rusqlite::Connection;
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
 pub(crate) fn build_source_groups(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     artifacts: &[ArtifactRow],
     timelines: &[TimelineRow],
 ) -> Result<Vec<CorrelationSourceGroup>, CorrelationError> {
@@ -70,7 +70,7 @@ fn merge_source_groups(
 }
 
 fn resolve_source_files(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     groups: BTreeMap<String, CorrelationSourceGroup>,
 ) -> Result<Vec<CorrelationSourceGroup>, CorrelationError> {
     let ids = groups
@@ -102,7 +102,7 @@ fn resolve_source_files(
 }
 
 pub(crate) fn build_rule_groups(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     artifacts: &[ArtifactRow],
     timelines: &[TimelineRow],
 ) -> Result<Vec<CorrelationRuleGroup>, CorrelationError> {

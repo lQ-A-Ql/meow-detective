@@ -30,8 +30,10 @@ use crate::analysis_service::capability::{
 use crate::analysis_service::error::AnalysisServiceError;
 use analysis_plugins::plugin_loader::PluginExtractor;
 use artifacts_core::ArtifactCompanion;
-use persistence_sqlite::repositories::analysis_scan_repo::CompleteAnalysisCandidateScan;
-use rusqlite::Connection;
+use persistence_source::{
+    repositories::analysis_scan_repo::CompleteAnalysisCandidateScan, SourceReadAccess,
+    SourceReadView,
+};
 use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
@@ -93,7 +95,7 @@ pub(super) struct PreloadContexts<'a> {
 }
 
 pub(super) struct CandidateProcessingContext<'a> {
-    conn: &'a Connection,
+    conn: SourceReadView<'a>,
     selected: &'a [AnalysisCapability],
     checkpoints: &'a ExistingCheckpoints<'a>,
     preloads: PreloadContexts<'a>,
@@ -104,7 +106,7 @@ pub(super) struct CandidateProcessingContext<'a> {
 
 impl<'a> CandidateProcessingContext<'a> {
     pub(super) fn new(
-        conn: &'a Connection,
+        conn: &'a (impl SourceReadAccess + ?Sized),
         selected: &'a [AnalysisCapability],
         checkpoints: &'a ExistingCheckpoints<'a>,
         preloads: PreloadContexts<'a>,
@@ -113,7 +115,7 @@ impl<'a> CandidateProcessingContext<'a> {
         cancel_token: &'a AtomicBool,
     ) -> Self {
         Self {
-            conn,
+            conn: conn.read(),
             selected,
             checkpoints,
             preloads,

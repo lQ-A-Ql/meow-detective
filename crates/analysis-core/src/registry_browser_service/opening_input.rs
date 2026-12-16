@@ -6,12 +6,12 @@ use super::{RegistryBrowserContext, RegistryBrowserError};
 
 pub(super) fn bind(
     context: &RegistryBrowserContext<'_>,
-    source: &rusqlite::Connection,
+    source: &(impl persistence_source::SourceReadAccess + ?Sized),
     global: &GlobalFileId,
     mut scope: SourceReadScope,
     logs: &mut [super::companion_logs::LogSource],
 ) -> Result<SourceReadScope, RegistryBrowserError> {
-    let repository = DataSourceRepo::new(context.case_conn);
+    let repository = DataSourceRepo::new(&context.case_conn);
     let kind = repository
         .source_kind(&global.data_source_id)
         .map_err(|_| RegistryBrowserError::SourceUnavailable)?;
@@ -19,7 +19,7 @@ pub(super) fn bind(
         domain::DataSourceKind::LogicalDirectory => {
             let mut reader = evidence_access::file_service::SourceReadContext::new_bound(
                 source,
-                context.case_conn,
+                &context.case_conn,
                 context.case_root,
                 scope.clone(),
             )

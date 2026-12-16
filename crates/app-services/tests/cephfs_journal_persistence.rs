@@ -7,13 +7,13 @@ use ceph_reconstruction::ceph_reconstruction::{
 };
 use ceph_wire::{CephFsFilesystem, CephFsMap, CephMdsDaemon, CephMdsMap, CephMdsState};
 use chrono::{TimeZone, Utc};
-use persistence_sqlite::repositories::ceph_fs_journal_repo::CephFsJournalRepo;
+use persistence_source::repositories::ceph_fs_journal_repo::CephFsJournalRepo;
 
 #[path = "support/cephfs_journal_persistence.rs"]
 mod support;
 
 fn persist_cephfs_journal_replay(
-    conn: &rusqlite::Connection,
+    conn: &impl persistence_source::SourceWriteAccess,
     replay: &CephFsJournalReplay,
     data_source_id: &str,
     inventory_id: &str,
@@ -157,23 +157,8 @@ fn source_local_replay_projections_are_isolated_deterministic_and_payload_free()
     );
 
     for conn in [&source_a_db, &source_b_db] {
-        let raw_payload_columns: u64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM pragma_table_info('ceph_fs_journal_events')
-                 WHERE lower(name) LIKE '%raw%' OR lower(name) LIKE '%payload_bytes%'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
+        let (raw_payload_columns, blob_columns) = persistence_source::test_fixtures::app_services::integration::ceph::journal_payload_column_counts(conn).unwrap();
         assert_eq!(raw_payload_columns, 0);
-        let blob_columns: u64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM pragma_table_info('ceph_fs_journal_events')
-                 WHERE upper(type) = 'BLOB'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
         assert_eq!(blob_columns, 0);
     }
 }
@@ -294,13 +279,7 @@ fn control_provenance_tampering_invalidates_the_in_memory_replay_digest() {
 fn stale_metadata_inventory_digest_is_rejected_before_replay_write() {
     let (source_db, source) = support::setup_source("source-a", "inventory-a", '1');
     let replay = support::replay_fixture(std::slice::from_ref(&source), false);
-    source_db
-        .execute(
-            "UPDATE ceph_fs_metadata_inventories SET object_count = object_count + 1
-             WHERE filesystem_identity = ?1 AND inventory_id = ?2",
-            rusqlite::params![support::FILESYSTEM, source.inventory_id],
-        )
-        .unwrap();
+    persistence_source::test_fixtures::app_services::integration::ceph::increment_metadata_object_count(&source_db, support::FILESYSTEM, &source.inventory_id).unwrap();
 
     assert_eq!(
         persist_cephfs_journal_replay(&source_db, &replay, &source.source_id, &source.inventory_id,),

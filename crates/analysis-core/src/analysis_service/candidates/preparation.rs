@@ -15,7 +15,7 @@ pub(crate) struct PreparationCatalog {
 
 impl PreparationCatalog {
     pub(crate) fn load_from_source(
-        connection: &rusqlite::Connection,
+        connection: &(impl persistence_source::SourceReadAccess + ?Sized),
         cancel: &std::sync::atomic::AtomicBool,
         mut progress: impl FnMut(u64),
     ) -> Result<Self, AnalysisServiceError> {

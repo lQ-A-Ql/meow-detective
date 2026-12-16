@@ -14,7 +14,7 @@ use persistence_sqlite::{
     repositories::{datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo},
     DbError,
 };
-use rusqlite::Connection;
+
 use serde_json::{json, Value};
 
 use super::super::{ExecutionContext, RuntimeError};
@@ -23,13 +23,13 @@ pub(super) fn analyze_osd(
     context: &ExecutionContext<'_>,
     source: &SourceRevisionRef,
 ) -> Result<Value, RuntimeError> {
-    let control = open_control(context, source, CapabilityKind::MemberMetadata)?;
-    let transaction = control.unchecked_transaction().map_err(DbError::from)?;
-    let output = osd::analyze(&transaction, context, source)?;
-    check_cancel(context)?;
-    require_revision(context, source)?;
-    transaction.commit().map_err(DbError::from)?;
-    Ok(output)
+    let mut control = open_control(context, source, CapabilityKind::MemberMetadata)?;
+    control.with_read_snapshot(|transaction| {
+        let output = osd::analyze(&transaction, context, source)?;
+        check_cancel(context)?;
+        require_revision(context, source)?;
+        Ok(output)
+    })
 }
 
 pub(super) fn analyze_namespace(
@@ -42,56 +42,56 @@ pub(super) fn analyze_namespace(
             EvidenceRequirement::NativeVersionWitness,
         ));
     }
-    let control = open_control(context, source, CapabilityKind::Namespace)?;
-    let transaction = control.unchecked_transaction().map_err(DbError::from)?;
-    let repository = CephFsNamespaceRepo::new(&transaction);
-    let recorded = repository
-        .find_manifest(filesystem_identity, &source.source_id)
-        .map_err(namespace_error)?
-        .ok_or_else(|| RuntimeError::missing(EvidenceRequirement::NamespacePage))?;
-    if recorded.schema_version != CEPHFS_NAMESPACE_SCHEMA_VERSION
-        || recorded.decoder_profile != CEPHFS_NAMESPACE_DECODER_PROFILE
-    {
-        return Err(RuntimeError::unsupported(CapabilityKind::Namespace));
-    }
-    if !recorded.published && recorded.completeness == "incomplete" {
-        return Err(RuntimeError::missing(EvidenceRequirement::NamespacePage));
-    }
-    let manifest = repository
-        .verify_published(filesystem_identity, &source.source_id)
-        .map_err(namespace_error)?
-        .ok_or_else(|| RuntimeError::missing(EvidenceRequirement::NamespacePage))?;
-    let output = json!({
-        "sourceRevision": source,
-        "filesystemIdentity": manifest.filesystem_identity,
-        "filesystemId": manifest.filesystem_id,
-        "fsmapEpoch": manifest.fsmap_epoch,
-        "rootInode": manifest.root_inode,
-        "inputSha256": manifest.input_sha256,
-        "projectionSha256": manifest.projection_sha256,
-        "schemaVersion": manifest.schema_version,
-        "decoderProfile": manifest.decoder_profile,
-        "completeness": manifest.completeness,
-        "published": manifest.published,
-        "entryCount": manifest.entry_count,
-        "inodeCount": manifest.inode_count,
-        "diagnosticCount": manifest.diagnostic_count,
-    });
-    check_cancel(context)?;
-    require_revision(context, source)?;
-    transaction.commit().map_err(DbError::from)?;
-    Ok(output)
+    let mut control = open_control(context, source, CapabilityKind::Namespace)?;
+    control.with_read_snapshot(|transaction| {
+        let repository = CephFsNamespaceRepo::new(&transaction);
+        let recorded = repository
+            .find_manifest(filesystem_identity, &source.source_id)
+            .map_err(namespace_error)?
+            .ok_or_else(|| RuntimeError::missing(EvidenceRequirement::NamespacePage))?;
+        if recorded.schema_version != CEPHFS_NAMESPACE_SCHEMA_VERSION
+            || recorded.decoder_profile != CEPHFS_NAMESPACE_DECODER_PROFILE
+        {
+            return Err(RuntimeError::unsupported(CapabilityKind::Namespace));
+        }
+        if !recorded.published && recorded.completeness == "incomplete" {
+            return Err(RuntimeError::missing(EvidenceRequirement::NamespacePage));
+        }
+        let manifest = repository
+            .verify_published(filesystem_identity, &source.source_id)
+            .map_err(namespace_error)?
+            .ok_or_else(|| RuntimeError::missing(EvidenceRequirement::NamespacePage))?;
+        let output = json!({
+            "sourceRevision": source,
+            "filesystemIdentity": manifest.filesystem_identity,
+            "filesystemId": manifest.filesystem_id,
+            "fsmapEpoch": manifest.fsmap_epoch,
+            "rootInode": manifest.root_inode,
+            "inputSha256": manifest.input_sha256,
+            "projectionSha256": manifest.projection_sha256,
+            "schemaVersion": manifest.schema_version,
+            "decoderProfile": manifest.decoder_profile,
+            "completeness": manifest.completeness,
+            "published": manifest.published,
+            "entryCount": manifest.entry_count,
+            "inodeCount": manifest.inode_count,
+            "diagnosticCount": manifest.diagnostic_count,
+        });
+        check_cancel(context)?;
+        require_revision(context, source)?;
+        Ok(output)
+    })
 }
 
 fn open_control(
     context: &ExecutionContext<'_>,
     source: &SourceRevisionRef,
     capability: CapabilityKind,
-) -> Result<Connection, RuntimeError> {
+) -> Result<persistence_source::SourceReadSession, RuntimeError> {
     check_cancel(context)?;
     super::source::validate(context, source)?;
     let source_id = domain::DataSourceId(source.source_id.clone());
-    let sources = DataSourceRepo::new(context.connection);
+    let sources = DataSourceRepo::new(&context.connection);
     let storage = sources
         .find_storage(&source_id)?
         .ok_or_else(|| RuntimeError::missing(EvidenceRequirement::BackingVersion))?;
@@ -110,7 +110,7 @@ fn open_control(
         ));
     }
     let control = persistence_source::control::open_registered_source_db_read_only(
-        context.connection,
+        &context.connection,
         context.case_root,
         &source_id,
     )
@@ -134,10 +134,10 @@ fn require_revision(
     context: &ExecutionContext<'_>,
     source: &SourceRevisionRef,
 ) -> Result<(), RuntimeError> {
-    match SourceRevisionRepo::new(context.connection).current(&source.case_id, &source.source_id) {
+    match SourceRevisionRepo::new(&context.connection).current(&source.case_id, &source.source_id) {
         Ok((current, _)) if current == *source => Ok(()),
         Ok(_) => Err(RuntimeError::conflicted(ConflictReason::InputChanged)),
-        Err(DbError::Sqlite(rusqlite::Error::QueryReturnedNoRows)) => Err(RuntimeError::missing(
+        Err(error) if error.is_not_found() => Err(RuntimeError::missing(
             EvidenceRequirement::NativeVersionWitness,
         )),
         Err(error) => Err(RuntimeError::Database(error)),

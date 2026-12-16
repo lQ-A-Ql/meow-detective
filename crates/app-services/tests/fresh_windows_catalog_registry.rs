@@ -8,7 +8,6 @@ use domain::registry_browser::RegistryHiveListRequest;
 use evidence_access::bitlocker_runtime::BitLockerUnlockRegistry;
 use evidence_access::file_service::{self, PreviewRuntimeRegistry};
 use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
-use persistence_source::control as source_db;
 use persistence_source::{
     repositories::file_repo::FileRepo, store::instrumentation::ProcessMeasurement,
 };
@@ -16,6 +15,7 @@ use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo, job_repo::JobRepo,
     source_capability_repo::SourceCapabilityRepo, structure_receipt_repo::StructureReceiptRepo,
 };
+use persistence_sqlite::CaseReadAccess;
 use serde_json::json;
 use std::{
     path::{Path, PathBuf},
@@ -58,7 +58,7 @@ fn registry_summary_reads_the_actual_published_import_receipt() {
     )
     .unwrap();
     let root = active.case_root.clone();
-    active.with_conn(|connection| {
+    active.with_write::<_, persistence_sqlite::DbError>(|connection| {
         let job = JobRepo::new(connection).create(&active.meta.id.0, "Published Windows import")?;
         let config = import_precheck::prepare_import_source_config_from_path(
             evidence.to_str().unwrap(), domain::DataSourcePlatform::Windows,
@@ -123,7 +123,7 @@ fn run_fresh(build_timeline: bool) {
     let case_root = active.case_root.clone();
     let started = Instant::now();
     let (source_id, receipt) = active
-        .with_conn(|connection| {
+        .with_write::<_, persistence_sqlite::DbError>(|connection| {
             let job = JobRepo::new(connection).create(&active.meta.id.0, "Fresh Windows import")?;
             let config = import_precheck::prepare_import_source_config_from_path(
                 image.to_str().unwrap(),
@@ -242,7 +242,7 @@ fn run_fresh(build_timeline: bool) {
 }
 
 fn published_analysis(
-    connection: &rusqlite::Connection,
+    connection: &impl persistence_sqlite::CaseReadAccess,
     root: &Path,
     case: &domain::CaseId,
     source: &domain::DataSourceId,
@@ -303,18 +303,15 @@ fn input_metadata(image: &Path) -> Vec<(PathBuf, u64, u128, bool)> {
 fn verify_pages(case_root: &Path, report_path: &Path, receipt: &ReceiptRef) {
     let meta: domain::CaseMeta =
         serde_json::from_slice(&std::fs::read(case_root.join("case.json")).unwrap()).unwrap();
-    let connection = rusqlite::Connection::open_with_flags(
-        case_root.join("app.db"),
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-    )
-    .unwrap();
+    let connection = persistence_sqlite::CaseReadSession::open(&case_root.join("app.db")).unwrap();
     let sources = DataSourceRepo::new(&connection)
         .find_by_case(&meta.id)
         .unwrap();
     assert_eq!(sources.len(), 1);
     let source_id = &sources[0].id;
     let source =
-        source_db::open_registered_source_db_read_only(&connection, case_root, source_id).unwrap();
+        persistence_source::SourceReadSession::open_registered(&connection, case_root, source_id)
+            .unwrap();
     eprintln!("FRESH_WINDOWS_STAGE file-tree");
     let roots =
         file_service::get_file_tree_for_case(&connection, case_root, &meta.id, true).unwrap();
@@ -393,7 +390,7 @@ fn verify_pages(case_root: &Path, report_path: &Path, receipt: &ReceiptRef) {
     let bitlocker = Arc::new(BitLockerUnlockRegistry::default());
     let preview = PreviewRuntimeRegistry::default();
     let context = RegistryBrowserContext {
-        case_conn: &connection,
+        case_conn: connection.read(),
         case_root,
         case_id: &meta.id,
         bitlocker: &bitlocker,

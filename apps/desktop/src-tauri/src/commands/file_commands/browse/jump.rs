@@ -1,4 +1,5 @@
 use app_services::evidence::{jump, EvidenceContext};
+use persistence_sqlite::CaseReadAccess;
 use tauri::{
     ipc::{Request, Response},
     State,
@@ -22,7 +23,7 @@ pub fn get_file_jump_context(
                 run_read_case_command(app_state, move |connection, active| {
                     jump(
                         &EvidenceContext {
-                            connection,
+                            connection: connection.read(),
                             case_root: &active.case_root,
                             case_id: &active.meta.id,
                         },

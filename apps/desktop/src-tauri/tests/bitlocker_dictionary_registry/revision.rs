@@ -5,8 +5,7 @@ use source_kernel::source_runtime::read_scope::{binding_for_scope, SourceReadSco
 fn dictionary_registry_preserves_the_original_scope_and_rejects_a_replaced_revision() {
     use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
     use persistence_sqlite::repositories::{
-        datasource_repo::{DataSourceRepo, DataSourceStorage},
-        source_revision_repo::SourceRevisionRepo,
+        datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
     };
     let parent = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../../target/test-workspaces/bitlocker-dictionary-revision");
@@ -24,7 +23,7 @@ fn dictionary_registry_preserves_the_original_scope_and_rejects_a_replaced_revis
     )
     .unwrap();
     active
-        .with_conn(|connection| {
+        .with_write::<_, persistence_sqlite::DbError>(|connection| {
             let source = DataSource {
                 id: DataSourceId("source".into()),
                 name: "Evidence".into(),
@@ -36,7 +35,7 @@ fn dictionary_registry_preserves_the_original_scope_and_rejects_a_replaced_revis
             DataSourceRepo::new(connection).insert_with_storage(
                 &active.meta.id,
                 &source,
-                &DataSourceStorage::source_db("source", Some("windows"), None),
+                &persistence_source::control::source_storage("source", Some("windows"), None),
             )?;
             let revisions = SourceRevisionRepo::new(connection);
             let original = revisions.bind(

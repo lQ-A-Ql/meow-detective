@@ -17,7 +17,7 @@ use crate::{
 };
 
 pub(crate) type PreparedHandleCount<'a> = dyn Fn(&CollectionInput) -> io::Result<u64> + 'a;
-type PhysicalInput<'a> = (&'a str, &'a DataSourceKind, Option<u64>);
+type PhysicalInput<'a> = (&'a str, &'a DataSourceKind, Option<u64>, bool);
 
 pub(crate) fn require_mdraid(
     plan: &MdRaidArrayPlan,
@@ -56,8 +56,8 @@ fn require_capacity(
     require(0)?;
     let mut handles = 0u64;
     let mut peak_handles = 0u64;
-    for (path, kind, prepared_handles) in physical {
-        if prepared_handles.is_none() && **kind == DataSourceKind::Raw {
+    for (path, kind, known_handles, needs_raw_parse) in physical {
+        if *needs_raw_parse {
             peak_handles = peak_handles.max(
                 handles
                     .checked_add(raw_parse_request().handles)
@@ -65,7 +65,7 @@ fn require_capacity(
             );
             require(peak_handles)?;
         }
-        let input_handles = match prepared_handles {
+        let input_handles = match known_handles {
             Some(handles) => *handles,
             None => {
                 let snapshot = SourceSnapshot::capture_images(&[LvmDiscoverySource::new(
@@ -90,10 +90,21 @@ fn collect_input<'a>(
 ) -> io::Result<()> {
     match input {
         CollectionInput::PhysicalManifest(content) => {
+            let handles = match prepared {
+                Some(count) => count(input)?,
+                None => {
+                    let snapshot = input
+                        .validated_physical_snapshot()
+                        .map_err(io::Error::other)?
+                        .ok_or_else(|| invalid("physical snapshot is missing"))?;
+                    u64::try_from(snapshot.paths().count()).map_err(invalid)?
+                }
+            };
             physical.push((
                 &content.source_path,
                 &content.source_kind,
-                prepared.map(|count| count(input)).transpose()?,
+                Some(handles),
+                prepared.is_none() && content.source_kind == DataSourceKind::Raw,
             ));
             Ok(())
         }

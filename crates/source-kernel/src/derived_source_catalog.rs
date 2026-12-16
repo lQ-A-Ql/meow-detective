@@ -1,4 +1,4 @@
-use rusqlite::{Connection, OptionalExtension};
+use persistence_source::{repositories::source_meta_repo::SourceMetaRepo, SourceReadAccess};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
@@ -42,16 +42,9 @@ pub fn processing_phase_fingerprint(
 }
 
 pub fn load_catalog_fingerprint(
-    connection: &Connection,
+    connection: &(impl SourceReadAccess + ?Sized),
 ) -> Result<Option<String>, persistence_sqlite::DbError> {
-    let stored = connection
-        .query_row(
-            "SELECT value FROM source_meta WHERE key = ?1",
-            [SOURCE_META_KEY],
-            |row| row.get::<_, String>(0),
-        )
-        .optional()
-        .map_err(persistence_sqlite::DbError::from)?;
+    let stored = SourceMetaRepo::new(connection).read(SOURCE_META_KEY)?;
     let Some(stored) = stored else {
         return Ok(None);
     };

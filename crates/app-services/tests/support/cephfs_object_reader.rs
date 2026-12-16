@@ -5,7 +5,7 @@ use ceph_reconstruction::ceph_reconstruction::{
     CephFsObjectSource, CephFsPoolBinding, CephFsPoolProvenance, CephFsPoolRole,
 };
 use domain::DataSourceId;
-use persistence_sqlite::repositories::{
+use persistence_source::repositories::{
     ceph_bluestore_semantic_repo::{
         latest_state_set_sha256, object_identity_sha256, semantic_aggregate_sha256,
         CephBluestoreBlobRecord, CephBluestoreLogicalExtentRecord, CephBluestoreObjectRecord,
@@ -13,9 +13,8 @@ use persistence_sqlite::repositories::{
         CephBluestoreSemanticRepo, CephBluestoreSemanticScanRecord, CephBluestoreSuperRecord,
         BLUESTORE_SEMANTIC_DECODE_PROFILE, BLUESTORE_SEMANTIC_SCHEMA_VERSION,
     },
-    ceph_rocksdb_latest_state_repo::{CephRocksdbLatestStateRecord, CephRocksdbLatestStateRepo},
+    ceph_rocksdb_latest_state_repo::CephRocksdbLatestStateRecord,
 };
-use rusqlite::{params, Connection};
 
 pub const DEVICE_SIZE: usize = 1024 * 1024;
 pub const PHYSICAL_OFFSET: usize = 4096;
@@ -98,16 +97,16 @@ pub fn write_source(
     inventory: &str,
     object_size: Option<u64>,
 ) -> CephFsObjectSource {
-    let conn = persistence_sqlite::open_or_create_source(path).expect("open source database");
+    let mut conn = persistence_source::SourceWriteSession::open_at_path(path, source)
+        .expect("open source database");
     seed_control_plane(&conn, source, inventory);
     let aggregate = semantic_aggregate(inventory, object_size);
     CephBluestoreSemanticRepo::new(&conn)
         .replace_for_inventory(&aggregate)
         .expect("persist semantic aggregate");
-    inventory_cephfs_metadata_pool(&conn, descriptor, source, inventory)
+    inventory_cephfs_metadata_pool(&mut conn, descriptor, source, inventory)
         .expect("persist CephFS metadata inventory");
-    conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
-        .expect("checkpoint source database");
+    conn.checkpoint_wal().expect("checkpoint source database");
     drop(conn);
     CephFsObjectSource::new(
         DataSourceId(source.to_string()),
@@ -123,14 +122,14 @@ pub fn write_data_source(
     inventory: &str,
     object_size: Option<u64>,
 ) -> CephFsObjectSource {
-    let conn = persistence_sqlite::open_or_create_source(path).expect("open source database");
+    let conn = persistence_source::SourceWriteSession::open_at_path(path, source)
+        .expect("open source database");
     seed_control_plane(&conn, source, inventory);
     let aggregate = semantic_aggregate_for(inventory, object_size, DATA_POOL, OBJECT_NAME);
     CephBluestoreSemanticRepo::new(&conn)
         .replace_for_inventory(&aggregate)
         .expect("persist data-pool semantic aggregate");
-    conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
-        .expect("checkpoint source database");
+    conn.checkpoint_wal().expect("checkpoint source database");
     drop(conn);
     CephFsObjectSource::new(
         DataSourceId(source.to_string()),
@@ -140,63 +139,14 @@ pub fn write_data_source(
     .expect("build CephFS data object source")
 }
 
-fn seed_control_plane(conn: &Connection, source: &str, inventory: &str) {
-    conn.execute(
-        "INSERT INTO data_sources (
-            id, case_id, name, kind, source_path, imported_at
-         ) VALUES (?1, 'case-1', ?1, 'e01', ?1, '2026-07-19T00:00:00Z')",
-        [source],
-    )
-    .expect("insert data source");
-    conn.execute(
-        "INSERT INTO ceph_osd_inventory (
-            id, data_source_id, osd_uuid, device_role, device_size,
-            birth_time_seconds, birth_time_nanoseconds, description, is_multi,
-            valid_label_count, label_health, osd_key_present, sanitized_metadata_json
-         ) VALUES (?1, ?2, ?1, 'block', ?3, 1, 0, 'BlueStore OSD', 1,
-                   1, 'singleReplica', 1, '{}')",
-        params![inventory, source, DEVICE_SIZE as u64],
-    )
-    .expect("insert OSD inventory");
-    conn.execute(
-        "INSERT INTO ceph_bluefs_superblocks (
-            inventory_id, data_source_id, bluefs_uuid, osd_uuid, sequence,
-            block_size, crc32c, struct_version, struct_compat_version, log_inode,
-            log_size, log_mtime_seconds, log_mtime_nanoseconds, log_encoding,
-            log_content_size, shared_bdev, dedicated_db, dedicated_wal
-         ) VALUES (?1, ?2, ?1, ?1, 10, 4096, 1, 2, 1, 1, 4096, 1, 0, 0,
-                   4096, 1, 0, 0)",
-        [inventory, source],
-    )
-    .expect("insert BlueFS superblock");
-    conn.execute(
-        "INSERT INTO ceph_bluefs_replays (
-            inventory_id, transaction_count, first_sequence, final_sequence,
-            logical_bytes, stop_reason
-         ) VALUES (?1, 1, 1, 10, 4096, 'invalidTail')",
-        [inventory],
-    )
-    .expect("insert BlueFS replay");
-    conn.execute(
-        "INSERT INTO ceph_rocksdb_manifests (
-            inventory_id, data_source_id, active_manifest_path, manifest_file_number,
-            manifest_file_size, logical_edit_count, comparator_name, last_sequence,
-            next_file_number, log_number, prev_log_number, max_column_family_id
-         ) VALUES (?1, ?2, 'db/MANIFEST-000143', 143, 4096, 10,
-                   'leveldb.BytewiseComparator', 100, 150, 142, 0, 0)",
-        [inventory, source],
-    )
-    .expect("insert RocksDB manifest");
-    conn.execute(
-        "INSERT INTO ceph_rocksdb_column_families (
-            inventory_id, column_family_id, name, comparator_name, dropped, log_number
-         ) VALUES (?1, 0, 'default', 'leveldb.BytewiseComparator', 0, 142)",
-        [inventory],
-    )
-    .expect("insert RocksDB column family");
-    CephRocksdbLatestStateRepo::new(conn)
-        .replace_for_inventory(inventory, &latest_state(inventory))
-        .expect("persist RocksDB latest state");
+fn seed_control_plane(
+    conn: &(impl persistence_source::SourceWriteAccess + ?Sized),
+    source: &str,
+    inventory: &str,
+) {
+    persistence_source::test_fixtures::app_services::support::cephfs_object_reader::seed_object_reader_control_plane(
+        conn, source, inventory, DEVICE_SIZE as u64, &latest_state(inventory),
+    );
 }
 
 fn semantic_aggregate(inventory: &str, object_size: Option<u64>) -> CephBluestoreSemanticAggregate {

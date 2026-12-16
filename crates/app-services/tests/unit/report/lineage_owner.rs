@@ -43,14 +43,13 @@ fn assertion(
     .unwrap()
 }
 
-fn materials(context: &ReportExportContext<'_>, id: &str) -> Materials {
-    super::lineage::register_report(context.connection, context.request, id);
+fn materials(context: &ReportReadContext<'_>, id: &str) -> Materials {
     let document = read_report_document_for_case(context).unwrap();
     let selected =
         super::super::selection::resolve(context, &document.sources[0].data_source_id).unwrap();
     let receipt = ReceiptRef::from_snapshot(&selected.receipt).unwrap();
     let generation = receipt.generation().clone();
-    let analysis = EvidenceLineageRepo::new(context.connection)
+    let analysis = EvidenceLineageRepo::new(&context.connection)
         .analysis_output_assertion(&selected.receipt)
         .unwrap()
         .unwrap();
@@ -154,32 +153,18 @@ fn materials(context: &ReportExportContext<'_>, id: &str) -> Materials {
     }
 }
 
-fn counts(connection: &rusqlite::Connection) -> [u64; 7] {
-    [
-        "provenance_assertion_versions",
-        "provenance_assertion_heads",
-        "provenance_assertion_head_history",
-        "lineage_evidence_refs",
-        "evidence_support_links",
-        "audit_log",
-        "forensic_ledger",
-    ]
-    .map(|table| {
-        connection
-            .query_row(&format!("SELECT count(*) FROM {table}"), [], |row| {
-                row.get(0)
-            })
-            .unwrap()
-    })
+fn counts(connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized)) -> [u64; 7] {
+    fixtures::publication_counts(connection).unwrap()
 }
 
 #[test]
 fn report_owner_rejects_changed_pages_predecessors_totals_and_incomplete_publication() {
     let (_root, active) = imported_case();
-    let connection = active.connection().unwrap();
+    let mut connection = active.write_session().unwrap();
     let selected = request(&active.meta, ReportFormatDto::Json);
-    let context = ReportExportContext {
-        connection: &connection,
+    let reader = persistence_sqlite::CaseReadSession::open(&active.db_path()).unwrap();
+    let context = ReportReadContext {
+        connection: reader.read(),
         case: &active.meta,
         case_root: &active.case_root,
         request: &selected,
@@ -203,16 +188,13 @@ fn report_owner_rejects_changed_pages_predecessors_totals_and_incomplete_publica
         "wrong-final-group",
     ] {
         let id = uuid::Uuid::new_v4().to_string();
+        super::lineage::register_report(&*connection, &selected, &id);
         let mut materials = materials(&context, &id);
         if corruption == "record-total" {
             materials.binding.records += 1;
         }
-        let before = counts(&connection);
-        let tx = rusqlite::Transaction::new_unchecked(
-            &connection,
-            rusqlite::TransactionBehavior::Immediate,
-        )
-        .unwrap();
+        let before = counts(&*connection);
+        let rollback: Result<(), persistence_sqlite::repositories::evidence_lineage_repo::LineageRepoError> = connection.with_immediate_tx(|tx| {
         let mut owner =
             ReportPublication::begin(tx, &active.meta.id.0, &id, vec![materials.binding]).unwrap();
         let result = if matches!(
@@ -272,7 +254,7 @@ fn report_owner_rejects_changed_pages_predecessors_totals_and_incomplete_publica
                 .finish()
                 .map(|_| ())
         } else if corruption == "unknown-write" {
-            persistence_sqlite::repositories::report_repo::ReportRepo::new(&connection)
+            persistence_sqlite::repositories::report_repo::ReportRepo::new(tx)
                 .update_status(&id, "running", Some(90))
                 .unwrap();
             owner.publish_page(&materials.pages[0]).map(|_| ())
@@ -318,8 +300,7 @@ fn report_owner_rejects_changed_pages_predecessors_totals_and_incomplete_publica
                                 .is_err(),
                             "{corruption}"
                         );
-                        assert_eq!(counts(&connection), before, "{corruption}");
-                        continue;
+                        return Err(persistence_sqlite::repositories::evidence_lineage_repo::LineageRepoError::Binding("deliberate rollback"));
                     }
                     let owner = owner.publish_document(&materials.root).unwrap();
                     owner.publish_document(&materials.root).map(|_| ())
@@ -327,7 +308,10 @@ fn report_owner_rejects_changed_pages_predecessors_totals_and_incomplete_publica
             }
         };
         assert!(result.is_err(), "{corruption}");
-        assert_eq!(counts(&connection), before, "{corruption}");
+        Err(persistence_sqlite::repositories::evidence_lineage_repo::LineageRepoError::Binding("deliberate rollback"))
+        });
+        assert!(rollback.is_err());
+        assert_eq!(counts(&*connection), before, "{corruption}");
     }
 }
 
@@ -339,10 +323,10 @@ fn empty_case_report_completes_without_source_roots() {
     let root = tempfile::tempdir_in(directory).unwrap();
     let active =
         case_service::create_case(&root.path().join("cases"), "empty-report", None).unwrap();
-    let connection = active.connection().unwrap();
+    let mut connection = active.write_session().unwrap();
     let selected = request(&active.meta, ReportFormatDto::Json);
     let exported = export_report_for_case(ReportExportContext {
-        connection: &connection,
+        connection: &mut connection,
         case: &active.meta,
         case_root: &active.case_root,
         request: &selected,
@@ -350,9 +334,9 @@ fn empty_case_report_completes_without_source_roots() {
     })
     .unwrap();
     assert_eq!(exported.status, ReportStatusDto::Completed);
-    assert!(super::lineage::report_facts(&connection, &exported.id).is_empty());
+    assert!(super::lineage::report_facts(&*connection, &exported.id).is_empty());
     assert!(
-        persistence_sqlite::repositories::ledger_repo::LedgerRepo::new(&connection)
+        persistence_sqlite::repositories::ledger_repo::LedgerRepo::new(&*connection)
             .verify(Some(&active.meta.id.0))
             .unwrap()
             .valid

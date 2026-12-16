@@ -2,8 +2,12 @@ use domain::{
     structure::{CapabilityKind, ConflictReason, StructureBootstrapResult, TargetFailure},
     DataSourceId,
 };
-use persistence_sqlite::repositories::structure_intake_repo::{
-    StructureIntakeRecord, StructureIntakeRepo, StructureIntakeState,
+use persistence_source::SourceWriteSession;
+use persistence_sqlite::{
+    repositories::structure_intake_repo::{
+        StructureIntakeRecord, StructureIntakeRepo, StructureIntakeState,
+    },
+    CaseReadAccess, CaseWriteAccess,
 };
 
 use super::{
@@ -13,16 +17,16 @@ use super::{
 };
 
 pub fn execute_structure_intake(
-    execution: StructureIntakeExecution<'_>,
+    mut execution: StructureIntakeExecution<'_>,
 ) -> Result<StructureBootstrapResult, StructureIntakeServiceError> {
-    match scan_structure_intake(execution)? {
+    match scan_structure_intake(execution.reborrow())? {
         StructureIntakeScan::Complete(result) => Ok(*result),
         StructureIntakeScan::Captured(captured) => freeze_structure_intake(execution, *captured),
     }
 }
 
 pub fn scan_structure_intake(
-    execution: StructureIntakeExecution<'_>,
+    mut execution: StructureIntakeExecution<'_>,
 ) -> Result<StructureIntakeScan, StructureIntakeServiceError> {
     validate_execution(&execution)?;
     registration::validate_case_directory(&execution)?;
@@ -39,11 +43,11 @@ pub fn scan_structure_intake(
         return Err(StructureIntakeServiceError::ObservationRequired);
     }
     let input = &execution.definition.input;
-    let repo = StructureIntakeRepo::new(execution.connection);
+    let repo = StructureIntakeRepo::new(&*execution.connection);
     if !repo.claim(&input.case_id, &input.ticket_id, execution.owner_id)? {
         return Err(StructureIntakeServiceError::LostOwner);
     }
-    let captured = match scan(&execution, &locator) {
+    let captured = match scan(&mut execution, &locator) {
         Ok((control, captured)) => CapturedStructureIntake {
             definition: execution.definition.clone(),
             owner_id: execution.owner_id.into(),
@@ -65,8 +69,8 @@ pub fn scan_structure_intake(
 }
 
 pub fn freeze_structure_intake(
-    execution: StructureIntakeExecution<'_>,
-    captured: CapturedStructureIntake,
+    mut execution: StructureIntakeExecution<'_>,
+    mut captured: CapturedStructureIntake,
 ) -> Result<StructureBootstrapResult, StructureIntakeServiceError> {
     validate_execution(&execution)?;
     registration::validate_case_directory(&execution)?;
@@ -82,9 +86,9 @@ pub fn freeze_structure_intake(
     }
     require_owner(&execution)?;
     match completion::complete(
-        &execution,
+        &mut execution,
         &captured.locator,
-        &captured.control,
+        &mut captured.control,
         captured.captured,
     ) {
         Ok(receipt) => Ok(StructureBootstrapResult::Observed {
@@ -94,8 +98,8 @@ pub fn freeze_structure_intake(
     }
 }
 
-pub(super) fn require_owner(
-    execution: &StructureIntakeExecution<'_>,
+pub(super) fn require_owner<S: CaseReadAccess + ?Sized>(
+    execution: &StructureIntakeExecution<'_, S>,
 ) -> Result<(), StructureIntakeServiceError> {
     let (stored, _) = authorized_record(execution)?;
     if stored.state != StructureIntakeState::Pending
@@ -107,20 +111,20 @@ pub(super) fn require_owner(
 }
 
 fn scan(
-    execution: &StructureIntakeExecution<'_>,
+    execution: &mut StructureIntakeExecution<'_>,
     locator: &IntakeLocator,
-) -> Result<(rusqlite::Connection, capture::CapturedIntake), StructureIntakeServiceError> {
+) -> Result<(SourceWriteSession, capture::CapturedIntake), StructureIntakeServiceError> {
     evidence_core::reader::check_read_control(execution.cancel, execution.deadline_unix_ms)
         .map_err(capture::input_io)?;
     locator.validate_metadata_snapshot()?;
     let control = registration::open(execution, locator)?;
-    let baseline = registration::revision_baseline(execution.connection, locator)?;
+    let baseline = registration::revision_baseline(&*execution.connection, locator)?;
     let captured = capture::capture(locator, baseline, execution.cancel)?;
     Ok((control, captured))
 }
 
-pub(super) fn record_input_failure(
-    execution: &StructureIntakeExecution<'_>,
+pub(super) fn record_input_failure<S: CaseWriteAccess + ?Sized>(
+    execution: &StructureIntakeExecution<'_, S>,
     error: StructureIntakeServiceError,
 ) -> Result<StructureBootstrapResult, StructureIntakeServiceError> {
     let failure = match error {
@@ -137,7 +141,7 @@ pub(super) fn record_input_failure(
     };
     require_owner(execution)?;
     let input = &execution.definition.input;
-    StructureIntakeRepo::new(execution.connection).fail(
+    StructureIntakeRepo::new(&*execution.connection).fail(
         &input.case_id,
         &input.ticket_id,
         execution.owner_id,
@@ -149,10 +153,10 @@ pub(super) fn record_input_failure(
     })
 }
 
-pub(super) fn validate_execution(
-    execution: &StructureIntakeExecution<'_>,
+pub(super) fn validate_execution<S: CaseReadAccess + ?Sized>(
+    execution: &StructureIntakeExecution<'_, S>,
 ) -> Result<(), StructureIntakeServiceError> {
-    if !execution.connection.is_autocommit() {
+    if execution.connection.in_transaction() {
         return Err(StructureIntakeServiceError::ActiveTransaction);
     }
     execution.definition.validate()?;
@@ -168,11 +172,11 @@ pub(super) fn validate_execution(
     Ok(())
 }
 
-pub(super) fn authorized_record(
-    execution: &StructureIntakeExecution<'_>,
+pub(super) fn authorized_record<S: CaseReadAccess + ?Sized>(
+    execution: &StructureIntakeExecution<'_, S>,
 ) -> Result<(StructureIntakeRecord, IntakeLocator), StructureIntakeServiceError> {
     let input = &execution.definition.input;
-    let stored = StructureIntakeRepo::new(execution.connection)
+    let stored = StructureIntakeRepo::new(&*execution.connection)
         .find(&input.case_id, &input.ticket_id)?
         .ok_or(StructureIntakeServiceError::InvalidAuthorization)?;
     let locator = IntakeLocator::from_record(&stored)?;
@@ -200,8 +204,8 @@ fn terminal_result(
         }),
         StructureIntakeState::Observed => {
             let id = DataSourceId(execution.definition.input.source_id.clone());
-            let control = persistence_source::control::open_registered_source_db_read_only(
-                execution.connection,
+            let control = persistence_source::SourceReadSession::open_registered(
+                &*execution.connection,
                 execution.case_root,
                 &id,
             )?;
@@ -209,7 +213,7 @@ fn terminal_result(
             let receipt = persistence::load_observation_receipt(&control, execution.definition)?;
             let content =
                 persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-                    execution.connection,
+                    &*execution.connection,
                 )
                 .find_revision(&receipt.capture.source)?;
             if stored.capture.as_ref() != Some(&receipt.capture)

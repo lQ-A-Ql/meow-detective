@@ -6,7 +6,7 @@ mod logs;
 use super::run_analysis_extraction;
 use domain::{DataSourceId, DataSourcePlatform, EntryType, FileEntry, FileEntryId};
 use persistence_source::repositories::artifact_repo::ArtifactRepo;
-use rusqlite::Connection;
+use persistence_source::SourceReadAccess;
 use std::{cell::Cell, fs::File, io::Read, path::Path};
 
 fn fixture() -> (Vec<u8>, u32) {
@@ -72,7 +72,7 @@ fn entry(root: &Path, id: &str, path: &str) -> FileEntry {
     }
 }
 
-fn product(conn: &Connection) -> String {
+fn product(conn: &(impl SourceReadAccess + ?Sized)) -> String {
     let artifacts = ArtifactRepo::new(conn)
         .list_by_family(Some("RegistryValue"))
         .unwrap();
@@ -103,7 +103,7 @@ fn discovery_reads_actual_companion_files_and_log_changes_expire_the_checkpoint(
         log(&base, value, "NEW-OS", false),
     )
     .unwrap();
-    let conn = super::source_connection();
+    let mut conn = super::source_connection();
     for file in [
         entry(
             workspace.path(),
@@ -116,7 +116,7 @@ fn discovery_reads_actual_companion_files_and_log_changes_expire_the_checkpoint(
             "[P1]/Windows/System32/config/SOFTWARE.LOG1",
         ),
     ] {
-        super::insert_file(&conn, file);
+        super::insert_file(&conn.connection, file);
     }
     let reads = Cell::new(0);
     let mut reader = |id: &FileEntryId| -> Result<Box<dyn Read>, std::io::Error> {
@@ -124,17 +124,17 @@ fn discovery_reads_actual_companion_files_and_log_changes_expire_the_checkpoint(
         Ok(Box::new(File::open(workspace.path().join(&id.0))?))
     };
     run_analysis_extraction(
-        &conn,
+        &mut conn.connection,
         "case-1",
         DataSourcePlatform::Windows,
         &["Registry"],
         &mut reader,
     )
     .unwrap();
-    assert_eq!(product(&conn), "NEW-OS");
+    assert_eq!(product(&conn.connection), "NEW-OS");
     assert_eq!(reads.get(), 2);
     run_analysis_extraction(
-        &conn,
+        &mut conn.connection,
         "case-1",
         DataSourcePlatform::Windows,
         &["Registry"],
@@ -150,18 +150,18 @@ fn discovery_reads_actual_companion_files_and_log_changes_expire_the_checkpoint(
         "[P1]/Windows/System32/config/SOFTWARE.LOG1",
     );
     updated_log.hash_sha256 = Some(infrastructure::hashing::sha256_bytes(&updated));
-    super::publish_catalog_change(&conn, updated_log);
+    super::publish_catalog_change(&conn.connection, updated_log);
     run_analysis_extraction(
-        &conn,
+        &mut conn.connection,
         "case-1",
         DataSourcePlatform::Windows,
         &["Registry"],
         &mut reader,
     )
     .unwrap();
-    assert_eq!(product(&conn), "ALT-OS");
+    assert_eq!(product(&conn.connection), "ALT-OS");
     assert_eq!(reads.get(), 4);
-    let count = ArtifactRepo::new(&conn)
+    let count = ArtifactRepo::new(&conn.connection)
         .list_by_family(Some("RegistryValue"))
         .unwrap()
         .into_iter()

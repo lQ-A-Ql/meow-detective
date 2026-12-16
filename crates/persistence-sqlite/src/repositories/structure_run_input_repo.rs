@@ -64,16 +64,31 @@ pub enum StructureRunInputError {
 
 impl From<rusqlite::Error> for StructureRunInputError {
     fn from(error: rusqlite::Error) -> Self {
-        Self::Database(crate::DbError::Sqlite(error))
+        Self::Database(crate::DbError::from(error))
     }
 }
 
-pub struct StructureRunInputRepo<'a> {
-    connection: &'a Connection,
+/// Original bootstrap receipt read through the source store before publishing its case record.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunInputSourceReceipt {
+    pub source_id: String,
+    pub receipt_json: String,
 }
 
-impl<'a> StructureRunInputRepo<'a> {
-    pub fn new(connection: &'a Connection) -> Self {
-        Self { connection }
+pub struct StructureRunInputRepo<'a, M: crate::CaseAccessMode = crate::ReadOnly> {
+    connection: &'a Connection,
+    mode: std::marker::PhantomData<M>,
+}
+
+impl<'a, M: crate::CaseAccessMode> StructureRunInputRepo<'a, M> {
+    pub fn new(session: &'a (impl crate::CaseReadAccess<Mode = M> + ?Sized)) -> Self {
+        Self::from_conn(crate::session::read_conn(session))
+    }
+
+    pub(crate) fn from_conn(connection: &'a Connection) -> Self {
+        Self {
+            connection,
+            mode: std::marker::PhantomData,
+        }
     }
 }

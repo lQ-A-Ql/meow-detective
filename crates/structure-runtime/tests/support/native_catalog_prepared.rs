@@ -14,7 +14,7 @@ use super::fixture::Fixture;
 
 #[test]
 fn saved_native_probe_drives_catalog_namespace_and_restores_the_same_receipts() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let input = fixture.input("prepared-native-catalog");
     let request = fixture.request(vec![input.capture.clone()]);
     let owner = fixture.running(&request, "prepared-native-catalog");
@@ -24,9 +24,10 @@ fn saved_native_probe_drives_catalog_namespace_and_restores_the_same_receipts() 
         let mut registry = ExecutableRegistry::new(16).unwrap();
         register_native_discovery(&mut registry).unwrap();
         register_native_catalog(&mut registry, vec![input.clone()], None, None).unwrap();
+        let seed = native_source_seed(&fixture.connection, &input.capture, &scope).unwrap();
         let report = run(
             RuntimeStart {
-                connection: &fixture.connection,
+                connection: &mut fixture.connection,
                 case_root: fixture.root.path(),
                 request: &request,
                 registry: &registry,
@@ -35,7 +36,7 @@ fn saved_native_probe_drives_catalog_namespace_and_restores_the_same_receipts() 
                     .unwrap(),
                 cancel: &fixture.cancel,
             },
-            vec![native_source_seed(&fixture.connection, &input.capture, &scope).unwrap()],
+            vec![seed],
             vec![],
         )
         .unwrap();
@@ -139,7 +140,7 @@ fn raw_catalog_admission_preserves_the_actual_typed_resource_failure() {
         native_catalog::native_catalog_activity, RuntimeError,
     };
 
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let input = fixture.input("resource-limited-native-catalog");
     let mut request = fixture.request(vec![input.capture.clone()]);
     request.resource_policy.bytes = 1;

@@ -116,7 +116,7 @@ fn verify_collection_access(
 }
 
 pub(super) fn require_current(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     identity: &evidence_access::source_runtime::SourceIdentity,
 ) -> Result<(), CatalogBuildError> {
     SourceRevisionRepo::new(conn)
@@ -169,11 +169,11 @@ pub(crate) fn record_collection_verification(
     };
     require_current(ctx.conn, identity)?;
     let json = serde_json::to_string(&record)?;
-    persistence_sqlite::repositories::source_meta_repo::SourceMetaRepo::new(
+    persistence_source::repositories::source_meta_repo::SourceMetaRepo::new(
         ctx.source_connection()?,
     )
     .write(
-        persistence_sqlite::repositories::source_meta_repo::COLLECTION_MEMBER_VERIFICATION_KEY,
+        persistence_source::repositories::source_meta_repo::COLLECTION_MEMBER_VERIFICATION_KEY,
         &json,
     )
     .map_err(CatalogBuildError::from)

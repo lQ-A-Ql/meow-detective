@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use domain::structure::{canonical_identity, StructureGoal};
+use domain::structure::StructureGoal;
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
 };
@@ -50,24 +50,8 @@ pub(super) fn analysis_consumers(
                 | "native-timeline"
                 | "native-search"
         ) {
-            for entry in context
-                .capabilities
-                .entries()
-                .filter(|entry| entry.native_roles.contains("native-catalog-namespace"))
-            {
-                let binding = super::super::BindingContext {
-                    request: context.request,
-                    changed: entry,
-                    capabilities: context.capabilities,
-                    admitted_captures: context.captures,
-                    source_queries: None,
-                };
-                let capture = binding.source_capture_for_view(&entry.capability.view_id)?;
-                if capture.is_some_and(|capture| {
-                    canonical_identity("source-capture-v1", capture).is_ok_and(|id| &id == consumer)
-                }) {
-                    applicable.insert(consumer.clone());
-                }
+            if super::default_metadata::has_namespace(context, consumer)? {
+                applicable.insert(consumer.clone());
             }
         } else {
             for (key, definition) in context.dag.definitions() {
@@ -98,13 +82,13 @@ fn published_storage_member(
         .captures
         .get(consumer)
         .ok_or(RuntimeError::InvalidDefinition)?;
-    let storage = DataSourceRepo::new(context.start.connection)
+    let storage = DataSourceRepo::new(&*context.start.connection)
         .find_storage(&domain::DataSourceId(capture.source.source_id.clone()))?
         .ok_or(RuntimeError::InvalidOutput)?;
     if !matches!(storage.import_state.as_str(), "ready" | "ready_metadata") {
         return Ok(false);
     }
-    let revisions = SourceRevisionRepo::new(context.start.connection);
+    let revisions = SourceRevisionRepo::new(&*context.start.connection);
     revisions
         .require_current(&capture.source)
         .map_err(super::super::native_catalog::catalog_database_error)?;

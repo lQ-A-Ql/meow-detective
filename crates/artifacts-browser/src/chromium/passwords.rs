@@ -27,7 +27,7 @@ pub fn parse_chrome_passwords_with_decryptor(
     parse_chrome_passwords_from_connection(&conn, browser, profile, decryptor)
 }
 
-pub fn parse_chrome_passwords_from_connection(
+pub(crate) fn parse_chrome_passwords_from_connection(
     conn: &rusqlite::Connection,
     browser: &str,
     profile: Option<&str>,

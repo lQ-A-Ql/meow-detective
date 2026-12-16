@@ -5,8 +5,7 @@ use persistence_source::repositories::{
 };
 use persistence_source::{control as source_db, runtime::open_source_read_write};
 use persistence_sqlite::repositories::{
-    audit_repo::AuditRepo, datasource_repo::DataSourceRepo, datasource_repo::DataSourceStorage,
-    job_repo::JobRepo,
+    audit_repo::AuditRepo, datasource_repo::DataSourceRepo, job_repo::JobRepo,
 };
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -38,17 +37,19 @@ fn test_data_source(id: &str, name: &str, source_path: PathBuf) -> DataSource {
 }
 
 fn seed_isolated_source(
-    case_conn: &rusqlite::Connection,
+    case_conn: &impl persistence_sqlite::CaseWriteAccess,
     case_root: &Path,
     case_id: &domain::CaseId,
     source: &DataSource,
     platform: &str,
 ) -> persistence_sqlite::DbResult<SeededSourcePaths> {
-    let storage = DataSourceStorage::source_db(&source.id.0, Some(platform), None);
+    let storage = persistence_source::control::source_storage(&source.id.0, Some(platform), None);
     DataSourceRepo::new(case_conn).insert_with_storage(case_id, source, &storage)?;
 
-    let source_conn = source_db::open_source_db(case_root, &source.id)?;
-    DataSourceRepo::new(&source_conn).upsert_source_local_metadata(case_id, source)?;
+    let source_conn =
+        persistence_source::SourceWriteSession::open_or_create(case_root, &source.id)?;
+    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
+        .upsert_source_local_metadata(case_id, source)?;
 
     let file_id = FileEntryId(format!("file-{}", source.id.0));
     FileRepo::new(&source_conn).insert_batch(&[FileEntry {
@@ -144,7 +145,7 @@ fn seed_isolated_source(
 }
 
 fn publish_source_projection(
-    conn: &rusqlite::Connection,
+    conn: &impl persistence_source::SourceWriteAccess,
     source_id: &DataSourceId,
 ) -> persistence_sqlite::DbResult<()> {
     let store = persistence_source::runtime::open_store_for_write(conn)?.ok_or_else(|| {
@@ -197,15 +198,21 @@ fn assert_seeded_source_survives(paths: &SeededSourcePaths) {
     );
 }
 
-fn setup_job_db() -> (rusqlite::Connection, String) {
-    let conn = rusqlite::Connection::open_in_memory().unwrap();
-    persistence_sqlite::runner::run_all(&conn).unwrap();
+fn setup_job_db() -> (persistence_sqlite::CaseWriteSession, String) {
+    let conn = persistence_sqlite::CaseWriteSession::open_in_memory().unwrap();
+    conn.run_migrations().unwrap();
     let case_id = "test-case-1";
-    conn.execute(
-        "INSERT INTO cases (id, name, number, examiner) VALUES (?1, 'Test', '1', 'qa')",
-        rusqlite::params![case_id],
-    )
-    .unwrap();
+    persistence_sqlite::repositories::case_repo::CaseRepo::new(&conn)
+        .create(&domain::CaseMeta {
+            id: domain::CaseId(case_id.into()),
+            name: "Test".into(),
+            number: Some("1".into()),
+            examiner: Some("qa".into()),
+            notes: None,
+            created_at: chrono::Utc::now(),
+            updated_at: chrono::Utc::now(),
+        })
+        .unwrap();
     (conn, case_id.to_string())
 }
 
@@ -232,8 +239,8 @@ fn create_case_initializes_db() {
     let tmp = TempDir::new().unwrap();
     let active = case_service::create_case(tmp.path(), "db-test", None).unwrap();
 
-    let metrics = active.with_conn(|conn| {
-        let version = persistence_sqlite::runner::current_version(conn)?;
+    let metrics = active.with_write::<_, persistence_sqlite::DbError>(|conn| {
+        let version = conn.current_schema_version()?;
         assert_eq!(
             version,
             Some(persistence_sqlite::runner::latest_version().to_string())
@@ -287,27 +294,25 @@ fn open_case_rejects_ready_source_schema_that_requires_migration() {
         "Linux source",
         tmp.path().join("linux.E01"),
     );
-    let mut storage = DataSourceStorage::source_db(&source.id.0, Some("linux"), None);
+    let mut storage =
+        persistence_source::control::source_storage(&source.id.0, Some("linux"), None);
     storage.import_state = "ready".to_string();
 
     let obsolete_schema = active
-        .with_conn(|case_conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|case_conn| {
             DataSourceRepo::new(case_conn).insert_with_storage(
                 &active.meta.id,
                 &source,
                 &storage,
             )?;
-            let source_conn = source_db::open_source_db(&case_root, &source.id)?;
-            DataSourceRepo::new(&source_conn)
+            let source_conn = persistence_source::SourceWriteSession::open_or_create(&case_root, &source.id)?;
+            persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
                 .upsert_source_local_metadata(&active.meta.id, &source)?;
             assert_eq!(
-                source_conn.execute(
-                    "DELETE FROM schema_migrations WHERE name = ?1",
-                    [persistence_sqlite::runner::latest_source_version()],
-                )?,
+                persistence_source::test_fixtures::app_services::integration::case_state::remove_latest_source_migration(&source_conn)?,
                 1
             );
-            let obsolete_schema = persistence_sqlite::runner::current_version(&source_conn)?
+            let obsolete_schema = source_conn.schema_version()?
                 .expect("source schema has a predecessor");
             source_db::checkpoint_source_db(&source_conn)?;
             drop(source_conn);
@@ -325,19 +330,15 @@ fn open_case_rejects_ready_source_schema_that_requires_migration() {
         error.to_string().contains("re-import is required"),
         "unexpected case-open error: {error}"
     );
-    let source_conn = rusqlite::Connection::open_with_flags(
-        source_db::source_db_path(&case_root, &source.id),
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    let source_conn = persistence_source::SourceReadSession::open_at_path(
+        &source_db::source_db_path(&case_root, &source.id),
     )
     .unwrap();
     assert_eq!(
-        persistence_sqlite::runner::current_version(&source_conn)
-            .unwrap()
-            .as_deref(),
+        source_conn.schema_version().unwrap().as_deref(),
         Some(obsolete_schema.as_str())
     );
-    let case_conn =
-        persistence_sqlite::open_existing_case_read_only(&case_root.join("app.db")).unwrap();
+    let case_conn = persistence_sqlite::CaseReadSession::open(&case_root.join("app.db")).unwrap();
     assert_eq!(
         DataSourceRepo::new(&case_conn)
             .find_storage(&source.id)
@@ -348,11 +349,12 @@ fn open_case_rejects_ready_source_schema_that_requires_migration() {
         Some(obsolete_schema.as_str())
     );
     drop(case_conn);
-    let case_conn = persistence_sqlite::open_existing(&case_root.join("app.db")).unwrap();
+    let case_conn =
+        persistence_sqlite::CaseWriteSession::open_existing(&case_root.join("app.db")).unwrap();
     DataSourceRepo::new(&case_conn)
         .update_schema_version(
             &source.id,
-            persistence_sqlite::runner::latest_source_version(),
+            persistence_source::migrations::runner::latest_source_version(),
         )
         .unwrap();
     drop(case_conn);
@@ -370,9 +372,7 @@ fn open_case_rejects_ready_source_schema_that_requires_migration() {
         "unexpected case-open error: {error}"
     );
     assert_eq!(
-        persistence_sqlite::runner::current_version(&source_conn)
-            .unwrap()
-            .as_deref(),
+        source_conn.schema_version().unwrap().as_deref(),
         Some(obsolete_schema.as_str())
     );
 }
@@ -389,7 +389,7 @@ fn case_platform_validation_rejects_retired_macos_without_blocking_deletion() {
         tmp.path().join("retired-macos.e01"),
     );
     active
-        .with_conn(|conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
             seed_isolated_source(conn, &case_root, &active.meta.id, &source, "macos")?;
             Ok(())
         })
@@ -441,7 +441,7 @@ fn case_platform_validation_rejects_unknown_and_blank_platforms() {
             tmp.path().join(format!("{case_name}.e01")),
         );
         active
-            .with_conn(|conn| {
+            .with_write::<_, persistence_sqlite::DbError>(|conn| {
                 seed_isolated_source(conn, &case_root, &active.meta.id, &source, platform)?;
                 Ok(())
             })
@@ -466,12 +466,9 @@ fn open_case_rejects_stale_schema_without_running_migrations() {
     let active = case_service::create_case(tmp.path(), "stale-schema", None).expect("create case");
     let case_root = active.case_root.clone();
     active
-        .with_conn(|conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
             assert_eq!(
-                conn.execute(
-                    "DELETE FROM schema_migrations WHERE name = ?1",
-                    [persistence_sqlite::runner::latest_version()],
-                )?,
+                persistence_sqlite::test_fixtures::app_services::integration::case_state::remove_latest_case_migration(conn)?,
                 1
             );
             Ok(())
@@ -492,13 +489,9 @@ fn open_case_rejects_stale_schema_without_running_migrations() {
         "unexpected case-open error: {error}"
     );
 
-    let conn = rusqlite::Connection::open(case_root.join("app.db")).expect("reopen case database");
-    let latest_count: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM schema_migrations WHERE name = ?1",
-            [persistence_sqlite::runner::latest_version()],
-            |row| row.get(0),
-        )
+    let conn = persistence_sqlite::CaseReadSession::open(&case_root.join("app.db"))
+        .expect("reopen case database");
+    let latest_count: i64 = persistence_sqlite::test_fixtures::app_services::integration::case_state::latest_case_migration_count(&conn)
         .expect("check latest migration marker");
     assert_eq!(
         latest_count, 0,
@@ -536,8 +529,10 @@ fn active_case_connection_works() {
     let active = case_service::create_case(tmp.path(), "conn-test", None).unwrap();
 
     let count = active
-        .with_conn(|conn| {
-            let n: i64 = conn.query_row("SELECT COUNT(*) FROM cases", [], |r| r.get(0))?;
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
+            let n = persistence_sqlite::repositories::case_repo::CaseRepo::new(conn)
+                .list_all()?
+                .len();
             Ok(n)
         })
         .unwrap();
@@ -565,7 +560,9 @@ fn delete_case_removes_valid_case_directory_outside_default_root() {
     let db_path = active.db_path();
 
     let delete_audit_count = active
-        .with_conn(|conn| AuditRepo::new(conn).count_by_action("case.delete"))
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
+            AuditRepo::new(conn).count_by_action("case.delete")
+        })
         .unwrap();
     assert_eq!(delete_audit_count, 0);
     drop(active);
@@ -580,7 +577,7 @@ fn delete_case_removes_valid_case_directory_outside_default_root() {
 
     let reopened = case_service::open_case(&case_root);
     assert!(reopened.is_err());
-    let delete_db = persistence_sqlite::open_existing(&db_path);
+    let delete_db = persistence_sqlite::CaseWriteSession::open_existing(&db_path);
     assert!(delete_db.is_err());
 }
 
@@ -611,12 +608,16 @@ fn delete_case_requires_fjall_source_handles_to_close() {
     let case_id = active.meta.id.clone();
     let source = test_data_source("source-fjall-close", "source", tmp.path().join("evidence"));
     active
-        .with_conn(|connection| {
-            let storage = DataSourceStorage::source_db(&source.id.0, Some("linux"), None);
+        .with_write::<_, persistence_sqlite::DbError>(|connection| {
+            let storage =
+                persistence_source::control::source_storage(&source.id.0, Some("linux"), None);
             DataSourceRepo::new(connection).insert_with_storage(&case_id, &source, &storage)?;
-            let source_connection = source_db::open_source_db(&case_root, &source.id)?;
-            DataSourceRepo::new(&source_connection)
-                .upsert_source_local_metadata(&case_id, &source)?;
+            let source_connection =
+                persistence_source::SourceWriteSession::open_or_create(&case_root, &source.id)?;
+            persistence_source::repositories::datasource_repo::DataSourceRepo::new(
+                &source_connection,
+            )
+            .upsert_source_local_metadata(&case_id, &source)?;
             publish_source_projection(&source_connection, &source.id)
         })
         .unwrap();
@@ -646,7 +647,7 @@ fn delete_data_source_in_removes_isolated_storage_and_writes_audit_log() {
         test_data_source("ds-retain", "retain-me", tmp.path().join("evidence-retain"));
 
     active
-        .with_conn(|conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
             let deleted_paths =
                 seed_isolated_source(conn, &case_root, &case_id, &deleted_source, "linux")?;
             let retained_paths =
@@ -686,8 +687,11 @@ fn delete_data_source_in_removes_isolated_storage_and_writes_audit_log() {
                 .is_file());
             assert!(retained_paths.staging_dir.join("staging.marker").is_file());
 
-            let retained_conn =
-                source_db::open_registered_source_db(conn, &case_root, &retained_source.id)?;
+            let retained_conn = persistence_source::SourceWriteSession::open_registered(
+                conn,
+                &case_root,
+                &retained_source.id,
+            )?;
             assert_eq!(
                 FileRepo::new(&retained_conn)
                     .find_by_data_source(&retained_source.id)?
@@ -722,7 +726,7 @@ fn delete_data_source_in_rejects_unknown_id_without_audit() {
     let case_root = active.case_root.clone();
 
     active
-        .with_conn(|conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
             let result = case_service::delete_data_source_in(conn, &case_root, "missing-source");
             assert!(result.is_err());
             assert_eq!(
@@ -749,7 +753,7 @@ fn delete_data_source_in_retries_committed_tombstone_cleanup() {
     std::fs::write(tombstone.join("pending.marker"), b"pending cleanup").unwrap();
 
     active
-        .with_conn(|conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
             case_service::delete_data_source_in(conn, &case_root, data_source_id)
                 .expect("orphaned tombstone cleanup should be retryable");
             assert!(!tombstone.exists());
@@ -776,7 +780,7 @@ fn delete_data_source_in_clears_empty_precommit_tombstone_and_continues() {
     );
 
     active
-        .with_conn(|conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
             let paths = seed_isolated_source(conn, &case_root, &active.meta.id, &source, "linux")?;
             let tombstone = case_root
                 .join("cache")
@@ -892,7 +896,7 @@ fn delete_data_source_without_case_root_never_partially_deletes_registered_sourc
     );
 
     active
-        .with_conn(|conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
             assert!(case_service::delete_data_source(conn, "missing-source").is_err());
             assert_eq!(
                 AuditRepo::new(conn).count_by_action("datasource.delete")?,
@@ -902,7 +906,11 @@ fn delete_data_source_without_case_root_never_partially_deletes_registered_sourc
             std::fs::create_dir_all(&source.source_path)?;
             let evidence_marker = source.source_path.join("evidence.marker");
             std::fs::write(&evidence_marker, b"do not delete")?;
-            DataSourceRepo::new(conn).insert(&active.meta.id, &source)?;
+            DataSourceRepo::new(conn).insert_with_storage(
+                &active.meta.id,
+                &source,
+                &persistence_source::control::source_storage(&source.id.0, Some("windows"), None),
+            )?;
 
             assert!(case_service::delete_data_source(conn, &source.id.0).is_err());
             assert!(DataSourceRepo::new(conn)
@@ -931,8 +939,9 @@ fn delete_data_source_in_rejects_invalid_managed_path_without_mutation() {
     );
 
     active
-        .with_conn(|conn| {
-            let mut storage = DataSourceStorage::source_db(&source.id.0, Some("linux"), None);
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
+            let mut storage =
+                persistence_source::control::source_storage(&source.id.0, Some("linux"), None);
             storage.source_db_rel_path = Some("evidence/decoy/source.db".to_string());
             DataSourceRepo::new(conn).insert_with_storage(&active.meta.id, &source, &storage)?;
 
@@ -975,7 +984,7 @@ fn delete_data_source_in_rejects_managed_path_overlapping_original_evidence() {
     );
 
     active
-        .with_conn(|conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
             let paths = seed_isolated_source(conn, &case_root, &active.meta.id, &source, "linux")?;
             let error = case_service::delete_data_source_in(conn, &case_root, &source.id.0)
                 .expect_err("managed storage must never overlap original evidence");
@@ -1006,7 +1015,7 @@ fn delete_data_source_in_staging_failure_preserves_registration_and_data() {
     );
 
     active
-        .with_conn(|conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
             let paths = seed_isolated_source(conn, &case_root, &active.meta.id, &source, "linux")?;
             std::fs::write(
                 case_root.join("cache").join("data-source-tombstones"),
@@ -1040,16 +1049,9 @@ fn delete_data_source_in_audit_failure_rolls_back_db_and_restores_paths() {
     );
 
     active
-        .with_conn(|conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
             let paths = seed_isolated_source(conn, &case_root, &active.meta.id, &source, "linux")?;
-            conn.execute_batch(
-                "CREATE TEMP TRIGGER fail_datasource_delete_audit
-                 BEFORE INSERT ON audit_log
-                 WHEN NEW.action = 'datasource.delete'
-                 BEGIN
-                     SELECT RAISE(ABORT, 'injected audit failure');
-                 END;",
-            )?;
+            persistence_sqlite::test_fixtures::app_services::integration::case_state::fail_data_source_delete_audit(conn)?;
 
             let result = case_service::delete_data_source_in(conn, &case_root, &source.id.0);
             assert!(result.is_err());
@@ -1084,7 +1086,7 @@ fn delete_data_source_in_detects_precommit_tombstone_without_losing_staged_data(
     );
 
     active
-        .with_conn(|conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
             let paths = seed_isolated_source(conn, &case_root, &active.meta.id, &source, "linux")?;
             let tombstone = case_root
                 .join("cache")
@@ -1126,8 +1128,8 @@ fn delete_data_source_in_detects_precommit_tombstone_without_losing_staged_data(
 
 #[test]
 fn no_running_jobs_drains_immediately() {
-    let (conn, case_id) = setup_job_db();
-    let result = case_service::close_case_drain(&conn, &case_id, 5000).unwrap();
+    let (mut conn, case_id) = setup_job_db();
+    let result = case_service::close_case_drain(&mut conn, &case_id, 5000).unwrap();
     assert!(result.fully_drained);
     assert!(result.pending_jobs.is_empty());
     assert!(result.warnings.is_empty());
@@ -1135,7 +1137,7 @@ fn no_running_jobs_drains_immediately() {
 
 #[test]
 fn drain_timeout_marks_jobs_interrupted() {
-    let (conn, case_id) = setup_job_db();
+    let (mut conn, case_id) = setup_job_db();
     let repo = JobRepo::new(&conn);
     let running_id = repo.create(&case_id, "import").unwrap();
     let cancelling_id = repo.create(&case_id, "import").unwrap();
@@ -1144,7 +1146,7 @@ fn drain_timeout_marks_jobs_interrupted() {
     let completed_id = repo.create(&case_id, "index").unwrap();
     repo.complete(&completed_id, "done").unwrap();
 
-    let result = case_service::close_case_drain(&conn, &case_id, 5000).unwrap();
+    let result = case_service::close_case_drain(&mut conn, &case_id, 5000).unwrap();
     assert!(!result.fully_drained);
     assert_eq!(result.pending_jobs.len(), 2);
     assert!(result.pending_jobs.contains(&running_id.0));
@@ -1164,12 +1166,12 @@ fn drain_timeout_marks_jobs_interrupted() {
 
 #[test]
 fn drain_completes_when_jobs_finish_quickly() {
-    let (conn, case_id) = setup_job_db();
+    let (mut conn, case_id) = setup_job_db();
     let repo = JobRepo::new(&conn);
     let job_id = repo.create(&case_id, "quick-task").unwrap();
     repo.complete(&job_id, "finished quickly").unwrap();
 
-    let result = case_service::close_case_drain(&conn, &case_id, 5000).unwrap();
+    let result = case_service::close_case_drain(&mut conn, &case_id, 5000).unwrap();
     assert!(result.fully_drained);
     assert!(result.pending_jobs.is_empty());
     assert!(result.warnings.is_empty());
@@ -1187,34 +1189,8 @@ fn open_case_rejects_global_detail_tables() {
     let case_root = active.case_root.clone();
 
     active
-        .with_conn(|conn| {
-            conn.execute(
-                "INSERT INTO data_sources
-                 (id, case_id, name, kind, source_path, storage_model, platform)
-                 VALUES ('legacy-ds', ?1, 'Legacy source', 'logical_directory', 'D:/legacy', 'source_db', 'windows')",
-                [&active.meta.id.0],
-            )?;
-            conn.execute(
-                "CREATE TABLE IF NOT EXISTS file_entries (
-                    id TEXT PRIMARY KEY,
-                    parent_id TEXT,
-                    data_source_id TEXT NOT NULL,
-                    path TEXT NOT NULL,
-                    name TEXT NOT NULL,
-                    entry_type TEXT NOT NULL,
-                    size INTEGER,
-                    deleted INTEGER NOT NULL DEFAULT 0,
-                    hidden INTEGER NOT NULL DEFAULT 0,
-                    system INTEGER NOT NULL DEFAULT 0
-                 )",
-                [],
-            )?;
-            conn.execute(
-                "INSERT INTO file_entries
-                 (id, parent_id, data_source_id, path, name, entry_type, size, deleted, hidden, system)
-                 VALUES ('legacy-file', NULL, 'legacy-ds', '/', '/', 'directory', NULL, 0, 0, 0)",
-                [],
-            )?;
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
+            persistence_sqlite::test_fixtures::app_services::integration::case_state::seed_legacy_global_file_table(conn, &active.meta.id.0)?;
             Ok(())
         })
         .unwrap();

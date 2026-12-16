@@ -14,7 +14,7 @@ pub(crate) fn mft_file_locator_from_entry_id(entry_id: &str) -> Option<(usize, u
 }
 
 pub(crate) fn resolve_partition_index_for_entry(
-    repo: &FileRepo<'_>,
+    repo: &FileRepo<'_, impl persistence_source::SourceAccessMode>,
     entry: &domain::FileEntry,
 ) -> Result<Option<usize>, FileServiceError> {
     Ok(repo.find_partition_index_by_id(&entry.id)?)

@@ -5,7 +5,7 @@ use persistence_source::control::opening::latest_source_schema_version;
 use persistence_source::control::paths::source_dir;
 use persistence_source::{SourceReadSession, SourceWriteSession};
 use persistence_sqlite::repositories::case_repo::CaseRepo;
-use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
+use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use persistence_sqlite::{CaseReadSession, CaseWriteSession, DbError};
 use std::path::PathBuf;
 
@@ -35,12 +35,12 @@ fn setup_registered_source(source_id: &str) -> (tempfile::TempDir, PathBuf, Data
         imported_at: Utc::now(),
         provenance: DataSourceProvenance::unknown(),
     };
-    let mut storage = DataSourceStorage::source_db(&source.0, Some("windows"), None);
+    let mut storage = persistence_source::control::source_storage(&source.0, Some("windows"), None);
     storage.import_state = "ready".to_string();
     case_writer
         .with_immediate_tx(|tx| {
-            CaseRepo::create_in(tx, &meta)?;
-            DataSourceRepo::insert_with_storage_in(tx, &meta.id, &ds, &storage)
+            CaseRepo::new(tx).create(&meta)?;
+            DataSourceRepo::new(tx).insert_with_storage(&meta.id, &ds, &storage)
         })
         .unwrap();
 

@@ -7,10 +7,6 @@ pub enum ImportAnalysisError {
     #[error("unsupported data source platform `{0}` for post-import analysis")]
     UnsupportedPlatform(String),
 
-    /// Direct SQLite error from query/prepare/execute operations.
-    #[error("database error: {0}")]
-    Db(#[from] rusqlite::Error),
-
     /// Persistence-layer error from staging or main DB open operations.
     #[error("persistence error: {0}")]
     Persistence(#[from] persistence_sqlite::DbError),
@@ -40,11 +36,9 @@ impl domain::error::ServiceErrorCategory for ImportAnalysisError {
     fn category(&self) -> domain::error::ErrorCategory {
         match self {
             Self::UnsupportedPlatform(_) => domain::error::ErrorCategory::Unsupported,
-            Self::Db(_)
-            | Self::Persistence(_)
-            | Self::Storage(_)
-            | Self::Io(_)
-            | Self::Evidence(_) => domain::error::ErrorCategory::Io,
+            Self::Persistence(_) | Self::Storage(_) | Self::Io(_) | Self::Evidence(_) => {
+                domain::error::ErrorCategory::Io
+            }
             Self::Staging(_) => domain::error::ErrorCategory::Validation,
             Self::Other(_) => domain::error::ErrorCategory::Internal,
         }

@@ -7,6 +7,7 @@
 //! cargo test -p app-services --test linux_shadow_bypass_e01 -- --include-ignored --nocapture
 //! ```
 
+use persistence_sqlite::CaseReadAccess;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -35,7 +36,7 @@ fn linux_shadow_bypass_edits_only_the_overlay() {
     .unwrap();
 
     let data_source_id = active
-        .with_conn(|case_conn| {
+        .with_write(|case_conn| -> persistence_sqlite::DbResult<_> {
             let config = import_core::import_precheck::prepare_import_source_config_from_path(
                 &image.to_string_lossy(),
                 domain::DataSourcePlatform::Linux,
@@ -68,7 +69,7 @@ fn linux_shadow_bypass_edits_only_the_overlay() {
     // every persisted ext4 volume and select the one that actually owns
     // /etc/shadow instead of assuming the first ext4 record is the root.
     let ext4_partitions = active
-        .with_conn(|case_conn| {
+        .with_write(|case_conn| -> persistence_sqlite::DbResult<_> {
             let source_conn = source_kernel::source_db::open_ready_source_read_only_by_id(
                 case_conn,
                 &case_root,
@@ -95,10 +96,10 @@ fn linux_shadow_bypass_edits_only_the_overlay() {
         .unwrap();
     let mut selected = None;
     for partition_index in ext4_partitions {
-        let accounts = active.with_conn(|case_conn| {
+        let accounts = active.with_write(|case_conn| -> persistence_sqlite::DbResult<_> {
             emulation_services::emulation_linux_bypass::list_linux_accounts(
                 &emulation_services::emulation_bypass::BypassCaseContext {
-                    case_conn,
+                    case_conn: case_conn.read(),
                     case_root: &case_root,
                     case_id: &case_id,
                     data_source_id: &data_source_id,
@@ -146,11 +147,11 @@ fn linux_shadow_bypass_edits_only_the_overlay() {
     );
 
     let result = active
-        .with_conn(|case_conn| {
+        .with_write(|case_conn| -> persistence_sqlite::DbResult<_> {
             emulation_services::emulation_linux_bypass::apply_linux_bypass(
                 &disk,
                 &emulation_services::emulation_bypass::BypassCaseContext {
-                    case_conn,
+                    case_conn: case_conn.read(),
                     case_root: &case_root,
                     case_id: &case_id,
                     data_source_id: &data_source_id,

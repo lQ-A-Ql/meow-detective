@@ -37,7 +37,7 @@ pub struct RegisteredMdMapping {
 }
 
 pub fn plan_registered_md_mapping(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     source: &SourceRevisionRef,
     requested: ByteRange,
     cancel: &AtomicBool,
@@ -52,7 +52,7 @@ pub fn plan_registered_md_mapping(
 }
 
 pub(super) fn plan_registered_md_mapping_cached(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     source: &SourceRevisionRef,
     requested: ByteRange,
     cancel: &AtomicBool,

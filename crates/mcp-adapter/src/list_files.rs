@@ -13,7 +13,7 @@ pub fn list_files(
         return Err(McpHostServiceError::InvalidInput);
     }
     evidence_access::file_service::list_file_entries_page_for_case(
-        context.connection,
+        &context.connection,
         context.case_root,
         &context.case_meta.id,
         &DataSourceId(source_id.into()),

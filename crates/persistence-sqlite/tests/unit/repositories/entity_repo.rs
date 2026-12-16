@@ -1,10 +1,11 @@
 use super::*;
-use crate::connection::open_in_memory;
+use crate::session::{read_conn, write_conn};
 
-fn setup_db() -> Connection {
-    let conn = open_in_memory().unwrap();
-    conn.execute_batch(
-        "CREATE TABLE entity_index (
+fn setup_db() -> crate::CaseWriteSession {
+    let conn = crate::CaseWriteSession::open_in_memory().unwrap();
+    write_conn(&conn)
+        .execute_batch(
+            "CREATE TABLE entity_index (
             value_hash TEXT NOT NULL,
             entity_type TEXT NOT NULL,
             value_normalized TEXT NOT NULL,
@@ -59,8 +60,8 @@ fn setup_db() -> Connection {
             evidence_edge_ids TEXT NOT NULL DEFAULT '[]',
             created_at TEXT NOT NULL
         );",
-    )
-    .unwrap();
+        )
+        .unwrap();
     conn
 }
 
@@ -133,23 +134,25 @@ fn upsert_entity_index_overwrites_on_conflict() {
 #[test]
 fn delete_entity_nodes_removes_only_entity_type() {
     let conn = setup_db();
-    conn.execute(
-        "INSERT INTO graph_nodes (id, case_id, node_type, label, created_at)
+    write_conn(&conn)
+        .execute(
+            "INSERT INTO graph_nodes (id, case_id, node_type, label, created_at)
          VALUES ('n1', 'case-1', 'entity', 'alice@example.com', '2026-01-01T00:00:00Z')",
-        [],
-    )
-    .unwrap();
-    conn.execute(
-        "INSERT INTO graph_nodes (id, case_id, node_type, label, created_at)
+            [],
+        )
+        .unwrap();
+    write_conn(&conn)
+        .execute(
+            "INSERT INTO graph_nodes (id, case_id, node_type, label, created_at)
          VALUES ('n2', 'case-1', 'artifact', 'artifact-1', '2026-01-01T00:00:00Z')",
-        [],
-    )
-    .unwrap();
+            [],
+        )
+        .unwrap();
 
     delete_entity_nodes(&conn, "case-1").unwrap();
 
     // Entity node should be deleted
-    let count: i64 = conn
+    let count: i64 = read_conn(&conn)
         .query_row(
             "SELECT COUNT(*) FROM graph_nodes WHERE id = 'n1'",
             [],
@@ -159,7 +162,7 @@ fn delete_entity_nodes_removes_only_entity_type() {
     assert_eq!(count, 0);
 
     // Artifact node should remain
-    let count: i64 = conn
+    let count: i64 = read_conn(&conn)
         .query_row(
             "SELECT COUNT(*) FROM graph_nodes WHERE id = 'n2'",
             [],
@@ -173,29 +176,31 @@ fn delete_entity_nodes_removes_only_entity_type() {
 fn repoint_edges_and_delete_node() {
     let conn = setup_db();
     // Insert nodes
-    conn.execute(
-        "INSERT INTO graph_nodes (id, case_id, node_type, label, created_at)
+    write_conn(&conn)
+        .execute(
+            "INSERT INTO graph_nodes (id, case_id, node_type, label, created_at)
          VALUES ('kept', 'case-1', 'file', 'kept', '2026-01-01T00:00:00Z'),
                 ('merged', 'case-1', 'file', 'merged', '2026-01-01T00:00:00Z'),
                 ('target', 'case-1', 'file', 'target', '2026-01-01T00:00:00Z')",
-        [],
-    )
-    .unwrap();
+            [],
+        )
+        .unwrap();
     // Insert edges
-    conn.execute(
-        "INSERT INTO graph_edges (id, case_id, source_id, target_id, edge_type, created_at)
+    write_conn(&conn)
+        .execute(
+            "INSERT INTO graph_edges (id, case_id, source_id, target_id, edge_type, created_at)
          VALUES ('e-out', 'case-1', 'merged', 'target', 'references', '2026-01-01T00:00:00Z'),
                 ('e-in', 'case-1', 'target', 'merged', 'references', '2026-01-01T00:00:00Z')",
-        [],
-    )
-    .unwrap();
+            [],
+        )
+        .unwrap();
 
     repoint_outgoing_edges(&conn, "kept", "merged", "case-1").unwrap();
     repoint_incoming_edges(&conn, "kept", "merged", "case-1").unwrap();
     delete_graph_node(&conn, "merged", "case-1").unwrap();
 
     // Outgoing edge should now point to kept
-    let source: String = conn
+    let source: String = read_conn(&conn)
         .query_row(
             "SELECT source_id FROM graph_edges WHERE id = 'e-out'",
             [],
@@ -205,7 +210,7 @@ fn repoint_edges_and_delete_node() {
     assert_eq!(source, "kept");
 
     // Incoming edge should now point to kept
-    let target: String = conn
+    let target: String = read_conn(&conn)
         .query_row(
             "SELECT target_id FROM graph_edges WHERE id = 'e-in'",
             [],
@@ -229,7 +234,7 @@ fn merge_log_roundtrip() {
     )
     .unwrap();
 
-    let (kept, merged, conf): (String, String, f64) = conn
+    let (kept, merged, conf): (String, String, f64) = read_conn(&conn)
         .query_row(
             "SELECT kept_entity_id, merged_entity_id, confidence FROM entity_merge_log WHERE merge_id = 'merge-1'",
             [],
@@ -256,7 +261,7 @@ fn resolved_entity_upsert() {
     )
     .unwrap();
 
-    let (canonical, count, conf): (String, i64, f64) = conn
+    let (canonical, count, conf): (String, i64, f64) = read_conn(&conn)
         .query_row(
             "SELECT canonical_value, source_count, confidence FROM resolved_entities WHERE id = 'resolved-1'",
             [],
@@ -284,7 +289,7 @@ fn entity_relationship_upsert() {
     )
     .unwrap();
 
-    let (source, target, rel_type): (String, String, String) = conn
+    let (source, target, rel_type): (String, String, String) = read_conn(&conn)
         .query_row(
             "SELECT source_entity_id, target_entity_id, relationship_type
              FROM entity_relationships WHERE id = 'rel-1'",

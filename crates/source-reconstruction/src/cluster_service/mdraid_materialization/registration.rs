@@ -9,7 +9,7 @@ use evidence_access::mdraid::{
     mdraid_array_fingerprint, open_mdraid_reader, write_mdraid_descriptor, MdRaidArrayPlan,
     MdRaidPlanError,
 };
-use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
+use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 
 pub(super) fn source_id(
     plan: &MdRaidArrayPlan,
@@ -24,7 +24,7 @@ pub(super) fn source_id(
 }
 
 pub(super) fn register_mdraid_array(
-    conn: &rusqlite::Connection,
+    conn: &mut persistence_sqlite::CaseWriteSession,
     case_root: &std::path::Path,
     case_id: &CaseId,
     plan: &MdRaidArrayPlan,
@@ -84,23 +84,31 @@ pub(super) fn register_mdraid_array(
             warnings: Vec::new(),
         },
     };
-    let transaction = conn.unchecked_transaction()?;
-    DataSourceRepo::new(&transaction).insert_with_storage(
-        case_id,
-        &source,
-        &DataSourceStorage::source_db(&source.id.0, Some("linux"), Some("mdraid".to_string())),
-    )?;
-    persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&transaction)
+    conn.with_immediate_tx(|transaction| {
+        DataSourceRepo::new(transaction).insert_with_storage(
+            case_id,
+            &source,
+            &persistence_source::control::source_storage(
+                &source.id.0,
+                Some("linux"),
+                Some("mdraid".to_string()),
+            ),
+        )?;
+        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+            transaction,
+        )
         .bind_inputs(&case_id.0, &source.id.0, inputs)?;
-    super::object_version::bind(
-        &transaction,
-        case_id,
-        &source,
-        plan,
-        &fingerprint,
-        logical_size,
-        inputs,
-    )?;
-    transaction.commit()?;
+        super::object_version::bind(
+            transaction,
+            case_id,
+            &source,
+            plan,
+            &fingerprint,
+            logical_size,
+            inputs,
+        )?;
+
+        Ok::<_, MdRaidPlanError>(())
+    })?;
     Ok(source)
 }

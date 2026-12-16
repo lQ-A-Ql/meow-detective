@@ -4,7 +4,7 @@ use crate::analysis_service::candidates::LINUX_CATALOG_METADATA_KEY;
 use chrono::Utc;
 
 pub(super) struct ReuseRequest<'a> {
-    pub conn: &'a Connection,
+    pub conn: SourceReadView<'a>,
     pub selected: &'a [AnalysisCapability],
     pub candidates: &'a [EvidenceCandidate],
     pub linux_catalog: Option<&'a LinuxCatalogMetadata>,
@@ -22,7 +22,7 @@ pub(super) fn try_reuse(
     progress: &mut ExtractionProgressReporter<'_>,
 ) -> Result<Option<AnalysisExtractionExecution>, AnalysisServiceError> {
     if !request.plugins.is_empty()
-        || !catalog_unchanged(request.conn, request.linux_catalog)?
+        || !catalog_unchanged(&request.conn, request.linux_catalog)?
         || request.candidates.iter().any(|candidate| {
             capability_for_candidate(request.selected, candidate)
                 .is_none_or(|capability| !request.checkpoints.has_candidate(candidate, capability))
@@ -42,8 +42,8 @@ pub(super) fn try_reuse(
     ensure_not_cancelled(request.cancel)?;
     let persistence_started = Instant::now();
     let failures = state.retryable_failure_count;
-    let output = persistence_source::runtime::require_source_store(request.conn)?;
-    let count = super::super::output_persistence::output_artifact_count(request.conn, &output)?;
+    let output = persistence_source::runtime::require_source_store(&request.conn)?;
+    let count = super::super::output_persistence::output_artifact_count(&request.conn, &output)?;
     let dto = state.into_dto(count, Utc::now().to_rfc3339());
     progress.report_work(
         AnalysisWorkStageDto::ResultBuilding,
@@ -58,7 +58,7 @@ pub(super) fn try_reuse(
         progress.fail(failures);
     }
     Ok(Some(AnalysisExtractionExecution {
-        output: output.database().read_handle(),
+        output,
         dto,
         retryable_failure_count: failures,
         discovery_elapsed_ms: elapsed_millis(request.discovery_started),
@@ -108,14 +108,14 @@ fn replay_candidate(
 }
 
 fn catalog_unchanged(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     current: Option<&LinuxCatalogMetadata>,
 ) -> Result<bool, AnalysisServiceError> {
     let Some(current) = current else {
         return Ok(true);
     };
     let Some(stored) =
-        persistence_sqlite::repositories::source_meta_repo::SourceMetaRepo::new(conn)
+        persistence_source::repositories::source_meta_repo::SourceMetaRepo::new(conn)
             .read(LINUX_CATALOG_METADATA_KEY)?
     else {
         return Ok(false);

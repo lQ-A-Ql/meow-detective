@@ -11,15 +11,32 @@ pub struct SystemdCatalogRow {
     pub unix_mode: Option<u32>,
     pub encrypted: bool,
 }
-pub struct SystemdUnitRepo<'a> {
+pub struct SystemdUnitRepo<'a, M: crate::session::SourceAccessMode = crate::session::ReadOnly> {
     conn: &'a Connection,
+    access: crate::session::SourceReadView<'a>,
+    _mode: std::marker::PhantomData<M>,
 }
-impl<'a> SystemdUnitRepo<'a> {
-    pub fn new(conn: &'a Connection) -> Self {
-        Self { conn }
+impl<'a> SystemdUnitRepo<'a, crate::session::ReadOnly> {
+    pub fn from_read_view(access: crate::session::SourceReadView<'a>) -> Self {
+        Self::from_view(access)
     }
+}
+
+impl<'a, M: crate::session::SourceAccessMode> SystemdUnitRepo<'a, M> {
+    pub fn new(access: &'a (impl crate::session::SourceReadAccess<Mode = M> + ?Sized)) -> Self {
+        Self::from_view(access.read())
+    }
+
+    fn from_view(access: crate::session::SourceReadView<'a>) -> Self {
+        Self {
+            conn: access.into_connection(),
+            access,
+            _mode: std::marker::PhantomData,
+        }
+    }
+
     pub fn catalog_page(&self, source: &str, after: &str) -> DbResult<Vec<SystemdCatalogRow>> {
-        if crate::detail::source_id(self.conn)?.is_some() {
+        if crate::detail::source_id_raw(self.conn)?.is_some() {
             return self.native_catalog_page(source, after);
         }
         Err(persistence_sqlite::DbError::System(
@@ -28,7 +45,7 @@ impl<'a> SystemdUnitRepo<'a> {
     }
 
     fn native_catalog_page(&self, source: &str, after: &str) -> DbResult<Vec<SystemdCatalogRow>> {
-        let owner = crate::detail::source_id(self.conn)?.ok_or_else(|| {
+        let owner = crate::detail::source_id_raw(self.conn)?.ok_or_else(|| {
             persistence_sqlite::DbError::System("source identity is missing".into())
         })?;
         if owner != source {
@@ -36,7 +53,7 @@ impl<'a> SystemdUnitRepo<'a> {
                 "systemd catalog source owner mismatch".into(),
             ));
         }
-        let store = crate::detail::require_source_store(self.conn)?;
+        let store = crate::runtime::require_source_store_from_access_raw(&self.access)?;
         let catalog = CatalogRecordStore::from_source_store((*store).clone());
         let snapshot = catalog.read_snapshot();
         let mut cursor = (!after.is_empty()).then(|| after.to_owned());

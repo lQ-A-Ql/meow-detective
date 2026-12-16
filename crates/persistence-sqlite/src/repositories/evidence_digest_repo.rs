@@ -26,34 +26,44 @@ pub struct FileSha256Record {
     pub source_revision: String,
 }
 
-pub struct EvidenceDigestRepo<'a> {
+pub struct EvidenceDigestRepo<'a, M: crate::CaseAccessMode = crate::ReadOnly> {
     conn: &'a Connection,
+    mode: std::marker::PhantomData<M>,
 }
 
-impl<'a> EvidenceDigestRepo<'a> {
-    pub fn new(conn: &'a Connection) -> Self {
-        Self { conn }
+impl<'a, M: crate::CaseAccessMode> EvidenceDigestRepo<'a, M> {
+    pub fn new(session: &'a (impl crate::CaseReadAccess<Mode = M> + ?Sized)) -> Self {
+        Self::from_conn(crate::session::read_conn(session))
     }
 
-    pub fn upsert(&self, record: &EvidenceDigestRecord) -> DbResult<()> {
-        let tx = self.conn.unchecked_transaction()?;
+    pub(crate) fn from_conn(conn: &'a Connection) -> Self {
+        Self {
+            conn,
+            mode: std::marker::PhantomData,
+        }
+    }
+
+    pub fn upsert(&self, record: &EvidenceDigestRecord) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
+        let tx = crate::atomic::AtomicWrite::new(self.conn)?;
         self.upsert_in_transaction(&tx, record)?;
         tx.commit()?;
         Ok(())
     }
 
-    fn upsert_in_transaction(
-        &self,
-        tx: &rusqlite::Transaction<'_>,
-        record: &EvidenceDigestRecord,
-    ) -> DbResult<()> {
+    fn upsert_in_transaction(&self, tx: &Connection, record: &EvidenceDigestRecord) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         tx.execute(
             "INSERT INTO evidence_digests(case_id,scope,algorithm,data_source_id,file_id,partition_index,value,byte_length,status,source_revision,computed_at)
              VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,datetime('now'))
              ON CONFLICT(case_id,scope,algorithm,data_source_id,file_id,partition_index) DO UPDATE SET value=excluded.value,byte_length=excluded.byte_length,status=excluded.status,source_revision=excluded.source_revision,computed_at=excluded.computed_at",
             params![record.case_id, record.scope, record.algorithm, record.data_source_id.clone().unwrap_or_default(), record.file_id.clone().unwrap_or_default(), record.partition_index.map(i64::from).unwrap_or(-1), record.value, i64::try_from(record.byte_length).map_err(|_| crate::connection::DbError::System("digest length exceeds SQLite range".to_string()))?, record.status, record.source_revision],
         )?;
-        crate::repositories::audit_repo::AuditRepo::new(tx).log_in_transaction(
+        crate::repositories::audit_repo::AuditRepo::<M>::from_conn(tx).log_in_transaction_raw(
             tx,
             Some(&record.case_id),
             "local",

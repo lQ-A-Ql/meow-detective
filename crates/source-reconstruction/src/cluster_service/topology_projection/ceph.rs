@@ -1,6 +1,5 @@
-use persistence_sqlite::repositories::{
-    ceph_osd_repo::CephOsdRepo, storage_object_repo::StorageObjectRecord,
-};
+use persistence_source::repositories::ceph_osd_repo::CephOsdRepo;
+use persistence_sqlite::repositories::storage_object_repo::StorageObjectRecord;
 
 use super::{
     helpers::{membership_record, scope_record},
@@ -10,7 +9,7 @@ use crate::cluster_service::{Result, TopologyMemberRole, TopologyScopeKind};
 
 pub(super) fn observe(
     facts: &mut SourceTopologyFacts,
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_source::SourceReadAccess + ?Sized),
 ) -> Result<()> {
     let source = &facts.capture.source;
     facts.ceph_osds = CephOsdRepo::new(connection).find_by_data_source(&source.source_id)?;

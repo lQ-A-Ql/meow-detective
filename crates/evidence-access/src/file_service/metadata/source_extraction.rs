@@ -6,7 +6,7 @@ use std::{
 use domain::CaseId;
 use domain::{evidence_lineage::EvidenceRef, file_catalog::FileExtractionResult};
 use persistence_source::repositories::file_repo::FileRepo;
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 
 use crate::file_service::{FileServiceError, SourceReadContext};
 
@@ -21,8 +21,11 @@ pub enum FileExtractionDestinationScope {
     CaseManaged,
 }
 
-pub struct CaseFileExtractionRequest<'a> {
-    pub case_conn: &'a Connection,
+pub struct CaseFileExtractionRequest<
+    'a,
+    C: CaseReadAccess + ?Sized = persistence_sqlite::CaseWriteSession,
+> {
+    pub case_conn: &'a C,
     pub case_root: &'a Path,
     pub case_id: &'a CaseId,
     pub file_ref: &'a EvidenceRef,
@@ -32,7 +35,7 @@ pub struct CaseFileExtractionRequest<'a> {
 }
 
 pub fn resolve_managed_export_destination(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     file_ref: &EvidenceRef,
@@ -102,7 +105,7 @@ pub fn resolve_managed_export_destination(
 }
 
 pub fn extract_file_to_destination_for_case(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     file_ref: &EvidenceRef,
@@ -124,7 +127,7 @@ pub fn extract_file_to_destination_for_case(
 
 pub fn extract_file_to_destination_for_case_with_bitlocker(
     bitlocker_runtime: &Arc<crate::bitlocker_runtime::BitLockerUnlockRegistry>,
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     file_ref: &EvidenceRef,
@@ -144,9 +147,11 @@ pub fn extract_file_to_destination_for_case_with_bitlocker(
     })
 }
 
-pub fn extract_file_to_destination_for_case_with_bitlocker_and_progress(
+pub fn extract_file_to_destination_for_case_with_bitlocker_and_progress<
+    C: CaseReadAccess + ?Sized,
+>(
     bitlocker_runtime: &Arc<crate::bitlocker_runtime::BitLockerUnlockRegistry>,
-    request: CaseFileExtractionRequest<'_>,
+    request: CaseFileExtractionRequest<'_, C>,
     progress: crate::file_service::FileExtractionProgressCallback<'_>,
 ) -> Result<FileExtractionResult, FileServiceError> {
     extract_routed_file(ExtractionRouteRequest {
@@ -162,9 +167,9 @@ pub fn extract_file_to_destination_for_case_with_bitlocker_and_progress(
     })
 }
 
-struct ExtractionRouteRequest<'a> {
+struct ExtractionRouteRequest<'a, C: CaseReadAccess + ?Sized> {
     bitlocker_runtime: Option<&'a Arc<crate::bitlocker_runtime::BitLockerUnlockRegistry>>,
-    case_conn: &'a Connection,
+    case_conn: &'a C,
     case_root: &'a Path,
     case_id: &'a CaseId,
     file_ref: &'a EvidenceRef,
@@ -174,8 +179,8 @@ struct ExtractionRouteRequest<'a> {
     progress: Option<crate::file_service::FileExtractionProgressCallback<'a>>,
 }
 
-fn extract_routed_file(
-    request: ExtractionRouteRequest<'_>,
+fn extract_routed_file<C: CaseReadAccess + ?Sized>(
+    request: ExtractionRouteRequest<'_, C>,
 ) -> Result<FileExtractionResult, FileServiceError> {
     let (global_id, scope) = resolve_catalog_file_reference(
         request.case_conn,
@@ -210,13 +215,13 @@ fn extract_routed_file(
     }
     let destination_scope = if request.case_managed {
         crate::file_service::extraction::policy::DestinationScope::CaseManaged {
-            case_conn: request.case_conn,
+            case_conn: request.case_conn.read(),
             case_root: request.case_root,
             case_id: request.case_id,
         }
     } else {
         crate::file_service::extraction::policy::DestinationScope::ExternalCase {
-            case_conn: request.case_conn,
+            case_conn: request.case_conn.read(),
             case_root: request.case_root,
             case_id: request.case_id,
         }

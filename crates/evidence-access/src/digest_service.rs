@@ -8,7 +8,7 @@ use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use persistence_sqlite::repositories::evidence_digest_repo::{
     CapturedEvidenceDigest, EvidenceDigestRecord, EvidenceDigestRepo,
 };
-use rusqlite::Connection;
+use persistence_sqlite::{CaseReadAccess, CaseReadView, CaseWriteSession};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 mod executor;
@@ -37,8 +37,8 @@ pub struct DigestTarget<'a> {
     pub partition_index: Option<u32>,
 }
 #[derive(Clone, Copy)]
-pub struct DigestContext<'a> {
-    pub connection: &'a Connection,
+struct DigestContext<'a> {
+    pub connection: CaseReadView<'a>,
     pub case_root: &'a Path,
     pub case_id: &'a CaseId,
 }
@@ -60,6 +60,12 @@ impl From<file_service::FileServiceError> for DigestServiceError {
         Self::File(error)
     }
 }
+impl From<std::io::Error> for DigestServiceError {
+    fn from(error: std::io::Error) -> Self {
+        Self::File(file_service::FileServiceError::Io(error))
+    }
+}
+
 impl ServiceErrorCategory for DigestServiceError {
     fn code(&self) -> Option<&'static str> {
         match self {
@@ -98,7 +104,7 @@ impl ServiceErrorCategory for DigestServiceError {
 /// deliberately explicit: unsupported scopes return a typed error rather than
 /// falling back to a potentially misleading source hash.
 pub fn calculate_evidence_digest(
-    case_conn: &Connection,
+    case_conn: &mut CaseWriteSession,
     case_root: &Path,
     case_id: &CaseId,
     scope: DigestScope,
@@ -123,7 +129,7 @@ pub fn calculate_evidence_digest(
 /// observe byte progress. The `LogicalDisk` scope hashes the validated logical
 /// reader bytes; container bytes remain available through `ContainerSet`.
 pub fn calculate_evidence_digest_with_cancel(
-    case_conn: &Connection,
+    case_conn: &mut CaseWriteSession,
     case_root: &Path,
     case_id: &CaseId,
     scope: DigestScope,
@@ -132,21 +138,15 @@ pub fn calculate_evidence_digest_with_cancel(
     execution: DigestExecution<'_>,
 ) -> Result<EvidenceDigest, DigestServiceError> {
     calculate_with_scope(
-        DigestContext {
-            connection: case_conn,
-            case_root,
-            case_id,
-        },
-        scope,
-        algorithm,
-        target,
-        execution,
-        None,
+        case_conn, case_root, case_id, scope, algorithm, target, execution, None,
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn calculate_evidence_digest_with_scope(
-    context: DigestContext<'_>,
+    case_session: &mut CaseWriteSession,
+    case_root: &Path,
+    case_id: &CaseId,
     scope: DigestScope,
     algorithm: DigestAlgorithm,
     target: DigestTarget<'_>,
@@ -154,7 +154,9 @@ pub fn calculate_evidence_digest_with_scope(
     read_scope: &source_kernel::source_runtime::read_scope::SourceReadScope,
 ) -> Result<EvidenceDigest, DigestServiceError> {
     calculate_with_scope(
-        context,
+        case_session,
+        case_root,
+        case_id,
         scope,
         algorithm,
         target,
@@ -163,19 +165,23 @@ pub fn calculate_evidence_digest_with_scope(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn calculate_with_scope(
-    context: DigestContext<'_>,
+    case_session: &mut CaseWriteSession,
+    case_root: &Path,
+    case_id: &CaseId,
     scope: DigestScope,
     algorithm: DigestAlgorithm,
     target: DigestTarget<'_>,
     execution: DigestExecution<'_>,
     read_scope: Option<&source_kernel::source_runtime::read_scope::SourceReadScope>,
 ) -> Result<EvidenceDigest, DigestServiceError> {
-    let DigestContext {
-        connection: case_conn,
+    let context = DigestContext {
+        connection: case_session.read(),
         case_root,
         case_id,
-    } = context;
+    };
+    let case_conn = &context.connection;
     if let Some(scope) = read_scope {
         scope
             .validate_full()
@@ -218,7 +224,6 @@ fn calculate_with_scope(
                 .validate_full()
                 .map_err(|_| DigestServiceError::EvidenceChanged)?;
         }
-        let _fence = read_scope.map(|scope| scope.fence_connection(case_conn));
         let record = EvidenceDigestRecord {
             case_id: case_id.0.clone(),
             scope: format!("{:?}", digest.scope),
@@ -231,16 +236,37 @@ fn calculate_with_scope(
             status: "completed".into(),
             source_revision: identity.revision,
         };
-        EvidenceDigestRepo::new(case_conn).publish_captured(&CapturedEvidenceDigest {
-            capture: identity.capture,
-            digest: record,
-        })?;
+        publish_captured(
+            case_session,
+            read_scope,
+            CapturedEvidenceDigest {
+                capture: identity.capture,
+                digest: record,
+            },
+        )?;
     }
     result
 }
 
+fn publish_captured(
+    session: &mut CaseWriteSession,
+    scope: Option<&source_kernel::source_runtime::read_scope::SourceReadScope>,
+    record: CapturedEvidenceDigest,
+) -> Result<(), DigestServiceError> {
+    let publish = |owner: &mut CaseWriteSession| {
+        EvidenceDigestRepo::new(owner)
+            .publish_captured(&record)
+            .map(|_| ())
+            .map_err(Into::into)
+    };
+    match scope {
+        Some(scope) => scope.with_case_fence(session, publish),
+        None => publish(session),
+    }
+}
+
 pub fn current_logical_disk_sha256(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     data_source_id: &str,
@@ -267,7 +293,7 @@ pub fn current_logical_disk_sha256(
 }
 
 fn load_source(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_id: &CaseId,
     data_source_id: Option<&str>,
 ) -> Result<domain::DataSource, DigestServiceError> {

@@ -53,29 +53,22 @@ async fn connections_and_snapshots_prevent_case_transition_until_released() {
 fn writer_policy_is_explicit_and_reader_rejects_mutation() {
     let (_temp, state) = case();
     let writer = state.get_connection().unwrap();
-    for (pragma, expected) in [
-        ("foreign_keys", 1),
-        ("synchronous", 1),
-        ("busy_timeout", 30_000),
-    ] {
-        let actual: i64 = writer
-            .pragma_query_value(None, pragma, |row| row.get(0))
-            .unwrap();
-        assert_eq!(actual, expected, "{pragma}");
-    }
+    let policy =
+        persistence_sqlite::test_fixtures::desktop::writer_policy(writer.session()).unwrap();
+    assert_eq!(policy.foreign_keys, 1);
+    assert_eq!(policy.synchronous, 1);
+    assert_eq!(policy.busy_timeout_ms, 30_000);
     let reader = state.get_read_connection().unwrap();
-    assert_eq!(
-        reader
-            .pragma_query_value(None, "query_only", |row| row.get::<_, i64>(0))
-            .unwrap(),
-        1
+    assert!(
+        persistence_sqlite::test_fixtures::desktop::reader_query_only(reader.session()).unwrap()
     );
-    assert_eq!(
-        reader
-            .execute("UPDATE cases SET name='forbidden'", [])
-            .unwrap_err()
-            .sqlite_error_code(),
-        Some(rusqlite::ErrorCode::ReadOnly)
+    let active = require_active_case(&state).unwrap();
+    assert!(
+        persistence_sqlite::test_fixtures::desktop::read_only_case_rename_is_rejected(
+            reader.session(),
+            &active.case_id,
+        )
+        .unwrap()
     );
 }
 
@@ -89,10 +82,10 @@ async fn aborted_async_query_retains_access_until_blocking_worker_exits() {
         run_case_read_command(worker_state, move |conn, _| {
             started_tx.send(()).unwrap();
             release_rx.recv_timeout(Duration::from_secs(5)).unwrap();
-            conn.query_row("SELECT count(*) FROM cases", [], |row| row.get::<_, i64>(0))
-                .map_err(|error| {
-                    CommandError::from_typed_service_error(persistence_sqlite::DbError::from(error))
-                })
+            persistence_sqlite::repositories::case_repo::CaseRepo::new(conn)
+                .list_all()
+                .map(|cases| cases.len())
+                .map_err(CommandError::from_typed_service_error)
         })
         .await
     });
@@ -192,7 +185,11 @@ async fn opaque_session_retains_the_captured_case_until_blocking_read_exits() {
     let expected = require_active_case(&state).unwrap();
     state
         .with_case_read_session(&expected, |session| {
-            assert!(session.current_schema_version().unwrap().is_some());
+            assert!(
+                persistence_sqlite::CaseReadAccess::current_schema_version(session)
+                    .unwrap()
+                    .is_some()
+            );
             Ok(())
         })
         .unwrap();

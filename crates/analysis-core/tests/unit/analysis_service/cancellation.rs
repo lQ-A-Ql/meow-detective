@@ -4,7 +4,7 @@ use super::*;
 
 #[test]
 fn cancellation_during_candidate_read_discards_uncommitted_outputs() {
-    let (conn, _tmp, data_source_id) = setup_case_db();
+    let (mut conn, _tmp, data_source_id) = setup_case_db();
     FileRepo::new(&conn)
         .insert_batch(&[
             file_with_ds("mail-first", &data_source_id, "mailbox/first.eml", 64),
@@ -16,7 +16,7 @@ fn cancellation_during_candidate_read_discards_uncommitted_outputs() {
     let reader_calls = AtomicUsize::new(0);
 
     let error = run_analysis_extraction_with_cancel(
-        &conn,
+        &mut conn,
         "case-analysis",
         W,
         &["Email"],

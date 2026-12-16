@@ -1,4 +1,4 @@
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 
 use super::super::EntityResolutionError;
 use super::model::EntityRelationship;
@@ -9,14 +9,14 @@ pub struct EntityRelationshipEngine;
 
 impl EntityRelationshipEngine {
     pub fn infer_relationships(
-        conn: &Connection,
+        conn: &(impl CaseReadAccess + ?Sized),
         case_id: &str,
     ) -> Result<Vec<EntityRelationship>, EntityResolutionError> {
         inference::infer_relationships(conn, case_id)
     }
 
     pub fn persist_relationships(
-        conn: &Connection,
+        conn: &mut persistence_sqlite::CaseWriteSession,
         case_id: &str,
         relationships: &[EntityRelationship],
     ) -> Result<u64, EntityResolutionError> {

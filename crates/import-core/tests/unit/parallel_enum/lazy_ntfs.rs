@@ -7,6 +7,8 @@ use evidence_access::datasource_service::{
     ImageFilesystemCandidate, ImageFilesystemKind, ImageFilesystemSource,
 };
 
+use persistence_source::staging::StagingSession;
+
 use super::ntfs_fixture as fixture;
 
 fn candidate() -> ImageFilesystemCandidate {
@@ -77,7 +79,7 @@ fn lazy_eligibility_excludes_other_sources_and_non_direct_views() {
 #[test]
 fn completed_staging_reuses_results_without_opening_a_missing_source() {
     let temp = tempfile::TempDir::new().unwrap();
-    let conn = staging::open_partition_staging(temp.path(), "done-source", 1).unwrap();
+    let conn = StagingSession::open_partition(temp.path(), "done-source", 1).unwrap();
     staging::set_staging_meta(&conn, "status", "done").unwrap();
     drop(conn);
     let profiler = ImportProfiler::default();
@@ -147,7 +149,7 @@ fn invalid_mft_stream_preserves_unmodified_staging_and_reports_failure() {
     }
     bytes[attr + 48..attr + 56].copy_from_slice(&0u64.to_le_bytes());
     fixture::write_e01(&path, &bytes).unwrap();
-    let conn = staging::open_partition_staging(temp.path(), "invalid-source", 1).unwrap();
+    let conn = StagingSession::open_partition(temp.path(), "invalid-source", 1).unwrap();
     insert_staging_entry(&conn, "old-mft-row", "invalid-source");
     staging::set_staging_meta(&conn, "enum_strategy", "mft").unwrap();
     drop(conn);
@@ -161,7 +163,7 @@ fn invalid_mft_stream_preserves_unmodified_staging_and_reports_failure() {
         None,
         Some(profiler.clone()),
     );
-    let conn = staging::open_partition_staging(temp.path(), "invalid-source", 1).unwrap();
+    let conn = StagingSession::open_partition(temp.path(), "invalid-source", 1).unwrap();
     assert!(
         result.error.as_ref().is_some_and(|error| error
             .to_string()
@@ -169,15 +171,7 @@ fn invalid_mft_stream_preserves_unmodified_staging_and_reports_failure() {
         "{:?}",
         result.error
     );
-    assert_eq!(
-        conn.query_row(
-            "SELECT COUNT(*) FROM file_entries WHERE id = 'old-mft-row'",
-            [],
-            |row| row.get::<_, i64>(0)
-        )
-        .unwrap(),
-        1
-    );
+    assert!(fixtures::file(&conn, "old-mft-row").unwrap().is_some());
     assert_eq!(
         staging::get_staging_meta(&conn, "enum_strategy").unwrap(),
         Some("mft".into())
@@ -222,8 +216,8 @@ fn sqlite_stage_failure_restores_empty_staging() {
     let temp = tempfile::TempDir::new().unwrap();
     let path = temp.path().join("stage-error.raw");
     std::fs::write(&path, fixture::image(96)).unwrap();
-    let conn = staging::open_partition_staging(temp.path(), "db-source", 1).unwrap();
-    conn.execute_batch("CREATE TRIGGER reject_insert BEFORE INSERT ON ntfs_entries BEGIN SELECT RAISE(ABORT, 'synthetic stage failure'); END").unwrap();
+    let conn = StagingSession::open_partition(temp.path(), "db-source", 1).unwrap();
+    fixtures::ntfs::reject_fact_inserts(&conn).unwrap();
     drop(conn);
     let work = deferred(&path, DataSourceKind::Raw);
     let result = enumerate_single_partition(
@@ -234,16 +228,16 @@ fn sqlite_stage_failure_restores_empty_staging() {
         None,
         None,
     );
-    let conn = staging::open_partition_staging(temp.path(), "db-source", 1).unwrap();
-    assert!(matches!(result.error, Some(ParallelEnumError::Db(_))));
+    let conn = StagingSession::open_partition(temp.path(), "db-source", 1).unwrap();
+    assert!(matches!(result.error, Some(ParallelEnumError::Staging(_))));
     assert_eq!(staging::staging_db_row_count(&conn).unwrap(), 0);
 }
 
 #[test]
 fn completion_marker_failure_is_a_partition_failure() {
     let temp = tempfile::TempDir::new().unwrap();
-    let conn = staging::open_partition_staging(temp.path(), "completion-source", 0).unwrap();
-    conn.execute_batch("CREATE TRIGGER reject_done BEFORE INSERT ON staging_meta WHEN NEW.key = 'status' AND NEW.value = 'done' BEGIN SELECT RAISE(ABORT, 'synthetic completion failure'); END").unwrap();
+    let conn = StagingSession::open_partition(temp.path(), "completion-source", 0).unwrap();
+    fixtures::ntfs::reject_completion(&conn).unwrap();
     drop(conn);
     let work = fake_partitions(1, 3, Duration::ZERO).pop().unwrap();
     let profiler = ImportProfiler::default();
@@ -256,7 +250,7 @@ fn completion_marker_failure_is_a_partition_failure() {
         None,
         Some(profiler.clone()),
     );
-    let conn = staging::open_partition_staging(temp.path(), "completion-source", 0).unwrap();
+    let conn = StagingSession::open_partition(temp.path(), "completion-source", 0).unwrap();
     assert!(result
         .error
         .unwrap()
@@ -316,7 +310,7 @@ fn cancellation_after_a_parallel_batch_restores_empty_staging() {
         Some(&progress),
     );
     assert!(matches!(result.error, Some(ParallelEnumError::Cancelled)));
-    let conn = staging::open_partition_staging(temp.path(), "cancel-parallel", 1).unwrap();
+    let conn = StagingSession::open_partition(temp.path(), "cancel-parallel", 1).unwrap();
     assert_eq!(staging::staging_db_row_count(&conn).unwrap(), 0);
     assert_ne!(
         staging::get_staging_meta(&conn, "status")

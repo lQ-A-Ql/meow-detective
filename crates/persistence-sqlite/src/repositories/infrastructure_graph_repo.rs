@@ -22,13 +22,21 @@ pub struct InfrastructureGraphEdgeRecord {
     pub provenance_json: String,
 }
 
-pub struct InfrastructureGraphRepo<'a> {
+pub struct InfrastructureGraphRepo<'a, M: crate::CaseAccessMode = crate::ReadOnly> {
     conn: &'a Connection,
+    mode: std::marker::PhantomData<M>,
 }
 
-impl<'a> InfrastructureGraphRepo<'a> {
-    pub fn new(conn: &'a Connection) -> Self {
-        Self { conn }
+impl<'a, M: crate::CaseAccessMode> InfrastructureGraphRepo<'a, M> {
+    pub fn new(session: &'a (impl crate::CaseReadAccess<Mode = M> + ?Sized)) -> Self {
+        Self::from_conn(crate::session::read_conn(session))
+    }
+
+    pub(crate) fn from_conn(conn: &'a Connection) -> Self {
+        Self {
+            conn,
+            mode: std::marker::PhantomData,
+        }
     }
 
     pub fn list_nodes(&self, case_id: &str) -> DbResult<Vec<InfrastructureGraphNodeRecord>> {

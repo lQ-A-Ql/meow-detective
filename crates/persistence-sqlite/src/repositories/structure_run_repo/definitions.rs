@@ -124,13 +124,16 @@ fn validate_bootstrap_binding(
     Ok(())
 }
 
-impl StructureRunRepo<'_> {
+impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
     pub(super) fn store_definition(
         &self,
         owner: &RunOwner,
         registration: &RunActivityRegistration,
         json: &str,
-    ) -> RunRepoResult<bool> {
+    ) -> RunRepoResult<bool>
+    where
+        M: crate::CaseWriteMode,
+    {
         let activity = &registration.activity;
         let prior: Option<(String, String)> = self
             .conn

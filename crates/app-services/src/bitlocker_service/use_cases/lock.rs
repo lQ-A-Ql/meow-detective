@@ -5,10 +5,20 @@ use std::time::Duration;
 const LOCK_DRAIN_TIMEOUT: Duration = Duration::from_secs(30);
 use domain::bitlocker::BitLockerVolumeStatus;
 use domain::{CaseId, DataSourceId};
-use rusqlite::Connection;
+use persistence_sqlite::{CaseWriteAccess, CaseWriteSession};
 
 pub fn lock_bitlocker_volume(
-    case_conn: &Connection,
+    case_conn: &mut CaseWriteSession,
+    source: &super::super::source::BitLockerSource,
+    runtimes: BitLockerRuntimeContext<'_>,
+) -> Result<BitLockerVolumeStatus, BitLockerServiceError> {
+    source.scope.with_case_fence(case_conn, |case_conn| {
+        lock_volume(case_conn, source, runtimes)
+    })
+}
+
+fn lock_volume(
+    case_conn: &(impl CaseWriteAccess + ?Sized),
     source: &super::super::source::BitLockerSource,
     runtimes: BitLockerRuntimeContext<'_>,
 ) -> Result<BitLockerVolumeStatus, BitLockerServiceError> {
@@ -60,7 +70,7 @@ pub fn lock_bitlocker_volume(
 }
 
 fn audit_lock(
-    case_conn: &Connection,
+    case_conn: &(impl CaseWriteAccess + ?Sized),
     case_id: &CaseId,
     data_source_id: &DataSourceId,
     partition_index: u32,

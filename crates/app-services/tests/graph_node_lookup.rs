@@ -6,23 +6,20 @@ use std::sync::atomic::AtomicBool;
 use app_services::graph_service::{self, GraphServiceError};
 use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, GraphNode, NodeType};
 use persistence_source::{
+    repositories::graph_repo::GraphRepo,
     runtime::StorageRuntimeError,
     store::{
         test_fixtures::{KeyPart, KeyspaceName, VersionedEnvelope, WriteAction},
         PersistMode,
     },
 };
-use persistence_sqlite::repositories::{
-    datasource_repo::{DataSourceRepo, DataSourceStorage},
-    graph_repo::GraphRepo,
-};
-use rusqlite::Connection;
+use persistence_sqlite::{repositories::datasource_repo::DataSourceRepo, CaseWriteAccess};
 
 #[test]
 fn scoped_lookup_distinguishes_equal_local_ids_without_opening_unrelated_sources() {
     let case = fixture::EvidenceCase::new();
     case.active
-        .with_conn(|connection| {
+        .with_write(|connection| -> persistence_sqlite::DbResult<()> {
             for (source_id, label, node_type) in [
                 ("source-a", "Entity A", NodeType::Entity),
                 ("source-b", "Lead B", NodeType::Lead),
@@ -69,7 +66,7 @@ fn scoped_lookup_distinguishes_equal_local_ids_without_opening_unrelated_sources
 fn scoped_lookup_rejects_wrong_case_and_foreign_stored_node() {
     let case = fixture::EvidenceCase::new();
     case.active
-        .with_conn(|connection| {
+        .with_write(|connection| -> persistence_sqlite::DbResult<()> {
             let source = source(&case, connection, "source-a");
             GraphRepo::new(&source)
                 .insert_nodes_batch(&[node("other-case", "42", "Foreign entity", NodeType::Entity)])
@@ -99,7 +96,7 @@ fn scoped_lookup_rejects_wrong_case_and_foreign_stored_node() {
 fn scoped_lookup_requires_a_complete_source_projection() {
     let case = fixture::EvidenceCase::new();
     case.active
-        .with_conn(|connection| {
+        .with_write(|connection| -> persistence_sqlite::DbResult<()> {
             let source = source(&case, connection, "source-a");
             GraphRepo::new(&source)
                 .insert_nodes_batch(&[node(
@@ -109,7 +106,8 @@ fn scoped_lookup_requires_a_complete_source_projection() {
                     NodeType::Entity,
                 )])
                 .unwrap();
-            let store = persistence_source::runtime::require_source_store(&source).unwrap();
+            let store =
+                persistence_source::runtime::require_source_store_for_write(&source).unwrap();
             let key = persistence_source::store::test_fixtures::encode_key(
                 "projection",
                 &[KeyPart::Text("source-a".into())],
@@ -169,7 +167,7 @@ fn scoped_lookup_requires_a_complete_source_projection() {
 fn case_entity_lookup_requires_the_current_published_overlay() {
     let case = fixture::EvidenceCase::new();
     case.active
-        .with_conn(|connection| {
+        .with_write(|connection| -> persistence_sqlite::DbResult<()> {
             for source_id in ["source-a", "source-b"] {
                 let source = source(&case, connection, source_id);
                 GraphRepo::new(&source)
@@ -224,7 +222,7 @@ fn case_entity_lookup_requires_the_current_published_overlay() {
             )
             .unwrap_err();
             assert!(matches!(foreign_case, GraphServiceError::NotFound(_)));
-            let source = persistence_source::control::open_source_db(
+            let source = persistence_source::SourceWriteSession::open_or_create(
                 &case.active.case_root,
                 &DataSourceId("source-a".into()),
             )
@@ -250,7 +248,11 @@ fn case_entity_lookup_requires_the_current_published_overlay() {
         .unwrap();
 }
 
-fn source(case: &fixture::EvidenceCase, connection: &Connection, source_id: &str) -> Connection {
+fn source(
+    case: &fixture::EvidenceCase,
+    connection: &(impl CaseWriteAccess + ?Sized),
+    source_id: &str,
+) -> persistence_source::SourceWriteSession {
     let path = case.temp.path().join(source_id);
     std::fs::create_dir(&path).unwrap();
     case.source(
@@ -273,7 +275,10 @@ fn node(case_id: &str, id: &str, label: &str, node_type: NodeType) -> GraphNode 
     }
 }
 
-fn register_unavailable_source(case: &fixture::EvidenceCase, connection: &Connection) {
+fn register_unavailable_source(
+    case: &fixture::EvidenceCase,
+    connection: &(impl CaseWriteAccess + ?Sized),
+) {
     let source = DataSource {
         id: DataSourceId("unavailable".into()),
         name: "Unavailable source".into(),
@@ -282,7 +287,8 @@ fn register_unavailable_source(case: &fixture::EvidenceCase, connection: &Connec
         imported_at: chrono::Utc::now(),
         provenance: DataSourceProvenance::unknown(),
     };
-    let mut storage = DataSourceStorage::source_db("unavailable", Some("windows"), None);
+    let mut storage =
+        persistence_source::control::source_storage("unavailable", Some("windows"), None);
     storage.import_state = "ready".into();
     DataSourceRepo::new(connection)
         .insert_with_storage(&case.active.meta.id, &source, &storage)

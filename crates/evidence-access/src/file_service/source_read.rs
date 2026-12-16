@@ -63,8 +63,8 @@ pub struct SourceReadFileHint {
 /// The context binds a source database to its case registration and keeps a
 /// single derived RBD runtime alive for the duration of the caller's use case.
 pub struct SourceReadContext<'a> {
-    source_conn: &'a rusqlite::Connection,
-    case_conn: &'a rusqlite::Connection,
+    source_conn: persistence_source::SourceReadView<'a>,
+    case_conn: persistence_sqlite::CaseReadView<'a>,
     case_root: &'a Path,
     case_id: CaseId,
     data_source_id: DataSourceId,

@@ -7,7 +7,7 @@ use persistence_source::store::{
     CatalogEntryType, FileEntryRecord, PersistMode, WriteBatchReceipt,
 };
 use persistence_source::{control as source_db, runtime::ReadWriteSourceStorageHandle};
-use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
+use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 
 #[path = "support/fjall_projection.rs"]
 mod projection_support;
@@ -166,16 +166,19 @@ fn file_browser_fjall_matches_visibility_sorting_and_orphan_root_rules() {
         provenance: DataSourceProvenance::unknown(),
     };
     std::fs::create_dir_all(&source.source_path).unwrap();
-    case.with_conn(|connection| {
-        let mut storage = DataSourceStorage::source_db(&source.id.0, Some("linux"), None);
+    case.with_write::<_, persistence_sqlite::DbError>(|connection| {
+        let mut storage =
+            persistence_source::control::source_storage(&source.id.0, Some("linux"), None);
         storage.import_state = "ready".to_owned();
         DataSourceRepo::new(connection).insert_with_storage(&case.meta.id, &source, &storage)?;
         query_identity::register(connection, &case.meta.id, &source.id)?;
         Ok(())
     })
     .unwrap();
-    let source_conn = source_db::open_source_db(&case.case_root, &source.id).unwrap();
-    DataSourceRepo::new(&source_conn)
+    let source_conn =
+        persistence_source::SourceWriteSession::open_or_create(&case.case_root, &source.id)
+            .unwrap();
+    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
         .upsert_source_local_metadata(&case.meta.id, &source)
         .unwrap();
 
@@ -195,7 +198,7 @@ fn file_browser_fjall_matches_visibility_sorting_and_orphan_root_rules() {
     drop(source_conn);
 
     let incomplete_tree = case
-        .with_conn(|connection| {
+        .with_write::<_, persistence_sqlite::DbError>(|connection| {
             file_service::get_file_tree_for_case(connection, &case.case_root, &case.meta.id, false)
                 .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))
         })
@@ -210,7 +213,7 @@ fn file_browser_fjall_matches_visibility_sorting_and_orphan_root_rules() {
     drop(fjall);
 
     let tree = case
-        .with_conn(|connection| {
+        .with_write::<_, persistence_sqlite::DbError>(|connection| {
             file_service::get_file_tree_for_case(connection, &case.case_root, &case.meta.id, false)
                 .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))
         })
@@ -220,7 +223,7 @@ fn file_browser_fjall_matches_visibility_sorting_and_orphan_root_rules() {
     assert!(root.has_children);
     assert_eq!(root.expanded, Some(true));
     let children = case
-        .with_conn(|connection| {
+        .with_write::<_, persistence_sqlite::DbError>(|connection| {
             file_service::get_file_children_for_case(
                 connection,
                 &case.case_root,
@@ -238,7 +241,7 @@ fn file_browser_fjall_matches_visibility_sorting_and_orphan_root_rules() {
     assert!(children.children[0].has_children);
     assert_eq!(children.children[0].expanded, Some(false));
     let deleted_children = case
-        .with_conn(|connection| {
+        .with_write::<_, persistence_sqlite::DbError>(|connection| {
             file_service::get_file_children_for_case(
                 connection,
                 &case.case_root,
@@ -256,7 +259,7 @@ fn file_browser_fjall_matches_visibility_sorting_and_orphan_root_rules() {
     assert!(!deleted_children.children[0].has_children);
 
     let rows = case
-        .with_conn(|connection| {
+        .with_write::<_, persistence_sqlite::DbError>(|connection| {
             file_service::get_file_rows_for_case(
                 connection,
                 &case.case_root,
@@ -276,7 +279,7 @@ fn file_browser_fjall_matches_visibility_sorting_and_orphan_root_rules() {
     assert_eq!(rows.rows[2].id, scoped("deleted"));
 
     let empty = case
-        .with_conn(|connection| {
+        .with_write::<_, persistence_sqlite::DbError>(|connection| {
             file_service::get_file_rows_for_case(
                 connection,
                 &case.case_root,

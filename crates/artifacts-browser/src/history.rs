@@ -3,7 +3,7 @@ mod visit;
 use crate::BrowserError;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-pub use visit::visit_history;
+pub(crate) use visit::visit_history;
 
 #[derive(Debug, Clone, Copy)]
 pub enum BrowserFamily {

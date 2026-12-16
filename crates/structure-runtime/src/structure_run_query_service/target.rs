@@ -3,10 +3,10 @@ use domain::{
     structure::{RunOwner, TargetResult},
     structure_query::StructureTarget,
 };
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 
 pub(super) fn project(
-    connection: &Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     owner: &RunOwner,
     high_water: u64,
     result: TargetResult,

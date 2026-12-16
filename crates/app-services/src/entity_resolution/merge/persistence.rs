@@ -1,12 +1,19 @@
 use persistence_sqlite::repositories::entity_repo;
-use rusqlite::Connection;
+use persistence_sqlite::{CaseWriteAccess, CaseWriteSession};
 
 use super::grouping::merge_entities;
 use super::ResolvedEntity;
 use crate::entity_resolution::EntityResolutionError;
 
 pub(super) fn deduplicate_entity_nodes(
-    conn: &Connection,
+    conn: &mut CaseWriteSession,
+    case_id: &str,
+) -> Result<u64, EntityResolutionError> {
+    conn.with_immediate_tx(|transaction| deduplicate_in_transaction(transaction, case_id))
+}
+
+fn deduplicate_in_transaction(
+    conn: &(impl CaseWriteAccess + ?Sized),
     case_id: &str,
 ) -> Result<u64, EntityResolutionError> {
     let resolved = merge_entities(conn, case_id)?;
@@ -23,7 +30,7 @@ pub(super) fn deduplicate_entity_nodes(
 }
 
 fn merge_duplicate_group(
-    conn: &Connection,
+    conn: &(impl CaseWriteAccess + ?Sized),
     case_id: &str,
     entity: &ResolvedEntity,
     now: &str,
@@ -46,7 +53,7 @@ fn merge_duplicate_group(
 }
 
 fn log_merge(
-    conn: &Connection,
+    conn: &(impl CaseWriteAccess + ?Sized),
     case_id: &str,
     kept_id: &str,
     merged_id: &str,
@@ -61,7 +68,7 @@ fn log_merge(
 }
 
 fn persist_resolved_entity(
-    conn: &Connection,
+    conn: &(impl CaseWriteAccess + ?Sized),
     case_id: &str,
     entity: &ResolvedEntity,
 ) -> Result<(), EntityResolutionError> {

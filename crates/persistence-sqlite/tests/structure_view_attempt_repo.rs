@@ -1,6 +1,11 @@
 use domain::structure::{AcquisitionId, SourceRevisionContent, StructureViewAttempt};
-use persistence_sqlite::repositories::{
-    source_revision_repo::SourceRevisionRepo, structure_view_attempt_repo::StructureViewAttemptRepo,
+use persistence_sqlite::{
+    repositories::{
+        source_revision_repo::SourceRevisionRepo,
+        structure_view_attempt_repo::StructureViewAttemptRepo,
+    },
+    test_fixtures::{insert_case, insert_source},
+    CaseWriteSession,
 };
 
 #[test]
@@ -58,16 +63,13 @@ fn view_attempts_are_attempt_scoped_and_preserve_publication_history() {
     assert!(repo.find("case-b", "derived").is_err());
 }
 
-fn setup() -> rusqlite::Connection {
-    let conn = persistence_sqlite::open_in_memory().unwrap();
-    persistence_sqlite::runner::run_all(&conn).unwrap();
-    conn.execute_batch(
-        "INSERT INTO cases(id,name) VALUES('case-a','A'),('case-b','B');
-         INSERT INTO data_sources(id,case_id,name,kind,source_path) VALUES
-         ('physical','case-a','P','raw','p.raw'),
-         ('derived','case-a','D','md_raid','d.json');",
-    )
-    .unwrap();
+fn setup() -> CaseWriteSession {
+    let conn = CaseWriteSession::open_in_memory().unwrap();
+    conn.run_migrations().unwrap();
+    insert_case(&conn, "case-a", "A").unwrap();
+    insert_case(&conn, "case-b", "B").unwrap();
+    insert_source(&conn, "case-a", "physical", "P", "raw", "p.raw").unwrap();
+    insert_source(&conn, "case-a", "derived", "D", "md_raid", "d.json").unwrap();
     conn
 }
 

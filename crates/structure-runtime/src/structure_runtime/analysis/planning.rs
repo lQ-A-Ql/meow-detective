@@ -84,7 +84,7 @@ pub(super) struct AnalysisParameters {
 }
 
 pub fn analysis_source_seeds(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &std::path::Path,
     capture: &SourceCaptureRef,
     scope_id: &str,
@@ -181,7 +181,7 @@ fn seed_coverage(
 }
 
 pub(in crate::structure_runtime) fn generation_identity(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &std::path::Path,
     source: &SourceRevisionRef,
 ) -> Result<String, RuntimeError> {

@@ -13,13 +13,33 @@ pub struct DataSourceRevisionParentRow {
     pub parent_kind: String,
 }
 
-pub struct SourceRevisionRepo<'a> {
+pub struct SourceRevisionRepo<'a, M: crate::CaseAccessMode = crate::ReadOnly> {
     conn: &'a Connection,
+    mode: std::marker::PhantomData<M>,
 }
 
-impl<'a> SourceRevisionRepo<'a> {
-    pub fn new(conn: &'a Connection) -> Self {
-        Self { conn }
+impl<'a, M: crate::CaseAccessMode> SourceRevisionRepo<'a, M> {
+    pub fn find_current(
+        &self,
+        case_id: &str,
+        source_id: &str,
+    ) -> DbResult<Option<(SourceRevisionRef, SourceRevisionContent)>> {
+        match self.current(case_id, source_id) {
+            Ok(value) => Ok(Some(value)),
+            Err(error) if error.is_not_found() => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    pub fn new(session: &'a (impl crate::CaseReadAccess<Mode = M> + ?Sized)) -> Self {
+        Self::from_conn(crate::session::read_conn(session))
+    }
+
+    pub(crate) fn from_conn(conn: &'a Connection) -> Self {
+        Self {
+            conn,
+            mode: std::marker::PhantomData,
+        }
     }
 
     pub fn bind(
@@ -28,7 +48,10 @@ impl<'a> SourceRevisionRepo<'a> {
         source_id: &str,
         content: &SourceRevisionContent,
         allow_new_revision: bool,
-    ) -> DbResult<SourceRevisionRef> {
+    ) -> DbResult<SourceRevisionRef>
+    where
+        M: crate::CaseWriteMode,
+    {
         content
             .validate()
             .map_err(|error| DbError::System(error.to_string()))?;
@@ -192,7 +215,10 @@ impl<'a> SourceRevisionRepo<'a> {
         case_id: &str,
         derived_source_id: &str,
         inputs: &[SourceRevisionRef],
-    ) -> DbResult<()> {
+    ) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         if inputs.is_empty() {
             return Err(DbError::System("structure view inputs are missing".into()));
         }

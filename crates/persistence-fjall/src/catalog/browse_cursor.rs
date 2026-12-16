@@ -28,9 +28,9 @@ impl BrowseCursor {
         }
     }
 
-    pub(super) fn fill(
+    pub(super) fn fill<S: crate::read_capability::SourceRecordRead>(
         &mut self,
-        catalog: &CatalogRecordStore,
+        catalog: &CatalogRecordStore<S>,
         snapshot: &SourceReadSnapshot,
         limit: usize,
     ) -> Result<()> {
@@ -57,9 +57,9 @@ impl BrowseCursor {
         Ok(())
     }
 
-    fn fill_descending_group(
+    fn fill_descending_group<S: crate::read_capability::SourceRecordRead>(
         &mut self,
-        catalog: &CatalogRecordStore,
+        catalog: &CatalogRecordStore<S>,
         snapshot: &SourceReadSnapshot,
         limit: usize,
     ) -> Result<()> {

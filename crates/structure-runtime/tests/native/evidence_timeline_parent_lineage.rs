@@ -27,7 +27,7 @@ fn single_cpu_timeline_preparation_preserves_parent_receipts_and_releases_worksp
 }
 
 fn verify_timeline_parents(cpu: u32) {
-    let case = fixture::Fixture::new();
+    let mut case = fixture::Fixture::new();
     let history = (0..if cpu > 1 { 96 } else { 2 })
         .map(|index| format!("#{}\necho evidence-{index}\n", 1_700_000_000 + index))
         .collect::<String>();
@@ -65,10 +65,16 @@ fn verify_timeline_parents(cpu: u32) {
     )
     .unwrap();
     let submission = domain::structure::StructureSubmission::from_registered(&request).unwrap();
-    let execute = || {
+    let execute = |connection: &mut persistence_sqlite::CaseWriteSession| {
+        let seed = published_source_seed(
+            &*connection,
+            &input.capture,
+            &source_scope_id(&request).unwrap(),
+        )
+        .unwrap();
         run(
             RuntimeStart {
-                connection: &case.connection,
+                connection,
                 case_root: case.root.path(),
                 request: &request,
                 registry: &registry,
@@ -76,17 +82,12 @@ fn verify_timeline_parents(cpu: u32) {
                 submission: &submission,
                 cancel: &case.cancel,
             },
-            vec![published_source_seed(
-                &case.connection,
-                &input.capture,
-                &source_scope_id(&request).unwrap(),
-            )
-            .unwrap()],
+            vec![seed],
             vec![],
         )
         .unwrap()
     };
-    let report = execute();
+    let report = execute(&mut case.connection);
     let publication_states = observation.states();
     assert_eq!(publication_states.len(), 1);
     assert_eq!(publication_states[0].0, "completed");
@@ -121,98 +122,102 @@ fn verify_timeline_parents(cpu: u32) {
     )
     .unwrap();
     let snapshot = native.snapshot();
-    let repo = EvidenceLineageRepo::new(&case.connection);
-    let lineage_snapshot = repo.snapshot(&case.case_id.0).unwrap();
-    let mut event_count = 0;
-    let mut producers = 0;
-    for (key, result) in &report.analysis_results {
-        if !["artifacts", "timeline"].contains(&result.details["kind"].as_str().unwrap_or("")) {
-            continue;
-        }
-        producers += 1;
-        let expected_count = result.details["manifest"]["recordSets"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|set| set["collection"] == "timeline")
-            .unwrap()["recordCount"]
-            .as_u64()
-            .unwrap();
-        let mut producer_count = 0;
-        let generation = ReceiptRef::from_snapshot(&result.receipt)
-            .unwrap()
-            .generation()
-            .clone();
-        let mut cursor = None;
-        loop {
-            let page = native
-                .timeline_scan_by_source_bounded(
-                    &snapshot,
-                    &input.capture.source.source_id,
-                    cursor.as_deref(),
-                    1,
-                    1024 * 1024,
-                )
+    {
+        let repo = EvidenceLineageRepo::new(&case.connection);
+        let lineage_snapshot = repo.snapshot(&case.case_id.0).unwrap();
+        let mut event_count = 0;
+        let mut producers = 0;
+        for (key, result) in &report.analysis_results {
+            if !["artifacts", "timeline"].contains(&result.details["kind"].as_str().unwrap_or("")) {
+                continue;
+            }
+            producers += 1;
+            let expected_count = result.details["manifest"]["recordSets"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|set| set["collection"] == "timeline")
+                .unwrap()["recordCount"]
+                .as_u64()
                 .unwrap();
-            for record in page.records {
-                if result.details["kind"] == "artifacts"
-                    && record
-                        .parser_id
-                        .as_deref()
-                        .is_some_and(|id| id.starts_with("timeline."))
-                {
-                    continue;
-                }
-                let subject = EvidenceRef::timeline(
-                    generation.clone(),
-                    domain::TimelineEventId(record.id.clone()),
-                )
-                .unwrap();
-                let page = repo
-                    .adjacent(&AdjacencyQuery {
-                        subject: &subject,
-                        direction: LineageDirection::Reverse,
-                        relations: &[],
-                        snapshot: &lineage_snapshot,
-                        page: LineagePageRequest::default(),
-                    })
+            let mut producer_count = 0;
+            let generation = ReceiptRef::from_snapshot(&result.receipt)
+                .unwrap()
+                .generation()
+                .clone();
+            let mut cursor = None;
+            loop {
+                let page = native
+                    .timeline_scan_by_source_bounded(
+                        &snapshot,
+                        &input.capture.source.source_id,
+                        cursor.as_deref(),
+                        1,
+                        1024 * 1024,
+                    )
                     .unwrap();
-                assert!(!page.items.is_empty(), "event {}", record.id);
-                for link in page.items {
-                    assert_eq!(link.input.kind(), EvidenceKind::File);
-                    assert_eq!(
-                        link.input.local_id(),
-                        Some(record.source_object_id.as_str())
+                for record in page.records {
+                    if result.details["kind"] == "artifacts"
+                        && record
+                            .parser_id
+                            .as_deref()
+                            .is_some_and(|id| id.starts_with("timeline."))
+                    {
+                        continue;
+                    }
+                    let subject = EvidenceRef::timeline(
+                        generation.clone(),
+                        domain::TimelineEventId(record.id.clone()),
+                    )
+                    .unwrap();
+                    let page = repo
+                        .adjacent(&AdjacencyQuery {
+                            subject: &subject,
+                            direction: LineageDirection::Reverse,
+                            relations: &[],
+                            snapshot: &lineage_snapshot,
+                            page: LineagePageRequest::default(),
+                        })
+                        .unwrap();
+                    assert!(!page.items.is_empty(), "event {}", record.id);
+                    for link in page.items {
+                        assert_eq!(link.input.kind(), EvidenceKind::File);
+                        assert_eq!(
+                            link.input.local_id(),
+                            Some(record.source_object_id.as_str())
+                        );
+                        assert_eq!(link.input.generation(), Some(&generation));
+                        assert!(link.required);
+                    }
+                    lineage_query::assert_automatic_sources(
+                        &case.connection,
+                        &subject,
+                        std::slice::from_ref(&input.capture),
+                        &result.receipt.id,
                     );
-                    assert_eq!(link.input.generation(), Some(&generation));
-                    assert!(link.required);
+                    event_count += 1;
+                    producer_count += 1;
                 }
-                lineage_query::assert_automatic_sources(
+                cursor = page.next_cursor;
+                if cursor.is_none() {
+                    break;
+                }
+            }
+            let saved =
+                persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(
                     &case.connection,
-                    &subject,
-                    std::slice::from_ref(&input.capture),
-                    &result.receipt.id,
-                );
-                event_count += 1;
-                producer_count += 1;
-            }
-            cursor = page.next_cursor;
-            if cursor.is_none() {
-                break;
-            }
+                )
+                .get_checkpoint(&owner.key, &owner.attempt_id, key, &result.receipt.id)
+                .unwrap()
+                .unwrap();
+            assert_eq!(saved.checkpoint_id, result.receipt.id);
+            assert_eq!(producer_count, expected_count);
         }
-        let saved = persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(
-            &case.connection,
-        )
-        .get_checkpoint(&owner.key, &owner.attempt_id, key, &result.receipt.id)
-        .unwrap()
-        .unwrap();
-        assert_eq!(saved.checkpoint_id, result.receipt.id);
-        assert_eq!(producer_count, expected_count);
+        assert_eq!(producers, 2);
+        assert!(event_count > 0);
     }
-    assert_eq!(producers, 2);
-    assert!(event_count > 0);
-    let restored = execute();
+    let restored = execute(&mut case.connection);
+    let repo = EvidenceLineageRepo::new(&case.connection);
     assert_eq!(restored.goal_results, report.goal_results);
     let stale = EvidenceRef::timeline(
         domain::evidence_lineage::GenerationRef::new(

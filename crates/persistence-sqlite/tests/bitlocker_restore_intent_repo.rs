@@ -1,10 +1,11 @@
 use domain::{CaseId, DataSourceId};
 use persistence_sqlite::{
-    open_in_memory,
     repositories::bitlocker_restore_intent_repo::{
         BitLockerRestoreIntentRepo, BitLockerRestoreStatus,
     },
     runner,
+    test_fixtures::{insert_case, insert_source, metadata},
+    CaseWriteSession,
 };
 
 const CASE_ID: &str = "case-bitlocker";
@@ -13,29 +14,30 @@ const SOURCE_ID: &str = "source-bitlocker";
 const OTHER_SOURCE_ID: &str = "source-other";
 const FINGERPRINT: &str = "0123456789abcdef0123456789abcdef";
 
-fn setup_case_db() -> rusqlite::Connection {
-    let conn = open_in_memory().expect("open case database");
-    runner::run_all(&conn).expect("run case migrations");
-    conn.execute(
-        "INSERT INTO cases (id, name) VALUES (?1, 'BitLocker case'), (?2, 'Other case')",
-        [CASE_ID, OTHER_CASE_ID],
+fn setup_case_db() -> CaseWriteSession {
+    let session = CaseWriteSession::open_in_memory().expect("open case database");
+    session.run_migrations().expect("run case migrations");
+    insert_case(&session, CASE_ID, "BitLocker case").expect("insert case");
+    insert_case(&session, OTHER_CASE_ID, "Other case").expect("insert other case");
+    insert_source(&session, CASE_ID, SOURCE_ID, "Encrypted source", "e01", "")
+        .expect("insert source");
+    insert_source(
+        &session,
+        OTHER_CASE_ID,
+        OTHER_SOURCE_ID,
+        "Other source",
+        "e01",
+        "",
     )
-    .expect("insert cases");
-    conn.execute(
-        "INSERT INTO data_sources (id, case_id, name, kind, source_path)
-         VALUES (?1, ?2, 'Encrypted source', 'e01', ''),
-                (?3, ?4, 'Other source', 'e01', '')",
-        [SOURCE_ID, CASE_ID, OTHER_SOURCE_ID, OTHER_CASE_ID],
-    )
-    .expect("insert sources");
-    conn
+    .expect("insert other source");
+    session
 }
 
 #[test]
 fn restore_intent_is_case_scoped_without_storing_key_material() {
     let conn = setup_case_db();
     assert_eq!(
-        runner::current_version(&conn).unwrap().as_deref(),
+        conn.current_schema_version().unwrap().as_deref(),
         Some(runner::latest_version())
     );
     let repo = BitLockerRestoreIntentRepo::new(&conn);
@@ -60,13 +62,7 @@ fn restore_intent_is_case_scoped_without_storing_key_material() {
     );
     assert!(intents[0].last_error_code.is_none());
 
-    let columns = conn
-        .prepare("SELECT name FROM pragma_table_info('bitlocker_restore_intents')")
-        .expect("prepare column query")
-        .query_map([], |row| row.get::<_, String>(0))
-        .expect("query columns")
-        .collect::<Result<Vec<_>, _>>()
-        .expect("collect columns");
+    let columns = metadata::bitlocker_restore_intent_columns(&conn).expect("query columns");
     assert_eq!(
         columns,
         [
@@ -136,14 +132,7 @@ fn intent_requires_a_known_source_and_is_removed_with_it() {
         .is_err());
     repo.upsert_enabled(&source_id, 0, FINGERPRINT)
         .expect("persist restore intent");
-    conn.execute("DELETE FROM data_sources WHERE id = ?1", [SOURCE_ID])
-        .expect("delete source");
-    let count: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM bitlocker_restore_intents",
-            [],
-            |row| row.get(0),
-        )
-        .expect("count intents");
+    metadata::delete_source_record(&conn, SOURCE_ID).expect("delete source");
+    let count = metadata::bitlocker_restore_intent_count(&conn).expect("count intents");
     assert_eq!(count, 0);
 }

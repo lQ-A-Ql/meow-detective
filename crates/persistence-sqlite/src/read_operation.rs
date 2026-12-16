@@ -86,7 +86,7 @@ pub(crate) fn configure_connection(connection: &mut rusqlite::Connection) -> DbR
         return Ok(());
     }
     // Callbacks consult the executing thread; a reused connection never captures an old request.
-    let _ = connection.progress_handler(1000, Some(|| ensure_active().is_err()));
+    connection.progress_handler(1000, Some(|| ensure_active().is_err()))?;
     connection.busy_handler(Some(read_busy))?;
     Ok(())
 }

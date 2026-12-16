@@ -9,7 +9,7 @@ use persistence_sqlite::repositories::{
 use super::RegisteredMappingError;
 
 pub fn registered_block_view_id(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     source: &SourceRevisionRef,
 ) -> Result<String, RegisteredMappingError> {
     SourceRevisionRepo::new(connection).require_current(source)?;

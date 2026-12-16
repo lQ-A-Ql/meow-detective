@@ -10,7 +10,7 @@ use source_kernel::source_runtime::{
 use super::TargetAccessError;
 
 pub(super) fn open(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     scope: &SourceReadScope,
     plan: Arc<ReadOperationPlan>,

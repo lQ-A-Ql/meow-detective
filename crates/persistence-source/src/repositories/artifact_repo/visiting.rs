@@ -5,8 +5,10 @@ use persistence_sqlite::{DbError, DbResult};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
-pub(super) fn records(repo: &ArtifactRepo<'_>) -> DbResult<Vec<ArtifactRecord>> {
-    let source_id = crate::detail::source_id(repo.conn)?
+pub(super) fn records<M: crate::session::SourceAccessMode>(
+    repo: &ArtifactRepo<'_, M>,
+) -> DbResult<Vec<ArtifactRecord>> {
+    let source_id = crate::detail::source_id_raw(repo.conn)?
         .ok_or_else(|| DbError::System("source identity is missing".into()))?;
     let store = repo
         .open_store()?
@@ -67,14 +69,14 @@ pub(crate) fn decode(record: ArtifactRecord) -> DbResult<Artifact> {
     })
 }
 
-impl ArtifactRepo<'_> {
+impl<M: crate::session::SourceAccessMode> ArtifactRepo<'_, M> {
     pub fn visit_by_source_object(
         &self,
         source_object_id: &str,
         mut visit: impl FnMut(Artifact) -> DbResult<()>,
     ) -> DbResult<()> {
         if let Some(store) = self.open_store()? {
-            let source_id = crate::detail::source_id(self.conn)?
+            let source_id = crate::detail::source_id_raw(self.conn)?
                 .ok_or_else(|| DbError::System("source identity is missing".into()))?;
             let repository = ArtifactRecordStore::from_source_store((*store).clone());
             let snapshot = self.snapshot(&repository);
@@ -107,7 +109,7 @@ impl ArtifactRepo<'_> {
         &self,
         mut visit: impl FnMut(ArtifactRecord) -> DbResult<()>,
     ) -> DbResult<()> {
-        let source_id = crate::detail::source_id(self.conn)?
+        let source_id = crate::detail::source_id_raw(self.conn)?
             .ok_or_else(|| DbError::System("source identity is missing".into()))?;
         let store = self
             .open_store()?
@@ -151,7 +153,7 @@ impl ArtifactRepo<'_> {
         mut visit: impl FnMut(Artifact) -> DbResult<()>,
     ) -> DbResult<()> {
         if let Some(store) = self.open_store()? {
-            let source_id = crate::detail::source_id(self.conn)?
+            let source_id = crate::detail::source_id_raw(self.conn)?
                 .ok_or_else(|| DbError::System("source identity is missing".into()))?;
             let repository = ArtifactRecordStore::from_source_store((*store).clone());
             let snapshot = self.snapshot(&repository);

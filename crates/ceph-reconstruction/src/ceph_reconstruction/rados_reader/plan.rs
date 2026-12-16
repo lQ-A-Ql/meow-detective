@@ -3,7 +3,7 @@ use std::io::{self, SeekFrom};
 use std::mem::size_of;
 
 use evidence_core::EvidenceReader;
-use persistence_sqlite::repositories::ceph_bluestore_semantic_repo::{
+use persistence_source::repositories::ceph_bluestore_semantic_repo::{
     CephBluestoreBlobRecord, CephBluestoreChecksumChunkRecord, CephBluestoreObjectReadPlan,
     CephBluestorePhysicalExtentRecord,
 };

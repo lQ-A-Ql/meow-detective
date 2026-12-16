@@ -46,7 +46,7 @@ fn linux_preflight_detects_installs_and_derives_the_guest_profile() {
     )
     .unwrap();
     let data_source_id = active
-        .with_conn(|case_conn| {
+        .with_write(|case_conn| -> persistence_sqlite::DbResult<_> {
             let config = import_core::import_precheck::prepare_import_source_config_from_path(
                 &image.to_string_lossy(),
                 DataSourcePlatform::Linux,
@@ -74,17 +74,14 @@ fn linux_preflight_detects_installs_and_derives_the_guest_profile() {
         })
         .expect("import the Linux image");
 
-    let preflight = active
-        .with_conn(|case_conn| {
-            emulation_services::emulation_plan::emulation_preflight(
-                case_conn,
-                &active.case_root,
-                &active.meta.id,
-                &data_source_id,
-            )
-            .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))
-        })
-        .expect("preflight over the import catalog");
+    let mut query = persistence_sqlite::CaseReadSession::open(&active.db_path()).unwrap();
+    let preflight = emulation_services::emulation_plan::emulation_preflight(
+        &mut query,
+        &active.case_root,
+        &active.meta.id,
+        &data_source_id,
+    )
+    .expect("preflight over the import catalog");
 
     assert!(
         !preflight.installs.is_empty(),
@@ -112,18 +109,14 @@ fn linux_preflight_detects_installs_and_derives_the_guest_profile() {
         "Linux installs always recommend the direct boot route"
     );
 
-    let profile = active
-        .with_conn(|case_conn| {
-            emulation_services::emulation_plan::EmulationService::new(
-                case_conn,
-                &active.case_root,
-                &active.meta.id,
-            )
-            .preflight(&data_source_id)
-            .map(|facts| facts.guest.expect("Linux guest profile"))
-            .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))
-        })
-        .expect("derive the guest profile");
+    let profile = emulation_services::emulation_plan::EmulationService::new(
+        &mut query,
+        &active.case_root,
+        &active.meta.id,
+    )
+    .preflight(&data_source_id)
+    .map(|facts| facts.guest.expect("Linux guest profile"))
+    .expect("derive the guest profile");
     eprintln!(
         "guest OS profile: {} adapter={:?} reason={}",
         profile.guest_os, profile.disk_adapter, profile.disk_adapter_reason

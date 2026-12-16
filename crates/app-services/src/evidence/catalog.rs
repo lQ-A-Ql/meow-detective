@@ -6,7 +6,7 @@ use domain::CaseId;
 use evidence_access::file_service;
 
 pub struct EvidenceContext<'a> {
-    pub connection: &'a rusqlite::Connection,
+    pub connection: persistence_sqlite::CaseReadView<'a>,
     pub case_root: &'a std::path::Path,
     pub case_id: &'a CaseId,
 }
@@ -16,7 +16,7 @@ pub fn children(
     request: &FileChildrenRequest,
 ) -> Result<FileChildrenPage, file_service::FileServiceError> {
     file_service::get_file_children_for_case(
-        context.connection,
+        &context.connection,
         context.case_root,
         context.case_id,
         &request.parent_id,
@@ -31,7 +31,7 @@ pub fn tree(
     request: &FileTreeRequest,
 ) -> Result<Vec<FileTreeNode>, file_service::FileServiceError> {
     file_service::get_file_tree_for_case(
-        context.connection,
+        &context.connection,
         context.case_root,
         context.case_id,
         request.show_hidden,
@@ -43,7 +43,7 @@ pub fn metadata(
     file_ref: &domain::evidence_lineage::EvidenceRef,
 ) -> Result<domain::file_catalog::FileEntryRow, file_service::FileServiceError> {
     file_service::get_file_metadata_for_ref(
-        context.connection,
+        &context.connection,
         context.case_root,
         context.case_id,
         file_ref,
@@ -55,7 +55,7 @@ pub fn rows(
     request: &FileRowsRequest,
 ) -> Result<FileRowsPage, file_service::FileServiceError> {
     file_service::get_file_rows_for_case(
-        context.connection,
+        &context.connection,
         context.case_root,
         context.case_id,
         request,
@@ -67,7 +67,7 @@ pub fn jump(
     request: &FileJumpRequest,
 ) -> Result<FileJumpContext, file_service::FileServiceError> {
     file_service::get_file_jump_context_for_case(
-        context.connection,
+        &context.connection,
         context.case_root,
         context.case_id,
         request,

@@ -34,21 +34,16 @@ fn existing_case_direct_volume_preflight_is_read_only_and_explicit() {
     let source = domain::DataSourceId(
         std::env::var("FORENSICS_DATA_SOURCE_ID").expect("explicit source ID required"),
     );
-    let conn = rusqlite::Connection::open_with_flags(
-        root.join("app.db"),
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-    )
-    .unwrap();
-    conn.pragma_update(None, "query_only", true).unwrap();
+    let mut conn = persistence_sqlite::CaseReadSession::open(&root.join("app.db")).unwrap();
     let started = Instant::now();
     let preflight =
-        emulation_services::emulation_plan::emulation_preflight(&conn, &root, &case, &source)
+        emulation_services::emulation_plan::emulation_preflight(&mut conn, &root, &case, &source)
             .unwrap();
     let geometry = preflight.direct_volume.unwrap();
     assert!(geometry.declared_volume_bytes > 0);
     assert!(geometry.verified_extent_bytes.is_some());
     assert!(matches!(
-        emulation_services::emulation_plan::EmulationService::new(&conn, &root, &case)
+        emulation_services::emulation_plan::EmulationService::new(&mut conn, &root, &case)
             .prepare(&source, false),
         Err(emulation_services::emulation_plan::EmulationPlanError::DirectVolumeRecoveryRequired)
     ));

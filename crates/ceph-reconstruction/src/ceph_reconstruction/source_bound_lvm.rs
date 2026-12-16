@@ -3,8 +3,11 @@ use std::path::{Path, PathBuf};
 
 use domain::{DataSourceId, DataSourceKind};
 use evidence_core::EvidenceReader;
-use persistence_sqlite::repositories::ceph_osd_device_binding_repo::{
-    CephOsdDeviceBindingRepo, CephOsdPvBindingRecord, CephOsdSourceBoundDevice,
+use persistence_source::{
+    repositories::ceph_osd_device_binding_repo::{
+        CephOsdDeviceBindingRepo, CephOsdPvBindingRecord, CephOsdSourceBoundDevice,
+    },
+    SourceReadAccess,
 };
 use thiserror::Error;
 
@@ -197,7 +200,7 @@ impl SourceBoundEvidenceOpener for FilesystemEvidenceOpener {
 }
 
 pub fn open_source_bound_bluestore_lvm(
-    source_conn: &rusqlite::Connection,
+    source_conn: &(impl SourceReadAccess + ?Sized),
     data_source_id: &DataSourceId,
     inventory_id: &str,
 ) -> Result<Box<dyn EvidenceReader>, SourceBoundLvmError> {
@@ -210,7 +213,7 @@ pub fn open_source_bound_bluestore_lvm(
 }
 
 pub(crate) fn open_source_bound_bluestore_lvm_for_case(
-    source_conn: &rusqlite::Connection,
+    source_conn: &(impl SourceReadAccess + ?Sized),
     data_source_id: &DataSourceId,
     inventory_id: &str,
     case_id: &str,
@@ -263,7 +266,7 @@ impl SourceBoundEvidenceOpener for CaseScopedFilesystemEvidenceOpener<'_> {
 }
 
 pub(crate) fn open_source_bound_bluestore_lvm_with_opener(
-    source_conn: &rusqlite::Connection,
+    source_conn: &(impl SourceReadAccess + ?Sized),
     data_source_id: &DataSourceId,
     inventory_id: &str,
     opener: &dyn SourceBoundEvidenceOpener,

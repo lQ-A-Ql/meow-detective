@@ -10,10 +10,10 @@ mod source_generation;
 fn open_source_connection(
     active: &source_kernel::active_case::ActiveCase,
     data_source: &domain::DataSource,
-) -> Result<rusqlite::Connection, persistence_sqlite::DbError> {
+) -> Result<persistence_source::SourceWriteSession, persistence_sqlite::DbError> {
     let connection =
-        persistence_source::control::open_source_db(&active.case_root, &data_source.id)?;
-    persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&connection)
+        persistence_source::SourceWriteSession::open_or_create(&active.case_root, &data_source.id)?;
+    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&connection)
         .upsert_source_local_metadata(&active.meta.id, data_source)?;
     Ok(connection)
 }
@@ -33,7 +33,7 @@ fn create_test_files(dir: &std::path::Path) {
 }
 
 fn project_catalog(
-    connection: &rusqlite::Connection,
+    connection: &mut persistence_source::SourceWriteSession,
     source: &domain::DataSourceId,
 ) -> Result<u64, timeline_service::TimelineProjectionError> {
     source_generation::seal(connection, source);
@@ -48,7 +48,7 @@ fn project_and_query_timeline() {
     create_test_files(&evidence_dir);
 
     active
-        .with_conn(|conn| {
+        .with_write(|conn| {
             let ds_id = domain::DataSourceId(uuid::Uuid::new_v4().to_string());
 
             // Insert data source
@@ -61,8 +61,12 @@ fn project_and_query_timeline() {
                 provenance: domain::DataSourceProvenance::unknown(),
             };
             persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(conn)
-                .insert(&active.meta.id, &data_source)?;
-            let source_conn = open_source_connection(&active, &data_source)?;
+                .insert_with_storage(
+                    &active.meta.id,
+                    &data_source,
+                    &persistence_source::control::source_storage(&data_source.id.0, None, None),
+                )?;
+            let mut source_conn = open_source_connection(&active, &data_source)?;
 
             // Enumerate files
             let fs = LogicalFsReader::open(&evidence_dir, "test-evidence")
@@ -71,7 +75,7 @@ fn project_and_query_timeline() {
             assert!(stats.file_count > 0, "Expected files");
 
             // Project timeline
-            let tl_count = project_catalog(&source_conn, &ds_id)
+            let tl_count = project_catalog(&mut source_conn, &ds_id)
                 .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
             assert!(tl_count > 0, "Expected timeline events");
 
@@ -90,7 +94,7 @@ fn project_and_query_timeline() {
                 "Expected FILE_ event type"
             );
 
-            Ok(())
+            Ok::<_, persistence_sqlite::DbError>(())
         })
         .unwrap();
 }
@@ -102,7 +106,7 @@ fn timeline_pagination() {
     create_test_files(&evidence_dir);
 
     active
-        .with_conn(|conn| {
+        .with_write(|conn| {
             let ds_id = domain::DataSourceId(uuid::Uuid::new_v4().to_string());
 
             let data_source = domain::DataSource {
@@ -114,14 +118,18 @@ fn timeline_pagination() {
                 provenance: domain::DataSourceProvenance::unknown(),
             };
             persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(conn)
-                .insert(&active.meta.id, &data_source)?;
-            let source_conn = open_source_connection(&active, &data_source)?;
+                .insert_with_storage(
+                    &active.meta.id,
+                    &data_source,
+                    &persistence_source::control::source_storage(&data_source.id.0, None, None),
+                )?;
+            let mut source_conn = open_source_connection(&active, &data_source)?;
 
             let fs = LogicalFsReader::open(&evidence_dir, "test-evidence")
                 .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
             file_service::enumerate_filesystem(&source_conn, &ds_id, &fs)?;
 
-            let tl_count = project_catalog(&source_conn, &ds_id)
+            let tl_count = project_catalog(&mut source_conn, &ds_id)
                 .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
 
             // Query with limit
@@ -136,7 +144,7 @@ fn timeline_pagination() {
             assert_eq!(result2.total, tl_count);
             // Items may be empty if total <= 2
 
-            Ok(())
+            Ok::<_, persistence_sqlite::DbError>(())
         })
         .unwrap();
 }
@@ -148,7 +156,7 @@ fn timeline_filtered_by_event_type() {
     create_test_files(&evidence_dir);
 
     active
-        .with_conn(|conn| {
+        .with_write(|conn| {
             let ds_id = domain::DataSourceId(uuid::Uuid::new_v4().to_string());
 
             let data_source = domain::DataSource {
@@ -160,14 +168,18 @@ fn timeline_filtered_by_event_type() {
                 provenance: domain::DataSourceProvenance::unknown(),
             };
             persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(conn)
-                .insert(&active.meta.id, &data_source)?;
-            let source_conn = open_source_connection(&active, &data_source)?;
+                .insert_with_storage(
+                    &active.meta.id,
+                    &data_source,
+                    &persistence_source::control::source_storage(&data_source.id.0, None, None),
+                )?;
+            let mut source_conn = open_source_connection(&active, &data_source)?;
 
             let fs = LogicalFsReader::open(&evidence_dir, "test-evidence")
                 .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
             file_service::enumerate_filesystem(&source_conn, &ds_id, &fs)?;
 
-            project_catalog(&source_conn, &ds_id)
+            project_catalog(&mut source_conn, &ds_id)
                 .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
 
             // Query all events
@@ -196,7 +208,7 @@ fn timeline_filtered_by_event_type() {
                 assert_eq!(event.event_type, "FILE_CREATED");
             }
 
-            Ok(())
+            Ok::<_, persistence_sqlite::DbError>(())
         })
         .unwrap();
 }

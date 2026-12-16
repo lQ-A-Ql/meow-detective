@@ -1,19 +1,16 @@
 use crate::digest_service::{calculate_evidence_digest, DigestServiceError, DigestTarget};
 use domain::evidence_task::{DigestAlgorithm, DigestScope, EvidenceDigest};
 use domain::{CaseId, CaseMeta, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
-use persistence_sqlite::repositories::{
-    case_repo::CaseRepo,
-    datasource_repo::{DataSourceRepo, DataSourceStorage},
-};
-use rusqlite::Connection;
+use persistence_sqlite::repositories::{case_repo::CaseRepo, datasource_repo::DataSourceRepo};
+use persistence_sqlite::CaseWriteSession;
 use std::path::Path;
 
 #[path = "digest_service/captured.rs"]
 mod captured;
 
-fn case_with_source(kind: DataSourceKind, path: &str) -> (Connection, CaseId) {
-    let connection = persistence_sqlite::open_in_memory().expect("connection");
-    persistence_sqlite::runner::run_all(&connection).expect("migrations");
+fn case_with_source(kind: DataSourceKind, path: &str) -> (CaseWriteSession, CaseId) {
+    let connection = persistence_sqlite::CaseWriteSession::open_in_memory().expect("connection");
+    connection.run_migrations().expect("migrations");
     let case_id = CaseId("digest-case".to_string());
     CaseRepo::new(&connection)
         .create(&CaseMeta {
@@ -38,7 +35,7 @@ fn case_with_source(kind: DataSourceKind, path: &str) -> (Connection, CaseId) {
         .insert_with_storage(
             &case_id,
             &source,
-            &DataSourceStorage::source_db("source-1", Some("windows"), None),
+            &persistence_source::control::source_storage("source-1", Some("windows"), None),
         )
         .expect("source");
     (connection, case_id)
@@ -70,9 +67,9 @@ fn missing_logical_disk_digest_does_not_inspect_evidence() {
 
 #[test]
 fn unsupported_partition_scope_fails_closed() {
-    let connection = Connection::open_in_memory().expect("connection");
+    let mut connection = CaseWriteSession::open_in_memory().expect("connection");
     let result = calculate_evidence_digest(
-        &connection,
+        &mut connection,
         Path::new("."),
         &CaseId("case".into()),
         DigestScope::Partition,
@@ -93,9 +90,9 @@ fn unsupported_partition_scope_fails_closed() {
 
 #[test]
 fn logical_disk_scope_rejects_unreadable_e01() {
-    let (connection, case_id) = case_with_source(DataSourceKind::E01, "sample.E01");
+    let (mut connection, case_id) = case_with_source(DataSourceKind::E01, "sample.E01");
     let result = calculate_evidence_digest(
-        &connection,
+        &mut connection,
         Path::new("."),
         &case_id,
         DigestScope::LogicalDisk,
@@ -111,10 +108,10 @@ fn logical_disk_scope_rejects_unreadable_e01() {
 
 #[test]
 fn logical_disk_scope_uses_physical_reader_for_local_disk() {
-    let (connection, case_id) =
+    let (mut connection, case_id) =
         case_with_source(DataSourceKind::LocalDisk, r"\\.\PhysicalDrive9999");
     let result = calculate_evidence_digest(
-        &connection,
+        &mut connection,
         Path::new("."),
         &case_id,
         DigestScope::LogicalDisk,
@@ -140,7 +137,7 @@ fn logical_disk_scope_hashes_the_virtual_bytes_of_raw_images() {
     let directory = tempfile::tempdir_in(scratch).expect("directory");
     let path = directory.path().join("disk.raw");
     std::fs::write(&path, b"logical disk bytes").expect("image");
-    let (connection, case_id) = case_with_source(DataSourceKind::Raw, path.to_str().unwrap());
+    let (mut connection, case_id) = case_with_source(DataSourceKind::Raw, path.to_str().unwrap());
     let snapshot =
         crate::source_runtime::snapshot::SourceSnapshot::capture(std::slice::from_ref(&path))
             .unwrap();
@@ -157,7 +154,7 @@ fn logical_disk_scope_hashes_the_virtual_bytes_of_raw_images() {
         )
         .unwrap();
     let result = calculate_evidence_digest(
-        &connection,
+        &mut connection,
         Path::new("."),
         &case_id,
         DigestScope::LogicalDisk,
@@ -190,7 +187,7 @@ fn explicit_e01_digests_keep_container_and_logical_scopes_without_rebinding_boot
 
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../testdata/fixtures/public-small/e01/tiny.E01");
-    let (connection, case) = case_with_source(DataSourceKind::E01, path.to_str().unwrap());
+    let (mut connection, case) = case_with_source(DataSourceKind::E01, path.to_str().unwrap());
     let snapshot =
         crate::source_runtime::snapshot::SourceSnapshot::capture(std::slice::from_ref(&path))
             .unwrap();
@@ -199,15 +196,14 @@ fn explicit_e01_digests_keep_container_and_logical_scopes_without_rebinding_boot
         4096,
         Some(snapshot.metadata_identity()),
     );
-    let revisions = SourceRevisionRepo::new(&connection);
-    let reference = revisions
+    let reference = SourceRevisionRepo::new(&connection)
         .bind(&case.0, "source-1", &content, false)
         .unwrap();
     let mut results = Vec::new();
     for scope in [DigestScope::ContainerSet, DigestScope::LogicalDisk] {
         results.push(
             calculate_evidence_digest(
-                &connection,
+                &mut connection,
                 Path::new("."),
                 &case,
                 scope,
@@ -269,7 +265,9 @@ fn explicit_e01_digests_keep_container_and_logical_scopes_without_rebinding_boot
         Some(results[1].value.clone())
     );
     assert_eq!(
-        revisions.current(&case.0, "source-1").unwrap(),
+        SourceRevisionRepo::new(&connection)
+            .current(&case.0, "source-1")
+            .unwrap(),
         (reference, content)
     );
 }

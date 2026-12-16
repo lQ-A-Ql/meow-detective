@@ -36,7 +36,6 @@ fs-ntfs.workspace = true
 search.workspace = true
 timeline.workspace = true
 reports.workspace = true
-rusqlite.workspace = true
 uuid.workspace = true
 sha2.workspace = true
 hex.workspace = true
@@ -52,6 +51,8 @@ libloading.workspace = true
 windows-sys.workspace = true
 
 [dev-dependencies]
+persistence-sqlite = { workspace = true, features = ["test-fixtures"] }
+persistence-source = { workspace = true, features = ["test-support"] }
 transport.workspace = true
 artifacts-browser.workspace = true
 prost.workspace = true
@@ -63,7 +64,6 @@ flate2.workspace = true
 crc32fast.workspace = true
 sha1.workspace = true
 dirs.workspace = true
-rusqlite = { workspace = true, features = ["functions"] }
 sha2.workspace = true
 testing.workspace = true
 winpe-maintenance.workspace = true

@@ -31,16 +31,16 @@ fn catalog_reference_opens_and_extracts_the_browsed_file() {
     let directory = case.temp.path().join("evidence");
     std::fs::create_dir(&directory).unwrap();
     std::fs::write(directory.join("first.txt"), b"first version").unwrap();
-    let connection = case.active.connection().unwrap();
+    let connection = case.active.write_session().unwrap();
     let source = case.building_source(
-        &connection,
+        &*connection,
         "source",
         &directory,
         DataSourceKind::LogicalDirectory,
     );
     fixture::entry(&source, "source", "file", "first.txt", 13);
     let page = file_service::list_file_entries_page_for_case(
-        &connection,
+        &*connection,
         &case.active.case_root,
         &case.active.meta.id,
         &DataSourceId("source".into()),
@@ -55,7 +55,7 @@ fn catalog_reference_opens_and_extracts_the_browsed_file() {
     let (service, registry) = service();
     let opened = service
         .open(
-            &connection,
+            &*connection,
             &case.active.case_root,
             &case.active.meta.id,
             reference,
@@ -80,7 +80,7 @@ fn catalog_reference_opens_and_extracts_the_browsed_file() {
     let extracted = service
         .extract(
             CaseFileExtractionRequest {
-                case_conn: &connection,
+                case_conn: &*connection,
                 case_root: &case.active.case_root,
                 case_id: &case.active.meta.id,
                 file_ref: reference,
@@ -100,7 +100,7 @@ fn catalog_reference_opens_and_extracts_the_browsed_file() {
 #[test]
 fn identical_local_ids_in_two_sources_read_and_extract_their_own_real_bytes() {
     let case = fixture::EvidenceCase::new();
-    let connection = case.active.connection().unwrap();
+    let connection = case.active.write_session().unwrap();
     let (service, registry) = service();
     let mut references = Vec::new();
     for (source_id, expected) in [("source-a", b"evidence-a"), ("source-b", b"evidence-b")] {
@@ -108,7 +108,7 @@ fn identical_local_ids_in_two_sources_read_and_extract_their_own_real_bytes() {
         std::fs::create_dir(&directory).unwrap();
         std::fs::write(directory.join("report.txt"), expected).unwrap();
         let source = case.building_source(
-            &connection,
+            &*connection,
             source_id,
             &directory,
             DataSourceKind::LogicalDirectory,
@@ -121,7 +121,7 @@ fn identical_local_ids_in_two_sources_read_and_extract_their_own_real_bytes() {
             expected.len() as u64,
         );
         let page = file_service::list_file_entries_page_for_case(
-            &connection,
+            &*connection,
             &case.active.case_root,
             &case.active.meta.id,
             &DataSourceId(source_id.into()),
@@ -137,7 +137,7 @@ fn identical_local_ids_in_two_sources_read_and_extract_their_own_real_bytes() {
         assert_eq!(reference.source().unwrap().source_id, source_id);
         let opened = service
             .open(
-                &connection,
+                &*connection,
                 &case.active.case_root,
                 &case.active.meta.id,
                 reference,
@@ -163,7 +163,7 @@ fn identical_local_ids_in_two_sources_read_and_extract_their_own_real_bytes() {
         let extracted = service
             .extract(
                 CaseFileExtractionRequest {
-                    case_conn: &connection,
+                    case_conn: &*connection,
                     case_root: &case.active.case_root,
                     case_id: &case.active.meta.id,
                     file_ref: reference,
@@ -193,17 +193,17 @@ fn replaced_source_revision_rejects_old_open_and_extraction_until_catalog_refres
     std::fs::create_dir(&directory).unwrap();
     let path = directory.join("report.txt");
     std::fs::write(&path, b"first version").unwrap();
-    let connection = case.active.connection().unwrap();
+    let connection = case.active.write_session().unwrap();
     let source = case.building_source(
-        &connection,
+        &*connection,
         "source",
         &directory,
         DataSourceKind::LogicalDirectory,
     );
     fixture::entry(&source, "source", "42", "report.txt", 13);
-    let old = case.file_reference(&connection, "ds:source:42");
+    let old = case.file_reference(&*connection, "ds:source:42");
     let revisions = persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-        &connection,
+        &*connection,
     );
     let (prior_revision, mut content) =
         revisions.current(&case.active.meta.id.0, "source").unwrap();
@@ -218,7 +218,7 @@ fn replaced_source_revision_rejects_old_open_and_extraction_until_catalog_refres
     let (service, registry) = service();
     let error = service
         .open(
-            &connection,
+            &*connection,
             &case.active.case_root,
             &case.active.meta.id,
             &old,
@@ -234,7 +234,7 @@ fn replaced_source_revision_rejects_old_open_and_extraction_until_catalog_refres
     let error = service
         .extract(
             CaseFileExtractionRequest {
-                case_conn: &connection,
+                case_conn: &*connection,
                 case_root: &case.active.case_root,
                 case_id: &case.active.meta.id,
                 file_ref: &old,
@@ -247,7 +247,7 @@ fn replaced_source_revision_rejects_old_open_and_extraction_until_catalog_refres
         .unwrap_err();
     assert_eq!(error.code(), Some("EVIDENCE_BINDING_CHANGED"));
     assert!(!rejected.exists());
-    let current = case.file_reference(&connection, "ds:source:42");
+    let current = case.file_reference(&*connection, "ds:source:42");
     assert_eq!(current.source(), Some(&replaced));
     assert_eq!(
         current.generation().unwrap().generation(),
@@ -255,7 +255,7 @@ fn replaced_source_revision_rejects_old_open_and_extraction_until_catalog_refres
     );
     let opened = service
         .open(
-            &connection,
+            &*connection,
             &case.active.case_root,
             &case.active.meta.id,
             &current,
@@ -281,7 +281,7 @@ fn replaced_source_revision_rejects_old_open_and_extraction_until_catalog_refres
     let extracted = service
         .extract(
             CaseFileExtractionRequest {
-                case_conn: &connection,
+                case_conn: &*connection,
                 case_root: &case.active.case_root,
                 case_id: &case.active.meta.id,
                 file_ref: &current,
@@ -304,15 +304,15 @@ fn changed_catalog_with_equal_counts_rejects_old_open_and_extraction() {
     std::fs::create_dir(&directory).unwrap();
     std::fs::write(directory.join("first.txt"), b"first version").unwrap();
     std::fs::write(directory.join("second.txt"), b"newer version").unwrap();
-    let connection = case.active.connection().unwrap();
+    let connection = case.active.write_session().unwrap();
     let source = case.building_source(
-        &connection,
+        &*connection,
         "source",
         &directory,
         DataSourceKind::LogicalDirectory,
     );
     fixture::entry(&source, "source", "file", "first.txt", 13);
-    let old = case.file_reference(&connection, "ds:source:file");
+    let old = case.file_reference(&*connection, "ds:source:file");
     let old_revision = old.source().unwrap().clone();
     let count = persistence_source::repositories::file_repo::FileRepo::new(&source)
         .count_all()
@@ -330,13 +330,13 @@ fn changed_catalog_with_equal_counts_rejects_old_open_and_extraction() {
             .unwrap(),
         count
     );
-    let current = case.file_reference(&connection, "ds:source:file");
+    let current = case.file_reference(&*connection, "ds:source:file");
     assert_eq!(current.source(), Some(&old_revision));
     assert_ne!(old.generation(), current.generation());
     let (service, registry) = service();
     let error = service
         .open(
-            &connection,
+            &*connection,
             &case.active.case_root,
             &case.active.meta.id,
             &old,
@@ -352,7 +352,7 @@ fn changed_catalog_with_equal_counts_rejects_old_open_and_extraction() {
     let error = service
         .extract(
             CaseFileExtractionRequest {
-                case_conn: &connection,
+                case_conn: &*connection,
                 case_root: &case.active.case_root,
                 case_id: &case.active.meta.id,
                 file_ref: &old,
@@ -367,7 +367,7 @@ fn changed_catalog_with_equal_counts_rejects_old_open_and_extraction() {
     assert!(!destination.exists());
     let opened = service
         .open(
-            &connection,
+            &*connection,
             &case.active.case_root,
             &case.active.meta.id,
             &current,
@@ -400,19 +400,19 @@ fn file_open_rejects_another_case_and_a_non_file_reference() {
     let directory = case.temp.path().join("evidence");
     std::fs::create_dir(&directory).unwrap();
     std::fs::write(directory.join("note.txt"), b"evidence").unwrap();
-    let connection = case.active.connection().unwrap();
+    let connection = case.active.write_session().unwrap();
     let source = case.building_source(
-        &connection,
+        &*connection,
         "source",
         &directory,
         DataSourceKind::LogicalDirectory,
     );
     fixture::entry(&source, "source", "file", "note.txt", 8);
-    let reference = case.file_reference(&connection, "ds:source:file");
+    let reference = case.file_reference(&*connection, "ds:source:file");
     let (service, registry) = service();
     let error = service
         .open(
-            &connection,
+            &*connection,
             &case.active.case_root,
             &domain::CaseId("another-case".into()),
             &reference,
@@ -424,7 +424,7 @@ fn file_open_rejects_another_case_and_a_non_file_reference() {
         EvidenceRef::source_revision(reference.source().unwrap().clone()).unwrap();
     let error = service
         .open(
-            &connection,
+            &*connection,
             &case.active.case_root,
             &case.active.meta.id,
             &source_reference,

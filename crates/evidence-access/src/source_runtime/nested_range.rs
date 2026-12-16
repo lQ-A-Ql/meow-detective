@@ -25,7 +25,7 @@ pub struct NestedRangeFactory {
 
 impl NestedRangeFactory {
     pub fn for_source(
-        conn: &rusqlite::Connection,
+        conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
         case_root: &std::path::Path,
         case_id: &CaseId,
         source_id: &DataSourceId,
@@ -52,11 +52,32 @@ impl NestedRangeFactory {
         }
     }
 
-    fn open_case(&self) -> io::Result<(rusqlite::Connection, SourceRevisionRef, Vec<PathBuf>)> {
-        let conn = persistence_sqlite::open_existing_case_read_only(&self.case_root.join("app.db"))
+    fn open_case(
+        &self,
+    ) -> io::Result<(
+        persistence_sqlite::CaseReadSession,
+        SourceRevisionRef,
+        Vec<PathBuf>,
+    )> {
+        let mut conn = persistence_sqlite::CaseReadSession::open(&self.case_root.join("app.db"))
             .map_err(io::Error::other)?;
-        let transaction = conn.unchecked_transaction().map_err(io::Error::other)?;
-        let repo = NestedEvidenceRepo::new(&transaction);
+        let (parent, paths) = conn
+            .with_read_snapshot(|transaction| {
+                self.read_parents(transaction)
+                    .map_err(persistence_sqlite::DbError::Io)
+            })
+            .map_err(|error| match error {
+                persistence_sqlite::DbError::Io(error) => error,
+                error => io::Error::other(error),
+            })?;
+        Ok((conn, parent, paths))
+    }
+
+    fn read_parents(
+        &self,
+        transaction: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
+    ) -> io::Result<(SourceRevisionRef, Vec<PathBuf>)> {
+        let repo = NestedEvidenceRepo::new(transaction);
         let mut parent = self.parent_id.clone();
         let mut file = self.file_id.clone();
         let mut revision = self.revision.clone();
@@ -112,9 +133,7 @@ impl NestedRangeFactory {
                 );
             }
             let Some(locator) = repo.find_range(&parent).map_err(io::Error::other)? else {
-                transaction.commit().map_err(io::Error::other)?;
                 return Ok((
-                    conn,
                     parent_revision.expect("the first parent snapshot was verified"),
                     paths,
                 ));
@@ -154,7 +173,7 @@ impl NestedRangeFactory {
         })?;
         let entry = session
             .with_context(|context| {
-                Ok(FileRepo::new(context.source_connection()).find_by_id(&self.file_id)?)
+                Ok(FileRepo::new(&context.source_connection()).find_by_id(&self.file_id)?)
             })
             .map_err(io::Error::other)?
             .filter(|entry| {

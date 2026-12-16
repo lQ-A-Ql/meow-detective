@@ -100,7 +100,7 @@ pub(super) fn atomic<T>(
     }
 }
 
-impl EvidenceLineageRepo<'_> {
+impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
     pub(super) fn require_transaction(&self, tx: &Transaction<'_>) -> LineageRepoResult<()> {
         if self.conn.is_autocommit() || !std::ptr::eq(self.conn, &**tx) {
             return Err(LineageRepoError::Invalid("transaction connection"));

@@ -15,7 +15,7 @@ mod timeline_count_ranges;
 const COUNT_FAMILY: &str = "timeline.count";
 const COUNT_SCHEMA_VALUE: &[u8] = b"v1";
 
-impl TimelineRecordStore {
+impl<S: crate::read_capability::SourceRecordRead> TimelineRecordStore<S> {
     /// Counts at most 180 exact inclusive timestamp windows against one snapshot.
     /// Complete calendar periods use rollups; partial periods scan timestamp keys.
     pub fn count_windows(
@@ -69,6 +69,7 @@ impl TimelineRecordStore {
     ) -> Result<u64> {
         self.count_by_time_and_type(snapshot, source_id, None, start, end)
     }
+
     pub fn count_by_type(
         &self,
         snapshot: &SourceReadSnapshot,
@@ -79,9 +80,11 @@ impl TimelineRecordStore {
     ) -> Result<u64> {
         self.count_by_time_and_type(snapshot, source_id, Some(event_type), start, end)
     }
+
     pub fn counts_ready(&self, snapshot: &SourceReadSnapshot, source_id: &str) -> Result<bool> {
         counts_ready(snapshot, source_id)
     }
+
     fn count_by_time_and_type(
         &self,
         snapshot: &SourceReadSnapshot,

@@ -2,15 +2,15 @@ use domain::{
     CaseId, CaseMeta, DataSource, DataSourceId, DataSourceKind, DataSourcePlatform,
     DataSourceProvenance,
 };
-use persistence_sqlite::repositories::{
-    case_repo::CaseRepo,
-    datasource_repo::{DataSourceRepo, DataSourceStorage},
-};
+use persistence_sqlite::repositories::{case_repo::CaseRepo, datasource_repo::DataSourceRepo};
 use source_kernel::source_db::{
     open_ready_source_by_id, open_ready_source_read_only_by_id, ReadySourceError,
 };
 
-fn create_case(conn: &rusqlite::Connection, case_id: &str) -> CaseId {
+fn create_case(
+    conn: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
+    case_id: &str,
+) -> CaseId {
     let case_id = CaseId(case_id.to_string());
     CaseRepo::new(conn)
         .create(&CaseMeta {
@@ -27,7 +27,7 @@ fn create_case(conn: &rusqlite::Connection, case_id: &str) -> CaseId {
 }
 
 fn register_source(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
     case_root: &std::path::Path,
     case_id: &CaseId,
     source_id: &str,
@@ -42,13 +42,13 @@ fn register_source(
         imported_at: chrono::Utc::now(),
         provenance: DataSourceProvenance::unknown(),
     };
-    let mut storage = DataSourceStorage::source_db(source_id, Some(platform), None);
+    let mut storage = persistence_source::control::source_storage(source_id, Some(platform), None);
     storage.import_state = import_state.to_string();
     DataSourceRepo::new(conn)
         .insert_with_storage(case_id, &source, &storage)
         .expect("register source");
     drop(
-        persistence_source::control::open_source_db(case_root, &source.id)
+        persistence_source::SourceWriteSession::open_or_create(case_root, &source.id)
             .expect("create source database"),
     );
     source.id
@@ -57,8 +57,9 @@ fn register_source(
 #[test]
 fn ready_source_route_enforces_case_state_and_platform_before_opening() {
     let case_root = tempfile::TempDir::new().expect("case root");
-    let case_conn = persistence_sqlite::open_in_memory().expect("control database");
-    persistence_sqlite::runner::run_all(&case_conn).expect("control migrations");
+    let case_conn =
+        persistence_sqlite::CaseWriteSession::open_in_memory().expect("control database");
+    case_conn.run_migrations().expect("control migrations");
     let current_case = create_case(&case_conn, "case-current");
     let other_case = create_case(&case_conn, "case-other");
 
@@ -117,22 +118,12 @@ fn ready_source_route_enforces_case_state_and_platform_before_opening() {
     let read_only =
         open_ready_source_read_only_by_id(&case_conn, case_root.path(), &current_case, &ready)
             .expect("open ready source read-only");
-    assert_eq!(
-        read_only
-            .connection
-            .pragma_query_value(None, "query_only", |row| row.get::<_, i64>(0))
-            .expect("query_only pragma"),
-        1
+    assert!(
+        persistence_source::test_fixtures::connection_policy(&read_only.connection)
+            .unwrap()
+            .query_only
     );
-    assert_eq!(
-        read_only
-            .connection
-            .execute(
-                "UPDATE source_meta SET value='forbidden' WHERE key='source_id'",
-                [],
-            )
-            .expect_err("source read route must reject writes")
-            .sqlite_error_code(),
-        Some(rusqlite::ErrorCode::ReadOnly)
+    assert!(
+        persistence_source::test_fixtures::probe_read_only_write(&read_only.connection).is_err()
     );
 }

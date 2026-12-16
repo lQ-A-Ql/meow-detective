@@ -9,14 +9,14 @@ fn ordinary_publication_rejects_invalid_inputs_without_changing_any_publication_
         "unadmitted-generation",
     ] {
         let fixture = Fixture::new();
-        let mut subject = EvidenceRef::source_revision(fixture.source.clone()).unwrap();
-        let mut input = EvidenceRef::source_revision(fixture.parent.clone()).unwrap();
+        let mut subject = EvidenceRef::source_revision(fixture.facts.source.clone()).unwrap();
+        let mut input = EvidenceRef::source_revision(fixture.facts.parent.clone()).unwrap();
         match invalid {
             "stale-subject" | "stale-input" => {
                 let source = if invalid == "stale-subject" {
-                    &fixture.source
+                    &fixture.facts.source
                 } else {
-                    &fixture.parent
+                    &fixture.facts.parent
                 };
                 SourceRevisionRepo::new(&fixture.connection)
                     .bind(
@@ -30,6 +30,7 @@ fn ordinary_publication_rejects_invalid_inputs_without_changing_any_publication_
             "missing-assertion" => {
                 input = EvidenceRef::assertion(
                     fixture
+                        .facts
                         .fact("unpublished-input", Confidence::Candidate)
                         .identity()
                         .clone(),
@@ -38,7 +39,8 @@ fn ordinary_publication_rejects_invalid_inputs_without_changing_any_publication_
             }
             "unadmitted-generation" => {
                 subject = EvidenceRef::file(
-                    GenerationRef::new(fixture.source.clone(), "unadmitted-generation").unwrap(),
+                    GenerationRef::new(fixture.facts.source.clone(), "unadmitted-generation")
+                        .unwrap(),
                     domain::FileEntryId("unadmitted-file".into()),
                 )
                 .unwrap();
@@ -52,14 +54,14 @@ fn ordinary_publication_rejects_invalid_inputs_without_changing_any_publication_
             Confidence::Candidate,
         );
         let tables = [
-            "provenance_assertion_versions",
-            "provenance_assertion_heads",
-            "provenance_assertion_head_history",
-            "lineage_evidence_refs",
-            "evidence_support_groups",
-            "evidence_support_links",
-            "audit_log",
-            "forensic_ledger",
+            LineageRows::AssertionVersions,
+            LineageRows::AssertionHeads,
+            LineageRows::AssertionHeadHistory,
+            LineageRows::EvidenceRefs,
+            LineageRows::SupportGroups,
+            LineageRows::SupportLinks,
+            LineageRows::Audit,
+            LineageRows::Ledger,
         ];
         let before = tables.map(|table| count(&fixture.connection, table));
         assert!(

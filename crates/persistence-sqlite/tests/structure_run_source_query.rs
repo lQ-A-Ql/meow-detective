@@ -5,9 +5,13 @@ use domain::{
     structure::{AcquisitionId, RunOwner, RunState, SourceCaptureRef},
     CaseId, DataSourceKind,
 };
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
-    structure_run_repo::StructureRunRepo,
+use persistence_sqlite::{
+    repositories::{
+        datasource_repo::DataSourceRepo,
+        source_revision_repo::SourceRevisionRepo,
+        structure_run_repo::{RunRepoError, StructureRunRepo},
+    },
+    test_fixtures::{insert_case, structure::run::source_revision_count},
 };
 
 use fixture::{capture, derived_source, raw_source, register, source_activity, Fixture};
@@ -26,13 +30,7 @@ fn source_query_uses_every_registered_input_and_enforces_case_scope() {
             Some(collection.clone())
         );
     }
-    fixture
-        .connection
-        .execute(
-            "INSERT INTO cases(id,name) VALUES('other-case','Other')",
-            [],
-        )
-        .unwrap();
+    insert_case(&fixture.connection, "other-case", "Other").unwrap();
     let other = raw_source(&fixture, "other-case", "other-source");
     let other_run = register(&fixture, "foreign-run", std::slice::from_ref(&other));
     assert_eq!(
@@ -103,15 +101,15 @@ fn source_query_filters_registered_captures_by_current_revision_and_acquisition(
         .delete_cascade_with_audit(&replacement.id, "{}")
         .unwrap();
     replacement.kind = DataSourceKind::NestedRange;
-    sources.insert(&case_id, &replacement).unwrap();
-    let revision_count: u64 = fixture
-        .connection
-        .query_row(
-            "SELECT COUNT(*) FROM source_revisions WHERE source_id=?1",
-            [&current.source.source_id],
-            |row| row.get(0),
+    sources
+        .insert_with_storage(
+            &case_id,
+            &replacement,
+            &persistence_source::control::source_storage(&replacement.id.0, None, None),
         )
         .unwrap();
+    let revision_count =
+        source_revision_count(&fixture.connection, &current.source.source_id).unwrap();
     assert_eq!(revision_count, 0);
     assert!(runs.get(fixture.run.key()).unwrap().is_some());
     assert!(runs
@@ -273,17 +271,21 @@ fn source_query_matches_md_and_lv_subjects_only_in_the_current_attempt() {
 
 #[test]
 fn source_query_uses_persisted_associations_after_evidence_removal() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let source = capture(&fixture);
     std::fs::remove_file(fixture.directory.path().join("source.raw")).unwrap();
+    fixture
+        .connection
+        .with_deferred_tx(|transaction| -> Result<(), RunRepoError> {
+            assert_eq!(
+                StructureRunRepo::new(transaction)
+                    .find_latest_for_source(&source.source.case_id, &source.source.source_id)?,
+                Some(fixture.run.clone())
+            );
+            Ok(())
+        })
+        .unwrap();
     let runs = StructureRunRepo::new(&fixture.connection);
-    let transaction = fixture.connection.unchecked_transaction().unwrap();
-    assert_eq!(
-        runs.find_latest_for_source(&source.source.case_id, &source.source.source_id)
-            .unwrap(),
-        Some(fixture.run.clone())
-    );
-    transaction.commit().unwrap();
     assert!(runs.find_latest_for_source("", "source").is_err());
     assert!(runs
         .find_latest_for_source(&source.source.case_id, "")

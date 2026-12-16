@@ -6,7 +6,7 @@ use domain::{
     FileEntryId,
 };
 use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::{
+use persistence_source::repositories::{
     ceph_osd_repo::{CephOsdInventoryRecord, CephOsdRepo},
     datasource_repo::DataSourceRepo,
 };
@@ -93,7 +93,10 @@ fn observation_collects_original_scope_ids_and_source_file_evidence() {
         .unwrap(),
         value
     );
-    assert_eq!(connection.total_changes(), 0);
+    assert_eq!(
+        persistence_source::test_fixtures::source_control_changes(&connection),
+        0
+    );
 }
 
 #[test]
@@ -124,7 +127,10 @@ fn observation_needs_only_one_source_catalog_and_does_not_create_unobserved_scop
     assert_eq!(facts.assertions.len(), 3);
     assert_source_assertions(&facts);
     assert!(!fixture.root.path().join("app.db").exists());
-    assert_eq!(connection.total_changes(), 0);
+    assert_eq!(
+        persistence_source::test_fixtures::source_control_changes(&connection),
+        0
+    );
 }
 
 #[test]
@@ -174,8 +180,14 @@ fn independent_sources_keep_shared_projection_scope_ids_and_separate_members() {
     );
     assert_source_assertions(&a);
     assert_source_assertions(&b);
-    assert_eq!(first_connection.total_changes(), 0);
-    assert_eq!(second_connection.total_changes(), 0);
+    assert_eq!(
+        persistence_source::test_fixtures::source_control_changes(&first_connection),
+        0
+    );
+    assert_eq!(
+        persistence_source::test_fixtures::source_control_changes(&second_connection),
+        0
+    );
 }
 
 #[test]
@@ -205,7 +217,10 @@ fn observation_reuses_pve_path_and_kubernetes_member_role_detection() {
     assert_eq!(member.role, "unknown");
     assert_eq!(facts.artifacts[0].artifact_kind, "kubelet_config");
     assert_source_assertions(&facts);
-    assert_eq!(connection.total_changes(), 0);
+    assert_eq!(
+        persistence_source::test_fixtures::source_control_changes(&connection),
+        0
+    );
 }
 
 fn assert_source_assertions(facts: &SourceTopologyFacts) {
@@ -242,7 +257,7 @@ fn assert_source_assertions(facts: &SourceTopologyFacts) {
 }
 
 struct SourceFixture {
-    connection: rusqlite::Connection,
+    connection: persistence_source::SourceWriteSession,
     capture: SourceCaptureRef,
     root: tempfile::TempDir,
 }
@@ -255,7 +270,8 @@ impl SourceFixture {
         let root = tempfile::TempDir::new_in(scratch).unwrap();
         let id = DataSourceId(source_id.to_string());
         let case_id = CaseId("case-topology-facts".to_string());
-        let connection = persistence_source::control::open_source_db(root.path(), &id).unwrap();
+        let connection =
+            persistence_source::SourceWriteSession::open_or_create(root.path(), &id).unwrap();
         DataSourceRepo::new(&connection)
             .upsert_source_local_metadata(
                 &case_id,
@@ -301,14 +317,15 @@ impl SourceFixture {
         }
     }
 
-    fn read_only(&self) -> rusqlite::Connection {
+    fn read_only(&self) -> persistence_source::SourceReadSession {
         let path = persistence_source::control::source_db_path(
             self.root.path(),
             &DataSourceId(self.capture.source.source_id.clone()),
         );
-        let connection =
-            persistence_source::control::opening::open_source_database_read_only(&path).unwrap();
-        assert!(connection.is_readonly("main").unwrap());
+        let connection = persistence_source::SourceReadSession::open_at_path(&path).unwrap();
+        assert!(
+            persistence_source::test_fixtures::source_control_is_read_only(&connection).unwrap()
+        );
         connection
     }
 }
@@ -338,7 +355,10 @@ fn catalog_entry(source_id: &str, index: usize, path: &str) -> FileEntry {
     }
 }
 
-fn insert_osd(connection: &rusqlite::Connection, source_id: &str) -> CephOsdInventoryRecord {
+fn insert_osd(
+    connection: &persistence_source::SourceWriteSession,
+    source_id: &str,
+) -> CephOsdInventoryRecord {
     let record = CephOsdInventoryRecord {
         id: "osd-0".to_string(),
         data_source_id: source_id.to_string(),

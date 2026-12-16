@@ -8,7 +8,7 @@ use std::{
 };
 
 pub fn process_and_verify(
-    conn: &rusqlite::Connection,
+    conn: &mut persistence_sqlite::CaseWriteSession,
     root: &Path,
     case: &CaseId,
     import_set: &str,
@@ -28,7 +28,7 @@ pub fn process_and_verify(
             "[k8s-import][analysis] source_id={} source_name={}",
             source.id.0, source.name
         );
-        let phases = persistence_sqlite::repositories::processing_phase_repo::DataSourceProcessingPhaseRepo::new(conn);
+        let phases = persistence_sqlite::repositories::processing_phase_repo::DataSourceProcessingPhaseRepo::new(&*conn);
         let completed = phases.list_for_data_source(&source.id).unwrap().into_iter()
             .filter(|phase| phase.state == persistence_sqlite::repositories::processing_phase_repo::ProcessingPhaseState::Ready)
             .collect::<Vec<_>>();
@@ -41,6 +41,7 @@ pub fn process_and_verify(
                 &Arc::new(AtomicBool::new(false)),
             );
         });
+        let phases = persistence_sqlite::repositories::processing_phase_repo::DataSourceProcessingPhaseRepo::new(&*conn);
         let mut retained = 0;
         for previous in &completed {
             let current = phases.find(&source.id, previous.phase).unwrap().unwrap();

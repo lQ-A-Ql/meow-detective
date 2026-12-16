@@ -5,13 +5,13 @@ use chrono::Utc;
 use domain::analysis_query::{CaseOverviewSnapshotDto, CorrelationOverviewDto};
 use domain::artifact_query::FamilyCount;
 use domain::CaseId;
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 
 use super::platform_coverage::assess_source_artifact_counts;
 use super::{build_batch_status, V3GovernanceError};
 
 pub fn get_case_overview_snapshot_for_case(
-    conn: &Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &str,
 ) -> Result<CaseOverviewSnapshotDto, V3GovernanceError> {
@@ -57,7 +57,7 @@ pub fn get_case_overview_snapshot_for_case(
 }
 
 pub fn get_case_overview_snapshot_for_case_read_only(
-    conn: &Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &str,
 ) -> Result<CaseOverviewSnapshotDto, V3GovernanceError> {

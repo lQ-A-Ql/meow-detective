@@ -15,12 +15,12 @@ use std::path::{Path, PathBuf};
 
 /// Current `source.db` migration schema version owned by `persistence-source`.
 pub fn latest_source_schema_version() -> &'static str {
-    persistence_sqlite::migrations::runner::latest_source_version()
+    crate::migrations::runner::latest_source_version()
 }
 
 /// Verify that a ready source's registered and physical `source.db` schema versions match current.
 pub fn verify_registered_source_schema_current(
-    case_conn: &Connection,
+    case_conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &Path,
     data_source_id: &DataSourceId,
     storage: &DataSourceStorage,
@@ -33,8 +33,8 @@ pub fn verify_registered_source_schema_current(
         )));
     }
     let source_path = registered_source_db_path(case_conn, case_root, data_source_id)?;
-    let source_conn = open_source_database_read_only(&source_path)?;
-    let actual = persistence_sqlite::migrations::runner::current_version(&source_conn)?;
+    let source_conn = open_source_database_read_only_raw(&source_path)?;
+    let actual = crate::migrations::runner::current_version(&source_conn)?;
     if actual.as_deref() != Some(expected) {
         return Err(DbError::System(format!(
             "data source '{}' physical source DB schema is obsolete; re-import is required",
@@ -50,32 +50,30 @@ pub fn verify_registered_source_schema_current(
 /// Tests and callers that do not go through the registered case-root layout use
 /// this helper so they get exactly the same detail-store configuration as
 /// [`open_source_db`].
-pub fn open_source_database(path: &Path, source_id: &str) -> DbResult<Connection> {
-    let connection =
-        super::connections::open_tracked(path, true, persistence_sqlite::open_or_create_source)?;
-    super::identity::configure_source_identity(&connection, source_id)?;
-    super::generation::configure_source_fjall(&connection, path)?;
+pub(crate) fn open_source_database_raw(path: &Path, source_id: &str) -> DbResult<Connection> {
+    let connection = super::connections::open_tracked(path, true, super::database::open_or_create)?;
+    super::identity::configure_source_identity_raw(&connection, source_id)?;
+    super::generation::configure_source_fjall_raw(&connection, path)?;
     Ok(connection)
 }
 
-pub fn open_existing_source_database(path: &Path) -> DbResult<Connection> {
-    super::connections::open_tracked(path, false, persistence_sqlite::open_existing_source)
+pub(crate) fn open_existing_source_database_raw(path: &Path) -> DbResult<Connection> {
+    super::connections::open_tracked(path, false, super::database::open_existing)
 }
 
-pub fn open_source_database_read_only(path: &Path) -> DbResult<Connection> {
-    super::connections::open_tracked(
-        path,
-        false,
-        persistence_sqlite::open_existing_source_read_only,
-    )
+pub(crate) fn open_source_database_read_only_raw(path: &Path) -> DbResult<Connection> {
+    super::connections::open_tracked(path, false, super::database::open_read_only)
 }
 
-pub fn open_source_db(case_root: &Path, data_source_id: &DataSourceId) -> DbResult<Connection> {
+pub(crate) fn open_source_db_raw(
+    case_root: &Path,
+    data_source_id: &DataSourceId,
+) -> DbResult<Connection> {
     validate_source_storage_id(data_source_id)?;
     let started = std::time::Instant::now();
     std::fs::create_dir_all(case_root.join("artifacts").join("objects"))?;
     let database_path = source_db_path(case_root, data_source_id);
-    let connection = open_source_database(&database_path, &data_source_id.0)?;
+    let connection = open_source_database_raw(&database_path, &data_source_id.0)?;
     tracing::debug!(
         data_source_id = %data_source_id.0,
         elapsed_ms = started.elapsed().as_millis(),
@@ -84,33 +82,32 @@ pub fn open_source_db(case_root: &Path, data_source_id: &DataSourceId) -> DbResu
     Ok(connection)
 }
 
-pub fn open_registered_source_db(
-    case_conn: &Connection,
+pub(crate) fn open_registered_source_db_raw(
+    case_conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &Path,
     data_source_id: &DataSourceId,
 ) -> DbResult<Connection> {
     let storage = DataSourceRepo::new(case_conn)
         .find_storage(data_source_id)?
         .ok_or_else(|| DbError::System(format!("Data source '{}' not found", data_source_id.0)))?;
-    open_registered_source_db_with_storage(case_root, data_source_id, &storage)
+    open_registered_source_db_with_storage_raw(case_root, data_source_id, &storage)
 }
 
-pub fn open_registered_source_db_with_storage(
+pub(crate) fn open_registered_source_db_with_storage_raw(
     case_root: &Path,
     data_source_id: &DataSourceId,
     storage: &DataSourceStorage,
 ) -> DbResult<Connection> {
     let db_path = registered_source_db_path_with_storage(case_root, data_source_id, storage)?;
-    let expected_schema_version = persistence_sqlite::migrations::runner::latest_source_version();
+    let expected_schema_version = crate::migrations::runner::latest_source_version();
     if storage.schema_version.as_deref() != Some(expected_schema_version) {
         return Err(DbError::System(format!(
             "Data source '{}' source DB schema is obsolete; re-import is required",
             data_source_id.0
         )));
     }
-    let read_only = open_source_database_read_only(&db_path)?;
-    let actual_schema_version =
-        persistence_sqlite::migrations::runner::current_version(&read_only)?;
+    let read_only = open_source_database_read_only_raw(&db_path)?;
+    let actual_schema_version = crate::migrations::runner::current_version(&read_only)?;
     if actual_schema_version.as_deref() != Some(expected_schema_version) {
         return Err(DbError::System(format!(
             "Data source '{}' physical source DB schema is obsolete; re-import is required",
@@ -118,26 +115,26 @@ pub fn open_registered_source_db_with_storage(
         )));
     }
     drop(read_only);
-    open_existing_source_database(&db_path)
+    open_existing_source_database_raw(&db_path)
 }
 
-pub fn open_registered_source_db_read_only(
-    case_conn: &Connection,
+pub(crate) fn open_registered_source_db_read_only_raw(
+    case_conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &Path,
     data_source_id: &DataSourceId,
 ) -> DbResult<Connection> {
     let storage = DataSourceRepo::new(case_conn)
         .find_storage(data_source_id)?
         .ok_or_else(|| DbError::System(format!("Data source '{}' not found", data_source_id.0)))?;
-    open_registered_source_db_read_only_with_storage(case_root, data_source_id, &storage)
+    open_registered_source_db_read_only_with_storage_raw(case_root, data_source_id, &storage)
 }
 
-pub fn open_registered_source_db_read_only_with_storage(
+pub(crate) fn open_registered_source_db_read_only_with_storage_raw(
     case_root: &Path,
     data_source_id: &DataSourceId,
     storage: &DataSourceStorage,
 ) -> DbResult<Connection> {
-    let expected = persistence_sqlite::migrations::runner::latest_source_version();
+    let expected = crate::migrations::runner::latest_source_version();
     let registered_schema_version = storage.schema_version.as_deref().ok_or_else(|| {
         DbError::System(format!(
             "Data source '{}' is missing source DB schema version",
@@ -151,9 +148,8 @@ pub fn open_registered_source_db_read_only_with_storage(
         )));
     }
     let db_path = registered_source_db_path_with_storage(case_root, data_source_id, storage)?;
-    let connection = open_source_database_read_only(&db_path)?;
-    let actual_schema_version =
-        persistence_sqlite::migrations::runner::current_version(&connection)?;
+    let connection = open_source_database_read_only_raw(&db_path)?;
+    let actual_schema_version = crate::migrations::runner::current_version(&connection)?;
     let actual_schema_version = actual_schema_version.as_deref().ok_or_else(|| {
         DbError::System(format!(
             "Data source '{}' physical source DB has no schema version",
@@ -176,7 +172,7 @@ pub fn open_registered_source_db_read_only_with_storage(
 }
 
 pub fn registered_source_db_path(
-    case_conn: &Connection,
+    case_conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &Path,
     data_source_id: &DataSourceId,
 ) -> DbResult<PathBuf> {
@@ -230,7 +226,7 @@ fn registered_source_db_path_with_storage(
 }
 
 pub fn registered_source_index_dir(
-    case_conn: &Connection,
+    case_conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &Path,
     data_source_id: &DataSourceId,
 ) -> DbResult<PathBuf> {
@@ -253,7 +249,7 @@ pub fn registered_source_index_dir(
     safe_case_managed_destination(case_root, &index_dir)
 }
 
-pub fn checkpoint_source_db(conn: &Connection) -> DbResult<()> {
+pub(crate) fn checkpoint_source_db_raw(conn: &Connection) -> DbResult<()> {
     let (busy, log_frames, checkpointed_frames): (u32, u64, u64) =
         conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| {
             Ok((row.get(0)?, row.get(1)?, row.get(2)?))
@@ -266,7 +262,7 @@ pub fn checkpoint_source_db(conn: &Connection) -> DbResult<()> {
     Ok(())
 }
 
-pub fn verify_source_db_integrity(conn: &Connection) -> DbResult<()> {
+pub(crate) fn verify_source_db_integrity_raw(conn: &Connection) -> DbResult<()> {
     let result = conn.query_row("PRAGMA quick_check", [], |row| row.get::<_, String>(0))?;
     if result.eq_ignore_ascii_case("ok") {
         return Ok(());
@@ -274,4 +270,69 @@ pub fn verify_source_db_integrity(conn: &Connection) -> DbResult<()> {
     Err(DbError::System(format!(
         "Source DB integrity check failed: {result}"
     )))
+}
+
+pub fn open_source_database(path: &Path, source_id: &str) -> DbResult<crate::SourceWriteSession> {
+    Ok(crate::SourceWriteSession::from_connection(
+        open_source_database_raw(path, source_id)?,
+    ))
+}
+pub fn open_existing_source_database(path: &Path) -> DbResult<crate::SourceWriteSession> {
+    Ok(crate::SourceWriteSession::from_connection(
+        open_existing_source_database_raw(path)?,
+    ))
+}
+pub fn open_source_database_read_only(path: &Path) -> DbResult<crate::SourceReadSession> {
+    Ok(crate::SourceReadSession::from_connection(
+        open_source_database_read_only_raw(path)?,
+    ))
+}
+pub fn open_source_db(root: &Path, id: &DataSourceId) -> DbResult<crate::SourceWriteSession> {
+    Ok(crate::SourceWriteSession::from_connection(
+        open_source_db_raw(root, id)?,
+    ))
+}
+pub fn open_registered_source_db(
+    case: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
+    root: &Path,
+    id: &DataSourceId,
+) -> DbResult<crate::SourceWriteSession> {
+    Ok(crate::SourceWriteSession::from_connection(
+        open_registered_source_db_raw(case, root, id)?,
+    ))
+}
+pub fn open_registered_source_db_with_storage(
+    root: &Path,
+    id: &DataSourceId,
+    storage: &DataSourceStorage,
+) -> DbResult<crate::SourceWriteSession> {
+    Ok(crate::SourceWriteSession::from_connection(
+        open_registered_source_db_with_storage_raw(root, id, storage)?,
+    ))
+}
+pub fn open_registered_source_db_read_only(
+    case: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
+    root: &Path,
+    id: &DataSourceId,
+) -> DbResult<crate::SourceReadSession> {
+    Ok(crate::SourceReadSession::from_connection(
+        open_registered_source_db_read_only_raw(case, root, id)?,
+    ))
+}
+pub fn open_registered_source_db_read_only_with_storage(
+    root: &Path,
+    id: &DataSourceId,
+    storage: &DataSourceStorage,
+) -> DbResult<crate::SourceReadSession> {
+    Ok(crate::SourceReadSession::from_connection(
+        open_registered_source_db_read_only_with_storage_raw(root, id, storage)?,
+    ))
+}
+pub fn checkpoint_source_db(source: &(impl crate::SourceWriteAccess + ?Sized)) -> DbResult<()> {
+    checkpoint_source_db_raw(crate::session::write_conn(source))
+}
+pub fn verify_source_db_integrity(
+    source: &(impl crate::SourceReadAccess + ?Sized),
+) -> DbResult<()> {
+    verify_source_db_integrity_raw(crate::session::read_conn(source))
 }

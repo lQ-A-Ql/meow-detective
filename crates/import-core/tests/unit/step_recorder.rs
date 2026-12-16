@@ -3,15 +3,13 @@ crate::native_source_test_support!();
 use domain::{CaseId, CaseMeta, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use persistence_source::repositories::{artifact_repo::ArtifactRepo, file_repo::FileRepo};
 use persistence_sqlite::repositories::{
-    case_repo::CaseRepo,
-    datasource_repo::{DataSourceRepo, DataSourceStorage},
-    notebook_repo::StepFilters,
+    case_repo::CaseRepo, datasource_repo::DataSourceRepo, notebook_repo::StepFilters,
 };
-use persistence_sqlite::runner;
+use persistence_sqlite::CaseWriteSession;
 use test_support::mark_source_projection_complete;
 
 struct TestCase {
-    conn: Connection,
+    conn: CaseWriteSession,
     case_root: std::path::PathBuf,
     // Drop the database before removing its temporary case root.
     _root: tempfile::TempDir,
@@ -19,12 +17,12 @@ struct TestCase {
 
 fn setup(case_id: &str) -> TestCase {
     let root = tempfile::TempDir::new().unwrap();
-    let conn = Connection::open_in_memory().unwrap();
+    let conn = CaseWriteSession::open_in_memory().unwrap();
     initialize(root, conn, case_id)
 }
 
-fn initialize(root: tempfile::TempDir, conn: Connection, case_id: &str) -> TestCase {
-    runner::run_all(&conn).unwrap();
+fn initialize(root: tempfile::TempDir, conn: CaseWriteSession, case_id: &str) -> TestCase {
+    conn.run_migrations().unwrap();
     CaseRepo::new(&conn)
         .create(&CaseMeta {
             id: CaseId(case_id.to_string()),
@@ -54,7 +52,7 @@ fn register_ready_source(case: &TestCase, case_id: &str, source_id: &str) -> std
         imported_at: chrono::Utc::now(),
         provenance: DataSourceProvenance::unknown(),
     };
-    let mut storage = DataSourceStorage::source_db(source_id, Some("windows"), None);
+    let mut storage = persistence_source::control::source_storage(source_id, Some("windows"), None);
     storage.import_state = "ready".to_string();
     DataSourceRepo::new(&case.conn)
         .insert_with_storage(&CaseId(case_id.to_string()), &source, &storage)
@@ -65,13 +63,9 @@ fn register_ready_source(case: &TestCase, case_id: &str, source_id: &str) -> std
     );
     std::fs::create_dir_all(source_path.parent().expect("source directory"))
         .expect("create source directory");
-    let source_conn =
-        persistence_sqlite::open_or_create_source(&source_path).expect("create source db");
-    persistence_source::control::identity::configure_source_identity(&source_conn, source_id)
-        .expect("configure source identity");
-    persistence_source::control::generation::configure_source_fjall(&source_conn, &source_path)
-        .expect("configure native source");
-    DataSourceRepo::new(&source_conn)
+    let source_conn = persistence_source::SourceWriteSession::open_at_path(&source_path, source_id)
+        .expect("create source db");
+    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
         .upsert_source_local_metadata(&CaseId(case_id.to_string()), &source)
         .expect("persist source-local metadata");
     source_path
@@ -197,7 +191,8 @@ fn case_state_hash_ignores_non_ready_sources() {
         imported_at: chrono::Utc::now(),
         provenance: DataSourceProvenance::unknown(),
     };
-    let mut storage = DataSourceStorage::source_db("ds-pending", Some("windows"), None);
+    let mut storage =
+        persistence_source::control::source_storage("ds-pending", Some("windows"), None);
     storage.import_state = "pending".to_string();
     DataSourceRepo::new(&case.conn)
         .insert_with_storage(&CaseId("case-hash-pending".to_string()), &source, &storage)
@@ -270,7 +265,7 @@ fn record_step_failure_captures_error_code() {
 #[test]
 fn recorded_steps_are_persisted_and_listable() {
     let root = tempfile::tempdir().unwrap();
-    let conn = persistence_sqlite::open_or_create(&root.path().join("app.db")).unwrap();
+    let conn = CaseWriteSession::open_or_create(&root.path().join("app.db")).unwrap();
     let case = initialize(root, conn, "case-persist");
     record_step(
         &case.conn,

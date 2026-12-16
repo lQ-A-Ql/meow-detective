@@ -35,7 +35,7 @@ pub struct FacetSummary {
     pub type_totals: BTreeMap<String, u64>,
 }
 
-impl TimelineRecordStore {
+impl<S: crate::read_capability::SourceRecordRead> TimelineRecordStore<S> {
     /// Aggregates one source for the timeline facet panel.
     ///
     /// `start` and `end` are inclusive epoch-second bounds: a record matches

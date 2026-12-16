@@ -12,11 +12,8 @@ fn member_inventory_reads_source_catalog_without_writing_it() {
     let tmp = tempfile::TempDir::new().unwrap();
     let source_id = DataSourceId("k8s-source".to_string());
     let database_path = tmp.path().join("source.db");
-    let connection = persistence_sqlite::open_or_create_source(&database_path).unwrap();
-    persistence_source::control::identity::configure_source_identity(&connection, &source_id.0)
-        .unwrap();
-    persistence_source::control::generation::configure_source_fjall(&connection, &database_path)
-        .unwrap();
+    let connection =
+        persistence_source::SourceWriteSession::open_at_path(&database_path, &source_id.0).unwrap();
     let manifest = FileEntry {
         id: FileEntryId("file-manifest".to_string()),
         parent_id: None,
@@ -64,15 +61,9 @@ fn member_inventory_reads_source_catalog_without_writing_it() {
 
 #[test]
 fn cluster_inventory_rejects_a_non_kubernetes_topology_scope() {
-    let connection = persistence_sqlite::connection::open_in_memory().unwrap();
-    persistence_sqlite::migrations::runner::run_all(&connection).unwrap();
-    connection
-        .execute(
-            "INSERT INTO cases (id, name, created_at, updated_at)
-         VALUES ('case-k8s', 'case', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
-            [],
-        )
-        .unwrap();
+    let connection = persistence_sqlite::CaseWriteSession::open_in_memory().unwrap();
+    connection.run_migrations().unwrap();
+    persistence_sqlite::test_fixtures::insert_case(&connection, "case-k8s", "case").unwrap();
     LinuxTopologyScopeRepo::new(&connection)
         .insert(&LinuxTopologyScopeRecord {
             id: "scope:pve:1".to_string(),
@@ -105,11 +96,8 @@ fn member_inventory_retains_the_ordered_limit_while_visiting_every_catalog_page(
     let source_id = DataSourceId("bounded-kubernetes".into());
     let root = tempfile::tempdir().unwrap();
     let database_path = root.path().join("source.db");
-    let connection = persistence_sqlite::open_or_create_source(&database_path).unwrap();
-    persistence_source::control::identity::configure_source_identity(&connection, &source_id.0)
-        .unwrap();
-    persistence_source::control::generation::configure_source_fjall(&connection, &database_path)
-        .unwrap();
+    let connection =
+        persistence_source::SourceWriteSession::open_at_path(&database_path, &source_id.0).unwrap();
     let limit = crate::cluster_service::kubernetes_paths::MAX_KUBERNETES_ARTIFACTS;
     let count = limit + 17;
     let mut entries = (0..count)

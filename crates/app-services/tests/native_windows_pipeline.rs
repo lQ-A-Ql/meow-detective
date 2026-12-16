@@ -23,7 +23,7 @@ mod confirmed_analysis;
 mod unified_import;
 
 struct NativeSource {
-    connection: rusqlite::Connection,
+    connection: persistence_sqlite::CaseWriteSession,
     root: PathBuf,
     input: PathBuf,
     case: CaseId,
@@ -54,8 +54,9 @@ impl NativeSource {
             None,
         )
         .unwrap();
-        let connection =
-            persistence_sqlite::open_existing(&active.case_root.join("app.db")).unwrap();
+        let mut connection =
+            persistence_sqlite::CaseWriteSession::open_existing(&active.case_root.join("app.db"))
+                .unwrap();
         let job = persistence_sqlite::repositories::job_repo::JobRepo::new(&connection)
             .create(&active.meta.id.0, "Native Windows catalog")
             .unwrap();
@@ -65,7 +66,7 @@ impl NativeSource {
         )
         .unwrap();
         unified_import::execute(
-            &connection,
+            &mut connection,
             &active.meta.id,
             &active.case_root,
             config,
@@ -86,7 +87,7 @@ impl NativeSource {
             .unwrap()
             .remove(0)
             .id;
-        let control = persistence_source::control::open_registered_source_db(
+        let control = persistence_source::SourceWriteSession::open_registered(
             &connection,
             &active.case_root,
             &source,
@@ -109,16 +110,19 @@ impl NativeSource {
         }
     }
 
-    fn run(&self, cancelled: bool) -> Result<AnalysisExtractionExecution, AnalysisServiceError> {
-        let prepared = bound_analysis::PreparedAnalysis::new(
-            &self.connection,
+    fn run(
+        &mut self,
+        cancelled: bool,
+    ) -> Result<AnalysisExtractionExecution, AnalysisServiceError> {
+        let mut prepared = bound_analysis::PreparedAnalysis::new(
+            &mut self.connection,
             &self.root,
             &self.case,
             &self.source,
         )?;
         let baseline = prepared.baseline()?;
         run_bound_analysis(
-            &prepared.input()?,
+            &mut prepared.input()?,
             AnalysisRequest {
                 baseline: &baseline,
                 categories: &["UserActivity"],
@@ -131,8 +135,8 @@ impl NativeSource {
         )
     }
 
-    fn source_connection(&self) -> rusqlite::Connection {
-        persistence_source::control::open_registered_source_db(
+    fn source_connection(&self) -> persistence_source::SourceReadSession {
+        persistence_source::SourceReadSession::open_registered(
             &self.connection,
             &self.root,
             &self.source,
@@ -154,7 +158,7 @@ impl NativeSource {
 
 #[test]
 fn published_link_produces_attributed_artifact_and_canonical_timeline() {
-    let source = NativeSource::new();
+    let mut source = NativeSource::new();
     let original = fs::read(&source.input).unwrap();
     let execution = source.run(false).unwrap();
     assert_eq!(execution.dto.artifact_count, 1);
@@ -194,7 +198,7 @@ fn published_link_produces_attributed_artifact_and_canonical_timeline() {
     let unconfirmed = source.run(false).unwrap();
     assert_eq!(unconfirmed.dto.checkpoint_hit_count, 0);
     confirmed_analysis::artifacts(
-        &source.connection,
+        &mut source.connection,
         &source.root,
         &source.case,
         &source.source,
@@ -209,7 +213,7 @@ fn published_link_produces_attributed_artifact_and_canonical_timeline() {
 
 #[test]
 fn cancelled_run_does_not_publish_native_output() {
-    let source = NativeSource::new();
+    let mut source = NativeSource::new();
     let original_ids = source.artifact_ids();
     assert_eq!(original_ids.len(), 1);
     assert!(matches!(
@@ -225,7 +229,7 @@ fn sharing_failure_preserves_output_and_successful_retry_replaces_it() {
     use std::fs::OpenOptions;
     use std::os::windows::fs::OpenOptionsExt;
 
-    let source = NativeSource::new();
+    let mut source = NativeSource::new();
     let original = fs::read(&source.input).unwrap();
     let original_ids = source.artifact_ids();
     assert_eq!(original_ids.len(), 1);

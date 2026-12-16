@@ -17,17 +17,17 @@
 use crate::staging;
 use domain::{DataSourceId, EntryType, FileEntry, FileEntryId};
 use evidence_access::file_service;
-use rusqlite::{params, Connection};
+use persistence_source::staging::test_fixtures::{self, StagingFile};
+use persistence_source::{SourceReadAccess, SourceWriteSession};
 use tempfile::TempDir;
 
 const DS_ID: &str = "ds-e2e-folding";
 
-fn catalog_reference(connection: &Connection) -> domain::evidence_lineage::GenerationRef {
-    let case_root = persistence_sqlite::connection::case_root_from_connection(connection)
-        .unwrap()
-        .unwrap();
-    let case = persistence_sqlite::open_or_create(&case_root.join("app.db")).unwrap();
-    persistence_sqlite::runner::run_all(&case).unwrap();
+fn catalog_reference(connection: &SourceWriteSession) -> domain::evidence_lineage::GenerationRef {
+    let case_root = connection.case_root().unwrap().unwrap();
+    let case =
+        persistence_sqlite::CaseWriteSession::open_or_create(&case_root.join("app.db")).unwrap();
+    case.run_migrations().unwrap();
     persistence_sqlite::repositories::case_repo::CaseRepo::new(&case)
         .create(&domain::CaseMeta {
             id: domain::CaseId("case-1".into()),
@@ -48,7 +48,11 @@ fn catalog_reference(connection: &Connection) -> domain::evidence_lineage::Gener
         provenance: domain::DataSourceProvenance::unknown(),
     };
     persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&case)
-        .insert(&domain::CaseId("case-1".into()), &source)
+        .insert_with_storage(
+            &domain::CaseId("case-1".into()),
+            &source,
+            &persistence_source::control::source_storage(&source.id.0, None, None),
+        )
         .unwrap();
     let revision =
         persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&case)
@@ -67,22 +71,26 @@ fn catalog_reference(connection: &Connection) -> domain::evidence_lineage::Gener
     source_kernel::source_runtime::read_scope::catalog_generation(&revision, &native).unwrap()
 }
 
-fn seed_source_connection(case_root: &std::path::Path) -> Connection {
-    let conn =
-        persistence_source::control::open_source_db(case_root, &DataSourceId(DS_ID.to_string()))
-            .unwrap();
-    conn.execute(
-        "INSERT INTO data_sources
-         (id, case_id, name, kind, source_path, imported_at)
-         VALUES (?1, 'case-1', ?1, 'e01', 'disk.E01',
-                 '2026-01-01T00:00:00Z')",
-        [DS_ID],
-    )
-    .unwrap();
+fn seed_source_connection(case_root: &std::path::Path) -> SourceWriteSession {
+    let source_id = DataSourceId(DS_ID.to_string());
+    let conn = SourceWriteSession::open_or_create(case_root, &source_id).unwrap();
+    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&conn)
+        .upsert_source_local_metadata(
+            &domain::CaseId("case-1".into()),
+            &domain::DataSource {
+                id: source_id,
+                name: DS_ID.to_string(),
+                kind: domain::DataSourceKind::E01,
+                source_path: std::path::PathBuf::from("disk.E01"),
+                imported_at: "2026-01-01T00:00:00Z".parse().unwrap(),
+                provenance: domain::DataSourceProvenance::unknown(),
+            },
+        )
+        .unwrap();
     conn
 }
 
-fn seed_partitions_table(conn: &Connection) {
+fn seed_partitions_table(conn: &SourceWriteSession) {
     let storage = source_storage(conn);
     storage
         .partition_replace_by_source(
@@ -139,12 +147,14 @@ fn seed_partitions_table(conn: &Connection) {
     storage.partition_projection_publish(DS_ID).unwrap();
 }
 
-fn source_storage(conn: &Connection) -> persistence_source::runtime::ReadWriteSourceStorageHandle {
+fn source_storage(
+    conn: &SourceWriteSession,
+) -> persistence_source::runtime::ReadWriteSourceStorageHandle {
     persistence_source::runtime::open_source_for_build(conn, &DataSourceId(DS_ID.to_string()))
         .unwrap()
 }
 
-fn publish_source_projection(conn: &Connection) {
+fn publish_source_projection(conn: &SourceWriteSession) {
     let store = persistence_source::runtime::open_store_for_write(conn)
         .unwrap()
         .unwrap();
@@ -212,27 +222,30 @@ fn catalog_records(
 /// writes — the `\` root must be folded into the partition placeholder.
 fn seed_ntfs_staging(case_root: &std::path::Path) {
     let conn = staging::open_partition_staging(case_root, DS_ID, 0).unwrap();
-    // Synthetic filesystem root.
-    conn.execute(
-        "INSERT INTO file_entries (id, parent_id, data_source_id, path, name, entry_type)
-         VALUES ('mft:0:5', NULL, ?1, '', '\\', 'directory')",
-        params![DS_ID],
-    )
-    .unwrap();
-    // Top-level directory under the synthetic root.
-    conn.execute(
-        "INSERT INTO file_entries (id, parent_id, data_source_id, path, name, entry_type)
-         VALUES ('mft:0:64', 'mft:0:5', ?1, 'Windows', 'Windows', 'directory')",
-        params![DS_ID],
-    )
-    .unwrap();
-    // Nested file.
-    conn.execute(
-        "INSERT INTO file_entries (id, parent_id, data_source_id, path, name, entry_type, size)
-         VALUES ('mft:0:80', 'mft:0:64', ?1, 'Windows/notepad.exe', 'notepad.exe', 'file', 4096)",
-        params![DS_ID],
-    )
-    .unwrap();
+    for (id, parent, path, name, entry_type, size) in [
+        ("mft:0:5", None, "", "\\", EntryType::Directory, None),
+        (
+            "mft:0:64",
+            Some("mft:0:5"),
+            "Windows",
+            "Windows",
+            EntryType::Directory,
+            None,
+        ),
+        (
+            "mft:0:80",
+            Some("mft:0:64"),
+            "Windows/notepad.exe",
+            "notepad.exe",
+            EntryType::File,
+            Some(4096),
+        ),
+    ] {
+        let mut file = StagingFile::new(id, DS_ID, path, name, entry_type);
+        file.parent_id = parent.map(str::to_owned);
+        file.size = size;
+        test_fixtures::insert_file(&conn, &file).unwrap();
+    }
 }
 
 /// FAT-style staging DB: NULL-parent top-level entries (e.g. `EFI`) with NO
@@ -240,24 +253,30 @@ fn seed_ntfs_staging(case_root: &std::path::Path) {
 /// the partition placeholder and kept (not dropped).
 fn seed_fat_staging(case_root: &std::path::Path) {
     let conn = staging::open_partition_staging(case_root, DS_ID, 1).unwrap();
-    conn.execute(
-        "INSERT INTO file_entries (id, parent_id, data_source_id, path, name, entry_type)
-         VALUES ('fat-efi', NULL, ?1, 'EFI', 'EFI', 'directory')",
-        params![DS_ID],
-    )
-    .unwrap();
-    conn.execute(
-        "INSERT INTO file_entries (id, parent_id, data_source_id, path, name, entry_type)
-         VALUES ('fat-boot', 'fat-efi', ?1, 'EFI/Boot', 'Boot', 'directory')",
-        params![DS_ID],
-    )
-    .unwrap();
-    conn.execute(
-        "INSERT INTO file_entries (id, parent_id, data_source_id, path, name, entry_type, size)
-         VALUES ('fat-bootx64', 'fat-boot', ?1, 'EFI/Boot/bootx64.efi', 'bootx64.efi', 'file', 512)",
-        params![DS_ID],
-    )
-    .unwrap();
+    for (id, parent, path, name, entry_type, size) in [
+        ("fat-efi", None, "EFI", "EFI", EntryType::Directory, None),
+        (
+            "fat-boot",
+            Some("fat-efi"),
+            "EFI/Boot",
+            "Boot",
+            EntryType::Directory,
+            None,
+        ),
+        (
+            "fat-bootx64",
+            Some("fat-boot"),
+            "EFI/Boot/bootx64.efi",
+            "bootx64.efi",
+            EntryType::File,
+            Some(512),
+        ),
+    ] {
+        let mut file = StagingFile::new(id, DS_ID, path, name, entry_type);
+        file.parent_id = parent.map(str::to_owned);
+        file.size = size;
+        test_fixtures::insert_file(&conn, &file).unwrap();
+    }
 }
 
 fn make_done_partition(index: usize, name: &str, file_count: u64) -> staging::PartitionEntry {
@@ -280,7 +299,7 @@ fn make_done_partition(index: usize, name: &str, file_count: u64) -> staging::Pa
 fn full_merge_yields_only_partition_roots_no_bare_fs_roots() {
     let tmp = TempDir::new().unwrap();
     let case_root = tmp.path();
-    let main_conn = seed_source_connection(case_root);
+    let mut main_conn = seed_source_connection(case_root);
     seed_partitions_table(&main_conn);
     let storage = source_storage(&main_conn);
 
@@ -316,7 +335,14 @@ fn full_merge_yields_only_partition_roots_no_bare_fs_roots() {
 
     // (B) Run the real merge.
     staging::merge_all_staging_to_main_with_catalog(
-        &main_conn, case_root, DS_ID, &manifest, &storage, None, None, None,
+        &mut main_conn,
+        case_root,
+        DS_ID,
+        &manifest,
+        &storage,
+        None,
+        None,
+        None,
     )
     .unwrap();
     publish_source_projection(&main_conn);
@@ -425,7 +451,7 @@ fn full_merge_yields_only_partition_roots_no_bare_fs_roots() {
 fn repeated_merge_is_idempotent_and_stays_folded() {
     let tmp = TempDir::new().unwrap();
     let case_root = tmp.path();
-    let main_conn = seed_source_connection(case_root);
+    let mut main_conn = seed_source_connection(case_root);
     seed_partitions_table(&main_conn);
     let storage = source_storage(&main_conn);
 
@@ -458,13 +484,27 @@ fn repeated_merge_is_idempotent_and_stays_folded() {
         .push(make_done_partition(1, "Partition 1 (FAT)", 1));
 
     staging::merge_all_staging_to_main_with_catalog(
-        &main_conn, case_root, DS_ID, &manifest, &storage, None, None, None,
+        &mut main_conn,
+        case_root,
+        DS_ID,
+        &manifest,
+        &storage,
+        None,
+        None,
+        None,
     )
     .unwrap();
     publish_source_projection(&main_conn);
     // Second pass: staging DBs are now marked merged, so this is a no-op merge.
     staging::merge_all_staging_to_main_with_catalog(
-        &main_conn, case_root, DS_ID, &manifest, &storage, None, None, None,
+        &mut main_conn,
+        case_root,
+        DS_ID,
+        &manifest,
+        &storage,
+        None,
+        None,
+        None,
     )
     .unwrap();
     publish_source_projection(&main_conn);

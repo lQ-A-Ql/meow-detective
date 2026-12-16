@@ -5,7 +5,7 @@ use persistence_sqlite::repositories::{
 };
 
 pub(super) fn validate_registered(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_id: &CaseId,
     plan: &MdRaidArrayPlan,
     inputs: &[domain::structure::SourceRevisionRef],
@@ -38,7 +38,7 @@ pub(super) fn validate_registered(
 }
 
 pub(super) fn validate(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     source: &DataSource,
 ) -> Result<(), MdRaidPlanError> {
     let case_id = DataSourceRepo::new(conn).case_id(&source.id)?;

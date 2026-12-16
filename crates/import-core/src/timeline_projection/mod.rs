@@ -1,5 +1,5 @@
 use domain::DataSourcePlatform;
-use rusqlite::Connection;
+use persistence_source::SourceWriteSession;
 use std::sync::atomic::AtomicBool;
 
 use timeline::TimelineProjectionPolicy;
@@ -8,6 +8,7 @@ mod error;
 mod fjall;
 mod graph;
 mod progress;
+mod projection_work;
 mod timing;
 pub use progress::{TimelineProgressCallback, TimelineWork};
 pub(crate) mod workspace;
@@ -51,7 +52,7 @@ pub struct TimelineProjectionStats {
 }
 
 pub fn materialize_file_activity(
-    conn: &Connection,
+    conn: &mut SourceWriteSession,
     platform: DataSourcePlatform,
     cancel_token: &AtomicBool,
 ) -> Result<TimelineProjectionStats, TimelineProjectionError> {
@@ -64,7 +65,7 @@ pub fn materialize_file_activity(
 }
 
 pub fn materialize_file_activity_with_policy(
-    conn: &Connection,
+    conn: &mut SourceWriteSession,
     platform: DataSourcePlatform,
     cancel_token: &AtomicBool,
     policy: TimelineProjectionPolicy,
@@ -73,7 +74,7 @@ pub fn materialize_file_activity_with_policy(
 }
 
 pub fn materialize_file_activity_with_progress(
-    conn: &Connection,
+    conn: &mut SourceWriteSession,
     platform: DataSourcePlatform,
     cancel_token: &AtomicBool,
     policy: TimelineProjectionPolicy,
@@ -86,7 +87,7 @@ pub fn materialize_file_activity_with_progress(
 }
 
 pub fn materialize_file_activity_with_identity(
-    conn: &Connection,
+    conn: &mut SourceWriteSession,
     platform: DataSourcePlatform,
     cancel_token: &AtomicBool,
     input_identity: &str,
@@ -101,7 +102,7 @@ pub fn materialize_file_activity_with_identity(
 }
 
 pub fn materialize_file_activity_with_identity_and_policy(
-    conn: &Connection,
+    conn: &mut SourceWriteSession,
     platform: DataSourcePlatform,
     cancel_token: &AtomicBool,
     input_identity: &str,
@@ -118,20 +119,20 @@ pub fn materialize_file_activity_with_identity_and_policy(
 }
 
 pub fn materialize_file_activity_unknown(
-    conn: &Connection,
+    conn: &mut SourceWriteSession,
 ) -> Result<TimelineProjectionStats, TimelineProjectionError> {
     materialize_file_activity(conn, DataSourcePlatform::Unknown, &AtomicBool::new(false))
 }
 
 pub fn materialize_file_activity_unknown_with_cancel(
-    conn: &Connection,
+    conn: &mut SourceWriteSession,
     cancel_token: &AtomicBool,
 ) -> Result<TimelineProjectionStats, TimelineProjectionError> {
     materialize_file_activity(conn, DataSourcePlatform::Unknown, cancel_token)
 }
 
 pub fn materialize_file_activity_unknown_with_cancel_and_identity(
-    conn: &Connection,
+    conn: &mut SourceWriteSession,
     cancel_token: &AtomicBool,
     input_identity: &str,
 ) -> Result<TimelineProjectionStats, TimelineProjectionError> {

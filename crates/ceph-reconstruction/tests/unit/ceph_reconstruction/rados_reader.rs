@@ -2,7 +2,7 @@ use std::io::{Cursor, Read, Seek, SeekFrom};
 use std::path::PathBuf;
 
 use evidence_core::{EvidenceReader, ReaderInfo};
-use persistence_sqlite::repositories::ceph_bluestore_semantic_repo::{
+use persistence_source::repositories::ceph_bluestore_semantic_repo::{
     CephBluestoreBlobRecord, CephBluestoreChecksumChunkRecord, CephBluestoreLogicalExtentRecord,
     CephBluestoreObjectReadPlan, CephBluestoreObjectRecord, CephBluestorePhysicalExtentRecord,
 };

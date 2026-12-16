@@ -6,15 +6,17 @@ use rusqlite::params;
 
 use super::{storage, EvidenceLineageRepo, LineageRepoError, LineageRepoResult};
 
-impl EvidenceLineageRepo<'_> {
+impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
     pub fn analysis_output_assertion(
         &self,
         receipt: &SnapshotAnalysisReceipt,
     ) -> LineageRepoResult<Option<EvidenceRef>> {
         let confirmed =
-            crate::repositories::structure_receipt_repo::StructureReceiptRepo::new(self.conn)
-                .confirmed_snapshot(&receipt.source_revision.case_id, &receipt.id)?
-                .ok_or(LineageRepoError::Binding("confirmed analysis input"))?;
+            crate::repositories::structure_receipt_repo::StructureReceiptRepo::<M>::from_conn(
+                self.conn,
+            )
+            .confirmed_snapshot(&receipt.source_revision.case_id, &receipt.id)?
+            .ok_or(LineageRepoError::Binding("confirmed analysis input"))?;
         if confirmed != *receipt {
             return Err(LineageRepoError::Binding("analysis input receipt"));
         }

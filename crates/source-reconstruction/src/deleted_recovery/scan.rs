@@ -7,11 +7,10 @@ use domain::{
     deleted_recovery::{DeletedRecoveryFailure, DeletedRecoveryRun, DeletedRecoveryScan},
     CaseId, DataSourceId, DataSourcePlatform,
 };
-use persistence_sqlite::repositories::deleted_recovery_repo::DeletedRecoveryRepo;
-use rusqlite::Connection;
+use persistence_source::repositories::deleted_recovery_repo::DeletedRecoveryRepo;
 
 pub fn run_deleted_recovery(
-    case_conn: &Connection,
+    case_conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     data_source_id: &DataSourceId,
@@ -28,7 +27,7 @@ pub(super) fn run_deleted_recovery_in_context(
     partition_index: Option<u32>,
 ) -> Result<DeletedRecoveryRun, DeletedRecoveryError> {
     let ready = source_kernel::source_db::open_ready_source_by_id(
-        context.case_conn,
+        &context.case_conn,
         context.case_root,
         context.case_id,
         context.data_source_id,
@@ -41,7 +40,7 @@ pub(super) fn run_deleted_recovery_in_context(
             "deleted recovery is available only for Windows and Linux data sources".to_string(),
         ));
     }
-    let source = load_source(context.case_conn, context.data_source_id)?;
+    let source = load_source(&context.case_conn, context.data_source_id)?;
     let targets = load_targets(
         &ready.connection,
         context.data_source_id,
@@ -98,7 +97,7 @@ fn scan_target(
     filesystem_offset: u64,
     started_at: String,
 ) -> Result<
-    persistence_sqlite::repositories::deleted_recovery_repo::DeletedRecoveryAggregate,
+    persistence_source::repositories::deleted_recovery_repo::DeletedRecoveryAggregate,
     DeletedRecoveryError,
 > {
     match target.filesystem_type {

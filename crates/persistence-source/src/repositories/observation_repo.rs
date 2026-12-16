@@ -5,7 +5,6 @@ use persistence_fjall::{
     encode_key, KeyPart, KeyspaceName, PersistMode, SourceStore, VersionedEnvelope,
 };
 use persistence_sqlite::{DbError, DbResult};
-use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 
 const RECORD_KIND: &str = "structure_observation";
@@ -18,16 +17,17 @@ pub fn observation_detail_digest(detail: &ObservationDetail) -> DbResult<String>
 }
 
 pub fn write_observation_detail(
-    conn: &Connection,
+    access: &(impl crate::session::SourceWriteAccess + ?Sized),
     index: &ObservationIndex,
     detail: &ObservationDetail,
 ) -> DbResult<()> {
-    let owner = crate::control::identity::source_id(conn)?
+    let conn = crate::session::write_conn(access);
+    let owner = crate::control::identity::source_id_raw(conn)?
         .ok_or_else(|| DbError::System("source identity is missing".into()))?;
     if owner != index.source.source_id {
         return Err(DbError::System("observation detail owner mismatch".into()));
     }
-    let store = crate::runtime::open_store_for_write(conn)?
+    let store = crate::runtime::open_store_for_write_raw(conn)?
         .ok_or_else(|| DbError::System("source detail storage is missing".into()))?;
     let digest = observation_detail_digest(detail)?;
     if digest != index.detail_sha256 {
@@ -50,15 +50,16 @@ pub fn write_observation_detail(
 }
 
 pub fn read_observation_detail(
-    conn: &Connection,
+    access: &(impl crate::session::SourceReadAccess + ?Sized),
     index: &ObservationIndex,
 ) -> DbResult<ObservationDetail> {
-    let owner = crate::control::identity::source_id(conn)?
+    let conn = crate::session::read_conn(access);
+    let owner = crate::control::identity::source_id_raw(conn)?
         .ok_or_else(|| DbError::System("source identity is missing".into()))?;
     if owner != index.source.source_id {
         return Err(DbError::System("observation detail owner mismatch".into()));
     }
-    let store = crate::runtime::open_store(conn)?
+    let store = crate::runtime::open_store_from_access_raw(access)?
         .ok_or_else(|| DbError::System("source detail storage is missing".into()))?;
     let key = observation_key(index)?;
     let envelope = store

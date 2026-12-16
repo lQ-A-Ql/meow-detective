@@ -6,7 +6,7 @@ use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
 use super::{super::RuntimeError, NativeInputBinding};
 
 pub(super) fn current_capture(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     capture: &SourceCaptureRef,
 ) -> Result<(), RuntimeError> {
     capture

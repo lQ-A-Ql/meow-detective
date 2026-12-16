@@ -10,11 +10,10 @@ use chrono::Utc;
 use domain::{CaseId, CaseMeta, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use persistence_sqlite::repositories::{
     case_repo::CaseRepo,
-    datasource_repo::{DataSourceRepo, DataSourceStorage},
+    datasource_repo::DataSourceRepo,
     linux_topology_membership_repo::{LinuxTopologyMembershipRecord, LinuxTopologyMembershipRepo},
     linux_topology_scope_repo::{LinuxTopologyScopeRecord, LinuxTopologyScopeRepo},
 };
-use rusqlite::{params, OpenFlags};
 
 const CAPTURED_AT: &str = "2026-07-19T00:00:00Z";
 
@@ -355,8 +354,8 @@ fn missing_mds_binding_is_indeterminate() {
 #[test]
 fn cluster_assessment_reads_real_source_meta_and_stays_indeterminate_without_snapshots() {
     let case_root = tempfile::TempDir::new().expect("case root");
-    let case_conn = persistence_sqlite::open_in_memory().expect("case database");
-    persistence_sqlite::runner::run_all(&case_conn).expect("case migrations");
+    let case_conn = persistence_sqlite::CaseWriteSession::open_in_memory().expect("case database");
+    case_conn.run_migrations().expect("case migrations");
     let case_id = CaseId("case-cephfs-presence".to_string());
     CaseRepo::new(&case_conn)
         .create(&CaseMeta {
@@ -396,8 +395,11 @@ fn cluster_assessment_reads_real_source_meta_and_stays_indeterminate_without_sna
         imported_at: Utc::now(),
         provenance: DataSourceProvenance::unknown(),
     };
-    let mut storage =
-        DataSourceStorage::source_db(&source_id.0, Some("linux"), Some("ceph_osd".to_string()));
+    let mut storage = persistence_source::control::source_storage(
+        &source_id.0,
+        Some("linux"),
+        Some("ceph_osd".to_string()),
+    );
     storage.import_state = "ready_metadata".to_string();
     DataSourceRepo::new(&case_conn)
         .insert_with_storage(&case_id, &source, &storage)
@@ -412,7 +414,7 @@ fn cluster_assessment_reads_real_source_meta_and_stays_indeterminate_without_sna
             provenance_json: "{}".to_string(),
         })
         .expect("bind source to Ceph scope");
-    drop(persistence_source::control::open_source_db(
+    drop(persistence_source::SourceWriteSession::open_or_create(
         case_root.path(),
         &source_id,
     ));
@@ -468,30 +470,22 @@ fn retained_pve_cluster_has_no_cephfs_presence_proof() {
         .map(PathBuf::from)
         .expect("FORENSICS_PVE_RBD_CASE_ROOT must point to a retained PVE case");
     assert!(case_root.join("app.db").is_file());
-    let case_conn = rusqlite::Connection::open_with_flags(
-        case_root.join("app.db"),
-        OpenFlags::SQLITE_OPEN_READ_ONLY,
-    )
-    .expect("open retained case database read-only");
-    case_conn
-        .execute_batch("PRAGMA query_only=ON; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;")
-        .expect("configure retained case read-only connection");
+    let case_conn = persistence_sqlite::CaseReadSession::open(&case_root.join("app.db"))
+        .expect("open retained case database read-only");
+
     let case_id = CaseRepo::new(&case_conn)
         .list_all()
         .expect("list retained cases")
         .into_iter()
         .next()
         .expect("retained case");
-    let ceph_scope_id: String = case_conn
-        .query_row(
-            "SELECT id FROM linux_topology_scopes
-             WHERE case_id = ?1 AND scope_kind = 'ceph' ORDER BY id LIMIT 1",
-            params![case_id.id.0],
-            |row| row.get(0),
+    let ceph_scope_id: String =
+        persistence_sqlite::test_fixtures::app_services::integration::ceph::first_ceph_scope_id(
+            &case_conn,
+            &case_id.id.0,
         )
         .expect("retained cluster");
-    let source_count_before: i64 = case_conn
-        .query_row("SELECT COUNT(*) FROM data_sources", [], |row| row.get(0))
+    let source_count_before: u64 = persistence_sqlite::test_fixtures::app_services::integration::ceph::registered_source_count(&case_conn)
         .expect("count retained sources before assessment");
 
     let assessment = assess_cephfs_presence_for_scope(
@@ -510,15 +504,9 @@ fn retained_pve_cluster_has_no_cephfs_presence_proof() {
                 | CephFsPresenceDiagnostic::SourceUnavailable { .. }
         )
     }));
-    let source_count_after: i64 = case_conn
-        .query_row("SELECT COUNT(*) FROM data_sources", [], |row| row.get(0))
+    let source_count_after: u64 = persistence_sqlite::test_fixtures::app_services::integration::ceph::registered_source_count(&case_conn)
         .expect("count retained sources after assessment");
-    let cephfs_source_count: i64 = case_conn
-        .query_row(
-            "SELECT COUNT(*) FROM data_sources WHERE kind = 'ceph_fs'",
-            [],
-            |row| row.get(0),
-        )
+    let cephfs_source_count: u64 = persistence_sqlite::test_fixtures::app_services::integration::ceph::registered_cephfs_source_count(&case_conn)
         .expect("count retained CephFS sources");
     assert_eq!(source_count_after, source_count_before);
     assert_eq!(cephfs_source_count, 0);

@@ -109,7 +109,7 @@ impl CatalogNamespaceLocator {
 }
 
 pub(super) fn published_result(
-    ctx: &ImportJobContext<'_>,
+    ctx: &mut ImportJobContext<'_>,
     source: &domain::DataSource,
     catalog: BuiltCatalog,
     diagnostics: Option<CatalogDiagnosticLocator>,
@@ -117,7 +117,7 @@ pub(super) fn published_result(
     acquisition: &AcquisitionId,
 ) -> Result<CatalogBuildResult, NativeCatalogError> {
     let (reference, content) =
-        SourceRevisionRepo::new(ctx.conn).current(&ctx.case_id.0, &source.id.0)?;
+        SourceRevisionRepo::new(&*ctx.conn).current(&ctx.case_id.0, &source.id.0)?;
     if expected.is_some_and(|capture| capture.source != reference)
         || content.acquisition_id != *acquisition
     {
@@ -138,7 +138,7 @@ pub(super) fn published_result(
         return Err(persistence_sqlite::DbError::SourceRevisionChanged.into());
     }
     let operation_id = crate::import_pipeline::source_import_operation_id(&source.id, ctx.job_id);
-    let operation = StorageControlRepo::new(ctx.conn)
+    let operation = StorageControlRepo::new(&*ctx.conn)
         .find_operation(&operation_id)?
         .ok_or(NativeCatalogError::CatalogResultUnavailable)?;
     if operation.state != StorageOperationState::Published
@@ -153,12 +153,12 @@ pub(super) fn published_result(
         .transpose()?;
     let capture = SourceCaptureRef::new(reference, content.acquisition_id)
         .map_err(|_| NativeCatalogError::SourceIdentity)?;
-    SourceRevisionRepo::new(ctx.conn).require_current(&capture.source)?;
+    SourceRevisionRepo::new(&*ctx.conn).require_current(&capture.source)?;
     let result = CatalogBuildResult {
         capture,
         platform: {
             let storage =
-                persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(ctx.conn)
+                persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&*ctx.conn)
                     .find_storage(&source.id)?
                     .ok_or(NativeCatalogError::SourceIdentity)?;
             domain::DataSourcePlatform::from_storage_str(Some(&storage.platform))?
@@ -186,7 +186,7 @@ pub(super) fn published_result(
         diagnostics,
     };
     super::published::save(ctx, &result)?;
-    StructureLifecycleRepo::new(ctx.conn).mark_source_catalog_handoff_published(
+    StructureLifecycleRepo::new(&*ctx.conn).mark_source_catalog_handoff_published(
         &source.id.0,
         &result.publication.operation_id,
         &result.publication.attempt_id,

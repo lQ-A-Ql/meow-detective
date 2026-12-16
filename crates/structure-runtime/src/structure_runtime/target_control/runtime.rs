@@ -7,7 +7,6 @@ use domain::structure::{RunOwner, StructureRequest, StructureSubmission, TargetF
 use persistence_sqlite::repositories::structure_run_control_repo::{
     RunAttemptSelection, RunControlScope, StructureRunControlRepo,
 };
-use rusqlite::Connection;
 
 use super::{
     super::{ActivityDag, RuntimeError},
@@ -36,7 +35,7 @@ impl RuntimeTargetControl {
     }
 
     pub(in crate::structure_runtime) fn new(
-        connection: &Connection,
+        connection: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
         owner: &RunOwner,
         request: &StructureRequest,
         submission: &StructureSubmission,

@@ -3,7 +3,7 @@ use domain::FileEntryId;
 use persistence_source::repositories::artifact_repo::ArtifactRepo;
 
 struct Source {
-    connection: rusqlite::Connection,
+    connection: persistence_source::SourceWriteSession,
     _root: tempfile::TempDir,
 }
 
@@ -15,7 +15,19 @@ fn source() -> Source {
     let path = root.path().join("case/sources/evtx-source/source.db");
     let connection =
         persistence_source::control::opening::open_source_database(&path, "evtx-source").unwrap();
-    connection.execute("INSERT INTO data_sources (id, case_id, name, kind, source_path, imported_at) VALUES ('evtx-source', 'case', 'EVTX', 'logical_directory', 'evidence', '2026-01-01T00:00:00Z')", []).unwrap();
+    let metadata = domain::DataSource {
+        id: domain::DataSourceId("evtx-source".into()),
+        name: "EVTX".into(),
+        kind: domain::DataSourceKind::LogicalDirectory,
+        source_path: "evidence".into(),
+        imported_at: chrono::DateTime::parse_from_rfc3339("2026-01-01T00:00:00Z")
+            .unwrap()
+            .with_timezone(&chrono::Utc),
+        provenance: domain::DataSourceProvenance::unknown(),
+    };
+    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&connection)
+        .upsert_source_local_metadata(&domain::CaseId("case".into()), &metadata)
+        .unwrap();
     let store = persistence_source::runtime::open_store_for_write(&connection)
         .unwrap()
         .unwrap();

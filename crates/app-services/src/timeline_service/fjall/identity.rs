@@ -1,11 +1,11 @@
 use domain::DataSourceId;
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 
 use super::{FjallSourcePage, TimelineServiceError};
 use crate::result_query::generation_name;
 
 pub(super) fn validate_pages(
-    case: &Connection,
+    case: &(impl CaseReadAccess + ?Sized),
     case_root: &std::path::Path,
     pages: &[FjallSourcePage],
 ) -> Result<(), TimelineServiceError> {

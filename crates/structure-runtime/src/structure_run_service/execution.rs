@@ -18,11 +18,10 @@ pub fn execute_structure_run(
 }
 
 pub(crate) fn execute_validated_run(
-    execution: StructureRunExecution<'_>,
+    mut execution: StructureRunExecution<'_>,
     run: &ValidatedRun,
 ) -> Result<RunState, StructureRunServiceError> {
     let owner = execution.owner;
-    let repository = StructureRunRepo::new(execution.connection);
     let submission = &run.submission;
     if let Some(scope) = &run.cancellation {
         scope.synchronize_cancelled(&std::collections::BTreeSet::new())?;
@@ -44,9 +43,13 @@ pub(crate) fn execute_validated_run(
         profiler.map(|_| source_kernel::runtime_resources::ProcessCounterSnapshot::capture());
     let started = std::time::Instant::now();
     if execution.cancel.load(Ordering::Acquire) {
-        repository.transition(owner, RunState::Queued, RunState::Cancelled)?;
+        StructureRunRepo::new(&*execution.connection).transition(
+            owner,
+            RunState::Queued,
+            RunState::Cancelled,
+        )?;
         return super::import_recording::finish(
-            &execution,
+            &mut execution,
             submission,
             run.record.registration.job_id.as_deref(),
             started,
@@ -72,14 +75,20 @@ pub(crate) fn execute_validated_run(
     } else {
         None
     };
-    repository.transition(owner, RunState::Queued, RunState::Running)?;
+    StructureRunRepo::new(&*execution.connection).transition(
+        owner,
+        RunState::Queued,
+        RunState::Running,
+    )?;
     let outcome = match content {
-        Some(content) => super::content::execute(&execution, content, run, Arc::clone(&resources)),
-        None => execute_submission(&execution, run, &selection, Arc::clone(&resources)),
+        Some(content) => {
+            super::content::execute(&mut execution, content, run, Arc::clone(&resources))
+        }
+        None => execute_submission(&mut execution, run, &selection, Arc::clone(&resources)),
     };
     let outcome = super::completion::finish_outcome(execution.connection, owner, outcome);
     super::import_recording::finish(
-        &execution,
+        &mut execution,
         submission,
         run.record.registration.job_id.as_deref(),
         started,
@@ -89,7 +98,7 @@ pub(crate) fn execute_validated_run(
 }
 
 fn execute_submission(
-    execution: &StructureRunExecution<'_>,
+    execution: &mut StructureRunExecution<'_>,
     run: &ValidatedRun,
     selection: &crate::structure_runtime::target_control::PreparedAttemptSelection,
     resources: Arc<crate::structure_runtime::run_resources::RunResources>,
@@ -105,34 +114,28 @@ fn execute_submission(
 }
 
 fn finish_bootstrap(
-    execution: &StructureRunExecution<'_>,
+    execution: &mut StructureRunExecution<'_>,
     submission: &StructureSubmission,
 ) -> Result<RunState, StructureRunServiceError> {
-    let transaction = rusqlite::Transaction::new_unchecked(
-        execution.connection,
-        rusqlite::TransactionBehavior::Immediate,
-    )
-    .map_err(persistence_sqlite::DbError::from)?;
-    let repository = StructureRunRepo::new(&transaction);
-    let mut report = crate::structure_runtime::goal_requirements::bootstrap_goal_report(
-        &transaction,
-        execution.owner,
-        submission,
-    )?;
-    let run_cancelled = crate::structure_runtime::goal_requirements::guard_goal_publication(
-        &transaction,
-        execution.owner,
-        &mut report,
-    )?;
-    let state = if run_cancelled || execution.cancel.load(Ordering::Acquire) {
-        RunState::Cancelled
-    } else {
-        RunState::Failed
-    };
-    repository.record_goal_results_in_transaction(execution.owner, &report)?;
-    repository.transition_in_transaction(execution.owner, RunState::Running, state)?;
-    transaction
-        .commit()
-        .map_err(persistence_sqlite::DbError::from)?;
-    Ok(state)
+    execution.connection.with_immediate_tx(|transaction| {
+        let repository = StructureRunRepo::new(&transaction);
+        let mut report = crate::structure_runtime::goal_requirements::bootstrap_goal_report(
+            transaction,
+            execution.owner,
+            submission,
+        )?;
+        let run_cancelled = crate::structure_runtime::goal_requirements::guard_goal_publication(
+            transaction,
+            execution.owner,
+            &mut report,
+        )?;
+        let state = if run_cancelled || execution.cancel.load(Ordering::Acquire) {
+            RunState::Cancelled
+        } else {
+            RunState::Failed
+        };
+        repository.record_goal_results_in_transaction(execution.owner, &report)?;
+        repository.transition_in_transaction(execution.owner, RunState::Running, state)?;
+        Ok(state)
+    })
 }

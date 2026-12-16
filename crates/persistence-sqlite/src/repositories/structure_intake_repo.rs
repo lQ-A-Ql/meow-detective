@@ -27,13 +27,21 @@ pub enum StructureIntakeError {
     Json(#[from] serde_json::Error),
 }
 
-pub struct StructureIntakeRepo<'a> {
+pub struct StructureIntakeRepo<'a, M: crate::CaseAccessMode = crate::ReadOnly> {
     connection: &'a Connection,
+    mode: std::marker::PhantomData<M>,
 }
 
-impl<'a> StructureIntakeRepo<'a> {
-    pub fn new(connection: &'a Connection) -> Self {
-        Self { connection }
+impl<'a, M: crate::CaseAccessMode> StructureIntakeRepo<'a, M> {
+    pub fn new(session: &'a (impl crate::CaseReadAccess<Mode = M> + ?Sized)) -> Self {
+        Self::from_conn(crate::session::read_conn(session))
+    }
+
+    pub(crate) fn from_conn(connection: &'a Connection) -> Self {
+        Self {
+            connection,
+            mode: std::marker::PhantomData,
+        }
     }
 }
 

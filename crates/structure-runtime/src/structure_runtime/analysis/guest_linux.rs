@@ -30,13 +30,13 @@ pub(super) fn analyze(
     let source_id = DataSourceId(source.source_id.clone());
     let control = open_linux_control(context, &source_id)?;
     let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
-        context.connection,
+        &context.connection,
         context.case_root,
         source,
     )
     .map_err(|error| super::super::proof_state::classify(std::io::Error::other(error)))?;
     let mut reader =
-        SourceReadContext::new_bound(&control, context.connection, context.case_root, scope)
+        SourceReadContext::new_bound(&control, &context.connection, context.case_root, scope)
             .map_err(file_error)?;
     let mut writer =
         super::super::analysis_pages::PageWriter::new(context, source, "guest-linux-results/1")?;
@@ -89,8 +89,8 @@ pub(super) fn analyze(
 fn open_linux_control(
     context: &ExecutionContext<'_>,
     source_id: &DataSourceId,
-) -> Result<rusqlite::Connection, RuntimeError> {
-    let storage = DataSourceRepo::new(context.connection)
+) -> Result<persistence_source::SourceReadSession, RuntimeError> {
+    let storage = DataSourceRepo::new(&context.connection)
         .find_storage(source_id)
         .map_err(database_error)?
         .ok_or_else(missing_file_range)?;
@@ -101,7 +101,7 @@ fn open_linux_control(
         return Err(RuntimeError::missing(EvidenceRequirement::NamespacePage));
     }
     persistence_source::control::open_registered_source_db_read_only(
-        context.connection,
+        &context.connection,
         context.case_root,
         source_id,
     )
@@ -118,7 +118,7 @@ fn analyze_candidate(
     if candidate.data_source_id != source.source_id || candidate.category != "LinuxArtifacts" {
         return Err(RuntimeError::InvalidDefinition);
     }
-    let entry = FileRepo::new(reader.source_connection())
+    let entry = FileRepo::new(&reader.source_connection())
         .find_by_id(&candidate.file_id)
         .map_err(database_error)?
         .ok_or_else(missing_file_range)?;

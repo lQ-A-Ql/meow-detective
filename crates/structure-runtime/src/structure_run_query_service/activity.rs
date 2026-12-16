@@ -5,10 +5,10 @@ use domain::{
     structure_query::{ActivityPlan, StandardActivityPlan, StructureActivity},
 };
 use persistence_sqlite::repositories::structure_run_repo::RunActivity;
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 
 pub(super) fn project(
-    connection: &Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     owner: &RunOwner,
     high_water: u64,
     value: RunActivity,

@@ -82,7 +82,7 @@ fn reject_stale_source(point: RetirementPoint, platform: domain::DataSourcePlatf
         ready: AtomicBool::new(false),
     });
     active
-        .with_conn(|conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
             let config = import_precheck::prepare_import_source_config_from_path(
                 &image.to_string_lossy(),
                 platform,
@@ -137,19 +137,12 @@ fn reject_stale_source(point: RetirementPoint, platform: domain::DataSourcePlatf
                 record.state,
             )
             .unwrap();
-            let (id, state): (String, String) =
-                conn.query_row("SELECT id,import_state FROM data_sources", [], |r| {
-                    Ok((r.get(0)?, r.get(1)?))
-                })?;
+            let (id, state) = persistence_sqlite::test_fixtures::app_services::structure::import::single_imported_source(conn)?;
             assert_eq!(state, "failed");
-            let operation_state: String = conn.query_row(
-                "SELECT state FROM storage_operations WHERE operation_id = ?1",
-                [import_core::native_catalog_service::source_import_operation_id(
-                    &domain::DataSourceId(id.clone()), &job,
-                )],
-                |r| r.get(0),
-            )?;
-            assert_eq!(operation_state, "failed");
+            let operation_state = persistence_sqlite::repositories::storage_control_repo::StorageControlRepo::new(conn)
+                .find_operation(&import_core::native_catalog_service::source_import_operation_id(&id, &job))?
+                .expect("source import operation").state;
+            assert_eq!(operation_state, persistence_sqlite::repositories::storage_control_repo::StorageOperationState::Failed);
             let pending = persistence_sqlite::repositories::source_capability_repo::SourceCapabilityRepo::new(conn)
                 .list_pending(&active.meta.id.0)?;
             assert!(pending.is_empty());

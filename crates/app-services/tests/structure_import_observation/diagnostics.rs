@@ -51,7 +51,7 @@ fn unreadable_native_directory_persists_gap_and_keeps_independent_file() {
     use persistence_sqlite::repositories::job_repo::JobRepo;
     use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_BACKUP_SEMANTICS;
 
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let path = fixture.root.path().join("directory-gap");
     let blocked = path.join("blocked");
     std::fs::create_dir_all(&blocked).unwrap();
@@ -61,15 +61,14 @@ fn unreadable_native_directory_persists_gap_and_keeps_independent_file() {
         b"inaccessible subtree evidence",
     )
     .unwrap();
-    let jobs = JobRepo::new(&fixture.connection);
-    let job = jobs
+    let job = JobRepo::new(&fixture.connection)
         .create(
             &fixture.case_id.0,
             "Import directory with an unreadable subtree",
         )
         .unwrap();
     let run = super::submit(
-        &fixture,
+        &mut fixture,
         super::config(&path, DataSourceKind::LogicalDirectory),
         &job,
     );
@@ -87,7 +86,7 @@ fn unreadable_native_directory_persists_gap_and_keeps_independent_file() {
         std::fs::read(path.join("readable.txt")).unwrap(),
         b"independent readable evidence"
     );
-    let state = super::execute(&fixture, &run);
+    let state = super::execute(&mut fixture, &run);
     drop(locked);
     assert_eq!(state, RunState::Partial);
     let domain::structure::StructureBootstrapResult::Observed { receipt } =
@@ -113,13 +112,16 @@ fn unreadable_native_directory_persists_gap_and_keeps_independent_file() {
     assert_catalog_gap(&fixture, &catalog, &failure.to_string());
     assert_saved_catalog_checkpoint(&fixture, &run, &catalog);
     structure_runtime::structure_import_service::publish_import_outcome(
-        &fixture.connection,
+        &mut fixture.connection,
         fixture.root.path(),
         &run.run.registration.owner,
         state,
     )
     .unwrap();
-    let saved_job = jobs.find_by_id(&job).unwrap().unwrap();
+    let saved_job = JobRepo::new(&fixture.connection)
+        .find_by_id(&job)
+        .unwrap()
+        .unwrap();
     assert_eq!(saved_job.status, "completed");
     assert!(saved_job.partial);
     assert!(saved_job.warning_count >= catalog.counts.warnings);
@@ -167,7 +169,7 @@ fn assert_catalog_gap(
         serde_json::json!([diagnostics[0]["message"]])
     );
     let source = DataSourceId(source_id.clone());
-    let control = persistence_source::control::open_registered_source_db_read_only(
+    let control = persistence_source::SourceReadSession::open_registered(
         &fixture.connection,
         fixture.root.path(),
         &source,

@@ -3,15 +3,13 @@
 use domain::{
     DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, FileEntry, FileEntryId,
 };
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
-use rusqlite::Connection;
-use std::ops::Deref;
+use persistence_source::SourceWriteSession;
 #[path = "catalog_generation.rs"]
 mod catalog_generation;
 
 pub(crate) struct NativeAnalysisFixture {
     _root: tempfile::TempDir,
-    connection: Connection,
+    pub(crate) connection: SourceWriteSession,
     source_id: String,
 }
 
@@ -23,16 +21,9 @@ impl NativeAnalysisFixture {
             .expect("create analysis artifact storage");
         let source_dir = case_root.join("sources").join(source_id);
         std::fs::create_dir_all(&source_dir).expect("create native analysis source directory");
-        let database_path = source_dir.join("source.db");
-        let connection = persistence_sqlite::open_or_create_source(&database_path)
-            .expect("open native analysis source database");
-        persistence_source::control::identity::configure_source_identity(&connection, source_id)
-            .expect("configure native analysis source identity");
-        persistence_source::control::generation::configure_source_fjall(
-            &connection,
-            &database_path,
-        )
-        .expect("configure native analysis source details");
+        let connection =
+            SourceWriteSession::open_or_create(&case_root, &DataSourceId(source_id.to_owned()))
+                .expect("open native analysis source database");
         let source = DataSource {
             id: DataSourceId(source_id.to_owned()),
             name: source_id.to_owned(),
@@ -41,7 +32,7 @@ impl NativeAnalysisFixture {
             imported_at: chrono::Utc::now(),
             provenance: DataSourceProvenance::unknown(),
         };
-        DataSourceRepo::new(&connection)
+        persistence_source::repositories::datasource_repo::DataSourceRepo::new(&connection)
             .upsert_source_local_metadata(&domain::CaseId(case_id.to_owned()), &source)
             .expect("persist native analysis source metadata");
         let fixture = Self {
@@ -153,14 +144,6 @@ impl NativeAnalysisFixture {
                 persistence_source::store::PersistMode::SyncAll,
             )
             .expect("mark native analysis projection complete");
-    }
-}
-
-impl Deref for NativeAnalysisFixture {
-    type Target = Connection;
-
-    fn deref(&self) -> &Self::Target {
-        &self.connection
     }
 }
 

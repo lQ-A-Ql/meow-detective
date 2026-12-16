@@ -18,8 +18,8 @@ fn close_cancels_queued_attempt_and_preserves_published_capabilities() {
     std::fs::create_dir(&evidence).unwrap();
     std::fs::write(evidence.join("document.txt"), b"investigation text").unwrap();
     let case = case_service::create_case(root.path(), "Close results", None).unwrap();
-    let connection = case.connection().unwrap();
-    let job = JobRepo::new(&connection)
+    let mut connection = case.write_session().unwrap();
+    let job = JobRepo::new(&*connection)
         .create(&case.meta.id.0, "Import")
         .unwrap();
     let config = import_core::import_precheck::prepare_import_source_config_from_path(
@@ -28,7 +28,7 @@ fn close_cancels_queued_attempt_and_preserves_published_capabilities() {
     )
     .unwrap();
     unified_import::execute_terminal(
-        &connection,
+        &mut connection,
         &case.meta.id,
         &case.case_root,
         config,
@@ -43,26 +43,26 @@ fn close_cancels_queued_attempt_and_preserves_published_capabilities() {
         },
     )
     .unwrap();
-    let source = DataSourceRepo::new(&connection)
+    let source = DataSourceRepo::new(&*connection)
         .find_by_case(&case.meta.id)
         .unwrap()
         .remove(0);
-    let before = SourceCapabilityRepo::new(&connection)
+    let before = SourceCapabilityRepo::new(&*connection)
         .list_for_case(&case.meta.id.0)
         .unwrap();
-    let job = JobRepo::new(&connection)
+    let job = JobRepo::new(&*connection)
         .create(&case.meta.id.0, "Source processing")
         .unwrap();
     let (revision, content) =
         persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-            &connection,
+            &*connection,
         )
         .current(&case.meta.id.0, &source.id.0)
         .unwrap();
     let capture =
         domain::structure::SourceCaptureRef::new(revision, content.acquisition_id).unwrap();
     let created = submit_structure_processing(StructureProcessingRequest {
-        connection: &connection,
+        connection: &mut *connection,
         case_root: &case.case_root,
         capture: &capture,
         job_id: &job,
@@ -71,11 +71,11 @@ fn close_cancels_queued_attempt_and_preserves_published_capabilities() {
         max_analysis_workers: Some(1),
     })
     .unwrap();
-    JobRepo::new(&connection)
+    JobRepo::new(&*connection)
         .update_progress(&job, 35, "Queued rebuild")
         .unwrap();
     let matrix = app_services::capability_service::derive_capability_matrix(
-        &connection,
+        &*connection,
         &case.case_root,
         &case.meta.id,
     )
@@ -94,11 +94,11 @@ fn close_cancels_queued_attempt_and_preserves_published_capabilities() {
     );
     assert_eq!(attempt.progress.as_ref().unwrap().done, 35);
     assert_eq!(
-        case_service::mark_open_capabilities_cancelled(&connection, &case.meta.id.0).unwrap(),
+        case_service::mark_open_capabilities_cancelled(&mut connection, &case.meta.id.0).unwrap(),
         1
     );
     assert_eq!(
-        StructureRunRepo::new(&connection)
+        StructureRunRepo::new(&*connection)
             .get(created.run.key())
             .unwrap()
             .unwrap()
@@ -106,7 +106,7 @@ fn close_cancels_queued_attempt_and_preserves_published_capabilities() {
         domain::structure::RunState::Cancelled
     );
     assert_eq!(
-        JobRepo::new(&connection)
+        JobRepo::new(&*connection)
             .find_by_id(&job)
             .unwrap()
             .unwrap()
@@ -114,13 +114,13 @@ fn close_cancels_queued_attempt_and_preserves_published_capabilities() {
         "cancelled"
     );
     assert_eq!(
-        SourceCapabilityRepo::new(&connection)
+        SourceCapabilityRepo::new(&*connection)
             .list_for_case(&case.meta.id.0)
             .unwrap(),
         before
     );
     let matrix = app_services::capability_service::derive_capability_matrix(
-        &connection,
+        &*connection,
         &case.case_root,
         &case.meta.id,
     )

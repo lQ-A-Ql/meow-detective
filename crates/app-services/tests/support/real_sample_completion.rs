@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use std::path::Path;
 
 pub fn require_confirmed_completion(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     current: &RunRecord,
 ) -> Value {

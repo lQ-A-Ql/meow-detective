@@ -12,7 +12,7 @@ use crate::cluster_service::{
 
 pub(super) fn observe(
     facts: &mut SourceTopologyFacts,
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_source::SourceReadAccess + ?Sized),
     inventory: KubernetesMemberArtifactInventory,
 ) -> Result<()> {
     if inventory.artifacts.is_empty() {

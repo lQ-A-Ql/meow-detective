@@ -6,6 +6,7 @@ use crate::import_pipeline::{profile::PhaseRecorder, ImportProfiler};
 use crate::staging;
 use domain::import::benchmark::{ImportBenchmarkPhase as Phase, ImportBenchmarkState as State};
 use evidence_core::SharedReaderFactory;
+use persistence_source::staging::StagingSession;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
@@ -102,20 +103,20 @@ pub(super) fn enumerate_single_partition_profiled(
         );
         return PartitionResult::failed(index, error);
     }
-    let conn = match staging::open_partition_staging(case_root, data_source_id, index) {
+    let mut conn = match staging::open_partition_staging(case_root, data_source_id, index) {
         Ok(conn) => conn,
         Err(error) => {
             return PartitionResult::failed(index, error.into());
         }
     };
-    if let Some(result) = completed_staging_result(&conn, index) {
+    if let Some(result) = completed_staging_result(&mut conn, index) {
         return result;
     }
 
     let _ = staging::set_staging_meta(&conn, "status", "running");
     let started = profile.start();
     let result = enumerate_partition(
-        &conn,
+        &mut conn,
         &partition,
         data_source_id,
         cancel_token,
@@ -123,7 +124,7 @@ pub(super) fn enumerate_single_partition_profiled(
         progress_cb,
         &mut profile,
     );
-    let result = finish_partition(&conn, index, result);
+    let result = finish_partition(&mut conn, index, result);
     profile.record(
         Phase::Enumeration,
         started,
@@ -139,7 +140,7 @@ pub(super) fn enumerate_single_partition_profiled(
     result
 }
 
-fn completed_staging_result(conn: &rusqlite::Connection, index: usize) -> Option<PartitionResult> {
+fn completed_staging_result(conn: &mut StagingSession, index: usize) -> Option<PartitionResult> {
     let status = staging::get_staging_meta(conn, "status").ok().flatten()?;
     if status != "done" {
         return None;
@@ -154,13 +155,13 @@ fn completed_staging_result(conn: &rusqlite::Connection, index: usize) -> Option
 }
 
 fn finish_partition(
-    conn: &rusqlite::Connection,
+    conn: &mut StagingSession,
     index: usize,
     result: Result<EnumerationStats, ParallelEnumError>,
 ) -> PartitionResult {
     match result {
         Ok(stats) => {
-            match persistence_source::repositories::staging_repo::StagingRepo::complete_enum(
+            match persistence_source::staging::StagingRepo::complete_enum(
                 conn,
                 stats.file_count,
                 stats.dir_count,
@@ -174,7 +175,7 @@ fn finish_partition(
 }
 
 fn failed_partition(
-    conn: &rusqlite::Connection,
+    conn: &mut StagingSession,
     index: usize,
     error: ParallelEnumError,
 ) -> PartitionResult {

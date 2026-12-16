@@ -1,5 +1,5 @@
 use persistence_source::store::PersistMode;
-use rusqlite::Connection;
+use persistence_source::SourceWriteSession;
 use std::time::Instant;
 
 use super::context::ImportJobContext;
@@ -18,7 +18,7 @@ use projection_state::{
 };
 
 pub(crate) fn mirror_source_records(
-    ctx: &ImportJobContext<'_>,
+    ctx: &mut ImportJobContext<'_>,
     source_id: &str,
 ) -> Result<String, CatalogBuildError> {
     ctx.check_generation_current()?;
@@ -44,12 +44,14 @@ pub(crate) fn mirror_source_records(
     )?;
     let (existing_generation, target_root) = active_generation_root(&layout);
     std::fs::create_dir_all(&target_root)?;
+    let cancel = ctx.options.cancel_token;
+    let deadline_unix_ms = ctx.options.deadline_unix_ms;
     let result = mirror_source_records_into_root(
-        ctx.source_connection()?,
+        ctx.source_connection_mut()?,
         source_id,
         &target_root,
-        ctx.options.cancel_token,
-        ctx.options.deadline_unix_ms,
+        cancel,
+        deadline_unix_ms,
     );
     let projection_digest = result?;
     ctx.check_generation_current()?;
@@ -113,7 +115,7 @@ pub(crate) fn mirror_partition_data_for_import(
 }
 
 fn mirror_source_records_into_root(
-    source_connection: &Connection,
+    source_connection: &mut SourceWriteSession,
     source_id: &str,
     source_root: &std::path::Path,
     cancel: &std::sync::atomic::AtomicBool,
@@ -121,13 +123,13 @@ fn mirror_source_records_into_root(
 ) -> Result<String, CatalogBuildError> {
     generation::check_active(cancel, deadline_unix_ms)?;
     let started = Instant::now();
-    let transaction = source_connection.unchecked_transaction()?;
+    let digest = source_connection.with_deferred_tx(|transaction| {
     let source = persistence_source::runtime::open_source_read_write_at_path(source_root)?;
     let catalog_published = catalog_projection_is_published(&source, source_id)?;
     ensure_projection_building(&source, source_id, "projection")?;
     if !catalog_published {
         ::evidence_access::catalog_projection::mirror_catalog_records_from_connection_with_control(
-            &transaction,
+            &*transaction,
             &source,
             source_id,
             cancel,
@@ -135,14 +137,15 @@ fn mirror_source_records_into_root(
         )?;
     }
     generation::check_active(cancel, deadline_unix_ms)?;
-    mirror_namespace_locators(&transaction, &source, source_id, cancel, deadline_unix_ms)?;
+    mirror_namespace_locators(&*transaction, &source, source_id, cancel, deadline_unix_ms)?;
     generation::check_active(cancel, deadline_unix_ms)?;
     source.partition_projection_publish(source_id)?;
     generation::check_active(cancel, deadline_unix_ms)?;
     source.persist(PersistMode::SyncAll)?;
     let digest = publish_projection_marker(&source, source_id)?;
     generation::check_active(cancel, deadline_unix_ms)?;
-    transaction.commit()?;
+        Ok::<_, CatalogBuildError>(digest)
+    })?;
     tracing::info!(
         source_id,
         elapsed_ms = started.elapsed().as_millis(),
@@ -162,7 +165,7 @@ pub fn begin_partition_projection(
     case_root: &std::path::Path,
     source_id: &domain::DataSourceId,
 ) -> Result<(), crate::native_catalog_service::NativeCatalogError> {
-    let control = persistence_source::control::opening::open_source_database_read_only(
+    let control = persistence_source::SourceWriteSession::open_existing_at_path(
         &persistence_source::control::source_db_path(case_root, source_id),
     )?;
     let root = persistence_source::control::bound_source_generation_root(&control, source_id)?;

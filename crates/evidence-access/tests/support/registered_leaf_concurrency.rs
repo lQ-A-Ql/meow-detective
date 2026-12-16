@@ -16,8 +16,7 @@ pub fn verify(
     expected: &[u8],
 ) -> Result<std::sync::Arc<ValidatedReceipt>, evidence_access::structure_access::TargetAccessError>
 {
-    let connection =
-        persistence_sqlite::open_existing_case_read_only(&root.join("app.db")).unwrap();
+    let connection = persistence_sqlite::CaseReadSession::open(&root.join("app.db")).unwrap();
     let attempt = StructureAttemptRef {
         attempt_id: format!("independent-{start}"),
         owner: "stage-c-owner".into(),

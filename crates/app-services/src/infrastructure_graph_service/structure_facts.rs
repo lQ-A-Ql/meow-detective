@@ -4,8 +4,10 @@ use domain::{
     CaseId,
 };
 
+use persistence_sqlite::CaseReadAccess;
+
 pub(super) fn append(
-    conn: &rusqlite::Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     root: &std::path::Path,
     case_id: &CaseId,
     nodes: &mut Vec<InfrastructureGraphNode>,

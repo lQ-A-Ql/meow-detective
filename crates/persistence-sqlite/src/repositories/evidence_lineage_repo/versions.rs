@@ -10,22 +10,39 @@ use super::{
     LineageRepoError, LineageRepoResult,
 };
 
-impl EvidenceLineageRepo<'_> {
+impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
     pub fn publish(
         &self,
         publication: &AssertionPublication<'_>,
-    ) -> LineageRepoResult<AssertionPublicationResult> {
+    ) -> LineageRepoResult<AssertionPublicationResult>
+    where
+        M: crate::CaseWriteMode,
+    {
         let tx = Transaction::new_unchecked(self.conn, TransactionBehavior::Immediate)?;
-        let result = self.publish_in_transaction(&tx, publication)?;
+        let result = self.publish_in_transaction_raw(&tx, publication)?;
         tx.commit()?;
         Ok(result)
     }
 
     pub fn publish_in_transaction(
         &self,
+        tx: &crate::CaseWriteTx<'_>,
+        publication: &AssertionPublication<'_>,
+    ) -> LineageRepoResult<AssertionPublicationResult>
+    where
+        M: crate::CaseWriteMode,
+    {
+        self.publish_in_transaction_raw(tx.transaction(), publication)
+    }
+
+    pub(crate) fn publish_in_transaction_raw(
+        &self,
         tx: &Transaction<'_>,
         publication: &AssertionPublication<'_>,
-    ) -> LineageRepoResult<AssertionPublicationResult> {
+    ) -> LineageRepoResult<AssertionPublicationResult>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.require_transaction(tx)?;
         storage::atomic(tx, || {
             self.publish_body(tx, publication, PublicationValidation::Ordinary, None)
@@ -38,7 +55,10 @@ impl EvidenceLineageRepo<'_> {
         publication: &AssertionPublication<'_>,
         mut validation: PublicationValidation<'_>,
         prepared: Option<&PreparedProjectionItem>,
-    ) -> LineageRepoResult<AssertionPublicationResult> {
+    ) -> LineageRepoResult<AssertionPublicationResult>
+    where
+        M: crate::CaseWriteMode,
+    {
         let version = publication.version;
         let identity = version.identity();
         storage::require_case(self.conn, identity.case_id())?;
@@ -126,7 +146,10 @@ impl EvidenceLineageRepo<'_> {
         relation_tag: &str,
         prepared: Option<&PreparedProjectionItem>,
         validation: &mut PublicationValidation<'_>,
-    ) -> LineageRepoResult<u64> {
+    ) -> LineageRepoResult<u64>
+    where
+        M: crate::CaseWriteMode,
+    {
         let version = publication.version;
         let identity = version.identity();
         let definition = version.definition();

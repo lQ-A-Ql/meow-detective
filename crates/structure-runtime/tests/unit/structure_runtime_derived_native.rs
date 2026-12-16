@@ -1,4 +1,5 @@
 use crate as structure_runtime;
+use persistence_sqlite::CaseReadAccess as _;
 #[path = "../support/structure_runtime_derived_admission.rs"]
 mod admission;
 use crate::tests::{capability_index_test_ext, fixture};
@@ -48,7 +49,7 @@ fn derived_capabilities_and_successor_work_keys_are_stable_across_attempts() {
 
 #[test]
 fn derived_range_binding_preserves_continuation_across_definition_byte_pages() {
-    let native = NativeDerived::md();
+    let mut native = NativeDerived::md();
     let (mut request, seed) = request(&native, StructureGoal::RangeRead);
     let original_page_bytes = request.resource_policy.page_bytes;
     let length = serde_json::to_vec(&activity(&request, &seed))
@@ -126,7 +127,7 @@ fn derived_range_binding_preserves_continuation_across_definition_byte_pages() {
     );
     let report = run(
         RuntimeStart {
-            connection: &native.case.connection,
+            connection: &mut native.case.connection,
             case_root: native.case.root.path(),
             request: &request,
             submission: &domain::structure::StructureSubmission::from_registered(&request).unwrap(),
@@ -209,7 +210,7 @@ fn activity(request: &StructureRequest, seed: &CapabilityEntry) -> ActivityDefin
     definitions.pop().unwrap()
 }
 
-fn verify_native(native: &NativeDerived, goal: StructureGoal) {
+fn verify_native(native: &mut NativeDerived, goal: StructureGoal) {
     resource_admission_log::init();
     let (mut request, seed) = request(native, goal);
     request.targets = (0..native.size)
@@ -271,7 +272,7 @@ fn verify_native(native: &NativeDerived, goal: StructureGoal) {
                 .execute(
                     &definition,
                     &ExecutionContext {
-                        connection: &native.case.connection,
+                        connection: native.case.connection.read(),
                         case_root: native.case.root.path(),
                         request: &selected,
                         owner: &domain::structure::RunOwner {
@@ -445,7 +446,7 @@ fn verify_native(native: &NativeDerived, goal: StructureGoal) {
     eprintln!("native selected-target publication starting");
     let report = run(
         RuntimeStart {
-            connection: &native.case.connection,
+            connection: &mut native.case.connection,
             case_root: native.case.root.path(),
             request: &request,
             registry: &registered_registry().unwrap(),
@@ -564,22 +565,22 @@ fn verify_native(native: &NativeDerived, goal: StructureGoal) {
 
 #[test]
 fn native_cross_pv_md_deep_verify_runs_from_fixed_derived_version_without_physical_manifest() {
-    verify_native(&NativeDerived::md(), StructureGoal::DeepVerify);
+    verify_native(&mut NativeDerived::md(), StructureGoal::DeepVerify);
 }
 
 #[test]
 fn native_multi_pv_lv_range_read_runs_from_fixed_derived_version_and_releases_reports() {
-    verify_native(&NativeDerived::lv(), StructureGoal::RangeRead);
+    verify_native(&mut NativeDerived::lv(), StructureGoal::RangeRead);
 }
 
 #[test]
 fn native_multi_pv_lv_deep_verify_counts_every_physical_ancestor_once() {
-    verify_native(&NativeDerived::lv(), StructureGoal::DeepVerify);
+    verify_native(&mut NativeDerived::lv(), StructureGoal::DeepVerify);
 }
 
 #[test]
 fn traced_lvm_deep_verification_reads_a_real_cross_pv_input_with_published_parent_metadata() {
-    let native = NativeDerived::lv();
+    let mut native = NativeDerived::lv();
     let (request, seed) = request(&native, StructureGoal::DeepVerify);
     let definition = activity(&request, &seed);
     let owner = runs::running(
@@ -612,7 +613,7 @@ fn traced_lvm_deep_verification_reads_a_real_cross_pv_input_with_published_paren
         .execute(
             &definition,
             &ExecutionContext {
-                connection: &native.case.connection,
+                connection: native.case.connection.read(),
                 case_root: native.case.root.path(),
                 request: &request,
                 owner: &owner,
@@ -658,7 +659,7 @@ fn traced_lvm_deep_verification_reads_a_real_cross_pv_input_with_published_paren
         .execute(
             &second_definition,
             &ExecutionContext {
-                connection: &native.case.connection,
+                connection: native.case.connection.read(),
                 case_root: native.case.root.path(),
                 request: &second,
                 owner: &owner,
@@ -683,7 +684,7 @@ fn traced_lvm_deep_verification_reads_a_real_cross_pv_input_with_published_paren
     );
     let report = run(
         RuntimeStart {
-            connection: &native.case.connection,
+            connection: &mut native.case.connection,
             case_root: native.case.root.path(),
             request: &concurrent,
             registry: &registry,
@@ -731,7 +732,7 @@ fn a_real_md_parent_revision_change_revokes_an_attached_publication_guard() {
         .execute(
             &definition,
             &ExecutionContext {
-                connection: &native.case.connection,
+                connection: native.case.connection.read(),
                 case_root: native.case.root.path(),
                 request: &request,
                 owner: &owner,
@@ -750,44 +751,57 @@ fn a_real_md_parent_revision_change_revokes_an_attached_publication_guard() {
         .parents
         .iter()
         .all(|parent| receipt.dependency_revisions.contains(parent)));
-    let publication = rusqlite::Connection::open_in_memory().unwrap();
-    publication
-        .execute_batch("CREATE TABLE published(value INTEGER)")
-        .unwrap();
-    let fence = source_kernel::source_runtime::lease::SourcePublicationFence::for_guards(
+    let mut publication = persistence_sqlite::CaseWriteSession::open_in_memory().unwrap();
+    publication.run_migrations().unwrap();
+    persistence_sqlite::test_fixtures::insert_case(
         &publication,
-        vec![output.proof.publication_guard()],
+        "publication",
+        "Guarded publication",
     )
     .unwrap();
-    publication
-        .execute_batch("BEGIN; INSERT INTO published VALUES(1)")
-        .unwrap();
-    let parent = &native.parents[1];
-    let revisions = SourceRevisionRepo::new(&native.case.connection);
-    let (_, mut content) = revisions
-        .current(&parent.case_id, &parent.source_id)
-        .unwrap();
-    content.metadata_identity = Some("replaced-native-parent-metadata".into());
-    content.metadata_identity_status = domain::structure::DigestVerification::Recorded;
-    revisions
-        .bind(&parent.case_id, &parent.source_id, &content, true)
-        .unwrap();
-    assert!(output.proof.validate().is_err());
-    assert!(publication.execute_batch("COMMIT").is_err());
-    let published: u64 = publication
-        .query_row("SELECT COUNT(*) FROM published", [], |row| row.get(0))
-        .unwrap();
-    assert_eq!(published, 0);
-    assert!(publication.is_autocommit());
-    drop(fence);
-    publication
-        .execute("INSERT INTO published VALUES(2)", [])
-        .unwrap();
+    let error = source_kernel::source_runtime::lease::SourcePublicationFence::with_case_guards(
+        &mut publication,
+        vec![output.proof.publication_guard()],
+        |publication| {
+            publication.with_immediate_tx(|transaction| {
+                persistence_sqlite::test_fixtures::runtime::set_case_notes(
+                    transaction,
+                    "publication",
+                    "pending",
+                )?;
+                let parent = &native.parents[1];
+                let revisions = SourceRevisionRepo::new(&native.case.connection);
+                let (_, mut content) = revisions
+                    .current(&parent.case_id, &parent.source_id)
+                    .unwrap();
+                content.metadata_identity = Some("replaced-native-parent-metadata".into());
+                content.metadata_identity_status = domain::structure::DigestVerification::Recorded;
+                revisions
+                    .bind(&parent.case_id, &parent.source_id, &content, true)
+                    .unwrap();
+                assert!(output.proof.validate().is_err());
+                Ok::<_, RuntimeError>(())
+            })
+        },
+    )
+    .unwrap_err();
+    assert!(matches!(error, RuntimeError::Database(_)));
+    assert!(
+        persistence_sqlite::test_fixtures::runtime::case_notes(&publication, "publication")
+            .unwrap()
+            .is_none()
+    );
+    assert!(!publication.in_transaction());
+    persistence_sqlite::test_fixtures::runtime::set_case_notes(
+        &publication,
+        "publication",
+        "independent commit",
+    )
+    .unwrap();
 }
-
 #[test]
 fn binding_an_unadmitted_real_derived_source_rejects_its_target_and_keeps_the_independent_run() {
-    let native = NativeDerived::md();
+    let mut native = NativeDerived::md();
     let independent = native
         .case
         .source("independent-binding", b"independent binding bytes");
@@ -814,7 +828,7 @@ fn binding_an_unadmitted_real_derived_source_rejects_its_target_and_keeps_the_in
     let registry = registered_registry().unwrap();
     let report = run(
         RuntimeStart {
-            connection: &native.case.connection,
+            connection: &mut native.case.connection,
             case_root: native.case.root.path(),
             request: &request,
             registry: &registry,
@@ -871,7 +885,7 @@ fn binding_an_unadmitted_real_derived_source_rejects_its_target_and_keeps_the_in
 
 #[test]
 fn a_parent_revision_replacement_fails_the_derived_target_without_successful_bytes() {
-    let native = NativeDerived::md();
+    let mut native = NativeDerived::md();
     let (mut request, _) = request(&native, StructureGoal::RangeRead);
     let independent = native
         .case
@@ -904,7 +918,7 @@ fn a_parent_revision_replacement_fails_the_derived_target_without_successful_byt
     );
     let report = run(
         RuntimeStart {
-            connection: &native.case.connection,
+            connection: &mut native.case.connection,
             case_root: native.case.root.path(),
             request: &request,
             registry: &registered_registry().unwrap(),
@@ -971,14 +985,11 @@ fn an_exact_derived_seed_rejects_a_conflicted_storage_object_before_reading() {
         .version_for_source(&native.case.case_id.0, &native.source.id.0)
         .unwrap()
         .unwrap();
-    native
-        .case
-        .connection
-        .execute(
-            "UPDATE storage_objects SET identity_state='conflicted' WHERE id=?1",
-            [&version.storage_object_id],
-        )
-        .unwrap();
+    persistence_sqlite::test_fixtures::runtime::conflict_storage_object(
+        &native.case.connection,
+        &version.storage_object_id,
+    )
+    .unwrap();
     let resources = RunResources::new(&request.resource_policy).unwrap();
     let _resource_scope = resources.enter();
     let consumers = ActivityConsumers::direct(&definition).unwrap();
@@ -988,7 +999,7 @@ fn an_exact_derived_seed_rejects_a_conflicted_storage_object_before_reading() {
         .execute(
             &definition,
             &ExecutionContext {
-                connection: &native.case.connection,
+                connection: native.case.connection.read(),
                 case_root: native.case.root.path(),
                 request: &request,
                 owner: &domain::structure::RunOwner {
@@ -1041,7 +1052,11 @@ fn a_real_directory_source_has_no_registered_derived_block_capability() {
         provenance: DataSourceProvenance::unknown(),
     };
     DataSourceRepo::new(&fixture.connection)
-        .insert(&fixture.case_id, &source)
+        .insert_with_storage(
+            &fixture.case_id,
+            &source,
+            &persistence_source::control::source_storage(&source.id.0, None, None),
+        )
         .unwrap();
     let acquisition = AcquisitionId("directory-capture".into());
     let reference = SourceRevisionRepo::new(&fixture.connection)

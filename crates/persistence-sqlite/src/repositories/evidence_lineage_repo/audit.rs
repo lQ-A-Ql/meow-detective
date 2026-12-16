@@ -17,7 +17,7 @@ pub(super) fn append<T: Serialize>(
     if details.len() > 16384 {
         return Err(LineageRepoError::Limit("audit details"));
     }
-    let entry = AuditRepo::new(tx).log_with_ledger_in_transaction(
+    let entry = AuditRepo::<crate::ReadWrite>::from_conn(tx).log_with_ledger_in_transaction_raw(
         tx,
         Some(case_id),
         actor_id,

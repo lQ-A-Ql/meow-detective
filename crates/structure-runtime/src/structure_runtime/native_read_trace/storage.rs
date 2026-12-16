@@ -9,6 +9,7 @@ use persistence_source::{
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
 };
+
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
@@ -20,7 +21,7 @@ pub(super) const PLAN: &str = "native-read-trace-plan-v1";
 pub(super) const EVENT: &str = "native-read-trace-index-v1";
 
 pub(super) fn scope(root: &Path, source: &SourceRevisionRef) -> Result<AnalysisResultScope> {
-    let connection = persistence_sqlite::open_existing_case_read_only(&root.join("app.db"))?;
+    let connection = persistence_sqlite::CaseReadSession::open(&root.join("app.db"))?;
     SourceRevisionRepo::new(&connection).require_current(source)?;
     let sources = DataSourceRepo::new(&connection);
     let id = domain::DataSourceId(source.source_id.clone());

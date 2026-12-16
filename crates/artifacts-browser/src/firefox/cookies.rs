@@ -8,7 +8,7 @@ pub fn parse_firefox_cookies(data: &[u8]) -> crate::Result<Vec<BrowserCookie>> {
     parse_firefox_cookies_from_connection(&conn)
 }
 
-pub fn parse_firefox_cookies_from_connection(
+pub(crate) fn parse_firefox_cookies_from_connection(
     conn: &rusqlite::Connection,
 ) -> crate::Result<Vec<BrowserCookie>> {
     if !table_exists(conn, "moz_cookies")? {

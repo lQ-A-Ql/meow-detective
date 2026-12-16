@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn reordered_payload_keys_replay_one_complete_canonical_version_without_new_ledger_entries() {
     let fixture = Fixture::new();
-    let template = fixture.fact("ordered-payload", Confidence::Candidate);
+    let template = fixture.facts.fact("ordered-payload", Confidence::Candidate);
     let original_payload = payload(false);
     let reordered_payload = payload(true);
     assert_ne!(
@@ -28,23 +28,17 @@ fn reordered_payload_keys_replay_one_complete_canonical_version_without_new_ledg
     assert_eq!(replay.ledger_sequence, published.ledger_sequence);
     assert_eq!(counts(&fixture), before);
     assert_eq!(stored(&fixture, &version).0, body);
-    let stored_subject: String = fixture
-        .connection
-        .query_row(
-            "SELECT json_extract(version_json,'$.definition.subject')
-             FROM provenance_assertion_versions WHERE case_id=?1 AND version_id=?2",
-            params![
-                version.identity().case_id(),
-                version.identity().version_id()
-            ],
-            |row| row.get(0),
-        )
-        .unwrap();
+    let stored_subject = lineage_fixtures::stored_subject(
+        &fixture.connection,
+        version.identity().case_id(),
+        version.identity().version_id(),
+    )
+    .unwrap();
     assert_eq!(
         stored_subject,
         serde_json::to_string(&version.definition().subject).unwrap()
     );
-    let reopened = open_existing(&fixture.directory.path().join("app.db")).unwrap();
+    let reopened = CaseReadSession::open(&fixture.directory.path().join("app.db")).unwrap();
     assert_eq!(
         EvidenceLineageRepo::new(&reopened)
             .version(
@@ -68,34 +62,27 @@ fn reordered_payload_keys_replay_one_complete_canonical_version_without_new_ledg
 fn repeated_publication_rejects_changed_stored_body_and_relation_without_new_ledger_entries() {
     for corruption in ["body", "relation"] {
         let fixture = Fixture::new();
-        let version = fixture.fact("stored-version-integrity", Confidence::Candidate);
+        let version = fixture
+            .facts
+            .fact("stored-version-integrity", Confidence::Candidate);
         fixture.publish(&version);
         let before = counts(&fixture);
-        fixture
-            .connection
-            .execute_batch("DROP TRIGGER provenance_assertion_versions_no_update")
-            .unwrap();
-        let update = if corruption == "body" {
-            "UPDATE provenance_assertion_versions
-             SET version_json=json_set(version_json,'$.definition.payload.observation','changed')
-             WHERE case_id=?1 AND version_id=?2"
+        let changed_rows = if corruption == "body" {
+            lineage_fixtures::corrupt_version_body(
+                &fixture.connection,
+                version.identity().case_id(),
+                version.identity().version_id(),
+                false,
+            )
         } else {
-            "UPDATE provenance_assertion_versions SET relation_kind='observation'
-             WHERE case_id=?1 AND version_id=?2"
-        };
-        assert_eq!(
-            fixture
-                .connection
-                .execute(
-                    update,
-                    params![
-                        version.identity().case_id(),
-                        version.identity().version_id()
-                    ],
-                )
-                .unwrap(),
-            1
-        );
+            lineage_fixtures::corrupt_version_relation(
+                &fixture.connection,
+                version.identity().case_id(),
+                version.identity().version_id(),
+            )
+        }
+        .unwrap();
+        assert_eq!(changed_rows, 1);
         let changed = stored(&fixture, &version);
         assert!(matches!(
             fixture.repo().publish(&publication(
@@ -122,7 +109,7 @@ fn repeated_publication_rejects_changed_stored_body_and_relation_without_new_led
 #[test]
 fn repeated_publication_rejects_a_different_relation_and_preserves_the_original_body() {
     let fixture = Fixture::new();
-    let version = fixture.fact("relation-replay", Confidence::Candidate);
+    let version = fixture.facts.fact("relation-replay", Confidence::Candidate);
     fixture.publish(&version);
     let before = counts(&fixture);
     let original = stored(&fixture, &version);
@@ -174,23 +161,17 @@ fn payload(reversed: bool) -> serde_json::Value {
 }
 
 fn stored(fixture: &Fixture, version: &AssertionSemanticVersion) -> (String, String, u64) {
-    fixture
-        .connection
-        .query_row(
-            "SELECT version_json,relation_kind,ledger_sequence FROM provenance_assertion_versions
-             WHERE case_id=?1 AND version_id=?2",
-            params![
-                version.identity().case_id(),
-                version.identity().version_id()
-            ],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        )
-        .unwrap()
+    lineage_fixtures::stored_version(
+        &fixture.connection,
+        version.identity().case_id(),
+        version.identity().version_id(),
+    )
+    .unwrap()
 }
 
 fn counts(fixture: &Fixture) -> (u64, u64) {
     (
-        count(&fixture.connection, "provenance_assertion_versions"),
-        count(&fixture.connection, "forensic_ledger"),
+        count(&fixture.connection, LineageRows::AssertionVersions),
+        count(&fixture.connection, LineageRows::Ledger),
     )
 }

@@ -2,9 +2,13 @@ use domain::structure::{
     AcquisitionId, MdMetadataVersion, NativeObjectId, NativeVersion, RevisionConsistency,
     SourceRevisionContent, SourceRevisionRef, StorageObjectVersion, StorageObjectVersionKind,
 };
-use persistence_sqlite::repositories::{
-    source_revision_repo::SourceRevisionRepo,
-    storage_object_repo::{StorageObjectRecord, StorageObjectRepo},
+use persistence_sqlite::{
+    repositories::{
+        source_revision_repo::SourceRevisionRepo,
+        storage_object_repo::{StorageObjectRecord, StorageObjectRepo},
+    },
+    test_fixtures::{insert_case, insert_source, metadata},
+    CaseWriteAccess, CaseWriteSession,
 };
 
 #[test]
@@ -163,42 +167,24 @@ fn versions_are_immutable_case_scoped_and_retire_with_the_derived_source() {
     repo.insert_if_absent(&object_record(&version, "case-a"))
         .unwrap();
     repo.bind_version("case-a", &version).unwrap();
-    assert!(conn
-        .execute(
-            "UPDATE storage_object_versions SET adapter_version='changed'",
-            []
-        )
-        .is_err());
-    assert_eq!(
-        conn.query_row("PRAGMA foreign_keys", [], |row| row.get::<_, u64>(0))
-            .unwrap(),
-        1
-    );
-    conn.execute("DELETE FROM data_sources WHERE id='md-one'", [])
-        .unwrap();
+    assert!(metadata::attempt_storage_object_adapter_update(&conn).is_err());
+    assert!(metadata::foreign_keys_enabled(&conn).unwrap());
+    metadata::delete_source_record(&conn, "md-one").unwrap();
     assert!(repo.find(&version.storage_object_id).unwrap().is_none());
 }
 
-fn setup() -> rusqlite::Connection {
-    let conn = persistence_sqlite::open_in_memory().unwrap();
-    persistence_sqlite::runner::run_all(&conn).unwrap();
-    conn.execute_batch(
-        "INSERT INTO cases(id,name) VALUES('case-a','A'),('case-b','B');
-         INSERT INTO data_sources(id,case_id,name,kind,source_path) VALUES
-         ('physical','case-a','P','raw','p.raw'),
-         ('source-b','case-b','B','raw','b.raw');",
-    )
-    .unwrap();
-    conn
+fn setup() -> CaseWriteSession {
+    let session = CaseWriteSession::open_in_memory().unwrap();
+    session.run_migrations().unwrap();
+    insert_case(&session, "case-a", "A").unwrap();
+    insert_case(&session, "case-b", "B").unwrap();
+    insert_source(&session, "case-a", "physical", "P", "raw", "p.raw").unwrap();
+    insert_source(&session, "case-b", "source-b", "B", "raw", "b.raw").unwrap();
+    session
 }
 
-fn bind_derived(conn: &rusqlite::Connection, source_id: &str) -> SourceRevisionRef {
-    conn.execute(
-        "INSERT INTO data_sources(id,case_id,name,kind,source_path)
-         VALUES(?1,'case-a',?1,'md_raid',?1)",
-        [source_id],
-    )
-    .unwrap();
+fn bind_derived(conn: &(impl CaseWriteAccess + ?Sized), source_id: &str) -> SourceRevisionRef {
+    insert_source(conn, "case-a", source_id, source_id, "md_raid", source_id).unwrap();
     SourceRevisionRepo::new(conn)
         .bind(
             "case-a",

@@ -4,7 +4,7 @@ use evidence_core::EvidenceReader;
 use std::path::Path;
 
 pub(super) fn open_for_scope(
-    conn: &rusqlite::Connection,
+    conn: &impl persistence_sqlite::CaseReadAccess,
     root: &Path,
     case: &CaseId,
     source: &DataSource,
@@ -16,7 +16,7 @@ pub(super) fn open_for_scope(
 }
 
 pub(super) fn prepare_media_parent(
-    conn: &rusqlite::Connection,
+    conn: &impl persistence_sqlite::CaseReadAccess,
     root: &Path,
     case: &CaseId,
     source: &DataSource,

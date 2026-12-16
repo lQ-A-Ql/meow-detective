@@ -1,54 +1,27 @@
 use persistence_sqlite::{
-    open_in_memory,
     repositories::ceph_fs_lineage_repo::{
         cephfs_lineage_fingerprint, CephFsDerivedLineageAggregate, CephFsDerivedLineageRecord,
         CephFsDerivedLineageRepo, CephFsDerivedMapProvenanceRecord, CephFsDerivedPoolRecord,
         CephFsDerivedPoolSourceRecord,
     },
     runner,
+    test_fixtures::ceph_fs_lineage::{remove_derived_source, seed_lineage_case},
+    CaseWriteSession,
 };
-use rusqlite::Connection;
 
 const DERIVED_SOURCE_ID: &str = "cephfs-source";
 const CEPH_SCOPE_ID: &str = "scope:ceph:lineage";
 
-fn setup_case_db() -> Connection {
-    let conn = open_in_memory().expect("open case database");
-    runner::run_all(&conn).expect("run case migrations");
-    conn.execute("INSERT INTO cases (id, name) VALUES ('case-1', 'PVE')", [])
-        .expect("insert case");
-    conn.execute(
-        "INSERT INTO linux_topology_scopes (
-            id, case_id, scope_kind, name, identity_state, status,
-            evidence_completeness, diagnostics_json
-         ) VALUES (?1, 'case-1', 'ceph', 'Ceph', 'unproven', 'ready', 'complete', '[]')",
-        [CEPH_SCOPE_ID],
+fn setup_case_db() -> CaseWriteSession {
+    let conn = CaseWriteSession::open_in_memory().expect("open case database");
+    conn.run_migrations().expect("run case migrations");
+    seed_lineage_case(
+        &conn,
+        CEPH_SCOPE_ID,
+        DERIVED_SOURCE_ID,
+        "storage:cephfs:lineage:ceph-fs:cluster:1:42:7",
     )
-    .expect("insert Ceph scope");
-    for source_id in [DERIVED_SOURCE_ID, "osd-0", "osd-1", "osd-2", "osd-3"] {
-        let derived = source_id == DERIVED_SOURCE_ID;
-        conn.execute(
-            "INSERT INTO data_sources (
-                id, case_id, name, kind, source_path, platform, import_state
-             ) VALUES (?1, 'case-1', ?1, ?2, '', 'linux', 'ready')",
-            rusqlite::params![source_id, if derived { "ceph_fs" } else { "e01" },],
-        )
-        .expect("insert source");
-        if !derived {
-            conn.execute(
-                "INSERT INTO linux_topology_memberships (
-                    scope_id, data_source_id, role, member_index, confidence, provenance_json
-                 ) VALUES (?1, ?2, 'storage_node', 0, 'candidate', '{}')",
-                rusqlite::params![CEPH_SCOPE_ID, source_id],
-            )
-            .expect("bind source to Ceph scope");
-        }
-    }
-    conn.execute(
-        "INSERT INTO storage_objects (id, case_id, object_kind, name, identity_state, status)
-         VALUES ('storage:cephfs:lineage:ceph-fs:cluster:1:42:7', 'case-1', 'ceph_fs', 'cephfs', 'candidate', 'ready')",
-        [],
-    ).expect("insert CephFS storage object");
+    .expect("seed CephFS lineage case");
     conn
 }
 
@@ -118,7 +91,7 @@ fn aggregate() -> CephFsDerivedLineageAggregate {
 fn lineage_round_trips_and_cascades_with_derived_source() {
     let conn = setup_case_db();
     assert_eq!(
-        runner::current_version(&conn).unwrap().as_deref(),
+        conn.current_schema_version().unwrap().as_deref(),
         Some(runner::latest_version())
     );
     let expected = aggregate();
@@ -129,11 +102,7 @@ fn lineage_round_trips_and_cascades_with_derived_source() {
             .expect("load lineage"),
         Some(expected)
     );
-    conn.execute(
-        "DELETE FROM data_sources WHERE id = ?1",
-        [DERIVED_SOURCE_ID],
-    )
-    .expect("delete source");
+    remove_derived_source(&conn, DERIVED_SOURCE_ID).expect("delete source");
     assert!(repo
         .find_by_data_source(DERIVED_SOURCE_ID)
         .expect("load deleted lineage")

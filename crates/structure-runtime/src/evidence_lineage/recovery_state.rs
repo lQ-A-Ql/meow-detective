@@ -2,12 +2,12 @@ use domain::{evidence_lineage::EvidenceRef, structure::RunOwner};
 use persistence_sqlite::repositories::evidence_lineage_repo::{
     EvidenceLineageRepo, LineageRepoError, ProjectionIntent, ProjectionState,
 };
-use rusqlite::{Connection, Transaction, TransactionBehavior};
+use persistence_sqlite::CaseWriteSession;
 
 use super::{LineageManifest, LineagePublicationError, LineagePublicationResult};
 
 pub(super) fn prepare(
-    connection: &Connection,
+    connection: &mut CaseWriteSession,
     owner: &RunOwner,
     intent: &ProjectionIntent,
     manifest: &LineageManifest,
@@ -21,41 +21,40 @@ pub(super) fn prepare(
     if available.is_available() {
         return Ok(true);
     }
-    let tx = Transaction::new_unchecked(connection, TransactionBehavior::Immediate)
-        .map_err(persistence_sqlite::DbError::from)?;
-    let repo = EvidenceLineageRepo::new(&tx);
-    let current = repo
-        .projection_intent(&intent.case_id, &intent.intent_id)?
-        .ok_or(LineagePublicationError::Binding)?;
-    if &current != intent {
-        return Err(LineageRepoError::LostProjectionOwner.into());
-    }
-    if current.state == ProjectionState::Running
-        && !repo.recover_expired_projection_for_run_in_transaction(
-            &tx,
-            &owner.key,
+    connection.with_immediate_tx(|tx| {
+        let repo = EvidenceLineageRepo::new(&tx);
+        let current = repo
+            .projection_intent(&intent.case_id, &intent.intent_id)?
+            .ok_or(LineagePublicationError::Binding)?;
+        if &current != intent {
+            return Err(LineageRepoError::LostProjectionOwner.into());
+        }
+        if current.state == ProjectionState::Running
+            && !repo.recover_expired_projection_for_run_in_transaction(
+                tx,
+                &owner.key,
+                &intent.intent_id,
+                &intent.projection,
+                now,
+            )?
+        {
+            return Err(LineageRepoError::LostProjectionOwner.into());
+        }
+        let claim = repo.claim_projection_in_transaction(
+            tx,
+            &intent.case_id,
             &intent.intent_id,
-            &intent.projection,
+            &owner.owner_id,
             now,
-        )?
-    {
-        return Err(LineageRepoError::LostProjectionOwner.into());
-    }
-    let claim = repo.claim_projection_in_transaction(
-        &tx,
-        &intent.case_id,
-        &intent.intent_id,
-        &owner.owner_id,
-        now,
-        super::projection::LEASE_MS,
-    )?;
-    repo.finish_projection_in_transaction(
-        &tx,
-        &claim,
-        &intent.progress,
-        now,
-        Some("source_unavailable"),
-    )?;
-    tx.commit().map_err(persistence_sqlite::DbError::from)?;
-    Ok(false)
+            super::projection::LEASE_MS,
+        )?;
+        repo.finish_projection_in_transaction(
+            tx,
+            &claim,
+            &intent.progress,
+            now,
+            Some("source_unavailable"),
+        )?;
+        Ok(false)
+    })
 }

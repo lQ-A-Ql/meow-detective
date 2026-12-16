@@ -9,7 +9,8 @@ use app_services::timeline_service;
 pub(super) fn cursor(config: &RunConfig, scenario: &str, page_size: u32) -> serde_json::Value {
     let fixture = NativeFixture::new(1, 1);
     seed_timeline(&fixture, config.scale.timeline_records);
-    fixture.active.with_conn(|connection| {
+    fixture.active.with_read::<_, persistence_sqlite::DbError>(|session| {
+        let connection = &session;
         Ok(measure(config, scenario,
             serde_json::json!({"records": config.scale.timeline_records, "pageSize": page_size, "sources": 1}),
             || {
@@ -52,7 +53,8 @@ pub(super) fn facets(config: &RunConfig, scenario: &str, narrow: bool) -> serde_
     let base = chrono::DateTime::parse_from_rfc3339("2025-01-01T00:00:00Z").unwrap();
     let from = (base + chrono::Duration::seconds(from_index as i64 * 60)).to_rfc3339();
     let until = (base + chrono::Duration::seconds(until_index as i64 * 60)).to_rfc3339();
-    fixture.active.with_conn(|connection| {
+    fixture.active.with_read::<_, persistence_sqlite::DbError>(|session| {
+        let connection = &session;
         Ok(measure(config, scenario,
             serde_json::json!({"records": count, "matchingRecords": until_index - from_index + 1, "buckets": 64, "sources": 1, "requests": 1}),
             || {

@@ -22,8 +22,8 @@ pub fn run(active: ActiveCase, source: &DataSourceId, output: &Path, original: &
     let reopened = case_service::open_case(&root).unwrap();
     assert_eq!(reopened.meta.id, case_id);
     let checks = {
-        let connection = reopened.connection().unwrap();
-        super::query_checks::run(&connection, &root, &case_id, source)
+        let connection = reopened.write_session().unwrap();
+        super::query_checks::run(&*connection, &root, &case_id, source)
     };
     assert_eq!(checks["allRequiredPassed"], true);
     assert_eq!(
@@ -31,10 +31,10 @@ pub fn run(active: ActiveCase, source: &DataSourceId, output: &Path, original: &
         original["storageCountsAndRevisions"]
     );
     let ledger = {
-        let connection = reopened.connection().unwrap();
-        let history = app_services::report::get_report_history(&connection, &case_id.0).unwrap();
+        let connection = reopened.write_session().unwrap();
+        let history = app_services::report::get_report_history(&*connection, &case_id.0).unwrap();
         assert_eq!(history.len(), reports.as_array().unwrap().len());
-        LedgerRepo::new(&connection)
+        LedgerRepo::new(&*connection)
             .verify(Some(&case_id.0))
             .unwrap()
     };
@@ -45,12 +45,12 @@ pub fn run(active: ActiveCase, source: &DataSourceId, output: &Path, original: &
     );
     eprintln!("REAL_SAMPLE_LIFECYCLE deleting_source");
     {
-        let connection = reopened.connection().unwrap();
+        let mut connection = reopened.write_session().unwrap();
         search_service::clear_case_file_search_cache(&case_id.0).unwrap();
         source_kernel::source_runtime::invalidate_case(&case_id.0);
         app_services::evidence::clear_e01_reader_cache_for_case(&case_id.0);
-        case_service::delete_data_source_in(&connection, &root, &source.0).unwrap();
-        assert!(DataSourceRepo::new(&connection)
+        case_service::delete_data_source_in(&mut connection, &root, &source.0).unwrap();
+        assert!(DataSourceRepo::new(&*connection)
             .find_by_case(&case_id)
             .unwrap()
             .iter()
@@ -71,7 +71,7 @@ pub fn run(active: ActiveCase, source: &DataSourceId, output: &Path, original: &
 }
 
 pub fn select_source(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     case_id: &domain::CaseId,
 ) -> DataSourceId {
@@ -80,10 +80,9 @@ pub fn select_source(
         .unwrap();
     let mut candidates = Vec::new();
     for source in registered {
-        let control = persistence_source::control::open_registered_source_db_read_only(
-            connection, root, &source.id,
-        )
-        .unwrap();
+        let control =
+            persistence_source::SourceReadSession::open_registered(connection, root, &source.id)
+                .unwrap();
         assert_eq!(
             persistence_source::control::identity::source_id(&control).unwrap(),
             Some(source.id.0.clone())
@@ -119,8 +118,8 @@ fn close(active: ActiveCase) {
     let root = active.case_root.clone();
     let case_id = active.meta.id.0.clone();
     {
-        let connection = active.connection().unwrap();
-        let drain = case_service::close_case_drain(&connection, &case_id, 5000).unwrap();
+        let mut connection = active.write_session().unwrap();
+        let drain = case_service::close_case_drain(&mut connection, &case_id, 5000).unwrap();
         assert!(drain.fully_drained);
         assert!(drain.pending_jobs.is_empty());
     }

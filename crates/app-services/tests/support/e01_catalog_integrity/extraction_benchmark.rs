@@ -10,7 +10,8 @@ use evidence_access::bitlocker_runtime::BitLockerUnlockRegistry;
 use evidence_access::file_service::{
     self, FileExtractionProgressPhase, FileExtractionProgressUpdate,
 };
-use rusqlite::Connection;
+use persistence_source::SourceReadAccess;
+use persistence_sqlite::CaseReadAccess;
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 
@@ -21,12 +22,12 @@ const REQUIRE_BITLOCKER_ENV: &str = "FORENSICS_E01_EXTRACTION_BENCHMARK_REQUIRE_
 const DEFAULT_MIN_BYTES: u64 = 128 * 1024 * 1024;
 const DEFAULT_MAX_BYTES: u64 = 512 * 1024 * 1024;
 
-pub(crate) struct Context<'a> {
-    pub(crate) case_conn: &'a Connection,
+pub(crate) struct Context<'a, C: CaseReadAccess + ?Sized, S: SourceReadAccess + ?Sized> {
+    pub(crate) case_conn: &'a C,
     pub(crate) case_root: &'a Path,
     pub(crate) case_id: &'a domain::CaseId,
     pub(crate) data_source_id: &'a DataSourceId,
-    pub(crate) source_conn: &'a Connection,
+    pub(crate) source_conn: &'a S,
     pub(crate) bitlocker_runtime: &'a Arc<BitLockerUnlockRegistry>,
     pub(crate) env_name: &'a str,
 }
@@ -50,7 +51,9 @@ pub(crate) fn is_enabled() -> bool {
     env_bool(ENABLE_ENV)
 }
 
-pub(crate) fn run(context: Context<'_>) -> persistence_sqlite::DbResult<()> {
+pub(crate) fn run(
+    context: Context<'_, impl CaseReadAccess + ?Sized, impl SourceReadAccess + ?Sized>,
+) -> persistence_sqlite::DbResult<()> {
     let config = Config::from_env()?;
     let candidates = candidates(context.source_conn, context.data_source_id, &config)?;
     let export_root = TempDir::new()?;
@@ -118,7 +121,10 @@ fn env_bool(name: &str) -> bool {
         .is_some_and(|value| matches!(value.trim(), "1" | "true" | "TRUE" | "yes" | "YES"))
 }
 
-fn preview_candidate(context: &Context<'_>, global_id: &str) -> Result<(), String> {
+fn preview_candidate(
+    context: &Context<'_, impl CaseReadAccess + ?Sized, impl SourceReadAccess + ?Sized>,
+    global_id: &str,
+) -> Result<(), String> {
     let request = domain::evidence_io::FileRangeRequest {
         handle_id: format!("file:{global_id}"),
         offset: 0,
@@ -136,46 +142,44 @@ fn preview_candidate(context: &Context<'_>, global_id: &str) -> Result<(), Strin
 }
 
 fn candidates(
-    source_conn: &Connection,
+    source_conn: &(impl SourceReadAccess + ?Sized),
     data_source_id: &DataSourceId,
     config: &Config,
 ) -> persistence_sqlite::DbResult<Vec<Candidate>> {
-    let mut statement = source_conn.prepare(
-        "SELECT f.id, f.path, f.size, f.partition_index,
-                0 AS is_bitlocker
-         FROM file_entries f
-         WHERE f.data_source_id = ?1
-           AND f.entry_type = 'file' COLLATE NOCASE
-           AND f.encrypted = 0
-           AND f.size BETWEEN ?2 AND ?3
-           AND ?4 = 0
-         ORDER BY is_bitlocker DESC, f.size DESC
-         LIMIT 64",
-    )?;
-    let candidates = statement
-        .query_map(
-            rusqlite::params![
-                &data_source_id.0,
-                config.min_bytes,
-                config.max_bytes,
-                config.require_bitlocker
-            ],
-            |row| {
-                Ok(Candidate {
-                    local_id: row.get(0)?,
-                    path: row.get(1)?,
-                    size: row.get(2)?,
-                    partition_index: row.get(3)?,
-                    bitlocker: row.get::<_, i64>(4)? != 0,
-                })
-            },
-        )?
-        .collect::<Result<Vec<_>, _>>()?;
+    if config.require_bitlocker {
+        return Ok(Vec::new());
+    }
+    let repo = persistence_source::repositories::file_repo::FileRepo::new(source_conn);
+    let mut candidates = Vec::new();
+    repo.visit_all(Some(&data_source_id.0), |file| {
+        if file.entry_type != domain::EntryType::File || file.encrypted {
+            return Ok(());
+        }
+        let Some(size) = file
+            .size
+            .filter(|size| (config.min_bytes..=config.max_bytes).contains(size))
+        else {
+            return Ok(());
+        };
+        let Some(partition_index) = repo.find_partition_index_by_id(&file.id)? else {
+            return Ok(());
+        };
+        candidates.push(Candidate {
+            local_id: file.id.0,
+            path: file.path,
+            size,
+            partition_index: partition_index as u32,
+            bitlocker: false,
+        });
+        candidates.sort_by_key(|candidate| std::cmp::Reverse(candidate.size));
+        candidates.truncate(64);
+        Ok(())
+    })?;
     Ok(candidates)
 }
 
 fn measure_candidate(
-    context: &Context<'_>,
+    context: &Context<'_, impl CaseReadAccess + ?Sized, impl SourceReadAccess + ?Sized>,
     global_id: &str,
     candidate: &Candidate,
     destination: &Path,

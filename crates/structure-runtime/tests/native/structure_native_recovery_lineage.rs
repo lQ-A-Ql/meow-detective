@@ -45,9 +45,10 @@ fn real_raid5_and_raid6_recoveries_publish_the_exact_joint_helpers_and_fixed_ver
             NativeReadSelectionBranch::Raid6Pq,
         ),
     ] {
-        let native = recovery_fixture::md(profile, count, &missing);
+        let mut native = recovery_fixture::md(profile, count, &missing);
         let range = ByteRange::new(17, 73).unwrap();
-        let result = execution::execute(&native.case, native.capture(), range, &original[17..90]);
+        let capture = native.capture();
+        let result = execution::execute(&mut native.case, capture, range, &original[17..90]);
         let object = StorageObjectRepo::new(&native.case.connection)
             .version_for_source(&native.case.case_id.0, &native.source.id.0)
             .unwrap()
@@ -186,10 +187,11 @@ fn real_raid5_and_raid6_recoveries_publish_the_exact_joint_helpers_and_fixed_ver
 fn real_direct_and_replica_reads_keep_the_actual_content_selection() {
     let original = oracle();
     for (profile, count, replicated) in [("raid5-v11", 3, false), ("raid1-v10", 2, true)] {
-        let native = recovery_fixture::md(profile, count, &[]);
+        let mut native = recovery_fixture::md(profile, count, &[]);
+        let capture = native.capture();
         let result = execution::execute(
-            &native.case,
-            native.capture(),
+            &mut native.case,
+            capture,
             ByteRange::new(17, 73).unwrap(),
             &original[17..90],
         );
@@ -281,7 +283,7 @@ fn required_sources(
 #[test]
 fn cross_pv_md_and_lvm_facts_retain_mapping_versions_and_all_original_ranges() {
     for build in [native::NativeDerived::md, native::NativeDerived::lv] {
-        let native = build();
+        let mut native = build();
         let range = if native.source.kind == domain::DataSourceKind::MdRaid {
             ByteRange::new(14_671_871, 16_386).unwrap()
         } else {
@@ -300,7 +302,8 @@ fn cross_pv_md_and_lvm_facts_retain_mapping_versions_and_all_original_ranges() {
         let mut expected = vec![0; range.length() as usize];
         raw.read_exact(&mut expected).unwrap();
         drop(raw);
-        let result = execution::execute(&native.case, native.capture(), range, &expected);
+        let capture = native.capture();
+        let result = execution::execute(&mut native.case, capture, range, &expected);
         let versions = result
             .facts
             .iter()
@@ -335,11 +338,12 @@ fn cross_pv_md_and_lvm_facts_retain_mapping_versions_and_all_original_ranges() {
 
 #[test]
 fn real_thin_hole_has_native_metadata_support_and_preserves_unmapped_zero_semantics() {
-    let native = recovery_fixture::thin();
+    let mut native = recovery_fixture::thin();
     let range = ByteRange::new(4 * 65536 - 4096, 8192).unwrap();
     let mut expected = oracle()[4 * 65536 - 4096..4 * 65536].to_vec();
     expected.extend_from_slice(&[0; 4096]);
-    let result = execution::execute(&native.case, native.capture(), range, &expected);
+    let capture = native.capture();
+    let result = execution::execute(&mut native.case, capture, range, &expected);
     let holes = result
         .facts
         .iter()

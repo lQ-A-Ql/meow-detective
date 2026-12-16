@@ -142,11 +142,34 @@ impl SnapshotAnalysisProof {
         self.scope.clone().into()
     }
 
-    pub fn fence_connection<'a>(
+    pub fn with_case_fence<T, E>(
         &self,
-        connection: &'a rusqlite::Connection,
-    ) -> super::lease::SourcePublicationFence<'a> {
-        super::lease::SourcePublicationFence::install_read_scope(connection, self.scope.clone())
+        session: &mut persistence_sqlite::CaseWriteSession,
+        operation: impl FnOnce(&mut persistence_sqlite::CaseWriteSession) -> Result<T, E>,
+    ) -> Result<T, E>
+    where
+        E: From<persistence_sqlite::DbError> + From<io::Error>,
+    {
+        super::lease::SourcePublicationFence::with_case_guards(
+            session,
+            vec![self.publication_guard()],
+            operation,
+        )
+    }
+
+    pub fn with_source_fence<T, E>(
+        &self,
+        session: &mut persistence_source::SourceWriteSession,
+        operation: impl FnOnce(&mut persistence_source::SourceWriteSession) -> Result<T, E>,
+    ) -> Result<T, E>
+    where
+        E: From<persistence_sqlite::DbError> + From<io::Error>,
+    {
+        super::lease::SourcePublicationFence::with_source_guards(
+            session,
+            vec![self.publication_guard()],
+            operation,
+        )
     }
 
     pub fn receipt(&self) -> &SnapshotAnalysisReceipt {
@@ -168,7 +191,7 @@ impl SnapshotAnalysisProof {
 }
 
 fn require_published_generation(case_root: &Path, source: &SourceRevisionRef) -> io::Result<()> {
-    let case = persistence_sqlite::open_existing_case_read_only(&case_root.join("app.db"))
+    let case = persistence_sqlite::CaseReadSession::open(&case_root.join("app.db"))
         .map_err(io::Error::other)?;
     let source_id = domain::DataSourceId(source.source_id.clone());
     let storage = DataSourceRepo::new(&case)
@@ -186,12 +209,10 @@ fn require_published_generation(case_root: &Path, source: &SourceRevisionRef) ->
             "snapshot analysis requires a published source generation",
         ));
     }
-    let control = persistence_source::control::open_registered_source_db_read_only(
-        &case, case_root, &source_id,
-    )
-    .map_err(io::Error::other)?;
-    let generation = persistence_source::control::generation::generation_name(&control)
-        .map_err(io::Error::other)?;
+    let control =
+        persistence_source::SourceReadSession::open_registered(&case, case_root, &source_id)
+            .map_err(io::Error::other)?;
+    let generation = control.generation_name().map_err(io::Error::other)?;
     if generation.trim().is_empty() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,

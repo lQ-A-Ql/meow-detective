@@ -95,7 +95,7 @@ fn commit_reference(
 #[test]
 fn snapshot_fence_keeps_its_scope_after_proof_drop_and_rejects_revoked_sqlite_commits() {
     for revoke_generation in [false, true] {
-        let fixture = Fixture::new();
+        let mut fixture = Fixture::new();
         let unrelated = fixture.source("unrelated-hook", b"unrelated acquired evidence");
         let capture =
             layers::logical_source(&fixture, "hook-source", &[("evidence/a.txt", b"file a")]);
@@ -110,81 +110,80 @@ fn snapshot_fence_keeps_its_scope_after_proof_drop_and_rejects_revoked_sqlite_co
         )
         .unwrap();
         proof.validate().unwrap();
-        let fence = proof.fence_connection(&fixture.connection);
-        SourceRevisionRepo::new(&fixture.connection)
-            .require_current(&unrelated.source)
-            .unwrap();
-        assert!(publication.owns_failure_state());
-        publication.validate().unwrap();
-        let accepted = fixture.connection.unchecked_transaction().unwrap();
-        assert_eq!(
-            accepted
-                .execute(
-                    "UPDATE cases SET notes='namespace hook valid' WHERE id=?1",
-                    [&fixture.case_id.0],
+        let guards = vec![proof.publication_guard()];
+        let mut original = None;
+        let error = source_kernel::source_runtime::lease::SourcePublicationFence::with_case_guards(
+            &mut fixture.connection,
+            guards,
+            |connection| {
+                SourceRevisionRepo::new(&*connection)
+                    .require_current(&unrelated.source)
+                    .unwrap();
+                assert!(publication.owns_failure_state());
+                publication.validate().unwrap();
+                connection.with_immediate_tx(|transaction| {
+                    assert_eq!(
+                        persistence_sqlite::test_fixtures::runtime::set_case_notes(
+                            transaction,
+                            &fixture.case_id.0,
+                            "namespace hook valid"
+                        )?,
+                        1
+                    );
+                    Ok::<_, structure_runtime::structure_runtime::RuntimeError>(())
+                })?;
+                proof.validate().unwrap();
+                publication.validate().unwrap();
+                original = persistence_sqlite::test_fixtures::runtime::case_notes(
+                    &*connection,
+                    &fixture.case_id.0,
                 )
-                .unwrap(),
-            1
-        );
-        accepted.commit().unwrap();
-        proof.validate().unwrap();
-        publication.validate().unwrap();
-        let original: Option<String> = fixture
-            .connection
-            .query_row(
-                "SELECT notes FROM cases WHERE id=?1",
-                [&fixture.case_id.0],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(original.as_deref(), Some("namespace hook valid"));
-        drop(proof);
-        let transaction = fixture.connection.unchecked_transaction().unwrap();
-        assert_eq!(
-            transaction
-                .execute(
-                    "UPDATE cases SET notes='namespace review pending' WHERE id=?1",
-                    [&fixture.case_id.0],
-                )
-                .unwrap(),
-            1
-        );
-        if revoke_generation {
-            domain::structure::revoke_source_generation(
-                &capture.source.case_id,
-                &capture.source.source_id,
-            );
-        } else {
-            source_kernel::source_runtime::invalidate_source(
-                &capture.source.case_id,
-                &capture.source.source_id,
-            );
-        }
-        let error = transaction.commit().unwrap_err();
-        assert!(matches!(
-            error,
-            rusqlite::Error::SqliteFailure(error, _)
-                if error.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_COMMITHOOK
-        ));
-        assert!(fixture.connection.is_autocommit());
-        let after: Option<String> = fixture
-            .connection
-            .query_row(
-                "SELECT notes FROM cases WHERE id=?1",
-                [&fixture.case_id.0],
-                |row| row.get(0),
-            )
-            .unwrap();
+                .unwrap();
+                assert_eq!(original.as_deref(), Some("namespace hook valid"));
+                drop(proof);
+                connection.with_immediate_tx(|transaction| {
+                    assert_eq!(
+                        persistence_sqlite::test_fixtures::runtime::set_case_notes(
+                            transaction,
+                            &fixture.case_id.0,
+                            "namespace review pending"
+                        )?,
+                        1
+                    );
+                    if revoke_generation {
+                        domain::structure::revoke_source_generation(
+                            &capture.source.case_id,
+                            &capture.source.source_id,
+                        );
+                    } else {
+                        source_kernel::source_runtime::invalidate_source(
+                            &capture.source.case_id,
+                            &capture.source.source_id,
+                        );
+                    }
+                    Ok::<_, structure_runtime::structure_runtime::RuntimeError>(())
+                })
+            },
+        )
+        .unwrap_err();
+        let structure_runtime::structure_runtime::RuntimeError::Database(error) = error else {
+            panic!("expected rejected commit")
+        };
+        assert!(persistence_sqlite::test_fixtures::runtime::is_commit_rejected(&error));
+        assert!(!fixture.connection.in_transaction());
+        let after = persistence_sqlite::test_fixtures::runtime::case_notes(
+            &fixture.connection,
+            &fixture.case_id.0,
+        )
+        .unwrap();
         assert_eq!(after, original);
-        drop(fence);
         assert_eq!(
-            fixture
-                .connection
-                .execute(
-                    "UPDATE cases SET notes='namespace hook released' WHERE id=?1",
-                    [&fixture.case_id.0],
-                )
-                .unwrap(),
+            persistence_sqlite::test_fixtures::runtime::set_case_notes(
+                &fixture.connection,
+                &fixture.case_id.0,
+                "namespace hook released"
+            )
+            .unwrap(),
             1
         );
     }
@@ -193,26 +192,27 @@ fn snapshot_fence_keeps_its_scope_after_proof_drop_and_rejects_revoked_sqlite_co
 #[test]
 fn inventory_receipt_cannot_resume_a_content_target_including_at_eof() {
     for file_count in [1, 2] {
-        let fixture = Fixture::new();
+        let mut fixture = Fixture::new();
         let files: Vec<(&str, &[u8])> = vec![
             ("evidence/a.txt", b"actual file a"),
             ("evidence/b.txt", b"actual file b"),
         ];
         let capture = layers::logical_source(&fixture, "mode-source", &files[..file_count]);
+        let inventory_input = request(
+            &fixture,
+            &capture.source,
+            NamespaceRunMode::Inventory,
+            "mode-review",
+        );
         let mut inventory = NamespaceRun::open(
-            &fixture.connection,
+            &mut fixture.connection,
             fixture.root.path(),
-            request(
-                &fixture,
-                &capture.source,
-                NamespaceRunMode::Inventory,
-                "mode-review",
-            ),
+            inventory_input,
         )
         .unwrap();
         assert!(inventory
             .advance(
-                &fixture.connection,
+                &mut fixture.connection,
                 fixture.root.path(),
                 &AtomicBool::new(false),
             )
@@ -238,17 +238,18 @@ fn inventory_receipt_cannot_resume_a_content_target_including_at_eof() {
         );
         assert_eq!(inventory_report.checkpoint.eof, file_count == 1);
         drop(inventory);
-        let content_request = || {
-            request(
-                &fixture,
-                &capture.source,
-                NamespaceRunMode::VerifyContent { ranges: None },
-                "mode-review",
-            )
-        };
-        let content =
-            NamespaceRun::open(&fixture.connection, fixture.root.path(), content_request())
-                .unwrap();
+        let content_request = request(
+            &fixture,
+            &capture.source,
+            NamespaceRunMode::VerifyContent { ranges: None },
+            "mode-review",
+        );
+        let content = NamespaceRun::open(
+            &mut fixture.connection,
+            fixture.root.path(),
+            content_request,
+        )
+        .unwrap();
         let pending = content.report().checkpoint;
         assert_ne!(pending.target_id, inventory_result.receipt.target_id);
         drop(content);
@@ -259,8 +260,18 @@ fn inventory_receipt_cannot_resume_a_content_target_including_at_eof() {
             committed.verified_objects,
             inventory_report.checkpoint.verified_objects
         );
+        let rejected_content_request = request(
+            &fixture,
+            &capture.source,
+            NamespaceRunMode::VerifyContent { ranges: None },
+            "mode-review",
+        );
         assert!(matches!(
-            NamespaceRun::open(&fixture.connection, fixture.root.path(), content_request()),
+            NamespaceRun::open(
+                &mut fixture.connection,
+                fixture.root.path(),
+                rejected_content_request
+            ),
             Err(NamespaceRunError::InvalidCheckpoint)
         ));
         assert_eq!(stored_checkpoint(&fixture, &pending), committed);
@@ -269,41 +280,39 @@ fn inventory_receipt_cannot_resume_a_content_target_including_at_eof() {
 
 #[test]
 fn real_inventory_receipt_from_another_attempt_cannot_authorize_checkpoint_restore() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let capture =
         layers::logical_source(&fixture, "attempt-source", &[("evidence/a.txt", b"file a")]);
+    let completed_input = request(
+        &fixture,
+        &capture.source,
+        NamespaceRunMode::Inventory,
+        "completed-review",
+    );
     let mut completed = NamespaceRun::open(
-        &fixture.connection,
+        &mut fixture.connection,
         fixture.root.path(),
-        request(
-            &fixture,
-            &capture.source,
-            NamespaceRunMode::Inventory,
-            "completed-review",
-        ),
+        completed_input,
     )
     .unwrap();
     completed
         .advance(
-            &fixture.connection,
+            &mut fixture.connection,
             fixture.root.path(),
             &AtomicBool::new(false),
         )
         .unwrap();
     let completed_checkpoint = completed.report().checkpoint;
     drop(completed);
-    let other_request = || {
-        let mut input = request(
-            &fixture,
-            &capture.source,
-            NamespaceRunMode::Inventory,
-            "other-attempt",
-        );
-        input.attempt.attempt_id = "other-actual-attempt".into();
-        input.attempt.owner = "other-actual-owner".into();
-        input
-    };
-    let pending = NamespaceRun::open(&fixture.connection, fixture.root.path(), other_request())
+    let mut other_request = request(
+        &fixture,
+        &capture.source,
+        NamespaceRunMode::Inventory,
+        "other-attempt",
+    );
+    other_request.attempt.attempt_id = "other-actual-attempt".into();
+    other_request.attempt.owner = "other-actual-owner".into();
+    let pending = NamespaceRun::open(&mut fixture.connection, fixture.root.path(), other_request)
         .unwrap()
         .report()
         .checkpoint;
@@ -311,15 +320,27 @@ fn real_inventory_receipt_from_another_attempt_cannot_authorize_checkpoint_resto
     assert_ne!(pending.attempt_id, completed_checkpoint.attempt_id);
     assert_ne!(pending.owner_id, completed_checkpoint.owner_id);
     commit_reference(&fixture, &pending, &completed_checkpoint);
+    let mut rejected_other_request = request(
+        &fixture,
+        &capture.source,
+        NamespaceRunMode::Inventory,
+        "other-attempt",
+    );
+    rejected_other_request.attempt.attempt_id = "other-actual-attempt".into();
+    rejected_other_request.attempt.owner = "other-actual-owner".into();
     assert!(matches!(
-        NamespaceRun::open(&fixture.connection, fixture.root.path(), other_request()),
+        NamespaceRun::open(
+            &mut fixture.connection,
+            fixture.root.path(),
+            rejected_other_request
+        ),
         Err(NamespaceRunError::InvalidCheckpoint)
     ));
 }
 
 #[test]
 fn complete_output_byte_limit_rejects_a_fitting_catalog_page_without_checkpoint_progress() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let capture =
         layers::logical_source(&fixture, "budget-source", &[("evidence/a.txt", b"file a")]);
     let mut input = request(
@@ -341,12 +362,12 @@ fn complete_output_byte_limit_rejects_a_fitting_catalog_page_without_checkpoint_
     input.policy.page_bytes = serde_json::to_vec(&page).unwrap().len() as u64;
     let limit = input.policy.page_bytes;
     drop(probe);
-    let mut run = NamespaceRun::open(&fixture.connection, fixture.root.path(), input).unwrap();
+    let mut run = NamespaceRun::open(&mut fixture.connection, fixture.root.path(), input).unwrap();
     let pending = run.report().checkpoint;
     for _ in 0..2 {
         let error = run
             .advance(
-                &fixture.connection,
+                &mut fixture.connection,
                 fixture.root.path(),
                 &AtomicBool::new(false),
             )

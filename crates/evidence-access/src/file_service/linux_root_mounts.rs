@@ -2,7 +2,7 @@
 use domain::source_query::{DataSourcePartition, LinuxRootMount};
 use domain::{DataSourceId, EntryType, FileEntryId};
 use persistence_source::repositories::file_repo::FileRepo;
-use rusqlite::Connection;
+use persistence_source::SourceReadAccess;
 
 use super::FileServiceError;
 use crate::partition_query_service::PartitionRecord;
@@ -11,7 +11,7 @@ const MAX_FSTAB_BYTES: usize = 64 * 1024;
 const MAX_PARTITIONS: usize = 64;
 
 pub(super) fn collect(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     source: &DataSourceId,
     partitions: &[DataSourcePartition],
     records: &[PartitionRecord],

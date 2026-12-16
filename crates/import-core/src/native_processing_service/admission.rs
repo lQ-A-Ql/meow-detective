@@ -1,13 +1,14 @@
 use std::sync::atomic::Ordering;
 
 use domain::{structure::SourceRevisionRef, CaseId, DataSourceId, DataSourcePlatform};
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_source::SourceWriteSession;
+use persistence_sqlite::{repositories::datasource_repo::DataSourceRepo, CaseReadAccess};
 use source_kernel::source_runtime::{lease::SourcePublicationLease, read_scope::SourceReadScope};
 
 use super::{NativeProcessingError, NativeProcessingKind, NativeProcessingRequest};
 
 pub(super) struct ProcessingInput {
-    pub source: rusqlite::Connection,
+    pub source: SourceWriteSession,
     pub case_id: CaseId,
     pub source_id: DataSourceId,
     pub revision: SourceRevisionRef,
@@ -29,7 +30,7 @@ pub(super) fn open(
     request: &NativeProcessingRequest<'_>,
 ) -> Result<ProcessingInput, NativeProcessingError> {
     check_cancel(&request.cancel)?;
-    if !request.case_conn.is_autocommit() {
+    if request.case_conn.in_transaction() {
         return Err(NativeProcessingError::ActiveTransaction);
     }
     if request.run_id.trim().is_empty()
@@ -43,11 +44,9 @@ pub(super) fn open(
     }
     let path = request
         .case_conn
-        .path()
+        .database_path()
         .ok_or(NativeProcessingError::SourceScope)?;
-    if std::path::Path::new(path).canonicalize()?
-        != request.case_root.join("app.db").canonicalize()?
-    {
+    if path.canonicalize()? != request.case_root.join("app.db").canonicalize()? {
         return Err(NativeProcessingError::SourceScope);
     }
     request
@@ -60,7 +59,7 @@ pub(super) fn open(
     }
     let case_id = CaseId(request.capture.source.case_id.clone());
     let source_id = DataSourceId(request.capture.source.source_id.clone());
-    let sources = DataSourceRepo::new(request.case_conn);
+    let sources = DataSourceRepo::new(&*request.case_conn);
     if sources.case_id(&source_id)? != case_id {
         return Err(NativeProcessingError::SourceScope);
     }
@@ -74,11 +73,8 @@ pub(super) fn open(
     admit_kind(request.kind, platform)?;
     let revision = request.capture.source.clone();
     let scope = request.scope.clone();
-    let source = persistence_source::control::open_registered_source_db(
-        request.case_conn,
-        request.case_root,
-        &source_id,
-    )?;
+    let source =
+        SourceWriteSession::open_registered(&*request.case_conn, request.case_root, &source_id)?;
     let publication = SourcePublicationLease::acquire_verified_scope(scope.clone())?;
     publication.bind_pool(request.run_budget.clone());
     check_cancel(&request.cancel)?;

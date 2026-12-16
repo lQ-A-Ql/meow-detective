@@ -1,14 +1,13 @@
 use domain::analysis_query::LinuxEvidenceEventDto;
 use domain::CaseId;
-use rusqlite::Connection;
-use rusqlite::OptionalExtension;
+
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, VecDeque};
 
 use super::{ClusterServiceError, Result};
 
 pub fn get_linux_evidence_events(
-    case_connection: &Connection,
+    case_connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &std::path::Path,
     case_id: &CaseId,
     import_set_id: &str,
@@ -184,15 +183,15 @@ fn event_from_fjall_record(
     }
 }
 
-fn source_ids(conn: &Connection, case_id: &CaseId, import_set_id: &str) -> Result<Vec<String>> {
-    let owner = conn
-        .query_row(
-            "SELECT case_id FROM linux_import_sets WHERE id = ?1",
-            [import_set_id],
-            |row| row.get::<_, String>(0),
-        )
-        .optional()?;
-    if owner.as_deref() != Some(case_id.0.as_str()) {
+fn source_ids(
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
+    case_id: &CaseId,
+    import_set_id: &str,
+) -> Result<Vec<String>> {
+    if persistence_sqlite::repositories::linux_cluster_query_repo::LinuxClusterQueryRepo::new(conn)
+        .import_set(case_id, import_set_id)?
+        .is_none()
+    {
         return Err(ClusterServiceError::InvalidClusterId);
     }
     Ok(

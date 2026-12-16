@@ -9,16 +9,23 @@ use persistence_sqlite::repositories::{
     mcp_task_binding_repo::{McpTaskBinding, McpTaskBindingRepo},
     source_revision_repo::SourceRevisionRepo,
 };
-use rusqlite::{Connection, Transaction, TransactionBehavior};
+use persistence_sqlite::{CaseReadAccess, CaseWriteSession, CaseWriteTx};
 use std::path::Path;
 
 pub struct TaskSubmission<'a> {
-    pub connection: &'a Connection,
+    pub connection: &'a mut CaseWriteSession,
     pub root: &'a Path,
     pub case_id: &'a CaseId,
     pub session_id: &'a str,
     pub principal_id: &'a str,
     pub idempotency_key: Option<&'a str>,
+}
+
+struct TaskIdentity<'a> {
+    case_id: &'a CaseId,
+    session_id: &'a str,
+    principal_id: &'a str,
+    idempotency_key: Option<&'a str>,
 }
 
 pub struct ReportTaskAdmission {
@@ -38,12 +45,6 @@ pub enum McpTaskError {
     EvidenceTask(#[from] EvidenceTaskError),
     #[error(transparent)]
     Serialization(#[from] serde_json::Error),
-}
-
-impl From<rusqlite::Error> for McpTaskError {
-    fn from(error: rusqlite::Error) -> Self {
-        Self::Db(error.into())
-    }
 }
 
 impl ServiceErrorCategory for McpTaskError {
@@ -80,39 +81,44 @@ pub fn submit_content_index(
     source_id: &str,
 ) -> Result<EvidenceTaskPlan, McpTaskError> {
     let hash = sha256_bytes(source_id.as_bytes());
-    let transaction =
-        Transaction::new_unchecked(context.connection, TransactionBehavior::Immediate)?;
-    if let Some(id) = find(&transaction, &context, "start_content_index", &hash)? {
-        return Ok(evidence_tasks::plan_relaunch(
-            &transaction,
+    let identity = TaskIdentity {
+        case_id: context.case_id,
+        session_id: context.session_id,
+        principal_id: context.principal_id,
+        idempotency_key: context.idempotency_key,
+    };
+    context.connection.with_immediate_tx(|transaction| {
+        if let Some(id) = find(transaction, &identity, "start_content_index", &hash)? {
+            return Ok(evidence_tasks::plan_relaunch(
+                transaction,
+                context.root,
+                context.case_id,
+                &id,
+            )?);
+        }
+        let mut plan = evidence_tasks::plan_in_transaction(
+            transaction,
             context.root,
             context.case_id,
-            &id,
-        )?);
-    }
-    let mut plan = evidence_tasks::plan(
-        &transaction,
-        context.root,
-        context.case_id,
-        EvidenceTaskRequest::ContentIndex(ContentIndexRequest {
-            source_revision: SourceRevisionRepo::new(&transaction)
-                .current(&context.case_id.0, source_id)?
-                .0,
-        }),
-        None,
-    )?;
-    bind(
-        &transaction,
-        &context,
-        "start_content_index",
-        &hash,
-        &plan.task.task_id,
-    )?;
-    let payload = serde_json::to_string(&plan.request)?;
-    McpTaskBindingRepo::new(&transaction).prepare_dispatch(&plan.task.task_id, &payload)?;
-    plan.launch = plan.task.state == EvidenceTaskState::Queued;
-    transaction.commit()?;
-    Ok(plan)
+            EvidenceTaskRequest::ContentIndex(ContentIndexRequest {
+                source_revision: SourceRevisionRepo::new(transaction)
+                    .current(&context.case_id.0, source_id)?
+                    .0,
+            }),
+            None,
+        )?;
+        bind(
+            transaction,
+            &identity,
+            "start_content_index",
+            &hash,
+            &plan.task.task_id,
+        )?;
+        let payload = serde_json::to_string(&plan.request)?;
+        McpTaskBindingRepo::new(transaction).prepare_dispatch(&plan.task.task_id, &payload)?;
+        plan.launch = plan.task.state == EvidenceTaskState::Queued;
+        Ok(plan)
+    })
 }
 
 pub fn submit_report_export(
@@ -122,54 +128,59 @@ pub fn submit_report_export(
     let hash = sha256_bytes(&serde_json::to_vec(&serde_json::json!({
         "templateId": "report-summary", "format": format,
     }))?);
-    let transaction =
-        Transaction::new_unchecked(context.connection, TransactionBehavior::Immediate)?;
-    if let Some(id) = find(&transaction, &context, "start_report_export", &hash)? {
-        let repository = McpTaskBindingRepo::new(&transaction);
-        let request = serde_json::from_str(&repository.dispatch_request(&id)?)?;
-        return Ok(ReportTaskAdmission {
-            launch: repository.awaiting_dispatch(&id)?,
-            job_id: JobId(id),
-            request,
-            created: false,
-        });
-    }
-    let request = ExportReportRequest {
-        case_id: context.case_id.0.clone(),
-        format,
-        scope: Default::default(),
-        data_source_id: None,
-        analysis_receipts: Vec::new(),
+    let identity = TaskIdentity {
+        case_id: context.case_id,
+        session_id: context.session_id,
+        principal_id: context.principal_id,
+        idempotency_key: context.idempotency_key,
     };
-    let job_id = JobRepo::new(&transaction).create(&context.case_id.0, "Report export")?;
-    bind(
-        &transaction,
-        &context,
-        "start_report_export",
-        &hash,
-        &job_id.0,
-    )?;
-    McpTaskBindingRepo::new(&transaction)
-        .prepare_dispatch(&job_id.0, &serde_json::to_string(&request)?)?;
-    transaction.commit()?;
-    Ok(ReportTaskAdmission {
-        job_id,
-        request,
-        created: true,
-        launch: true,
+    context.connection.with_immediate_tx(|transaction| {
+        if let Some(id) = find(transaction, &identity, "start_report_export", &hash)? {
+            let repository = McpTaskBindingRepo::new(transaction);
+            let request = serde_json::from_str(&repository.dispatch_request(&id)?)?;
+            return Ok(ReportTaskAdmission {
+                launch: repository.awaiting_dispatch(&id)?,
+                job_id: JobId(id),
+                request,
+                created: false,
+            });
+        }
+        let request = ExportReportRequest {
+            case_id: context.case_id.0.clone(),
+            format,
+            scope: Default::default(),
+            data_source_id: None,
+            analysis_receipts: Vec::new(),
+        };
+        let job_id = JobRepo::new(transaction).create(&context.case_id.0, "Report export")?;
+        bind(
+            transaction,
+            &identity,
+            "start_report_export",
+            &hash,
+            &job_id.0,
+        )?;
+        McpTaskBindingRepo::new(transaction)
+            .prepare_dispatch(&job_id.0, &serde_json::to_string(&request)?)?;
+        Ok(ReportTaskAdmission {
+            job_id,
+            request,
+            created: true,
+            launch: true,
+        })
     })
 }
 
 pub fn pending_dispatches(
-    connection: &Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     case_id: &str,
 ) -> Result<Vec<(String, String, String)>, McpTaskError> {
     Ok(McpTaskBindingRepo::new(connection).pending_dispatches(case_id)?)
 }
 
 fn find(
-    connection: &Connection,
-    context: &TaskSubmission<'_>,
+    connection: &(impl CaseReadAccess + ?Sized),
+    context: &TaskIdentity<'_>,
     operation: &str,
     hash: &str,
 ) -> Result<Option<String>, McpTaskError> {
@@ -193,8 +204,8 @@ fn find(
 }
 
 fn bind(
-    connection: &Connection,
-    context: &TaskSubmission<'_>,
+    connection: &CaseWriteTx<'_>,
+    context: &TaskIdentity<'_>,
     operation: &str,
     hash: &str,
     task_id: &str,

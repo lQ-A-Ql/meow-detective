@@ -2,6 +2,10 @@ use super::*;
 use crate::analysis_service::ANALYSIS_EXTRACTOR_VERSION;
 use chrono::Utc;
 use domain::{Artifact, ArtifactId, FileEntryId};
+use persistence_source::{
+    repositories::{analysis_scan_repo::AnalysisScanRepo, artifact_repo::ArtifactRepo},
+    SourceReadAccess,
+};
 use std::collections::BTreeMap;
 
 crate::native_source_test_support!();
@@ -97,14 +101,9 @@ fn persisted_warning_with_artifact_records_complete_observation() {
         },
     );
 
-    let diagnostic_count: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM source_meta
-             WHERE key LIKE 'analysis_candidate_scan:diagnostic:%'",
-            [],
-            |row| row.get(0),
-        )
-        .expect("count diagnostic checkpoints");
+    let diagnostic_count =
+        persistence_source::test_fixtures::count_diagnostic_analysis_checkpoints(conn)
+            .expect("count diagnostic checkpoints");
     assert_eq!(diagnostic_count, 0);
     assert_eq!(state.complete_scans.len(), 1);
     assert_eq!(state.complete_scans[0].artifact_count, 1);
@@ -243,7 +242,7 @@ fn failed_plugin_increments_retryable_count_without_creating_a_checkpoint() {
     );
 }
 
-fn stored_count(connection: &Connection) -> u64 {
+fn stored_count(connection: &(impl SourceReadAccess + ?Sized)) -> u64 {
     ArtifactRepo::new(connection).count().unwrap()
 }
 

@@ -56,6 +56,62 @@ fn overlapping_locked_readers_share_identity_and_keep_writers_excluded_until_las
 }
 
 #[test]
+fn native_usn_observation_detects_closed_rewrites_with_preserved_metadata() {
+    use std::io::Write;
+
+    let parent = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/test-native-usn-identity");
+    std::fs::create_dir_all(&parent).unwrap();
+    let root = tempfile::tempdir_in(parent).unwrap();
+    let path = root.path().join("source.raw");
+    std::fs::write(&path, b"original bytes!!").unwrap();
+    let (metadata, mut previous) = file_observation(&path).unwrap();
+    assert_eq!(previous.first(), Some(&2));
+    assert_eq!(previous.len(), 57);
+    assert_eq!(file_identity(&path).unwrap(), previous);
+    let modified = metadata.modified().unwrap();
+    let created = metadata.created().ok();
+    for value in [0x21, 0x42, 0x63, 0x84] {
+        let mut writer = OpenOptions::new().write(true).open(&path).unwrap();
+        writer.write_all(&[value; 16]).unwrap();
+        writer.sync_all().unwrap();
+        writer
+            .set_times(std::fs::FileTimes::new().set_modified(modified))
+            .unwrap();
+        drop(writer);
+        let (current_metadata, current) = file_observation(&path).unwrap();
+        assert_eq!(current_metadata.len(), metadata.len());
+        assert_eq!(current_metadata.modified().unwrap(), modified);
+        assert_eq!(current_metadata.created().ok(), created);
+        assert_eq!(current.len(), 57);
+        assert_eq!(&current[1..25], &previous[1..25]);
+        assert_ne!(&current[49..57], &previous[49..57]);
+        assert_eq!(file_identity(&path).unwrap(), current);
+        previous = current;
+    }
+}
+
+#[test]
+fn native_observation_refuses_an_existing_writer_and_succeeds_after_close() {
+    let parent = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/test-native-usn-identity");
+    std::fs::create_dir_all(&parent).unwrap();
+    let root = tempfile::tempdir_in(parent).unwrap();
+    let path = root.path().join("source.raw");
+    std::fs::write(&path, b"native identity").unwrap();
+    let writer = OpenOptions::new().write(true).open(&path).unwrap();
+    assert_eq!(
+        file_observation(&path).unwrap_err().raw_os_error(),
+        Some(32)
+    );
+    drop(writer);
+    let (metadata, identity) = file_observation(&path).unwrap();
+    assert_eq!(metadata.len(), 15);
+    assert_eq!(identity.first(), Some(&2));
+    assert_eq!(identity.len(), 57);
+}
+
+#[test]
 #[ignore = "requires FORENSICS_FAT_EXFAT_ROOT on an actual FAT/exFAT filesystem"]
 fn fat_metadata_preserves_native_reads_and_verification_epochs_remain_window_bound() {
     use std::{

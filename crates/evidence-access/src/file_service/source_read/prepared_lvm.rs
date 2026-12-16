@@ -99,7 +99,7 @@ impl SourceReadContext<'_> {
         }
         if self.state.prepared_lvm_partitions.is_none() {
             let partitions =
-                crate::partition_query_service::PartitionQueryRepo::new(self.source_conn)
+                crate::partition_query_service::PartitionQueryRepo::new(&self.source_conn)
                     .find_by_data_source(&self.data_source_id.0)?;
             self.state.prepared_lvm_partitions = Some(
                 partitions

@@ -6,7 +6,7 @@ use super::{
     RunRepoResult, StructureRunRepo,
 };
 
-impl StructureRunRepo<'_> {
+impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
     pub(super) fn event_high_water(&self, key: &RunKey) -> RunRepoResult<u64> {
         key.validate()?;
         self.conn
@@ -19,7 +19,10 @@ impl StructureRunRepo<'_> {
             .ok_or(RunRepoError::NotFound)
     }
 
-    pub(super) fn append_event(&self, owner: &RunOwner, event: &RunEvent) -> RunRepoResult<u64> {
+    pub(super) fn append_event(&self, owner: &RunOwner, event: &RunEvent) -> RunRepoResult<u64>
+    where
+        M: crate::CaseWriteMode,
+    {
         let json = serde_json::to_string(event)?;
         if json.len() > 4096 {
             return Err(RunRepoError::Limit("event bytes"));

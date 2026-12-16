@@ -13,8 +13,11 @@ use domain::{
     CaseId, DataSource, DataSourceId, DataSourceKind, DataSourcePlatform, DataSourceProvenance,
     EntryType, FileEntry, FileEntryId,
 };
+use persistence_source::{
+    test_fixtures::import_analysis::RetainedAnalysisWorker, SourceWriteAccess,
+};
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
-use rusqlite::Connection;
+use persistence_sqlite::CaseWriteSession;
 use std::{
     path::PathBuf,
     sync::atomic::{AtomicBool, Ordering},
@@ -26,13 +29,9 @@ mod search_phase;
 
 fn setup_source_db(root: &TempDir) -> (PathBuf, DataSourceId) {
     std::fs::create_dir_all(root.path().join("artifacts/objects")).unwrap();
-    let case = persistence_sqlite::open_or_create(&root.path().join("app.db")).unwrap();
-    persistence_sqlite::runner::run_all(&case).unwrap();
-    case.execute(
-        "INSERT INTO cases(id,name) VALUES('case-1','Native metadata')",
-        [],
-    )
-    .unwrap();
+    let case = CaseWriteSession::open_or_create(&root.path().join("app.db")).unwrap();
+    case.run_migrations().unwrap();
+    persistence_sqlite::test_fixtures::insert_case(&case, "case-1", "Native metadata").unwrap();
     let source = DataSource {
         id: DataSourceId("ds-1".into()),
         name: "Native metadata".into(),
@@ -42,11 +41,7 @@ fn setup_source_db(root: &TempDir) -> (PathBuf, DataSourceId) {
         provenance: DataSourceProvenance::unknown(),
     };
     let mut storage =
-        persistence_sqlite::repositories::datasource_repo::DataSourceStorage::source_db(
-            &source.id.0,
-            Some("windows"),
-            None,
-        );
+        persistence_source::control::source_storage(&source.id.0, Some("windows"), None);
     storage.import_state = "ready".into();
     DataSourceRepo::new(&case)
         .insert_with_storage(&CaseId("case-1".into()), &source, &storage)
@@ -66,7 +61,7 @@ fn setup_source_db(root: &TempDir) -> (PathBuf, DataSourceId) {
     let path = root.path().join("sources/ds-1/source.db");
     let control =
         persistence_source::control::opening::open_source_database(&path, &source.id.0).unwrap();
-    DataSourceRepo::new(&control)
+    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&control)
         .upsert_source_local_metadata(&CaseId("case-1".into()), &source)
         .unwrap();
     (path, source.id)
@@ -123,7 +118,7 @@ fn source_scope(
     root: &std::path::Path,
     source: &DataSourceId,
 ) -> source_kernel::source_runtime::read_scope::SourceReadScope {
-    let case = persistence_sqlite::open_existing_case_read_only(&root.join("app.db")).unwrap();
+    let case = persistence_sqlite::CaseReadSession::open(&root.join("app.db")).unwrap();
     let reference =
         persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&case)
             .current("case-1", &source.0)
@@ -135,7 +130,7 @@ fn source_scope(
 
 #[allow(clippy::too_many_arguments)]
 fn insert_file_with_options(
-    connection: &Connection,
+    connection: &(impl SourceWriteAccess + ?Sized),
     id: &str,
     source: &DataSourceId,
     path: &str,
@@ -171,7 +166,12 @@ fn insert_file_with_options(
         .unwrap();
 }
 
-fn insert_file(connection: &Connection, id: &str, source: &DataSourceId, path: &str) {
+fn insert_file(
+    connection: &(impl SourceWriteAccess + ?Sized),
+    id: &str,
+    source: &DataSourceId,
+    path: &str,
+) {
     insert_file_with_options(
         connection,
         id,
@@ -185,40 +185,15 @@ fn insert_file(connection: &Connection, id: &str, source: &DataSourceId, path: &
     );
 }
 
-fn retained_worker(fixture: &Fixture, worker: usize, merged: bool, processed: u64) -> Connection {
+fn retained_worker(
+    fixture: &Fixture,
+    worker: usize,
+    merged: bool,
+    processed: u64,
+) -> RetainedAnalysisWorker {
     let path = retained_worker_path(fixture, worker);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    let connection = Connection::open(path).unwrap();
-    connection
-        .execute_batch(
-            "CREATE TABLE index_docs(
-                file_id TEXT PRIMARY KEY, path TEXT NOT NULL, text TEXT NOT NULL,
-                language TEXT NOT NULL, truncated INTEGER NOT NULL
-             );
-             CREATE TABLE worker_meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);",
-        )
-        .unwrap();
-    connection
-        .execute(
-            "INSERT INTO index_docs(file_id,path,text,language,truncated)
-             VALUES(?1,?1,'retained staging row','unknown',0)",
-            [format!("retained-{worker}")],
-        )
-        .unwrap();
-    for (key, value) in [
-        ("status", "done".to_owned()),
-        ("merged", merged.to_string()),
-        ("worker_count", "2".to_owned()),
-        ("processed_count", processed.to_string()),
-    ] {
-        connection
-            .execute(
-                "INSERT INTO worker_meta(key,value) VALUES(?1,?2)",
-                [key, &value],
-            )
-            .unwrap();
-    }
-    connection
+    RetainedAnalysisWorker::create(&path, worker, merged, processed).unwrap()
 }
 
 fn retained_worker_path(fixture: &Fixture, worker: usize) -> PathBuf {
@@ -229,12 +204,8 @@ fn retained_worker_path(fixture: &Fixture, worker: usize) -> PathBuf {
         .join(format!("analysis_worker_{worker}.db"))
 }
 
-fn retained_worker_meta(connection: &Connection, key: &str) -> String {
-    connection
-        .query_row("SELECT value FROM worker_meta WHERE key=?1", [key], |row| {
-            row.get(0)
-        })
-        .unwrap()
+fn retained_worker_meta(worker: &RetainedAnalysisWorker, key: &str) -> String {
+    worker.metadata(key).unwrap()
 }
 
 fn content_index(fixture: &Fixture) -> search::SearchIndex {
@@ -274,7 +245,7 @@ fn current_index_and_summary_phase_labels_ignore_percent_fallback() {
 
 #[test]
 fn metadata_only_native_search_indexes_the_actual_empty_catalog_root_without_content_work() {
-    let fixture = Fixture::directory(DataSourcePlatform::Windows);
+    let mut fixture = Fixture::directory(DataSourcePlatform::Windows);
     fixture.publish();
     let result = fixture
         .run(
@@ -292,7 +263,7 @@ fn metadata_only_native_search_indexes_the_actual_empty_catalog_root_without_con
 
 #[test]
 fn native_metadata_search_preserves_actual_summary_and_counts() {
-    let fixture = Fixture::directory(DataSourcePlatform::Windows);
+    let mut fixture = Fixture::directory(DataSourcePlatform::Windows);
     fixture.write("a.txt", b"alpha");
     fixture.write("b.txt", b"beta");
     fixture.publish();
@@ -319,7 +290,7 @@ fn native_metadata_search_preserves_actual_summary_and_counts() {
 
 #[test]
 fn native_search_cancel_does_not_publish_success_or_mutate_catalog() {
-    let fixture = Fixture::directory(DataSourcePlatform::Windows);
+    let mut fixture = Fixture::directory(DataSourcePlatform::Windows);
     fixture.write("a.txt", b"alpha");
     let catalog = fixture.publish();
     fixture.cancel.store(true, Ordering::Release);
@@ -347,7 +318,7 @@ fn native_search_cancel_does_not_publish_success_or_mutate_catalog() {
 
 #[test]
 fn done_merged_analysis_worker_dbs_are_left_untouched() {
-    let fixture = Fixture::directory(DataSourcePlatform::Windows);
+    let mut fixture = Fixture::directory(DataSourcePlatform::Windows);
     fixture.write("current.txt", b"current");
     fixture.publish();
     let worker = retained_worker(&fixture, 0, true, 7);
@@ -358,20 +329,14 @@ fn done_merged_analysis_worker_dbs_are_left_untouched() {
         )
         .unwrap();
     assert_eq!(result.counts.indexed_documents, 2);
-    assert_eq!(
-        worker
-            .query_row("SELECT COUNT(*) FROM index_docs", [], |row| row
-                .get::<_, u64>(0))
-            .unwrap(),
-        1
-    );
+    assert_eq!(worker.document_count().unwrap(), 1);
     assert_eq!(retained_worker_meta(&worker, "merged"), "true");
     assert_eq!(retained_worker_meta(&worker, "processed_count"), "7");
 }
 
 #[test]
 fn native_search_uses_current_catalog_independently_of_stale_worker_layouts() {
-    let fixture = Fixture::directory(DataSourcePlatform::Windows);
+    let mut fixture = Fixture::directory(DataSourcePlatform::Windows);
     fixture.write("current.txt", b"current");
     fixture.publish();
     let worker0 = retained_worker(&fixture, 0, false, 11);
@@ -384,13 +349,7 @@ fn native_search_uses_current_catalog_independently_of_stale_worker_layouts() {
         .unwrap();
     assert_eq!(result.counts.indexed_documents, 2);
     for (worker, count) in [(&worker0, "11"), (&worker1, "13")] {
-        assert_eq!(
-            worker
-                .query_row("SELECT COUNT(*) FROM index_docs", [], |row| row
-                    .get::<_, u64>(0))
-                .unwrap(),
-            1
-        );
+        assert_eq!(worker.document_count().unwrap(), 1);
         assert_eq!(retained_worker_meta(worker, "status"), "done");
         assert_eq!(retained_worker_meta(worker, "worker_count"), "2");
         assert_eq!(retained_worker_meta(worker, "processed_count"), count);
@@ -399,7 +358,7 @@ fn native_search_uses_current_catalog_independently_of_stale_worker_layouts() {
 
 #[test]
 fn native_search_keeps_unmerged_staging_out_of_published_documents() {
-    let fixture = Fixture::directory(DataSourcePlatform::Windows);
+    let mut fixture = Fixture::directory(DataSourcePlatform::Windows);
     fixture.write("current.txt", b"current");
     fixture.publish();
     let worker = retained_worker(&fixture, 0, false, 5);
@@ -410,13 +369,7 @@ fn native_search_keeps_unmerged_staging_out_of_published_documents() {
         )
         .unwrap();
     assert_eq!(result.counts.indexed_documents, 2);
-    assert_eq!(
-        worker
-            .query_row("SELECT COUNT(*) FROM index_docs", [], |row| row
-                .get::<_, u64>(0))
-            .unwrap(),
-        1
-    );
+    assert_eq!(worker.document_count().unwrap(), 1);
     assert_eq!(retained_worker_meta(&worker, "merged"), "false");
     let index = persistence_source::control::registered_source_index_dir(
         &fixture.connection,
@@ -442,7 +395,7 @@ fn native_search_keeps_unmerged_staging_out_of_published_documents() {
 
 #[test]
 fn native_search_accepts_a_published_non_rbd_source_without_derived_setup() {
-    let fixture = Fixture::directory(DataSourcePlatform::Windows);
+    let mut fixture = Fixture::directory(DataSourcePlatform::Windows);
     fixture.write("ordinary.txt", b"ordinary");
     fixture.publish();
     let result = fixture
@@ -458,7 +411,7 @@ fn native_search_accepts_a_published_non_rbd_source_without_derived_setup() {
 
 #[test]
 fn content_search_preserves_catalog_metadata_and_publishes_its_exact_index() {
-    let fixture = Fixture::directory(DataSourcePlatform::Windows);
+    let mut fixture = Fixture::directory(DataSourcePlatform::Windows);
     fixture.write("text.txt", b"searchable text");
     fixture.write("binary.bin", &[0, 255, 0, 255]);
     fixture.publish();
@@ -529,19 +482,18 @@ fn content_search_preserves_catalog_metadata_and_publishes_its_exact_index() {
 
 #[test]
 fn an_unregistered_rbd_revision_is_rejected_before_any_host_reader_is_used() {
-    let fixture = Fixture::directory(DataSourcePlatform::Windows);
+    let mut fixture = Fixture::directory(DataSourcePlatform::Windows);
     fixture.publish();
     let request = fixture.request(
         NativeProcessingKind::Search,
         ImportAnalysisMode::BudgetedContent,
     );
-    fixture
-        .connection
-        .execute(
-            "UPDATE data_sources SET kind='ceph_rbd' WHERE id=?1",
-            [&fixture.source.id.0],
-        )
-        .unwrap();
+    persistence_sqlite::test_fixtures::metadata::set_source_kind(
+        request.case_conn,
+        &DataSourceId(request.capture.source.source_id.clone()),
+        "ceph_rbd",
+    )
+    .unwrap();
     let error = execute_native_processing(request).unwrap_err();
     assert!(
         error
@@ -560,7 +512,7 @@ fn an_unregistered_rbd_revision_is_rejected_before_any_host_reader_is_used() {
 
 #[test]
 fn native_processing_respects_explicit_worker_settings_and_publishes_real_content() {
-    let fixture = Fixture::directory(DataSourcePlatform::Windows);
+    let mut fixture = Fixture::directory(DataSourcePlatform::Windows);
     fixture.write("a.txt", b"alpha nativeoracle");
     fixture.write("b.txt", b"beta nativeoracle");
     fixture.publish();
@@ -591,10 +543,10 @@ fn native_processing_respects_explicit_worker_settings_and_publishes_real_conten
 
 #[test]
 fn native_analysis_writes_only_its_registered_source() {
-    let first = Fixture::directory(DataSourcePlatform::Windows);
+    let mut first = Fixture::directory(DataSourcePlatform::Windows);
     first.write("first.txt", b"firstsourceoracle");
     first.publish();
-    let other = Fixture::directory(DataSourcePlatform::Windows);
+    let mut other = Fixture::directory(DataSourcePlatform::Windows);
     other.write("other.txt", b"othersourceoracle");
     let other_catalog = other.publish();
     first
@@ -627,7 +579,7 @@ fn native_analysis_writes_only_its_registered_source() {
 fn typed_file_catalog_entries_reach_the_native_metadata_index() {
     let root = workspace();
     let (database, source) = setup_source_db(&root);
-    let control = persistence_sqlite::open_existing_source(&database).unwrap();
+    let control = persistence_source::SourceWriteSession::open_existing_at_path(&database).unwrap();
     insert_file_with_options(
         &control,
         "f-a",
@@ -661,7 +613,7 @@ fn native_catalog_file_feed_uses_a_strict_id_cursor_for_equal_paths() {
     use persistence_source::store::ScanDirection;
     let root = workspace();
     let (database, source) = setup_source_db(&root);
-    let control = persistence_sqlite::open_existing_source(&database).unwrap();
+    let control = persistence_source::SourceWriteSession::open_existing_at_path(&database).unwrap();
     for (id, path) in [
         ("f-b", "same/path.txt"),
         ("f-a", "same/path.txt"),
@@ -810,7 +762,7 @@ fn analysis_text_indexing_raw_exfat_uses_bytes_only_reader() {
     let root = workspace();
     let path = root.path().join("text-exfat.raw");
     raw_fixture::write_exfat_single_file(&path, "LARGE.TXT", &[b'A'; 1536]);
-    let fixture = Fixture::raw(&path, DataSourcePlatform::Windows);
+    let mut fixture = Fixture::raw(&path, DataSourcePlatform::Windows);
     fixture.publish();
     let result = fixture
         .run(
@@ -828,8 +780,8 @@ fn analysis_text_indexing_raw_exfat_uses_bytes_only_reader() {
         .into_iter()
         .find(|file| file.name == "LARGE.TXT")
         .unwrap();
-    let case = persistence_sqlite::open_existing_case_read_only(&fixture.case_root.join("app.db"))
-        .unwrap();
+    let case =
+        persistence_sqlite::CaseReadSession::open(&fixture.case_root.join("app.db")).unwrap();
     let reference =
         persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&case)
             .current(&fixture.case_id.0, &fixture.source.id.0)
@@ -859,7 +811,7 @@ fn analysis_text_indexing_raw_exfat_uses_bytes_only_reader() {
 
 #[test]
 fn native_search_uses_bounded_content_reads_for_the_actual_consumer() {
-    let fixture = Fixture::directory(DataSourcePlatform::Windows);
+    let mut fixture = Fixture::directory(DataSourcePlatform::Windows);
     let payload = b"bounded read text";
     fixture.write("payload.txt", payload);
     fixture.publish();
@@ -885,7 +837,7 @@ fn metadata_search_keeps_windows_artifact_parsing_in_its_separate_native_compone
     let oracle = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../testdata/fixtures/public-small/windows-parsers/recycle_v1.bin");
     raw_fixture::write_exfat_single_file(&path, "$IABCDEF", &std::fs::read(oracle).unwrap());
-    let fixture = Fixture::raw(&path, DataSourcePlatform::Windows);
+    let mut fixture = Fixture::raw(&path, DataSourcePlatform::Windows);
     fixture.publish();
     let result = fixture
         .run(
@@ -908,7 +860,7 @@ fn metadata_search_keeps_windows_artifact_parsing_in_its_separate_native_compone
 
 #[test]
 fn disabled_content_reads_keep_metadata_analysis_independent_of_source_availability() {
-    let fixture = Fixture::directory(DataSourcePlatform::Windows);
+    let mut fixture = Fixture::directory(DataSourcePlatform::Windows);
     fixture.write("missing.txt", b"source bytes");
     fixture.write("other.txt", b"other bytes");
     fixture.publish();
@@ -933,7 +885,7 @@ fn disabled_content_reads_keep_metadata_analysis_independent_of_source_availabil
 
 #[test]
 fn native_analysis_retains_actual_parser_failure_and_independent_success_records() {
-    let fixture = Fixture::directory(DataSourcePlatform::Linux);
+    let mut fixture = Fixture::directory(DataSourcePlatform::Linux);
     fixture.write("var/log/wtmp", &[0xff; 384]);
     fixture.write("home/analyst/.bash_history", b"whoami\n");
     fixture.publish();
@@ -960,7 +912,7 @@ fn native_analysis_retains_actual_parser_failure_and_independent_success_records
 
 #[test]
 fn cancelled_native_analysis_keeps_cancellation_and_no_published_search_generation() {
-    let fixture = Fixture::directory(DataSourcePlatform::Windows);
+    let mut fixture = Fixture::directory(DataSourcePlatform::Windows);
     fixture.write("a.txt", b"alpha");
     fixture.publish();
     fixture.cancel.store(true, Ordering::Release);
@@ -985,20 +937,18 @@ fn cancelled_native_analysis_keeps_cancellation_and_no_published_search_generati
 
 #[test]
 fn native_startup_failure_preserves_the_source_registration_error() {
-    let fixture = Fixture::directory(DataSourcePlatform::Windows);
+    let mut fixture = Fixture::directory(DataSourcePlatform::Windows);
     fixture.write("evidence.txt", b"registered source bytes");
     fixture.publish();
     let request = fixture.request(
         NativeProcessingKind::Search,
         ImportAnalysisMode::BudgetedContent,
     );
-    fixture
-        .connection
-        .execute(
-            "UPDATE data_sources SET schema_version=NULL WHERE id=?1",
-            [&fixture.source.id.0],
-        )
-        .unwrap();
+    persistence_sqlite::test_fixtures::metadata::clear_source_schema_version(
+        request.case_conn,
+        &DataSourceId(request.capture.source.source_id.clone()),
+    )
+    .unwrap();
     let error = execute_native_processing(request).unwrap_err();
     assert!(
         error
@@ -1014,7 +964,7 @@ fn native_metadata_pages_keep_the_page_bound_and_cover_all_published_records() {
     use persistence_source::store::ScanDirection;
     let root = workspace();
     let (database, source) = setup_source_db(&root);
-    let control = persistence_sqlite::open_existing_source(&database).unwrap();
+    let control = persistence_source::SourceWriteSession::open_existing_at_path(&database).unwrap();
     for index in 0..1025 {
         insert_file(
             &control,

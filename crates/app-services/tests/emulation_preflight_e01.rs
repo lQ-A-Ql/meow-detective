@@ -2,6 +2,8 @@
 //! and the WinPE maintenance operations (OSDATA removal, Utilman bypass)
 //! against files extracted from the image. Evidence is only ever read.
 
+use persistence_sqlite::CaseReadAccess;
+
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
@@ -25,7 +27,7 @@ fn sample_path() -> PathBuf {
 
 fn import_image(active: &source_kernel::active_case::ActiveCase, image: &Path) -> DataSourceId {
     active
-        .with_conn(|case_conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|case_conn| {
             let config = import_core::import_precheck::prepare_import_source_config_from_path(
                 &image.to_string_lossy(),
                 DataSourcePlatform::Windows,
@@ -66,17 +68,16 @@ fn preflight_reads_the_import_catalog_of_a_real_image() {
     .unwrap();
     let data_source_id = import_image(&active, &sample_path());
 
-    let preflight = active
-        .with_conn(|case_conn| {
-            emulation_services::emulation_plan::emulation_preflight(
-                case_conn,
-                &active.case_root,
-                &active.meta.id,
-                &data_source_id,
-            )
-            .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))
-        })
-        .expect("preflight over the import catalog");
+    let preflight = {
+        let mut case_reader = persistence_sqlite::CaseReadSession::open(&active.db_path()).unwrap();
+        emulation_services::emulation_plan::emulation_preflight(
+            &mut case_reader,
+            &active.case_root,
+            &active.meta.id,
+            &data_source_id,
+        )
+        .expect("preflight over the import catalog")
+    };
 
     assert!(
         !preflight.installs.is_empty(),
@@ -101,7 +102,7 @@ fn preflight_reads_the_import_catalog_of_a_real_image() {
         .any(|install| !install.utilman_bypass_available)
     {
         active
-            .with_conn(|case_conn| {
+            .with_write::<_, persistence_sqlite::DbError>(|case_conn| {
                 let source = source_kernel::source_db::open_ready_source_read_only_by_id(
                     case_conn,
                     &active.case_root,
@@ -109,16 +110,8 @@ fn preflight_reads_the_import_catalog_of_a_real_image() {
                     &data_source_id,
                 )
                 .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-                let mut statement = source.connection.prepare(
-                    "SELECT path, deleted FROM file_entries
-                     WHERE data_source_id = ?1 AND (path LIKE '%utilman%' OR path LIKE '%cmd.exe%')
-                     LIMIT 20",
-                )?;
-                let rows = statement.query_map(rusqlite::params![data_source_id.0], |row| {
-                    Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
-                })?;
-                for row in rows {
-                    let (path, deleted) = row?;
+                let rows = persistence_source::test_fixtures::app_services::integration::catalog::emulation_bypass_candidates(&source.connection, &data_source_id)?;
+                for (path, deleted) in rows {
                     eprintln!("catalog match: deleted={deleted} {path}");
                 }
                 Ok(())
@@ -281,17 +274,16 @@ fn sam_bypass_writes_only_the_overlay_and_decrypts_to_empty() {
     let data_source_id = import_image(&active, &image);
 
     let (case_id, case_root) = (active.meta.id.clone(), active.case_root.clone());
-    let preflight = active
-        .with_conn(|case_conn| {
-            emulation_services::emulation_plan::emulation_preflight(
-                case_conn,
-                &case_root,
-                &case_id,
-                &data_source_id,
-            )
-            .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))
-        })
-        .unwrap();
+    let preflight = {
+        let mut case_reader = persistence_sqlite::CaseReadSession::open(&active.db_path()).unwrap();
+        emulation_services::emulation_plan::emulation_preflight(
+            &mut case_reader,
+            &case_root,
+            &case_id,
+            &data_source_id,
+        )
+        .unwrap()
+    };
     let install = preflight
         .installs
         .first()
@@ -299,10 +291,10 @@ fn sam_bypass_writes_only_the_overlay_and_decrypts_to_empty() {
         .clone();
 
     let accounts = active
-        .with_conn(|case_conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|case_conn| {
             emulation_services::emulation_bypass::list_bypass_accounts(
                 &emulation_services::emulation_bypass::BypassCaseContext {
-                    case_conn,
+                    case_conn: case_conn.read(),
                     case_root: &case_root,
                     case_id: &case_id,
                     data_source_id: &data_source_id,
@@ -346,11 +338,11 @@ fn sam_bypass_writes_only_the_overlay_and_decrypts_to_empty() {
     );
 
     let result = active
-        .with_conn(|case_conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|case_conn| {
             emulation_services::emulation_bypass::apply_bypass(
                 &disk,
                 &emulation_services::emulation_bypass::BypassCaseContext {
-                    case_conn,
+                    case_conn: case_conn.read(),
                     case_root: &case_root,
                     case_id: &case_id,
                     data_source_id: &data_source_id,
@@ -373,11 +365,11 @@ fn sam_bypass_writes_only_the_overlay_and_decrypts_to_empty() {
         .cloned();
     if let Some(second) = &second {
         let second_result = active
-            .with_conn(|case_conn| {
+            .with_write::<_, persistence_sqlite::DbError>(|case_conn| {
                 emulation_services::emulation_bypass::apply_bypass(
                     &disk,
                     &emulation_services::emulation_bypass::BypassCaseContext {
-                        case_conn,
+                        case_conn: case_conn.read(),
                         case_root: &case_root,
                         case_id: &case_id,
                         data_source_id: &data_source_id,
@@ -492,17 +484,16 @@ fn osdata_cleanup_removes_the_entry_through_the_overlay() {
     let data_source_id = import_image(&active, &image);
 
     let (case_id, case_root) = (active.meta.id.clone(), active.case_root.clone());
-    let preflight = active
-        .with_conn(|case_conn| {
-            emulation_services::emulation_plan::emulation_preflight(
-                case_conn,
-                &case_root,
-                &case_id,
-                &data_source_id,
-            )
-            .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))
-        })
-        .unwrap();
+    let preflight = {
+        let mut case_reader = persistence_sqlite::CaseReadSession::open(&active.db_path()).unwrap();
+        emulation_services::emulation_plan::emulation_preflight(
+            &mut case_reader,
+            &case_root,
+            &case_id,
+            &data_source_id,
+        )
+        .unwrap()
+    };
     let install = preflight
         .installs
         .iter()
@@ -527,11 +518,11 @@ fn osdata_cleanup_removes_the_entry_through_the_overlay() {
     );
 
     let result = active
-        .with_conn(|case_conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|case_conn| {
             emulation_services::emulation_osdata::cleanup_osdata(
                 &disk,
                 &emulation_services::emulation_bypass::BypassCaseContext {
-                    case_conn,
+                    case_conn: case_conn.read(),
                     case_root: &case_root,
                     case_id: &case_id,
                     data_source_id: &data_source_id,
@@ -555,11 +546,11 @@ fn osdata_cleanup_removes_the_entry_through_the_overlay() {
     // A second run re-plans against the read-only evidence and re-applies
     // the same edits: the operation is idempotent over the COW layer.
     let second = active
-        .with_conn(|case_conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|case_conn| {
             emulation_services::emulation_osdata::cleanup_osdata(
                 &disk,
                 &emulation_services::emulation_bypass::BypassCaseContext {
-                    case_conn,
+                    case_conn: case_conn.read(),
                     case_root: &case_root,
                     case_id: &case_id,
                     data_source_id: &data_source_id,

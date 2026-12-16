@@ -5,7 +5,7 @@ use evidence_core::{EvidenceReader, FileSystemReader};
 use memory_windows::{
     recover_vmks_structurally, resolve_profile_for_image, TargetedKernelSearchLimits,
 };
-use rusqlite::Connection;
+use persistence_sqlite::{CaseWriteAccess, CaseWriteSession};
 use volume_bitlocker::{
     recover_recovery_password, recovery_password_protectors, unlock_volume_with_recovered_vmk,
     FveMetadata, RecoveredVmk, VerifiedUnlock, VolumeIdentity,
@@ -29,12 +29,23 @@ const UPCASE_PREFIX: [u8; 8] = [0, 0, 1, 0, 2, 0, 3, 0];
 /// pairing.
 #[allow(clippy::too_many_arguments)]
 pub fn unlock_bitlocker_with_memory_image(
-    case_conn: &Connection,
+    case_conn: &mut CaseWriteSession,
     source: &BitLockerSource,
     memory_image_path: &Path,
     runtimes: BitLockerRuntimeContext<'_>,
 ) -> Result<BitLockerVolumeStatus, BitLockerServiceError> {
-    let context = UnlockContext::new(case_conn, source, runtimes);
+    source.scope.with_case_fence(case_conn, |case_conn| {
+        unlock_from_memory_image(case_conn, source, memory_image_path, runtimes)
+    })
+}
+
+fn unlock_from_memory_image(
+    case_conn: &(impl CaseWriteAccess + ?Sized),
+    source: &BitLockerSource,
+    memory_image_path: &Path,
+    runtimes: BitLockerRuntimeContext<'_>,
+) -> Result<BitLockerVolumeStatus, BitLockerServiceError> {
+    let context = UnlockContext::new(source, runtimes);
     let _read_lease = context
         .runtimes
         .preview_runtime
@@ -70,12 +81,14 @@ pub fn unlock_bitlocker_with_memory_image(
     let reveal = reconstruct_recovery_password_from_any(&identities, &vmks);
     let verified = select_verified_unlock(source, vmks)?;
     audit_reconstruction(
+        case_conn,
         &context,
         &verified.identity().metadata,
         reveal.status.as_str(),
     );
     complete_verified_unlock(
         &context,
+        case_conn,
         source,
         &identities,
         verified,
@@ -177,10 +190,15 @@ fn reconstruct_recovery_password(
     unavailable("the active VMK does not authenticate any recovery protector's reverse datum")
 }
 
-fn audit_reconstruction(context: &UnlockContext<'_>, metadata: &FveMetadata, outcome: &str) {
+fn audit_reconstruction(
+    case_conn: &(impl CaseWriteAccess + ?Sized),
+    context: &UnlockContext<'_>,
+    metadata: &FveMetadata,
+    outcome: &str,
+) {
     let fingerprint = volume_bitlocker::MetadataFingerprint::from_metadata(metadata);
     audit::record(
-        context.case_conn,
+        case_conn,
         BitLockerAudit {
             case_id: &context.case_id.0,
             data_source_id: &context.data_source_id.0,

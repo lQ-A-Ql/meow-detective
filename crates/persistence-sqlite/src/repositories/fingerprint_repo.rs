@@ -2,20 +2,34 @@ use crate::connection::DbResult;
 use domain::{normalize_content_sha256, ForensicFingerprint, ForensicObjectType};
 use rusqlite::{params, Connection, Error as SqliteError, ErrorCode, Row};
 
-pub struct ForensicFingerprintRepo<'a> {
+pub struct ForensicFingerprintRepo<'a, M: crate::CaseAccessMode = crate::ReadOnly> {
     conn: &'a Connection,
+    mode: std::marker::PhantomData<M>,
 }
 
-impl<'a> ForensicFingerprintRepo<'a> {
-    pub fn new(conn: &'a Connection) -> Self {
-        Self { conn }
+impl<'a, M: crate::CaseAccessMode> ForensicFingerprintRepo<'a, M> {
+    pub fn new(session: &'a (impl crate::CaseReadAccess<Mode = M> + ?Sized)) -> Self {
+        Self::from_conn(crate::session::read_conn(session))
     }
 
-    pub fn upsert(&self, fingerprint: &ForensicFingerprint) -> DbResult<()> {
+    pub(crate) fn from_conn(conn: &'a Connection) -> Self {
+        Self {
+            conn,
+            mode: std::marker::PhantomData,
+        }
+    }
+
+    pub fn upsert(&self, fingerprint: &ForensicFingerprint) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         upsert_record(self.conn, fingerprint)
     }
 
-    pub fn upsert_in_transaction(&self, fingerprint: &ForensicFingerprint) -> DbResult<()> {
+    pub fn upsert_in_transaction(&self, fingerprint: &ForensicFingerprint) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         upsert_record(self.conn, fingerprint)
     }
 
@@ -26,18 +40,24 @@ impl<'a> ForensicFingerprintRepo<'a> {
     /// Older staging/fixture databases can legitimately predate the FMD
     /// migration. Their primary record must remain writable; the FMD write is
     /// therefore skipped until the owning migration has been applied.
-    pub fn upsert_if_available(&self, fingerprint: &ForensicFingerprint) -> DbResult<()> {
+    pub fn upsert_if_available(&self, fingerprint: &ForensicFingerprint) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         if !table_exists(self.conn)? {
             return Ok(());
         }
         self.upsert(fingerprint)
     }
 
-    pub fn upsert_batch(&self, fingerprints: &[ForensicFingerprint]) -> DbResult<()> {
+    pub fn upsert_batch(&self, fingerprints: &[ForensicFingerprint]) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         if fingerprints.is_empty() {
             return Ok(());
         }
-        let tx = self.conn.unchecked_transaction()?;
+        let tx = crate::atomic::AtomicWrite::new(self.conn)?;
         for fingerprint in fingerprints {
             upsert_record(&tx, fingerprint)?;
         }
@@ -87,7 +107,10 @@ impl<'a> ForensicFingerprintRepo<'a> {
         source_id: Option<&str>,
         object_id: &str,
         content_sha256: Option<&str>,
-    ) -> DbResult<()> {
+    ) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         if !self.is_available()? {
             return Ok(());
         }

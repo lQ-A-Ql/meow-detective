@@ -3,7 +3,7 @@ use rusqlite::params;
 
 use super::{storage, RunRepoResult, StructureRunRepo};
 
-impl StructureRunRepo<'_> {
+impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
     pub fn target_lineage_pending(&self, owner: &RunOwner, target_id: &str) -> RunRepoResult<bool> {
         owner.validate()?;
         storage::label(target_id)?;

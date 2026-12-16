@@ -115,7 +115,8 @@ impl StructureOperation for CephRbdOperation {
                 super::errors::missing(domain::structure::EvidenceRequirement::Member)
             });
         }
-        let writer = persistence_sqlite::open_existing(&context.case_root.join("app.db"))?;
+        let mut writer =
+            persistence_sqlite::CaseWriteSession::open_existing(&context.case_root.join("app.db"))?;
         context.require_running_activity(&writer, activity)?;
         let input_proofs = activity
             .work
@@ -132,12 +133,15 @@ impl StructureOperation for CephRbdOperation {
             .iter()
             .map(|proof| proof.publication_guard())
             .collect::<Vec<_>>();
-        let _fence = source_kernel::source_runtime::lease::SourcePublicationFence::for_guards(
-            &writer, guards,
-        )
-        .map_err(super::super::proof_state::classify)?;
-        super::scope::register(&writer, activity, context, &plan)?;
-        let source = materialize(&writer, activity, context, &plan)?;
+        let source =
+            source_kernel::source_runtime::lease::SourcePublicationFence::with_case_guards(
+                &mut writer,
+                guards,
+                |writer| {
+                    super::scope::register(writer, activity, context, &plan)?;
+                    materialize(writer, activity, context, &plan)
+                },
+            )?;
         context.require_running_activity(&writer, activity)?;
         let result = super::publication::query(
             &writer,
@@ -164,7 +168,7 @@ pub fn rbd_plan_target(
 }
 
 fn materialize(
-    writer: &rusqlite::Connection,
+    writer: &mut persistence_sqlite::CaseWriteSession,
     activity: &ActivityDefinition,
     context: &ExecutionContext<'_>,
     plan: &NativeRbdPlan,
@@ -196,9 +200,9 @@ fn materialize(
     {
         return Err(super::errors::changed());
     }
-    let guard = |connection: &rusqlite::Connection| {
+    let guard = |connection: persistence_sqlite::CaseReadView<'_>| {
         let validation = || -> Result<(), RuntimeError> {
-            context.require_running_activity(connection, activity)?;
+            context.require_running_activity(&connection, activity)?;
             super::binding::validate_inputs(&plan.inputs, activity, context)?;
             Ok(())
         };

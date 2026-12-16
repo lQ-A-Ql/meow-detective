@@ -22,7 +22,7 @@ pub(super) struct NestedAuthorization {
 
 impl NestedAuthorization {
     pub(super) fn prepare(
-        connection: &rusqlite::Connection,
+        connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
         case_id: &CaseId,
         source_id: &DataSourceId,
         path: &Path,
@@ -55,7 +55,7 @@ impl NestedAuthorization {
 
     pub(super) fn factory(
         &self,
-        connection: &rusqlite::Connection,
+        connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
         root: &Path,
         locator: &IntakeLocator,
     ) -> Result<SharedReaderFactory, StructureIntakeServiceError> {

@@ -4,12 +4,8 @@ use domain::{
     Artifact, ArtifactId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
     FileEntryId,
 };
-use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
-use std::{
-    collections::BTreeMap,
-    sync::atomic::{AtomicUsize, Ordering},
-    sync::Arc,
-};
+use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use std::{collections::BTreeMap, sync::atomic::Ordering};
 
 #[path = "artifact_family_facets.rs"]
 mod family_facets;
@@ -19,9 +15,10 @@ use crate::tests::query_identity;
 #[path = "../support/query_identity_change.rs"]
 mod query_identity_change;
 
-fn in_memory_case_db() -> rusqlite::Connection {
-    let conn = persistence_sqlite::connection::open_in_memory().unwrap();
-    persistence_sqlite::runner::run_all(&conn).unwrap();
+fn in_memory_case_db() -> persistence_sqlite::CaseWriteSession {
+    let conn = persistence_sqlite::CaseWriteSession::open_in_memory().unwrap();
+    conn.run_migrations().unwrap();
+
     let case = domain::CaseMeta {
         id: domain::CaseId("case-1".to_string()),
         name: "case".to_string(),
@@ -43,10 +40,18 @@ fn in_memory_case_db() -> rusqlite::Connection {
         provenance: domain::DataSourceProvenance::unknown(),
     };
     persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&conn)
-        .insert(&domain::CaseId("case-1".to_string()), &source)
+        .insert_with_storage(
+            &domain::CaseId("case-1".to_string()),
+            &source,
+            &persistence_source::control::source_storage(&source.id.0, Some("linux"), None),
+        )
         .unwrap();
-    conn.execute_batch("UPDATE data_sources SET import_state='ready',platform='linux'")
-        .unwrap();
+    persistence_sqlite::test_fixtures::app_services::unit::lifecycle::ready_source(
+        &conn,
+        &source.id,
+        domain::DataSourcePlatform::Linux,
+    )
+    .unwrap();
     query_identity::register(&conn, &case.id, &source.id).unwrap();
     conn
 }
@@ -77,10 +82,10 @@ fn make_artifact_at(id: &str, created_at: &str) -> Artifact {
 }
 
 fn register_ready_source(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
     case_root: &std::path::Path,
     source_id: &str,
-) -> rusqlite::Connection {
+) -> persistence_source::SourceWriteSession {
     let source = DataSource {
         id: DataSourceId(source_id.to_string()),
         name: source_id.to_string(),
@@ -89,14 +94,14 @@ fn register_ready_source(
         imported_at: Utc::now(),
         provenance: DataSourceProvenance::unknown(),
     };
-    let mut storage = DataSourceStorage::source_db(source_id, Some("linux"), None);
+    let mut storage = persistence_source::control::source_storage(source_id, Some("linux"), None);
     storage.import_state = "ready".to_string();
     DataSourceRepo::new(case_conn)
         .insert_with_storage(&domain::CaseId("case-1".to_string()), &source, &storage)
         .unwrap();
     query_identity::register(case_conn, &domain::CaseId("case-1".into()), &source.id).unwrap();
     let source_conn = persistence_source::control::open_source_db(case_root, &source.id).unwrap();
-    DataSourceRepo::new(&source_conn)
+    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
         .upsert_source_local_metadata(&domain::CaseId("case-1".to_string()), &source)
         .unwrap();
     seal_source(&source_conn);
@@ -106,69 +111,26 @@ fn register_ready_source(
 fn open_fixture_source(
     case_root: &std::path::Path,
     source_id: &DataSourceId,
-) -> rusqlite::Connection {
+) -> persistence_source::SourceWriteSession {
     let connection = persistence_source::control::open_source_db(case_root, source_id).unwrap();
     seal_source(&connection);
     connection
 }
 
-fn seal_source(connection: &rusqlite::Connection) {
-    let Some(store) = persistence_source::runtime::open_store_for_write(connection).unwrap() else {
-        return;
-    };
-    let source_id = persistence_source::control::identity::source_id(connection)
-        .unwrap()
-        .unwrap();
-    persistence_source::store::replace_source_generation(
-        &store,
-        &source_id,
-        "artifact-fixture",
-        &"a".repeat(64),
-    )
-    .unwrap();
-    let key = persistence_source::store::test_fixtures::encode_key(
-        "projection",
-        &[persistence_source::store::test_fixtures::KeyPart::Text(
-            source_id.clone(),
-        )],
-    )
-    .unwrap();
-    let marker = persistence_source::store::test_fixtures::VersionedEnvelope::new(
-        "source_projection_complete",
-        1,
-        format!("projection:{source_id}"),
-        &source_id,
-        1,
-        source_id.as_bytes().to_vec(),
-    );
-    store
-        .write_envelope(
-            persistence_source::store::test_fixtures::KeyspaceName::Meta,
-            key,
-            &marker,
-            persistence_source::store::PersistMode::SyncAll,
-        )
-        .unwrap();
+fn seal_source(connection: &(impl persistence_source::SourceWriteAccess + ?Sized)) {
+    persistence_source::test_fixtures::app_services::unit::seal_artifacts(connection).unwrap();
 }
 
-fn delete_native_artifact(connection: &rusqlite::Connection, artifact_id: &str) {
-    let store = persistence_source::runtime::open_store_for_write(connection)
-        .unwrap()
-        .unwrap();
-    let source_id = persistence_source::control::identity::source_id(connection)
-        .unwrap()
-        .unwrap();
-    persistence_source::store::ArtifactRecordStore::from_source_store((*store).clone())
-        .delete(
-            &source_id,
-            artifact_id,
-            persistence_source::store::PersistMode::SyncAll,
-        )
+fn delete_native_artifact(
+    connection: &(impl persistence_source::SourceWriteAccess + ?Sized),
+    artifact_id: &str,
+) {
+    persistence_source::test_fixtures::app_services::unit::delete_artifact(connection, artifact_id)
         .unwrap();
 }
 
 fn persist_fixture_artifacts(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_source::SourceWriteAccess + ?Sized),
     artifacts: &[Artifact],
     case_id: &str,
     source_id: &str,
@@ -601,16 +563,7 @@ fn case_artifact_cursor_rejects_equal_count_replacement() {
     .unwrap();
     let cursor = first.next_cursor.expect("cursor for remaining rows");
 
-    let source_conn = open_fixture_source(temp.path(), &source_id);
-    let transaction = source_conn.unchecked_transaction().unwrap();
-    let repository =
-        persistence_source::repositories::artifact_repo::ArtifactRepo::new(&transaction);
-    assert_eq!(
-        repository
-            .delete_analysis_outputs_in_transaction("shared-source", "test.")
-            .unwrap(),
-        3
-    );
+    let mut source_conn = open_fixture_source(temp.path(), &source_id);
     let mut replacements = vec![
         make_artifact_at("replacement-newest", "2026-06-03T00:00:00Z"),
         make_artifact_at("replacement-middle", "2026-06-02T00:00:00Z"),
@@ -620,10 +573,17 @@ fn case_artifact_cursor_rejects_equal_count_replacement() {
         artifact.source_object_id = Some(FileEntryId("shared-source".to_string()));
         artifact.extractor_id = Some("test.artifact".to_string());
     }
-    repository
-        .insert_batch_in_transaction(&replacements, "case-1", "ds-1")
+    source_conn
+        .with_immediate_tx(|transaction| {
+            let repository =
+                persistence_source::repositories::artifact_repo::ArtifactRepo::new(transaction);
+            assert_eq!(
+                repository.delete_analysis_outputs_in_transaction("shared-source", "test.")?,
+                3
+            );
+            repository.insert_batch_in_transaction(&replacements, "case-1", "ds-1")
+        })
         .unwrap();
-    transaction.commit().unwrap();
 
     let stale = get_artifact_rows_page_with_cursor_for_case(
         &case_conn,

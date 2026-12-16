@@ -1,9 +1,9 @@
 use std::{path::Path, sync::atomic::AtomicBool};
 
 use domain::{structure::SourceCaptureRef, DataSourceId};
+use persistence_source::repositories::source_meta_repo::SourceMetaRepo;
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo,
-    source_meta_repo::SourceMetaRepo,
     source_revision_repo::SourceRevisionRepo,
     storage_control_repo::{StorageControlRepo, StorageOperationState},
 };
@@ -20,7 +20,7 @@ const RESULT_KEY: &str = "native-catalog:publication-result:v1";
 const MAX_RESULT_BYTES: usize = 256 * 1024;
 
 pub fn published_catalog_result(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &Path,
     capture: &SourceCaptureRef,
     cancel: &AtomicBool,
@@ -47,7 +47,7 @@ pub fn published_catalog_result(
 
 pub fn validate_published_catalog_result(
     result: &CatalogBuildResult,
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &Path,
     cancel: &AtomicBool,
 ) -> Result<(), NativeCatalogError> {
@@ -125,20 +125,17 @@ pub fn validate_published_catalog_result(
 }
 
 pub(super) fn save(
-    ctx: &ImportJobContext<'_>,
+    ctx: &mut ImportJobContext<'_>,
     result: &CatalogBuildResult,
 ) -> Result<(), NativeCatalogError> {
-    save_result(
-        ctx.case_root,
-        ctx.source_connection()?,
-        result,
-        ctx.options.cancel_token,
-    )
+    let case_root = ctx.case_root;
+    let cancel = ctx.options.cancel_token;
+    save_result(case_root, ctx.source_connection_mut()?, result, cancel)
 }
 
 fn save_result(
     case_root: &Path,
-    control: &rusqlite::Connection,
+    control: &mut persistence_source::SourceWriteSession,
     result: &CatalogBuildResult,
     cancel: &AtomicBool,
 ) -> Result<(), NativeCatalogError> {
@@ -147,29 +144,27 @@ fn save_result(
         return Err(NativeCatalogError::CatalogResultChanged);
     }
     let scope = SourceReadScope::acquire(case_root, &result.capture.source)?;
-    let _fence = scope.fence_connection(control);
-    let transaction = control
-        .unchecked_transaction()
-        .map_err(persistence_sqlite::DbError::from)?;
-    let repo = SourceMetaRepo::new(&transaction);
-    if let Some(prior) = repo.read(RESULT_KEY)? {
-        if prior != encoded {
-            return Err(NativeCatalogError::CatalogResultChanged);
-        }
-    } else {
-        repo.write(RESULT_KEY, &encoded)?;
-    }
-    check_active(cancel)?;
-    scope.validate_full()?;
-    transaction
-        .commit()
-        .map_err(persistence_sqlite::DbError::from)?;
+    scope.with_source_fence(control, |control| {
+        control.with_deferred_tx(|transaction| {
+            let repo = SourceMetaRepo::new(transaction);
+            if let Some(prior) = repo.read(RESULT_KEY)? {
+                if prior != encoded {
+                    return Err(NativeCatalogError::CatalogResultChanged);
+                }
+            } else {
+                repo.write(RESULT_KEY, &encoded)?;
+            }
+            check_active(cancel)?;
+            scope.validate_full()?;
+            Ok(())
+        })
+    })?;
     scope.validate_full()?;
     Ok(())
 }
 
 pub fn recover_catalog_handoffs(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
     case_root: &Path,
     case_id: &str,
     cancel: &AtomicBool,
@@ -244,14 +239,14 @@ pub fn recover_catalog_handoffs(
             namespace,
             diagnostics: handoff.diagnostics,
         };
-        let source = source_kernel::source_db::open_reconstruction_source_for_write_by_id(
+        let mut source = source_kernel::source_db::open_reconstruction_source_for_write_by_id(
             connection,
             case_root,
             &domain::CaseId(case_id.into()),
             &id,
         )
         .map_err(source_kernel::source_db::ReadySourceError::into_db_error)?;
-        save_result(case_root, &source.connection, &result, cancel)?;
+        save_result(case_root, &mut source.connection, &result, cancel)?;
         validate_published_catalog_result(&result, connection, case_root, cancel)?;
         persistence_sqlite::repositories::structure_lifecycle_repo::StructureLifecycleRepo::new(
             connection,

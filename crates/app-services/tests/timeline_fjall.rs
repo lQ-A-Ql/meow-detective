@@ -9,7 +9,7 @@ use persistence_source::{
     control::open_source_db,
     runtime::{open_source_for_build, open_source_read_write},
 };
-use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
+use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use std::collections::BTreeMap;
 
 #[path = "support/fjall_projection.rs"]
@@ -56,15 +56,16 @@ fn publish_source(
         imported_at: Utc::now(),
         provenance: DataSourceProvenance::unknown(),
     };
-    case.with_conn(|connection| {
-        let mut storage = DataSourceStorage::source_db(source_id, Some("linux"), None);
+    case.with_write(|connection| {
+        let mut storage =
+            persistence_source::control::source_storage(source_id, Some("linux"), None);
         storage.import_state = "ready".to_owned();
         DataSourceRepo::new(connection).insert_with_storage(&case.meta.id, &source, &storage)?;
         query_identity::register(connection, &case.meta.id, &source.id).map(|_| ())
     })
     .unwrap();
     let source_conn = open_source_db(&case.case_root, &source.id).unwrap();
-    DataSourceRepo::new(&source_conn)
+    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
         .upsert_source_local_metadata(&case.meta.id, &source)
         .unwrap();
     let fjall = open_source_for_build(&source_conn, &source.id).unwrap();
@@ -107,7 +108,7 @@ fn page_through(
             cursor: cursor.as_deref(),
         };
         let page = case
-            .with_conn(|connection| {
+            .with_write(|connection| {
                 query_timeline_filtered_for_case(connection, &case.case_root, &case.meta.id, query)
                     .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))
             })
@@ -146,7 +147,7 @@ fn timeline_cursor_rejects_old_versions_and_missing_active_positions() {
         .collect::<Vec<_>>();
     publish_source(&case, "source", &records);
     let first = case
-        .with_conn(|connection| {
+        .with_write(|connection| {
             query_timeline_filtered_for_case(
                 connection,
                 &case.case_root,
@@ -167,9 +168,9 @@ fn timeline_cursor_rejects_old_versions_and_missing_active_positions() {
             _ => changed["caseId"] = "".into(),
         }
         let cursor = infrastructure::paging::encode_opaque_cursor(&changed).unwrap();
-        let connection = case.connection().unwrap();
+        let connection = case.write_session().unwrap();
         let result = query_timeline_filtered_for_case(
-            &connection,
+            &*connection,
             &case.case_root,
             &case.meta.id,
             TimelineQuery {
@@ -196,15 +197,16 @@ fn timeline_service_reads_fjall_projection_and_freezes_revision_cursor() {
         imported_at: Utc::now(),
         provenance: DataSourceProvenance::unknown(),
     };
-    case.with_conn(|connection| {
-        let mut storage = DataSourceStorage::source_db(&source.id.0, Some("linux"), None);
+    case.with_write(|connection| {
+        let mut storage =
+            persistence_source::control::source_storage(&source.id.0, Some("linux"), None);
         storage.import_state = "ready".to_owned();
         DataSourceRepo::new(connection).insert_with_storage(&case.meta.id, &source, &storage)?;
         query_identity::register(connection, &case.meta.id, &source.id).map(|_| ())
     })
     .unwrap();
     let source_conn = open_source_db(&case.case_root, &source.id).unwrap();
-    DataSourceRepo::new(&source_conn)
+    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
         .upsert_source_local_metadata(&case.meta.id, &source)
         .unwrap();
 
@@ -238,7 +240,7 @@ fn timeline_service_reads_fjall_projection_and_freezes_revision_cursor() {
     drop(source_conn);
 
     let incomplete = case
-        .with_conn(|connection| {
+        .with_write(|connection| {
             query_timeline_filtered_for_case(
                 connection,
                 &case.case_root,
@@ -270,7 +272,7 @@ fn timeline_service_reads_fjall_projection_and_freezes_revision_cursor() {
             .unwrap();
 
     let first = case
-        .with_conn(|connection| {
+        .with_write(|connection| {
             query_timeline_filtered_for_case(
                 connection,
                 &case.case_root,
@@ -316,7 +318,7 @@ fn timeline_service_reads_fjall_projection_and_freezes_revision_cursor() {
     );
 
     let stale = case
-        .with_conn(|connection| {
+        .with_write(|connection| {
             query_timeline_filtered_for_case(
                 connection,
                 &case.case_root,

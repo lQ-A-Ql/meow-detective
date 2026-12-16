@@ -97,16 +97,16 @@ fn native_4097_nonempty_files_import_page_select_and_read_against_restored_oracl
         .unwrap();
     let case =
         case_service::create_case(workspace.path(), "4097 native Btrfs files", None).unwrap();
-    let connection = case.connection().unwrap();
-    cluster_service::register_linux_evidence_set_import(&connection, &case.meta.id, &import)
+    let mut connection = case.write_session().unwrap();
+    cluster_service::register_linux_evidence_set_import(&*connection, &case.meta.id, &import)
         .unwrap();
     cluster_service::write_linux_evidence_set_manifest(&case.case_root, &import).unwrap();
     for config in configs {
-        let job = JobRepo::new(&connection)
+        let job = JobRepo::new(&*connection)
             .create(&case.meta.id.0, "Native Btrfs member")
             .unwrap();
         let (_, catalog) = native_member_catalog::build(
-            &connection,
+            &mut connection,
             &case.case_root,
             &case.meta.id,
             config,
@@ -116,19 +116,19 @@ fn native_4097_nonempty_files_import_page_select_and_read_against_restored_oracl
         assert_eq!(catalog.counts.failed, 0);
     }
     let inputs =
-        persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&connection)
+        persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&*connection)
             .find_by_case(&case.meta.id)
             .unwrap()
             .iter()
             .map(|source| {
-                SourceRevisionRepo::new(&connection)
+                SourceRevisionRepo::new(&*connection)
                     .current(&case.meta.id.0, &source.id.0)
                     .unwrap()
                     .0
             })
             .collect::<Vec<_>>();
     let source = cluster_service::materialize_btrfs_pool(
-        &connection,
+        &mut connection,
         &case.case_root,
         &case.meta.id,
         &collection.btrfs_pools()[0],
@@ -137,12 +137,12 @@ fn native_4097_nonempty_files_import_page_select_and_read_against_restored_oracl
     )
     .unwrap();
     let source = &source;
-    let reference = SourceRevisionRepo::new(&connection)
+    let reference = SourceRevisionRepo::new(&*connection)
         .current(&case.meta.id.0, &source.id.0)
         .unwrap()
         .0;
     native_source_processing::execute(
-        &connection,
+        &mut connection,
         &case.case_root,
         &case.meta.id,
         &source.id,
@@ -210,7 +210,7 @@ fn native_4097_nonempty_files_import_page_select_and_read_against_restored_oracl
         page_bytes: 1024 * 1024,
     };
     let verifier = NamespaceFileVerifier::new(
-        &connection,
+        &*connection,
         &case.case_root,
         reference.clone(),
         StructureAttemptRef {
@@ -223,7 +223,7 @@ fn native_4097_nonempty_files_import_page_select_and_read_against_restored_oracl
     .unwrap();
     let proof = verifier
         .verify(
-            &connection,
+            &*connection,
             &case.case_root,
             &selected,
             None,
@@ -258,7 +258,7 @@ fn native_4097_nonempty_files_import_page_select_and_read_against_restored_oracl
     traversal_policy.bytes = 64 * 1024 * 1024;
     traversal_policy.page_bytes = 8 * 1024 * 1024;
     let mut traversal = NamespaceRun::open(
-        &connection,
+        &mut connection,
         &case.case_root,
         NamespaceRunRequest {
             source: reference.clone(),
@@ -276,7 +276,7 @@ fn native_4097_nonempty_files_import_page_select_and_read_against_restored_oracl
     .unwrap();
     let mut verified = BTreeSet::new();
     while traversal
-        .advance(&connection, &case.case_root, &cancel)
+        .advance(&mut connection, &case.case_root, &cancel)
         .unwrap()
     {
         let output = traversal.report().last_output.unwrap();
@@ -305,5 +305,5 @@ fn native_4097_nonempty_files_import_page_select_and_read_against_restored_oracl
     assert_eq!(traversal.report().checkpoint.verified_objects, 4097);
     assert!(traversal.report().checkpoint.eof);
     drop(traversal);
-    case_service::delete_data_source_in(&connection, &case.case_root, &source.id.0).unwrap();
+    case_service::delete_data_source_in(&mut connection, &case.case_root, &source.id.0).unwrap();
 }

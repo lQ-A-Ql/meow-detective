@@ -82,12 +82,6 @@ impl domain::error::ServiceErrorCategory for MdRaidPlanError {
     }
 }
 
-impl From<rusqlite::Error> for MdRaidPlanError {
-    fn from(error: rusqlite::Error) -> Self {
-        Self::Database(error.into())
-    }
-}
-
 impl From<std::io::Error> for MdRaidPlanError {
     fn from(error: std::io::Error) -> Self {
         if error.kind() == std::io::ErrorKind::Interrupted {

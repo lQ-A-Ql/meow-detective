@@ -2,12 +2,11 @@ use super::{CaseServiceError, Result};
 use chrono::Utc;
 use domain::{CaseId, CaseMeta};
 use persistence_sqlite::{
-    open_or_create,
     repositories::{
         audit_repo::{AuditAction, AuditRepo},
         case_repo::CaseRepo,
     },
-    runner,
+    CaseWriteSession,
 };
 use source_kernel::active_case::ActiveCase;
 use std::{fs, path::Path};
@@ -61,8 +60,8 @@ pub fn create_case(root: &Path, name: &str, examiner: Option<&str>) -> Result<Ac
         fs::create_dir_all(case_root.join(dir))?;
     }
     let db_path = case_root.join("app.db");
-    let conn = open_or_create(&db_path)?;
-    runner::run_all(&conn)?;
+    let conn = CaseWriteSession::open_or_create(&db_path)?;
+    conn.run_migrations()?;
     let now = Utc::now();
     let case = CaseMeta {
         id: CaseId(Uuid::new_v4().to_string()),

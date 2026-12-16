@@ -8,12 +8,12 @@ use super::fixture::Fixture;
 
 impl Fixture {
     pub fn set_platform(&self, platform: DataSourcePlatform) {
-        self.conn
-            .execute(
-                "UPDATE data_sources SET platform=?2 WHERE id=?1",
-                rusqlite::params![self.source().id.0, platform.as_storage_str()],
-            )
-            .unwrap();
+        persistence_sqlite::test_fixtures::metadata::set_source_platform(
+            &self.conn,
+            &self.source().id,
+            platform.as_storage_str(),
+        )
+        .unwrap();
     }
 
     pub fn assert_no_phase_records(&self) {

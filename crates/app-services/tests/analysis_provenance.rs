@@ -15,10 +15,16 @@ fn source_connection() -> NativeAnalysisFixture {
     NativeAnalysisFixture::new(SOURCE_ID, "case-provenance")
 }
 
-fn unknown_source_connection() -> rusqlite::Connection {
-    let connection = persistence_sqlite::open_in_memory().expect("open unknown source database");
-    persistence_sqlite::runner::run_source_all(&connection).expect("run source migrations");
-    connection
+fn unknown_source_connection() -> (tempfile::TempDir, persistence_source::SourceWriteSession) {
+    let root = tempfile::tempdir().expect("create unknown source root");
+    let connection = persistence_source::SourceWriteSession::open_or_create(
+        root.path(),
+        &domain::DataSourceId("unknown-source".into()),
+    )
+    .expect("open unknown source database");
+    persistence_source::test_fixtures::remove_source_identity(&connection)
+        .expect("remove unknown source identity");
+    (root, connection)
 }
 
 fn insert_source_file(connection: &NativeAnalysisFixture, id: &str, path: &str) {
@@ -30,8 +36,9 @@ fn evidence_summary_preserves_candidate_data_source_id_in_provenance() {
     let connection = source_connection();
     insert_source_file(&connection, "system-hive", "Windows/System32/config/SYSTEM");
 
-    let summary = get_evidence_classification_summary(&*connection, DataSourcePlatform::Windows)
-        .expect("build evidence summary");
+    let summary =
+        get_evidence_classification_summary(&connection.connection, DataSourcePlatform::Windows)
+            .expect("build evidence summary");
     let category = summary
         .categories
         .iter()
@@ -52,7 +59,7 @@ fn system_info_provenance_never_discards_an_attributable_source_id() {
     insert_source_file(&connection, "system-hive", "Windows/System32/config/SYSTEM");
 
     let info = extract_system_info_for_case(
-        &connection,
+        &connection.connection,
         |_file_id, _max_bytes| -> Result<Vec<u8>, String> { Ok(b"BAD!".to_vec()) },
     );
 
@@ -67,7 +74,7 @@ fn system_info_provenance_never_discards_an_attributable_source_id() {
 
 #[test]
 fn system_info_omits_unavailable_provenance_when_source_is_unknown() {
-    let connection = unknown_source_connection();
+    let (_root, connection) = unknown_source_connection();
 
     let info = extract_system_info_for_case(
         &connection,

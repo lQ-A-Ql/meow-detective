@@ -1,5 +1,5 @@
 use domain::DataSource;
-use rusqlite::{params, Connection, OptionalExtension};
+use persistence_source::repositories::datasource_repo::DataSourceRepo;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -7,8 +7,6 @@ use super::{DerivedSourceError, DerivedSourceResult, MaterializedRbdSource};
 use source_kernel::derived_source_catalog::CATALOG_MATERIALIZER_VERSION;
 
 mod streaming;
-
-const SOURCE_META_KEY: &str = "derived.catalog.manifest";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -157,14 +155,14 @@ impl CatalogAccumulator {
 }
 
 pub(super) fn summarize_source_connection(
-    connection: &Connection,
+    connection: &(impl persistence_source::SourceReadAccess + ?Sized),
     data_source: DataSource,
 ) -> DerivedSourceResult<MaterializedRbdSource> {
     streaming::summarize(connection, data_source)
 }
 
 fn persist_catalog_manifest(
-    connection: &Connection,
+    connection: &(impl persistence_source::SourceWriteAccess + ?Sized),
     input_fingerprint: &str,
     summary: &MaterializedRbdSource,
     partitions: &PartitionSummary,
@@ -179,27 +177,14 @@ fn persist_catalog_manifest(
             "Serialize derived Catalog manifest: {error}"
         )))
     })?;
-    connection
-        .execute(
-            "INSERT INTO source_meta (key, value) VALUES (?1, ?2)
-             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            params![SOURCE_META_KEY, manifest],
-        )
-        .map_err(persistence_sqlite::DbError::from)?;
+    DataSourceRepo::new(connection).set_catalog_manifest(&manifest)?;
     Ok(())
 }
 
 fn load_catalog_manifest(
-    connection: &Connection,
+    connection: &(impl persistence_source::SourceReadAccess + ?Sized),
 ) -> DerivedSourceResult<Option<StoredCatalogManifest>> {
-    let stored = connection
-        .query_row(
-            "SELECT value FROM source_meta WHERE key = ?1",
-            [SOURCE_META_KEY],
-            |row| row.get::<_, String>(0),
-        )
-        .optional()
-        .map_err(persistence_sqlite::DbError::from)?;
+    let stored = DataSourceRepo::new(connection).catalog_manifest()?;
     let Some(stored) = stored else {
         return Ok(None);
     };
@@ -212,7 +197,7 @@ fn load_catalog_manifest(
 }
 
 pub(super) fn load_current_source_summary(
-    connection: &Connection,
+    connection: &(impl persistence_source::SourceReadAccess + ?Sized),
     lineage_fingerprint: &str,
     data_source: DataSource,
 ) -> DerivedSourceResult<Option<MaterializedRbdSource>> {
@@ -266,7 +251,7 @@ fn update_u64(hasher: &mut Sha256, value: u64) {
 }
 
 pub(super) fn verify_current_source_manifest_deep(
-    connection: &Connection,
+    connection: &(impl persistence_source::SourceReadAccess + ?Sized),
     lineage_fingerprint: &str,
     data_source: DataSource,
 ) -> DerivedSourceResult<bool> {
@@ -295,7 +280,7 @@ pub(super) fn verify_current_source_manifest_deep(
 }
 
 pub(super) fn persist_current_source_manifest(
-    connection: &Connection,
+    connection: &(impl persistence_source::SourceWriteAccess + ?Sized),
     source: &persistence_source::runtime::ReadWriteSourceStorageHandle,
     lineage_fingerprint: &str,
     summary: &MaterializedRbdSource,
@@ -307,7 +292,7 @@ pub(super) fn persist_current_source_manifest(
 }
 
 fn summarize_partitions(
-    connection: &Connection,
+    connection: &(impl persistence_source::SourceReadAccess + ?Sized),
     data_source_id: &str,
 ) -> DerivedSourceResult<PartitionSummary> {
     let records = evidence_access::partition_query_service::PartitionQueryRepo::new(connection)
@@ -390,21 +375,8 @@ fn summarize_partition_records(
 }
 
 fn source_identity_matches(
-    connection: &Connection,
+    connection: &(impl persistence_source::SourceReadAccess + ?Sized),
     data_source: &DataSource,
 ) -> DerivedSourceResult<bool> {
-    let matches = connection
-        .query_row(
-            "SELECT COUNT(*)
-             FROM data_sources
-             WHERE id = ?1 AND name = ?2 AND kind = 'ceph_rbd' AND source_path = ?3",
-            params![
-                data_source.id.0,
-                data_source.name,
-                data_source.source_path.display().to_string()
-            ],
-            |row| row.get::<_, u64>(0),
-        )
-        .map_err(persistence_sqlite::DbError::from)?;
-    Ok(matches == 1)
+    Ok(DataSourceRepo::new(connection).matches_source_identity(data_source)?)
 }

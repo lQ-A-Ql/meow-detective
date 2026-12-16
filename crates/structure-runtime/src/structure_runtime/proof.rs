@@ -21,14 +21,19 @@ impl ActivityProof {
         }
     }
 
-    pub fn fence_connection<'a>(
+    pub fn with_case_fence<T, E>(
         &self,
-        connection: &'a rusqlite::Connection,
-    ) -> source_kernel::source_runtime::lease::SourcePublicationFence<'a> {
-        match self {
-            Self::Range(proof) => proof.fence_connection(connection),
-            Self::Snapshot(proof) => proof.fence_connection(connection),
-        }
+        connection: &mut persistence_sqlite::CaseWriteSession,
+        operation: impl FnOnce(&mut persistence_sqlite::CaseWriteSession) -> Result<T, E>,
+    ) -> Result<T, E>
+    where
+        E: From<persistence_sqlite::DbError> + From<io::Error>,
+    {
+        source_kernel::source_runtime::lease::SourcePublicationFence::with_case_guards(
+            connection,
+            vec![self.publication_guard()],
+            operation,
+        )
     }
 
     pub fn validate(&self) -> io::Result<()> {

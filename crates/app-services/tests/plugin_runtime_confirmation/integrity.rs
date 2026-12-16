@@ -18,8 +18,8 @@ fn reject_modified_baseline(mutate: fn(&PluginCase), empty: bool) {
     let first = fixture.start("confirmed-integrity-baseline");
     fixture.wait(&first);
     let (prior, _) = fixture.confirmed();
-    let connection = fixture.active.connection().unwrap();
-    let prior_capability = SourceCapabilityRepo::new(&connection)
+    let connection = fixture.active.write_session().unwrap();
+    let prior_capability = SourceCapabilityRepo::new(&*connection)
         .get(
             &fixture.active.meta.id.0,
             &fixture.source_id().0,
@@ -34,10 +34,10 @@ fn reject_modified_baseline(mutate: fn(&PluginCase), empty: bool) {
         &fixture.capture.source,
     )
     .unwrap();
-    let connection = fixture.active.connection().unwrap();
+    let connection = fixture.active.write_session().unwrap();
     assert!(matches!(
         AnalysisBaseline::resolve(
-            &connection,
+            &*connection,
             &fixture.active.case_root,
             &scope,
             &AtomicBool::new(false),
@@ -71,9 +71,9 @@ fn reject_modified_baseline(mutate: fn(&PluginCase), empty: bool) {
         "unexpected baseline validation outcome: {completion:?}"
     );
     assert_eq!(integrity_fixture::generation_names(&fixture), generations);
-    let connection = fixture.active.connection().unwrap();
+    let connection = fixture.active.write_session().unwrap();
     assert_eq!(
-        SourceCapabilityRepo::new(&connection)
+        SourceCapabilityRepo::new(&*connection)
             .get(
                 &fixture.active.meta.id.0,
                 &fixture.source_id().0,
@@ -84,12 +84,12 @@ fn reject_modified_baseline(mutate: fn(&PluginCase), empty: bool) {
         prior_capability
     );
     assert_eq!(
-        StructureReceiptRepo::new(&connection)
+        StructureReceiptRepo::new(&*connection)
             .confirmed_snapshot(&fixture.active.meta.id.0, &prior.receipt.id)
             .unwrap(),
         Some(prior.receipt)
     );
-    let page = StructureRunRepo::new(&connection)
+    let page = StructureRunRepo::new(&*connection)
         .list_activities(
             &record.registration.owner.key,
             &record.registration.owner.attempt_id,
@@ -132,14 +132,14 @@ fn validated_baseline_reuse_rejects_a_later_mutation_without_rescanning() {
     let first = fixture.start("confirmed-reuse-sequence");
     fixture.wait(&first);
     let (_, result) = fixture.confirmed();
-    let connection = fixture.active.connection().unwrap();
+    let connection = fixture.active.write_session().unwrap();
     let scope = source_kernel::source_runtime::snapshot_analysis::acquire_published_scope(
         &fixture.active.case_root,
         &fixture.capture.source,
     )
     .unwrap();
     let baseline = AnalysisBaseline::resolve(
-        &connection,
+        &*connection,
         &fixture.active.case_root,
         &scope,
         &AtomicBool::new(false),

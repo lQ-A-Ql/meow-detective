@@ -134,11 +134,14 @@ pub(super) fn prepare_support_entries(
     Ok((groups, links))
 }
 
-impl EvidenceLineageRepo<'_> {
+impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
     pub(super) fn store_support_groups(
         &self,
         groups: &[PreparedSupportGroup],
-    ) -> LineageRepoResult<()> {
+    ) -> LineageRepoResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         for entry in groups {
             if let Some(prior) = self.support_group(&entry.case_id, &entry.id)? {
                 if prior != entry.group {
@@ -159,7 +162,10 @@ impl EvidenceLineageRepo<'_> {
         &self,
         links: &[PreparedSupportLink],
         sequence: u64,
-    ) -> LineageRepoResult<()> {
+    ) -> LineageRepoResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         for entry in links {
             let link = &entry.link;
             self.conn

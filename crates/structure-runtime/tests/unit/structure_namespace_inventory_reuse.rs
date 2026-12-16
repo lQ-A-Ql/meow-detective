@@ -12,7 +12,7 @@ use super::catalog_fixture::Fixture;
 
 #[test]
 fn interrupted_inventory_reuses_confirmed_activity_before_the_run_report_is_committed() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let input = fixture.observed_directory_with_files(
         "inventory-reuse",
         &[
@@ -31,7 +31,7 @@ fn interrupted_inventory_reuses_confirmed_activity_before_the_run_report_is_comm
     let submission = StructureSubmission::from_registered(&request).unwrap();
     let report = run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             submission: &submission,
@@ -51,56 +51,59 @@ fn interrupted_inventory_reuses_confirmed_activity_before_the_run_report_is_comm
             _ => None,
         })
         .unwrap();
-    let repository = StructureRunRepo::new(&fixture.connection);
-    let activity = repository
-        .get_activity(&owner.key, &owner.attempt_id, key)
-        .unwrap()
-        .unwrap();
-    assert_eq!(
-        activity.registration.activity.state,
-        ActivityState::Succeeded
-    );
-    let target_id = namespace.target.identity().unwrap();
-    assert!(repository
-        .get_target(&owner.key, &owner.attempt_id, &target_id)
-        .unwrap()
-        .is_none());
-    repository
-        .transition(&owner, RunState::Running, RunState::Interrupted)
-        .unwrap();
-    let next = RunOwner {
-        key: owner.key.clone(),
-        attempt_id: "inventory-reuse-next".into(),
-        owner_id: "inventory-reuse-next-owner".into(),
+    let next = {
+        let repository = StructureRunRepo::new(&fixture.connection);
+        let activity = repository
+            .get_activity(&owner.key, &owner.attempt_id, key)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            activity.registration.activity.state,
+            ActivityState::Succeeded
+        );
+        let target_id = namespace.target.identity().unwrap();
+        assert!(repository
+            .get_target(&owner.key, &owner.attempt_id, &target_id)
+            .unwrap()
+            .is_none());
+        repository
+            .transition(&owner, RunState::Running, RunState::Interrupted)
+            .unwrap();
+        let next = RunOwner {
+            key: owner.key.clone(),
+            attempt_id: "inventory-reuse-next".into(),
+            owner_id: "inventory-reuse-next-owner".into(),
+        };
+        repository
+            .retry(&owner, RunState::Interrupted, &next)
+            .unwrap();
+        repository
+            .transition(&next, RunState::Queued, RunState::Running)
+            .unwrap();
+        assert!(repository
+            .has_published_inventory(
+                &next,
+                key,
+                &activity.registration.activity.definition_sha256,
+                &target_id,
+                &input.capture.source,
+            )
+            .unwrap());
+        assert!(!repository
+            .has_published_inventory(
+                &next,
+                key,
+                &"0".repeat(64),
+                &target_id,
+                &input.capture.source
+            )
+            .unwrap());
+        next
     };
-    repository
-        .retry(&owner, RunState::Interrupted, &next)
-        .unwrap();
-    repository
-        .transition(&next, RunState::Queued, RunState::Running)
-        .unwrap();
-    assert!(repository
-        .has_published_inventory(
-            &next,
-            key,
-            &activity.registration.activity.definition_sha256,
-            &target_id,
-            &input.capture.source,
-        )
-        .unwrap());
-    assert!(!repository
-        .has_published_inventory(
-            &next,
-            key,
-            &"0".repeat(64),
-            &target_id,
-            &input.capture.source
-        )
-        .unwrap());
     let seed = published_source_seed(&fixture.connection, &input.capture, &scope).unwrap();
     let resumed = run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             submission: &submission,
@@ -116,7 +119,7 @@ fn interrupted_inventory_reuses_confirmed_activity_before_the_run_report_is_comm
         .native_results
         .values()
         .all(|native| !matches!(native, NativeActivityResult::Namespace(_))));
-    assert!(!repository
+    assert!(!StructureRunRepo::new(&fixture.connection)
         .list_activities(&next.key, &next.attempt_id, RunPageRequest::default())
         .unwrap()
         .entries

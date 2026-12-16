@@ -20,7 +20,10 @@ impl ImportedSourceState {
     }
 }
 
-pub fn record_import_target(conn: &Connection, target: ImportedSourceState) -> DbResult<()> {
+pub(crate) fn record_import_target_raw(
+    conn: &Connection,
+    target: ImportedSourceState,
+) -> DbResult<()> {
     conn.execute(
         "INSERT INTO source_meta(key,value) VALUES (?1,?2)
          ON CONFLICT(key) DO UPDATE SET value=excluded.value",
@@ -29,7 +32,7 @@ pub fn record_import_target(conn: &Connection, target: ImportedSourceState) -> D
     Ok(())
 }
 
-pub fn read_import_target(conn: &Connection) -> DbResult<ImportedSourceState> {
+pub(crate) fn read_import_target_raw(conn: &Connection) -> DbResult<ImportedSourceState> {
     let value: String = conn.query_row(
         "SELECT value FROM source_meta WHERE key=?1",
         [IMPORT_READY_STATE_KEY],
@@ -42,4 +45,17 @@ pub fn read_import_target(conn: &Connection) -> DbResult<ImportedSourceState> {
             "source import readiness target is invalid".into(),
         )),
     }
+}
+
+pub fn record_import_target(
+    access: &(impl crate::session::SourceWriteAccess + ?Sized),
+    target: ImportedSourceState,
+) -> DbResult<()> {
+    record_import_target_raw(crate::session::write_conn(access), target)
+}
+
+pub fn read_import_target(
+    access: &(impl crate::session::SourceReadAccess + ?Sized),
+) -> DbResult<ImportedSourceState> {
+    read_import_target_raw(crate::session::read_conn(access))
 }

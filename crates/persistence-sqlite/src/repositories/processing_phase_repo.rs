@@ -22,13 +22,21 @@ pub use types::{
 
 const PROCESSING_PHASE_LEASE_SECONDS: i64 = 4 * 60 * 60;
 
-pub struct DataSourceProcessingPhaseRepo<'a> {
+pub struct DataSourceProcessingPhaseRepo<'a, M: crate::CaseAccessMode = crate::ReadOnly> {
     conn: &'a Connection,
+    mode: std::marker::PhantomData<M>,
 }
 
-impl<'a> DataSourceProcessingPhaseRepo<'a> {
-    pub fn new(conn: &'a Connection) -> Self {
-        Self { conn }
+impl<'a, M: crate::CaseAccessMode> DataSourceProcessingPhaseRepo<'a, M> {
+    pub fn new(session: &'a (impl crate::CaseReadAccess<Mode = M> + ?Sized)) -> Self {
+        Self::from_conn(crate::session::read_conn(session))
+    }
+
+    pub(crate) fn from_conn(conn: &'a Connection) -> Self {
+        Self {
+            conn,
+            mode: std::marker::PhantomData,
+        }
     }
 
     /// Inserts pending work, or resets an existing row only when its identity changes.
@@ -38,7 +46,10 @@ impl<'a> DataSourceProcessingPhaseRepo<'a> {
         phase: ProcessingPhase,
         version: u32,
         input_fingerprint: &str,
-    ) -> DbResult<DataSourceProcessingPhaseRecord> {
+    ) -> DbResult<DataSourceProcessingPhaseRecord>
+    where
+        M: crate::CaseWriteMode,
+    {
         validate_identity(data_source_id, version, input_fingerprint)?;
         ensure_registered_source(self.conn, data_source_id)?;
         if let Some(current) = self.find(data_source_id, phase)? {
@@ -98,14 +109,17 @@ impl<'a> DataSourceProcessingPhaseRepo<'a> {
         version: u32,
         input_fingerprint: &str,
         owner_id: &str,
-    ) -> DbResult<ProcessingPhaseClaim> {
+    ) -> DbResult<ProcessingPhaseClaim>
+    where
+        M: crate::CaseWriteMode,
+    {
         validate_identity(data_source_id, version, input_fingerprint)?;
         if !valid_text(owner_id) {
             return invalid("processing phase owner ID is invalid");
         }
-        let transaction = self.conn.unchecked_transaction()?;
+        let transaction = crate::atomic::AtomicWrite::new(self.conn)?;
         let claim = {
-            let repo = DataSourceProcessingPhaseRepo { conn: &transaction };
+            let repo = DataSourceProcessingPhaseRepo::<M>::from_conn(&transaction);
             repo.claim_in_transaction(data_source_id, phase, version, input_fingerprint, owner_id)?
         };
         transaction.commit()?;
@@ -119,7 +133,10 @@ impl<'a> DataSourceProcessingPhaseRepo<'a> {
         version: u32,
         input_fingerprint: &str,
         owner_id: &str,
-    ) -> DbResult<ProcessingPhaseClaim> {
+    ) -> DbResult<ProcessingPhaseClaim>
+    where
+        M: crate::CaseWriteMode,
+    {
         let current = self.upsert(data_source_id, phase, version, input_fingerprint)?;
         if current.state == ProcessingPhaseState::Ready {
             return Ok(ProcessingPhaseClaim::Ready(current));
@@ -178,7 +195,10 @@ impl<'a> DataSourceProcessingPhaseRepo<'a> {
     /// An unexpired lease may still belong to a live worker, so recovery must
     /// not invalidate it merely because another application opened the case.
     /// Failed phases remain retryable through the normal claim path.
-    pub fn recover_interrupted(&self, reason: &str) -> DbResult<usize> {
+    pub fn recover_interrupted(&self, reason: &str) -> DbResult<usize>
+    where
+        M: crate::CaseWriteMode,
+    {
         if !valid_text(reason) {
             return invalid("processing phase recovery reason is invalid");
         }
@@ -203,7 +223,10 @@ impl<'a> DataSourceProcessingPhaseRepo<'a> {
         data_source_id: &DataSourceId,
         phase: ProcessingPhase,
         completion: ProcessingPhaseCompletion<'_>,
-    ) -> DbResult<DataSourceProcessingPhaseRecord> {
+    ) -> DbResult<DataSourceProcessingPhaseRecord>
+    where
+        M: crate::CaseWriteMode,
+    {
         validate_identity(
             data_source_id,
             completion.version,
@@ -237,7 +260,10 @@ impl<'a> DataSourceProcessingPhaseRepo<'a> {
         input_fingerprint: &str,
         owner_id: &str,
         attempt_id: &str,
-    ) -> DbResult<DataSourceProcessingPhaseRecord> {
+    ) -> DbResult<DataSourceProcessingPhaseRecord>
+    where
+        M: crate::CaseWriteMode,
+    {
         validate_identity(data_source_id, version, input_fingerprint)?;
         validate_attempt(owner_id, attempt_id)?;
         let lease_modifier = format!("+{PROCESSING_PHASE_LEASE_SECONDS} seconds");

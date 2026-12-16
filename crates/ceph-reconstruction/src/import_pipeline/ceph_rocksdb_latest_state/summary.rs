@@ -1,11 +1,9 @@
 use crate::import_pipeline::CephMetadataError;
-use persistence_sqlite::repositories::ceph_rocksdb_latest_state_repo::CephRocksdbLatestStateRecord;
+use persistence_source::repositories::ceph_rocksdb_latest_state_repo::CephRocksdbLatestStateRecord;
 use rocksdb_wire::LatestStateRef;
 
 use crate::import_pipeline::ceph_rocksdb_digest::RecoveryDigests;
-use crate::import_pipeline::ceph_rocksdb_spool::{
-    SpoolPoint, SpoolPointRef, SpoolRange, SpoolSourceKind,
-};
+use persistence_source::recovery_spool::{SpoolPoint, SpoolPointRef, SpoolRange, SpoolSourceKind};
 
 use super::latest_state_error;
 

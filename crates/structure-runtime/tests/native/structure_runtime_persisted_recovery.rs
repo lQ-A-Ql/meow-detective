@@ -15,8 +15,9 @@ use structure_runtime::structure_runtime::{
 };
 
 fn execute(
-    fixture: &catalog_fixture::Fixture,
-    connection: &rusqlite::Connection,
+    root: &std::path::Path,
+    cancel: &std::sync::Arc<std::sync::atomic::AtomicBool>,
+    connection: &mut persistence_sqlite::CaseWriteSession,
     capture: &SourceCaptureRef,
     request: &domain::structure::StructureRequest,
     owner: &domain::structure::RunOwner,
@@ -27,12 +28,12 @@ fn execute(
     run(
         RuntimeStart {
             connection,
-            case_root: fixture.root.path(),
+            case_root: root,
             request,
             submission: &StructureSubmission::from_registered(request).unwrap(),
             registry: &registry,
             owner,
-            cancel: &fixture.cancel,
+            cancel,
         },
         vec![seed],
         vec![],
@@ -41,13 +42,14 @@ fn execute(
 
 #[test]
 fn succeeded_native_activity_requires_its_saved_output_checkpoint() {
-    let fixture = catalog_fixture::Fixture::new();
+    let mut fixture = catalog_fixture::Fixture::new();
     let input = fixture.observed_directory("native-recovery");
     let request = fixture.request(vec![input.capture.clone()]);
     let owner = fixture.running(&request, "native-recovery");
     let report = execute(
-        &fixture,
-        &fixture.connection,
+        fixture.root.path(),
+        &fixture.cancel,
+        &mut fixture.connection,
         &input.capture,
         &request,
         &owner,
@@ -90,9 +92,18 @@ fn succeeded_native_activity_requires_its_saved_output_checkpoint() {
     assert!(checkpoint.payload.get("processingComplete").is_some());
     assert!(checkpoint.payload.get("snapshot").is_none());
     drop(report);
-    let connection =
-        persistence_sqlite::open_existing(&fixture.root.path().join("app.db")).unwrap();
-    let resumed = execute(&fixture, &connection, &input.capture, &request, &owner).unwrap();
+    let mut connection =
+        persistence_sqlite::CaseWriteSession::open_existing(&fixture.root.path().join("app.db"))
+            .unwrap();
+    let resumed = execute(
+        fixture.root.path(),
+        &fixture.cancel,
+        &mut connection,
+        &input.capture,
+        &request,
+        &owner,
+    )
+    .unwrap();
     assert_eq!(
         resumed
             .activities
@@ -102,31 +113,30 @@ fn succeeded_native_activity_requires_its_saved_output_checkpoint() {
         receipts,
     );
     drop(resumed);
-    let changed = fixture
-        .connection
-        .execute(
-            "DELETE FROM structure_run_activity_checkpoints
-             WHERE case_id=?1 AND run_id=?2 AND attempt_id=?3
-               AND work_key=?4 AND checkpoint_id=?5",
-            rusqlite::params![
-                owner.key.case_id,
-                owner.key.run_id,
-                owner.attempt_id,
-                key,
-                receipt,
-            ],
-        )
-        .unwrap();
+    let changed = persistence_sqlite::test_fixtures::runtime::remove_activity_checkpoint(
+        &fixture.connection,
+        &owner,
+        &key,
+        &receipt,
+    )
+    .unwrap();
     assert_eq!(changed, 1);
     assert!(matches!(
-        execute(&fixture, &connection, &input.capture, &request, &owner),
+        execute(
+            fixture.root.path(),
+            &fixture.cancel,
+            &mut connection,
+            &input.capture,
+            &request,
+            &owner
+        ),
         Err(RuntimeError::InvalidOutput)
     ));
 }
 
 fn execute_range(
-    fixture: &raw_fixture::Fixture,
-    connection: &rusqlite::Connection,
+    root: &std::path::Path,
+    connection: &mut persistence_sqlite::CaseWriteSession,
     capture: &SourceCaptureRef,
     request: &domain::structure::StructureRequest,
     owner: &domain::structure::RunOwner,
@@ -136,7 +146,7 @@ fn execute_range(
     run(
         RuntimeStart {
             connection,
-            case_root: fixture.root.path(),
+            case_root: root,
             request,
             submission: &StructureSubmission::from_registered(request).unwrap(),
             registry: &registry,
@@ -164,7 +174,7 @@ fn unavailable_parent_metadata_restores_its_saved_child_and_keeps_independent_re
     use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
     use std::sync::{atomic::AtomicBool, Arc};
 
-    let fixture = raw_fixture::Fixture::new();
+    let mut fixture = raw_fixture::Fixture::new();
     let first = fixture.source("unavailable-parent", b"original acquired bytes");
     let other = fixture.source("independent-parent", b"independent acquired bytes");
     let mut request = fixture.request(vec![first.clone(), other.clone()]);
@@ -184,7 +194,7 @@ fn unavailable_parent_metadata_restores_its_saved_child_and_keeps_independent_re
         .collect::<Vec<_>>();
     let cancel = Arc::new(AtomicBool::new(false));
     let submission = StructureSubmission::from_registered(&request).unwrap();
-    let execute = |connection: &rusqlite::Connection| {
+    let execute = |connection: &mut persistence_sqlite::CaseWriteSession| {
         run(
             RuntimeStart {
                 connection,
@@ -200,7 +210,7 @@ fn unavailable_parent_metadata_restores_its_saved_child_and_keeps_independent_re
         )
         .unwrap()
     };
-    let original = execute(&fixture.connection);
+    let original = execute(&mut fixture.connection);
     assert_eq!(original.activities.len(), 4);
     assert!(original
         .activities
@@ -227,9 +237,10 @@ fn unavailable_parent_metadata_restores_its_saved_child_and_keeps_independent_re
             true,
         )
         .unwrap();
-    let connection =
-        persistence_sqlite::open_existing(&fixture.root.path().join("app.db")).unwrap();
-    let resumed = execute(&connection);
+    let mut connection =
+        persistence_sqlite::CaseWriteSession::open_existing(&fixture.root.path().join("app.db"))
+            .unwrap();
+    let resumed = execute(&mut connection);
     assert_eq!(resumed.activities, prior);
     assert_eq!(resumed.unavailable_activities.len(), 2);
     assert!(resumed.unavailable_activities.values().any(|failure| {
@@ -273,7 +284,7 @@ fn unavailable_parent_metadata_restores_its_saved_child_and_keeps_independent_re
 }
 
 fn assert_raw_range_two_stage_recovery(page_rows: u32) {
-    let fixture = raw_fixture::Fixture::new();
+    let mut fixture = raw_fixture::Fixture::new();
     let capture = fixture.source("range-recovery", b"original bounded RAW range content");
     let mut request = fixture.request(vec![capture.clone()]);
     request.resource_policy.page_rows = page_rows;
@@ -284,7 +295,14 @@ fn assert_raw_range_two_stage_recovery(page_rows: u32) {
         "range-attempt",
         "range-owner",
     );
-    let report = execute_range(&fixture, &fixture.connection, &capture, &request, &owner).unwrap();
+    let report = execute_range(
+        fixture.root.path(),
+        &mut fixture.connection,
+        &capture,
+        &request,
+        &owner,
+    )
+    .unwrap();
     assert_eq!(report.activities.len(), 2);
     assert!(report
         .activities
@@ -315,45 +333,56 @@ fn assert_raw_range_two_stage_recovery(page_rows: u32) {
     let targets = report.target_results.clone();
     let read_plans = report.read_plans.clone();
     drop(report);
-    let connection =
-        persistence_sqlite::open_existing(&fixture.root.path().join("app.db")).unwrap();
-    let repository = StructureRunRepo::new(&connection);
-    let mut checkpoints = std::collections::BTreeMap::new();
-    let mut cursor = None;
-    loop {
-        let page = repository
-            .list_activities(
-                &owner.key,
-                &owner.attempt_id,
-                RunPageRequest {
-                    limit: page_rows as u16,
-                    cursor,
-                    ..Default::default()
-                },
-            )
+    let mut connection =
+        persistence_sqlite::CaseWriteSession::open_existing(&fixture.root.path().join("app.db"))
             .unwrap();
-        for stored in page.entries {
-            let activity = stored.registration.activity;
-            let checkpoint = repository
-                .get_checkpoint(
+    let checkpoints = {
+        let repository = StructureRunRepo::new(&connection);
+        let mut checkpoints = std::collections::BTreeMap::new();
+        let mut cursor = None;
+        loop {
+            let page = repository
+                .list_activities(
                     &owner.key,
                     &owner.attempt_id,
-                    &activity.work_key,
-                    activity.output_receipt.as_deref().unwrap(),
+                    RunPageRequest {
+                        limit: page_rows as u16,
+                        cursor,
+                        ..Default::default()
+                    },
                 )
-                .unwrap()
                 .unwrap();
-            assert_eq!(checkpoint.payload["kind"], "range");
-            assert!(checkpoint.payload.get("reference").is_none());
-            checkpoints.insert(activity.work_key, checkpoint);
+            for stored in page.entries {
+                let activity = stored.registration.activity;
+                let checkpoint = repository
+                    .get_checkpoint(
+                        &owner.key,
+                        &owner.attempt_id,
+                        &activity.work_key,
+                        activity.output_receipt.as_deref().unwrap(),
+                    )
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(checkpoint.payload["kind"], "range");
+                assert!(checkpoint.payload.get("reference").is_none());
+                checkpoints.insert(activity.work_key, checkpoint);
+            }
+            cursor = page.next_cursor;
+            if cursor.is_none() {
+                break;
+            }
         }
-        cursor = page.next_cursor;
-        if cursor.is_none() {
-            break;
-        }
-    }
-    assert_eq!(checkpoints.len(), 2);
-    let resumed = execute_range(&fixture, &connection, &capture, &request, &owner).unwrap();
+        assert_eq!(checkpoints.len(), 2);
+        checkpoints
+    };
+    let resumed = execute_range(
+        fixture.root.path(),
+        &mut connection,
+        &capture,
+        &request,
+        &owner,
+    )
+    .unwrap();
     assert_eq!(resumed.target_results, targets);
     assert_eq!(resumed.read_plans, read_plans);
     assert_eq!(
@@ -367,6 +396,7 @@ fn assert_raw_range_two_stage_recovery(page_rows: u32) {
             .collect::<std::collections::BTreeMap<_, _>>(),
         work_receipts
     );
+    let repository = StructureRunRepo::new(&connection);
     for (key, original) in &checkpoints {
         assert_eq!(
             repository
@@ -379,29 +409,28 @@ fn assert_raw_range_two_stage_recovery(page_rows: u32) {
     drop(resumed);
     assert_range_restore_owner_scope_and_io(&fixture, &connection, &owner, receipt);
     let key = work_receipts.keys().next().unwrap();
-    connection
-        .execute(
-            "DELETE FROM structure_run_activity_checkpoints
-             WHERE case_id=?1 AND run_id=?2 AND attempt_id=?3
-               AND work_key=?4 AND checkpoint_id=?5",
-            rusqlite::params![
-                owner.key.case_id,
-                owner.key.run_id,
-                owner.attempt_id,
-                key,
-                receipt_id
-            ],
-        )
-        .unwrap();
+    persistence_sqlite::test_fixtures::runtime::remove_activity_checkpoint(
+        &connection,
+        &owner,
+        key,
+        &receipt_id,
+    )
+    .unwrap();
     assert!(matches!(
-        execute_range(&fixture, &connection, &capture, &request, &owner),
+        execute_range(
+            fixture.root.path(),
+            &mut connection,
+            &capture,
+            &request,
+            &owner
+        ),
         Err(RuntimeError::InvalidOutput)
     ));
 }
 
 fn assert_range_restore_owner_scope_and_io(
     fixture: &raw_fixture::Fixture,
-    connection: &rusqlite::Connection,
+    connection: &persistence_sqlite::CaseWriteSession,
     owner: &domain::structure::RunOwner,
     receipt: domain::structure::VerificationReceipt,
 ) {

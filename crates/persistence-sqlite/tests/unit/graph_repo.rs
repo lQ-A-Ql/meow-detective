@@ -1,24 +1,18 @@
 use super::{nodes::list_nodes_after_sql, Direction, GraphNodePageCursor, GraphRepo};
-use crate::{
-    connection::open_in_memory,
-    repositories::graph_repo::{FileTreeProjectionPage, FileTreeProjectionRecord},
-    runner,
-};
+use crate::repositories::graph_repo::{FileTreeProjectionPage, FileTreeProjectionRecord};
 use domain::{EdgeType, GraphEdge, GraphNode, NodeType};
-use rusqlite::{params, Connection};
+use rusqlite::params;
 
-fn setup() -> (&'static Connection, GraphRepo<'static>) {
-    let conn = Box::new(open_in_memory().unwrap());
-    let conn_ref: &'static Connection = Box::leak(conn);
-    runner::run_all(conn_ref).unwrap();
-    conn_ref
+fn setup() -> crate::CaseWriteSession {
+    let session = crate::CaseWriteSession::open_in_memory().unwrap();
+    session.run_migrations().unwrap();
+    crate::session::write_conn(&session)
         .execute(
             "INSERT INTO cases (id, name, created_at, updated_at) VALUES ('case-1', 'Test', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
             [],
         )
         .unwrap();
-    let repo = GraphRepo::new(conn_ref);
-    (conn_ref, repo)
+    session
 }
 
 fn make_node(id: &str, node_type: NodeType, label: &str) -> GraphNode {
@@ -48,36 +42,41 @@ fn make_edge(id: &str, source: &str, target: &str, edge_type: EdgeType) -> Graph
 
 #[test]
 fn invalid_graph_record_returns_a_database_error() {
-    let (conn, repo) = setup();
-    conn.execute(
-        "INSERT INTO graph_nodes(id, case_id, node_type, label, summary, tags, created_at)
+    let conn = setup();
+    let repo = GraphRepo::new(&conn);
+    crate::session::write_conn(&conn)
+        .execute(
+            "INSERT INTO graph_nodes(id, case_id, node_type, label, summary, tags, created_at)
          VALUES ('bad', 'case-1', 'file', 'bad', '', 'not-json', '2026-06-14T00:00:00Z')",
-        [],
-    )
-    .unwrap();
+            [],
+        )
+        .unwrap();
     assert!(repo.get_node("bad").is_err());
 }
 
 #[test]
 fn invalid_graph_edge_type_returns_a_database_error() {
-    let (conn, repo) = setup();
+    let conn = setup();
+    let repo = GraphRepo::new(&conn);
     repo.insert_nodes_batch(&[
         make_node("n1", NodeType::File, "a.exe"),
         make_node("n2", NodeType::Artifact, "LNK"),
     ])
     .unwrap();
-    conn.execute(
-        "INSERT INTO graph_edges(id, case_id, source_id, target_id, edge_type, created_at)
+    crate::session::write_conn(&conn)
+        .execute(
+            "INSERT INTO graph_edges(id, case_id, source_id, target_id, edge_type, created_at)
          VALUES ('bad-edge', 'case-1', 'n1', 'n2', 'fabricated', '2026-06-14T00:00:00Z')",
-        [],
-    )
-    .unwrap();
+            [],
+        )
+        .unwrap();
     assert!(repo.find_edge_by_id("bad-edge").is_err());
 }
 
 #[test]
 fn insert_and_get_node() {
-    let (_conn, repo) = setup();
+    let conn = setup();
+    let repo = GraphRepo::new(&conn);
     let node = make_node("n1", NodeType::File, "cmd.exe");
     let count = repo
         .insert_nodes_batch(std::slice::from_ref(&node))
@@ -93,7 +92,8 @@ fn insert_and_get_node() {
 
 #[test]
 fn list_nodes_for_case_paginates_newest_first() {
-    let (_conn, repo) = setup();
+    let conn = setup();
+    let repo = GraphRepo::new(&conn);
     let mut older = make_node("n1", NodeType::File, "older.exe");
     older.created_at = "2026-06-14T00:00:00Z".to_string();
     let mut newer = make_node("n2", NodeType::Artifact, "newer");
@@ -111,7 +111,8 @@ fn list_nodes_for_case_paginates_newest_first() {
 
 #[test]
 fn entity_projection_query_applies_its_sql_limit() {
-    let (_conn, repo) = setup();
+    let conn = setup();
+    let repo = GraphRepo::new(&conn);
     repo.insert_nodes_batch(&[
         make_node("entity-c", NodeType::Entity, "c"),
         make_node("entity-a", NodeType::Entity, "a"),
@@ -131,7 +132,8 @@ fn entity_projection_query_applies_its_sql_limit() {
 
 #[test]
 fn keyset_pagination_preserves_tie_order_without_duplicates() {
-    let (_conn, repo) = setup();
+    let conn = setup();
+    let repo = GraphRepo::new(&conn);
     let timestamp = "2026-06-15T00:00:00Z";
     let mut nodes = [
         make_node("node-c", NodeType::File, "c"),
@@ -169,8 +171,7 @@ fn keyset_pagination_preserves_tie_order_without_duplicates() {
 fn deep_keyset_seek_uses_composite_ordering_index() {
     const NODE_COUNT: usize = 10_000;
     const DEEP_OFFSET: usize = 9_000;
-    let conn = open_in_memory().unwrap();
-    runner::run_source_all(&conn).unwrap();
+    let conn = setup();
     let repo = GraphRepo::new(&conn);
     let base = chrono::DateTime::parse_from_rfc3339("2026-01-01T00:00:00Z").unwrap();
     let nodes = (0..NODE_COUNT)
@@ -203,7 +204,7 @@ fn deep_keyset_seek_uses_composite_ordering_index() {
     let sql = list_nodes_after_sql();
     assert!(!sql.to_ascii_uppercase().contains("OFFSET"));
     let explain = format!("EXPLAIN QUERY PLAN {sql}");
-    let mut stmt = conn.prepare(&explain).unwrap();
+    let mut stmt = crate::session::read_conn(&conn).prepare(&explain).unwrap();
     let details = stmt
         .query_map(
             params!["case-1", cursor.created_at, cursor.id, 25_u32],
@@ -213,13 +214,14 @@ fn deep_keyset_seek_uses_composite_ordering_index() {
         .collect::<Result<Vec<_>, _>>()
         .unwrap();
     assert!(details.iter().any(|detail| {
-        detail.contains("idx_source_graph_nodes_case_created_id") && detail.contains("created_at<?")
+        detail.contains("idx_graph_nodes_case_created_id") && detail.contains("created_at<?")
     }));
 }
 
 #[test]
 fn insert_and_get_edge() {
-    let (_conn, repo) = setup();
+    let conn = setup();
+    let repo = GraphRepo::new(&conn);
     let n1 = make_node("n1", NodeType::File, "a.exe");
     let n2 = make_node("n2", NodeType::Artifact, "LNK");
     repo.insert_nodes_batch(&[n1, n2]).unwrap();
@@ -241,7 +243,8 @@ fn insert_and_get_edge() {
 
 #[test]
 fn neighbors_incoming() {
-    let (_conn, repo) = setup();
+    let conn = setup();
+    let repo = GraphRepo::new(&conn);
     let n1 = make_node("n1", NodeType::File, "a.exe");
     let n2 = make_node("n2", NodeType::File, "b.exe");
     repo.insert_nodes_batch(&[n1, n2]).unwrap();
@@ -259,7 +262,8 @@ fn neighbors_incoming() {
 
 #[test]
 fn neighbors_both() {
-    let (_conn, repo) = setup();
+    let conn = setup();
+    let repo = GraphRepo::new(&conn);
     let n1 = make_node("n1", NodeType::File, "a.exe");
     let n2 = make_node("n2", NodeType::File, "b.exe");
     let n3 = make_node("n3", NodeType::File, "c.exe");
@@ -279,7 +283,8 @@ fn neighbors_both() {
 
 #[test]
 fn neighbors_filtered_by_edge_type() {
-    let (_conn, repo) = setup();
+    let conn = setup();
+    let repo = GraphRepo::new(&conn);
     let n1 = make_node("n1", NodeType::File, "a.exe");
     let n2 = make_node("n2", NodeType::File, "b.exe");
     let n3 = make_node("n3", NodeType::File, "c.exe");
@@ -300,7 +305,8 @@ fn neighbors_filtered_by_edge_type() {
 
 #[test]
 fn snapshot_counts_by_type() {
-    let (_conn, repo) = setup();
+    let conn = setup();
+    let repo = GraphRepo::new(&conn);
     let nodes = vec![
         make_node("n1", NodeType::File, "a.exe"),
         make_node("n2", NodeType::File, "b.dll"),
@@ -323,7 +329,8 @@ fn snapshot_counts_by_type() {
 
 #[test]
 fn delete_case_graph_removes_all() {
-    let (_conn, repo) = setup();
+    let conn = setup();
+    let repo = GraphRepo::new(&conn);
     let nodes = vec![
         make_node("n1", NodeType::File, "a.exe"),
         make_node("n2", NodeType::File, "b.dll"),
@@ -341,14 +348,16 @@ fn delete_case_graph_removes_all() {
 
 #[test]
 fn get_node_nonexistent_returns_none() {
-    let (_conn, repo) = setup();
+    let conn = setup();
+    let repo = GraphRepo::new(&conn);
     let result = repo.get_node("no-such-node").unwrap();
     assert!(result.is_none());
 }
 
 #[test]
 fn empty_batch_returns_zero() {
-    let (_conn, repo) = setup();
+    let conn = setup();
+    let repo = GraphRepo::new(&conn);
     assert_eq!(repo.insert_nodes_batch(&[]).unwrap(), 0);
     assert_eq!(repo.insert_edges_batch(&[]).unwrap(), 0);
 }
@@ -375,13 +384,15 @@ fn file_tree_page() -> FileTreeProjectionPage {
 
 #[test]
 fn project_file_tree_uses_source_rows_for_nodes_and_contains_edges() {
-    let (conn, repo) = setup();
-    conn.execute(
-        "INSERT INTO data_sources (id, case_id, name, kind, source_path, imported_at)
+    let conn = setup();
+    let repo = GraphRepo::new(&conn);
+    crate::session::write_conn(&conn)
+        .execute(
+            "INSERT INTO data_sources (id, case_id, name, kind, source_path, imported_at)
          VALUES ('ds-1', 'case-1', 'source', 'raw', 'source.img', '2026-01-01T00:00:00Z')",
-        [],
-    )
-    .unwrap();
+            [],
+        )
+        .unwrap();
     let mut pages = 0;
 
     let counts = repo

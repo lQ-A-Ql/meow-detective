@@ -45,7 +45,8 @@ fn email_candidates_keep_extension_specific_kind_and_parser() {
     }
     insert_file(&connection, "other", "unknown.bin");
 
-    let discovered = discover_evidence_candidates(&connection).expect("discover email evidence");
+    let discovered =
+        discover_evidence_candidates(&connection.connection).expect("discover email evidence");
     let email = discovered.get("Email").expect("email category");
     assert_eq!(email.len(), expected.len());
     for &(id, _, evidence_kind, parser) in &expected {
@@ -71,8 +72,8 @@ fn linux_candidate_discovery_strips_partition_and_lvm_root_prefixes() {
         insert_file(&connection, &format!("linux-{index}"), path);
     }
 
-    let discovered =
-        discover_evidence_candidates(&connection).expect("discover normalized Linux evidence");
+    let discovered = discover_evidence_candidates(&connection.connection)
+        .expect("discover normalized Linux evidence");
     let linux = discovered
         .get("LinuxArtifacts")
         .expect("Linux artifact category");
@@ -97,8 +98,9 @@ fn linux_only_discovery_returns_no_windows_candidates() {
         "Windows/System32/winevt/Logs/System.evtx",
     );
 
-    let candidates = evidence_candidates_for_categories(&connection, &["LinuxArtifacts"])
-        .expect("discover Linux-only evidence");
+    let candidates =
+        evidence_candidates_for_categories(&connection.connection, &["LinuxArtifacts"])
+            .expect("discover Linux-only evidence");
 
     assert_eq!(candidates.len(), 1);
     assert_eq!(candidates[0].file_id.0, "linux-auth");
@@ -110,8 +112,9 @@ fn discovery_carries_file_entry_partition_index() {
     let connection = candidate_db();
     insert_partitioned_file(&connection, "linux-web", "var/www/html/index.php", false, 7);
 
-    let candidates = evidence_candidates_for_categories(&connection, &["LinuxArtifacts"])
-        .expect("discover partition-bound candidate");
+    let candidates =
+        evidence_candidates_for_categories(&connection.connection, &["LinuxArtifacts"])
+            .expect("discover partition-bound candidate");
 
     assert_eq!(candidates.len(), 1);
     assert_eq!(candidates[0].partition_index, Some(7));
@@ -128,22 +131,23 @@ fn discovery_preserves_efs_encryption_fact_and_identity() {
         7,
     );
 
-    let encrypted = evidence_candidates_for_categories(&connection, &["LinuxArtifacts"])
+    let encrypted = evidence_candidates_for_categories(&connection.connection, &["LinuxArtifacts"])
         .expect("discover encrypted candidate")
         .remove(0);
     assert!(encrypted.encrypted);
 
     connection.set_encryption("encrypted-web", None);
-    let unknown = evidence_candidates_for_categories(&connection, &["LinuxArtifacts"])
+    let unknown = evidence_candidates_for_categories(&connection.connection, &["LinuxArtifacts"])
         .expect("discover unknown-status candidate")
         .remove(0);
     assert!(unknown.encrypted, "unknown candidate must fail closed");
     assert_ne!(encrypted.content_identity, unknown.content_identity);
 
     connection.set_encryption("encrypted-web", Some(false));
-    let unencrypted = evidence_candidates_for_categories(&connection, &["LinuxArtifacts"])
-        .expect("rediscover unencrypted candidate")
-        .remove(0);
+    let unencrypted =
+        evidence_candidates_for_categories(&connection.connection, &["LinuxArtifacts"])
+            .expect("rediscover unencrypted candidate")
+            .remove(0);
 
     assert!(!unencrypted.encrypted);
     assert_ne!(encrypted.content_identity, unencrypted.content_identity);

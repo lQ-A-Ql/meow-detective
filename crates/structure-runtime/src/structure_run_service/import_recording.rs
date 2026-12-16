@@ -14,7 +14,7 @@ use persistence_sqlite::repositories::storage_control_repo::{
 use super::{StructureRunExecution, StructureRunServiceError};
 
 pub(super) fn finish(
-    execution: &StructureRunExecution<'_>,
+    execution: &mut StructureRunExecution<'_>,
     submission: &StructureSubmission,
     job_id: Option<&str>,
     started: Instant,

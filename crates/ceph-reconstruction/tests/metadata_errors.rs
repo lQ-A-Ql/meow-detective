@@ -83,3 +83,28 @@ fn source_invalidation_keeps_its_identity_and_validation_code() {
         .unwrap()
         .is::<source_kernel::source_runtime::SourceInvalidated>());
 }
+
+#[test]
+fn recovery_spool_errors_preserve_ceph_error_categories() {
+    use persistence_source::recovery_spool::RecoverySpoolError;
+
+    let parser = CephMetadataError::from(RecoverySpoolError::InvalidData("invalid row".into()));
+    assert!(matches!(parser, CephMetadataError::InvalidMetadata(_)));
+    assert_eq!(parser.category(), ErrorCategory::Parser);
+    let unsupported = CephMetadataError::from(RecoverySpoolError::Unsupported("limit".into()));
+    assert!(matches!(
+        unsupported,
+        CephMetadataError::UnsupportedFeature(_)
+    ));
+    assert_eq!(unsupported.category(), ErrorCategory::Unsupported);
+    let io = CephMetadataError::from(RecoverySpoolError::Io(std::io::Error::new(
+        std::io::ErrorKind::PermissionDenied,
+        "denied",
+    )));
+    assert!(matches!(io, CephMetadataError::Io(_)));
+    assert_eq!(io.category(), ErrorCategory::Io);
+    let database = CephMetadataError::from(RecoverySpoolError::Database(
+        persistence_sqlite::DbError::System("database".into()),
+    ));
+    assert!(matches!(database, CephMetadataError::Database(_)));
+}

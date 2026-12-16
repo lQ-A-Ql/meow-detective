@@ -25,7 +25,7 @@ fn case() -> fixture::EvidenceCase {
     let path = case.temp.path().join("source.raw");
     std::fs::write(&path, b"evidence bytes").unwrap();
     case.active
-        .with_conn(|connection| {
+        .with_write::<_, persistence_sqlite::DbError>(|connection| {
             let _source = case.source(connection, "source", &path, domain::DataSourceKind::Raw);
             Ok(())
         })
@@ -33,7 +33,10 @@ fn case() -> fixture::EvidenceCase {
     case
 }
 
-fn reference(connection: &rusqlite::Connection, case: &fixture::EvidenceCase) -> SourceRevisionRef {
+fn reference(
+    connection: &impl persistence_sqlite::CaseWriteAccess,
+    case: &fixture::EvidenceCase,
+) -> SourceRevisionRef {
     persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(connection)
         .current(&case.active.meta.id.0, "source")
         .unwrap()
@@ -44,7 +47,7 @@ fn reference(connection: &rusqlite::Connection, case: &fixture::EvidenceCase) ->
 fn queued_tasks_reuse_exact_inputs_and_reject_foreign_case_queries() {
     let case = case();
     case.active
-        .with_conn(|connection| {
+        .with_write::<_, persistence_sqlite::DbError>(|connection| {
             let source = reference(connection, &case);
             let first = evidence_tasks::plan(
                 connection,
@@ -89,7 +92,7 @@ fn queued_tasks_reuse_exact_inputs_and_reject_foreign_case_queries() {
 fn real_digest_completion_is_reused_and_forced_calculation_has_an_independent_attempt() {
     let case = case();
     case.active
-        .with_conn(|connection| {
+        .with_write::<_, persistence_sqlite::DbError>(|connection| {
             let source = reference(connection, &case);
             let first = evidence_tasks::plan(
                 connection,
@@ -156,7 +159,7 @@ fn real_digest_completion_is_reused_and_forced_calculation_has_an_independent_at
 fn replaced_source_revision_is_rejected_before_task_registration() {
     let case = case();
     case.active
-        .with_conn(|connection| {
+        .with_write::<_, persistence_sqlite::DbError>(|connection| {
             let source = reference(connection, &case);
             persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
                 connection,
@@ -181,8 +184,7 @@ fn replaced_source_revision_is_rejected_before_task_registration() {
             )
             .is_err());
             let count: u64 =
-                connection
-                    .query_row("SELECT COUNT(*) FROM evidence_tasks", [], |row| row.get(0))?;
+                persistence_sqlite::test_fixtures::app_services::integration::evidence::evidence_task_count(&*connection)?;
             assert_eq!(count, 0);
             Ok(())
         })
@@ -193,7 +195,7 @@ fn replaced_source_revision_is_rejected_before_task_registration() {
 fn interrupted_task_records_are_typed_and_retryable() {
     let case = case();
     case.active
-        .with_conn(|connection| {
+        .with_write::<_, persistence_sqlite::DbError>(|connection| {
             let source = reference(connection, &case);
             let first = evidence_tasks::plan(
                 connection,
@@ -226,10 +228,10 @@ fn interrupted_task_records_are_typed_and_retryable() {
 #[test]
 fn prepared_task_rejects_a_changed_digest_algorithm_before_execution() {
     let case = case();
-    let connection = case.active.connection().unwrap();
-    let source = reference(&connection, &case);
+    let mut connection = case.active.write_session().unwrap();
+    let source = reference(&*connection, &case);
     let plan = evidence_tasks::plan(
-        &connection,
+        &mut connection,
         &case.active.case_root,
         &case.active.meta.id,
         request(&source, false),
@@ -240,14 +242,11 @@ fn prepared_task_rejects_a_changed_digest_algorithm_before_execution() {
         unreachable!()
     };
     changed.algorithm = model::DigestAlgorithm::Sha1;
-    let before: u64 = connection
-        .query_row("SELECT COUNT(*) FROM evidence_digests", [], |row| {
-            row.get(0)
-        })
+    let before: u64 = persistence_sqlite::test_fixtures::app_services::integration::evidence::evidence_digest_count(&*connection)
         .unwrap();
     assert!(matches!(
         evidence_tasks::execute_digest(
-            &connection,
+            &mut connection,
             &case.active.case_root,
             &case.active.meta.id,
             &changed,
@@ -257,10 +256,7 @@ fn prepared_task_rejects_a_changed_digest_algorithm_before_execution() {
         ),
         Err(evidence_tasks::EvidenceTaskError::InputChanged)
     ));
-    let after: u64 = connection
-        .query_row("SELECT COUNT(*) FROM evidence_digests", [], |row| {
-            row.get(0)
-        })
+    let after: u64 = persistence_sqlite::test_fixtures::app_services::integration::evidence::evidence_digest_count(&*connection)
         .unwrap();
     assert_eq!(before, after);
 }
@@ -268,10 +264,10 @@ fn prepared_task_rejects_a_changed_digest_algorithm_before_execution() {
 #[test]
 fn task_completion_requires_the_same_prepared_request_and_preserves_both_jobs() {
     let case = case();
-    let connection = case.active.connection().unwrap();
-    let source = reference(&connection, &case);
+    let mut connection = case.active.write_session().unwrap();
+    let source = reference(&*connection, &case);
     let first = evidence_tasks::plan(
-        &connection,
+        &mut connection,
         &case.active.case_root,
         &case.active.meta.id,
         request(&source, false),
@@ -283,7 +279,7 @@ fn task_completion_requires_the_same_prepared_request_and_preserves_both_jobs() 
     };
     changed.algorithm = model::DigestAlgorithm::Sha1;
     let second = evidence_tasks::plan(
-        &connection,
+        &mut connection,
         &case.active.case_root,
         &case.active.meta.id,
         model::EvidenceTaskRequest::Digest(changed.clone()),
@@ -291,7 +287,7 @@ fn task_completion_requires_the_same_prepared_request_and_preserves_both_jobs() 
     )
     .unwrap();
     let result = evidence_tasks::execute_digest(
-        &connection,
+        &mut connection,
         &case.active.case_root,
         &case.active.meta.id,
         &changed,
@@ -303,7 +299,7 @@ fn task_completion_requires_the_same_prepared_request_and_preserves_both_jobs() 
     assert!(result.is_ok());
     assert!(matches!(
         evidence_tasks::finish(
-            &connection,
+            &mut connection,
             &case.active.meta.id,
             &first.task.task_id,
             &second.input,
@@ -313,7 +309,7 @@ fn task_completion_requires_the_same_prepared_request_and_preserves_both_jobs() 
     ));
     assert!(matches!(
         evidence_tasks::finish(
-            &connection,
+            &mut connection,
             &case.active.meta.id,
             &first.task.task_id,
             &first.input,
@@ -322,10 +318,10 @@ fn task_completion_requires_the_same_prepared_request_and_preserves_both_jobs() 
         Err(evidence_tasks::EvidenceTaskError::InvalidState(_))
     ));
     for id in [&first.task.task_id, &second.task.task_id] {
-        let task = evidence_tasks::get(&connection, &case.active.meta.id, id).unwrap();
+        let task = evidence_tasks::get(&*connection, &case.active.meta.id, id).unwrap();
         assert_eq!(task.state, EvidenceTaskState::Queued);
         assert!(task.result.is_none());
-        let job = persistence_sqlite::repositories::job_repo::JobRepo::new(&connection)
+        let job = persistence_sqlite::repositories::job_repo::JobRepo::new(&*connection)
             .find_by_id(&domain::JobId(id.clone()))
             .unwrap()
             .unwrap();

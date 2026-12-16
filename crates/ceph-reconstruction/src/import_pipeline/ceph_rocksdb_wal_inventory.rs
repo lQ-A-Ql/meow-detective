@@ -2,8 +2,8 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::CephMetadataError;
-use persistence_sqlite::repositories::ceph_rocksdb_repo::CephRocksdbAggregate;
-use persistence_sqlite::repositories::ceph_rocksdb_wal_repo::{
+use persistence_source::repositories::ceph_rocksdb_repo::CephRocksdbAggregate;
+use persistence_source::repositories::ceph_rocksdb_wal_repo::{
     CephRocksdbWalAggregate, CephRocksdbWalFileRecord, CephRocksdbWalRecord,
 };
 use rocksdb_wire::{
@@ -11,10 +11,10 @@ use rocksdb_wire::{
 };
 
 use super::ceph_bluefs_file_reader::BluefsExtentReader;
-use super::ceph_rocksdb_spool::{
+use super::ceph_rocksdb_wal_locator::{LocatedRocksdbWal, RocksdbWalSelection};
+use persistence_source::recovery_spool::{
     RocksdbRecoverySpool, SpoolPointInput, SpoolProvenance, SpoolRangeInput, SpoolSourceKind,
 };
-use super::ceph_rocksdb_wal_locator::{LocatedRocksdbWal, RocksdbWalSelection};
 
 pub(super) fn inventory_active_rocksdb_wals(
     reader: &mut BluefsExtentReader<'_>,

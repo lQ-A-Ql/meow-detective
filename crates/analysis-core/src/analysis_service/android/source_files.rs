@@ -1,5 +1,5 @@
 use domain::FileEntry;
-use rusqlite::Connection;
+use persistence_source::SourceReadAccess;
 
 use crate::analysis_service::candidates::collect_file_entries;
 use crate::analysis_service::AnalysisServiceError;
@@ -14,7 +14,9 @@ pub(super) struct SourceFiles {
 mod tests;
 
 impl SourceFiles {
-    pub(super) fn load(conn: &Connection) -> Result<Self, AnalysisServiceError> {
+    pub(super) fn load(
+        conn: &(impl SourceReadAccess + ?Sized),
+    ) -> Result<Self, AnalysisServiceError> {
         let entries = collect_file_entries(conn)?
             .into_iter()
             .map(|entry| {

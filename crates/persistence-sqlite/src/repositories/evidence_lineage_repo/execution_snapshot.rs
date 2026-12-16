@@ -25,7 +25,7 @@ struct Reference {
     output_sha256: String,
 }
 
-impl EvidenceLineageRepo<'_> {
+impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
     pub(super) fn require_snapshot_claim(
         &self,
         link: &ExecutionEvidenceLink,
@@ -165,7 +165,7 @@ impl EvidenceLineageRepo<'_> {
             attempt_id: link.attempt().attempt_id.clone(),
             owner_id: link.attempt().owner.clone(),
         };
-        let saved = StructureRunRepo::new(self.conn)
+        let saved = StructureRunRepo::<M>::from_conn(self.conn)
             .get_checkpoint(
                 &owner.key,
                 &owner.attempt_id,

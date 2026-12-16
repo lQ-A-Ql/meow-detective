@@ -3,11 +3,11 @@ use crate::file_service::FileServiceError;
 use domain::file_catalog::FileEntryRow;
 use domain::{CaseId, DataSourceId};
 use persistence_sqlite::repositories::evidence_digest_repo::EvidenceDigestRepo;
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 use std::{collections::BTreeMap, path::Path};
 
 pub(super) fn apply_file_sha256(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     source_id: &DataSourceId,

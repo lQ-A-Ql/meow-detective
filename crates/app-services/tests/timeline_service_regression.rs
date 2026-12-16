@@ -11,18 +11,17 @@ use domain::{
     FileEntryId,
 };
 use persistence_source::repositories::{file_repo::FileRepo, timeline_repo::TimelineRepo};
-use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
+use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 #[path = "support/query_identity.rs"]
 mod query_identity;
 #[path = "support/source_generation.rs"]
 mod source_generation;
 
-fn in_memory_db_with_timeline() -> rusqlite::Connection {
+fn in_memory_db_with_timeline() -> persistence_source::SourceWriteSession {
     let root = tempfile::TempDir::new().unwrap().keep();
     let db_path = root.join("sources/ds-1/source.db");
     std::fs::create_dir_all(db_path.parent().unwrap()).unwrap();
-    let conn =
-        persistence_source::control::opening::open_source_database(&db_path, "ds-1").unwrap();
+    let conn = persistence_source::SourceWriteSession::open_at_path(&db_path, "ds-1").unwrap();
     let source = DataSource {
         id: DataSourceId("ds-1".to_string()),
         name: "source".to_string(),
@@ -31,15 +30,15 @@ fn in_memory_db_with_timeline() -> rusqlite::Connection {
         imported_at: Utc::now(),
         provenance: DataSourceProvenance::unknown(),
     };
-    DataSourceRepo::new(&conn)
+    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&conn)
         .upsert_source_local_metadata(&domain::CaseId("case-1".to_string()), &source)
         .unwrap();
     conn
 }
 
-fn in_memory_case_db_with_source() -> rusqlite::Connection {
-    let conn = persistence_sqlite::connection::open_in_memory().unwrap();
-    persistence_sqlite::runner::run_all(&conn).unwrap();
+fn in_memory_case_db_with_source() -> persistence_sqlite::CaseWriteSession {
+    let conn = persistence_sqlite::CaseWriteSession::open_in_memory().unwrap();
+    conn.run_migrations().unwrap();
     let case_id = domain::CaseId("case-1".to_string());
     let case = domain::CaseMeta {
         id: case_id.clone(),
@@ -62,10 +61,16 @@ fn in_memory_case_db_with_source() -> rusqlite::Connection {
         provenance: domain::DataSourceProvenance::unknown(),
     };
     persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&conn)
-        .insert(&case_id, &source)
+        .insert_with_storage(
+            &case_id,
+            &source,
+            &persistence_source::control::source_storage(&source.id.0, None, None),
+        )
         .unwrap();
-    conn.execute_batch("UPDATE data_sources SET import_state='ready', platform='linux'")
-        .unwrap();
+    persistence_sqlite::test_fixtures::app_services::timeline::mark_timeline_sources_ready_linux(
+        &conn,
+    )
+    .unwrap();
     query_identity::register(&conn, &case_id, &source.id).unwrap();
     conn
 }
@@ -95,7 +100,10 @@ fn make_file(name: &str, path: &str, created: bool, modified: bool) -> FileEntry
     }
 }
 
-fn insert_events(conn: &rusqlite::Connection, rows: &[(&str, &str, &str, &str)]) {
+fn insert_events(
+    conn: &(impl persistence_source::SourceWriteAccess + ?Sized),
+    rows: &[(&str, &str, &str, &str)],
+) {
     let events: Vec<domain::TimelineEvent> = rows
         .iter()
         .map(|(id, event_type, description, ts)| domain::TimelineEvent {
@@ -127,11 +135,11 @@ fn metric_value(report: &PerformanceReport, key: &str) -> Option<f64> {
 }
 
 fn register_ready_source(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
     case_root: &std::path::Path,
     case_id: &domain::CaseId,
     source_id: &str,
-) -> persistence_sqlite::DbResult<rusqlite::Connection> {
+) -> persistence_sqlite::DbResult<persistence_source::SourceWriteSession> {
     let source = DataSource {
         id: DataSourceId(source_id.to_string()),
         name: source_id.to_string(),
@@ -140,18 +148,20 @@ fn register_ready_source(
         imported_at: Utc::now(),
         provenance: DataSourceProvenance::unknown(),
     };
-    let mut storage = DataSourceStorage::source_db(source_id, Some("linux"), None);
+    let mut storage = persistence_source::control::source_storage(source_id, Some("linux"), None);
     storage.import_state = "ready".to_string();
     DataSourceRepo::new(case_conn).insert_with_storage(case_id, &source, &storage)?;
     query_identity::register(case_conn, case_id, &source.id)?;
-    let source_conn = persistence_source::control::open_source_db(case_root, &source.id)?;
-    DataSourceRepo::new(&source_conn).upsert_source_local_metadata(case_id, &source)?;
+    let source_conn =
+        persistence_source::SourceWriteSession::open_or_create(case_root, &source.id)?;
+    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
+        .upsert_source_local_metadata(case_id, &source)?;
     mark_source_projection_complete(&source_conn, source_id)?;
     Ok(source_conn)
 }
 
 fn mark_source_projection_complete(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_source::SourceWriteAccess + ?Sized),
     source_id: &str,
 ) -> persistence_sqlite::DbResult<()> {
     let source =
@@ -232,7 +242,7 @@ fn timeline_event(id: &str, timestamp: chrono::DateTime<Utc>) -> domain::Timelin
 
 #[test]
 fn timeline_file_activity_projection_inserts_expected_events_and_handles_empty_input() {
-    let conn = in_memory_db_with_timeline();
+    let mut conn = in_memory_db_with_timeline();
     let files = vec![
         make_file("a.txt", "/a.txt", true, true),
         make_file("b.txt", "/b.txt", true, false),
@@ -240,7 +250,7 @@ fn timeline_file_activity_projection_inserts_expected_events_and_handles_empty_i
     FileRepo::new(&conn).insert_batch(&files).unwrap();
     source_generation::seal(&conn, &DataSourceId("ds-1".into()));
     assert_eq!(
-        materialize_file_activity_unknown(&conn)
+        materialize_file_activity_unknown(&mut conn)
             .unwrap()
             .inserted_count,
         5
@@ -264,17 +274,17 @@ fn timeline_file_activity_projection_inserts_expected_events_and_handles_empty_i
         ]
     );
     assert!(
-        materialize_file_activity_unknown(&conn)
+        materialize_file_activity_unknown(&mut conn)
             .unwrap()
             .already_projected
     );
-    let empty = in_memory_db_with_timeline();
+    let mut empty = in_memory_db_with_timeline();
     persistence_source::runtime::open_store_for_write(&empty)
         .unwrap()
         .unwrap();
     source_generation::seal(&empty, &DataSourceId("ds-1".into()));
     assert_eq!(
-        materialize_file_activity_unknown(&empty)
+        materialize_file_activity_unknown(&mut empty)
             .unwrap()
             .inserted_count,
         0
@@ -287,7 +297,8 @@ fn timeline_source_database_query_wraps_event_and_source_object_ids() {
     std::fs::create_dir_all(tmp.path().join("artifacts/objects")).unwrap();
     let case_conn = in_memory_case_db_with_source();
     let source_id = DataSourceId("ds-1".to_string());
-    let source_conn = persistence_source::control::open_source_db(tmp.path(), &source_id).unwrap();
+    let source_conn =
+        persistence_source::SourceWriteSession::open_or_create(tmp.path(), &source_id).unwrap();
     let event = domain::TimelineEvent {
         id: domain::TimelineEventId("event-1".to_string()),
         source_object_id: "file-1".to_string(),
@@ -330,7 +341,7 @@ fn timeline_facets_aggregate_ready_source_databases_with_epoch_filters() {
         app_services::case_service::create_case(temp.path(), "timeline-facets", Some("tester"))
             .unwrap();
     active
-        .with_conn(|case_conn| {
+        .with_write(|case_conn| {
             let source_a =
                 register_ready_source(case_conn, &active.case_root, &active.meta.id, "source-a")?;
             let source_b =
@@ -403,7 +414,7 @@ fn timeline_facets_aggregate_ready_source_databases_with_epoch_filters() {
                     .collect::<Vec<_>>(),
                 vec!["FILE_CREATED", "REGISTRY_HIVE_LAST_WRITE"]
             );
-            Ok(())
+            Ok::<_, persistence_sqlite::DbError>(())
         })
         .unwrap();
 }
@@ -418,7 +429,7 @@ fn timeline_facets_limit_buckets_to_short_epoch_ranges() {
     )
     .unwrap();
     active
-        .with_conn(|case_conn| {
+        .with_write(|case_conn| {
             let source =
                 register_ready_source(case_conn, &active.case_root, &active.meta.id, "source-a")?;
             let first = Utc.with_ymd_and_hms(2026, 2, 3, 4, 5, 6).unwrap();
@@ -454,7 +465,7 @@ fn timeline_facets_limit_buckets_to_short_epoch_ranges() {
             assert_eq!(facets.histogram[0].start_ts, facets.histogram[0].end_ts);
             assert_eq!(facets.histogram[1].start_ts, facets.histogram[1].end_ts);
             assert_ne!(facets.histogram[0].start_ts, facets.histogram[1].start_ts);
-            Ok(())
+            Ok::<_, persistence_sqlite::DbError>(())
         })
         .unwrap();
 }
@@ -495,7 +506,7 @@ fn timeline_case_pagination_is_stable_across_source_identity_ties() {
         app_services::case_service::create_case(temp.path(), "timeline-order", Some("tester"))
             .unwrap();
     active
-        .with_conn(|case_conn| {
+        .with_write(|case_conn| {
             let source_b =
                 register_ready_source(case_conn, &active.case_root, &active.meta.id, "source-b")?;
             let source_a =
@@ -519,7 +530,7 @@ fn timeline_case_pagination_is_stable_across_source_identity_ties() {
             assert_eq!(page.items.len(), 1);
             assert_eq!(page.items[0].id, "ds:source-a:event-2");
             assert_eq!(page.items[0].source_object_id, "ds:source-a:file-event-2");
-            Ok(())
+            Ok::<_, persistence_sqlite::DbError>(())
         })
         .unwrap();
 }
@@ -531,7 +542,7 @@ fn timeline_cursor_keeps_snapshot_order_and_rejects_later_source_writes() {
         app_services::case_service::create_case(temp.path(), "timeline-cursor", Some("tester"))
             .unwrap();
     active
-        .with_conn(|case_conn| {
+        .with_write(|case_conn| {
             let source_a =
                 register_ready_source(case_conn, &active.case_root, &active.meta.id, "source-a")?;
             let source_b =
@@ -604,7 +615,7 @@ fn timeline_cursor_keeps_snapshot_order_and_rejects_later_source_writes() {
             );
             assert!(second.next_cursor.is_none());
 
-            let source_b = persistence_source::control::open_source_db(
+            let source_b = persistence_source::SourceWriteSession::open_or_create(
                 &active.case_root,
                 &DataSourceId("source-b".to_string()),
             )?;
@@ -713,7 +724,7 @@ fn timeline_cursor_keeps_snapshot_order_and_rejects_later_source_writes() {
             )
             .unwrap_err();
             assert!(matches!(stale, TimelineServiceError::InvalidInput(_)));
-            Ok(())
+            Ok::<_, persistence_sqlite::DbError>(())
         })
         .unwrap();
 }
@@ -728,7 +739,7 @@ fn timeline_cursor_rejects_offset_and_deleted_unconsumed_rows() {
     )
     .unwrap();
     active
-        .with_conn(|case_conn| {
+        .with_write(|case_conn| {
             let source =
                 register_ready_source(case_conn, &active.case_root, &active.meta.id, "source-a")?;
             let timestamp = Utc.with_ymd_and_hms(2026, 2, 3, 4, 5, 6).unwrap();
@@ -809,7 +820,7 @@ fn timeline_cursor_rejects_offset_and_deleted_unconsumed_rows() {
                 }
                 other => panic!("expected stale cursor validation error, got {other}"),
             }
-            Ok(())
+            Ok::<_, persistence_sqlite::DbError>(())
         })
         .unwrap();
 }
@@ -824,7 +835,7 @@ fn timeline_cursor_rejects_equal_count_replacement() {
     )
     .unwrap();
     active
-        .with_conn(|case_conn| {
+        .with_write(|case_conn| {
             let source =
                 register_ready_source(case_conn, &active.case_root, &active.meta.id, "source-a")?;
             let timestamp = Utc.with_ymd_and_hms(2026, 2, 3, 4, 5, 6).unwrap();
@@ -907,7 +918,7 @@ fn timeline_cursor_rejects_equal_count_replacement() {
                 }
                 other => panic!("expected stale cursor validation error, got {other}"),
             }
-            Ok(())
+            Ok::<_, persistence_sqlite::DbError>(())
         })
         .unwrap();
 }
@@ -919,7 +930,7 @@ fn timeline_case_deep_page_refills_sources_in_bounded_batches() {
         app_services::case_service::create_case(temp.path(), "timeline-deep", Some("tester"))
             .unwrap();
     active
-        .with_conn(|case_conn| {
+        .with_write(|case_conn| {
             let first =
                 register_ready_source(case_conn, &active.case_root, &active.meta.id, "source-a")?;
             let second =
@@ -957,7 +968,7 @@ fn timeline_case_deep_page_refills_sources_in_bounded_batches() {
                 .all(|event| event.id.starts_with("ds:source-a:first-")));
             assert_eq!(page.items.first().unwrap().id, "ds:source-a:first-079");
             assert_eq!(page.items.last().unwrap().id, "ds:source-a:first-040");
-            Ok(())
+            Ok::<_, persistence_sqlite::DbError>(())
         })
         .unwrap();
 }
@@ -1049,6 +1060,11 @@ fn timeline_aggregation_preserves_group_counts_ranges_and_pagination() {
         ],
     );
 
+    let artifact_objects = persistence_source::SourceReadAccess::case_root(&conn)
+        .unwrap()
+        .unwrap()
+        .join("artifacts/objects");
+    assert!(!artifact_objects.exists());
     let result = query_timeline_aggregated(&conn, 0, 50).unwrap();
     assert_eq!(result.stripes_by_type.len(), 3);
     let modified = &result.stripes_by_type["FILE_MODIFIED"];
@@ -1070,6 +1086,7 @@ fn timeline_aggregation_preserves_group_counts_ranges_and_pagination() {
         .map(|stripe| stripe.clusters.len())
         .sum();
     assert_eq!(cluster_count, 2);
+    assert!(!artifact_objects.exists());
 }
 
 #[test]
@@ -1099,6 +1116,11 @@ fn timeline_aggregation_keeps_sample_ids_within_the_cluster() {
         ],
     );
 
+    let artifact_objects = persistence_source::SourceReadAccess::case_root(&conn)
+        .unwrap()
+        .unwrap()
+        .join("artifacts/objects");
+    assert!(!artifact_objects.exists());
     let result = query_timeline_aggregated(&conn, 0, 10).unwrap();
     let cluster = &result.stripes_by_type["FILE_MODIFIED"].clusters[0];
     assert_eq!(cluster.count, 3);
@@ -1107,6 +1129,7 @@ fn timeline_aggregation_keeps_sample_ids_within_the_cluster() {
     for sample_id in &cluster.sample_event_ids {
         assert!(["e1", "e2", "e3"].contains(&sample_id.as_str()));
     }
+    assert!(!artifact_objects.exists());
 }
 
 #[test]
@@ -1144,6 +1167,11 @@ fn timeline_large_aggregation_remains_bounded() {
     TimelineRepo::new(&conn).insert_batch(&events).unwrap();
 
     mark_source_projection_complete(&conn, "ds-1").unwrap();
+    let artifact_objects = persistence_source::SourceReadAccess::case_root(&conn)
+        .unwrap()
+        .unwrap()
+        .join("artifacts/objects");
+    assert!(!artifact_objects.exists());
     let started = std::time::Instant::now();
     let result = query_timeline_aggregated(&conn, 0, 20).unwrap();
     let total_clusters: usize = result
@@ -1163,11 +1191,12 @@ fn timeline_large_aggregation_remains_bounded() {
         started.elapsed().as_secs() < 20,
         "10K-row aggregation exceeded the regression budget"
     );
+    assert!(!artifact_objects.exists());
 }
 
 #[test]
 fn timeline_file_activity_materialization_is_idempotent() {
-    let conn = in_memory_db_with_timeline();
+    let mut conn = in_memory_db_with_timeline();
     FileRepo::new(&conn)
         .insert_batch(&[FileEntry {
             id: FileEntryId("file-1".to_string()),
@@ -1193,10 +1222,10 @@ fn timeline_file_activity_materialization_is_idempotent() {
         }])
         .unwrap();
     source_generation::seal(&conn, &DataSourceId("ds-1".into()));
-    let first = materialize_file_activity_unknown(&conn).unwrap();
+    let first = materialize_file_activity_unknown(&mut conn).unwrap();
     assert_eq!(first.inserted_count, 3);
     assert!(!first.already_projected);
-    let second = materialize_file_activity_unknown(&conn).unwrap();
+    let second = materialize_file_activity_unknown(&mut conn).unwrap();
     assert_eq!(second.inserted_count, 0);
     assert!(second.already_projected);
 

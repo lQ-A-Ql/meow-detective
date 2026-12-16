@@ -12,7 +12,7 @@ pub struct NotebookThreadKey {
     pub id: String,
 }
 
-impl NotebookRepo<'_> {
+impl<M: crate::CaseAccessMode> NotebookRepo<'_, M> {
     pub fn get_thread_page(
         &self,
         case_id: &str,

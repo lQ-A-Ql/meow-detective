@@ -1,7 +1,9 @@
 use std::{sync::atomic::AtomicBool, sync::Arc};
 
-use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
-use persistence_source::repositories::{catalog_file_repo, file_repo::FileRepo};
+use domain::{CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
+use persistence_source::repositories::{
+    catalog_file_repo, datasource_repo::DataSourceRepo, file_repo::FileRepo,
+};
 
 #[test]
 fn candidate_without_preseeded_placeholder_materializes_partition_subtree() {
@@ -16,18 +18,16 @@ fn candidate_without_preseeded_placeholder_materializes_partition_subtree() {
         imported_at: chrono::Utc::now(),
         provenance: DataSourceProvenance::unknown(),
     };
-    let connection =
+    let mut connection =
         persistence_source::control::open_source_db(workspace.path(), &source.id).unwrap();
     connection
-        .execute(
-            "INSERT INTO data_sources
-             (id, case_id, name, kind, source_path, imported_at)
-             VALUES (?1, 'case-1', ?1, 'raw', ?2, '2026-01-01T00:00:00Z')",
-            rusqlite::params![source.id.0, image.to_string_lossy()],
-        )
+        .with_immediate_tx(|transaction| {
+            DataSourceRepo::new(transaction)
+                .upsert_source_local_metadata(&CaseId("case-1".into()), &source)
+        })
         .unwrap();
     let stats = crate::catalog_build::enumerate_partition(
-        &connection,
+        &mut connection,
         &source,
         4,
         &source.name,

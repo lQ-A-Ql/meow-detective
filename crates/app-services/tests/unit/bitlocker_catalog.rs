@@ -16,9 +16,10 @@ use import_core::{
     native_catalog_service::{build_native_catalog, CatalogInputPolicy, NativeCatalogRequest},
 };
 use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, job_repo::JobRepo, source_revision_repo::SourceRevisionRepo,
+    job_repo::JobRepo, source_revision_repo::SourceRevisionRepo,
     structure_run_repo::StructureRunRepo,
 };
+use persistence_sqlite::CaseReadAccess;
 use structure_runtime::structure_runtime::{
     native_catalog::{published_source_seed, register_published_catalog},
     native_unlocked_catalog::UnlockedCatalogResult,
@@ -29,7 +30,7 @@ use volume_bitlocker::{read_volume_identities, unlock_volume_with_recovery_passw
 
 struct Fixture {
     root: tempfile::TempDir,
-    connection: rusqlite::Connection,
+    connection: persistence_sqlite::CaseWriteSession,
     case: CaseId,
     source: DataSource,
     identity: import_core::bitlocker_catalog_service::BitLockerCatalogIdentity,
@@ -41,7 +42,7 @@ struct Fixture {
 #[test]
 #[ignore = "requires explicit real Liu Yang E01 and recovery-password oracle"]
 fn unlocked_catalog_analysis_uses_registered_readers_and_confirms_result() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let (_, catalog_state) = fixture.execute_common();
     assert!(matches!(
         catalog_state,
@@ -55,7 +56,7 @@ fn unlocked_catalog_analysis_uses_registered_readers_and_confirms_result() {
     let capabilities = fixture.capabilities();
     let state = structure_runtime::structure_run_service::execute_structure_run(
         structure_runtime::structure_run_service::StructureRunExecution {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             active_case_id: &fixture.case,
             owner: &owner,
@@ -111,14 +112,13 @@ impl Fixture {
             .join("../../target/test-workspaces/bitlocker-catalog");
         std::fs::create_dir_all(&parent).unwrap();
         let root = tempfile::tempdir_in(parent).unwrap();
-        let connection = persistence_sqlite::open_or_create(&root.path().join("app.db")).unwrap();
-        persistence_sqlite::runner::run_all(&connection).unwrap();
+        let mut connection =
+            persistence_sqlite::CaseWriteSession::open_or_create(&root.path().join("app.db"))
+                .unwrap();
+        connection.run_migrations().unwrap();
+
         let case = CaseId(uuid::Uuid::new_v4().to_string());
-        connection
-            .execute(
-                "INSERT INTO cases(id,name) VALUES(?1,'BitLocker catalog')",
-                [&case.0],
-            )
+        persistence_sqlite::test_fixtures::insert_case(&connection, &case.0, "BitLocker catalog")
             .unwrap();
         let config = prepare_import_source_config_with_kind(
             image.to_str().unwrap(),
@@ -156,7 +156,7 @@ impl Fixture {
             )
             .unwrap();
         let control = persistence_source::control::open_source_db(root.path(), &source.id).unwrap();
-        DataSourceRepo::new(&control)
+        persistence_source::repositories::datasource_repo::DataSourceRepo::new(&control)
             .upsert_source_local_metadata(&case, &source)
             .unwrap();
         content::persist_registered_content(&control, &revision, &content).unwrap();
@@ -166,7 +166,7 @@ impl Fixture {
             .create(&case.0, "native_catalog")
             .unwrap();
         build_native_catalog(NativeCatalogRequest {
-            connection: &connection,
+            connection: &mut connection,
             case_id: &case,
             case_root: root.path(),
             source: &source,
@@ -229,13 +229,13 @@ impl Fixture {
         }
     }
 
-    fn execute_common(&self) -> (RunOwner, RunState) {
+    fn execute_common(&mut self) -> (RunOwner, RunState) {
         let request = self.request(vec![]);
         let owner = self.queued(&request);
         let capabilities = self.capabilities();
         let state = structure_runtime::structure_run_service::execute_structure_run(
             structure_runtime::structure_run_service::StructureRunExecution {
-                connection: &self.connection,
+                connection: &mut self.connection,
                 case_root: self.root.path(),
                 active_case_id: &self.case,
                 owner: &owner,
@@ -309,7 +309,7 @@ impl Fixture {
     }
 
     fn resume(
-        &self,
+        &mut self,
         request: &StructureRequest,
         owner: &RunOwner,
         capabilities: &crate::structure_run_capabilities::StructureRunCapabilityPort,
@@ -323,11 +323,11 @@ impl Fixture {
             .map(|capture| published_source_seed(&self.connection, capture, &scope).unwrap())
             .collect();
         capabilities
-            .configure(&self.connection, request, &mut registry, &mut seeds)
+            .configure(self.connection.read(), request, &mut registry, &mut seeds)
             .unwrap();
         run(
             RuntimeStart {
-                connection: &self.connection,
+                connection: &mut self.connection,
                 case_root: self.root.path(),
                 request,
                 registry: &registry,
@@ -342,7 +342,7 @@ impl Fixture {
         .unwrap()
     }
 
-    fn independent_capture(&self) -> SourceCaptureRef {
+    fn independent_capture(&mut self) -> SourceCaptureRef {
         let path = self.root.path().join("independent-evidence");
         std::fs::create_dir(&path).unwrap();
         std::fs::write(
@@ -371,7 +371,7 @@ impl Fixture {
             .create(&self.case.0, "native_catalog")
             .unwrap();
         build_native_catalog(NativeCatalogRequest {
-            connection: &self.connection,
+            connection: &mut self.connection,
             case_root: self.root.path(),
             case_id: &self.case,
             source: &source,
@@ -407,7 +407,7 @@ impl Fixture {
 #[test]
 #[ignore = "requires explicit real Liu Yang E01 and recovery-password oracle"]
 fn unlocked_ntfs_catalog_uses_common_activity_new_generation_and_preserves_receipts() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let independent = fixture.independent_capture();
     let request = fixture.request(vec![independent]);
     let owner = fixture.running(&request);
@@ -528,24 +528,17 @@ fn unlocked_ntfs_catalog_uses_common_activity_new_generation_and_preserves_recei
     assert!(revoked.native_results.values().any(|native| {
         native.source_capture().source.source_id != fixture.identity.capture.source.source_id
     }));
-    let transaction = rusqlite::Transaction::new_unchecked(
-        &fixture.connection,
-        rusqlite::TransactionBehavior::Immediate,
-    )
-    .unwrap();
-    let repository = StructureRunRepo::new(&transaction);
-    repository
-        .record_activity_unavailability_in_transaction(&owner, work_key, &missing)
+    fixture
+        .connection
+        .with_immediate_tx(|transaction| {
+            let repository = StructureRunRepo::new(transaction);
+            repository.record_activity_unavailability_in_transaction(&owner, work_key, &missing)?;
+            for result in &revoked.target_results {
+                repository.record_target_in_transaction(&owner, result)?;
+            }
+            repository.transition_in_transaction(&owner, RunState::Running, RunState::Partial)
+        })
         .unwrap();
-    for result in &revoked.target_results {
-        repository
-            .record_target_in_transaction(&owner, result)
-            .unwrap();
-    }
-    repository
-        .transition_in_transaction(&owner, RunState::Running, RunState::Partial)
-        .unwrap();
-    transaction.commit().unwrap();
     let repository = StructureRunRepo::new(&fixture.connection);
     assert_eq!(
         repository

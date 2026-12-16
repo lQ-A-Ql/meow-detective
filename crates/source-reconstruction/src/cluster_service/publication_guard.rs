@@ -4,7 +4,7 @@ use persistence_source::publication::catalog_publication::{
 };
 
 pub type PublicationGuard<'a> =
-    dyn Fn(&rusqlite::Connection) -> Result<(), StructurePublicationError> + 'a;
+    dyn Fn(persistence_sqlite::CaseReadView<'_>) -> Result<(), StructurePublicationError> + 'a;
 
 pub(super) struct GuardedValidator<'a> {
     pub native: &'a dyn StructurePublicationValidator,
@@ -14,7 +14,7 @@ pub(super) struct GuardedValidator<'a> {
 impl StructurePublicationValidator for GuardedValidator<'_> {
     fn validate(
         &self,
-        connection: &rusqlite::Connection,
+        connection: persistence_sqlite::CaseReadView<'_>,
         case_id: &CaseId,
         source: &DataSource,
         fingerprint: &str,

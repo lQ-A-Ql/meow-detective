@@ -6,7 +6,7 @@ use chrono::Utc;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn persist_processed_output(
-    conn: &Connection,
+    conn: &mut SourceWriteSession,
     state: ExtractionState,
     output: native_output::StreamingGeneration,
     progress: &mut ExtractionProgressReporter<'_>,
@@ -68,7 +68,7 @@ pub(super) fn persist_processed_output(
 /// reporter, and assemble the execution record.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn finalize_run(
-    conn: &Connection,
+    conn: &mut SourceWriteSession,
     mut state: ExtractionState,
     progress_reporter: &mut ExtractionProgressReporter<'_>,
     staged_generation: native_output::StagedGeneration,
@@ -86,7 +86,10 @@ pub(super) fn finalize_run(
     let retryable_failure_count = state.retryable_failure_count;
     let plugin_extract_failures = state.take_plugin_failures();
     let building = Instant::now();
-    let count = super::super::output_persistence::output_artifact_count(conn, &output)?;
+    let count = super::super::output_persistence::output_artifact_count(
+        conn,
+        &output.database().read_handle(),
+    )?;
     let dto = state.into_dto(count, Utc::now().to_rfc3339());
     progress_reporter.report_work(
         AnalysisWorkStageDto::ResultBuilding,

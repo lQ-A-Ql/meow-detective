@@ -82,13 +82,13 @@ pub fn repair_ext4_journals(
     disk: &Arc<CowDisk>,
     context: &BypassCaseContext<'_>,
 ) -> Result<EmulationFsRepairResultDto, EmulationBypassError> {
-    DataSourceRepo::new(context.case_conn)
+    DataSourceRepo::new(&context.case_conn)
         .find_by_case(context.case_id)?
         .into_iter()
         .find(|candidate| candidate.id == *context.data_source_id)
         .ok_or(EmulationBypassError::PartitionNotFound { partition_index: 0 })?;
     let source_db = source_kernel::source_db::open_ready_source_read_only_by_id(
-        context.case_conn,
+        &context.case_conn,
         context.case_root,
         context.case_id,
         context.data_source_id,

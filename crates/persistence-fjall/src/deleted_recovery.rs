@@ -22,9 +22,12 @@ use codec::{
 };
 
 #[derive(Clone)]
-pub struct DeletedRecoveryRecordStore {
-    source_store: SourceStore,
+pub struct DeletedRecoveryRecordStore<S = SourceStore> {
+    source_store: S,
 }
+
+/// Query-only record access retaining the source generation owner.
+pub type ReadDeletedRecoveryRecordStore = DeletedRecoveryRecordStore<crate::SourceReadHandle>;
 
 impl DeletedRecoveryRecordStore {
     pub fn open(path: impl AsRef<Path>, config: DatabaseConfig) -> Result<Self> {
@@ -32,14 +35,19 @@ impl DeletedRecoveryRecordStore {
             source_store: SourceStore::open(path, config)?,
         })
     }
+
     pub fn from_source_store(source_store: SourceStore) -> Self {
         Self { source_store }
     }
+
+    pub fn from_read_handle(handle: &crate::SourceReadHandle) -> ReadDeletedRecoveryRecordStore {
+        DeletedRecoveryRecordStore {
+            source_store: handle.clone(),
+        }
+    }
+
     pub fn source_store(&self) -> &SourceStore {
         &self.source_store
-    }
-    pub fn read_snapshot(&self) -> SourceReadSnapshot {
-        self.source_store.database().read_snapshot()
     }
 
     pub fn replace_scan(
@@ -65,6 +73,33 @@ impl DeletedRecoveryRecordStore {
 
     pub fn upsert(&self, aggregate: &DeletedRecoveryAggregate, mode: PersistMode) -> Result<()> {
         self.replace_scan(aggregate, mode)
+    }
+
+    pub fn delete_scan(
+        &self,
+        source_id: &str,
+        partition_index: u32,
+        mode: PersistMode,
+    ) -> Result<bool> {
+        let snapshot = self.read_snapshot();
+        let Some(scan) = self.find_scan(&snapshot, source_id, partition_index)? else {
+            return Ok(false);
+        };
+        let mut actions = Vec::new();
+        self.delete_scan_actions(&snapshot, &scan, &mut actions)?;
+        actions.push(WriteAction::Put {
+            keyspace: KeyspaceName::Tombstones,
+            key: tombstone_key(source_id, &scan.id)?,
+            value: scan_key(source_id, &scan.id)?,
+        });
+        self.source_store.database().write_batch(&actions, mode)?;
+        Ok(true)
+    }
+}
+
+impl<S: crate::read_capability::SourceRecordRead> DeletedRecoveryRecordStore<S> {
+    pub fn read_snapshot(&self) -> SourceReadSnapshot {
+        self.source_store.record_snapshot()
     }
 
     pub fn list_by_partition(
@@ -221,27 +256,6 @@ impl DeletedRecoveryRecordStore {
                 .then(|| entries.last().map(|entry| entry.key.clone()))
                 .flatten(),
         })
-    }
-
-    pub fn delete_scan(
-        &self,
-        source_id: &str,
-        partition_index: u32,
-        mode: PersistMode,
-    ) -> Result<bool> {
-        let snapshot = self.read_snapshot();
-        let Some(scan) = self.find_scan(&snapshot, source_id, partition_index)? else {
-            return Ok(false);
-        };
-        let mut actions = Vec::new();
-        self.delete_scan_actions(&snapshot, &scan, &mut actions)?;
-        actions.push(WriteAction::Put {
-            keyspace: KeyspaceName::Tombstones,
-            key: tombstone_key(source_id, &scan.id)?,
-            value: scan_key(source_id, &scan.id)?,
-        });
-        self.source_store.database().write_batch(&actions, mode)?;
-        Ok(true)
     }
 
     fn find_scan(

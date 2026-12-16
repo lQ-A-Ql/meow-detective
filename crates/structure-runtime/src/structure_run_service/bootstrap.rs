@@ -7,9 +7,14 @@ use domain::structure::{
 use persistence_sqlite::repositories::{
     structure_intake_repo::{StructureIntakeRepo, StructureIntakeState},
     structure_run_control_repo::{RunControlScope, StructureRunControlRepo},
-    structure_run_input_repo::StructureRunInputRepo,
+    structure_run_input_repo::{
+        RunInputSourceReceipt, StructureRunInputError, StructureRunInputRepo,
+    },
     structure_run_repo::{RunActivityUpdate, StructureRunRepo, MAX_REGISTRATION_BATCH},
 };
+
+use persistence_source::{repositories::source_meta_repo::SourceMetaRepo, SourceReadSession};
+use persistence_sqlite::CaseReadAccess;
 
 use super::{
     StructureRunExecution, StructureRunServiceError, ValidatedRun, STRUCTURE_ENGINE_VERSION,
@@ -18,7 +23,7 @@ use super::{
 use crate::structure_intake_service::{load_structure_intake_definition, StructureIntakeExecution};
 
 pub(super) fn execute_inputs(
-    execution: &StructureRunExecution<'_>,
+    execution: &mut StructureRunExecution<'_>,
     run: &ValidatedRun,
     selection: &crate::structure_runtime::target_control::PreparedAttemptSelection,
 ) -> Result<Vec<SourceCaptureRef>, StructureRunServiceError> {
@@ -73,36 +78,19 @@ pub(super) fn execute_inputs(
 }
 
 fn execute_input(
-    execution: &StructureRunExecution<'_>,
+    execution: &mut StructureRunExecution<'_>,
     definition: &BootstrapActivityDefinition,
     run: &ValidatedRun,
     consumers: &BTreeSet<String>,
 ) -> Result<StructureBootstrapResult, StructureRunServiceError> {
-    let controls = StructureRunControlRepo::new(execution.connection);
-    let child = if let Some(scope) = &run.cancellation {
-        match controls.cancellation(execution.owner)? {
-            Some(RunControlScope::Run) => {
-                scope.cancel()?;
-            }
-            Some(RunControlScope::Targets { target_ids }) => {
-                scope.synchronize_cancelled(&target_ids)?;
-            }
-            None => {}
-        }
-        Some(scope.register_child(&definition.key()?, consumers)?)
-    } else {
-        None
-    };
+    let child = input_cancellation(execution, definition, run, consumers)?;
     let cancel = child
         .as_ref()
         .map(|child| child.cancel_token())
         .unwrap_or_else(|| execution.cancel.clone());
-    let input_execution = StructureRunExecution {
-        cancel: &cancel,
-        ..*execution
-    };
-    let validate = |connection: &rusqlite::Connection| {
-        super::bootstrap_control::require_active(connection, execution.owner, consumers)
+    let owner = execution.owner;
+    let validate = |connection: persistence_sqlite::CaseReadView<'_>| {
+        super::bootstrap_control::require_active(&connection, owner, consumers)
     };
     let intake = StructureIntakeRepo::new(execution.connection)
         .find(
@@ -125,8 +113,17 @@ fn execute_input(
         let input = &definition.bootstrap.input;
         source_kernel::source_runtime::invalidate_source(&input.case_id, &input.source_id);
     }
+    let context = super::bootstrap_observation::ObservationContext {
+        database_path: execution.connection.database_path(),
+        case_root: execution.case_root,
+        active_case_id: execution.active_case_id,
+        owner,
+        definition,
+        cancel: &cancel,
+        capabilities: execution.capabilities,
+    };
     let intake_execution = StructureIntakeExecution {
-        connection: execution.connection,
+        connection: &mut *execution.connection,
         case_root: execution.case_root,
         active_case_id: execution.active_case_id,
         definition: &definition.bootstrap,
@@ -148,7 +145,29 @@ fn execute_input(
     let _resources = preparation
         .as_ref()
         .map(|workspace| workspace.pool().enter());
-    super::bootstrap_observation::execute(&input_execution, definition, run, intake_execution)
+    super::bootstrap_observation::execute(&context, run, intake_execution)
+}
+
+fn input_cancellation(
+    execution: &StructureRunExecution<'_>,
+    definition: &BootstrapActivityDefinition,
+    run: &ValidatedRun,
+    consumers: &BTreeSet<String>,
+) -> Result<Option<source_kernel::task_runtime::TaskCancellationChild>, StructureRunServiceError> {
+    let controls = StructureRunControlRepo::new(execution.connection);
+    let child = if let Some(scope) = &run.cancellation {
+        match controls.cancellation(execution.owner)? {
+            Some(RunControlScope::Run) => scope.cancel()?,
+            Some(RunControlScope::Targets { target_ids }) => {
+                scope.synchronize_cancelled(&target_ids)?;
+            }
+            None => {}
+        }
+        Some(scope.register_child(&definition.key()?, consumers)?)
+    } else {
+        None
+    };
+    Ok(child)
 }
 
 fn begin_input(
@@ -177,7 +196,7 @@ fn begin_input(
 }
 
 fn persist_result(
-    execution: &StructureRunExecution<'_>,
+    execution: &mut StructureRunExecution<'_>,
     definition: &BootstrapActivityDefinition,
     result: &StructureBootstrapResult,
 ) -> Result<(), StructureRunServiceError> {
@@ -199,28 +218,57 @@ fn persist_result(
             Some(failure),
         ),
     };
-    let transaction = rusqlite::Transaction::new_unchecked(
+    let original_receipt = original_source_receipt(execution, result)?;
+    let owner = execution.owner;
+    execution.connection.with_immediate_tx(|transaction| {
+        StructureRunRepo::new(transaction).transition_activity_in_transaction(
+            owner,
+            RunActivityUpdate {
+                work_key: &key,
+                expected: ActivityState::Running,
+                next: state,
+                receipt,
+                failure,
+            },
+        )?;
+        StructureRunInputRepo::new(transaction).insert_in_transaction(
+            owner,
+            definition,
+            result,
+            original_receipt.as_ref(),
+        )?;
+        Ok(())
+    })
+}
+
+fn original_source_receipt(
+    execution: &StructureRunExecution<'_>,
+    result: &StructureBootstrapResult,
+) -> Result<Option<RunInputSourceReceipt>, StructureRunServiceError> {
+    let (source_id, key) = match result {
+        StructureBootstrapResult::Frozen { receipt } => (
+            &receipt.capture.source.source_id,
+            "structure-bootstrap:receipt:v1",
+        ),
+        StructureBootstrapResult::Observed { receipt } => (
+            &receipt.capture.source.source_id,
+            "structure-bootstrap:observation-receipt:v1",
+        ),
+        StructureBootstrapResult::Failed { .. } => return Ok(None),
+    };
+    let source = SourceReadSession::open_registered(
         execution.connection,
-        rusqlite::TransactionBehavior::Immediate,
-    )
-    .map_err(persistence_sqlite::DbError::from)?;
-    StructureRunRepo::new(&transaction).transition_activity_in_transaction(
-        execution.owner,
-        RunActivityUpdate {
-            work_key: &key,
-            expected: ActivityState::Running,
-            next: state,
-            receipt,
-            failure,
-        },
+        execution.case_root,
+        &domain::DataSourceId(source_id.clone()),
     )?;
-    StructureRunInputRepo::new(&transaction).insert_in_transaction(
-        execution.owner,
-        definition,
-        result,
-    )?;
-    transaction
-        .commit()
-        .map_err(persistence_sqlite::DbError::from)?;
-    Ok(())
+    if source.source_id()?.as_deref() != Some(source_id.as_str()) {
+        return Err(StructureRunInputError::Authorization.into());
+    }
+    let receipt_json = SourceMetaRepo::new(&source)
+        .read(key)?
+        .ok_or(StructureRunInputError::StaleCapture)?;
+    Ok(Some(RunInputSourceReceipt {
+        source_id: source_id.clone(),
+        receipt_json,
+    }))
 }

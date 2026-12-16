@@ -13,7 +13,8 @@ pub(super) fn run(config: &RunConfig, scenario: &str, offset: bool) -> serde_jso
         config.scale.search_sources,
         config.scale.search_files_per_source,
     );
-    fixture.active.with_conn(|connection| {
+    fixture.active.with_read::<_, persistence_sqlite::DbError>(|session| {
+        let connection = &session;
         Ok(measure(config, scenario,
             serde_json::json!({"sources": fixture.sources.len(), "filesPerSource": config.scale.search_files_per_source,
                 "pageSize": 50, "pages": if offset {1} else {2}, "scanEnd": if offset {1000} else {50}}),

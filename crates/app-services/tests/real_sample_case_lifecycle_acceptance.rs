@@ -25,9 +25,9 @@ fn retained_real_case_lifecycle_acceptance() {
     let active = case_service::open_case(&root).unwrap();
     let output = root.parent().unwrap().parent().unwrap();
     let (source, original, completion) = {
-        let connection = active.connection().unwrap();
+        let connection = active.write_session().unwrap();
         let current = persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(
-            &connection,
+            &*connection,
         )
         .get(&domain::structure::RunKey {
             case_id: active.meta.id.0.clone(),
@@ -35,9 +35,10 @@ fn retained_real_case_lifecycle_acceptance() {
         })
         .unwrap()
         .unwrap();
-        let completion = completion::require_confirmed_completion(&connection, &root, &current);
-        let source = case_lifecycle::select_source(&connection, &active.case_root, &active.meta.id);
-        let original = query_checks::run(&connection, &active.case_root, &active.meta.id, &source);
+        let completion = completion::require_confirmed_completion(&*connection, &root, &current);
+        let source =
+            case_lifecycle::select_source(&*connection, &active.case_root, &active.meta.id);
+        let original = query_checks::run(&*connection, &active.case_root, &active.meta.id, &source);
         (source, original, completion)
     };
     assert_eq!(original["allRequiredPassed"], true);

@@ -3,7 +3,7 @@ use domain::evidence_task::{EvidenceTaskRequest, EvidenceTaskResult, TaskInputId
 use super::{EvidenceTaskError, PreparedTaskInput};
 
 pub(super) fn require_result(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     input: &PreparedTaskInput,
     result: &EvidenceTaskResult,
 ) -> Result<(), EvidenceTaskError> {

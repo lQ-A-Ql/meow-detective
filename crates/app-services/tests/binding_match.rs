@@ -27,7 +27,7 @@ fn binding_proto_round_trips_scope_identity() {
     std::fs::create_dir(&evidence).unwrap();
     let binding = case
         .active
-        .with_conn(|conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
             let source = case.source(
                 conn,
                 "source-a",
@@ -63,7 +63,7 @@ fn binding_match_accepts_identical_scope() {
     let evidence = case.temp.path().join("evidence");
     std::fs::create_dir(&evidence).unwrap();
     case.active
-        .with_conn(|conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
             case.source(
                 conn,
                 "source-a",
@@ -92,7 +92,7 @@ fn binding_match_rejects_foreign_fingerprint() {
     std::fs::create_dir(&evidence).unwrap();
     let error = case
         .active
-        .with_conn(|conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
             case.source(
                 conn,
                 "source-a",
@@ -128,7 +128,7 @@ fn binding_match_rejects_changed_acquisition() {
     let evidence = case.temp.path().join("evidence");
     std::fs::create_dir(&evidence).unwrap();
     case.active
-        .with_conn(|conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
             case.source(
                 conn,
                 "source-a",
@@ -171,7 +171,7 @@ fn binding_match_rejects_revoked_scope_with_or_without_expectation() {
     let evidence = case.temp.path().join("evidence");
     std::fs::create_dir(&evidence).unwrap();
     case.active
-        .with_conn(|conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
             case.source(
                 conn,
                 "source-a",

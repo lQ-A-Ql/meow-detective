@@ -5,7 +5,7 @@ use artifacts_android::{inspect_apk, parse_package_restrictions, AndroidPackageR
 use base64::{engine::general_purpose::STANDARD, Engine};
 use domain::analysis_query::{AndroidPackageDto, AndroidPackageSummaryDto};
 use domain::FileEntry;
-use rusqlite::Connection;
+use persistence_source::SourceReadAccess;
 
 use super::presentation_catalog::PresentationCatalog;
 use crate::analysis_service::AnalysisServiceError;
@@ -16,7 +16,7 @@ const MAX_STREAMED_APK_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_PACKAGE_RESTRICTIONS_BYTES: usize = 8 * 1024 * 1024;
 
 pub(crate) fn hydrate_package_presentations(
-    connection: &Connection,
+    connection: &(impl SourceReadAccess + ?Sized),
     source_reader: &mut SourceReadContext<'_>,
     summary: &mut AndroidPackageSummaryDto,
 ) -> Result<(), AnalysisServiceError> {

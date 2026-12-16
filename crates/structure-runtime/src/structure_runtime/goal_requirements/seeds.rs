@@ -1,5 +1,5 @@
 use domain::structure::{SourceCaptureRef, StructureGoal, StructureRequest, TargetSelector};
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 
 use super::super::{
     analysis_source_seeds, frontier::CapabilityEntry, LayerAnalysisProfile, RuntimeError,
@@ -8,7 +8,7 @@ use super::validate_analysis_profiles;
 
 /// Reuses published-generation seed identities. Explicit targets retain their native identifiers.
 pub fn requested_layer_analysis_seeds(
-    connection: &Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     root: &std::path::Path,
     request: &StructureRequest,
     captures: &[SourceCaptureRef],
@@ -30,7 +30,7 @@ pub fn requested_layer_analysis_seeds(
 }
 
 pub(super) fn seeds_for_capture(
-    connection: &Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     root: &std::path::Path,
     request: &StructureRequest,
     capture: &SourceCaptureRef,
@@ -76,7 +76,7 @@ pub(super) fn seeds_for_capture(
 }
 
 fn native_ids(
-    connection: &Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     root: &std::path::Path,
     request: &StructureRequest,
     capture: &SourceCaptureRef,

@@ -17,7 +17,7 @@ use persistence_sqlite::repositories::{
 fn notebook_citations_keep_full_file_identity_and_reject_changed_inputs() {
     let case = fixture::EvidenceCase::new();
     case.active
-        .with_conn(|connection| {
+        .with_write(|connection| {
             for source in ["source-a", "source-b"] {
                 let path = case.temp.path().join(source);
                 std::fs::create_dir(&path).unwrap();
@@ -98,7 +98,7 @@ fn notebook_citations_keep_full_file_identity_and_reject_changed_inputs() {
                 ),
                 Err(NotebookError::WrongCase)
             ));
-            SourceRevisionRepo::new(connection)
+            SourceRevisionRepo::new(&*connection)
                 .bind(
                     &case.active.meta.id.0,
                     "source-a",
@@ -121,7 +121,7 @@ fn notebook_citations_keep_full_file_identity_and_reject_changed_inputs() {
             )
             .unwrap_err();
             assert_eq!(stale.code(), Some("EVIDENCE_BINDING_CHANGED"));
-            let stored = NotebookRepo::new(connection)
+            let stored = NotebookRepo::new(&*connection)
                 .list_citations_for_entry(&note.id)
                 .unwrap();
             assert_eq!(stored.len(), 2);
@@ -131,7 +131,7 @@ fn notebook_citations_keep_full_file_identity_and_reject_changed_inputs() {
             assert!(stored
                 .iter()
                 .any(|citation| citation.target == CitationTarget::Evidence(second.clone())));
-            Ok(())
+            Ok::<_, persistence_sqlite::DbError>(())
         })
         .unwrap();
 }
@@ -143,7 +143,7 @@ fn notebook_citations_keep_artifact_and_timeline_record_generations() {
     };
     let case = fixture::EvidenceCase::new();
     case.active
-        .with_conn(|connection| {
+        .with_write(|connection| {
             let path = case.temp.path().join("results");
             std::fs::create_dir(&path).unwrap();
             std::fs::write(path.join("evidence.txt"), b"evidence").unwrap();
@@ -186,7 +186,8 @@ fn notebook_citations_keep_artifact_and_timeline_record_generations() {
                 .insert_batch_with_case(&[event.clone()], &case.active.meta.id.0)
                 .unwrap();
             fixture::entry(&source, "source", "file", "evidence.txt", 8);
-            let store = persistence_source::runtime::require_source_store(&source).unwrap();
+            let store =
+                persistence_source::runtime::require_source_store_for_write(&source).unwrap();
             timeline_projection::mark_complete(&store, "source", 1);
             let artifacts = app_services::artifact_service::get_artifact_rows_page_for_case(
                 connection,
@@ -252,13 +253,13 @@ fn notebook_citations_keep_artifact_and_timeline_record_generations() {
                 .is_err());
             }
             assert_eq!(
-                NotebookRepo::new(connection)
+                NotebookRepo::new(&*connection)
                     .list_citations_for_entry(&note.id)
                     .unwrap()
                     .len(),
                 2
             );
-            Ok(())
+            Ok::<_, persistence_sqlite::DbError>(())
         })
         .unwrap();
 }

@@ -38,15 +38,17 @@ fn import_workspace() -> TempDir {
 }
 
 fn single_imported_data_source_id(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_id: &domain::CaseId,
 ) -> persistence_sqlite::DbResult<domain::DataSourceId> {
-    conn.query_row(
-        "SELECT id FROM data_sources WHERE case_id = ?1 ORDER BY imported_at DESC LIMIT 1",
-        [&case_id.0],
-        |row| row.get::<_, String>(0).map(domain::DataSourceId),
-    )
-    .map_err(Into::into)
+    persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(conn)
+        .find_by_case(case_id)?
+        .into_iter()
+        .next()
+        .map(|source| source.id)
+        .ok_or_else(|| {
+            persistence_sqlite::DbError::System("fixture imported source missing".into())
+        })
 }
 
 fn read_native_catalog(
@@ -719,8 +721,8 @@ fn cancellation_after_attach_marks_job_cancelling_without_failure() {
     });
 
     active
-        .with_conn(|conn| {
-            let job_id = JobRepo::new(conn)
+        .with_write(|conn| {
+            let job_id = JobRepo::new(&*conn)
                 .create(&active.meta.id.0, "Import cancel")
                 .unwrap();
             let created = submit_structure_import(StructureImportRequest {
@@ -757,7 +759,7 @@ fn cancellation_after_attach_marks_job_cancelling_without_failure() {
                 state,
             )
             .unwrap();
-            let job = JobRepo::new(conn)
+            let job = JobRepo::new(&*conn)
                 .list_recent(10)
                 .unwrap()
                 .into_iter()
@@ -770,7 +772,7 @@ fn cancellation_after_attach_marks_job_cancelling_without_failure() {
                 .iter()
                 .any(|event| event.starts_with("data-source:")));
 
-            Ok(())
+            Ok::<_, persistence_sqlite::DbError>(())
         })
         .unwrap();
 }
@@ -798,8 +800,8 @@ fn image_import_without_supported_filesystem_retains_only_verified_probe() {
     let cancel = Arc::new(AtomicBool::new(false));
 
     active
-        .with_conn(|conn| {
-            let job_id = JobRepo::new(conn)
+        .with_write(|conn| {
+            let job_id = JobRepo::new(&*conn)
                 .create(&active.meta.id.0, "Unsupported image import")
                 .unwrap();
             let created = submit_structure_import(StructureImportRequest {
@@ -827,7 +829,7 @@ fn image_import_without_supported_filesystem_retains_only_verified_probe() {
             .unwrap();
             assert_eq!(state, RunState::Partial);
             let owner = &created.run.registration.owner;
-            let goals = StructureRunRepo::new(conn)
+            let goals = StructureRunRepo::new(&*conn)
                 .goal_results(&owner.key, &owner.attempt_id)
                 .unwrap();
             let inventory = goals
@@ -858,16 +860,16 @@ fn image_import_without_supported_filesystem_retains_only_verified_probe() {
                 state,
             )
             .unwrap();
-            let job = JobRepo::new(conn).find_by_id(&job_id)?.unwrap();
+            let job = JobRepo::new(&*conn).find_by_id(&job_id)?.unwrap();
             assert_eq!(job.status, "completed");
             assert_eq!(job.failed_count, 1);
             assert!(job.partial);
             let data_source_id = single_imported_data_source_id(conn, &active.meta.id)?;
-            assert!(CatalogPublicationRepo::new(conn)
+            assert!(CatalogPublicationRepo::new(&*conn)
                 .find(&data_source_id)?
                 .is_none());
             let storage =
-                persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(conn)
+                persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&*conn)
                     .find_storage(&data_source_id)?
                     .expect("captured source storage");
             assert_eq!(storage.import_state, "failed");
@@ -878,7 +880,7 @@ fn image_import_without_supported_filesystem_retains_only_verified_probe() {
                         .to_string()
                 )
             );
-            let control = StorageControlRepo::new(conn);
+            let control = StorageControlRepo::new(&*conn);
             let operation = control
                 .find_operation(
                     &import_core::native_catalog_service::source_import_operation_id(
@@ -901,7 +903,7 @@ fn image_import_without_supported_filesystem_retains_only_verified_probe() {
                 &data_source_id.0,
             )
             .is_err());
-            Ok(())
+            Ok::<_, persistence_sqlite::DbError>(())
         })
         .unwrap();
     assert_eq!(std::fs::read(image_path).unwrap(), vec![0u8; 1024 * 1024]);
@@ -931,8 +933,8 @@ fn logical_import_post_pipeline_indexes_marker_and_completes_platform_artifacts(
     let cancel = Arc::new(AtomicBool::new(false));
 
     active
-        .with_conn(|conn| {
-            let job_id = JobRepo::new(conn).create(&active.meta.id.0, "Import test")?;
+        .with_write(|conn| {
+            let job_id = JobRepo::new(&*conn).create(&active.meta.id.0, "Import test")?;
             let created = submit_structure_import(StructureImportRequest {
                 connection: conn,
                 case_root: &active.case_root,
@@ -957,31 +959,22 @@ fn logical_import_post_pipeline_indexes_marker_and_completes_platform_artifacts(
             .unwrap();
             assert_eq!(state, domain::structure::RunState::Succeeded);
 
-            let data_sources: i64 = conn.query_row(
-                "SELECT COUNT(*) FROM data_sources WHERE case_id = ?1 AND kind = 'logical_directory'",
-                [&active.meta.id.0],
-                |row| row.get(0),
-            )?;
+            let data_sources = persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&*conn)
+                .find_by_case(&active.meta.id)?.into_iter()
+                .filter(|source| source.kind == domain::DataSourceKind::LogicalDirectory).count();
             assert_eq!(data_sources, 1);
             let data_source_id = single_imported_data_source_id(conn, &active.meta.id)?;
             let source_conn =
                 persistence_source::control::open_source_db(&active.case_root, &data_source_id)
                     .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
 
-            let file_entries: i64 = conn.query_row(
-                "SELECT COUNT(*) FROM sqlite_master
-                 WHERE type = 'table' AND name = 'file_entries'",
-                [],
-                |row| row.get(0),
-            )?;
+            let legacy = persistence_sqlite::test_fixtures::app_services::unit::lifecycle::legacy_import_storage_counts(conn)?;
+            let file_entries = legacy[0];
             assert_eq!(file_entries, 0, "app.db must not own source file entries");
             let source_file_entries = persistence_source::repositories::file_repo::FileRepo::new(&source_conn)
                 .find_by_data_source(&data_source_id)?.into_iter().filter(|entry| entry.is_file()).count();
             assert_eq!(source_file_entries, 2);
-            let source_detail_tables: u64 = source_conn.query_row(
-                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('file_entries','artifacts','timeline_events')",
-                [], |row| row.get(0),
-            )?;
+            let source_detail_tables = persistence_source::test_fixtures::app_services::unit::legacy_detail_table_count(&source_conn)?;
             assert_eq!(source_detail_tables,0);
             let fjall_layout = persistence_source::store::SourceBuildLayout::for_case_source(
                 &active.case_root,
@@ -1013,20 +1006,13 @@ fn logical_import_post_pipeline_indexes_marker_and_completes_platform_artifacts(
             .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
             assert_eq!(published.attempt_id, job_id.0);
             assert_eq!(published.projection_batch_digest.len(), 64);
-            let timeline_events: i64 = conn.query_row(
-                "SELECT COUNT(*) FROM sqlite_master
-                 WHERE type = 'table' AND name = 'timeline_events'",
-                [],
-                |row| row.get(0),
-            )?;
+            let timeline_events = legacy[1];
             assert_eq!(timeline_events, 0, "app.db must not own source timeline events");
-            let app_graph_nodes: i64 =
-                conn.query_row("SELECT COUNT(*) FROM graph_nodes", [], |row| row.get(0))?;
+            let app_graph_nodes = legacy[2];
             assert_eq!(app_graph_nodes, 0, "app.db must not own source-local graph");
             let source_timeline_events = persistence_source::repositories::timeline_repo::TimelineRepo::new(&source_conn).count()?;
             assert!(source_timeline_events > 0);
-            let source_graph_nodes: i64 =
-                source_conn.query_row("SELECT COUNT(*) FROM graph_nodes", [], |row| row.get(0))?;
+            let source_graph_nodes = persistence_source::test_fixtures::app_services::unit::graph_node_count(&source_conn)?;
             assert!(source_graph_nodes > 0, "source.db should own source-local graph");
 
             let index_dir = persistence_source::control::source_index_dir(&active.case_root, &data_source_id);
@@ -1087,7 +1073,7 @@ fn logical_import_post_pipeline_indexes_marker_and_completes_platform_artifacts(
                 .iter()
                 .any(|family| family == "Prefetch"));
 
-            Ok(())
+            Ok::<_, persistence_sqlite::DbError>(())
         })
         .unwrap();
 }
@@ -1113,8 +1099,8 @@ fn logical_import_reports_progress_through_tauri_free_sink() {
     let event_sink = Arc::new(RecordingImportEventSink::default());
 
     active
-        .with_conn(|conn| {
-            let job_id = JobRepo::new(conn).create(&active.meta.id.0, "Import sink")?;
+        .with_write(|conn| {
+            let job_id = JobRepo::new(&*conn).create(&active.meta.id.0, "Import sink")?;
             let created = structure_runtime::structure_import_service::submit_structure_import(
                 structure_runtime::structure_import_service::StructureImportRequest {
                     connection: conn,
@@ -1192,7 +1178,7 @@ fn logical_import_reports_progress_through_tauri_free_sink() {
                     && progress.done == actual_catalog
                     && progress.total == Some(actual_catalog)
             }));
-            Ok(())
+            Ok::<_, persistence_sqlite::DbError>(())
         })
         .unwrap();
 
@@ -1244,8 +1230,8 @@ fn metadata_only_post_import_does_not_lazy_materialize_timeline() {
     let cancel = Arc::new(AtomicBool::new(false));
 
     active
-        .with_conn(|conn| {
-            let _job_id = JobRepo::new(conn).create(&active.meta.id.0, "Raw import seam")?;
+        .with_write(|conn| {
+            let _job_id = JobRepo::new(&*conn).create(&active.meta.id.0, "Raw import seam")?;
             let data_source_id = domain::DataSourceId("raw-ds-1".to_string());
             let data_source = domain::DataSource {
                 id: data_source_id.clone(),
@@ -1256,15 +1242,15 @@ fn metadata_only_post_import_does_not_lazy_materialize_timeline() {
                 provenance: domain::DataSourceProvenance::unknown(),
             };
             let mut storage =
-                persistence_sqlite::repositories::datasource_repo::DataSourceStorage::source_db(
+                persistence_source::control::source_storage(
                     &data_source_id.0,
                     Some("windows"),
                     None,
                 );
             storage.import_state = "ready".to_string();
-            persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(conn)
+            persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&*conn)
                 .insert_with_storage(&active.meta.id, &data_source, &storage)?;
-            persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(conn)
+            persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&*conn)
                 .bind(
                     &active.meta.id.0,
                     &data_source_id.0,
@@ -1280,7 +1266,7 @@ fn metadata_only_post_import_does_not_lazy_materialize_timeline() {
             let source_conn =
                 persistence_source::control::open_source_db(&active.case_root, &data_source_id)
                     .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-            persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
+            persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
                 .upsert_source_local_metadata(&active.meta.id, &data_source)?;
             persistence_source::repositories::file_repo::FileRepo::new(&source_conn).insert_batch(
                 &[domain::FileEntry {
@@ -1308,19 +1294,19 @@ fn metadata_only_post_import_does_not_lazy_materialize_timeline() {
             )?;
             seal_metadata_catalog(&source_conn, &data_source_id.0, cancel.as_ref());
             drop(source_conn);
-            conn.execute(
-                "INSERT INTO graph_nodes
-                 (id, case_id, node_type, label, summary, tags, created_at)
-                 VALUES ('raw-file-1', ?1, 'file', 'SYSTEM', '', '[]', datetime('now'))",
-                [&active.meta.id.0],
-            )?;
+            persistence_sqlite::repositories::graph_repo::GraphRepo::new(&*conn)
+                .insert_nodes_batch(&[domain::GraphNode {
+                    id: "raw-file-1".into(), case_id: active.meta.id.0.clone(),
+                    node_type: domain::NodeType::File, label: "SYSTEM".into(),
+                    summary: String::new(), tags: Vec::new(), created_at: Utc::now().to_rfc3339(),
+                }])?;
 
             let index_dir = active.case_root.join("indexes").join("tantivy");
             let counts =
                 import_analysis::run_search_index_phase(import_analysis::SearchIndexPhaseOptions {
                     scope: source_kernel::source_runtime::snapshot_analysis::acquire_published_scope(
                         &active.case_root,
-                        &persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(conn)
+                        &persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&*conn)
                             .current(&active.meta.id.0, &data_source_id.0)?
                             .0,
                     )
@@ -1338,9 +1324,8 @@ fn metadata_only_post_import_does_not_lazy_materialize_timeline() {
             assert_eq!(counts.indexed_count, 1);
             assert_eq!(counts.failed_count, 0);
             assert_eq!(counts.skipped_count, 0);
-            let source_conn = persistence_source::control::opening::open_existing_source_database(
-                &source_db_path,
-            )?;
+            let mut source_conn =
+                persistence_source::control::opening::open_existing_source_database(&source_db_path)?;
             assert_eq!(
                 persistence_source::repositories::timeline_repo::TimelineRepo::new(&source_conn)
                     .count()?,
@@ -1353,7 +1338,7 @@ fn metadata_only_post_import_does_not_lazy_materialize_timeline() {
             assert!(page.items.is_empty());
 
             let first = crate::timeline_service::materialize_file_activity(
-                &source_conn,
+                &mut source_conn,
                 domain::DataSourcePlatform::Windows,
                 cancel.as_ref(),
             )
@@ -1376,7 +1361,7 @@ fn metadata_only_post_import_does_not_lazy_materialize_timeline() {
             );
 
             let second = crate::timeline_service::materialize_file_activity(
-                &source_conn,
+                &mut source_conn,
                 domain::DataSourcePlatform::Windows,
                 cancel.as_ref(),
             )
@@ -1384,40 +1369,18 @@ fn metadata_only_post_import_does_not_lazy_materialize_timeline() {
             assert!(second.already_projected);
             assert_eq!(second.inserted_count, 0);
 
-            Ok(())
+            Ok::<_, persistence_sqlite::DbError>(())
         })
         .unwrap();
 }
 
-fn seal_metadata_catalog(connection: &rusqlite::Connection, source_id: &str, cancel: &AtomicBool) {
-    use persistence_source::store::{
-        test_fixtures::{KeyPart, KeyspaceName, VersionedEnvelope},
-        PersistMode,
-    };
-    let source = persistence_source::runtime::require_source_store(connection).unwrap();
-    let key = persistence_source::store::test_fixtures::encode_key(
-        "projection",
-        &[KeyPart::Text(source_id.into())],
-    )
-    .unwrap();
-    let marker = VersionedEnvelope::new(
-        "source_projection_complete",
-        1,
-        format!("projection:{source_id}"),
-        source_id,
-        1,
-        source_id.as_bytes().to_vec(),
-    );
-    let receipt = source
-        .write_envelope(KeyspaceName::Meta, key, &marker, PersistMode::SyncAll)
-        .unwrap();
-    persistence_source::store::seal_source_generation_with_control(
-        &source,
-        source_id,
-        "metadata-catalog",
-        &hex::encode(receipt.batch_digest),
-        cancel,
-        |_, _| {},
+fn seal_metadata_catalog(
+    connection: &(impl persistence_source::SourceWriteAccess + ?Sized),
+    source_id: &str,
+    cancel: &AtomicBool,
+) {
+    persistence_source::test_fixtures::app_services::unit::seal_metadata_catalog(
+        connection, source_id, cancel,
     )
     .unwrap();
 }
@@ -1444,9 +1407,9 @@ fn e01_full_import() {
     let t_total = std::time::Instant::now();
 
     active
-        .with_conn(|conn| {
-            let job_id = JobRepo::new(conn).create(&active.meta.id.0, "Import regression")?;
-            JobRepo::new(conn).start(&job_id)?;
+        .with_write(|conn| {
+            let job_id = JobRepo::new(&*conn).create(&active.meta.id.0, "Import regression")?;
+            JobRepo::new(&*conn).start(&job_id)?;
 
             eprintln!("\n[1/7] Starting import...");
             let t_import = std::time::Instant::now();
@@ -1689,11 +1652,7 @@ fn e01_full_import() {
             eprintln!("\n[6/7] Verifying optional post-import content outputs...");
             let artifact_count = ArtifactRepo::new(&source_conn).count()?;
             eprintln!("  Artifacts: {}", artifact_count);
-            let ds_id: String = conn.query_row(
-                "SELECT id FROM data_sources ORDER BY imported_at DESC LIMIT 1",
-                [],
-                |row| row.get(0),
-            )?;
+            let ds_id = single_imported_data_source_id(conn, &active.meta.id)?.0;
             assert!(!active
                 .case_root
                 .join("staging")
@@ -1702,7 +1661,7 @@ fn e01_full_import() {
                 .exists());
 
             eprintln!("\n[7/7] Verifying job status...");
-            let job = JobRepo::new(conn)
+            let job = JobRepo::new(&*conn)
                 .list_recent(10)
                 .unwrap()
                 .into_iter()
@@ -1719,7 +1678,7 @@ fn e01_full_import() {
                 file_count, tl_count_after_import, artifact_count, system_info.status
             );
 
-            Ok(())
+            Ok::<_, persistence_sqlite::DbError>(())
         })
         .unwrap();
 }

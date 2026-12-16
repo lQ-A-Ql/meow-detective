@@ -5,6 +5,7 @@ use persistence_sqlite::repositories::{
     structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo, StructureReceiptScope},
     structure_run_repo::{RunActivityUpdate, RunCheckpoint, StructureRunRepo},
 };
+use persistence_sqlite::CaseReadAccess as _;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -52,8 +53,8 @@ fn launch(root: &Path, path: &Path, phase: &str) -> std::process::ExitStatus {
 }
 
 pub fn accept(phase: &str) {
-    let case = super::catalog_fixture::Fixture::new();
-    let captures = super::discovery::images(&case, "lvm-native/shared-ext4", "pv", 1);
+    let mut case = super::catalog_fixture::Fixture::new();
+    let captures = super::discovery::images(&mut case, "lvm-native/shared-ext4", "pv", 1);
     let mut request = case.request(captures.clone());
     request.resource_policy.page_rows = 1;
     let owner = case.running(&request, "lineage-crash");
@@ -129,14 +130,9 @@ pub fn accept(phase: &str) {
         }
     );
     if !committed {
-        let count: u64 = case
-            .connection
-            .query_row(
-                "SELECT count(*) FROM provenance_assertion_versions",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
+        let count: u64 =
+            persistence_sqlite::test_fixtures::runtime::assertion_version_count(&case.connection)
+                .unwrap();
         assert_eq!(count, 0);
     }
     if phase == "after_case_commit" {
@@ -158,14 +154,10 @@ pub fn accept(phase: &str) {
         let before = facts(&case.connection);
         assert!(launch(case.root.path(), &path, "recover").success());
         assert_eq!(facts(&case.connection), before);
-        let failure: String = case
-            .connection
-            .query_row(
-                "SELECT failure_code FROM lineage_projection_intents WHERE state='failed'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
+        let failure: String =
+            persistence_sqlite::test_fixtures::runtime::failed_projection_code(&case.connection)
+                .map(|code| code.unwrap())
+                .unwrap();
         assert_eq!(failure, "source_unavailable");
         return;
     }
@@ -206,7 +198,7 @@ pub fn accept(phase: &str) {
 }
 
 fn assert_pending_resumption(
-    connection: &rusqlite::Connection,
+    connection: &persistence_sqlite::CaseWriteSession,
     scenario: &Scenario,
     pending: bool,
 ) {
@@ -269,12 +261,16 @@ fn assert_pending_resumption(
     .unwrap();
 }
 
-fn assert_concurrent_resume(connection: &rusqlite::Connection, owner: &RunOwner, request: &str) {
-    let database = connection.path().unwrap();
+fn assert_concurrent_resume(
+    connection: &persistence_sqlite::CaseWriteSession,
+    owner: &RunOwner,
+    request: &str,
+) {
+    let database = connection.database_path().unwrap();
     let barrier = std::sync::Barrier::new(2);
     std::thread::scope(|scope| {
         let workers = (0..2).map(|_| scope.spawn(|| {
-            let connection = persistence_sqlite::open_existing(Path::new(database)).unwrap();
+            let connection = persistence_sqlite::CaseWriteSession::open_existing(&database).unwrap();
             barrier.wait();
             persistence_sqlite::repositories::structure_run_control_repo::StructureRunControlRepo::new(
                 &connection,
@@ -286,23 +282,13 @@ fn assert_concurrent_resume(connection: &rusqlite::Connection, owner: &RunOwner,
     });
 }
 
-fn facts(connection: &rusqlite::Connection) -> Vec<(String, String)> {
-    connection
-        .prepare(
-            "SELECT version_id,version_json FROM provenance_assertion_versions ORDER BY version_id",
-        )
-        .unwrap()
-        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
-        .unwrap()
-        .map(Result::unwrap)
-        .collect()
+fn facts(connection: &persistence_sqlite::CaseWriteSession) -> Vec<(String, String)> {
+    persistence_sqlite::test_fixtures::runtime::assertion_versions(connection).unwrap()
 }
 
-fn wait_for_lease(connection: &rusqlite::Connection) {
-    let (lease, pages): (u64,u64) = connection.query_row(
-        "SELECT lease_until_ms,completed_items FROM lineage_projection_intents WHERE state='running'",
-        [], |row| Ok((row.get(0)?,row.get(1)?)),
-    ).unwrap();
+fn wait_for_lease(connection: &persistence_sqlite::CaseWriteSession) {
+    let (lease, pages): (u64, u64) =
+        persistence_sqlite::test_fixtures::runtime::running_projection_lease(connection).unwrap();
     assert!(pages > 0);
     loop {
         let now = std::time::SystemTime::now()
@@ -324,7 +310,8 @@ pub fn worker() {
     let path = PathBuf::from(std::env::var_os("FORENSICS_LINEAGE_SCENARIO").unwrap());
     let scenario: Scenario = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
     let phase = std::env::var("FORENSICS_LINEAGE_PHASE").unwrap();
-    let connection = persistence_sqlite::open_existing(&scenario.root.join("app.db")).unwrap();
+    let mut connection =
+        persistence_sqlite::CaseWriteSession::open_existing(&scenario.root.join("app.db")).unwrap();
     let cancel = Arc::new(AtomicBool::new(false));
     if phase == "recover" {
         let checkpoint_path = scenario.root.join("lineage-checkpoint.json");
@@ -341,7 +328,7 @@ pub fn worker() {
             let pool = source_kernel::resource_budget::current_pool();
             let before = pool.snapshot().0;
             evidence_lineage::recover_pending_for_run(
-                &connection,
+                &mut connection,
                 &scenario.root,
                 &scenario.owner,
                 &scenario.request.resource_policy,
@@ -355,11 +342,11 @@ pub fn worker() {
         }
         assert!(checkpoint_path.exists() || saved.registration.activity.output_receipt.is_none());
     }
-    execute(&connection, &scenario, &phase, &cancel);
+    execute(&mut connection, &scenario, &phase, &cancel);
 }
 
 fn execute(
-    connection: &rusqlite::Connection,
+    connection: &mut persistence_sqlite::CaseWriteSession,
     scenario: &Scenario,
     phase: &str,
     cancel: &Arc<AtomicBool>,
@@ -382,7 +369,7 @@ fn execute(
         .execute(
             &scenario.activity,
             &ExecutionContext {
-                connection,
+                connection: connection.read(),
                 case_root: &scenario.root,
                 request: &scenario.request,
                 owner: &scenario.owner,
@@ -429,9 +416,9 @@ fn execute(
     if phase == "after_seal" {
         std::process::exit(73);
     }
-    let _fence = output.proof.fence_connection(connection);
-    let tx = connection.unchecked_transaction().unwrap();
-    StructureReceiptRepo::new(&tx)
+    output.proof.with_case_fence(connection, |session| {
+        session.with_immediate_tx(|tx| -> Result<(), structure_runtime::evidence_lineage::LineagePublicationError> {
+    StructureReceiptRepo::new(tx)
         .insert_in_transaction(
             &StructureReceiptScope {
                 owner: scenario.owner.clone(),
@@ -440,7 +427,7 @@ fn execute(
             &StoredStructureReceipt::Snapshot(proof.receipt().clone()),
         )
         .unwrap();
-    let runs = StructureRunRepo::new(&tx);
+    let runs = StructureRunRepo::new(tx);
     let key = scenario.activity.key().unwrap();
     runs.save_checkpoint_in_transaction(&scenario.owner, &key, &RunCheckpoint {
         checkpoint_id: proof.receipt().id.clone(),
@@ -467,7 +454,7 @@ fn execute(
     )
     .unwrap();
     evidence_lineage::stage_in_transaction(
-        &tx,
+        tx,
         &scenario.owner,
         &scenario.activity,
         &output,
@@ -477,8 +464,10 @@ fn execute(
     if phase == "before_case_commit" {
         std::process::exit(73);
     }
-    tx.commit().unwrap();
-    drop(_fence);
+            Ok(())
+        })
+    }).unwrap();
+
     if phase == "after_case_commit" {
         std::process::exit(73);
     }
@@ -497,16 +486,10 @@ fn execute(
             Some(1),
         )
         .unwrap();
-        connection
-            .create_scalar_function(
-                "terminate_projection_process",
-                0,
-                rusqlite::functions::FunctionFlags::SQLITE_UTF8,
-                |_| -> rusqlite::Result<i64> { std::process::exit(73) },
-            )
-            .unwrap();
-        connection.execute_batch("CREATE TEMP TRIGGER exit_before_projection_commit BEFORE UPDATE ON lineage_projection_intents
-            WHEN NEW.state='completed' BEGIN SELECT terminate_projection_process(); END;").unwrap();
+        persistence_sqlite::test_fixtures::runtime::exit_before_projection_completion(
+            connection, 73,
+        )
+        .unwrap();
     }
     evidence_lineage::drain(
         connection,
@@ -520,7 +503,7 @@ fn execute(
 }
 
 fn assert_page_replay(
-    connection: &rusqlite::Connection,
+    connection: &mut persistence_sqlite::CaseWriteSession,
     scenario: &Scenario,
     checkpoint: &LineageCheckpoint,
     mut recovered: evidence_lineage::RecoveredLineage,
@@ -528,12 +511,12 @@ fn assert_page_replay(
 ) {
     let pool = source_kernel::resource_budget::current_pool();
     let before = pool.snapshot().0;
-    connection
-        .execute_batch(
-            "CREATE TEMP TRIGGER reject_projection_page BEFORE INSERT ON execution_evidence_links
-         BEGIN SELECT RAISE(ABORT,'projection page unavailable'); END;",
-        )
-        .unwrap();
+    persistence_sqlite::test_fixtures::runtime::set_runtime_fault(
+        connection,
+        persistence_sqlite::test_fixtures::runtime::RuntimeFault::ProjectionPageWrite,
+        true,
+    )
+    .unwrap();
     assert!(evidence_lineage::drain(
         connection,
         &mut recovered,
@@ -559,9 +542,12 @@ fn assert_page_replay(
     )
     .is_err());
     cancel.store(false, std::sync::atomic::Ordering::Release);
-    connection
-        .execute_batch("DROP TRIGGER reject_projection_page")
-        .unwrap();
+    persistence_sqlite::test_fixtures::runtime::set_runtime_fault(
+        connection,
+        persistence_sqlite::test_fixtures::runtime::RuntimeFault::ProjectionPageWrite,
+        false,
+    )
+    .unwrap();
     let first = evidence_lineage::drain(
         connection,
         &mut recovered,
@@ -577,7 +563,7 @@ fn assert_page_replay(
 }
 
 fn assert_cancelled_prefetch(
-    connection: &rusqlite::Connection,
+    connection: &mut persistence_sqlite::CaseWriteSession,
     scenario: &Scenario,
     checkpoint: &LineageCheckpoint,
     mut recovered: evidence_lineage::RecoveredLineage,
@@ -602,8 +588,8 @@ fn assert_cancelled_prefetch(
     assert_eq!(released.cpu, before.cpu);
     assert_eq!(released.workers, before.workers);
     assert!(released.bytes <= before.bytes - page_memory);
-    let transaction = connection.unchecked_transaction().unwrap();
-    let repository = EvidenceLineageRepo::new(&transaction);
+    connection.with_immediate_tx(|transaction| -> persistence_sqlite::repositories::evidence_lineage_repo::LineageRepoResult<()> {
+    let repository = EvidenceLineageRepo::new(transaction);
     let intent = repository
         .projection_intent(&scenario.owner.key.case_id, &checkpoint.intent_id)
         .unwrap()
@@ -611,7 +597,7 @@ fn assert_cancelled_prefetch(
     assert_eq!(intent.progress.completed_items, 1);
     repository
         .finish_projection_in_transaction(
-            &transaction,
+            transaction,
             intent.claim.as_ref().unwrap(),
             &intent.progress,
             std::time::SystemTime::now()
@@ -621,7 +607,8 @@ fn assert_cancelled_prefetch(
             Some("cancelled"),
         )
         .unwrap();
-    transaction.commit().unwrap();
+        Ok(())
+    }).unwrap();
     cancel.store(false, std::sync::atomic::Ordering::Release);
     let mut recovered = evidence_lineage::recover(
         connection,

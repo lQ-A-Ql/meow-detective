@@ -25,7 +25,7 @@ fn source_bound_sessions_read_once_and_reject_foreign_ids_cursors_and_generation
     std::fs::write(evidence.join("SOFTWARE"), &bytes).unwrap();
     std::fs::write(evidence.join("NTUSER.DAT"), &bytes).unwrap();
     case.active
-        .with_conn(|conn| {
+        .with_write(|conn| -> persistence_sqlite::DbResult<_> {
             let source = case.source(
                 conn,
                 "source-a",
@@ -252,7 +252,7 @@ fn hive_pages_reuse_one_bounded_snapshot_without_repeating_catalog_scans() {
     std::fs::create_dir(&evidence).unwrap();
     let bytes = hive_fixture::hive_bytes();
     case.active
-        .with_conn(|conn| {
+        .with_write(|conn| -> persistence_sqlite::DbResult<_> {
             let source = case.source(
                 conn,
                 "paged-source",

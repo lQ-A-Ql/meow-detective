@@ -20,7 +20,7 @@ use structure_runtime::structure_runtime::{
 static NATIVE_BUDGET: Mutex<()> = Mutex::new(());
 
 fn runtime(
-    fixture: &catalog_fixture::Fixture,
+    fixture: &mut catalog_fixture::Fixture,
     captures: Vec<domain::structure::SourceCaptureRef>,
     name: &str,
 ) -> structure_runtime::structure_runtime::RuntimeReport {
@@ -36,7 +36,7 @@ fn runtime(
     register_native_discovery(&mut registry).unwrap();
     run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
@@ -53,11 +53,11 @@ fn runtime(
 #[test]
 fn an_unmatched_actual_raw_probe_keeps_its_observation_without_publishing_a_catalog() {
     let _budget = NATIVE_BUDGET.lock().unwrap();
-    let fixture = catalog_fixture::Fixture::new();
+    let mut fixture = catalog_fixture::Fixture::new();
     let path = fixture.root.path().join("unmatched.raw");
     std::fs::write(&path, [0; 8192]).unwrap();
-    let capture = fixture::freeze(&fixture, &path, StructureBootstrapSourceKind::RawFile);
-    let report = runtime(&fixture, vec![capture.clone()], "unmatched-probe");
+    let capture = fixture::freeze(&mut fixture, &path, StructureBootstrapSourceKind::RawFile);
+    let report = runtime(&mut fixture, vec![capture.clone()], "unmatched-probe");
     assert_eq!(report.activities.len(), 1);
     assert_eq!(
         report.activities[0].state,
@@ -95,7 +95,7 @@ fn raw_and_public_e01_probe_keep_actual_capture_and_snapshot_receipt() {
         ("raw/tiny.raw", StructureBootstrapSourceKind::RawFile),
         ("e01/tiny.E01", StructureBootstrapSourceKind::E01File),
     ] {
-        let fixture = catalog_fixture::Fixture::new();
+        let mut fixture = catalog_fixture::Fixture::new();
         let path = fixture.root.path().join("evidence").with_extension(
             if kind == StructureBootstrapSourceKind::RawFile {
                 "raw"
@@ -110,8 +110,8 @@ fn raw_and_public_e01_probe_keep_actual_capture_and_snapshot_receipt() {
             &path,
         )
         .unwrap();
-        let capture = fixture::freeze(&fixture, &path, kind);
-        let report = runtime(&fixture, vec![capture.clone()], "physical-probe");
+        let capture = fixture::freeze(&mut fixture, &path, kind);
+        let report = runtime(&mut fixture, vec![capture.clone()], "physical-probe");
         let (key, observation) = report
             .native_results
             .iter()
@@ -185,7 +185,7 @@ fn raw_and_public_e01_probe_keep_actual_capture_and_snapshot_receipt() {
 #[test]
 fn native_probe_is_not_bound_for_a_range_only_request() {
     let _budget = NATIVE_BUDGET.lock().unwrap();
-    let fixture = catalog_fixture::Fixture::new();
+    let mut fixture = catalog_fixture::Fixture::new();
     let input = fixture.input("range-only");
     let mut request = fixture.request(vec![input.capture.clone()]);
     request.goals = std::collections::BTreeSet::from([StructureGoal::RangeRead]);
@@ -221,9 +221,9 @@ fn native_probe_is_not_bound_for_a_range_only_request() {
 }
 
 fn assert_native(profile: &str, prefix: &str, expected: &str) {
-    let fixture = catalog_fixture::Fixture::new();
-    let captures = fixture::images(&fixture, profile, prefix, 2);
-    let report = runtime(&fixture, captures.clone(), expected);
+    let mut fixture = catalog_fixture::Fixture::new();
+    let captures = fixture::images(&mut fixture, profile, prefix, 2);
+    let report = runtime(&mut fixture, captures.clone(), expected);
     let derived = report
         .native_results
         .values()
@@ -352,7 +352,7 @@ fn assert_native(profile: &str, prefix: &str, expected: &str) {
             )
             .unwrap();
         assert_eq!(restored.identity(), &input);
-        let control = persistence_source::control::open_registered_source_db_read_only(
+        let control = persistence_source::SourceReadSession::open_registered(
             &fixture.connection,
             fixture.root.path(),
             &domain::DataSourceId(result.capture.source.source_id.clone()),
@@ -392,7 +392,7 @@ fn assert_native(profile: &str, prefix: &str, expected: &str) {
         .is_err());
     let path = fixture.root.path().join("outside-selected-scope.raw");
     std::fs::write(&path, [0x37; 8192]).unwrap();
-    let outside = fixture::freeze(&fixture, &path, StructureBootstrapSourceKind::RawFile);
+    let outside = fixture::freeze(&mut fixture, &path, StructureBootstrapSourceKind::RawFile);
     let scope = source_scope_id(&fixture.request(captures.clone())).unwrap();
     let outside_capability = native_source_seed(&fixture.connection, &outside, &scope).unwrap();
     let mut expanded = result.clone();
@@ -438,9 +438,9 @@ fn materialized_md_range_uses_its_proven_capture_with_only_physical_inputs_autho
     use sha2::{Digest, Sha256};
     use std::io::{Read, Seek};
     let _budget = NATIVE_BUDGET.lock().unwrap();
-    let fixture = catalog_fixture::Fixture::new();
-    let captures = fixture::images(&fixture, "mdraid/raid0-ext4", "member", 2);
-    let baseline = runtime(&fixture, captures.clone(), "range-baseline");
+    let mut fixture = catalog_fixture::Fixture::new();
+    let captures = fixture::images(&mut fixture, "mdraid/raid0-ext4", "member", 2);
+    let baseline = runtime(&mut fixture, captures.clone(), "range-baseline");
     let derived = baseline
         .native_results
         .values()
@@ -472,7 +472,13 @@ fn materialized_md_range_uses_its_proven_capture_with_only_physical_inputs_autho
         .collect();
     let mut registry = structure_runtime::structure_runtime::registered_registry().unwrap();
     register_native_discovery(&mut registry).unwrap();
-    let report = run_request(&fixture, &request, &registry, seeds, "proven-derived-range");
+    let report = run_request(
+        &mut fixture,
+        &request,
+        &registry,
+        seeds,
+        "proven-derived-range",
+    );
     assert_eq!(report.failed_activity_count, 0);
     let target = report
         .target_results
@@ -530,16 +536,15 @@ fn materialized_md_range_uses_its_proven_capture_with_only_physical_inputs_autho
 fn revoking_the_second_md_input_during_collection_commit_prevents_its_new_receipt() {
     use domain::structure::{ActivityState, ConflictReason, RunKey, TargetFailure};
     use persistence_sqlite::repositories::structure_run_repo::StructureRunRepo;
-    use rusqlite::functions::FunctionFlags;
     use std::sync::{
         atomic::{AtomicUsize, Ordering},
         Arc,
     };
 
     let _budget = NATIVE_BUDGET.lock().unwrap();
-    let fixture = catalog_fixture::Fixture::new();
-    let captures = fixture::images(&fixture, "mdraid/raid0-ext4", "member", 2);
-    let baseline = runtime(&fixture, captures.clone(), "collection-baseline");
+    let mut fixture = catalog_fixture::Fixture::new();
+    let captures = fixture::images(&mut fixture, "mdraid/raid0-ext4", "member", 2);
+    let baseline = runtime(&mut fixture, captures.clone(), "collection-baseline");
     let key = baseline
         .native_results
         .iter()
@@ -565,30 +570,18 @@ fn revoking_the_second_md_input_during_collection_commit_prevents_its_new_receip
     let collection_key = key.clone();
     let revocations = Arc::new(AtomicUsize::new(0));
     let calls = revocations.clone();
-    fixture
-        .connection
-        .create_scalar_function(
-            "revoke_collection_input",
-            1,
-            FunctionFlags::SQLITE_UTF8,
-            move |context| {
-                if context.get::<String>(0)? == collection_key {
-                    calls.fetch_add(1, Ordering::AcqRel);
-                    source_kernel::source_runtime::invalidate_source(&case_id, &revoked_source);
-                }
-                Ok(0i64)
-            },
-        )
-        .unwrap();
-    fixture
-        .connection
-        .execute_batch(
-            "CREATE TEMP TRIGGER revoke_collection_after_terminal_cas
-         AFTER UPDATE OF state ON structure_activities WHEN NEW.state='succeeded'
-         BEGIN SELECT revoke_collection_input(NEW.work_key); END;",
-        )
-        .unwrap();
-    let report = runtime(&fixture, captures, "collection-race");
+    persistence_sqlite::test_fixtures::runtime::after_activity_success(
+        &fixture.connection,
+        move |key| {
+            if key == collection_key {
+                calls.fetch_add(1, Ordering::AcqRel);
+                source_kernel::source_runtime::invalidate_source(&case_id, &revoked_source);
+            }
+            Ok(())
+        },
+    )
+    .unwrap();
+    let report = runtime(&mut fixture, captures, "collection-race");
     assert_eq!(revocations.load(Ordering::Acquire), 1);
     let failed = report
         .activities
@@ -604,7 +597,9 @@ fn revoking_the_second_md_input_during_collection_commit_prevents_its_new_receip
     );
     assert!(failed.output_receipt.is_none());
     assert!(!report.native_results.contains_key(&key));
-    let observer = persistence_sqlite::open_existing(&fixture.root.path().join("app.db")).unwrap();
+    let observer =
+        persistence_sqlite::CaseWriteSession::open_existing(&fixture.root.path().join("app.db"))
+            .unwrap();
     let repository = StructureRunRepo::new(&observer);
     assert!(repository
         .get_checkpoint(
@@ -630,7 +625,7 @@ fn revoking_the_second_md_input_during_collection_commit_prevents_its_new_receip
         .unwrap()
         .unwrap();
     assert_eq!(previous.registration.activity, original);
-    assert!(fixture.connection.is_autocommit());
+    assert!(!fixture.connection.in_transaction());
 }
 
 #[test]
@@ -655,9 +650,9 @@ fn mapped_fixture(
 ) {
     use evidence_access::source_runtime::collection_input::CollectionInput;
 
-    let fixture = catalog_fixture::Fixture::new();
-    let captures = fixture::images(&fixture, profile, prefix, 2);
-    let report = runtime(&fixture, captures, name);
+    let mut fixture = catalog_fixture::Fixture::new();
+    let captures = fixture::images(&mut fixture, profile, prefix, 2);
+    let report = runtime(&mut fixture, captures, name);
     let mapped = report
         .native_results
         .into_values()
@@ -725,7 +720,7 @@ fn replace_physical_parent(
             true,
         )
         .unwrap();
-    let control = persistence_source::control::open_registered_source_db(
+    let control = persistence_source::SourceWriteSession::open_registered(
         &fixture.connection,
         fixture.root.path(),
         &id,
@@ -740,10 +735,10 @@ fn replace_physical_parent(
 #[test]
 fn replacing_a_real_probe_source_retains_the_exact_target_conflict() {
     let _budget = NATIVE_BUDGET.lock().unwrap();
-    let fixture = catalog_fixture::Fixture::new();
+    let mut fixture = catalog_fixture::Fixture::new();
     let path = fixture.root.path().join("unrecognized.raw");
     std::fs::write(&path, [0x5au8; 64 * 1024]).unwrap();
-    let capture = fixture::freeze(&fixture, &path, StructureBootstrapSourceKind::RawFile);
+    let capture = fixture::freeze(&mut fixture, &path, StructureBootstrapSourceKind::RawFile);
     let request = fixture.request(vec![capture.clone()]);
     let mut registry = ExecutableRegistry::new(16).unwrap();
     register_native_discovery(&mut registry).unwrap();
@@ -760,7 +755,13 @@ fn replacing_a_real_probe_source_retains_the_exact_target_conflict() {
         &source_scope_id(&request).unwrap(),
     )
     .unwrap();
-    let report = run_request(&fixture, &request, &registry, vec![seed], "replaced-probe");
+    let report = run_request(
+        &mut fixture,
+        &request,
+        &registry,
+        vec![seed],
+        "replaced-probe",
+    );
     assert_eq!(report.native_results.len(), 1);
     assert_eq!(report.activities.len(), 1);
     assert_eq!(
@@ -815,12 +816,12 @@ fn an_unobserved_collection_member_preserves_an_independent_target() {
     };
 
     let _budget = NATIVE_BUDGET.lock().unwrap();
-    let fixture = catalog_fixture::Fixture::new();
-    let mut captures = fixture::images(&fixture, "mdraid/raid0-ext4", "member", 2);
+    let mut fixture = catalog_fixture::Fixture::new();
+    let mut captures = fixture::images(&mut fixture, "mdraid/raid0-ext4", "member", 2);
     let path = fixture.root.path().join("independent.raw");
     std::fs::write(&path, [0x5au8; 64 * 1024]).unwrap();
     captures.push(fixture::freeze(
-        &fixture,
+        &mut fixture,
         &path,
         StructureBootstrapSourceKind::RawFile,
     ));
@@ -834,7 +835,7 @@ fn an_unobserved_collection_member_preserves_an_independent_target() {
     let mut registry = registered_registry().unwrap();
     register_native_discovery(&mut registry).unwrap();
     let probes = run_request(
-        &fixture,
+        &mut fixture,
         &request,
         &registry,
         physical.clone(),
@@ -896,12 +897,13 @@ fn an_unobserved_collection_member_preserves_an_independent_target() {
         },
     ];
     let report = run_request(
-        &fixture,
+        &mut fixture,
         &request,
         &registry,
         vec![member, physical[1].clone(), independent],
         "binding-isolation",
     );
+    let repository = StructureRunRepo::new(&fixture.connection);
     let result = |index: usize| {
         report
             .target_results
@@ -948,15 +950,14 @@ fn a_failed_real_collection_blocks_both_consumers_and_preserves_independent_byte
     use domain::structure::{
         ActivityState, ByteRange, ConflictReason, TargetFailure, TargetSelector, TargetStatus,
     };
-    use rusqlite::functions::FunctionFlags;
     use std::sync::{
         atomic::{AtomicUsize, Ordering},
         Arc,
     };
     let _budget = NATIVE_BUDGET.lock().unwrap();
-    let fixture = catalog_fixture::Fixture::new();
-    let mut captures = fixture::images(&fixture, "mdraid/raid0-ext4", "member", 2);
-    let baseline = runtime(&fixture, captures.clone(), "consumer-baseline");
+    let mut fixture = catalog_fixture::Fixture::new();
+    let mut captures = fixture::images(&mut fixture, "mdraid/raid0-ext4", "member", 2);
+    let baseline = runtime(&mut fixture, captures.clone(), "consumer-baseline");
     let derived = baseline
         .native_results
         .values()
@@ -976,7 +977,7 @@ fn a_failed_real_collection_blocks_both_consumers_and_preserves_independent_byte
     let bytes = b"independent source bytes";
     std::fs::write(&independent_path, bytes).unwrap();
     captures.push(fixture::freeze(
-        &fixture,
+        &mut fixture,
         &independent_path,
         StructureBootstrapSourceKind::RawFile,
     ));
@@ -1008,30 +1009,14 @@ fn a_failed_real_collection_blocks_both_consumers_and_preserves_independent_byte
     let calls = revocations.clone();
     let case = fixture.case_id.0.clone();
     let parent = captures[1].source.source_id.clone();
-    fixture
-        .connection
-        .create_scalar_function(
-            "revoke_collection_consumer",
-            0,
-            FunctionFlags::SQLITE_UTF8,
-            move |_| {
-                calls.fetch_add(1, Ordering::AcqRel);
-                source_kernel::source_runtime::invalidate_source(&case, &parent);
-                Ok(0i64)
-            },
-        )
-        .unwrap();
-    fixture
-        .connection
-        .execute_batch(
-            "CREATE TEMP TRIGGER revoke_before_collection_execute
-        AFTER UPDATE OF state ON structure_activities
-        WHEN NEW.state='running' AND EXISTS(
-            SELECT 1 FROM structure_run_activity_definitions WHERE work_key=NEW.work_key
-            AND json_extract(definition_json,'$.work.operationId')='bind-native-members')
-        BEGIN SELECT revoke_collection_consumer(); END;",
-        )
-        .unwrap();
+    persistence_sqlite::test_fixtures::runtime::before_collection_execution(
+        &fixture.connection,
+        move || {
+            calls.fetch_add(1, Ordering::AcqRel);
+            source_kernel::source_runtime::invalidate_source(&case, &parent);
+        },
+    )
+    .unwrap();
     let mut registry = structure_runtime::structure_runtime::registered_registry().unwrap();
     register_native_discovery(&mut registry).unwrap();
     let seeds = captures[..2]
@@ -1039,7 +1024,13 @@ fn a_failed_real_collection_blocks_both_consumers_and_preserves_independent_byte
         .map(|capture| native_source_seed(&fixture.connection, capture, &scope).unwrap())
         .chain(std::iter::once(independent))
         .collect();
-    let report = run_request(&fixture, &request, &registry, seeds, "consumer-isolation");
+    let report = run_request(
+        &mut fixture,
+        &request,
+        &registry,
+        seeds,
+        "consumer-isolation",
+    );
     assert_eq!(revocations.load(Ordering::Acquire), 1);
     for target in &request.targets[..2] {
         let result = report
@@ -1098,7 +1089,7 @@ fn a_failed_real_collection_blocks_both_consumers_and_preserves_independent_byte
 }
 
 fn run_request(
-    fixture: &catalog_fixture::Fixture,
+    fixture: &mut catalog_fixture::Fixture,
     request: &domain::structure::StructureRequest,
     registry: &ExecutableRegistry,
     seeds: Vec<frontier::CapabilityEntry>,
@@ -1107,7 +1098,7 @@ fn run_request(
     let owner = fixture.running(request, name);
     run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request,
             registry,
@@ -1130,12 +1121,12 @@ fn final_unrelated_probe_wakes_an_incomplete_native_member_group() {
     };
 
     let _budget = NATIVE_BUDGET.lock().unwrap();
-    let fixture = catalog_fixture::Fixture::new();
+    let mut fixture = catalog_fixture::Fixture::new();
     let path = fixture::image(&fixture, "mdraid/raid0-ext4/member-0.raw.gz", "member.raw");
-    let member = fixture::freeze(&fixture, &path, StructureBootstrapSourceKind::RawFile);
+    let member = fixture::freeze(&mut fixture, &path, StructureBootstrapSourceKind::RawFile);
     let path = fixture.root.path().join("unrelated.raw");
     std::fs::write(&path, [0x5au8; 64 * 1024]).unwrap();
-    let unrelated = fixture::freeze(&fixture, &path, StructureBootstrapSourceKind::RawFile);
+    let unrelated = fixture::freeze(&mut fixture, &path, StructureBootstrapSourceKind::RawFile);
     let request = fixture.request(vec![member.clone(), unrelated.clone()]);
     let scope = source_scope_id(&request).unwrap();
     let seeds = request
@@ -1145,7 +1136,7 @@ fn final_unrelated_probe_wakes_an_incomplete_native_member_group() {
         .collect();
     let mut registry = ExecutableRegistry::new(8).unwrap();
     register_native_discovery(&mut registry).unwrap();
-    let report = run_request(&fixture, &request, &registry, seeds, "final-probe");
+    let report = run_request(&mut fixture, &request, &registry, seeds, "final-probe");
     let repository = StructureRunRepo::new(&fixture.connection);
     let published = |capture: &domain::structure::SourceCaptureRef| {
         let activity = report
@@ -1247,7 +1238,7 @@ fn final_unrelated_probe_wakes_an_incomplete_native_member_group() {
         })
     );
     drop(report);
-    fixture.connection.close().unwrap();
+    drop(fixture.connection);
     let mut isolated = CapabilityIndex::with_limits(8, 32).unwrap();
     isolated.publish(first.clone()).unwrap();
     isolated.publish(unprobed).unwrap();

@@ -1,3 +1,4 @@
+use persistence_sqlite::CaseReadAccess;
 #[path = "support/evidence_case.rs"]
 mod fixture;
 
@@ -15,7 +16,7 @@ fn search_scans_the_supplied_file_reference_and_closes_its_session() {
         std::sync::Arc::new(evidence_access::bitlocker_runtime::BitLockerUnlockRegistry::default()),
     );
     case.active
-        .with_conn(|connection| {
+        .with_write(|connection| -> persistence_sqlite::DbResult<_> {
             let source = case.building_source(
                 connection,
                 "source",
@@ -27,7 +28,7 @@ fn search_scans_the_supplied_file_reference_and_closes_its_session() {
             let result = service
                 .scan(
                     &EvidenceContext {
-                        connection,
+                        connection: connection.read(),
                         case_root: &case.active.case_root,
                         case_id: &case.active.meta.id,
                     },
@@ -58,7 +59,7 @@ fn search_rejects_another_catalog_generation_before_creating_a_session() {
         std::sync::Arc::new(evidence_access::bitlocker_runtime::BitLockerUnlockRegistry::default()),
     );
     case.active
-        .with_conn(|connection| {
+        .with_write(|connection| -> persistence_sqlite::DbResult<_> {
             let source = case.building_source(
                 connection,
                 "source",
@@ -79,7 +80,7 @@ fn search_rejects_another_catalog_generation_before_creating_a_session() {
             assert!(service
                 .scan(
                     &EvidenceContext {
-                        connection,
+                        connection: connection.read(),
                         case_root: &case.active.case_root,
                         case_id: &case.active.meta.id,
                     },

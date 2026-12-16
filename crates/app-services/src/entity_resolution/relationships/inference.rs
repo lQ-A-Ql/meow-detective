@@ -1,11 +1,11 @@
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 
 use super::model::{EntityRelationship, RelationshipType};
 use super::{patterns, projection};
 use crate::entity_resolution::EntityResolutionError;
 
 pub(super) fn infer_relationships(
-    conn: &Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     case_id: &str,
 ) -> Result<Vec<EntityRelationship>, EntityResolutionError> {
     let mut relationships = Vec::new();

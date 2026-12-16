@@ -1,19 +1,15 @@
 pub(crate) fn seal_source(
-    connection: &rusqlite::Connection,
+    case: &mut persistence_sqlite::CaseWriteSession,
+    connection: &mut persistence_source::SourceWriteSession,
     source_id: &domain::DataSourceId,
 ) -> persistence_sqlite::DbResult<()> {
     use persistence_source::store::{
         test_fixtures::{KeyPart, KeyspaceName, VersionedEnvelope},
         PersistMode,
     };
-    let root = persistence_sqlite::connection::case_root_from_connection(connection)?
-        .expect("fixture source belongs to a case workspace");
-    let case = persistence_sqlite::open_existing(&root.join("app.db"))?;
-    let case_id =
-        persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(connection)
-            .case_id(source_id)?;
-    let sources =
-        persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(connection);
+    let case_id = persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&*case)
+        .case_id(source_id)?;
+    let sources = persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&*case);
     let kind = sources.source_kind(source_id)?;
     let content = if matches!(
         kind,
@@ -33,14 +29,18 @@ pub(crate) fn seal_source(
     let size = if let Some(content) = &content {
         content.logical_size
     } else {
-        persistence_source::repositories::file_repo::FileRepo::new(connection)
-            .find_by_data_source(source_id)?
-            .iter()
-            .filter_map(|entry| entry.size)
-            .sum()
+        let mut size = 0;
+        persistence_source::repositories::file_repo::FileRepo::new(&*connection).visit_all(
+            Some(&source_id.0),
+            |entry| {
+                size += entry.size.unwrap_or_default();
+                Ok(())
+            },
+        )?;
+        size
     };
     let reference =
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&case)
+        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&*case)
             .bind(
                 &case_id.0,
                 &source_id.0,

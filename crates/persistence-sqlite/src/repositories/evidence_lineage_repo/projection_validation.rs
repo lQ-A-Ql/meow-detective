@@ -83,9 +83,9 @@ impl ProjectionValidation {
         self.snapshot_checkpoint = None;
     }
 
-    pub(super) fn require_snapshot_checkpoint(
+    pub(super) fn require_snapshot_checkpoint<M: crate::CaseAccessMode>(
         &mut self,
-        repository: &EvidenceLineageRepo<'_>,
+        repository: &EvidenceLineageRepo<'_, M>,
         link: &domain::evidence_lineage::ExecutionEvidenceLink,
         evidence: &SnapshotExecutionEvidence,
     ) -> LineageRepoResult<()> {
@@ -110,25 +110,25 @@ impl ProjectionValidation {
             .invalidate(&ValidationKey::Reference(Requirement::Available, id.into()));
     }
 
-    pub(super) fn require_available(
+    pub(super) fn require_available<M: crate::CaseWriteMode>(
         &mut self,
-        repository: &EvidenceLineageRepo<'_>,
+        repository: &EvidenceLineageRepo<'_, M>,
         reference: &EvidenceRef,
     ) -> LineageRepoResult<()> {
         self.require(repository, reference, Requirement::Available, None)
     }
 
-    pub(super) fn require_receipt_inputs(
+    pub(super) fn require_receipt_inputs<M: crate::CaseWriteMode>(
         &mut self,
-        repository: &EvidenceLineageRepo<'_>,
+        repository: &EvidenceLineageRepo<'_, M>,
         reference: &EvidenceRef,
     ) -> LineageRepoResult<()> {
         self.require(repository, reference, Requirement::ReceiptInputs, None)
     }
 
-    pub(super) fn require_published(
+    pub(super) fn require_published<M: crate::CaseWriteMode>(
         &mut self,
-        repository: &EvidenceLineageRepo<'_>,
+        repository: &EvidenceLineageRepo<'_, M>,
         version: &AssertionSemanticVersion,
     ) -> LineageRepoResult<()> {
         let reference = EvidenceRef::assertion(version.identity().clone())?;
@@ -146,9 +146,9 @@ impl ProjectionValidation {
         )
     }
 
-    fn require(
+    fn require<M: crate::CaseWriteMode>(
         &mut self,
-        repository: &EvidenceLineageRepo<'_>,
+        repository: &EvidenceLineageRepo<'_, M>,
         reference: &EvidenceRef,
         requirement: Requirement,
         published: Option<&AssertionSemanticVersion>,
@@ -213,9 +213,9 @@ impl ProjectionValidation {
         Ok(())
     }
 
-    fn require_generation(
+    fn require_generation<M: crate::CaseAccessMode>(
         &mut self,
-        repository: &EvidenceLineageRepo<'_>,
+        repository: &EvidenceLineageRepo<'_, M>,
         generation: &GenerationRef,
     ) -> LineageRepoResult<()> {
         let key = ValidationKey::Generation(domain::structure::canonical_identity(
@@ -231,14 +231,17 @@ impl ProjectionValidation {
     }
 }
 
-impl EvidenceLineageRepo<'_> {
+impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
     fn projection_available_inputs(
         &self,
         reference: &EvidenceRef,
         published: Option<&AssertionSemanticVersion>,
         generation: Option<&GenerationRef>,
         registered: &super::projection_registration::RegisteredReferences,
-    ) -> LineageRepoResult<Vec<EvidenceRef>> {
+    ) -> LineageRepoResult<Vec<EvidenceRef>>
+    where
+        M: crate::CaseWriteMode,
+    {
         if reference.assertion_identity().is_none() {
             self.require_reference_with_generation(reference, generation)?;
         }
@@ -306,7 +309,10 @@ impl EvidenceLineageRepo<'_> {
         &self,
         reference: &EvidenceRef,
         validation: &mut PublicationValidation<'_>,
-    ) -> LineageRepoResult<String> {
+    ) -> LineageRepoResult<String>
+    where
+        M: crate::CaseWriteMode,
+    {
         match validation {
             PublicationValidation::Ordinary => self.require_reference(reference)?,
             PublicationValidation::Report(proof) => proof.require(reference)?,

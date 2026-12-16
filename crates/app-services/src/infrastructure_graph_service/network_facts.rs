@@ -2,11 +2,15 @@ use std::net::IpAddr;
 
 use domain::{CaseId, DataSourceId, FileEntry};
 use persistence_source::repositories::infrastructure_network_fact_repo::{
-    InfrastructureNetworkConfigRow as ConfigRow, InfrastructureNetworkFactRecord as Fact,
-    InfrastructureNetworkFactRepo,
+    InfrastructureNetworkConfigRow as ConfigRow,
+    InfrastructureNetworkFactRepo as SourceNetworkFactRepo,
 };
-use persistence_sqlite::DbResult;
-use rusqlite::Connection;
+use persistence_sqlite::{
+    repositories::infrastructure_network_fact_repo::{
+        InfrastructureNetworkFactRecord as Fact, InfrastructureNetworkFactRepo,
+    },
+    CaseReadAccess, CaseWriteSession, DbResult,
+};
 use sha2::{Digest, Sha256};
 
 use super::network_input::{is_cni_candidate, NetworkFile, NetworkInput};
@@ -18,13 +22,12 @@ const CNI_PARSER_ID: &str = "kubernetes.network.cni.v1";
 const MAX_CNI_BYTES: u32 = 512 * 1024;
 
 pub(super) fn refresh_network_facts(
-    case_conn: &Connection,
+    case_conn: &mut CaseWriteSession,
     case_root: &std::path::Path,
     case_id: &CaseId,
 ) -> DbResult<Vec<String>> {
     let collected = collect_network_facts(case_conn, case_root, case_id)?;
-    let repo = InfrastructureNetworkFactRepo::new(case_conn);
-    let mut by_source = repo
+    let mut by_source = InfrastructureNetworkFactRepo::new(&case_conn.read())
         .list_host_sources(&case_id.0)?
         .into_iter()
         .map(|(_, source)| (source, Vec::new()))
@@ -36,17 +39,21 @@ pub(super) fn refresh_network_facts(
             .push(fact);
     }
     for (source_id, facts) in by_source {
-        if let Some(scope) = collected.inputs.get(&source_id) {
-            scope
-                .validate_full()
-                .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-        }
-        repo.replace_for_source(&case_id.0, &source_id, &facts)?;
-        if let Some(scope) = collected.inputs.get(&source_id) {
-            scope
-                .validate_full()
-                .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-        }
+        case_conn.with_immediate_tx(|transaction| {
+            if let Some(scope) = collected.inputs.get(&source_id) {
+                scope
+                    .validate_full()
+                    .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
+            }
+            InfrastructureNetworkFactRepo::new(transaction)
+                .replace_for_source(&case_id.0, &source_id, &facts)?;
+            if let Some(scope) = collected.inputs.get(&source_id) {
+                scope
+                    .validate_full()
+                    .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
+            }
+            Ok::<(), persistence_sqlite::DbError>(())
+        })?;
     }
     Ok(collected.diagnostics)
 }
@@ -61,7 +68,7 @@ struct CollectedNetworkFacts {
 }
 
 fn collect_network_facts(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &std::path::Path,
     case_id: &CaseId,
 ) -> DbResult<CollectedNetworkFacts> {
@@ -72,7 +79,7 @@ fn collect_network_facts(
     for (host_id, source_id) in repo.list_host_sources(&case_id.0)? {
         let source = DataSourceId(source_id.clone());
         let mut input = NetworkInput::open(case_conn, case_root, case_id, &source)?;
-        let mut rows = InfrastructureNetworkFactRepo::list_source_config_rows(
+        let mut rows = SourceNetworkFactRepo::list_source_config_rows(
             &input.connection,
             &input.generation,
             MAX_NETWORK_CONFIG_ROWS + 1,

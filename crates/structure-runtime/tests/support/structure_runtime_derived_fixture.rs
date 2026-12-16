@@ -7,8 +7,7 @@ use domain::{
 };
 use evidence_access::source_runtime::collection_input::CollectionInput;
 use persistence_sqlite::repositories::{
-    datasource_repo::{DataSourceRepo, DataSourceStorage},
-    source_revision_repo::SourceRevisionRepo,
+    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
 };
 
 use super::fixture::Fixture;
@@ -23,7 +22,7 @@ pub struct NativeDerived {
 
 impl NativeDerived {
     pub fn md() -> Self {
-        let case = Fixture::new();
+        let mut case = Fixture::new();
         let paths = images(&case, "lvm-native/mdraid-cross-pv-ext4", "pv");
         let kind = DataSourceKind::Raw;
         let members = paths
@@ -39,7 +38,7 @@ impl NativeDerived {
         let array = arrays.pop().unwrap();
         let parents = register_inputs(&case, &array.source_content);
         let source = source_reconstruction::cluster_service::materialize_mdraid_array(
-            &case.connection,
+            &mut case.connection,
             case.root.path(),
             &case.case_id,
             &array,
@@ -56,7 +55,7 @@ impl NativeDerived {
     }
 
     pub fn lv() -> Self {
-        let case = Fixture::new();
+        let mut case = Fixture::new();
         let paths = images(&case, "lvm-native/shared-ext4", "pv");
         let cancel = AtomicBool::new(false);
         let collection = evidence_access::datasource_service::ImageCollectionPlan::prepare(
@@ -85,7 +84,7 @@ impl NativeDerived {
                 .collect::<Vec<_>>(),
         );
         let source = source_reconstruction::cluster_service::materialize_lvm_volume(
-            &case.connection,
+            &mut case.connection,
             case.root.path(),
             &case.case_id,
             &plan,
@@ -146,7 +145,7 @@ pub(super) fn register_inputs(
                 imported_at: Utc::now(),
                 provenance: DataSourceProvenance::unknown(),
             };
-            let mut storage = DataSourceStorage::source_db(&source.id.0, None, None);
+            let mut storage = persistence_source::control::source_storage(&source.id.0, None, None);
             storage.import_state = "ready_metadata".into();
             DataSourceRepo::new(&case.connection)
                 .insert_with_storage(&case.case_id, &source, &storage)
@@ -165,7 +164,7 @@ pub(super) fn register_inputs(
                 .unwrap();
             let control =
                 persistence_source::control::open_source_db(case.root.path(), &source.id).unwrap();
-            DataSourceRepo::new(&control)
+            persistence_source::repositories::datasource_repo::DataSourceRepo::new(&control)
                 .upsert_source_local_metadata(&case.case_id, &source)
                 .unwrap();
             evidence_access::source_runtime::content::persist_registered_content(

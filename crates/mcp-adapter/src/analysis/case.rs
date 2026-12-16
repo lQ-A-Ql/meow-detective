@@ -7,7 +7,7 @@ pub(super) fn case_overview(
 ) -> Result<Value, McpHostServiceError> {
     let overview =
         app_services::v3_governance_service::get_case_overview_snapshot_for_case_read_only(
-            context.query.connection,
+            &context.query.connection,
             context.query.case_root,
             &context.query.case_meta.id.0,
         )
@@ -24,7 +24,7 @@ pub(super) fn correlation_snapshot(
     let (offset, limit) = transport::correlation::request(arguments)
         .map_err(|error| McpHostServiceError::Invalid(error.message))?;
     let snapshot = app_services::correlation::get_correlation_snapshot_read_only_for_case(
-        context.query.connection,
+        &context.query.connection,
         context.query.case_root,
         &context.query.case_meta.id,
     )
@@ -42,7 +42,7 @@ pub(super) fn query_graph(
     let request = transport::graph::mcp::query_request(arguments)
         .map_err(|error| McpHostServiceError::Invalid(error.message))?;
     let result = app_services::graph_service::query_graph_for_case_read_only(
-        context.query.connection,
+        &context.query.connection,
         context.query.case_root,
         &context.query.case_meta.id.0,
         request,
@@ -59,7 +59,7 @@ pub(super) fn provenance_chain(
         transport::graph::mcp::provenance_request(&context.query.case_meta.id.0, arguments)
             .map_err(|error| McpHostServiceError::Invalid(error.message))?;
     let result = app_services::graph_service::get_provenance_chain_for_case_read_only(
-        context.query.connection,
+        &context.query.connection,
         context.query.case_root,
         &context.query.case_meta.id.0,
         &edge_id,

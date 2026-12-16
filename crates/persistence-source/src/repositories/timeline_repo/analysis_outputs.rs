@@ -8,15 +8,18 @@
 use super::TimelineRepo;
 use persistence_sqlite::connection::DbResult;
 
-impl TimelineRepo<'_> {
+impl<M: crate::session::SourceAccessMode> TimelineRepo<'_, M> {
     /// Delete one source's timeline events produced by one exact parser id.
     pub fn delete_analysis_outputs_by_parser_in_transaction(
         &self,
         source_object_id: &str,
         parser_id: &str,
-    ) -> DbResult<usize> {
-        if let Some(store) = crate::detail::open_store_for_write(self.conn)? {
-            let source_id = crate::detail::source_id(self.conn)?.ok_or_else(|| {
+    ) -> DbResult<usize>
+    where
+        M: crate::session::SourceWriteMode,
+    {
+        if let Some(store) = crate::detail::open_store_for_write_raw(self.conn)? {
+            let source_id = crate::detail::source_id_raw(self.conn)?.ok_or_else(|| {
                 persistence_sqlite::connection::DbError::System("source identity is missing".into())
             })?;
             return persistence_fjall::TimelineRecordStore::from_source_store((*store).clone())

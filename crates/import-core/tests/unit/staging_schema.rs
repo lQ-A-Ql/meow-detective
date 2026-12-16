@@ -3,6 +3,8 @@ use crate::staging::{
     get_staging_meta, open_partition_staging, set_staging_meta, staging_db_row_count, ImportPhase,
     StagingManifest,
 };
+use domain::EntryType;
+use persistence_source::staging::test_fixtures::{self, StagingFile};
 
 #[test]
 fn staging_manifest_serialization_roundtrip() {
@@ -33,10 +35,15 @@ fn staging_manifest_atomic_save_and_load_roundtrip() {
 fn staging_schema_supports_rows_and_metadata() {
     let tmp = tempfile::TempDir::new().unwrap();
     let conn = open_partition_staging(tmp.path(), "ds-schema", 0).unwrap();
-    conn.execute(
-        "INSERT INTO file_entries (id, data_source_id, path, name, entry_type)
-         VALUES ('f1', 'ds-schema', '/test/file.txt', 'file.txt', 'File')",
-        [],
+    test_fixtures::insert_file(
+        &conn,
+        &StagingFile::new(
+            "f1",
+            "ds-schema",
+            "/test/file.txt",
+            "file.txt",
+            EntryType::File,
+        ),
     )
     .unwrap();
     set_staging_meta(&conn, "status", "done").unwrap();
@@ -53,15 +60,7 @@ fn staging_schema_supports_rows_and_metadata() {
 fn staging_enum_bulk_schema_has_no_secondary_indexes() {
     let tmp = tempfile::TempDir::new().unwrap();
     let conn = open_partition_staging(tmp.path(), "ds-index", 0).unwrap();
-    let indexes: Vec<String> = {
-        let mut stmt = conn
-            .prepare("SELECT name FROM sqlite_master WHERE type='index' ORDER BY name")
-            .unwrap();
-        stmt.query_map([], |row| row.get(0))
-            .unwrap()
-            .collect::<Result<Vec<_>, _>>()
-            .unwrap()
-    };
+    let indexes = test_fixtures::merge::index_names(&conn).unwrap();
 
     for forbidden in [
         "idx_staging_parent",
@@ -76,29 +75,12 @@ fn staging_enum_bulk_schema_has_no_secondary_indexes() {
 fn staging_connections_use_bounded_single_writer_pragmas() {
     let tmp = tempfile::TempDir::new().unwrap();
     let conn = open_partition_staging(tmp.path(), "ds-pragmas", 0).unwrap();
-    let journal_mode: String = conn
-        .query_row("PRAGMA journal_mode", [], |row| row.get(0))
-        .unwrap();
-    let synchronous: i64 = conn
-        .query_row("PRAGMA synchronous", [], |row| row.get(0))
-        .unwrap();
-    let temp_store: i64 = conn
-        .query_row("PRAGMA temp_store", [], |row| row.get(0))
-        .unwrap();
-    let foreign_keys: i64 = conn
-        .query_row("PRAGMA foreign_keys", [], |row| row.get(0))
-        .unwrap();
-    let cache_size: i64 = conn
-        .query_row("PRAGMA cache_size", [], |row| row.get(0))
-        .unwrap();
-    let locking_mode: String = conn
-        .query_row("PRAGMA locking_mode", [], |row| row.get(0))
-        .unwrap();
+    let policy = conn.connection_policy().unwrap();
 
-    assert_eq!(journal_mode, "wal");
-    assert_eq!(synchronous, 0);
-    assert_eq!(temp_store, 2);
-    assert_eq!(foreign_keys, 1);
-    assert_eq!(cache_size, -(16 * 1024));
-    assert_eq!(locking_mode, "normal");
+    assert_eq!(policy.journal_mode, "wal");
+    assert_eq!(policy.synchronous, 0);
+    assert_eq!(policy.temp_store, 2);
+    assert_eq!(policy.foreign_keys, 1);
+    assert_eq!(policy.cache_size, -(16 * 1024));
+    assert_eq!(policy.locking_mode, "normal");
 }

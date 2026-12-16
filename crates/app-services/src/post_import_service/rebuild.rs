@@ -103,7 +103,7 @@ fn rebuild_sources(
 }
 
 fn projection_status(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     case: &CaseId,
 ) -> Result<TimelineProjectionStatus, PostImportError> {

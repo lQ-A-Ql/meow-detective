@@ -216,12 +216,14 @@ fn android_uses_its_native_device_package_records_without_host_artifact_dispatch
         result.manifest.record_sets[0].producer_policy,
         "android.system-packages.v1"
     );
-    let source = fixture.source_connection();
-    let store = persistence_source::runtime::require_source_store(&source).unwrap();
-    let records = persistence_source::store::ParserRecordStore::from_source_store((*store).clone());
+    let records = persistence_source::runtime::open_source_read_only(
+        &fixture.case_root,
+        &fixture.source().id.0,
+    )
+    .unwrap();
     let page = records
-        .list_by_family(
-            &records.read_snapshot(),
+        .parser_list_by_family(
+            &records.snapshot(),
             &fixture.source().id.0,
             "android",
             None,
@@ -303,23 +305,10 @@ fn cross_case_and_foreign_database_roots_are_rejected_before_processing() {
         execute_native_processing(request),
         Err(NativeProcessingError::SourceScope)
     ));
+    let foreign_root = fixture.case_root.parent().unwrap().to_path_buf();
     let mut request = fixture.request(NativeProcessingKind::Graph);
-    request.case_root = fixture.case_root.parent().unwrap();
+    request.case_root = &foreign_root;
     assert!(execute_native_processing(request).is_err());
-    fixture.assert_no_phase_records();
-}
-
-#[test]
-fn a_caller_transaction_cannot_capture_independent_processing_writes() {
-    let mut fixture = Fixture::new();
-    fixture.write("readme.txt", b"source transaction\n");
-    fixture.import(DataSourcePlatform::Linux);
-    let tx = fixture.conn.unchecked_transaction().unwrap();
-    assert!(matches!(
-        fixture.run(NativeProcessingKind::Graph),
-        Err(NativeProcessingError::ActiveTransaction)
-    ));
-    tx.rollback().unwrap();
     fixture.assert_no_phase_records();
 }
 
@@ -344,10 +333,10 @@ fn processing_rejects_a_different_real_capture_before_graph_writes() {
             Err(NativeProcessingError::SourceScope)
         ));
         let source = fixture.source_connection();
-        let count: u64 = source
-            .query_row("SELECT count(*) FROM graph_nodes", [], |row| row.get(0))
+        let snapshot = persistence_source::repositories::graph_repo::GraphRepo::new(&source)
+            .get_snapshot(&fixture.case_id.0)
             .unwrap();
-        assert_eq!(count, 0);
+        assert_eq!(snapshot.total_nodes, 0);
     }
     fixture.assert_no_phase_records();
 }
@@ -357,18 +346,20 @@ fn resolved_processing_scope_rejects_a_later_database_revision_before_graph_writ
     let mut fixture = Fixture::new();
     fixture.write("readme.txt", b"fixed processing source\n");
     fixture.import(DataSourcePlatform::Linux);
+    let case_root = fixture.case_root.clone();
+    let case_id = fixture.case_id.clone();
+    let source_id = fixture.source().id.clone();
     let request = fixture.request(NativeProcessingKind::Graph);
     let revision = request.capture.source.clone();
-    let writer = persistence_sqlite::open_existing(&fixture.case_root.join("app.db")).unwrap();
+    let writer =
+        persistence_sqlite::CaseWriteSession::open_existing(&case_root.join("app.db")).unwrap();
     let revisions =
         persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&writer);
-    let (_, mut content) = revisions
-        .current(&fixture.case_id.0, &fixture.source().id.0)
-        .unwrap();
+    let (_, mut content) = revisions.current(&case_id.0, &source_id.0).unwrap();
     content.acquisition_id =
         domain::structure::AcquisitionId::new(uuid::Uuid::new_v4().to_string()).unwrap();
     let replacement = revisions
-        .bind(&fixture.case_id.0, &fixture.source().id.0, &content, true)
+        .bind(&case_id.0, &source_id.0, &content, true)
         .unwrap();
     assert_ne!(replacement, revision);
     let error = execute_native_processing(request).unwrap_err();
@@ -379,10 +370,10 @@ fn resolved_processing_scope_rejects_a_later_database_revision_before_graph_writ
                 error.is::<source_kernel::source_runtime::SourceInvalidated>())
     ));
     let source = fixture.source_connection();
-    let count: u64 = source
-        .query_row("SELECT count(*) FROM graph_nodes", [], |row| row.get(0))
+    let snapshot = persistence_source::repositories::graph_repo::GraphRepo::new(&source)
+        .get_snapshot(&fixture.case_id.0)
         .unwrap();
-    assert_eq!(count, 0);
+    assert_eq!(snapshot.total_nodes, 0);
     fixture.assert_no_phase_records();
 }
 

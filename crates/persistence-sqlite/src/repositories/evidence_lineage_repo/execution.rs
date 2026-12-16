@@ -9,24 +9,42 @@ use super::{
     LineageRepoResult, ProjectionExecutionAuthority, SnapshotExecutionEvidence,
 };
 
-impl EvidenceLineageRepo<'_> {
+impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
     pub fn record_execution(
         &self,
         link: &ExecutionEvidenceLink,
         actor_id: &str,
-    ) -> LineageRepoResult<bool> {
+    ) -> LineageRepoResult<bool>
+    where
+        M: crate::CaseWriteMode,
+    {
         let tx = Transaction::new_unchecked(self.conn, TransactionBehavior::Immediate)?;
-        let inserted = self.record_execution_in_transaction(&tx, link, actor_id)?;
+        let inserted = self.record_execution_in_transaction_raw(&tx, link, actor_id)?;
         tx.commit()?;
         Ok(inserted)
     }
 
     pub fn record_execution_in_transaction(
         &self,
+        tx: &crate::CaseWriteTx<'_>,
+        link: &ExecutionEvidenceLink,
+        actor_id: &str,
+    ) -> LineageRepoResult<bool>
+    where
+        M: crate::CaseWriteMode,
+    {
+        self.record_execution_in_transaction_raw(tx.transaction(), link, actor_id)
+    }
+
+    pub(crate) fn record_execution_in_transaction_raw(
+        &self,
         tx: &Transaction<'_>,
         link: &ExecutionEvidenceLink,
         actor_id: &str,
-    ) -> LineageRepoResult<bool> {
+    ) -> LineageRepoResult<bool>
+    where
+        M: crate::CaseWriteMode,
+    {
         storage::atomic(tx, || {
             self.record_execution_body(tx, link, actor_id, None, None, None, None)
         })
@@ -34,11 +52,32 @@ impl EvidenceLineageRepo<'_> {
 
     pub fn record_snapshot_execution_in_transaction(
         &self,
+        tx: &crate::CaseWriteTx<'_>,
+        link: &ExecutionEvidenceLink,
+        actor_id: &str,
+        evidence: &SnapshotExecutionEvidence,
+    ) -> LineageRepoResult<bool>
+    where
+        M: crate::CaseWriteMode,
+    {
+        self.record_snapshot_execution_in_transaction_raw(
+            tx.transaction(),
+            link,
+            actor_id,
+            evidence,
+        )
+    }
+
+    pub(crate) fn record_snapshot_execution_in_transaction_raw(
+        &self,
         tx: &Transaction<'_>,
         link: &ExecutionEvidenceLink,
         actor_id: &str,
         evidence: &SnapshotExecutionEvidence,
-    ) -> LineageRepoResult<bool> {
+    ) -> LineageRepoResult<bool>
+    where
+        M: crate::CaseWriteMode,
+    {
         evidence.require_complete()?;
         storage::atomic(tx, || {
             self.record_execution_body(tx, link, actor_id, Some(evidence), None, None, None)
@@ -55,7 +94,10 @@ impl EvidenceLineageRepo<'_> {
         mut projection: Option<&mut ProjectionExecutionAuthority<'_, '_>>,
         published: Option<&AssertionSemanticVersion>,
         prepared_link: Option<(&str, &str)>,
-    ) -> LineageRepoResult<bool> {
+    ) -> LineageRepoResult<bool>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.require_transaction(tx)?;
         storage::text(actor_id)?;
         let owned_json;

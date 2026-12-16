@@ -4,20 +4,19 @@ use persistence_sqlite::{
         case_repo::CaseRepo,
         notebook_repo::{InvestigationStep, NotebookRepo, StepFilters},
     },
-    runner,
+    CaseWriteSession,
 };
 use prost::Message;
-use rusqlite::Connection;
 use tauri::ipc::InvokeBody;
 use transport::proto::meow::notebook::v1 as wire;
 use transport::proto::meow::notebook::{citations::v1 as citations, steps::v1 as steps};
 
-fn connection() -> Connection {
-    initialize(Connection::open_in_memory().unwrap())
+fn connection() -> CaseWriteSession {
+    initialize(CaseWriteSession::open_in_memory().unwrap())
 }
 
-fn initialize(connection: Connection) -> Connection {
-    runner::run_all(&connection).unwrap();
+fn initialize(connection: CaseWriteSession) -> CaseWriteSession {
+    connection.run_migrations().unwrap();
     CaseRepo::new(&connection)
         .create(&CaseMeta {
             id: CaseId("case-1".into()),
@@ -34,7 +33,7 @@ fn initialize(connection: Connection) -> Connection {
 
 #[test]
 fn notebook_binary_adapter_preserves_service_entry_and_explicit_empty_update() {
-    let connection = connection();
+    let mut connection = connection();
     let request = wire::CreateEntryRequest {
         case_id: "case-1".into(),
         author: "examiner".into(),
@@ -100,7 +99,7 @@ fn notebook_binary_adapter_preserves_service_entry_and_explicit_empty_update() {
     assert_eq!(updated.status, entry.status);
 
     let citation = app_services::notebook_service::add_citation(
-        &connection,
+        &mut connection,
         std::path::Path::new("."),
         "case-1",
         &entry.id,
@@ -125,7 +124,7 @@ fn notebook_binary_adapter_preserves_service_entry_and_explicit_empty_update() {
 fn notebook_steps_preserve_database_presence_and_full_duration() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("app.db");
-    let connection = initialize(persistence_sqlite::open_or_create(&path).unwrap());
+    let connection = initialize(CaseWriteSession::open_or_create(&path).unwrap());
     let repository = NotebookRepo::new(&connection);
     for (id, duration_ms, success) in [
         ("pending", None, None),

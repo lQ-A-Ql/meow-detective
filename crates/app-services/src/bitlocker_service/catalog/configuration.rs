@@ -12,7 +12,7 @@ use super::{access::BitLockerReaderPort, operation::BitLockerCatalogOperation};
 
 pub(crate) fn configure(
     readers: &BitLockerReaderPort,
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     request: &StructureRequest,
     registry: &mut ExecutableRegistry,
     seeds: &mut Vec<CapabilityEntry>,

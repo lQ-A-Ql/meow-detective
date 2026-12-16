@@ -4,7 +4,7 @@ use crate::analysis_service::candidates::{
 use crate::analysis_service::error::AnalysisServiceError;
 use domain::FileEntry;
 use persistence_source::repositories::file_repo::FileRepo;
-use rusqlite::Connection;
+use persistence_source::SourceReadAccess;
 
 #[derive(Default)]
 pub(super) struct SystemInfoCandidates {
@@ -16,7 +16,7 @@ pub(super) struct SystemInfoCandidates {
 }
 
 pub(super) fn find_system_info_candidates(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
 ) -> Result<SystemInfoCandidates, AnalysisServiceError> {
     let entries = evidence_candidates_for_categories(conn, &["Registry", "EventLogs"])?;
     let system_input = unique_candidate(&entries, "/windows/system32/config/system")?;

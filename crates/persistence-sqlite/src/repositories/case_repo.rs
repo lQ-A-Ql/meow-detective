@@ -10,32 +10,27 @@ pub struct CaseMetrics {
     pub artifact_count: u64,
 }
 
-pub struct CaseRepo<'a> {
+pub struct CaseRepo<'a, M: crate::CaseAccessMode = crate::ReadOnly> {
     conn: &'a Connection,
+    mode: std::marker::PhantomData<M>,
 }
 
-impl CaseRepo<'_> {
-    pub fn create_in(
-        session: &(impl crate::CaseWriteAccess + ?Sized),
-        case: &CaseMeta,
-    ) -> DbResult<CaseId> {
-        CaseRepo::new(crate::session::write_conn(session)).create(case)
+impl<'a, M: crate::CaseAccessMode> CaseRepo<'a, M> {
+    pub fn new(session: &'a (impl crate::CaseReadAccess<Mode = M> + ?Sized)) -> Self {
+        Self::from_conn(crate::session::read_conn(session))
     }
 
-    pub fn find_by_id_in(
-        session: &(impl crate::CaseReadAccess + ?Sized),
-        id: &CaseId,
-    ) -> DbResult<Option<CaseMeta>> {
-        CaseRepo::new(crate::session::read_conn(session)).find_by_id(id)
-    }
-}
-
-impl<'a> CaseRepo<'a> {
-    pub fn new(conn: &'a Connection) -> Self {
-        Self { conn }
+    pub(crate) fn from_conn(conn: &'a Connection) -> Self {
+        Self {
+            conn,
+            mode: std::marker::PhantomData,
+        }
     }
 
-    pub fn create(&self, case: &CaseMeta) -> DbResult<CaseId> {
+    pub fn create(&self, case: &CaseMeta) -> DbResult<CaseId>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.conn.execute(
             "INSERT INTO cases (id, name, number, examiner, notes, created_at, updated_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
@@ -74,7 +69,10 @@ impl<'a> CaseRepo<'a> {
         }
     }
 
-    pub fn update(&self, case: &CaseMeta) -> DbResult<()> {
+    pub fn update(&self, case: &CaseMeta) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.conn.execute(
             "UPDATE cases SET name = ?1, number = ?2, examiner = ?3, notes = ?4, updated_at = ?5 WHERE id = ?6",
             params![
@@ -111,7 +109,10 @@ impl<'a> CaseRepo<'a> {
         Ok(cases)
     }
 
-    pub fn delete(&self, id: &CaseId) -> DbResult<()> {
+    pub fn delete(&self, id: &CaseId) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.conn
             .execute("DELETE FROM cases WHERE id = ?1", params![id.0])?;
         Ok(())

@@ -84,7 +84,7 @@ impl SourceReadContext<'_> {
         let key = format!("btrfs:{}", self.data_source_id.0);
         if !self.state.native_filesystems.contains_key(&key) {
             let (filesystem, _) = crate::btrfs_pool::open_registered_filesystem(
-                self.case_conn,
+                &self.case_conn,
                 self.case_root,
                 self.read_scope.source(),
             )

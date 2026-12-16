@@ -9,12 +9,15 @@ use super::{
     RunRepoResult, StructureRunRepo,
 };
 
-impl StructureRunRepo<'_> {
+impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
     pub fn register_activities(
         &self,
         owner: &RunOwner,
         registrations: &[RunActivityRegistration],
-    ) -> RunRepoResult<usize> {
+    ) -> RunRepoResult<usize>
+    where
+        M: crate::CaseWriteMode,
+    {
         let transaction = self.write()?;
         let inserted = self.register_activities_in_transaction(owner, registrations)?;
         transaction.commit()?;
@@ -25,7 +28,10 @@ impl StructureRunRepo<'_> {
         &self,
         owner: &RunOwner,
         registrations: &[RunActivityRegistration],
-    ) -> RunRepoResult<usize> {
+    ) -> RunRepoResult<usize>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.require_transaction()?;
         owner.validate()?;
         validate_batch(registrations)?;
@@ -58,7 +64,10 @@ impl StructureRunRepo<'_> {
         &self,
         owner: &RunOwner,
         update: RunActivityUpdate<'_>,
-    ) -> RunRepoResult<()> {
+    ) -> RunRepoResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         let transaction = self.write()?;
         self.transition_activity_in_transaction(owner, update)?;
         transaction.commit()?;
@@ -71,7 +80,10 @@ impl StructureRunRepo<'_> {
         &self,
         owner: &RunOwner,
         update: RunActivityUpdate<'_>,
-    ) -> RunRepoResult<()> {
+    ) -> RunRepoResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.require_transaction()?;
         owner.validate()?;
         storage::label(update.work_key)?;
@@ -86,7 +98,7 @@ impl StructureRunRepo<'_> {
         ) {
             self.require_dependencies_succeeded(owner, update.work_key)?;
         }
-        let changed = StructureActivityRepo::new(self.conn).transition(
+        let changed = StructureActivityRepo::<M>::from_conn(self.conn).transition(
             &owner.key.case_id,
             &owner.activity_run_id()?,
             update.work_key,
@@ -138,8 +150,11 @@ impl StructureRunRepo<'_> {
         &self,
         owner: &RunOwner,
         registration: &RunActivityRegistration,
-    ) -> RunRepoResult<bool> {
-        let activity_repo = StructureActivityRepo::new(self.conn);
+    ) -> RunRepoResult<bool>
+    where
+        M: crate::CaseWriteMode,
+    {
+        let activity_repo = StructureActivityRepo::<M>::from_conn(self.conn);
         let record = &registration.activity;
         activity_repo.insert_pending(record)?;
         let prior = activity_repo

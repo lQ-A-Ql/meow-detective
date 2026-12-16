@@ -1,6 +1,7 @@
 use domain::notebook::{InvestigationStep, StepFilters};
 use persistence_sqlite::repositories::notebook_repo::NotebookRepo;
-use persistence_sqlite::{notebook, CaseReadSession, DbResult};
+use persistence_sqlite::test_fixtures::insert_case;
+use persistence_sqlite::{notebook, CaseReadSession, CaseWriteSession, DbResult};
 
 fn step(id: &str) -> InvestigationStep {
     InvestigationStep {
@@ -20,14 +21,9 @@ fn step(id: &str) -> InvestigationStep {
 fn revision_and_rows_share_a_read_snapshot_during_concurrent_step_recording() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("app.db");
-    let writer = persistence_sqlite::open_or_create(&path).unwrap();
-    persistence_sqlite::runner::run_all(&writer).unwrap();
-    writer
-        .execute(
-            "INSERT INTO cases(id,name,created_at,updated_at) VALUES('case','case','now','now')",
-            [],
-        )
-        .unwrap();
+    let writer = CaseWriteSession::open_or_create(&path).unwrap();
+    writer.run_migrations().unwrap();
+    insert_case(&writer, "case", "case").unwrap();
     NotebookRepo::new(&writer).record_step(&step("a")).unwrap();
     let mut reader = CaseReadSession::open(&path).unwrap();
     let revision = notebook::steps_revision(&reader, "case").unwrap();

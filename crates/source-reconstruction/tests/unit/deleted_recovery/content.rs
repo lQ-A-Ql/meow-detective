@@ -1,6 +1,6 @@
 use std::io::Cursor;
 
-use persistence_sqlite::repositories::deleted_recovery_repo::{
+use persistence_source::repositories::deleted_recovery_repo::{
     DeletedRecoveryRecord, RecoveryRangeRecord,
 };
 use sha2::{Digest, Sha256};

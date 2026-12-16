@@ -40,7 +40,7 @@ impl DeletedRecoveryHashAlgorithm {
     }
 }
 
-impl DeletedRecoveryRecordStore {
+impl<S: crate::read_capability::SourceRecordRead> DeletedRecoveryRecordStore<S> {
     pub(super) fn decode_range(
         &self,
         bytes: Vec<u8>,

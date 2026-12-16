@@ -1,6 +1,7 @@
 use super::runs;
 use crate as structure_runtime;
 use crate::tests::{capability_index_test_ext, fixture};
+use persistence_sqlite::CaseReadAccess as _;
 
 use std::{
     collections::BTreeSet,
@@ -23,7 +24,7 @@ use fixture::Fixture;
 
 #[test]
 fn verified_bytes_trigger_the_next_layer_once_and_reports_release_read_ownership() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let capture = fixture.source("input", b"actual range content for the common runtime");
     let request = fixture.request(vec![capture.clone()]);
     let scope = source_scope_id(&request).unwrap();
@@ -50,7 +51,7 @@ fn verified_bytes_trigger_the_next_layer_once_and_reports_release_read_ownership
     );
     let report = run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
@@ -86,7 +87,7 @@ fn verified_bytes_trigger_the_next_layer_once_and_reports_release_read_ownership
 
 #[test]
 fn changed_source_fails_its_target_while_independent_source_completes() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let changed = fixture.source("damaged", b"captured original bytes");
     let intact = fixture.source("intact", b"independent valid evidence bytes");
     let request = fixture.request(vec![changed.clone(), intact.clone()]);
@@ -107,7 +108,7 @@ fn changed_source_fails_its_target_while_independent_source_completes() {
     );
     let report = run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registered_registry().unwrap(),
@@ -156,7 +157,7 @@ fn changed_source_fails_its_target_while_independent_source_completes() {
 
 #[test]
 fn run_cancellation_records_terminal_activity_without_claiming_verified_output() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let capture = fixture.source("input", b"cancelled real evidence");
     let request = fixture.request(vec![capture.clone()]);
     let scope = source_scope_id(&request).unwrap();
@@ -170,7 +171,7 @@ fn run_cancellation_records_terminal_activity_without_claiming_verified_output()
     );
     let report = run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registered_registry().unwrap(),
@@ -190,7 +191,7 @@ fn run_cancellation_records_terminal_activity_without_claiming_verified_output()
 
 #[test]
 fn foreign_scope_is_rejected_without_activity_execution() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let capture = fixture.source("input", b"scoped evidence");
     let request = fixture.request(vec![capture.clone()]);
     let scope = source_scope_id(&request).unwrap();
@@ -201,7 +202,7 @@ fn foreign_scope_is_rejected_without_activity_execution() {
     let owner = runs::running(&fixture.connection, &request, "foreign", "attempt", "owner");
     let result = run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
@@ -213,18 +214,15 @@ fn foreign_scope_is_rejected_without_activity_execution() {
         vec![],
     );
     assert!(matches!(result, Err(RuntimeError::InvalidDefinition)));
-    let count: i64 = fixture
-        .connection
-        .query_row("SELECT COUNT(*) FROM structure_activities", [], |row| {
-            row.get(0)
-        })
+    let count: u64 = persistence_sqlite::test_fixtures::runtime::runtime_rows(&fixture.connection)
+        .map(|rows| rows.activities)
         .unwrap();
     assert_eq!(count, 0);
 }
 
 #[test]
 fn unmatched_registered_targets_have_persisted_failures_without_claiming_reads() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let capture = fixture.source("unmatched", b"actual RAW content with no registered reader");
     let mut request = fixture.request(vec![capture.clone()]);
     request.goals = BTreeSet::from([StructureGoal::RangeRead]);
@@ -252,7 +250,7 @@ fn unmatched_registered_targets_have_persisted_failures_without_claiming_reads()
     let registry = ExecutableRegistry::new(1).unwrap();
     let report = run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
@@ -299,7 +297,7 @@ fn unmatched_registered_targets_have_persisted_failures_without_claiming_reads()
 
 #[test]
 fn unmatched_exact_and_historical_versions_return_each_selected_target_failure() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let first = fixture.source("first-version", b"first actual registered RAW version");
     let second = fixture.source("second-version", b"second actual registered RAW version");
     let mut request = fixture.request(vec![first.clone(), second.clone()]);
@@ -334,7 +332,7 @@ fn unmatched_exact_and_historical_versions_return_each_selected_target_failure()
         let owner = runs::running(&fixture.connection, &request, run_id, "attempt", "owner");
         let report = run(
             RuntimeStart {
-                connection: &fixture.connection,
+                connection: &mut fixture.connection,
                 case_root: fixture.root.path(),
                 request: &request,
                 registry: &registered_registry().unwrap(),
@@ -425,7 +423,7 @@ fn real_receipt_rejects_expanded_coverage_foreign_views_and_unbound_receipt_refe
     let _resource_scope = resources.enter();
     let consumers = ActivityConsumers::direct(activity).unwrap();
     let context = ExecutionContext {
-        connection: &fixture.connection,
+        connection: fixture.connection.read(),
         case_root: fixture.root.path(),
         request: &request,
         owner: &domain::structure::RunOwner {
@@ -533,7 +531,7 @@ fn revoked_real_read_proof_returns_a_typed_failure_for_its_dependent_target() {
     let _resource_scope = resources.enter();
     let consumers = ActivityConsumers::direct(&reads[0]).unwrap();
     let mut context = ExecutionContext {
-        connection: &fixture.connection,
+        connection: fixture.connection.read(),
         case_root: fixture.root.path(),
         request: &request,
         owner: &domain::structure::RunOwner {
@@ -596,7 +594,7 @@ fn revoked_real_read_proof_returns_a_typed_failure_for_its_dependent_target() {
 
 #[test]
 fn new_execution_attempt_keeps_stable_work_keys_and_uses_independent_receipts() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let capture = fixture.source("input", b"same acquired source in two independent attempts");
     let request = fixture.request(vec![capture.clone()]);
     let seed = registered_source_seed(
@@ -616,7 +614,7 @@ fn new_execution_attempt_keeps_stable_work_keys_and_uses_independent_receipts() 
         reports.push(
             run(
                 RuntimeStart {
-                    connection: &fixture.connection,
+                    connection: &mut fixture.connection,
                     case_root: fixture.root.path(),
                     request: &request,
                     registry: &registry,

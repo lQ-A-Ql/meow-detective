@@ -7,7 +7,7 @@ use domain::{
 };
 
 pub fn execute_carving(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     case: &CaseId,
     request: &model::CarvingRequest,

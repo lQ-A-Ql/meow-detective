@@ -14,7 +14,7 @@ use structure_runtime::{
 
 #[test]
 fn import_admission_timeout_publishes_an_interrupted_job_and_allows_actual_retry() {
-    let fixture = fixture::Fixture::directory(false);
+    let mut fixture = fixture::Fixture::directory(false);
     let cancel = Arc::new(AtomicBool::new(false));
     let occupied = import_core::import_group_gate::acquire_import_group_slot(
         &fixture.runtime.case_id.0,
@@ -22,10 +22,10 @@ fn import_admission_timeout_publishes_an_interrupted_job_and_allows_actual_retry
     )
     .unwrap();
     let capabilities = StructureRunCapabilityPort::ordinary();
-    let execute = |owner| {
+    let execute = |fixture: &mut fixture::Fixture, owner| {
         execute_and_publish(
             StructureRunExecution {
-                connection: &fixture.runtime.connection,
+                connection: &mut fixture.runtime.connection,
                 case_root: fixture.runtime.root.path(),
                 active_case_id: &fixture.runtime.case_id,
                 owner,
@@ -37,8 +37,9 @@ fn import_admission_timeout_publishes_an_interrupted_job_and_allows_actual_retry
         )
     };
     let started = std::time::Instant::now();
+    let owner = fixture.owner.clone();
     assert!(matches!(
-        execute(&fixture.owner),
+        execute(&mut fixture, &owner),
         Err(StructureRunControlError::ImportAdmissionTimeout)
     ));
     eprintln!("Admission timeout elapsed {:?}", started.elapsed());
@@ -64,7 +65,8 @@ fn import_admission_timeout_publishes_an_interrupted_job_and_allows_actual_retry
             "retry-admission",
         )
         .unwrap();
-    let state = execute(&next).unwrap();
+    let state = execute(&mut fixture, &next).unwrap();
+    let runs = StructureRunRepo::new(&fixture.runtime.connection);
     assert!(matches!(state, RunState::Succeeded | RunState::Partial));
     assert_eq!(fixture.job().status, "completed");
     assert!(runs.activity_counts(&next).unwrap().0 > 0);

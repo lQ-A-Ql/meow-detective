@@ -42,7 +42,7 @@ fn fresh_import_reuses_preflight_across_sequential_and_concurrent_consumers() {
     let active = case_service::create_case(&output.join("cases"), "fresh-preflight", None).unwrap();
     let started = Instant::now();
     active
-        .with_conn(|conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
             let config = import_precheck::prepare_import_source_config_from_path(
                 image.to_str().unwrap(),
                 platform,
@@ -67,7 +67,7 @@ fn fresh_import_reuses_preflight_across_sequential_and_concurrent_consumers() {
         })
         .unwrap();
     let import_ms = started.elapsed().as_millis();
-    let conn = active.connection().unwrap();
+    let mut conn = persistence_sqlite::CaseReadSession::open(&active.db_path()).unwrap();
     let source = DataSourceRepo::new(&conn)
         .find_by_case(&active.meta.id)
         .unwrap()
@@ -77,9 +77,10 @@ fn fresh_import_reuses_preflight_across_sequential_and_concurrent_consumers() {
     for attempt in 0..2 {
         let work = ProcessMeasurement::start().unwrap();
         let started = Instant::now();
-        let facts = mount_service::EmulationService::new(&conn, &active.case_root, &active.meta.id)
-            .preflight(&source)
-            .unwrap();
+        let facts =
+            mount_service::EmulationService::new(&mut conn, &active.case_root, &active.meta.id)
+                .preflight(&source)
+                .unwrap();
         let result = facts.preflight;
         assert!(!result.installs.is_empty());
         if platform == DataSourcePlatform::Linux {
@@ -116,13 +117,12 @@ fn fresh_import_reuses_preflight_across_sequential_and_concurrent_consumers() {
                 let active = &active;
                 let source = &source;
                 scope.spawn(move || {
-                    let conn = source_kernel::connection::open_existing_case_read_only(
-                        &active.case_root.join("app.db"),
-                    )
-                    .unwrap();
+                    let mut conn =
+                        persistence_sqlite::CaseReadSession::open(&active.case_root.join("app.db"))
+                            .unwrap();
                     barrier.wait();
                     mount_service::emulation_preflight(
-                        &conn,
+                        &mut conn,
                         &active.case_root,
                         &active.meta.id,
                         source,

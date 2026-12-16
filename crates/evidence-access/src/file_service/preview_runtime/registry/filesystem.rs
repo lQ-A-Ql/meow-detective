@@ -23,7 +23,7 @@ use super::{
 impl PreviewRuntimeRegistry {
     pub fn resolve_derived_filesystem(
         &self,
-        source_conn: &rusqlite::Connection,
+        source_conn: &(impl persistence_source::SourceReadAccess + ?Sized),
         data_source_id: &DataSourceId,
         runtime: &Arc<DerivedRbdRuntime>,
         candidate: &PreviewPartitionCandidate,
@@ -90,7 +90,7 @@ fn filesystem_key(
 }
 
 fn build_shared_filesystem(
-    source_conn: &rusqlite::Connection,
+    source_conn: &(impl persistence_source::SourceReadAccess + ?Sized),
     data_source_id: &DataSourceId,
     runtime: &DerivedRbdRuntime,
     candidate: &PreviewPartitionCandidate,

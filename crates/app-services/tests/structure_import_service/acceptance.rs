@@ -14,7 +14,7 @@ use super::*;
 
 #[test]
 fn local_disk_submission_is_queryable_and_preserves_explicit_import_settings() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let config = prepare_import_source_config_with_kind(
         r"\\.\PhysicalDrive0",
         DataSourcePlatform::Windows,
@@ -26,7 +26,7 @@ fn local_disk_submission_is_queryable_and_preserves_explicit_import_settings() {
         .create(&fixture.case_id.0, "Authorize local disk import")
         .unwrap();
     let created = submit_structure_import(StructureImportRequest {
-        connection: &fixture.connection,
+        connection: &mut fixture.connection,
         case_root: fixture.root.path(),
         case_id: &fixture.case_id,
         job_id: &job,
@@ -77,12 +77,12 @@ fn local_disk_submission_is_queryable_and_preserves_explicit_import_settings() {
 
 #[test]
 fn submitted_input_tickets_reject_changed_acquisition_and_policy() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let job = JobRepo::new(&fixture.connection)
         .create(&fixture.case_id.0, "Authorize original image")
         .unwrap();
     let created = submit_structure_import(StructureImportRequest {
-        connection: &fixture.connection,
+        connection: &mut fixture.connection,
         case_root: fixture.root.path(),
         case_id: &fixture.case_id,
         job_id: &job,
@@ -205,7 +205,7 @@ fn active(fixture: &Fixture) -> ActiveCase {
             .unwrap()
             .unwrap(),
         fixture.root.path().to_owned(),
-        persistence_sqlite::open_existing_case_read_only(&fixture.root.path().join("app.db"))
+        persistence_sqlite::CaseWriteSession::open_existing(&fixture.root.path().join("app.db"))
             .unwrap(),
     )
 }

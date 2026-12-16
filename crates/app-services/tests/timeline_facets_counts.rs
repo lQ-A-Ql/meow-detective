@@ -5,7 +5,7 @@ use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use persistence_source::store::{
     instrumentation, PersistMode, TimelineRecord, TimelineRecordStore,
 };
-use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
+use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use rand::{rngs::StdRng, Rng, SeedableRng};
 use source_kernel::active_case::ActiveCase;
 use std::collections::BTreeMap;
@@ -58,11 +58,11 @@ fn record(source: &str, id: &str, event_type: &str, when: DateTime<Utc>) -> Time
 }
 
 fn register_ready_source(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
     case_root: &std::path::Path,
     case_id: &domain::CaseId,
     source_id: &str,
-) -> persistence_sqlite::DbResult<rusqlite::Connection> {
+) -> persistence_sqlite::DbResult<persistence_source::SourceWriteSession> {
     let source = DataSource {
         id: DataSourceId(source_id.to_string()),
         name: source_id.to_string(),
@@ -71,17 +71,19 @@ fn register_ready_source(
         imported_at: Utc::now(),
         provenance: DataSourceProvenance::unknown(),
     };
-    let mut storage = DataSourceStorage::source_db(source_id, Some("linux"), None);
+    let mut storage = persistence_source::control::source_storage(source_id, Some("linux"), None);
     storage.import_state = "ready".to_string();
     DataSourceRepo::new(case_conn).insert_with_storage(case_id, &source, &storage)?;
-    let source_conn = persistence_source::control::open_source_db(case_root, &source.id)?;
-    DataSourceRepo::new(&source_conn).upsert_source_local_metadata(case_id, &source)?;
+    let source_conn =
+        persistence_source::SourceWriteSession::open_or_create(case_root, &source.id)?;
+    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
+        .upsert_source_local_metadata(case_id, &source)?;
     mark_source_projection_complete(&source_conn, source_id)?;
     Ok(source_conn)
 }
 
 fn mark_source_projection_complete(
-    source_conn: &rusqlite::Connection,
+    source_conn: &(impl persistence_source::SourceWriteAccess + ?Sized),
     source_id: &str,
 ) -> persistence_sqlite::DbResult<()> {
     let source = persistence_source::runtime::open_store_for_write(source_conn)?
@@ -164,14 +166,14 @@ fn prepare_case(
     let active =
         app_services::case_service::create_case(temp.path(), name, Some("tester")).unwrap();
     active
-        .with_conn(|case_conn| {
+        .with_write(|case_conn| {
             drop(register_ready_source(
                 case_conn,
                 &active.case_root,
                 &active.meta.id,
                 SOURCE,
             )?);
-            Ok(())
+            Ok::<_, persistence_sqlite::DbError>(())
         })
         .unwrap();
     publish(&active.case_root, records, mode);
@@ -180,7 +182,7 @@ fn prepare_case(
 
 fn facets(active: &ActiveCase, filter: &FacetFilter) -> TimelineFacets {
     active
-        .with_conn(|case_conn| {
+        .with_write(|case_conn| {
             get_timeline_facets_for_case(
                 case_conn,
                 &active.case_root,
@@ -457,14 +459,14 @@ fn nonempty_facets_retain_sources_with_zero_matching_events() {
         WriteMode::Counted,
     );
     active
-        .with_conn(|conn| {
+        .with_write(|conn| {
             drop(register_ready_source(
                 conn,
                 &active.case_root,
                 &active.meta.id,
                 "source-b",
             )?);
-            Ok(())
+            Ok::<_, persistence_sqlite::DbError>(())
         })
         .unwrap();
     let result = facets(
@@ -601,14 +603,14 @@ fn case_facets_reject_a_nonempty_source_with_unprepared_counts() {
     )
     .unwrap();
     active
-        .with_conn(|connection| {
+        .with_write(|connection| {
             drop(register_ready_source(
                 connection,
                 &active.case_root,
                 &active.meta.id,
                 SOURCE,
             )?);
-            Ok(())
+            Ok::<_, persistence_sqlite::DbError>(())
         })
         .unwrap();
     let handle =
@@ -618,9 +620,9 @@ fn case_facets_reject_a_nonempty_source_with_unprepared_counts() {
         .upsert_batch_independent(&records, PersistMode::SyncAll)
         .unwrap();
     assert!(!store.counts_ready(&store.read_snapshot(), SOURCE).unwrap());
-    let connection = active.connection().unwrap();
+    let connection = active.write_session().unwrap();
     let result = get_timeline_facets_for_case(
-        &connection,
+        &*connection,
         &active.case_root,
         &active.meta.id,
         None,
@@ -749,7 +751,7 @@ fn mixed_counted_sources_match_randomized_record_oracles() {
             .collect::<Vec<_>>();
         let active = prepare_case(&temporary, "facets-mixed-oracle", &first, first_mode);
         active
-            .with_conn(|conn| {
+            .with_write(|conn| {
                 for source in ["source-b", "source-empty"] {
                     drop(register_ready_source(
                         conn,
@@ -758,7 +760,7 @@ fn mixed_counted_sources_match_randomized_record_oracles() {
                         source,
                     )?);
                 }
-                Ok(())
+                Ok::<_, persistence_sqlite::DbError>(())
             })
             .unwrap();
         publish_source(&active.case_root, "source-b", &second, second_mode);
@@ -922,9 +924,9 @@ fn swapped_time_index_values_return_corruption_without_panicking() {
         .unwrap();
     drop(handle);
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let connection = active.connection().unwrap();
+        let connection = active.write_session().unwrap();
         get_timeline_facets_for_case(
-            &connection,
+            &*connection,
             &active.case_root,
             &active.meta.id,
             None,

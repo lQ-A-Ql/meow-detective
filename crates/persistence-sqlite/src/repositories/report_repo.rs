@@ -19,16 +19,27 @@ pub struct ReportRecord {
     pub sha256: Option<String>,
 }
 
-pub struct ReportRepo<'a> {
+pub struct ReportRepo<'a, M: crate::CaseAccessMode = crate::ReadOnly> {
     conn: &'a Connection,
+    mode: std::marker::PhantomData<M>,
 }
 
-impl<'a> ReportRepo<'a> {
-    pub fn new(conn: &'a Connection) -> Self {
-        Self { conn }
+impl<'a, M: crate::CaseAccessMode> ReportRepo<'a, M> {
+    pub fn new(session: &'a (impl crate::CaseReadAccess<Mode = M> + ?Sized)) -> Self {
+        Self::from_conn(crate::session::read_conn(session))
     }
 
-    pub fn insert(&self, record: &ReportRecord) -> DbResult<()> {
+    pub(crate) fn from_conn(conn: &'a Connection) -> Self {
+        Self {
+            conn,
+            mode: std::marker::PhantomData,
+        }
+    }
+
+    pub fn insert(&self, record: &ReportRecord) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.conn.execute(
             "INSERT INTO reports (id, case_id, template_id, file_name, created_by, status, progress, created_at, request_json)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
@@ -44,7 +55,7 @@ impl<'a> ReportRepo<'a> {
                 record.request_json,
             ],
         )?;
-        ForensicFingerprintRepo::new(self.conn).upsert_if_available(
+        ForensicFingerprintRepo::<M>::from_conn(self.conn).upsert_if_available(
             &ForensicFingerprint::for_report(
                 &record.id,
                 &record.case_id,
@@ -102,18 +113,27 @@ impl<'a> ReportRepo<'a> {
         Ok(records)
     }
 
-    pub fn update_status(&self, id: &str, status: &str, progress: Option<u32>) -> DbResult<()> {
+    pub fn update_status(&self, id: &str, status: &str, progress: Option<u32>) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         require_updated(self.conn.execute(
             "UPDATE reports SET status = ?1, progress = ?2 WHERE id = ?3 AND status = 'running'",
             params![status, progress, id],
         )?)
     }
 
-    pub fn complete(&self, id: &str, size: u64, sha256: &str) -> DbResult<()> {
+    pub fn complete(&self, id: &str, size: u64, sha256: &str) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         require_updated(self.conn.execute("UPDATE reports SET status = 'completed', progress = 100, file_size = ?2, sha256 = ?3, error_code = NULL, error_message = NULL WHERE id = ?1 AND status = 'running'", params![id, size, sha256])?)
     }
 
-    pub fn fail(&self, id: &str, status: &str, code: &str, message: &str) -> DbResult<()> {
+    pub fn fail(&self, id: &str, status: &str, code: &str, message: &str) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         require_updated(self.conn.execute("UPDATE reports SET status = ?2, error_code = ?3, error_message = ?4 WHERE id = ?1 AND status = 'running'", params![id, status, code, message])?)
     }
 

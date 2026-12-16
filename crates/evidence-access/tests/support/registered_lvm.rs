@@ -13,7 +13,7 @@ use evidence_access::{
     lvm::{self, LvmVolumePlan},
 };
 use persistence_sqlite::repositories::{
-    datasource_repo::{DataSourceRepo, DataSourceStorage},
+    datasource_repo::DataSourceRepo,
     source_revision_repo::SourceRevisionRepo,
     storage_object_repo::{StorageObjectRecord, StorageObjectRepo},
 };
@@ -74,7 +74,8 @@ pub fn volume(fixture: &Fixture) -> RegisteredVolume {
         imported_at: Utc::now(),
         provenance: DataSourceProvenance::unknown(),
     };
-    let mut storage = DataSourceStorage::source_db(&source.id.0, Some("linux"), None);
+    let mut storage =
+        persistence_source::control::source_storage(&source.id.0, Some("linux"), None);
     storage.import_state = "ready_metadata".into();
     DataSourceRepo::new(&fixture.conn)
         .insert_with_storage(&fixture.case_id, &source, &storage)

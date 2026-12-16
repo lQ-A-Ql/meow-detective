@@ -13,7 +13,7 @@ mod sqlite;
 mod time;
 
 pub use cookies::parse_firefox_cookies;
-pub use cookies::parse_firefox_cookies_from_connection;
+pub(crate) use cookies::parse_firefox_cookies_from_connection;
 pub use downloads::parse_firefox_downloads;
 pub use extensions::{parse_firefox_extensions, BrowserExtension};
 pub use history::parse_firefox_history;

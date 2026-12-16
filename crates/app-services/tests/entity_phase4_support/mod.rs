@@ -1,7 +1,6 @@
 #![allow(dead_code)]
 
 use std::collections::BTreeMap;
-use std::ops::Deref;
 use std::path::{Path, PathBuf};
 
 use chrono::Utc;
@@ -14,15 +13,14 @@ use persistence_source::repositories::{artifact_repo::ArtifactRepo, file_repo::F
 use persistence_sqlite::repositories::{
     case_repo::CaseRepo, datasource_repo::DataSourceRepo, graph_repo::GraphRepo,
 };
-use rusqlite::Connection;
 use serde_json::Value;
 
 pub const CASE_ID: &str = "case-1";
 pub const SOURCE_ID: &str = "ds-1";
 
-pub fn case_db() -> Connection {
-    let conn = persistence_sqlite::connection::open_in_memory().expect("open test database");
-    persistence_sqlite::runner::run_all(&conn).expect("run migrations");
+pub fn case_db() -> persistence_sqlite::CaseWriteSession {
+    let conn = persistence_sqlite::CaseWriteSession::open_in_memory().expect("open test database");
+    conn.run_migrations().expect("run migrations");
     seed_case(&conn, CASE_ID, "Test Case");
     seed_source(&conn);
     conn
@@ -30,31 +28,30 @@ pub fn case_db() -> Connection {
 
 pub struct SourceFixture {
     _root: tempfile::TempDir,
-    connection: Connection,
-}
-
-impl Deref for SourceFixture {
-    type Target = Connection;
-
-    fn deref(&self) -> &Self::Target {
-        &self.connection
-    }
+    pub connection: persistence_source::SourceWriteSession,
 }
 
 pub fn source_db() -> SourceFixture {
     let root = tempfile::TempDir::new().expect("create source fixture root");
     let case_root = root.path().join("case");
-    let conn =
-        persistence_source::control::open_source_db(&case_root, &DataSourceId(SOURCE_ID.into()))
-            .expect("open source database");
-    conn.execute(
-        "INSERT INTO data_sources
-         (id, case_id, name, kind, source_path, imported_at)
-         VALUES (?1, ?2, 'test-source', 'directory', 'C:/evidence',
-                 '2026-01-01T00:00:00Z')",
-        rusqlite::params![SOURCE_ID, CASE_ID],
+    let conn = persistence_source::SourceWriteSession::open_or_create(
+        &case_root,
+        &DataSourceId(SOURCE_ID.into()),
     )
-    .expect("register source");
+    .expect("open source database");
+    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&conn)
+        .upsert_source_local_metadata(
+            &CaseId(CASE_ID.into()),
+            &DataSource {
+                id: DataSourceId(SOURCE_ID.into()),
+                name: "test-source".into(),
+                kind: DataSourceKind::LogicalDirectory,
+                source_path: PathBuf::from("C:/evidence"),
+                imported_at: "2026-01-01T00:00:00Z".parse().expect("fixture timestamp"),
+                provenance: DataSourceProvenance::unknown(),
+            },
+        )
+        .expect("register source");
     let store = persistence_source::runtime::open_store_for_write(&conn)
         .expect("open source detail store")
         .expect("source detail store is configured");
@@ -72,7 +69,7 @@ pub fn source_db() -> SourceFixture {
     }
 }
 
-pub fn seed_case(conn: &Connection, case_id: &str, name: &str) {
+pub fn seed_case(conn: &impl persistence_sqlite::CaseWriteAccess, case_id: &str, name: &str) {
     CaseRepo::new(conn)
         .create(&CaseMeta {
             id: CaseId(case_id.to_string()),
@@ -86,9 +83,9 @@ pub fn seed_case(conn: &Connection, case_id: &str, name: &str) {
         .expect("insert case");
 }
 
-fn seed_source(conn: &Connection) {
+fn seed_source(conn: &impl persistence_sqlite::CaseWriteAccess) {
     DataSourceRepo::new(conn)
-        .insert(
+        .insert_with_storage(
             &CaseId(CASE_ID.to_string()),
             &DataSource {
                 id: DataSourceId(SOURCE_ID.to_string()),
@@ -98,12 +95,13 @@ fn seed_source(conn: &Connection) {
                 imported_at: Utc::now(),
                 provenance: DataSourceProvenance::unknown(),
             },
+            &persistence_source::control::source_storage(SOURCE_ID, Some("windows"), None),
         )
         .expect("insert data source");
 }
 
 pub fn insert_artifact(
-    conn: &Connection,
+    conn: &impl persistence_source::SourceWriteAccess,
     id: &str,
     family: &str,
     title: &str,
@@ -132,7 +130,7 @@ pub fn insert_artifact(
 }
 
 pub fn insert_graph_node(
-    conn: &Connection,
+    conn: &impl persistence_sqlite::CaseWriteAccess,
     id: &str,
     node_type: NodeType,
     label: &str,
@@ -152,7 +150,7 @@ pub fn insert_graph_node(
 }
 
 pub fn insert_graph_edge(
-    conn: &Connection,
+    conn: &impl persistence_sqlite::CaseWriteAccess,
     id: &str,
     source_id: &str,
     target_id: &str,
@@ -172,7 +170,12 @@ pub fn insert_graph_edge(
         .expect("insert graph edge");
 }
 
-pub fn seed_file(conn: &Connection, id: &str, path: &str, name: &str) {
+pub fn seed_file(
+    conn: &impl persistence_source::SourceWriteAccess,
+    id: &str,
+    path: &str,
+    name: &str,
+) {
     FileRepo::new(conn)
         .insert_batch(&[FileEntry {
             id: FileEntryId(id.to_string()),
@@ -208,15 +211,19 @@ pub fn create_case_file(
     entities: &[(&str, &str, &str)],
 ) -> PathBuf {
     let path = directory.join(format!("{case_id}.db"));
-    let conn = persistence_sqlite::connection::open_or_create(&path).expect("open case file");
-    persistence_sqlite::runner::run_all(&conn).expect("run case migrations");
+    let conn = persistence_sqlite::CaseWriteSession::open_or_create(&path).expect("open case file");
+    conn.run_migrations().expect("run case migrations");
     seed_case(&conn, case_id, case_id);
     for (entity_id, entity_type, canonical_value) in entities {
-        conn.execute(
-            "INSERT INTO resolved_entities
-             (id, case_id, entity_type, canonical_value, source_count, confidence, attributes_json)
-             VALUES (?1, ?2, ?3, ?4, 1, 0.85, '[]')",
-            rusqlite::params![entity_id, case_id, entity_type, canonical_value],
+        persistence_sqlite::repositories::entity_repo::upsert_resolved_entity(
+            &conn,
+            entity_id,
+            case_id,
+            entity_type,
+            canonical_value,
+            1,
+            0.85,
+            "[]",
         )
         .expect("insert resolved entity");
     }

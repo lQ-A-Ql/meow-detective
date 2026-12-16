@@ -2,14 +2,17 @@ use super::{push_bounded, visiting, ArtifactRepo};
 use domain::Artifact;
 use persistence_sqlite::connection::DbResult;
 
-impl ArtifactRepo<'_> {
+impl<M: crate::session::SourceAccessMode> ArtifactRepo<'_, M> {
     pub fn delete_analysis_outputs_in_transaction(
         &self,
         source_object_id: &str,
         producer_prefix: &str,
-    ) -> DbResult<usize> {
-        if let Some(store) = crate::detail::open_store_for_write(self.conn)? {
-            let source_id = crate::detail::source_id(self.conn)?.ok_or_else(|| {
+    ) -> DbResult<usize>
+    where
+        M: crate::session::SourceWriteMode,
+    {
+        if let Some(store) = crate::detail::open_store_for_write_raw(self.conn)? {
+            let source_id = crate::detail::source_id_raw(self.conn)?.ok_or_else(|| {
                 persistence_sqlite::DbError::System("source identity is missing".into())
             })?;
             return persistence_fjall::ArtifactRecordStore::from_source_store((*store).clone())
@@ -36,9 +39,12 @@ impl ArtifactRepo<'_> {
         &self,
         source_object_id: &str,
         extractor_id: &str,
-    ) -> DbResult<usize> {
-        if let Some(store) = crate::detail::open_store_for_write(self.conn)? {
-            let source_id = crate::detail::source_id(self.conn)?.ok_or_else(|| {
+    ) -> DbResult<usize>
+    where
+        M: crate::session::SourceWriteMode,
+    {
+        if let Some(store) = crate::detail::open_store_for_write_raw(self.conn)? {
+            let source_id = crate::detail::source_id_raw(self.conn)?.ok_or_else(|| {
                 persistence_sqlite::DbError::System("source identity is missing".into())
             })?;
             return persistence_fjall::ArtifactRecordStore::from_source_store((*store).clone())
@@ -66,7 +72,7 @@ impl ArtifactRepo<'_> {
         source_object_id: &str,
         producer_prefix: &str,
     ) -> DbResult<Vec<Artifact>> {
-        if crate::detail::source_id(self.conn)?.is_some() {
+        if crate::detail::source_id_raw(self.conn)?.is_some() {
             let mut artifacts = Vec::new();
             self.visit_by_source_object(source_object_id, |artifact| {
                 if artifact
@@ -90,7 +96,7 @@ impl ArtifactRepo<'_> {
         source_object_id: &str,
         producer_prefix: &str,
     ) -> DbResult<u64> {
-        if crate::detail::source_id(self.conn)?.is_some() {
+        if crate::detail::source_id_raw(self.conn)?.is_some() {
             let mut count = 0u64;
             self.visit_by_source_object(source_object_id, |artifact| {
                 if artifact
@@ -151,7 +157,7 @@ impl ArtifactRepo<'_> {
         if source_object_ids.is_empty() {
             return Ok(Vec::new());
         }
-        if crate::detail::source_id(self.conn)?.is_some() {
+        if crate::detail::source_id_raw(self.conn)?.is_some() {
             let mut artifacts = Vec::new();
             self.visit_analysis_outputs_for_sources(
                 source_object_ids,

@@ -1,17 +1,21 @@
-use super::open_store_for_write;
-use super::{artifact_record, file_record, require_owner, timeline_record};
+use super::open_store_for_write_raw;
+use super::{artifact_record, file_record, require_owner_raw, timeline_record};
 use domain::{Artifact, FileEntry, TimelineEvent};
 use persistence_fjall::{CatalogRecordStore, PersistMode};
 use persistence_sqlite::{DbError, DbResult};
 use rusqlite::Connection;
 
-pub fn set_partition_index(conn: &Connection, record_id: &str, partition: usize) -> DbResult<bool> {
-    let Some(store) = open_store_for_write(conn)? else {
+pub(crate) fn set_partition_index_raw(
+    conn: &Connection,
+    record_id: &str,
+    partition: usize,
+) -> DbResult<bool> {
+    let Some(store) = open_store_for_write_raw(conn)? else {
         return Ok(false);
     };
     let repository = CatalogRecordStore::from_source_store((*store).clone());
     let snapshot = repository.read_snapshot();
-    let owner = super::source_id(conn)?
+    let owner = super::source_id_raw(conn)?
         .ok_or_else(|| DbError::System("source identity is missing".into()))?;
     let Some(mut record) = repository
         .get(&snapshot, &owner, record_id)
@@ -29,16 +33,16 @@ pub fn set_partition_index(conn: &Connection, record_id: &str, partition: usize)
     Ok(true)
 }
 
-pub fn assign_partition_index_to_subtree(
+pub(crate) fn assign_partition_index_to_subtree_raw(
     conn: &Connection,
     root_id: &str,
     partition: usize,
 ) -> DbResult<Option<usize>> {
-    let Some(store) = open_store_for_write(conn)? else {
+    let Some(store) = open_store_for_write_raw(conn)? else {
         return Ok(None);
     };
     let repository = CatalogRecordStore::from_source_store((*store).clone());
-    let owner = super::source_id(conn)?
+    let owner = super::source_id_raw(conn)?
         .ok_or_else(|| DbError::System("source identity is missing".into()))?;
     let partition = u32::try_from(partition)
         .map_err(|_| DbError::System("partition index exceeds Fjall range".into()))?;
@@ -53,13 +57,13 @@ pub fn assign_partition_index_to_subtree(
         .map_err(|error| DbError::System(error.to_string()))
 }
 
-pub fn update_catalog_path(
+pub(crate) fn update_catalog_path_raw(
     conn: &Connection,
     record_id: &str,
     path: &str,
     source_id: &str,
 ) -> DbResult<bool> {
-    let Some(store) = open_store_for_write(conn)? else {
+    let Some(store) = open_store_for_write_raw(conn)? else {
         return Ok(false);
     };
     let repository = CatalogRecordStore::from_source_store((*store).clone());
@@ -77,13 +81,13 @@ pub fn update_catalog_path(
     Ok(true)
 }
 
-pub fn update_catalog_parent(
+pub(crate) fn update_catalog_parent_raw(
     conn: &Connection,
     record_id: &str,
     parent_id: Option<String>,
     source_id: &str,
 ) -> DbResult<bool> {
-    let Some(store) = open_store_for_write(conn)? else {
+    let Some(store) = open_store_for_write_raw(conn)? else {
         return Ok(false);
     };
     let repository = CatalogRecordStore::from_source_store((*store).clone());
@@ -101,12 +105,12 @@ pub fn update_catalog_parent(
     Ok(true)
 }
 
-pub fn upsert_files(conn: &Connection, entries: &[FileEntry]) -> DbResult<bool> {
-    let Some(store) = open_store_for_write(conn)? else {
+pub(crate) fn upsert_files_raw(conn: &Connection, entries: &[FileEntry]) -> DbResult<bool> {
+    let Some(store) = open_store_for_write_raw(conn)? else {
         return Ok(false);
     };
     for entry in entries {
-        require_owner(conn, &entry.data_source_id.0)?;
+        require_owner_raw(conn, &entry.data_source_id.0)?;
     }
     let records = entries.iter().map(file_record).collect::<Vec<_>>();
     CatalogRecordStore::from_source_store((*store).clone())
@@ -115,16 +119,16 @@ pub fn upsert_files(conn: &Connection, entries: &[FileEntry]) -> DbResult<bool> 
     Ok(true)
 }
 
-pub fn upsert_files_with_partition(
+pub(crate) fn upsert_files_with_partition_raw(
     conn: &Connection,
     entries: &[FileEntry],
     partition_index: usize,
 ) -> DbResult<bool> {
-    let Some(store) = open_store_for_write(conn)? else {
+    let Some(store) = open_store_for_write_raw(conn)? else {
         return Ok(false);
     };
     for entry in entries {
-        require_owner(conn, &entry.data_source_id.0)?;
+        require_owner_raw(conn, &entry.data_source_id.0)?;
     }
     let partition_index = u32::try_from(partition_index)
         .map_err(|_| DbError::System("partition index exceeds Fjall range".into()))?;
@@ -142,15 +146,15 @@ pub fn upsert_files_with_partition(
     Ok(true)
 }
 
-pub fn upsert_artifacts(
+pub(crate) fn upsert_artifacts_raw(
     conn: &Connection,
     artifacts: &[Artifact],
     source_id: &str,
 ) -> DbResult<bool> {
-    let Some(store) = open_store_for_write(conn)? else {
+    let Some(store) = open_store_for_write_raw(conn)? else {
         return Ok(false);
     };
-    require_owner(conn, source_id)?;
+    require_owner_raw(conn, source_id)?;
     let records = artifacts
         .iter()
         .map(|artifact| artifact_record(artifact, source_id))
@@ -161,15 +165,15 @@ pub fn upsert_artifacts(
     Ok(true)
 }
 
-pub fn upsert_timeline(
+pub(crate) fn upsert_timeline_raw(
     conn: &Connection,
     events: &[TimelineEvent],
     source_id: &str,
 ) -> DbResult<bool> {
-    let Some(store) = open_store_for_write(conn)? else {
+    let Some(store) = open_store_for_write_raw(conn)? else {
         return Ok(false);
     };
-    require_owner(conn, source_id)?;
+    require_owner_raw(conn, source_id)?;
     let records = events
         .iter()
         .map(|event| timeline_record(event, source_id))

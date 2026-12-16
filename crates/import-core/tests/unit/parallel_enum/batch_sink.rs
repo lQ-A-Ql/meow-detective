@@ -1,13 +1,10 @@
 use super::*;
+use persistence_source::staging::{test_fixtures as fixtures, StagingWriteAccess};
 
 #[test]
 fn staging_preserves_unix_inode_type_and_permissions() {
-    let conn = Connection::open_in_memory().unwrap();
-    conn.execute_batch(include_str!(
-        "../../../../persistence-sqlite/src/migrations/scripts/staging_001.sql"
-    ))
-    .unwrap();
-    let mut statement = prepare_insert(&conn).unwrap();
+    let stage = fixtures::in_memory().unwrap();
+    let mut writer = stage.file_writer().unwrap();
     let mut node = evidence_core::filesystem::root_node();
     node.name = "worker.service".into();
     node.path = "etc/systemd/system/multi-user.target.wants/worker.service".into();
@@ -19,13 +16,11 @@ fn staging_preserves_unix_inode_type_and_permissions() {
         &FileEntryId("service-link".into()),
         &node,
     );
-    insert_entry(&mut statement, 4, &entry).unwrap();
-    let mode: u32 = conn
-        .query_row(
-            "SELECT unix_mode FROM file_entries WHERE id='service-link'",
-            [],
-            |row| row.get(0),
-        )
+    writer.insert(4, &entry).unwrap();
+    let mode = fixtures::file(&stage, "service-link")
+        .unwrap()
+        .unwrap()
+        .unix_mode
         .unwrap();
     assert_eq!(mode, 0o120777);
     assert_eq!(mode & 0o170000, 0o120000);

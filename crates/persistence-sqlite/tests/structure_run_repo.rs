@@ -11,7 +11,6 @@ use domain::structure::{
     TargetCoverage, TargetFailure, TargetResult, TargetSelector, TargetStatus, WorkIdentity,
 };
 use persistence_sqlite::{
-    open_existing, open_in_memory, open_or_create,
     repositories::{
         structure_activity_repo::{ActivityRecord, StructureActivityRepo},
         structure_run_repo::{
@@ -19,24 +18,31 @@ use persistence_sqlite::{
             RunPageRequest, RunRegistration, RunRepoError, StructureRunRepo,
         },
     },
-    runner,
+    test_fixtures::{
+        insert_case,
+        structure::run::{
+            attempt_storage_corruption, case_run_event_count, delete_run_case, insert_import_job,
+            registered_run_count, repeat_run_schema_migrations, run_schema_status,
+            set_submission_busy_timeout, RunStorageCorruption,
+        },
+    },
+    CaseWriteAccess, CaseWriteSession,
 };
-use rusqlite::{params, Connection, Transaction, TransactionBehavior};
 use serde_json::json;
 
 #[path = "support/structure_run_query_efficiency.rs"]
 mod query_efficiency;
 
-fn setup() -> Connection {
-    let conn = open_in_memory().unwrap();
-    runner::run_all(&conn).unwrap();
+fn setup() -> CaseWriteSession {
+    let conn = CaseWriteSession::open_in_memory().unwrap();
+    conn.run_migrations().unwrap();
     register_cases(&conn);
     conn
 }
 
-fn register_cases(conn: &Connection) {
-    conn.execute_batch("INSERT INTO cases(id,name) VALUES('case-a','A'),('case-b','B');")
-        .unwrap();
+fn register_cases(conn: &(impl CaseWriteAccess + ?Sized)) {
+    insert_case(conn, "case-a", "A").unwrap();
+    insert_case(conn, "case-b", "B").unwrap();
 }
 
 fn registration() -> RunRegistration {
@@ -96,7 +102,7 @@ fn registration() -> RunRegistration {
     }
 }
 
-fn running(conn: &Connection) -> RunOwner {
+fn running(conn: &impl CaseWriteAccess) -> RunOwner {
     let registration = registration();
     let repo = StructureRunRepo::new(conn);
     repo.create(&registration).unwrap();
@@ -108,10 +114,10 @@ fn running(conn: &Connection) -> RunOwner {
 #[test]
 fn retry_input_query_selects_only_target_ancestors_and_repeated_work_members_are_idempotent() {
     use persistence_sqlite::repositories::structure_run_control_repo::{
-        RunAttemptSelection, StructureRunControlRepo,
+        RunAttemptSelection, RunControlError, StructureRunControlRepo,
     };
 
-    let conn = setup();
+    let mut conn = setup();
     let owner = running(&conn);
     let mut parent = activity(&owner, "parent", BTreeSet::new());
     let mut selected = activity(
@@ -168,15 +174,13 @@ fn retry_input_query_selects_only_target_ancestors_and_repeated_work_members_are
         )
         .unwrap();
     let keys = BTreeSet::from([parent.activity.work_key, selected.activity.work_key]);
-    let transaction = Transaction::new_unchecked(&conn, TransactionBehavior::Immediate).unwrap();
-    let controls = StructureRunControlRepo::new(&transaction);
-    controls
-        .record_work_members_in_transaction(&owner, &keys)
-        .unwrap();
-    controls
-        .record_work_members_in_transaction(&owner, &keys)
-        .unwrap();
-    transaction.commit().unwrap();
+    conn.with_immediate_tx(|transaction| -> Result<(), RunControlError> {
+        let controls = StructureRunControlRepo::new(transaction);
+        controls.record_work_members_in_transaction(&owner, &keys)?;
+        controls.record_work_members_in_transaction(&owner, &keys)?;
+        Ok(())
+    })
+    .unwrap();
     assert_eq!(
         StructureRunControlRepo::new(&conn)
             .attempt_selection(&owner)
@@ -274,8 +278,8 @@ fn disk_case() -> (tempfile::TempDir, PathBuf) {
         .tempdir_in(root)
         .unwrap();
     let path = directory.path().join("app.db");
-    let conn = open_or_create(&path).unwrap();
-    runner::run_all(&conn).unwrap();
+    let conn = CaseWriteSession::open_or_create(&path).unwrap();
+    conn.run_migrations().unwrap();
     register_cases(&conn);
     (directory, path)
 }
@@ -283,33 +287,14 @@ fn disk_case() -> (tempfile::TempDir, PathBuf) {
 #[test]
 fn production_runner_installs_run_schema_and_repeats_without_changes() {
     let conn = setup();
-    assert_eq!(runner::run_all(&conn).unwrap(), 0);
-    for table in [
-        "structure_runs",
-        "structure_run_attempts",
-        "structure_run_activity_definitions",
-        "structure_run_activity_dependencies",
-        "structure_run_activity_links",
-        "structure_run_targets",
-        "structure_run_activity_checkpoints",
-        "structure_run_events",
-    ] {
-        let exists: bool = conn
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
-                [table],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert!(exists, "{table}");
-    }
-    assert_eq!(
-        conn.query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
-            row.get::<_, u64>(0)
-        })
-        .unwrap(),
-        0
+    assert_eq!(repeat_run_schema_migrations(&conn).unwrap(), 0);
+    let status = run_schema_status(&conn).unwrap();
+    assert!(
+        status.missing_tables.is_empty(),
+        "{:?}",
+        status.missing_tables
     );
+    assert_eq!(status.foreign_key_violations, 0);
 }
 
 #[test]
@@ -366,11 +351,7 @@ fn cross_case_requests_and_job_bindings_are_rejected() {
         repo.get(&original.owner.key).unwrap().unwrap().key(),
         repo.get(&other.owner.key).unwrap().unwrap().key(),
     );
-    conn.execute(
-        "INSERT INTO jobs(id,case_id,kind) VALUES('job-b','case-b','import')",
-        [],
-    )
-    .unwrap();
+    insert_import_job(&conn, "case-b", "job-b").unwrap();
     let mut wrong_job = original;
     wrong_job.owner.key.run_id = "run-with-job".into();
     wrong_job.client_request_key = "job-submission".into();
@@ -671,7 +652,7 @@ fn missing_dependencies_and_cycles_leave_no_partial_registration_or_events() {
 
 #[test]
 fn transaction_completion_rolls_state_and_event_back_together() {
-    let conn = setup();
+    let mut conn = setup();
     let owner = running(&conn);
     let repo = StructureRunRepo::new(&conn);
     let activity = activity(&owner, "view-a", BTreeSet::new());
@@ -693,24 +674,19 @@ fn transaction_completion_rolls_state_and_event_back_together() {
         .transition_in_transaction(&owner, RunState::Running, RunState::Failed)
         .is_err());
     let sequence = repo.get(&owner.key).unwrap().unwrap().event_sequence;
-    {
-        let transaction =
-            Transaction::new_unchecked(&conn, TransactionBehavior::Immediate).unwrap();
-        let completion = StructureRunRepo::new(&transaction);
-        completion
-            .transition_activity_in_transaction(&owner, update)
-            .unwrap();
-        completion
-            .record_target_in_transaction(&owner, &target)
-            .unwrap();
-        completion
-            .transition_in_transaction(&owner, RunState::Running, RunState::Failed)
-            .unwrap();
-        assert_eq!(
-            completion.get(&owner.key).unwrap().unwrap().state,
-            RunState::Failed
-        );
-    }
+    let rollback = conn.with_immediate_tx(|transaction| -> Result<(), RunRepoError> {
+        let completion = StructureRunRepo::new(transaction);
+        completion.transition_activity_in_transaction(&owner, update)?;
+        completion.record_target_in_transaction(&owner, &target)?;
+        completion.transition_in_transaction(&owner, RunState::Running, RunState::Failed)?;
+        assert_eq!(completion.get(&owner.key)?.unwrap().state, RunState::Failed);
+        Err(RunRepoError::Invalid("fixture rollback"))
+    });
+    assert!(matches!(
+        rollback,
+        Err(RunRepoError::Invalid("fixture rollback"))
+    ));
+    let repo = StructureRunRepo::new(&conn);
     assert_eq!(
         repo.get(&owner.key).unwrap().unwrap().event_sequence,
         sequence
@@ -755,15 +731,14 @@ fn transaction_completion_rolls_state_and_event_back_together() {
             ..
         }
     ));
-    let transaction = Transaction::new_unchecked(&conn, TransactionBehavior::Immediate).unwrap();
-    let completion = StructureRunRepo::new(&transaction);
-    completion
-        .record_target_in_transaction(&owner, &target)
-        .unwrap();
-    completion
-        .transition_in_transaction(&owner, RunState::Running, RunState::Failed)
-        .unwrap();
-    transaction.commit().unwrap();
+    conn.with_immediate_tx(|transaction| -> Result<(), RunRepoError> {
+        let completion = StructureRunRepo::new(transaction);
+        completion.record_target_in_transaction(&owner, &target)?;
+        completion.transition_in_transaction(&owner, RunState::Running, RunState::Failed)?;
+        Ok(())
+    })
+    .unwrap();
+    let repo = StructureRunRepo::new(&conn);
     assert_eq!(
         repo.get_target(&owner.key, &owner.attempt_id, "target-a")
             .unwrap(),
@@ -930,10 +905,10 @@ fn dependencies_block_readiness_until_the_required_activity_has_completed() {
 fn recovery_query_reads_persisted_requests_after_reopen_and_uses_case_keysets() {
     let (_directory, path) = disk_case();
     let owner = {
-        let conn = open_existing(&path).unwrap();
+        let conn = CaseWriteSession::open_existing(&path).unwrap();
         running(&conn)
     };
-    let conn = open_existing(&path).unwrap();
+    let conn = CaseWriteSession::open_existing(&path).unwrap();
     let repo = StructureRunRepo::new(&conn);
     let recovered = repo.list_recoverable_runs("case-a", None, 1).unwrap();
     assert_eq!(recovered.len(), 1);
@@ -952,23 +927,22 @@ fn recovery_query_reads_persisted_requests_after_reopen_and_uses_case_keysets() 
 #[test]
 fn busy_database_preserves_the_running_state_and_does_not_report_success() {
     let (_directory, path) = disk_case();
-    let conn = open_existing(&path).unwrap();
+    let mut conn = CaseWriteSession::open_existing(&path).unwrap();
     let owner = running(&conn);
-    let blocked = open_existing(&path).unwrap();
-    blocked.busy_timeout(Duration::ZERO).unwrap();
-    let transaction = conn.unchecked_transaction().unwrap();
-    transaction
-        .execute(
-            "UPDATE cases SET name='holding-write-lock' WHERE id='case-a'",
-            [],
-        )
-        .unwrap();
-    let result =
-        StructureRunRepo::new(&blocked).transition(&owner, RunState::Running, RunState::Failed);
-    assert!(
-        matches!(&result, Err(RunRepoError::Database(error)) if error.code() == Some("DB_BUSY"))
-    );
-    transaction.rollback().unwrap();
+    let blocked = CaseWriteSession::open_existing(&path).unwrap();
+    set_submission_busy_timeout(&blocked, Duration::ZERO).unwrap();
+    let rollback = conn.with_immediate_tx(|_transaction| -> Result<(), RunRepoError> {
+        let result =
+            StructureRunRepo::new(&blocked).transition(&owner, RunState::Running, RunState::Failed);
+        assert!(
+            matches!(&result, Err(RunRepoError::Database(error)) if error.code() == Some("DB_BUSY"))
+        );
+        Err(RunRepoError::Invalid("fixture rollback"))
+    });
+    assert!(matches!(
+        rollback,
+        Err(RunRepoError::Invalid("fixture rollback"))
+    ));
     let stored = StructureRunRepo::new(&blocked)
         .get(&owner.key)
         .unwrap()
@@ -986,8 +960,8 @@ fn competing_submitters_share_one_run_and_keep_the_winning_attempt_owner() {
             let barrier = barrier.clone();
             let path = path.clone();
             std::thread::spawn(move || {
-                let conn = open_existing(&path).unwrap();
-                conn.busy_timeout(Duration::from_secs(5)).unwrap();
+                let conn = CaseWriteSession::open_existing(&path).unwrap();
+                set_submission_busy_timeout(&conn, Duration::from_secs(5)).unwrap();
                 let mut registration = registration();
                 registration.owner.key.run_id = format!("run-{number}");
                 registration.owner.attempt_id = format!("attempt-{number}");
@@ -1003,13 +977,8 @@ fn competing_submitters_share_one_run_and_keep_the_winning_attempt_owner() {
         .collect::<Vec<_>>();
     assert_eq!(results.iter().filter(|result| result.created).count(), 1);
     assert_eq!(results[0].run, results[1].run);
-    let conn = open_existing(&path).unwrap();
-    assert_eq!(
-        conn.query_row("SELECT COUNT(*) FROM structure_runs", [], |row| row
-            .get::<_, u64>(0))
-            .unwrap(),
-        1
-    );
+    let conn = CaseWriteSession::open_existing(&path).unwrap();
+    assert_eq!(registered_run_count(&conn).unwrap(), 1);
 }
 
 #[test]
@@ -1019,26 +988,21 @@ fn storage_constraints_protect_request_owner_results_and_case_cascade() {
     let repo = StructureRunRepo::new(&conn);
     repo.record_target(&owner, &missing_target("target-a"))
         .unwrap();
-    for sql in [
-        "UPDATE structure_runs SET request_sha256=printf('%064d',1)",
-        "UPDATE structure_runs SET owner_id='stolen-owner'",
-        "UPDATE structure_run_attempts SET owner_id='stolen-owner'",
-        "UPDATE structure_run_targets SET result_json='{}'",
-        "UPDATE structure_run_events SET event_json='{}'",
-        "UPDATE structure_runs SET event_sequence=-1",
-        "UPDATE structure_runs SET event_sequence=1e30",
+    for corruption in [
+        RunStorageCorruption::RequestDigest,
+        RunStorageCorruption::RunOwner,
+        RunStorageCorruption::AttemptOwner,
+        RunStorageCorruption::TargetResult,
+        RunStorageCorruption::EventPayload,
+        RunStorageCorruption::NegativeEventSequence,
+        RunStorageCorruption::OversizedEventSequence,
     ] {
-        assert!(conn.execute(sql, []).is_err(), "{sql}");
+        assert!(
+            attempt_storage_corruption(&conn, corruption).is_err(),
+            "{corruption:?}"
+        );
     }
-    conn.execute("DELETE FROM cases WHERE id=?1", [&owner.key.case_id])
-        .unwrap();
+    delete_run_case(&conn, &owner.key.case_id).unwrap();
     assert!(repo.get(&owner.key).unwrap().is_none());
-    let orphan_count: u64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM structure_run_events WHERE case_id=?1",
-            params![owner.key.case_id],
-            |row| row.get(0),
-        )
-        .unwrap();
-    assert_eq!(orphan_count, 0);
+    assert_eq!(case_run_event_count(&conn, &owner.key.case_id).unwrap(), 0);
 }

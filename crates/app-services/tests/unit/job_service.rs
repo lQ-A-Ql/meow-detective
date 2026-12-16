@@ -3,11 +3,11 @@ use persistence_sqlite::repositories::job_repo::JobRepo;
 
 #[test]
 fn maps_job_partial_counts_from_repository() {
-    let conn = rusqlite::Connection::open_in_memory().unwrap();
-    persistence_sqlite::runner::run_all(&conn).unwrap();
-    conn.execute(
-        "INSERT INTO cases (id, name, number, examiner) VALUES ('case-1', 'Case', '1', 'qa')",
-        [],
+    let conn = persistence_sqlite::CaseWriteSession::open_in_memory().unwrap();
+    conn.run_migrations().unwrap();
+
+    persistence_sqlite::test_fixtures::app_services::unit::lifecycle::register_examined_case(
+        &conn, "case-1", "Case", "1",
     )
     .unwrap();
 
@@ -28,11 +28,11 @@ fn maps_job_partial_counts_from_repository() {
 
 #[test]
 fn derives_partial_when_counts_are_non_zero() {
-    let conn = rusqlite::Connection::open_in_memory().unwrap();
-    persistence_sqlite::runner::run_all(&conn).unwrap();
-    conn.execute(
-        "INSERT INTO cases (id, name, number, examiner) VALUES ('case-1', 'Case', '1', 'qa')",
-        [],
+    let conn = persistence_sqlite::CaseWriteSession::open_in_memory().unwrap();
+    conn.run_migrations().unwrap();
+
+    persistence_sqlite::test_fixtures::app_services::unit::lifecycle::register_examined_case(
+        &conn, "case-1", "Case", "1",
     )
     .unwrap();
 
@@ -51,11 +51,11 @@ fn derives_partial_when_counts_are_non_zero() {
 
 #[test]
 fn cancel_job_sets_status_to_cancelled() {
-    let conn = rusqlite::Connection::open_in_memory().unwrap();
-    persistence_sqlite::runner::run_all(&conn).unwrap();
-    conn.execute(
-        "INSERT INTO cases (id, name, number, examiner) VALUES ('case-1', 'Case', '1', 'qa')",
-        [],
+    let conn = persistence_sqlite::CaseWriteSession::open_in_memory().unwrap();
+    conn.run_migrations().unwrap();
+
+    persistence_sqlite::test_fixtures::app_services::unit::lifecycle::register_examined_case(
+        &conn, "case-1", "Case", "1",
     )
     .unwrap();
 
@@ -71,11 +71,11 @@ fn cancel_job_sets_status_to_cancelled() {
 
 #[test]
 fn recover_interrupted_jobs_marks_running_and_cancelling_as_failed() {
-    let conn = rusqlite::Connection::open_in_memory().unwrap();
-    persistence_sqlite::runner::run_all(&conn).unwrap();
-    conn.execute(
-        "INSERT INTO cases (id, name, number, examiner) VALUES ('case-1', 'Case', '1', 'qa')",
-        [],
+    let conn = persistence_sqlite::CaseWriteSession::open_in_memory().unwrap();
+    conn.run_migrations().unwrap();
+
+    persistence_sqlite::test_fixtures::app_services::unit::lifecycle::register_examined_case(
+        &conn, "case-1", "Case", "1",
     )
     .unwrap();
 
@@ -142,11 +142,11 @@ fn recover_interrupted_jobs_marks_running_and_cancelling_as_failed() {
 
 #[test]
 fn get_warnings_from_db_surfaces_jobs_with_nonzero_outcome_counts() {
-    let conn = rusqlite::Connection::open_in_memory().unwrap();
-    persistence_sqlite::runner::run_all(&conn).unwrap();
-    conn.execute(
-        "INSERT INTO cases (id, name, number, examiner) VALUES ('case-1', 'Case', '1', 'qa')",
-        [],
+    let conn = persistence_sqlite::CaseWriteSession::open_in_memory().unwrap();
+    conn.run_migrations().unwrap();
+
+    persistence_sqlite::test_fixtures::app_services::unit::lifecycle::register_examined_case(
+        &conn, "case-1", "Case", "1",
     )
     .unwrap();
 
@@ -179,11 +179,11 @@ fn get_warnings_from_db_surfaces_jobs_with_nonzero_outcome_counts() {
 
 #[test]
 fn get_warnings_from_db_surfaces_failed_jobs_even_without_outcome_counts() {
-    let conn = rusqlite::Connection::open_in_memory().unwrap();
-    persistence_sqlite::runner::run_all(&conn).unwrap();
-    conn.execute(
-        "INSERT INTO cases (id, name, number, examiner) VALUES ('case-1', 'Case', '1', 'qa')",
-        [],
+    let conn = persistence_sqlite::CaseWriteSession::open_in_memory().unwrap();
+    conn.run_migrations().unwrap();
+
+    persistence_sqlite::test_fixtures::app_services::unit::lifecycle::register_examined_case(
+        &conn, "case-1", "Case", "1",
     )
     .unwrap();
 
@@ -206,11 +206,11 @@ fn get_warnings_from_db_surfaces_failed_jobs_even_without_outcome_counts() {
 
 #[test]
 fn get_trace_items_from_db_reports_one_entry_per_recent_job() {
-    let conn = rusqlite::Connection::open_in_memory().unwrap();
-    persistence_sqlite::runner::run_all(&conn).unwrap();
-    conn.execute(
-        "INSERT INTO cases (id, name, number, examiner) VALUES ('case-1', 'Case', '1', 'qa')",
-        [],
+    let conn = persistence_sqlite::CaseWriteSession::open_in_memory().unwrap();
+    conn.run_migrations().unwrap();
+
+    persistence_sqlite::test_fixtures::app_services::unit::lifecycle::register_examined_case(
+        &conn, "case-1", "Case", "1",
     )
     .unwrap();
 

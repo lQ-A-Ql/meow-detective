@@ -7,7 +7,7 @@ use persistence_sqlite::repositories::evidence_lineage_repo::{
     EvidenceLineageRepo, ExecutionBinding, PreparedProjectionBatch, ProjectionExecutionAuthority,
     SnapshotExecutionEvidence, VerifiedLineagePage,
 };
-use rusqlite::Transaction;
+use persistence_sqlite::CaseWriteTx;
 use source_kernel::resource_budget::{current_pool, ResourcePermit, Resources};
 
 use super::{
@@ -224,7 +224,7 @@ pub(super) fn prepare_page_pipeline(
 impl PreparedPagePipeline {
     pub(super) fn publish<'connection>(
         self,
-        tx: &Transaction<'connection>,
+        tx: &CaseWriteTx<'connection>,
         authority: &mut ProjectionExecutionAuthority<'_, 'connection>,
         verified: &VerifiedLineagePage,
         evidence: Option<&SnapshotExecutionEvidence>,
@@ -282,7 +282,7 @@ impl PreparedPagePipeline {
 
 #[allow(clippy::too_many_arguments)]
 fn publish_inline<'connection>(
-    tx: &Transaction<'connection>,
+    tx: &CaseWriteTx<'connection>,
     authority: &mut ProjectionExecutionAuthority<'_, 'connection>,
     verified: &VerifiedLineagePage,
     binding: &ExecutionBinding,
@@ -323,7 +323,7 @@ fn publish_inline<'connection>(
 
 #[allow(clippy::too_many_arguments)]
 fn publish_pipelined<'connection>(
-    tx: &Transaction<'connection>,
+    tx: &CaseWriteTx<'connection>,
     authority: &mut ProjectionExecutionAuthority<'_, 'connection>,
     verified: &VerifiedLineagePage,
     binding: &ExecutionBinding,

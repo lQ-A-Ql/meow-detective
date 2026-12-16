@@ -27,6 +27,8 @@ use evidence_access::structure_access::{
     open_verified_view, plan_registered_access, verify_registered_access, RegisteredAccessRequest,
 };
 use evidence_core::EvidenceReader;
+use persistence_sqlite::repositories::{case_repo::CaseRepo, datasource_repo::DataSourceRepo};
+use persistence_sqlite::{CaseReadAccess, CaseWriteSession};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use source_kernel::source_runtime::{
@@ -521,38 +523,52 @@ fn grouped_publication_retains_each_verification_window_failure_after_receipts_a
             .map(|receipt| receipt.publication_guard())
             .collect::<Vec<_>>();
         drop(receipts);
-        let fence = source_kernel::source_runtime::lease::SourcePublicationFence::for_guards(
-            &fixture.conn,
-            guards.clone(),
+        let mut writer =
+            CaseWriteSession::open_existing(&fixture.root.path().join("app.db")).unwrap();
+        let result: Result<(), Box<dyn std::error::Error>> =
+            source_kernel::source_runtime::lease::SourcePublicationFence::with_case_guards(
+                &mut writer,
+                guards.clone(),
+                |writer| {
+                    writer.with_deferred_tx(|transaction| {
+                        let mut metadata = CaseRepo::new(transaction)
+                            .find_by_id(&fixture.case_id)?
+                            .unwrap();
+                        metadata.name = "guarded publication".into();
+                        CaseRepo::new(transaction).update(&metadata)?;
+                        assert!(windows[failed_window]
+                            .verify(
+                                scope.clone(),
+                                request(true),
+                                &AtomicBool::new(false),
+                                || Ok(stale_reader),
+                            )
+                            .is_err());
+                        scope.validate_cached().unwrap();
+                        assert!(guards[failed_window].validate().is_err());
+                        guards[1 - failed_window].validate().unwrap();
+                        Ok(())
+                    })
+                },
+            );
+        assert!(result.is_err());
+        assert!(writer.is_autocommit());
+        let observer = persistence_sqlite::CaseWriteSession::open_existing(
+            &fixture.root.path().join("app.db"),
         )
         .unwrap();
-        let transaction = fixture.conn.unchecked_transaction().unwrap();
-        transaction
-            .execute("UPDATE cases SET name='guarded publication'", [])
-            .unwrap();
-        assert!(windows[failed_window]
-            .verify(
-                scope.clone(),
-                request(true),
-                &AtomicBool::new(false),
-                || Ok(stale_reader),
-            )
-            .is_err());
-        scope.validate_cached().unwrap();
-        assert!(guards[failed_window].validate().is_err());
-        guards[1 - failed_window].validate().unwrap();
-        assert!(transaction.commit().is_err());
-        assert!(fixture.conn.is_autocommit());
-        let observer =
-            persistence_sqlite::open_existing(&fixture.root.path().join("app.db")).unwrap();
-        let name: String = observer
-            .query_row("SELECT name FROM cases", [], |row| row.get(0))
-            .unwrap();
+        let name = CaseRepo::new(&observer)
+            .find_by_id(&fixture.case_id)
+            .unwrap()
+            .unwrap()
+            .name;
         assert_ne!(name, "guarded publication");
-        drop(fence);
-        observer
-            .execute("UPDATE cases SET name='independent commit'", [])
+        let mut metadata = CaseRepo::new(&observer)
+            .find_by_id(&fixture.case_id)
+            .unwrap()
             .unwrap();
+        metadata.name = "independent commit".into();
+        CaseRepo::new(&observer).update(&metadata).unwrap();
     }
 }
 
@@ -645,23 +661,23 @@ fn cached_receipt_cannot_be_committed_by_a_superseded_publication_owner() {
         .with_receipt(proof)
         .unwrap();
     let newer = SourcePublicationLease::acquire(&fixture.case_id.0, "source", factory);
-    let output = rusqlite::Connection::open_in_memory().unwrap();
-    output
-        .execute_batch("CREATE TABLE published(value INTEGER)")
-        .unwrap();
-    let _fence = old.fence_connection(&output);
-    assert!(output
-        .execute("INSERT INTO published VALUES(1)", [])
-        .is_err());
+    let mut output = CaseWriteSession::open_in_memory().unwrap();
+    output.run_migrations().unwrap();
+    let published = domain::CaseMeta {
+        id: domain::CaseId("publication-output".into()),
+        name: "publication".into(),
+        number: None,
+        examiner: None,
+        notes: None,
+        created_at: chrono::Utc::now(),
+        updated_at: chrono::Utc::now(),
+    };
+    let result: persistence_sqlite::DbResult<_> =
+        old.with_case_fence(&mut output, |owner| CaseRepo::new(owner).create(&published));
+    assert!(result.is_err());
     drop(newer);
     assert!(old.validate().is_err());
-    assert_eq!(
-        output
-            .query_row("SELECT COUNT(*) FROM published", [], |row| row
-                .get::<_, u64>(0))
-            .unwrap(),
-        0
-    );
+    assert_eq!(CaseRepo::new(&output).list_all().unwrap().len(), 0);
 }
 
 #[test]
@@ -1119,11 +1135,11 @@ fn scope_fingerprint_is_stable_and_binds_the_registered_source_path() {
     assert_eq!(original.fingerprint().len(), 64);
     let replacement_path = fixture.root.path().join("relocated.raw");
     std::fs::write(&replacement_path, &bytes).unwrap();
-    fixture
-        .conn
-        .execute(
-            "UPDATE data_sources SET source_path=?1 WHERE id=?2",
-            rusqlite::params![replacement_path.to_str().unwrap(), source.source_id],
+    DataSourceRepo::new(&fixture.conn)
+        .replace_source_path(
+            &fixture.case_id,
+            &domain::DataSourceId(source.source_id.clone()),
+            &replacement_path,
         )
         .unwrap();
     let relocated = SourceReadScope::acquire(fixture.root.path(), &source).unwrap();
@@ -1217,11 +1233,11 @@ fn worker_read_scope_retains_physical_identity_and_detects_registration_changes(
         if physical {
             replace_raw_bytes(&fixture.path("fork-registration"));
         } else {
-            fixture
-                .conn
-                .execute(
-                    "UPDATE data_sources SET source_path='changed.raw' WHERE id=?1",
-                    [&source.source_id],
+            DataSourceRepo::new(&fixture.conn)
+                .replace_source_path(
+                    &fixture.case_id,
+                    &domain::DataSourceId(source.source_id.clone()),
+                    std::path::Path::new("changed.raw"),
                 )
                 .unwrap();
         }

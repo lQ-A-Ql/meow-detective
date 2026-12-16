@@ -6,16 +6,17 @@ use persistence_sqlite::repositories::{
     structure_run_repo::StructureRunRepo,
 };
 
+use persistence_sqlite::CaseWriteSession;
+
 use super::worker::publish;
 use super::Result;
 
 pub fn recover_case_runs(
-    connection: &rusqlite::Connection,
+    connection: &mut CaseWriteSession,
     case_root: &Path,
     case_id: &str,
 ) -> Result<u32> {
     crate::structure_import_service::recover_pending_manifests(connection, case_root, case_id)?;
-    let runs = StructureRunRepo::new(connection);
     let mut recovered = 0;
     let mut after = None;
     loop {
@@ -29,10 +30,11 @@ pub fn recover_case_runs(
         }
         for run_id in ids {
             after = Some(run_id.clone());
-            let Some(record) = runs.get(&domain::structure::RunKey {
-                case_id: case_id.to_owned(),
-                run_id,
-            })?
+            let Some(record) =
+                StructureRunRepo::new(connection).get(&domain::structure::RunKey {
+                    case_id: case_id.to_owned(),
+                    run_id,
+                })?
             else {
                 continue;
             };
@@ -57,7 +59,7 @@ pub fn recover_case_runs(
                 } else {
                     RunState::Interrupted
                 };
-                runs.transition(&owner, record.state, next)?;
+                StructureRunRepo::new(connection).transition(&owner, record.state, next)?;
                 next
             } else {
                 record.state

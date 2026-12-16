@@ -1,8 +1,13 @@
-use persistence_sqlite::repositories::{
-    ceph_fs_journal_repo::{CephFsJournalRepo, CephFsJournalRepoError, CephFsJournalWriteOutcome},
-    ceph_fs_metadata_inventory_repo::{
-        CephFsMetadataInventoryRepo, CephFsMetadataInventoryRepoError,
+use persistence_source::{
+    repositories::{
+        ceph_fs_journal_repo::{
+            CephFsJournalRepo, CephFsJournalRepoError, CephFsJournalWriteOutcome,
+        },
+        ceph_fs_metadata_inventory_repo::{
+            CephFsMetadataInventoryRepo, CephFsMetadataInventoryRepoError,
+        },
     },
+    ReadWrite, SourceWriteAccess,
 };
 
 use super::{
@@ -12,13 +17,13 @@ use super::{
 use crate::ceph_reconstruction::CephFsDescriptor;
 
 pub fn persist_cephfs_journal_replay(
-    conn: &rusqlite::Connection,
+    session: &(impl SourceWriteAccess<Mode = ReadWrite> + ?Sized),
     replay: &CephFsJournalReplay,
     descriptor: &CephFsDescriptor,
     data_source_id: &str,
     inventory_id: &str,
 ) -> Result<CephFsJournalPersistenceOutcome, CephFsJournalPersistenceError> {
-    let metadata_inventory = CephFsMetadataInventoryRepo::new(conn)
+    let metadata_inventory = CephFsMetadataInventoryRepo::new(session)
         .find(&replay.filesystem_identity, inventory_id)
         .map_err(map_metadata_error)?
         .ok_or(CephFsJournalPersistenceError::MetadataInventoryUnavailable)?;
@@ -29,7 +34,7 @@ pub fn persist_cephfs_journal_replay(
         data_source_id,
         inventory_id,
     )?;
-    match CephFsJournalRepo::new(conn)
+    match CephFsJournalRepo::new(session)
         .replace(&projection)
         .map_err(map_repo_error)?
     {

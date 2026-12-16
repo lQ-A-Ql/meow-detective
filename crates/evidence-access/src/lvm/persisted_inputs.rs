@@ -21,7 +21,7 @@ pub(crate) fn validate(
     {
         return Err(LvmPlanError::InvalidPublication);
     }
-    let conn = persistence_sqlite::connection::open_existing_case_read_only(&root.join("app.db"))?;
+    let conn = persistence_sqlite::CaseReadSession::open(&root.join("app.db"))?;
     let repo = DataSourceRepo::new(&conn);
     let case_id = repo.case_id(source_id)?;
     if repo.source_kind(source_id)? != domain::DataSourceKind::LvmLogicalVolume

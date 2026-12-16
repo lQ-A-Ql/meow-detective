@@ -51,7 +51,6 @@ persistence-sqlite.workspace = true
 evidence-core.workspace = true
 evidence-access.workspace = true
 volume-bitlocker.workspace = true
-rusqlite.workspace = true
 uuid.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
@@ -78,7 +77,8 @@ ceph-reconstruction.workspace = true
 flate2.workspace = true
 fs-ntfs.workspace = true
 hex.workspace = true
-persistence-source.workspace = true
+persistence-source = { workspace = true, features = ["test-support"] }
+persistence-sqlite = { workspace = true, features = ["test-fixtures"] }
 png.workspace = true
 sha2.workspace = true
 syn.workspace = true

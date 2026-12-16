@@ -7,7 +7,7 @@ use crate::ceph_reconstruction::{CephFsDescriptor, CephFsPresenceAssessment};
 
 pub struct CephFsSourceMaterializationRequest<'a> {
     pub cancel: &'a std::sync::atomic::AtomicBool,
-    pub case_conn: &'a rusqlite::Connection,
+    pub case_conn: &'a mut persistence_sqlite::CaseWriteSession,
     pub case_root: &'a Path,
     pub case_id: &'a CaseId,
     pub ceph_scope_id: &'a CephScopeId,

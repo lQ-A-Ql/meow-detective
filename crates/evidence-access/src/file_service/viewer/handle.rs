@@ -8,7 +8,7 @@ use crate::file_service::{metadata::lookup::mime_for_entry, FileServiceError};
 use domain::evidence_io::{FileHandleInfo, FilePreviewKind};
 use domain::FileEntryId;
 use persistence_source::repositories::file_repo::FileRepo;
-use rusqlite::Connection;
+use persistence_source::SourceReadAccess;
 use std::path::PathBuf;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -54,7 +54,7 @@ where
     C: PreviewReadContext,
 {
     if context.case_id().is_empty() {
-        return open_file_handle_uncached(context.conn(), file_id);
+        return open_file_handle_uncached(&context.conn(), file_id);
     }
 
     let descriptor =
@@ -74,7 +74,7 @@ where
 }
 
 pub(crate) fn open_file_handle_uncached(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     file_id: &str,
 ) -> Result<FileHandleInfo, FileServiceError> {
     let repo = FileRepo::new(conn);
@@ -118,11 +118,12 @@ where
         return resolve_logical_file_path(&descriptor.source_path, &entry);
     }
 
-    let repo = FileRepo::new(context.conn());
+    let connection = context.conn();
+    let repo = FileRepo::new(&connection);
     let entry = repo
         .find_by_id(&FileEntryId(file_id.to_string()))?
         .ok_or_else(|| FileServiceError::not_found("File not found"))?;
-    validate_readable_file_entry(context.conn(), &entry)?;
+    validate_readable_file_entry(&context.conn(), &entry)?;
 
     let (kind, source_path) = repo
         .find_data_source_location(&entry.data_source_id)?

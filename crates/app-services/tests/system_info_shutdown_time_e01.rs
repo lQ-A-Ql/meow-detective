@@ -35,24 +35,36 @@ fn liuyang_system_info_reports_final_shutdown_time() {
     let mut hive = Vec::new();
     file.read_to_end(&mut hive).expect("read SYSTEM hive");
 
-    let conn = rusqlite::Connection::open_in_memory().expect("in-memory db");
-    conn.execute_batch(
-        "CREATE TABLE file_entries(
-            id TEXT PRIMARY KEY, parent_id TEXT, data_source_id TEXT, path TEXT, name TEXT,
-            entry_type TEXT, size INTEGER, ext TEXT, deleted INTEGER, hidden INTEGER,
-            system INTEGER, created_at TEXT, modified_at TEXT, accessed_at TEXT,
-            changed_at TEXT, hash_sha256 TEXT
-        );",
+    let root = tempfile::tempdir().unwrap();
+    let conn = persistence_source::SourceWriteSession::open_or_create(
+        root.path(),
+        &domain::DataSourceId("ds-1".into()),
     )
-    .expect("create file_entries");
-    conn.execute(
-        "INSERT INTO file_entries VALUES (
-            'file:system', NULL, 'ds-1', '[P3]/Windows/System32/config/SYSTEM', 'SYSTEM',
-            'file', 0, '', 0, 0, 0, '', '', '', '', ''
-        )",
-        [],
-    )
-    .expect("insert SYSTEM hive row");
+    .unwrap();
+    persistence_source::repositories::file_repo::FileRepo::new(&conn)
+        .insert_batch(&[domain::FileEntry {
+            id: FileEntryId("file:system".into()),
+            parent_id: None,
+            data_source_id: domain::DataSourceId("ds-1".into()),
+            path: "[P3]/Windows/System32/config/SYSTEM".into(),
+            name: "SYSTEM".into(),
+            entry_type: domain::EntryType::File,
+            size: Some(0),
+            ext: Some(String::new()),
+            deleted: false,
+            hidden: false,
+            system: false,
+            encrypted: false,
+            read_only: false,
+            archive: false,
+            unix_mode: None,
+            created_at: None,
+            modified_at: None,
+            accessed_at: None,
+            changed_at: None,
+            hash_sha256: None,
+        }])
+        .unwrap();
 
     let mut reader =
         move |_id: &FileEntryId, _limit: usize| -> Result<Vec<u8>, String> { Ok(hive.clone()) };

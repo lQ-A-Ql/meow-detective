@@ -2,13 +2,11 @@ use domain::deleted_recovery::{
     RecoveryAllocationState, RecoveryCompleteness, RecoveryHashAlgorithm,
 };
 use domain::{CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
-use persistence_sqlite::repositories::{
-    datasource_repo::{DataSourceRepo, DataSourceStorage},
-    deleted_recovery_repo::{
-        DeletedRecoveryAggregate, DeletedRecoveryRecord, DeletedRecoveryRepo, RecoveryRangeRecord,
-        RecoveryScanRecord,
-    },
+use persistence_source::repositories::deleted_recovery_repo::{
+    DeletedRecoveryAggregate, DeletedRecoveryRecord, DeletedRecoveryRepo, RecoveryRangeRecord,
+    RecoveryScanRecord,
 };
+use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use source_reconstruction::deleted_recovery::{
     list_deleted_recoveries, search_deleted_recoveries_by_hash,
 };
@@ -79,16 +77,14 @@ fn source_fixture(
     aggregate: DeletedRecoveryAggregate,
 ) -> (
     tempfile::TempDir,
-    rusqlite::Connection,
+    persistence_sqlite::CaseWriteSession,
     CaseId,
     DataSourceId,
 ) {
     let case_root = tempfile::TempDir::new().unwrap();
-    let case_conn = persistence_sqlite::open_in_memory().unwrap();
-    persistence_sqlite::runner::run_all(&case_conn).unwrap();
-    case_conn
-        .execute("INSERT INTO cases (id, name) VALUES ('case-1', 'Case')", [])
-        .unwrap();
+    let case_conn = persistence_sqlite::CaseWriteSession::open_in_memory().unwrap();
+    case_conn.run_migrations().unwrap();
+    persistence_sqlite::test_fixtures::insert_case(&case_conn, "case-1", "Case").unwrap();
 
     let case_id = CaseId("case-1".to_string());
     let data_source_id = DataSourceId("source-1".to_string());
@@ -100,16 +96,17 @@ fn source_fixture(
         imported_at: chrono::Utc::now(),
         provenance: DataSourceProvenance::unknown(),
     };
-    let mut storage = DataSourceStorage::source_db(&data_source_id.0, Some("linux"), None);
+    let mut storage =
+        persistence_source::control::source_storage(&data_source_id.0, Some("linux"), None);
     storage.import_state = "ready".to_string();
     DataSourceRepo::new(&case_conn)
         .insert_with_storage(&case_id, &source, &storage)
         .unwrap();
 
     let source_conn =
-        persistence_source::control::open_source_db(case_root.path(), &data_source_id)
+        persistence_source::SourceWriteSession::open_or_create(case_root.path(), &data_source_id)
             .expect("create source database");
-    DataSourceRepo::new(&source_conn)
+    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
         .upsert_source_local_metadata(&case_id, &source)
         .unwrap();
     DeletedRecoveryRepo::new(&source_conn)

@@ -32,7 +32,7 @@ pub(crate) fn run_task_with_outcome<T, F>(
 where
     T: Send + 'static,
     F: FnOnce(
-            &rusqlite::Connection,
+            &mut persistence_sqlite::CaseWriteSession,
             Arc<AtomicBool>,
         ) -> Result<AnalysisTaskOutcome<T>, CommandError>
         + Send
@@ -104,13 +104,13 @@ fn execute_with_outcome<T, F>(
 where
     T: Send + 'static,
     F: FnOnce(
-            &rusqlite::Connection,
+            &mut persistence_sqlite::CaseWriteSession,
             Arc<AtomicBool>,
         ) -> Result<AnalysisTaskOutcome<T>, CommandError>
         + Send
         + 'static,
 {
-    let connection = source_kernel::connection::open_existing_case_db(db_path)
+    let mut connection = source_kernel::connection::open_existing_case_db(db_path)
         .map_err(CommandError::from_typed_service_error)?;
     let job = domain::JobId(job_id.to_string());
     let repo = JobRepo::new(&connection);
@@ -129,7 +129,9 @@ where
         event_bridge::emit_job_progress(app, case_id, job_id, 2, "Analysis task admitted");
     }
 
-    match operation(&connection, cancel_token) {
+    let result = operation(&mut connection, cancel_token);
+    let repo = JobRepo::new(&connection);
+    match result {
         Ok(result) => {
             outcome::settle(&repo, case_id, &job, kind, app, &result)?;
             Ok(result.value)

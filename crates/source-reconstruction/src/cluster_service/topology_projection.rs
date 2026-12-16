@@ -17,7 +17,7 @@ pub use facts::SourceTopologyFacts;
 /// The caller owns publication validation and capture lifetime. Shared scope
 /// records are candidates for this source; publishing them must merge members.
 pub fn observe_source_topology(
-    source_connection: &rusqlite::Connection,
+    source_connection: &(impl persistence_source::SourceReadAccess + ?Sized),
     capture: &SourceCaptureRef,
     projection_id: &str,
     member_index: u32,
@@ -34,7 +34,7 @@ pub fn observe_source_topology(
 }
 
 fn observe_catalog(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_source::SourceReadAccess + ?Sized),
     source: &DataSourceId,
 ) -> Result<(
     Vec<domain::FileEntry>,

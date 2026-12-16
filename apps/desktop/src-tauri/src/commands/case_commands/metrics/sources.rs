@@ -99,8 +99,8 @@ pub fn rename_data_source(
     async move {
         let result = tauri::async_runtime::spawn_blocking(move || {
             let (_active, source_id, name) = input?;
-            let conn = get_case_connection(&state)?;
-            app_services::evidence::rename(&conn, &source_id, &name)
+            let mut conn = get_case_connection(&state)?;
+            app_services::evidence::rename(conn.session_mut(), &source_id, &name)
                 .map_err(CommandError::from_typed_service_error)
         })
         .await

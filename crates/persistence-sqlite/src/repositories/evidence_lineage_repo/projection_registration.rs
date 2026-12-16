@@ -40,9 +40,9 @@ impl RegisteredReferences {
         }
     }
 
-    pub(super) fn store(
+    pub(super) fn store<M: crate::CaseWriteMode>(
         &mut self,
-        repository: &EvidenceLineageRepo<'_>,
+        repository: &EvidenceLineageRepo<'_, M>,
         reference: &EvidenceRef,
     ) -> LineageRepoResult<String> {
         let id = reference.canonical_id()?;

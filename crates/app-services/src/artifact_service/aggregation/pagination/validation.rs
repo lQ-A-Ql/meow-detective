@@ -1,4 +1,4 @@
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 
 use super::{
     invalid_cursor, storage_generation, ArtifactCursorContext, ArtifactPageCursor, ArtifactRepo,
@@ -7,7 +7,7 @@ use super::{
 };
 
 pub(super) fn validate_artifact_revisions(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     sources: &[ArtifactSourcePage],
 ) -> Result<(), ArtifactServiceError> {
     for source in sources {

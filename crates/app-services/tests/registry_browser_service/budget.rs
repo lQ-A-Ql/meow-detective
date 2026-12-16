@@ -28,7 +28,7 @@ fn with_hive(
     std::fs::create_dir(&path).unwrap();
     std::fs::write(path.join("SOFTWARE"), &bytes).unwrap();
     case.active
-        .with_conn(|connection| {
+        .with_write(|connection| -> persistence_sqlite::DbResult<_> {
             let source = case.source(
                 connection,
                 "budget-source",

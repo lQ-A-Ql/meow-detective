@@ -1,10 +1,10 @@
 use persistence_sqlite::repositories::audit_repo::{AuditAction, AuditRepo};
-use rusqlite::Connection;
+use persistence_sqlite::CaseWriteAccess;
 
 use crate::file_service::FileServiceError;
 
 pub fn record_file_extraction_audit(
-    connection: &Connection,
+    connection: &(impl CaseWriteAccess + ?Sized),
     case_id: Option<&str>,
     file_id: &str,
     details: &serde_json::Value,

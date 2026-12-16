@@ -41,13 +41,18 @@ impl ArtifactExtractor for StubPlugin {
     }
 }
 
-fn source_connection() -> Connection {
+fn source_connection() -> persistence_source::SourceWriteSession {
     let root = tempfile::tempdir().expect("create source root").keep();
     persistence_source::control::open_source_db(&root, &domain::DataSourceId("source-1".into()))
         .expect("open source database")
 }
 
-fn insert_file(conn: &Connection, id: &str, path: &str, name: &str) {
+fn insert_file(
+    conn: &(impl persistence_source::SourceWriteAccess + ?Sized),
+    id: &str,
+    path: &str,
+    name: &str,
+) {
     persistence_source::repositories::file_repo::FileRepo::new(conn)
         .insert_batch(&[domain::FileEntry {
             id: domain::FileEntryId(id.into()),

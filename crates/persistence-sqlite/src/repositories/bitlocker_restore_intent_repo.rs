@@ -43,13 +43,21 @@ impl BitLockerRestoreStatus {
     }
 }
 
-pub struct BitLockerRestoreIntentRepo<'a> {
+pub struct BitLockerRestoreIntentRepo<'a, M: crate::CaseAccessMode = crate::ReadOnly> {
     conn: &'a Connection,
+    mode: std::marker::PhantomData<M>,
 }
 
-impl<'a> BitLockerRestoreIntentRepo<'a> {
-    pub fn new(conn: &'a Connection) -> Self {
-        Self { conn }
+impl<'a, M: crate::CaseAccessMode> BitLockerRestoreIntentRepo<'a, M> {
+    pub fn new(session: &'a (impl crate::CaseReadAccess<Mode = M> + ?Sized)) -> Self {
+        Self::from_conn(crate::session::read_conn(session))
+    }
+
+    pub(crate) fn from_conn(conn: &'a Connection) -> Self {
+        Self {
+            conn,
+            mode: std::marker::PhantomData,
+        }
     }
 
     pub fn upsert_enabled(
@@ -57,7 +65,10 @@ impl<'a> BitLockerRestoreIntentRepo<'a> {
         data_source_id: &DataSourceId,
         partition_index: u32,
         metadata_fingerprint: &str,
-    ) -> DbResult<()> {
+    ) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         validate_fingerprint(metadata_fingerprint)?;
         self.conn.execute(
             "INSERT INTO bitlocker_restore_intents (
@@ -99,7 +110,10 @@ impl<'a> BitLockerRestoreIntentRepo<'a> {
         partition_index: u32,
         status: BitLockerRestoreStatus,
         error_code: Option<&str>,
-    ) -> DbResult<()> {
+    ) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         if let Some(error_code) = error_code {
             validate_error_code(error_code)?;
         }
@@ -124,7 +138,10 @@ impl<'a> BitLockerRestoreIntentRepo<'a> {
         Ok(())
     }
 
-    pub fn remove(&self, data_source_id: &DataSourceId, partition_index: u32) -> DbResult<bool> {
+    pub fn remove(&self, data_source_id: &DataSourceId, partition_index: u32) -> DbResult<bool>
+    where
+        M: crate::CaseWriteMode,
+    {
         Ok(self.conn.execute(
             "DELETE FROM bitlocker_restore_intents
              WHERE data_source_id = ?1 AND partition_index = ?2",

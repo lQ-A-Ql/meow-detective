@@ -3,12 +3,12 @@ use domain::structure_query::{ActivityPlan, StructureActivity};
 use persistence_sqlite::repositories::{
     structure_run_input_repo::StructureRunInputRepo, structure_run_repo::RunActivity,
 };
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 
 use super::{Result, StructureRunQueryError};
 
 pub(super) fn project(
-    connection: &Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     owner: &RunOwner,
     high_water: u64,
     value: RunActivity,

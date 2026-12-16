@@ -16,24 +16,19 @@ use super::{
 pub fn prepare_structure_intake(
     request: PrepareStructureIntake<'_>,
 ) -> Result<StructureBootstrapDefinition, StructureIntakeServiceError> {
-    if !request.connection.is_autocommit() {
+    if request.connection.in_transaction() {
         return Err(StructureIntakeServiceError::ActiveTransaction);
     }
     authorize(request)
 }
 
 pub(crate) fn prepare_structure_intake_in_transaction(
-    transaction: &rusqlite::Transaction<'_>,
-    request: PrepareStructureIntake<'_>,
+    request: PrepareStructureIntake<'_, persistence_sqlite::CaseWriteTx<'_>>,
 ) -> Result<StructureBootstrapDefinition, StructureIntakeServiceError> {
-    if !std::ptr::eq(request.connection, &**transaction) {
-        return Err(StructureIntakeServiceError::InvalidAuthorization);
-    }
     authorize(request)
 }
-
-fn authorize(
-    request: PrepareStructureIntake<'_>,
+fn authorize<S: persistence_sqlite::CaseWriteAccess + ?Sized>(
+    request: PrepareStructureIntake<'_, S>,
 ) -> Result<StructureBootstrapDefinition, StructureIntakeServiceError> {
     let submission = request.submission;
     let request_sha256 = submission
@@ -76,7 +71,7 @@ fn authorize(
     }
     let nested = if actual_kind == domain::structure::StructureBootstrapSourceKind::NestedRange {
         Some(NestedAuthorization::prepare(
-            request.connection,
+            &*request.connection,
             request.active_case_id,
             &DataSourceId(request.input.source_id.clone()),
             &path,
@@ -84,7 +79,7 @@ fn authorize(
     } else {
         None
     };
-    let repo = StructureIntakeRepo::new(request.connection);
+    let repo = StructureIntakeRepo::new(&*request.connection);
     let locator = IntakeLocator {
         definition: definition.clone(),
         source_path: path,
@@ -100,19 +95,19 @@ fn authorize(
     Ok(definition)
 }
 
-fn existing_authorization(
-    request: &PrepareStructureIntake<'_>,
+fn existing_authorization<S: persistence_sqlite::CaseReadAccess + ?Sized>(
+    request: &PrepareStructureIntake<'_, S>,
     path: &std::path::Path,
     definition: &StructureBootstrapDefinition,
     source_options: &Option<domain::structure::StructureSourceImportOptions>,
 ) -> Result<bool, StructureIntakeServiceError> {
-    if CaseRepo::new(request.connection)
+    if CaseRepo::new(&*request.connection)
         .find_by_id(request.active_case_id)?
         .is_none()
     {
         return Err(StructureIntakeServiceError::CaseMismatch);
     }
-    let repo = StructureIntakeRepo::new(request.connection);
+    let repo = StructureIntakeRepo::new(&*request.connection);
     if let Some(stored) = repo.find(&request.input.case_id, &request.input.ticket_id)? {
         let locator = IntakeLocator::from_record(&stored)?;
         if locator.definition != *definition
@@ -124,7 +119,7 @@ fn existing_authorization(
         return Ok(true);
     }
     if definition.source_kind != domain::structure::StructureBootstrapSourceKind::NestedRange
-        && DataSourceRepo::new(request.connection)
+        && DataSourceRepo::new(&*request.connection)
             .find_storage(&DataSourceId(request.input.source_id.clone()))?
             .is_some()
     {
@@ -134,7 +129,7 @@ fn existing_authorization(
 }
 
 pub fn load_structure_intake_definition(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     active_case_id: &domain::CaseId,
     ticket_id: &str,
 ) -> Result<StructureBootstrapDefinition, StructureIntakeServiceError> {

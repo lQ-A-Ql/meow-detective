@@ -5,8 +5,30 @@ use super::{
     ProjectionProgress, ProjectionState,
 };
 
-impl EvidenceLineageRepo<'_> {
+impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
     pub fn claim_projection_in_transaction(
+        &self,
+        tx: &crate::CaseWriteTx<'_>,
+        case_id: &str,
+        intent_id: &str,
+        owner_id: &str,
+        now_ms: u64,
+        lease_ms: u32,
+    ) -> LineageRepoResult<ProjectionClaim>
+    where
+        M: crate::CaseWriteMode,
+    {
+        self.claim_projection_in_transaction_raw(
+            tx.transaction(),
+            case_id,
+            intent_id,
+            owner_id,
+            now_ms,
+            lease_ms,
+        )
+    }
+
+    pub(crate) fn claim_projection_in_transaction_raw(
         &self,
         tx: &Transaction<'_>,
         case_id: &str,
@@ -14,7 +36,10 @@ impl EvidenceLineageRepo<'_> {
         owner_id: &str,
         now_ms: u64,
         lease_ms: u32,
-    ) -> LineageRepoResult<ProjectionClaim> {
+    ) -> LineageRepoResult<ProjectionClaim>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.require_transaction(tx)?;
         storage::require_case(self.conn, case_id)?;
         storage::text(owner_id)?;
@@ -65,12 +90,35 @@ impl EvidenceLineageRepo<'_> {
 
     pub fn checkpoint_projection_in_transaction(
         &self,
+        tx: &crate::CaseWriteTx<'_>,
+        claim: &ProjectionClaim,
+        progress: &ProjectionProgress,
+        now_ms: u64,
+        lease_ms: u32,
+    ) -> LineageRepoResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
+        self.checkpoint_projection_in_transaction_raw(
+            tx.transaction(),
+            claim,
+            progress,
+            now_ms,
+            lease_ms,
+        )
+    }
+
+    pub(crate) fn checkpoint_projection_in_transaction_raw(
+        &self,
         tx: &Transaction<'_>,
         claim: &ProjectionClaim,
         progress: &ProjectionProgress,
         now_ms: u64,
         lease_ms: u32,
-    ) -> LineageRepoResult<()> {
+    ) -> LineageRepoResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.require_transaction(tx)?;
         claim.validate()?;
         progress.validate()?;
@@ -102,12 +150,35 @@ impl EvidenceLineageRepo<'_> {
 
     pub fn finish_projection_in_transaction(
         &self,
+        tx: &crate::CaseWriteTx<'_>,
+        claim: &ProjectionClaim,
+        progress: &ProjectionProgress,
+        now_ms: u64,
+        failure_code: Option<&str>,
+    ) -> LineageRepoResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
+        self.finish_projection_in_transaction_raw(
+            tx.transaction(),
+            claim,
+            progress,
+            now_ms,
+            failure_code,
+        )
+    }
+
+    pub(crate) fn finish_projection_in_transaction_raw(
+        &self,
         tx: &Transaction<'_>,
         claim: &ProjectionClaim,
         progress: &ProjectionProgress,
         now_ms: u64,
         failure_code: Option<&str>,
-    ) -> LineageRepoResult<()> {
+    ) -> LineageRepoResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.require_transaction(tx)?;
         claim.validate()?;
         progress.validate()?;

@@ -14,8 +14,7 @@ use domain::{
     DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
 };
 use persistence_sqlite::repositories::{
-    datasource_repo::{DataSourceRepo, DataSourceStorage},
-    source_revision_repo::SourceRevisionRepo,
+    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
 };
 
 impl Fixture {
@@ -30,14 +29,14 @@ impl Fixture {
             imported_at: Utc::now(),
             provenance: DataSourceProvenance::unknown(),
         };
-        let mut storage = DataSourceStorage::source_db(id, None, None);
+        let mut storage = persistence_source::control::source_storage(id, None, None);
         storage.import_state = "ready".into();
         DataSourceRepo::new(&self.connection)
             .insert_with_storage(&self.case_id, &source, &storage)
             .unwrap();
         let control =
             persistence_source::control::open_source_db(self.root.path(), &source.id).unwrap();
-        DataSourceRepo::new(&control)
+        persistence_source::repositories::datasource_repo::DataSourceRepo::new(&control)
             .upsert_source_local_metadata(&self.case_id, &source)
             .unwrap();
         let content = evidence_access::source_runtime::content::capture(

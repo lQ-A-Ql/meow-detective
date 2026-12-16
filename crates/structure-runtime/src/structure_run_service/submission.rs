@@ -15,7 +15,7 @@ use super::{
 };
 
 pub fn submit_structure_run(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
     active_case_id: &CaseId,
     submission: &StructureSubmission,
     client_request_key: &str,
@@ -65,7 +65,7 @@ pub fn submit_structure_run(
 }
 
 fn validate_inputs(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     submission: &StructureSubmission,
     fingerprint: &str,
 ) -> Result<(), StructureRunServiceError> {

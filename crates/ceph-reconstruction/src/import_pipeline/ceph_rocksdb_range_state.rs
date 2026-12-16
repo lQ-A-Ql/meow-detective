@@ -1,7 +1,7 @@
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashSet};
 
-use super::ceph_rocksdb_spool::SpoolRange;
+use persistence_source::recovery_spool::SpoolRange;
 
 pub(super) struct RangeCoverage {
     ranges: Vec<SpoolRange>,

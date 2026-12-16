@@ -6,7 +6,7 @@ use persistence_sqlite::repositories::audit_repo::{AuditAction, AuditRepo};
 
 struct Case {
     directory: tempfile::TempDir,
-    connection: rusqlite::Connection,
+    connection: persistence_sqlite::CaseWriteSession,
 }
 
 impl Case {
@@ -16,8 +16,10 @@ impl Case {
         std::fs::create_dir_all(&root).unwrap();
         let directory = tempfile::tempdir_in(root).unwrap();
         let connection =
-            persistence_sqlite::open_or_create(&directory.path().join("app.db")).unwrap();
-        persistence_sqlite::runner::run_all(&connection).unwrap();
+            persistence_sqlite::CaseWriteSession::open_or_create(&directory.path().join("app.db"))
+                .unwrap();
+        connection.run_migrations().unwrap();
+
         Self {
             directory,
             connection,
@@ -50,7 +52,7 @@ impl Case {
 
 #[test]
 fn snapshot_seal_and_proof_round_trip() {
-    let case = Case::new();
+    let mut case = Case::new();
     let service = LedgerService::default();
     case.append("case-1");
     case.append("case-1");
@@ -62,7 +64,7 @@ fn snapshot_seal_and_proof_round_trip() {
     assert_eq!(before.head_sequence, 2);
     assert_eq!(before.head_hash, before.verification.head_hash);
 
-    let batch = seal_next_batch(&case.connection, "case-1")
+    let batch = seal_next_batch(&mut case.connection, "case-1")
         .unwrap()
         .unwrap();
     assert_eq!(batch.entry_count, 2);
@@ -77,16 +79,16 @@ fn snapshot_seal_and_proof_round_trip() {
 
 #[test]
 fn sealing_is_incremental_and_case_scoped() {
-    let case = Case::new();
+    let mut case = Case::new();
     case.append("case-1");
     case.append("case-2");
-    let first = seal_next_batch(&case.connection, "case-1")
+    let first = seal_next_batch(&mut case.connection, "case-1")
         .unwrap()
         .unwrap();
-    assert!(seal_next_batch(&case.connection, "case-1")
+    assert!(seal_next_batch(&mut case.connection, "case-1")
         .unwrap()
         .is_none());
-    let second = seal_next_batch(&case.connection, "case-2")
+    let second = seal_next_batch(&mut case.connection, "case-2")
         .unwrap()
         .unwrap();
     assert_ne!(first.merkle_root, second.merkle_root);
@@ -106,12 +108,12 @@ fn snapshot_rejects_unbounded_page_requests() {
 
 #[test]
 fn snapshot_pagination_bounds_entries_and_batches_and_reuses_verification() {
-    let case = Case::new();
+    let mut case = Case::new();
     let service = LedgerService::default();
     for _ in 0..3 {
         case.append("case-1");
         case.append("case-1");
-        seal_next_batch(&case.connection, "case-1")
+        seal_next_batch(&mut case.connection, "case-1")
             .unwrap()
             .unwrap();
     }
@@ -143,12 +145,10 @@ fn unchanged_head_cannot_hide_modified_earlier_record() {
     case.append("case-1");
     case.append("case-1");
     let first = case.page(&service, 1, None).unwrap();
-    case.connection
-        .execute(
-            "UPDATE forensic_ledger SET details='changed' WHERE sequence=1",
-            [],
-        )
-        .unwrap();
+    persistence_sqlite::test_fixtures::app_services::unit::lifecycle::tamper_first_ledger_details(
+        &case.connection,
+    )
+    .unwrap();
     assert!(matches!(
         case.page(&service, 1, first.next_cursor),
         Err(LedgerServiceError::SnapshotChanged)
@@ -160,7 +160,7 @@ fn unchanged_head_cannot_hide_modified_earlier_record() {
 
 #[test]
 fn appended_entries_and_new_batches_require_explicit_refresh() {
-    let case = Case::new();
+    let mut case = Case::new();
     let service = LedgerService::default();
     case.append("case-1");
     case.append("case-1");
@@ -171,7 +171,7 @@ fn appended_entries_and_new_batches_require_explicit_refresh() {
         Err(LedgerServiceError::SnapshotChanged)
     ));
     let refreshed = case.page(&service, 1, None).unwrap();
-    seal_next_batch(&case.connection, "case-1")
+    seal_next_batch(&mut case.connection, "case-1")
         .unwrap()
         .unwrap();
     assert!(matches!(
@@ -251,9 +251,9 @@ fn cursor_limit_case_and_snapshot_identity_cannot_be_replaced() {
 
 #[test]
 fn proof_lookup_is_case_scoped() {
-    let case = Case::new();
+    let mut case = Case::new();
     case.append("case-1");
-    let batch = seal_next_batch(&case.connection, "case-1")
+    let batch = seal_next_batch(&mut case.connection, "case-1")
         .unwrap()
         .unwrap();
     let error = get_proof(&case.connection, "case-2", &batch.id, 1).unwrap_err();

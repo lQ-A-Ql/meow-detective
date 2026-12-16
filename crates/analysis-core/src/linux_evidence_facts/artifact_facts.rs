@@ -2,7 +2,10 @@ use super::{normalized, parse_hosts_addresses, path_matches, LinuxEvidenceFacts}
 use persistence_source::repositories::artifact_repo::ArtifactRepo;
 use serde_json::Value;
 
-pub(super) fn collect(connection: &rusqlite::Connection, facts: &mut LinuxEvidenceFacts) {
+pub(super) fn collect(
+    connection: &(impl persistence_source::SourceReadAccess + ?Sized),
+    facts: &mut LinuxEvidenceFacts,
+) {
     let result =
         ArtifactRepo::new(connection).visit_by_family(Some("LinuxSystemConfig"), |artifact| {
             project(&artifact.attrs, facts);

@@ -7,7 +7,7 @@ use std::{
 use domain::structure::{
     CapabilityIntegrity, RunOwner, StructureRequest, TargetCoverage, TargetResult,
 };
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 use source_kernel::source_runtime::verification::VerificationBatch;
 
 use super::{
@@ -16,7 +16,7 @@ use super::{
 };
 
 pub struct ExecutionContext<'a> {
-    pub connection: &'a Connection,
+    pub connection: persistence_sqlite::CaseReadView<'a>,
     pub case_root: &'a Path,
     pub request: &'a StructureRequest,
     pub owner: &'a RunOwner,
@@ -38,7 +38,7 @@ impl<'a> ExecutionContext<'a> {
 
     pub fn require_running_activity(
         &self,
-        connection: &Connection,
+        connection: &(impl CaseReadAccess + ?Sized),
         activity: &ActivityDefinition,
     ) -> Result<&'a RunOwner, RuntimeError> {
         super::persistence::require_running_activity(connection, self, activity)

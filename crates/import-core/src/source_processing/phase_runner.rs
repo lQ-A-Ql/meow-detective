@@ -82,8 +82,8 @@ pub enum PhaseClaim {
 }
 
 pub struct ProcessingPhaseRunner<'a> {
-    case_conn: &'a rusqlite::Connection,
-    repo: DataSourceProcessingPhaseRepo<'a>,
+    database_path: Option<PathBuf>,
+    repo: DataSourceProcessingPhaseRepo<'a, persistence_sqlite::ReadWrite>,
     data_source_id: &'a DataSourceId,
     identity_seed: &'a str,
     owner_id: &'static str,
@@ -91,12 +91,12 @@ pub struct ProcessingPhaseRunner<'a> {
 
 impl<'a> ProcessingPhaseRunner<'a> {
     pub fn new(
-        case_conn: &'a rusqlite::Connection,
+        case_conn: &'a (impl persistence_sqlite::CaseWriteAccess + ?Sized),
         data_source_id: &'a DataSourceId,
         identity_seed: &'a str,
     ) -> Self {
         Self {
-            case_conn,
+            database_path: case_conn.database_path(),
             repo: DataSourceProcessingPhaseRepo::new(case_conn),
             data_source_id,
             identity_seed,
@@ -143,10 +143,12 @@ impl<'a> ProcessingPhaseRunner<'a> {
         attempt: &ProcessingPhaseAttempt,
         interval: Duration,
     ) -> Result<ProcessingPhaseHeartbeat, DbError> {
-        let Some(db_path) = main_database_path(self.case_conn)? else {
+        let Some(db_path) = self.database_path.clone().filter(|path| {
+            !path.as_os_str().is_empty() && path != std::path::Path::new(":memory:")
+        }) else {
             return Ok(ProcessingPhaseHeartbeat::inactive());
         };
-        let connection = persistence_sqlite::open_existing(&db_path)?;
+        let connection = persistence_sqlite::CaseWriteSession::open_existing(&db_path)?;
         let data_source_id = self.data_source_id.clone();
         let phase = attempt.phase;
         let version = attempt.version;
@@ -266,19 +268,6 @@ impl<'a> ProcessingPhaseRunner<'a> {
             ),
         )?;
         Ok(outcome_from_record(record))
-    }
-}
-
-fn main_database_path(connection: &rusqlite::Connection) -> Result<Option<PathBuf>, DbError> {
-    let path = connection.query_row(
-        "SELECT file FROM pragma_database_list WHERE name = 'main'",
-        [],
-        |row| row.get::<_, String>(0),
-    )?;
-    if path.is_empty() || path == ":memory:" {
-        Ok(None)
-    } else {
-        Ok(Some(PathBuf::from(path)))
     }
 }
 

@@ -13,7 +13,7 @@ pub use crate::file_service::metadata::source_extraction::CaseFileExtractionRequ
 pub use crate::file_service::metadata::source_extraction::FileExtractionDestinationScope;
 pub use audit::record_file_extraction_audit;
 pub fn prepare_case_managed_export_destination(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &std::path::Path,
     case_id: &domain::CaseId,
     destination: &std::path::Path,
@@ -22,14 +22,14 @@ pub fn prepare_case_managed_export_destination(
         destination,
         false,
         policy::DestinationScope::CaseManaged {
-            case_conn: connection,
+            case_conn: connection.read(),
             case_root,
             case_id,
         },
     )
 }
 pub fn prepare_case_export_destination(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &std::path::Path,
     case_id: &domain::CaseId,
     destination: &std::path::Path,
@@ -39,7 +39,7 @@ pub fn prepare_case_export_destination(
         destination,
         overwrite,
         policy::DestinationScope::ExternalCase {
-            case_conn: connection,
+            case_conn: connection.read(),
             case_root,
             case_id,
         },

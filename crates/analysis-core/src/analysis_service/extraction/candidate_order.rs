@@ -3,15 +3,14 @@ use std::collections::{BTreeSet, HashMap};
 use domain::DataSourcePlatform;
 use evidence_access::partition_query_service::PartitionQueryRepo as PartitionRepo;
 use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::filesystem_locator_repo::FilesystemLocatorRepo;
-use rusqlite::Connection;
+use persistence_source::repositories::filesystem_locator_repo::FilesystemLocatorRepo;
 
 use crate::analysis_service::candidates::{normalize_evidence_path, EvidenceCandidate};
 
 type LocatorKey = (String, usize, String);
 
 pub(super) fn order_candidates_for_extraction(
-    conn: &Connection,
+    conn: &(impl persistence_source::SourceReadAccess + ?Sized),
     platform: DataSourcePlatform,
     candidates: &mut [EvidenceCandidate],
 ) {
@@ -44,7 +43,7 @@ pub(super) fn order_candidates_for_extraction(
 }
 
 fn load_derived_xfs_inode_hints(
-    conn: &Connection,
+    conn: &(impl persistence_source::SourceReadAccess + ?Sized),
     candidates: &[EvidenceCandidate],
 ) -> HashMap<LocatorKey, u64> {
     let source_ids = candidates
@@ -125,7 +124,10 @@ fn load_derived_xfs_inode_hints(
     hints
 }
 
-fn is_derived_source(file_repo: &FileRepo<'_>, source_id: &str) -> bool {
+fn is_derived_source<M: persistence_source::SourceAccessMode>(
+    file_repo: &FileRepo<'_, M>,
+    source_id: &str,
+) -> bool {
     file_repo
         .find_data_source_location(&domain::DataSourceId(source_id.to_string()))
         .ok()

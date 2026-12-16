@@ -27,7 +27,7 @@ pub fn search_files_request(
             };
             let connection = get_case_read_connection(&app_state)?;
             let page = app_services::search_service::search_files_request_for_case(
-                &connection,
+                connection.session(),
                 &active.case_root,
                 &active.meta.id,
                 &request,

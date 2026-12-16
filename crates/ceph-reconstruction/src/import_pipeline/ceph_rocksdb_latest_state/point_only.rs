@@ -8,7 +8,7 @@ use rocksdb_wire::{LatestStateLimits, LatestStateRef};
 use super::{finish_recovery_parts, latest_state_error, ColumnFamilySummary, RecoveredLatestState};
 use crate::import_pipeline::ceph_bluestore_semantic::BlueStoreSemanticFragment;
 use crate::import_pipeline::ceph_rocksdb_sharding::RocksdbShardingDefinition;
-use crate::import_pipeline::ceph_rocksdb_spool::{RocksdbRecoverySpool, SpoolPointRef};
+use persistence_source::recovery_spool::{RocksdbRecoverySpool, SpoolPointRef};
 
 pub(super) fn recover_point_only_state(
     spool: &RocksdbRecoverySpool,
@@ -24,7 +24,7 @@ pub(super) fn recover_point_only_state(
             ));
         }
     }
-    let spool_path = spool.path().to_path_buf();
+    let spool_reader = spool.reader()?;
     let pool = source_kernel::resource_budget::current_pool();
     let mut parts = summaries
         .into_values()
@@ -35,11 +35,8 @@ pub(super) fn recover_point_only_state(
             let column_family_id = summary.column_family_id;
             let mut semantic = BlueStoreSemanticFragment::default();
             let mut recovery = PointOnlyRecovery::new(&mut summary, &mut semantic, sharding);
-            RocksdbRecoverySpool::visit_point_rows_for_column(
-                &spool_path,
-                column_family_id,
-                |point| recovery.observe(point),
-            )?;
+            spool_reader
+                .visit_point_rows_for_column(column_family_id, |point| recovery.observe(point))?;
             Ok((
                 summary.finish(inventory_id, sharding.digest_sha256())?,
                 semantic,

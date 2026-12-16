@@ -7,8 +7,9 @@ use domain::{
 };
 use persistence_source::control::GlobalFileId;
 use persistence_source::repositories::file_repo::FileRepo;
+use persistence_source::SourceReadAccess;
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
-use rusqlite::Connection;
+use persistence_sqlite::{CaseReadAccess, CaseWriteAccess};
 use std::path::Path;
 
 pub(crate) fn required_data_source_platform(
@@ -41,7 +42,7 @@ pub(crate) fn data_source_provenance_status_label(status: &DataSourceProvenanceS
 }
 
 pub fn rename_data_source_real(
-    conn: &Connection,
+    conn: &(impl CaseWriteAccess + ?Sized),
     data_source_id: &str,
     name: &str,
 ) -> Result<(), FileServiceError> {
@@ -56,7 +57,9 @@ pub fn rename_data_source_real(
     Ok(())
 }
 
-fn get_recent_objects_real(conn: &Connection) -> Result<Vec<RecentObject>, FileServiceError> {
+fn get_recent_objects_real(
+    conn: &(impl SourceReadAccess + ?Sized),
+) -> Result<Vec<RecentObject>, FileServiceError> {
     let file_repo = FileRepo::new(conn);
     let roots = file_repo.find_root_entries()?;
     let mut recent = Vec::new();
@@ -98,7 +101,7 @@ fn get_recent_objects_real(conn: &Connection) -> Result<Vec<RecentObject>, FileS
 }
 
 pub fn get_recent_objects_for_case(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &domain::CaseId,
 ) -> Result<Vec<RecentObject>, FileServiceError> {

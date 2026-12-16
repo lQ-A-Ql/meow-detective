@@ -29,7 +29,7 @@ use fixture::Fixture;
 
 #[test]
 fn initial_explicit_target_verifies_registered_a_without_executing_unrelated_intake_b() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let bytes = b"registered source A contains the selected range";
     let capture = fixture.source("registered-a", bytes);
     let target = TargetSelector::Block {
@@ -52,7 +52,7 @@ fn initial_explicit_target_verifies_registered_a_without_executing_unrelated_int
     let path = fixture.root.path().join("unrelated-b.raw");
     std::fs::write(&path, b"authorized source B").unwrap();
     prepare_structure_intake(PrepareStructureIntake {
-        connection: &fixture.connection,
+        connection: &mut fixture.connection,
         active_case_id: &fixture.case_id,
         submission: &submission,
         input: &intake,
@@ -96,7 +96,7 @@ fn initial_explicit_target_verifies_registered_a_without_executing_unrelated_int
     }
     assert_eq!(
         execute_structure_run(StructureRunExecution {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             active_case_id: &fixture.case_id,
             owner,

@@ -9,8 +9,7 @@ use std::{path::PathBuf, sync::atomic::AtomicBool};
 fn retained_derived_probe_preserves_registered_verification_identity() {
     let root = PathBuf::from(std::env::var_os("FORENSICS_ANALYSIS_CASE_ROOT").unwrap());
     let source = DataSourceId(std::env::var("FORENSICS_ANALYSIS_SOURCE_ID").unwrap());
-    let connection =
-        persistence_sqlite::open_existing_case_read_only(&root.join("app.db")).unwrap();
+    let connection = persistence_sqlite::CaseReadSession::open(&root.join("app.db")).unwrap();
     let case = persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&connection)
         .case_id(&source)
         .unwrap();

@@ -10,16 +10,19 @@ use crate::repositories::{
     structure_run_repo::{RunEvent, StructureRunRepo},
 };
 
-use super::{StructureRunInputError, StructureRunInputRepo, StructureRunInputResult};
+use super::{
+    RunInputSourceReceipt, StructureRunInputError, StructureRunInputRepo, StructureRunInputResult,
+};
 
-impl StructureRunInputRepo<'_> {
+impl<M: crate::CaseAccessMode> StructureRunInputRepo<'_, M> {
     pub(super) fn require_authorization(
         &self,
         owner: &RunOwner,
         definition: &BootstrapActivityDefinition,
         result: &StructureBootstrapResult,
+        original_receipt: Option<&RunInputSourceReceipt>,
     ) -> StructureRunInputResult<(String, u64)> {
-        let runs = StructureRunRepo::new(self.connection);
+        let runs = StructureRunRepo::<M>::from_conn(self.connection);
         let run = runs
             .get(&owner.key)?
             .ok_or(StructureRunInputError::LostOwner)?;
@@ -51,11 +54,17 @@ impl StructureRunInputRepo<'_> {
         let event_sequence = self.require_activity(owner, definition, result)?;
         let producer = self.require_intake(definition, result, &submission)?;
         match result {
-            StructureBootstrapResult::Frozen { receipt } => self.require_capture(receipt)?,
-            StructureBootstrapResult::Observed { receipt } => {
-                self.require_observation_capture(receipt)?
+            StructureBootstrapResult::Frozen { receipt } => {
+                self.require_capture(receipt, original_receipt)?
             }
-            StructureBootstrapResult::Failed { .. } => {}
+            StructureBootstrapResult::Observed { receipt } => {
+                self.require_observation_capture(receipt, original_receipt)?
+            }
+            StructureBootstrapResult::Failed { .. } => {
+                if original_receipt.is_some() {
+                    return Err(StructureRunInputError::Authorization);
+                }
+            }
         }
         Ok((producer, event_sequence))
     }
@@ -87,7 +96,7 @@ impl StructureRunInputRepo<'_> {
             .optional()?;
         let (json, digest) = registered.ok_or(StructureRunInputError::Authorization)?;
         let stored: BootstrapActivityDefinition = serde_json::from_str(&json)?;
-        let activity = StructureActivityRepo::new(self.connection)
+        let activity = StructureActivityRepo::<M>::from_conn(self.connection)
             .get(&owner.key.case_id, &owner.activity_run_id()?, &work_key)?
             .ok_or(StructureRunInputError::Authorization)?;
         if stored != *definition
@@ -97,7 +106,8 @@ impl StructureRunInputRepo<'_> {
             || activity.owner_id != owner.owner_id
             || activity.target_id != definition.input_subject_id
             || activity.input_capability_ids != definition.work.input_capability_versions
-            || StructureRunRepo::new(self.connection).dependencies(&owner.key, &work_key)?
+            || StructureRunRepo::<M>::from_conn(self.connection)
+                .dependencies(&owner.key, &work_key)?
                 != definition.dependencies
         {
             return Err(StructureRunInputError::Authorization);
@@ -152,7 +162,7 @@ impl StructureRunInputRepo<'_> {
         submission: &StructureSubmission,
     ) -> StructureRunInputResult<String> {
         let input = &definition.bootstrap.input;
-        let intake = StructureIntakeRepo::new(self.connection)
+        let intake = StructureIntakeRepo::<M>::from_conn(self.connection)
             .find(&input.case_id, &input.ticket_id)?
             .ok_or(StructureRunInputError::Authorization)?;
         if intake.input != *input || intake.request_sha256 != definition.bootstrap.request_sha256 {

@@ -1,3 +1,4 @@
+use persistence_sqlite::CaseReadAccess;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use domain::{CaseId, DataSource, DataSourceId};
@@ -18,7 +19,7 @@ mod registration;
 mod validator;
 
 pub fn materialize_lvm_volume(
-    conn: &rusqlite::Connection,
+    conn: &mut persistence_sqlite::CaseWriteSession,
     case_root: &std::path::Path,
     case_id: &CaseId,
     plan: &LvmVolumePlan,
@@ -35,7 +36,7 @@ pub fn materialize_lvm_volume(
 }
 
 pub fn materialize_lvm_volume_with_cancel(
-    conn: &rusqlite::Connection,
+    conn: &mut persistence_sqlite::CaseWriteSession,
     case_root: &std::path::Path,
     case_id: &CaseId,
     plan: &LvmVolumePlan,
@@ -47,7 +48,7 @@ pub fn materialize_lvm_volume_with_cancel(
 
 #[allow(clippy::too_many_arguments)]
 pub fn materialize_lvm_volume_with_guard(
-    conn: &rusqlite::Connection,
+    conn: &mut persistence_sqlite::CaseWriteSession,
     case_root: &std::path::Path,
     case_id: &CaseId,
     plan: &LvmVolumePlan,
@@ -58,7 +59,7 @@ pub fn materialize_lvm_volume_with_guard(
 ) -> Result<DataSource, LvmPlanError> {
     ensure_not_cancelled(cancel)?;
     if let Some(guard) = guard {
-        guard(conn).map_err(map_publication_error)?;
+        guard(conn.read()).map_err(map_publication_error)?;
     }
     let source = registration::register_lvm_volume(conn, case_root, case_id, plan, inputs)?;
     materialize_lvm_source_catalog_guarded(
@@ -73,7 +74,7 @@ pub fn materialize_lvm_volume_with_guard(
 }
 
 pub fn materialize_lvm_source_catalog(
-    conn: &rusqlite::Connection,
+    conn: &mut persistence_sqlite::CaseWriteSession,
     case_root: &std::path::Path,
     source_id: &DataSourceId,
 ) -> Result<(), LvmPlanError> {
@@ -81,7 +82,7 @@ pub fn materialize_lvm_source_catalog(
 }
 
 pub fn materialize_lvm_source_catalog_with_cancel(
-    conn: &rusqlite::Connection,
+    conn: &mut persistence_sqlite::CaseWriteSession,
     case_root: &std::path::Path,
     source_id: &DataSourceId,
     cancel: &AtomicBool,
@@ -90,7 +91,7 @@ pub fn materialize_lvm_source_catalog_with_cancel(
 }
 
 fn materialize_lvm_source_catalog_guarded(
-    conn: &rusqlite::Connection,
+    conn: &mut persistence_sqlite::CaseWriteSession,
     case_root: &std::path::Path,
     source_id: &DataSourceId,
     cancel: &AtomicBool,
@@ -179,7 +180,7 @@ fn materialize_lvm_source_catalog_guarded(
 }
 
 fn persist_catalog_failure(
-    conn: &rusqlite::Connection,
+    conn: &mut persistence_sqlite::CaseWriteSession,
     source_id: &DataSourceId,
     fingerprint: &str,
     attempt: &phase::LvmAttempt,
@@ -189,16 +190,18 @@ fn persist_catalog_failure(
     use persistence_source::publication::catalog_publication::StructurePublicationAttempt;
     let message = error.to_string();
     let cancelled = cancel.load(Ordering::Acquire) || matches!(error, LvmPlanError::Cancelled);
-    let transaction = conn.unchecked_transaction()?;
-    DataSourceRepo::new(&transaction).update_import_state(
-        source_id,
-        if cancelled { "pending" } else { "failed" },
-        Some(&message),
-    )?;
-    attempt
-        .finish_failed(&transaction, source_id, fingerprint, &message, cancelled)
-        .map_err(map_publication_error)?;
-    transaction.commit()?;
+    conn.with_immediate_tx(|transaction| {
+        DataSourceRepo::new(transaction).update_import_state(
+            source_id,
+            if cancelled { "pending" } else { "failed" },
+            Some(&message),
+        )?;
+        attempt
+            .finish_failed(transaction, source_id, fingerprint, &message, cancelled)
+            .map_err(map_publication_error)?;
+
+        Ok::<_, LvmPlanError>(())
+    })?;
     Err(if cancelled {
         LvmPlanError::Cancelled
     } else {

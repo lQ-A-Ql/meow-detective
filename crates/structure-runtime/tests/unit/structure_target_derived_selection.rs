@@ -4,7 +4,7 @@ use domain::structure::canonical_identity;
 
 #[test]
 fn automatic_retry_selection_includes_derived_consumers_and_preserves_unrelated_sources() {
-    let fixture = catalog_fixture::Fixture::new();
+    let mut fixture = catalog_fixture::Fixture::new();
     let parent = fixture.input("parent");
     let derived = fixture.input("derived");
     let unrelated = fixture.input("unrelated");

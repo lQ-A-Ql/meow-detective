@@ -15,7 +15,7 @@ const COLUMNS: &str =
         state,owner_id,attempt_number,lease_until_ms,completed_items,cursor,failure_code
      FROM lineage_projection_intents";
 
-impl EvidenceLineageRepo<'_> {
+impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
     pub fn projection_intent(
         &self,
         case_id: &str,

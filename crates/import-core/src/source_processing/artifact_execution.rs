@@ -4,7 +4,7 @@ use analysis_core::analysis_service::{
 use domain::analysis_query::AnalysisExtractionProgressDto;
 
 pub(crate) fn execute(
-    input: &AnalysisInput<'_>,
+    input: &mut AnalysisInput<'_>,
     request: AnalysisRequest<'_>,
     progress: impl FnMut(AnalysisExtractionProgressDto),
 ) -> Result<AnalysisExtractionExecution, AnalysisServiceError> {
@@ -18,7 +18,7 @@ pub(crate) fn execute(
 }
 
 pub(crate) fn execute_selected(
-    input: &AnalysisInput<'_>,
+    input: &mut AnalysisInput<'_>,
     mut request: AnalysisRequest<'_>,
     categories: &'static [&'static str],
     progress: impl FnMut(AnalysisExtractionProgressDto),

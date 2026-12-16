@@ -3,7 +3,7 @@ use rusqlite::params;
 
 use super::{RunRepoResult, StructureRunRepo};
 
-impl StructureRunRepo<'_> {
+impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
     pub fn activity_counts(&self, owner: &RunOwner) -> RunRepoResult<(u64, u64)> {
         self.conn.query_row(
             "SELECT COUNT(*),

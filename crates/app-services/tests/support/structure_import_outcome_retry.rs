@@ -54,7 +54,8 @@ impl NativeProcessingProgress for CancelMemberTimeline {
         if source_id != self.source_id || self.requested.swap(true, Ordering::AcqRel) {
             return;
         }
-        let connection = persistence_sqlite::open_existing(&self.database).unwrap();
+        let connection =
+            persistence_sqlite::CaseWriteSession::open_existing(&self.database).unwrap();
         StructureRunControlRepo::new(&connection)
             .cancel(
                 &self.owner,
@@ -97,8 +98,7 @@ fn cancelled_retry_before_bootstrap_preserves_selection_and_publishes_cancellati
                 .unwrap()
                 .is_none());
         }
-        let runs = StructureRunRepo::new(&fixture.runtime.connection);
-        let activities = runs
+        let activities = StructureRunRepo::new(&fixture.runtime.connection)
             .list_activities(
                 &fixture.owner.key,
                 &fixture.owner.attempt_id,
@@ -108,14 +108,18 @@ fn cancelled_retry_before_bootstrap_preserves_selection_and_publishes_cancellati
         assert!(activities.entries.is_empty());
         assert!(activities.next_cursor.is_none());
         publish_import_outcome(
-            &fixture.runtime.connection,
+            &mut fixture.runtime.connection,
             fixture.runtime.root.path(),
             &fixture.owner,
             state,
         )
         .unwrap();
         assert_eq!(
-            runs.get(&fixture.owner.key).unwrap().unwrap().state,
+            StructureRunRepo::new(&fixture.runtime.connection)
+                .get(&fixture.owner.key)
+                .unwrap()
+                .unwrap()
+                .state,
             RunState::Cancelled
         );
         let job = fixture.job();
@@ -184,7 +188,7 @@ fn assert_selective_member_retry(missing_unselected_input: bool) {
     let capabilities =
         StructureRunCapabilityPort::ordinary().with_processing_progress(cancellation.clone());
     let state = execute_structure_run(StructureRunExecution {
-        connection: &fixture.runtime.connection,
+        connection: &mut fixture.runtime.connection,
         case_root: fixture.runtime.root.path(),
         active_case_id: &fixture.runtime.case_id,
         owner: &fixture.owner,
@@ -195,7 +199,7 @@ fn assert_selective_member_retry(missing_unselected_input: bool) {
     assert!(cancellation.requested.load(Ordering::Acquire));
     assert_eq!(state, RunState::Partial);
     publish_import_outcome(
-        &fixture.runtime.connection,
+        &mut fixture.runtime.connection,
         fixture.runtime.root.path(),
         &fixture.owner,
         state,
@@ -257,7 +261,7 @@ fn assert_selective_member_retry(missing_unselected_input: bool) {
         .unwrap()
         .is_none());
     publish_import_outcome(
-        &fixture.runtime.connection,
+        &mut fixture.runtime.connection,
         fixture.runtime.root.path(),
         &fixture.owner,
         state,
@@ -274,14 +278,11 @@ fn assert_selective_member_retry(missing_unselected_input: bool) {
             .unwrap(),
         Some(unselected_record)
     );
-    let totals: (String, u32, u32, Option<String>) = fixture
-        .runtime
-        .connection
-        .query_row(
-            "SELECT import_state,ready_count,failed_count,last_error
-             FROM linux_import_sets WHERE id=?1",
-            [&set_id],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+    let totals =
+        persistence_sqlite::test_fixtures::app_services::structure::import::import_set_outcome(
+            &fixture.runtime.connection,
+            &fixture.runtime.case_id.0,
+            &set_id,
         )
         .unwrap();
     let expected = if missing_unselected_input {

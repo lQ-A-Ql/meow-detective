@@ -1,4 +1,4 @@
-use std::io::{self, BufRead};
+use std::io::BufRead;
 use std::sync::atomic::{AtomicBool, Ordering};
 use zeroize::Zeroizing;
 
@@ -125,11 +125,5 @@ pub(crate) fn read_bounded_line<R: BufRead>(
         let consumed = chunk.len();
         line.extend_from_slice(chunk);
         reader.consume(consumed);
-    }
-}
-
-impl From<io::Error> for BitLockerServiceError {
-    fn from(error: io::Error) -> Self {
-        Self::DictionaryRead(error)
     }
 }

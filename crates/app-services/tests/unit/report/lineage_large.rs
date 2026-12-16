@@ -6,45 +6,7 @@ use persistence_sqlite::repositories::evidence_lineage_repo::EvidenceLineageRepo
 fn write_history(root: &std::path::Path, count: usize) {
     let directory = root.join("Users/Alice/AppData/Local/Google/Chrome/User Data/Default");
     std::fs::create_dir_all(&directory).unwrap();
-    let mut database = rusqlite::Connection::open(directory.join("History")).unwrap();
-    database.execute_batch(
-        "CREATE TABLE urls(id INTEGER PRIMARY KEY,url TEXT,title TEXT,visit_count INTEGER,last_visit_time INTEGER);
-         CREATE TABLE visits(id INTEGER PRIMARY KEY,url INTEGER,visit_time INTEGER);",
-    ).unwrap();
-    let tx = database.transaction().unwrap();
-    for index in 1..=count {
-        let timestamp = 13_348_540_800_000_000i64 + index as i64;
-        tx.execute(
-            "INSERT INTO urls VALUES(?1,?2,'report visit',1,?3)",
-            rusqlite::params![
-                index as i64,
-                format!("https://report.example/{index}"),
-                timestamp
-            ],
-        )
-        .unwrap();
-        tx.execute(
-            "INSERT INTO visits VALUES(?1,?1,?2)",
-            rusqlite::params![index as i64, timestamp],
-        )
-        .unwrap();
-    }
-    tx.commit().unwrap();
-}
-
-fn sqlite_operations(connection: &mut rusqlite::Connection) -> Arc<std::sync::atomic::AtomicU64> {
-    let count = Arc::new(std::sync::atomic::AtomicU64::new(0));
-    let counter = count.clone();
-    connection
-        .progress_handler(
-            1,
-            Some(move || {
-                counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                false
-            }),
-        )
-        .unwrap();
-    count
+    fixtures::write_chrome_history(&directory.join("History"), count).unwrap();
 }
 
 fn page_chain(pages: &[AssertionSemanticVersion]) {
@@ -79,17 +41,17 @@ fn confirmed_multi_page_reports_publish_with_linear_sqlite_work() {
         let (_root, active) = imported_case_with_evidence(1, |path, _| {
             write_history(path, records);
         });
-        let mut connection = active.connection().unwrap();
+        let mut connection = active.write_session().unwrap();
         let selected = request(&active.meta, ReportFormatDto::Json);
         let id = uuid::Uuid::new_v4().to_string();
-        register_report(&connection, &selected, &id);
+        register_report(&*connection, &selected, &id);
         let mut lineage =
             super::super::lineage::ReportLineage::new(&active.case_root.join("reports"), &id)
                 .unwrap();
         let cancel = AtomicBool::new(false);
         let document = super::super::document::load(
-            &ReportExportContext {
-                connection: &connection,
+            &ReportReadContext {
+                connection: connection.read(),
                 case: &active.meta,
                 case_root: &active.case_root,
                 request: &selected,
@@ -102,38 +64,32 @@ fn confirmed_multi_page_reports_publish_with_linear_sqlite_work() {
             document.sources[0].summary.browsers.record_count,
             records as u64
         );
-        let operations = sqlite_operations(&mut connection);
-        let tx = rusqlite::Transaction::new_unchecked(
-            &connection,
-            rusqlite::TransactionBehavior::Immediate,
-        )
-        .unwrap();
-        let (tx, roots) = lineage
-            .publish(
-                tx,
-                &ReportExportContext {
-                    connection: &connection,
-                    case: &active.meta,
-                    case_root: &active.case_root,
-                    request: &selected,
-                    cancel: &cancel,
-                },
-                &id,
-                10,
-                &"a".repeat(64),
-                &document,
-            )
+        let operations = fixtures::observe_publication_work(&mut connection).unwrap();
+        let roots = connection
+            .with_immediate_tx(|tx| {
+                lineage.publish(
+                    tx,
+                    &ReportReadContext {
+                        connection: tx.read(),
+                        case: &active.meta,
+                        case_root: &active.case_root,
+                        request: &selected,
+                        cancel: &cancel,
+                    },
+                    &id,
+                    10,
+                    &"a".repeat(64),
+                    &document,
+                )
+            })
             .unwrap();
-        tx.commit().unwrap();
-        connection
-            .progress_handler(0, None::<fn() -> bool>)
-            .unwrap();
+        fixtures::stop_observing_publication_work(&mut connection).unwrap();
         observations.push((
             page_count,
             operations.load(std::sync::atomic::Ordering::Relaxed),
         ));
         assert_eq!(roots.len(), 1);
-        let facts = report_facts(&connection, &id);
+        let facts = report_facts(&*connection, &id);
         let pages = facts
             .iter()
             .filter(|fact| fact.definition().predicate == "report-input-page")
@@ -150,7 +106,7 @@ fn confirmed_multi_page_reports_publish_with_linear_sqlite_work() {
             records
         );
         assert!(
-            persistence_sqlite::repositories::ledger_repo::LedgerRepo::new(&connection)
+            persistence_sqlite::repositories::ledger_repo::LedgerRepo::new(&*connection)
                 .verify(Some(&active.meta.id.0))
                 .unwrap()
                 .valid
@@ -181,18 +137,18 @@ fn mixed_empty_report_sources_preserve_source_order_and_complete_all_roots() {
                 write_history(path, 5);
             }
         });
-        let connection = active.connection().unwrap();
+        let mut connection = active.write_session().unwrap();
         let mut selected = request(&active.meta, ReportFormatDto::Json);
         selected.scope.operating_system = false;
         let exported = export_report_for_case(ReportExportContext {
-            connection: &connection,
+            connection: &mut connection,
             case: &active.meta,
             case_root: &active.case_root,
             request: &selected,
             cancel: &AtomicBool::new(false),
         })
         .unwrap();
-        let facts = report_facts(&connection, &exported.id);
+        let facts = report_facts(&*connection, &exported.id);
         assert_eq!(
             facts
                 .iter()
@@ -211,7 +167,7 @@ fn mixed_empty_report_sources_preserve_source_order_and_complete_all_roots() {
             .iter()
             .filter(|fact| fact.definition().predicate == "report-document")
         {
-            assert!(EvidenceLineageRepo::new(&connection)
+            assert!(EvidenceLineageRepo::new(&*connection)
                 .availability(&EvidenceRef::assertion(root.identity().clone()).unwrap())
                 .unwrap()
                 .is_available());

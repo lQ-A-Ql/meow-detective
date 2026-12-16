@@ -306,7 +306,7 @@ fn e01_ntfs_mft_enumeration_builds_navigable_tree() {
     let case_id = active.meta.id.clone();
 
     active
-        .with_conn(|conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
             let mut reader = E01Reader::open(&sample_path())
                 .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
             let probe = datasource_service::detect_image_filesystem(&mut reader)
@@ -315,7 +315,7 @@ fn e01_ntfs_mft_enumeration_builds_navigable_tree() {
                 .expect("fixture should expose an NTFS Windows system volume");
 
             let ds_id = domain::DataSourceId(uuid::Uuid::new_v4().to_string());
-            DataSourceRepo::new(conn).insert(
+            DataSourceRepo::new(conn).insert_with_storage(
                 &case_id,
                 &domain::DataSource {
                     id: ds_id.clone(),
@@ -325,19 +325,20 @@ fn e01_ntfs_mft_enumeration_builds_navigable_tree() {
                     imported_at: chrono::Utc::now(),
                     provenance: domain::DataSourceProvenance::unknown(),
                 },
+                &persistence_source::control::source_storage(&ds_id.0, Some("windows"), None),
             )?;
 
-            let source_conn =
-                persistence_source::control::open_source_db(&active.case_root, &ds_id)?;
+            let mut source_conn =
+                persistence_source::SourceWriteSession::open_or_create(&active.case_root, &ds_id)?;
             let source = DataSourceRepo::new(conn)
                 .find_by_case(&case_id)?
                 .into_iter()
                 .find(|source| source.id == ds_id)
                 .expect("inserted source should exist");
-            DataSourceRepo::new(&source_conn).upsert_source_local_metadata(&case_id, &source)?;
+            persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn).upsert_source_local_metadata(&case_id, &source)?;
 
             let stats = ntfs_catalog::enumerate(
-                &source_conn,
+                &mut source_conn,
                 &ds_id,
                 &sample_path(),
                 ntfs.offset,
@@ -414,19 +415,11 @@ fn e01_ntfs_mft_enumeration_builds_navigable_tree() {
                 "Program Files (x86)",
                 "System Volume Information",
             ] {
-                let count = source_conn.query_row(
-                    "SELECT COUNT(*) FROM file_entries WHERE parent_id = ?1 AND name = ?2",
-                    rusqlite::params![root.id, expected],
-                    |row| row.get::<_, i64>(0),
-                )?;
+                let count = persistence_source::test_fixtures::app_services::integration::catalog::child_name_count(&source_conn, &root.id, expected)?;
                 assert_eq!(count, 1, "imported catalog should contain {expected:?}");
             }
             for dos_alias in ["PROGRA~1", "PROGRA~2", "SYSTEM~1"] {
-                let count = source_conn.query_row(
-                    "SELECT COUNT(*) FROM file_entries WHERE parent_id = ?1 AND name = ?2",
-                    rusqlite::params![root.id, dos_alias],
-                    |row| row.get::<_, i64>(0),
-                )?;
+                let count = persistence_source::test_fixtures::app_services::integration::catalog::child_name_count(&source_conn, &root.id, dos_alias)?;
                 assert_eq!(
                     count, 0,
                     "imported catalog contains DOS alias {dos_alias:?}"
@@ -452,7 +445,7 @@ fn e01_timeline_projection() {
     let case_id = active.meta.id.clone();
 
     active
-        .with_conn(|conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
             let mut reader = E01Reader::open(&sample_path())
                 .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
             let probe = datasource_service::detect_image_filesystem(&mut reader)
@@ -464,7 +457,7 @@ fn e01_timeline_projection() {
                 .expect("the FORENSICS_E01_FIXTURE baseline must contain a FAT candidate");
 
             let ds_id = domain::DataSourceId(uuid::Uuid::new_v4().to_string());
-            DataSourceRepo::new(conn).insert(
+            DataSourceRepo::new(conn).insert_with_storage(
                 &case_id,
                 &domain::DataSource {
                     id: ds_id.clone(),
@@ -474,9 +467,10 @@ fn e01_timeline_projection() {
                     imported_at: chrono::Utc::now(),
                     provenance: domain::DataSourceProvenance::unknown(),
                 },
+                &persistence_source::control::source_storage(&ds_id.0, Some("windows"), None),
             )?;
-            let source = source_connection::open(conn, &active, &ds_id);
-            let conn = &source;
+            let mut source = source_connection::open(conn, &active, &ds_id);
+            let conn = &mut source;
 
             // Use FAT for faster enumeration
             let boxed: Box<dyn EvidenceReader> = Box::new(
@@ -533,7 +527,7 @@ fn e01_job_tracking() {
     let case_id = active.meta.id.clone();
 
     active
-        .with_conn(|conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
             let repo = JobRepo::new(conn);
 
             // Create job

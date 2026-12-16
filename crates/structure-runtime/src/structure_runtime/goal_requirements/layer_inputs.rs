@@ -1,16 +1,16 @@
 use std::collections::BTreeSet;
 
 use domain::{structure::SourceCaptureRef, DataSourceId, DataSourcePlatform};
+use persistence_source::repositories::ceph_osd_repo::CephOsdRepo;
 use persistence_sqlite::repositories::{
-    ceph_fs_lineage_repo::CephFsDerivedLineageRepo, ceph_osd_repo::CephOsdRepo,
-    datasource_repo::DataSourceRepo,
+    ceph_fs_lineage_repo::CephFsDerivedLineageRepo, datasource_repo::DataSourceRepo,
 };
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 
 use super::super::{LayerAnalysisProfile, RuntimeError};
 
 pub(super) fn native_ids(
-    connection: &Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     root: &std::path::Path,
     capture: &SourceCaptureRef,
     profile: LayerAnalysisProfile,

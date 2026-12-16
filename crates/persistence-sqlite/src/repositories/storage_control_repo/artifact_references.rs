@@ -2,8 +2,11 @@ use super::{ArtifactReferenceRecord, StorageControlRepo};
 use crate::DbResult;
 use rusqlite::{params, OptionalExtension};
 
-impl StorageControlRepo<'_> {
-    pub fn insert_artifact_reference(&self, record: &ArtifactReferenceRecord) -> DbResult<()> {
+impl<M: crate::CaseAccessMode> StorageControlRepo<'_, M> {
+    pub fn insert_artifact_reference(&self, record: &ArtifactReferenceRecord) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.connection.execute(
             "INSERT INTO artifact_references (
                 reference_id, case_id, object_id, source_id, owner_kind, owner_id, role
@@ -46,7 +49,10 @@ impl StorageControlRepo<'_> {
             .map_err(Into::into)
     }
 
-    pub fn release_artifact_reference(&self, case_id: &str, reference_id: &str) -> DbResult<bool> {
+    pub fn release_artifact_reference(&self, case_id: &str, reference_id: &str) -> DbResult<bool>
+    where
+        M: crate::CaseWriteMode,
+    {
         let changed = self.connection.execute(
             "UPDATE artifact_references
              SET released_at = datetime('now')
@@ -63,7 +69,10 @@ impl StorageControlRepo<'_> {
         owner_kind: &str,
         role: &str,
         owner_ids: &[String],
-    ) -> DbResult<usize> {
+    ) -> DbResult<usize>
+    where
+        M: crate::CaseWriteMode,
+    {
         let mut statement = self.connection.prepare_cached(
             "UPDATE artifact_references
              SET released_at = datetime('now')

@@ -33,7 +33,7 @@ impl super::RunResources {
 
     pub(in crate::structure_runtime) fn source_scope(
         &self,
-        connection: &rusqlite::Connection,
+        connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
         root: &Path,
         source: &SourceRevisionRef,
     ) -> Result<SourceReadScope, TargetAccessError> {

@@ -8,13 +8,12 @@ use domain::{CaseId, DataSourceId, KubernetesScopeId};
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo, linux_topology_scope_repo::LinuxTopologyScopeRepo,
 };
-use rusqlite::Connection;
 
 use super::kubernetes_inventory::discover_kubernetes_cluster_artifacts;
 use super::{Result, TopologyScopeKind};
 
 pub fn get_source_kubernetes_cluster_summary(
-    case_connection: &Connection,
+    case_connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &std::path::Path,
     case_id: &CaseId,
     data_source_id: &DataSourceId,

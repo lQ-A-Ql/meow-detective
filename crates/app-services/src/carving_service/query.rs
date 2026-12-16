@@ -3,10 +3,10 @@ use domain::carving::{CarvedArtifactPage, CarvedSearchRequest};
 use domain::{CaseId, DataSourceId};
 use infrastructure::paging::{decode_opaque_cursor, encode_opaque_cursor};
 use persistence_source::repositories::artifact_repo::ArtifactRepo;
-use persistence_sqlite::repositories::source_meta_repo::{
+use persistence_source::repositories::source_meta_repo::{
     SourceMetaRepo, ARTIFACT_CURSOR_REVISION_KEY,
 };
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
@@ -23,7 +23,7 @@ struct Cursor {
 }
 
 pub fn search_carved_artifacts(
-    conn: &Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     root: &Path,
     case: &CaseId,
     request: &CarvedSearchRequest,
@@ -37,65 +37,68 @@ pub fn search_carved_artifacts(
         persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(conn)
             .current(&case.0, &request.data_source_id)?
             .0;
-    let source = source_kernel::source_db::open_ready_source_read_only_by_id(
+    let mut source = source_kernel::source_db::open_ready_source_read_only_by_id(
         conn,
         root,
         case,
         &DataSourceId(request.data_source_id.clone()),
     )?;
-    let transaction = source
-        .connection
-        .unchecked_transaction()
-        .map_err(persistence_sqlite::DbError::from)?;
-    let revision = SourceMetaRepo::new(&transaction).read_revision(ARTIFACT_CURSOR_REVISION_KEY)?;
-    let mut cursor = Cursor {
-        kind: "carving-v1".into(),
-        case: case.0.clone(),
-        source: request.data_source_id.clone(),
-        source_revision,
-        query: request.query.clone(),
-        revision,
-        after: String::new(),
-    };
-    if let Some(token) = &request.cursor {
-        let decoded: Cursor = decode_opaque_cursor(token)?;
-        if decoded.kind != cursor.kind
-            || decoded.case != cursor.case
-            || decoded.source != cursor.source
-            || decoded.source_revision != cursor.source_revision
-            || decoded.query != cursor.query
-            || decoded.revision != revision
-            || decoded.after.len() > 256
-        {
-            return Err(CarvingError::InvalidInput(
-                "Carving search cursor expired or changed scope",
-            ));
+    source.connection.with_read_snapshot(|transaction| {
+        let revision =
+            SourceMetaRepo::new(transaction).read_revision(ARTIFACT_CURSOR_REVISION_KEY)?;
+        let mut cursor = Cursor {
+            kind: "carving-v1".into(),
+            case: case.0.clone(),
+            source: request.data_source_id.clone(),
+            source_revision,
+            query: request.query.clone(),
+            revision,
+            after: String::new(),
+        };
+        if let Some(token) = &request.cursor {
+            let decoded: Cursor = decode_opaque_cursor(token)?;
+            if decoded.kind != cursor.kind
+                || decoded.case != cursor.case
+                || decoded.source != cursor.source
+                || decoded.source_revision != cursor.source_revision
+                || decoded.query != cursor.query
+                || decoded.revision != revision
+                || decoded.after.len() > 256
+            {
+                return Err(CarvingError::InvalidInput(
+                    "Carving search cursor expired or changed scope",
+                ));
+            }
+            cursor = decoded;
         }
-        cursor = decoded;
-    }
-    let mut artifacts = ArtifactRepo::new(&transaction).carving_page(
-        &cursor.source,
-        &cursor.after,
-        &cursor.query,
-    )?;
-    let more = artifacts.len() > 100;
-    artifacts.truncate(100);
-    let next_cursor = if more {
-        cursor.after = artifacts
-            .last()
-            .expect("carving continuation has records")
-            .id
-            .0
-            .clone();
-        Some(encode_opaque_cursor(&cursor)?)
-    } else {
-        None
-    };
-    let items = artifacts
-        .iter()
-        .map(|artifact| {
-            super::access::from_artifact(artifact, &DataSourceId(cursor.source.clone()), &reference)
-        })
-        .collect::<Result<_, _>>()?;
-    Ok(CarvedArtifactPage { items, next_cursor })
+        let mut artifacts = ArtifactRepo::new(transaction).carving_page(
+            &cursor.source,
+            &cursor.after,
+            &cursor.query,
+        )?;
+        let more = artifacts.len() > 100;
+        artifacts.truncate(100);
+        let next_cursor = if more {
+            cursor.after = artifacts
+                .last()
+                .expect("carving continuation has records")
+                .id
+                .0
+                .clone();
+            Some(encode_opaque_cursor(&cursor)?)
+        } else {
+            None
+        };
+        let items = artifacts
+            .iter()
+            .map(|artifact| {
+                super::access::from_artifact(
+                    artifact,
+                    &DataSourceId(cursor.source.clone()),
+                    &reference,
+                )
+            })
+            .collect::<Result<_, _>>()?;
+        Ok(CarvedArtifactPage { items, next_cursor })
+    })
 }

@@ -5,7 +5,7 @@ use persistence_sqlite::repositories::{
     source_revision_repo::SourceRevisionRepo,
     structure_namespace_checkpoint_repo::{NamespacePageCommit, StructureNamespaceCheckpointRepo},
 };
-use rusqlite::{Transaction, TransactionBehavior};
+
 use source_kernel::source_runtime::{
     namespace_snapshot::NamespaceSnapshotPage, snapshot_analysis::SnapshotAnalysisSession,
 };
@@ -15,7 +15,7 @@ use crate::structure_runtime::namespace_file_verifier::NamespaceFileVerifier;
 
 pub(super) fn advance(
     run: &mut NamespaceRun,
-    connection: &rusqlite::Connection,
+    connection: &mut persistence_sqlite::CaseWriteSession,
     root: &Path,
     cancel: &AtomicBool,
 ) -> Result<(), NamespaceRunError> {
@@ -38,7 +38,12 @@ pub(super) fn advance(
     }
     let (receipts, proofs) = verify_files(run, connection, root, &page, cancel)?;
     let resume = if page.next_cursor.is_some() {
-        Some(run.namespace.checkpoint(&page)?)
+        let source_writer = persistence_source::SourceWriteSession::open_registered(
+            &*connection,
+            root,
+            &domain::DataSourceId(run.request.source.source_id.clone()),
+        )?;
+        Some(run.namespace.checkpoint(&source_writer, &page)?)
     } else {
         None
     };
@@ -85,21 +90,23 @@ pub(super) fn advance(
         .map(|file| file.publication_guard())
         .chain(std::iter::once(proof.publication_guard()))
         .collect();
-    let _fence = source_kernel::source_runtime::lease::SourcePublicationFence::for_guards(
-        connection, guards,
-    )?;
-    let transaction = Transaction::new_unchecked(connection, TransactionBehavior::Immediate)
-        .map_err(persistence_sqlite::DbError::from)?;
-    SourceRevisionRepo::new(&transaction).require_current(&run.request.source)?;
-    let repository = StructureNamespaceCheckpointRepo::new(&transaction);
-    let checkpoint = repository
-        .commit_page(&run.checkpoint, &commit)?
-        .ok_or(NamespaceRunError::LostOwner)?;
-    proof.validate()?;
-    run.namespace.validate_current()?;
-    transaction
-        .commit()
-        .map_err(persistence_sqlite::DbError::from)?;
+    let checkpoint =
+        source_kernel::source_runtime::lease::SourcePublicationFence::with_case_guards(
+            connection,
+            guards,
+            |connection| {
+                connection.with_immediate_tx(|transaction| -> Result<_, NamespaceRunError> {
+                    SourceRevisionRepo::new(transaction).require_current(&run.request.source)?;
+                    let repository = StructureNamespaceCheckpointRepo::new(transaction);
+                    let checkpoint = repository
+                        .commit_page(&run.checkpoint, &commit)?
+                        .ok_or(NamespaceRunError::LostOwner)?;
+                    proof.validate()?;
+                    run.namespace.validate_current()?;
+                    Ok(checkpoint)
+                })
+            },
+        )?;
     run.checkpoint = checkpoint;
     run.last_output = Some(reference);
     Ok(())
@@ -109,7 +116,7 @@ type FileProof = std::sync::Arc<source_kernel::source_runtime::verification::Val
 
 fn verify_files(
     run: &NamespaceRun,
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     page: &NamespaceSnapshotPage,
     cancel: &AtomicBool,

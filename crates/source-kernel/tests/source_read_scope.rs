@@ -11,8 +11,14 @@ use std::{
 
 use domain::structure::{AcquisitionId, SourceRevisionContent};
 use evidence_core::RawImageReader;
-use persistence_source::store::{self, test_fixtures};
-use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
+use persistence_source::{
+    store::{self, test_fixtures},
+    SourceReadAccess,
+};
+use persistence_sqlite::{
+    repositories::source_revision_repo::SourceRevisionRepo,
+    test_fixtures::source_kernel::replace_registered_source_path, CaseReadAccess,
+};
 use source_kernel::source_runtime::{read_scope::SourceReadScope, SourceInvalidated};
 
 use fixture::Fixture;
@@ -42,16 +48,10 @@ fn assert_invalidated(error: std::io::Error) {
         .is_some_and(|cause| cause.is::<SourceInvalidated>()));
 }
 
-fn data_version(connection: &rusqlite::Connection) -> u64 {
-    connection
-        .pragma_query_value(None, "data_version", |row| row.get(0))
-        .unwrap()
-}
-
 fn clone_generation(fixture: &Fixture, name: &str) -> PathBuf {
     let control = fixture.control();
-    let previous = persistence_source::control::generation::generation_name(&control).unwrap();
-    let source = persistence_source::runtime::require_source_store(&control).unwrap();
+    let previous = control.generation_name().unwrap();
+    let source = control.require_store().unwrap();
     let target = source.database().path().parent().unwrap().join(name);
     let cancel = AtomicBool::new(false);
     let (cloned, receipt) = test_fixtures::clone_verified_generation_with_control(
@@ -72,8 +72,8 @@ fn clone_generation(fixture: &Fixture, name: &str) -> PathBuf {
 
 fn publish_changed_catalog(fixture: &Fixture, name: &str) {
     let control = fixture.control();
-    let previous = persistence_source::control::generation::generation_name(&control).unwrap();
-    let source = persistence_source::runtime::require_source_store(&control).unwrap();
+    let previous = control.generation_name().unwrap();
+    let source = control.require_store().unwrap();
     let target = source.database().path().parent().unwrap().join(name);
     let cancel = AtomicBool::new(false);
     let successor = test_fixtures::clone_catalog_generation_with_control(
@@ -249,13 +249,12 @@ fn case_registration_changes_are_observed_by_each_worker_connection() {
     let fixture = Fixture::new(1);
     let scope = SourceReadScope::acquire(fixture.root.path(), &fixture.source).unwrap();
     let worker = scope.fork().unwrap();
-    fixture
-        .case
-        .execute(
-            "UPDATE data_sources SET source_path='changed-source' WHERE id=?1",
-            [&fixture.source.source_id],
-        )
-        .unwrap();
+    replace_registered_source_path(
+        &fixture.case,
+        &fixture.source.source_id,
+        Path::new("changed-source"),
+    )
+    .unwrap();
     scope.validate_lease().unwrap();
     worker.validate_lease().unwrap();
     assert_invalidated(scope.validate_cached().unwrap_err());
@@ -268,18 +267,51 @@ fn control_generation_rebinding_preserves_only_identical_catalog_content() {
     let fixture = Fixture::new(1);
     let scope = SourceReadScope::acquire(fixture.root.path(), &fixture.source).unwrap();
     let worker = scope.fork().unwrap();
-    let case_version = data_version(&fixture.case);
+    let case_version = fixture.case.data_version().unwrap();
     clone_generation(&fixture, "source.fjall.build.same-content");
-    assert_eq!(data_version(&fixture.case), case_version);
+    assert_eq!(fixture.case.data_version().unwrap(), case_version);
     scope.validate_cached().unwrap();
     worker.validate_cached().unwrap();
     scope.validate_cached().unwrap();
     clone_generation(&fixture, "source.fjall.build.next-content");
     scope.validate_full().unwrap();
     publish_changed_catalog(&fixture, "source.fjall.build.changed-catalog");
-    assert_eq!(data_version(&fixture.case), case_version);
+    assert_eq!(fixture.case.data_version().unwrap(), case_version);
     assert_invalidated(scope.validate_cached().unwrap_err());
     assert_invalidated(worker.validate_cached().unwrap_err());
+}
+
+#[test]
+fn exact_control_reader_remains_on_its_captured_generation_after_rebinding() {
+    let fixture = Fixture::new(1);
+    let scope = SourceReadScope::acquire(fixture.root.path(), &fixture.source).unwrap();
+    let captured = scope.generation_name().unwrap().to_owned();
+    let reader = scope.open_control_reader().unwrap();
+    assert_eq!(reader.generation_name().unwrap(), captured);
+    assert!(!reader.is_autocommit());
+    clone_generation(&fixture, "source.fjall.build.reader-successor");
+    assert_ne!(fixture.control().generation_name().unwrap(), captured);
+    scope.validate_full().unwrap();
+    let reopened = scope.open_control_reader().unwrap();
+    for pinned in [&reader, &reopened] {
+        assert_eq!(pinned.generation_name().unwrap(), captured);
+        assert_eq!(
+            pinned
+                .require_store()
+                .unwrap()
+                .path()
+                .file_name()
+                .unwrap()
+                .to_str(),
+            Some(captured.as_str()),
+        );
+        assert!(
+            persistence_source::repositories::file_repo::FileRepo::new(pinned)
+                .find_by_id(&domain::FileEntryId("entry-000000".into()))
+                .unwrap()
+                .is_some()
+        );
+    }
 }
 
 #[test]
@@ -304,7 +336,7 @@ fn published_generation_scope_remains_bound_after_the_source_revision_changes() 
         .join("sources")
         .join(&fixture.source.source_id)
         .join("source.fjall.build.published-read");
-    let source_store = persistence_source::runtime::require_source_store(&control).unwrap();
+    let source_store = control.require_store().unwrap();
     let cancel = AtomicBool::new(false);
     let (successor, receipt) = test_fixtures::clone_verified_generation_with_control(
         &source_store,
@@ -361,6 +393,18 @@ fn published_generation_scope_remains_bound_after_the_source_revision_changes() 
     .unwrap();
     scope.validate_full().unwrap();
     assert_eq!(scope.generation_identity(), identity);
+    let reader = scope.open_control_reader().unwrap();
+    assert_eq!(reader.generation_name().unwrap(), generation);
+    assert_eq!(
+        reader
+            .require_store()
+            .unwrap()
+            .path()
+            .file_name()
+            .unwrap()
+            .to_str(),
+        Some(generation.as_str()),
+    );
 }
 
 #[test]
@@ -382,15 +426,15 @@ fn unchanged_database_versions_do_not_hide_pinned_or_current_generation_file_cha
             test_fixtures::SOURCE_GENERATION_SEAL_FILE,
             test_fixtures::SOURCE_GENERATION_MANIFEST_FILE,
         ] {
-            let case_version = data_version(&fixture.case);
-            let control_version = data_version(&control);
+            let case_version = fixture.case.data_version().unwrap();
+            let control_version = control.data_version().unwrap();
             let marker = path.join(name);
             let expected = std::fs::read(&marker).unwrap();
             std::fs::write(&marker, b"invalid-generation-marker").unwrap();
             assert!(scope.validate_cached().is_err());
             assert!(scope.validate_cached().is_err());
-            assert_eq!(data_version(&fixture.case), case_version);
-            assert_eq!(data_version(&control), control_version);
+            assert_eq!(fixture.case.data_version().unwrap(), case_version);
+            assert_eq!(control.data_version().unwrap(), control_version);
             std::fs::write(marker, expected).unwrap();
             scope.validate_cached().unwrap();
         }

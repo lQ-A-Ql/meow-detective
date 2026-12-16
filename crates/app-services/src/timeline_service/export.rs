@@ -1,7 +1,8 @@
 use domain::import::PerformanceReport;
 use domain::timeline::query::TimelineRow;
 use domain::QueryPage;
-use rusqlite::Connection;
+use persistence_source::SourceReadAccess;
+use persistence_sqlite::CaseReadAccess;
 use std::path::Path;
 
 use super::pagination::{query_timeline_filtered_for_case, query_timeline_for_case};
@@ -17,7 +18,7 @@ pub struct InstrumentedPage<T> {
 }
 
 pub fn query_timeline_for_case_instrumented(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &domain::CaseId,
     offset: u64,
@@ -27,7 +28,7 @@ pub fn query_timeline_for_case_instrumented(
 }
 
 pub fn query_timeline_instrumented(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     offset: u64,
     limit: u32,
 ) -> Result<InstrumentedPage<TimelineRow>, TimelineServiceError> {
@@ -35,7 +36,7 @@ pub fn query_timeline_instrumented(
 }
 
 pub fn query_timeline_filtered_instrumented(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     offset: u64,
     limit: u32,
     time_start: Option<&str>,
@@ -46,7 +47,7 @@ pub fn query_timeline_filtered_instrumented(
 }
 
 pub fn query_timeline_filtered_for_case_instrumented(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &domain::CaseId,
     query: TimelineQuery<'_>,

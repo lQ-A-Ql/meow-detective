@@ -24,12 +24,12 @@ fn cancelling_a_source_queued_run_publishes_the_bound_attempt_and_terminal_job()
             Arc::new(AtomicBool::new(false)),
             move || {
                 let connection =
-                    source_db::open_source_db(&root, &source).map_err(|error| error.to_string())?;
-                connection
-                    .query_row("SELECT COUNT(*) FROM graph_nodes", [], |row| {
-                        row.get::<_, u64>(0)
-                    })
-                    .map_err(|error| error.to_string())?;
+                    persistence_source::SourceWriteSession::open_or_create(&root, &source)
+                        .map_err(|error| error.to_string())?;
+                persistence_source::test_fixtures::app_services::support::graph_node_count(
+                    &connection,
+                )
+                .map_err(|error| error.to_string())?;
                 entered.send(()).unwrap();
                 waiting.recv().unwrap();
                 Ok(())
@@ -69,16 +69,16 @@ fn cancelling_a_source_queued_run_publishes_the_bound_attempt_and_terminal_job()
     assert_eq!(cancelled.registration.owner, queued.registration.owner);
     assert_eq!(cancelled.state, RunState::Cancelled);
     assert!(!runtime.tasks.is_running(&job.0));
-    let connection = fixture.case.connection().unwrap();
+    let connection = fixture.case.write_session().unwrap();
     assert_eq!(
-        JobRepo::new(&connection)
+        JobRepo::new(&*connection)
             .find_by_id(&job)
             .unwrap()
             .unwrap()
             .status,
         "cancelled"
     );
-    assert!(StructureRunRepo::new(&connection)
+    assert!(StructureRunRepo::new(&*connection)
         .list_activities(
             &queued.registration.owner.key,
             &queued.registration.owner.attempt_id,
@@ -133,9 +133,9 @@ fn rejected_source_registration_publishes_failure_for_the_original_attempt() {
     assert_eq!(interrupted.registration.owner, prepared.registration.owner);
     assert_eq!(interrupted.state, RunState::Interrupted);
     let job = domain::JobId(interrupted.registration.job_id.clone().unwrap());
-    let connection = fixture.case.connection().unwrap();
+    let connection = fixture.case.write_session().unwrap();
     assert_eq!(
-        JobRepo::new(&connection)
+        JobRepo::new(&*connection)
             .find_by_id(&job)
             .unwrap()
             .unwrap()

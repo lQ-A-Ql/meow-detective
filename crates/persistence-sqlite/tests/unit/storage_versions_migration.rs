@@ -5,7 +5,7 @@ mod request_capacity;
 
 #[test]
 fn migration_preserves_existing_storage_relations() {
-    let conn = crate::open_in_memory().unwrap();
+    let conn = crate::connection::open_in_memory().unwrap();
     let boundary = MIGRATIONS
         .iter()
         .position(|(name, _)| *name == "0072_storage_object_versions")
@@ -44,7 +44,7 @@ fn migration_preserves_existing_storage_relations() {
 
 #[test]
 fn structure_s01_migration_preserves_existing_object_versions() {
-    let conn = crate::open_in_memory().unwrap();
+    let conn = crate::connection::open_in_memory().unwrap();
     let boundary = MIGRATIONS
         .iter()
         .position(|(name, _)| *name == "0073_structure_core_s01")

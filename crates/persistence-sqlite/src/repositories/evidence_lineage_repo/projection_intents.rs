@@ -4,15 +4,38 @@ use rusqlite::{params, Transaction};
 
 use super::{storage, EvidenceLineageRepo, LineageRepoError, LineageRepoResult, ProjectionRequest};
 
-impl EvidenceLineageRepo<'_> {
+impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
     pub fn recover_expired_projection_for_run_in_transaction(
+        &self,
+        tx: &crate::CaseWriteTx<'_>,
+        key: &domain::structure::RunKey,
+        intent_id: &str,
+        projection: &str,
+        now_ms: u64,
+    ) -> LineageRepoResult<bool>
+    where
+        M: crate::CaseWriteMode,
+    {
+        self.recover_expired_projection_for_run_in_transaction_raw(
+            tx.transaction(),
+            key,
+            intent_id,
+            projection,
+            now_ms,
+        )
+    }
+
+    pub(crate) fn recover_expired_projection_for_run_in_transaction_raw(
         &self,
         tx: &Transaction<'_>,
         key: &domain::structure::RunKey,
         intent_id: &str,
         projection: &str,
         now_ms: u64,
-    ) -> LineageRepoResult<bool> {
+    ) -> LineageRepoResult<bool>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.require_transaction(tx)?;
         key.validate()
             .map_err(|_| LineageRepoError::Invalid("projection run"))?;
@@ -45,7 +68,10 @@ impl EvidenceLineageRepo<'_> {
         manifest_sha256: &str,
         sequence: u64,
         projections: &[ProjectionRequest],
-    ) -> LineageRepoResult<Vec<String>> {
+    ) -> LineageRepoResult<Vec<String>>
+    where
+        M: crate::CaseWriteMode,
+    {
         let mut identities = std::collections::BTreeSet::new();
         for request in projections {
             request.validate()?;
@@ -79,11 +105,32 @@ impl EvidenceLineageRepo<'_> {
     /// A caller-supplied clock allows the recovery scheduler to use one timestamp per batch.
     pub fn recover_expired_projections_in_transaction(
         &self,
+        tx: &crate::CaseWriteTx<'_>,
+        case_id: &str,
+        now_ms: u64,
+        limit: u16,
+    ) -> LineageRepoResult<Vec<String>>
+    where
+        M: crate::CaseWriteMode,
+    {
+        self.recover_expired_projections_in_transaction_raw(
+            tx.transaction(),
+            case_id,
+            now_ms,
+            limit,
+        )
+    }
+
+    pub(crate) fn recover_expired_projections_in_transaction_raw(
+        &self,
         tx: &Transaction<'_>,
         case_id: &str,
         now_ms: u64,
         limit: u16,
-    ) -> LineageRepoResult<Vec<String>> {
+    ) -> LineageRepoResult<Vec<String>>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.require_transaction(tx)?;
         storage::require_case(self.conn, case_id)?;
         storage::number(now_ms)?;

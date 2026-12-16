@@ -1,5 +1,6 @@
 use app_services::evidence::{children, EvidenceContext};
 use domain::file_catalog::FileChildrenPage;
+use persistence_sqlite::CaseReadAccess;
 use tauri::{
     ipc::{Request, Response},
     State,
@@ -30,7 +31,7 @@ pub fn get_file_children_request(
                 run_optional_read_case_command(app_state, empty, move |connection, active| {
                     children(
                         &EvidenceContext {
-                            connection,
+                            connection: connection.read(),
                             case_root: &active.case_root,
                             case_id: &active.meta.id,
                         },

@@ -2,7 +2,7 @@ use domain::structure::RunOwner;
 use persistence_sqlite::repositories::structure_run_control_repo::{
     RunControlScope, StructureRunControlRepo,
 };
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 
 use super::TargetControlResult;
 
@@ -15,7 +15,10 @@ pub struct PersistedTargetControl {
 
 impl PersistedTargetControl {
     /// Publication callers read this inside their existing Immediate transaction.
-    pub fn load(connection: &Connection, owner: &RunOwner) -> TargetControlResult<Self> {
+    pub fn load(
+        connection: &(impl CaseReadAccess + ?Sized),
+        owner: &RunOwner,
+    ) -> TargetControlResult<Self> {
         let snapshot = StructureRunControlRepo::new(connection).snapshot(owner)?;
         Ok(Self {
             selection: snapshot.selection,

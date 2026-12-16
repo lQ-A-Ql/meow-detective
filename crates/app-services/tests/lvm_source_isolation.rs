@@ -92,9 +92,9 @@ fn ordinary_import_does_not_consume_a_case_registered_supplementary_pv() {
 
     let case =
         app_services::case_service::create_case(root.path(), "LVM source isolation", None).unwrap();
-    let connection = case.connection().unwrap();
+    let mut connection = case.write_session().unwrap();
     let unrelated = datasource_service::attach_data_source(
-        &connection,
+        &*connection,
         &case.meta.id,
         "Unrelated PV",
         &supplementary,
@@ -102,11 +102,11 @@ fn ordinary_import_does_not_consume_a_case_registered_supplementary_pv() {
         DataSourcePlatform::Linux,
     )
     .unwrap();
-    let unrelated_storage = DataSourceRepo::new(&connection)
+    let unrelated_storage = DataSourceRepo::new(&*connection)
         .find_storage(&unrelated.id)
         .unwrap()
         .unwrap();
-    let job = JobRepo::new(&connection)
+    let job = JobRepo::new(&*connection)
         .create(&case.meta.id.0, "Source isolation")
         .unwrap();
     let config = import_core::import_precheck::prepare_import_source_config_from_path(
@@ -116,7 +116,7 @@ fn ordinary_import_does_not_consume_a_case_registered_supplementary_pv() {
     .unwrap();
     assert!(config.collection_plan.is_none());
     let outcome = unified_import::execute_terminal(
-        &connection,
+        &mut connection,
         &case.meta.id,
         &case.case_root,
         config,
@@ -134,7 +134,7 @@ fn ordinary_import_does_not_consume_a_case_registered_supplementary_pv() {
     assert_eq!(outcome.job.status, "completed");
     assert_eq!(outcome.job.failed_count, 1);
     assert!(outcome.job.partial);
-    let registered = DataSourceRepo::new(&connection)
+    let registered = DataSourceRepo::new(&*connection)
         .find_by_case(&case.meta.id)
         .unwrap();
     assert_eq!(registered.len(), 2);
@@ -146,9 +146,9 @@ fn ordinary_import_does_not_consume_a_case_registered_supplementary_pv() {
         .find(|source| source.source_path == canonical_primary)
         .unwrap();
     assert_ne!(source.id, unrelated.id);
-    let failure = assert_missing_catalog_goal(&connection, &outcome, &source.id);
-    assert_native_probe(&connection, &case.case_root, &outcome, &source.id);
-    let storage = DataSourceRepo::new(&connection)
+    let failure = assert_missing_catalog_goal(&*connection, &outcome, &source.id);
+    assert_native_probe(&*connection, &case.case_root, &outcome, &source.id);
+    let storage = DataSourceRepo::new(&*connection)
         .find_storage(&source.id)
         .unwrap()
         .unwrap();
@@ -161,13 +161,13 @@ fn ordinary_import_does_not_consume_a_case_registered_supplementary_pv() {
         )
     );
     assert_eq!(
-        DataSourceRepo::new(&connection)
+        DataSourceRepo::new(&*connection)
             .find_storage(&unrelated.id)
             .unwrap()
             .unwrap(),
         unrelated_storage
     );
-    let operation = StorageControlRepo::new(&connection)
+    let operation = StorageControlRepo::new(&*connection)
         .find_operation(
             &import_core::native_catalog_service::source_import_operation_id(&source.id, &job),
         )
@@ -176,16 +176,16 @@ fn ordinary_import_does_not_consume_a_case_registered_supplementary_pv() {
     assert_eq!(operation.state, StorageOperationState::Failed);
     assert!(operation.expected_batch_digest.is_none());
     assert!(operation.last_error_code.is_some());
-    assert!(StorageControlRepo::new(&connection)
+    assert!(StorageControlRepo::new(&*connection)
         .list_open_operations(&case.meta.id.0)
         .unwrap()
         .iter()
         .all(|operation| operation.source_id.as_deref() != Some(source.id.0.as_str())));
-    assert!(CatalogPublicationRepo::new(&connection)
+    assert!(CatalogPublicationRepo::new(&*connection)
         .find(&source.id)
         .unwrap()
         .is_none());
-    assert!(SourceRevisionRepo::new(&connection)
+    assert!(SourceRevisionRepo::new(&*connection)
         .inputs(&case.meta.id.0, &source.id.0)
         .unwrap()
         .is_empty());
@@ -195,7 +195,7 @@ fn ordinary_import_does_not_consume_a_case_registered_supplementary_pv() {
 }
 
 fn assert_missing_catalog_goal(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     outcome: &unified_import::ImportOutcome,
     source: &DataSourceId,
 ) -> TargetFailure {
@@ -259,7 +259,7 @@ fn assert_missing_catalog_goal(
 }
 
 fn assert_native_probe(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &Path,
     outcome: &unified_import::ImportOutcome,
     source: &DataSourceId,

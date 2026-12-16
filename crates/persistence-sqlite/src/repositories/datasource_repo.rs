@@ -22,57 +22,39 @@ pub struct DataSourceStorage {
     pub last_error: Option<String>,
 }
 
-impl DataSourceStorage {
-    pub fn source_db(
-        data_source_id: &str,
-        platform: Option<&str>,
-        profile: Option<String>,
-    ) -> Self {
-        Self {
-            storage_model: "source_db".to_string(),
-            source_db_rel_path: Some(format!("sources/{data_source_id}/source.db")),
-            index_rel_path: Some(format!("sources/{data_source_id}/index")),
-            staging_rel_path: Some(format!("staging/{data_source_id}")),
-            platform: platform.unwrap_or("unknown").to_string(),
-            profile,
-            import_state: "pending".to_string(),
-            schema_version: Some(crate::migrations::runner::latest_source_version().to_string()),
-            last_error: None,
-        }
-    }
-}
-
-pub struct DataSourceRepo<'a> {
+pub struct DataSourceRepo<'a, M: crate::CaseAccessMode = crate::ReadOnly> {
     conn: &'a Connection,
+    mode: std::marker::PhantomData<M>,
 }
 
-impl DataSourceRepo<'_> {
-    pub fn insert_with_storage_in(
-        session: &(impl crate::CaseWriteAccess + ?Sized),
+impl<'a, M: crate::CaseAccessMode> DataSourceRepo<'a, M> {
+    pub fn replace_source_path(
+        &self,
         case_id: &CaseId,
-        ds: &DataSource,
-        storage: &DataSourceStorage,
-    ) -> DbResult<()> {
-        DataSourceRepo::new(crate::session::write_conn(session))
-            .insert_with_storage(case_id, ds, storage)
+        source_id: &DataSourceId,
+        path: &std::path::Path,
+    ) -> DbResult<bool>
+    where
+        M: crate::CaseWriteMode,
+    {
+        let path = path
+            .to_str()
+            .ok_or_else(|| crate::DbError::System("source path is not valid UTF-8".into()))?;
+        Ok(self.conn.execute(
+            "UPDATE data_sources SET source_path=?3 WHERE case_id=?1 AND id=?2",
+            params![case_id.0, source_id.0, path],
+        )? == 1)
     }
 
-    pub fn find_storage_in(
-        session: &(impl crate::CaseReadAccess + ?Sized),
-        data_source_id: &DataSourceId,
-    ) -> DbResult<Option<DataSourceStorage>> {
-        DataSourceRepo::new(crate::session::read_conn(session)).find_storage(data_source_id)
-    }
-}
-
-impl<'a> DataSourceRepo<'a> {
-    pub fn new(conn: &'a Connection) -> Self {
-        Self { conn }
+    pub fn new(session: &'a (impl crate::CaseReadAccess<Mode = M> + ?Sized)) -> Self {
+        Self::from_conn(crate::session::read_conn(session))
     }
 
-    pub fn insert(&self, case_id: &CaseId, ds: &DataSource) -> DbResult<()> {
-        let storage = DataSourceStorage::source_db(&ds.id.0, None, None);
-        self.insert_with_storage(case_id, ds, &storage)
+    pub(crate) fn from_conn(conn: &'a Connection) -> Self {
+        Self {
+            conn,
+            mode: std::marker::PhantomData,
+        }
     }
 
     pub fn insert_with_storage(
@@ -80,7 +62,10 @@ impl<'a> DataSourceRepo<'a> {
         case_id: &CaseId,
         ds: &DataSource,
         storage: &DataSourceStorage,
-    ) -> DbResult<()> {
+    ) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         validate_storage_id(&ds.id.0)?;
         self.conn.execute(
             "INSERT INTO data_sources (
@@ -118,13 +103,16 @@ impl<'a> DataSourceRepo<'a> {
                 storage.last_error,
             ],
         )?;
-        ForensicFingerprintRepo::new(self.conn).upsert_if_available(
+        ForensicFingerprintRepo::<M>::from_conn(self.conn).upsert_if_available(
             &domain::ForensicFingerprint::for_data_source(&case_id.0, ds),
         )?;
         Ok(())
     }
 
-    pub fn upsert_source_local_metadata(&self, case_id: &CaseId, ds: &DataSource) -> DbResult<()> {
+    pub fn upsert_source_local_metadata(&self, case_id: &CaseId, ds: &DataSource) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.conn.execute(
             "INSERT OR REPLACE INTO data_sources (
                 id, case_id, name, kind, source_path, imported_at, source_hash_sha256,
@@ -155,7 +143,7 @@ impl<'a> DataSourceRepo<'a> {
                     .map_err(|error| crate::DbError::System(error.to_string()))?,
             ],
         )?;
-        ForensicFingerprintRepo::new(self.conn).upsert_if_available(
+        ForensicFingerprintRepo::<M>::from_conn(self.conn).upsert_if_available(
             &domain::ForensicFingerprint::for_data_source(&case_id.0, ds),
         )?;
         Ok(())
@@ -208,7 +196,10 @@ impl<'a> DataSourceRepo<'a> {
         rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
     }
 
-    pub fn rename(&self, data_source_id: &DataSourceId, name: &str) -> DbResult<()> {
+    pub fn rename(&self, data_source_id: &DataSourceId, name: &str) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.conn.execute(
             "UPDATE data_sources SET name = ?1 WHERE id = ?2",
             params![name, data_source_id.0],
@@ -292,7 +283,10 @@ impl<'a> DataSourceRepo<'a> {
         data_source_id: &DataSourceId,
         import_state: &str,
         last_error: Option<&str>,
-    ) -> DbResult<()> {
+    ) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.conn.execute(
             "UPDATE data_sources
              SET import_state = ?1, last_error = ?2
@@ -307,7 +301,10 @@ impl<'a> DataSourceRepo<'a> {
         data_source_id: &DataSourceId,
         source_hash: Option<&str>,
         status: DataSourceHashStatus,
-    ) -> DbResult<()> {
+    ) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         let updated = self.conn.execute(
             "UPDATE data_sources
              SET source_hash_sha256 = ?1, hash_status = ?2
@@ -320,7 +317,7 @@ impl<'a> DataSourceRepo<'a> {
                 data_source_id.0
             )));
         }
-        ForensicFingerprintRepo::new(self.conn).update_content_sha256(
+        ForensicFingerprintRepo::<M>::from_conn(self.conn).update_content_sha256(
             domain::ForensicObjectType::DataSource,
             Some(&data_source_id.0),
             &data_source_id.0,
@@ -333,7 +330,10 @@ impl<'a> DataSourceRepo<'a> {
         &self,
         data_source_id: &DataSourceId,
         schema_version: &str,
-    ) -> DbResult<()> {
+    ) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.conn.execute(
             "UPDATE data_sources SET schema_version = ?1 WHERE id = ?2",
             params![schema_version, data_source_id.0],
@@ -345,10 +345,13 @@ impl<'a> DataSourceRepo<'a> {
         &self,
         data_source_id: &DataSourceId,
         details: &str,
-    ) -> DbResult<()> {
-        let tx = self.conn.unchecked_transaction()?;
+    ) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
+        let tx = crate::atomic::AtomicWrite::new(self.conn)?;
         let case_id = delete_registered_data_source(&tx, data_source_id)?;
-        AuditRepo::new(self.conn).log_in_transaction(
+        AuditRepo::<M>::from_conn(self.conn).log_in_transaction_raw(
             &tx,
             Some(&case_id),
             "system",

@@ -13,6 +13,7 @@ use mcp_adapter::{
     execute_analysis_tool, execute_file_tool, execute_tool, is_known_tool,
     McpHostAnalysisQueryContext, McpHostFileQueryContext, McpHostQueryContext,
 };
+use persistence_sqlite::{CaseReadAccess, CaseReadSession};
 use serde_json::Value;
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
@@ -231,18 +232,13 @@ fn query_active_case(
         return dispatch_extract_file(state, active, request, invocation);
     }
     let _scope = invocation.reads.enter();
-    let mut conn = rusqlite::Connection::open_with_flags(
-        active.db_path(),
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-    )
-    .map_err(|_| CommandError::internal("无法读取当前案件"))?;
-    conn.busy_timeout(std::time::Duration::from_secs(5))
+    let conn = CaseReadSession::open(&active.db_path())
         .map_err(|_| CommandError::internal("无法读取当前案件"))?;
-    let _interrupt = invocation.interrupt_sql(&mut conn);
+    let _interrupt = invocation.interrupt_sql(&conn);
     let result = dispatch_tool(
         state,
         McpHostQueryContext {
-            connection: &conn,
+            connection: conn.read(),
             case_root: &active.case_root,
             case_meta: &active.meta,
         },
@@ -282,7 +278,7 @@ fn dispatch_extract_file(
     let result = files_codec::extract_file(
         McpHostFileQueryContext {
             query: McpHostQueryContext {
-                connection: &conn,
+                connection: conn.read(),
                 case_root: &active.case_root,
                 case_meta: &active.meta,
             },
@@ -291,6 +287,7 @@ fn dispatch_extract_file(
             registry_browser: state.registry_browser(),
             managed_destination: destination.as_deref(),
         },
+        &conn,
         &file_request,
     );
     invocation.check()?;

@@ -1,12 +1,12 @@
 use super::TimelineProjectionError;
-use rusqlite::Connection;
+use persistence_source::SourceWriteAccess;
 use std::sync::atomic::AtomicBool;
 
 pub use domain::import::TimelineWork;
 pub type TimelineProgressCallback<'a> = dyn Fn(TimelineWork, u64, Option<u64>) + 'a;
 
 pub(super) fn prepare_generation(
-    conn: &Connection,
+    conn: &(impl SourceWriteAccess + ?Sized),
     source: &str,
     cancel: &AtomicBool,
     progress: Option<&TimelineProgressCallback<'_>>,

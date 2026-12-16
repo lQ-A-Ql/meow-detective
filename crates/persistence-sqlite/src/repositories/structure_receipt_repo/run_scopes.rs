@@ -41,7 +41,7 @@ pub struct StructureReceiptRunPage {
     pub next_cursor: Option<StructureReceiptRunCursor>,
 }
 
-impl StructureReceiptRepo<'_> {
+impl<M: crate::CaseAccessMode> StructureReceiptRepo<'_, M> {
     /// Lists recorded uses of one native receipt, including historical run identities.
     /// Each scope is checked against the native body; live authorization is separate.
     pub fn list_run_scopes(

@@ -66,8 +66,9 @@ impl ImportEventSink for CatalogCancellation<'_> {
     fn job_cancellation(&self, _: &domain::import::JobCancellation) {}
 }
 
-fn cancel_catalog(fixture: &Fixture, stage: CancelAt) -> u64 {
-    let sink = CatalogCancellation::new(&fixture.cancel, stage);
+fn cancel_catalog(fixture: &mut Fixture, stage: CancelAt) -> u64 {
+    let cancel = Arc::clone(&fixture.cancel);
+    let sink = CatalogCancellation::new(&cancel, stage);
     let mut request = fixture.request(fixture.observe());
     request.event_sink = Some(&sink);
     let error = build_native_catalog(request).unwrap_err();
@@ -78,7 +79,7 @@ fn cancel_catalog(fixture: &Fixture, stage: CancelAt) -> u64 {
     );
     assert!(sink.triggered.load(Ordering::Acquire));
     assert!(fixture.cancel.load(Ordering::Acquire));
-    assert!(fixture.connection.is_autocommit());
+    assert!(!fixture.connection.in_transaction());
     let operation = StorageControlRepo::new(&fixture.connection)
         .find_operation(
             &import_core::native_catalog_service::source_import_operation_id(
@@ -132,11 +133,11 @@ fn catalog_rows(fixture: &Fixture) -> u64 {
 
 #[test]
 fn projection_progress_cancellation_keeps_the_first_generation_unpublished() {
-    let fixture = Fixture::new(
+    let mut fixture = Fixture::new(
         &fixture_path("public-small/logical"),
         DataSourceKind::LogicalDirectory,
     );
-    cancel_catalog(&fixture, CancelAt::Projection);
+    cancel_catalog(&mut fixture, CancelAt::Projection);
     let layout = layout(&fixture);
     assert!(catalog_rows(&fixture) > 0);
     assert!(layout.build_path().is_dir());
@@ -154,8 +155,8 @@ fn projection_progress_cancellation_keeps_the_first_generation_unpublished() {
 #[test]
 fn native_digest_page_cancellation_keeps_a_large_catalog_unpublished() {
     let input = large_directory();
-    let fixture = Fixture::new(input.path(), DataSourceKind::LogicalDirectory);
-    let processed = cancel_catalog(&fixture, CancelAt::Verification);
+    let mut fixture = Fixture::new(input.path(), DataSourceKind::LogicalDirectory);
+    let processed = cancel_catalog(&mut fixture, CancelAt::Verification);
     assert_eq!(processed, 4_096);
     assert!(catalog_rows(&fixture) > processed);
     let layout = layout(&fixture);
@@ -172,11 +173,11 @@ fn native_digest_page_cancellation_keeps_a_large_catalog_unpublished() {
 
 #[test]
 fn cancellation_after_verification_prevents_moving_the_generation_to_its_final_path() {
-    let fixture = Fixture::new(
+    let mut fixture = Fixture::new(
         &fixture_path("public-small/logical"),
         DataSourceKind::LogicalDirectory,
     );
-    cancel_catalog(&fixture, CancelAt::Verified);
+    cancel_catalog(&mut fixture, CancelAt::Verified);
     let layout = layout(&fixture);
     assert!(layout
         .build_path()

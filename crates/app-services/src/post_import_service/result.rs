@@ -8,7 +8,7 @@ use persistence_sqlite::repositories::{
 use super::{lifecycle::Work, PostImportError, PostImportRuntime};
 
 pub(super) fn active(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     work: &Work,
 ) -> Result<(), PostImportError> {
     let run = StructureRunRepo::new(connection)
@@ -42,7 +42,7 @@ pub(super) fn active(
 }
 
 pub(super) fn publish(
-    conn: &rusqlite::Connection,
+    conn: &mut persistence_sqlite::CaseWriteSession,
     work: &Work,
     state: RunState,
 ) -> Result<(), PostImportError> {
@@ -67,7 +67,7 @@ pub(super) fn publish(
 }
 
 fn published(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     work: &Work,
 ) -> Result<SourceCapabilityRow, PostImportError> {
     let row = SourceCapabilityRepo::new(connection)
@@ -82,46 +82,39 @@ fn published(
 }
 
 fn terminal(
-    connection: &rusqlite::Connection,
+    connection: &mut persistence_sqlite::CaseWriteSession,
     work: &Work,
     state: RunState,
 ) -> Result<SourceCapabilityRow, PostImportError> {
-    let transaction =
-        rusqlite::Transaction::new_unchecked(connection, rusqlite::TransactionBehavior::Immediate)
-            .map_err(persistence_sqlite::DbError::from)?;
-    let run = StructureRunRepo::new(&transaction)
-        .get(&work.owner.key)?
-        .ok_or(PostImportError::Interrupted)?;
-    if run.registration.owner != work.owner || run.state != state {
-        return Err(PostImportError::Interrupted);
-    }
-    let rows = SourceCapabilityRepo::new(&transaction);
-    if let Some(existing) = rows.get(&work.owner.key.case_id, &work.source, work.kind.wire())? {
-        if matches!(existing.state.as_str(), "ready" | "partial") {
-            transaction
-                .commit()
-                .map_err(persistence_sqlite::DbError::from)?;
-            return Ok(existing);
+    connection.with_immediate_tx(|transaction| {
+        let run = StructureRunRepo::new(transaction)
+            .get(&work.owner.key)?
+            .ok_or(PostImportError::Interrupted)?;
+        if run.registration.owner != work.owner || run.state != state {
+            return Err(PostImportError::Interrupted);
         }
-    }
-    let mut row = rows
-        .get(&work.owner.key.case_id, &work.source, work.kind.wire())?
-        .unwrap_or_else(|| empty_row(&work.owner, work));
-    row.state = if state == RunState::Cancelled {
-        "cancelled"
-    } else {
-        "failed"
-    }
-    .into();
-    row.phase = Some("done".into());
-    row.detail = Some(detail(state).into());
-    row.error_code = None;
-    row.updated_at = chrono::Utc::now().to_rfc3339();
-    rows.upsert(&row)?;
-    transaction
-        .commit()
-        .map_err(persistence_sqlite::DbError::from)?;
-    Ok(row)
+        let rows = SourceCapabilityRepo::new(transaction);
+        if let Some(existing) = rows.get(&work.owner.key.case_id, &work.source, work.kind.wire())? {
+            if matches!(existing.state.as_str(), "ready" | "partial") {
+                return Ok(existing);
+            }
+        }
+        let mut row = rows
+            .get(&work.owner.key.case_id, &work.source, work.kind.wire())?
+            .unwrap_or_else(|| empty_row(&work.owner, work));
+        row.state = if state == RunState::Cancelled {
+            "cancelled"
+        } else {
+            "failed"
+        }
+        .into();
+        row.phase = Some("done".into());
+        row.detail = Some(detail(state).into());
+        row.error_code = None;
+        row.updated_at = chrono::Utc::now().to_rfc3339();
+        rows.upsert(&row)?;
+        Ok(row)
+    })
 }
 
 fn empty_row(owner: &RunOwner, work: &Work) -> SourceCapabilityRow {

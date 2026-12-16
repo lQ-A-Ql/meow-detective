@@ -13,13 +13,14 @@ use persistence_sqlite::repositories::{
     catalog_publication_repo::CatalogPublicationRepo, datasource_repo::DataSourceRepo,
     source_revision_repo::SourceRevisionRepo, storage_object_repo::StorageObjectRepo,
 };
+
 use source_kernel::source_runtime::snapshot_analysis::SnapshotAnalysisProof;
 
 use super::super::{frontier::CapabilityEntry, RuntimeError};
 use super::{NativeRbdPlan, NativeRbdPublication};
 
 pub(super) fn query(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     source_id: &DataSourceId,
     plan: NativeRbdPlan,
@@ -72,7 +73,7 @@ pub(super) fn query(
 
 pub(super) fn validate_stored(
     result: &NativeRbdPublication,
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     cancel: &AtomicBool,
 ) -> Result<(), RuntimeError> {

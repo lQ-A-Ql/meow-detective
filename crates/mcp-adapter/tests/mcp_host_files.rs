@@ -270,8 +270,8 @@ fn extract_file_writes_only_to_an_external_absolute_path_and_audits_the_result()
             }),
         )
         .unwrap();
-    let conn = fixture.case.connection().unwrap();
-    let audit_count = persistence_sqlite::repositories::audit_repo::AuditRepo::new(&conn)
+    let conn = fixture.case.write_session().unwrap();
+    let audit_count = persistence_sqlite::repositories::audit_repo::AuditRepo::new(&*conn)
         .count_by_action("file.extract")
         .unwrap();
     assert_eq!(audit_count, 3);
@@ -393,7 +393,7 @@ fn input_limits_host_paths_and_case_source_ownership_are_enforced() {
         case_service::create_case(&fixture.temporary.path().join("cases"), "Other Case", None)
             .unwrap();
     assert!(file_service::get_file_metadata_for_case(
-        &second.connection().unwrap(),
+        &*second.write_session().unwrap(),
         &second.case_root,
         &second.meta.id,
         fixture.id("text.txt")

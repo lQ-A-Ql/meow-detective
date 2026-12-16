@@ -118,7 +118,7 @@ pub struct EmulationRegistry {
 /// Case-scoped references the registry needs to build the service context
 /// after resolving the session's data source.
 pub struct BypassCaseRef<'a> {
-    pub case_conn: &'a rusqlite::Connection,
+    pub case_conn: persistence_sqlite::CaseReadView<'a>,
     pub case_root: &'a Path,
     pub case_id: &'a CaseId,
 }

@@ -3,7 +3,7 @@ use std::path::Path;
 use domain::{evidence_lineage::GenerationRef, file_catalog::FileEntryRow};
 use domain::{CaseId, DataSourceId, FileEntry, FileEntryId};
 use persistence_source::repositories::file_repo::FileRepo;
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 
 use super::shared::{
     catalog_scope, open_source_for_data_source, open_source_for_file_id,
@@ -13,7 +13,7 @@ use crate::file_service::FileServiceError;
 use persistence_source::control::GlobalFileId;
 
 pub fn get_file_metadata_for_ref(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     file_ref: &domain::evidence_lineage::EvidenceRef,
@@ -37,7 +37,7 @@ pub fn get_file_metadata_for_ref(
 }
 
 pub fn get_file_metadata_for_case(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     file_id: &str,

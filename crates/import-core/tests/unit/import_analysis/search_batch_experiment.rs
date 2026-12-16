@@ -10,7 +10,7 @@ fn disk_search_trial() {
         .unwrap_or_else(|_| "1000".into())
         .parse()
         .unwrap();
-    let fixture = Fixture::directory(DataSourcePlatform::Windows);
+    let mut fixture = Fixture::directory(DataSourcePlatform::Windows);
     for index in 0..10000 {
         fixture.write(&format!("report{index:08}.txt"), b"metadata");
     }
@@ -19,6 +19,7 @@ fn disk_search_trial() {
         crate::native_processing_service::NativeProcessingKind::Search,
         crate::import_analysis::ImportAnalysisMode::MetadataOnly,
     );
+    let scope = request.scope;
     let db_path = persistence_source::control::registered_source_db_path(
         &fixture.connection,
         &fixture.case_root,
@@ -29,7 +30,7 @@ fn disk_search_trial() {
     let started = std::time::Instant::now();
     let stats = run_search_index_phase_with_page_size(
         SearchIndexPhaseOptions {
-            scope: request.scope,
+            scope,
             publication_lease: None,
             case_root: fixture.case_root.clone(),
             db_path,
@@ -84,7 +85,7 @@ fn disk_search_trial() {
 
 #[test]
 fn catalog_revision_changes_are_detected_on_the_bound_connection() {
-    let fixture = Fixture::directory(DataSourcePlatform::Windows);
+    let mut fixture = Fixture::directory(DataSourcePlatform::Windows);
     fixture.publish();
     let db_path = persistence_source::control::registered_source_db_path(
         &fixture.connection,
@@ -92,16 +93,16 @@ fn catalog_revision_changes_are_detected_on_the_bound_connection() {
         &fixture.source.id,
     )
     .unwrap();
-    let writer = persistence_sqlite::open_existing_source(&db_path).unwrap();
-    let reader = persistence_sqlite::open_existing_source_read_only(&db_path).unwrap();
+    let writer = persistence_source::SourceWriteSession::open_existing_at_path(&db_path).unwrap();
+    let reader = persistence_source::SourceReadSession::open_at_path(&db_path).unwrap();
     let source = fixture.source.id.clone();
     let revision_key =
-        persistence_sqlite::repositories::source_meta_repo::SEARCH_INPUT_REVISION_KEY;
-    persistence_sqlite::repositories::source_meta_repo::SourceMetaRepo::new(&writer)
+        persistence_source::repositories::source_meta_repo::SEARCH_INPUT_REVISION_KEY;
+    persistence_source::repositories::source_meta_repo::SourceMetaRepo::new(&writer)
         .write(revision_key, "0")
         .unwrap();
     assert_eq!(
-        persistence_sqlite::repositories::source_meta_repo::SourceMetaRepo::new(&reader)
+        persistence_source::repositories::source_meta_repo::SourceMetaRepo::new(&reader)
             .read_revision(revision_key)
             .unwrap(),
         0
@@ -110,8 +111,9 @@ fn catalog_revision_changes_are_detected_on_the_bound_connection() {
         crate::native_processing_service::NativeProcessingKind::Search,
         crate::import_analysis::ImportAnalysisMode::MetadataOnly,
     );
-    let projection = MetadataProjection::new(&request.scope, "0".to_owned()).unwrap();
-    persistence_sqlite::repositories::source_meta_repo::SourceMetaRepo::new(&writer)
+    let scope = request.scope;
+    let projection = MetadataProjection::new(&scope, "0".to_owned()).unwrap();
+    persistence_source::repositories::source_meta_repo::SourceMetaRepo::new(&writer)
         .bump_revision(revision_key)
         .unwrap();
     assert!(projection.validate(&source, "1").is_err());

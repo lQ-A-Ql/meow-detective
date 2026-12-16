@@ -23,12 +23,12 @@ pub fn prepare_emulation(
         "prepare",
         move || {
             let (active, input, options) = decoded?;
-            let connection = state.get_connection()?;
+            let mut connection = state.get_read_connection()?;
             let recovery = input.recovery_iso_path.map(std::path::PathBuf::from);
             let status = state
                 .emulation_registry()
                 .prepare_session(
-                    &connection,
+                    connection.session_mut(),
                     &active.case_root,
                     &active.meta.id,
                     &domain::DataSourceId(input.data_source_id),

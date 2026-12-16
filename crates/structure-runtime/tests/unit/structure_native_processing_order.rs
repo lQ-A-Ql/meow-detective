@@ -11,9 +11,9 @@ use crate::structure_runtime::{run, RuntimeStart};
 
 #[test]
 fn native_import_search_waits_for_analysis_and_timeline_publication_on_each_source() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let capture = support::catalog_with_inputs(
-        &fixture,
+        &mut fixture,
         "ordered-native-publication",
         domain::DataSourcePlatform::Linux,
         &[
@@ -34,7 +34,7 @@ fn native_import_search_waits_for_analysis_and_timeline_publication_on_each_sour
     let owner = fixture.running(&request, "ordered-native-publication");
     let report = run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             submission: &StructureSubmission::from_registered(&request).unwrap(),
@@ -59,17 +59,13 @@ fn native_import_search_waits_for_analysis_and_timeline_publication_on_each_sour
         executions.insert(result.kind.as_str(), key.as_str());
     }
     let events = |kind: &str, state: &str| -> u64 {
-        fixture
-            .connection
-            .query_row(
-                "SELECT sequence FROM structure_run_events
-                 WHERE case_id=?1 AND run_id=?2 AND work_key=?3
-                   AND json_extract(event_json,'$.kind')='activity_state_changed'
-                   AND json_extract(event_json,'$.state')=?4",
-                rusqlite::params![owner.key.case_id, owner.key.run_id, executions[kind], state,],
-                |row| row.get(0),
-            )
-            .unwrap()
+        persistence_sqlite::test_fixtures::runtime::activity_state_event_sequence(
+            &fixture.connection,
+            &owner,
+            executions[kind],
+            state,
+        )
+        .unwrap()
     };
     assert!(events("platform", "succeeded") < events("graph", "running"));
     assert!(events("graph", "succeeded") < events("artifacts", "running"));

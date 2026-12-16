@@ -21,7 +21,7 @@ use structure_runtime_fixture::Fixture;
 
 #[test]
 fn current_and_exact_selection_read_the_selected_native_capture_without_substitution() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let capture = fixture.source("selected-version", b"selected native version bytes");
     let other = fixture.source("unselected-version", b"independent native version bytes");
     let mut request = fixture.request(vec![capture.clone(), other]);
@@ -61,7 +61,7 @@ fn current_and_exact_selection_read_the_selected_native_capture_without_substitu
         let owner = &created.run.registration.owner;
         assert_eq!(
             execute_structure_run(StructureRunExecution {
-                connection: &fixture.connection,
+                connection: &mut fixture.connection,
                 case_root: fixture.root.path(),
                 active_case_id: &fixture.case_id,
                 owner,
@@ -98,7 +98,7 @@ fn current_and_exact_selection_read_the_selected_native_capture_without_substitu
 
 #[test]
 fn actual_registered_bytes_produce_persisted_activity_definitions_events_and_target_receipts() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let capture = fixture.source("persisted-raw", b"actual raw evidence bytes");
     let request = fixture.request(vec![capture]);
     let submission = StructureSubmission::from_registered(&request).unwrap();
@@ -114,7 +114,7 @@ fn actual_registered_bytes_produce_persisted_activity_definitions_events_and_tar
     assert_eq!(creation.run.state, RunState::Queued);
     let owner = &creation.run.registration.owner;
     let state = execute_structure_run(StructureRunExecution {
-        connection: &fixture.connection,
+        connection: &mut fixture.connection,
         case_root: fixture.root.path(),
         active_case_id: &fixture.case_id,
         owner,
@@ -147,21 +147,18 @@ fn actual_registered_bytes_produce_persisted_activity_definitions_events_and_tar
     assert_eq!(receipt.bytes_verified, 25);
     assert!(!receipt.scope_fingerprint.is_empty());
     assert!(!receipt.generation_identity.is_empty());
-    let reopened = persistence_sqlite::open_existing(&fixture.root.path().join("app.db")).unwrap();
+    let reopened =
+        persistence_sqlite::CaseWriteSession::open_existing(&fixture.root.path().join("app.db"))
+            .unwrap();
     assert_eq!(
         StructureReceiptRepo::new(&reopened)
             .get_for_run(owner, receipt_id)
             .unwrap(),
         Some(StoredStructureReceipt::Range(receipt))
     );
-    let activity_count: u64 = fixture
-        .connection
-        .query_row(
-            "SELECT COUNT(*) FROM structure_run_activity_definitions WHERE case_id=?1 AND run_id=?2",
-            rusqlite::params![fixture.case_id.0, owner.key.run_id],
-            |row| row.get(0),
-        )
-        .unwrap();
+    let activity_count = persistence_sqlite::test_fixtures::app_services::structure::control::activity_definition_count(
+        &fixture.connection, &owner.key,
+    ).unwrap();
     assert_eq!(activity_count, 2);
     assert!(stored.event_sequence > activity_count);
 }
@@ -208,7 +205,7 @@ fn duplicate_registered_submission_uses_one_run_after_input_order_is_normalized(
 
 #[test]
 fn an_unmatched_explicit_target_cannot_be_reported_as_a_successful_run() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let capture = fixture.source("selected-raw", b"targeted bytes");
     let mut request = fixture.request(vec![capture.clone()]);
     let scope = source_scope_id(&request).unwrap();
@@ -231,7 +228,7 @@ fn an_unmatched_explicit_target_cannot_be_reported_as_a_successful_run() {
     .unwrap();
     assert_eq!(
         execute_structure_run(StructureRunExecution {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             active_case_id: &fixture.case_id,
             owner: &creation.run.registration.owner,
@@ -279,7 +276,7 @@ fn an_unmatched_explicit_target_cannot_be_reported_as_a_successful_run() {
 
 #[test]
 fn cancellation_before_execution_has_no_read_activities_and_is_persisted() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let request = fixture.request(vec![fixture.source("cancelled-raw", b"cancel me")]);
     let creation = submit_structure_run(
         &fixture.connection,
@@ -292,7 +289,7 @@ fn cancellation_before_execution_has_no_read_activities_and_is_persisted() {
     let owner = &creation.run.registration.owner;
     assert_eq!(
         execute_structure_run(StructureRunExecution {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             active_case_id: &fixture.case_id,
             owner,
@@ -302,12 +299,10 @@ fn cancellation_before_execution_has_no_read_activities_and_is_persisted() {
         .unwrap(),
         RunState::Cancelled
     );
-    let activities: u64 = fixture
-        .connection
-        .query_row(
-            "SELECT COUNT(*) FROM structure_activities WHERE case_id=?1",
-            [&fixture.case_id.0],
-            |row| row.get(0),
+    let activities =
+        persistence_sqlite::test_fixtures::app_services::structure::control::case_activity_count(
+            &fixture.connection,
+            &fixture.case_id.0,
         )
         .unwrap();
     assert_eq!(activities, 0);
@@ -315,7 +310,7 @@ fn cancellation_before_execution_has_no_read_activities_and_is_persisted() {
 
 #[test]
 fn active_case_cannot_submit_or_execute_a_foreign_case_run() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let request = fixture.request(vec![fixture.source("case-raw", b"case bytes")]);
     let submission = StructureSubmission::from_registered(&request).unwrap();
     assert!(matches!(
@@ -338,7 +333,7 @@ fn active_case_cannot_submit_or_execute_a_foreign_case_run() {
     .unwrap();
     assert!(matches!(
         execute_structure_run(StructureRunExecution {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             active_case_id: &CaseId("foreign".into()),
             owner: &creation.run.registration.owner,

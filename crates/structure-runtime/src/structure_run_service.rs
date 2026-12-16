@@ -31,7 +31,7 @@ pub const STRUCTURE_ENGINE_VERSION: &str = "structure-runtime/3";
 pub const STRUCTURE_RUN_POLICY: &str = "structure-production/1";
 
 pub struct StructureRunExecution<'a> {
-    pub connection: &'a rusqlite::Connection,
+    pub connection: &'a mut persistence_sqlite::CaseWriteSession,
     pub case_root: &'a Path,
     pub active_case_id: &'a domain::CaseId,
     pub owner: &'a RunOwner,

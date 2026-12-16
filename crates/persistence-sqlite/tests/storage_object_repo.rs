@@ -1,18 +1,14 @@
 use persistence_sqlite::{
-    open_in_memory,
     repositories::storage_object_repo::{StorageObjectRecord, StorageObjectRepo},
-    runner,
+    test_fixtures::insert_case,
+    CaseWriteSession,
 };
 
 #[test]
 fn storage_objects_are_case_bound_and_relations_are_typed() {
-    let conn = open_in_memory().unwrap();
-    runner::run_all(&conn).unwrap();
-    conn.execute(
-        "INSERT INTO cases (id, name) VALUES ('case-storage', 'storage')",
-        [],
-    )
-    .unwrap();
+    let conn = CaseWriteSession::open_in_memory().unwrap();
+    conn.run_migrations().unwrap();
+    insert_case(&conn, "case-storage", "storage").unwrap();
     let repo = StorageObjectRepo::new(&conn);
     repo.insert_if_absent(&StorageObjectRecord {
         id: "storage:ceph:1".to_string(),

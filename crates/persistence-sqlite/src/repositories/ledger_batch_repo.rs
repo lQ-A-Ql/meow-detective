@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 const LEDGER_BATCH_ENTRY_LIMIT: u64 = 1_000;
 
-impl<'a> LedgerRepo<'a> {
+impl<'a, M: crate::CaseAccessMode> LedgerRepo<'a, M> {
     pub fn list_entries(
         &self,
         case_id: Option<&str>,
@@ -42,11 +42,29 @@ impl<'a> LedgerRepo<'a> {
         rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
     }
 
-    pub fn seal_next_batch(&self, case_id: Option<&str>) -> DbResult<Option<LedgerBatch>> {
+    pub fn seal_next_batch(&self, case_id: Option<&str>) -> DbResult<Option<LedgerBatch>>
+    where
+        M: crate::CaseWriteMode,
+    {
         ensure_batches_table(self.conn)?;
-        let tx = Transaction::new_unchecked(self.conn, TransactionBehavior::Immediate)?;
+        let owned_tx = self
+            .conn
+            .is_autocommit()
+            .then(|| Transaction::new_unchecked(self.conn, TransactionBehavior::Immediate))
+            .transpose()?;
+        let batch = self.seal_next_batch_body(case_id)?;
+        if let Some(tx) = owned_tx {
+            tx.commit()?;
+        }
+        Ok(batch)
+    }
+
+    fn seal_next_batch_body(&self, case_id: Option<&str>) -> DbResult<Option<LedgerBatch>>
+    where
+        M: crate::CaseWriteMode,
+    {
         let scope_key = LedgerScope::Case.key(case_id);
-        let chain = LedgerRepo::new(&tx).verify(case_id)?;
+        let chain = self.verify(case_id)?;
         if !chain.valid {
             return Err(DbError::System(format!(
                 "cannot seal an invalid ledger: {}",
@@ -55,10 +73,14 @@ impl<'a> LedgerRepo<'a> {
                     .unwrap_or_else(|| "integrity verification failed".to_string())
             )));
         }
-        let start_sequence = next_batch_start(&tx, &scope_key)?;
-        let entries = load_entries_from(&tx, &scope_key, start_sequence, LEDGER_BATCH_ENTRY_LIMIT)?;
+        let start_sequence = next_batch_start(self.conn, &scope_key)?;
+        let entries = load_entries_from(
+            self.conn,
+            &scope_key,
+            start_sequence,
+            LEDGER_BATCH_ENTRY_LIMIT,
+        )?;
         if entries.is_empty() {
-            tx.commit()?;
             return Ok(None);
         }
         validate_contiguous_entries(&entries, start_sequence)?;
@@ -78,8 +100,7 @@ impl<'a> LedgerRepo<'a> {
             head_hash: last.entry_hash.clone(),
             created_at: Utc::now().to_rfc3339(),
         };
-        insert_batch(&tx, &batch)?;
-        tx.commit()?;
+        insert_batch(self.conn, &batch)?;
         Ok(Some(batch))
     }
 
@@ -169,9 +190,15 @@ impl<'a> LedgerRepo<'a> {
         batch_id: &str,
         sequence: u64,
     ) -> DbResult<Option<LedgerProof>> {
-        let transaction = self.conn.unchecked_transaction()?;
-        let proof = LedgerRepo::new(&transaction).proof_in_snapshot(case_id, batch_id, sequence)?;
-        transaction.commit()?;
+        let transaction = self
+            .conn
+            .is_autocommit()
+            .then(|| self.conn.unchecked_transaction())
+            .transpose()?;
+        let proof = self.proof_in_snapshot(case_id, batch_id, sequence)?;
+        if let Some(transaction) = transaction {
+            transaction.commit()?;
+        }
         Ok(proof)
     }
 

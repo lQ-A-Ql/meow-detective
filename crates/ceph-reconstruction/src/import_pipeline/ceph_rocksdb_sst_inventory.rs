@@ -1,15 +1,15 @@
 use std::sync::atomic::AtomicBool;
 
 use super::CephMetadataError;
-use persistence_sqlite::repositories::ceph_rocksdb_sst_repo::CephRocksdbSstRecord;
+use persistence_source::repositories::ceph_rocksdb_sst_repo::CephRocksdbSstRecord;
 
 use super::ceph_bluefs_file_reader::BluefsExtentReader;
 use super::ceph_rocksdb_sharding::RocksdbShardingDefinition;
-use super::ceph_rocksdb_spool::{
-    RocksdbRecoverySpool, SpoolPointInput, SpoolProvenance, SpoolRangeInput, SpoolSourceKind,
-};
 use super::ceph_rocksdb_sst_locator::LocatedRocksdbSst;
 use super::ceph_rocksdb_sst_reader::BluefsSstRangeReader;
+use persistence_source::recovery_spool::{
+    RocksdbRecoverySpool, SpoolPointInput, SpoolProvenance, SpoolRangeInput, SpoolSourceKind,
+};
 
 pub(super) fn inventory_live_rocksdb_ssts(
     reader: &mut BluefsExtentReader<'_>,
@@ -70,41 +70,45 @@ impl rocksdb_wire::SstEntryVisitor for SpoolVisitor<'_, '_> {
                 )));
             }
         };
-        self.spool.insert_point(SpoolPointInput {
-            column_family_id: entry.column_family_id,
-            user_key: entry.user_key,
-            sequence: entry.sequence,
-            value_type,
-            value: entry.value,
-            provenance: SpoolProvenance {
-                source_kind: SpoolSourceKind::Sst,
-                file_number: self.located.live.file_number,
-                level: Some(self.located.live.level),
-                physical_offset: entry.block_handle.offset,
-                primary_ordinal: entry.block_ordinal,
-                secondary_ordinal: entry.entry_ordinal,
-            },
-        })
+        self.spool
+            .insert_point(SpoolPointInput {
+                column_family_id: entry.column_family_id,
+                user_key: entry.user_key,
+                sequence: entry.sequence,
+                value_type,
+                value: entry.value,
+                provenance: SpoolProvenance {
+                    source_kind: SpoolSourceKind::Sst,
+                    file_number: self.located.live.file_number,
+                    level: Some(self.located.live.level),
+                    physical_offset: entry.block_handle.offset,
+                    primary_ordinal: entry.block_ordinal,
+                    secondary_ordinal: entry.entry_ordinal,
+                },
+            })
+            .map_err(CephMetadataError::from)
     }
 
     fn visit_range_deletion(
         &mut self,
         entry: rocksdb_wire::SstRangeDeletionEntry<'_>,
     ) -> Result<(), Self::Error> {
-        self.spool.insert_range(SpoolRangeInput {
-            column_family_id: entry.column_family_id,
-            start_key: entry.start_user_key,
-            end_key: entry.end_user_key,
-            sequence: entry.sequence,
-            provenance: SpoolProvenance {
-                source_kind: SpoolSourceKind::Sst,
-                file_number: self.located.live.file_number,
-                level: Some(self.located.live.level),
-                physical_offset: entry.block_handle.offset,
-                primary_ordinal: 0,
-                secondary_ordinal: entry.entry_ordinal,
-            },
-        })
+        self.spool
+            .insert_range(SpoolRangeInput {
+                column_family_id: entry.column_family_id,
+                start_key: entry.start_user_key,
+                end_key: entry.end_user_key,
+                sequence: entry.sequence,
+                provenance: SpoolProvenance {
+                    source_kind: SpoolSourceKind::Sst,
+                    file_number: self.located.live.file_number,
+                    level: Some(self.located.live.level),
+                    physical_offset: entry.block_handle.offset,
+                    primary_ordinal: 0,
+                    secondary_ordinal: entry.entry_ordinal,
+                },
+            })
+            .map_err(CephMetadataError::from)
     }
 }
 

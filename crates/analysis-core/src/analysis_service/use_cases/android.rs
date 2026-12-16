@@ -6,16 +6,16 @@ use domain::analysis_query::{
 };
 use domain::evidence_lineage::ReceiptRef;
 use domain::{CaseId, DataSourceId};
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 
 use super::result_read::AnalysisResultRead;
 use super::runtime::AnalysisSourceReadRuntime;
 use crate::analysis_service::android;
 use crate::analysis_service::{validate_analysis_categories, AnalysisInput, AnalysisServiceError};
-use evidence_access::file_service::SourceReadContext;
+use evidence_access::file_service::{SourceReadContext, SourceReadSession};
 
 pub fn run_bound_android_analysis(
-    input: &AnalysisInput<'_>,
+    input: &mut AnalysisInput<'_>,
     runtime: &AnalysisSourceReadRuntime,
     cancel_token: &AtomicBool,
 ) -> Result<AndroidAnalysisRunDto, AnalysisServiceError> {
@@ -23,31 +23,24 @@ pub fn run_bound_android_analysis(
     input.validate()?;
     validate_analysis_categories(input.platform(), &["AndroidDevice", "AndroidPackages"])?;
     let _budget = input.admit_extraction(cancel_token)?;
-    let _source_fence = input.fence_source();
-    let _case_fence = input.fence_case();
-    let mut reader = runtime.bind(
-        SourceReadContext::new_bound(
-            input.source_connection(),
-            input.case_connection(),
-            input.case_root(),
-            input.scope().clone(),
-        )
-        .map_err(|error| AnalysisServiceError::Read(error.to_string()))?,
-    );
-    let result = android::run_android_source_analysis(
-        input.source_connection(),
-        input.case_root(),
-        &mut reader,
-        input.source_id(),
-        cancel_token,
-    )?;
+    let mut session = SourceReadSession::open_bound(input.case_root(), input.scope().clone())
+        .and_then(|session| session.configured(|context| Ok(runtime.bind(context))))
+        .map_err(|error| AnalysisServiceError::Read(error.to_string()))?;
+    let source_id = input.source_id().clone();
+    let result = session
+        .with_context(|reader| {
+            Ok(input.with_source_fence(|source| {
+                android::run_android_source_analysis(source, reader, &source_id, cancel_token)
+            }))
+        })
+        .map_err(|error| AnalysisServiceError::Read(error.to_string()))??;
     super::super::cancellation::ensure_not_cancelled(cancel_token)?;
     input.validate()?;
     Ok(result)
 }
 
 pub fn get_source_android_device_info(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     data_source_id: &DataSourceId,
@@ -69,7 +62,7 @@ pub fn get_source_android_device_info(
 
 #[allow(clippy::too_many_arguments)]
 pub fn get_source_android_package_summary(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     data_source_id: &DataSourceId,

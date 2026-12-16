@@ -11,7 +11,6 @@ use persistence_sqlite::repositories::{
     structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo, StructureReceiptScope},
     structure_run_repo::{RunRegistration, StructureRunRepo},
 };
-use rusqlite::{Transaction, TransactionBehavior};
 use sha2::{Digest, Sha256};
 use source_kernel::source_runtime::verification::VerificationBatch;
 
@@ -19,7 +18,7 @@ use fixture::Fixture;
 
 #[test]
 fn independent_runs_share_one_native_receipt_body_after_two_actual_registered_reads() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let bytes = b"two native reads retain one receipt body and two independent run bindings";
     let capture = fixture.source("shared-receipt-source", bytes);
     let submission =
@@ -101,17 +100,18 @@ fn independent_runs_share_one_native_receipt_body_after_two_actual_registered_re
             owner: owner.clone(),
             source_revision: capture.source.clone(),
         };
-        {
-            let _fence = proof.fence_connection(&fixture.connection);
-            let tx =
-                Transaction::new_unchecked(&fixture.connection, TransactionBehavior::Immediate)
-                    .unwrap();
-            assert!(StructureReceiptRepo::new(&tx)
-                .insert_in_transaction(&scope, &receipt)
-                .unwrap());
-            tx.commit().unwrap();
-        }
-        runs.transition(&owner, RunState::Running, RunState::Interrupted)
+        proof
+            .with_case_fence(&mut fixture.connection, |connection| {
+                connection.with_immediate_tx(|tx| {
+                    assert!(StructureReceiptRepo::new(tx)
+                        .insert_in_transaction(&scope, &receipt)
+                        .unwrap());
+                    Ok::<_, structure_runtime::structure_runtime::RuntimeError>(())
+                })
+            })
+            .unwrap();
+        StructureRunRepo::new(&fixture.connection)
+            .transition(&owner, RunState::Running, RunState::Interrupted)
             .unwrap();
         recorded.push((scope, receipt));
     }
@@ -151,14 +151,9 @@ fn independent_runs_share_one_native_receipt_body_after_two_actual_registered_re
             std::slice::from_ref(receipt)
         );
     }
-    let counts: (u64, u64) = fixture
-        .connection
-        .query_row(
-            "SELECT (SELECT COUNT(*) FROM structure_receipt_bodies),
-                (SELECT COUNT(*) FROM structure_receipt_runs)",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .unwrap();
+    let counts: (u64, u64) =
+        persistence_sqlite::test_fixtures::runtime::runtime_rows(&fixture.connection)
+            .map(|r| (r.receipt_bodies, r.receipt_runs))
+            .unwrap();
     assert_eq!(counts, (1, 2));
 }

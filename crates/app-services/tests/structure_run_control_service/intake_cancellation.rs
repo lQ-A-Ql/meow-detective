@@ -38,7 +38,7 @@ struct PreparedIntakes {
 }
 
 fn prepare_intakes() -> PreparedIntakes {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let options = fixture.request(vec![]);
     let inputs = (0..2)
         .map(|index| StructureInputRef::Intake {
@@ -74,7 +74,7 @@ fn prepare_intakes() -> PreparedIntakes {
             unreachable!()
         };
         let definition = prepare_structure_intake(PrepareStructureIntake {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             active_case_id: &fixture.case_id,
             submission: &submission,
             input: intake,
@@ -162,8 +162,8 @@ fn queued_intake_target_cancel_preserves_the_independent_background_raw_input() 
     let bytes = RAW_INPUTS;
     assert_eq!(record(&active, &owner.key.run_id).state, RunState::Partial);
 
-    let connection = active.connection().unwrap();
-    let inputs = StructureRunInputRepo::new(&connection);
+    let connection = active.write_session().unwrap();
+    let inputs = StructureRunInputRepo::new(&*connection);
     let failed = inputs
         .find(&owner, &definitions[0].bootstrap.input.ticket_id)
         .unwrap()
@@ -178,7 +178,7 @@ fn queued_intake_target_cancel_preserves_the_independent_background_raw_input() 
             failure: failure.clone(),
         }
     );
-    let intakes = StructureIntakeRepo::new(&connection);
+    let intakes = StructureIntakeRepo::new(&*connection);
     let failed_intake = intakes
         .find(
             &fixture.case_id.0,
@@ -216,7 +216,7 @@ fn queued_intake_target_cancel_preserves_the_independent_background_raw_input() 
     assert_eq!(statistics.observed, 1);
     assert_eq!(statistics.unrecorded, 0);
 
-    let runs = StructureRunRepo::new(&connection);
+    let runs = StructureRunRepo::new(&*connection);
     let failed_activity = runs
         .get_activity(&owner.key, &owner.attempt_id, &failed.work_key)
         .unwrap()
@@ -291,7 +291,10 @@ fn queued_intake_target_cancel_preserves_the_independent_background_raw_input() 
     assert_eq!(independent_goal.status, TargetStatus::Verified);
     assert!(independent_goal.error.is_none());
     assert!(!independent_goal.evidence_ids.is_empty());
-    let saved_job = JobRepo::new(&connection).find_by_id(&job).unwrap().unwrap();
+    let saved_job = JobRepo::new(&*connection)
+        .find_by_id(&job)
+        .unwrap()
+        .unwrap();
     assert_eq!(saved_job.status, "completed");
     assert!(saved_job.partial);
 }
@@ -308,10 +311,10 @@ fn all_queued_intake_targets_cancel_without_captures_preserves_target_goal_failu
     let active = run_cancelled_targets(&prepared, target_ids.clone());
     let owner = &prepared.owner;
     assert_eq!(record(&active, &owner.key.run_id).state, RunState::Failed);
-    let connection = active.connection().unwrap();
-    let inputs = StructureRunInputRepo::new(&connection);
-    let intakes = StructureIntakeRepo::new(&connection);
-    let runs = StructureRunRepo::new(&connection);
+    let connection = active.write_session().unwrap();
+    let inputs = StructureRunInputRepo::new(&*connection);
+    let intakes = StructureIntakeRepo::new(&*connection);
+    let runs = StructureRunRepo::new(&*connection);
     let goals = runs.goal_results(&owner.key, &owner.attempt_id).unwrap();
     assert_eq!(goals.len(), 2);
     for (definition, target_id) in prepared.definitions.iter().zip(&target_ids) {
@@ -371,7 +374,7 @@ fn all_queued_intake_targets_cancel_without_captures_preserves_target_goal_failu
         .list_targets(&owner.key, &owner.attempt_id, RunPageRequest::default())
         .unwrap();
     assert!(targets.entries.is_empty());
-    let saved_job = JobRepo::new(&connection)
+    let saved_job = JobRepo::new(&*connection)
         .find_by_id(&prepared.job)
         .unwrap()
         .unwrap();

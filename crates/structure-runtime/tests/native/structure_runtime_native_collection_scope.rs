@@ -26,7 +26,7 @@ static NATIVE_BUDGET: Mutex<()> = Mutex::new(());
 static TEST_LOGGING: Once = Once::new();
 
 fn clone_images(
-    fixture: &catalog_fixture::Fixture,
+    fixture: &mut catalog_fixture::Fixture,
     originals: &[SourceCaptureRef],
 ) -> Vec<SourceCaptureRef> {
     originals
@@ -77,7 +77,10 @@ fn register_collection(
     }
 }
 
-fn discover(fixture: &catalog_fixture::Fixture, captures: Vec<SourceCaptureRef>) -> RuntimeReport {
+fn discover(
+    fixture: &mut catalog_fixture::Fixture,
+    captures: Vec<SourceCaptureRef>,
+) -> RuntimeReport {
     TEST_LOGGING.call_once(|| {
         tracing::subscriber::set_global_default(
             tracing_subscriber::fmt()
@@ -100,7 +103,7 @@ fn discover(fixture: &catalog_fixture::Fixture, captures: Vec<SourceCaptureRef>)
     register_native_discovery(&mut registry).unwrap();
     run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
@@ -167,11 +170,11 @@ fn cross_collection_members_cannot_complete_md_lvm_or_btrfs() {
         ("lvm-native/shared-ext4", "pv"),
         ("btrfs-pool/raid1", "member"),
     ] {
-        let fixture = catalog_fixture::Fixture::new();
-        let captures = fixture::images(&fixture, profile, prefix, 2);
+        let mut fixture = catalog_fixture::Fixture::new();
+        let captures = fixture::images(&mut fixture, profile, prefix, 2);
         register_collection(&fixture, "first-set", &captures[..1]);
         register_collection(&fixture, "second-set", &captures[1..]);
-        let report = discover(&fixture, captures.clone());
+        let report = discover(&mut fixture, captures.clone());
         assert!(!report
             .native_results
             .values()
@@ -201,10 +204,10 @@ fn cross_collection_members_cannot_complete_md_lvm_or_btrfs() {
 #[test]
 fn a_standalone_source_cannot_complete_an_import_set_member() {
     let _budget = NATIVE_BUDGET.lock().unwrap();
-    let fixture = catalog_fixture::Fixture::new();
-    let captures = fixture::images(&fixture, "mdraid/raid0-ext4", "member", 2);
+    let mut fixture = catalog_fixture::Fixture::new();
+    let captures = fixture::images(&mut fixture, "mdraid/raid0-ext4", "member", 2);
     register_collection(&fixture, "selected-set", &captures[..1]);
-    let report = discover(&fixture, captures);
+    let report = discover(&mut fixture, captures);
     assert!(!report
         .native_results
         .values()
@@ -214,14 +217,14 @@ fn a_standalone_source_cannot_complete_an_import_set_member() {
 #[test]
 fn unselected_case_members_cannot_complete_the_selected_native_group() {
     let _budget = NATIVE_BUDGET.lock().unwrap();
-    let fixture = catalog_fixture::Fixture::new();
-    let captures = fixture::images(&fixture, "mdraid/raid0-ext4", "member", 2);
+    let mut fixture = catalog_fixture::Fixture::new();
+    let captures = fixture::images(&mut fixture, "mdraid/raid0-ext4", "member", 2);
     register_collection(&fixture, "selected-set", &captures);
     let unselected = DataSourceRepo::new(&fixture.connection)
         .source_path(&domain::DataSourceId(captures[1].source.source_id.clone()))
         .unwrap();
     std::fs::remove_file(unselected).unwrap();
-    let report = discover(&fixture, captures[..1].to_vec());
+    let report = discover(&mut fixture, captures[..1].to_vec());
     assert!(!report
         .native_results
         .values()
@@ -233,9 +236,9 @@ fn unselected_case_members_cannot_complete_the_selected_native_group() {
 #[test]
 fn cloned_native_uuids_keep_collection_acquisitions_and_parent_bindings() {
     let _budget = NATIVE_BUDGET.lock().unwrap();
-    let fixture = catalog_fixture::Fixture::new();
-    let first = fixture::images(&fixture, "mdraid/raid0-ext4", "member", 2);
-    let cloned = clone_images(&fixture, &first);
+    let mut fixture = catalog_fixture::Fixture::new();
+    let first = fixture::images(&mut fixture, "mdraid/raid0-ext4", "member", 2);
+    let cloned = clone_images(&mut fixture, &first);
     register_collection(&fixture, "first-set", &first);
     register_collection(&fixture, "cloned-set", &cloned);
     let captures = first.iter().chain(&cloned).cloned().collect::<Vec<_>>();
@@ -247,7 +250,7 @@ fn cloned_native_uuids_keep_collection_acquisitions_and_parent_bindings() {
             .len(),
         4
     );
-    let report = discover(&fixture, captures);
+    let report = discover(&mut fixture, captures);
     let derived = report
         .native_results
         .values()

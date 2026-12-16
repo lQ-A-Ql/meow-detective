@@ -1,16 +1,26 @@
 pub mod analysis_results;
 pub mod control;
 mod detail;
+pub mod directory_queue;
 mod error;
+pub mod migrations;
 pub mod publication;
+pub mod recovery_spool;
 pub mod repositories;
 pub mod runtime;
 pub mod session;
 pub mod staging;
 pub mod store;
+#[cfg(feature = "test-support")]
+pub mod test_fixtures;
 
 pub use error::{Result, SourceError};
 pub use session::{
-    SourceReadAccess, SourceReadSession, SourceReadSnapshot, SourceWriteAccess, SourceWriteSession,
-    SourceWriteTx,
+    ReadOnly, ReadWrite, SourceAccessMode, SourceInterruptHandle, SourceReadAccess, SourceReadRef,
+    SourceReadSession, SourceReadSnapshot, SourceReadView, SourceWriteAccess, SourceWriteMode,
+    SourceWriteSession, SourceWriteTx,
 };
+
+#[cfg(test)]
+#[path = "../tests/unit/mod.rs"]
+mod tests;

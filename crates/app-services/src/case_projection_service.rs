@@ -1,5 +1,6 @@
 use std::{path::Path, sync::atomic::AtomicBool};
 
+use persistence_sqlite::{CaseWriteAccess, CaseWriteSession};
 use serde::{Deserialize, Serialize};
 
 mod followups;
@@ -56,7 +57,7 @@ impl domain::error::ServiceErrorCategory for CaseProjectionError {
 }
 
 pub fn rebuild_case_projections(
-    case_conn: &rusqlite::Connection,
+    case_conn: &mut CaseWriteSession,
     case_root: &Path,
     case_id: &str,
     cancel_token: &AtomicBool,
@@ -95,7 +96,7 @@ pub fn rebuild_case_projections(
 }
 
 pub fn run_case_projection_job(
-    connection: &rusqlite::Connection,
+    connection: &mut CaseWriteSession,
     case_root: &Path,
     case_id: &str,
     job_id: &domain::JobId,
@@ -106,15 +107,12 @@ pub fn run_case_projection_job(
         return Ok(CaseProjectionJobOutcome::Cancelled);
     }
     repo.update_progress(job_id, 5, "Building case projections")?;
-    finish_case_projection_job(
-        connection,
-        job_id,
-        rebuild_case_projections(connection, case_root, case_id, cancel_token),
-    )
+    let result = rebuild_case_projections(connection, case_root, case_id, cancel_token);
+    finish_case_projection_job(connection, job_id, result)
 }
 
 fn finish_case_projection_job(
-    connection: &rusqlite::Connection,
+    connection: &(impl CaseWriteAccess + ?Sized),
     job_id: &domain::JobId,
     result: Result<CaseProjectionBuildReport, CaseProjectionError>,
 ) -> Result<CaseProjectionJobOutcome, crate::job_service::JobServiceError> {

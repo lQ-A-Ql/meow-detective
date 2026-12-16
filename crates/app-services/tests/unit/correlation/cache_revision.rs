@@ -1,26 +1,31 @@
 use super::*;
 
-fn cached_key(conn: &Connection) -> String {
-    conn.query_row(
-        "SELECT artifact_hash FROM correlation_snapshots WHERE case_id = 'case-1'",
-        [],
-        |row| row.get(0),
-    )
-    .unwrap()
+fn cached_key(conn: &(impl persistence_source::SourceReadAccess + ?Sized)) -> String {
+    persistence_source::test_fixtures::app_services::unit::correlation_cache(conn, "case-1")
+        .unwrap()
+        .unwrap()
+        .artifact_hash
 }
 
 #[test]
 fn cache_refreshes_when_catalog_or_timeline_changes() {
     let conn = setup_case_db();
-    insert_file(&conn, "file-1", "C:/old.txt", false);
-    insert_artifact(&conn, "artifact-1", "LNK", Some("file-1"), BTreeMap::new());
-    get_correlation_snapshot(&conn).unwrap();
-    let first = cached_key(&conn);
-    insert_file(&conn, "file-1", "C:/new.txt", false);
-    get_correlation_snapshot(&conn).unwrap();
-    let second = cached_key(&conn);
+    insert_file(&conn.connection, "file-1", "C:/old.txt", false);
+    insert_artifact(
+        &conn.connection,
+        "artifact-1",
+        "LNK",
+        Some("file-1"),
+        BTreeMap::new(),
+    );
+    get_correlation_snapshot(&conn.connection).unwrap();
+    let first = cached_key(&conn.connection);
+    insert_file(&conn.connection, "file-1", "C:/new.txt", false);
+    get_correlation_snapshot(&conn.connection).unwrap();
+    let second = cached_key(&conn.connection);
     assert_ne!(first, second);
-    let source = persistence_source::runtime::require_source_store(&conn).unwrap();
+    let source =
+        persistence_source::runtime::require_source_store_for_write(&conn.connection).unwrap();
     persistence_source::store::TimelineRecordStore::from_source_store((*source).clone())
         .upsert_batch(
             &[persistence_source::store::TimelineRecord {
@@ -40,18 +45,31 @@ fn cache_refreshes_when_catalog_or_timeline_changes() {
             persistence_source::store::PersistMode::Buffer,
         )
         .unwrap();
-    get_correlation_snapshot(&conn).unwrap();
-    assert_ne!(second, cached_key(&conn));
+    get_correlation_snapshot(&conn.connection).unwrap();
+    assert_ne!(second, cached_key(&conn.connection));
 }
 
 #[test]
 fn cache_refresh_removes_deleted_artifact_nodes() {
     let conn = setup_case_db();
-    insert_file(&conn, "file-1", "C:/file.txt", false);
-    insert_artifact(&conn, "artifact-1", "LNK", Some("file-1"), BTreeMap::new());
-    insert_artifact(&conn, "artifact-2", "LNK", Some("file-1"), BTreeMap::new());
-    get_correlation_snapshot(&conn).unwrap();
-    let source = persistence_source::runtime::require_source_store(&conn).unwrap();
+    insert_file(&conn.connection, "file-1", "C:/file.txt", false);
+    insert_artifact(
+        &conn.connection,
+        "artifact-1",
+        "LNK",
+        Some("file-1"),
+        BTreeMap::new(),
+    );
+    insert_artifact(
+        &conn.connection,
+        "artifact-2",
+        "LNK",
+        Some("file-1"),
+        BTreeMap::new(),
+    );
+    get_correlation_snapshot(&conn.connection).unwrap();
+    let source =
+        persistence_source::runtime::require_source_store_for_write(&conn.connection).unwrap();
     persistence_source::store::ArtifactRecordStore::from_source_store((*source).clone())
         .delete(
             "ds-1",
@@ -59,7 +77,7 @@ fn cache_refresh_removes_deleted_artifact_nodes() {
             persistence_source::store::PersistMode::Buffer,
         )
         .unwrap();
-    let refreshed = get_correlation_snapshot(&conn).unwrap();
+    let refreshed = get_correlation_snapshot(&conn.connection).unwrap();
     assert!(!refreshed
         .nodes
         .iter()
@@ -73,18 +91,22 @@ fn cache_refresh_removes_deleted_artifact_nodes() {
 #[test]
 fn cache_persists_only_the_current_revision_key() {
     let conn = setup_case_db();
-    insert_file(&conn, "file-1", "C:/file.txt", false);
-    insert_artifact(&conn, "artifact-1", "LNK", Some("file-1"), BTreeMap::new());
-    get_correlation_snapshot(&conn).unwrap();
-    let key = cached_key(&conn);
+    insert_file(&conn.connection, "file-1", "C:/file.txt", false);
+    insert_artifact(
+        &conn.connection,
+        "artifact-1",
+        "LNK",
+        Some("file-1"),
+        BTreeMap::new(),
+    );
+    get_correlation_snapshot(&conn.connection).unwrap();
+    let key = cached_key(&conn.connection);
     assert!(key.starts_with("v2:"));
     assert!(!key.contains('|'));
-    let ids: String = conn
-        .query_row(
-            "SELECT artifact_ids_json FROM correlation_snapshots WHERE case_id='case-1'",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
+    let ids = persistence_source::test_fixtures::app_services::unit::cached_artifact_ids(
+        &conn.connection,
+        "case-1",
+    )
+    .unwrap();
     assert_eq!(ids, "[]");
 }

@@ -1,7 +1,7 @@
 use std::io::{self, Cursor, Read};
 
 use evidence_core::{FileSystemDirectoryLocator, FileSystemFileLocator, FileSystemReader, FsNode};
-use persistence_sqlite::repositories::filesystem_locator_repo::FilesystemLocatorRepo;
+use persistence_source::repositories::filesystem_locator_repo::FilesystemLocatorRepo;
 
 use super::*;
 
@@ -46,10 +46,14 @@ impl FileSystemReader for LocatorFilesystem {
     }
 }
 
-fn source_connection() -> rusqlite::Connection {
-    let connection = persistence_sqlite::open_in_memory().expect("open source database");
-    persistence_sqlite::runner::run_source_all(&connection).expect("run source migrations");
-    connection
+fn source_connection() -> (tempfile::TempDir, persistence_source::SourceWriteSession) {
+    let root = tempfile::tempdir().expect("create source fixture");
+    let connection = persistence_source::SourceWriteSession::open_at_path(
+        &root.path().join("source.db"),
+        "source-1",
+    )
+    .expect("open source database");
+    (root, connection)
 }
 
 fn image_candidate() -> ImageFilesystemCandidate {
@@ -66,7 +70,7 @@ fn image_candidate() -> ImageFilesystemCandidate {
 
 #[test]
 fn enumeration_persists_sorted_xfs_directory_and_file_locators() {
-    let connection = source_connection();
+    let (_root, connection) = source_connection();
     let source_id = DataSourceId("source-1".to_string());
     let candidate =
         preview_candidate_for_locator(&image_candidate()).expect("build preview candidate");

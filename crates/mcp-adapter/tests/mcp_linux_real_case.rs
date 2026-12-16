@@ -1,3 +1,4 @@
+use persistence_sqlite::CaseReadAccess;
 use std::path::PathBuf;
 
 use analysis_core::analysis_service::{self, AnalysisSourceReadRuntime};
@@ -13,11 +14,7 @@ fn linux_config_tools_match_the_analysis_service() {
     let source = DataSourceId(std::env::var("FORENSICS_MCP_SOURCE_ID").expect("source ID"));
     let meta: CaseMeta =
         serde_json::from_slice(&std::fs::read(root.join("case.json")).unwrap()).unwrap();
-    let conn = rusqlite::Connection::open_with_flags(
-        root.join("app.db"),
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-    )
-    .unwrap();
+    let conn = persistence_sqlite::CaseReadSession::open(&root.join("app.db")).unwrap();
     let receipt = analysis_service::current_artifacts_receipt(&conn, &meta.id, &source).unwrap();
     let runtime = AnalysisSourceReadRuntime::default();
     for (tool, kind) in [
@@ -32,7 +29,7 @@ fn linux_config_tools_match_the_analysis_service() {
         let result = execute_analysis_tool(
             McpHostAnalysisQueryContext {
                 query: McpHostQueryContext {
-                    connection: &conn,
+                    connection: conn.read(),
                     case_root: &root,
                     case_meta: &meta,
                 },
@@ -53,11 +50,7 @@ fn linux_summary_repeated_reads_preserve_the_published_first_page() {
     let source = DataSourceId(std::env::var("FORENSICS_MCP_SOURCE_ID").expect("source ID"));
     let meta: CaseMeta =
         serde_json::from_slice(&std::fs::read(root.join("case.json")).unwrap()).unwrap();
-    let conn = rusqlite::Connection::open_with_flags(
-        root.join("app.db"),
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-    )
-    .unwrap();
+    let conn = persistence_sqlite::CaseReadSession::open(&root.join("app.db")).unwrap();
     let receipt = analysis_service::current_artifacts_receipt(&conn, &meta.id, &source).unwrap();
 
     let materialize_started = Instant::now();
@@ -106,11 +99,7 @@ fn linux_summary_reads_existing_page_cache_in_a_cold_process() {
     let source = DataSourceId(std::env::var("FORENSICS_MCP_SOURCE_ID").expect("source ID"));
     let meta: CaseMeta =
         serde_json::from_slice(&std::fs::read(root.join("case.json")).unwrap()).unwrap();
-    let conn = rusqlite::Connection::open_with_flags(
-        root.join("app.db"),
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-    )
-    .unwrap();
+    let conn = persistence_sqlite::CaseReadSession::open(&root.join("app.db")).unwrap();
     let receipt = analysis_service::current_artifacts_receipt(&conn, &meta.id, &source).unwrap();
 
     let started = Instant::now();

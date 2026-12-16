@@ -1,6 +1,6 @@
 use super::CephMetadataError;
 use ceph_wire::BlueStoreOmapKeyFamily;
-use persistence_sqlite::repositories::{
+use persistence_source::repositories::{
     ceph_bluestore_omap_repo::{
         canonical_scope_identity, omap_aggregate_sha256, validate_replacement,
         CephBluestoreOmapAggregate, CephBluestoreOmapScanRecord, CephBluestoreOmapScopeRecord,

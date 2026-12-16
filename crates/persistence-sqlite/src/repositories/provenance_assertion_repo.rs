@@ -20,20 +20,32 @@ pub struct ProvenanceAssertionRecord {
     pub details_json: String,
 }
 
-pub struct ProvenanceAssertionRepo<'a> {
+pub struct ProvenanceAssertionRepo<'a, M: crate::CaseAccessMode = crate::ReadOnly> {
     conn: &'a Connection,
+    mode: std::marker::PhantomData<M>,
 }
 
-impl<'a> ProvenanceAssertionRepo<'a> {
-    pub fn new(conn: &'a Connection) -> Self {
-        Self { conn }
+impl<'a, M: crate::CaseAccessMode> ProvenanceAssertionRepo<'a, M> {
+    pub fn new(session: &'a (impl crate::CaseReadAccess<Mode = M> + ?Sized)) -> Self {
+        Self::from_conn(crate::session::read_conn(session))
+    }
+
+    pub(crate) fn from_conn(conn: &'a Connection) -> Self {
+        Self {
+            conn,
+            mode: std::marker::PhantomData,
+        }
     }
     pub fn project_version(
         &self,
-        transaction: &Transaction<'_>,
+        transaction: &crate::CaseWriteTx<'_>,
         version: &AssertionSemanticVersion,
         record: &ProvenanceAssertionRecord,
-    ) -> LineageRepoResult<()> {
+    ) -> LineageRepoResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
+        let transaction = transaction.transaction();
         self.require_transaction(transaction)?;
         self.require_record_binding(version, record)?;
         let identity = version.identity();

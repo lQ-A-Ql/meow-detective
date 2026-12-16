@@ -1,18 +1,16 @@
 use std::path::Path;
 
 use domain::{CaseId, DataSourceId, DataSourceKind, DataSourcePlatform};
+use persistence_source::{SourceReadAccess, SourceWriteSession};
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
-use rusqlite::Connection;
-use source_kernel::source_runtime::{
-    lease::{SourcePublicationFence, SourcePublicationLease},
-    read_scope::SourceReadScope,
-};
+use persistence_sqlite::{CaseReadAccess, CaseWriteSession};
+use source_kernel::source_runtime::{lease::SourcePublicationLease, read_scope::SourceReadScope};
 
 use super::AnalysisServiceError;
 
 pub struct AnalysisInput<'case> {
-    case_connection: &'case Connection,
-    source_connection: &'case Connection,
+    case_connection: &'case mut CaseWriteSession,
+    source_connection: &'case mut SourceWriteSession,
     case_root: &'case Path,
     case_id: CaseId,
     source_id: DataSourceId,
@@ -28,8 +26,8 @@ pub(crate) struct ExtractionAdmission {
 
 impl<'case> AnalysisInput<'case> {
     pub fn new(
-        case_connection: &'case Connection,
-        source_connection: &'case Connection,
+        case_connection: &'case mut CaseWriteSession,
+        source_connection: &'case mut SourceWriteSession,
         case_root: &'case Path,
         scope: SourceReadScope,
         publication: SourcePublicationLease,
@@ -43,9 +41,9 @@ impl<'case> AnalysisInput<'case> {
             ));
         }
         let database = case_connection
-            .path()
+            .database_path()
             .ok_or_else(|| AnalysisServiceError::InvalidInput("case connection path".into()))?;
-        if Path::new(database).canonicalize()? != case_root.join("app.db").canonicalize()? {
+        if database.canonicalize()? != case_root.join("app.db").canonicalize()? {
             return Err(AnalysisServiceError::InvalidInput(
                 "analysis case connection differs from its workspace".into(),
             ));
@@ -59,9 +57,9 @@ impl<'case> AnalysisInput<'case> {
             ));
         }
         let source_database = source_connection
-            .path()
+            .database_path()
             .ok_or_else(|| AnalysisServiceError::InvalidInput("source connection path".into()))?;
-        if Path::new(source_database).canonicalize()?
+        if source_database.canonicalize()?
             != persistence_source::control::source_db_path(case_root, &source_id).canonicalize()?
         {
             return Err(AnalysisServiceError::InvalidInput(
@@ -115,12 +113,12 @@ impl<'case> AnalysisInput<'case> {
         self.platform
     }
 
-    pub(crate) fn case_connection(&self) -> &'case Connection {
-        self.case_connection
+    pub(crate) fn case_connection(&self) -> &CaseWriteSession {
+        &*self.case_connection
     }
 
-    pub(crate) fn source_connection(&self) -> &'case Connection {
-        self.source_connection
+    pub(crate) fn source_connection(&self) -> &SourceWriteSession {
+        &*self.source_connection
     }
 
     pub(crate) fn case_root(&self) -> &'case Path {
@@ -141,12 +139,22 @@ impl<'case> AnalysisInput<'case> {
         Ok(())
     }
 
-    pub(crate) fn fence_source(&self) -> SourcePublicationFence<'case> {
-        self.publication.fence_connection(self.source_connection)
+    pub(crate) fn with_source_fence<T>(
+        &mut self,
+        operation: impl FnOnce(&mut SourceWriteSession) -> Result<T, AnalysisServiceError>,
+    ) -> Result<T, AnalysisServiceError> {
+        self.validate()?;
+        self.publication
+            .with_source_fence(self.source_connection, operation)
     }
 
-    pub(crate) fn fence_case(&self) -> SourcePublicationFence<'case> {
-        self.publication.fence_connection(self.case_connection)
+    pub(crate) fn with_case_fence<T>(
+        &mut self,
+        operation: impl FnOnce(&mut CaseWriteSession) -> Result<T, AnalysisServiceError>,
+    ) -> Result<T, AnalysisServiceError> {
+        self.validate()?;
+        self.publication
+            .with_case_fence(self.case_connection, operation)
     }
 
     pub(crate) fn admit_extraction(
@@ -154,7 +162,7 @@ impl<'case> AnalysisInput<'case> {
         cancel: &std::sync::atomic::AtomicBool,
     ) -> Result<ExtractionAdmission, AnalysisServiceError> {
         super::cancellation::ensure_not_cancelled(cancel)?;
-        let sources = DataSourceRepo::new(self.case_connection);
+        let sources = DataSourceRepo::new(&*self.case_connection);
         let e01 = if sources.source_kind(&self.source_id)? == DataSourceKind::E01 {
             let path = sources.source_path(&self.source_id)?;
             Some(source_kernel::e01_reader_cache::acquire_analysis_plan(

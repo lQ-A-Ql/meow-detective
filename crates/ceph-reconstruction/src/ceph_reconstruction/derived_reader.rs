@@ -1,9 +1,10 @@
 use std::path::Path;
 
 use domain::{CaseId, DataSourceId};
-use persistence_sqlite::repositories::{
-    ceph_osd_repo::CephOsdRepo,
-    ceph_rbd_lineage_repo::{CephRbdLineageAggregate, CephRbdLineageRepo},
+use persistence_source::repositories::ceph_osd_repo::CephOsdRepo;
+use persistence_sqlite::{
+    repositories::ceph_rbd_lineage_repo::{CephRbdLineageAggregate, CephRbdLineageRepo},
+    CaseReadAccess,
 };
 use thiserror::Error;
 
@@ -31,7 +32,7 @@ pub enum DerivedRbdReaderError {
 }
 
 pub fn open_derived_rbd_reader(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     derived_data_source_id: &DataSourceId,
@@ -40,7 +41,7 @@ pub fn open_derived_rbd_reader(
 }
 
 pub(super) fn load_lineage(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     derived_data_source_id: &DataSourceId,
 ) -> Result<CephRbdLineageAggregate, DerivedRbdReaderError> {
     CephRbdLineageRepo::new(case_conn)
@@ -49,7 +50,7 @@ pub(super) fn load_lineage(
 }
 
 pub(super) fn build_replica_bindings(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     aggregate: &CephRbdLineageAggregate,

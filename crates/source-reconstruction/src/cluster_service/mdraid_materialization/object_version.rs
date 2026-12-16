@@ -15,7 +15,7 @@ const ADAPTER_VERSION: &str = "fs-lvm/mdraid-v3";
 const POLICY_VERSION: &str = "mdraid-policy-v1";
 
 pub(super) fn bind(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
     case_id: &CaseId,
     source: &DataSource,
     plan: &MdRaidArrayPlan,
@@ -75,7 +75,7 @@ pub(super) fn bind(
 }
 
 pub(super) fn bind_derived_revision(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
     case_id: &CaseId,
     source: &DataSource,
     version_id: &str,
@@ -92,7 +92,7 @@ pub(super) fn bind_derived_revision(
 }
 
 pub(super) fn validate(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_id: &str,
     source_id: &str,
     fingerprint: &str,

@@ -19,7 +19,7 @@ pub(super) struct ScopeSnapshot {
 }
 
 pub(super) fn capture(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     source: &SourceRevisionRef,
     dependencies: &[SourceRevisionRef],
 ) -> io::Result<ScopeSnapshot> {
@@ -27,7 +27,7 @@ pub(super) fn capture(
 }
 
 pub(super) fn capture_physical(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     source: &SourceRevisionRef,
     dependencies: &[SourceRevisionRef],
 ) -> io::Result<ScopeSnapshot> {
@@ -35,7 +35,7 @@ pub(super) fn capture_physical(
 }
 
 pub(super) fn capture_published_generation(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     source: &SourceRevisionRef,
     dependencies: &[SourceRevisionRef],
 ) -> io::Result<ScopeSnapshot> {
@@ -43,7 +43,7 @@ pub(super) fn capture_published_generation(
 }
 
 fn capture_with_policy(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     source: &SourceRevisionRef,
     dependencies: &[SourceRevisionRef],
     physical_content: bool,
@@ -128,7 +128,7 @@ fn capture_with_policy(
 }
 
 fn capture_versions(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     source: &SourceRevisionRef,
     kind: &domain::DataSourceKind,
     physical_content: bool,
@@ -176,7 +176,7 @@ fn invalid_physical_scope() -> io::Error {
 }
 
 fn capture_publication(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     source: &SourceRevisionRef,
     source_id: &DataSourceId,
 ) -> io::Result<String> {
@@ -201,11 +201,6 @@ fn capture_publication(
     .to_string())
 }
 
-pub(super) fn data_version(conn: &rusqlite::Connection) -> io::Result<u64> {
-    conn.pragma_query_value(None, "data_version", |row| row.get(0))
-        .map_err(io::Error::other)
-}
-
 pub(super) fn fingerprint(snapshot: &ScopeSnapshot) -> io::Result<String> {
     #[derive(Serialize)]
     struct Identity<'identity> {
@@ -222,6 +217,26 @@ pub(super) fn fingerprint(snapshot: &ScopeSnapshot) -> io::Result<String> {
         },
     )
     .map_err(io::Error::other)
+}
+
+#[derive(Debug, thiserror::Error)]
+enum SnapshotError {
+    #[error(transparent)]
+    Database(#[from] persistence_sqlite::DbError),
+    #[error(transparent)]
+    Scope(#[from] io::Error),
+}
+
+pub(super) fn read_snapshot<T>(
+    connection: &mut persistence_sqlite::CaseReadSession,
+    operation: impl FnOnce(&persistence_sqlite::CaseReadSnapshot<'_>) -> io::Result<T>,
+) -> io::Result<T> {
+    connection
+        .with_read_snapshot(|transaction| operation(transaction).map_err(SnapshotError::from))
+        .map_err(|error| match error {
+            SnapshotError::Database(error) => io::Error::other(error),
+            SnapshotError::Scope(error) => error,
+        })
 }
 
 pub(super) fn manifest_identity(

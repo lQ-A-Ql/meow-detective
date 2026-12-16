@@ -17,9 +17,11 @@ use persistence_source::control::{self as source_db, GlobalFileId};
 use persistence_source::repositories::{
     artifact_repo::ArtifactRepo, file_repo::FileRepo, timeline_repo::TimelineRepo,
 };
+use persistence_source::SourceReadAccess;
 use persistence_sqlite::repositories::{
     case_repo::CaseRepo, datasource_repo::DataSourceRepo, job_repo::JobRepo,
 };
+use persistence_sqlite::{CaseReadAccess, CaseWriteSession};
 use tempfile::TempDir;
 
 #[path = "../../../../crates/app-services/tests/support/bound_analysis.rs"]
@@ -55,9 +57,9 @@ fn run_real_samples(linux_first: bool) {
     std::fs::create_dir_all(&case_root).expect("create case root");
 
     let case_id = CaseId("dual-source-isolation".to_string());
-    let case_conn = persistence_sqlite::connection::open_or_create(&case_root.join("app.db"))
-        .expect("open app db");
-    persistence_sqlite::runner::run_all(&case_conn).expect("run app migrations");
+    let mut case_conn =
+        CaseWriteSession::open_or_create(&case_root.join("app.db")).expect("open app db");
+    case_conn.run_migrations().expect("run app migrations");
     CaseRepo::new(&case_conn)
         .create(&CaseMeta {
             id: case_id.clone(),
@@ -72,9 +74,9 @@ fn run_real_samples(linux_first: bool) {
         })
         .expect("insert case");
 
-    let import_windows = || {
+    let import_windows = |connection: &mut CaseWriteSession| {
         import_fixture_serially(
-            &case_conn,
+            connection,
             &case_root,
             &case_id,
             &windows_e01,
@@ -82,9 +84,9 @@ fn run_real_samples(linux_first: bool) {
             "windows-e01",
         )
     };
-    let import_linux = || {
+    let import_linux = |connection: &mut CaseWriteSession| {
         import_fixture_serially(
-            &case_conn,
+            connection,
             &case_root,
             &case_id,
             &linux_e01,
@@ -93,23 +95,23 @@ fn run_real_samples(linux_first: bool) {
         )
     };
     let (windows_ds, linux_ds) = if linux_first {
-        let linux_ds = import_linux();
+        let linux_ds = import_linux(&mut case_conn);
         assert_source_storage(&case_conn, &case_root, &linux_ds, "linux");
         assert_app_db_does_not_store_file_tree(&case_conn);
-        let windows_ds = import_windows();
+        let windows_ds = import_windows(&mut case_conn);
         (windows_ds, linux_ds)
     } else {
-        let windows_ds = import_windows();
+        let windows_ds = import_windows(&mut case_conn);
         assert_source_storage(&case_conn, &case_root, &windows_ds, "windows");
         assert_app_db_does_not_store_file_tree(&case_conn);
-        let linux_ds = import_linux();
+        let linux_ds = import_linux(&mut case_conn);
         (windows_ds, linux_ds)
     };
     assert_source_storage(&case_conn, &case_root, &windows_ds, "windows");
     assert_source_storage(&case_conn, &case_root, &linux_ds, "linux");
     assert_app_db_does_not_store_file_tree(&case_conn);
-    run_platform_analysis(&case_conn, &case_root, &case_id, &windows_ds);
-    run_platform_analysis(&case_conn, &case_root, &case_id, &linux_ds);
+    run_platform_analysis(&mut case_conn, &case_root, &case_id, &windows_ds);
+    run_platform_analysis(&mut case_conn, &case_root, &case_id, &linux_ds);
 
     assert_ne!(windows_ds, linux_ds, "data sources must remain distinct");
     assert_case_data_sources(&case_conn, &case_root, &case_id, &windows_ds, &linux_ds);
@@ -126,17 +128,17 @@ fn run_real_samples(linux_first: bool) {
 }
 
 fn run_platform_analysis(
-    case_conn: &rusqlite::Connection,
+    case_conn: &mut CaseWriteSession,
     case_root: &Path,
     case_id: &CaseId,
     data_source_id: &DataSourceId,
 ) {
-    let prepared =
+    let mut prepared =
         bound_analysis::PreparedAnalysis::new(case_conn, case_root, case_id, data_source_id)
             .unwrap();
     let baseline = prepared.baseline().unwrap();
     analysis_core::analysis_service::run_bound_analysis(
-        &prepared.input().unwrap(),
+        &mut prepared.input().unwrap(),
         analysis_core::analysis_service::AnalysisRequest {
             baseline: &baseline,
             categories: &[],
@@ -151,7 +153,7 @@ fn run_platform_analysis(
 }
 
 fn import_fixture_serially(
-    case_conn: &rusqlite::Connection,
+    case_conn: &mut CaseWriteSession,
     case_root: &Path,
     case_id: &CaseId,
     source_path: &Path,
@@ -209,7 +211,10 @@ fn assert_fixture_exists(path: &Path) {
     assert!(path.is_file(), "fixture is not a file: {}", path.display());
 }
 
-fn data_source_ids(case_conn: &rusqlite::Connection, case_id: &CaseId) -> HashSet<String> {
+fn data_source_ids(
+    case_conn: &(impl CaseReadAccess + ?Sized),
+    case_id: &CaseId,
+) -> HashSet<String> {
     DataSourceRepo::new(case_conn)
         .find_by_case(case_id)
         .expect("list data sources")
@@ -219,7 +224,7 @@ fn data_source_ids(case_conn: &rusqlite::Connection, case_id: &CaseId) -> HashSe
 }
 
 fn assert_source_storage(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     data_source_id: &DataSourceId,
     expected_platform: &str,
@@ -243,11 +248,13 @@ fn assert_source_storage(
         source_db.display()
     );
 
-    let source_conn = source_db::open_registered_source_db(case_conn, case_root, data_source_id)
-        .expect("open registered source db");
-    let local_sources = DataSourceRepo::new(&source_conn)
-        .find_by_case(&CaseId("dual-source-isolation".to_string()))
-        .expect("load source-local metadata");
+    let source_conn =
+        source_db::open_registered_source_db_read_only(case_conn, case_root, data_source_id)
+            .expect("open registered source db");
+    let local_sources =
+        persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
+            .find_by_case(&CaseId("dual-source-isolation".to_string()))
+            .expect("load source-local metadata");
     assert_eq!(local_sources.len(), 1);
     assert_eq!(local_sources[0].id, *data_source_id);
 
@@ -257,10 +264,10 @@ fn assert_source_storage(
     assert!(file_count > 0, "source DB has no file entries");
 }
 
-fn assert_app_db_does_not_store_file_tree(case_conn: &rusqlite::Connection) {
-    let app_file_entries: i64 = case_conn
-        .query_row("SELECT COUNT(*) FROM file_entries", [], |row| row.get(0))
-        .expect("count app file entries");
+fn assert_app_db_does_not_store_file_tree(case_conn: &(impl CaseReadAccess + ?Sized)) {
+    let app_file_entries =
+        persistence_sqlite::test_fixtures::desktop::application_file_entry_count(case_conn)
+            .expect("count app file entries");
     assert_eq!(
         app_file_entries, 0,
         "app.db must remain a control database; file tree rows belong in source.db"
@@ -268,7 +275,7 @@ fn assert_app_db_does_not_store_file_tree(case_conn: &rusqlite::Connection) {
 }
 
 fn assert_case_data_sources(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     windows_ds: &DataSourceId,
@@ -339,7 +346,7 @@ fn assert_partition_family(
 }
 
 fn assert_file_tree_aggregates_source_scoped_roots(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     windows_ds: &DataSourceId,
@@ -371,13 +378,14 @@ fn assert_file_tree_aggregates_source_scoped_roots(
 }
 
 fn assert_preview_smoke(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     data_source_id: &DataSourceId,
 ) {
-    let source_conn = source_db::open_registered_source_db(case_conn, case_root, data_source_id)
-        .expect("open source db");
+    let source_conn =
+        source_db::open_registered_source_db_read_only(case_conn, case_root, data_source_id)
+            .expect("open source db");
     let candidates = previewable_file_ids(&source_conn, data_source_id);
     assert!(
         !candidates.is_empty(),
@@ -431,43 +439,48 @@ fn assert_preview_smoke(
 }
 
 fn previewable_file_ids(
-    source_conn: &rusqlite::Connection,
+    source_conn: &(impl SourceReadAccess + ?Sized),
     data_source_id: &DataSourceId,
 ) -> Vec<FileEntryId> {
-    let mut stmt = source_conn
-        .prepare(
-            "SELECT f.id
-             FROM file_entries AS f
-             WHERE f.data_source_id = ?1
-               AND lower(f.entry_type) = 'file'
-               AND COALESCE(f.size, 0) > 0
-               AND (
-                   f.parent_id IS NULL
-                   OR EXISTS (
-                       SELECT 1
-                       FROM file_entries AS p
-                       WHERE p.id = f.parent_id
-                         AND p.data_source_id = f.data_source_id
-                   )
-               )
-             ORDER BY
-               CASE WHEN f.parent_id IS NULL THEN 1 ELSE 0 END,
-               COALESCE(f.size, 0) ASC,
-               f.path ASC
-             LIMIT 128",
-        )
-        .expect("prepare preview candidate query");
-    let rows = stmt
-        .query_map([data_source_id.0.as_str()], |row| {
-            Ok(FileEntryId(row.get::<_, String>(0)?))
+    let repository = FileRepo::new(source_conn);
+    let mut candidates = BTreeSet::new();
+    repository
+        .visit_all(Some(&data_source_id.0), |entry| {
+            if !entry.is_file() || entry.size.unwrap_or_default() == 0 {
+                return Ok(());
+            }
+            let key = (
+                entry.parent_id.is_none(),
+                entry.size.unwrap_or_default(),
+                entry.path,
+                entry.id.0,
+            );
+            if candidates.len() == 128 && candidates.last().is_some_and(|last| &key >= last) {
+                return Ok(());
+            }
+            if let Some(parent) = &entry.parent_id {
+                if repository
+                    .find_by_id(parent)?
+                    .is_none_or(|parent| parent.data_source_id != *data_source_id)
+                {
+                    return Ok(());
+                }
+            }
+            candidates.insert(key);
+            if candidates.len() > 128 {
+                candidates.pop_last();
+            }
+            Ok(())
         })
         .expect("query preview candidates");
-    rows.collect::<Result<Vec<_>, _>>()
-        .expect("collect preview candidates")
+    candidates
+        .into_iter()
+        .map(|(_, _, _, id)| FileEntryId(id))
+        .collect()
 }
 
 fn assert_source_scoped_analysis_ids(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     windows_ds: &DataSourceId,
@@ -553,13 +566,14 @@ struct SourceAnalysisBaseline {
 }
 
 fn source_analysis_baseline(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     data_source_id: &DataSourceId,
 ) -> SourceAnalysisBaseline {
-    let source_conn = source_db::open_registered_source_db(case_conn, case_root, data_source_id)
-        .expect("open source database for analysis attribution");
+    let source_conn =
+        source_db::open_registered_source_db_read_only(case_conn, case_root, data_source_id)
+            .expect("open source database for analysis attribution");
     let artifact_repo = ArtifactRepo::new(&source_conn);
     let artifact_families = artifact_repo
         .count_by_family()
@@ -613,15 +627,20 @@ fn source_analysis_baseline(
     }
 }
 
-fn source_timeline_types(source_conn: &rusqlite::Connection) -> BTreeSet<String> {
-    let mut statement = source_conn
-        .prepare("SELECT DISTINCT event_type FROM timeline_events ORDER BY event_type")
-        .expect("prepare source timeline type query");
-    statement
-        .query_map([], |row| row.get::<_, String>(0))
-        .expect("query source timeline types")
-        .collect::<Result<BTreeSet<_>, _>>()
-        .expect("collect source timeline types")
+fn source_timeline_types(source_conn: &(impl SourceReadAccess + ?Sized)) -> BTreeSet<String> {
+    let repository = TimelineRepo::new(source_conn);
+    let mut types = BTreeSet::new();
+    let mut after = None;
+    loop {
+        let rows = repository
+            .query_filtered_after(after.as_ref(), 4096, None, None, None)
+            .expect("query source timeline types");
+        let Some(last) = rows.last() else {
+            return types;
+        };
+        after = Some(last.sort_key.clone());
+        types.extend(rows.into_iter().map(|row| row.event.event_type));
+    }
 }
 
 fn assert_source_contributes_analysis(platform: &str, baseline: &SourceAnalysisBaseline) {
@@ -640,7 +659,7 @@ fn assert_source_contributes_analysis(platform: &str, baseline: &SourceAnalysisB
 }
 
 fn assert_source_analysis_is_visible(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     data_source_id: &DataSourceId,
@@ -684,7 +703,7 @@ fn assert_source_analysis_is_visible(
 }
 
 fn assert_platform_integrity_gate(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     windows: &SourceAnalysisBaseline,

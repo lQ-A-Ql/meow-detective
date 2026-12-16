@@ -3,13 +3,11 @@ use std::path::Path;
 use domain::cephfs::CephFsSourceCapability;
 use domain::{CaseId, DataSource, DataSourceId, EntryType, FileEntry};
 use persistence_source::repositories::{
-    ceph_fs_namespace_repo::{CephFsNamespaceProjection, CephFsNamespaceRepo},
-    file_repo::FileRepo,
-};
-use persistence_sqlite::repositories::{
     ceph_fs_capability_repo::{CephFsSourceCapabilityRecord, CephFsSourceCapabilityRepo},
     ceph_fs_namespace_assembly_repo::{CephFsNamespaceAssemblyRecord, CephFsNamespaceAssemblyRepo},
+    ceph_fs_namespace_repo::{CephFsNamespaceProjection, CephFsNamespaceRepo},
     datasource_repo::DataSourceRepo,
+    file_repo::FileRepo,
 };
 
 use super::{CephFsSourceError, CephFsSourceResult, MaterializedCephFsSource};
@@ -69,7 +67,8 @@ pub(super) fn build_source_database(
 }
 
 fn write_projection_metadata(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_source::SourceWriteAccess<Mode = persistence_source::ReadWrite>
+          + ?Sized),
     request: &CephFsSourceBuildRequest<'_>,
 ) -> CephFsSourceResult<()> {
     DataSourceRepo::new(connection)
@@ -92,7 +91,8 @@ fn write_projection_metadata(
 }
 
 fn write_catalog_generation(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_source::SourceWriteAccess<Mode = persistence_source::ReadWrite>
+          + ?Sized),
     request: &CephFsSourceBuildRequest<'_>,
 ) -> CephFsSourceResult<()> {
     if request.projection.manifest.published {
@@ -138,7 +138,7 @@ fn remove_incomplete_source_build(
 }
 
 fn verify_file_catalog(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_source::SourceReadAccess + ?Sized),
     projection: &CephFsNamespaceProjection,
     data_source_id: &DataSourceId,
     source_name: &str,

@@ -20,7 +20,7 @@ use super::{
 use crate::structure_runtime::LayerAnalysisResult;
 
 pub(super) fn prepare(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     result: &LayerAnalysisResult,
     cancel: &AtomicBool,
@@ -96,7 +96,7 @@ pub(super) fn prepare(
 }
 
 fn artifacts(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     result: &LayerAnalysisResult,
     cancel: &AtomicBool,

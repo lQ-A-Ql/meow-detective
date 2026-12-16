@@ -17,7 +17,7 @@ pub(super) struct StoredRecord {
     pub bytes: usize,
 }
 
-impl StructureReceiptRepo<'_> {
+impl<M: crate::CaseAccessMode> StructureReceiptRepo<'_, M> {
     /// Returns the immutable native body without choosing one of its run associations.
     /// Historical metadata does not grant a live read or publication authorization.
     pub fn get_native(

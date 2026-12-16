@@ -4,12 +4,8 @@ use domain::{
     DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, EdgeType, GraphEdge, GraphNode,
     NodeType,
 };
-use persistence_source::control as source_db;
-use persistence_sqlite::repositories::{
-    datasource_repo::{DataSourceRepo, DataSourceStorage},
-    graph_repo::GraphRepo,
-};
-use rusqlite::Connection;
+use persistence_source::repositories::graph_repo::GraphRepo;
+use persistence_sqlite::{repositories::datasource_repo::DataSourceRepo, CaseWriteAccess};
 use source_kernel::active_case::ActiveCase;
 
 fn make_node(id: &str, case_id: &str, created_at: String) -> GraphNode {
@@ -25,7 +21,7 @@ fn make_node(id: &str, case_id: &str, created_at: String) -> GraphNode {
 }
 
 fn register_ready_graph_source(
-    case_conn: &Connection,
+    case_conn: &(impl CaseWriteAccess + ?Sized),
     active: &ActiveCase,
     source_id: &str,
     platform: &str,
@@ -35,7 +31,7 @@ fn register_ready_graph_source(
 }
 
 fn register_graph_source(
-    case_conn: &Connection,
+    case_conn: &(impl CaseWriteAccess + ?Sized),
     active: &ActiveCase,
     source_id: &str,
     platform: &str,
@@ -51,15 +47,16 @@ fn register_graph_source(
         imported_at: chrono::Utc::now(),
         provenance: DataSourceProvenance::unknown(),
     };
-    let mut storage = DataSourceStorage::source_db(source_id, Some(platform), None);
+    let mut storage = persistence_source::control::source_storage(source_id, Some(platform), None);
     storage.import_state = import_state.to_string();
     DataSourceRepo::new(case_conn)
         .insert_with_storage(&active.meta.id, &source, &storage)
         .expect("register ready graph source");
 
-    let source_conn = source_db::open_source_db(&active.case_root, &source.id)
-        .expect("open graph source database");
-    DataSourceRepo::new(&source_conn)
+    let source_conn =
+        persistence_source::SourceWriteSession::open_or_create(&active.case_root, &source.id)
+            .expect("open graph source database");
+    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
         .upsert_source_local_metadata(&active.meta.id, &source)
         .expect("persist source-local metadata");
     GraphRepo::new(&source_conn)
@@ -78,7 +75,7 @@ fn dual_source_deep_page_applies_global_offset_once() {
             .expect("create graph pagination case");
 
     active
-        .with_conn(|case_conn| {
+        .with_write(|case_conn| -> persistence_sqlite::DbResult<()> {
             const NODE_COUNT: usize = 8_192;
             const OFFSET: u32 = 7_013;
             const LIMIT: u32 = 37;
@@ -145,7 +142,7 @@ fn dual_source_ties_are_stable_and_max_offset_does_not_overflow() {
             .expect("create graph ordering case");
 
     active
-        .with_conn(|case_conn| {
+        .with_write(|case_conn| -> persistence_sqlite::DbResult<()> {
             let timestamp = "2026-01-01T00:00:00+00:00".to_string();
             let alpha_nodes = vec![
                 make_node("node-b", &active.meta.id.0, timestamp.clone()),
@@ -208,7 +205,7 @@ fn scoped_graph_reads_reject_non_ready_sources() {
             .expect("create graph readiness case");
 
     active
-        .with_conn(|case_conn| {
+        .with_write(|case_conn| -> persistence_sqlite::DbResult<()> {
             let nodes = vec![
                 make_node(
                     "node-a",

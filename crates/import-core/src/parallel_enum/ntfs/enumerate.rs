@@ -1,4 +1,4 @@
-use super::super::batch_sink::{prepare_mft_insert, EnumerationStats};
+use super::super::batch_sink::EnumerationStats;
 use super::super::error::ParallelEnumError;
 use super::super::partition_work::PartitionWork;
 use super::mft_scan::{self, prepare_mft_scan};
@@ -9,10 +9,13 @@ use super::writer::{stage_batches, MFT_WRITER_BATCH_RECORDS};
 use crate::import_pipeline::profile::{Counters, PhaseRecorder};
 use crate::staging;
 use domain::import::benchmark::{ImportBenchmarkPhase as Phase, ImportBenchmarkState as State};
+use persistence_source::staging::{
+    NtfsStagingRepo, StagingRepo, StagingSession, StagingWriteAccess,
+};
 use std::sync::atomic::AtomicBool;
 
 pub(in crate::parallel_enum) fn enumerate_ntfs_mft_to_staging(
-    conn: &rusqlite::Connection,
+    conn: &mut StagingSession,
     partition: &PartitionWork,
     data_source_id: &str,
     cancel_token: &AtomicBool,
@@ -23,8 +26,8 @@ pub(in crate::parallel_enum) fn enumerate_ntfs_mft_to_staging(
     ParallelEnumError::check_active(cancel_token, deadline_unix_ms)?;
     let mut scan = prepare_mft_scan(partition, profile, cancel_token)?;
     enumerate_scan(
+        conn,
         &mut EnumerationContext {
-            conn,
             data_source_id,
             partition_index: partition.index,
             volume_offset: partition.volume_offset,
@@ -41,7 +44,7 @@ pub(in crate::parallel_enum) fn enumerate_ntfs_mft_to_staging(
 
 #[allow(clippy::too_many_arguments)]
 pub(in crate::parallel_enum) fn enumerate_ntfs_reader_to_staging(
-    conn: &rusqlite::Connection,
+    conn: &mut StagingSession,
     reader: Box<dyn evidence_core::EvidenceReader>,
     data_source_id: &str,
     partition_index: usize,
@@ -54,8 +57,8 @@ pub(in crate::parallel_enum) fn enumerate_ntfs_reader_to_staging(
     let mut profile = PhaseRecorder::new(None, Some(partition_index));
     let mut scan = mft_scan::prepare_mft_scan_from_reader(reader, volume_offset, &mut profile)?;
     enumerate_scan(
+        conn,
         &mut EnumerationContext {
-            conn,
             data_source_id,
             partition_index,
             volume_offset,
@@ -71,7 +74,6 @@ pub(in crate::parallel_enum) fn enumerate_ntfs_reader_to_staging(
 }
 
 struct EnumerationContext<'a> {
-    conn: &'a rusqlite::Connection,
     data_source_id: &'a str,
     partition_index: usize,
     volume_offset: u64,
@@ -84,62 +86,53 @@ struct EnumerationContext<'a> {
 }
 
 fn enumerate_scan(
+    conn: &mut StagingSession,
     ctx: &mut EnumerationContext<'_>,
     scan: &mut mft_scan::MftScan,
 ) -> Result<EnumerationStats, ParallelEnumError> {
     let total_records = scan.total_records();
-    ctx.conn
-        .execute_batch("BEGIN TRANSACTION")
-        .map_err(ParallelEnumError::Db)?;
-    let result = (|| {
-        persistence_sqlite::repositories::ntfs_staging_repo::NtfsStagingRepo::reset_layout(
-            ctx.conn,
-        )?;
-        ctx.conn.execute_batch("DELETE FROM file_entries")?;
-        persistence_sqlite::repositories::ntfs_staging_repo::NtfsStagingRepo::begin(
-            ctx.conn,
-            ctx.data_source_id,
-            ctx.partition_index,
-        )?;
-        let stats = scan_mft_transaction(ctx, scan)?;
-        ParallelEnumError::check_active(ctx.cancel_token, ctx.deadline_unix_ms)?;
-        Ok(stats)
-    })();
-    let stats = match result {
-        Ok(stats) => {
-            let commit = ctx
-                .profile
-                .measure(Phase::MftCommit, || ctx.conn.execute_batch("COMMIT"))
-                .map_err(ParallelEnumError::Db);
-            ctx.profile.count(
-                Phase::MftCommit,
-                Counters {
-                    partition_commits: Some(u64::from(commit.is_ok())),
-                    ..Default::default()
-                },
-            );
-            if let Err(error) = commit {
-                ctx.conn.execute_batch("ROLLBACK").ok();
-                return Err(error);
-            }
-            ctx.profile.observe_wal(Phase::MftCommit, ctx.conn);
-            stats
-        }
-        Err(error) => {
-            ctx.conn.execute_batch("ROLLBACK").ok();
-            return Err(error);
-        }
-    };
-    staging::set_staging_meta(ctx.conn, "enum_strategy", "mft")?;
-    staging::set_staging_meta(ctx.conn, "mft_records", &total_records.to_string())?;
+    let observed_commit = std::cell::Cell::new(None);
+    let result: Result<_, ParallelEnumError> = conn.with_deferred_tx_observed(
+        |transaction| {
+            StagingRepo::reset_catalog(transaction)?;
+            NtfsStagingRepo::begin(transaction, ctx.data_source_id, ctx.partition_index)?;
+            let stats = scan_mft_transaction(transaction, ctx, scan)?;
+            ParallelEnumError::check_active(ctx.cancel_token, ctx.deadline_unix_ms)?;
+            Ok(stats)
+        },
+        |duration, success| observed_commit.set(Some((duration, success))),
+    );
+    if let Some((duration, success)) = observed_commit.get() {
+        ctx.profile.record_duration(
+            Phase::MftCommit,
+            Some(duration),
+            if success {
+                State::Completed
+            } else {
+                State::Failed
+            },
+        );
+        ctx.profile.count(
+            Phase::MftCommit,
+            Counters {
+                partition_commits: Some(u64::from(success)),
+                ..Default::default()
+            },
+        );
+    }
+    let stats = result?;
+    ctx.profile.observe_staging_wal(Phase::MftCommit, conn);
+    staging::set_staging_meta(conn, "enum_strategy", "mft")?;
+    staging::set_staging_meta(conn, "mft_records", &total_records.to_string())?;
     Ok(stats)
 }
 
 fn scan_mft_transaction(
+    conn: &impl StagingWriteAccess,
     ctx: &mut EnumerationContext<'_>,
     scan: &mut mft_scan::MftScan,
 ) -> Result<EnumerationStats, ParallelEnumError> {
-    let mut statement = prepare_mft_insert(ctx.conn)?;
+    let mut statement = conn.mft_writer()?;
     let mut catalog = MftCatalog::default();
     let scan_record_bytes = scan.record_size() as u64;
     collect_batches(
@@ -165,7 +158,7 @@ fn scan_mft_transaction(
                     ctx.deadline_unix_ms,
                 )
             })?;
-            profile.observe_wal(Phase::MftStage, ctx.conn);
+            profile.observe_staging_wal(Phase::MftStage, conn);
             profile.count(
                 Phase::MftStage,
                 Counters {
@@ -187,7 +180,7 @@ fn scan_mft_transaction(
     ParallelEnumError::check_active(ctx.cancel_token, ctx.deadline_unix_ms)?;
     scan.release_buffer();
     catalog.backfill_directory_indexes(
-        ctx.conn,
+        conn,
         ctx.data_source_id,
         scan.take_reader()?,
         ctx.partition_index,
@@ -196,22 +189,23 @@ fn scan_mft_transaction(
         ctx.cancel_token,
         ctx.deadline_unix_ms,
     )?;
-    materialize_catalog_paths(ctx, &mut catalog)?;
+    materialize_catalog_paths(conn, ctx, &mut catalog)?;
     let stats = catalog.stats();
     drop(catalog);
     ctx.profile.measure(Phase::MftValidate, || {
-        validate_mft_staging_shape(ctx.conn, ctx.data_source_id, ctx.partition_index)
+        validate_mft_staging_shape(conn, ctx.data_source_id, ctx.partition_index)
     })?;
     Ok(stats)
 }
 
 fn materialize_catalog_paths(
+    conn: &impl StagingWriteAccess,
     ctx: &mut EnumerationContext<'_>,
     catalog: &mut MftCatalog,
 ) -> Result<(), ParallelEnumError> {
     let path_stats = ctx.profile.measure(Phase::MftPathResolve, || {
         catalog.update_staging_paths(
-            ctx.conn,
+            conn,
             ctx.data_source_id,
             ctx.partition_index,
             ctx.cancel_token,
@@ -237,6 +231,6 @@ fn materialize_catalog_paths(
             ..Default::default()
         },
     );
-    ctx.profile.observe_wal(Phase::MftPathSql, ctx.conn);
+    ctx.profile.observe_staging_wal(Phase::MftPathSql, conn);
     Ok(())
 }

@@ -68,12 +68,7 @@ pub(in crate::structure_runtime) fn database_error(
         persistence_sqlite::DbError::ReadTimedOut => {
             RuntimeError::Target(TargetFailure::DeadlineExceeded)
         }
-        persistence_sqlite::DbError::Sqlite(rusqlite::Error::SqliteFailure(code, _))
-            if matches!(
-                code.code,
-                rusqlite::ErrorCode::CannotOpen | rusqlite::ErrorCode::SystemIoFailure
-            ) =>
-        {
+        error if error.is_storage_io_failure() => {
             RuntimeError::Target(TargetFailure::IoUnavailable)
         }
         error => RuntimeError::Database(error),

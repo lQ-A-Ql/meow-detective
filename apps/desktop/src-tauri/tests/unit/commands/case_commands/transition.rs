@@ -124,10 +124,9 @@ async fn reopening_the_active_root_preserves_the_session_and_running_background_
             TaskScope::case(&case_id, "same-case-reader"),
             Arc::new(AtomicBool::new(false)),
             move || {
-                let connection =
-                    persistence_sqlite::open_existing_case_read_only(&database).unwrap();
-                connection
-                    .query_row("SELECT COUNT(*) FROM cases", [], |row| row.get::<_, u64>(0))
+                let connection = persistence_sqlite::CaseReadSession::open(&database).unwrap();
+                persistence_sqlite::repositories::case_repo::CaseRepo::new(&connection)
+                    .list_all()
                     .unwrap();
                 entered.send(()).unwrap();
                 waiting.recv().unwrap();

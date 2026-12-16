@@ -12,7 +12,7 @@ use persistence_sqlite::repositories::{
 
 fn add_source(
     case: &fixture::EvidenceCase,
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
     source_id: &str,
 ) -> persistence_sqlite::DbResult<()> {
     let source_root = case.temp.path().join(source_id);
@@ -51,7 +51,7 @@ fn add_source(
 fn network_facts_keep_full_references_when_two_real_sources_share_a_local_file_id() {
     let case = fixture::EvidenceCase::new();
     case.active
-        .with_conn(|connection| {
+        .with_write(|connection| -> persistence_sqlite::DbResult<()> {
             for source_id in ["source-a", "source-b"] {
                 add_source(&case, connection, source_id)?;
             }
@@ -111,7 +111,7 @@ fn network_facts_keep_full_references_when_two_real_sources_share_a_local_file_i
 
 fn refresh_graph(
     case: &fixture::EvidenceCase,
-    connection: &rusqlite::Connection,
+    connection: &mut persistence_sqlite::CaseWriteSession,
 ) -> domain::infrastructure_graph::InfrastructureGraph {
     infrastructure_graph_service::rebuild_infrastructure_graph_for_case(
         connection,
@@ -128,7 +128,10 @@ fn refresh_graph(
     .unwrap()
 }
 
-fn index(case: &fixture::EvidenceCase, connection: &rusqlite::Connection) {
+fn index(
+    case: &fixture::EvidenceCase,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
+) {
     let source = domain::DataSourceId("source".into());
     let reference = SourceRevisionRepo::new(connection)
         .current(&case.active.meta.id.0, "source")
@@ -168,7 +171,7 @@ fn index(case: &fixture::EvidenceCase, connection: &rusqlite::Connection) {
 
 fn search(
     case: &fixture::EvidenceCase,
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
 ) -> domain::file_search::SearchFileResultPage {
     app_services::search_service::search_files_for_case(
         connection,
@@ -197,7 +200,8 @@ fn replace_catalog(case: &fixture::EvidenceCase) {
     };
     let source = domain::DataSourceId("source".into());
     let control =
-        persistence_source::control::open_source_db(&case.active.case_root, &source).unwrap();
+        persistence_source::SourceWriteSession::open_or_create(&case.active.case_root, &source)
+            .unwrap();
     let mut entry = persistence_source::repositories::file_repo::FileRepo::new(&control)
         .find_by_id(&domain::FileEntryId("42".into()))
         .unwrap()
@@ -250,7 +254,7 @@ fn replace_catalog(case: &fixture::EvidenceCase) {
 fn equal_size_catalog_replacement_rejects_old_search_and_graph_references_before_viewer_reads() {
     let case = fixture::EvidenceCase::new();
     case.active
-        .with_conn(|connection| {
+        .with_write(|connection| -> persistence_sqlite::DbResult<()> {
             add_source(&case, connection, "source")?;
             index(&case, connection);
             let original_search = search(&case, connection);

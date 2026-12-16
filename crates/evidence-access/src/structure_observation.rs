@@ -27,12 +27,6 @@ pub enum StructureObservationError {
     InvalidGeneration,
 }
 
-impl From<rusqlite::Error> for StructureObservationError {
-    fn from(error: rusqlite::Error) -> Self {
-        Self::Database(error.into())
-    }
-}
-
 pub struct ObservationPublication<'a> {
     pub case_id: &'a CaseId,
     pub source: &'a SourceRevisionRef,

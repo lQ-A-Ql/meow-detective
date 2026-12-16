@@ -19,8 +19,8 @@ use persistence_source::store::{
     PersistMode, TimelineProjectionState, TimelineRecord,
 };
 use persistence_source::{control::open_source_db, runtime::open_source_for_build};
-use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
-use rusqlite::Connection;
+use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::{CaseReadAccess, CaseWriteSession};
 use std::collections::BTreeMap;
 use std::sync::atomic::AtomicBool;
 
@@ -30,7 +30,7 @@ mod projection_support;
 mod query_identity;
 
 fn rejected_reference(
-    connection: &Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     case_id: &CaseId,
     source: &str,
     local: &str,
@@ -79,15 +79,16 @@ fn publish_source(
         imported_at: Utc::now(),
         provenance: DataSourceProvenance::unknown(),
     };
-    case.with_conn(|connection| {
-        let mut storage = DataSourceStorage::source_db(source_id, Some("linux"), None);
+    case.with_write(|connection| {
+        let mut storage =
+            persistence_source::control::source_storage(source_id, Some("linux"), None);
         storage.import_state = "ready".to_owned();
         DataSourceRepo::new(connection).insert_with_storage(&case.meta.id, &source, &storage)?;
         query_identity::register(connection, &case.meta.id, &source.id).map(|_| ())
     })
     .unwrap();
     let source_conn = open_source_db(&case.case_root, &source.id).unwrap();
-    DataSourceRepo::new(&source_conn)
+    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
         .upsert_source_local_metadata(&case.meta.id, &source)
         .unwrap();
     let fjall = open_source_for_build(&source_conn, &source.id).unwrap();
@@ -125,9 +126,9 @@ fn publish_source(
 
 fn run_with_conn<T>(
     case: &source_kernel::active_case::ActiveCase,
-    f: impl FnOnce(&rusqlite::Connection) -> Result<T, TimelineServiceError>,
+    f: impl FnOnce(&mut CaseWriteSession) -> Result<T, TimelineServiceError>,
 ) -> T {
-    case.with_conn(|connection| {
+    case.with_write(|connection| {
         f(connection).map_err(|error| persistence_sqlite::DbError::System(error.to_string()))
     })
     .unwrap()
@@ -172,14 +173,16 @@ fn missing_marker_blocks_explicit_reads_and_is_skipped_by_case_queries() {
     assert_eq!(total, 0);
 
     assert!(case
-        .with_conn(|conn| {
-            Ok(get_timeline_event_by_id_for_case(
-                conn,
-                &case.case_root,
-                &case.meta.id,
-                &rejected_reference(conn, &case.meta.id, "legacy", "e1"),
+        .with_write(|conn| {
+            Ok::<_, persistence_sqlite::DbError>(
+                get_timeline_event_by_id_for_case(
+                    conn,
+                    &case.case_root,
+                    &case.meta.id,
+                    &rejected_reference(conn, &case.meta.id, "legacy", "e1"),
+                )
+                .is_err(),
             )
-            .is_err())
         })
         .unwrap());
 
@@ -254,12 +257,12 @@ fn building_source_is_skipped_by_cross_source_readers_but_blocks_explicit_querie
         "building source must not mix into facets"
     );
 
-    let connection = case.connection().expect("case connection");
+    let connection = case.write_session().expect("case connection");
     let by_id = get_timeline_event_by_id_for_case(
-        &connection,
+        &*connection,
         &case.case_root,
         &case.meta.id,
-        &rejected_reference(&connection, &case.meta.id, "building", "b1"),
+        &rejected_reference(&*connection, &case.meta.id, "building", "b1"),
     );
     let Err(TimelineServiceError::ProjectionNotReady { status, .. }) = by_id else {
         panic!("explicit get-by-id on a building source must return ProjectionNotReady");
@@ -331,12 +334,12 @@ fn explicit_queries_return_typed_not_ready_error() {
         )),
     );
 
-    let connection = case.connection().expect("case connection");
+    let connection = case.write_session().expect("case connection");
     let by_id = get_timeline_event_by_id_for_case(
-        &connection,
+        &*connection,
         &case.case_root,
         &case.meta.id,
-        &rejected_reference(&connection, &case.meta.id, "building", "b1"),
+        &rejected_reference(&*connection, &case.meta.id, "building", "b1"),
     );
     let Err(TimelineServiceError::ProjectionNotReady {
         source_id, status, ..
@@ -438,9 +441,9 @@ fn rebuild_second_concurrent_call_is_rejected_in_flight() {
 
     let _guard = acquire_rebuild_guard(&case.meta.id, Some(&DataSourceId("building".to_owned())));
     let cancel = AtomicBool::new(false);
-    let connection = case.connection().expect("case connection");
+    let connection = case.write_session().expect("case connection");
     let result = rebuild_timeline_projection(
-        &connection,
+        &*connection,
         &case.case_root,
         &case.meta.id,
         Some("building"),
@@ -479,9 +482,9 @@ fn rebuild_moves_fixture_source_back_to_complete() {
     );
 
     let cancel = AtomicBool::new(false);
-    let connection = case.connection().expect("case connection");
+    let connection = case.write_session().expect("case connection");
     let status = rebuild_timeline_projection(
-        &connection,
+        &*connection,
         &case.case_root,
         &case.meta.id,
         Some("building"),

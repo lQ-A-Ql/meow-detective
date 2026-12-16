@@ -6,7 +6,7 @@
 //! databases are the source of truth.
 
 use persistence_sqlite::repositories::notebook_repo::{InvestigationStep, NotebookRepo};
-use rusqlite::Connection;
+use persistence_sqlite::{CaseReadAccess, CaseWriteAccess};
 use sha2::{Digest, Sha256};
 use std::path::Path;
 
@@ -30,7 +30,7 @@ impl domain::error::ServiceErrorCategory for StepRecorderError {
 /// graph_node_count, graph_edge_count) across every ready source database
 /// into a single digest string. Sources that are not ready contribute nothing.
 pub fn compute_case_state_hash(
-    conn: &Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &str,
 ) -> Result<String, StepRecorderError> {
@@ -64,7 +64,7 @@ pub struct CaseStepInput<'a> {
 /// Creates a UUID id and current timestamp, computes the state hash, and
 /// persists the step through the notebook repository.
 pub fn record_step(
-    conn: &Connection,
+    conn: &(impl CaseWriteAccess + ?Sized),
     case_root: &Path,
     input: CaseStepInput<'_>,
 ) -> Result<InvestigationStep, StepRecorderError> {
@@ -95,7 +95,7 @@ struct SourceCounts {
 }
 
 fn aggregate_source_counts(
-    conn: &Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &str,
 ) -> Result<SourceCounts, persistence_sqlite::DbError> {
@@ -113,7 +113,7 @@ fn aggregate_source_counts(
         counts.file_count += native.files;
         counts.artifact_count += native.artifacts;
         counts.timeline_count += native.timeline;
-        let graph = persistence_sqlite::repositories::graph_repo::GraphRepo::new(&source_conn)
+        let graph = persistence_source::repositories::graph_repo::GraphRepo::new(&source_conn)
             .get_snapshot(case_id)?;
         counts.graph_node_count = counts
             .graph_node_count

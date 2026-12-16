@@ -8,7 +8,8 @@ use super::{
 pub(super) fn run(config: &RunConfig) -> serde_json::Value {
     let fixture = NativeFixture::new(1, 1);
     seed_artifacts(&fixture, config.scale.artifact_records, None);
-    fixture.active.with_conn(|connection| {
+    fixture.active.with_read::<_, persistence_sqlite::DbError>(|session| {
+        let connection = &session;
         Ok(measure(config, "artifact_native_facets",
             serde_json::json!({"records": config.scale.artifact_records, "sources": 1, "types": 1, "requests": 2}),
             || {

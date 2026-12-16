@@ -8,7 +8,7 @@ use domain::{CaseId, CaseMeta};
 use persistence_sqlite::repositories::case_repo::CaseRepo;
 
 pub struct Fixture {
-    pub connection: rusqlite::Connection,
+    pub connection: persistence_sqlite::CaseWriteSession,
     pub case_id: CaseId,
     pub root: tempfile::TempDir,
     _capture_gate: MutexGuard<'static, ()>,
@@ -24,8 +24,10 @@ impl Fixture {
         std::fs::create_dir_all(&parent).unwrap();
         let root = tempfile::tempdir_in(parent).unwrap();
         std::fs::create_dir_all(root.path().join("artifacts/objects")).unwrap();
-        let connection = persistence_sqlite::open_or_create(&root.path().join("app.db")).unwrap();
-        persistence_sqlite::runner::run_all(&connection).unwrap();
+        let connection =
+            persistence_sqlite::CaseWriteSession::open_or_create(&root.path().join("app.db"))
+                .unwrap();
+        connection.run_migrations().unwrap();
         let case_id = CaseId(uuid::Uuid::new_v4().to_string());
         CaseRepo::new(&connection)
             .create(&CaseMeta {

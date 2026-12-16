@@ -2,7 +2,7 @@ use std::{io::Read, path::Path};
 
 use domain::FileEntry;
 use evidence_core::EvidenceReader;
-use rusqlite::Connection;
+use persistence_source::SourceReadAccess;
 
 use crate::file_service::{
     open_block_filesystem, open_candidate_block_reader,
@@ -15,7 +15,7 @@ use crate::file_service::{
 use crate::partition_query_service::PartitionQueryRepo;
 
 pub(crate) fn open_e01_file(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     source_path: &str,
     entry: &FileEntry,
     expected_partition_index: Option<usize>,
@@ -26,7 +26,7 @@ pub(crate) fn open_e01_file(
 }
 
 pub(crate) fn open_e01_file_with_reader_factory<F>(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     source_path: &str,
     entry: &FileEntry,
     expected_partition_index: Option<usize>,

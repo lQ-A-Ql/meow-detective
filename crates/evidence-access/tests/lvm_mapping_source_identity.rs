@@ -1,3 +1,8 @@
+#[path = "support/lvm_mapping_cold_snapshot_identity.rs"]
+mod cold_snapshot_identity;
+#[path = "support/lvm_mapping_prepared_pressure.rs"]
+mod prepared_pressure;
+
 use std::{
     fs::File,
     io::{Read, Seek, SeekFrom},

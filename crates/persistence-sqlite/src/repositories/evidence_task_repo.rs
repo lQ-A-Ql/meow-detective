@@ -1,8 +1,9 @@
 use crate::{DbError, DbResult};
 use rusqlite::{params, Connection, OptionalExtension};
 
-pub struct EvidenceTaskRepo<'a> {
+pub struct EvidenceTaskRepo<'a, M: crate::CaseAccessMode = crate::ReadOnly> {
     conn: &'a Connection,
+    mode: std::marker::PhantomData<M>,
 }
 #[derive(Debug, Clone)]
 pub struct EvidenceTaskRecord {
@@ -18,11 +19,20 @@ pub struct EvidenceTaskRecord {
     pub result_json: Option<String>,
     pub error_code: Option<String>,
 }
-impl<'a> EvidenceTaskRepo<'a> {
+impl<'a, M: crate::CaseAccessMode> EvidenceTaskRepo<'a, M> {
+    pub fn count_all(&self) -> crate::DbResult<u64> {
+        Ok(self
+            .conn
+            .query_row("SELECT COUNT(*) FROM evidence_tasks", [], |row| row.get(0))?)
+    }
+
     pub fn active_count(&self, case_id: &str) -> DbResult<u64> {
         self.conn.query_row("SELECT COUNT(*) FROM evidence_tasks WHERE case_id=?1 AND state IN ('queued','running','cancelling')",[case_id],|row|row.get(0)).map_err(Into::into)
     }
-    pub fn recover_all(&self) -> DbResult<()> {
+    pub fn recover_all(&self) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.conn.execute(
             "UPDATE evidence_tasks SET state='failed',error_code='interrupted',updated_at=datetime('now')
              WHERE state IN ('queued','running','cancelling') AND NOT (
@@ -35,14 +45,27 @@ impl<'a> EvidenceTaskRepo<'a> {
         )?;
         Ok(())
     }
-    pub fn request_cancel(&self, case_id: &str, task_id: &str) -> DbResult<()> {
+    pub fn request_cancel(&self, case_id: &str, task_id: &str) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.conn.execute("UPDATE evidence_tasks SET state='cancelling',updated_at=datetime('now') WHERE case_id=?1 AND task_id=?2 AND state IN ('queued','running')",params![case_id,task_id])?;
         Ok(())
     }
-    pub fn new(conn: &'a Connection) -> Self {
-        Self { conn }
+    pub fn new(session: &'a (impl crate::CaseReadAccess<Mode = M> + ?Sized)) -> Self {
+        Self::from_conn(crate::session::read_conn(session))
     }
-    pub fn insert(&self, record: &EvidenceTaskRecord) -> DbResult<()> {
+
+    pub(crate) fn from_conn(conn: &'a Connection) -> Self {
+        Self {
+            conn,
+            mode: std::marker::PhantomData,
+        }
+    }
+    pub fn insert(&self, record: &EvidenceTaskRecord) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.conn.execute("INSERT INTO evidence_tasks(task_id,case_id,kind,state,request_json,fingerprint,input_json,updated_at) VALUES(?1,?2,?3,'queued',?4,?5,?6,datetime('now'))",params![record.task_id,record.case_id,record.kind,record.request_json,record.fingerprint,record.input_json])?;
         Ok(())
     }
@@ -56,7 +79,10 @@ impl<'a> EvidenceTaskRepo<'a> {
     ) -> DbResult<Option<EvidenceTaskRecord>> {
         self.conn.query_row("SELECT task_id,case_id,kind,state,request_json,fingerprint,input_json,bytes_processed,total_bytes,result_json,error_code FROM evidence_tasks WHERE case_id=?1 AND fingerprint=?2 AND state IN ('queued','running','cancelling','completed') ORDER BY updated_at DESC LIMIT 1",params![case_id,fingerprint],read).optional().map_err(Into::into)
     }
-    pub fn progress(&self, case_id: &str, task_id: &str, bytes: u64, total: u64) -> DbResult<()> {
+    pub fn progress(&self, case_id: &str, task_id: &str, bytes: u64, total: u64) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         let bytes =
             i64::try_from(bytes).map_err(|_| DbError::System("task byte count overflow".into()))?;
         let total =
@@ -71,14 +97,20 @@ impl<'a> EvidenceTaskRepo<'a> {
         state: &str,
         result: Option<&str>,
         error: Option<&str>,
-    ) -> DbResult<()> {
+    ) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         let updated = self.conn.execute("UPDATE evidence_tasks SET state=?3,result_json=?4,error_code=?5,updated_at=datetime('now') WHERE case_id=?1 AND task_id=?2 AND state IN ('queued','running','cancelling')",params![case_id,task_id,state,result,error])?;
         if updated != 1 {
             return Err(DbError::System("Evidence task transition rejected".into()));
         }
         Ok(())
     }
-    pub fn recover(&self, case_id: &str) -> DbResult<()> {
+    pub fn recover(&self, case_id: &str) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.conn.execute("UPDATE evidence_tasks SET state='failed',error_code='interrupted',updated_at=datetime('now') WHERE case_id=?1 AND state IN ('queued','running','cancelling')",[case_id])?;
         Ok(())
     }

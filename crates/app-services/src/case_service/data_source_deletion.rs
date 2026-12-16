@@ -1,13 +1,16 @@
 use super::{delete_case::remove_dir_all_with_retry, CaseServiceError, Result};
 use domain::DataSourceId;
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
-use rusqlite::Connection;
+use persistence_sqlite::{CaseAccessMode, CaseReadAccess, CaseWriteSession};
 use std::{
     fs,
     path::{Path, PathBuf},
 };
 
-pub fn delete_data_source(conn: &Connection, data_source_id: &str) -> Result<()> {
+pub fn delete_data_source(
+    conn: &(impl CaseReadAccess + ?Sized),
+    data_source_id: &str,
+) -> Result<()> {
     let ds_id = DataSourceId(data_source_id.to_string());
     if DataSourceRepo::new(conn).find_storage(&ds_id)?.is_none() {
         return Err(not_registered(data_source_id));
@@ -18,7 +21,7 @@ pub fn delete_data_source(conn: &Connection, data_source_id: &str) -> Result<()>
 }
 
 pub fn delete_data_source_in(
-    conn: &Connection,
+    conn: &mut CaseWriteSession,
     case_root: &Path,
     data_source_id: &str,
 ) -> Result<()> {
@@ -61,7 +64,10 @@ pub fn delete_data_source_in(
         &pending_tombstone,
     )?;
     if existing.is_empty() {
-        ds_repo.delete_cascade_with_audit(&ds_id, r#"{"storageDisposition":"notPresent"}"#)?;
+        conn.with_immediate_tx(|transaction| {
+            DataSourceRepo::new(transaction)
+                .delete_cascade_with_audit(&ds_id, r#"{"storageDisposition":"notPresent"}"#)
+        })?;
         return Ok(());
     }
 
@@ -75,7 +81,10 @@ pub fn delete_data_source_in(
         "tombstoneRelPath": tombstone_rel,
     })
     .to_string();
-    if let Err(db_error) = ds_repo.delete_cascade_with_audit(&ds_id, &audit_details) {
+    let deletion = conn.with_immediate_tx(|transaction| {
+        DataSourceRepo::new(transaction).delete_cascade_with_audit(&ds_id, &audit_details)
+    });
+    if let Err(db_error) = deletion {
         return Err(rollback_staged_deletion(
             data_source_id,
             &tombstone,
@@ -94,8 +103,8 @@ pub fn delete_data_source_in(
     })
 }
 
-fn load_deletion_storage(
-    ds_repo: &DataSourceRepo<'_>,
+fn load_deletion_storage<M: CaseAccessMode>(
+    ds_repo: &DataSourceRepo<'_, M>,
     case_root: &Path,
     canonical_root: &Path,
     data_source_id: &str,
@@ -123,8 +132,8 @@ fn load_deletion_storage(
     Ok(Some(storage))
 }
 
-fn collect_existing_managed_paths(
-    ds_repo: &DataSourceRepo<'_>,
+fn collect_existing_managed_paths<M: CaseAccessMode>(
+    ds_repo: &DataSourceRepo<'_, M>,
     case_root: &Path,
     canonical_root: &Path,
     storage: &DataSourceStorage,

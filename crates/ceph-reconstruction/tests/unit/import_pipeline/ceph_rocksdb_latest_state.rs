@@ -1,15 +1,13 @@
 use domain::DataSourceId;
-use persistence_sqlite::repositories::ceph_rocksdb_repo::{
+use persistence_source::repositories::ceph_rocksdb_repo::{
     CephRocksdbAggregate, CephRocksdbColumnFamilyRecord, CephRocksdbManifestRecord,
 };
 use tempfile::TempDir;
 
 use super::recover_latest_state;
-use crate::import_pipeline::{
-    ceph_rocksdb_sharding::parse_rocksdb_sharding_definition,
-    ceph_rocksdb_spool::{
-        RocksdbRecoverySpool, SpoolPointInput, SpoolProvenance, SpoolRangeInput, SpoolSourceKind,
-    },
+use crate::import_pipeline::ceph_rocksdb_sharding::parse_rocksdb_sharding_definition;
+use persistence_source::recovery_spool::{
+    RocksdbRecoverySpool, SpoolPointInput, SpoolProvenance, SpoolRangeInput, SpoolSourceKind,
 };
 
 fn provenance(source_kind: SpoolSourceKind, file_number: u64) -> SpoolProvenance {

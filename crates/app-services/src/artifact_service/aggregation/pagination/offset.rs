@@ -1,12 +1,12 @@
 use std::path::Path;
 
 use domain::{artifact_query::ArtifactRow, CaseId, QueryPage};
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 
 use super::{query_cursor_page, ArtifactServiceError, MAX_PAGE_LOOKAHEAD};
 
 pub(super) fn query_page(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     family: Option<&str>,

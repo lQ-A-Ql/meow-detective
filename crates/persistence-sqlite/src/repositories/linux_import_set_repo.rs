@@ -27,16 +27,50 @@ pub struct LinuxImportSetMemberRecord {
     pub last_error: Option<String>,
 }
 
-pub struct LinuxImportSetRepo<'a> {
+pub struct LinuxImportSetRepo<'a, M: crate::CaseAccessMode = crate::ReadOnly> {
     conn: &'a Connection,
+    mode: std::marker::PhantomData<M>,
 }
 
-impl<'a> LinuxImportSetRepo<'a> {
-    pub fn new(conn: &'a Connection) -> Self {
-        Self { conn }
+impl<'a, M: crate::CaseAccessMode> LinuxImportSetRepo<'a, M> {
+    pub fn identity(&self, id: &str) -> DbResult<Option<(String, u32)>> {
+        self.conn
+            .query_row(
+                "SELECT case_id,member_count FROM linux_import_sets WHERE id=?1",
+                [id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .map_err(Into::into)
     }
 
-    pub fn insert(&self, record: &LinuxImportSetRecord) -> DbResult<()> {
+    pub fn topology_members(&self, case_id: &str, source_id: &str) -> DbResult<Vec<(String, u32)>> {
+        let mut statement = self.conn.prepare(
+            "SELECT member.import_set_id,member.member_index FROM linux_import_set_members AS member
+             JOIN linux_import_sets AS import_set ON import_set.id=member.import_set_id
+             WHERE import_set.case_id=?1 AND member.data_source_id=?2 ORDER BY member.import_set_id,member.member_index",
+        )?;
+        let rows = statement.query_map(params![case_id, source_id], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+    }
+
+    pub fn new(session: &'a (impl crate::CaseReadAccess<Mode = M> + ?Sized)) -> Self {
+        Self::from_conn(crate::session::read_conn(session))
+    }
+
+    pub(crate) fn from_conn(conn: &'a Connection) -> Self {
+        Self {
+            conn,
+            mode: std::marker::PhantomData,
+        }
+    }
+
+    pub fn insert(&self, record: &LinuxImportSetRecord) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.conn.execute(
             "INSERT INTO linux_import_sets (
                 id, case_id, name, root_path, import_state, member_count,
@@ -57,7 +91,10 @@ impl<'a> LinuxImportSetRepo<'a> {
         Ok(())
     }
 
-    pub fn insert_member(&self, record: &LinuxImportSetMemberRecord) -> DbResult<()> {
+    pub fn insert_member(&self, record: &LinuxImportSetMemberRecord) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.conn.execute(
             "INSERT INTO linux_import_set_members (
                 import_set_id, member_index, source_path, source_kind,
@@ -81,7 +118,10 @@ impl<'a> LinuxImportSetRepo<'a> {
         case_id: &str,
         member: &domain::structure::StructureImportSetMember,
         data_source_id: &str,
-    ) -> DbResult<()> {
+    ) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         let affected = self.conn.execute(
             "UPDATE linux_import_set_members
              SET data_source_id = ?1,
@@ -113,7 +153,10 @@ impl<'a> LinuxImportSetRepo<'a> {
         ready_count: u32,
         failed_count: u32,
         last_error: Option<&str>,
-    ) -> DbResult<()> {
+    ) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         let affected = self.conn.execute(
             "UPDATE linux_import_sets
              SET import_state = ?1, ready_count = ?2, failed_count = ?3,
@@ -140,7 +183,10 @@ impl<'a> LinuxImportSetRepo<'a> {
         data_source_id: &str,
         import_state: &str,
         last_error: Option<&str>,
-    ) -> DbResult<()> {
+    ) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         let affected = self.conn.execute(
             "UPDATE linux_import_set_members
              SET import_state = ?1, last_error = ?2
@@ -161,7 +207,10 @@ impl<'a> LinuxImportSetRepo<'a> {
         member_index: u32,
         import_state: &str,
         last_error: Option<&str>,
-    ) -> DbResult<()> {
+    ) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         let changed = self.conn.execute(
             "UPDATE linux_import_set_members SET import_state=?3,last_error=?4
              WHERE import_set_id=?1 AND member_index=?2",

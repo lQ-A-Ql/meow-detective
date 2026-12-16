@@ -1,7 +1,7 @@
 use std::{cell::RefCell, collections::HashMap};
 
 use domain::FileEntryId;
-use rusqlite::Connection;
+use persistence_source::SourceReadAccess;
 use serde_json::Value;
 
 use crate::file_service::source_read::bounded_cache::BoundedCache;
@@ -13,7 +13,7 @@ use super::api::{read_file_bytes_for_case, read_file_bytes_for_descriptor_with_c
 use crate::file_service::viewer::{PreviewDescriptor, PreviewReadContext};
 
 pub fn read_file_header_by_id(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     file_id: &FileEntryId,
     max_bytes: usize,
 ) -> Result<Vec<u8>, FileServiceError> {
@@ -89,7 +89,7 @@ impl FileHeaderReadCache {
 
     pub fn read_file_header_by_id(
         &self,
-        conn: &Connection,
+        conn: &(impl SourceReadAccess + ?Sized),
         file_id: &FileEntryId,
         max_bytes: usize,
     ) -> Result<Vec<u8>, FileServiceError> {
@@ -128,7 +128,7 @@ impl FileHeaderReadCache {
 
     fn source_scope(
         &self,
-        conn: &Connection,
+        conn: &(impl SourceReadAccess + ?Sized),
     ) -> Result<source_kernel::source_runtime::read_scope::SourceReadScope, FileServiceError> {
         let source = persistence_source::control::identity::source_id(conn)?.ok_or_else(|| {
             FileServiceError::security("source-bound header read requires a source database")
@@ -137,11 +137,10 @@ impl FileHeaderReadCache {
             scope.validate_cached()?;
             return Ok(scope.clone());
         }
-        let root =
-            persistence_sqlite::connection::case_root_from_connection(conn)?.ok_or_else(|| {
-                FileServiceError::security("source-bound header read requires a case workspace")
-            })?;
-        let case = persistence_sqlite::open_existing_case_read_only(&root.join("app.db"))?;
+        let root = conn.case_root()?.ok_or_else(|| {
+            FileServiceError::security("source-bound header read requires a case workspace")
+        })?;
+        let case = persistence_sqlite::CaseReadSession::open(&root.join("app.db"))?;
         let (reference, _) =
             persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&case)
                 .current(&self.case_id, &source)?;

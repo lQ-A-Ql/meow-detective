@@ -1,7 +1,7 @@
 use std::sync::atomic::AtomicBool;
 
 use persistence_source::store::{CatalogRecordStore, FileEntryRecord, ScanDirection};
-use rusqlite::Connection;
+use persistence_source::SourceReadAccess;
 
 use super::{AnalysisServiceError, CandidateDiscovery, EvidenceCandidate};
 
@@ -12,15 +12,15 @@ pub struct LinuxCandidatePage {
 }
 
 pub fn linux_evidence_candidate(
-    connection: &Connection,
+    connection: &(impl SourceReadAccess + ?Sized),
     file_id: &domain::FileEntryId,
 ) -> Result<Option<EvidenceCandidate>, AnalysisServiceError> {
     let store = persistence_source::runtime::open_store(connection)?.ok_or_else(|| {
         AnalysisServiceError::InvalidInput("source detail storage is missing".into())
     })?;
+    let catalog = CatalogRecordStore::from_read_handle(&store);
     let owner = persistence_source::control::identity::source_id(connection)?
         .ok_or_else(|| AnalysisServiceError::InvalidInput("source identity is missing".into()))?;
-    let catalog = CatalogRecordStore::from_source_store((*store).clone());
     let Some(entry) = catalog
         .get(&catalog.read_snapshot(), &owner, &file_id.0)
         .map_err(|error| AnalysisServiceError::Other(error.to_string()))?
@@ -40,7 +40,7 @@ pub fn linux_evidence_candidate(
 }
 
 pub fn linux_evidence_candidate_page(
-    connection: &Connection,
+    connection: &(impl SourceReadAccess + ?Sized),
     cursor: Option<&[u8]>,
     limit: usize,
     byte_limit: u64,
@@ -50,9 +50,9 @@ pub fn linux_evidence_candidate_page(
     let store = persistence_source::runtime::open_store(connection)?.ok_or_else(|| {
         AnalysisServiceError::InvalidInput("source detail storage is missing".into())
     })?;
+    let catalog = CatalogRecordStore::from_read_handle(&store);
     let owner = persistence_source::control::identity::source_id(connection)?
         .ok_or_else(|| AnalysisServiceError::InvalidInput("source identity is missing".into()))?;
-    let catalog = CatalogRecordStore::from_source_store((*store).clone());
     let page = catalog
         .list_all_bounded(
             &catalog.read_snapshot(),

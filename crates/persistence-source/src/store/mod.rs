@@ -33,6 +33,10 @@ pub use persistence_fjall::{
     TimelineRecord, TimelineRecordStorageCost, TimelineRecordStore, TimelineStreamError,
     TimelineTypeAfterQuery, VerifiedGenerationClone, WriteBatchReceipt,
 };
+pub use persistence_fjall::{
+    ReadArtifactRecordStore, ReadCatalogRecordStore, ReadDeletedRecoveryRecordStore,
+    ReadParserRecordStore, ReadPartitionRecordStore, ReadTimelineRecordStore,
+};
 pub use recovery::{
     scan_recovery_consistency, RecoveryConsistencyReport, RecoveryIssueRecord, RecoveryScan,
     RecoveryScanRecord, RecoveryState,

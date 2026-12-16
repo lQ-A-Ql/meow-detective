@@ -23,7 +23,7 @@ pub(super) struct RangeSource {
     pub target_size: u64,
 }
 
-impl EvidenceLineageRepo<'_> {
+impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
     pub(super) fn execution_activity(
         &self,
         link: &ExecutionEvidenceLink,

@@ -4,20 +4,22 @@ use crate::analysis_service::{
     candidates::EvidenceCandidate,
     error::AnalysisServiceError,
 };
-use artifacts_browser::{chromium::downloads::DownloadRow, history::VisitError};
-use rusqlite::Connection;
+use artifacts_browser::{
+    chromium::downloads::DownloadRow, history::VisitError, sqlite::DatabaseSnapshot,
+};
 use std::sync::atomic::AtomicBool;
 
 pub(super) fn extract_chromium_history(
-    connection: &mut Connection,
+    bytes: &[u8],
     candidate: &EvidenceCandidate,
     browser: &str,
     profile: &str,
 ) -> Result<ExtractionOutcome, AnalysisServiceError> {
+    let mut database = DatabaseSnapshot::from_bytes(bytes)?;
     let mut output = ExtractionOutcome::default();
     let cancel = AtomicBool::new(false);
     visit(
-        connection,
+        &mut database,
         candidate,
         browser,
         profile,
@@ -32,15 +34,15 @@ pub(super) fn extract_chromium_history(
 }
 
 pub(super) fn visit(
-    connection: &mut Connection,
+    database: &mut DatabaseSnapshot,
     candidate: &EvidenceCandidate,
     browser: &str,
     profile: &str,
     cancel: &AtomicBool,
     sink: &mut impl FnMut(ExtractionOutcome) -> Result<(), AnalysisServiceError>,
 ) -> Result<(), AnalysisServiceError> {
-    super::history::visit_history(connection, candidate, browser, profile, cancel, sink)?;
-    match artifacts_browser::chromium::downloads::visit_downloads(connection, cancel, |row| {
+    super::history::visit_history(database, candidate, browser, profile, cancel, sink)?;
+    match database.visit_chromium_downloads(cancel, |row| {
         sink(project_download(candidate, browser, profile, row))
     }) {
         Ok(()) => Ok(()),

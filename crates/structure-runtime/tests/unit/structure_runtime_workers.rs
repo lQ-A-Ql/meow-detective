@@ -303,11 +303,8 @@ fn fixed_workers_complete_real_raw_ranges_with_original_receipts() {
     });
     assert_eq!(batch.stats().unwrap().verified_bytes, 4 * 1024 * 1024);
     assert!(!cancel.load(Ordering::Acquire));
-    let stored: i64 = fixture
-        .connection
-        .query_row("SELECT COUNT(*) FROM structure_activities", [], |row| {
-            row.get(0)
-        })
+    let stored: u64 = persistence_sqlite::test_fixtures::runtime::runtime_rows(&fixture.connection)
+        .map(|rows| rows.activities)
         .unwrap();
     assert_eq!(stored, 0);
 }
@@ -322,14 +319,16 @@ fn real_worker_read_allows_another_case_connection_to_commit_before_completion()
         read_trace::pause_after_leaf_read(fixture.root.path(), &prepared.request.resource_policy);
     let batch = batch().with_native_trace(trace).unwrap();
     let cancel = Arc::new(AtomicBool::new(false));
-    let writer = persistence_sqlite::open_existing(&fixture.root.path().join("app.db")).unwrap();
-    writer.busy_timeout(Duration::ZERO).unwrap();
+    let mut writer =
+        persistence_sqlite::CaseWriteSession::open_existing(&fixture.root.path().join("app.db"))
+            .unwrap();
+    writer.set_busy_timeout(Duration::ZERO).unwrap();
     let mut case = CaseRepo::new(&writer)
         .find_by_id(&fixture.case_id)
         .unwrap()
         .unwrap();
     case.name = "Committed during a real worker read".into();
-    assert!(fixture.connection.is_autocommit());
+    assert!(!fixture.connection.in_transaction());
     std::thread::scope(|scope| {
         let mut pool =
             ActivityWorkerPool::start(scope, context(&fixture, &prepared, &batch, &cancel), 1)
@@ -356,12 +355,13 @@ fn real_worker_read_allows_another_case_connection_to_commit_before_completion()
         assert_eq!(read.bytes_read, 4096);
         assert_eq!(read.stored_bytes, 4096);
         assert_eq!(pool.snapshot().running, 1);
-        assert!(fixture.connection.is_autocommit());
-        let transaction =
-            rusqlite::Transaction::new_unchecked(&writer, rusqlite::TransactionBehavior::Immediate)
-                .unwrap();
-        CaseRepo::new(&transaction).update(&case).unwrap();
-        transaction.commit().unwrap();
+        assert!(!fixture.connection.in_transaction());
+        writer
+            .with_immediate_tx(|transaction| -> Result<(), persistence_sqlite::DbError> {
+                CaseRepo::new(transaction).update(&case)?;
+                Ok(())
+            })
+            .unwrap();
         assert_eq!(
             CaseRepo::new(&fixture.connection)
                 .find_by_id(&fixture.case_id)
@@ -370,7 +370,7 @@ fn real_worker_read_allows_another_case_connection_to_commit_before_completion()
                 .name,
             case.name
         );
-        assert!(writer.is_autocommit());
+        assert!(!writer.in_transaction());
         assert!(pool.poll().unwrap().is_none());
         assert_eq!(batch.stats().unwrap().verified_bytes, 0);
         read_control.send(()).unwrap();

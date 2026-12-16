@@ -1,4 +1,5 @@
 use crate::tests::{capability_index_test_ext, fixture};
+use persistence_sqlite::CaseReadAccess as _;
 
 use std::{
     collections::BTreeMap,
@@ -61,7 +62,7 @@ fn with_context(
     let _resource_scope = resources.enter();
     let cancel = Arc::new(AtomicBool::new(false));
     inspect(&ExecutionContext {
-        connection: &fixture.connection,
+        connection: fixture.connection.read(),
         case_root: fixture.root.path(),
         request,
         owner: &domain::structure::RunOwner {

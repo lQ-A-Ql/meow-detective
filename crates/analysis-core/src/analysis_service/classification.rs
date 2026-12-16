@@ -8,12 +8,12 @@ use domain::analysis_query::{
 };
 use domain::{FileEntry, FileEntryId};
 use infrastructure::file_magic::{detect as detect_magic, MagicMatch};
-use rusqlite::Connection;
+use persistence_source::SourceReadAccess;
 use std::collections::HashMap;
 use std::path::Path;
 
 pub fn classify_files_by_metadata(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     sample_size: u32,
 ) -> Result<Vec<AnalysisFileClassificationDto>, AnalysisServiceError> {
     let category_stats = metadata_category_stats(conn)?;
@@ -35,7 +35,7 @@ pub fn classify_files_by_metadata(
 }
 
 pub(crate) fn metadata_category_stats(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
 ) -> Result<HashMap<String, (u64, u64)>, AnalysisServiceError> {
     let mut stats: HashMap<String, (u64, u64)> = HashMap::new();
     for entry in crate::analysis_service::collect_file_entries(conn)? {

@@ -11,16 +11,27 @@ pub struct LinuxTopologyMembershipRecord {
     pub provenance_json: String,
 }
 
-pub struct LinuxTopologyMembershipRepo<'a> {
+pub struct LinuxTopologyMembershipRepo<'a, M: crate::CaseAccessMode = crate::ReadOnly> {
     conn: &'a Connection,
+    mode: std::marker::PhantomData<M>,
 }
 
-impl<'a> LinuxTopologyMembershipRepo<'a> {
-    pub fn new(conn: &'a Connection) -> Self {
-        Self { conn }
+impl<'a, M: crate::CaseAccessMode> LinuxTopologyMembershipRepo<'a, M> {
+    pub fn new(session: &'a (impl crate::CaseReadAccess<Mode = M> + ?Sized)) -> Self {
+        Self::from_conn(crate::session::read_conn(session))
     }
 
-    pub fn insert(&self, record: &LinuxTopologyMembershipRecord) -> DbResult<()> {
+    pub(crate) fn from_conn(conn: &'a Connection) -> Self {
+        Self {
+            conn,
+            mode: std::marker::PhantomData,
+        }
+    }
+
+    pub fn insert(&self, record: &LinuxTopologyMembershipRecord) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         if !valid_role(&record.role) {
             return invalid("topology membership role is invalid");
         }

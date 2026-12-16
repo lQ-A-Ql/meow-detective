@@ -3,7 +3,7 @@ use persistence_source::store::ScanDirection;
 use persistence_source::store::{
     instrumentation,
     test_fixtures::{encode_key, KeyPart},
-    CatalogEntryType, PersistMode,
+    CatalogEntryType, CatalogRecordStore, PersistMode,
 };
 
 fn record(id: usize, path: &str) -> FileEntryRecord {
@@ -32,21 +32,29 @@ fn record(id: usize, path: &str) -> FileEntryRecord {
     }
 }
 
-fn database(records: &[FileEntryRecord]) -> (tempfile::TempDir, Connection) {
+fn database(
+    records: &[FileEntryRecord],
+) -> (tempfile::TempDir, persistence_source::SourceWriteSession) {
     let scratch = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../output/repair-2026-11-13/benchmark_pipeline/facts-catalog");
     std::fs::create_dir_all(&scratch).unwrap();
     let root = tempfile::tempdir_in(scratch).unwrap();
-    let connection =
-        persistence_source::control::open_source_db(root.path(), &DataSourceId("source".into()))
-            .unwrap();
-    let store = persistence_source::runtime::open_store_for_write(&connection)
+    let connection = persistence_source::SourceWriteSession::open_or_create(
+        root.path(),
+        &DataSourceId("source".into()),
+    )
+    .unwrap();
+    seed_catalog(&connection, records);
+    (root, connection)
+}
+
+fn seed_catalog(connection: &persistence_source::SourceWriteSession, records: &[FileEntryRecord]) {
+    let store = persistence_source::runtime::open_store_for_write(connection)
         .unwrap()
         .unwrap();
     CatalogRecordStore::from_source_store((*store).clone())
         .upsert_batch(records, PersistMode::SyncAll)
         .unwrap();
-    (root, connection)
 }
 
 #[test]
@@ -100,6 +108,27 @@ fn indexed_facts_queries_do_not_read_unrelated_catalog_records() {
 }
 
 #[test]
+fn read_only_catalog_queries_do_not_require_artifact_payload_storage() {
+    let scratch = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../output/repair-2026-11-13/benchmark_pipeline/facts-catalog");
+    std::fs::create_dir_all(&scratch).unwrap();
+    let root = tempfile::tempdir_in(scratch).unwrap();
+    let source = DataSourceId("source".into());
+    let path = persistence_source::control::source_db_path(root.path(), &source);
+    // Seed a catalog-only source without the case-level payload-store initializer.
+    let connection =
+        persistence_source::SourceWriteSession::open_at_path(&path, &source.0).unwrap();
+    seed_catalog(&connection, &[record(0, "/etc/hostname")]);
+    let artifacts = root.path().join("artifacts/objects");
+    assert!(!artifacts.exists());
+    let reader = persistence_source::SourceReadSession::open_at_path(&path).unwrap();
+    let entries = collect_entries(&reader, &DataSourceId("source".into())).unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].path, "/etc/hostname");
+    assert!(!artifacts.exists());
+}
+
+#[test]
 fn an_overflowing_query_returns_an_explicit_error() {
     let records = [
         record(0, "/etc/hostname"),
@@ -144,8 +173,9 @@ fn catalog_scan_preserves_read_cancellation_and_timeout() {
 #[test]
 fn corrupt_catalog_records_produce_visible_facts_diagnostics() {
     let (root, source_connection) = database(&[record(0, "/etc/hostname")]);
-    let case_connection = persistence_sqlite::open_or_create(&root.path().join("app.db")).unwrap();
-    persistence_sqlite::runner::run_all(&case_connection).unwrap();
+    let case_connection =
+        persistence_sqlite::CaseWriteSession::open_or_create(&root.path().join("app.db")).unwrap();
+    case_connection.run_migrations().unwrap();
     let case_id = domain::CaseId("facts-case".into());
     let now = chrono::Utc::now();
     persistence_sqlite::repositories::case_repo::CaseRepo::new(&case_connection)
@@ -172,11 +202,7 @@ fn corrupt_catalog_records_produce_visible_facts_diagnostics() {
         provenance: domain::DataSourceProvenance::unknown(),
     };
     let mut storage =
-        persistence_sqlite::repositories::datasource_repo::DataSourceStorage::source_db(
-            &source_id.0,
-            Some("linux"),
-            None,
-        );
+        persistence_source::control::source_storage(&source_id.0, Some("linux"), None);
     storage.import_state = "ready".into();
     persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&case_connection)
         .insert_with_storage(&case_id, &source, &storage)

@@ -1,3 +1,4 @@
+use persistence_source::{SourceReadAccess, SourceReadView};
 use std::io::Read;
 use std::path::Path;
 
@@ -80,7 +81,7 @@ pub trait PreviewReadContext {
     fn requires_bound_reads(&self) -> bool {
         false
     }
-    fn conn(&self) -> &rusqlite::Connection;
+    fn conn(&self) -> SourceReadView<'_>;
 
     fn case_id(&self) -> &str {
         ""
@@ -164,9 +165,9 @@ pub trait PreviewReadContext {
     }
 }
 
-impl PreviewReadContext for &rusqlite::Connection {
-    fn conn(&self) -> &rusqlite::Connection {
-        self
+impl<T: SourceReadAccess + ?Sized> PreviewReadContext for &T {
+    fn conn(&self) -> SourceReadView<'_> {
+        (*self).read()
     }
 }
 
@@ -186,7 +187,7 @@ where
     fn requires_bound_reads(&self) -> bool {
         (**self).requires_bound_reads()
     }
-    fn conn(&self) -> &rusqlite::Connection {
+    fn conn(&self) -> SourceReadView<'_> {
         (**self).conn()
     }
 
@@ -241,13 +242,13 @@ where
     }
 }
 
-impl<'a, G, S> PreviewReadContext for (&'a rusqlite::Connection, &'a str, G, S)
+impl<'a, C: SourceReadAccess + ?Sized, G, S> PreviewReadContext for (&'a C, &'a str, G, S)
 where
     G: FnMut(&str) -> Option<serde_json::Value>,
     S: FnMut(&str, &serde_json::Value),
 {
-    fn conn(&self) -> &rusqlite::Connection {
-        self.0
+    fn conn(&self) -> SourceReadView<'_> {
+        self.0.read()
     }
 
     fn case_id(&self) -> &str {

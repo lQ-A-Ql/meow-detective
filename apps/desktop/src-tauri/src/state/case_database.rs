@@ -1,5 +1,5 @@
-//! Connections retain shared case access until the final SQLite handle drops.
-use std::ops::Deref;
+//! Sessions retain shared case access until the opaque database owner drops.
+use persistence_sqlite::{CaseReadSession, CaseWriteSession};
 use std::sync::{Arc, Mutex};
 
 use tokio::sync::OwnedRwLockReadGuard;
@@ -20,17 +20,17 @@ pub type SharedCaseReadPool = Arc<
 
 pub struct CaseWriteConnection {
     // Drop the database handle before releasing case access.
-    connection: rusqlite::Connection,
+    connection: CaseWriteSession,
     _access: CaseAccess,
 }
 
 pub struct CaseReadConnection {
-    connection: persistence_sqlite::read_pool::ReadOnlyDbConnection,
+    connection: CaseReadSession,
     _access: CaseAccess,
 }
 
 impl CaseWriteConnection {
-    pub(super) fn new(connection: rusqlite::Connection, access: CaseAccess) -> Self {
+    pub(super) fn new(connection: CaseWriteSession, access: CaseAccess) -> Self {
         Self {
             connection,
             _access: access,
@@ -39,10 +39,7 @@ impl CaseWriteConnection {
 }
 
 impl CaseReadConnection {
-    pub(super) fn new(
-        connection: persistence_sqlite::read_pool::ReadOnlyDbConnection,
-        access: CaseAccess,
-    ) -> Self {
+    pub(super) fn new(connection: CaseReadSession, access: CaseAccess) -> Self {
         Self {
             connection,
             _access: access,
@@ -50,22 +47,25 @@ impl CaseReadConnection {
     }
 }
 
-impl Deref for CaseWriteConnection {
-    type Target = rusqlite::Connection;
-
-    fn deref(&self) -> &Self::Target {
+impl CaseWriteConnection {
+    pub fn session(&self) -> &CaseWriteSession {
         &self.connection
+    }
+
+    pub fn session_mut(&mut self) -> &mut CaseWriteSession {
+        &mut self.connection
     }
 }
 
-impl Deref for CaseReadConnection {
-    type Target = rusqlite::Connection;
-
-    fn deref(&self) -> &Self::Target {
+impl CaseReadConnection {
+    pub fn session(&self) -> &CaseReadSession {
         &self.connection
     }
-}
 
+    pub fn session_mut(&mut self) -> &mut CaseReadSession {
+        &mut self.connection
+    }
+}
 impl std::fmt::Debug for CaseWriteConnection {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("CaseWriteConnection")
@@ -107,7 +107,7 @@ impl AppState {
 
     /// Lifecycle code already owns exclusive case access and cannot acquire
     /// another shared lease. This path never creates or migrates a database.
-    pub(super) fn get_transition_connection(&self) -> Result<rusqlite::Connection, CommandError> {
+    pub(super) fn get_transition_connection(&self) -> Result<CaseWriteSession, CommandError> {
         let guard = self
             .active_case
             .lock()
@@ -115,8 +115,7 @@ impl AppState {
         let active = guard.as_ref().ok_or_else(CommandError::no_active_case)?;
         let db_path = active.db_path();
         drop(guard);
-        persistence_sqlite::connection::open_existing(&db_path)
-            .map_err(CommandError::from_typed_service_error)
+        CaseWriteSession::open_existing(&db_path).map_err(CommandError::from_typed_service_error)
     }
 
     /// Acquire a pooled read-only case connection. The pool is replaced when

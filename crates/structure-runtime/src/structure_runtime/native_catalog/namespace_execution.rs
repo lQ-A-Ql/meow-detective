@@ -23,9 +23,10 @@ pub(super) fn execute(
         return Err(RuntimeError::InvalidDefinition);
     };
     validate_input(&parameters, activity, context)?;
-    let writer = persistence_sqlite::open_existing(&context.case_root.join("app.db"))?;
+    let mut writer =
+        persistence_sqlite::CaseWriteSession::open_existing(&context.case_root.join("app.db"))?;
     context.require_running_activity(&writer, activity)?;
-    let mut run = open(&writer, &parameters, activity, context)?;
+    let mut run = open(&mut writer, &parameters, activity, context)?;
     let TargetCoverage::Namespace(input_coverage) = &parameters.input.coverage else {
         return Err(RuntimeError::InvalidDefinition);
     };
@@ -34,7 +35,7 @@ pub(super) fn execute(
     {
         return Err(RuntimeError::InvalidDefinition);
     }
-    advance(&mut run, &writer, activity, context)?;
+    advance(&mut run, &mut writer, activity, context)?;
     let mut result = NativeNamespaceResult {
         capture: parameters.capture,
         target: target.clone(),
@@ -65,7 +66,7 @@ pub(super) fn execute(
 }
 
 fn open(
-    writer: &rusqlite::Connection,
+    writer: &mut persistence_sqlite::CaseWriteSession,
     parameters: &NamespaceParameters,
     activity: &ActivityDefinition,
     context: &ExecutionContext<'_>,
@@ -92,6 +93,10 @@ fn open(
     } else {
         NamespaceRunMode::Inventory
     };
+    let run_id = context
+        .require_running_activity(&*writer, activity)?
+        .activity_run_id()
+        .map_err(|_| RuntimeError::LostOwner)?;
     NamespaceRun::open(
         writer,
         context.case_root,
@@ -101,10 +106,7 @@ fn open(
             root_id,
             mode,
             policy: context.request.resource_policy.clone(),
-            run_id: context
-                .require_running_activity(writer, activity)?
-                .activity_run_id()
-                .map_err(|_| RuntimeError::LostOwner)?,
+            run_id,
             attempt: StructureAttemptRef {
                 attempt_id: context.owner.attempt_id.clone(),
                 owner: context.owner.owner_id.clone(),
@@ -116,7 +118,7 @@ fn open(
 
 fn advance(
     run: &mut NamespaceRun,
-    writer: &rusqlite::Connection,
+    writer: &mut persistence_sqlite::CaseWriteSession,
     activity: &ActivityDefinition,
     context: &ExecutionContext<'_>,
 ) -> Result<(), RuntimeError> {

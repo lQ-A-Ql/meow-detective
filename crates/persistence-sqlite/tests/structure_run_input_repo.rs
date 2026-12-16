@@ -14,25 +14,30 @@ use domain::{
     },
     CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
 };
+use persistence_source::{
+    repositories::source_meta_repo::SourceMetaRepo, SourceReadSession, SourceWriteSession,
+};
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo,
-    source_meta_repo::SourceMetaRepo,
     source_revision_repo::SourceRevisionRepo,
     structure_activity_repo::StructureActivityRepo,
     structure_intake_repo::{StructureIntakeRecord, StructureIntakeRepo},
     structure_run_input_repo::{
-        RunInputPageRequest, StructureRunInputError, StructureRunInputRepo,
+        RunInputPageRequest, RunInputSourceReceipt, StructureRunInputError, StructureRunInputRepo,
     },
     structure_run_repo::{
         RunActivityUpdate, RunEvent, RunPageRequest, RunRegistration, StructureRunRepo,
     },
 };
-use rusqlite::{params, Connection, Transaction, TransactionBehavior};
+use persistence_sqlite::{
+    test_fixtures::{self, structure::receipt as receipt_fixtures},
+    CaseWriteAccess, CaseWriteSession, DbError, DbResult,
+};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 struct Fixture {
-    connection: Connection,
+    connection: CaseWriteSession,
     root: tempfile::TempDir,
     owner: RunOwner,
     definitions: Vec<BootstrapActivityDefinition>,
@@ -44,8 +49,8 @@ impl Fixture {
             .join("../../target/test-structure-run-inputs");
         std::fs::create_dir_all(&parent).unwrap();
         let root = tempfile::tempdir_in(parent).unwrap();
-        let connection = persistence_sqlite::open_or_create(&root.path().join("app.db")).unwrap();
-        persistence_sqlite::runner::run_all(&connection).unwrap();
+        let connection = CaseWriteSession::open_or_create(&root.path().join("app.db")).unwrap();
+        connection.run_migrations().unwrap();
         let owner = RunOwner {
             key: RunKey {
                 case_id: uuid::Uuid::new_v4().to_string(),
@@ -54,11 +59,7 @@ impl Fixture {
             attempt_id: uuid::Uuid::new_v4().to_string(),
             owner_id: uuid::Uuid::new_v4().to_string(),
         };
-        connection
-            .execute(
-                "INSERT INTO cases(id,name) VALUES(?1,'Bootstrap run inputs')",
-                [&owner.key.case_id],
-            )
+        test_fixtures::insert_case(&connection, &owner.key.case_id, "Bootstrap run inputs")
             .unwrap();
         let inputs = (0..count)
             .map(|_| StructureIntakeRef {
@@ -153,7 +154,11 @@ impl Fixture {
             provenance: DataSourceProvenance::unknown(),
         };
         DataSourceRepo::new(&self.connection)
-            .insert(&CaseId(input.case_id.clone()), &source)
+            .insert_with_storage(
+                &CaseId(input.case_id.clone()),
+                &source,
+                &persistence_source::control::source_storage(&source.id.0, None, None),
+            )
             .unwrap();
         let mut content = SourceRevisionContent::captured(
             input.acquisition_id.clone(),
@@ -203,7 +208,8 @@ impl Fixture {
         let source_dir = self.root.path().join("sources").join(&input.source_id);
         std::fs::create_dir_all(&source_dir).unwrap();
         let control =
-            persistence_sqlite::open_or_create_source(&source_dir.join("source.db")).unwrap();
+            SourceWriteSession::open_at_path(&source_dir.join("source.db"), &input.source_id)
+                .unwrap();
         SourceMetaRepo::new(&control)
             .write(
                 "structure-bootstrap:receipt:v1",
@@ -256,17 +262,45 @@ impl Fixture {
         }
     }
 
-    fn record(&self, index: usize, result: &StructureBootstrapResult) {
+    fn record(&mut self, index: usize, result: &StructureBootstrapResult) {
         let definition = &self.definitions[index];
         ready_for_terminal(&self.connection, &self.owner, definition, result);
-        let transaction =
-            Transaction::new_unchecked(&self.connection, TransactionBehavior::Immediate).unwrap();
-        complete_activity(&self.connection, &self.owner, definition, result);
-        assert!(StructureRunInputRepo::new(&self.connection)
-            .insert_in_transaction(&self.owner, definition, result)
-            .unwrap());
-        transaction.commit().unwrap();
+        let original_receipt = original_source_receipt(self.root.path(), result);
+        self.connection
+            .with_immediate_tx(|tx| -> DbResult<()> {
+                complete_activity(tx, &self.owner, definition, result);
+                assert!(StructureRunInputRepo::new(tx)
+                    .insert_in_transaction(
+                        &self.owner,
+                        definition,
+                        result,
+                        original_receipt.as_ref()
+                    )
+                    .unwrap());
+                Ok(())
+            })
+            .unwrap();
     }
+}
+
+fn original_source_receipt(
+    root: &std::path::Path,
+    result: &StructureBootstrapResult,
+) -> Option<RunInputSourceReceipt> {
+    let key = match result {
+        StructureBootstrapResult::Frozen { .. } => "structure-bootstrap:receipt:v1",
+        StructureBootstrapResult::Observed { .. } => "structure-bootstrap:observation-receipt:v1",
+        StructureBootstrapResult::Failed { .. } => return None,
+    };
+    let source_id = &result.definition().input.source_id;
+    let control =
+        SourceReadSession::open_at_path(&root.join("sources").join(source_id).join("source.db"))
+            .unwrap();
+    let receipt_json = SourceMetaRepo::new(&control).read(key).unwrap().unwrap();
+    Some(RunInputSourceReceipt {
+        source_id: source_id.clone(),
+        receipt_json,
+    })
 }
 
 fn submission(case_id: &str, inputs: &[StructureIntakeRef]) -> StructureSubmission {
@@ -299,7 +333,7 @@ fn submission(case_id: &str, inputs: &[StructureIntakeRef]) -> StructureSubmissi
 }
 
 fn ready_for_terminal(
-    connection: &Connection,
+    connection: &(impl CaseWriteAccess + ?Sized),
     owner: &RunOwner,
     definition: &BootstrapActivityDefinition,
     result: &StructureBootstrapResult,
@@ -328,7 +362,7 @@ fn ready_for_terminal(
 }
 
 fn complete_activity(
-    connection: &Connection,
+    connection: &(impl CaseWriteAccess + ?Sized),
     owner: &RunOwner,
     definition: &BootstrapActivityDefinition,
     result: &StructureBootstrapResult,
@@ -497,7 +531,7 @@ fn bootstrap_work_key_changes_with_request_ticket_and_adapter_versions() {
 
 #[test]
 fn actual_raw_capture_is_saved_with_common_activity_event_and_full_receipt() {
-    let fixture = Fixture::new(1);
+    let mut fixture = Fixture::new(1);
     let result = fixture.freeze(0);
     fixture.record(0, &result);
     let definition = &fixture.definitions[0];
@@ -523,71 +557,95 @@ fn actual_raw_capture_is_saved_with_common_activity_event_and_full_receipt() {
 
 #[test]
 fn identical_result_is_idempotent_and_changed_receipt_conflicts() {
-    let fixture = Fixture::new(1);
+    let mut fixture = Fixture::new(1);
     let result = fixture.freeze(0);
     fixture.record(0, &result);
-    let repo = StructureRunInputRepo::new(&fixture.connection);
-    let transaction =
-        Transaction::new_unchecked(&fixture.connection, TransactionBehavior::Immediate).unwrap();
-    assert!(!repo
-        .insert_in_transaction(&fixture.owner, &fixture.definitions[0], &result)
-        .unwrap());
-    let mut changed = result.clone();
-    if let StructureBootstrapResult::Frozen { receipt } = &mut changed {
-        receipt.physical.content_manifest_sha256 =
-            canonical_identity_digest("different-body", &"changed").unwrap();
-        receipt.id = receipt.canonical_id().unwrap();
-    }
-    assert!(matches!(
-        repo.insert_in_transaction(&fixture.owner, &fixture.definitions[0], &changed,),
-        Err(StructureRunInputError::Conflict)
-    ));
-    transaction.rollback().unwrap();
+    let original_receipt = original_source_receipt(fixture.root.path(), &result);
+    let rolled_back = fixture.connection.with_immediate_tx(|tx| -> DbResult<()> {
+        let repo = StructureRunInputRepo::new(tx);
+        assert!(!repo
+            .insert_in_transaction(
+                &fixture.owner,
+                &fixture.definitions[0],
+                &result,
+                original_receipt.as_ref()
+            )
+            .unwrap());
+        let mut changed = result.clone();
+        if let StructureBootstrapResult::Frozen { receipt } = &mut changed {
+            receipt.physical.content_manifest_sha256 =
+                canonical_identity_digest("different-body", &"changed").unwrap();
+            receipt.id = receipt.canonical_id().unwrap();
+        }
+        assert!(matches!(
+            repo.insert_in_transaction(
+                &fixture.owner,
+                &fixture.definitions[0],
+                &changed,
+                original_receipt.as_ref(),
+            ),
+            Err(StructureRunInputError::Conflict)
+        ));
+        Err(DbError::System("deliberate run-input rollback".into()))
+    });
+    assert!(
+        matches!(rolled_back, Err(DbError::System(message)) if message == "deliberate run-input rollback")
+    );
 }
 
 #[test]
 fn write_requires_an_existing_write_transaction() {
-    let fixture = Fixture::new(1);
+    let mut fixture = Fixture::new(1);
     let result = fixture.fail(0, TargetFailure::IoUnavailable);
     let repo = StructureRunInputRepo::new(&fixture.connection);
     assert!(matches!(
-        repo.insert_in_transaction(&fixture.owner, &fixture.definitions[0], &result,),
+        repo.insert_in_transaction(&fixture.owner, &fixture.definitions[0], &result, None,),
         Err(StructureRunInputError::WriteTransactionRequired)
     ));
-    let read = fixture.connection.unchecked_transaction().unwrap();
-    fixture
-        .connection
-        .query_row("SELECT COUNT(*) FROM structure_runs", [], |row| {
-            row.get::<_, u64>(0)
-        })
-        .unwrap();
-    assert!(matches!(
-        repo.insert_in_transaction(&fixture.owner, &fixture.definitions[0], &result,),
-        Err(StructureRunInputError::WriteTransactionRequired)
-    ));
-    read.rollback().unwrap();
+    let original_receipt = original_source_receipt(fixture.root.path(), &result);
+    let rolled_back = fixture.connection.with_deferred_tx(|tx| -> DbResult<()> {
+        receipt_fixtures::read_registered_run_count(tx).unwrap();
+        assert!(matches!(
+            StructureRunInputRepo::new(tx).insert_in_transaction(
+                &fixture.owner,
+                &fixture.definitions[0],
+                &result,
+                original_receipt.as_ref(),
+            ),
+            Err(StructureRunInputError::WriteTransactionRequired)
+        ));
+        Err(DbError::System("deliberate deferred-read rollback".into()))
+    });
+    assert!(
+        matches!(rolled_back, Err(DbError::System(message)) if message == "deliberate deferred-read rollback")
+    );
 }
 
 #[test]
 fn result_cannot_be_saved_before_the_common_activity_terminal_event() {
-    let fixture = Fixture::new(1);
+    let mut fixture = Fixture::new(1);
     let result = fixture.fail(0, TargetFailure::IoUnavailable);
-    let transaction =
-        Transaction::new_unchecked(&fixture.connection, TransactionBehavior::Immediate).unwrap();
-    assert!(matches!(
-        StructureRunInputRepo::new(&fixture.connection).insert_in_transaction(
-            &fixture.owner,
-            &fixture.definitions[0],
-            &result
-        ),
-        Err(StructureRunInputError::ActivityOutcome)
-    ));
-    transaction.rollback().unwrap();
+    let original_receipt = original_source_receipt(fixture.root.path(), &result);
+    let rolled_back = fixture.connection.with_immediate_tx(|tx| -> DbResult<()> {
+        assert!(matches!(
+            StructureRunInputRepo::new(tx).insert_in_transaction(
+                &fixture.owner,
+                &fixture.definitions[0],
+                &result,
+                original_receipt.as_ref()
+            ),
+            Err(StructureRunInputError::ActivityOutcome)
+        ));
+        Err(DbError::System("deliberate run-input rollback".into()))
+    });
+    assert!(
+        matches!(rolled_back, Err(DbError::System(message)) if message == "deliberate run-input rollback")
+    );
 }
 
 #[test]
 fn rollback_removes_input_common_activity_completion_and_event_together() {
-    let fixture = Fixture::new(1);
+    let mut fixture = Fixture::new(1);
     let result = fixture.freeze(0);
     let definition = &fixture.definitions[0];
     ready_for_terminal(&fixture.connection, &fixture.owner, definition, &result);
@@ -596,13 +654,22 @@ fn rollback_removes_input_common_activity_completion_and_event_together() {
         .unwrap()
         .unwrap()
         .event_sequence;
-    let transaction =
-        Transaction::new_unchecked(&fixture.connection, TransactionBehavior::Immediate).unwrap();
-    complete_activity(&fixture.connection, &fixture.owner, definition, &result);
-    assert!(StructureRunInputRepo::new(&fixture.connection)
-        .insert_in_transaction(&fixture.owner, definition, &result)
-        .unwrap());
-    transaction.rollback().unwrap();
+    let original_receipt = original_source_receipt(fixture.root.path(), &result);
+    let rolled_back = fixture.connection.with_immediate_tx(|tx| -> DbResult<()> {
+        complete_activity(tx, &fixture.owner, definition, &result);
+        assert!(StructureRunInputRepo::new(tx)
+            .insert_in_transaction(
+                &fixture.owner,
+                definition,
+                &result,
+                original_receipt.as_ref()
+            )
+            .unwrap());
+        Err(DbError::System("deliberate run-input rollback".into()))
+    });
+    assert!(
+        matches!(rolled_back, Err(DbError::System(message)) if message == "deliberate run-input rollback")
+    );
     assert!(StructureRunInputRepo::new(&fixture.connection)
         .find(&fixture.owner, &definition.bootstrap.input.ticket_id)
         .unwrap()
@@ -631,7 +698,7 @@ fn rollback_removes_input_common_activity_completion_and_event_together() {
 
 #[test]
 fn missing_input_and_cancellation_keep_exact_failures_and_no_receipt() {
-    let fixture = Fixture::new(2);
+    let mut fixture = Fixture::new(2);
     let missing = fixture.fail(0, TargetFailure::IoUnavailable);
     let cancelled = fixture.fail(
         1,
@@ -655,7 +722,7 @@ fn missing_input_and_cancellation_keep_exact_failures_and_no_receipt() {
 
 #[test]
 fn current_attempt_statistics_distinguish_frozen_failed_cancelled_and_unrecorded() {
-    let fixture = Fixture::new(4);
+    let mut fixture = Fixture::new(4);
     fixture.record(0, &fixture.freeze(0));
     fixture.record(1, &fixture.fail(1, TargetFailure::IoUnavailable));
     fixture.record(
@@ -684,7 +751,7 @@ fn current_attempt_statistics_distinguish_frozen_failed_cancelled_and_unrecorded
 
 #[test]
 fn historical_body_survives_source_revision_ticket_and_source_database_removal() {
-    let fixture = Fixture::new(1);
+    let mut fixture = Fixture::new(1);
     let result = fixture.freeze(0);
     fixture.record(0, &result);
     let input = &fixture.definitions[0].bootstrap.input;
@@ -694,13 +761,7 @@ fn historical_body_survives_source_revision_ticket_and_source_database_removal()
             "Delete registered test source",
         )
         .unwrap();
-    fixture
-        .connection
-        .execute(
-            "DELETE FROM structure_intakes WHERE case_id=?1 AND ticket_id=?2",
-            params![input.case_id, input.ticket_id],
-        )
-        .unwrap();
+    receipt_fixtures::delete_intake_after_recording(&fixture.connection, input).unwrap();
     let database = fixture
         .root
         .path()
@@ -708,7 +769,7 @@ fn historical_body_survives_source_revision_ticket_and_source_database_removal()
         .join(&input.source_id)
         .join("source.db");
     std::fs::remove_file(database).unwrap();
-    let reopened = persistence_sqlite::open_existing(&fixture.root.path().join("app.db")).unwrap();
+    let reopened = CaseWriteSession::open_existing(&fixture.root.path().join("app.db")).unwrap();
     let saved = StructureRunInputRepo::new(&reopened)
         .find(&fixture.owner, &input.ticket_id)
         .unwrap()
@@ -726,7 +787,7 @@ fn historical_body_survives_source_revision_ticket_and_source_database_removal()
 
 #[test]
 fn replaced_current_revision_preserves_the_exact_frozen_history() {
-    let fixture = Fixture::new(1);
+    let mut fixture = Fixture::new(1);
     let result = fixture.freeze(0);
     let definition = &fixture.definitions[0];
     let input = &definition.bootstrap.input;
@@ -742,13 +803,22 @@ fn replaced_current_revision_preserves_the_exact_frozen_history() {
         .bind(&input.case_id, &input.source_id, &changed, true)
         .unwrap();
     ready_for_terminal(&fixture.connection, &fixture.owner, definition, &result);
-    let transaction =
-        Transaction::new_unchecked(&fixture.connection, TransactionBehavior::Immediate).unwrap();
-    complete_activity(&fixture.connection, &fixture.owner, definition, &result);
-    assert!(StructureRunInputRepo::new(&fixture.connection)
-        .insert_in_transaction(&fixture.owner, definition, &result,)
-        .unwrap());
-    transaction.commit().unwrap();
+    let original_receipt = original_source_receipt(fixture.root.path(), &result);
+    fixture
+        .connection
+        .with_immediate_tx(|tx| -> DbResult<()> {
+            complete_activity(tx, &fixture.owner, definition, &result);
+            assert!(StructureRunInputRepo::new(tx)
+                .insert_in_transaction(
+                    &fixture.owner,
+                    definition,
+                    &result,
+                    original_receipt.as_ref(),
+                )
+                .unwrap());
+            Ok(())
+        })
+        .unwrap();
     let saved = StructureRunInputRepo::new(&fixture.connection)
         .find(&fixture.owner, &input.ticket_id)
         .unwrap()
@@ -770,7 +840,7 @@ fn replaced_current_revision_preserves_the_exact_frozen_history() {
 
 #[test]
 fn a_changed_receipt_cannot_substitute_for_the_exact_historical_metadata() {
-    let fixture = Fixture::new(1);
+    let mut fixture = Fixture::new(1);
     let mut result = fixture.freeze(0);
     let definition = &fixture.definitions[0];
     let input = &definition.bootstrap.input;
@@ -789,23 +859,28 @@ fn a_changed_receipt_cannot_substitute_for_the_exact_historical_metadata() {
         receipt.id = receipt.canonical_id().unwrap();
     }
     ready_for_terminal(&fixture.connection, &fixture.owner, definition, &result);
-    let transaction =
-        Transaction::new_unchecked(&fixture.connection, TransactionBehavior::Immediate).unwrap();
-    complete_activity(&fixture.connection, &fixture.owner, definition, &result);
-    assert!(matches!(
-        StructureRunInputRepo::new(&fixture.connection).insert_in_transaction(
-            &fixture.owner,
-            definition,
-            &result
-        ),
-        Err(StructureRunInputError::StaleCapture)
-    ));
-    transaction.rollback().unwrap();
+    let original_receipt = original_source_receipt(fixture.root.path(), &result);
+    let rolled_back = fixture.connection.with_immediate_tx(|tx| -> DbResult<()> {
+        complete_activity(tx, &fixture.owner, definition, &result);
+        assert!(matches!(
+            StructureRunInputRepo::new(tx).insert_in_transaction(
+                &fixture.owner,
+                definition,
+                &result,
+                original_receipt.as_ref()
+            ),
+            Err(StructureRunInputError::StaleCapture)
+        ));
+        Err(DbError::System("deliberate run-input rollback".into()))
+    });
+    assert!(
+        matches!(rolled_back, Err(DbError::System(message)) if message == "deliberate run-input rollback")
+    );
 }
 
 #[test]
 fn a_recomputed_receipt_must_match_the_actual_persisted_bootstrap_body() {
-    let fixture = Fixture::new(1);
+    let mut fixture = Fixture::new(1);
     let mut result = fixture.freeze(0);
     if let StructureBootstrapResult::Frozen { receipt } = &mut result {
         receipt.physical.content_manifest_sha256 =
@@ -814,25 +889,30 @@ fn a_recomputed_receipt_must_match_the_actual_persisted_bootstrap_body() {
     }
     let definition = &fixture.definitions[0];
     ready_for_terminal(&fixture.connection, &fixture.owner, definition, &result);
-    let transaction =
-        Transaction::new_unchecked(&fixture.connection, TransactionBehavior::Immediate).unwrap();
-    complete_activity(&fixture.connection, &fixture.owner, definition, &result);
-    assert!(matches!(
-        StructureRunInputRepo::new(&fixture.connection).insert_in_transaction(
-            &fixture.owner,
-            definition,
-            &result
-        ),
-        Err(StructureRunInputError::StaleCapture)
-    ));
-    transaction.rollback().unwrap();
+    let original_receipt = original_source_receipt(fixture.root.path(), &result);
+    let rolled_back = fixture.connection.with_immediate_tx(|tx| -> DbResult<()> {
+        complete_activity(tx, &fixture.owner, definition, &result);
+        assert!(matches!(
+            StructureRunInputRepo::new(tx).insert_in_transaction(
+                &fixture.owner,
+                definition,
+                &result,
+                original_receipt.as_ref()
+            ),
+            Err(StructureRunInputError::StaleCapture)
+        ));
+        Err(DbError::System("deliberate run-input rollback".into()))
+    });
+    assert!(
+        matches!(rolled_back, Err(DbError::System(message)) if message == "deliberate run-input rollback")
+    );
 }
 
 #[test]
 fn frozen_input_with_an_unavailable_physical_file_records_only_historical_freeze() {
-    let fixture = Fixture::new(1);
+    let mut fixture = Fixture::new(1);
     let result = fixture.freeze(0);
-    let input = &fixture.definitions[0].bootstrap.input;
+    let input = fixture.definitions[0].bootstrap.input.clone();
     let path = fixture.root.path().join(format!("{}.raw", input.source_id));
     std::fs::remove_file(path).unwrap();
     fixture.record(0, &result);
@@ -848,43 +928,49 @@ fn frozen_input_with_an_unavailable_physical_file_records_only_historical_freeze
 
 #[test]
 fn current_run_owner_and_authorized_ticket_are_required_for_new_records() {
-    let fixture = Fixture::new(1);
+    let mut fixture = Fixture::new(1);
     let result = fixture.fail(0, TargetFailure::IoUnavailable);
     let mut wrong = fixture.owner.clone();
     wrong.owner_id = "different-owner".into();
-    let transaction =
-        Transaction::new_unchecked(&fixture.connection, TransactionBehavior::Immediate).unwrap();
-    assert!(matches!(
-        StructureRunInputRepo::new(&fixture.connection).insert_in_transaction(
-            &wrong,
-            &fixture.definitions[0],
-            &result
-        ),
-        Err(StructureRunInputError::LostOwner)
-    ));
-    let mut changed = fixture.definitions[0].bootstrap.clone();
-    changed.input.ticket_id = uuid::Uuid::new_v4().to_string();
-    let changed =
-        BootstrapActivityDefinition::new(changed, "1", "bootstrap-policy-v1", BTreeSet::new())
-            .unwrap();
-    let other_result = StructureBootstrapResult::Failed {
-        definition: changed.bootstrap.clone(),
-        failure: TargetFailure::IoUnavailable,
-    };
-    assert!(matches!(
-        StructureRunInputRepo::new(&fixture.connection).insert_in_transaction(
-            &fixture.owner,
-            &changed,
-            &other_result
-        ),
-        Err(StructureRunInputError::Authorization)
-    ));
-    transaction.rollback().unwrap();
+    let original_receipt = original_source_receipt(fixture.root.path(), &result);
+    let rolled_back = fixture.connection.with_immediate_tx(|tx| -> DbResult<()> {
+        assert!(matches!(
+            StructureRunInputRepo::new(tx).insert_in_transaction(
+                &wrong,
+                &fixture.definitions[0],
+                &result,
+                original_receipt.as_ref()
+            ),
+            Err(StructureRunInputError::LostOwner)
+        ));
+        let mut changed = fixture.definitions[0].bootstrap.clone();
+        changed.input.ticket_id = uuid::Uuid::new_v4().to_string();
+        let changed =
+            BootstrapActivityDefinition::new(changed, "1", "bootstrap-policy-v1", BTreeSet::new())
+                .unwrap();
+        let other_result = StructureBootstrapResult::Failed {
+            definition: changed.bootstrap.clone(),
+            failure: TargetFailure::IoUnavailable,
+        };
+        assert!(matches!(
+            StructureRunInputRepo::new(tx).insert_in_transaction(
+                &fixture.owner,
+                &changed,
+                &other_result,
+                original_receipt.as_ref()
+            ),
+            Err(StructureRunInputError::Authorization)
+        ));
+        Err(DbError::System("deliberate run-input rollback".into()))
+    });
+    assert!(
+        matches!(rolled_back, Err(DbError::System(message)) if message == "deliberate run-input rollback")
+    );
 }
 
 #[test]
 fn failed_result_must_match_the_actual_intake_failure() {
-    let fixture = Fixture::new(1);
+    let mut fixture = Fixture::new(1);
     let actual = fixture.fail(0, TargetFailure::IoUnavailable);
     let changed = StructureBootstrapResult::Failed {
         definition: actual.definition().clone(),
@@ -892,28 +978,28 @@ fn failed_result_must_match_the_actual_intake_failure() {
             scope: CancellationScope::Run,
         },
     };
-    let transaction =
-        Transaction::new_unchecked(&fixture.connection, TransactionBehavior::Immediate).unwrap();
-    complete_activity(
-        &fixture.connection,
-        &fixture.owner,
-        &fixture.definitions[0],
-        &changed,
+    let original_receipt = original_source_receipt(fixture.root.path(), &changed);
+    let rolled_back = fixture.connection.with_immediate_tx(|tx| -> DbResult<()> {
+        complete_activity(tx, &fixture.owner, &fixture.definitions[0], &changed);
+        assert!(matches!(
+            StructureRunInputRepo::new(tx).insert_in_transaction(
+                &fixture.owner,
+                &fixture.definitions[0],
+                &changed,
+                original_receipt.as_ref()
+            ),
+            Err(StructureRunInputError::IntakeOutcome)
+        ));
+        Err(DbError::System("deliberate run-input rollback".into()))
+    });
+    assert!(
+        matches!(rolled_back, Err(DbError::System(message)) if message == "deliberate run-input rollback")
     );
-    assert!(matches!(
-        StructureRunInputRepo::new(&fixture.connection).insert_in_transaction(
-            &fixture.owner,
-            &fixture.definitions[0],
-            &changed
-        ),
-        Err(StructureRunInputError::IntakeOutcome)
-    ));
-    transaction.rollback().unwrap();
 }
 
 #[test]
 fn row_and_byte_budgets_preserve_a_fixed_input_page() {
-    let fixture = Fixture::new(3);
+    let mut fixture = Fixture::new(3);
     fixture.record(0, &fixture.fail(0, TargetFailure::IoUnavailable));
     fixture.record(1, &fixture.fail(1, TargetFailure::IoUnavailable));
     let repo = StructureRunInputRepo::new(&fixture.connection);
@@ -928,6 +1014,7 @@ fn row_and_byte_budgets_preserve_a_fixed_input_page() {
         .unwrap();
     let cursor = first.next_cursor.unwrap();
     fixture.record(2, &fixture.fail(2, TargetFailure::IoUnavailable));
+    let repo = StructureRunInputRepo::new(&fixture.connection);
     let second = repo
         .list(
             &fixture.owner,
@@ -972,18 +1059,9 @@ fn row_and_byte_budgets_preserve_a_fixed_input_page() {
 
 #[test]
 fn migration_prevents_update_delete_and_replace_of_stored_inputs() {
-    let fixture = Fixture::new(1);
+    let mut fixture = Fixture::new(1);
     fixture.record(0, &fixture.fail(0, TargetFailure::IoUnavailable));
-    for sql in [
-        "UPDATE structure_run_inputs SET result_kind='frozen'",
-        "DELETE FROM structure_run_inputs",
-        "INSERT OR REPLACE INTO structure_run_inputs SELECT * FROM structure_run_inputs",
-    ] {
-        assert!(matches!(
-            fixture.connection.execute(sql, []),
-            Err(rusqlite::Error::SqliteFailure(_, _))
-        ));
-    }
+    receipt_fixtures::assert_stored_run_input_mutations_rejected(&fixture.connection).unwrap();
     assert_eq!(
         StructureRunInputRepo::new(&fixture.connection)
             .list(&fixture.owner, RunInputPageRequest::default())
@@ -996,29 +1074,34 @@ fn migration_prevents_update_delete_and_replace_of_stored_inputs() {
 
 #[test]
 fn an_intake_pending_state_cannot_claim_a_completed_failure() {
-    let fixture = Fixture::new(1);
+    let mut fixture = Fixture::new(1);
     let definition = &fixture.definitions[0];
     let result = StructureBootstrapResult::Failed {
         definition: definition.bootstrap.clone(),
         failure: TargetFailure::IoUnavailable,
     };
-    let transaction =
-        Transaction::new_unchecked(&fixture.connection, TransactionBehavior::Immediate).unwrap();
-    complete_activity(&fixture.connection, &fixture.owner, definition, &result);
-    assert!(matches!(
-        StructureRunInputRepo::new(&fixture.connection).insert_in_transaction(
-            &fixture.owner,
-            definition,
-            &result
-        ),
-        Err(StructureRunInputError::IntakeOutcome)
-    ));
-    transaction.rollback().unwrap();
+    let original_receipt = original_source_receipt(fixture.root.path(), &result);
+    let rolled_back = fixture.connection.with_immediate_tx(|tx| -> DbResult<()> {
+        complete_activity(tx, &fixture.owner, definition, &result);
+        assert!(matches!(
+            StructureRunInputRepo::new(tx).insert_in_transaction(
+                &fixture.owner,
+                definition,
+                &result,
+                original_receipt.as_ref()
+            ),
+            Err(StructureRunInputError::IntakeOutcome)
+        ));
+        Err(DbError::System("deliberate run-input rollback".into()))
+    });
+    assert!(
+        matches!(rolled_back, Err(DbError::System(message)) if message == "deliberate run-input rollback")
+    );
 }
 
 #[test]
 fn a_later_attempt_records_the_original_freeze_owner_without_rewriting_the_receipt() {
-    let fixture = Fixture::new(1);
+    let mut fixture = Fixture::new(1);
     let result = fixture.freeze(0);
     fixture.record(0, &result);
     let runs = StructureRunRepo::new(&fixture.connection);
@@ -1036,13 +1119,22 @@ fn a_later_attempt_records_the_original_freeze_owner_without_rewriting_the_recei
     runs.register_bootstrap_activities(&next, std::slice::from_ref(&fixture.definitions[0]))
         .unwrap();
     ready_for_terminal(&fixture.connection, &next, &fixture.definitions[0], &result);
-    let transaction =
-        Transaction::new_unchecked(&fixture.connection, TransactionBehavior::Immediate).unwrap();
-    complete_activity(&fixture.connection, &next, &fixture.definitions[0], &result);
-    assert!(StructureRunInputRepo::new(&fixture.connection)
-        .insert_in_transaction(&next, &fixture.definitions[0], &result)
-        .unwrap());
-    transaction.commit().unwrap();
+    let original_receipt = original_source_receipt(fixture.root.path(), &result);
+    fixture
+        .connection
+        .with_immediate_tx(|tx| -> DbResult<()> {
+            complete_activity(tx, &next, &fixture.definitions[0], &result);
+            assert!(StructureRunInputRepo::new(tx)
+                .insert_in_transaction(
+                    &next,
+                    &fixture.definitions[0],
+                    &result,
+                    original_receipt.as_ref()
+                )
+                .unwrap());
+            Ok(())
+        })
+        .unwrap();
     let repo = StructureRunInputRepo::new(&fixture.connection);
     let saved = repo
         .find(&next, &fixture.definitions[0].bootstrap.input.ticket_id)
@@ -1072,51 +1164,23 @@ fn a_later_attempt_records_the_original_freeze_owner_without_rewriting_the_recei
 #[test]
 fn deleting_a_case_cascades_its_actual_bootstrap_input_history() {
     use persistence_sqlite::repositories::case_repo::CaseRepo;
-    let fixture = Fixture::new(1);
+    let mut fixture = Fixture::new(1);
     let result = fixture.freeze(0);
     fixture.record(0, &result);
-    assert!(fixture
-        .connection
-        .execute(
-            "DELETE FROM structure_run_inputs WHERE case_id=?1",
-            [&fixture.owner.key.case_id],
-        )
-        .is_err());
-    fixture
-        .connection
-        .execute(
-            "INSERT INTO cases(id,name) VALUES('unrelated-input-case','Other case')",
-            [],
-        )
-        .unwrap();
+    assert!(receipt_fixtures::delete_run_inputs_without_case_deletion(
+        &fixture.connection,
+        &fixture.owner.key.case_id,
+    )
+    .is_err());
+    test_fixtures::insert_case(&fixture.connection, "unrelated-input-case", "Other case").unwrap();
     CaseRepo::new(&fixture.connection)
         .delete(&CaseId(fixture.owner.key.case_id.clone()))
         .unwrap();
-    for table in [
-        "structure_run_inputs",
-        "structure_intakes",
-        "structure_runs",
-        "structure_run_attempts",
-    ] {
-        let count: u64 = fixture
-            .connection
-            .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
-                row.get(0)
-            })
-            .unwrap();
-        assert_eq!(count, 0, "{table}");
-    }
+    receipt_fixtures::assert_bootstrap_history_empty_and_consistent(&fixture.connection).unwrap();
     assert!(CaseRepo::new(&fixture.connection)
         .find_by_id(&CaseId("unrelated-input-case".into()))
         .unwrap()
         .is_some());
-    let violations: u64 = fixture
-        .connection
-        .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
-            row.get(0)
-        })
-        .unwrap();
-    assert_eq!(violations, 0);
 }
 
 #[test]
@@ -1124,7 +1188,7 @@ fn attempt_input_statistics_count_only_the_actual_selected_input_members() {
     use persistence_sqlite::repositories::structure_run_control_repo::{
         RunAttemptSelection, StructureRunControlRepo,
     };
-    let fixture = Fixture::new(2);
+    let mut fixture = Fixture::new(2);
     fixture.record(0, &fixture.freeze(0));
     fixture.record(1, &fixture.fail(1, TargetFailure::IoUnavailable));
     let selection = RunAttemptSelection {
@@ -1166,7 +1230,7 @@ fn attempt_input_statistics_count_only_the_actual_selected_input_members() {
 
 #[test]
 fn common_state_without_a_matching_common_event_cannot_record_input_success() {
-    let fixture = Fixture::new(1);
+    let mut fixture = Fixture::new(1);
     let result = fixture.freeze(0);
     let definition = &fixture.definitions[0];
     ready_for_terminal(&fixture.connection, &fixture.owner, definition, &result);
@@ -1175,35 +1239,40 @@ fn common_state_without_a_matching_common_event_cannot_record_input_success() {
         StructureBootstrapResult::Observed { receipt } => receipt.id.as_str(),
         _ => unreachable!(),
     };
-    let transaction =
-        Transaction::new_unchecked(&fixture.connection, TransactionBehavior::Immediate).unwrap();
-    assert!(StructureActivityRepo::new(&fixture.connection)
-        .transition(
-            &fixture.owner.key.case_id,
-            &fixture.owner.activity_run_id().unwrap(),
-            &definition.key().unwrap(),
-            &fixture.owner.attempt_id,
-            &fixture.owner.owner_id,
-            ActivityState::Running,
-            ActivityState::Succeeded,
-            Some(receipt_id),
-            None,
-        )
-        .unwrap());
-    assert!(matches!(
-        StructureRunInputRepo::new(&fixture.connection).insert_in_transaction(
-            &fixture.owner,
-            definition,
-            &result
-        ),
-        Err(StructureRunInputError::ActivityOutcome)
-    ));
-    transaction.rollback().unwrap();
+    let original_receipt = original_source_receipt(fixture.root.path(), &result);
+    let rolled_back = fixture.connection.with_immediate_tx(|tx| -> DbResult<()> {
+        assert!(StructureActivityRepo::new(tx)
+            .transition(
+                &fixture.owner.key.case_id,
+                &fixture.owner.activity_run_id().unwrap(),
+                &definition.key().unwrap(),
+                &fixture.owner.attempt_id,
+                &fixture.owner.owner_id,
+                ActivityState::Running,
+                ActivityState::Succeeded,
+                Some(receipt_id),
+                None,
+            )
+            .unwrap());
+        assert!(matches!(
+            StructureRunInputRepo::new(tx).insert_in_transaction(
+                &fixture.owner,
+                definition,
+                &result,
+                original_receipt.as_ref()
+            ),
+            Err(StructureRunInputError::ActivityOutcome)
+        ));
+        Err(DbError::System("deliberate run-input rollback".into()))
+    });
+    assert!(
+        matches!(rolled_back, Err(DbError::System(message)) if message == "deliberate run-input rollback")
+    );
 }
 
 #[test]
 fn frozen_capture_with_an_unregistered_revision_cannot_be_recorded() {
-    let fixture = Fixture::new(1);
+    let mut fixture = Fixture::new(1);
     let mut result = fixture.freeze(0);
     if let StructureBootstrapResult::Frozen { receipt } = &mut result {
         receipt.capture.source.revision += 1;
@@ -1211,23 +1280,28 @@ fn frozen_capture_with_an_unregistered_revision_cannot_be_recorded() {
     }
     let definition = &fixture.definitions[0];
     ready_for_terminal(&fixture.connection, &fixture.owner, definition, &result);
-    let transaction =
-        Transaction::new_unchecked(&fixture.connection, TransactionBehavior::Immediate).unwrap();
-    complete_activity(&fixture.connection, &fixture.owner, definition, &result);
-    assert!(matches!(
-        StructureRunInputRepo::new(&fixture.connection).insert_in_transaction(
-            &fixture.owner,
-            definition,
-            &result
-        ),
-        Err(StructureRunInputError::IntakeOutcome)
-    ));
-    transaction.rollback().unwrap();
+    let original_receipt = original_source_receipt(fixture.root.path(), &result);
+    let rolled_back = fixture.connection.with_immediate_tx(|tx| -> DbResult<()> {
+        complete_activity(tx, &fixture.owner, definition, &result);
+        assert!(matches!(
+            StructureRunInputRepo::new(tx).insert_in_transaction(
+                &fixture.owner,
+                definition,
+                &result,
+                original_receipt.as_ref()
+            ),
+            Err(StructureRunInputError::IntakeOutcome)
+        ));
+        Err(DbError::System("deliberate run-input rollback".into()))
+    });
+    assert!(
+        matches!(rolled_back, Err(DbError::System(message)) if message == "deliberate run-input rollback")
+    );
 }
 
 #[test]
 fn result_page_rejects_all_cross_scope_cursor_substitutions() {
-    let fixture = Fixture::new(2);
+    let mut fixture = Fixture::new(2);
     fixture.record(0, &fixture.fail(0, TargetFailure::IoUnavailable));
     fixture.record(1, &fixture.fail(1, TargetFailure::IoUnavailable));
     let repo = StructureRunInputRepo::new(&fixture.connection);
@@ -1266,7 +1340,7 @@ fn result_page_rejects_all_cross_scope_cursor_substitutions() {
 
 #[test]
 fn equivalent_definition_json_member_order_uses_the_same_typed_identity() {
-    let fixture = Fixture::new(1);
+    let mut fixture = Fixture::new(1);
     let result = fixture.fail(0, TargetFailure::IoUnavailable);
     let json = serde_json::to_value(&fixture.definitions[0]).unwrap();
     let parsed = serde_json::from_value::<BootstrapActivityDefinition>(json).unwrap();
@@ -1275,10 +1349,14 @@ fn equivalent_definition_json_member_order_uses_the_same_typed_identity() {
         fixture.definitions[0].definition_digest().unwrap()
     );
     fixture.record(0, &result);
-    let transaction =
-        Transaction::new_unchecked(&fixture.connection, TransactionBehavior::Immediate).unwrap();
-    assert!(!StructureRunInputRepo::new(&fixture.connection)
-        .insert_in_transaction(&fixture.owner, &parsed, &result)
-        .unwrap());
-    transaction.commit().unwrap();
+    let original_receipt = original_source_receipt(fixture.root.path(), &result);
+    fixture
+        .connection
+        .with_immediate_tx(|tx| -> DbResult<()> {
+            assert!(!StructureRunInputRepo::new(tx)
+                .insert_in_transaction(&fixture.owner, &parsed, &result, original_receipt.as_ref())
+                .unwrap());
+            Ok(())
+        })
+        .unwrap();
 }

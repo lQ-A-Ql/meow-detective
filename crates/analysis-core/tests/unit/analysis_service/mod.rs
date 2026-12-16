@@ -12,9 +12,10 @@ use domain::{
 use persistence_source::repositories::{
     artifact_repo::ArtifactRepo, file_repo::FileRepo, timeline_repo::TimelineRepo,
 };
+use persistence_source::{SourceWriteAccess, SourceWriteSession};
 use persistence_sqlite::repositories::{case_repo::CaseRepo, datasource_repo::DataSourceRepo};
-use persistence_sqlite::{open_in_memory, runner};
-use rusqlite::{params, Connection};
+use persistence_sqlite::CaseWriteSession;
+
 use std::{
     cell::Cell,
     collections::{BTreeMap, HashMap},
@@ -68,9 +69,9 @@ fn file_with_ds(id: &str, data_source_id: &DataSourceId, path: &str, size: u64) 
     entry
 }
 
-fn setup_case_db() -> (Connection, TempDir, DataSourceId) {
-    let conn = open_in_memory().unwrap();
-    runner::run_all(&conn).unwrap();
+fn setup_case_db() -> (SourceWriteSession, TempDir, DataSourceId) {
+    let conn = CaseWriteSession::open_in_memory().unwrap();
+    conn.run_migrations().unwrap();
     let case = CaseMeta {
         id: CaseId("case-analysis".to_string()),
         name: "Analysis Test".to_string(),
@@ -92,27 +93,30 @@ fn setup_case_db() -> (Connection, TempDir, DataSourceId) {
         provenance: domain::DataSourceProvenance::unknown(),
     };
     DataSourceRepo::new(&conn)
-        .insert(&case.id, &source)
+        .insert_with_storage(
+            &case.id,
+            &source,
+            &persistence_source::control::source_storage(&source.id.0, None, None),
+        )
         .unwrap();
 
-    let source_connection =
-        persistence_source::control::open_source_db(tmp.path(), &ds_id).unwrap();
+    let source_connection = SourceWriteSession::open_or_create(tmp.path(), &ds_id).unwrap();
     persistence_source::runtime::open_store_for_write(&source_connection)
         .unwrap()
         .expect("initialize native source generation");
-    DataSourceRepo::new(&source_connection)
+    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_connection)
         .upsert_source_local_metadata(&case.id, &source)
         .unwrap();
     (source_connection, tmp, ds_id)
 }
 
-fn insert_files(connection: &Connection, files: &[FileEntry]) {
+fn insert_files(connection: &(impl SourceWriteAccess + ?Sized), files: &[FileEntry]) {
     FileRepo::new(connection)
         .insert_batch(files)
         .expect("insert native catalog files");
 }
 
-pub(crate) fn reseal_source_generation(connection: &Connection) {
+pub(crate) fn reseal_source_generation(connection: &(impl SourceWriteAccess + ?Sized)) {
     let store = persistence_source::runtime::open_store_for_write(connection)
         .expect("open native source store")
         .expect("native source store is configured");
@@ -315,16 +319,6 @@ fn evtx_summary_places_invalid_timestamps_after_valid_events() {
     assert_eq!(summary.security_events[1].record_id, Some(99));
 }
 
-fn sqlite_db_bytes(build: impl FnOnce(&Connection)) -> Vec<u8> {
-    let tmp = TempDir::new().unwrap();
-    let db_path = tmp.path().join("source.sqlite");
-    {
-        let db = Connection::open(&db_path).unwrap();
-        build(&db);
-    }
-    std::fs::read(db_path).unwrap()
-}
-
 fn chromium_time(value: &str) -> i64 {
     let dt = DateTime::parse_from_rfc3339(value)
         .unwrap()
@@ -346,78 +340,50 @@ fn gzip_bytes(bytes: &[u8]) -> Vec<u8> {
 }
 
 fn chromium_history_bytes(url: &str, title: &str, target_path: &str) -> Vec<u8> {
-    sqlite_db_bytes(|db| {
-        db.execute_batch(
-            "CREATE TABLE urls (
-                    id INTEGER PRIMARY KEY,
-                    url TEXT NOT NULL,
-                    title TEXT,
-                    visit_count INTEGER,
-                    last_visit_time INTEGER
-                );
-                CREATE TABLE visits (
-                    id INTEGER PRIMARY KEY,
-                    url INTEGER NOT NULL,
-                    visit_time INTEGER
-                );
-                CREATE TABLE downloads (
-                    id INTEGER PRIMARY KEY,
-                    tab_url TEXT,
-                    target_path TEXT,
-                    start_time INTEGER,
-                    total_bytes INTEGER
-                );",
-        )
-        .unwrap();
-        db.execute(
-            "INSERT INTO urls (id, url, title, visit_count, last_visit_time)
-                 VALUES (1, ?1, ?2, 3, ?3)",
-            params![url, title, chromium_time("2024-01-02T03:04:05Z")],
-        )
-        .unwrap();
-        db.execute(
-            "INSERT INTO visits (id, url, visit_time) VALUES (1, 1, ?1)",
-            params![chromium_time("2024-01-02T03:04:05Z")],
-        )
-        .unwrap();
-        db.execute(
-            "INSERT INTO downloads (id, tab_url, target_path, start_time, total_bytes)
-                 VALUES (1, ?1, ?2, ?3, 4096)",
-            params![url, target_path, chromium_time("2024-01-03T04:05:06Z")],
-        )
-        .unwrap();
-    })
+    use artifacts_browser::test_support::{ChromiumDownload, HistoryUrl, HistoryVisit};
+    let time = chromium_time("2024-01-02T03:04:05Z");
+    artifacts_browser::test_support::chromium_history_bytes(
+        &[HistoryUrl {
+            id: 1,
+            url: Some(url),
+            title: Some(title),
+            visit_count: 3,
+            raw_time: Some(time),
+        }],
+        &[HistoryVisit {
+            id: 1,
+            url_id: 1,
+            raw_time: Some(time),
+        }],
+        &[ChromiumDownload {
+            id: 1,
+            url,
+            target_path,
+            raw_start: chromium_time("2024-01-03T04:05:06Z"),
+            total_bytes: 4096,
+        }],
+    )
+    .unwrap()
 }
 
 fn firefox_places_bytes() -> Vec<u8> {
-    sqlite_db_bytes(|db| {
-        db.execute_batch(
-            "CREATE TABLE moz_places (
-                    id INTEGER PRIMARY KEY,
-                    url TEXT NOT NULL,
-                    title TEXT,
-                    visit_count INTEGER,
-                    last_visit_date INTEGER
-                );
-                CREATE TABLE moz_historyvisits (
-                    id INTEGER PRIMARY KEY,
-                    place_id INTEGER NOT NULL,
-                    visit_date INTEGER
-                );",
-        )
-        .unwrap();
-        db.execute(
-            "INSERT INTO moz_places (id, url, title, visit_count, last_visit_date)
-                 VALUES (1, 'https://mozilla.example/', 'Firefox Example', 2, ?1)",
-            params![unix_microseconds("2024-01-04T05:06:07Z")],
-        )
-        .unwrap();
-        db.execute(
-            "INSERT INTO moz_historyvisits (id, place_id, visit_date) VALUES (1, 1, ?1)",
-            params![unix_microseconds("2024-01-04T05:06:07Z")],
-        )
-        .unwrap();
-    })
+    use artifacts_browser::test_support::{HistoryUrl, HistoryVisit};
+    let time = unix_microseconds("2024-01-04T05:06:07Z");
+    artifacts_browser::test_support::firefox_history_bytes(
+        &[HistoryUrl {
+            id: 1,
+            url: Some("https://mozilla.example/"),
+            title: Some("Firefox Example"),
+            visit_count: 2,
+            raw_time: Some(time),
+        }],
+        &[HistoryVisit {
+            id: 1,
+            url_id: 1,
+            raw_time: Some(time),
+        }],
+    )
+    .unwrap()
 }
 
 fn sample_email_bytes() -> Vec<u8> {
@@ -802,7 +768,7 @@ fn evidence_discovery_maps_registry_evtx_prefetch_lnk_paths_to_categories() {
 
 #[test]
 fn run_analysis_extraction_can_use_bounded_bytes_reader_without_full_open() {
-    let (conn, _tmp, ds_id) = setup_case_db();
+    let (mut conn, _tmp, ds_id) = setup_case_db();
     let email = sample_email_bytes();
     insert_files(
         &conn,
@@ -820,7 +786,7 @@ fn run_analysis_extraction_can_use_bounded_bytes_reader_without_full_open() {
     let reader_probe = probe.clone();
 
     let run = run_analysis_extraction_with_reader_limits(
-        &conn,
+        &mut conn,
         "case-analysis",
         W,
         &["Email"],
@@ -841,7 +807,7 @@ fn run_analysis_extraction_can_use_bounded_bytes_reader_without_full_open() {
 
 #[test]
 fn linux_analysis_extraction_uses_smaller_text_log_read_cap() {
-    let (conn, _tmp, ds_id) = setup_case_db();
+    let (mut conn, _tmp, ds_id) = setup_case_db();
     let auth_log = b"Jan 01 00:00:01 host sudo: alice : TTY=pts/0 ; PWD=/home/alice ; USER=root ; COMMAND=/usr/bin/id\n".to_vec();
     insert_files(
         &conn,
@@ -856,7 +822,7 @@ fn linux_analysis_extraction_uses_smaller_text_log_read_cap() {
     let probe = BoundedBytesProbe::new(auth_log);
     let reader_probe = probe.clone();
     let run = run_analysis_extraction_with_reader_limits(
-        &conn,
+        &mut conn,
         "case-analysis",
         L,
         &["LinuxArtifacts"],
@@ -877,7 +843,7 @@ fn linux_analysis_extraction_uses_smaller_text_log_read_cap() {
 
 #[test]
 fn linux_analysis_passes_each_route_limit_to_the_evidence_reader() {
-    let (conn, _tmp, ds_id) = setup_case_db();
+    let (mut conn, _tmp, ds_id) = setup_case_db();
     insert_files(
         &conn,
         &[
@@ -895,7 +861,7 @@ fn linux_analysis_passes_each_route_limit_to_the_evidence_reader() {
     let observed = Rc::new(std::cell::RefCell::new(HashMap::new()));
     let observed_reader = Rc::clone(&observed);
     run_analysis_extraction_with_reader_limits(
-        &conn,
+        &mut conn,
         "case-analysis",
         L,
         &["LinuxArtifacts"],
@@ -916,7 +882,7 @@ fn linux_analysis_passes_each_route_limit_to_the_evidence_reader() {
 
 #[test]
 fn run_analysis_extraction_extracts_registry_browser_email_and_persists() {
-    let (conn, _tmp, ds_id) = setup_case_db();
+    let (mut conn, _tmp, ds_id) = setup_case_db();
     let system_hive = std::fs::read(fixtures::tiny_registry_system_hive()).unwrap();
     let software_hive = std::fs::read(fixtures::tiny_registry_software_hive()).unwrap();
     let chrome_history = chromium_history_bytes(
@@ -980,7 +946,7 @@ fn run_analysis_extraction_extracts_registry_browser_email_and_persists() {
     contents.insert("email".to_string(), email);
 
     let run = run_analysis_extraction_with_reader_limits(
-        &conn,
+        &mut conn,
         "case-analysis",
         W,
         &[],
@@ -1084,7 +1050,7 @@ fn run_analysis_extraction_extracts_registry_browser_email_and_persists() {
     let second_reads = Rc::new(Cell::new(0usize));
     let second_reads_reader = Rc::clone(&second_reads);
     let second_run = run_analysis_extraction_with_reader_limits(
-        &conn,
+        &mut conn,
         "case-analysis",
         W,
         &[],
@@ -1108,7 +1074,7 @@ fn run_analysis_extraction_extracts_registry_browser_email_and_persists() {
 
 #[test]
 fn run_analysis_extraction_extracts_eventlogs_and_persists() {
-    let (conn, _tmp, ds_id) = setup_case_db();
+    let (mut conn, _tmp, ds_id) = setup_case_db();
     let evtx_bytes = std::fs::read(fixtures::tiny_system_evtx()).unwrap();
     let mut contents: HashMap<String, Vec<u8>> = HashMap::new();
     contents.insert("system-evtx".to_string(), evtx_bytes);
@@ -1123,7 +1089,7 @@ fn run_analysis_extraction_extracts_eventlogs_and_persists() {
     );
 
     let run = run_analysis_extraction_with_reader_limits(
-        &conn,
+        &mut conn,
         "case-analysis",
         W,
         &["EventLogs"],
@@ -1146,7 +1112,7 @@ fn run_analysis_extraction_extracts_eventlogs_and_persists() {
 
 #[test]
 fn run_analysis_extraction_extracts_linux_artifacts_and_persists() {
-    let (conn, _tmp, ds_id) = setup_case_db();
+    let (mut conn, _tmp, ds_id) = setup_case_db();
     let bash_history = "#1700000000\nls -la /home\ncat /etc/hostname\n";
     let zsh_history = ": 1700000100:0;whoami\n";
     let fish_history = "- cmd: uname -a\n  when: 1700000200\n";
@@ -1311,7 +1277,7 @@ fn run_analysis_extraction_extracts_linux_artifacts_and_persists() {
     );
 
     let run = run_analysis_extraction_with_reader_limits(
-        &conn,
+        &mut conn,
         "case-analysis",
         L,
         &["LinuxArtifacts"],
@@ -1532,7 +1498,7 @@ fn run_analysis_extraction_extracts_linux_artifacts_and_persists() {
         "expected PVE logs to use generic text fallback"
     );
     let linux_catalog =
-        persistence_sqlite::repositories::source_meta_repo::SourceMetaRepo::new(&conn)
+        persistence_source::repositories::source_meta_repo::SourceMetaRepo::new(&conn)
             .read(crate::analysis_service::candidates::LINUX_CATALOG_METADATA_KEY)
             .unwrap()
             .expect("Linux extraction should persist its candidate catalog");
@@ -1606,7 +1572,7 @@ fn get_linux_artifact_summary_reports_not_found_without_artifacts() {
 
 #[test]
 fn linux_summary_warm_cache_serves_first_page_and_family_index_for_followup_pages() {
-    let (conn, _tmp, ds_id) = setup_case_db();
+    let (mut conn, _tmp, ds_id) = setup_case_db();
     let now = Utc::now();
     let artifacts = (0..300)
         .map(|index| Artifact {
@@ -1632,7 +1598,7 @@ fn linux_summary_warm_cache_serves_first_page_and_family_index_for_followup_page
         .insert_batch(&artifacts, "case-analysis", &ds_id.0)
         .unwrap();
 
-    let warmed = warm_linux_artifact_summary(&conn, 200).unwrap();
+    let warmed = warm_linux_artifact_summary(&mut conn, 200).unwrap();
     let cached = get_linux_artifact_summary(&conn, 0, 200).unwrap();
     let second_page = get_linux_artifact_summary(&conn, 200, 200).unwrap();
 
@@ -1725,7 +1691,7 @@ fn linux_summary_catalog_collects_candidates_and_kernel_versions_together() {
         &candidates,
         kernel,
     );
-    persistence_sqlite::repositories::source_meta_repo::SourceMetaRepo::new(&conn)
+    persistence_source::repositories::source_meta_repo::SourceMetaRepo::new(&conn)
         .write(
             crate::analysis_service::candidates::LINUX_CATALOG_METADATA_KEY,
             &serde_json::to_string(&metadata).unwrap(),
@@ -1742,7 +1708,7 @@ fn linux_summary_catalog_collects_candidates_and_kernel_versions_together() {
 
 #[test]
 fn get_linux_artifact_summary_derives_system_info_unpaged() {
-    let (conn, _tmp, ds_id) = setup_case_db();
+    let (mut conn, _tmp, ds_id) = setup_case_db();
     let os_release = "PRETTY_NAME=\"CentOS Stream 9\"\nID=centos\nVERSION_ID=\"9\"\n";
     let hostname = "forensic-host\n";
     let passwd = "root:x:0:0:root:/root:/bin/bash\n\
@@ -1798,7 +1764,7 @@ fn get_linux_artifact_summary_derives_system_info_unpaged() {
     );
 
     run_analysis_extraction_with_reader_limits(
-        &conn,
+        &mut conn,
         "case-analysis",
         L,
         &["LinuxArtifacts"],

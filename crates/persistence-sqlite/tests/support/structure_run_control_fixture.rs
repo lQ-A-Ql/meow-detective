@@ -10,18 +10,18 @@ use domain::{
     CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, JobId,
 };
 use persistence_sqlite::repositories::{
-    datasource_repo::{DataSourceRepo, DataSourceStorage},
+    datasource_repo::DataSourceRepo,
     job_repo::JobRepo,
     source_revision_repo::SourceRevisionRepo,
     structure_run_control_repo::RunControlScope,
     structure_run_repo::{RunRecord, RunRegistration, StructureRunRepo},
 };
-use rusqlite::Connection;
+use persistence_sqlite::{test_fixtures::insert_case, CaseWriteSession};
 use sha2::{Digest, Sha256};
 
 pub struct Fixture {
     pub directory: tempfile::TempDir,
-    pub connection: Connection,
+    pub connection: CaseWriteSession,
     pub run: RunRecord,
     pub job: JobId,
     pub targets: Vec<TargetSelector>,
@@ -34,14 +34,9 @@ impl Fixture {
         std::fs::create_dir_all(&parent).unwrap();
         let directory = tempfile::tempdir_in(parent).unwrap();
         let connection =
-            persistence_sqlite::open_or_create(&directory.path().join("app.db")).unwrap();
-        persistence_sqlite::runner::run_all(&connection).unwrap();
-        connection
-            .execute(
-                "INSERT INTO cases(id,name) VALUES('control-case','Control')",
-                [],
-            )
-            .unwrap();
+            CaseWriteSession::open_or_create(&directory.path().join("app.db")).unwrap();
+        connection.run_migrations().unwrap();
+        insert_case(&connection, "control-case", "Control").unwrap();
         let case = CaseId("control-case".into());
         let path = directory.path().join("source.raw");
         std::fs::write(&path, b"actual control repository evidence").unwrap();
@@ -57,7 +52,7 @@ impl Fixture {
             .insert_with_storage(
                 &case,
                 &source,
-                &DataSourceStorage::source_db(&source.id.0, None, None),
+                &persistence_source::control::source_storage(&source.id.0, None, None),
             )
             .unwrap();
         let bytes = std::fs::read(path).unwrap();

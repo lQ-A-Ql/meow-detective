@@ -12,26 +12,13 @@ use crate::analysis_service::{
     candidates::{normalize_evidence_path, EvidenceCandidate},
     error::AnalysisServiceError,
 };
-use artifacts_browser::{sqlite::DatabaseSnapshot, BrowserSecretDecryptor};
+use artifacts_browser::{
+    history::{BrowserFamily, VisitError},
+    sqlite::DatabaseSnapshot,
+    BrowserSecretDecryptor,
+};
 use artifacts_core::ArtifactCompanion;
-use rusqlite::Connection;
 use std::{path::Path, sync::atomic::AtomicBool};
-
-enum DatabaseView {
-    Files(DatabaseSnapshot),
-}
-impl DatabaseView {
-    fn connection_mut(&mut self) -> &mut Connection {
-        match self {
-            Self::Files(snapshot) => snapshot.connection_mut(),
-        }
-    }
-    fn mode(&self) -> &'static str {
-        match self {
-            Self::Files(snapshot) => snapshot.input_mode(),
-        }
-    }
-}
 
 pub(in crate::analysis_service::extraction) fn persist_worker(
     output: &StreamingGeneration,
@@ -43,8 +30,8 @@ pub(in crate::analysis_service::extraction) fn persist_worker(
 ) -> Result<PersistedExtractionOutcome, AnalysisServiceError> {
     ensure_not_cancelled(cancel)?;
     let parser_workspace = output.parser_workspace()?;
-    let mut view = open_view(&parser_workspace, bytes, companions)?;
-    let mode = view.mode();
+    let mut database = open_view(&parser_workspace, bytes, companions)?;
+    let mode = database.input_mode();
     let mut batch = ConcurrentOutputBatch::new(output);
     let mut sink = |mut outcome: ExtractionOutcome| {
         ensure_not_cancelled(cancel)?;
@@ -57,7 +44,7 @@ pub(in crate::analysis_service::extraction) fn persist_worker(
         }
         Ok(())
     };
-    visit(view.connection_mut(), candidate, preload, cancel, &mut sink)?;
+    visit(&mut database, candidate, preload, cancel, &mut sink)?;
     ensure_not_cancelled(cancel)?;
     batch.finish(Vec::new())
 }
@@ -70,7 +57,7 @@ fn open_view(
     parser_workspace: &Path,
     bytes: &[u8],
     companions: &[ArtifactCompanion],
-) -> Result<DatabaseView, AnalysisServiceError> {
+) -> Result<DatabaseSnapshot, AnalysisServiceError> {
     let wal = companions
         .iter()
         .find(|entry| entry.file_path.to_ascii_lowercase().ends_with("-wal"))
@@ -79,16 +66,16 @@ fn open_view(
         .iter()
         .find(|entry| entry.file_path.to_ascii_lowercase().ends_with("-shm"))
         .map(|entry| entry.data.as_slice());
-    Ok(DatabaseView::Files(DatabaseSnapshot::prepare(
+    Ok(DatabaseSnapshot::prepare(
         parser_workspace,
         bytes,
         wal,
         shm,
-    )?))
+    )?)
 }
 
 fn visit(
-    database: &mut Connection,
+    database: &mut DatabaseSnapshot,
     candidate: &EvidenceCandidate,
     preload: &BrowserPreloadContext,
     cancel: &AtomicBool,
@@ -99,35 +86,33 @@ fn visit(
     let decryptor = preload
         .decryptor_for(candidate)
         .map(|value| value as &dyn BrowserSecretDecryptor);
-    if path.ends_with("/places.sqlite") {
-        super::history::visit_history(database, candidate, &browser, &profile, cancel, sink)
+    let result = if path.ends_with("/places.sqlite") {
+        return super::history::visit_history(
+            database, candidate, &browser, &profile, cancel, sink,
+        );
     } else if path.ends_with("/history") || path.ends_with("/archived history") {
-        super::chromium::visit(database, candidate, &browser, &profile, cancel, sink)
+        return super::chromium::visit(database, candidate, &browser, &profile, cancel, sink);
     } else if path.ends_with("/cookies") || path.ends_with("/cookies.sqlite") {
-        let cookies = if browser == "Firefox" {
-            artifacts_browser::firefox::parse_firefox_cookies_from_connection(database)?
+        let family = if browser == "Firefox" {
+            BrowserFamily::Firefox
         } else {
-            artifacts_browser::chromium::cookies::parse_chrome_cookies_from_connection(
-                database, decryptor,
-            )?
+            BrowserFamily::Chromium
         };
-        for cookie in cookies {
+        database.visit_cookies(family, decryptor, cancel, |cookie| {
             sink(super::records::project_cookie(
                 candidate, &browser, &profile, cookie,
-            ))?;
-        }
-        Ok(())
+            ))
+        })
     } else {
-        for password in artifacts_browser::chromium::parse_chrome_passwords_from_connection(
-            database,
-            &browser,
-            Some(&profile),
-            decryptor,
-        )? {
+        database.visit_chromium_passwords(&browser, Some(&profile), decryptor, cancel, |password| {
             sink(super::records::project_password(
                 candidate, &browser, &profile, password,
-            ))?;
-        }
-        Ok(())
+            ))
+        })
+    };
+    match result {
+        Ok(()) => Ok(()),
+        Err(VisitError::Parser(error)) => Err(error.into()),
+        Err(VisitError::Sink(error)) => Err(error),
     }
 }

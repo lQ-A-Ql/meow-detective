@@ -52,6 +52,15 @@ invalid-input，而不是静默拼接不同快照。仍需支持的 offset 请�
 | EVTX 依赖决策 | `docs/evtx-dependency-decision.md` |
 | BitLocker 依赖决策 | `docs/bitlocker-dependency-decision.md` |
 
+持久层封装检查入口：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/check-sqlite-encapsulation-guard.ps1 -SelfTest
+powershell -ExecutionPolicy Bypass -File scripts/check-sqlite-encapsulation-guard.ps1
+```
+
+该守卫覆盖生产、开发、构建和目标特定的 `rusqlite` 依赖，限定两个持久层所有者与两个证据 SQLite 解析器，并检查公开裸连接与任意 SQL 执行入口。它与编译器负例测试共同验证不透明会话边界。
+
 ## 4. 当前静态事实
 
 | 事实 | 当前值 |
@@ -59,7 +68,7 @@ invalid-input，而不是静默拼接不同快照。仍需支持的 offset 请�
 | Rust workspace crate | 54 |
 | Tauri commands | 170 |
 | app-services source modules | 22 |
-| SQLite repositories | 80 logical repositories |
+| SQLite repositories | 81 logical repositories |
 | SQLite migration scripts | 99 |
 | frontend test files | 197 |
 
@@ -68,6 +77,8 @@ invalid-input，而不是静默拼接不同快照。仍需支持的 offset 请�
 | `frontend/src/app/pages/*.tsx` | 12 |
 | `frontend/tests/**/*.{test,spec}.{ts,tsx}` | 197 |
 | `apps/desktop/src-tauri/src/command_handler.rs` | 170 |
+
+SQLite migration scripts 总计跨两个存储所有者：`crates/persistence-sqlite/src/migrations/scripts/` 有 74 个案件/案件图谱脚本，`crates/persistence-source/src/migrations/scripts/` 有 25 个来源/staging 脚本。来源迁移注册与执行由 `persistence-source` 管理，不再从案件迁移目录加载。
 
 能力边界由模块可见性、依赖方向和资源所有权约束。源码体积由模块与函数守卫检查；资源预算由运行时准入管理。
 

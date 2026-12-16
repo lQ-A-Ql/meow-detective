@@ -146,12 +146,17 @@ fn a_candidate_without_a_confirmed_original_snapshot_cannot_restore_unpublished_
 
 fn unconfirmed_baseline(
     root: &tempfile::TempDir,
-    source: &Connection,
-) -> (Connection, crate::analysis_service::AnalysisBaseline) {
+    source: &(impl persistence_source::SourceWriteAccess + ?Sized),
+) -> (
+    persistence_sqlite::CaseWriteSession,
+    crate::analysis_service::AnalysisBaseline,
+) {
     use domain::structure::{AcquisitionId, SourceRevisionContent};
-    use domain::{CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
+    use domain::{
+        CaseId, CaseMeta, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
+    };
     use persistence_sqlite::repositories::{
-        datasource_repo::{DataSourceRepo, DataSourceStorage},
+        case_repo::CaseRepo, datasource_repo::DataSourceRepo,
         source_revision_repo::SourceRevisionRepo,
     };
 
@@ -160,14 +165,21 @@ fn unconfirmed_baseline(
     let evidence = root.path().join("evidence");
     std::fs::create_dir(&evidence).unwrap();
     std::fs::write(evidence.join("actual.txt"), b"actual directory input").unwrap();
-    let case = persistence_sqlite::open_or_create(&case_root.join("app.db")).unwrap();
-    persistence_sqlite::runner::run_all(&case).unwrap();
+    let case =
+        persistence_sqlite::CaseWriteSession::open_or_create(&case_root.join("app.db")).unwrap();
+    case.run_migrations().unwrap();
     let case_id = CaseId("case-1".into());
-    case.execute(
-        "INSERT INTO cases(id,name) VALUES(?1,'Unconfirmed analysis')",
-        [&case_id.0],
-    )
-    .unwrap();
+    CaseRepo::new(&case)
+        .create(&CaseMeta {
+            id: case_id.clone(),
+            name: "Unconfirmed analysis".into(),
+            number: None,
+            examiner: None,
+            notes: None,
+            created_at: Utc::now(),
+            updated_at: Utc::now(),
+        })
+        .unwrap();
     let input = DataSource {
         id: DataSourceId("source-1".into()),
         name: "Actual source".into(),
@@ -176,15 +188,17 @@ fn unconfirmed_baseline(
         imported_at: Utc::now(),
         provenance: DataSourceProvenance::unknown(),
     };
-    let mut storage = DataSourceStorage::source_db("source-1", Some("linux"), None);
+    let mut storage = persistence_source::control::source_storage("source-1", Some("linux"), None);
     storage.import_state = "ready".into();
     DataSourceRepo::new(&case)
         .insert_with_storage(&case_id, &input, &storage)
         .unwrap();
-    DataSourceRepo::new(source)
+    persistence_source::repositories::datasource_repo::DataSourceRepo::new(source)
         .upsert_source_local_metadata(&case_id, &input)
         .unwrap();
-    let store = persistence_source::runtime::require_source_store(source).unwrap();
+    let store = persistence_source::runtime::open_store_for_write(source)
+        .unwrap()
+        .unwrap();
     let key = persistence_source::store::test_fixtures::encode_key(
         "projection",
         &[persistence_source::store::test_fixtures::KeyPart::Text(

@@ -7,6 +7,9 @@ use std::io::Read;
 use std::path::Path;
 use tempfile::TempDir;
 
+#[path = "support/source_connection.rs"]
+mod source_connection;
+
 fn jc2_sample_path() -> std::path::PathBuf {
     std::env::var_os("FORENSICS_JC2_E01_FIXTURE")
         .map(std::path::PathBuf::from)
@@ -101,9 +104,9 @@ fn jc2_evtx_extraction_surfaces_boot_and_security_events() {
     let case_id = active.meta.id.clone();
 
     active
-        .with_conn(|conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
             let data_source_id = domain::DataSourceId(uuid::Uuid::new_v4().to_string());
-            DataSourceRepo::new(conn).insert(
+            DataSourceRepo::new(conn).insert_with_storage(
                 &case_id,
                 &domain::DataSource {
                     id: data_source_id.clone(),
@@ -113,6 +116,11 @@ fn jc2_evtx_extraction_surfaces_boot_and_security_events() {
                     imported_at: chrono::Utc::now(),
                     provenance: domain::DataSourceProvenance::unknown(),
                 },
+                &persistence_source::control::source_storage(
+                    &data_source_id.0,
+                    Some("windows"),
+                    None,
+                ),
             )?;
 
             let mut all_artifacts = Vec::new();
@@ -149,11 +157,12 @@ fn jc2_evtx_extraction_surfaces_boot_and_security_events() {
                 "jc2 EVTX extraction should produce at least one timeline event"
             );
 
-            ArtifactRepo::new(conn)
+            let source = source_connection::open(conn, &active, &data_source_id);
+            ArtifactRepo::new(&source)
                 .insert_batch(&all_artifacts, &case_id.0, &data_source_id.0)
                 .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
 
-            let summary = get_evtx_event_summary(conn, None, 0, 100)
+            let summary = get_evtx_event_summary(&source, None, 0, 100)
                 .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
             eprintln!(
                 "jc2 EVTX summary: total={} boot={} security={} application={}",
@@ -207,9 +216,9 @@ fn liuyang_evtx_extraction_surfaces_boot_and_security_events() {
     let case_id = active.meta.id.clone();
 
     active
-        .with_conn(|conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
             let data_source_id = domain::DataSourceId(uuid::Uuid::new_v4().to_string());
-            DataSourceRepo::new(conn).insert(
+            DataSourceRepo::new(conn).insert_with_storage(
                 &case_id,
                 &domain::DataSource {
                     id: data_source_id.clone(),
@@ -219,6 +228,11 @@ fn liuyang_evtx_extraction_surfaces_boot_and_security_events() {
                     imported_at: chrono::Utc::now(),
                     provenance: domain::DataSourceProvenance::unknown(),
                 },
+                &persistence_source::control::source_storage(
+                    &data_source_id.0,
+                    Some("windows"),
+                    None,
+                ),
             )?;
 
             let mut all_artifacts = Vec::new();
@@ -255,11 +269,12 @@ fn liuyang_evtx_extraction_surfaces_boot_and_security_events() {
                 "Liu Yang EVTX extraction should produce at least one timeline event"
             );
 
-            ArtifactRepo::new(conn)
+            let source = source_connection::open(conn, &active, &data_source_id);
+            ArtifactRepo::new(&source)
                 .insert_batch(&all_artifacts, &case_id.0, &data_source_id.0)
                 .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
 
-            let summary = get_evtx_event_summary(conn, None, 0, 100)
+            let summary = get_evtx_event_summary(&source, None, 0, 100)
                 .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
             eprintln!(
                 "Liu Yang EVTX summary: total={} boot={} security={} application={}",

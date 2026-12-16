@@ -9,8 +9,8 @@ use crate::repositories::structure_run_control_repo::{RunControlScope, Structure
 
 use super::super::{RunEvent, RunRepoError, RunRepoResult, StructureRunRepo};
 
-pub(super) fn validate(
-    repository: &StructureRunRepo<'_>,
+pub(super) fn validate<M: crate::CaseAccessMode>(
+    repository: &StructureRunRepo<'_, M>,
     owner: &RunOwner,
     report: &StructureGoalReport,
 ) -> RunRepoResult<()> {
@@ -31,7 +31,7 @@ pub(super) fn validate(
             return Err(RunRepoError::Invalid("goal was not requested"));
         }
         if result.consumer_id != request_id {
-            StructureRunControlRepo::new(repository.conn)
+            StructureRunControlRepo::<M>::from_conn(repository.conn)
                 .validate_request_scope(
                     owner,
                     &RunControlScope::Targets {
@@ -64,8 +64,8 @@ pub(super) fn require_declared(
     Ok(())
 }
 
-pub(super) fn supports(
-    repository: &StructureRunRepo<'_>,
+pub(super) fn supports<M: crate::CaseAccessMode>(
+    repository: &StructureRunRepo<'_, M>,
     owner: &RunOwner,
     result: &StructureGoalResult,
 ) -> RunRepoResult<Vec<RunEvent>> {

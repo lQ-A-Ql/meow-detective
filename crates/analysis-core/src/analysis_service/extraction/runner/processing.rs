@@ -2,7 +2,7 @@ use super::*;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn run(
-    conn: &Connection,
+    conn: &mut SourceWriteSession,
     selected: &[AnalysisCapability],
     candidates: Vec<EvidenceCandidate>,
     linux_catalog: Option<LinuxCatalogMetadata>,

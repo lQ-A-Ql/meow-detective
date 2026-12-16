@@ -19,7 +19,7 @@ fn open(fixture: &Fixture) -> FileNamespaceSnapshot {
 fn publish_analysis_clone(fixture: &Fixture, name: &str) -> store::SourceGenerationManifest {
     let control = fixture.control();
     let previous = persistence_source::control::generation::generation_name(&control).unwrap();
-    let source = persistence_source::runtime::require_source_store(&control).unwrap();
+    let source = control.require_store().unwrap();
     let target = source.database().path().parent().unwrap().join(name);
     let cancel = AtomicBool::new(false);
     let (cloned, receipt) = test_fixtures::clone_verified_generation_with_control(
@@ -49,7 +49,7 @@ fn immutable_catalog_snapshot_and_checkpoint_survive_analysis_generation_rebindi
         .verified_catalog_identity(&AtomicBool::new(false))
         .unwrap();
     let first = original.page(None).unwrap();
-    let checkpoint = original.checkpoint(&first).unwrap();
+    let checkpoint = original.checkpoint(&fixture.control(), &first).unwrap();
     let expected = original.page(first.next_cursor.as_deref()).unwrap();
     let first_manifest =
         publish_analysis_clone(&fixture, "source.fjall.build.analysis-namespace-first");

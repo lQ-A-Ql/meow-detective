@@ -15,23 +15,25 @@ use domain::{
     },
     CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
 };
+use persistence_source::{
+    repositories::source_meta_repo::SourceMetaRepo, SourceReadSession, SourceWriteSession,
+};
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo,
-    source_meta_repo::SourceMetaRepo,
     source_revision_repo::SourceRevisionRepo,
     structure_activity_repo::ActivityRecord,
     structure_intake_repo::{StructureIntakeRecord, StructureIntakeRepo},
-    structure_run_input_repo::StructureRunInputRepo,
+    structure_run_input_repo::{RunInputSourceReceipt, StructureRunInputRepo},
     structure_run_repo::{
         RunActivityRegistration, RunActivityUpdate, RunRegistration, StructureRunRepo,
     },
 };
-use rusqlite::{Connection, Transaction, TransactionBehavior};
+use persistence_sqlite::{test_fixtures::insert_case, CaseWriteAccess, CaseWriteSession};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 pub struct Fixture {
-    pub connection: Connection,
+    pub connection: CaseWriteSession,
     pub root: tempfile::TempDir,
     pub owner: RunOwner,
     pub definitions: Vec<BootstrapActivityDefinition>,
@@ -46,8 +48,8 @@ impl Fixture {
             .join("../../target/test-structure-run-bootstrap");
         std::fs::create_dir_all(&parent).unwrap();
         let root = tempfile::tempdir_in(parent).unwrap();
-        let connection = persistence_sqlite::open_or_create(&root.path().join("app.db")).unwrap();
-        persistence_sqlite::runner::run_all(&connection).unwrap();
+        let connection = CaseWriteSession::open_or_create(&root.path().join("app.db")).unwrap();
+        connection.run_migrations().unwrap();
         let owner = RunOwner {
             key: RunKey {
                 case_id: uuid::Uuid::new_v4().to_string(),
@@ -56,12 +58,12 @@ impl Fixture {
             attempt_id: uuid::Uuid::new_v4().to_string(),
             owner_id: uuid::Uuid::new_v4().to_string(),
         };
-        connection
-            .execute(
-                "INSERT INTO cases(id,name) VALUES(?1,'Bootstrap registration and aggregation')",
-                [&owner.key.case_id],
-            )
-            .unwrap();
+        insert_case(
+            &connection,
+            &owner.key.case_id,
+            "Bootstrap registration and aggregation",
+        )
+        .unwrap();
         let content_input = input(&owner.key.case_id);
         let content_path = raw_path(root.path(), &content_input);
         std::fs::write(
@@ -208,6 +210,22 @@ impl Fixture {
     }
 
     pub fn complete_input_state(&self, index: usize, result: &StructureBootstrapResult) {
+        let mut connection =
+            CaseWriteSession::open_existing(&self.root.path().join("app.db")).unwrap();
+        connection
+            .with_immediate_tx(|transaction| {
+                self.complete_input_state_in_transaction(transaction, index, result);
+                Ok::<_, persistence_sqlite::DbError>(())
+            })
+            .unwrap();
+    }
+
+    fn complete_input_state_in_transaction(
+        &self,
+        connection: &impl CaseWriteAccess,
+        index: usize,
+        result: &StructureBootstrapResult,
+    ) {
         let work_key = self.definitions[index].key().unwrap();
         let update = match result {
             StructureBootstrapResult::Frozen { .. } | StructureBootstrapResult::Observed { .. } => {
@@ -231,20 +249,53 @@ impl Fixture {
                 failure: Some(failure),
             },
         };
-        StructureRunRepo::new(&self.connection)
+        StructureRunRepo::new(connection)
             .transition_activity_in_transaction(&self.owner, update)
             .unwrap();
     }
 
     pub fn record_input(&self, index: usize, result: &StructureBootstrapResult) {
         self.prepare_input_terminal(index, result);
-        let transaction =
-            Transaction::new_unchecked(&self.connection, TransactionBehavior::Immediate).unwrap();
-        self.complete_input_state(index, result);
-        assert!(StructureRunInputRepo::new(&self.connection)
-            .insert_in_transaction(&self.owner, &self.definitions[index], result,)
-            .unwrap());
-        transaction.commit().unwrap();
+        let original_receipt = self.source_receipt(result);
+        let mut connection =
+            CaseWriteSession::open_existing(&self.root.path().join("app.db")).unwrap();
+        connection
+            .with_immediate_tx(|transaction| {
+                self.complete_input_state_in_transaction(transaction, index, result);
+                assert!(StructureRunInputRepo::new(transaction)
+                    .insert_in_transaction(
+                        &self.owner,
+                        &self.definitions[index],
+                        result,
+                        original_receipt.as_ref(),
+                    )
+                    .unwrap());
+                Ok::<_, persistence_sqlite::DbError>(())
+            })
+            .unwrap();
+    }
+
+    fn source_receipt(&self, result: &StructureBootstrapResult) -> Option<RunInputSourceReceipt> {
+        let (source, key) = match result {
+            StructureBootstrapResult::Frozen { receipt } => {
+                (&receipt.capture.source, "structure-bootstrap:receipt:v1")
+            }
+            StructureBootstrapResult::Observed { receipt } => (
+                &receipt.capture.source,
+                "structure-bootstrap:observation-receipt:v1",
+            ),
+            StructureBootstrapResult::Failed { .. } => return None,
+        };
+        let control = SourceReadSession::open_registered(
+            &self.connection,
+            self.root.path(),
+            &DataSourceId(source.source_id.clone()),
+        )
+        .unwrap();
+        Some(RunInputSourceReceipt {
+            source_id: source.source_id.clone(),
+            receipt_json: SourceMetaRepo::new(&control).read(key).unwrap().unwrap(),
+        })
     }
 
     pub fn start(&self, work_key: &str) {
@@ -437,7 +488,7 @@ fn raw_path(root: &std::path::Path, input: &StructureIntakeRef) -> PathBuf {
 }
 
 fn save_ticket(
-    connection: &Connection,
+    connection: &impl CaseWriteAccess,
     definition: &StructureBootstrapDefinition,
     path: &std::path::Path,
 ) {
@@ -459,7 +510,7 @@ fn coverage(size: u64, range: ByteRange, verified: bool) -> TargetCoverage {
 }
 
 fn freeze(
-    connection: &Connection,
+    connection: &impl CaseWriteAccess,
     root: &std::path::Path,
     definition: &StructureBootstrapDefinition,
     producer: &str,
@@ -473,7 +524,7 @@ fn freeze(
     let logical_sha256 = hex::encode(Sha256::digest(&bytes));
     let metadata_identity = metadata_identity(&path, &metadata);
     DataSourceRepo::new(connection)
-        .insert(
+        .insert_with_storage(
             &CaseId(input.case_id.clone()),
             &DataSource {
                 id: DataSourceId(input.source_id.clone()),
@@ -483,6 +534,7 @@ fn freeze(
                 imported_at: Utc::now(),
                 provenance: DataSourceProvenance::unknown(),
             },
+            &persistence_source::control::source_storage(&input.source_id, None, None),
         )
         .unwrap();
     let mut content = SourceRevisionContent::captured(
@@ -530,9 +582,8 @@ fn freeze(
         },
     )
     .unwrap();
-    let source_dir = root.join("sources").join(&input.source_id);
-    std::fs::create_dir_all(&source_dir).unwrap();
-    let control = persistence_sqlite::open_or_create_source(&source_dir.join("source.db")).unwrap();
+    let control =
+        SourceWriteSession::open_or_create(root, &DataSourceId(input.source_id.clone())).unwrap();
     SourceMetaRepo::new(&control)
         .write(
             "structure-bootstrap:receipt:v1",

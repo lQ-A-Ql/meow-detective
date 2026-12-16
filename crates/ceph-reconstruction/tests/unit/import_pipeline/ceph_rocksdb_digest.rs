@@ -1,5 +1,5 @@
 use super::{sharding_sha256, RecoveryDigests};
-use crate::import_pipeline::ceph_rocksdb_spool::{
+use persistence_source::recovery_spool::{
     SpoolPoint, SpoolPointRef, SpoolProvenance, SpoolSourceKind,
 };
 

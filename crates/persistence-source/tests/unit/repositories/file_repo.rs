@@ -1,4 +1,5 @@
 use crate::repositories::file_repo::FileRepo;
+use crate::tests::sql_support::SqlTestAccess;
 use domain::{DataSourceId, EntryType, FileEntry, FileEntryId};
 
 fn file_entry(id: &str, path: &str, name: &str) -> FileEntry {

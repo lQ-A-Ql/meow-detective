@@ -1,3 +1,4 @@
+use persistence_sqlite::CaseReadAccess;
 use std::path::Path;
 
 use domain::{CaseId, DataSource, DataSourceId};
@@ -19,7 +20,7 @@ use crate::derived_source_service::{
 use ceph_reconstruction::ceph_reconstruction::load_lineage_fingerprint;
 
 pub(super) fn reuse_existing_catalog(
-    case_conn: &rusqlite::Connection,
+    case_conn: &mut persistence_sqlite::CaseWriteSession,
     case_root: &Path,
     case_id: &CaseId,
     data_source_id: &DataSourceId,
@@ -28,7 +29,7 @@ pub(super) fn reuse_existing_catalog(
 ) -> DerivedSourceResult<Option<MaterializedRbdSource>> {
     super::ensure_not_cancelled(cancel)?;
     if let Some(guard) = publication_guard {
-        guard(case_conn)?;
+        guard(case_conn.read())?;
     }
     let Some(existing) = DataSourceRepo::new(case_conn)
         .find_by_case(case_id)?
@@ -96,7 +97,7 @@ pub(super) fn reuse_existing_catalog(
 }
 
 pub(super) fn recover_persisted_catalog(
-    case_conn: &rusqlite::Connection,
+    case_conn: &mut persistence_sqlite::CaseWriteSession,
     case_root: &Path,
     case_id: &CaseId,
     data_source: DataSource,
@@ -115,7 +116,7 @@ pub(super) fn recover_persisted_catalog(
 }
 
 fn recover_catalog(
-    case_conn: &rusqlite::Connection,
+    case_conn: &mut persistence_sqlite::CaseWriteSession,
     case_root: &Path,
     case_id: &CaseId,
     data_source: DataSource,
@@ -182,7 +183,7 @@ fn recover_catalog(
         summary: &summary,
         lineage_fingerprint: &lineage_fingerprint,
     };
-    let request = publication_request(
+    let mut request = publication_request(
         case_conn,
         case_root,
         case_id,
@@ -192,7 +193,7 @@ fn recover_catalog(
         &validator,
         cancel,
     );
-    recover_publication(&request, attempt, &lineage_fingerprint)?;
+    recover_publication(&mut request, attempt, &lineage_fingerprint)?;
     tracing::info!(
         data_source_id = %data_source_id.0,
         "Recovered a verified RBD Catalog without re-enumerating the filesystem"
@@ -201,7 +202,7 @@ fn recover_catalog(
 }
 
 fn recover_publication(
-    request: &persistence_source::publication::catalog_publication::StructureBuildRequest<'_>,
+    request: &mut persistence_source::publication::catalog_publication::StructureBuildRequest<'_>,
     attempt: &ProcessingPhaseAttempt,
     lineage_fingerprint: &str,
 ) -> DerivedSourceResult<()> {
@@ -231,7 +232,7 @@ fn recover_publication(
 }
 
 fn validate_recovery_catalog(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_source::SourceReadAccess + ?Sized),
     fingerprint: &str,
     source: DataSource,
 ) -> DerivedSourceResult<()> {

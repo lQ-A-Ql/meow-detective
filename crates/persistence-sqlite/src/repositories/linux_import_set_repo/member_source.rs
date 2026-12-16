@@ -3,7 +3,7 @@ use rusqlite::{params, OptionalExtension};
 use super::LinuxImportSetRepo;
 use crate::connection::DbResult;
 
-impl LinuxImportSetRepo<'_> {
+impl<M: crate::CaseAccessMode> LinuxImportSetRepo<'_, M> {
     /// Resolve a member binding only within its owning case and import set.
     pub fn find_member_source_id(
         &self,

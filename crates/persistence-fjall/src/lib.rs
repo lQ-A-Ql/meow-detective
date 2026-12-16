@@ -9,6 +9,7 @@ pub mod instrumentation;
 mod keyspaces;
 mod parser;
 mod partition;
+mod read_capability;
 mod record_metrics;
 mod recovery;
 mod scan;
@@ -17,10 +18,11 @@ mod source_generation;
 mod source_store;
 mod timeline;
 
-pub use artifact::{ArtifactPage, ArtifactRecord, ArtifactRecordStore};
+pub use artifact::{ArtifactPage, ArtifactRecord, ArtifactRecordStore, ReadArtifactRecordStore};
 pub use catalog::{
     catalog_order_key, CatalogBrowsePage, CatalogBrowseQuery, CatalogEntryType, CatalogPage,
     CatalogRecordStore, CatalogSort, CatalogStreamError, CatalogWriteSession, FileEntryRecord,
+    ReadCatalogRecordStore,
 };
 pub use codec::{
     decode_key, digest, encode_key, KeyPart, VersionedEnvelope, ENVELOPE_FORMAT_VERSION,
@@ -31,15 +33,19 @@ pub use database::{
     NativeWriteInput, NativeWriteReport, PersistMode, SourceDatabase, SourceReadHandle,
     SourceReadSnapshot, SourceWriteSession, WriteAction, WriteBatchReceipt, WriteSessionConfig,
 };
-pub use deleted_recovery::DeletedRecoveryRecordStore;
+pub use deleted_recovery::{DeletedRecoveryRecordStore, ReadDeletedRecoveryRecordStore};
 pub use deleted_recovery_types::{
     DeletedRecoveryAggregate, DeletedRecoveryHashAlgorithm, DeletedRecoveryPage,
     DeletedRecoveryRecord, RecoveryIssueRecord, RecoveryRangeRecord, RecoveryScanRecord,
 };
 pub use errors::{FjallStorageError, Result};
 pub use keyspaces::{KeyspaceName, KEYSPACE_NAMES};
-pub use parser::{ParserFieldQuery, ParserPage, ParserRecord, ParserRecordStore};
-pub use partition::{PartitionPage, PartitionRecord, PartitionRecordStore};
+pub use parser::{
+    ParserFieldQuery, ParserPage, ParserRecord, ParserRecordStore, ReadParserRecordStore,
+};
+pub use partition::{
+    PartitionPage, PartitionRecord, PartitionRecordStore, ReadPartitionRecordStore,
+};
 pub use recovery::{
     scan_recovery_consistency, RecoveryConsistencyReport, RecoveryScan, RecoveryState,
 };
@@ -50,7 +56,8 @@ pub use source_build::{
     SOURCE_BUILD_DIRECTORY_PREFIX, SOURCE_PUBLISHED_DIRECTORY_NAME,
 };
 pub use source_generation::{
-    clone_catalog_generation_with_control, clone_verified_generation_with_control,
+    clone_catalog_generation_from_read_with_control, clone_catalog_generation_with_control,
+    clone_verified_generation_from_read_with_control, clone_verified_generation_with_control,
     pin_verified_immutable_catalog, publish_source_generation, read_source_generation_manifest,
     read_source_generation_manifest_at_path, replace_source_generation,
     replace_source_generation_with_control, seal_source_generation_with_control,
@@ -68,7 +75,7 @@ pub use timeline::projection_state::{
     TimelineProjectionStatePayload, TIMELINE_PROJECTION_STATE_FAMILY,
 };
 pub use timeline::{
-    decode_timestamp_desc, encode_timestamp_desc, FacetSummary, TimelinePage, TimelineParentKind,
-    TimelineParentMembership, TimelineRecord, TimelineRecordStorageCost, TimelineRecordStore,
-    TimelineStreamError, TimelineTypeAfterQuery,
+    decode_timestamp_desc, encode_timestamp_desc, FacetSummary, ReadTimelineRecordStore,
+    TimelinePage, TimelineParentKind, TimelineParentMembership, TimelineRecord,
+    TimelineRecordStorageCost, TimelineRecordStore, TimelineStreamError, TimelineTypeAfterQuery,
 };

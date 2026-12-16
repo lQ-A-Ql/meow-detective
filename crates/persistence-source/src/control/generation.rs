@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 const FJALL_ROOT_KEY: &str = "fjall_root";
 
-pub fn configure_source_fjall(conn: &Connection, source_db: &Path) -> DbResult<()> {
+pub(crate) fn configure_source_fjall_raw(conn: &Connection, source_db: &Path) -> DbResult<()> {
     let file_name = source_db
         .file_name()
         .and_then(|name| name.to_str())
@@ -25,7 +25,7 @@ pub fn configure_source_fjall(conn: &Connection, source_db: &Path) -> DbResult<(
     Ok(())
 }
 
-pub fn bind_generation(conn: &Connection, name: &str) -> DbResult<()> {
+pub(crate) fn bind_generation_raw(conn: &Connection, name: &str) -> DbResult<()> {
     validate_generation_name(name)?;
     let changed = conn.execute(
         "UPDATE source_meta SET value = ?1 WHERE key = ?2",
@@ -39,7 +39,11 @@ pub fn bind_generation(conn: &Connection, name: &str) -> DbResult<()> {
     Ok(())
 }
 
-pub fn bind_generation_if_current(conn: &Connection, expected: &str, name: &str) -> DbResult<()> {
+pub(crate) fn bind_generation_if_current_raw(
+    conn: &Connection,
+    expected: &str,
+    name: &str,
+) -> DbResult<()> {
     validate_generation_name(expected)?;
     validate_generation_name(name)?;
     let changed = conn.execute(
@@ -54,7 +58,7 @@ pub fn bind_generation_if_current(conn: &Connection, expected: &str, name: &str)
     Ok(())
 }
 
-pub fn generation_name(conn: &Connection) -> DbResult<String> {
+pub(crate) fn generation_name_raw(conn: &Connection) -> DbResult<String> {
     conn.query_row(
         "SELECT value FROM source_meta WHERE key = ?1",
         [FJALL_ROOT_KEY],
@@ -77,8 +81,8 @@ pub(crate) fn open_current_source_generation(
 ) -> DbResult<(Connection, PathBuf)> {
     validate_source_storage_id(source_id)?;
     let connection =
-        super::opening::open_source_database_read_only(&source_db_path(case_root, source_id))?;
-    let generation = bound_source_generation_root(&connection, source_id)?;
+        super::opening::open_source_database_read_only_raw(&source_db_path(case_root, source_id))?;
+    let generation = bound_source_generation_root_raw(&connection, source_id)?;
     let case = std::fs::canonicalize(case_root)?;
     let source = std::fs::canonicalize(
         source_db_path(case_root, source_id)
@@ -96,7 +100,7 @@ pub(crate) fn open_current_source_generation(
     Ok((connection, generation))
 }
 
-pub fn bound_source_generation_root(
+pub(crate) fn bound_source_generation_root_raw(
     connection: &Connection,
     expected_source: &DataSourceId,
 ) -> DbResult<PathBuf> {
@@ -128,4 +132,51 @@ pub(crate) fn validate_generation_name(name: &str) -> DbResult<()> {
         return Err(DbError::System("invalid source generation name".into()));
     }
     Ok(())
+}
+
+pub fn configure_source_fjall(
+    access: &(impl crate::session::SourceWriteAccess + ?Sized),
+    source_db: &Path,
+) -> DbResult<()> {
+    configure_source_fjall_raw(crate::session::write_conn(access), source_db)
+}
+
+pub fn bind_generation(
+    access: &(impl crate::session::SourceWriteAccess + ?Sized),
+    name: &str,
+) -> DbResult<()> {
+    bind_generation_raw(crate::session::write_conn(access), name)
+}
+
+pub fn bind_generation_if_current(
+    access: &(impl crate::session::SourceWriteAccess + ?Sized),
+    expected: &str,
+    name: &str,
+) -> DbResult<()> {
+    bind_generation_if_current_raw(crate::session::write_conn(access), expected, name)
+}
+
+pub fn generation_name(
+    access: &(impl crate::session::SourceReadAccess + ?Sized),
+) -> DbResult<String> {
+    if let Some(store) = access.read_store_override() {
+        return store
+            .path()
+            .file_name()
+            .and_then(|name| name.to_str())
+            .map(str::to_owned)
+            .ok_or_else(|| DbError::System("source generation name is invalid".into()));
+    }
+    generation_name_raw(crate::session::read_conn(access))
+}
+
+pub fn bound_source_generation_root(
+    access: &(impl crate::session::SourceReadAccess + ?Sized),
+    expected_source: &DataSourceId,
+) -> DbResult<PathBuf> {
+    super::identity::require_owner(crate::session::read_conn(access), &expected_source.0)?;
+    if let Some(store) = access.read_store_override() {
+        return Ok(store.path().to_path_buf());
+    }
+    bound_source_generation_root_raw(crate::session::read_conn(access), expected_source)
 }

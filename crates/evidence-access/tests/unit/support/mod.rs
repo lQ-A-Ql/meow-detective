@@ -9,14 +9,17 @@ pub(crate) fn create_case(
 ) -> source_kernel::active_case::ActiveCase {
     use chrono::Utc;
     use domain::{CaseId, CaseMeta};
-    use persistence_sqlite::{open_or_create, repositories::case_repo::CaseRepo, runner};
+    use persistence_sqlite::{repositories::case_repo::CaseRepo, CaseWriteSession};
 
     let case_root = root.join(name);
     for dir in ["evidence", "exports", "reports", "indexes", "cache", "logs"] {
         std::fs::create_dir_all(case_root.join(dir)).expect("create case directory");
     }
-    let connection = open_or_create(&case_root.join("app.db")).expect("open case database");
-    runner::run_all(&connection).expect("run case schema migrations");
+    let connection =
+        CaseWriteSession::open_or_create(&case_root.join("app.db")).expect("open case database");
+    connection
+        .run_migrations()
+        .expect("run case schema migrations");
     let now = Utc::now();
     let meta = CaseMeta {
         id: CaseId(uuid::Uuid::new_v4().to_string()),
@@ -42,12 +45,11 @@ macro_rules! native_source_test_support {
             #![allow(dead_code)]
 
             use domain::FileEntry;
-            use rusqlite::Connection;
-            use std::ops::Deref;
+            use persistence_source::{SourceReadAccess, SourceWriteAccess, SourceWriteSession};
 
             pub(crate) struct NativeSourceFixture {
                 _root: tempfile::TempDir,
-                pub(crate) connection: Connection,
+                pub(crate) connection: SourceWriteSession,
                 pub(crate) source_id: String,
                 pub(crate) source_dir: std::path::PathBuf,
             }
@@ -61,15 +63,11 @@ macro_rules! native_source_test_support {
                     let source_dir = case_root.join("sources").join(source_id);
                     std::fs::create_dir_all(&source_dir).expect("create native source directory");
                     let database_path = source_dir.join("source.db");
-                    let connection = persistence_sqlite::open_or_create_source(&database_path)
+                    let connection = SourceWriteSession::open_at_path(&database_path, source_id)
                         .expect("open native source database");
-                    persistence_source::control::identity::configure_source_identity(&connection, source_id)
-                        .expect("configure native source identity");
-                    persistence_source::control::generation::configure_source_fjall(&connection, &database_path)
-                        .expect("configure native source details");
                     let evidence = root.path().join("evidence");
                     std::fs::create_dir(&evidence).expect("create logical evidence directory");
-                    persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(
+                    persistence_source::repositories::datasource_repo::DataSourceRepo::new(
                         &connection,
                     )
                         .upsert_source_local_metadata(
@@ -105,14 +103,12 @@ macro_rules! native_source_test_support {
                 }
 
                 pub(crate) fn catalog_generation(&self) -> domain::evidence_lineage::GenerationRef {
-                    let root = persistence_sqlite::connection::case_root_from_connection(&self.connection)
-                        .unwrap().unwrap();
-                    let connection = if root.join("app.db").exists() {
-                        persistence_sqlite::open_existing_case_read_only(&root.join("app.db")).unwrap()
-                    } else {
-                        $crate::tests::support::publish_source(&self.connection, 0)
-                    };
-                    let case = persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&self.connection)
+                    let root = self.connection.case_root().unwrap().unwrap();
+                    if !root.join("app.db").exists() {
+                        $crate::tests::support::publish_source(&self.connection, 0);
+                    }
+                    let connection = persistence_sqlite::CaseReadSession::open(&root.join("app.db")).unwrap();
+                    let case = persistence_source::repositories::datasource_repo::DataSourceRepo::new(&self.connection)
                         .case_id(&domain::DataSourceId(self.source_id.clone())).unwrap();
                     let reference = persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&connection)
                         .current(&case.0, &self.source_id).unwrap().0;
@@ -122,16 +118,8 @@ macro_rules! native_source_test_support {
 
             }
 
-            impl Deref for NativeSourceFixture {
-                type Target = Connection;
-
-                fn deref(&self) -> &Self::Target {
-                    &self.connection
-                }
-            }
-
             pub(crate) fn mark_source_projection_complete(
-                connection: &Connection,
+                connection: &(impl SourceWriteAccess + ?Sized),
                 source_id: &str,
             ) {
                 let store = persistence_source::runtime::open_store_for_write(connection)

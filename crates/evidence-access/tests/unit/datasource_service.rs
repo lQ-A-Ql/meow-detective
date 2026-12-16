@@ -3,9 +3,9 @@ use super::*;
 use domain::{CaseId, CaseMeta, DataSourceHashStatus, DataSourceKind, DataSourceProvenanceStatus};
 use persistence_sqlite::repositories::{case_repo::CaseRepo, datasource_repo::DataSourceRepo};
 use tempfile::TempDir;
-fn setup_case() -> (rusqlite::Connection, CaseId) {
-    let conn = persistence_sqlite::connection::open_in_memory().unwrap();
-    persistence_sqlite::runner::run_all(&conn).unwrap();
+fn setup_case() -> (persistence_sqlite::CaseWriteSession, CaseId) {
+    let conn = persistence_sqlite::CaseWriteSession::open_in_memory().unwrap();
+    conn.run_migrations().unwrap();
     let case = CaseMeta {
         id: CaseId("case-datasource".to_string()),
         name: "DataSource Test".to_string(),

@@ -14,7 +14,7 @@ pub(super) fn volume_request(
 }
 
 pub(super) fn resolve(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     active: &crate::state::case_access::ActiveCaseSnapshot,
     request: &domain::bitlocker::BitLockerVolumeTarget,
 ) -> Result<app_services::bitlocker_service::BitLockerSource, CommandError> {
@@ -44,7 +44,7 @@ pub(super) async fn execute(
     let keys = state.bitlocker_key_store().clone();
     if writable {
         run_active_case_command(state, move |connection, active| {
-            execute_operation(
+            execute_write_operation(
                 &preview,
                 &runtime,
                 keys.as_ref(),
@@ -57,7 +57,7 @@ pub(super) async fn execute(
         .await
     } else {
         run_read_case_command(state, move |connection, active| {
-            execute_operation(
+            execute_read_operation(
                 &preview,
                 &runtime,
                 keys.as_ref(),
@@ -71,19 +71,37 @@ pub(super) async fn execute(
     }
 }
 
-fn execute_operation(
+fn execute_write_operation(
     preview: &std::sync::Arc<app_services::evidence::PreviewRuntimeRegistry>,
     runtime: &std::sync::Arc<evidence_access::bitlocker_runtime::BitLockerUnlockRegistry>,
     keys: &dyn app_services::bitlocker_service::BitLockerKeyStore,
     operation: app_services::bitlocker_service::VolumeOperation,
-    connection: &rusqlite::Connection,
+    connection: &mut persistence_sqlite::CaseWriteSession,
     active: &crate::state::case_access::ActiveCaseSnapshot,
     request: &domain::bitlocker::BitLockerVolumeTarget,
 ) -> Result<domain::bitlocker::BitLockerVolumeStatus, CommandError> {
     let context =
         app_services::bitlocker_service::BitLockerRuntimeContext::new(preview, runtime, keys);
     let source = resolve(connection, active, request)?;
-    app_services::bitlocker_service::execute_volume_operation(
+    app_services::bitlocker_service::execute_volume_write_operation(
+        operation, connection, &source, context,
+    )
+    .map_err(CommandError::from_typed_service_error)
+}
+
+fn execute_read_operation(
+    preview: &std::sync::Arc<app_services::evidence::PreviewRuntimeRegistry>,
+    runtime: &std::sync::Arc<evidence_access::bitlocker_runtime::BitLockerUnlockRegistry>,
+    keys: &dyn app_services::bitlocker_service::BitLockerKeyStore,
+    operation: app_services::bitlocker_service::VolumeOperation,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
+    active: &crate::state::case_access::ActiveCaseSnapshot,
+    request: &domain::bitlocker::BitLockerVolumeTarget,
+) -> Result<domain::bitlocker::BitLockerVolumeStatus, CommandError> {
+    let context =
+        app_services::bitlocker_service::BitLockerRuntimeContext::new(preview, runtime, keys);
+    let source = resolve(connection, active, request)?;
+    app_services::bitlocker_service::execute_volume_read_operation(
         operation, connection, &source, context,
     )
     .map_err(CommandError::from_typed_service_error)

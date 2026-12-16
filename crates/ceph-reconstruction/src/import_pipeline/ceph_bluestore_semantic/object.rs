@@ -7,7 +7,7 @@ use ceph_wire::{
     BlueStoreKeySpace, BlueStoreObjectId, BlueStoreObjectKey, BlueStoreObjectRecord,
     BlueStoreOnodeHeader, BlueStoreOnodeTail, BlueStoreSemanticLimits,
 };
-use persistence_sqlite::repositories::ceph_bluestore_semantic_repo::{
+use persistence_source::repositories::ceph_bluestore_semantic_repo::{
     CephBluestoreBlobRecord, CephBluestoreChecksumChunkRecord, CephBluestoreLogicalExtentRecord,
     CephBluestoreObjectRecord, CephBluestoreOnodeShardRecord, CephBluestorePhysicalExtentRecord,
 };

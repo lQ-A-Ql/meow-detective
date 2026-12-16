@@ -9,7 +9,6 @@ use persistence_sqlite::repositories::{
     structure_receipt_repo::StructureReceiptRepo,
     structure_run_repo::{RunPageRequest, StructureRunRepo},
 };
-use rusqlite::{functions::FunctionFlags, hooks::Wal};
 
 use super::fixture::Fixture;
 
@@ -36,21 +35,9 @@ fn revoked_source_keeps_successful_output_checkpoints_and_projects_independent_m
         .clone();
     let revocation = install(&mut fixture, source.clone());
     let outcome = fixture.execute(false);
-    fixture
-        .runtime
-        .connection
-        .wal_hook(None::<fn(&mut Wal, i32) -> rusqlite::Result<()>>)
-        .unwrap();
-    fixture
-        .runtime
-        .connection
-        .execute_batch("DROP TRIGGER revoke_published_timeline")
-        .unwrap();
-    fixture
-        .runtime
-        .connection
-        .remove_function("queue_outcome_source_revocation", 3)
-        .unwrap();
+    persistence_sqlite::test_fixtures::app_services::structure::import::clear_timeline_output_observer(
+        &mut fixture.runtime.connection,
+    ).unwrap();
     assert!(
         revocation.fired.load(Ordering::Acquire),
         "source revocation must follow a committed timeline output: outcome={outcome:?}, pending={}, activities={:?}",
@@ -74,9 +61,8 @@ fn revoked_source_keeps_successful_output_checkpoints_and_projects_independent_m
     assert!(!fixture.input_root.join("a-readable.raw").exists());
     let state = outcome.unwrap();
     assert_eq!(state, RunState::Partial);
-    let runs = StructureRunRepo::new(&fixture.runtime.connection);
     let (work_key, receipt_id) = revocation.output.lock().unwrap().clone().unwrap();
-    let original = runs
+    let original = StructureRunRepo::new(&fixture.runtime.connection)
         .get_checkpoint(
             &fixture.owner.key,
             &fixture.owner.attempt_id,
@@ -89,11 +75,11 @@ fn revoked_source_keeps_successful_output_checkpoints_and_projects_independent_m
         .get_for_run(&fixture.owner, &receipt_id)
         .unwrap()
         .unwrap();
-    let unavailable = runs
+    let unavailable = StructureRunRepo::new(&fixture.runtime.connection)
         .activity_unavailability(&fixture.owner.key, &fixture.owner.attempt_id, &work_key)
         .unwrap()
         .unwrap();
-    let availability = runs
+    let availability = StructureRunRepo::new(&fixture.runtime.connection)
         .latest_checkpoint(&fixture.owner.key, &fixture.owner.attempt_id, &work_key)
         .unwrap()
         .unwrap();
@@ -103,7 +89,7 @@ fn revoked_source_keeps_successful_output_checkpoints_and_projects_independent_m
         unavailable,
         TargetFailure::Conflicted { .. } | TargetFailure::IoUnavailable
     ));
-    let activities = runs
+    let activities = StructureRunRepo::new(&fixture.runtime.connection)
         .list_activities(
             &fixture.owner.key,
             &fixture.owner.attempt_id,
@@ -133,7 +119,7 @@ fn revoked_source_keeps_successful_output_checkpoints_and_projects_independent_m
                 && row.registration.definition["subject"]["capture"]["source"]["sourceId"] == source
         })
         .unwrap();
-    let catalog_failure = runs
+    let catalog_failure = StructureRunRepo::new(&fixture.runtime.connection)
         .activity_unavailability(
             &fixture.owner.key,
             &fixture.owner.attempt_id,
@@ -146,7 +132,7 @@ fn revoked_source_keeps_successful_output_checkpoints_and_projects_independent_m
         kind == "catalog" && output["capture"]["source"]["sourceId"] == source
     }));
     structure_runtime::structure_import_service::publish_import_outcome(
-        &fixture.runtime.connection,
+        &mut fixture.runtime.connection,
         fixture.runtime.root.path(),
         &fixture.owner,
         state,
@@ -168,12 +154,13 @@ fn revoked_source_keeps_successful_output_checkpoints_and_projects_independent_m
     for row in &activities.entries {
         let activity = &row.registration.activity;
         let failure = if activity.state == ActivityState::Succeeded {
-            runs.activity_unavailability(
-                &fixture.owner.key,
-                &fixture.owner.attempt_id,
-                &activity.work_key,
-            )
-            .unwrap()
+            StructureRunRepo::new(&fixture.runtime.connection)
+                .activity_unavailability(
+                    &fixture.owner.key,
+                    &fixture.owner.attempt_id,
+                    &activity.work_key,
+                )
+                .unwrap()
         } else {
             activity.failure.clone()
         };
@@ -199,13 +186,14 @@ fn revoked_source_keeps_successful_output_checkpoints_and_projects_independent_m
     );
     assert_eq!(members[1].import_state, "ready");
     assert_eq!(
-        runs.get_checkpoint(
-            &fixture.owner.key,
-            &fixture.owner.attempt_id,
-            &work_key,
-            &receipt_id
-        )
-        .unwrap(),
+        StructureRunRepo::new(&fixture.runtime.connection)
+            .get_checkpoint(
+                &fixture.owner.key,
+                &fixture.owner.attempt_id,
+                &work_key,
+                &receipt_id
+            )
+            .unwrap(),
         Some(original)
     );
     assert_eq!(
@@ -219,60 +207,24 @@ fn revoked_source_keeps_successful_output_checkpoints_and_projects_independent_m
 fn install(fixture: &mut Fixture, source: String) -> Arc<Revocation> {
     let revocation = Arc::new(Revocation::default());
     let output = revocation.clone();
-    let selected = source.clone();
-    fixture
-        .runtime
-        .connection
-        .create_scalar_function(
-            "queue_outcome_source_revocation",
-            3,
-            FunctionFlags::SQLITE_UTF8,
-            move |context| {
-                if context.get::<String>(2)? == selected {
-                    let mut recorded = output.output.lock().unwrap();
-                    assert!(recorded.is_none());
-                    *recorded = Some((context.get(0)?, context.get(1)?));
-                    output.pending.store(true, Ordering::Release);
-                }
-                Ok(0i64)
-            },
-        )
-        .unwrap();
-    fixture
-        .runtime
-        .connection
-        .execute_batch(
-            "CREATE TEMP TRIGGER revoke_published_timeline
-         AFTER UPDATE OF state ON structure_activities WHEN NEW.state='succeeded'
-         BEGIN
-           SELECT queue_outcome_source_revocation(
-                NEW.work_key, NEW.output_receipt,
-                json_extract(definition.definition_json,'$.subject.capture.source.sourceId'))
-           FROM structure_run_activity_links AS link
-           JOIN structure_run_activity_definitions AS definition
-             ON definition.case_id=link.case_id AND definition.run_id=link.run_id
-                AND definition.work_key=link.work_key
-           WHERE link.case_id=NEW.case_id AND link.activity_run_id=NEW.run_id
-              AND link.work_key=NEW.work_key
-              AND json_extract(definition.definition_json,'$.work.adapterId')='native-processing'
-              AND json_extract(definition.definition_json,'$.work.operationId')='process-timeline';
-         END;",
-        )
-        .unwrap();
     let observed = revocation.clone();
     let case_id = fixture.runtime.case_id.0.clone();
     let input = fixture.input_root.join("a-readable.raw");
-    fixture
-        .runtime
-        .connection
-        .wal_hook(Some(move |_: &mut Wal, _| {
+    persistence_sqlite::test_fixtures::app_services::structure::import::observe_committed_timeline_output(
+        &mut fixture.runtime.connection, &source.clone(),
+        move |work_key, receipt| {
+            let mut recorded = output.output.lock().unwrap();
+            assert!(recorded.is_none());
+            *recorded = Some((work_key, receipt));
+            output.pending.store(true, Ordering::Release);
+        },
+        move || {
             if observed.pending.swap(false, Ordering::AcqRel) {
                 assert!(!observed.fired.swap(true, Ordering::AcqRel));
                 std::fs::remove_file(&input).unwrap();
                 source_kernel::source_runtime::invalidate_source(&case_id, &source);
             }
-            Ok(())
-        }))
-        .unwrap();
+        },
+    ).unwrap();
     revocation
 }

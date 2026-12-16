@@ -18,7 +18,7 @@ use chrono::Utc;
 use domain::analysis_query::{
     LinuxArtifactSummaryDto, LinuxSystemConfigPageDto, LinuxSystemInfoDto,
 };
-use rusqlite::Connection;
+use persistence_source::SourceWriteSession;
 use serde::{Deserialize, Serialize};
 use std::time::Instant;
 
@@ -137,7 +137,7 @@ pub fn get_linux_artifact_summary(
 }
 
 pub fn warm_linux_artifact_summary(
-    conn: &Connection,
+    conn: &mut SourceWriteSession,
     limit: u32,
 ) -> Result<LinuxArtifactSummaryDto, AnalysisServiceError> {
     let offset = 0;
@@ -155,7 +155,7 @@ fn load_linux_artifact_summary_uncached(
     limit: u32,
 ) -> Result<(LinuxSummaryStaticCache, LinuxArtifactSummaryDto), AnalysisServiceError> {
     let started = Instant::now();
-    let catalog = collect_linux_artifact_catalog(conn.connection())?;
+    let catalog = collect_linux_artifact_catalog(&conn.connection())?;
     let aggregate = LinuxSummaryAggregate::load(conn, offset, limit)?;
     let total_count = aggregate.counts.total();
     let system_info = derive_linux_system_info(&catalog, &aggregate.system_inputs);

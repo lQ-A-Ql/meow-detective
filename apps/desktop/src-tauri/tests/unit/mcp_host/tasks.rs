@@ -15,10 +15,10 @@ async fn reopening_dispatches_the_original_pending_report_and_reuses_its_binding
             app_services::case_service::create_case(temporary.path(), "Report recovery", None)
                 .unwrap();
         let case_root = active.case_root.clone();
-        let connection = active.connection().unwrap();
+        let mut connection = active.write_session().unwrap();
         let admitted = mcp_adapter::task_submission::report(
             mcp_adapter::task_submission::TaskSubmission {
-                connection: &connection,
+                connection: &mut connection,
                 root: &case_root,
                 case_id: &active.meta.id,
                 session_id: &active.session_id,
@@ -31,7 +31,8 @@ async fn reopening_dispatches_the_original_pending_report_and_reuses_its_binding
         (case_root, admitted)
     };
     let reopened = app_services::case_service::open_case(&case_root).unwrap();
-    app_services::job_service::recover_interrupted_jobs(&reopened.connection().unwrap()).unwrap();
+    app_services::job_service::recover_interrupted_jobs(&*reopened.write_session().unwrap())
+        .unwrap();
     state.set_test_case(Some(reopened));
     let snapshot = crate::state::case_access::require_active_case(&state).unwrap();
     crate::mcp_host::recovery::recover_pending(&state, &snapshot).unwrap();
@@ -52,7 +53,7 @@ async fn reopening_dispatches_the_original_pending_report_and_reuses_its_binding
     .unwrap();
     assert_eq!(replay_job.id, admitted.job_id.0);
     assert_eq!(replay_job.status, jobs_wire::JobStatus::Completed as i32);
-    let connection = source_kernel::connection::open_existing_case_db(&snapshot.db_path()).unwrap();
+    let connection = persistence_sqlite::CaseReadSession::open(&snapshot.db_path()).unwrap();
     assert_eq!(
         persistence_sqlite::repositories::job_repo::JobRepo::new(&connection)
             .list_recent(10)

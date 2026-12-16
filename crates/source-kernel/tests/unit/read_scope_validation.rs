@@ -3,62 +3,23 @@
 mod fixture;
 use crate as kernel;
 
-use std::{
-    collections::BTreeSet,
-    sync::{
-        atomic::{AtomicUsize, Ordering},
-        Arc, Mutex,
-    },
+use domain::{CaseId, DataSourceId};
+use persistence_source::{
+    repositories::datasource_repo::DataSourceRepo,
+    test_fixtures::{attach_source_scope_query_observer, SourceScopeQueryObserver},
 };
-
-use rusqlite::{
-    hooks::{AuthAction, AuthContext, Authorization},
-    Connection,
+use persistence_sqlite::{
+    repositories::case_repo::CaseRepo,
+    test_fixtures::source_kernel::{attach_case_scope_query_observer, CaseScopeQueryObserver},
 };
 
 use super::SourceReadScope;
 use fixture::Fixture;
 
-#[derive(Default)]
-struct ObservedQueries {
-    tables: Mutex<BTreeSet<String>>,
-    data_versions: AtomicUsize,
-}
-
-impl ObservedQueries {
-    fn take(&self) -> (BTreeSet<String>, usize) {
-        (
-            std::mem::take(&mut *self.tables.lock().unwrap()),
-            self.data_versions.swap(0, Ordering::AcqRel),
-        )
-    }
-}
-
-fn observe(connection: &mut Connection) -> Arc<ObservedQueries> {
-    let observed = Arc::new(ObservedQueries::default());
-    let queries = Arc::clone(&observed);
-    connection
-        .authorizer(Some(move |context: AuthContext<'_>| {
-            match context.action {
-                AuthAction::Read { table_name, .. } => {
-                    queries.tables.lock().unwrap().insert(table_name.into());
-                }
-                AuthAction::Pragma { pragma_name, .. }
-                    if pragma_name.eq_ignore_ascii_case("data_version") =>
-                {
-                    queries.data_versions.fetch_add(1, Ordering::AcqRel);
-                }
-                _ => {}
-            }
-            Authorization::Allow
-        }))
-        .unwrap();
-    observed
-}
-
-fn observe_scope(scope: &SourceReadScope) -> (Arc<ObservedQueries>, Arc<ObservedQueries>) {
-    let case = observe(&mut scope.0.database.lock().unwrap().connection);
-    let control = observe(
+fn observe_scope(scope: &SourceReadScope) -> (CaseScopeQueryObserver, SourceScopeQueryObserver) {
+    let case =
+        attach_case_scope_query_observer(&mut scope.0.database.lock().unwrap().connection).unwrap();
+    let control = attach_source_scope_query_observer(
         &mut scope
             .0
             .generation
@@ -68,21 +29,26 @@ fn observe_scope(scope: &SourceReadScope) -> (Arc<ObservedQueries>, Arc<Observed
             .lock()
             .unwrap()
             .connection,
-    );
+    )
+    .unwrap();
     (case, control)
 }
 
 fn assert_cached_queries(
     scope: &SourceReadScope,
-    case: &ObservedQueries,
-    control: &ObservedQueries,
+    case: &CaseScopeQueryObserver,
+    control: &SourceScopeQueryObserver,
 ) {
     scope.validate_cached().unwrap();
-    for observed in [case, control] {
-        let (tables, versions) = observed.take();
-        assert!(tables.is_empty(), "{tables:?}");
-        assert!(versions > 0);
-    }
+    let reads = case.take();
+    assert_eq!(reads.table_reads, 0);
+    assert_eq!(reads.revision_reads, 0);
+    assert_eq!(reads.registration_reads, 0);
+    assert!(reads.data_version_reads > 0);
+    let reads = control.take();
+    assert_eq!(reads.table_reads, 0);
+    assert_eq!(reads.metadata_reads, 0);
+    assert!(reads.data_version_reads > 0);
 }
 
 #[test]
@@ -94,13 +60,13 @@ fn unchanged_scope_versions_skip_snapshot_and_binding_queries_until_full_validat
         assert_cached_queries(&scope, &case, &control);
     }
     scope.validate_full().unwrap();
-    let (tables, versions) = case.take();
-    assert!(tables.contains("source_revisions"));
-    assert!(tables.contains("data_sources"));
-    assert!(versions > 0);
-    let (tables, versions) = control.take();
-    assert!(tables.contains("source_meta"));
-    assert!(versions > 0);
+    let reads = case.take();
+    assert!(reads.revision_reads > 0);
+    assert!(reads.registration_reads > 0);
+    assert!(reads.data_version_reads > 0);
+    let reads = control.take();
+    assert!(reads.metadata_reads > 0);
+    assert!(reads.data_version_reads > 0);
     assert_cached_queries(&scope, &case, &control);
 }
 
@@ -110,34 +76,39 @@ fn external_case_and_control_commits_refresh_only_their_own_cached_queries() {
     let scope = SourceReadScope::acquire(fixture.root.path(), &fixture.source).unwrap();
     let (case, control) = observe_scope(&scope);
     let writer = fixture.control();
-    writer
-        .execute(
-            "UPDATE data_sources SET name=?1 WHERE id=?2",
-            ["Updated source name", fixture.source.source_id.as_str()],
-        )
+    let case_id = CaseId(fixture.source.case_id.clone());
+    let source_id = DataSourceId(fixture.source.source_id.clone());
+    let source_repo = DataSourceRepo::new(&writer);
+    let mut source = source_repo
+        .find_by_id(&case_id, &source_id)
+        .unwrap()
+        .unwrap();
+    source.name = "Updated source name".into();
+    source_repo
+        .upsert_source_local_metadata(&case_id, &source)
         .unwrap();
     scope.validate_cached().unwrap();
-    let (tables, versions) = case.take();
-    assert!(tables.is_empty(), "{tables:?}");
-    assert!(versions > 0);
-    let (tables, versions) = control.take();
-    assert!(tables.contains("source_meta"));
-    assert!(versions > 0);
+    let reads = case.take();
+    assert_eq!(reads.table_reads, 0);
+    assert_eq!(reads.revision_reads, 0);
+    assert_eq!(reads.registration_reads, 0);
+    assert!(reads.data_version_reads > 0);
+    let reads = control.take();
+    assert!(reads.metadata_reads > 0);
+    assert!(reads.data_version_reads > 0);
     assert_cached_queries(&scope, &case, &control);
-    fixture
-        .case
-        .execute(
-            "UPDATE cases SET name=?1 WHERE id=?2",
-            ["Updated case name", fixture.source.case_id.as_str()],
-        )
-        .unwrap();
+    let case_repo = CaseRepo::new(&fixture.case);
+    let mut metadata = case_repo.find_by_id(&case_id).unwrap().unwrap();
+    metadata.name = "Updated case name".into();
+    case_repo.update(&metadata).unwrap();
     scope.validate_cached().unwrap();
-    let (tables, versions) = case.take();
-    assert!(tables.contains("source_revisions"));
-    assert!(tables.contains("data_sources"));
-    assert!(versions > 0);
-    let (tables, versions) = control.take();
-    assert!(tables.is_empty(), "{tables:?}");
-    assert!(versions > 0);
+    let reads = case.take();
+    assert!(reads.revision_reads > 0);
+    assert!(reads.registration_reads > 0);
+    assert!(reads.data_version_reads > 0);
+    let reads = control.take();
+    assert_eq!(reads.table_reads, 0);
+    assert_eq!(reads.metadata_reads, 0);
+    assert!(reads.data_version_reads > 0);
     assert_cached_queries(&scope, &case, &control);
 }

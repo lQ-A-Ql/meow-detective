@@ -31,7 +31,7 @@ fn evidence_service_reads_and_closes_one_session() {
     let service = EvidenceService::new(preview, bitlocker);
 
     case.active
-        .with_conn(|conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|conn| {
             let source = case.building_source(
                 conn,
                 "source-a",
@@ -118,7 +118,7 @@ fn session_reuses_its_source_scope_and_rejects_same_size_replacements() {
         std::sync::Arc::new(evidence_access::bitlocker_runtime::BitLockerUnlockRegistry::default()),
     );
     case.active
-        .with_conn(|connection| {
+        .with_write::<_, persistence_sqlite::DbError>(|connection| {
             let source = case.building_source(
                 connection,
                 "source",
@@ -186,7 +186,7 @@ fn logical_session_rejects_rewritten_bytes_without_a_database_change() {
         std::sync::Arc::new(evidence_access::bitlocker_runtime::BitLockerUnlockRegistry::default()),
     );
     case.active
-        .with_conn(|connection| {
+        .with_write::<_, persistence_sqlite::DbError>(|connection| {
             let source = case.building_source(
                 connection,
                 "source",
@@ -235,11 +235,11 @@ fn real_viewer_ranges_round_trip_protobuf_at_three_chunk_sizes() {
         .collect::<Vec<_>>();
     let case = logical_case(&bytes);
     let (service, preview) = evidence_service();
-    let connection = case.active.connection().unwrap();
+    let connection = case.active.write_session().unwrap();
     let request = wire::OpenFileHandleRequest {
         file_ref: Some(
             transport::evidence_reference::to_proto(
-                &case.file_reference(&connection, "ds:viewer-source:note.bin"),
+                &case.file_reference(&*connection, "ds:viewer-source:note.bin"),
             )
             .unwrap(),
         ),
@@ -249,7 +249,7 @@ fn real_viewer_ranges_round_trip_protobuf_at_three_chunk_sizes() {
     let (file_id, expected) = transport::viewer::open_request(decoded).unwrap();
     let opened = service
         .open(
-            &connection,
+            &*connection,
             &case.active.case_root,
             &case.active.meta.id,
             &file_id,
@@ -313,13 +313,13 @@ fn real_viewer_ranges_round_trip_protobuf_at_three_chunk_sizes() {
 fn real_viewer_eof_round_trip_preserves_offsets_above_javascript_integer_precision() {
     let case = logical_case(b"evidence");
     let (service, preview) = evidence_service();
-    let connection = case.active.connection().unwrap();
+    let connection = case.active.write_session().unwrap();
     let opened = service
         .open(
-            &connection,
+            &*connection,
             &case.active.case_root,
             &case.active.meta.id,
-            &case.file_reference(&connection, "ds:viewer-source:note.bin"),
+            &case.file_reference(&*connection, "ds:viewer-source:note.bin"),
             None,
         )
         .unwrap();
@@ -351,13 +351,13 @@ fn real_viewer_eof_round_trip_preserves_offsets_above_javascript_integer_precisi
 fn rejected_expected_binding_releases_the_new_session_and_preserves_existing_session() {
     let case = logical_case(b"evidence");
     let (service, preview) = evidence_service();
-    let connection = case.active.connection().unwrap();
+    let connection = case.active.write_session().unwrap();
     let opened = service
         .open(
-            &connection,
+            &*connection,
             &case.active.case_root,
             &case.active.meta.id,
-            &case.file_reference(&connection, "ds:viewer-source:note.bin"),
+            &case.file_reference(&*connection, "ds:viewer-source:note.bin"),
             None,
         )
         .unwrap();
@@ -375,7 +375,7 @@ fn rejected_expected_binding_releases_the_new_session_and_preserves_existing_ses
     let request = wire::OpenFileHandleRequest {
         file_ref: Some(
             transport::evidence_reference::to_proto(
-                &case.file_reference(&connection, "ds:viewer-source:note.bin"),
+                &case.file_reference(&*connection, "ds:viewer-source:note.bin"),
             )
             .unwrap(),
         ),
@@ -385,7 +385,7 @@ fn rejected_expected_binding_releases_the_new_session_and_preserves_existing_ses
     let (file_id, expected) = transport::viewer::open_request(request).unwrap();
     let error = service
         .open(
-            &connection,
+            &*connection,
             &case.active.case_root,
             &case.active.meta.id,
             &file_id,
@@ -423,13 +423,13 @@ fn rejected_expected_binding_releases_the_new_session_and_preserves_existing_ses
 fn unchanged_logical_file_reopens_with_its_original_binding() {
     let case = logical_case(b"evidence");
     let (service, preview) = evidence_service();
-    let connection = case.active.connection().unwrap();
+    let connection = case.active.write_session().unwrap();
     let opened = service
         .open(
-            &connection,
+            &*connection,
             &case.active.case_root,
             &case.active.meta.id,
-            &case.file_reference(&connection, "ds:viewer-source:note.bin"),
+            &case.file_reference(&*connection, "ds:viewer-source:note.bin"),
             None,
         )
         .unwrap();
@@ -439,10 +439,10 @@ fn unchanged_logical_file_reopens_with_its_original_binding() {
     assert_eq!(preview.stats().unwrap().session_count, 0);
     let reopened = service
         .open(
-            &connection,
+            &*connection,
             &case.active.case_root,
             &case.active.meta.id,
-            &case.file_reference(&connection, "ds:viewer-source:note.bin"),
+            &case.file_reference(&*connection, "ds:viewer-source:note.bin"),
             Some(&opened.binding),
         )
         .unwrap();
@@ -472,13 +472,13 @@ fn rewritten_logical_file_rejects_original_binding_after_close_and_restored_mtim
 
     let case = logical_case(b"evidence");
     let (service, preview) = evidence_service();
-    let connection = case.active.connection().unwrap();
+    let connection = case.active.write_session().unwrap();
     let opened = service
         .open(
-            &connection,
+            &*connection,
             &case.active.case_root,
             &case.active.meta.id,
-            &case.file_reference(&connection, "ds:viewer-source:note.bin"),
+            &case.file_reference(&*connection, "ds:viewer-source:note.bin"),
             None,
         )
         .unwrap();
@@ -498,10 +498,10 @@ fn rewritten_logical_file_rejects_original_binding_after_close_and_restored_mtim
     assert_eq!(std::fs::read(&path).unwrap(), b"EVIDENCE");
     let error = service
         .open(
-            &connection,
+            &*connection,
             &case.active.case_root,
             &case.active.meta.id,
-            &case.file_reference(&connection, "ds:viewer-source:note.bin"),
+            &case.file_reference(&*connection, "ds:viewer-source:note.bin"),
             Some(&opened.binding),
         )
         .unwrap_err();
@@ -521,7 +521,7 @@ fn rewritten_archive_rejects_original_binding_after_close_and_restored_mtime() {
     let compressed = gzip_bytes(b"evidence");
     std::fs::write(&path, &compressed).unwrap();
     case.active
-        .with_conn(|connection| {
+        .with_write::<_, persistence_sqlite::DbError>(|connection| {
             let source = case.building_source(
                 connection,
                 "viewer-archive",
@@ -533,13 +533,13 @@ fn rewritten_archive_rejects_original_binding_after_close_and_restored_mtime() {
         })
         .unwrap();
     let (service, preview) = evidence_service();
-    let connection = case.active.connection().unwrap();
+    let connection = case.active.write_session().unwrap();
     let opened = service
         .open(
-            &connection,
+            &*connection,
             &case.active.case_root,
             &case.active.meta.id,
-            &case.file_reference(&connection, "ds:viewer-archive:viewer-file"),
+            &case.file_reference(&*connection, "ds:viewer-archive:viewer-file"),
             None,
         )
         .unwrap();
@@ -570,10 +570,10 @@ fn rewritten_archive_rejects_original_binding_after_close_and_restored_mtime() {
     assert_eq!(path.metadata().unwrap().len(), compressed.len() as u64);
     let error = service
         .open(
-            &connection,
+            &*connection,
             &case.active.case_root,
             &case.active.meta.id,
-            &case.file_reference(&connection, "ds:viewer-archive:viewer-file"),
+            &case.file_reference(&*connection, "ds:viewer-archive:viewer-file"),
             Some(&opened.binding),
         )
         .unwrap_err();
@@ -588,13 +588,13 @@ fn rewritten_archive_rejects_original_binding_after_close_and_restored_mtime() {
 fn real_viewer_range_failures_round_trip_without_removing_the_live_session() {
     let case = logical_case(b"evidence");
     let (service, preview) = evidence_service();
-    let connection = case.active.connection().unwrap();
+    let connection = case.active.write_session().unwrap();
     let opened = service
         .open(
-            &connection,
+            &*connection,
             &case.active.case_root,
             &case.active.meta.id,
-            &case.file_reference(&connection, "ds:viewer-source:note.bin"),
+            &case.file_reference(&*connection, "ds:viewer-source:note.bin"),
             None,
         )
         .unwrap();
@@ -654,13 +654,13 @@ fn real_viewer_range_failures_round_trip_without_removing_the_live_session() {
 fn closing_a_real_session_allows_its_existing_lease_to_finish() {
     let case = logical_case(b"evidence");
     let (service, preview) = evidence_service();
-    let connection = case.active.connection().unwrap();
+    let connection = case.active.write_session().unwrap();
     let opened = service
         .open(
-            &connection,
+            &*connection,
             &case.active.case_root,
             &case.active.meta.id,
-            &case.file_reference(&connection, "ds:viewer-source:note.bin"),
+            &case.file_reference(&*connection, "ds:viewer-source:note.bin"),
             None,
         )
         .unwrap();
@@ -702,13 +702,13 @@ fn closing_a_real_session_allows_its_existing_lease_to_finish() {
 fn idle_real_session_expires_and_ended_status_has_a_bounded_lifetime() {
     let case = logical_case(b"evidence");
     let (service, preview) = evidence_service_with_limits(std::time::Duration::from_millis(250), 2);
-    let connection = case.active.connection().unwrap();
+    let connection = case.active.write_session().unwrap();
     let opened = service
         .open(
-            &connection,
+            &*connection,
             &case.active.case_root,
             &case.active.meta.id,
-            &case.file_reference(&connection, "ds:viewer-source:note.bin"),
+            &case.file_reference(&*connection, "ds:viewer-source:note.bin"),
             None,
         )
         .unwrap();
@@ -749,14 +749,14 @@ fn idle_real_session_expires_and_ended_status_has_a_bounded_lifetime() {
 fn real_session_capacity_reclaims_the_old_handle_and_keeps_its_leased_read_valid() {
     let case = logical_case(b"evidence");
     let (service, preview) = evidence_service_with_limits(std::time::Duration::from_secs(60), 1);
-    let connection = case.active.connection().unwrap();
+    let connection = case.active.write_session().unwrap();
     let open = || {
         service
             .open(
-                &connection,
+                &*connection,
                 &case.active.case_root,
                 &case.active.meta.id,
-                &case.file_reference(&connection, "ds:viewer-source:note.bin"),
+                &case.file_reference(&*connection, "ds:viewer-source:note.bin"),
                 None,
             )
             .unwrap()
@@ -811,13 +811,13 @@ fn real_session_capacity_reclaims_the_old_handle_and_keeps_its_leased_read_valid
 fn real_session_status_does_not_disclose_handles_from_another_case() {
     let case = logical_case(b"evidence");
     let (service, preview) = evidence_service();
-    let connection = case.active.connection().unwrap();
+    let connection = case.active.write_session().unwrap();
     let opened = service
         .open(
-            &connection,
+            &*connection,
             &case.active.case_root,
             &case.active.meta.id,
-            &case.file_reference(&connection, "ds:viewer-source:note.bin"),
+            &case.file_reference(&*connection, "ds:viewer-source:note.bin"),
             None,
         )
         .unwrap();
@@ -849,7 +849,7 @@ fn logical_case(bytes: &[u8]) -> fixture::EvidenceCase {
     std::fs::create_dir(&evidence).unwrap();
     std::fs::write(evidence.join("note.bin"), bytes).unwrap();
     case.active
-        .with_conn(|connection| {
+        .with_write::<_, persistence_sqlite::DbError>(|connection| {
             let source = case.building_source(
                 connection,
                 "viewer-source",

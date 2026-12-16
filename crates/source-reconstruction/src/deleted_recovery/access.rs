@@ -1,7 +1,7 @@
 use super::source::{load_source, load_targets, open_target_reader};
 use super::{DeletedRecoveryContext, DeletedRecoveryError};
 use evidence_core::EvidenceReader;
-use persistence_sqlite::repositories::deleted_recovery_repo::{
+use persistence_source::repositories::deleted_recovery_repo::{
     DeletedRecoveryRecord, DeletedRecoveryRepo, RecoveryScanRecord,
 };
 
@@ -15,7 +15,7 @@ pub(super) fn open_recovery_content_source(
     recovery_id: &str,
 ) -> Result<RecoveryContentSource, DeletedRecoveryError> {
     let ready = source_kernel::source_db::open_ready_source_read_only_by_id(
-        context.case_conn,
+        &context.case_conn,
         context.case_root,
         context.case_id,
         context.data_source_id,
@@ -28,7 +28,7 @@ pub(super) fn open_recovery_content_source(
         })?;
     require_content_candidate(&recovery)?;
 
-    let source = load_source(context.case_conn, context.data_source_id)?;
+    let source = load_source(&context.case_conn, context.data_source_id)?;
     let target = load_targets(
         &ready.connection,
         context.data_source_id,

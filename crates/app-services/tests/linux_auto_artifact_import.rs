@@ -4,7 +4,6 @@ use app_services::{case_service, structure_run_capabilities};
 use import_core::{
     import_analysis::ImportAnalysisMode, import_precheck::prepare_import_source_config_from_path,
 };
-use persistence_source::control as source_db;
 use persistence_source::repositories::artifact_repo::ArtifactRepo;
 use persistence_sqlite::repositories::job_repo::JobRepo;
 use std::sync::atomic::AtomicBool;
@@ -47,7 +46,7 @@ fn linux_logical_import_auto_extracts_identity_and_service_artifacts() {
         case_service::create_case(tmp.path(), "linux-auto-artifacts", Some("test")).unwrap();
     let cancel = Arc::new(AtomicBool::new(false));
     active
-        .with_conn(|conn| {
+        .with_write(|conn| -> persistence_sqlite::DbResult<_> {
             let job_id =
                 JobRepo::new(conn).create(&active.meta.id.0, "Linux automatic artifact import")?;
             let config = prepare_import_source_config_from_path(
@@ -76,13 +75,17 @@ fn linux_logical_import_auto_extracts_identity_and_service_artifacts() {
                 &active,
                 domain::capability::CapabilityState::Partial,
             );
-            let source_id = conn.query_row(
-                "SELECT id FROM data_sources WHERE case_id = ?1",
-                [&active.meta.id.0],
-                |row| row.get::<_, String>(0),
-            )?;
-            let source_conn = persistence_sqlite::open_existing_source(
-                &source_db::source_db_path(&active.case_root, &domain::DataSourceId(source_id)),
+            let source_id =
+                persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&*conn)
+                    .find_by_case(&active.meta.id)?
+                    .first()
+                    .expect("imported source")
+                    .id
+                    .clone();
+            let source_conn = persistence_source::SourceReadSession::open_registered(
+                &*conn,
+                &active.case_root,
+                &source_id,
             )?;
             let artifacts = ArtifactRepo::new(&source_conn).count()?;
             assert!(

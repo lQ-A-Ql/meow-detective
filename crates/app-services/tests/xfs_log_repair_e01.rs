@@ -23,6 +23,7 @@
 //!   the structured verdict and fails explicitly; it is never reported as a
 //!   pass.
 
+use persistence_sqlite::CaseReadAccess;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -124,7 +125,7 @@ fn xfs_log_repair_and_materialization() {
     .unwrap();
 
     let data_source_id = active
-        .with_conn(|case_conn| {
+        .with_write(|case_conn| -> persistence_sqlite::DbResult<_> {
             let config = import_core::import_precheck::prepare_import_source_config_from_path(
                 &image.to_string_lossy(),
                 domain::DataSourcePlatform::Linux,
@@ -154,7 +155,7 @@ fn xfs_log_repair_and_materialization() {
 
     let (case_id, case_root) = (active.meta.id.clone(), active.case_root.clone());
     let xfs_records: Vec<(u32, u64, u64)> = active
-        .with_conn(|case_conn| {
+        .with_write(|case_conn| -> persistence_sqlite::DbResult<_> {
             let source_conn = source_kernel::source_db::open_ready_source_read_only_by_id(
                 case_conn,
                 &case_root,
@@ -204,11 +205,11 @@ fn xfs_log_repair_and_materialization() {
     let pre_write_samples = sample_regions(&disk, &regions);
 
     let repair = active
-        .with_conn(|case_conn| {
+        .with_write(|case_conn| -> persistence_sqlite::DbResult<_> {
             emulation_services::emulation_fs_repair::repair_xfs_logs(
                 &disk,
                 &emulation_services::emulation_bypass::BypassCaseContext {
-                    case_conn,
+                    case_conn: case_conn.read(),
                     case_root: &case_root,
                     case_id: &case_id,
                     data_source_id: &data_source_id,
@@ -228,9 +229,9 @@ fn xfs_log_repair_and_materialization() {
     }
 
     let (partition_index, username) = active
-        .with_conn(|case_conn| {
+        .with_write(|case_conn| -> persistence_sqlite::DbResult<_> {
             let context = emulation_services::emulation_bypass::BypassCaseContext {
-                case_conn,
+                case_conn: case_conn.read(),
                 case_root: &case_root,
                 case_id: &case_id,
                 data_source_id: &data_source_id,
@@ -251,11 +252,11 @@ fn xfs_log_repair_and_materialization() {
         .unwrap()
         .expect("an XFS root must expose a password-protected shadow account");
     let bypass = active
-        .with_conn(|case_conn| {
+        .with_write(|case_conn| -> persistence_sqlite::DbResult<_> {
             emulation_services::emulation_linux_bypass::apply_linux_bypass(
                 &disk,
                 &emulation_services::emulation_bypass::BypassCaseContext {
-                    case_conn,
+                    case_conn: case_conn.read(),
                     case_root: &case_root,
                     case_id: &case_id,
                     data_source_id: &data_source_id,
@@ -303,11 +304,11 @@ fn xfs_log_repair_and_materialization() {
             assert!(!bypass.already_configured);
 
             let repeated = active
-                .with_conn(|case_conn| {
+                .with_write(|case_conn| -> persistence_sqlite::DbResult<_> {
                     emulation_services::emulation_linux_bypass::apply_linux_bypass(
                         &disk,
                         &emulation_services::emulation_bypass::BypassCaseContext {
-                            case_conn,
+                            case_conn: case_conn.read(),
                             case_root: &case_root,
                             case_id: &case_id,
                             data_source_id: &data_source_id,

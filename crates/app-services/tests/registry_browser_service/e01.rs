@@ -37,7 +37,7 @@ fn registry_browser_reads_real_hives_and_hot_navigation_preserves_source_bytes()
     let case = fixture::BrowserCase::new();
     let registry = RegistryBrowserRegistry::default();
     assert!(case.temp.path().exists());
-    case.active.with_conn(|conn| {
+    case.active.with_write(|conn| -> persistence_sqlite::DbResult<_> {
         let source=case.source(conn,"sample-source",&image,domain::DataSourceKind::E01);
         let storage = persistence_source::runtime::open_source_for_build(
             &source,

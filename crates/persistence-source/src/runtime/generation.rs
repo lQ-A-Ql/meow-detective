@@ -15,7 +15,7 @@ pub fn open_source_generation_read_only(
         .map_err(StorageRuntimeError::Control)?;
     crate::control::generation::validate_generation_name(generation_name)
         .map_err(StorageRuntimeError::Control)?;
-    let case = persistence_sqlite::open_existing_case_read_only(&root.join("app.db"))
+    let case = persistence_sqlite::CaseReadSession::open(&root.join("app.db"))
         .map_err(StorageRuntimeError::Control)?;
     let database = crate::control::registered_source_db_path(&case, root, &source)
         .map_err(StorageRuntimeError::Control)?;

@@ -20,22 +20,41 @@ pub struct TimelineCursorRow {
     pub sort_key: TimelineSortKey,
 }
 
-pub struct TimelineRepo<'a> {
+pub struct TimelineRepo<'a, M: crate::session::SourceAccessMode = crate::session::ReadOnly> {
     conn: &'a Connection,
+    access: crate::session::SourceReadView<'a>,
+    _mode: std::marker::PhantomData<M>,
 }
 
-impl<'a> TimelineRepo<'a> {
-    pub fn new(conn: &'a Connection) -> Self {
-        Self { conn }
+impl<'a> TimelineRepo<'a, crate::session::ReadOnly> {
+    pub fn from_read_view(access: crate::session::SourceReadView<'a>) -> Self {
+        Self::from_view(access)
+    }
+}
+
+impl<'a, M: crate::session::SourceAccessMode> TimelineRepo<'a, M> {
+    pub fn new(access: &'a (impl crate::session::SourceReadAccess<Mode = M> + ?Sized)) -> Self {
+        Self::from_view(access.read())
+    }
+
+    fn from_view(access: crate::session::SourceReadView<'a>) -> Self {
+        Self {
+            conn: access.into_connection(),
+            access,
+            _mode: std::marker::PhantomData,
+        }
     }
 
     pub fn delete_analysis_outputs_in_transaction(
         &self,
         source_object_id: &str,
         producer_prefix: &str,
-    ) -> DbResult<usize> {
-        if let Some(store) = crate::detail::open_store_for_write(self.conn)? {
-            let source_id = crate::detail::source_id(self.conn)?.ok_or_else(|| {
+    ) -> DbResult<usize>
+    where
+        M: crate::session::SourceWriteMode,
+    {
+        if let Some(store) = crate::detail::open_store_for_write_raw(self.conn)? {
+            let source_id = crate::detail::source_id_raw(self.conn)?.ok_or_else(|| {
                 persistence_sqlite::DbError::System("source identity is missing".into())
             })?;
             return persistence_fjall::TimelineRecordStore::from_source_store((*store).clone())
@@ -62,13 +81,13 @@ impl<'a> TimelineRepo<'a> {
         source_object_id: &str,
         producer_prefix: &str,
     ) -> DbResult<Vec<TimelineEvent>> {
-        if crate::detail::source_id(self.conn)?.is_none() {
+        if crate::detail::source_id_raw(self.conn)?.is_none() {
             return Err(persistence_sqlite::DbError::System(
                 "source identity is missing".into(),
             ));
         }
         let mut events = Vec::new();
-        native::visit_by_source_object(self.conn, source_object_id, |event| {
+        native::visit_by_source_object(&self.access, source_object_id, |event| {
             if event
                 .parser_id
                 .as_deref()
@@ -86,13 +105,13 @@ impl<'a> TimelineRepo<'a> {
         source_object_id: &str,
         producer_prefix: &str,
     ) -> DbResult<u64> {
-        if crate::detail::source_id(self.conn)?.is_none() {
+        if crate::detail::source_id_raw(self.conn)?.is_none() {
             return Err(persistence_sqlite::DbError::System(
                 "source identity is missing".into(),
             ));
         }
         let mut count = 0u64;
-        native::visit_by_source_object(self.conn, source_object_id, |event| {
+        native::visit_by_source_object(&self.access, source_object_id, |event| {
             if event
                 .parser_id
                 .as_deref()
@@ -112,12 +131,12 @@ impl<'a> TimelineRepo<'a> {
         if producer_prefixes.is_empty() {
             return Ok(Vec::new());
         }
-        if crate::detail::source_id(self.conn)?.is_none() {
+        if crate::detail::source_id_raw(self.conn)?.is_none() {
             return Err(persistence_sqlite::DbError::System(
                 "source identity is missing".into(),
             ));
         }
-        native::matching(self.conn, |event| {
+        native::matching(&self.access, |event| {
             event.parser_id.as_deref().is_some_and(|id| {
                 producer_prefixes
                     .iter()
@@ -137,12 +156,12 @@ impl<'a> TimelineRepo<'a> {
         if source_object_ids.is_empty() {
             return Ok(Vec::new());
         }
-        if crate::detail::source_id(self.conn)?.is_none() {
+        if crate::detail::source_id_raw(self.conn)?.is_none() {
             return Err(persistence_sqlite::DbError::System(
                 "source identity is missing".into(),
             ));
         }
-        native::matching(self.conn, |event| {
+        native::matching(&self.access, |event| {
             source_object_ids.contains(&event.source_object_id.as_str())
                 && event
                     .parser_id
@@ -155,7 +174,7 @@ impl<'a> TimelineRepo<'a> {
     }
 
     pub fn query(&self, offset: u64, limit: u32) -> DbResult<Vec<TimelineEvent>> {
-        native::filtered(self.conn, offset, limit, None, None, None)?.ok_or_else(|| {
+        native::filtered(&self.access, offset, limit, None, None, None)?.ok_or_else(|| {
             persistence_sqlite::DbError::System("source detail storage is missing".into())
         })
     }
@@ -169,9 +188,17 @@ impl<'a> TimelineRepo<'a> {
         time_end: Option<&str>,
         event_type: Option<&str>,
     ) -> DbResult<Vec<TimelineEvent>> {
-        native::filtered(self.conn, offset, limit, time_start, time_end, event_type)?.ok_or_else(
-            || persistence_sqlite::DbError::System("source detail storage is missing".into()),
-        )
+        native::filtered(
+            &self.access,
+            offset,
+            limit,
+            time_start,
+            time_end,
+            event_type,
+        )?
+        .ok_or_else(|| {
+            persistence_sqlite::DbError::System("source detail storage is missing".into())
+        })
     }
 
     pub fn query_filtered_after(
@@ -182,14 +209,14 @@ impl<'a> TimelineRepo<'a> {
         time_end: Option<&str>,
         event_type: Option<&str>,
     ) -> DbResult<Vec<TimelineCursorRow>> {
-        native::filtered_after(self.conn, after, limit, time_start, time_end, event_type)?
+        native::filtered_after(&self.access, after, limit, time_start, time_end, event_type)?
             .ok_or_else(|| {
                 persistence_sqlite::DbError::System("source detail storage is missing".into())
             })
     }
 
     pub fn cursor_revision(&self) -> DbResult<u64> {
-        if let Some(store) = crate::detail::open_store(self.conn)? {
+        if let Some(store) = crate::runtime::open_store_from_access_raw(&self.access)? {
             return persistence_fjall::TimelineRecordStore::from_source_store((*store).clone())
                 .cursor_revision(
                     &persistence_fjall::TimelineRecordStore::from_source_store((*store).clone())
@@ -213,10 +240,17 @@ impl<'a> TimelineRepo<'a> {
         time_end: Option<&str>,
         event_type: Option<&str>,
     ) -> DbResult<Vec<TimelineEvent>> {
-        let events = native::filtered(self.conn, offset, limit, time_start, time_end, event_type)?
-            .ok_or_else(|| {
-                persistence_sqlite::DbError::System("source detail storage is missing".into())
-            })?;
+        let events = native::filtered(
+            &self.access,
+            offset,
+            limit,
+            time_start,
+            time_end,
+            event_type,
+        )?
+        .ok_or_else(|| {
+            persistence_sqlite::DbError::System("source detail storage is missing".into())
+        })?;
         if let Some(case_id) = case_id {
             let owner: String =
                 self.conn
@@ -239,7 +273,7 @@ impl<'a> TimelineRepo<'a> {
         time_end: Option<&str>,
         event_type: Option<&str>,
     ) -> DbResult<u64> {
-        native::count_filtered(self.conn, time_start, time_end, event_type)?.ok_or_else(|| {
+        native::count_filtered(&self.access, time_start, time_end, event_type)?.ok_or_else(|| {
             persistence_sqlite::DbError::System("source detail storage is missing".into())
         })
     }
@@ -251,7 +285,7 @@ impl<'a> TimelineRepo<'a> {
         time_end: Option<&str>,
         event_type: Option<&str>,
     ) -> DbResult<u64> {
-        let count = native::count_filtered(self.conn, time_start, time_end, event_type)?
+        let count = native::count_filtered(&self.access, time_start, time_end, event_type)?
             .ok_or_else(|| {
                 persistence_sqlite::DbError::System("source detail storage is missing".into())
             })?;
@@ -271,7 +305,7 @@ impl<'a> TimelineRepo<'a> {
     }
 
     pub fn find_by_id(&self, event_id: &str) -> DbResult<Option<TimelineEvent>> {
-        native::get(self.conn, event_id)?.ok_or_else(|| {
+        native::get(&self.access, event_id)?.ok_or_else(|| {
             persistence_sqlite::DbError::System("source detail storage is missing".into())
         })
     }

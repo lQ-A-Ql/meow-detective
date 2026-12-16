@@ -3,6 +3,12 @@ use crate::tests::{
 };
 #[path = "structure_runtime_blocked_source.rs"]
 mod blocked_source;
+#[path = "structure_runtime_goal_retirement.rs"]
+mod goal_retirement;
+#[path = "structure_runtime_metadata_retirement.rs"]
+mod metadata_retirement;
+#[path = "structure_runtime_namespace_retirement.rs"]
+mod namespace_retirement;
 use crate::tests::runs;
 
 use std::{
@@ -27,7 +33,7 @@ use crate::structure_runtime::{
 
 #[test]
 fn late_real_kv_reference_clears_the_coordinator_candidate_and_executes_one_native_analysis() {
-    let fixture = fixture::Fixture::new();
+    let mut fixture = fixture::Fixture::new();
     let excluded = fixture.source("excluded", b"unselected RAW source");
     let member =
         layers::logical_source(&fixture, "member", &[("capture.txt", b"member reference")]);
@@ -86,15 +92,6 @@ fn late_real_kv_reference_clears_the_coordinator_candidate_and_executes_one_nati
     let owner = runs::running(&fixture.connection, &request, "late-kv", "attempt", "owner");
     let submission = StructureSubmission::from_registered(&request).unwrap();
     let cancel = Arc::new(AtomicBool::new(false));
-    let start = RuntimeStart {
-        connection: &fixture.connection,
-        case_root: fixture.root.path(),
-        request: &request,
-        submission: &submission,
-        registry: &registry,
-        owner: &owner,
-        cancel: &cancel,
-    };
     let resources = Arc::new(RunResources::new(&request.resource_policy).unwrap());
     let _resource_scope = resources.enter();
     let projection_memory = resources.projection_memory(&cancel).unwrap();
@@ -105,6 +102,14 @@ fn late_real_kv_reference_clears_the_coordinator_candidate_and_executes_one_nati
         &submission,
     )
     .unwrap();
+    let projection =
+        persistence_sqlite::repositories::evidence_lineage_repo::ProjectionSession::new(
+            &fixture.connection,
+            &fixture.case_id.0,
+            request.resource_policy.active_work_items as usize,
+            request.resource_policy.page_bytes as usize,
+        )
+        .unwrap();
     let mut runtime = Coordinator {
         recovery: Default::default(),
         report_identity: crate::structure_runtime::goal_requirements::RequestIdentity::new(
@@ -121,7 +126,15 @@ fn late_real_kv_reference_clears_the_coordinator_candidate_and_executes_one_nati
                 )
             })
             .collect(),
-        start,
+        start: RuntimeStart {
+            connection: &mut fixture.connection,
+            case_root: fixture.root.path(),
+            request: &request,
+            submission: &submission,
+            registry: &registry,
+            owner: &owner,
+            cancel: &cancel,
+        },
         scope_id: scope,
         activity_run_id: owner.activity_run_id().unwrap(),
         batch: Arc::new(
@@ -146,14 +159,7 @@ fn late_real_kv_reference_clears_the_coordinator_candidate_and_executes_one_nati
         read_plans: BTreeMap::new(),
         target_control,
         resources,
-        projection:
-            persistence_sqlite::repositories::evidence_lineage_repo::ProjectionSession::new(
-                &fixture.connection,
-                &fixture.case_id.0,
-                request.resource_policy.active_work_items as usize,
-                request.resource_policy.page_bytes as usize,
-            )
-            .unwrap(),
+        projection,
         _projection_memory: projection_memory,
     };
     publish(&mut runtime, std::slice::from_ref(member_ref));
@@ -243,7 +249,7 @@ fn publish(runtime: &mut Coordinator<'_>, entries: &[CapabilityEntry]) {
 #[test]
 fn production_namespace_input_activity_publishes_late_file_evidence_and_completes_linux_analysis() {
     use crate::structure_runtime::{ActivityProof, BindingContext, BindingDecision};
-    let fixture = fixture::Fixture::new();
+    let mut fixture = fixture::Fixture::new();
     let excluded = fixture.source("excluded-production", b"outside requested source");
     let guest = layers::logical_source_with_platform(
         &fixture,
@@ -319,6 +325,21 @@ fn production_namespace_input_activity_publishes_late_file_evidence_and_complete
     let resources = Arc::new(RunResources::new(&request.resource_policy).unwrap());
     let _resource_scope = resources.enter();
     let projection_memory = resources.projection_memory(&cancel).unwrap();
+    let target_control = crate::structure_runtime::target_control::RuntimeTargetControl::new(
+        &fixture.connection,
+        &owner,
+        &request,
+        &submission,
+    )
+    .unwrap();
+    let projection =
+        persistence_sqlite::repositories::evidence_lineage_repo::ProjectionSession::new(
+            &fixture.connection,
+            &fixture.case_id.0,
+            request.resource_policy.active_work_items as usize,
+            request.resource_policy.page_bytes as usize,
+        )
+        .unwrap();
     let mut runtime = Coordinator {
         recovery: Default::default(),
         report_identity: crate::structure_runtime::goal_requirements::RequestIdentity::new(
@@ -326,7 +347,7 @@ fn production_namespace_input_activity_publishes_late_file_evidence_and_complete
         )
         .unwrap(),
         start: RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             submission: &submission,
@@ -366,22 +387,9 @@ fn production_namespace_input_activity_publishes_late_file_evidence_and_complete
         analysis_results: BTreeMap::new(),
         native_results: BTreeMap::new(),
         read_plans: BTreeMap::new(),
-        target_control: crate::structure_runtime::target_control::RuntimeTargetControl::new(
-            &fixture.connection,
-            &owner,
-            &request,
-            &submission,
-        )
-        .unwrap(),
+        target_control,
         resources,
-        projection:
-            persistence_sqlite::repositories::evidence_lineage_repo::ProjectionSession::new(
-                &fixture.connection,
-                &fixture.case_id.0,
-                request.resource_policy.active_work_items as usize,
-                request.resource_policy.page_bytes as usize,
-            )
-            .unwrap(),
+        projection,
         _projection_memory: projection_memory,
     };
     publish(&mut runtime, std::slice::from_ref(&namespace));

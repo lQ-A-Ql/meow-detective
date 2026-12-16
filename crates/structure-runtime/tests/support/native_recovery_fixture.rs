@@ -24,7 +24,7 @@ impl NativeFixture {
 }
 
 pub fn md(profile: &str, count: usize, missing: &[u32]) -> NativeFixture {
-    let case = Fixture::new();
+    let mut case = Fixture::new();
     let kind = DataSourceKind::Raw;
     let paths = (0..count)
         .map(|index| image(&case, &format!("mdraid/{profile}/member-{index}.raw.gz")))
@@ -54,7 +54,7 @@ pub fn md(profile: &str, count: usize, missing: &[u32]) -> NativeFixture {
     let plan = arrays.pop().unwrap();
     let parents = super::native::register_inputs(&case, &plan.source_content);
     let source = source_reconstruction::cluster_service::materialize_mdraid_array(
-        &case.connection,
+        &mut case.connection,
         case.root.path(),
         &case.case_id,
         &plan,
@@ -74,7 +74,7 @@ pub fn md(profile: &str, count: usize, missing: &[u32]) -> NativeFixture {
 }
 
 pub fn thin() -> NativeFixture {
-    let case = Fixture::new();
+    let mut case = Fixture::new();
     let path = image(&case, "lvm-native/thin/pv.raw.gz");
     let cancel = AtomicBool::new(false);
     let content =
@@ -96,7 +96,7 @@ pub fn thin() -> NativeFixture {
         .find(|plan| plan.lv_name == "thin")
         .unwrap();
     let source = source_reconstruction::cluster_service::materialize_lvm_volume(
-        &case.connection,
+        &mut case.connection,
         case.root.path(),
         &case.case_id,
         &plan,

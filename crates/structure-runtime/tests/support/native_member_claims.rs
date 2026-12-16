@@ -7,19 +7,20 @@ use persistence_sqlite::repositories::evidence_lineage_repo::{
 };
 
 pub fn assert_mutations_rejected(
-    connection: &rusqlite::Connection,
+    connection: &mut persistence_sqlite::CaseWriteSession,
     root: &std::path::Path,
     member: &AssertionSemanticVersion,
 ) {
-    let repo = EvidenceLineageRepo::new(connection);
-    let subject = EvidenceRef::assertion(member.identity().clone()).unwrap();
-    let executions = repo
-        .executions(
+    let executions = {
+        let repo = EvidenceLineageRepo::new(connection);
+        let subject = EvidenceRef::assertion(member.identity().clone()).unwrap();
+        repo.executions(
             &subject,
             &repo.snapshot(subject.case_id()).unwrap(),
             LineagePageRequest::default(),
         )
-        .unwrap();
+        .unwrap()
+    };
     let original = &executions.items[0];
     let reference = original.verification().receipt();
     let output = persistence_source::analysis_results::read_analysis_result(
@@ -40,30 +41,35 @@ pub fn assert_mutations_rejected(
             definition.payload["origin"]["lv_uuid"] = "different-native-volume".into();
         }
         let changed = AssertionSemanticVersion::new(definition).unwrap();
-        let tx = connection.unchecked_transaction().unwrap();
-        let repo = EvidenceLineageRepo::new(&tx);
-        repo.publish_in_transaction(
-            &tx,
-            &AssertionPublication {
-                version: &changed,
-                relation: LineageRelationKind::Observation,
-                head: HeadExpectation::Absent,
-                actor_id: "system",
-                projections: &[],
-            },
-        )
-        .unwrap();
-        let link = ExecutionEvidenceLink::new(
-            EvidenceRef::assertion(changed.identity().clone()).unwrap(),
-            original.run_id(),
-            original.work_key(),
-            original.attempt().clone(),
-            original.verification().clone(),
-        )
-        .unwrap();
-        assert!(matches!(
-            repo.record_snapshot_execution_in_transaction(&tx, &link, "system", &evidence),
-            Err(LineageRepoError::Binding("native fact mapping or version"))
-        ));
+        let result: persistence_sqlite::DbResult<()> = connection.with_immediate_tx(|tx| {
+            let repo = EvidenceLineageRepo::new(tx);
+            repo.publish_in_transaction(
+                tx,
+                &AssertionPublication {
+                    version: &changed,
+                    relation: LineageRelationKind::Observation,
+                    head: HeadExpectation::Absent,
+                    actor_id: "system",
+                    projections: &[],
+                },
+            )
+            .unwrap();
+            let link = ExecutionEvidenceLink::new(
+                EvidenceRef::assertion(changed.identity().clone()).unwrap(),
+                original.run_id(),
+                original.work_key(),
+                original.attempt().clone(),
+                original.verification().clone(),
+            )
+            .unwrap();
+            assert!(matches!(
+                repo.record_snapshot_execution_in_transaction(tx, &link, "system", &evidence),
+                Err(LineageRepoError::Binding("native fact mapping or version"))
+            ));
+            Err(persistence_sqlite::DbError::System(
+                "rollback invalid member fixture".into(),
+            ))
+        });
+        assert!(result.is_err());
     }
 }

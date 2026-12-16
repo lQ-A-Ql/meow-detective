@@ -4,6 +4,8 @@ use persistence_sqlite::repositories::processing_phase_repo::{
     ProcessingPhaseCompletion, ProcessingPhaseTransition,
 };
 
+use persistence_sqlite::CaseWriteTx;
+
 use super::catalog_publication::{StructurePublicationAttempt, StructurePublicationError};
 
 pub struct CatalogPhaseAttempt {
@@ -40,7 +42,7 @@ impl StructurePublicationAttempt for CatalogPhaseAttempt {
 
     fn refresh(
         &self,
-        conn: &rusqlite::Connection,
+        conn: &CaseWriteTx<'_>,
         source: &DataSourceId,
         fingerprint: &str,
     ) -> Result<(), StructurePublicationError> {
@@ -59,7 +61,7 @@ impl StructurePublicationAttempt for CatalogPhaseAttempt {
 
     fn finish_ready(
         &self,
-        conn: &rusqlite::Connection,
+        conn: &CaseWriteTx<'_>,
         source: &DataSourceId,
         fingerprint: &str,
     ) -> Result<(), StructurePublicationError> {
@@ -73,7 +75,7 @@ impl StructurePublicationAttempt for CatalogPhaseAttempt {
 
     fn finish_failed(
         &self,
-        conn: &rusqlite::Connection,
+        conn: &CaseWriteTx<'_>,
         source: &DataSourceId,
         fingerprint: &str,
         error: &str,
@@ -91,7 +93,7 @@ impl StructurePublicationAttempt for CatalogPhaseAttempt {
 impl CatalogPhaseAttempt {
     fn finish(
         &self,
-        conn: &rusqlite::Connection,
+        conn: &CaseWriteTx<'_>,
         source: &DataSourceId,
         fingerprint: &str,
         transition: ProcessingPhaseTransition<'_>,

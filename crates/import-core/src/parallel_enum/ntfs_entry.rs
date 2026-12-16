@@ -1,5 +1,6 @@
 use super::error::ParallelEnumError;
 use super::ntfs;
+use persistence_source::staging::StagingSession;
 
 #[derive(Debug, Clone, Copy)]
 pub struct NtfsEnumerationStats {
@@ -10,7 +11,7 @@ pub struct NtfsEnumerationStats {
 }
 
 pub fn enumerate_ntfs_reader_to_staging(
-    conn: &rusqlite::Connection,
+    conn: &mut StagingSession,
     reader: Box<dyn evidence_core::EvidenceReader>,
     data_source_id: &str,
     partition_index: usize,

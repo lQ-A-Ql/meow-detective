@@ -4,13 +4,17 @@ use domain::structure::{RunKey, RunOwner, RunRequestEnvelope};
 
 #[test]
 fn larger_request_migration_preserves_run_relations_and_accepts_the_new_bound() {
-    let connection = crate::open_in_memory().unwrap();
+    let connection = crate::CaseWriteSession::open_in_memory().unwrap();
     let boundary = MIGRATIONS
         .iter()
         .position(|(name, _)| *name == "0089_structure_run_request_capacity")
         .unwrap();
-    run_migrations(&connection, &MIGRATIONS[..boundary]).unwrap();
-    connection
+    run_migrations(
+        crate::session::write_conn(&connection),
+        &MIGRATIONS[..boundary],
+    )
+    .unwrap();
+    crate::session::write_conn(&connection)
         .execute(
             "INSERT INTO cases(id,name) VALUES('capacity-case','Capacity')",
             [],
@@ -29,29 +33,29 @@ fn larger_request_migration_preserves_run_relations_and_accepts_the_new_bound() 
     StructureRunRepo::new(&connection)
         .create(&original)
         .unwrap();
-    let rowid: i64 = connection
+    let rowid: i64 = crate::session::read_conn(&connection)
         .query_row("SELECT rowid FROM structure_runs", [], |row| row.get(0))
         .unwrap();
-    let events: u64 = connection
+    let events: u64 = crate::session::read_conn(&connection)
         .query_row("SELECT COUNT(*) FROM structure_run_events", [], |row| {
             row.get(0)
         })
         .unwrap();
-    run_migrations(&connection, MIGRATIONS).unwrap();
+    run_migrations(crate::session::write_conn(&connection), MIGRATIONS).unwrap();
     let runs = StructureRunRepo::new(&connection);
     assert_eq!(
         runs.get(&original.owner.key).unwrap().unwrap().registration,
         original
     );
     assert_eq!(
-        connection
+        crate::session::read_conn(&connection)
             .query_row("SELECT rowid FROM structure_runs", [], |row| row
                 .get::<_, i64>(0))
             .unwrap(),
         rowid
     );
     assert_eq!(
-        connection
+        crate::session::read_conn(&connection)
             .query_row("SELECT COUNT(*) FROM structure_run_events", [], |row| row
                 .get::<_, u64>(
                 0
@@ -63,11 +67,11 @@ fn larger_request_migration_preserves_run_relations_and_accepts_the_new_bound() 
         .get_attempt(&original.owner.key, &original.owner.attempt_id)
         .unwrap()
         .is_some());
-    assert!(connection
+    assert!(crate::session::write_conn(&connection)
         .execute("UPDATE structure_runs SET request_json='{}'", [])
         .is_err());
     assert_eq!(
-        connection
+        crate::session::read_conn(&connection)
             .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
                 row.get::<_, u64>(0)
             })
@@ -75,13 +79,13 @@ fn larger_request_migration_preserves_run_relations_and_accepts_the_new_bound() 
         0
     );
     assert_eq!(
-        connection
+        crate::session::read_conn(&connection)
             .query_row("PRAGMA foreign_keys", [], |row| row.get::<_, u64>(0))
             .unwrap(),
         1
     );
     assert_eq!(
-        connection
+        crate::session::read_conn(&connection)
             .query_row("PRAGMA legacy_alter_table", [], |row| row.get::<_, u64>(0))
             .unwrap(),
         0
@@ -96,7 +100,10 @@ fn larger_request_migration_preserves_run_relations_and_accepts_the_new_bound() 
         runs.get(&large.owner.key).unwrap().unwrap().registration,
         large
     );
-    assert_eq!(run_migrations(&connection, MIGRATIONS).unwrap(), 0);
+    assert_eq!(
+        run_migrations(crate::session::write_conn(&connection), MIGRATIONS).unwrap(),
+        0
+    );
 }
 
 fn registration(owner: RunOwner, payload: serde_json::Value) -> RunRegistration {

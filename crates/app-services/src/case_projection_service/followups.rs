@@ -1,31 +1,30 @@
 use persistence_sqlite::{
     repositories::structure_lifecycle_repo::{FollowupProjection, StructureLifecycleRepo},
-    DbResult,
+    CaseReadAccess, CaseWriteAccess, CaseWriteSession, DbResult,
 };
-use rusqlite::Connection;
 
 pub(super) fn complete(
-    connection: &Connection,
+    connection: &mut CaseWriteSession,
     case_id: &str,
     pending: &[FollowupProjection],
 ) -> DbResult<()> {
-    let transaction = connection.unchecked_transaction()?;
-    let repository = StructureLifecycleRepo::new(&transaction);
-    for request in pending {
-        repository.mark_followup_completed(
-            case_id,
-            &request.run_id,
-            &request.attempt_id,
-            &request.projection_kind,
-            request.requested_version,
-        )?;
-    }
-    transaction.commit()?;
-    Ok(())
+    connection.with_immediate_tx(|transaction| {
+        let repository = StructureLifecycleRepo::new(transaction);
+        for request in pending {
+            repository.mark_followup_completed(
+                case_id,
+                &request.run_id,
+                &request.attempt_id,
+                &request.projection_kind,
+                request.requested_version,
+            )?;
+        }
+        Ok(())
+    })
 }
 
 pub(super) fn source_requests(
-    connection: &Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     root: &std::path::Path,
     case_id: &str,
 ) -> DbResult<Vec<(domain::DataSourceId, String)>> {
@@ -57,7 +56,7 @@ pub(super) fn source_requests(
 }
 
 pub(super) fn complete_sources(
-    connection: &Connection,
+    connection: &(impl CaseWriteAccess + ?Sized),
     case_id: &str,
     pending: &[(domain::DataSourceId, String)],
 ) -> DbResult<()> {

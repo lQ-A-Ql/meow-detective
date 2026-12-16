@@ -1,17 +1,17 @@
 use std::{collections::BTreeSet, path::Path};
 
 use domain::structure::{EvidenceRequirement, SourceCaptureRef};
+use persistence_source::repositories::ceph_osd_device_binding_repo::CephOsdDeviceBindingRepo;
 use persistence_sqlite::repositories::{
-    ceph_osd_device_binding_repo::CephOsdDeviceBindingRepo, datasource_repo::DataSourceRepo,
-    source_revision_repo::SourceRevisionRepo,
+    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
 };
 
 use super::super::RuntimeError;
 use super::NativeCephInventory;
 
 pub(super) fn require(
-    connection: &rusqlite::Connection,
-    control: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
+    control: &(impl persistence_source::SourceReadAccess + ?Sized),
     capture: &SourceCaptureRef,
     inventories: &[NativeCephInventory],
 ) -> Result<(), RuntimeError> {

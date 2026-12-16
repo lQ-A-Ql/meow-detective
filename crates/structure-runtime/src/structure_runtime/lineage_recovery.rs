@@ -22,7 +22,7 @@ impl LineageRecovery {
         }
         Ok(Self {
             cursor: Some(RecoveryCursor::for_run(
-                start.connection,
+                &*start.connection,
                 start.owner,
                 &start.request.resource_policy,
             )?),
@@ -58,10 +58,10 @@ impl Coordinator<'_> {
         let Some(cursor) = self.recovery.cursor.as_mut() else {
             return Ok(());
         };
-        let start = &self.start;
+        let start = &mut self.start;
         let policy = &start.request.resource_policy;
         loop {
-            match cursor.has_next(start.connection, start.owner, start.cancel) {
+            match cursor.has_next(&*start.connection, start.owner, start.cancel) {
                 Ok(true) => break,
                 Ok(false) if cursor.is_canonical() => cursor.investigations(policy),
                 Ok(false) => {
@@ -91,7 +91,7 @@ impl Coordinator<'_> {
         let restored = {
             let _scope = permit.pool().enter();
             cursor.restore_next(
-                start.connection,
+                &mut *start.connection,
                 start.case_root,
                 start.owner,
                 policy,
@@ -129,7 +129,7 @@ impl Coordinator<'_> {
                 .as_mut()
                 .ok_or(RuntimeError::InvalidOutput)?;
             let _scope = permit.pool().enter();
-            if !lineage_completion::drain_page(&self.start, lineage, &mut self.projection)? {
+            if !lineage_completion::drain_page(&mut self.start, lineage, &mut self.projection)? {
                 return Ok(());
             }
         }

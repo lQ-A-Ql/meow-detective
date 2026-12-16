@@ -398,7 +398,7 @@ cargo build --release
 | `crates/transport/` | 生成的 Protobuf 类型、业务类型转换、二进制响应和 ProtoJSON 适配。内部能力使用普通 Rust 业务类型。 |
 | `crates/app-services/` | 应用能力入口与用例编排，管理业务请求及资源生命周期。 |
 | `crates/mcp-adapter/` | 本机只读 MCP 适配层：工具路由、参数校验与受控脱敏导出编排。 |
-| `crates/source-kernel/` | 数据源生命周期、source.db 与存储运行时、reader 缓存、资源预算与存储清单校验。 |
+| `crates/source-kernel/` | 数据源生命周期与受控存储会话编排、reader 缓存、资源预算与存储清单校验。 |
 | `crates/import-core/` | 导入流水线、staging、并行枚举、调度检查点、发布与导入后分析。 |
 | `crates/analysis-core/` | 分析服务、候选与提取、平台摘要与注册表浏览会话。 |
 | `crates/analysis-plugins/` | 解析器插件宿主：发现与设置、DLL 加载与 ABI 握手、ArtifactExtractor 适配器与自描述 action 通道。 |
@@ -406,8 +406,8 @@ cargo build --release
 | `crates/emulation-services/` | 受控仿真编排、COW reader、EFI 回退与 ext4/xfs 修复。 |
 | `crates/ceph-reconstruction/` | Ceph RBD/CephFS 重建、BlueFS/BlueStore/RocksDB 解码与范围报告。 |
 | `crates/source-reconstruction/` | 集群/CEPH 范围、派生源物化、删除恢复与挂载编排。 |
-| `crates/persistence-source/` | source 存储所有者：source.db 控制面、Fjall generation 生命周期、发布回执与源内仓储。 |
-| `crates/persistence-sqlite/` | 案件级 `app.db` / `case-graph.db` 的迁移、仓储与连接辅助；source 存储所有权归 `persistence-source`。 |
+| `crates/persistence-source/` | source 存储所有者：`source.db` 打开与迁移、`SourceReadSession` / `SourceWriteSession`、staging、Fjall generation 生命周期、发布回执与源内仓储。 |
+| `crates/persistence-sqlite/` | 案件级 `app.db` / `case-graph.db` 的迁移、仓储与 `CaseReadSession` / `CaseWriteSession`；source 控制库由 `persistence-source` 独立管理。 |
 | `crates/persistence-fjall/` | 纯 Fjall KV/keyspace 运行时，仅由 `persistence-source` 消费。 |
 | `crates/artifact-storage/` | SHA-256 内容地址对象、摘要校验和安全对象读取。 |
 | `crates/evidence-core/`、`image-e01/` | 统一证据 reader、RAW/dd/img、tar/gzip 逻辑包、ISO9660/Joliet、flat VMDK 适配、镜像探测、分区和 E01 读取。 |
@@ -428,10 +428,13 @@ cargo build --release
 - 跨边界消息以 `proto/meow/**` 为唯一来源，通过 `scripts/generate-proto.ps1` 生成 Rust、TypeScript 和 Schema；生成文件禁止手工修改。应用能力与领域模块使用普通 Rust 业务类型，由边界适配器完成转换。
 - 桌面命令使用 Tauri Raw IPC 传输 Protobuf，事件通过共享 Raw Channel 发送；外部 MCP 保持标准 JSON-RPC，已定义的业务消息使用 ProtoJSON 映射。
 - 页面不得直接调用 Tauri `invoke`；所有请求必须经由 `frontend/src/lib/api/`。
+- 业务层通过不透明案件/来源会话及闭包式事务访问持久层；SQLite 连接、SQL 和迁移留在存储所有者内。证据内部 SQLite 由 `artifacts-browser` / `artifacts-windows` 只读解析，独立于案件存储。
 - 原始证据只读；预览不能通过拼接宿主路径访问证据内容。
 - 导出前校验目标路径，默认 `overwrite=false`，使用临时文件和原子改名避免半成品。
 - 生产代码与测试物理分离；后端模块、函数、命令边界均由仓库 PowerShell guard 检查。
 - 自更新只接受签名匹配、禁止降级且案件库 schema 一致的便携 EXE；程序目录含符号链接或 reparse point 时拒绝替换。
+
+SQLite 依赖与封装边界由 `scripts/check-sqlite-encapsulation-guard.ps1` 检查；`-SelfTest` 验证负例，常规模式检查 workspace 的生产、开发、构建及目标特定依赖和公开裸连接入口。
 
 完整门禁、真实样本测试和文档索引见 [验证可信框架](docs/validation-trust-framework.md) 与 [文档索引](docs/documentation-index.md)。
 

@@ -7,7 +7,7 @@ use crate::repositories::structure_run_control_repo::StructureRunControlRepo;
 
 use super::{RunRepoError, RunRepoResult, StructureRunRepo};
 
-impl StructureRunRepo<'_> {
+impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
     pub(super) fn require_finishable(&self, owner: &RunOwner, next: RunState) -> RunRepoResult<()> {
         if !matches!(
             next,
@@ -94,7 +94,7 @@ impl StructureRunRepo<'_> {
     }
 
     fn required_input_failure_count(&self, owner: &RunOwner) -> RunRepoResult<u64> {
-        let inputs = StructureRunControlRepo::new(self.conn)
+        let inputs = StructureRunControlRepo::<M>::from_conn(self.conn)
             .required_input_source_ids(owner)
             .map_err(|error| error.into_run_error())?;
         Ok(self.conn.query_row(
@@ -281,7 +281,7 @@ impl StructureRunRepo<'_> {
     }
 
     fn selected_target_ids(&self, owner: &RunOwner) -> RunRepoResult<BTreeSet<String>> {
-        StructureRunControlRepo::new(self.conn)
+        StructureRunControlRepo::<M>::from_conn(self.conn)
             .selected_target_ids(owner)
             .map_err(|error| error.into_run_error())
     }

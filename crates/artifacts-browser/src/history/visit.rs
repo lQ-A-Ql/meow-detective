@@ -3,7 +3,7 @@ use crate::BrowserError;
 use rusqlite::Connection;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-pub fn visit_history<E>(
+pub(crate) fn visit_history<E>(
     connection: &mut Connection,
     family: BrowserFamily,
     cancel: &AtomicBool,

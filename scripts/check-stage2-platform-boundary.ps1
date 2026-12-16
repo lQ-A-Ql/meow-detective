@@ -17,8 +17,8 @@ function Read-StrictUtf8([string]$Path) {
 function Test-ReadySourceBatchRoute([string]$Content) {
   $compact = [regex]::Replace($Content, '\s+', '')
   foreach ($required in @(
-    'open_ready_source_connections_with(case_conn,case_root,case_id,persistence_source::control::opening::open_registered_source_db_with_storage,)',
-    'open_ready_source_connections_with(case_conn,case_root,case_id,persistence_source::control::opening::open_registered_source_db_read_only_with_storage,)',
+    'open_ready_source_connections_with(case_conn,case_root,case_id,SourceWriteSession::open_registered_with_storage,)',
+    'open_ready_source_connections_with(case_conn,case_root,case_id,SourceReadSession::open_registered_with_storage,)',
     'letsources=super::ready_data_sources(case_conn,case_id)?;',
     'persistence_source::publication::catalog_publication::verify_registered_catalog(case_conn,case_root,case_id,&source.id,)',
     'letconnection=open(case_root,&source.id,&storage)?;'
@@ -28,13 +28,32 @@ function Test-ReadySourceBatchRoute([string]$Content) {
   return $true
 }
 
+$nativePublicationRequirements = @(
+  'super::require_capture(transaction, &record.identity.capture)?',
+  'storage.platform != record.platform',
+  'lease.with_case_fence(case, |case|',
+  'lease.with_source_fence(&mut control, |control|',
+  'lease.validate()?',
+  'case.with_immediate_tx(|transaction|',
+  'control.with_immediate_tx(|source_transaction|',
+  'persistence_source::control::generation::bind_generation_if_current('
+)
+
+function Test-NativePublicationRoute([string]$Content) {
+  $compact = [regex]::Replace($Content, '\s+', '')
+  foreach ($required in $nativePublicationRequirements) {
+    if (-not $compact.Contains([regex]::Replace($required, '\s+', ''))) { return $false }
+  }
+  return $compact.Contains('lease.with_case_fence(case,|case|{lease.with_source_fence(&mutcontrol,|control|{case.with_immediate_tx(|transaction|{')
+}
+
 if ($SelfTest) {
   $source = Read-StrictUtf8 (Join-Path $repoRoot 'crates/source-kernel/src/source_db/ready.rs')
   if (-not (Test-ReadySourceBatchRoute $source)) { throw 'Current ready-source batch route is invalid' }
   foreach ($required in @(
     'super::ready_data_sources(case_conn, case_id)?',
-    'persistence_source::control::opening::open_registered_source_db_with_storage',
-    'persistence_source::control::opening::open_registered_source_db_read_only_with_storage',
+    'SourceWriteSession::open_registered_with_storage',
+    'SourceReadSession::open_registered_with_storage',
     'persistence_source::publication::catalog_publication::verify_registered_catalog(',
     'open(case_root, &source.id, &storage)?'
   )) {
@@ -42,7 +61,17 @@ if ($SelfTest) {
       throw "Stage 2 source-route self-test accepted a missing boundary: $required"
     }
   }
-  Write-Host 'Stage 2 source-route self-test passed'
+  $publication = Read-StrictUtf8 (Join-Path $repoRoot 'crates/import-core/src/bitlocker_catalog_service/publication.rs')
+  if (-not (Test-NativePublicationRoute $publication)) { throw 'Current native publication route is invalid' }
+  foreach ($required in $nativePublicationRequirements) {
+    if (Test-NativePublicationRoute $publication.Replace($required, 'removed_admission')) {
+      throw "Stage 2 native publication self-test accepted a missing boundary: $required"
+    }
+  }
+  if (Test-NativePublicationRoute $publication.Replace('lease.with_case_fence(case, |case|', 'lease.with_case_fence(case, |case| { unfenced(); }')) {
+    throw 'Stage 2 native publication self-test accepted source writes outside the case fence'
+  }
+  Write-Host 'Stage 2 source-route and native publication self-tests passed'
   exit 0
 }
 
@@ -89,14 +118,7 @@ $nativeWriteRoutes = @{
     'source_kernel::source_runtime::read_scope::binding_for_scope(&request.scope)',
     'SourcePublicationLease::acquire_verified_scope(scope.clone())?'
   )
-  'crates/import-core/src/bitlocker_catalog_service/publication.rs' = @(
-    'super::require_capture(&transaction, &record.identity.capture)?',
-    'storage.platform != record.platform',
-    'lease.fence_connection(&control)',
-    'lease.validate()?',
-    'TransactionBehavior::Immediate',
-    'persistence_source::control::generation::bind_generation_if_current('
-  )
+  'crates/import-core/src/bitlocker_catalog_service/publication.rs' = $nativePublicationRequirements
 }
 foreach ($serviceRoot in $serviceRoots) {
   foreach ($file in Get-ChildItem -LiteralPath $serviceRoot -Recurse -File -Filter '*.rs') {
@@ -110,6 +132,10 @@ foreach ($serviceRoot in $serviceRoots) {
         if (-not $content.Contains($required)) {
           $errors.Add("native source writer is missing its explicit admission: $relative -> $required")
         }
+      }
+      if ($relative -ceq 'crates/import-core/src/bitlocker_catalog_service/publication.rs' -and
+          -not (Test-NativePublicationRoute $content)) {
+        $errors.Add('native source publication must keep source and case commits inside both publication fences')
       }
     }
     if (-not ($relative.StartsWith('crates/app-services/src/source_db') -or
@@ -278,7 +304,7 @@ $absolutePath = Join-Path $repoRoot $relativePath
 if (Test-Path -LiteralPath $absolutePath -PathType Leaf) {
   $content = Read-StrictUtf8 $absolutePath
   foreach ($required in @(
-    'input: &AnalysisInput',
+    'input: &mut AnalysisInput',
     'crate::import_pipeline::artifact_extraction_categories(input.platform())',
     'analysis_service::run_bound_analysis(input, request, progress)'
   )) {

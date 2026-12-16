@@ -1,3 +1,5 @@
+use crate::staging::session::read_conn;
+use crate::staging::{StagingReadAccess, StagingSession};
 use persistence_sqlite::connection::DbResult;
 use rusqlite::Connection;
 use std::path::{Path, PathBuf};
@@ -17,39 +19,44 @@ fn enum_staging_db_path(case_root: &Path, data_source_id: &str, partition_index:
 }
 
 impl StagingRepo {
-    pub fn open_partition_staging_conn(
+    pub(crate) fn open_partition(
         case_root: &Path,
         data_source_id: &str,
         partition_index: usize,
-    ) -> DbResult<Connection> {
+    ) -> DbResult<StagingSession> {
         let path = enum_staging_db_path(case_root, data_source_id, partition_index);
-        let conn = open_staging_with_schema(
-            &path,
-            include_str!("../../../persistence-sqlite/src/migrations/scripts/staging_001.sql"),
-        )?;
-        persistence_sqlite::repositories::ntfs_staging_repo::NtfsStagingRepo::ensure_schema(&conn)?;
-        schema::validate_enum_staging(&conn)?;
-        Ok(conn)
+        let conn =
+            open_staging_with_schema(&path, include_str!("../migrations/scripts/staging_001.sql"))?;
+        let session = StagingSession::from_connection(conn);
+        crate::repositories::ntfs_staging_repo::NtfsStagingRepo::ensure_schema(&session)?;
+        schema::validate_enum_staging(read_conn(&session))?;
+        Ok(session)
     }
 
-    pub fn staging_db_row_count(conn: &Connection) -> DbResult<u64> {
+    pub fn staging_db_row_count(session: &(impl StagingReadAccess + ?Sized)) -> DbResult<u64> {
+        let conn = read_conn(session);
         let count: u64 =
             conn.query_row("SELECT COUNT(*) FROM file_entries", [], |row| row.get(0))?;
         Ok(count)
     }
 
-    pub fn reset_partition_staging(conn: &Connection) -> DbResult<()> {
-        let transaction = conn.unchecked_transaction()?;
-        persistence_sqlite::repositories::ntfs_staging_repo::NtfsStagingRepo::reset_layout(
-            &transaction,
-        )?;
-        transaction.execute_batch(
-            "DELETE FROM file_entries;
-             DELETE FROM staging_meta
-              WHERE key IN ('status', 'error', 'merged', 'enum_strategy', 'mft_records',
-                            'file_count', 'dir_count');",
-        )?;
-        transaction.commit()?;
+    pub fn reset_partition_staging(session: &mut StagingSession) -> DbResult<()> {
+        session.with_deferred_tx(|transaction| {
+            Self::reset_catalog(transaction)?;
+            read_conn(transaction).execute_batch(
+                "DELETE FROM staging_meta
+                 WHERE key IN ('status', 'error', 'merged', 'enum_strategy', 'mft_records',
+                               'file_count', 'dir_count');",
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn reset_catalog(
+        session: &(impl crate::staging::StagingWriteAccess + ?Sized),
+    ) -> DbResult<()> {
+        crate::repositories::ntfs_staging_repo::NtfsStagingRepo::reset_layout(session)?;
+        read_conn(session).execute_batch("DELETE FROM file_entries")?;
         Ok(())
     }
 }
@@ -58,7 +65,7 @@ fn open_staging_with_schema(path: &Path, schema: &str) -> DbResult<Connection> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let conn = persistence_sqlite::connection::open_database(path, rusqlite::OpenFlags::default())?;
+    let conn = crate::control::database::open_database(path, rusqlite::OpenFlags::default())?;
     conn.execute_batch(&format!(
         "PRAGMA page_size=8192;
          PRAGMA journal_mode=WAL;

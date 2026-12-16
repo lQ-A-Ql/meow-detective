@@ -8,7 +8,7 @@ use domain::{structure::SourceRevisionRef, CaseId, DataSource, DataSourceId, Dat
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
 };
-use rusqlite::Connection;
+use persistence_sqlite::{CaseReadAccess, CaseReadSession};
 
 pub const MAX_EMULATION_MEDIA: usize = 15;
 
@@ -24,24 +24,20 @@ pub struct EmulationMedium {
 }
 
 pub fn plan_emulation_media(
-    conn: &Connection,
+    conn: &mut CaseReadSession,
     root: &Path,
     case: &CaseId,
     source: &DataSourceId,
 ) -> Result<EmulationMediaPlan, EmulationPlanError> {
-    let transaction = conn
-        .unchecked_transaction()
-        .map_err(persistence_sqlite::DbError::from)?;
-    let selected = DataSourceRepo::new(&transaction)
-        .find_by_id(case, source)?
-        .ok_or_else(|| EmulationPlanError::NotFound(source.0.clone()))?;
-    let reference = SourceRevisionRepo::new(&transaction)
-        .current(&case.0, &source.0)?
-        .0;
-    let plan = resolve_media(&transaction, root, case, selected, reference)?;
-    transaction
-        .commit()
-        .map_err(persistence_sqlite::DbError::from)?;
+    let plan = conn.with_read_snapshot(|snapshot| {
+        let selected = DataSourceRepo::new(snapshot)
+            .find_by_id(case, source)?
+            .ok_or_else(|| EmulationPlanError::NotFound(source.0.clone()))?;
+        let reference = SourceRevisionRepo::new(snapshot)
+            .current(&case.0, &source.0)?
+            .0;
+        resolve_media(snapshot, root, case, selected, reference)
+    })?;
     for medium in &plan.media {
         medium.scope.validate_full()?;
     }
@@ -49,7 +45,7 @@ pub fn plan_emulation_media(
 }
 
 pub(super) fn resolve_media(
-    conn: &Connection,
+    conn: &impl CaseReadAccess,
     root: &Path,
     case: &CaseId,
     selected: DataSource,
@@ -127,7 +123,7 @@ pub(super) fn resolve_media(
 }
 
 pub fn media_source_scope(
-    conn: &Connection,
+    conn: &impl CaseReadAccess,
     root: &Path,
     reference: &SourceRevisionRef,
 ) -> Result<source_kernel::source_runtime::read_scope::SourceReadScope, EmulationPlanError> {

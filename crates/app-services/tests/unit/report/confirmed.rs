@@ -22,12 +22,12 @@ mod report_plugin_case;
 
 fn context<'a>(
     active: &'a source_kernel::active_case::ActiveCase,
-    connection: &'a rusqlite::Connection,
+    connection: &'a (impl persistence_sqlite::CaseReadAccess + ?Sized),
     request: &'a ExportReportRequest,
     cancel: &'a AtomicBool,
-) -> ReportExportContext<'a> {
-    ReportExportContext {
-        connection,
+) -> ReportReadContext<'a> {
+    ReportReadContext {
+        connection: connection.read(),
         case: &active.meta,
         case_root: &active.case_root,
         request,
@@ -37,17 +37,19 @@ fn context<'a>(
 
 fn process(
     active: &source_kernel::active_case::ActiveCase,
-    connection: &rusqlite::Connection,
+    connection: &mut persistence_sqlite::CaseWriteSession,
     source: &DataSourceId,
     selection: NativeProcessingSelection,
 ) -> Result<RunState, StructureRunServiceError> {
     let (revision, content) =
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(connection)
-            .current(&active.meta.id.0, &source.0)
-            .unwrap();
+        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+            &*connection,
+        )
+        .current(&active.meta.id.0, &source.0)
+        .unwrap();
     let capture =
         domain::structure::SourceCaptureRef::new(revision, content.acquisition_id).unwrap();
-    let job = JobRepo::new(connection)
+    let job = JobRepo::new(&*connection)
         .create(&active.meta.id.0, "Report analysis confirmation")
         .unwrap();
     let created = submit_structure_processing(StructureProcessingRequest {
@@ -72,10 +74,10 @@ fn process(
 
 fn stage_unconfirmed_generation(
     active: &source_kernel::active_case::ActiveCase,
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     source: &DataSourceId,
 ) {
-    let source_connection = persistence_source::control::open_registered_source_db(
+    let mut source_connection = persistence_source::control::open_registered_source_db(
         connection,
         &active.case_root,
         source,
@@ -87,13 +89,9 @@ fn stage_unconfirmed_generation(
         &AtomicBool::new(false),
     )
     .unwrap();
-    let transaction = rusqlite::Transaction::new_unchecked(
-        &source_connection,
-        rusqlite::TransactionBehavior::Immediate,
-    )
-    .unwrap();
-    let publication = staged.bind(&transaction).unwrap();
-    transaction.commit().unwrap();
+    let publication = source_connection
+        .with_immediate_tx(|transaction| staged.bind(transaction))
+        .unwrap();
     drop(publication);
     staged.commit();
 }
@@ -101,13 +99,13 @@ fn stage_unconfirmed_generation(
 #[test]
 fn default_and_explicit_report_inputs_share_the_confirmed_receipt_and_generation() {
     let (_root, active) = imported_case();
-    let connection = active.connection().unwrap();
+    let connection = active.write_session().unwrap();
     let cancel = AtomicBool::new(false);
     let mut selected = request(&active.meta, ReportFormatDto::Json);
     let first =
-        read_report_document_for_case(&context(&active, &connection, &selected, &cancel)).unwrap();
+        read_report_document_for_case(&context(&active, &*connection, &selected, &cancel)).unwrap();
     let source = &first.sources[0];
-    let row = SourceCapabilityRepo::new(&connection)
+    let row = SourceCapabilityRepo::new(&*connection)
         .get(&active.meta.id.0, &source.data_source_id, "artifacts")
         .unwrap()
         .unwrap();
@@ -125,7 +123,7 @@ fn default_and_explicit_report_inputs_share_the_confirmed_receipt_and_generation
     );
     selected.analysis_receipts = vec![source.analysis_receipt.clone()];
     let explicit =
-        read_report_document_for_case(&context(&active, &connection, &selected, &cancel)).unwrap();
+        read_report_document_for_case(&context(&active, &*connection, &selected, &cancel)).unwrap();
     assert_eq!(
         explicit.sources[0].analysis_receipt,
         source.analysis_receipt
@@ -133,7 +131,7 @@ fn default_and_explicit_report_inputs_share_the_confirmed_receipt_and_generation
     assert_eq!(explicit.sources[0].generation, source.generation);
     assert_eq!(explicit.sources[0].summary, source.summary);
     let matrix = crate::capability_service::derive_capability_matrix(
-        &connection,
+        &*connection,
         &active.case_root,
         &active.meta.id,
     )
@@ -160,11 +158,11 @@ fn default_and_explicit_report_inputs_share_the_confirmed_receipt_and_generation
 #[cfg(windows)]
 fn confirmed_plugin_increment_keeps_native_summary_for_default_and_explicit_reports() {
     let (_root, active) = report_plugin_case::imported_case();
-    let connection = active.connection().unwrap();
+    let connection = active.write_session().unwrap();
     let cancel = AtomicBool::new(false);
     let mut selected = request(&active.meta, ReportFormatDto::Json);
     let before =
-        read_report_document_for_case(&context(&active, &connection, &selected, &cancel)).unwrap();
+        read_report_document_for_case(&context(&active, &*connection, &selected, &cancel)).unwrap();
     assert_eq!(before.sources[0].summary.operating_system.record_count, 6);
     let source = DataSourceId(before.sources[0].data_source_id.clone());
     let initial_result = persistence_source::analysis_results::read_analysis_result(
@@ -180,7 +178,7 @@ fn confirmed_plugin_increment_keeps_native_summary_for_default_and_explicit_repo
         serde_json::from_value(initial_result.output).unwrap();
     let (revision, content) =
         persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-            &connection,
+            &*connection,
         )
         .current(&active.meta.id.0, &source.0)
         .unwrap();
@@ -195,6 +193,7 @@ fn confirmed_plugin_increment_keeps_native_summary_for_default_and_explicit_repo
     let capabilities = crate::structure_run_capabilities::StructureRunCapabilityPort::ordinary()
         .with_plugins(report);
     let tasks = source_kernel::task_runtime::TaskManager::new();
+    drop(connection);
     let run = crate::analysis::AnalysisService::new()
         .start(
             &active,
@@ -206,14 +205,16 @@ fn confirmed_plugin_increment_keeps_native_summary_for_default_and_explicit_repo
             Arc::new(capabilities),
         )
         .unwrap();
+    let connection = active.write_session().unwrap();
     let record =
-        persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(&connection)
+        persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(&*connection)
             .get(&domain::structure::RunKey {
                 case_id: run.case_id,
                 run_id: run.run_id,
             })
             .unwrap()
             .unwrap();
+    drop(connection);
     tasks
         .wait_task(
             record.registration.job_id.as_deref().unwrap(),
@@ -221,7 +222,8 @@ fn confirmed_plugin_increment_keeps_native_summary_for_default_and_explicit_repo
         )
         .unwrap()
         .unwrap();
-    let row = SourceCapabilityRepo::new(&connection)
+    let mut connection = active.write_session().unwrap();
+    let row = SourceCapabilityRepo::new(&*connection)
         .get(&active.meta.id.0, &source.0, "artifacts")
         .unwrap()
         .unwrap();
@@ -248,7 +250,7 @@ fn confirmed_plugin_increment_keeps_native_summary_for_default_and_explicit_repo
         before.sources[0].analysis_receipt.id()
     );
     let current =
-        read_report_document_for_case(&context(&active, &connection, &selected, &cancel)).unwrap();
+        read_report_document_for_case(&context(&active, &*connection, &selected, &cancel)).unwrap();
     assert_eq!(current.sources[0].analysis_receipt.id(), receipt_id);
     assert_eq!(current.sources[0].summary, before.sources[0].summary);
     assert_ne!(current.sources[0].generation, before.sources[0].generation);
@@ -257,14 +259,20 @@ fn confirmed_plugin_increment_keeps_native_summary_for_default_and_explicit_repo
         stored.reference.output_sha256
     );
     assert_eq!(
-        export_report_for_case(context(&active, &connection, &selected, &cancel))
-            .unwrap()
-            .status,
+        export_report_for_case(ReportExportContext {
+            connection: &mut connection,
+            case: &active.meta,
+            case_root: &active.case_root,
+            request: &selected,
+            cancel: &cancel
+        })
+        .unwrap()
+        .status,
         ReportStatusDto::Completed
     );
     selected.analysis_receipts = vec![current.sources[0].analysis_receipt.clone()];
     let explicit =
-        read_report_document_for_case(&context(&active, &connection, &selected, &cancel)).unwrap();
+        read_report_document_for_case(&context(&active, &*connection, &selected, &cancel)).unwrap();
     assert_eq!(
         explicit.sources[0].analysis_receipt,
         current.sources[0].analysis_receipt
@@ -275,9 +283,15 @@ fn confirmed_plugin_increment_keeps_native_summary_for_default_and_explicit_repo
     );
     assert_eq!(explicit.sources[0].summary, current.sources[0].summary);
     assert_eq!(
-        export_report_for_case(context(&active, &connection, &selected, &cancel))
-            .unwrap()
-            .status,
+        export_report_for_case(ReportExportContext {
+            connection: &mut connection,
+            case: &active.meta,
+            case_root: &active.case_root,
+            request: &selected,
+            cancel: &cancel
+        })
+        .unwrap()
+        .status,
         ReportStatusDto::Completed
     );
 }
@@ -285,8 +299,8 @@ fn confirmed_plugin_increment_keeps_native_summary_for_default_and_explicit_repo
 #[test]
 fn confirmed_artifact_pages_use_published_metadata_without_reading_analysis_payloads() {
     let (_root, active) = imported_case();
-    let mut connection = active.connection().unwrap();
-    let source_id = DataSourceRepo::new(&connection)
+    let mut connection = active.write_session().unwrap();
+    let source_id = DataSourceRepo::new(&*connection)
         .find_by_case(&active.meta.id)
         .unwrap()
         .remove(0)
@@ -294,32 +308,17 @@ fn confirmed_artifact_pages_use_published_metadata_without_reading_analysis_payl
     assert_eq!(
         process(
             &active,
-            &connection,
+            &mut connection,
             &source_id,
             NativeProcessingSelection::Artifacts,
         )
         .unwrap(),
         RunState::Succeeded
     );
-    let reads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let observed = Arc::clone(&reads);
-    connection
-        .authorizer(Some(move |context: rusqlite::hooks::AuthContext<'_>| {
-            if matches!(
-                context.action,
-                rusqlite::hooks::AuthAction::Read {
-                    table_name: "structure_view_inputs",
-                    ..
-                }
-            ) {
-                observed.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            }
-            rusqlite::hooks::Authorization::Allow
-        }))
-        .unwrap();
+    let reads = fixtures::observe_view_input_reads(&mut connection).unwrap();
     let baseline = persistence_source::analysis_results::analysis_result_read_work();
     let first = crate::artifact_service::get_artifact_rows_page_with_cursor_for_case(
-        &connection,
+        &*connection,
         &active.case_root,
         &active.meta.id,
         None,
@@ -331,7 +330,7 @@ fn confirmed_artifact_pages_use_published_metadata_without_reading_analysis_payl
     let first_reads = reads.load(std::sync::atomic::Ordering::Relaxed);
     let before_second = persistence_source::analysis_results::analysis_result_read_work();
     let second = crate::artifact_service::get_artifact_rows_page_with_cursor_for_case(
-        &connection,
+        &*connection,
         &active.case_root,
         &active.meta.id,
         None,
@@ -361,7 +360,7 @@ fn confirmed_artifact_pages_use_published_metadata_without_reading_analysis_payl
         .unwrap();
     let native = crate::result_query::native_from_connection(
         &persistence_source::control::open_registered_source_db_read_only(
-            &connection,
+            &*connection,
             &active.case_root,
             &DataSourceId(source.source_id.clone()),
         )
@@ -370,34 +369,34 @@ fn confirmed_artifact_pages_use_published_metadata_without_reading_analysis_payl
     .unwrap();
     let revision = native.artifact_cursor_revision(&native.snapshot()).unwrap();
     let identity = crate::result_query::ResultReadIdentity::from_source(
-        &connection,
+        &*connection,
         source.clone(),
         native,
         revision,
         "artifacts",
     )
     .unwrap();
-    let external = persistence_sqlite::open_existing(&active.db_path()).unwrap();
-    external
-        .execute(
-            "UPDATE cases SET notes='external-query-change' WHERE id=?1",
-            [&active.meta.id.0],
-        )
-        .unwrap();
+    let external = persistence_sqlite::CaseWriteSession::open_existing(&active.db_path()).unwrap();
+    persistence_sqlite::test_fixtures::app_services::unit::lifecycle::set_case_notes(
+        &external,
+        &active.meta.id,
+        "external-query-change",
+    )
+    .unwrap();
     let before_refresh = reads.load(std::sync::atomic::Ordering::Relaxed);
     identity
-        .require_current(&connection, &identity.origin.storage_generation, revision)
+        .require_current(&*connection, &identity.origin.storage_generation, revision)
         .unwrap();
     let after_refresh = reads.load(std::sync::atomic::Ordering::Relaxed);
     assert!(after_refresh > before_refresh);
     identity
-        .require_current(&connection, &identity.origin.storage_generation, revision)
+        .require_current(&*connection, &identity.origin.storage_generation, revision)
         .unwrap();
     assert_eq!(
         reads.load(std::sync::atomic::Ordering::Relaxed),
         after_refresh
     );
-    let repository = SourceCapabilityRepo::new(&connection);
+    let repository = SourceCapabilityRepo::new(&*connection);
     let mut row = repository
         .get(&source.case_id, &source.source_id, "artifacts")
         .unwrap()
@@ -405,17 +404,17 @@ fn confirmed_artifact_pages_use_published_metadata_without_reading_analysis_payl
     row.state = "failed".into();
     repository.upsert(&row).unwrap();
     assert!(identity
-        .require_current(&connection, &identity.origin.storage_generation, revision)
+        .require_current(&*connection, &identity.origin.storage_generation, revision)
         .is_err());
 }
 
 #[test]
 fn timeline_generation_copy_keeps_artifacts_unconfirmed_without_reading_analysis_payloads() {
     let (_root, active) = imported_case();
-    let connection = active.connection().unwrap();
+    let connection = active.write_session().unwrap();
     let baseline = persistence_source::analysis_results::analysis_result_read_work();
     let page = crate::artifact_service::get_artifact_rows_page_with_cursor_for_case(
-        &connection,
+        &*connection,
         &active.case_root,
         &active.meta.id,
         None,
@@ -431,7 +430,7 @@ fn timeline_generation_copy_keeps_artifacts_unconfirmed_without_reading_analysis
         .unwrap()
         .source()
         .unwrap();
-    let repository = SourceCapabilityRepo::new(&connection);
+    let repository = SourceCapabilityRepo::new(&*connection);
     let artifacts = repository
         .get(&source.case_id, &source.source_id, "artifacts")
         .unwrap()
@@ -453,7 +452,7 @@ fn timeline_generation_copy_keeps_artifacts_unconfirmed_without_reading_analysis
         timeline.result_generation_name.as_deref(),
         Some(origin.storage_generation.as_str())
     );
-    assert!(StructureReceiptRepo::new(&connection)
+    assert!(StructureReceiptRepo::new(&*connection)
         .confirmed_snapshot(
             &source.case_id,
             artifacts.result_receipt_id.as_deref().unwrap(),
@@ -473,15 +472,15 @@ fn timeline_generation_copy_keeps_artifacts_unconfirmed_without_reading_analysis
 #[test]
 fn unconfirmed_current_artifacts_do_not_replace_the_report_input() {
     let (_root, active) = imported_case();
-    let connection = active.connection().unwrap();
+    let connection = active.write_session().unwrap();
     let cancel = AtomicBool::new(false);
     let selected = request(&active.meta, ReportFormatDto::Json);
     let before =
-        read_report_document_for_case(&context(&active, &connection, &selected, &cancel)).unwrap();
+        read_report_document_for_case(&context(&active, &*connection, &selected, &cancel)).unwrap();
     let source = DataSourceId(before.sources[0].data_source_id.clone());
-    stage_unconfirmed_generation(&active, &connection, &source);
+    stage_unconfirmed_generation(&active, &*connection, &source);
     let control = persistence_source::control::open_registered_source_db_read_only(
-        &connection,
+        &*connection,
         &active.case_root,
         &source,
     )
@@ -490,7 +489,7 @@ fn unconfirmed_current_artifacts_do_not_replace_the_report_input() {
     assert_ne!(current, before.sources[0].generation);
     drop(control);
     let after =
-        read_report_document_for_case(&context(&active, &connection, &selected, &cancel)).unwrap();
+        read_report_document_for_case(&context(&active, &*connection, &selected, &cancel)).unwrap();
     assert_eq!(after.sources[0].generation, before.sources[0].generation);
     assert_eq!(
         after.sources[0].analysis_receipt,
@@ -502,48 +501,23 @@ fn unconfirmed_current_artifacts_do_not_replace_the_report_input() {
 #[test]
 fn a_failed_confirmation_cannot_publish_its_stored_analysis_result_to_reports() {
     let (_root, active) = imported_case();
-    let connection = active.connection().unwrap();
+    let mut connection = active.write_session().unwrap();
     let cancel = AtomicBool::new(false);
     let mut selected = request(&active.meta, ReportFormatDto::Json);
     let before =
-        read_report_document_for_case(&context(&active, &connection, &selected, &cancel)).unwrap();
+        read_report_document_for_case(&context(&active, &*connection, &selected, &cancel)).unwrap();
     let source = DataSourceId(before.sources[0].data_source_id.clone());
-    let captured = Arc::new(std::sync::Mutex::new(None::<String>));
-    let observed = captured.clone();
-    connection
-        .create_scalar_function(
-            "record_unconfirmed_report_receipt",
-            1,
-            rusqlite::functions::FunctionFlags::SQLITE_UTF8,
-            move |context| {
-                *observed.lock().unwrap() = Some(context.get::<String>(0)?);
-                Ok(0i64)
-            },
-        )
-        .unwrap();
-    connection
-        .execute_batch(
-            "CREATE TEMP TRIGGER reject_report_analysis_confirmation
-         BEFORE INSERT ON source_capability
-         WHEN NEW.capability='artifacts' AND NEW.result_receipt_id IS NOT NULL
-         BEGIN
-             SELECT record_unconfirmed_report_receipt(NEW.result_receipt_id);
-             SELECT RAISE(ABORT, 'report analysis confirmation rejected');
-         END;",
-        )
-        .unwrap();
+    let captured = fixtures::reject_analysis_confirmation(&*connection).unwrap();
     assert!(!matches!(
         process(
             &active,
-            &connection,
+            &mut connection,
             &source,
             NativeProcessingSelection::All,
         ),
         Ok(RunState::Succeeded)
     ));
-    connection
-        .execute_batch("DROP TRIGGER reject_report_analysis_confirmation")
-        .unwrap();
+    fixtures::allow_analysis_confirmation(&*connection).unwrap();
     let receipt_id = captured.lock().unwrap().clone().unwrap();
     let revision = before.sources[0]
         .analysis_receipt
@@ -555,18 +529,18 @@ fn a_failed_confirmation_cannot_publish_its_stored_analysis_result_to_reports() 
         &receipt_id,
     )
     .unwrap();
-    assert!(StructureReceiptRepo::new(&connection)
+    assert!(StructureReceiptRepo::new(&*connection)
         .confirmed_snapshot(&active.meta.id.0, &receipt_id)
         .unwrap()
         .is_none());
     selected.analysis_receipts = vec![ReceiptRef::from_snapshot(&stored.receipt).unwrap()];
     assert!(matches!(
-        read_report_document_for_case(&context(&active, &connection, &selected, &cancel)),
+        read_report_document_for_case(&context(&active, &*connection, &selected, &cancel)),
         Err(ReportError::AnalysisUnavailable)
     ));
     selected.analysis_receipts.clear();
     let after =
-        read_report_document_for_case(&context(&active, &connection, &selected, &cancel)).unwrap();
+        read_report_document_for_case(&context(&active, &*connection, &selected, &cancel)).unwrap();
     assert_eq!(
         after.sources[0].analysis_receipt,
         before.sources[0].analysis_receipt
@@ -576,11 +550,11 @@ fn a_failed_confirmation_cannot_publish_its_stored_analysis_result_to_reports() 
 #[test]
 fn changed_artifact_records_cannot_complete_a_formal_report() {
     let (_root, active) = imported_case();
-    let connection = active.connection().unwrap();
+    let mut connection = active.write_session().unwrap();
     let cancel = AtomicBool::new(false);
     let selected = request(&active.meta, ReportFormatDto::Json);
     let document =
-        read_report_document_for_case(&context(&active, &connection, &selected, &cancel)).unwrap();
+        read_report_document_for_case(&context(&active, &*connection, &selected, &cancel)).unwrap();
     let source = &document.sources[0];
     let path = active
         .case_root
@@ -605,8 +579,15 @@ fn changed_artifact_records_cannot_complete_a_formal_report() {
     records
         .upsert_batch_independent(&[record], persistence_source::store::PersistMode::SyncAll)
         .unwrap();
-    assert!(export_report_for_case(context(&active, &connection, &selected, &cancel)).is_err());
-    let history = get_report_history(&connection, &active.meta.id.0).unwrap();
+    assert!(export_report_for_case(ReportExportContext {
+        connection: &mut connection,
+        case: &active.meta,
+        case_root: &active.case_root,
+        request: &selected,
+        cancel: &cancel
+    })
+    .is_err());
+    let history = get_report_history(&*connection, &active.meta.id.0).unwrap();
     assert_eq!(history.len(), 1);
     assert_eq!(history[0].status, ReportStatusDto::Failed);
     assert_eq!(
@@ -621,16 +602,16 @@ fn changed_artifact_records_cannot_complete_a_formal_report() {
 fn report_receipt_selection_rejects_duplicate_and_foreign_sources() {
     let (_root, active) = imported_case();
     let (_other_root, other) = imported_case();
-    let connection = active.connection().unwrap();
-    let other_connection = other.connection().unwrap();
+    let connection = active.write_session().unwrap();
+    let other_connection = other.write_session().unwrap();
     let cancel = AtomicBool::new(false);
     let mut selected = request(&active.meta, ReportFormatDto::Json);
     let document =
-        read_report_document_for_case(&context(&active, &connection, &selected, &cancel)).unwrap();
+        read_report_document_for_case(&context(&active, &*connection, &selected, &cancel)).unwrap();
     let other_selected = request(&other.meta, ReportFormatDto::Json);
     let other_document = read_report_document_for_case(&context(
         &other,
-        &other_connection,
+        &*other_connection,
         &other_selected,
         &cancel,
     ))
@@ -641,7 +622,7 @@ fn report_receipt_selection_rejects_duplicate_and_foreign_sources() {
     ] {
         selected.analysis_receipts = receipts;
         assert!(matches!(
-            read_report_document_for_case(&context(&active, &connection, &selected, &cancel)),
+            read_report_document_for_case(&context(&active, &*connection, &selected, &cancel)),
             Err(ReportError::InvalidInput(_))
         ));
     }
@@ -650,15 +631,15 @@ fn report_receipt_selection_rejects_duplicate_and_foreign_sources() {
 #[test]
 fn generation_gc_preserves_the_confirmed_report_generation_until_replacement() {
     let (_root, active) = imported_case();
-    let connection = active.connection().unwrap();
+    let mut connection = active.write_session().unwrap();
     let cancel = AtomicBool::new(false);
     let mut selected = request(&active.meta, ReportFormatDto::Json);
     let before =
-        read_report_document_for_case(&context(&active, &connection, &selected, &cancel)).unwrap();
+        read_report_document_for_case(&context(&active, &*connection, &selected, &cancel)).unwrap();
     let source = DataSourceId(before.sources[0].data_source_id.clone());
     let directory = active.case_root.join("sources").join(&source.0);
     let old = directory.join(&before.sources[0].generation);
-    stage_unconfirmed_generation(&active, &connection, &source);
+    stage_unconfirmed_generation(&active, &*connection, &source);
     persistence_source::publication::drain_analysis_generation_gc(std::time::Duration::from_secs(
         10,
     ))
@@ -676,14 +657,14 @@ fn generation_gc_preserves_the_confirmed_report_generation_until_replacement() {
     assert_eq!(
         process(
             &active,
-            &connection,
+            &mut connection,
             &source,
             NativeProcessingSelection::All,
         )
         .unwrap(),
         RunState::Succeeded
     );
-    assert!(!SourceCapabilityRepo::new(&connection)
+    assert!(!SourceCapabilityRepo::new(&*connection)
         .result_generations(&active.meta.id.0, &source.0)
         .unwrap()
         .contains(&before.sources[0].generation));
@@ -704,10 +685,10 @@ fn generation_gc_preserves_the_confirmed_report_generation_until_replacement() {
     assert!(!old.exists());
     selected.analysis_receipts = vec![before.sources[0].analysis_receipt.clone()];
     assert!(
-        read_report_document_for_case(&context(&active, &connection, &selected, &cancel)).is_err()
+        read_report_document_for_case(&context(&active, &*connection, &selected, &cancel)).is_err()
     );
     selected.analysis_receipts.clear();
     let current =
-        read_report_document_for_case(&context(&active, &connection, &selected, &cancel)).unwrap();
+        read_report_document_for_case(&context(&active, &*connection, &selected, &cancel)).unwrap();
     assert_ne!(current.sources[0].generation, before.sources[0].generation);
 }

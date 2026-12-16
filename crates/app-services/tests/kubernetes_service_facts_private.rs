@@ -7,20 +7,25 @@ fn retained_kubernetes_catalog_contains_resolved_kubelet_units() {
     let root = std::path::PathBuf::from(
         std::env::var_os("FORENSICS_K8S_RETAINED_CASE_ROOT").expect("retained case"),
     );
-    let case = source_kernel::connection::open_existing_case_db(&root.join("app.db")).unwrap();
+    let case = persistence_sqlite::CaseWriteSession::open_existing(&root.join("app.db")).unwrap();
     let case_id = domain::CaseId(
-        case.query_row("SELECT id FROM cases LIMIT 1", [], |row| row.get(0))
-            .unwrap(),
+        persistence_sqlite::repositories::case_repo::CaseRepo::new(&case)
+            .list_all()
+            .unwrap()
+            .first()
+            .expect("retained case")
+            .id
+            .0
+            .clone(),
     );
     let mut resolved = std::collections::BTreeSet::new();
     for source in DataSourceRepo::new(&case).find_by_case(&case_id).unwrap() {
         if source.kind != DataSourceKind::LvmLogicalVolume {
             continue;
         }
-        let control = persistence_source::control::open_registered_source_db_read_only(
-            &case, &root, &source.id,
-        )
-        .unwrap();
+        let control =
+            persistence_source::SourceReadSession::open_registered(&case, &root, &source.id)
+                .unwrap();
         persistence_source::repositories::artifact_repo::ArtifactRepo::new(&control)
             .visit_by_family(Some("LinuxSystemConfig"), |artifact| {
                 let text = |key: &str| artifact.attrs.get(key).and_then(serde_json::Value::as_str).unwrap_or_default();

@@ -1,44 +1,43 @@
 use super::progress::{TimelineProgressCallback, TimelineWork};
+use super::projection_work::ProjectionWork;
 use super::{
     TimelineProjectionError, TimelineProjectionStats, TimelineWriteTimings, FILE_PROJECTION_KEY,
     GRAPH_PROJECTION_KEY,
 };
 use domain::DataSourcePlatform;
+use persistence_source::repositories::timeline_projection_repo::TimelineProjectionRepo;
 use persistence_source::store::{generation, meta, WriteDurability};
 use persistence_source::store::{
     CatalogRecordStore, ScanDirection, SegmentedReplaceOutcome, TimelineRecord, TimelineRecordStore,
 };
-use persistence_sqlite::repositories::timeline_projection_repo::TimelineProjectionRepo;
-use rusqlite::Connection;
+use persistence_source::{SourceReadAccess, SourceWriteSession};
 use std::{
     sync::atomic::{AtomicBool, Ordering},
     time::Instant,
 };
 
 pub(super) fn identity(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     platform: DataSourcePlatform,
     cancel: &AtomicBool,
     progress: Option<&TimelineProgressCallback<'_>>,
 ) -> Result<String, TimelineProjectionError> {
     use sha2::Digest;
-    let store = persistence_source::runtime::open_store(conn)?
-        .ok_or_else(|| TimelineProjectionError::Other("source generation is missing".into()))?;
+    let catalog = persistence_source::runtime::open_source_for_read(conn)?;
     let source = persistence_source::control::identity::source_id(conn)?
         .ok_or_else(|| TimelineProjectionError::Other("source identity is missing".into()))?;
-    let catalog = CatalogRecordStore::from_source_store((*store).clone());
-    let snapshot = catalog.read_snapshot();
+    let snapshot = catalog.snapshot();
     let mut hasher = sha2::Sha256::new();
     hasher.update(platform.as_storage_str());
     let mut cursor = None;
-    let total = catalog.count(&snapshot, Some(&source))?;
+    let total = catalog.catalog_count(&snapshot, &source)?;
     let mut processed = 0;
     if let Some(progress) = progress {
         progress(TimelineWork::TimelineIdentity, 0, Some(total));
     }
     loop {
         ensure_active(cancel)?;
-        let page = catalog.list_all(
+        let page = catalog.catalog_list_all(
             &snapshot,
             &source,
             cursor.as_deref(),
@@ -67,14 +66,14 @@ pub(super) fn identity(
 }
 
 pub(super) fn materialize(
-    conn: &Connection,
+    conn: &mut SourceWriteSession,
     platform: DataSourcePlatform,
     cancel: &AtomicBool,
     identity: &str,
     policy: timeline::TimelineProjectionPolicy,
     progress: Option<&TimelineProgressCallback<'_>>,
 ) -> Result<TimelineProjectionStats, TimelineProjectionError> {
-    let store = persistence_source::runtime::open_store(conn)?
+    let store = persistence_source::runtime::open_store_for_write(conn)?
         .ok_or_else(|| TimelineProjectionError::Other("source generation is missing".into()))?;
     let source = persistence_source::control::identity::source_id(conn)?
         .ok_or_else(|| TimelineProjectionError::Other("source identity is missing".into()))?;
@@ -104,57 +103,38 @@ pub(super) fn materialize(
     drop(store);
     let mut generation = super::progress::prepare_generation(conn, &source, cancel, progress)?;
     let store = generation.source_store().clone();
-    let transaction =
-        rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;
-    let publication = generation
-        .bind(&transaction)
-        .map_err(|error| TimelineProjectionError::Other(error.to_string()))?;
-    let timeline = TimelineRecordStore::from_source_store(store.clone());
-    let meta = TimelineProjectionRepo::new(&transaction);
     let mut timings = TimelineWriteTimings::default();
-    let outcome = if file_done {
-        None
-    } else {
-        let outcome = stream_file_events(
-            &timeline,
-            CatalogRecordStore::from_source_store(store.clone()),
-            FileEventStream {
-                source: &source,
-                platform,
-                cancel,
-                identity,
-                timings: &mut timings,
-                progress,
-            },
-        )?;
-        meta.mark_done(FILE_PROJECTION_KEY, outcome.inserted_records, identity)?;
-        Some(outcome)
+    let mut commit_started = None;
+    let work = ProjectionWork {
+        source: &source,
+        platform,
+        cancel,
+        identity,
+        progress,
+        file_done,
+        graph_done,
+        started,
     };
-    let events_elapsed_ms = started.elapsed().as_millis();
-    let graph_started = Instant::now();
-    if !graph_done {
-        super::graph::project(
-            &transaction,
-            &timeline,
-            &source,
-            cancel,
-            &mut timings,
-            progress,
-        )?;
-        meta.mark_done(GRAPH_PROJECTION_KEY, 0, identity)?;
+    let (outcome, events_elapsed_ms, graph_elapsed_ms, publication) =
+        conn.with_immediate_tx(|transaction| {
+            let publication = generation
+                .bind(transaction)
+                .map_err(|error| TimelineProjectionError::Other(error.to_string()))?;
+            let (outcome, events_elapsed_ms, graph_elapsed_ms) =
+                work.project(transaction, &store, &mut timings)?;
+            ensure_active(cancel)?;
+            commit_started = Some(Instant::now());
+            Ok::<_, TimelineProjectionError>((
+                outcome,
+                events_elapsed_ms,
+                graph_elapsed_ms,
+                publication,
+            ))
+        })?;
+    if let Some(commit_started) = commit_started {
+        timings.graph_commit += commit_started.elapsed();
     }
-    let outcome = outcome.unwrap_or(SegmentedReplaceOutcome {
-        inserted_records: 0,
-        deleted_records: 0,
-        segments: 0,
-        max_segment_bytes: 0,
-        native_writes: Default::default(),
-    });
-    ensure_active(cancel)?;
-    let commit_started = Instant::now();
-    transaction.commit()?;
     drop(publication);
-    timings.graph_commit += commit_started.elapsed();
     generation.commit();
     projection_stats(
         outcome,
@@ -162,7 +142,7 @@ pub(super) fn materialize(
         estimate,
         started,
         events_elapsed_ms,
-        graph_started.elapsed().as_millis(),
+        graph_elapsed_ms,
         policy,
     )
 }
@@ -220,16 +200,16 @@ fn attach_identity(error: TimelineProjectionError, identity: &str) -> TimelinePr
     }
 }
 
-struct FileEventStream<'a> {
-    source: &'a str,
-    platform: DataSourcePlatform,
-    cancel: &'a AtomicBool,
-    identity: &'a str,
-    timings: &'a mut TimelineWriteTimings,
-    progress: Option<&'a TimelineProgressCallback<'a>>,
+pub(super) struct FileEventStream<'a> {
+    pub(super) source: &'a str,
+    pub(super) platform: DataSourcePlatform,
+    pub(super) cancel: &'a AtomicBool,
+    pub(super) identity: &'a str,
+    pub(super) timings: &'a mut TimelineWriteTimings,
+    pub(super) progress: Option<&'a TimelineProgressCallback<'a>>,
 }
 
-fn stream_file_events(
+pub(super) fn stream_file_events(
     timeline: &TimelineRecordStore,
     catalog: CatalogRecordStore,
     request: FileEventStream<'_>,
@@ -362,7 +342,7 @@ pub(super) fn eligible(
     .any(|prefix| path.trim_start_matches('/').starts_with(prefix))
 }
 
-fn ensure_active(cancel: &AtomicBool) -> Result<(), TimelineProjectionError> {
+pub(super) fn ensure_active(cancel: &AtomicBool) -> Result<(), TimelineProjectionError> {
     if cancel.load(Ordering::Relaxed) {
         return Err(TimelineProjectionError::Cancelled);
     }

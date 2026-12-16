@@ -1,6 +1,6 @@
 use domain::{evidence_lineage::EvidenceRef, CaseId, DataSourceId};
+use persistence_source::SourceReadAccess;
 use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
-use rusqlite::Connection;
 
 use super::super::CorrelationError;
 use crate::result_query::{native_from_connection, storage_generation, ResultReadIdentity};
@@ -13,10 +13,10 @@ pub(super) struct CorrelationReadBinding {
 
 impl CorrelationReadBinding {
     pub(super) fn capture(
-        case: &Connection,
+        case: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
         case_id: &CaseId,
         source_id: &DataSourceId,
-        source: &Connection,
+        source: &(impl SourceReadAccess + ?Sized),
     ) -> Result<Self, CorrelationError> {
         let (revision, _) = SourceRevisionRepo::new(case).current(&case_id.0, &source_id.0)?;
         let native = native_from_connection(source)?;
@@ -47,8 +47,8 @@ impl CorrelationReadBinding {
 
     pub(super) fn finish(
         &self,
-        case: &Connection,
-        source: &Connection,
+        case: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
+        source: &(impl SourceReadAccess + ?Sized),
         snapshot: &mut CorrelationSnapshot,
     ) -> Result<(), CorrelationError> {
         for jump in snapshot

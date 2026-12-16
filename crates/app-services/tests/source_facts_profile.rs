@@ -1,7 +1,6 @@
 use app_services::{case_service, post_import_service};
 use domain::DataSourcePlatform;
 use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
-use persistence_source::control as source_db;
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
 use source_kernel::task_runtime::TaskManager;
 use std::{
@@ -25,7 +24,7 @@ fn managed_linux_artifact_task_publishes_evidence_facts_after_catalog_import() {
     .unwrap();
     let active = case_service::create_case(root.path(), "Linux facts", None).unwrap();
     let source_id = active
-        .with_conn(|connection| {
+        .with_write(|connection| -> persistence_sqlite::DbResult<_> {
             let job = JobRepo::new(connection).create(&active.meta.id.0, "facts import")?;
             let config = import_precheck::prepare_import_source_config_from_path(
                 &evidence.to_string_lossy(),
@@ -78,8 +77,8 @@ fn managed_linux_artifact_task_publishes_evidence_facts_after_catalog_import() {
     }
     assert_eq!(runtime.tasks.task_count_for_case(&active.meta.id.0), 0);
     active
-        .with_conn(|connection| {
-            let source = source_db::open_registered_source_db_read_only(
+        .with_write(|connection| -> persistence_sqlite::DbResult<_> {
+            let source = persistence_source::SourceReadSession::open_registered(
                 connection,
                 &active.case_root,
                 &source_id,

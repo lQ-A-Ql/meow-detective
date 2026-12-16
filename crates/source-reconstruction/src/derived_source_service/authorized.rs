@@ -1,3 +1,4 @@
+use persistence_sqlite::CaseReadAccess;
 use std::{path::Path, sync::atomic::AtomicBool};
 
 use ceph_reconstruction::ceph_reconstruction::{
@@ -19,7 +20,7 @@ pub struct AuthorizedRbdInputs {
 }
 
 pub fn load_rbd_inputs(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     case_id: &CaseId,
     sources: &[DataSourceId],
@@ -44,7 +45,7 @@ pub fn load_rbd_inputs(
 }
 
 pub struct AuthorizedRbdMaterialization<'a> {
-    pub connection: &'a rusqlite::Connection,
+    pub connection: &'a mut persistence_sqlite::CaseWriteSession,
     pub root: &'a Path,
     pub case_id: &'a CaseId,
     pub scope_id: &'a CephScopeId,
@@ -61,7 +62,7 @@ pub fn materialize_rbd_source_from_inputs(
     request: AuthorizedRbdMaterialization<'_>,
 ) -> DerivedSourceResult<MaterializedRbdSource> {
     super::ensure_not_cancelled(request.cancel)?;
-    (request.guard)(request.connection)?;
+    (request.guard)(request.connection.read())?;
     if !request.coverage.is_complete()
         || request.coverage.policy != *request.policy
         || !request.inputs.descriptors.contains(request.descriptor)
@@ -90,7 +91,7 @@ pub fn materialize_rbd_source_from_inputs(
 }
 
 pub fn validate_rbd_registration(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     source_id: &DataSourceId,
     scope_id: &str,
@@ -111,7 +112,7 @@ pub fn validate_rbd_registration(
     let case_id =
         persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(connection)
             .case_id(source_id)?;
-    let source = persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&control)
+    let source = persistence_source::repositories::datasource_repo::DataSourceRepo::new(&control)
         .find_by_case(&case_id)?
         .into_iter()
         .find(|source| source.id == *source_id)

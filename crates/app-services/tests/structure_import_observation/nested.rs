@@ -24,7 +24,7 @@ use structure_runtime::structure_run_control_service::execute_and_publish;
 
 use super::*;
 
-fn parent(fixture: &Fixture) -> EvidenceTaskPlan {
+fn parent(fixture: &mut Fixture) -> EvidenceTaskPlan {
     let path = fixture.root.path().join("nested-parent");
     std::fs::create_dir(&path).unwrap();
     let mut bytes = testing::builders::ext4::minimal_ext4_image();
@@ -54,7 +54,7 @@ fn parent(fixture: &Fixture) -> EvidenceTaskPlan {
         .create(&fixture.case_id.0, "Parent native catalog")
         .unwrap();
     build_native_catalog(NativeCatalogRequest {
-        connection: &fixture.connection,
+        connection: &mut fixture.connection,
         case_id: &fixture.case_id,
         case_root: fixture.root.path(),
         source: &source,
@@ -71,7 +71,7 @@ fn parent(fixture: &Fixture) -> EvidenceTaskPlan {
         validate_publication: None,
     })
     .unwrap();
-    let control = persistence_source::control::open_registered_source_db_read_only(
+    let control = persistence_source::SourceReadSession::open_registered(
         &fixture.connection,
         fixture.root.path(),
         &source.id,
@@ -81,27 +81,26 @@ fn parent(fixture: &Fixture) -> EvidenceTaskPlan {
         .find_by_partition_and_path(&source.id, 0, "child.vhd")
         .unwrap()
         .unwrap();
-    evidence_tasks::plan(
+    let file_ref = evidence_access::file_service::get_file_metadata_for_case(
         &fixture.connection,
         fixture.root.path(),
         &fixture.case_id,
-        EvidenceTaskRequest::NestedImport(NestedImportRequest {
-            file_ref: evidence_access::file_service::get_file_metadata_for_case(
-                &fixture.connection,
-                fixture.root.path(),
-                &fixture.case_id,
-                &persistence_source::control::encode_source_scoped_id(&source.id, &entry.id.0),
-            )
-            .unwrap()
-            .evidence_ref,
-        }),
+        &persistence_source::control::encode_source_scoped_id(&source.id, &entry.id.0),
+    )
+    .unwrap()
+    .evidence_ref;
+    evidence_tasks::plan(
+        &mut fixture.connection,
+        fixture.root.path(),
+        &fixture.case_id,
+        EvidenceTaskRequest::NestedImport(NestedImportRequest { file_ref }),
         None,
     )
     .unwrap()
 }
 
 fn register(
-    fixture: &Fixture,
+    fixture: &mut Fixture,
     plan: &EvidenceTaskPlan,
     cancelled: bool,
 ) -> Result<NestedEvidenceMaterialized, NestedEvidenceError> {
@@ -115,7 +114,7 @@ fn register(
         unreachable!()
     };
     register_fixed_vhd_range(
-        &fixture.connection,
+        &mut fixture.connection,
         fixture.root.path(),
         &fixture.case_id,
         &request.file_ref,
@@ -144,13 +143,13 @@ fn nested(
 }
 
 fn execute_published(
-    fixture: &Fixture,
+    fixture: &mut Fixture,
     run: &RunCreation,
     cancelled: bool,
 ) -> Result<RunState, structure_runtime::structure_run_control_service::StructureRunControlError> {
     execute_and_publish(
         StructureRunExecution {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             active_case_id: &fixture.case_id,
             owner: &run.run.registration.owner,
@@ -193,14 +192,15 @@ fn assert_job_unchanged(fixture: &Fixture, before: &JobSummaryRow) {
 
 #[test]
 fn registered_nested_range_without_a_revision_imports_through_its_first_authorized_observation() {
-    let fixture = Fixture::new();
-    let plan = parent(&fixture);
-    let (config, mut nested) = nested(&fixture, register(&fixture, &plan, false).unwrap());
+    let mut fixture = Fixture::new();
+    let plan = parent(&mut fixture);
+    let registered = register(&mut fixture, &plan, false).unwrap();
+    let (config, mut nested) = nested(&fixture, registered);
     assert!(config.profile.is_none());
     let job = JobId(plan.task.task_id.clone());
     let jobs = JobRepo::new(&fixture.connection);
     assert!(jobs.start(&job).unwrap());
-    let run = submit(&fixture, config.clone(), &job);
+    let run = submit(&mut fixture, config.clone(), &job);
     let submission: StructureSubmission =
         serde_json::from_value(run.run.registration.request.payload.clone()).unwrap();
     assert!(matches!(
@@ -210,7 +210,7 @@ fn registered_nested_range_without_a_revision_imports_through_its_first_authoriz
     let options = &submission.import_options.as_ref().unwrap().sources[0];
     assert_eq!(options.profile.as_deref(), Some("nested_range"));
     assert_eq!(options.platform, DataSourcePlatform::Linux);
-    let state = execute_published(&fixture, &run, false).unwrap();
+    let state = execute_published(&mut fixture, &run, false).unwrap();
     assert_eq!(
         state,
         RunState::Succeeded,
@@ -229,7 +229,10 @@ fn registered_nested_range_without_a_revision_imports_through_its_first_authoriz
     .unwrap();
     assert_eq!(catalog.publication.attempt_id, job.0);
     assert!(catalog.counts.files >= 2);
-    let published = jobs.find_by_id(&job).unwrap().unwrap();
+    let published = JobRepo::new(&fixture.connection)
+        .find_by_id(&job)
+        .unwrap()
+        .unwrap();
     assert_eq!(published.status, "completed");
     assert_eq!(published.progress, 100);
     assert_eq!(published.detail, "Import completed");
@@ -247,7 +250,7 @@ fn registered_nested_range_without_a_revision_imports_through_its_first_authoriz
     nested.import_job_id = Some(job.0.clone());
     let expected = serde_json::to_value(EvidenceTaskResult::NestedImport(nested.clone())).unwrap();
     evidence_tasks::finish(
-        &fixture.connection,
+        &mut fixture.connection,
         &fixture.case_id,
         &job.0,
         &plan.input,
@@ -276,7 +279,7 @@ fn registered_nested_range_without_a_revision_imports_through_its_first_authoriz
         .unwrap(),
         catalog
     );
-    let repeated = submit(&fixture, config, &job);
+    let repeated = submit(&mut fixture, config, &job);
     assert!(!repeated.created);
     assert_eq!(repeated.run.registration.owner, run.run.registration.owner);
 }
@@ -284,15 +287,15 @@ fn registered_nested_range_without_a_revision_imports_through_its_first_authoriz
 #[test]
 fn nested_registration_failure_before_a_run_finishes_the_original_evidence_task_job() {
     for cancelled in [false, true] {
-        let fixture = Fixture::new();
-        let plan = parent(&fixture);
+        let mut fixture = Fixture::new();
+        let plan = parent(&mut fixture);
         let job = JobId(plan.task.task_id.clone());
         let jobs = JobRepo::new(&fixture.connection);
         assert!(jobs.start(&job).unwrap());
         if !cancelled {
             std::fs::remove_file(fixture.root.path().join("nested-parent/child.vhd")).unwrap();
         }
-        let error = register(&fixture, &plan, cancelled).err().unwrap();
+        let error = register(&mut fixture, &plan, cancelled).err().unwrap();
         assert_eq!(matches!(&error, NestedEvidenceError::Cancelled), cancelled);
         let error = EvidenceTaskError::from(error);
         let code = error.code().unwrap_or("EVIDENCE_TASK_FAILED");
@@ -301,7 +304,7 @@ fn nested_registration_failure_before_a_run_finishes_the_original_evidence_task_
             .unwrap()
             .is_none());
         evidence_tasks::finish(
-            &fixture.connection,
+            &mut fixture.connection,
             &fixture.case_id,
             &job.0,
             &plan.input,
@@ -313,7 +316,10 @@ fn nested_registration_failure_before_a_run_finishes_the_original_evidence_task_
         assert_eq!(task.state.as_str(), state);
         assert_eq!(task.error_code.as_deref(), Some(code));
         assert!(task.result.is_none());
-        let saved = jobs.find_by_id(&job).unwrap().unwrap();
+        let saved = JobRepo::new(&fixture.connection)
+            .find_by_id(&job)
+            .unwrap()
+            .unwrap();
         assert_eq!(saved.status, state);
         assert!(saved.finished_at.is_some());
     }
@@ -322,17 +328,18 @@ fn nested_registration_failure_before_a_run_finishes_the_original_evidence_task_
 #[test]
 fn published_nested_failure_and_cancellation_survive_outer_evidence_task_finish() {
     for cancelled in [false, true] {
-        let fixture = Fixture::new();
-        let plan = parent(&fixture);
-        let (config, _) = nested(&fixture, register(&fixture, &plan, false).unwrap());
+        let mut fixture = Fixture::new();
+        let plan = parent(&mut fixture);
+        let registered = register(&mut fixture, &plan, false).unwrap();
+        let (config, _) = nested(&fixture, registered);
         let job = JobId(plan.task.task_id.clone());
         let jobs = JobRepo::new(&fixture.connection);
         assert!(jobs.start(&job).unwrap());
-        let run = submit(&fixture, config, &job);
+        let run = submit(&mut fixture, config, &job);
         if !cancelled {
             std::fs::remove_file(fixture.root.path().join("nested-parent/child.vhd")).unwrap();
         }
-        let outcome = execute_published(&fixture, &run, cancelled);
+        let outcome = execute_published(&mut fixture, &run, cancelled);
         let error = if cancelled {
             assert_eq!(outcome.unwrap(), RunState::Cancelled);
             EvidenceTaskError::Cancelled
@@ -356,12 +363,15 @@ fn published_nested_failure_and_cancellation_survive_outer_evidence_task_finish(
                 RunState::Interrupted
             }
         );
-        let published = jobs.find_by_id(&job).unwrap().unwrap();
+        let published = JobRepo::new(&fixture.connection)
+            .find_by_id(&job)
+            .unwrap()
+            .unwrap();
         let state = if cancelled { "cancelled" } else { "failed" };
         assert_eq!(published.status, state);
         let code = error.code().unwrap_or("EVIDENCE_TASK_FAILED");
         evidence_tasks::finish(
-            &fixture.connection,
+            &mut fixture.connection,
             &fixture.case_id,
             &job.0,
             &plan.input,

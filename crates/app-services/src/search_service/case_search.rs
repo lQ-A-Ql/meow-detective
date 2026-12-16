@@ -11,7 +11,7 @@ use domain::{
     },
     DataSourceId, FileEntryId,
 };
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 use search::{
     FileEntryTypeFilter, FileSearchHit, FileSearchOptions, FileSearchSortDirection,
     FileSearchSortField,
@@ -28,7 +28,7 @@ use source::current_sources;
 pub(super) const MAX_OFFSET_WINDOW: u64 = 100_000;
 
 pub(super) fn search_files_for_case(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &domain::CaseId,
     request: &SearchFilesRequest,
@@ -37,7 +37,7 @@ pub(super) fn search_files_for_case(
 }
 
 pub(super) fn search_files_for_case_cursor(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &domain::CaseId,
     request: &SearchFilesRequest,

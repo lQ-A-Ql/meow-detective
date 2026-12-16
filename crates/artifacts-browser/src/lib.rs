@@ -5,8 +5,13 @@ pub mod firefox;
 pub mod history;
 pub mod profile_detect;
 pub mod sqlite;
+mod sqlite_preview;
+#[cfg(feature = "test-support")]
+pub mod test_support;
+
 pub use decryption::BrowserSecretDecryptor;
 pub use error::{BrowserError, Result};
+pub use sqlite_preview::{preview_sqlite_document, SqlitePreviewError};
 
 // Re-export all public types
 pub use chromium::{

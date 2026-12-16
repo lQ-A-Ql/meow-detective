@@ -6,20 +6,20 @@ use crate::analysis_service::{
 use domain::analysis_query::{
     AnalysisExtractionPhaseDto, AnalysisWorkProgressDto, AnalysisWorkStageDto,
 };
-use evidence_access::file_service::SourceReadContext;
+
 use std::time::{Duration, Instant};
 
-pub(super) struct CompletionContext<'a> {
-    pub input: &'a AnalysisInput<'a>,
+pub(super) struct CompletionContext<'a, 'case> {
+    pub input: &'a mut AnalysisInput<'case>,
     pub admission_ms: u64,
     pub source_read_count: u64,
     pub source_read_elapsed: Duration,
 }
 
 pub(super) fn finish(
-    context: CompletionContext<'_>,
+    context: CompletionContext<'_, '_>,
     extraction: &mut Result<AnalysisExtractionExecution, AnalysisServiceError>,
-    reader: &mut SourceReadContext<'_>,
+    readers: &super::parallel_reads::ParallelArtifactReads,
     progress: &mut dyn FnMut(ExtractionProgressUpdate),
     terminal: Vec<ExtractionProgressUpdate>,
 ) -> Result<(), AnalysisServiceError> {
@@ -35,14 +35,7 @@ pub(super) fn finish(
     let post_started = Instant::now();
     if let Ok(execution) = extraction {
         let audit = Instant::now();
-        extraction::record_plugin_audit_trail(
-            context.input.case_connection(),
-            context.input.case_id(),
-            context.input.source_id(),
-            &execution.plugin_loads,
-            &execution.plugin_rejections,
-            &execution.plugin_extract_failures,
-        );
+        record_audit(context.input, execution);
         let records = execution.plugin_loads.len()
             + execution.plugin_rejections.len()
             + execution.plugin_extract_failures.len();
@@ -56,7 +49,8 @@ pub(super) fn finish(
         );
     }
     let locators = Instant::now();
-    extraction::finish_extraction(extraction, context.input.source_id(), context.input, reader)?;
+    let source_id = context.input.source_id().clone();
+    extraction::finish_extraction(extraction, &source_id, context.input, readers)?;
     if let Ok(execution) = extraction {
         record_work(
             execution,
@@ -73,7 +67,6 @@ pub(super) fn finish(
             context.admission_ms,
             context.source_read_count,
             context.source_read_elapsed,
-            reader,
         );
         record_work(
             execution,
@@ -93,6 +86,27 @@ pub(super) fn finish(
             .saturating_add(u64::try_from(post_started.elapsed().as_millis()).unwrap_or(u64::MAX));
     }
     Ok(())
+}
+
+fn record_audit(input: &mut AnalysisInput<'_>, execution: &AnalysisExtractionExecution) {
+    let case_id = input.case_id().clone();
+    let source_id = input.source_id().clone();
+    let result = input.with_case_fence(|case| {
+        case.with_immediate_tx(|transaction| {
+            extraction::record_plugin_audit_trail(
+                transaction,
+                &case_id,
+                &source_id,
+                &execution.plugin_loads,
+                &execution.plugin_rejections,
+                &execution.plugin_extract_failures,
+            );
+            Ok(())
+        })
+    });
+    if let Err(error) = result {
+        tracing::warn!("plugin audit event could not be recorded: {error}");
+    }
 }
 
 fn record_work(

@@ -8,8 +8,8 @@ const MAX_DEPTH: usize = 64;
 
 type Graph = BTreeMap<String, Vec<String>>;
 
-pub(super) fn validate(
-    repo: &SourceRevisionRepo<'_>,
+pub(super) fn validate<M: crate::CaseAccessMode>(
+    repo: &SourceRevisionRepo<'_, M>,
     case_id: &str,
     root: &str,
     proposed_inputs: Option<&[SourceRevisionRef]>,
@@ -18,8 +18,8 @@ pub(super) fn validate(
     validated_graph(repo, case_id, root, proposed_inputs, require_inputs).map(|_| ())
 }
 
-pub(super) fn snapshot(
-    repo: &SourceRevisionRepo<'_>,
+pub(super) fn snapshot<M: crate::CaseAccessMode>(
+    repo: &SourceRevisionRepo<'_, M>,
     reference: &SourceRevisionRef,
 ) -> DbResult<Vec<SourceRevisionRef>> {
     repo.require_current_revision(reference)?;
@@ -33,8 +33,8 @@ pub(super) fn snapshot(
         .collect()
 }
 
-fn validated_graph(
-    repo: &SourceRevisionRepo<'_>,
+fn validated_graph<M: crate::CaseAccessMode>(
+    repo: &SourceRevisionRepo<'_, M>,
     case_id: &str,
     root: &str,
     proposed_inputs: Option<&[SourceRevisionRef]>,
@@ -81,8 +81,8 @@ fn validated_graph(
     Ok(graph)
 }
 
-fn bounded_inputs(
-    repo: &SourceRevisionRepo<'_>,
+fn bounded_inputs<M: crate::CaseAccessMode>(
+    repo: &SourceRevisionRepo<'_, M>,
     case_id: &str,
     source: &str,
     remaining: usize,

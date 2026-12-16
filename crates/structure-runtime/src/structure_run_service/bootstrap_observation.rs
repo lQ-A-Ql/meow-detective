@@ -1,4 +1,9 @@
-use std::{cell::RefCell, error::Error};
+use std::{
+    cell::RefCell,
+    error::Error,
+    path::{Path, PathBuf},
+    sync::{atomic::AtomicBool, Arc},
+};
 
 use domain::{
     structure::{
@@ -6,7 +11,7 @@ use domain::{
         ConflictReason, RunState, SourceCaptureRef, StructureBootstrapResult, StructureInputRef,
         StructureSubmission, TargetFailure,
     },
-    JobId,
+    CaseId, JobId,
 };
 use import_core::{
     import_precheck::ImportSourceConfig,
@@ -24,7 +29,7 @@ use persistence_sqlite::{
         structure_intake_repo::{StructureIntakeRepo, StructureIntakeState},
         structure_run_repo::{RunRepoError, StructureRunRepo},
     },
-    DbError,
+    CaseReadAccess, CaseWriteSession, CaseWriteTx, DbError,
 };
 
 use crate::structure_intake_service::{
@@ -33,19 +38,29 @@ use crate::structure_intake_service::{
     StructureIntakeObservation, StructureIntakeServiceError,
 };
 
-use super::{StructureRunExecution, StructureRunServiceError, ValidatedRun};
+use super::{StructureRunServiceError, ValidatedRun};
+
+pub(super) struct ObservationContext<'a> {
+    pub(super) database_path: Option<PathBuf>,
+    pub(super) case_root: &'a Path,
+    pub(super) active_case_id: &'a CaseId,
+    pub(super) owner: &'a domain::structure::RunOwner,
+    pub(super) definition: &'a BootstrapActivityDefinition,
+    pub(super) cancel: &'a Arc<AtomicBool>,
+    pub(super) capabilities: &'a dyn crate::structure_runtime::RuntimeCapabilityPort,
+}
 
 pub(super) fn execute(
-    execution: &StructureRunExecution<'_>,
-    definition: &BootstrapActivityDefinition,
+    execution: &ObservationContext<'_>,
     run: &ValidatedRun,
-    intake_execution: StructureIntakeExecution<'_>,
+    mut intake_execution: StructureIntakeExecution<'_>,
 ) -> Result<StructureBootstrapResult, StructureRunServiceError> {
+    let definition = execution.definition;
     if !definition.bootstrap.source_kind.requires_observation() {
         return Ok(execute_structure_intake(intake_execution)?);
     }
     let input = &definition.bootstrap.input;
-    let intake = StructureIntakeRepo::new(execution.connection)
+    let intake = StructureIntakeRepo::new(intake_execution.connection)
         .find(&input.case_id, &input.ticket_id)?
         .ok_or(StructureRunServiceError::InvalidRequest)?;
     if intake.state != StructureIntakeState::Pending {
@@ -55,19 +70,19 @@ pub(super) fn execute(
         || intake_execution.owner_id != execution.owner.owner_id
         || intake_execution.active_case_id != execution.active_case_id
         || intake_execution.case_root != execution.case_root
-        || intake_execution.connection.path() != execution.connection.path()
+        || intake_execution.connection.database_path() != execution.database_path
     {
         return Err(StructureRunServiceError::InvalidRequest);
     }
-    let job = require_running(execution.connection, execution, definition, run)?;
-    let result = observe(execution, definition, run, intake_execution, &job);
+    let job = require_running(intake_execution.connection, execution, run)?;
+    let result = observe(execution, run, &mut intake_execution, &job);
     match result {
         Ok(result) => Ok(result),
         Err(error) => {
             let Some(failure) = target_failure(&error) else {
                 return Err(error);
             };
-            require_running(execution.connection, execution, definition, run)?;
+            require_running(intake_execution.connection, execution, run)?;
             Ok(fail_structure_intake_observation(
                 intake_execution,
                 failure,
@@ -77,36 +92,35 @@ pub(super) fn execute(
 }
 
 fn observe(
-    execution: &StructureRunExecution<'_>,
-    definition: &BootstrapActivityDefinition,
+    execution: &ObservationContext<'_>,
     run: &ValidatedRun,
-    intake_execution: StructureIntakeExecution<'_>,
+    intake_execution: &mut StructureIntakeExecution<'_>,
     job: &JobId,
 ) -> Result<StructureBootstrapResult, StructureRunServiceError> {
-    let observed = begin_structure_intake_observation(intake_execution)?;
+    let observed = begin_structure_intake_observation(intake_execution.reborrow())?;
     let catalog = catalog(
         execution,
-        definition,
         run,
         &observed,
         job,
         intake_execution.validate_publication,
+        &mut *intake_execution.connection,
     )?;
-    require_running(execution.connection, execution, definition, run)?;
+    require_running(intake_execution.connection, execution, run)?;
     Ok(complete_structure_intake_observation(
-        intake_execution,
+        intake_execution.reborrow(),
         observed,
         &catalog.capture,
     )?)
 }
 
 fn catalog(
-    execution: &StructureRunExecution<'_>,
-    definition: &BootstrapActivityDefinition,
+    execution: &ObservationContext<'_>,
     run: &ValidatedRun,
     observed: &StructureIntakeObservation,
     job: &JobId,
     validate_intake: Option<&crate::structure_intake_service::IntakePublicationGuard<'_>>,
+    connection: &mut CaseWriteSession,
 ) -> Result<CatalogBuildResult, StructureRunServiceError> {
     let submission = &run.submission;
     let source = observed.source();
@@ -120,7 +134,7 @@ fn catalog(
                 .find(|value| value.source_id == source.id.0)
         })
         .ok_or(StructureRunServiceError::InvalidRequest)?;
-    let storage = DataSourceRepo::new(execution.connection)
+    let storage = DataSourceRepo::new(connection)
         .find_storage(&source.id)?
         .ok_or(StructureRunServiceError::InvalidRequest)?;
     if settings.source_kind != source.kind
@@ -130,58 +144,53 @@ fn catalog(
         return Err(StructureRunServiceError::InvalidRequest);
     }
     if matches!(storage.import_state.as_str(), "ready" | "ready_metadata") {
-        let (reference, content) = SourceRevisionRepo::new(execution.connection)
-            .current(&submission.case_id, &source.id.0)?;
+        let (reference, content) =
+            SourceRevisionRepo::new(connection).current(&submission.case_id, &source.id.0)?;
         let capture = SourceCaptureRef::new(reference, content.acquisition_id)
             .map_err(|_| StructureRunServiceError::InvalidRequest)?;
-        let result = published_catalog_result(
-            execution.connection,
-            execution.case_root,
-            &capture,
-            execution.cancel,
-        )?;
+        let result =
+            published_catalog_result(connection, execution.case_root, &capture, execution.cancel)?;
         if capture.acquisition_id != *observed.acquisition_id()
             || result.publication.attempt_id != job.0
         {
             return Err(NativeCatalogError::CatalogResultChanged.into());
         }
-        observed.validate_publication(execution.connection, execution.cancel)?;
+        observed.validate_publication(connection.read(), execution.cancel)?;
         return Ok(result);
     }
     let config = super::production_registry::import_config(source, settings)?;
     build_catalog(
         execution,
-        definition,
         run,
         observed,
         job,
         config,
         validate_intake,
+        connection,
     )
 }
 
 fn build_catalog(
-    execution: &StructureRunExecution<'_>,
-    definition: &BootstrapActivityDefinition,
+    execution: &ObservationContext<'_>,
     run: &ValidatedRun,
     observed: &StructureIntakeObservation,
     job: &JobId,
     config: ImportSourceConfig,
     validate_intake: Option<&crate::structure_intake_service::IntakePublicationGuard<'_>>,
+    connection: &mut CaseWriteSession,
 ) -> Result<CatalogBuildResult, StructureRunServiceError> {
     let submission = &run.submission;
     let publication_error = RefCell::new(None);
-    let validate = |connection: &rusqlite::Connection| {
-        let validated =
-            require_running(connection, execution, definition, run).and_then(|current_job| {
-                if current_job != *job {
-                    return Err(StructureRunServiceError::InvalidRequest);
-                }
-                if let Some(validate) = validate_intake {
-                    validate(connection)?;
-                }
-                Ok(observed.validate_publication(connection, execution.cancel)?)
-            });
+    let validate = |connection: &CaseWriteTx<'_>| {
+        let validated = require_running(connection, execution, run).and_then(|current_job| {
+            if current_job != *job {
+                return Err(StructureRunServiceError::InvalidRequest);
+            }
+            if let Some(validate) = validate_intake {
+                validate(connection.read())?;
+            }
+            Ok(observed.validate_publication(connection.read(), execution.cancel)?)
+        });
         match validated {
             Ok(()) => Ok(()),
             Err(error) => {
@@ -193,7 +202,7 @@ fn build_catalog(
     let events = execution.capabilities.import_events();
     let profiler = execution.capabilities.import_profiler();
     let result = build_native_catalog(NativeCatalogRequest {
-        connection: execution.connection,
+        connection,
         case_id: execution.active_case_id,
         case_root: execution.case_root,
         source: observed.source(),
@@ -225,11 +234,11 @@ fn import_workers(submission: &StructureSubmission) -> usize {
 }
 
 fn require_running(
-    connection: &rusqlite::Connection,
-    execution: &StructureRunExecution<'_>,
-    definition: &BootstrapActivityDefinition,
+    connection: &(impl CaseReadAccess + ?Sized),
+    execution: &ObservationContext<'_>,
     run: &ValidatedRun,
 ) -> Result<JobId, StructureRunServiceError> {
+    let definition = execution.definition;
     let submission = &run.submission;
     let owner = execution.owner;
     let runs = StructureRunRepo::new(connection);

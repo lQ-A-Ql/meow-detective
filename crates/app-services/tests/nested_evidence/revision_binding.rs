@@ -1,9 +1,6 @@
 use std::{
     io::{Read, Seek, SeekFrom},
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        Arc, Mutex,
-    },
+    sync::atomic::Ordering,
 };
 
 use domain::{structure::AcquisitionId, DataSourceId, FileEntryId};
@@ -13,22 +10,26 @@ use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo, nested_evidence_repo::NestedRangeLocator,
     source_revision_repo::SourceRevisionRepo,
 };
-use rusqlite::hooks::{AuthAction, AuthContext, Authorization, TransactionOperation};
+use persistence_sqlite::test_fixtures::app_services::continuation::{
+    is_commit_hook_constraint, nested_registration_counts, replace_nested_parent_on_begin,
+    touch_nested_parent_on_commit,
+};
+use persistence_sqlite::{CaseReadAccess, CaseWriteSession};
 
 use super::{change_parent_revision, fixture, materialize, parent_revision, setup, vhd_bytes};
 
 #[test]
 fn bound_nested_reader_keeps_the_verified_parent_revision() {
     let case = setup();
-    let connection = case.active.connection().unwrap();
-    let expected = SourceRevisionRepo::new(&connection)
+    let connection = case.active.write_session().unwrap();
+    let expected = SourceRevisionRepo::new(&*connection)
         .current(&case.active.meta.id.0, "parent")
         .unwrap()
         .0;
     let locator = NestedRangeLocator {
         parent_id: DataSourceId("parent".into()),
         file_id: FileEntryId("child".into()),
-        revision: parent_revision(&connection, &case),
+        revision: parent_revision(&*connection, &case),
         length: vhd_bytes().len() as u64 - 512,
     };
     let factory =
@@ -39,7 +40,7 @@ fn bound_nested_reader_keeps_the_verified_parent_revision() {
     let mut actual = [0; 32];
     reader.read_exact(&mut actual).unwrap();
     assert_eq!(actual, vhd_bytes()[1024..1056]);
-    let writer = persistence_sqlite::open_existing(&case.active.case_root.join("app.db")).unwrap();
+    let writer = CaseWriteSession::open_existing(&case.active.case_root.join("app.db")).unwrap();
     let (_, mut content) = SourceRevisionRepo::new(&writer)
         .current(&case.active.meta.id.0, "parent")
         .unwrap();
@@ -58,11 +59,11 @@ fn bound_nested_reader_keeps_the_verified_parent_revision() {
 #[test]
 fn nested_factory_reader_validates_changed_parent_at_eof() {
     let case = setup();
-    let connection = case.active.connection().unwrap();
+    let connection = case.active.write_session().unwrap();
     let locator = NestedRangeLocator {
         parent_id: DataSourceId("parent".into()),
         file_id: FileEntryId("child".into()),
-        revision: parent_revision(&connection, &case),
+        revision: parent_revision(&*connection, &case),
         length: vhd_bytes().len() as u64 - 512,
     };
     let factory =
@@ -88,17 +89,30 @@ fn nested_reuse_rejects_parent_replacement_after_reader_validation() {
 fn reject_replacement_after_validation(reuse: bool) {
     let case = setup();
     let mut connection =
-        persistence_sqlite::open_existing(&case.active.case_root.join("app.db")).unwrap();
+        CaseWriteSession::open_existing(&case.active.case_root.join("app.db")).unwrap();
     let revision = parent_revision(&connection, &case);
-    let existing = reuse.then(|| materialize(&connection, &case, &revision).unwrap().result);
+    let existing = reuse.then(|| {
+        materialize(&mut connection, &case, &revision)
+            .unwrap()
+            .result
+    });
     let parent = SourceRevisionRepo::new(&connection)
         .current(&case.active.meta.id.0, "parent")
         .unwrap()
         .0;
-    let published = replace_parent_on_begin(&mut connection, &case);
-    assert!(materialize(&connection, &case, &revision).is_err());
-    assert!(published.load(Ordering::Acquire));
-    assert!(connection.is_autocommit());
+    let published =
+        replace_nested_parent_on_begin(&mut connection, &case.active.meta.id.0, "parent").unwrap();
+    let result = materialize(&mut connection, &case, &revision);
+    assert!(
+        result.is_err(),
+        "nested registration unexpectedly succeeded"
+    );
+    assert!(
+        published.load(Ordering::Acquire),
+        "parent replacement hook did not run; error={:?}",
+        result.as_ref().err()
+    );
+    assert!(!connection.in_transaction());
     if let Some(existing) = existing {
         let inputs = SourceRevisionRepo::new(&connection)
             .inputs(&case.active.meta.id.0, &existing.derived_data_source_id)
@@ -113,76 +127,33 @@ fn reject_replacement_after_validation(reuse: bool) {
 fn nested_registration_fence_rejects_file_change_during_commit() {
     let case = setup();
     let mut connection =
-        persistence_sqlite::open_existing(&case.active.case_root.join("app.db")).unwrap();
+        CaseWriteSession::open_existing(&case.active.case_root.join("app.db")).unwrap();
     let revision = parent_revision(&connection, &case);
     let path = case.temp.path().join("nested-parent/child.vhd");
-    let changed = Arc::new(AtomicBool::new(false));
-    let change = changed.clone();
-    connection
-        .authorizer(Some(move |context: AuthContext<'_>| {
-            if matches!(
-                context.action,
-                AuthAction::Transaction {
-                    operation: TransactionOperation::Unknown,
-                }
-            ) && !change.load(Ordering::Acquire)
-            {
-                let file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
-                file.set_modified(
-                    std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000),
-                )
-                .unwrap();
-                change.store(true, Ordering::Release);
-            }
-            Authorization::Allow
-        }))
-        .unwrap();
-    let result = materialize(&connection, &case, &revision);
-    assert!(changed.load(Ordering::Acquire));
-    assert!(matches!(
-        result,
-        Err(app_services::nested_evidence_service::NestedEvidenceError::Database(
-            persistence_sqlite::DbError::Sqlite(rusqlite::Error::SqliteFailure(error, _))
-        )) if error.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_COMMITHOOK
-    ));
-    assert!(connection.is_autocommit());
+    let changed = touch_nested_parent_on_commit(&mut connection, &path).unwrap();
+    let result = materialize(&mut connection, &case, &revision);
+    assert!(
+        changed.load(Ordering::Acquire),
+        "parent file change hook did not run; error={:?}",
+        result.as_ref().err()
+    );
+    assert!(
+        matches!(
+            &result,
+            Err(app_services::nested_evidence_service::NestedEvidenceError::Database(error))
+                if is_commit_hook_constraint(error)
+        ),
+        "expected a commit-hook constraint; error={:?}",
+        result.as_ref().err()
+    );
+    assert!(!connection.in_transaction());
     assert_no_nested_registration(&connection, &case);
 }
 
-fn replace_parent_on_begin(
-    connection: &mut rusqlite::Connection,
+fn assert_no_nested_registration(
+    connection: &(impl CaseReadAccess + ?Sized),
     case: &fixture::EvidenceCase,
-) -> Arc<AtomicBool> {
-    let writer = persistence_sqlite::open_existing(&case.active.case_root.join("app.db")).unwrap();
-    let (_, mut content) = SourceRevisionRepo::new(&writer)
-        .current(&case.active.meta.id.0, "parent")
-        .unwrap();
-    content.acquisition_id = AcquisitionId(format!("replaced:{}", uuid::Uuid::new_v4()));
-    let writer = Mutex::new(writer);
-    let case_id = case.active.meta.id.0.clone();
-    let published = Arc::new(AtomicBool::new(false));
-    let publication = published.clone();
-    connection
-        .authorizer(Some(move |context: AuthContext<'_>| {
-            if matches!(
-                context.action,
-                AuthAction::Transaction {
-                    operation: TransactionOperation::Begin,
-                }
-            ) && !publication.load(Ordering::Acquire)
-            {
-                SourceRevisionRepo::new(&writer.lock().unwrap())
-                    .bind(&case_id, "parent", &content, true)
-                    .unwrap();
-                publication.store(true, Ordering::Release);
-            }
-            Authorization::Allow
-        }))
-        .unwrap();
-    published
-}
-
-fn assert_no_nested_registration(connection: &rusqlite::Connection, case: &fixture::EvidenceCase) {
+) {
     assert_eq!(
         DataSourceRepo::new(connection)
             .find_by_case(&case.active.meta.id)
@@ -190,16 +161,14 @@ fn assert_no_nested_registration(connection: &rusqlite::Connection, case: &fixtu
             .len(),
         1
     );
-    for table in [
+    for (table, count) in [
         "nested_range_sources",
         "nested_evidence_lineage",
         "structure_view_inputs",
-    ] {
-        let count: u64 = connection
-            .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
-                row.get(0)
-            })
-            .unwrap();
+    ]
+    .into_iter()
+    .zip(nested_registration_counts(connection).unwrap())
+    {
         assert_eq!(count, 0, "{table}");
     }
 }

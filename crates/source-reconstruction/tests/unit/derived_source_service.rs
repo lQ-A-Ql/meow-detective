@@ -2,11 +2,39 @@ use super::*;
 crate::native_source_test_support!();
 use domain::{CaseId, DataSourceKind, EntryType, FileEntry, FileEntryId};
 use evidence_core::{FileSystemDiagnostic, FileSystemDiagnosticKind};
+use persistence_sqlite::{
+    repositories::linux_topology_scope_repo::{LinuxTopologyScopeRecord, LinuxTopologyScopeRepo},
+    test_fixtures::{insert_case, reconstruction::registered_source_count},
+};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
 };
 use test_support::NativeSourceFixture;
+
+fn insert_scope(
+    connection: &impl persistence_sqlite::CaseWriteAccess,
+    case_id: &str,
+    scope_id: &str,
+    kind: &str,
+    name: &str,
+    identity_state: &str,
+) {
+    LinuxTopologyScopeRepo::new(connection)
+        .insert(&LinuxTopologyScopeRecord {
+            id: scope_id.into(),
+            case_id: case_id.into(),
+            scope_kind: kind.into(),
+            name: name.into(),
+            identity_state: identity_state.into(),
+            identity_fingerprint: None,
+            status: "ready".into(),
+            evidence_completeness: "complete".into(),
+            diagnostics_json: "[]".into(),
+        })
+        .unwrap();
+}
+
 #[path = "derived_source_service/catalog_streaming.rs"]
 mod catalog_streaming;
 
@@ -42,7 +70,8 @@ fn derived_source_id_rejects_unbounded_components() {
 fn pre_cancelled_materialization_stops_before_database_access() {
     let cancel_token = Arc::new(AtomicBool::new(false));
     cancel_token.store(true, Ordering::Relaxed);
-    let connection = rusqlite::Connection::open_in_memory().expect("open empty database");
+    let connection =
+        persistence_sqlite::CaseWriteSession::open_in_memory().expect("open empty database");
 
     let error = authorized::load_rbd_inputs(
         &connection,
@@ -59,21 +88,17 @@ fn pre_cancelled_materialization_stops_before_database_access() {
 
 #[test]
 fn rbd_materialization_rejects_a_non_ceph_scope() {
-    let connection = persistence_sqlite::open_in_memory().unwrap();
-    persistence_sqlite::runner::run_all(&connection).unwrap();
-    connection
-        .execute(
-            "INSERT INTO cases (id, name) VALUES ('case-topology-kind', 'case')",
-            [],
-        )
-        .unwrap();
-    connection.execute(
-        "INSERT INTO linux_topology_scopes (
-            id, case_id, scope_kind, name, identity_state, status,
-            evidence_completeness, diagnostics_json
-         ) VALUES ('scope:pve:1', 'case-topology-kind', 'pve', 'PVE', 'candidate', 'ready', 'complete', '[]')",
-        [],
-    ).unwrap();
+    let connection = persistence_sqlite::CaseWriteSession::open_in_memory().unwrap();
+    connection.run_migrations().unwrap();
+    insert_case(&connection, "case-topology-kind", "case").unwrap();
+    insert_scope(
+        &connection,
+        "case-topology-kind",
+        "scope:pve:1",
+        "pve",
+        "PVE",
+        "candidate",
+    );
     let error = crate::cluster_service::require_ceph_scope(
         &connection,
         "case-topology-kind",
@@ -88,21 +113,17 @@ fn rbd_materialization_rejects_a_non_ceph_scope() {
 
 #[test]
 fn rbd_materialization_rejects_a_kubernetes_scope() {
-    let connection = persistence_sqlite::open_in_memory().unwrap();
-    persistence_sqlite::runner::run_all(&connection).unwrap();
-    connection
-        .execute(
-            "INSERT INTO cases (id, name) VALUES ('case-kubernetes-kind', 'case')",
-            [],
-        )
-        .unwrap();
-    connection.execute(
-        "INSERT INTO linux_topology_scopes (
-            id, case_id, scope_kind, name, identity_state, status,
-            evidence_completeness, diagnostics_json
-         ) VALUES ('scope:kubernetes:1', 'case-kubernetes-kind', 'kubernetes', 'Kubernetes', 'candidate', 'ready', 'complete', '[]')",
-        [],
-    ).unwrap();
+    let connection = persistence_sqlite::CaseWriteSession::open_in_memory().unwrap();
+    connection.run_migrations().unwrap();
+    insert_case(&connection, "case-kubernetes-kind", "case").unwrap();
+    insert_scope(
+        &connection,
+        "case-kubernetes-kind",
+        "scope:kubernetes:1",
+        "kubernetes",
+        "Kubernetes",
+        "candidate",
+    );
     let error = crate::cluster_service::require_ceph_scope(
         &connection,
         "case-kubernetes-kind",
@@ -117,8 +138,8 @@ fn rbd_materialization_rejects_a_kubernetes_scope() {
 
 #[test]
 fn rbd_materialization_rejects_a_missing_scope_before_creating_output() {
-    let connection = persistence_sqlite::open_in_memory().unwrap();
-    persistence_sqlite::runner::run_all(&connection).unwrap();
+    let connection = persistence_sqlite::CaseWriteSession::open_in_memory().unwrap();
+    connection.run_migrations().unwrap();
     let scratch = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../target/test-workspaces/rbd-scope");
     std::fs::create_dir_all(&scratch).unwrap();
@@ -137,32 +158,23 @@ fn rbd_materialization_rejects_a_missing_scope_before_creating_output() {
         crate::cluster_service::ClusterServiceError::InvalidClusterId
     ));
     assert!(!output.exists());
-    let sources: i64 = connection
-        .query_row("SELECT COUNT(*) FROM data_sources", [], |row| row.get(0))
-        .unwrap();
+    let sources = registered_source_count(&connection).unwrap();
     assert_eq!(sources, 0);
 }
 
 #[test]
 fn rbd_materialization_rejects_a_foreign_case_scope_before_creating_output() {
-    let connection = persistence_sqlite::open_in_memory().unwrap();
-    persistence_sqlite::runner::run_all(&connection).unwrap();
-    connection
-        .execute(
-            "INSERT INTO cases (id, name) VALUES ('case-owner', 'owner')",
-            [],
-        )
-        .unwrap();
-    connection
-        .execute(
-            "INSERT INTO linux_topology_scopes (
-                id, case_id, scope_kind, name, identity_state, status,
-                evidence_completeness, diagnostics_json
-             ) VALUES ('scope:ceph:foreign', 'case-owner', 'ceph', 'Ceph',
-                'proven', 'ready', 'complete', '[]')",
-            [],
-        )
-        .unwrap();
+    let connection = persistence_sqlite::CaseWriteSession::open_in_memory().unwrap();
+    connection.run_migrations().unwrap();
+    insert_case(&connection, "case-owner", "owner").unwrap();
+    insert_scope(
+        &connection,
+        "case-owner",
+        "scope:ceph:foreign",
+        "ceph",
+        "Ceph",
+        "proven",
+    );
     let scratch = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../target/test-workspaces/rbd-scope");
     std::fs::create_dir_all(&scratch).unwrap();
@@ -181,15 +193,13 @@ fn rbd_materialization_rejects_a_foreign_case_scope_before_creating_output() {
         crate::cluster_service::ClusterServiceError::InvalidClusterId
     ));
     assert!(!output.exists());
-    let sources: i64 = connection
-        .query_row("SELECT COUNT(*) FROM data_sources", [], |row| row.get(0))
-        .unwrap();
+    let sources = registered_source_count(&connection).unwrap();
     assert_eq!(sources, 0);
 }
 
 #[test]
 fn rbd_materialization_preserves_database_failure_in_scope_validation() {
-    let connection = rusqlite::Connection::open_in_memory().unwrap();
+    let connection = persistence_sqlite::CaseWriteSession::open_in_memory().unwrap();
     let error = crate::cluster_service::require_ceph_scope(
         &connection,
         "case-database-failure",
@@ -214,9 +224,10 @@ fn catalog_manifest_supports_fast_reuse_and_explicit_deep_verification() {
         imported_at: chrono::Utc::now(),
         provenance: domain::DataSourceProvenance::default(),
     };
-    let connection = persistence_source::control::open_source_db(temp.path(), &source.id)
-        .expect("open source database");
-    persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&connection)
+    let connection =
+        persistence_source::SourceWriteSession::open_or_create(temp.path(), &source.id)
+            .expect("open source database");
+    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&connection)
         .upsert_source_local_metadata(&CaseId("case-1".to_string()), &source)
         .expect("insert source metadata");
     persistence_source::repositories::file_repo::FileRepo::new(&connection)
@@ -277,7 +288,7 @@ fn catalog_digest_ignores_materialized_partition_routing_hints() {
         imported_at: chrono::Utc::now(),
         provenance: domain::DataSourceProvenance::default(),
     };
-    persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&fixture.connection)
+    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&fixture.connection)
         .upsert_source_local_metadata(&CaseId("case-1".to_string()), &source)
         .expect("insert source metadata");
     persistence_source::repositories::file_repo::FileRepo::new(&fixture.connection)

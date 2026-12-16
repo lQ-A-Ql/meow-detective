@@ -94,7 +94,7 @@ fn previous_page(
         return Ok(Previous::First);
     }
     let queries = context.source_queries()?;
-    let repository = StructureRunRepo::new(queries.connection);
+    let repository = StructureRunRepo::new(&queries.connection);
     let key = repository
         .analysis_input_work(queries.owner, ordinal - 1, &context.changed.capability.id)?
         .ok_or(RuntimeError::MissingDependency)?;

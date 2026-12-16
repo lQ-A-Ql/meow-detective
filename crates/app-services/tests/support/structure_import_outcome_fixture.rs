@@ -99,7 +99,7 @@ impl Fixture {
     }
 
     fn submit(
-        runtime: runtime::Fixture,
+        mut runtime: runtime::Fixture,
         input_root: PathBuf,
         sources: Vec<import_core::import_precheck::ImportSourceConfig>,
         plan: Option<LinuxEvidenceSetImportPlan>,
@@ -111,7 +111,7 @@ impl Fixture {
             .unwrap();
         assert!(jobs.start(&job).unwrap());
         let run = submit_structure_import(StructureImportRequest {
-            connection: &runtime.connection,
+            connection: &mut runtime.connection,
             case_root: runtime.root.path(),
             case_id: &runtime.case_id,
             job_id: &job,
@@ -135,12 +135,12 @@ impl Fixture {
     }
 
     pub fn execute(
-        &self,
+        &mut self,
         cancelled: bool,
     ) -> Result<RunState, Box<structure_runtime::structure_run_service::StructureRunServiceError>>
     {
         execute_structure_run(StructureRunExecution {
-            connection: &self.runtime.connection,
+            connection: &mut self.runtime.connection,
             case_root: self.runtime.root.path(),
             active_case_id: &self.runtime.case_id,
             owner: &self.owner,

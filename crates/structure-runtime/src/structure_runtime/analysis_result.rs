@@ -5,7 +5,7 @@ use super::{native_processing::NATIVE_PROCESSING_ADAPTER, LayerAnalysisResult, R
 impl LayerAnalysisResult {
     pub(super) fn publish_processing(
         &self,
-        transaction: &rusqlite::Transaction<'_>,
+        transaction: &persistence_sqlite::CaseWriteTx<'_>,
         owner: &domain::structure::RunOwner,
     ) -> Result<(), RuntimeError> {
         if self.profile_id == NATIVE_PROCESSING_ADAPTER {

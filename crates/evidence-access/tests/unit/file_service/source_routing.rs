@@ -3,17 +3,15 @@ crate::native_source_test_support!();
 use crate::file_service::{SourceReadContext, SourceReadSession};
 use domain::{DataSourceId, EntryType, FileEntry, FileEntryId};
 use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::{
-    case_repo::CaseRepo,
-    datasource_repo::{DataSourceRepo, DataSourceStorage},
-};
+use persistence_sqlite::repositories::{case_repo::CaseRepo, datasource_repo::DataSourceRepo};
+use persistence_sqlite::{CaseWriteAccess, CaseWriteSession};
 use sha2::{Digest, Sha256};
 use std::path::Path;
 use std::sync::Arc;
 
-fn setup_case_conn(case_root: &Path) -> rusqlite::Connection {
-    let conn = persistence_sqlite::open_or_create(&case_root.join("app.db")).unwrap();
-    persistence_sqlite::runner::run_all(&conn).unwrap();
+fn setup_case_conn(case_root: &Path) -> CaseWriteSession {
+    let conn = CaseWriteSession::open_or_create(&case_root.join("app.db")).unwrap();
+    conn.run_migrations().unwrap();
     CaseRepo::new(&conn)
         .create(&domain::CaseMeta {
             id: domain::CaseId("case-1".into()),
@@ -28,10 +26,8 @@ fn setup_case_conn(case_root: &Path) -> rusqlite::Connection {
     conn
 }
 
-fn insert_data_source(conn: &rusqlite::Connection, id: &str, name: &str) {
-    let case_root = persistence_sqlite::case_root_from_connection(conn)
-        .unwrap()
-        .unwrap();
+fn insert_data_source(conn: &(impl CaseWriteAccess + ?Sized), id: &str, name: &str) {
+    let case_root = conn.case_root().unwrap().unwrap();
     let source_path = case_root.join("evidence").join(id);
     std::fs::create_dir_all(&source_path).unwrap();
     let ds = domain::DataSource {
@@ -46,7 +42,7 @@ fn insert_data_source(conn: &rusqlite::Connection, id: &str, name: &str) {
         .insert_with_storage(
             &domain::CaseId("case-1".to_string()),
             &ds,
-            &DataSourceStorage::source_db(id, Some("linux"), None),
+            &persistence_source::control::source_storage(id, Some("linux"), None),
         )
         .unwrap();
     DataSourceRepo::new(conn)
@@ -54,7 +50,11 @@ fn insert_data_source(conn: &rusqlite::Connection, id: &str, name: &str) {
         .unwrap();
 }
 
-fn seed_source_db(case_conn: &rusqlite::Connection, case_root: &Path, data_source_id: &str) {
+fn seed_source_db(
+    case_conn: &(impl CaseWriteAccess + ?Sized),
+    case_root: &Path,
+    data_source_id: &str,
+) {
     let source_id = DataSourceId(data_source_id.to_string());
     let conn = persistence_source::control::open_source_db(case_root, &source_id).unwrap();
     let case_id = domain::CaseId("case-1".into());
@@ -64,7 +64,7 @@ fn seed_source_db(case_conn: &rusqlite::Connection, case_root: &Path, data_sourc
         .into_iter()
         .find(|source| source.id == source_id)
         .unwrap();
-    DataSourceRepo::new(&conn)
+    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&conn)
         .upsert_source_local_metadata(&case_id, &source)
         .unwrap();
     FileRepo::new(&conn)
@@ -136,7 +136,7 @@ fn retained_pve_rbd_source_context_reads_analysis_candidate() {
     let case_root = std::env::var_os("FORENSICS_PVE_RBD_PREVIEW_CASE_ROOT")
         .map(std::path::PathBuf::from)
         .expect("FORENSICS_PVE_RBD_PREVIEW_CASE_ROOT must point to a retained PVE case");
-    let case_conn = persistence_sqlite::connection::open_existing(&case_root.join("app.db"))
+    let case_conn = persistence_sqlite::CaseReadSession::open(&case_root.join("app.db"))
         .expect("open retained PVE case database");
     let cases = CaseRepo::new(&case_conn)
         .list_all()
@@ -152,20 +152,7 @@ fn retained_pve_rbd_source_context_reads_analysis_candidate() {
     let source_conn =
         persistence_source::control::open_registered_source_db(&case_conn, &case_root, &source.id)
             .expect("open derived RBD source database");
-    let file_id = source_conn
-        .query_row(
-            "SELECT id
-             FROM file_entries
-             WHERE data_source_id = ?1
-               AND entry_type = 'file'
-               AND (lower(path) = 'etc/passwd' OR lower(path) LIKE '%/etc/passwd')
-             ORDER BY path
-             LIMIT 1",
-            [&source.id.0],
-            |row| row.get::<_, String>(0),
-        )
-        .map(FileEntryId)
-        .expect("find derived VM /etc/passwd");
+    let file_id = find_system_file(&source_conn, &source.id, "etc/passwd");
 
     let reference =
         persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&case_conn)
@@ -180,20 +167,7 @@ fn retained_pve_rbd_source_context_reads_analysis_candidate() {
     let bytes = context
         .read_file_header_by_id(&file_id, 4 * 1024)
         .expect("read derived VM analysis candidate");
-    let second_file_id = source_conn
-        .query_row(
-            "SELECT id
-             FROM file_entries
-             WHERE data_source_id = ?1
-               AND entry_type = 'file'
-               AND (lower(path) = 'etc/group' OR lower(path) LIKE '%/etc/group')
-             ORDER BY path
-             LIMIT 1",
-            [&source.id.0],
-            |row| row.get::<_, String>(0),
-        )
-        .map(FileEntryId)
-        .expect("find derived VM /etc/group");
+    let second_file_id = find_system_file(&source_conn, &source.id, "etc/group");
     let second_bytes = context
         .read_file_header_by_id(&second_file_id, 4 * 1024)
         .expect("read second derived VM analysis candidate");
@@ -230,4 +204,29 @@ fn retained_pve_rbd_source_context_reads_analysis_candidate() {
         hex::encode(Sha256::digest(&prepared_bytes)),
         expected_sha256
     );
+}
+
+fn find_system_file(
+    source: &(impl persistence_source::SourceReadAccess + ?Sized),
+    source_id: &DataSourceId,
+    suffix: &str,
+) -> FileEntryId {
+    let mut matches = Vec::new();
+    FileRepo::new(source)
+        .visit_all(Some(&source_id.0), |entry| {
+            let path = entry.path.to_lowercase();
+            if entry.entry_type == EntryType::File
+                && (path == suffix || path.ends_with(&format!("/{suffix}")))
+            {
+                matches.push(entry);
+            }
+            Ok(())
+        })
+        .expect("query retained source file catalog");
+    matches.sort_by(|left, right| left.path.cmp(&right.path));
+    matches
+        .into_iter()
+        .next()
+        .expect("find retained system file")
+        .id
 }

@@ -20,8 +20,7 @@ pub fn observe_structure_run<T>(
         return Ok(execute());
     };
     let initial = || {
-        let connection =
-            persistence_sqlite::connection::open_existing_case_read_only(&root.join("app.db"))?;
+        let connection = persistence_sqlite::CaseReadSession::open(&root.join("app.db"))?;
         let signal = structure_run_snapshot_signal(&connection, case, owner)?;
         Ok::<_, StructureRunEventError>((connection, signal))
     };
@@ -44,7 +43,7 @@ pub fn observe_structure_run<T>(
 }
 
 fn observe(
-    connection: rusqlite::Connection,
+    connection: persistence_sqlite::CaseReadSession,
     case: &CaseId,
     owner: &RunOwner,
     observer: &dyn NativeProcessingProgress,

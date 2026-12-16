@@ -33,7 +33,7 @@ impl CountPolicy {
     }
 }
 
-impl ArtifactRecordStore {
+impl<S: crate::read_capability::SourceRecordRead> ArtifactRecordStore<S> {
     /// Per-type counts for one source, sorted by artifact type.
     ///
     /// A nonempty source must have a valid count marker before it is queried.

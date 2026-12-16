@@ -6,14 +6,14 @@ fn a_metadata_source_keeps_its_capture_and_an_empty_published_catalog() {
     let case = fixture::EvidenceCase::new();
     let evidence = case.temp.path().join("evidence");
     std::fs::create_dir(&evidence).unwrap();
-    let connection = case.active.connection().unwrap();
+    let connection = case.active.write_session().unwrap();
     let _source = case.source(
-        &connection,
+        &*connection,
         "source",
         &evidence,
         domain::DataSourceKind::LogicalDirectory,
     );
-    persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&connection)
+    persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&*connection)
         .update_import_state(
             &domain::DataSourceId("source".into()),
             "ready_metadata",
@@ -21,7 +21,7 @@ fn a_metadata_source_keeps_its_capture_and_an_empty_published_catalog() {
         )
         .unwrap();
     let summaries =
-        app_services::evidence::sources(&connection, &case.active.case_root, &case.active.meta.id)
+        app_services::evidence::sources(&*connection, &case.active.case_root, &case.active.meta.id)
             .unwrap();
     assert_eq!(summaries.len(), 1);
     let source = &summaries[0];

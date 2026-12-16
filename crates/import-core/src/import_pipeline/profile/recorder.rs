@@ -96,12 +96,21 @@ impl PhaseRecorder {
         self.checkpoint(phase);
     }
 
-    pub(crate) fn observe_wal(&mut self, phase: Phase, conn: &rusqlite::Connection) {
+    pub(crate) fn observe_staging_wal(
+        &mut self,
+        phase: Phase,
+        conn: &(impl persistence_source::staging::StagingReadAccess + ?Sized),
+    ) {
         if self.profiler.is_some() {
+            let sampled_wal_bytes = conn.database_path().and_then(|path| {
+                std::fs::metadata(format!("{}-wal", path.display()))
+                    .ok()
+                    .map(|metadata| metadata.len())
+            });
             self.count(
                 phase,
                 Counters {
-                    sampled_wal_bytes: super::sample_wal_size(conn),
+                    sampled_wal_bytes,
                     ..Counters::default()
                 },
             );

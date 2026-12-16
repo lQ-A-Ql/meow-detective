@@ -113,7 +113,7 @@ where
         )
     {
         let outcome = crate::analysis_service::extraction::containerd_images::extract(
-            coordinator.context.conn,
+            &coordinator.context.conn,
             &candidate,
             &bytes,
             coordinator.context.cancel_token,

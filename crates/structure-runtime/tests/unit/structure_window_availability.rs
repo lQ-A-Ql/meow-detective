@@ -21,7 +21,7 @@ use crate::structure_runtime::{
 
 #[test]
 fn revoked_retired_ranges_keep_historical_receipts_and_commit_partial_with_independent_bytes() {
-    let fixture = fixture::Fixture::new();
+    let mut fixture = fixture::Fixture::new();
     let bytes = b"acquired bytes retained through window retirement";
     let first = fixture.source("retired-source", bytes);
     let independent_bytes = b"independent acquired bytes";
@@ -52,49 +52,19 @@ fn revoked_retired_ranges_keep_historical_receipts_and_commit_partial_with_indep
     let revoked = Arc::new(AtomicBool::new(false));
     let flag = revoked.clone();
     let source = first.source.clone();
-    fixture
-        .connection
-        .create_scalar_function(
-            "revoke_retired_source",
-            0,
-            rusqlite::functions::FunctionFlags::SQLITE_UTF8,
-            move |_| -> rusqlite::Result<i64> {
-                if !flag.swap(true, Ordering::AcqRel) {
-                    source_kernel::source_runtime::invalidate_source(
-                        &source.case_id,
-                        &source.source_id,
-                    );
-                }
-                Ok(1)
-            },
-        )
-        .unwrap();
-    fixture.connection.execute_batch(
-        "CREATE TEMP TABLE retired_source_view(view_id TEXT NOT NULL);
-         CREATE TEMP TRIGGER revoke_after_a_retired_target
-         AFTER INSERT ON structure_run_events
-         WHEN json_extract(NEW.event_json,'$.kind')='activity_state_changed'
-            AND json_extract(NEW.event_json,'$.state')='running'
-            AND EXISTS(SELECT 1 FROM structure_run_activity_definitions AS definition
-                WHERE definition.case_id=NEW.case_id AND definition.run_id=NEW.run_id
-                    AND definition.work_key=NEW.work_key
-                    AND json_extract(definition.definition_json,'$.work.operationId')='verify-captured-range'
-                    AND json_extract(definition.definition_json,'$.subject.selector.viewId')=
-                        (SELECT view_id FROM retired_source_view))
-            AND EXISTS(SELECT 1 FROM structure_run_activity_checkpoints AS checkpoint
-                JOIN structure_run_activity_definitions AS definition ON definition.case_id=checkpoint.case_id
-                    AND definition.run_id=checkpoint.run_id AND definition.work_key=checkpoint.work_key
-                WHERE checkpoint.case_id=NEW.case_id AND checkpoint.run_id=NEW.run_id
-                    AND checkpoint.checkpoint_id LIKE 'window:%'
-                    AND json_array_length(checkpoint.checkpoint_json,'$.targets')>0
-                    AND json_extract(definition.definition_json,'$.subject.selector.viewId')=
-                        (SELECT view_id FROM retired_source_view))
-         BEGIN SELECT revoke_retired_source(); END;"
-    ).unwrap();
-    fixture
-        .connection
-        .execute("INSERT INTO retired_source_view VALUES (?1)", [&first_view])
-        .unwrap();
+    persistence_sqlite::test_fixtures::runtime::after_retired_target(
+        &fixture.connection,
+        &first_view,
+        move || {
+            if !flag.swap(true, Ordering::AcqRel) {
+                source_kernel::source_runtime::invalidate_source(
+                    &source.case_id,
+                    &source.source_id,
+                );
+            }
+        },
+    )
+    .unwrap();
     let scope = source_scope_id(&request).unwrap();
     let seeds = [&first, &other]
         .into_iter()
@@ -104,7 +74,7 @@ fn revoked_retired_ranges_keep_historical_receipts_and_commit_partial_with_indep
     let submission = StructureSubmission::from_registered(&request).unwrap();
     let report = run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             submission: &submission,
@@ -199,12 +169,16 @@ fn revoked_retired_ranges_keep_historical_receipts_and_commit_partial_with_indep
         .unwrap()
         .is_some());
     assert_eq!(
-        super::super::commit_report(&fixture.connection, &owner, &submission, &report, false)
+        super::super::commit_report(&mut fixture.connection, &owner, &submission, &report, false)
             .unwrap(),
         RunState::Partial
     );
     assert_eq!(
-        runs.get(&owner.key).unwrap().unwrap().state,
+        StructureRunRepo::new(&fixture.connection)
+            .get(&owner.key)
+            .unwrap()
+            .unwrap()
+            .state,
         RunState::Partial
     );
 }

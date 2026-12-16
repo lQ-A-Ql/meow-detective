@@ -53,7 +53,7 @@ pub struct Imported {
     pub submission: StructureSubmission,
 }
 
-pub fn directory_sources(fixture: &Fixture, names: &[&str]) -> Imported {
+pub fn directory_sources(fixture: &mut Fixture, names: &[&str]) -> Imported {
     let configs = names
         .iter()
         .map(|name| {
@@ -78,7 +78,7 @@ pub fn directory_sources(fixture: &Fixture, names: &[&str]) -> Imported {
         .unwrap();
     jobs.start(&job).unwrap();
     let created = submit_structure_import(StructureImportRequest {
-        connection: &fixture.connection,
+        connection: &mut fixture.connection,
         case_root: fixture.root.path(),
         case_id: &fixture.case_id,
         job_id: &job,
@@ -92,7 +92,7 @@ pub fn directory_sources(fixture: &Fixture, names: &[&str]) -> Imported {
     .unwrap();
     let owner = created.run.registration.owner;
     let state = execute(fixture, &owner);
-    publish_import_outcome(&fixture.connection, fixture.root.path(), &owner, state).unwrap();
+    publish_import_outcome(&mut fixture.connection, fixture.root.path(), &owner, state).unwrap();
     Imported {
         owner,
         state,
@@ -100,7 +100,7 @@ pub fn directory_sources(fixture: &Fixture, names: &[&str]) -> Imported {
     }
 }
 
-pub fn execute(fixture: &Fixture, owner: &RunOwner) -> RunState {
+pub fn execute(fixture: &mut Fixture, owner: &RunOwner) -> RunState {
     static TRACE: std::sync::Once = std::sync::Once::new();
     TRACE.call_once(|| {
         tracing_subscriber::fmt()
@@ -111,7 +111,7 @@ pub fn execute(fixture: &Fixture, owner: &RunOwner) -> RunState {
             .expect("topology runtime tracing");
     });
     execute_structure_run(StructureRunExecution {
-        connection: &fixture.connection,
+        connection: &mut fixture.connection,
         case_root: fixture.root.path(),
         active_case_id: &fixture.case_id,
         owner,

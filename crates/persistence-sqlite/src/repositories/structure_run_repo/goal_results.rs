@@ -7,7 +7,7 @@ use domain::structure::{RunKey, RunOwner, RunState, StructureGoalReport, Structu
 
 use super::{RunEvent, RunRepoError, RunRepoResult, StructureRunRepo};
 
-impl StructureRunRepo<'_> {
+impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
     pub(super) fn goal_completion_counts(&self, owner: &RunOwner) -> RunRepoResult<(u64, u64)> {
         let results = self.goal_results(&owner.key, &owner.attempt_id)?;
         let run = self.get(&owner.key)?.ok_or(RunRepoError::NotFound)?;
@@ -43,7 +43,10 @@ impl StructureRunRepo<'_> {
         &self,
         owner: &RunOwner,
         report: &StructureGoalReport,
-    ) -> RunRepoResult<()> {
+    ) -> RunRepoResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         let transaction = self.write()?;
         self.record_goal_results_in_transaction(owner, report)?;
         transaction.commit()?;
@@ -54,7 +57,10 @@ impl StructureRunRepo<'_> {
         &self,
         owner: &RunOwner,
         report: &StructureGoalReport,
-    ) -> RunRepoResult<()> {
+    ) -> RunRepoResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.require_transaction()?;
         self.require_owner(owner, RunState::Running)?;
         report

@@ -70,7 +70,7 @@ impl Default for DerivedSourceReadCache {
 impl DerivedSourceReadCache {
     pub(super) fn read_file_header(
         &mut self,
-        source_conn: &rusqlite::Connection,
+        source_conn: &(impl persistence_source::SourceReadAccess + ?Sized),
         data_source_id: &domain::DataSourceId,
         runtime: &Arc<DerivedRbdRuntime>,
         descriptor: &PreviewDescriptor,
@@ -105,7 +105,7 @@ impl DerivedSourceReadCache {
 
     fn read_file_range(
         &mut self,
-        source_conn: &rusqlite::Connection,
+        source_conn: &(impl persistence_source::SourceReadAccess + ?Sized),
         data_source_id: &domain::DataSourceId,
         runtime: &Arc<DerivedRbdRuntime>,
         descriptor: &PreviewDescriptor,
@@ -127,7 +127,7 @@ impl DerivedSourceReadCache {
 
     fn read_file_range_inner(
         &mut self,
-        source_conn: &rusqlite::Connection,
+        source_conn: &(impl persistence_source::SourceReadAccess + ?Sized),
         data_source_id: &domain::DataSourceId,
         runtime: &Arc<DerivedRbdRuntime>,
         descriptor: &PreviewDescriptor,
@@ -216,7 +216,7 @@ impl DerivedSourceReadCache {
 
     pub(super) fn flush_filesystem_locators(
         &mut self,
-        source_conn: &rusqlite::Connection,
+        source_conn: &(impl persistence_source::SourceWriteAccess + ?Sized),
         data_source_id: &domain::DataSourceId,
     ) -> Result<(), FileServiceError> {
         for (key, filesystem) in self.filesystems.iter() {

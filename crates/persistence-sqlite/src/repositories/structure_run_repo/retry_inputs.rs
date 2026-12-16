@@ -55,7 +55,7 @@ WITH RECURSIVE required(target_id,work_key) AS (
 )
 SELECT target_id,source_id FROM sources WHERE source_id IS NOT NULL";
 
-impl StructureRunRepo<'_> {
+impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
     pub fn target_input_sources(
         &self,
         owner: &RunOwner,

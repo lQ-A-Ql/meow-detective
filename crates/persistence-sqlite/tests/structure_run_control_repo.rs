@@ -18,7 +18,20 @@ use persistence_sqlite::repositories::{
     },
     structure_run_repo::StructureRunRepo,
 };
-use rusqlite::{params, Transaction, TransactionBehavior};
+use persistence_sqlite::{
+    test_fixtures::{
+        insert_case,
+        structure::{
+            control::{
+                control_history_count, delete_control_history, delete_owned_cancellations,
+                retry_admission_counts, rewrite_retry_scope_as_run, run_cancellation_count,
+                ControlHistory,
+            },
+            legacy::foreign_key_violation_count,
+        },
+    },
+    CaseWriteSession,
+};
 
 use fixture::Fixture;
 
@@ -66,13 +79,7 @@ fn cancellation_is_a_bounded_monotonic_intent_for_its_owned_attempt() {
         Some(RunControlScope::Run)
     );
     assert!(!controls.cancel(owner, &fixture.target(0)).unwrap());
-    assert!(fixture
-        .connection
-        .execute(
-            "DELETE FROM structure_run_cancellations WHERE case_id=?1",
-            [&owner.key.case_id],
-        )
-        .is_err());
+    assert!(delete_owned_cancellations(&fixture.connection, owner).is_err());
 }
 
 #[test]
@@ -131,8 +138,8 @@ fn concurrent_cancellation_connections_preserve_both_exact_target_intents() {
                 let owner = owner.clone();
                 let barrier = Arc::clone(&barrier);
                 threads.spawn(move || {
-                    let connection = persistence_sqlite::open_existing(&path).unwrap();
-                    connection.busy_timeout(Duration::from_secs(5)).unwrap();
+                    let connection = CaseWriteSession::open_existing(&path).unwrap();
+                    connection.set_busy_timeout(Duration::from_secs(5)).unwrap();
                     barrier.wait();
                     StructureRunControlRepo::new(&connection).cancel(&owner, &scope)
                 })
@@ -235,13 +242,7 @@ fn retry_reuses_the_original_job_and_records_immutable_selection_and_history() {
         controls.snapshot(previous),
         Err(RunControlError::LostOwner)
     ));
-    assert!(fixture
-        .connection
-        .execute(
-            "UPDATE structure_run_retry_intents SET scope_json=?1",
-            [r#"{"kind":"run"}"#]
-        )
-        .is_err());
+    assert!(rewrite_retry_scope_as_run(&fixture.connection).is_err());
 }
 
 #[test]
@@ -260,8 +261,8 @@ fn concurrent_same_key_retries_create_one_attempt_and_one_job_readmission() {
                 let barrier = Arc::clone(&barrier);
                 let scope = fixture.target(0);
                 threads.spawn(move || {
-                    let connection = persistence_sqlite::open_existing(&path).unwrap();
-                    connection.busy_timeout(Duration::from_secs(5)).unwrap();
+                    let connection = CaseWriteSession::open_existing(&path).unwrap();
+                    connection.set_busy_timeout(Duration::from_secs(5)).unwrap();
                     barrier.wait();
                     StructureRunControlRepo::new(&connection).retry(
                         &previous,
@@ -280,15 +281,7 @@ fn concurrent_same_key_retries_create_one_attempt_and_one_job_readmission() {
     });
     assert_eq!(results.iter().filter(|result| result.created).count(), 1);
     assert_eq!(results[0].attempt, results[1].attempt);
-    let counts: (u64, u64, u64) = fixture
-        .connection
-        .query_row(
-            "SELECT (SELECT COUNT(*) FROM structure_run_attempts),
-                (SELECT COUNT(*) FROM structure_run_retry_intents),(SELECT COUNT(*) FROM jobs)",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        )
-        .unwrap();
+    let counts = retry_admission_counts(&fixture.connection).unwrap();
     assert_eq!(counts, (2, 1, 1));
 }
 
@@ -306,8 +299,8 @@ fn concurrent_distinct_retries_fence_the_losing_previous_owner() {
                 let scope = fixture.target(index);
                 let barrier = Arc::clone(&barrier);
                 threads.spawn(move || {
-                    let connection = persistence_sqlite::open_existing(&path).unwrap();
-                    connection.busy_timeout(Duration::from_secs(5)).unwrap();
+                    let connection = CaseWriteSession::open_existing(&path).unwrap();
+                    connection.set_busy_timeout(Duration::from_secs(5)).unwrap();
                     barrier.wait();
                     StructureRunControlRepo::new(&connection).retry(
                         &previous,
@@ -328,58 +321,58 @@ fn concurrent_distinct_retries_fence_the_losing_previous_owner() {
     assert!(results
         .iter()
         .any(|result| matches!(result, Err(RunControlError::LostOwner))));
-    let count: u64 = fixture
-        .connection
-        .query_row(
-            "SELECT COUNT(*) FROM structure_run_retry_intents",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
+    let count = control_history_count(&fixture.connection, ControlHistory::RetryIntents).unwrap();
     assert_eq!(count, 1);
 }
 
 #[test]
 fn immediate_completion_transaction_prevents_a_late_cancellation_write() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let owner = fixture.run.registration.owner.clone();
-    let writer_connection = persistence_sqlite::open_existing(&fixture.path()).unwrap();
+    let writer_connection = CaseWriteSession::open_existing(&fixture.path()).unwrap();
     writer_connection
-        .busy_timeout(Duration::from_secs(5))
+        .set_busy_timeout(Duration::from_secs(5))
         .unwrap();
-    let transaction =
-        Transaction::new_unchecked(&fixture.connection, TransactionBehavior::Immediate).unwrap();
-    assert!(StructureRunControlRepo::new(&transaction)
-        .snapshot(&owner)
-        .unwrap()
-        .cancellation
-        .is_none());
     let barrier = Arc::new(Barrier::new(2));
     let scope = fixture.target(0);
     let writer_owner = owner.clone();
     let writer_barrier = Arc::clone(&barrier);
-    let writer = std::thread::spawn(move || {
-        writer_barrier.wait();
-        StructureRunControlRepo::new(&writer_connection).cancel(&writer_owner, &scope)
-    });
-    barrier.wait();
-    StructureRunRepo::new(&transaction)
-        .transition_in_transaction(&owner, RunState::Queued, RunState::Cancelled)
-        .unwrap();
-    transaction.commit().unwrap();
+    let writer =
+        fixture
+            .connection
+            .with_immediate_tx(
+                |transaction| -> Result<
+                    _,
+                    persistence_sqlite::repositories::structure_run_repo::RunRepoError,
+                > {
+                    assert!(StructureRunControlRepo::new(transaction)
+                        .snapshot(&owner)
+                        .unwrap()
+                        .cancellation
+                        .is_none());
+                    let writer = std::thread::spawn(move || {
+                        writer_barrier.wait();
+                        StructureRunControlRepo::new(&writer_connection)
+                            .cancel(&writer_owner, &scope)
+                    });
+                    barrier.wait();
+                    StructureRunRepo::new(transaction).transition_in_transaction(
+                        &owner,
+                        RunState::Queued,
+                        RunState::Cancelled,
+                    )?;
+                    Ok(writer)
+                },
+            )
+            .unwrap();
     assert!(matches!(
         writer.join().unwrap(),
         Err(RunControlError::LostOwner)
     ));
-    let count: u64 = fixture
-        .connection
-        .query_row(
-            "SELECT COUNT(*) FROM structure_run_cancellations WHERE case_id=?1 AND run_id=?2",
-            params![owner.key.case_id, owner.key.run_id],
-            |row| row.get(0),
-        )
-        .unwrap();
-    assert_eq!(count, 0);
+    assert_eq!(
+        run_cancellation_count(&fixture.connection, &owner.key).unwrap(),
+        0
+    );
 }
 
 #[test]
@@ -523,59 +516,34 @@ fn deleting_a_case_cascades_control_history_and_preserves_another_case() {
         )
         .unwrap();
     controls.cancel(&next, &fixture.target(0)).unwrap();
-    fixture
-        .connection
-        .execute(
-            "INSERT INTO cases(id,name) VALUES('unrelated-control-case','Other case')",
-            [],
-        )
-        .unwrap();
-    for table in [
-        "structure_run_cancellations",
-        "structure_run_retry_intents",
-        "structure_run_attempt_selections",
-        "structure_run_selection_members",
+    insert_case(&fixture.connection, "unrelated-control-case", "Other case").unwrap();
+    for history in [
+        ControlHistory::Cancellations,
+        ControlHistory::RetryIntents,
+        ControlHistory::AttemptSelections,
+        ControlHistory::SelectionMembers,
     ] {
-        let count: u64 = fixture
-            .connection
-            .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
-                row.get(0)
-            })
-            .unwrap();
-        assert!(count > 0, "{table}");
-        assert!(fixture
-            .connection
-            .execute(&format!("DELETE FROM {table}"), [])
-            .is_err());
+        let count = control_history_count(&fixture.connection, history).unwrap();
+        assert!(count > 0, "{history:?}");
+        assert!(delete_control_history(&fixture.connection, history).is_err());
     }
     CaseRepo::new(&fixture.connection)
         .delete(&CaseId(previous.key.case_id.clone()))
         .unwrap();
-    for table in [
-        "structure_run_cancellations",
-        "structure_run_retry_intents",
-        "structure_run_attempt_selections",
-        "structure_run_selection_members",
-        "structure_runs",
-        "structure_run_attempts",
+    for history in [
+        ControlHistory::Cancellations,
+        ControlHistory::RetryIntents,
+        ControlHistory::AttemptSelections,
+        ControlHistory::SelectionMembers,
+        ControlHistory::Runs,
+        ControlHistory::Attempts,
     ] {
-        let count: u64 = fixture
-            .connection
-            .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
-                row.get(0)
-            })
-            .unwrap();
-        assert_eq!(count, 0, "{table}");
+        let count = control_history_count(&fixture.connection, history).unwrap();
+        assert_eq!(count, 0, "{history:?}");
     }
     assert!(CaseRepo::new(&fixture.connection)
         .find_by_id(&CaseId("unrelated-control-case".into()))
         .unwrap()
         .is_some());
-    let violations: u64 = fixture
-        .connection
-        .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
-            row.get(0)
-        })
-        .unwrap();
-    assert_eq!(violations, 0);
+    assert_eq!(foreign_key_violation_count(&fixture.connection).unwrap(), 0);
 }

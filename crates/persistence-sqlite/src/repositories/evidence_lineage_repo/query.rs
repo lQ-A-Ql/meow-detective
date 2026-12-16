@@ -11,7 +11,7 @@ use super::{
     LineagePageRequest, LineageRepoError, LineageRepoResult,
 };
 
-impl EvidenceLineageRepo<'_> {
+impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
     pub(super) fn assertion_version<'version>(
         &self,
         identity: &AssertionIdentity,

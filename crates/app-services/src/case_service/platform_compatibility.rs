@@ -1,24 +1,24 @@
 use super::{CaseServiceError, Result};
 use domain::{CaseId, DataSourcePlatform, DataSourcePlatformParseError};
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 use source_kernel::active_case::ActiveCase;
 
 pub fn ensure_supported_data_source_platforms(active: &ActiveCase) -> Result<()> {
-    let unsupported = active.with_conn(|conn| unsupported_platform(conn, &active.meta.id))?;
+    let unsupported = active.with_read(|conn| unsupported_platform(&conn, &active.meta.id))?;
 
     reject_unsupported_platform(unsupported)
 }
 
 pub(super) fn ensure_supported_data_source_platforms_for_case(
-    conn: &Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     case_id: &CaseId,
 ) -> Result<()> {
     reject_unsupported_platform(unsupported_platform(conn, case_id)?)
 }
 
 fn unsupported_platform(
-    conn: &Connection,
+    conn: &(impl CaseReadAccess + ?Sized),
     case_id: &CaseId,
 ) -> persistence_sqlite::DbResult<Option<String>> {
     let repo = DataSourceRepo::new(conn);

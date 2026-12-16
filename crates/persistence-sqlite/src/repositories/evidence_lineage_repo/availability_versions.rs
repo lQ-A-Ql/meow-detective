@@ -6,7 +6,7 @@ use domain::{
 };
 use rusqlite::{params, OptionalExtension};
 
-impl EvidenceLineageRepo<'_> {
+impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
     pub(super) fn object_availability(
         &self,
         reference: &EvidenceRef,
@@ -15,8 +15,8 @@ impl EvidenceLineageRepo<'_> {
         let id = reference
             .object_version_id()
             .ok_or(LineageRepoError::Invalid("object reference"))?;
-        let Some(version) =
-            StorageObjectRepo::new(self.conn).version_by_id(reference.case_id(), &id.0)?
+        let Some(version) = StorageObjectRepo::<M>::from_conn(self.conn)
+            .version_by_id(reference.case_id(), &id.0)?
         else {
             return Ok((Some(UnavailableReason::VersionConflict), vec![]));
         };

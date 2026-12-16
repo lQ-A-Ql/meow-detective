@@ -12,7 +12,7 @@ use structure_runtime::structure_runtime::native_catalog::NativeCatalogInput;
 
 use crate::{catalog_fixture::Fixture, discovery_fixture};
 
-pub fn inputs(fixture: &Fixture) -> Vec<NativeCatalogInput> {
+pub fn inputs(fixture: &mut Fixture) -> Vec<NativeCatalogInput> {
     (0..3)
         .map(|index| {
             let path = discovery_fixture::image(
@@ -50,7 +50,7 @@ pub fn inputs(fixture: &Fixture) -> Vec<NativeCatalogInput> {
         .collect()
 }
 
-fn freeze_linux(fixture: &Fixture, path: &std::path::Path) -> SourceCaptureRef {
+fn freeze_linux(fixture: &mut Fixture, path: &std::path::Path) -> SourceCaptureRef {
     use structure_runtime::structure_intake_service::{
         execute_structure_intake, prepare_structure_intake, PrepareStructureIntake,
         StructureIntakeExecution,
@@ -87,7 +87,7 @@ fn freeze_linux(fixture: &Fixture, path: &std::path::Path) -> SourceCaptureRef {
         }),
     };
     let definition = prepare_structure_intake(PrepareStructureIntake {
-        connection: &fixture.connection,
+        connection: &mut fixture.connection,
         active_case_id: &fixture.case_id,
         submission: &submission,
         input: &input,
@@ -96,7 +96,7 @@ fn freeze_linux(fixture: &Fixture, path: &std::path::Path) -> SourceCaptureRef {
     })
     .unwrap();
     let result = execute_structure_intake(StructureIntakeExecution {
-        connection: &fixture.connection,
+        connection: &mut fixture.connection,
         case_root: fixture.root.path(),
         active_case_id: &fixture.case_id,
         definition: &definition,

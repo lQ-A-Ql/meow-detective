@@ -15,7 +15,6 @@ use evidence_access::structure_access::{
     verify_registered_access, RegisteredAccessRequest, RegisteredFileSession,
     BTRFS_FILE_TARGET_PREFIX,
 };
-use persistence_source::control as source_db;
 use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo, job_repo::JobRepo, source_revision_repo::SourceRevisionRepo,
@@ -86,16 +85,16 @@ fn exercise(profile: &str, members: usize) {
         .member_import_configs_from_plan(collection.clone())
         .unwrap();
     let case = case_service::create_case(workspace.path(), "Btrfs device pool", None).unwrap();
-    let connection = case.connection().unwrap();
-    cluster_service::register_linux_evidence_set_import(&connection, &case.meta.id, &import)
+    let mut connection = case.write_session().unwrap();
+    cluster_service::register_linux_evidence_set_import(&*connection, &case.meta.id, &import)
         .unwrap();
     cluster_service::write_linux_evidence_set_manifest(&case.case_root, &import).unwrap();
     for config in configs.into_iter().rev() {
-        let job = JobRepo::new(&connection)
+        let job = JobRepo::new(&*connection)
             .create(&case.meta.id.0, "Btrfs physical member")
             .unwrap();
         let (_, catalog) = native_member_catalog::build(
-            &connection,
+            &mut connection,
             &case.case_root,
             &case.meta.id,
             config,
@@ -105,7 +104,7 @@ fn exercise(profile: &str, members: usize) {
         assert_eq!(catalog.counts.failed, 0);
     }
     cluster_service::validate_collection_publication(
-        &connection,
+        &*connection,
         &case.case_root,
         &case.meta.id,
         &import,
@@ -113,17 +112,19 @@ fn exercise(profile: &str, members: usize) {
         &cancel,
     )
     .unwrap();
-    let physical = DataSourceRepo::new(&connection)
+    let physical = DataSourceRepo::new(&*connection)
         .find_by_case(&case.meta.id)
         .unwrap();
     assert_eq!(physical.len(), members);
     for source in &physical {
-        let (reference, _) = SourceRevisionRepo::new(&connection)
+        let (reference, _) = SourceRevisionRepo::new(&*connection)
             .current(&case.meta.id.0, &source.id.0)
             .unwrap();
-        assert!(persistence_sqlite::repositories::structure_observation_repo::StructureObservationRepo::new(&connection)
+        assert!(persistence_sqlite::repositories::structure_observation_repo::StructureObservationRepo::new(&*connection)
             .count_published(&reference).unwrap() > 0);
-        let source_connection = source_db::open_source_db(&case.case_root, &source.id).unwrap();
+        let source_connection =
+            persistence_source::SourceWriteSession::open_or_create(&case.case_root, &source.id)
+                .unwrap();
         assert!(FileRepo::new(&source_connection)
             .find_by_partition_and_path(&source.id, 0, "evidence.bin")
             .unwrap()
@@ -132,14 +133,14 @@ fn exercise(profile: &str, members: usize) {
     let inputs = physical
         .iter()
         .map(|source| {
-            SourceRevisionRepo::new(&connection)
+            SourceRevisionRepo::new(&*connection)
                 .current(&case.meta.id.0, &source.id.0)
                 .unwrap()
                 .0
         })
         .collect::<Vec<_>>();
     let source = cluster_service::materialize_btrfs_pool(
-        &connection,
+        &mut connection,
         &case.case_root,
         &case.meta.id,
         &collection.btrfs_pools()[0],
@@ -150,7 +151,7 @@ fn exercise(profile: &str, members: usize) {
     let source = &source;
     assert_eq!(source.kind, domain::DataSourceKind::BtrfsPool);
     let repeated = cluster_service::materialize_btrfs_pool(
-        &connection,
+        &mut connection,
         &case.case_root,
         &case.meta.id,
         &collection.btrfs_pools()[0],
@@ -160,13 +161,13 @@ fn exercise(profile: &str, members: usize) {
     .unwrap();
     assert_eq!(source.id, repeated.id);
     assert_eq!(
-        DataSourceRepo::new(&connection)
+        DataSourceRepo::new(&*connection)
             .find_by_case(&case.meta.id)
             .unwrap()
             .len(),
         members + 1
     );
-    let version = StorageObjectRepo::new(&connection)
+    let version = StorageObjectRepo::new(&*connection)
         .version_for_source(&case.meta.id.0, &source.id.0)
         .unwrap()
         .unwrap();
@@ -175,22 +176,13 @@ fn exercise(profile: &str, members: usize) {
         domain::structure::NativeVersion::Btrfs { .. }
     ));
     assert_eq!(version.parent_source_revisions.len(), members);
-    connection.execute(
-        "UPDATE data_source_catalog_publications SET state='prepared', published_at=NULL WHERE data_source_id=?1",
-        [&source.id.0]).unwrap();
-    connection
-        .execute(
-            "UPDATE data_source_processing_phases SET state='running', completed_at=NULL,
-         lease_expires_at='2000-01-01 00:00:00' WHERE data_source_id=?1 AND phase='catalog'",
-            [&source.id.0],
-        )
-        .unwrap();
-    DataSourceRepo::new(&connection)
+    persistence_sqlite::test_fixtures::app_services::integration::case_state::prepare_catalog_recovery(&*connection, &source.id.0).unwrap();
+    DataSourceRepo::new(&*connection)
         .update_import_state(&source.id, "pending", None)
         .unwrap();
     assert_eq!(
         cluster_service::materialize_btrfs_pool(
-            &connection,
+            &mut connection,
             &case.case_root,
             &case.meta.id,
             &collection.btrfs_pools()[0],
@@ -202,19 +194,23 @@ fn exercise(profile: &str, members: usize) {
         source.id
     );
     native_source_processing::execute(
-        &connection,
+        &mut connection,
         &case.case_root,
         &case.meta.id,
         &source.id,
         &cancel,
     );
-    let processing = persistence_sqlite::repositories::processing_phase_repo::DataSourceProcessingPhaseRepo::new(&connection)
+    let processing = persistence_sqlite::repositories::processing_phase_repo::DataSourceProcessingPhaseRepo::new(&*connection)
         .list_for_data_source(&source.id).unwrap();
     assert_eq!(processing.len(), 1);
     assert!(processing.iter().all(|phase| phase.state
         == persistence_sqlite::repositories::processing_phase_repo::ProcessingPhaseState::Ready));
-    let source_connection =
-        source_db::open_registered_source_db(&connection, &case.case_root, &source.id).unwrap();
+    let source_connection = persistence_source::SourceWriteSession::open_registered(
+        &*connection,
+        &case.case_root,
+        &source.id,
+    )
+    .unwrap();
     let file = FileRepo::new(&source_connection)
         .find_by_partition_and_path(&source.id, 0, "evidence.bin")
         .unwrap()
@@ -227,19 +223,20 @@ fn exercise(profile: &str, members: usize) {
             .unwrap(),
         expected[..257]
     );
-    let reference = SourceRevisionRepo::new(&connection)
+    let reference = SourceRevisionRepo::new(&*connection)
         .current(&case.meta.id.0, &source.id.0)
         .unwrap()
         .0;
     let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
-        &connection,
+        &*connection,
         &case.case_root,
         &reference,
     )
     .unwrap();
+    let case_reader = persistence_sqlite::CaseReadSession::open(&case.db_path()).unwrap();
     let mut context = file_service::SourceReadContext::new_bound(
         &source_connection,
-        &connection,
+        &case_reader,
         &case.case_root,
         scope,
     )
@@ -252,7 +249,7 @@ fn exercise(profile: &str, members: usize) {
     stream.read_to_end(&mut actual).unwrap();
     assert_eq!(actual, expected);
     {
-        let revisions = SourceRevisionRepo::new(&connection);
+        let revisions = SourceRevisionRepo::new(&*connection);
         let reference = revisions.current(&case.meta.id.0, &source.id.0).unwrap().0;
         let dependencies = revisions.dependency_revisions(&reference).unwrap();
         assert_eq!(dependencies.len(), members + 1);
@@ -261,7 +258,7 @@ fn exercise(profile: &str, members: usize) {
             assert!(dependencies.contains(parent));
         }
         assert_eq!(
-            StorageObjectRepo::new(&connection)
+            StorageObjectRepo::new(&*connection)
                 .version_by_id(&case.meta.id.0, &version.id.0)
                 .unwrap()
                 .unwrap(),
@@ -273,7 +270,7 @@ fn exercise(profile: &str, members: usize) {
             .iter()
             .all(|parent| version.parent_source_revisions.contains(parent)));
         let session =
-            RegisteredFileSession::open(&connection, &case.case_root, reference.clone(), &cancel)
+            RegisteredFileSession::open(&*connection, &case.case_root, reference.clone(), &cancel)
                 .unwrap();
         assert_eq!(session.target_prefix(), BTRFS_FILE_TARGET_PREFIX);
         let attempt = StructureAttemptRef {
@@ -317,7 +314,7 @@ fn exercise(profile: &str, members: usize) {
             let expected_sha256 = hex::encode(Sha256::digest(oracle));
             let proof = session
                 .verify(
-                    &connection,
+                    &*connection,
                     &case.case_root,
                     file_request(&reference, entry, &attempt),
                     &batch,
@@ -337,7 +334,7 @@ fn exercise(profile: &str, members: usize) {
             assert_eq!(proof.receipt().attempt, attempt);
             assert!(proof.receipt().ranges.is_full());
             let repeated = verify_registered_access(
-                &connection,
+                &*connection,
                 &case.case_root,
                 file_request(&reference, entry, &attempt),
                 &batch,
@@ -350,7 +347,7 @@ fn exercise(profile: &str, members: usize) {
             assert_eq!(repeated.receipt(), proof.receipt());
             let deep = session
                 .verify(
-                    &connection,
+                    &*connection,
                     &case.case_root,
                     file_request(&reference, entry, &deep_attempt),
                     &deep_batch,
@@ -393,11 +390,11 @@ fn exercise(profile: &str, members: usize) {
             Err(evidence_access::btrfs_pool::BtrfsSourceError::Identity)
         ));
         let plan = &collection.btrfs_pools()[0];
-        let inputs = SourceRevisionRepo::new(&connection)
+        let inputs = SourceRevisionRepo::new(&*connection)
             .inputs(&case.meta.id.0, &source.id.0)
             .unwrap();
         assert!(cluster_service::materialize_btrfs_pool(
-            &connection,
+            &mut connection,
             &case.case_root,
             &case.meta.id,
             plan,
@@ -408,7 +405,7 @@ fn exercise(profile: &str, members: usize) {
         let mut foreign = inputs.clone();
         foreign[0].case_id = uuid::Uuid::new_v4().to_string();
         assert!(cluster_service::materialize_btrfs_pool(
-            &connection,
+            &mut connection,
             &case.case_root,
             &case.meta.id,
             plan,
@@ -418,19 +415,15 @@ fn exercise(profile: &str, members: usize) {
         .is_err());
         let original_publication =
         persistence_sqlite::repositories::catalog_publication_repo::CatalogPublicationRepo::new(
-            &connection,
+            &*connection,
         )
         .find(&source.id)
         .unwrap()
         .unwrap();
-        connection
-        .execute(
-            "UPDATE data_source_catalog_publications SET catalog_digest=?1 WHERE data_source_id=?2",
-            rusqlite::params!["f".repeat(64), source.id.0],
-        )
+        persistence_sqlite::test_fixtures::app_services::integration::case_state::set_catalog_publication_digest(&*connection, &source.id.0, &"f".repeat(64))
         .unwrap();
         assert!(cluster_service::materialize_btrfs_pool(
-            &connection,
+            &mut connection,
             &case.case_root,
             &case.meta.id,
             plan,
@@ -438,14 +431,10 @@ fn exercise(profile: &str, members: usize) {
             &cancel
         )
         .is_err());
-        connection
-        .execute(
-            "UPDATE data_source_catalog_publications SET catalog_digest=?1 WHERE data_source_id=?2",
-            rusqlite::params![original_publication.catalog_digest, source.id.0],
-        )
+        persistence_sqlite::test_fixtures::app_services::integration::case_state::set_catalog_publication_digest(&*connection, &source.id.0, &original_publication.catalog_digest)
         .unwrap();
         assert_eq!(stream.read(&mut []).unwrap(), 0);
-        let revisions = SourceRevisionRepo::new(&connection);
+        let revisions = SourceRevisionRepo::new(&*connection);
         let (_, mut content) = revisions
             .current(&case.meta.id.0, &inputs[0].source_id)
             .unwrap();
@@ -463,7 +452,7 @@ fn exercise(profile: &str, members: usize) {
         assert!(session.file_entry(&file.id).is_err());
         assert!(session
             .verify(
-                &connection,
+                &*connection,
                 &case.case_root,
                 file_request(&reference, &file, &attempt),
                 &batch,
@@ -473,16 +462,17 @@ fn exercise(profile: &str, members: usize) {
             )
             .is_err());
         assert!(
-            RegisteredFileSession::open(&connection, &case.case_root, reference, &cancel).is_err()
+            RegisteredFileSession::open(&*connection, &case.case_root, reference, &cancel).is_err()
         );
     }
     drop(stream);
     drop(context);
+    drop(case_reader);
     drop(cache);
     drop(source_connection);
-    case_service::delete_data_source_in(&connection, &case.case_root, &source.id.0).unwrap();
+    case_service::delete_data_source_in(&mut connection, &case.case_root, &source.id.0).unwrap();
     assert_eq!(
-        DataSourceRepo::new(&connection)
+        DataSourceRepo::new(&*connection)
             .find_by_case(&case.meta.id)
             .unwrap()
             .len(),

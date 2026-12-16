@@ -5,8 +5,8 @@
 use super::{ReadOnlySourceStorageHandle, ReadWriteSourceStorageHandle, StorageRuntimeError};
 use persistence_fjall::{
     decode_timeline_projection_state, timeline_projection_marker_envelope,
-    timeline_projection_state_key, KeyspaceName, PersistMode, SourceReadSnapshot, SourceStore,
-    TimelineProjectionStatePayload,
+    timeline_projection_state_key, KeyspaceName, PersistMode, SourceReadHandle, SourceReadSnapshot,
+    SourceStore, TimelineProjectionStatePayload,
 };
 
 impl ReadOnlySourceStorageHandle {
@@ -16,7 +16,7 @@ impl ReadOnlySourceStorageHandle {
         snapshot: &SourceReadSnapshot,
         source_id: &str,
     ) -> Result<Option<TimelineProjectionStatePayload>, StorageRuntimeError> {
-        read_projection_state(self.store(), snapshot, source_id)
+        read_projection_state(&self.read_handle(), snapshot, source_id)
     }
 
     /// Admit reads only for an explicitly completed projection.
@@ -25,12 +25,12 @@ impl ReadOnlySourceStorageHandle {
         snapshot: &SourceReadSnapshot,
         source_id: &str,
     ) -> Result<(), StorageRuntimeError> {
-        require_timeline_projection_complete(self.store(), snapshot, source_id)
+        require_timeline_projection_complete_read(&self.read_handle(), snapshot, source_id)
     }
 }
 
 fn read_projection_state(
-    source: &SourceStore,
+    source: &SourceReadHandle,
     snapshot: &SourceReadSnapshot,
     source_id: &str,
 ) -> Result<Option<TimelineProjectionStatePayload>, StorageRuntimeError> {
@@ -43,6 +43,15 @@ fn read_projection_state(
 
 pub fn require_timeline_projection_complete(
     source: &SourceStore,
+    snapshot: &SourceReadSnapshot,
+    source_id: &str,
+) -> Result<(), StorageRuntimeError> {
+    require_timeline_projection_complete_read(&source.database().read_handle(), snapshot, source_id)
+}
+
+/// Admit native-only reads without requiring an artifact object store.
+pub fn require_timeline_projection_complete_read(
+    source: &SourceReadHandle,
     snapshot: &SourceReadSnapshot,
     source_id: &str,
 ) -> Result<(), StorageRuntimeError> {

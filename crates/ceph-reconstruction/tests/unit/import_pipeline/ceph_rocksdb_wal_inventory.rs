@@ -2,14 +2,14 @@ use std::sync::atomic::AtomicBool;
 
 use ceph_wire::{BluefsExtent, BluefsFnode, CephUtime};
 use domain::DataSourceId;
-use persistence_sqlite::repositories::ceph_rocksdb_repo::{
+use persistence_source::repositories::ceph_rocksdb_repo::{
     CephRocksdbAggregate, CephRocksdbColumnFamilyRecord, CephRocksdbManifestRecord,
 };
 use rocksdb_wire::LogicalLogRecord;
 use tempfile::TempDir;
 
 use crate::import_pipeline::ceph_bluefs_replay::BluefsReplayFile;
-use crate::import_pipeline::ceph_rocksdb_spool::RocksdbRecoverySpool;
+use persistence_source::recovery_spool::RocksdbRecoverySpool;
 
 use super::{
     inventory_wal_records, ColumnFamilyInventory, LocatedRocksdbWal, WalInventoryOutput,
@@ -187,7 +187,7 @@ fn inventory(
     located: &LocatedRocksdbWal<'_>,
     cancelled: bool,
 ) -> Result<
-    persistence_sqlite::repositories::ceph_rocksdb_wal_repo::CephRocksdbWalFileRecord,
+    persistence_source::repositories::ceph_rocksdb_wal_repo::CephRocksdbWalFileRecord,
     crate::import_pipeline::CephMetadataError,
 > {
     let column_families = ColumnFamilyInventory::from_rocksdb(rocksdb);

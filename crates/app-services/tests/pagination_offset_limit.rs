@@ -3,10 +3,9 @@ use chrono::{Duration, TimeZone, Utc};
 use domain::error::ErrorCategory;
 use domain::{CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use infrastructure::paging::MAX_PAGE_OFFSET;
-use persistence_source::control as source_db;
 use persistence_source::store::{ArtifactRecord, PersistMode, TimelineRecord};
-use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
-use rusqlite::Connection;
+use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::{CaseReadAccess, CaseWriteSession};
 use std::{collections::BTreeMap, path::Path};
 use transport::CommandError;
 
@@ -29,15 +28,18 @@ fn register_source(case: &source_kernel::active_case::ActiveCase) {
         imported_at: Utc::now(),
         provenance: DataSourceProvenance::unknown(),
     };
-    case.with_conn(|connection| {
-        let mut storage = DataSourceStorage::source_db(SOURCE, Some("windows"), None);
+    case.with_write(|connection| {
+        let mut storage =
+            persistence_source::control::source_storage(SOURCE, Some("windows"), None);
         storage.import_state = "ready".to_owned();
         DataSourceRepo::new(connection).insert_with_storage(&case.meta.id, &source, &storage)?;
         query_identity::register(connection, &case.meta.id, &source.id).map(|_| ())
     })
     .unwrap();
-    let connection = source_db::open_source_db(&case.case_root, &source.id).unwrap();
-    DataSourceRepo::new(&connection)
+    let connection =
+        persistence_source::SourceWriteSession::open_or_create(&case.case_root, &source.id)
+            .unwrap();
+    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&connection)
         .upsert_source_local_metadata(&case.meta.id, &source)
         .unwrap();
     let handle =
@@ -99,7 +101,7 @@ fn register_source(case: &source_kernel::active_case::ActiveCase) {
 }
 
 fn artifact_cursor_page(
-    connection: &Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     root: &Path,
     case_id: &CaseId,
     offset: u64,
@@ -139,7 +141,7 @@ fn artifact_cursor_page(
 }
 
 fn timeline_cursor_page(
-    connection: &Connection,
+    connection: &(impl CaseReadAccess + ?Sized),
     root: &Path,
     case_id: &CaseId,
     offset: u64,
@@ -172,7 +174,7 @@ fn maximum_offsets_match_cursor_pages_from_real_storage() {
     let temporary = tempfile::tempdir().unwrap();
     let case = case_service::create_case(temporary.path(), "offset-boundary", None).unwrap();
     register_source(&case);
-    case.with_conn(|connection| {
+    case.with_write(|connection| {
         for offset in [9_999, MAX_PAGE_OFFSET] {
             let artifacts = artifact_service::get_artifact_rows_page_for_case(
                 connection,
@@ -217,7 +219,7 @@ fn maximum_offsets_match_cursor_pages_from_real_storage() {
                 assert_eq!(event, format!("ds:{SOURCE}:event-{index:05}"));
             }
         }
-        Ok(())
+        Ok::<_, persistence_sqlite::DbError>(())
     })
     .unwrap();
 }
@@ -231,7 +233,8 @@ fn assert_input_error(error: impl std::fmt::Display + domain::error::ServiceErro
 
 #[test]
 fn excessive_offsets_are_rejected_before_accessing_storage() {
-    let connection = Connection::open_in_memory().unwrap();
+    let connection = CaseWriteSession::open_in_memory().unwrap();
+    let source = persistence_source::test_fixtures::bare_source_session().unwrap();
     let root = Path::new("missing-case-storage");
     let case_id = CaseId("case-offset".to_owned());
     for offset in [MAX_PAGE_OFFSET + 1, u64::MAX] {
@@ -260,11 +263,10 @@ fn excessive_offsets_are_rejected_before_accessing_storage() {
                 .unwrap_err(),
             );
             assert_input_error(
-                timeline_service::query_timeline(&connection, offset, limit).unwrap_err(),
+                timeline_service::query_timeline(&source, offset, limit).unwrap_err(),
             );
             assert_input_error(
-                timeline_service::query_timeline_aggregated(&connection, offset, limit)
-                    .unwrap_err(),
+                timeline_service::query_timeline_aggregated(&source, offset, limit).unwrap_err(),
             );
             assert_input_error(
                 timeline_service::query_timeline_for_case(

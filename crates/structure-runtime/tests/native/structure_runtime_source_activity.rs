@@ -13,7 +13,6 @@ use persistence_sqlite::repositories::{
     structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo},
     structure_run_repo::{RunPageRequest, StructureRunRepo},
 };
-use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 use structure_runtime::structure_runtime::{
     native_discovery::{native_source_seed, register_native_discovery},
     registered_registry, run, source_scope_id, ActivityDefinition, ActivitySubject,
@@ -33,7 +32,7 @@ fn native_source(fixture: &Fixture, id: &str) -> SourceCaptureRef {
 
 #[test]
 fn native_observation_persists_a_source_activity_and_snapshot_without_a_target_result() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let capture = native_source(&fixture, "native-source");
     let request = fixture.request(vec![capture.clone()]);
     let owner = runs::running(
@@ -53,7 +52,7 @@ fn native_observation_persists_a_source_activity_and_snapshot_without_a_target_r
     register_native_discovery(&mut registry).unwrap();
     let report = run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
@@ -135,7 +134,7 @@ fn native_observation_persists_a_source_activity_and_snapshot_without_a_target_r
 
 #[test]
 fn a_missing_native_source_records_its_failure_and_preserves_an_independent_target() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let missing = fixture.source("missing-native", &[0; 64 * 1024]);
     let truncated = fixture.source("truncated-native", b"NTFS");
     let intact = native_source(&fixture, "intact-native");
@@ -157,7 +156,7 @@ fn a_missing_native_source_records_its_failure_and_preserves_an_independent_targ
     register_native_discovery(&mut registry).unwrap();
     let report = run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
@@ -219,7 +218,7 @@ fn a_missing_native_source_records_its_failure_and_preserves_an_independent_targ
 
 #[test]
 fn source_cancellation_records_activity_failure_without_empty_coverage() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let capture = fixture.source("cancelled-native", &[0; 64 * 1024]);
     let request = fixture.request(vec![capture.clone()]);
     let owner = runs::running(
@@ -240,7 +239,7 @@ fn source_cancellation_records_activity_failure_without_empty_coverage() {
     let cancel = Arc::new(AtomicBool::new(true));
     let report = run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
@@ -281,39 +280,27 @@ fn revoked_completed_source_preserves_historical_receipts_and_independent_curren
     let revocation = Arc::new(AtomicBool::new(false));
     let fired = Arc::clone(&revocation);
     let source = revoked.source.clone();
-    let query = persistence_sqlite::open_existing(&fixture.root.path().join("app.db")).unwrap();
-    fixture
-        .connection
-        .authorizer(Some(move |context: AuthContext<'_>| {
-            if matches!(
-                context.action,
-                AuthAction::Read {
-                    table_name: "structure_activities",
-                    column_name: "output_receipt",
-                }
-            ) && query
-                .query_row(
-                    "SELECT COUNT(*) FROM structure_activities WHERE state='succeeded'",
-                    [],
-                    |row| row.get::<_, u64>(0),
-                )
-                .unwrap()
-                == 6
-                && !fired.swap(true, Ordering::AcqRel)
-            {
+    let query =
+        persistence_sqlite::CaseReadSession::open(&fixture.root.path().join("app.db")).unwrap();
+    persistence_sqlite::test_fixtures::runtime::on_completed_receipt_read(
+        &mut fixture.connection,
+        query,
+        6,
+        move || {
+            if !fired.swap(true, Ordering::AcqRel) {
                 source_kernel::source_runtime::invalidate_source(
                     &source.case_id,
                     &source.source_id,
                 );
             }
-            Authorization::Allow
-        }))
-        .unwrap();
+        },
+    )
+    .unwrap();
     let mut registry = registered_registry().unwrap();
     register_native_discovery(&mut registry).unwrap();
     let outcome = run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
@@ -324,10 +311,10 @@ fn revoked_completed_source_preserves_historical_receipts_and_independent_curren
         seeds,
         vec![],
     );
-    fixture
-        .connection
-        .authorizer(None::<fn(AuthContext<'_>) -> Authorization>)
-        .unwrap();
+    persistence_sqlite::test_fixtures::runtime::clear_receipt_read_observer(
+        &mut fixture.connection,
+    )
+    .unwrap();
     let report = outcome.unwrap();
     assert!(
         revocation.load(Ordering::Acquire),
@@ -384,53 +371,57 @@ fn revoked_completed_source_preserves_historical_receipts_and_independent_curren
         .unwrap();
     unavailable.validate().unwrap();
     assert!(unavailable.evidence_ids.is_empty());
-    let repository = StructureRunRepo::new(&fixture.connection);
-    let stored = repository
-        .list_activities(&owner.key, &owner.attempt_id, RunPageRequest::default())
-        .unwrap();
-    assert!(stored
-        .entries
-        .iter()
-        .all(|entry| report.activities.contains(&entry.registration.activity)));
     let receipt_id = activity.output_receipt.as_deref().unwrap();
-    let receipt = StructureReceiptRepo::new(&fixture.connection)
-        .get_for_run(&owner, receipt_id)
-        .unwrap()
-        .unwrap();
-    let StoredStructureReceipt::Snapshot(receipt) = receipt else {
-        panic!("a completed native source retains its snapshot receipt")
+    let (receipt, checkpoint) = {
+        let repository = StructureRunRepo::new(&fixture.connection);
+        let stored = repository
+            .list_activities(&owner.key, &owner.attempt_id, RunPageRequest::default())
+            .unwrap();
+        assert!(stored
+            .entries
+            .iter()
+            .all(|entry| report.activities.contains(&entry.registration.activity)));
+        let receipt = StructureReceiptRepo::new(&fixture.connection)
+            .get_for_run(&owner, receipt_id)
+            .unwrap()
+            .unwrap();
+        let StoredStructureReceipt::Snapshot(receipt) = receipt else {
+            panic!("a completed native source retains its snapshot receipt")
+        };
+        assert_eq!(receipt.source_revision, revoked.source);
+        let checkpoint = repository
+            .get_checkpoint(
+                &owner.key,
+                &owner.attempt_id,
+                &activity.work_key,
+                receipt_id,
+            )
+            .unwrap()
+            .unwrap();
+        assert_eq!(checkpoint.checkpoint_id, receipt_id);
+        (receipt, checkpoint)
     };
-    assert_eq!(receipt.source_revision, revoked.source);
-    let checkpoint = repository
-        .get_checkpoint(
-            &owner.key,
-            &owner.attempt_id,
-            &activity.work_key,
-            receipt_id,
-        )
-        .unwrap()
+    fixture
+        .connection
+        .with_immediate_tx(|transaction| -> Result<(), persistence_sqlite::DbError> {
+            let pending = StructureRunRepo::new(transaction);
+            for (key, failure) in &report.unavailable_activities {
+                pending
+                    .record_activity_unavailability_in_transaction(&owner, key, failure)
+                    .unwrap();
+            }
+            for target in &report.target_results {
+                pending
+                    .record_target_in_transaction(&owner, target)
+                    .unwrap();
+            }
+            pending
+                .transition_in_transaction(&owner, RunState::Running, RunState::Partial)
+                .unwrap();
+            Ok(())
+        })
         .unwrap();
-    assert_eq!(checkpoint.checkpoint_id, receipt_id);
-    let transaction = rusqlite::Transaction::new_unchecked(
-        &fixture.connection,
-        rusqlite::TransactionBehavior::Immediate,
-    )
-    .unwrap();
-    let pending = StructureRunRepo::new(&transaction);
-    for (key, failure) in &report.unavailable_activities {
-        pending
-            .record_activity_unavailability_in_transaction(&owner, key, failure)
-            .unwrap();
-    }
-    for target in &report.target_results {
-        pending
-            .record_target_in_transaction(&owner, target)
-            .unwrap();
-    }
-    pending
-        .transition_in_transaction(&owner, RunState::Running, RunState::Partial)
-        .unwrap();
-    transaction.commit().unwrap();
+    let repository = StructureRunRepo::new(&fixture.connection);
     assert_eq!(
         repository
             .get_checkpoint(

@@ -34,8 +34,8 @@ fn report_process_exits_preserve_only_committed_files_facts_and_audit() {
         "after_completion",
     ] {
         let (_root, active) = imported_case();
-        let connection = active.connection().unwrap();
-        for source in DataSourceRepo::new(&connection)
+        let connection = active.write_session().unwrap();
+        for source in DataSourceRepo::new(&*connection)
             .find_by_case(&active.meta.id)
             .unwrap()
         {
@@ -56,7 +56,7 @@ fn report_process_exits_preserve_only_committed_files_facts_and_audit() {
         .unwrap();
         assert_eq!(child(&path, phase).code(), Some(73), "{phase}");
         let running = phase != "after_completion";
-        let before = get_report_history(&connection, &active.meta.id.0).unwrap();
+        let before = get_report_history(&*connection, &active.meta.id.0).unwrap();
         assert_eq!(before.len(), 1);
         assert_eq!(
             before[0].status,
@@ -68,7 +68,7 @@ fn report_process_exits_preserve_only_committed_files_facts_and_audit() {
         );
         assert!(child(&path, "recover").success());
         assert!(child(&path, "recover").success());
-        let after = get_report_history(&connection, &active.meta.id.0).unwrap();
+        let after = get_report_history(&*connection, &active.meta.id.0).unwrap();
         assert_eq!(
             after[0].status,
             if running {
@@ -77,17 +77,10 @@ fn report_process_exits_preserve_only_committed_files_facts_and_audit() {
                 ReportStatusDto::Completed
             }
         );
-        let facts:u64=connection.query_row(
-            "SELECT count(*) FROM provenance_assertion_versions WHERE json_extract(version_json,'$.definition.subject.reportId')=?1",
-            [&after[0].id],|row|row.get(0),
-        ).unwrap();
-        let audit: u64 = connection
-            .query_row(
-                "SELECT count(*) FROM audit_log WHERE action='report.generate' AND resource_id=?1",
-                [&after[0].id],
-                |row| row.get(0),
-            )
-            .unwrap();
+        let facts = fixtures::report_facts(&*connection, &after[0].id)
+            .unwrap()
+            .len();
+        let audit = fixtures::generation_audit_count(&*connection, Some(&after[0].id)).unwrap();
         assert_eq!(audit, u64::from(!running));
         assert_eq!(facts > 0, !running);
         assert_eq!(
@@ -113,31 +106,24 @@ fn report_process_worker() {
     let path = PathBuf::from(std::env::var_os("FORENSICS_REPORT_PROCESS_SCENARIO").unwrap());
     let scenario: Scenario = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
     let phase = std::env::var("FORENSICS_REPORT_PROCESS_PHASE").unwrap();
-    let connection = persistence_sqlite::open_existing(&scenario.root.join("app.db")).unwrap();
+    let mut connection =
+        persistence_sqlite::CaseWriteSession::open_existing(&scenario.root.join("app.db")).unwrap();
     if phase == "recover" {
         let active = case_service::open_case(&scenario.root).unwrap();
         drop(active);
         return;
     }
-    connection
-        .create_scalar_function(
-            "end_report_process",
-            0,
-            rusqlite::functions::FunctionFlags::SQLITE_UTF8,
-            |_| -> rusqlite::Result<i64> { std::process::exit(73) },
-        )
-        .unwrap();
-    let trigger=match phase.as_str() {
-        "after_render"=>"CREATE TEMP TRIGGER exit_report AFTER UPDATE ON reports WHEN NEW.progress=90 BEGIN SELECT end_report_process(); END;",
-        "after_file_publish"=>"CREATE TEMP TRIGGER exit_report BEFORE INSERT ON provenance_assertion_versions WHEN json_extract(NEW.version_json,'$.definition.subject.kind')='report' BEGIN SELECT end_report_process(); END;",
-        "during_completion"=>"CREATE TEMP TRIGGER exit_report AFTER UPDATE ON reports WHEN NEW.status='completed' BEGIN SELECT end_report_process(); END;",
-        "after_completion"=>"",
-        _=>panic!("unknown phase"),
+    let exit_phase = match phase.as_str() {
+        "after_render" => fixtures::ProcessExitPhase::AfterRender,
+        "after_file_publish" => fixtures::ProcessExitPhase::AfterFilePublish,
+        "during_completion" => fixtures::ProcessExitPhase::DuringCompletion,
+        "after_completion" => fixtures::ProcessExitPhase::AfterCompletion,
+        _ => panic!("unknown phase"),
     };
-    connection.execute_batch(trigger).unwrap();
+    fixtures::exit_during_publication(&connection, exit_phase, 73).unwrap();
     let selected = request(&scenario.case, ReportFormatDto::Json);
     export_report_for_case(ReportExportContext {
-        connection: &connection,
+        connection: &mut connection,
         case: &scenario.case,
         case_root: &scenario.root,
         request: &selected,

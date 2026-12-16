@@ -68,7 +68,7 @@ pub(super) fn build_data_source(
 }
 
 pub(super) fn source_storage(data_source_id: &DataSourceId) -> DataSourceStorage {
-    DataSourceStorage::source_db(
+    persistence_source::control::source_storage(
         &data_source_id.0,
         Some(DataSourcePlatform::Linux.as_storage_str()),
         Some("ceph_fs".to_string()),
@@ -199,7 +199,7 @@ pub(super) struct LoadedCephFsRuntime {
 }
 
 pub(super) fn load_runtime(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &std::path::Path,
     case_id: &CaseId,
     data_source_id: &DataSourceId,
@@ -239,8 +239,7 @@ pub(super) fn load_runtime(
         data_source_id,
     )?;
     persistence_source::publication::verify_finalized_source_db(&db_path, data_source_id)?;
-    let source_connection =
-        persistence_source::control::opening::open_source_database_read_only(&db_path)?;
+    let source_connection = persistence_source::SourceReadSession::open_at_path(&db_path)?;
     let manifest = CephFsNamespaceRepo::new(&source_connection)
         .verify_published_catalog(
             &aggregate.lineage.filesystem_identity,
@@ -319,7 +318,7 @@ fn validate_derived_storage(
 }
 
 fn load_parent_object_sources(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &std::path::Path,
     case_id: &CaseId,
     bindings: &[CephFsDerivedPoolSourceRecord],

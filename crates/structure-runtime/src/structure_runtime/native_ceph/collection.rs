@@ -103,9 +103,9 @@ impl StructureOperation for CephCollectionOperation {
         let parameters: Parameters = serde_json::from_value(activity.parameters.clone())
             .map_err(|_| RuntimeError::InvalidDefinition)?;
         super::binding::validate_inputs(&parameters.inputs, activity, context)?;
-        context.require_running_activity(context.connection, activity)?;
+        context.require_running_activity(&context.connection, activity)?;
         let result = super::planning::discover(
-            context.connection,
+            &context.connection,
             context.case_root,
             &parameters.inputs,
             context.cancel,

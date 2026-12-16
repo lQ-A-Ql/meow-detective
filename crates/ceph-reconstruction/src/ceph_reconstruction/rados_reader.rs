@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use evidence_core::{EvidenceReader, ReaderInfo};
-use persistence_sqlite::repositories::ceph_bluestore_semantic_repo::CephBluestoreObjectReadPlan;
+use persistence_source::repositories::ceph_bluestore_semantic_repo::CephBluestoreObjectReadPlan;
 use thiserror::Error;
 
 mod plan;

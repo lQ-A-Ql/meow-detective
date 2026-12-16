@@ -12,13 +12,13 @@ use chrono::Utc;
 use domain::analysis_query::{CorrelationEdge, CorrelationNode, CorrelationSnapshot};
 use domain::{artifact_query::ArtifactRow, timeline::query::TimelineRow};
 use persistence_source::repositories::artifact_repo::ArtifactRepo;
-use rusqlite::Connection;
+use persistence_source::SourceReadAccess;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
 pub fn get_correlation_snapshot(
-    conn: &Connection,
+    conn: &(impl persistence_source::SourceWriteAccess + ?Sized),
 ) -> Result<CorrelationSnapshot, CorrelationError> {
     if persistence_source::control::identity::source_id(conn)?.is_none() {
         return compute_correlation_snapshot(conn);
@@ -36,7 +36,7 @@ pub fn get_correlation_snapshot(
 }
 
 pub fn get_correlation_snapshot_read_only(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
 ) -> Result<CorrelationSnapshot, CorrelationError> {
     if persistence_source::control::identity::source_id(conn)?.is_none() {
         return compute_correlation_snapshot_read_only(conn);
@@ -53,7 +53,7 @@ pub fn get_correlation_snapshot_read_only(
 }
 
 pub fn get_correlation_snapshot_for_case(
-    case_conn: &Connection,
+    case_conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &domain::CaseId,
 ) -> Result<CorrelationSnapshot, CorrelationError> {
@@ -76,7 +76,7 @@ pub fn get_correlation_snapshot_for_case(
 }
 
 pub fn get_correlation_snapshot_read_only_for_case(
-    case_conn: &Connection,
+    case_conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &domain::CaseId,
 ) -> Result<CorrelationSnapshot, CorrelationError> {
@@ -101,7 +101,7 @@ pub fn get_correlation_snapshot_read_only_for_case(
 }
 
 pub fn rebuild_correlation_snapshot_for_case(
-    case_conn: &Connection,
+    case_conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &domain::CaseId,
     cancel_token: &AtomicBool,
@@ -120,7 +120,7 @@ fn ensure_not_cancelled(cancel_token: &AtomicBool) -> Result<(), CorrelationErro
 }
 
 fn compute_and_store(
-    conn: &Connection,
+    conn: &(impl persistence_source::SourceWriteAccess + ?Sized),
     case_id: &str,
     artifact_hash: &str,
     artifacts: Vec<ArtifactRow>,
@@ -140,7 +140,7 @@ fn deserialize_cached(cached: &CachedSnapshot) -> Result<CorrelationSnapshot, Co
 }
 
 fn compute_correlation_snapshot(
-    conn: &Connection,
+    conn: &(impl persistence_source::SourceWriteAccess + ?Sized),
 ) -> Result<CorrelationSnapshot, CorrelationError> {
     let artifacts = load_artifacts(conn)?;
     let timelines = load_timelines(conn)?;
@@ -148,7 +148,7 @@ fn compute_correlation_snapshot(
 }
 
 fn compute_correlation_snapshot_read_only(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
 ) -> Result<CorrelationSnapshot, CorrelationError> {
     let artifacts = load_artifacts(conn)?;
     let timelines = load_timelines(conn)?;
@@ -158,7 +158,9 @@ fn compute_correlation_snapshot_read_only(
 /// Load at most [`MAX_CORRELATION_ARTIFACTS`] artifacts straight from the
 /// created-order index (`created_at DESC, id ASC`), newest first, instead of
 /// materializing every artifact DTO and truncating afterwards.
-fn load_artifacts(conn: &Connection) -> Result<Vec<ArtifactRow>, CorrelationError> {
+fn load_artifacts(
+    conn: &(impl SourceReadAccess + ?Sized),
+) -> Result<Vec<ArtifactRow>, CorrelationError> {
     if persistence_source::control::identity::source_id(conn)?.is_none() {
         return Ok(Vec::new());
     }
@@ -171,7 +173,9 @@ fn load_artifacts(conn: &Connection) -> Result<Vec<ArtifactRow>, CorrelationErro
         .collect())
 }
 
-fn load_timelines(conn: &Connection) -> Result<Vec<TimelineRow>, CorrelationError> {
+fn load_timelines(
+    conn: &(impl SourceReadAccess + ?Sized),
+) -> Result<Vec<TimelineRow>, CorrelationError> {
     if persistence_source::control::identity::source_id(conn)?.is_none() {
         return Ok(Vec::new());
     }
@@ -186,7 +190,7 @@ fn load_timelines(conn: &Connection) -> Result<Vec<TimelineRow>, CorrelationErro
 }
 
 fn build_snapshot_from(
-    conn: &Connection,
+    conn: &(impl persistence_source::SourceWriteAccess + ?Sized),
     artifacts: &[ArtifactRow],
     timelines: &[TimelineRow],
 ) -> Result<CorrelationSnapshot, CorrelationError> {
@@ -200,7 +204,7 @@ fn build_snapshot_from(
 }
 
 fn build_snapshot_from_read_only(
-    conn: &Connection,
+    conn: &(impl SourceReadAccess + ?Sized),
     artifacts: &[ArtifactRow],
     timelines: &[TimelineRow],
 ) -> Result<CorrelationSnapshot, CorrelationError> {

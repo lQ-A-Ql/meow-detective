@@ -1,3 +1,4 @@
+use persistence_sqlite::CaseReadAccess;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use domain::{CaseId, DataSource, DataSourceId};
@@ -18,7 +19,7 @@ mod publication;
 mod registration;
 
 pub fn materialize_mdraid_array(
-    conn: &rusqlite::Connection,
+    conn: &mut persistence_sqlite::CaseWriteSession,
     case_root: &std::path::Path,
     case_id: &CaseId,
     plan: &MdRaidArrayPlan,
@@ -35,7 +36,7 @@ pub fn materialize_mdraid_array(
 }
 
 pub fn materialize_mdraid_array_with_cancel(
-    conn: &rusqlite::Connection,
+    conn: &mut persistence_sqlite::CaseWriteSession,
     case_root: &std::path::Path,
     case_id: &CaseId,
     plan: &MdRaidArrayPlan,
@@ -47,7 +48,7 @@ pub fn materialize_mdraid_array_with_cancel(
 
 #[allow(clippy::too_many_arguments)]
 pub fn materialize_mdraid_array_with_guard(
-    conn: &rusqlite::Connection,
+    conn: &mut persistence_sqlite::CaseWriteSession,
     case_root: &std::path::Path,
     case_id: &CaseId,
     plan: &MdRaidArrayPlan,
@@ -58,7 +59,7 @@ pub fn materialize_mdraid_array_with_guard(
 ) -> Result<DataSource, MdRaidPlanError> {
     ensure_not_cancelled(cancel)?;
     if let Some(guard) = guard {
-        guard(conn).map_err(publication::map_publication_error)?;
+        guard(conn.read()).map_err(publication::map_publication_error)?;
     }
     let source =
         registration::register_mdraid_array(conn, case_root, case_id, plan, inputs, cancel)?;
@@ -74,7 +75,7 @@ pub fn materialize_mdraid_array_with_guard(
 }
 
 pub fn materialize_mdraid_source_catalog(
-    conn: &rusqlite::Connection,
+    conn: &mut persistence_sqlite::CaseWriteSession,
     case_root: &std::path::Path,
     source_id: &DataSourceId,
 ) -> Result<(), MdRaidPlanError> {
@@ -87,7 +88,7 @@ pub fn materialize_mdraid_source_catalog(
 }
 
 pub fn materialize_mdraid_source_catalog_with_cancel(
-    conn: &rusqlite::Connection,
+    conn: &mut persistence_sqlite::CaseWriteSession,
     case_root: &std::path::Path,
     source_id: &DataSourceId,
     cancel: &AtomicBool,
@@ -96,7 +97,7 @@ pub fn materialize_mdraid_source_catalog_with_cancel(
 }
 
 fn materialize_mdraid_source_catalog_guarded(
-    conn: &rusqlite::Connection,
+    conn: &mut persistence_sqlite::CaseWriteSession,
     case_root: &std::path::Path,
     source_id: &DataSourceId,
     cancel: &AtomicBool,
@@ -169,14 +170,16 @@ fn materialize_mdraid_source_catalog_guarded(
             let message = error.to_string();
             let cancelled =
                 cancel.load(Ordering::Acquire) || matches!(error, MdRaidPlanError::Cancelled);
-            let transaction = conn.unchecked_transaction()?;
-            DataSourceRepo::new(&transaction).update_import_state(
-                source_id,
-                if cancelled { "pending" } else { "failed" },
-                Some(&message),
-            )?;
-            attempt.finish_failed(&transaction, source_id, &fingerprint, &message, cancelled)?;
-            transaction.commit()?;
+            conn.with_immediate_tx(|transaction| {
+                DataSourceRepo::new(transaction).update_import_state(
+                    source_id,
+                    if cancelled { "pending" } else { "failed" },
+                    Some(&message),
+                )?;
+                attempt.finish_failed(transaction, source_id, &fingerprint, &message, cancelled)?;
+
+                Ok::<_, MdRaidPlanError>(())
+            })?;
             Err(if cancelled {
                 MdRaidPlanError::Cancelled
             } else {

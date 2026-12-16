@@ -1,20 +1,12 @@
 use evidence_access::file_service::catalog_entry::{extension as extension_from_name, visibility};
 use fs_ntfs::mft_scanner::MftRecord;
-use rusqlite::{CachedStatement, Connection};
-
-pub(super) fn prepare_mft_insert(conn: &Connection) -> rusqlite::Result<CachedStatement<'_>> {
-    conn.prepare_cached(
-        "INSERT OR IGNORE INTO ntfs_entries
-         (record_num, parent_record_num, sequence_num, name, entry_type, size, ext,
-          deleted, hidden, system, read_only, archive, encrypted, created_at, modified_at, accessed_at, changed_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)"
-    )
-}
+use persistence_source::staging::{MftFact, MftFactWriter, NtfsIndexFact, NtfsIndexWriter};
+use persistence_sqlite::DbResult;
 
 pub(super) fn stage_mft_record(
-    statement: &mut CachedStatement<'_>,
+    writer: &mut MftFactWriter<'_>,
     record: &MftRecord,
-) -> rusqlite::Result<(Option<u64>, String, u64)> {
+) -> DbResult<(Option<u64>, String, u64)> {
     let name = if record.record_number == 5 && (record.name.is_empty() || record.name == ".") {
         "\\".to_string()
     } else {
@@ -22,44 +14,34 @@ pub(super) fn stage_mft_record(
     };
     let parent_key = (record.record_number != 5).then_some(record.parent_ref);
     let (hidden, system) = visibility(&name, &name, record.hidden, record.system);
-    let inserted = statement.execute(rusqlite::params![
-        record.record_number,
-        parent_key,
-        record.sequence_number,
-        name,
-        record.is_dir as i32,
-        (!record.is_dir).then_some(record.size),
-        (!record.is_dir)
-            .then(|| extension_from_name(&record.name))
-            .flatten(),
-        record.deleted as i32,
-        hidden as i32,
-        system as i32,
-        record.read_only as i32,
-        record.archive as i32,
-        record.encrypted as i32,
-        record.created_at.as_ref().map(|value| value.to_rfc3339()),
-        record.modified_at.as_ref().map(|value| value.to_rfc3339()),
-        record.accessed_at.as_ref().map(|value| value.to_rfc3339()),
-        record.changed_at.as_ref().map(|value| value.to_rfc3339()),
-    ])?;
-    Ok((parent_key, name, inserted as u64))
-}
-
-pub(super) fn prepare_ntfs_index_insert(
-    conn: &Connection,
-) -> rusqlite::Result<CachedStatement<'_>> {
-    conn.prepare_cached(
-        "INSERT OR IGNORE INTO ntfs_entries
-         (record_num, parent_record_num, sequence_num, name, entry_type, size, ext,
-          deleted, hidden, system, read_only, archive, encrypted)
-         VALUES (?1, ?2, 0, ?3, ?4, ?5, ?6, 0, ?7, ?8, ?9, ?10, ?11)",
-    )
+    let extension = (!record.is_dir)
+        .then(|| extension_from_name(&record.name))
+        .flatten();
+    let inserted = writer.insert(&MftFact {
+        record_number: record.record_number,
+        parent_record: parent_key,
+        sequence_number: record.sequence_number,
+        name: &name,
+        is_directory: record.is_dir,
+        size: (!record.is_dir).then_some(record.size),
+        extension: extension.as_deref(),
+        deleted: record.deleted,
+        hidden,
+        system,
+        read_only: record.read_only,
+        archive: record.archive,
+        encrypted: record.encrypted,
+        created: record.created_at.as_ref().map(|value| value.to_rfc3339()),
+        modified: record.modified_at.as_ref().map(|value| value.to_rfc3339()),
+        accessed: record.accessed_at.as_ref().map(|value| value.to_rfc3339()),
+        changed: record.changed_at.as_ref().map(|value| value.to_rfc3339()),
+    })?;
+    Ok((parent_key, name, inserted))
 }
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn insert_ntfs_index_entry(
-    statement: &mut CachedStatement<'_>,
+    writer: &mut NtfsIndexWriter<'_>,
     _data_source_id: &str,
     _partition_index: usize,
     parent_ref: u64,
@@ -72,19 +54,20 @@ pub(super) fn insert_ntfs_index_entry(
     read_only: bool,
     archive: bool,
     encrypted: bool,
-) -> rusqlite::Result<usize> {
+) -> DbResult<usize> {
     let (hidden, system) = visibility(name, name, hidden, system);
-    statement.execute(rusqlite::params![
-        mft_ref,
-        parent_ref,
+    let extension = (!is_dir).then(|| extension_from_name(name)).flatten();
+    writer.insert(&NtfsIndexFact {
+        record_number: mft_ref,
+        parent_record: parent_ref,
         name,
-        is_dir as i32,
-        (!is_dir).then_some(size),
-        (!is_dir).then(|| extension_from_name(name)).flatten(),
-        hidden as i32,
-        system as i32,
-        read_only as i32,
-        archive as i32,
-        encrypted as i32,
-    ])
+        is_directory: is_dir,
+        size: (!is_dir).then_some(size),
+        extension: extension.as_deref(),
+        hidden,
+        system,
+        read_only,
+        archive,
+        encrypted,
+    })
 }

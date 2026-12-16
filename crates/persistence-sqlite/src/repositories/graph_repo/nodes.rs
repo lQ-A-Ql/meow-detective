@@ -9,7 +9,7 @@ use super::{
 
 const GRAPH_NODE_PAGE_BATCH_SIZE: u32 = 256;
 
-impl GraphRepo<'_> {
+impl<M: crate::CaseAccessMode> GraphRepo<'_, M> {
     /// Retrieve a single graph node by id.
     pub fn get_node(&self, node_id: &str) -> DbResult<Option<GraphNode>> {
         let sql = format!("SELECT {NODE_COLUMNS} FROM graph_nodes WHERE id = ?1");

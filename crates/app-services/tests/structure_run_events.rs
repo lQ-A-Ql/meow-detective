@@ -35,7 +35,7 @@ impl NativeProcessingProgress for Recorded {
 
 #[test]
 fn actual_raw_run_emits_committed_activity_and_target_sequences_and_reconnects() {
-    let fixture = fixture::Fixture::new();
+    let mut fixture = fixture::Fixture::new();
     let capture = fixture.source("event-source", &b"actual RAW event proof".repeat(16));
     let mut request = fixture.request(vec![capture.clone()]);
     request.goals = BTreeSet::from([StructureGoal::RangeRead]);
@@ -66,7 +66,7 @@ fn actual_raw_run_emits_committed_activity_and_target_sequences_and_reconnects()
             .with_processing_progress(observed.clone());
     let state = execute_and_publish(
         StructureRunExecution {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             active_case_id: &fixture.case_id,
             owner,
@@ -184,7 +184,10 @@ fn control_start_and_queued_cancellation_observe_their_published_attempt() {
                 updated_at: chrono::Utc::now(),
             },
             fixture.root.path().into(),
-            persistence_sqlite::open_existing(&fixture.root.path().join("app.db")).unwrap(),
+            persistence_sqlite::CaseWriteSession::open_existing(
+                &fixture.root.path().join("app.db"),
+            )
+            .unwrap(),
         );
         let tasks = Arc::new(TaskManager::new());
         let service = StructureRunControlService::new(
@@ -262,7 +265,7 @@ fn control_start_and_queued_cancellation_observe_their_published_attempt() {
 
 #[test]
 fn a_real_cancelled_run_retry_rejects_old_owner_and_does_not_publish_rollback_events() {
-    let fixture = fixture::Fixture::new();
+    let mut fixture = fixture::Fixture::new();
     let capture = fixture.source("retry-source", b"actual retry input");
     let request = fixture.request(vec![capture]);
     let creation = submit_structure_run(
@@ -276,7 +279,7 @@ fn a_real_cancelled_run_retry_rejects_old_owner_and_does_not_publish_rollback_ev
     let owner = &creation.run.registration.owner;
     assert_eq!(
         execute_structure_run(StructureRunExecution {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             active_case_id: &fixture.case_id,
             owner,
@@ -307,19 +310,25 @@ fn a_real_cancelled_run_retry_rejects_old_owner_and_does_not_publish_rollback_ev
     assert_eq!(tail.signals[0].attempt_id, next.attempt_id);
     assert_eq!(tail.signals[0].attempt_number, 2);
     assert!(tail.last_sequence > after);
-    let reader = persistence_sqlite::connection::open_existing_case_read_only(
-        &fixture.root.path().join("app.db"),
-    )
-    .unwrap();
-    let transaction = fixture.connection.unchecked_transaction().unwrap();
-    StructureRunRepo::new(&transaction)
-        .transition_in_transaction(&next, RunState::Queued, RunState::Running)
-        .unwrap();
-    let uncommitted =
-        read_structure_run_event_page(&reader, &fixture.case_id, &next, tail.last_sequence)
+    let reader =
+        persistence_sqlite::CaseReadSession::open(&fixture.root.path().join("app.db")).unwrap();
+    let mut writer =
+        persistence_sqlite::CaseWriteSession::open_existing(&fixture.root.path().join("app.db"))
             .unwrap();
-    assert!(uncommitted.signals.is_empty());
-    transaction.rollback().unwrap();
+    let rolled_back_transaction =
+        writer.with_immediate_tx::<(), persistence_sqlite::DbError>(|transaction| {
+            StructureRunRepo::new(&*transaction)
+                .transition_in_transaction(&next, RunState::Queued, RunState::Running)
+                .unwrap();
+            let uncommitted =
+                read_structure_run_event_page(&reader, &fixture.case_id, &next, tail.last_sequence)
+                    .unwrap();
+            assert!(uncommitted.signals.is_empty());
+            Err(persistence_sqlite::DbError::System(
+                "intentional event visibility rollback".into(),
+            ))
+        });
+    assert!(rolled_back_transaction.is_err());
     let rolled_back =
         read_structure_run_event_page(&reader, &fixture.case_id, &next, tail.last_sequence)
             .unwrap();

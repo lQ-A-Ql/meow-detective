@@ -89,6 +89,20 @@ pub fn check(manifest: &str, dependencies: &[&str]) {
                 "{} failed for an unrelated reason: {stderr}",
                 source.display()
             );
+            for expected_message in text
+                .lines()
+                .filter_map(|line| line.strip_prefix("// error-message: "))
+            {
+                assert!(
+                    errors.iter().any(|error| {
+                        error["message"]
+                            .as_str()
+                            .is_some_and(|message| message.contains(expected_message))
+                    }),
+                    "{} did not report the expected boundary '{expected_message}': {stderr}",
+                    source.display()
+                );
+            }
         } else {
             assert!(
                 result.status.success(),

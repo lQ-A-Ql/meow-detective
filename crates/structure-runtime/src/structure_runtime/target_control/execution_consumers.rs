@@ -4,7 +4,7 @@ use domain::structure::{CancellationScope, RunOwner};
 use persistence_sqlite::repositories::structure_run_control_repo::{
     RunControlScope, StructureRunControlRepo,
 };
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 
 use super::{
     super::{ActivityDefinition, RuntimeError},
@@ -59,7 +59,7 @@ impl ActivityConsumers {
 
     pub(in crate::structure_runtime) fn require_completion(
         &self,
-        connection: &Connection,
+        connection: &(impl CaseReadAccess + ?Sized),
         definition: &ActivityDefinition,
     ) -> Result<(), RuntimeError> {
         if let Some(owner) = &self.owner {
@@ -81,7 +81,7 @@ impl ActivityConsumers {
     /// This uses the caller's transaction when invoked by a native publication callback.
     pub(in crate::structure_runtime) fn require_active(
         &self,
-        connection: &Connection,
+        connection: &(impl CaseReadAccess + ?Sized),
         owner: &RunOwner,
         definition: &ActivityDefinition,
     ) -> Result<(), RuntimeError> {

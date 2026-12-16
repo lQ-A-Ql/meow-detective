@@ -4,7 +4,6 @@ use domain::{
     DataSource, DataSourceId, DataSourceKind,
 };
 use evidence_access::file_service;
-use persistence_source::control as source_db;
 use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
@@ -67,13 +66,13 @@ fn exercise(name: &str, filesystem: &str) {
     );
     drop(logical);
     let case = case_service::create_case(workspace.path(), name, None).unwrap();
-    let connection = case.connection().unwrap();
+    let mut connection = case.write_session().unwrap();
     let mut inputs = Vec::new();
     for (index, content) in array.source_content.iter().enumerate() {
         let content = content.physical_manifest().unwrap();
         let id = DataSourceId(format!("physical-{index}"));
-        DataSourceRepo::new(&connection)
-            .insert(
+        DataSourceRepo::new(&*connection)
+            .insert_with_storage(
                 &case.meta.id,
                 &DataSource {
                     id: id.clone(),
@@ -83,9 +82,10 @@ fn exercise(name: &str, filesystem: &str) {
                     imported_at: chrono::Utc::now(),
                     provenance: Default::default(),
                 },
+                &persistence_source::control::source_storage(&(id.clone()).0, None, None),
             )
             .unwrap();
-        let reference = SourceRevisionRepo::new(&connection)
+        let reference = SourceRevisionRepo::new(&*connection)
             .bind(
                 &case.meta.id.0,
                 &id.0,
@@ -97,7 +97,8 @@ fn exercise(name: &str, filesystem: &str) {
                 true,
             )
             .unwrap();
-        let control = source_db::open_source_db(&case.case_root, &id).unwrap();
+        let control =
+            persistence_source::SourceWriteSession::open_or_create(&case.case_root, &id).unwrap();
         evidence_access::source_runtime::content::persist_registered_content(
             &control, &reference, content,
         )
@@ -107,7 +108,7 @@ fn exercise(name: &str, filesystem: &str) {
     let mut foreign = inputs.clone();
     foreign[0].case_id = uuid::Uuid::new_v4().to_string();
     assert!(cluster_service::materialize_mdraid_array(
-        &connection,
+        &mut connection,
         &case.case_root,
         &case.meta.id,
         array,
@@ -115,7 +116,7 @@ fn exercise(name: &str, filesystem: &str) {
     )
     .is_err());
     let source = cluster_service::materialize_mdraid_array(
-        &connection,
+        &mut connection,
         &case.case_root,
         &case.meta.id,
         array,
@@ -138,8 +139,12 @@ fn exercise(name: &str, filesystem: &str) {
         .iter()
         .find(|partition| partition.filesystem.as_deref() == Some(filesystem))
         .unwrap();
-    let source_connection =
-        source_db::open_registered_source_db(&connection, &case.case_root, &source.id).unwrap();
+    let source_connection = persistence_source::SourceWriteSession::open_registered(
+        &*connection,
+        &case.case_root,
+        &source.id,
+    )
+    .unwrap();
     let file = FileRepo::new(&source_connection)
         .find_by_partition_and_path(
             &source.id,
@@ -155,19 +160,19 @@ fn exercise(name: &str, filesystem: &str) {
             .unwrap(),
         expected[..512]
     );
-    let reference = SourceRevisionRepo::new(&connection)
+    let reference = SourceRevisionRepo::new(&*connection)
         .current(&case.meta.id.0, &source.id.0)
         .unwrap()
         .0;
     let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
-        &connection,
+        &*connection,
         &case.case_root,
         &reference,
     )
     .unwrap();
     let mut context = file_service::SourceReadContext::new_bound(
         &source_connection,
-        &connection,
+        &*connection,
         &case.case_root,
         scope,
     )
@@ -181,12 +186,14 @@ fn exercise(name: &str, filesystem: &str) {
     assert_eq!(actual, expected);
     let range = file_service::read_file_bytes_for_case(&mut context, &file.id, 65530, 27).unwrap();
     assert_eq!(range, expected[65530..65557]);
-    let reference = SourceRevisionRepo::new(&connection)
+    drop(reader);
+    drop(context);
+    let reference = SourceRevisionRepo::new(&*connection)
         .current(&case.meta.id.0, &source.id.0)
         .unwrap()
         .0;
     let (receipt, stats) = registered_block_verification::verify_range(
-        &connection,
+        &*connection,
         &case.case_root,
         &reference,
         domain::structure::ByteRange::new(partition.offset, partition.length.min(4096)).unwrap(),
@@ -201,7 +208,7 @@ fn exercise(name: &str, filesystem: &str) {
         assert!(receipt.dependency_revisions.contains(input));
     }
     let mapping = evidence_access::structure_access::plan_registered_md_mapping(
-        &connection,
+        &*connection,
         &reference,
         domain::structure::ByteRange::new(0, 4096).unwrap(),
         &cancel,
@@ -210,7 +217,7 @@ fn exercise(name: &str, filesystem: &str) {
     assert!(!mapping.members.is_empty());
     if name == "md-lvm-ext4" {
         registered_lvm_on_md::verify_registered_lvm_on_md(
-            &connection,
+            &mut connection,
             &case.case_root,
             &case.meta.id,
             &source.id,

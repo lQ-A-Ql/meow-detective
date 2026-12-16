@@ -20,7 +20,6 @@ sha1.workspace = true
 sha2.workspace = true
 zeroize.workspace = true
 uuid.workspace = true
-rusqlite.workspace = true
 
 domain.workspace = true
 infrastructure.workspace = true
@@ -42,8 +41,9 @@ analysis-plugins.workspace = true
 plugin-api.workspace = true
 
 [dev-dependencies]
+persistence-source = { workspace = true, features = ["test-support"] }
 transport.workspace = true
-rusqlite = { workspace = true, features = ["functions"] }
+artifacts-browser = { workspace = true, features = ["test-support"] }
 tempfile.workspace = true
 sha2.workspace = true
 flate2.workspace = true

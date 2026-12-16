@@ -63,7 +63,7 @@ fn resolved_publication_keeps_catalog_identity_and_rejects_another_index_session
     let case = setup();
     let marker = marker(&case);
     case.active
-        .with_conn(|connection| {
+        .with_write(|connection| -> persistence_sqlite::DbResult<_> {
             let input = publication::resolve(
                 connection,
                 &case.active.case_root,
@@ -97,7 +97,7 @@ fn equal_catalog_counts_do_not_accept_another_catalog_generation() {
     .unwrap();
     write_marker(&case, &marker);
     case.active
-        .with_conn(|connection| {
+        .with_write(|connection| -> persistence_sqlite::DbResult<_> {
             assert!(publication::resolve(
                 connection,
                 &case.active.case_root,
@@ -114,7 +114,7 @@ fn equal_catalog_counts_do_not_accept_another_catalog_generation() {
 fn retained_publication_detects_search_input_changes_without_catalog_count_changes() {
     let case = setup();
     case.active
-        .with_conn(|connection| {
+        .with_write(|connection| -> persistence_sqlite::DbResult<_> {
             let input = publication::resolve(
                 connection,
                 &case.active.case_root,
@@ -122,14 +122,14 @@ fn retained_publication_detects_search_input_changes_without_catalog_count_chang
             )
             .unwrap()
             .unwrap();
-            let control = persistence_source::control::open_source_db(
+            let control = persistence_source::SourceWriteSession::open_or_create(
                 &case.active.case_root,
                 &DataSourceId("source".into()),
             )
             .unwrap();
-            persistence_sqlite::repositories::source_meta_repo::SourceMetaRepo::new(&control)
+            persistence_source::repositories::source_meta_repo::SourceMetaRepo::new(&control)
                 .bump_revision(
-                    persistence_sqlite::repositories::source_meta_repo::SEARCH_INPUT_REVISION_KEY,
+                    persistence_source::repositories::source_meta_repo::SEARCH_INPUT_REVISION_KEY,
                 )
                 .unwrap();
             assert!(input.validate().is_err());
@@ -153,7 +153,7 @@ fn current_marker_corruption_is_reported_by_the_publication_reader() {
         ),
     );
     case.active
-        .with_conn(|connection| {
+        .with_write(|connection| -> persistence_sqlite::DbResult<_> {
             assert!(publication::resolve(
                 connection,
                 &case.active.case_root,
@@ -179,7 +179,7 @@ fn previous_marker_version_is_rejected_without_rewriting_the_stored_input() {
     .unwrap();
     write_envelope(&case, legacy.clone());
     case.active
-        .with_conn(|connection| {
+        .with_write(|connection| -> persistence_sqlite::DbResult<_> {
             assert!(publication::resolve(
                 connection,
                 &case.active.case_root,

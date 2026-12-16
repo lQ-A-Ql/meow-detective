@@ -2,25 +2,11 @@ use super::*;
 use super::{query::provenance_chain as get_provenance_chain, snapshot::get_graph_snapshot};
 crate::native_source_test_support!();
 use domain::graph_query::ListGraphNodesRequest;
-use domain::{CaseId, CaseMeta, EdgeType, GraphEdge, GraphNode, NodeType};
-use persistence_sqlite::repositories::{case_repo::CaseRepo, graph_repo::GraphRepo};
-use rusqlite::Connection;
+use domain::{EdgeType, GraphEdge, GraphNode, NodeType};
+use persistence_source::repositories::graph_repo::GraphRepo;
 
-fn setup_case_db() -> Connection {
-    let conn = Connection::open_in_memory().unwrap();
-    persistence_sqlite::runner::run_all(&conn).unwrap();
-    CaseRepo::new(&conn)
-        .create(&CaseMeta {
-            id: CaseId("case-1".to_string()),
-            name: "Graph Test Case".to_string(),
-            number: None,
-            examiner: None,
-            notes: None,
-            created_at: chrono::Utc::now(),
-            updated_at: chrono::Utc::now(),
-        })
-        .unwrap();
-    conn
+fn setup_case_db() -> test_support::NativeSourceFixture {
+    test_support::NativeSourceFixture::new("source-1", "case-1")
 }
 
 fn make_node(id: &str, case_id: &str, node_type: NodeType, label: &str) -> GraphNode {
@@ -57,7 +43,7 @@ fn make_edge(
 #[test]
 fn snapshot_empty_graph() {
     let conn = setup_case_db();
-    let snapshot = get_graph_snapshot(&conn, "case-1").unwrap();
+    let snapshot = get_graph_snapshot(&conn.connection, "case-1").unwrap();
     assert_eq!(snapshot.total_nodes, 0);
     assert_eq!(snapshot.total_edges, 0);
     assert_eq!(snapshot.density, 0.0);
@@ -67,7 +53,7 @@ fn snapshot_empty_graph() {
 #[test]
 fn snapshot_with_nodes_and_edges() {
     let conn = setup_case_db();
-    let repo = GraphRepo::new(&conn);
+    let repo = GraphRepo::new(&conn.connection);
 
     repo.insert_nodes_batch(&[
         make_node("n1", "case-1", NodeType::File, "a.exe"),
@@ -81,7 +67,7 @@ fn snapshot_with_nodes_and_edges() {
     ])
     .unwrap();
 
-    let snapshot = get_graph_snapshot(&conn, "case-1").unwrap();
+    let snapshot = get_graph_snapshot(&conn.connection, "case-1").unwrap();
     assert_eq!(snapshot.total_nodes, 3);
     assert_eq!(snapshot.total_edges, 2);
     assert!(snapshot.density > 0.0);
@@ -98,7 +84,7 @@ fn snapshot_with_nodes_and_edges() {
 #[test]
 fn list_graph_nodes_returns_case_nodes() {
     let conn = setup_case_db();
-    let repo = GraphRepo::new(&conn);
+    let repo = GraphRepo::new(&conn.connection);
 
     repo.insert_nodes_batch(&[
         make_node("n1", "case-1", NodeType::File, "a.exe"),
@@ -107,7 +93,7 @@ fn list_graph_nodes_returns_case_nodes() {
     .unwrap();
 
     let nodes = list_graph_nodes(
-        &conn,
+        &conn.connection,
         "case-1",
         ListGraphNodesRequest {
             limit: 10,
@@ -124,7 +110,8 @@ fn list_graph_nodes_returns_case_nodes() {
 #[test]
 fn case_graph_single_node_lookup_rejects_unscoped_ids() {
     let tmp = tempfile::TempDir::new().unwrap();
-    let conn = setup_case_db();
+    let conn = persistence_sqlite::CaseWriteSession::open_in_memory().unwrap();
+    conn.run_migrations().unwrap();
 
     let err = get_node_neighborhood_for_case(&conn, tmp.path(), "case-1", "n1", 1).unwrap_err();
 
@@ -135,7 +122,8 @@ fn case_graph_single_node_lookup_rejects_unscoped_ids() {
 #[test]
 fn case_graph_provenance_lookup_rejects_unscoped_ids() {
     let tmp = tempfile::TempDir::new().unwrap();
-    let conn = setup_case_db();
+    let conn = persistence_sqlite::CaseWriteSession::open_in_memory().unwrap();
+    conn.run_migrations().unwrap();
 
     let err = get_provenance_chain_for_case(&conn, tmp.path(), "case-1", "e1").unwrap_err();
 
@@ -146,7 +134,7 @@ fn case_graph_provenance_lookup_rejects_unscoped_ids() {
 #[test]
 fn provenance_chain_without_provenance_metadata() {
     let conn = setup_case_db();
-    let repo = GraphRepo::new(&conn);
+    let repo = GraphRepo::new(&conn.connection);
 
     repo.insert_nodes_batch(&[
         make_node("n1", "case-1", NodeType::File, "a.exe"),
@@ -156,7 +144,7 @@ fn provenance_chain_without_provenance_metadata() {
     repo.insert_edges_batch(&[make_edge("e1", "case-1", "n1", "n2", EdgeType::References)])
         .unwrap();
 
-    let chain = get_provenance_chain(&conn, "e1").unwrap();
+    let chain = get_provenance_chain(&conn.connection, "e1").unwrap();
     assert_eq!(chain.len(), 1);
     assert_eq!(chain[0].edge_id, "e1");
     assert!(chain[0].source_rule_id.is_none());
@@ -166,7 +154,7 @@ fn provenance_chain_without_provenance_metadata() {
 #[test]
 fn provenance_chain_with_correlation_provenance() {
     let conn = setup_case_db();
-    let repo = GraphRepo::new(&conn);
+    let repo = GraphRepo::new(&conn.connection);
 
     repo.insert_nodes_batch(&[
         make_node("n1", "case-1", NodeType::File, "cmd.exe"),
@@ -186,7 +174,7 @@ fn provenance_chain_with_correlation_provenance() {
     edge.provenance = Some(provenance);
     repo.insert_edges_batch(&[edge]).unwrap();
 
-    let chain = get_provenance_chain(&conn, "e1").unwrap();
+    let chain = get_provenance_chain(&conn.connection, "e1").unwrap();
     assert_eq!(chain.len(), 1);
     assert_eq!(chain[0].edge_id, "e1");
     assert!(chain[0].source_parser.is_none());
@@ -198,12 +186,13 @@ fn provenance_chain_with_correlation_provenance() {
         "source_rule_id": "path-match",
         "extraction_timestamp": "2026-12-05T00:00:00Z",
     });
-    conn.execute(
-        "UPDATE graph_edges SET provenance=?1 WHERE id='e1'",
-        [metadata.to_string()],
+    persistence_source::test_fixtures::app_services::unit::set_graph_edge_provenance(
+        &conn.connection,
+        "e1",
+        &metadata.to_string(),
     )
     .unwrap();
-    let persisted = get_provenance_chain(&conn, "e1").unwrap();
+    let persisted = get_provenance_chain(&conn.connection, "e1").unwrap();
     assert_eq!(persisted[0].source_parser.as_deref(), Some("lnk-parser"));
     assert_eq!(persisted[0].parser_version.as_deref(), Some("2.0"));
     assert_eq!(persisted[0].source_rule_id.as_deref(), Some("path-match"));
@@ -216,7 +205,7 @@ fn provenance_chain_with_correlation_provenance() {
 #[test]
 fn provenance_without_parser_does_not_scan_source_artifacts() {
     let conn = test_support::NativeSourceFixture::new("source-1", "case-1");
-    persistence_source::repositories::artifact_repo::ArtifactRepo::new(&conn)
+    persistence_source::repositories::artifact_repo::ArtifactRepo::new(&conn.connection)
         .insert_batch(
             &[domain::Artifact {
                 id: domain::ArtifactId("artifact-1".into()),
@@ -236,7 +225,7 @@ fn provenance_without_parser_does_not_scan_source_artifacts() {
         )
         .unwrap();
     conn.seal();
-    let repo = GraphRepo::new(&conn);
+    let repo = GraphRepo::new(&conn.connection);
     repo.insert_nodes_batch(&[
         make_node("n1", "case-1", NodeType::File, "file.txt"),
         make_node("n2", "case-1", NodeType::TimelineEvent, "Modified"),
@@ -248,7 +237,7 @@ fn provenance_without_parser_does_not_scan_source_artifacts() {
 
     persistence_source::store::instrumentation::enable();
     persistence_source::store::instrumentation::reset();
-    let chain = get_provenance_chain(&conn, "e1").unwrap();
+    let chain = get_provenance_chain(&conn.connection, "e1").unwrap();
     assert_eq!(chain.len(), 1);
     assert!(chain[0].source_parser.is_none());
     assert_eq!(
@@ -260,7 +249,7 @@ fn provenance_without_parser_does_not_scan_source_artifacts() {
 #[test]
 fn provenance_rejects_corrupt_json_and_invalid_producer_fields() {
     let conn = setup_case_db();
-    let repo = GraphRepo::new(&conn);
+    let repo = GraphRepo::new(&conn.connection);
     repo.insert_nodes_batch(&[
         make_node("n1", "case-1", NodeType::File, "file"),
         make_node("n2", "case-1", NodeType::Artifact, "artifact"),
@@ -275,13 +264,14 @@ fn provenance_rejects_corrupt_json_and_invalid_producer_fields() {
     )])
     .unwrap();
     for raw in ["{", r#"{"parser_version":5}"#, r#"{"schema_version":2}"#] {
-        conn.execute(
-            "UPDATE graph_edges SET provenance=?1 WHERE id='edge'",
-            [raw],
+        persistence_source::test_fixtures::app_services::unit::set_graph_edge_provenance(
+            &conn.connection,
+            "edge",
+            raw,
         )
         .unwrap();
         assert!(matches!(
-            get_provenance_chain(&conn, "edge"),
+            get_provenance_chain(&conn.connection, "edge"),
             Err(GraphServiceError::Provenance(_))
         ));
     }

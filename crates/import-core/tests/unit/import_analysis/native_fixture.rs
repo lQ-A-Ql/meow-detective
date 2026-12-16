@@ -19,7 +19,7 @@ use domain::{
     CaseId, DataSource, DataSourceKind, DataSourcePlatform, JobId,
 };
 use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, job_repo::JobRepo, source_revision_repo::SourceRevisionRepo,
+    job_repo::JobRepo, source_revision_repo::SourceRevisionRepo,
 };
 
 pub(crate) fn workspace() -> tempfile::TempDir {
@@ -33,7 +33,7 @@ pub(crate) struct Fixture {
     _root: tempfile::TempDir,
     pub case_root: PathBuf,
     pub evidence: PathBuf,
-    pub connection: rusqlite::Connection,
+    pub connection: persistence_sqlite::CaseWriteSession,
     pub case_id: CaseId,
     pub source: DataSource,
     pub job: JobId,
@@ -61,15 +61,17 @@ impl Fixture {
     ) -> Self {
         let case_root = root.path().join("case");
         std::fs::create_dir_all(case_root.join("artifacts/objects")).unwrap();
-        let connection = persistence_sqlite::open_or_create(&case_root.join("app.db")).unwrap();
-        persistence_sqlite::runner::run_all(&connection).unwrap();
+        let connection =
+            persistence_sqlite::CaseWriteSession::open_or_create(&case_root.join("app.db"))
+                .unwrap();
+        connection.run_migrations().unwrap();
         let case_id = CaseId(uuid::Uuid::new_v4().to_string());
-        connection
-            .execute(
-                "INSERT INTO cases(id,name) VALUES(?1,'Private native analysis')",
-                [&case_id.0],
-            )
-            .unwrap();
+        persistence_sqlite::test_fixtures::insert_case(
+            &connection,
+            &case_id.0,
+            "Private native analysis",
+        )
+        .unwrap();
         let source = evidence_access::datasource_service::attach_data_source_with_storage(
             &connection,
             &case_id,
@@ -102,7 +104,7 @@ impl Fixture {
         std::fs::write(path, bytes).unwrap();
     }
 
-    pub fn publish(&self) -> CatalogBuildResult {
+    pub fn publish(&mut self) -> CatalogBuildResult {
         let input_policy = if self.source.kind == DataSourceKind::Raw {
             CatalogInputPolicy::Frozen(self.freeze())
         } else {
@@ -116,7 +118,7 @@ impl Fixture {
         )
         .unwrap();
         build_native_catalog(NativeCatalogRequest {
-            connection: &self.connection,
+            connection: &mut self.connection,
             case_id: &self.case_id,
             case_root: &self.case_root,
             source: &self.source,
@@ -159,7 +161,7 @@ impl Fixture {
             .unwrap();
         let control =
             persistence_source::control::open_source_db(&self.case_root, &self.source.id).unwrap();
-        DataSourceRepo::new(&control)
+        persistence_source::repositories::datasource_repo::DataSourceRepo::new(&control)
             .upsert_source_local_metadata(&self.case_id, &self.source)
             .unwrap();
         evidence_access::source_runtime::content::persist_registered_content(
@@ -170,7 +172,7 @@ impl Fixture {
     }
 
     pub fn request(
-        &self,
+        &mut self,
         kind: NativeProcessingKind,
         analysis_mode: ImportAnalysisMode,
     ) -> NativeProcessingRequest<'_> {
@@ -187,7 +189,7 @@ impl Fixture {
             .capture()
             .clone();
         NativeProcessingRequest {
-            case_conn: &self.connection,
+            case_conn: &mut self.connection,
             case_root: &self.case_root,
             capture,
             scope,
@@ -204,14 +206,14 @@ impl Fixture {
     }
 
     pub fn run(
-        &self,
+        &mut self,
         kind: NativeProcessingKind,
         mode: ImportAnalysisMode,
     ) -> Result<NativeProcessingResult, NativeProcessingError> {
         execute_native_processing(self.request(kind, mode))
     }
 
-    pub fn source_connection(&self) -> rusqlite::Connection {
+    pub fn source_connection(&self) -> persistence_source::SourceReadSession {
         persistence_source::control::open_registered_source_db_read_only(
             &self.connection,
             &self.case_root,

@@ -4,7 +4,7 @@ use persistence_sqlite::repositories::evidence_lineage_repo::{
     AssertionPublication, EvidenceLineageRepo, HeadExpectation, ProjectionRequest,
     SnapshotExecutionEvidence,
 };
-use rusqlite::Transaction;
+use persistence_sqlite::CaseWriteTx;
 
 use crate::structure_runtime::{ActivityDefinition, ActivityOutput};
 
@@ -16,7 +16,7 @@ use super::{
 
 /// Called after the real activity/receipt/checkpoint writes in the same success transaction.
 pub fn stage_in_transaction(
-    transaction: &Transaction<'_>,
+    transaction: &CaseWriteTx<'_>,
     owner: &RunOwner,
     activity: &ActivityDefinition,
     output: &ActivityOutput,
@@ -77,7 +77,7 @@ pub fn stage_in_transaction(
 }
 
 fn record_execution(
-    transaction: &Transaction<'_>,
+    transaction: &CaseWriteTx<'_>,
     binding: &LineageBinding,
     fact: &PreparedFact,
     evidence: Option<&SnapshotExecutionEvidence>,

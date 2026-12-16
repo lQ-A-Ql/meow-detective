@@ -9,7 +9,7 @@ use evidence_emulation::ParentIdentity;
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
 };
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadSession;
 use source_kernel::source_runtime::read_scope::{binding_for_scope, SourceReadScope};
 
 use super::{
@@ -18,7 +18,7 @@ use super::{
 };
 
 pub struct EmulationService<'a> {
-    connection: &'a Connection,
+    connection: &'a mut CaseReadSession,
     root: &'a Path,
     case: &'a CaseId,
 }
@@ -109,7 +109,7 @@ impl PreparedEmulationResources {
 }
 
 impl<'a> EmulationService<'a> {
-    pub fn new(connection: &'a Connection, root: &'a Path, case: &'a CaseId) -> Self {
+    pub fn new(connection: &'a mut CaseReadSession, root: &'a Path, case: &'a CaseId) -> Self {
         Self {
             connection,
             root,
@@ -118,7 +118,7 @@ impl<'a> EmulationService<'a> {
     }
 
     pub fn preflight(
-        &self,
+        &mut self,
         source: &DataSourceId,
     ) -> Result<EmulationPreflightFacts, EmulationPlanError> {
         let input = self.resolve(source)?;
@@ -126,7 +126,7 @@ impl<'a> EmulationService<'a> {
     }
 
     pub fn prepare(
-        &self,
+        &mut self,
         source: &DataSourceId,
         recovery_available: bool,
     ) -> Result<PreparedEmulationResources, EmulationPlanError> {
@@ -186,50 +186,45 @@ impl<'a> EmulationService<'a> {
         super::preflight_cache::prepare_resolved(self.connection, self.root, self.case, input)
     }
 
-    fn resolve(&self, source: &DataSourceId) -> Result<ResolvedInput, EmulationPlanError> {
-        let transaction = self
-            .connection
-            .unchecked_transaction()
-            .map_err(persistence_sqlite::DbError::from)?;
-        let source = DataSourceRepo::new(&transaction)
-            .find_by_id(self.case, source)?
-            .ok_or_else(|| EmulationPlanError::NotFound("emulation source".into()))?;
-        let reference = SourceRevisionRepo::new(&transaction)
-            .current(&self.case.0, &source.id.0)?
-            .0;
-        let plan = (source.kind == DataSourceKind::LvmLogicalVolume)
-            .then(|| {
-                super::emulation_media::resolve_media(
-                    &transaction,
-                    self.root,
-                    self.case,
-                    source.clone(),
-                    reference.clone(),
-                )
+    fn resolve(&mut self, source: &DataSourceId) -> Result<ResolvedInput, EmulationPlanError> {
+        let root = self.root;
+        let case = self.case;
+        let input = self.connection.with_read_snapshot(|snapshot| {
+            let source = DataSourceRepo::new(snapshot)
+                .find_by_id(case, source)?
+                .ok_or_else(|| EmulationPlanError::NotFound("emulation source".into()))?;
+            let reference = SourceRevisionRepo::new(snapshot)
+                .current(&case.0, &source.id.0)?
+                .0;
+            let plan = (source.kind == DataSourceKind::LvmLogicalVolume)
+                .then(|| {
+                    super::emulation_media::resolve_media(
+                        snapshot,
+                        root,
+                        case,
+                        source.clone(),
+                        reference.clone(),
+                    )
+                })
+                .transpose()?;
+            let scope =
+                evidence_access::source_runtime::media::catalog_scope(snapshot, root, &reference)?;
+            if plan
+                .as_ref()
+                .is_some_and(|plan| plan.dependencies != scope.dependencies())
+            {
+                return Err(EmulationPlanError::SourceNotReady(
+                    "emulation media dependencies changed".into(),
+                ));
+            }
+            Ok::<_, EmulationPlanError>(ResolvedInput {
+                source,
+                scope,
+                plan,
             })
-            .transpose()?;
-        let scope = evidence_access::source_runtime::media::catalog_scope(
-            &transaction,
-            self.root,
-            &reference,
-        )?;
-        if plan
-            .as_ref()
-            .is_some_and(|plan| plan.dependencies != scope.dependencies())
-        {
-            return Err(EmulationPlanError::SourceNotReady(
-                "emulation media dependencies changed".into(),
-            ));
-        }
-        transaction
-            .commit()
-            .map_err(persistence_sqlite::DbError::from)?;
-        scope.validate_full()?;
-        Ok(ResolvedInput {
-            source,
-            scope,
-            plan,
-        })
+        })?;
+        input.scope.validate_full()?;
+        Ok(input)
     }
 
     fn composed_media(

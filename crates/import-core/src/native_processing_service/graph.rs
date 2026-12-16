@@ -1,20 +1,21 @@
 use domain::DataSourceId;
-use persistence_source::store::{CatalogRecordStore, ScanDirection};
-use persistence_sqlite::{
+use persistence_source::{
     repositories::graph_repo::{FileTreeProjectionPage, FileTreeProjectionRecord, GraphRepo},
-    DbError,
+    store::{CatalogRecordStore, ScanDirection},
+    SourceWriteSession,
 };
+use persistence_sqlite::DbError;
 use std::sync::atomic::Ordering;
 
 use super::{admission::check_cancel, result::WorkOutput, NativeProcessingError};
 
 pub(crate) fn project(
-    source: &rusqlite::Connection,
+    source: &mut SourceWriteSession,
     source_id: &DataSourceId,
     cancel: &std::sync::atomic::AtomicBool,
 ) -> Result<WorkOutput, NativeProcessingError> {
     check_cancel(cancel)?;
-    let store = persistence_source::runtime::require_source_store(source)?;
+    let store = source.require_store()?;
     let catalog = CatalogRecordStore::from_source_store((*store).clone());
     let snapshot = catalog.read_snapshot();
     GraphRepo::new(source).project_file_tree(
@@ -47,13 +48,8 @@ pub(crate) fn project(
         },
     )?;
     check_cancel(cancel)?;
-    persistence_source::control::checkpoint_source_db(source)?;
-    let (nodes, edges): (u64, u64) = source.query_row(
-        "SELECT (SELECT COUNT(*) FROM graph_nodes WHERE node_type='file'),
-            (SELECT COUNT(*) FROM graph_edges WHERE edge_type='contains')",
-        [],
-        |row| Ok((row.get(0)?, row.get(1)?)),
-    )?;
+    source.checkpoint_wal()?;
+    let (nodes, edges) = GraphRepo::new(source).file_tree_counts()?;
     let mut output = WorkOutput::new(serde_json::json!({
         "projected": true, "nodeCount": nodes, "edgeCount": edges,
         "producer": "source-file-graph-v1",

@@ -1,12 +1,15 @@
 use super::*;
+use crate::tests::sql_support::SqlTestAccess;
 use domain::{Artifact, ArtifactId};
 use std::collections::BTreeMap;
 
-fn setup_db() -> (tempfile::TempDir, Connection) {
+fn setup_db() -> (tempfile::TempDir, crate::SourceWriteSession) {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("source.db");
     let conn = crate::control::opening::open_source_database(&path, "source-1").unwrap();
-    crate::detail::open_store_for_write(&conn).unwrap().unwrap();
+    crate::runtime::open_store_for_write(&conn)
+        .unwrap()
+        .unwrap();
     conn.execute(
         "INSERT INTO data_sources(id,case_id,name,kind,source_path,imported_at)
          VALUES('source-1','case-1','source','raw','source.raw','2026-01-01T00:00:00Z')",

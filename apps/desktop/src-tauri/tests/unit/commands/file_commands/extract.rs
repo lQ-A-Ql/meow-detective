@@ -1,11 +1,10 @@
 use app_services::case_service;
 use evidence_access::file_service;
 use evidence_core::LogicalFsReader;
-use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::{
-    audit_repo::AuditRepo,
-    datasource_repo::{DataSourceRepo, DataSourceStorage},
+use persistence_source::repositories::{
+    datasource_repo::DataSourceRepo as SourceDataSourceRepo, file_repo::FileRepo,
 };
+use persistence_sqlite::repositories::{audit_repo::AuditRepo, datasource_repo::DataSourceRepo};
 use tempfile::TempDir;
 
 use super::support::with_raw_exfat_case_file;
@@ -23,7 +22,7 @@ fn extract_file_uses_entry_reader_and_writes_destination() {
     let case_id = active.meta.id.clone();
 
     active
-        .with_conn(|connection| {
+        .with_write::<_, persistence_sqlite::DbError>(|connection| {
             let data_source_id = domain::DataSourceId("ds-extract".to_string());
             let data_source = domain::DataSource {
                 id: data_source_id.clone(),
@@ -33,23 +32,32 @@ fn extract_file_uses_entry_reader_and_writes_destination() {
                 imported_at: chrono::Utc::now(),
                 provenance: domain::DataSourceProvenance::unknown(),
             };
-            let mut storage =
-                DataSourceStorage::source_db(&data_source_id.0, Some("windows"), None);
+            let mut storage = persistence_source::control::source_storage(
+                &data_source_id.0,
+                Some("windows"),
+                None,
+            );
             storage.import_state = "ready".to_string();
             DataSourceRepo::new(connection).insert_with_storage(
                 &case_id,
                 &data_source,
                 &storage,
             )?;
-            let source_connection =
-                persistence_source::control::open_source_db(&active.case_root, &data_source_id)?;
-            DataSourceRepo::new(&source_connection)
+            let mut source_connection = persistence_source::SourceWriteSession::open_or_create(
+                &active.case_root,
+                &data_source_id,
+            )?;
+            SourceDataSourceRepo::new(&source_connection)
                 .upsert_source_local_metadata(&case_id, &data_source)?;
 
             let filesystem = LogicalFsReader::open(&evidence_dir, "evidence")
                 .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
             file_service::enumerate_filesystem(&source_connection, &data_source_id, &filesystem)?;
-            crate::tests::source_fixture::seal_source(&source_connection, &data_source_id)?;
+            crate::tests::source_fixture::seal_source(
+                connection,
+                &mut source_connection,
+                &data_source_id,
+            )?;
 
             let local_file_id = FileRepo::new(&source_connection)
                 .find_by_data_source(&data_source_id)?
@@ -98,8 +106,11 @@ fn extract_file_uses_entry_reader_and_writes_destination() {
 
 #[test]
 fn file_extraction_audit_is_persisted_with_case_and_resource() {
-    let connection = persistence_sqlite::open_in_memory().expect("open audit database");
-    persistence_sqlite::runner::run_all(&connection).expect("run audit schema migrations");
+    let connection =
+        persistence_sqlite::CaseWriteSession::open_in_memory().expect("open audit database");
+    connection
+        .run_migrations()
+        .expect("run audit schema migrations");
     crate::commands::command_support::persist_file_extract_audit(
         &connection,
         Some("case-extract"),
@@ -118,7 +129,8 @@ fn file_extraction_audit_is_persisted_with_case_and_resource() {
 
 #[test]
 fn file_extraction_audit_failure_is_not_silently_ignored() {
-    let connection = rusqlite::Connection::open_in_memory().expect("open unmigrated database");
+    let connection =
+        persistence_sqlite::CaseWriteSession::open_in_memory().expect("open unmigrated database");
     let error = crate::commands::command_support::persist_file_extract_audit(
         &connection,
         Some("case-extract"),

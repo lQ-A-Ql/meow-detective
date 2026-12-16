@@ -1,7 +1,7 @@
 #[derive(Debug, thiserror::Error)]
 pub enum GovernanceError {
     #[error("database operation failed: {0}")]
-    Database(#[from] rusqlite::Error),
+    Database(persistence_sqlite::DbError),
     #[error("failed to parse governance fact source: {0}")]
     Parse(#[from] serde_json::Error),
     #[error("invalid input: {0}")]
@@ -13,10 +13,10 @@ pub enum GovernanceError {
 }
 
 impl From<persistence_sqlite::DbError> for GovernanceError {
-    fn from(err: persistence_sqlite::DbError) -> Self {
-        match err {
-            persistence_sqlite::DbError::Sqlite(e) => GovernanceError::Database(e),
-            _ => GovernanceError::Internal(err.to_string()),
+    fn from(error: persistence_sqlite::DbError) -> Self {
+        match error {
+            persistence_sqlite::DbError::Sqlite(_) => Self::Database(error),
+            _ => Self::Internal(error.to_string()),
         }
     }
 }

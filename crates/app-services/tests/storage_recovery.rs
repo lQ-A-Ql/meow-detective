@@ -1,7 +1,7 @@
 use app_services::storage_recovery_service::{repair_operation, scan_case, RecoveryDisposition};
 use chrono::Utc;
 use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
-use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
+use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use persistence_sqlite::repositories::storage_control_repo::{
     StorageControlRepo, StorageOperationRecord, StorageOperationState,
 };
@@ -10,7 +10,7 @@ use persistence_sqlite::repositories::storage_control_repo::{
 fn startup_recovery_reports_repair_for_an_unbound_open_operation() {
     let root = tempfile::tempdir().unwrap();
     let case = app_services::case_service::create_case(root.path(), "Recovery", None).unwrap();
-    case.with_conn(|connection| {
+    case.with_write(|connection| -> persistence_sqlite::DbResult<_> {
         StorageControlRepo::new(connection).insert_operation(&StorageOperationRecord {
             operation_id: "op-recovery".into(),
             case_id: case.meta.id.0.clone(),
@@ -27,7 +27,7 @@ fn startup_recovery_reports_repair_for_an_unbound_open_operation() {
     })
     .unwrap();
     let report = case
-        .with_conn(|connection| {
+        .with_write(|connection| -> persistence_sqlite::DbResult<_> {
             scan_case(connection, &case.case_root, &case.meta.id.0)
                 .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))
         })
@@ -35,7 +35,7 @@ fn startup_recovery_reports_repair_for_an_unbound_open_operation() {
     assert_eq!(report.disposition, RecoveryDisposition::RepairRequired);
     assert_eq!(report.items.len(), 1);
     let status = case
-        .with_conn(|connection| {
+        .with_write(|connection| -> persistence_sqlite::DbResult<_> {
             StorageControlRepo::new(connection).list_recovery_status(&case.meta.id.0)
         })
         .unwrap();
@@ -47,7 +47,7 @@ fn startup_recovery_reports_repair_for_an_unbound_open_operation() {
 fn repair_operation_persists_failure_state_and_repair_event() {
     let root = tempfile::tempdir().unwrap();
     let case = app_services::case_service::create_case(root.path(), "Repair", None).unwrap();
-    case.with_conn(|connection| {
+    case.with_write(|connection| -> persistence_sqlite::DbResult<_> {
         StorageControlRepo::new(connection).insert_operation(&StorageOperationRecord {
             operation_id: "op-repair".into(),
             case_id: case.meta.id.0.clone(),
@@ -95,9 +95,10 @@ fn startup_recovery_publishes_a_sealed_import_generation_and_finishes_its_operat
         imported_at: Utc::now(),
         provenance: DataSourceProvenance::unknown(),
     };
-    let mut storage = DataSourceStorage::source_db(&source_id.0, Some("linux"), None);
+    let mut storage =
+        persistence_source::control::source_storage(&source_id.0, Some("linux"), None);
     storage.import_state = "importing".to_owned();
-    case.with_conn(|connection| {
+    case.with_write(|connection| -> persistence_sqlite::DbResult<_> {
         DataSourceRepo::new(connection).insert_with_storage(&case.meta.id, &source, &storage)?;
         StorageControlRepo::new(connection).insert_operation(&StorageOperationRecord {
             operation_id: import_core::native_catalog_service::source_import_operation_id(
@@ -119,7 +120,8 @@ fn startup_recovery_publishes_a_sealed_import_generation_and_finishes_its_operat
     .unwrap();
 
     let source_control =
-        persistence_source::control::open_source_db(&case.case_root, &source_id).unwrap();
+        persistence_source::SourceWriteSession::open_or_create(&case.case_root, &source_id)
+            .unwrap();
     persistence_source::control::import_state::record_import_target(
         &source_control,
         persistence_source::control::import_state::ImportedSourceState::Ready,
@@ -162,7 +164,7 @@ fn startup_recovery_publishes_a_sealed_import_generation_and_finishes_its_operat
     drop(build);
 
     let report = case
-        .with_conn(|connection| {
+        .with_write(|connection| -> persistence_sqlite::DbResult<_> {
             scan_case(connection, &case.case_root, &case.meta.id.0)
                 .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))
         })
@@ -180,7 +182,7 @@ fn startup_recovery_publishes_a_sealed_import_generation_and_finishes_its_operat
     assert!(!layout.build_path().exists());
     assert!(layout.published_path().is_dir());
 
-    case.with_conn(|connection| {
+    case.with_write(|connection| -> persistence_sqlite::DbResult<_> {
         let operation = StorageControlRepo::new(connection)
             .find_operation(
                 &import_core::native_catalog_service::source_import_operation_id(
@@ -219,9 +221,10 @@ fn startup_recovery_reports_a_missing_generation_seal_without_aborting() {
         imported_at: Utc::now(),
         provenance: DataSourceProvenance::unknown(),
     };
-    let mut storage = DataSourceStorage::source_db(&source_id.0, Some("linux"), None);
+    let mut storage =
+        persistence_source::control::source_storage(&source_id.0, Some("linux"), None);
     storage.import_state = "importing".to_owned();
-    case.with_conn(|connection| {
+    case.with_write(|connection| -> persistence_sqlite::DbResult<_> {
         DataSourceRepo::new(connection).insert_with_storage(&case.meta.id, &source, &storage)?;
         StorageControlRepo::new(connection).insert_operation(&StorageOperationRecord {
             operation_id: import_core::native_catalog_service::source_import_operation_id(
@@ -283,7 +286,7 @@ fn startup_recovery_reports_a_missing_generation_seal_without_aborting() {
     .unwrap();
 
     let report = case
-        .with_conn(|connection| {
+        .with_write(|connection| -> persistence_sqlite::DbResult<_> {
             scan_case(connection, &case.case_root, &case.meta.id.0)
                 .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))
         })

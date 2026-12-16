@@ -4,27 +4,28 @@ use std::{
 };
 
 use persistence_sqlite::{
-    open_existing, open_in_memory, open_or_create,
-    repositories::structure_namespace_checkpoint_repo::{
-        NamespaceCheckpointRecord, NamespacePageCommit, StructureNamespaceCheckpointRepo,
+    repositories::{
+        case_repo::CaseRepo,
+        structure_namespace_checkpoint_repo::{
+            NamespaceCheckpointRecord, NamespacePageCommit, StructureNamespaceCheckpointRepo,
+        },
     },
-    runner, DbError,
+    test_fixtures::{insert_case, structure::activity},
+    CaseAccessMode, CaseWriteAccess, CaseWriteSession, DbError,
 };
-use rusqlite::Connection;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
-fn setup() -> Connection {
-    let connection = open_in_memory().unwrap();
-    runner::run_all(&connection).unwrap();
+fn setup() -> CaseWriteSession {
+    let connection = CaseWriteSession::open_in_memory().unwrap();
+    connection.run_migrations().unwrap();
     register_cases(&connection);
     connection
 }
 
-fn register_cases(connection: &Connection) {
-    connection
-        .execute_batch("INSERT INTO cases(id,name) VALUES('case-a','A'),('case-b','B');")
-        .unwrap();
+fn register_cases(connection: &(impl CaseWriteAccess + ?Sized)) {
+    insert_case(connection, "case-a", "A").unwrap();
+    insert_case(connection, "case-b", "B").unwrap();
 }
 
 fn initial() -> NamespaceCheckpointRecord {
@@ -58,7 +59,9 @@ fn page(first: u64, count: u64, cursor: Option<&str>) -> NamespacePageCommit {
     }
 }
 
-fn get(repo: &StructureNamespaceCheckpointRepo<'_>) -> NamespaceCheckpointRecord {
+fn get<M: CaseAccessMode>(
+    repo: &StructureNamespaceCheckpointRepo<'_, M>,
+) -> NamespaceCheckpointRecord {
     repo.get("case-a", "namespace-run", "namespace-target")
         .unwrap()
         .unwrap()
@@ -70,8 +73,8 @@ fn disk_case() -> (tempfile::TempDir, PathBuf) {
     std::fs::create_dir_all(&directory).unwrap();
     let root = tempfile::tempdir_in(directory).unwrap();
     let database = root.path().join("app.db");
-    let connection = open_or_create(&database).unwrap();
-    runner::run_all(&connection).unwrap();
+    let connection = CaseWriteSession::open_or_create(&database).unwrap();
+    connection.run_migrations().unwrap();
     register_cases(&connection);
     (root, database)
 }
@@ -79,47 +82,7 @@ fn disk_case() -> (tempfile::TempDir, PathBuf) {
 #[test]
 fn migration_creates_only_last_page_control_fields_with_case_cascade() {
     let connection = setup();
-    assert_eq!(runner::run_all(&connection).unwrap(), 0);
-    let columns = connection
-        .prepare("SELECT name FROM pragma_table_info('structure_namespace_checkpoints')")
-        .unwrap()
-        .query_map([], |row| row.get::<_, String>(0))
-        .unwrap()
-        .collect::<Result<Vec<_>, _>>()
-        .unwrap();
-    assert_eq!(
-        columns,
-        [
-            "case_id",
-            "run_id",
-            "target_id",
-            "snapshot_id",
-            "query_sha256",
-            "ordering_id",
-            "attempt_id",
-            "owner_id",
-            "next_page",
-            "next_ordinal",
-            "verified_objects",
-            "next_cursor",
-            "eof",
-            "last_page_sha256",
-            "output_receipt",
-            "last_page_identity",
-        ]
-    );
-    let foreign_key: (String, String, String) = connection
-        .query_row(
-            "SELECT \"table\", \"from\", on_delete
-         FROM pragma_foreign_key_list('structure_namespace_checkpoints')",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        )
-        .unwrap();
-    assert_eq!(
-        foreign_key,
-        ("cases".into(), "case_id".into(), "CASCADE".into())
-    );
+    activity::assert_namespace_checkpoint_control_schema(&connection).unwrap();
 }
 
 #[test]
@@ -435,14 +398,7 @@ fn exact_u64_counters_round_trip_in_sqlite_and_overflow_is_rejected() {
         serde_json::from_str::<NamespaceCheckpointRecord>(&encoded).unwrap(),
         end
     );
-    let (kind, size): (String, i64) = connection
-        .query_row(
-            "SELECT typeof(next_ordinal),length(next_ordinal) FROM structure_namespace_checkpoints",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .unwrap();
-    assert_eq!((kind.as_str(), size), ("blob", 8));
+    activity::assert_namespace_checkpoint_ordinal_blob_storage(&connection).unwrap();
 }
 
 #[test]
@@ -490,23 +446,26 @@ fn overflowing_page_number_is_rejected_without_mutating_the_current_row() {
 fn cancellation_before_commit_preserves_the_last_page_for_restart() {
     let (_root, path) = disk_case();
     {
-        let connection = open_existing(&path).unwrap();
+        let mut connection = CaseWriteSession::open_existing(&path).unwrap();
         let repo = StructureNamespaceCheckpointRepo::new(&connection);
         repo.insert_pending(&initial()).unwrap();
         repo.commit_page(&initial(), &page(0, 2, Some("after-two")))
             .unwrap()
             .unwrap();
-        let tx = connection.unchecked_transaction().unwrap();
-        let interrupted = StructureNamespaceCheckpointRepo::new(&tx);
-        let expected = get(&interrupted);
-        let committed = interrupted
-            .commit_page(&expected, &page(2, 1, None))
-            .unwrap()
-            .unwrap();
-        assert_eq!(get(&interrupted), committed);
-        tx.rollback().unwrap();
+        let rolled_back = connection.with_immediate_tx(|tx| -> persistence_sqlite::DbResult<()> {
+            let interrupted = StructureNamespaceCheckpointRepo::new(tx);
+            let expected = get(&interrupted);
+            let committed = interrupted
+                .commit_page(&expected, &page(2, 1, None))?
+                .unwrap();
+            assert_eq!(get(&interrupted), committed);
+            Err(DbError::System("rollback interrupted page".into()))
+        });
+        assert!(
+            matches!(rolled_back, Err(DbError::System(reason)) if reason == "rollback interrupted page")
+        );
     }
-    let connection = open_existing(&path).unwrap();
+    let connection = CaseWriteSession::open_existing(&path).unwrap();
     let repo = StructureNamespaceCheckpointRepo::new(&connection);
     let resumed = get(&repo);
     assert_eq!(resumed.next_page, 1);
@@ -526,13 +485,13 @@ fn cancellation_after_commit_allows_identical_last_page_retry_after_reopen() {
     let (_root, path) = disk_case();
     let first = page(0, 2, Some("after-two"));
     {
-        let connection = open_existing(&path).unwrap();
+        let connection = CaseWriteSession::open_existing(&path).unwrap();
         let repo = StructureNamespaceCheckpointRepo::new(&connection);
         repo.insert_pending(&initial()).unwrap();
         let committed = repo.commit_page(&initial(), &first).unwrap().unwrap();
         assert_eq!(get(&repo), committed);
     }
-    let connection = open_existing(&path).unwrap();
+    let connection = CaseWriteSession::open_existing(&path).unwrap();
     let repo = StructureNamespaceCheckpointRepo::new(&connection);
     assert_eq!(repo.commit_page(&initial(), &first).unwrap(), None);
     let resumed = get(&repo);
@@ -542,41 +501,40 @@ fn cancellation_after_commit_allows_identical_last_page_retry_after_reopen() {
 
 #[test]
 fn outer_transaction_owns_checkpoint_creation_and_page_commit() {
-    let connection = setup();
-    {
-        let tx = connection.unchecked_transaction().unwrap();
-        let repo = StructureNamespaceCheckpointRepo::new(&tx);
-        repo.insert_pending(&initial()).unwrap();
-        let committed = repo
-            .commit_page(&initial(), &page(0, 2, None))
-            .unwrap()
-            .unwrap();
+    let mut connection = setup();
+    let rolled_back = connection.with_immediate_tx(|tx| -> persistence_sqlite::DbResult<()> {
+        let repo = StructureNamespaceCheckpointRepo::new(tx);
+        repo.insert_pending(&initial())?;
+        let committed = repo.commit_page(&initial(), &page(0, 2, None))?.unwrap();
         assert_eq!(get(&repo), committed);
-        tx.rollback().unwrap();
-    }
-    let repo = StructureNamespaceCheckpointRepo::new(&connection);
-    assert!(repo
+        Err(DbError::System("rollback checkpoint fixture".into()))
+    });
+    assert!(
+        matches!(rolled_back, Err(DbError::System(reason)) if reason == "rollback checkpoint fixture")
+    );
+    assert!(StructureNamespaceCheckpointRepo::new(&connection)
         .get("case-a", "namespace-run", "namespace-target")
         .unwrap()
         .is_none());
-    {
-        let tx = connection.unchecked_transaction().unwrap();
-        let repo = StructureNamespaceCheckpointRepo::new(&tx);
-        repo.insert_pending(&initial()).unwrap();
-        let committed = repo
-            .commit_page(&initial(), &page(0, 2, None))
-            .unwrap()
-            .unwrap();
-        assert_eq!(get(&repo), committed);
-        tx.commit().unwrap();
-    }
-    assert!(get(&repo).eof);
+    connection
+        .with_immediate_tx(|tx| -> persistence_sqlite::DbResult<()> {
+            let repo = StructureNamespaceCheckpointRepo::new(tx);
+            repo.insert_pending(&initial())?;
+            let committed = repo.commit_page(&initial(), &page(0, 2, None))?.unwrap();
+            assert_eq!(get(&repo), committed);
+            Ok(())
+        })
+        .unwrap();
+    assert!(get(&StructureNamespaceCheckpointRepo::new(&connection)).eof);
 }
 
 #[test]
 fn two_real_connections_have_one_initial_owner_and_preserve_the_winner() {
     let (_root, path) = disk_case();
-    let connections = [open_existing(&path).unwrap(), open_existing(&path).unwrap()];
+    let connections = [
+        CaseWriteSession::open_existing(&path).unwrap(),
+        CaseWriteSession::open_existing(&path).unwrap(),
+    ];
     let gate = Arc::new(Barrier::new(2));
     let results = std::thread::scope(|workers| {
         let handles = connections
@@ -605,7 +563,7 @@ fn two_real_connections_have_one_initial_owner_and_preserve_the_winner() {
     });
     assert_eq!(results.iter().filter(|(won, _)| *won).count(), 1);
     let winner = &results.iter().find(|(won, _)| *won).unwrap().1;
-    let connection = open_existing(&path).unwrap();
+    let connection = CaseWriteSession::open_existing(&path).unwrap();
     assert_eq!(
         &get(&StructureNamespaceCheckpointRepo::new(&connection)),
         winner
@@ -615,11 +573,11 @@ fn two_real_connections_have_one_initial_owner_and_preserve_the_winner() {
 #[test]
 fn concurrent_identical_page_commits_increment_objects_once() {
     let (_root, path) = disk_case();
-    let first = open_existing(&path).unwrap();
+    let first = CaseWriteSession::open_existing(&path).unwrap();
     StructureNamespaceCheckpointRepo::new(&first)
         .insert_pending(&initial())
         .unwrap();
-    let connections = [first, open_existing(&path).unwrap()];
+    let connections = [first, CaseWriteSession::open_existing(&path).unwrap()];
     let gate = Arc::new(Barrier::new(2));
     let results = std::thread::scope(|workers| {
         let handles = connections
@@ -643,7 +601,7 @@ fn concurrent_identical_page_commits_increment_objects_once() {
         results.iter().filter(|outcome| outcome.is_some()).count(),
         1
     );
-    let connection = open_existing(&path).unwrap();
+    let connection = CaseWriteSession::open_existing(&path).unwrap();
     let current = get(&StructureNamespaceCheckpointRepo::new(&connection));
     assert_eq!(current.verified_objects, 7);
     assert_eq!(current.next_page, 1);
@@ -654,11 +612,11 @@ fn concurrent_identical_page_commits_increment_objects_once() {
 #[test]
 fn concurrent_different_page_payloads_have_one_committed_winner() {
     let (_root, path) = disk_case();
-    let connection = open_existing(&path).unwrap();
+    let connection = CaseWriteSession::open_existing(&path).unwrap();
     StructureNamespaceCheckpointRepo::new(&connection)
         .insert_pending(&initial())
         .unwrap();
-    let connections = [connection, open_existing(&path).unwrap()];
+    let connections = [connection, CaseWriteSession::open_existing(&path).unwrap()];
     let gate = Arc::new(Barrier::new(2));
     let results = std::thread::scope(|workers| {
         let handles = connections
@@ -698,7 +656,7 @@ fn concurrent_different_page_payloads_have_one_committed_winner() {
         .iter()
         .find(|(outcome, _)| matches!(outcome, Ok(Some(_))))
         .unwrap();
-    let connection = open_existing(&path).unwrap();
+    let connection = CaseWriteSession::open_existing(&path).unwrap();
     let current = get(&StructureNamespaceCheckpointRepo::new(&connection));
     assert_eq!(committed.as_ref().unwrap().as_ref().unwrap(), &current);
     assert_eq!(current.verified_objects, winner.object_count);
@@ -711,27 +669,32 @@ fn concurrent_different_page_payloads_have_one_committed_winner() {
 
 #[test]
 fn case_retirement_cascades_only_its_checkpoints_and_can_be_rolled_back() {
-    let connection = setup();
-    let repo = StructureNamespaceCheckpointRepo::new(&connection);
-    repo.insert_pending(&initial()).unwrap();
+    let mut connection = setup();
     let other = NamespaceCheckpointRecord {
         case_id: "case-b".into(),
         ..initial()
     };
-    repo.insert_pending(&other).unwrap();
     {
-        let tx = connection.unchecked_transaction().unwrap();
-        tx.execute("DELETE FROM cases WHERE id='case-a'", [])
-            .unwrap();
-        assert!(StructureNamespaceCheckpointRepo::new(&tx)
-            .get("case-a", "namespace-run", "namespace-target")
-            .unwrap()
-            .is_none());
-        tx.rollback().unwrap();
+        let repo = StructureNamespaceCheckpointRepo::new(&connection);
+        repo.insert_pending(&initial()).unwrap();
+        repo.insert_pending(&other).unwrap();
     }
+    let rolled_back = connection.with_immediate_tx(|tx| -> persistence_sqlite::DbResult<()> {
+        CaseRepo::new(tx).delete(&domain::CaseId("case-a".into()))?;
+        assert!(StructureNamespaceCheckpointRepo::new(tx)
+            .get("case-a", "namespace-run", "namespace-target")?
+            .is_none());
+        Err(DbError::System(
+            "rollback checkpoint case retirement".into(),
+        ))
+    });
+    assert!(
+        matches!(rolled_back, Err(DbError::System(reason)) if reason == "rollback checkpoint case retirement")
+    );
+    let repo = StructureNamespaceCheckpointRepo::new(&connection);
     assert_eq!(get(&repo), initial());
-    connection
-        .execute("DELETE FROM cases WHERE id='case-a'", [])
+    CaseRepo::new(&connection)
+        .delete(&domain::CaseId("case-a".into()))
         .unwrap();
     assert!(repo
         .get("case-a", "namespace-run", "namespace-target")
@@ -749,28 +712,13 @@ fn database_constraints_reject_rebinding_counter_regression_and_eof_restart() {
     let connection = setup();
     let repo = StructureNamespaceCheckpointRepo::new(&connection);
     repo.insert_pending(&initial()).unwrap();
-    for statement in [
-        "UPDATE structure_namespace_checkpoints SET snapshot_id='changed'",
-        "UPDATE structure_namespace_checkpoints SET ordering_id='changed'",
-        "UPDATE structure_namespace_checkpoints SET query_sha256=printf('%064d',0)",
-        "UPDATE structure_namespace_checkpoints SET owner_id='changed'",
-        "UPDATE structure_namespace_checkpoints SET attempt_id='changed'",
-        "UPDATE structure_namespace_checkpoints SET next_page=1",
-    ] {
-        assert!(connection.execute(statement, []).is_err());
-    }
+    activity::assert_namespace_checkpoint_identity_triggers(&connection).unwrap();
     let committed = repo
         .commit_page(&initial(), &page(0, 7, None))
         .unwrap()
         .unwrap();
     assert_eq!(get(&repo), committed);
-    assert!(connection
-        .execute(
-            "UPDATE structure_namespace_checkpoints SET eof=0,next_cursor='restart',
-            next_page=X'0000000000000002'",
-            [],
-        )
-        .is_err());
+    activity::assert_namespace_checkpoint_rejects_eof_restart(&connection).unwrap();
     assert!(get(&repo).eof);
 }
 
@@ -815,11 +763,8 @@ fn unregistered_case_checkpoint_cannot_be_created() {
         case_id: "missing-case".into(),
         ..initial()
     };
-    assert!(matches!(
-        repo.insert_pending(&missing),
-        Err(DbError::Sqlite(rusqlite::Error::SqliteFailure(error, _)))
-            if error.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_FOREIGNKEY
-    ));
+    let error = repo.insert_pending(&missing).unwrap_err();
+    assert!(activity::is_foreign_key_constraint(&error));
 }
 
 fn digest(bytes: &[u8]) -> String {

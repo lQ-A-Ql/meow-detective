@@ -28,8 +28,11 @@ fn logical_mount_status() -> MountStatusDto {
 
 #[test]
 fn logical_mount_audit_preserves_mount_identity_and_target() {
-    let connection = persistence_sqlite::open_in_memory().expect("open audit database");
-    persistence_sqlite::runner::run_all(&connection).expect("run audit schema migrations");
+    let connection =
+        persistence_sqlite::CaseWriteSession::open_in_memory().expect("open audit database");
+    connection
+        .run_migrations()
+        .expect("run audit schema migrations");
 
     record_logical_mount_audit(
         &connection,
@@ -55,7 +58,8 @@ fn logical_mount_audit_preserves_mount_identity_and_target() {
 
 #[test]
 fn logical_mount_audit_reports_database_failure_for_command_rollback() {
-    let connection = rusqlite::Connection::open_in_memory().expect("open unmigrated database");
+    let connection =
+        persistence_sqlite::CaseWriteSession::open_in_memory().expect("open unmigrated database");
 
     let error = record_logical_mount_audit(
         &connection,
@@ -69,8 +73,11 @@ fn logical_mount_audit_reports_database_failure_for_command_rollback() {
 
 #[test]
 fn image_unmount_audit_records_requested_transition() {
-    let connection = persistence_sqlite::open_in_memory().expect("open audit database");
-    persistence_sqlite::runner::run_all(&connection).expect("run audit schema migrations");
+    let connection =
+        persistence_sqlite::CaseWriteSession::open_in_memory().expect("open audit database");
+    connection
+        .run_migrations()
+        .expect("run audit schema migrations");
 
     record_image_unmount_audit(
         &connection,

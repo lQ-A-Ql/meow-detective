@@ -3,7 +3,7 @@ use crate::file_service::{self, SourceReadContext};
 use crate::hash_service::{EvidenceHashError, HashService};
 use domain::evidence_task::{DigestAlgorithm, DigestScope, DigestStatus, EvidenceDigest};
 use domain::{CaseId, DataSourceKind};
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -15,7 +15,7 @@ pub(super) fn execute_scope(
     execution: DigestExecution<'_>,
     read_scope: Option<&source_kernel::source_runtime::read_scope::SourceReadScope>,
 ) -> Result<EvidenceDigest, DigestServiceError> {
-    let case_conn = context.connection;
+    let case_conn = &context.connection;
     let case_id = context.case_id;
     let algorithm = map_algorithm(algorithm);
     match scope {
@@ -63,7 +63,7 @@ pub(super) fn execute_scope(
 }
 
 fn digest_container_file(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_id: &CaseId,
     data_source_id: Option<&str>,
     algorithm: infrastructure::hashing::HashAlgorithm,
@@ -122,7 +122,7 @@ fn digest_container_file(
 }
 
 fn digest_container_set(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_id: &CaseId,
     data_source_id: Option<&str>,
     algorithm: infrastructure::hashing::HashAlgorithm,
@@ -146,7 +146,7 @@ fn digest_container_set(
 }
 
 fn digest_logical_disk(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_id: &CaseId,
     data_source_id: Option<&str>,
     algorithm: infrastructure::hashing::HashAlgorithm,
@@ -178,10 +178,11 @@ fn digest_partition(
     read_scope: Option<&source_kernel::source_runtime::read_scope::SourceReadScope>,
 ) -> Result<EvidenceDigest, DigestServiceError> {
     let DigestContext {
-        connection: case_conn,
+        connection: case_view,
         case_root,
         case_id,
     } = context;
+    let case_conn = &case_view;
     let source_id = data_source_id.ok_or(DigestServiceError::InvalidInput)?;
     let index = partition_index.ok_or(DigestServiceError::InvalidInput)? as usize;
     let source = super::load_source(case_conn, case_id, Some(source_id))?;
@@ -248,7 +249,7 @@ fn digest_partition(
 }
 
 fn digest_derived(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_id: &CaseId,
     data_source_id: Option<&str>,
     algorithm: infrastructure::hashing::HashAlgorithm,
@@ -290,10 +291,11 @@ fn digest_file(
     read_scope: Option<&source_kernel::source_runtime::read_scope::SourceReadScope>,
 ) -> Result<EvidenceDigest, DigestServiceError> {
     let DigestContext {
-        connection: case_conn,
+        connection: case_view,
         case_root,
         case_id,
     } = context;
+    let case_conn = &case_view;
     let (global_id, source_conn) =
         file_service::open_source_for_file_id(case_conn, case_root, case_id, file_id)?;
     let scope = read_scope.ok_or(DigestServiceError::InvalidInput)?.clone();

@@ -26,7 +26,7 @@ use structure_runtime::structure_runtime::{
 static NATIVE_BUDGET: Mutex<()> = Mutex::new(());
 
 fn discover(
-    fixture: &catalog_fixture::Fixture,
+    fixture: &mut catalog_fixture::Fixture,
     captures: Vec<domain::structure::SourceCaptureRef>,
     name: &str,
 ) -> (
@@ -48,7 +48,7 @@ fn discover(
     register_native_discovery(&mut registry).unwrap();
     let report = run(
         RuntimeStart {
-            connection: &fixture.connection,
+            connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             request: &request,
             registry: &registry,
@@ -66,7 +66,7 @@ fn discover(
 #[test]
 fn real_reef_label_metadata_reaches_the_native_metadata_catalog_adapter() {
     let _budget = NATIVE_BUDGET.lock().unwrap();
-    let fixture = catalog_fixture::Fixture::new();
+    let mut fixture = catalog_fixture::Fixture::new();
     let oracle = std::fs::read_to_string(
         fixture::repository().join("testdata/fixtures/public-small/ceph/reef-label-prefix.hex"),
     )
@@ -81,8 +81,9 @@ fn real_reef_label_metadata_reaches_the_native_metadata_catalog_adapter() {
     );
     let path = fixture.root.path().join("reef-label-metadata.raw");
     std::fs::write(&path, block).unwrap();
-    let capture = fixture::freeze(&fixture, &path, StructureBootstrapSourceKind::RawFile);
-    let (request, owner, report) = discover(&fixture, vec![capture.clone()], "reef-metadata-probe");
+    let capture = fixture::freeze(&mut fixture, &path, StructureBootstrapSourceKind::RawFile);
+    let (request, owner, report) =
+        discover(&mut fixture, vec![capture.clone()], "reef-metadata-probe");
     let (key, observation) = report
         .native_results
         .iter()
@@ -171,7 +172,7 @@ fn real_reef_label_metadata_reaches_the_native_metadata_catalog_adapter() {
         .unwrap()
         .is_none()
     );
-    let control = persistence_source::control::open_registered_source_db_read_only(
+    let control = persistence_source::SourceReadSession::open_registered(
         &fixture.connection,
         fixture.root.path(),
         &source_id,
@@ -195,7 +196,7 @@ fn real_reef_label_metadata_reaches_the_native_metadata_catalog_adapter() {
         0
     );
     assert!(
-        persistence_sqlite::repositories::source_meta_repo::SourceMetaRepo::new(&control)
+        persistence_source::repositories::source_meta_repo::SourceMetaRepo::new(&control)
             .read("native-catalog:publication-result:v1")
             .unwrap()
             .is_none()
@@ -205,8 +206,8 @@ fn real_reef_label_metadata_reaches_the_native_metadata_catalog_adapter() {
 #[test]
 fn complete_shared_lvm_catalog_snapshot_reuses_the_original_native_discovery() {
     let _budget = NATIVE_BUDGET.lock().unwrap();
-    let fixture = catalog_fixture::Fixture::new();
-    let captures = fixture::images(&fixture, "lvm-native/shared-ext4", "pv", 2);
+    let mut fixture = catalog_fixture::Fixture::new();
+    let captures = fixture::images(&mut fixture, "lvm-native/shared-ext4", "pv", 2);
     let inputs = captures
         .iter()
         .map(|capture| {
@@ -237,10 +238,10 @@ fn complete_shared_lvm_catalog_snapshot_reuses_the_original_native_discovery() {
 #[test]
 fn incomplete_shared_lvm_member_is_not_sent_through_local_catalog_expansion() {
     let _budget = NATIVE_BUDGET.lock().unwrap();
-    let fixture = catalog_fixture::Fixture::new();
+    let mut fixture = catalog_fixture::Fixture::new();
     let path = fixture::image(&fixture, "lvm-native/shared-ext4/pv-0.raw.gz", "one-pv.raw");
-    let capture = fixture::freeze(&fixture, &path, StructureBootstrapSourceKind::RawFile);
-    let (_, _, report) = discover(&fixture, vec![capture], "incomplete-shared-pv");
+    let capture = fixture::freeze(&mut fixture, &path, StructureBootstrapSourceKind::RawFile);
+    let (_, _, report) = discover(&mut fixture, vec![capture], "incomplete-shared-pv");
     let observation = report
         .native_results
         .values()

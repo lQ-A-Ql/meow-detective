@@ -1,5 +1,7 @@
 use domain::DataSourceId;
-use persistence_sqlite::repositories::source_meta_repo::SourceMetaRepo;
+use persistence_source::{
+    repositories::source_meta_repo::SourceMetaRepo, SourceAccessMode, SourceReadAccess,
+};
 use serde::de::DeserializeOwned;
 
 use super::cephfs_presence::{
@@ -9,13 +11,13 @@ use super::cephfs_presence::{
 
 pub fn read_presence_evidence(
     data_source_id: &DataSourceId,
-    connection: &rusqlite::Connection,
+    connection: &(impl SourceReadAccess + ?Sized),
 ) -> Result<CephFsPresenceEvidence, CephFsPresenceError> {
     let repo = SourceMetaRepo::new(connection);
     let (fsmap, fsmap_error) =
-        read_snapshot::<CephFsMapPresenceSnapshot>(&repo, FSMAP_PRESENCE_KEY)?;
+        read_snapshot::<CephFsMapPresenceSnapshot, _>(&repo, FSMAP_PRESENCE_KEY)?;
     let (mdsmap, mdsmap_error) =
-        read_snapshot::<CephFsMdsMapPresenceSnapshot>(&repo, MDSMAP_PRESENCE_KEY)?;
+        read_snapshot::<CephFsMdsMapPresenceSnapshot, _>(&repo, MDSMAP_PRESENCE_KEY)?;
     Ok(CephFsPresenceEvidence {
         source_id: data_source_id.0.clone(),
         fsmap,
@@ -25,8 +27,8 @@ pub fn read_presence_evidence(
     })
 }
 
-fn read_snapshot<T: DeserializeOwned>(
-    repo: &SourceMetaRepo<'_>,
+fn read_snapshot<T: DeserializeOwned, M: SourceAccessMode>(
+    repo: &SourceMetaRepo<'_, M>,
     key: &str,
 ) -> Result<(Option<T>, Option<String>), CephFsPresenceError> {
     let Some(value) = repo.read(key)? else {

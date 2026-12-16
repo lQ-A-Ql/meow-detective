@@ -28,7 +28,7 @@ fn physical_mount_kind_accepts_only_e01_and_raw_images() {
 fn physical_mount_audit_preserves_mount_identity_and_read_only_target() {
     let fixture = registered_case::RegisteredCase::new(&vec![0x61; 4096]);
     let prepared = crate::mount_service::MountService::new(
-        &fixture.connection,
+        &mut fixture.readonly(),
         fixture.root.path(),
         &fixture.case,
     )
@@ -68,10 +68,11 @@ fn physical_mount_audit_preserves_mount_identity_and_read_only_target() {
 
 #[test]
 fn physical_mount_audit_reports_database_failure_for_command_rollback() {
-    let connection = rusqlite::Connection::open_in_memory().expect("open unmigrated database");
+    let connection =
+        persistence_sqlite::CaseWriteSession::open_in_memory().expect("open unmigrated database");
     let fixture = registered_case::RegisteredCase::new(&vec![0x61; 4096]);
     let prepared = crate::mount_service::MountService::new(
-        &fixture.connection,
+        &mut fixture.readonly(),
         fixture.root.path(),
         &fixture.case,
     )

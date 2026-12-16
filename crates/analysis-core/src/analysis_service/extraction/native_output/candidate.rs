@@ -69,7 +69,7 @@ impl StreamingGeneration {
         restore: bool,
     ) -> Result<u64, AnalysisServiceError> {
         let snapshot = &*original.snapshot;
-        let original = ArtifactRecordStore::from_source_store(original.store.clone());
+        let original = ArtifactRecordStore::from_read_handle(&original.store);
         let target = ArtifactRecordStore::from_source_store(self.store.clone());
         let mut cursor = None;
         let mut count = 0;
@@ -133,7 +133,7 @@ impl StreamingGeneration {
         restore: bool,
     ) -> Result<u64, AnalysisServiceError> {
         let snapshot = &*original.snapshot;
-        let original = TimelineRecordStore::from_source_store(original.store.clone());
+        let original = TimelineRecordStore::from_read_handle(&original.store);
         let target = TimelineRecordStore::from_source_store(self.store.clone());
         let mut cursor = None;
         let mut count = 0;

@@ -1,10 +1,10 @@
 use domain::{CaseId, DataSourceId, DataSourcePlatform};
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 
 use crate::analysis_service::error::AnalysisServiceError;
 
 pub fn resolve_data_source_platform(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_id: &CaseId,
     data_source_id: &DataSourceId,
 ) -> Result<DataSourcePlatform, AnalysisServiceError> {
@@ -13,7 +13,7 @@ pub fn resolve_data_source_platform(
 }
 
 pub fn validate_data_source_analysis_categories(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_id: &CaseId,
     data_source_id: &DataSourceId,
     categories: &[&str],

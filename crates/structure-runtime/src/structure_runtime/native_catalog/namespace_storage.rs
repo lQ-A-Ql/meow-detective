@@ -31,7 +31,7 @@ pub(super) fn seal(
 
 pub(super) fn validate(
     result: &NativeNamespaceResult,
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     cancel: &AtomicBool,
 ) -> Result<(), RuntimeError> {

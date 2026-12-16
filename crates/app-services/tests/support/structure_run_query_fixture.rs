@@ -1,3 +1,4 @@
+use persistence_sqlite::CaseReadAccess;
 use std::{collections::BTreeSet, path::PathBuf};
 
 use chrono::Utc;
@@ -12,14 +13,12 @@ use domain::{
     CaseId, CaseMeta,
 };
 use persistence_sqlite::{
-    open_existing_case_read_only, open_or_create,
     repositories::structure_run_repo::{
         RunActivityRegistration, RunActivityUpdate, RunCheckpoint, RunRegistration,
         StructureRunRepo,
     },
-    runner,
+    CaseWriteAccess, CaseWriteSession,
 };
-use rusqlite::{params, Connection};
 use source_kernel::active_case::ActiveCase;
 use structure_runtime::structure_runtime::{ActivityDefinition, ActivitySubject};
 
@@ -39,12 +38,13 @@ impl Fixture {
             .join("../../target/test-workspaces/structure-run-query");
         std::fs::create_dir_all(&root).unwrap();
         let directory = tempfile::tempdir_in(root).unwrap();
-        let conn = open_or_create(&directory.path().join("app.db")).unwrap();
-        runner::run_all(&conn).unwrap();
-        conn.execute_batch(
-            "INSERT INTO cases(id,name) VALUES('case-a','Query A'),('case-b','Query B');",
-        )
-        .unwrap();
+        let conn = CaseWriteSession::open_or_create(&directory.path().join("app.db")).unwrap();
+        conn.run_migrations().unwrap();
+        for id in ["case-a", "case-b"] {
+            persistence_sqlite::repositories::case_repo::CaseRepo::new(&conn)
+                .create(&meta(id))
+                .unwrap();
+        }
         let owner = create_run(&conn, "case-a", "run-a");
         let active = ActiveCase::new(meta("case-a"), directory.path().to_owned(), conn);
         Self {
@@ -54,14 +54,14 @@ impl Fixture {
         }
     }
 
-    pub fn db<T>(&self, action: impl FnOnce(&Connection) -> T) -> T {
-        let connection = self.active.connection().unwrap();
+    pub fn db<T>(&self, action: impl FnOnce(&CaseWriteSession) -> T) -> T {
+        let connection = self.active.write_session().unwrap();
         action(&connection)
     }
 
     pub fn readonly(&self, case_id: &str) -> ActiveCase {
         let connection =
-            open_existing_case_read_only(&self.directory.path().join("app.db")).unwrap();
+            CaseWriteSession::open_existing(&self.directory.path().join("app.db")).unwrap();
         ActiveCase::new(meta(case_id), self.directory.path().to_owned(), connection)
     }
 
@@ -150,7 +150,7 @@ fn meta(id: &str) -> CaseMeta {
     }
 }
 
-pub fn create_run(conn: &Connection, case_id: &str, run_id: &str) -> RunOwner {
+pub fn create_run(conn: &(impl CaseWriteAccess + ?Sized), case_id: &str, run_id: &str) -> RunOwner {
     let owner = RunOwner {
         key: RunKey {
             case_id: case_id.into(),
@@ -275,8 +275,6 @@ pub fn activity(
     }
 }
 
-pub fn total_changes(connection: &Connection) -> u64 {
-    connection
-        .query_row("SELECT total_changes()", params![], |row| row.get(0))
-        .unwrap()
+pub fn total_changes(connection: &(impl CaseReadAccess + ?Sized)) -> u64 {
+    connection.total_changes()
 }

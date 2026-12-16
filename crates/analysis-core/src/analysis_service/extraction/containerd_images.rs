@@ -6,14 +6,14 @@ use crate::analysis_service::{
     error::AnalysisServiceError,
 };
 use evidence_access::bolt_reader_service::{decode, BoltReadMode, BoltReadReport};
-use std::{collections::BTreeMap, path::Path, sync::atomic::AtomicBool};
+use std::{collections::BTreeMap, sync::atomic::AtomicBool};
 
 pub(crate) fn is_metadata_path(path: &str) -> bool {
     path.ends_with("/io.containerd.metadata.v1.bolt/meta.db")
 }
 
 pub(super) fn extract(
-    conn: &rusqlite::Connection,
+    conn: &(impl persistence_source::SourceReadAccess + ?Sized),
     candidate: &EvidenceCandidate,
     bytes: &[u8],
     cancel: &AtomicBool,
@@ -23,9 +23,10 @@ pub(super) fn extract(
             "containerd metadata was truncated".into(),
         ));
     }
-    let database = conn
-        .path()
-        .and_then(|path| Path::new(path).parent())
+    let database_path = conn.database_path();
+    let database = database_path
+        .as_deref()
+        .and_then(std::path::Path::parent)
         .filter(|path| path.is_absolute())
         .ok_or_else(|| {
             AnalysisServiceError::InvalidInput(

@@ -1,10 +1,10 @@
 use std::path::{Path, PathBuf};
 
 use super::CephMetadataError;
-use persistence_sqlite::repositories::ceph_osd_device_binding_repo::{
+use persistence_source::repositories::ceph_osd_device_binding_repo::{
     CephOsdDeviceBindingAggregate, CephOsdDeviceBindingRecord, CephOsdPvBindingRecord,
 };
-use persistence_sqlite::repositories::ceph_osd_repo::CephOsdInventoryRecord;
+use persistence_source::repositories::ceph_osd_repo::CephOsdInventoryRecord;
 
 use source_kernel::partition_probe::UnsupportedImageVolume;
 

@@ -1,3 +1,4 @@
+use persistence_sqlite::CaseReadAccess;
 use std::{
     collections::BTreeMap,
     io::{self, Read, Seek, SeekFrom},
@@ -23,7 +24,7 @@ pub(in crate::structure_access) mod trace;
 type PageOutput = (Arc<Vec<u8>>, Option<(String, u64)>);
 
 pub(super) struct OperationReader {
-    connection: rusqlite::Connection,
+    connection: persistence_sqlite::CaseReadSession,
     root: PathBuf,
     selected: PreparedReadPlan,
     demand: ReadDemand,
@@ -46,7 +47,7 @@ struct LeafReader {
 
 impl OperationReader {
     pub(super) fn open(
-        connection: &rusqlite::Connection,
+        connection: &(impl CaseReadAccess + ?Sized),
         root: &Path,
         demand: &ReadDemand,
         selected: PreparedReadPlan,
@@ -58,7 +59,7 @@ impl OperationReader {
         let (_, content) =
             SourceRevisionRepo::new(connection).current(&source.case_id, &source.source_id)?;
         let scope = selected.scope().clone();
-        let control = persistence_sqlite::open_existing_case_read_only(&root.join("app.db"))?;
+        let control = persistence_sqlite::CaseReadSession::open(&root.join("app.db"))?;
         Ok(Self {
             connection: control,
             root: root.into(),
@@ -151,7 +152,7 @@ impl OperationReader {
             None
         };
         let mut executor = Executor {
-            connection: &self.connection,
+            connection: self.connection.read(),
             root: &self.root,
             plan: &page.plan,
             mapping: &page.mapping,
@@ -309,7 +310,7 @@ impl EvidenceReader for OperationReader {
 }
 
 struct Executor<'a> {
-    connection: &'a rusqlite::Connection,
+    connection: persistence_sqlite::CaseReadView<'a>,
     root: &'a Path,
     plan: &'a ReadOperationPlan,
     mapping: &'a RegisteredBlockMapping,

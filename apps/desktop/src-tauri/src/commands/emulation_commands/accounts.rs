@@ -1,5 +1,6 @@
 use super::support;
 use crate::state::AppState;
+use persistence_sqlite::CaseReadAccess;
 use tauri::{
     ipc::{Request, Response},
     State,
@@ -38,7 +39,7 @@ pub fn get_emulation_bypass_accounts(
                     .map_err(CommandError::from_typed_service_error)?;
             emulation_services::emulation_bypass::list_bypass_accounts(
                 &emulation_services::emulation_bypass::BypassCaseContext {
-                    case_conn: &connection,
+                    case_conn: connection.read(),
                     case_root: &active.case_root,
                     case_id: &active.meta.id,
                     data_source_id: &domain::DataSourceId(input.data_source_id),
@@ -69,7 +70,7 @@ pub fn get_emulation_linux_accounts(
                     .map_err(CommandError::from_typed_service_error)?;
             emulation_services::emulation_linux_bypass::list_linux_accounts(
                 &emulation_services::emulation_bypass::BypassCaseContext {
-                    case_conn: &connection,
+                    case_conn: connection.read(),
                     case_root: &active.case_root,
                     case_id: &active.meta.id,
                     data_source_id: &domain::DataSourceId(input.data_source_id),

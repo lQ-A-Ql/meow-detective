@@ -1,7 +1,8 @@
 use persistence_sqlite::{
-    open_in_memory,
     repositories::source_capability_repo::{SourceCapabilityRepo, SourceCapabilityRow},
     runner,
+    test_fixtures::{insert_case, insert_source, metadata},
+    CaseWriteSession,
 };
 
 const CASE_ID: &str = "case-capability";
@@ -38,38 +39,33 @@ fn row(
     }
 }
 
-fn setup_case_db() -> rusqlite::Connection {
-    let conn = open_in_memory().expect("open case database");
-    runner::run_all(&conn).expect("run case migrations");
-    conn.execute(
-        "INSERT INTO cases (id, name) VALUES (?1, 'Capability case'), (?2, 'Other case')",
-        [CASE_ID, OTHER_CASE_ID],
+fn setup_case_db() -> CaseWriteSession {
+    let session = CaseWriteSession::open_in_memory().expect("open case database");
+    session.run_migrations().expect("run case migrations");
+    insert_case(&session, CASE_ID, "Capability case").expect("insert case");
+    insert_case(&session, OTHER_CASE_ID, "Other case").expect("insert other case");
+    insert_source(&session, CASE_ID, SOURCE_ID, "Capability source", "e01", "")
+        .expect("insert source");
+    insert_source(
+        &session,
+        OTHER_CASE_ID,
+        OTHER_SOURCE_ID,
+        "Other source",
+        "e01",
+        "",
     )
-    .expect("insert cases");
-    conn.execute(
-        "INSERT INTO data_sources (id, case_id, name, kind, source_path)
-         VALUES (?1, ?2, 'Capability source', 'e01', ''),
-                (?3, ?4, 'Other source', 'e01', '')",
-        [SOURCE_ID, CASE_ID, OTHER_SOURCE_ID, OTHER_CASE_ID],
-    )
-    .expect("insert sources");
-    conn
+    .expect("insert other source");
+    session
 }
 
 #[test]
 fn latest_migration_registers_source_capability_table() {
     let conn = setup_case_db();
     assert_eq!(
-        runner::current_version(&conn).unwrap().as_deref(),
+        conn.current_schema_version().unwrap().as_deref(),
         Some(runner::latest_version())
     );
-    let tables: Vec<String> = conn
-        .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='source_capability'")
-        .expect("prepare table query")
-        .query_map([], |row| row.get(0))
-        .expect("query tables")
-        .collect::<Result<Vec<_>, _>>()
-        .expect("collect tables");
+    let tables = metadata::source_capability_tables(&conn).expect("query capability tables");
     assert_eq!(tables, vec!["source_capability".to_string()]);
 }
 

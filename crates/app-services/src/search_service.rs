@@ -1,5 +1,5 @@
 use domain::file_search::{SearchFileResultPage, SearchFilesRequest};
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 use std::path::Path;
 
 mod case_search;
@@ -16,7 +16,7 @@ pub use instrumented::{
 pub use search_request::{record_search_step, search_files_request_for_case};
 
 pub fn search_files_for_case(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &domain::CaseId,
     request: &SearchFilesRequest,
@@ -25,7 +25,7 @@ pub fn search_files_for_case(
 }
 
 pub fn search_files_for_case_cursor(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &domain::CaseId,
     request: &SearchFilesRequest,

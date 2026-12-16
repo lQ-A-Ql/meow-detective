@@ -15,11 +15,10 @@ pub(super) const TIMELINE_TYPE: &str = "BENCH_TIMELINE";
 pub(super) const ARTIFACT_TYPE: &str = "BENCH_ARTIFACT";
 
 pub(super) fn seed_timeline(fixture: &NativeFixture, count: usize) {
-    let handle = persistence_source::runtime::open_source_read_write(
-        &fixture.active.case_root,
-        &fixture.sources[0].0,
-    )
-    .unwrap();
+    let connection = fixture.source_write_session(0);
+    let handle =
+        persistence_source::runtime::open_source_for_build(&connection, &fixture.sources[0])
+            .unwrap();
     let store = TimelineRecordStore::from_source_store(handle.source_store().clone());
     let base = Utc.with_ymd_and_hms(2025, 1, 1, 0, 0, 0).unwrap();
     for start in (0..count).step_by(1024) {
@@ -57,7 +56,7 @@ pub(super) fn seed_timeline(fixture: &NativeFixture, count: usize) {
 }
 
 pub(super) fn seed_artifacts(fixture: &NativeFixture, count: usize, paths: Option<&[FileEntry]>) {
-    let connection = fixture.source_connection(0);
+    let connection = fixture.source_write_session(0);
     let base = Utc.with_ymd_and_hms(2025, 1, 1, 0, 0, 0).unwrap();
     for start in (0..count).step_by(1024) {
         let rows = (start..(start + 1024).min(count))

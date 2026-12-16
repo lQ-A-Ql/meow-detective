@@ -48,7 +48,7 @@ fn run_order_isolation_case(linux_first: bool) {
     .expect("create isolated case");
 
     active
-        .with_conn(|case_conn| {
+        .with_write::<_, persistence_sqlite::DbError>(|case_conn| {
             let (windows_id, linux_id) = if linux_first {
                 let linux_id =
                     import_source(case_conn, &active, &linux_path, DataSourcePlatform::Linux)?;
@@ -76,15 +76,7 @@ fn run_order_isolation_case(linux_first: bool) {
             assert_source_db_is_local(&active.case_root, &windows_id)?;
             assert_source_db_is_local(&active.case_root, &linux_id)?;
 
-            for table in ["file_entries", "artifacts", "timeline_events"] {
-                let exists: i64 = case_conn.query_row(
-                    "SELECT COUNT(*) FROM sqlite_master
-                     WHERE type = 'table' AND name = ?1",
-                    [table],
-                    |row| row.get(0),
-                )?;
-                assert_eq!(exists, 0, "app.db must not own {table}");
-            }
+            assert_eq!(persistence_sqlite::test_fixtures::app_services::integration::case_state::case_detail_table_presence(case_conn)?, [false; 3], "app.db must not own source detail tables");
 
             let summaries = evidence_access::file_service::get_data_sources_for_case(
                 case_conn,
@@ -105,7 +97,7 @@ fn run_order_isolation_case(linux_first: bool) {
 }
 
 fn import_source(
-    case_conn: &rusqlite::Connection,
+    case_conn: &mut persistence_sqlite::CaseWriteSession,
     active: &source_kernel::active_case::ActiveCase,
     source_path: &Path,
     platform: DataSourcePlatform,
@@ -147,7 +139,7 @@ fn import_source(
 }
 
 fn assert_registered_platform(
-    case_conn: &rusqlite::Connection,
+    case_conn: &impl persistence_sqlite::CaseReadAccess,
     data_source_id: &DataSourceId,
     expected: &str,
 ) {
@@ -164,7 +156,8 @@ fn assert_source_db_is_local(
     case_root: &Path,
     data_source_id: &DataSourceId,
 ) -> persistence_sqlite::DbResult<()> {
-    let source_conn = persistence_source::control::open_source_db(case_root, data_source_id)?;
+    let source_conn =
+        persistence_source::SourceWriteSession::open_or_create(case_root, data_source_id)?;
     let records = FileRepo::new(&source_conn).find_by_data_source(data_source_id)?;
     assert!(
         !records.is_empty(),

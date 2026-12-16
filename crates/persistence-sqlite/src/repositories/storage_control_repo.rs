@@ -119,14 +119,25 @@ pub struct ArtifactReferenceRecord {
     pub role: String,
     pub released_at: Option<String>,
 }
-pub struct StorageControlRepo<'a> {
+pub struct StorageControlRepo<'a, M: crate::CaseAccessMode = crate::ReadOnly> {
     pub(crate) connection: &'a Connection,
+    mode: std::marker::PhantomData<M>,
 }
-impl<'a> StorageControlRepo<'a> {
-    pub fn new(connection: &'a Connection) -> Self {
-        Self { connection }
+impl<'a, M: crate::CaseAccessMode> StorageControlRepo<'a, M> {
+    pub fn new(session: &'a (impl crate::CaseReadAccess<Mode = M> + ?Sized)) -> Self {
+        Self::from_conn(crate::session::read_conn(session))
     }
-    pub fn insert_operation(&self, record: &StorageOperationRecord) -> DbResult<()> {
+
+    pub(crate) fn from_conn(connection: &'a Connection) -> Self {
+        Self {
+            connection,
+            mode: std::marker::PhantomData,
+        }
+    }
+    pub fn insert_operation(&self, record: &StorageOperationRecord) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.connection.execute(
             "INSERT INTO storage_operations (
                 operation_id, case_id, source_id, attempt_id, operation_kind,
@@ -168,7 +179,10 @@ impl<'a> StorageControlRepo<'a> {
         state: StorageOperationState,
         updated_at: &str,
         last_error_code: Option<&str>,
-    ) -> DbResult<bool> {
+    ) -> DbResult<bool>
+    where
+        M: crate::CaseWriteMode,
+    {
         let current = self.find_operation(operation_id)?;
         let Some(current) = current else {
             return Ok(false);
@@ -188,7 +202,10 @@ impl<'a> StorageControlRepo<'a> {
         )?;
         Ok(changed == 1)
     }
-    pub fn update_expected_batch_digest(&self, operation_id: &str, digest: &str) -> DbResult<bool> {
+    pub fn update_expected_batch_digest(&self, operation_id: &str, digest: &str) -> DbResult<bool>
+    where
+        M: crate::CaseWriteMode,
+    {
         let changed = self.connection.execute(
             "UPDATE storage_operations
              SET expected_batch_digest = ?2, updated_at = datetime('now')
@@ -209,7 +226,10 @@ impl<'a> StorageControlRepo<'a> {
         let rows = statement.query_map([case_id], map_operation)?;
         rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
     }
-    pub fn insert_manifest(&self, record: &StorageManifestRecord) -> DbResult<()> {
+    pub fn insert_manifest(&self, record: &StorageManifestRecord) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.connection.execute(
             "INSERT INTO storage_manifests (
                 manifest_id, case_id, source_id, relative_path, format_version,
@@ -236,7 +256,10 @@ impl<'a> StorageControlRepo<'a> {
         state: &str,
         sealed_at: Option<&str>,
         published_at: Option<&str>,
-    ) -> DbResult<bool> {
+    ) -> DbResult<bool>
+    where
+        M: crate::CaseWriteMode,
+    {
         let changed = self.connection.execute(
             "UPDATE storage_manifests
              SET state = ?2, sealed_at = ?3, published_at = ?4, updated_at = datetime('now')
@@ -271,7 +294,10 @@ impl<'a> StorageControlRepo<'a> {
         let rows = statement.query_map([case_id], map_manifest)?;
         rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
     }
-    pub fn register_artifact_object(&self, record: &ArtifactObjectRecord) -> DbResult<()> {
+    pub fn register_artifact_object(&self, record: &ArtifactObjectRecord) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.connection.execute(
             "INSERT INTO artifact_objects (
                 object_id, case_id, sha256, original_length, stored_length, media_type,
@@ -291,7 +317,10 @@ impl<'a> StorageControlRepo<'a> {
         )?;
         Ok(())
     }
-    pub fn update_artifact_state(&self, object_id: &str, write_state: &str) -> DbResult<bool> {
+    pub fn update_artifact_state(&self, object_id: &str, write_state: &str) -> DbResult<bool>
+    where
+        M: crate::CaseWriteMode,
+    {
         let changed = self.connection.execute(
             "UPDATE artifact_objects
              SET write_state = ?2, updated_at = datetime('now')
@@ -364,7 +393,10 @@ impl<'a> StorageControlRepo<'a> {
         let rows = statement.query_map([case_id], map_artifact_object)?;
         rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
     }
-    pub fn insert_repair_event(&self, record: &StorageRepairEventRecord) -> DbResult<()> {
+    pub fn insert_repair_event(&self, record: &StorageRepairEventRecord) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.connection.execute(
             "INSERT INTO storage_repair_events (
                 event_id, case_id, source_id, operation_id, event_kind, state,

@@ -8,6 +8,11 @@ use evidence_core::{
     EvidenceReader, EvidenceReaderFactory, RawImageReader, ReaderCapabilities, SharedReaderFactory,
 };
 
+use persistence_sqlite::{
+    test_fixtures::{self as case_fixtures, source_kernel as publication_fixture},
+    CaseReadSession, CaseWriteSession,
+};
+
 use crate::resource_budget::{ResourcePool, Resources, MIB};
 use crate::source_runtime::read_scope::SourceReadScope;
 use crate::source_runtime::resources::{BudgetedReader, ReaderBudget, ResourceRoute};
@@ -123,26 +128,135 @@ fn lease(case: &str, path: &Path) -> SourcePublicationLease {
 }
 
 #[test]
+fn valid_case_lease_commits_output_and_removes_its_hook() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = source_file(&temp);
+    let lease = lease("case-valid-commit", &path);
+    let mut session = CaseWriteSession::open_in_memory().unwrap();
+    publication_fixture::create_scope_output_fixture(&session).unwrap();
+    lease
+        .with_case_fence(&mut session, |session| {
+            session.with_immediate_tx(|tx| publication_fixture::record_scope_output(tx, "valid"))
+        })
+        .unwrap();
+    assert_eq!(
+        publication_fixture::scope_outputs(&session).unwrap(),
+        ["valid"]
+    );
+    invalidate_source("case-valid-commit", "source");
+    session
+        .with_immediate_tx(|tx| publication_fixture::record_scope_output(tx, "after-fence"))
+        .unwrap();
+    assert_eq!(
+        publication_fixture::scope_outputs(&session).unwrap(),
+        ["after-fence", "valid"]
+    );
+}
+
+#[test]
+fn source_fence_commits_valid_output_and_rolls_back_revoked_output() {
+    use persistence_source::{repositories::source_meta_repo::SourceMetaRepo, SourceWriteSession};
+
+    let temp = tempfile::tempdir().unwrap();
+    let path = source_file(&temp);
+    let lease = lease("source-valid-commit", &path);
+    let mut session =
+        SourceWriteSession::open_at_path(&temp.path().join("source.db"), "source").unwrap();
+    lease
+        .with_source_fence(&mut session, |session| {
+            session.with_immediate_tx(|tx| SourceMetaRepo::new(tx).write("fence-output", "valid"))
+        })
+        .unwrap();
+    assert_eq!(
+        SourceMetaRepo::new(&session)
+            .read("fence-output")
+            .unwrap()
+            .as_deref(),
+        Some("valid")
+    );
+    let result = lease.with_source_fence(&mut session, |session| {
+        session.with_immediate_tx(|tx| {
+            SourceMetaRepo::new(tx).write("fence-output", "revoked")?;
+            invalidate_source("source-valid-commit", "source");
+            Ok::<_, persistence_sqlite::DbError>(())
+        })
+    });
+    assert!(result.unwrap_err().is_commit_hook_rejected());
+    assert!(!session.in_transaction());
+    assert_eq!(
+        SourceMetaRepo::new(&session)
+            .read("fence-output")
+            .unwrap()
+            .as_deref(),
+        Some("valid")
+    );
+    session
+        .with_immediate_tx(|tx| SourceMetaRepo::new(tx).write("fence-output", "after-fence"))
+        .unwrap();
+    assert_eq!(
+        SourceMetaRepo::new(&session)
+            .read("fence-output")
+            .unwrap()
+            .as_deref(),
+        Some("after-fence")
+    );
+}
+
+#[test]
+fn nested_source_fences_restore_the_outer_guard_after_inner_completion() {
+    use persistence_source::{repositories::source_meta_repo::SourceMetaRepo, SourceWriteSession};
+
+    let temp = tempfile::tempdir().unwrap();
+    let path = source_file(&temp);
+    let outer = lease("source-nested-outer", &path);
+    let inner = lease("source-nested-inner", &path);
+    let mut writer =
+        SourceWriteSession::open_at_path(&temp.path().join("source.db"), "source").unwrap();
+    let result: persistence_sqlite::DbResult<()> = outer.with_source_fence(&mut writer, |writer| {
+        inner.with_source_fence(writer, |writer| {
+            writer.with_immediate_tx(|tx| SourceMetaRepo::new(tx).write("nested-output", "inner"))
+        })?;
+        writer.with_immediate_tx(|tx| SourceMetaRepo::new(tx).write("nested-output", "outer"))?;
+        writer.with_immediate_tx(|tx| {
+            SourceMetaRepo::new(tx).write("nested-output", "revoked-outer")?;
+            invalidate_source("source-nested-outer", "source");
+            Ok(())
+        })
+    });
+    assert!(result.unwrap_err().is_commit_hook_rejected());
+    assert!(!writer.in_transaction());
+    assert_eq!(
+        SourceMetaRepo::new(&writer)
+            .read("nested-output")
+            .unwrap()
+            .as_deref(),
+        Some("outer")
+    );
+    writer
+        .with_immediate_tx(|tx| SourceMetaRepo::new(tx).write("nested-output", "after-all-fences"))
+        .unwrap();
+}
+
+#[test]
 fn superseded_lease_cannot_open_or_commit() {
     let temp = tempfile::tempdir().unwrap();
     let path = source_file(&temp);
     let old = lease("case", &path);
     let _new = lease("case", &path);
-    let c = rusqlite::Connection::open_in_memory().unwrap();
-    c.execute_batch("CREATE TABLE output(id INTEGER PRIMARY KEY)")
-        .unwrap();
-    let fence = old.fence_connection(&c);
-    c.execute_batch("BEGIN; INSERT INTO output VALUES(1)")
-        .unwrap();
-    assert!(old.validate().is_err());
-    assert!(c.execute_batch("COMMIT").is_err());
-    assert!(c.is_autocommit());
-    assert_eq!(
-        c.query_row("SELECT COUNT(*) FROM output", [], |r| r.get::<_, u64>(0))
-            .unwrap(),
-        0
-    );
-    drop(fence);
+    let mut session = CaseWriteSession::open_in_memory().unwrap();
+    publication_fixture::create_scope_output_fixture(&session).unwrap();
+    let result = old.with_case_fence(&mut session, |session| {
+        session.with_immediate_tx(|tx| {
+            publication_fixture::record_scope_output(tx, "superseded")?;
+            assert!(old.validate().is_err());
+            Ok::<_, persistence_sqlite::DbError>(())
+        })
+    });
+    assert!(result.unwrap_err().is_commit_hook_rejected());
+    assert!(!session.in_transaction());
+    assert!(publication_fixture::scope_outputs(&session)
+        .unwrap()
+        .is_empty());
 }
 
 #[test]
@@ -150,20 +264,20 @@ fn physical_change_between_begin_and_commit_rolls_back_output() {
     let temp = tempfile::tempdir().unwrap();
     let path = source_file(&temp);
     let lease = lease("case", &path);
-    let c = rusqlite::Connection::open_in_memory().unwrap();
-    c.execute_batch("CREATE TABLE output(id INTEGER PRIMARY KEY)")
-        .unwrap();
-    let _fence = lease.fence_connection(&c);
-    c.execute_batch("BEGIN; INSERT INTO output VALUES(1)")
-        .unwrap();
-    std::fs::write(&path, [0; 1024]).unwrap();
-    assert!(c.execute_batch("COMMIT").is_err());
-    assert!(c.is_autocommit());
-    assert_eq!(
-        c.query_row("SELECT COUNT(*) FROM output", [], |r| r.get::<_, u64>(0))
-            .unwrap(),
-        0
-    );
+    let mut session = CaseWriteSession::open_in_memory().unwrap();
+    publication_fixture::create_scope_output_fixture(&session).unwrap();
+    let result = lease.with_case_fence(&mut session, |session| {
+        session.with_immediate_tx(|tx| {
+            publication_fixture::record_scope_output(tx, "physical-change")?;
+            std::fs::write(&path, [0; 1024]).unwrap();
+            Ok::<_, persistence_sqlite::DbError>(())
+        })
+    });
+    assert!(result.unwrap_err().is_commit_hook_rejected());
+    assert!(!session.in_transaction());
+    assert!(publication_fixture::scope_outputs(&session)
+        .unwrap()
+        .is_empty());
 }
 
 #[test]
@@ -171,26 +285,21 @@ fn invalidation_inside_sql_callback_never_waits_for_the_current_publisher() {
     let temp = tempfile::tempdir().unwrap();
     let path = source_file(&temp);
     let lease = lease("case", &path);
-    let c = rusqlite::Connection::open_in_memory().unwrap();
-    c.execute_batch("CREATE TABLE output(id INTEGER PRIMARY KEY)")
-        .unwrap();
-    c.create_scalar_function(
-        "retire_source",
-        0,
-        rusqlite::functions::FunctionFlags::SQLITE_UTF8,
-        move |_| {
-            invalidate_source("case", "source");
-            Ok(0)
-        },
-    )
+    let mut session = CaseWriteSession::open_in_memory().unwrap();
+    publication_fixture::create_scope_output_fixture(&session).unwrap();
+    publication_fixture::on_first_scope_output(&session, || {
+        invalidate_source("case", "source");
+    })
     .unwrap();
-    c.execute_batch(
-        "CREATE TRIGGER retire BEFORE INSERT ON output BEGIN SELECT retire_source(); END",
-    )
-    .unwrap();
-    let _fence = lease.fence_connection(&c);
-    assert!(c.execute_batch("INSERT INTO output VALUES(1)").is_err());
+    let result = lease.with_case_fence(&mut session, |session| {
+        session.with_immediate_tx(|tx| publication_fixture::record_scope_output(tx, "retired"))
+    });
+    assert!(result.unwrap_err().is_commit_hook_rejected());
     assert!(lease.validate().is_err());
+    assert!(!session.in_transaction());
+    assert!(publication_fixture::scope_outputs(&session)
+        .unwrap()
+        .is_empty());
 }
 
 #[test]
@@ -217,14 +326,15 @@ fn superseded_failure_cannot_overwrite_newer_ready_after_new_lease_drops() {
     assert!(!old.owns_failure_state());
     drop(new);
     assert!(!old.owns_failure_state());
-    let c = rusqlite::Connection::open_in_memory().unwrap();
-    c.execute_batch("CREATE TABLE output(state TEXT); INSERT INTO output VALUES('ready')")
-        .unwrap();
-    let _fence = old.failure_fence_connection(&c);
-    assert!(c.execute_batch("UPDATE output SET state='failed'").is_err());
+    let mut session = CaseWriteSession::open_in_memory().unwrap();
+    publication_fixture::create_state_output_fixture(&session).unwrap();
+    let result = old.with_case_failure_fence(&mut session, |session| {
+        session.with_immediate_tx(|tx| publication_fixture::mark_state_output_failed(tx))
+    });
+    assert!(result.unwrap_err().is_commit_hook_rejected());
+    assert!(!session.in_transaction());
     assert_eq!(
-        c.query_row("SELECT state FROM output", [], |r| r.get::<_, String>(0))
-            .unwrap(),
+        publication_fixture::state_output(&session).unwrap(),
         "ready"
     );
 }
@@ -308,28 +418,23 @@ fn verified_scope_fixture() -> (tempfile::TempDir, domain::structure::SourceRevi
     let path = root.path().join("source.raw");
     let bytes = b"actual RAW bytes for concurrent verified scope publication";
     std::fs::write(&path, bytes).unwrap();
-    let connection = persistence_sqlite::open_or_create(&root.path().join("app.db")).unwrap();
-    persistence_sqlite::runner::run_all(&connection).unwrap();
+    let connection = CaseWriteSession::open_or_create(&root.path().join("app.db")).unwrap();
+    connection.run_migrations().unwrap();
     let case_id = format!(
         "scope:{}",
         root.path().file_name().unwrap().to_str().unwrap()
     );
-    connection
-        .execute(
-            "INSERT INTO cases(id,name) VALUES(?1,'Scope publication')",
-            [&case_id],
-        )
-        .unwrap();
-    connection
-        .execute(
-            "INSERT INTO data_sources(id,case_id,name,kind,source_path)
-             VALUES('source',?1,'scope input','raw',?2)",
-            rusqlite::params![case_id, path.to_str().unwrap()],
-        )
-        .unwrap();
-    connection
-        .execute_batch("CREATE TABLE scope_outputs(activity TEXT PRIMARY KEY)")
-        .unwrap();
+    case_fixtures::insert_case(&connection, &case_id, "Scope publication").unwrap();
+    case_fixtures::insert_source(
+        &connection,
+        &case_id,
+        "source",
+        "scope input",
+        "raw",
+        path.to_str().unwrap(),
+    )
+    .unwrap();
+    publication_fixture::create_scope_output_fixture(&connection).unwrap();
     let source = SourceRevisionRepo::new(&connection)
         .bind(
             &case_id,
@@ -339,6 +444,83 @@ fn verified_scope_fixture() -> (tempfile::TempDir, domain::structure::SourceRevi
         )
         .unwrap();
     (root, source)
+}
+
+#[test]
+fn nested_scope_and_lease_fences_restore_the_outer_guard_after_inner_completion() {
+    type TestResult = Result<(), Box<dyn std::error::Error + Send + Sync>>;
+
+    let (root, source) = verified_scope_fixture();
+    let scope = SourceReadScope::acquire_physical(root.path(), &source).unwrap();
+    let lease = SourcePublicationLease::acquire_verified_scope(scope.clone()).unwrap();
+    let mut writer = CaseWriteSession::open_existing(&root.path().join("app.db")).unwrap();
+    let result: TestResult = scope.with_case_fence(&mut writer, |writer| {
+        lease.with_case_fence(writer, |writer| {
+            writer.with_immediate_tx(|tx| publication_fixture::record_scope_output(tx, "inner"))
+        })?;
+        let _replacement = SourcePublicationLease::acquire(
+            &source.case_id,
+            &source.source_id,
+            build_factory(&root.path().join("source.raw"), 0, false),
+        );
+        assert!(lease.validate().is_err());
+        writer.with_immediate_tx(|tx| publication_fixture::record_scope_output(tx, "outer"))?;
+        writer.with_immediate_tx(|tx| {
+            publication_fixture::record_scope_output(tx, "revoked-outer")?;
+            invalidate_source(&source.case_id, &source.source_id);
+            Ok::<_, persistence_sqlite::DbError>(())
+        })?;
+        Ok(())
+    });
+    let error = result.unwrap_err();
+    assert!(error
+        .downcast_ref::<persistence_sqlite::DbError>()
+        .expect("database commit rejection")
+        .is_commit_hook_rejected());
+    assert!(!writer.in_transaction());
+    assert_eq!(
+        publication_fixture::scope_outputs(&writer).unwrap(),
+        ["inner", "outer"]
+    );
+    writer
+        .with_immediate_tx(|tx| publication_fixture::record_scope_output(tx, "after-all-fences"))
+        .unwrap();
+}
+
+#[test]
+fn nested_inner_lease_rejection_is_enforced_while_the_outer_scope_is_valid() {
+    type TestResult = Result<(), Box<dyn std::error::Error + Send + Sync>>;
+
+    let (root, source) = verified_scope_fixture();
+    let scope = SourceReadScope::acquire_physical(root.path(), &source).unwrap();
+    let lease = SourcePublicationLease::acquire_verified_scope(scope.clone()).unwrap();
+    let mut writer = CaseWriteSession::open_existing(&root.path().join("app.db")).unwrap();
+    let result: TestResult = scope.with_case_fence(&mut writer, |writer| {
+        lease.with_case_fence(writer, |writer| {
+            writer.with_immediate_tx(|tx| {
+                publication_fixture::record_scope_output(tx, "stale-inner")?;
+                let _replacement = SourcePublicationLease::acquire(
+                    &source.case_id,
+                    &source.source_id,
+                    build_factory(&root.path().join("source.raw"), 0, false),
+                );
+                assert!(lease.validate().is_err());
+                scope.validate_full().unwrap();
+                Ok::<_, persistence_sqlite::DbError>(())
+            })
+        })?;
+        Ok(())
+    });
+    let error = result.unwrap_err();
+    assert!(error
+        .downcast_ref::<persistence_sqlite::DbError>()
+        .expect("database commit rejection")
+        .is_commit_hook_rejected());
+    assert!(publication_fixture::scope_outputs(&writer)
+        .unwrap()
+        .is_empty());
+    assert!(!writer.in_transaction());
+    scope.validate_full().unwrap();
 }
 
 #[test]
@@ -366,15 +548,15 @@ fn concurrent_verified_scope_consumers_share_the_owner_and_commit_independent_ou
                     barrier.wait();
                     let lease = lease.unwrap();
                     lease.validate().unwrap();
-                    let writer = persistence_sqlite::open_existing(&path).unwrap();
-                    let fence = lease.fence_connection(&writer);
-                    let transaction = writer.unchecked_transaction().unwrap();
-                    transaction
-                        .execute("INSERT INTO scope_outputs(activity) VALUES(?1)", [activity])
+                    let mut writer = CaseWriteSession::open_existing(&path).unwrap();
+                    lease
+                        .with_case_fence(&mut writer, |writer| {
+                            writer.with_immediate_tx(|tx| {
+                                publication_fixture::record_scope_output(tx, activity)
+                            })
+                        })
                         .unwrap();
-                    transaction.commit().unwrap();
                     lease.validate().unwrap();
-                    drop(fence);
                     lease
                 })
             })
@@ -384,11 +566,11 @@ fn concurrent_verified_scope_consumers_share_the_owner_and_commit_independent_ou
             .map(|worker| worker.join().unwrap())
             .collect::<Vec<_>>()
     });
-    let connection = persistence_sqlite::open_existing(&root.path().join("app.db")).unwrap();
-    let rows: u64 = connection
-        .query_row("SELECT COUNT(*) FROM scope_outputs", [], |row| row.get(0))
-        .unwrap();
-    assert_eq!(rows, 3);
+    let connection = CaseReadSession::open(&root.path().join("app.db")).unwrap();
+    assert_eq!(
+        publication_fixture::scope_outputs(&connection).unwrap(),
+        ["artifacts", "graph", "search"]
+    );
     for lease in &leases {
         lease.validate().unwrap();
         assert!(lease.owns_failure_state());
@@ -411,7 +593,7 @@ fn shared_verified_scope_leases_reject_a_replaced_revision_and_an_exclusive_new_
     let path = root.path().join("source.raw");
     let bytes = b"actual replacement RAW content";
     std::fs::write(&path, bytes).unwrap();
-    let connection = persistence_sqlite::open_existing(&root.path().join("app.db")).unwrap();
+    let connection = CaseWriteSession::open_existing(&root.path().join("app.db")).unwrap();
     let current = SourceRevisionRepo::new(&connection)
         .bind(
             &source.case_id,

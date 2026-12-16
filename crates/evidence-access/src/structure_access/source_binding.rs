@@ -43,7 +43,7 @@ pub(super) fn backing_version(
 }
 
 pub(crate) fn bind_version_sources(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     version: &StorageObjectVersion,
     inputs: &[(PathBuf, DataSourceKind)],
 ) -> Result<BTreeMap<PathBuf, BoundMappingSource>, super::TargetAccessError> {

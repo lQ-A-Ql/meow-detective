@@ -41,7 +41,7 @@ fn actual_migrated_run_summary_is_scoped_readonly_and_excludes_private_submissio
     fixture.add_target("target");
     fixture.add_activity("view", BTreeSet::new());
     let active = fixture.readonly("case-a");
-    let before = fixture::total_changes(&active.connection().unwrap());
+    let before = fixture::total_changes(&*active.write_session().unwrap());
     let summary = StructureRunQueryService::new()
         .get_run(&active, &run_request())
         .unwrap();
@@ -59,7 +59,7 @@ fn actual_migrated_run_summary_is_scoped_readonly_and_excludes_private_submissio
     assert!(summary.plan.is_none());
     no_private_bytes(&codec::summary_response(Ok(summary)));
     assert_eq!(
-        fixture::total_changes(&active.connection().unwrap()),
+        fixture::total_changes(&*active.write_session().unwrap()),
         before
     );
 }
@@ -385,8 +385,10 @@ fn pagination_validation_and_readonly_errors_are_typed_and_sanitized() {
         Err(Error::InvalidRequest)
     ));
     fixture.db(|conn| {
-        conn.execute_batch("DROP TABLE structure_run_events")
-            .unwrap()
+        persistence_sqlite::test_fixtures::app_services::structure::query::remove_run_event_storage(
+            conn,
+        )
+        .unwrap()
     });
     let error = service
         .list_events(&fixture.active, &request(1), codec::event_sizing())

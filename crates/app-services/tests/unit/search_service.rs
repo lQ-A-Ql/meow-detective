@@ -11,14 +11,16 @@ use domain::{
     CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, EntryType, FileEntry,
     FileEntryId,
 };
-use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
+use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use search::SearchFileDocument;
 use tempfile::TempDir;
 
-fn setup_case(tmp: &TempDir, source_ids: &[&str]) -> rusqlite::Connection {
+fn setup_case(tmp: &TempDir, source_ids: &[&str]) -> persistence_sqlite::CaseWriteSession {
     std::fs::create_dir_all(tmp.path().join("artifacts/objects")).unwrap();
-    let connection = persistence_sqlite::open_or_create(&tmp.path().join("app.db")).unwrap();
-    persistence_sqlite::runner::run_all(&connection).unwrap();
+    let connection =
+        persistence_sqlite::CaseWriteSession::open_or_create(&tmp.path().join("app.db")).unwrap();
+    connection.run_migrations().unwrap();
+
     let case = domain::CaseMeta {
         id: CaseId("case-1".to_string()),
         name: "case".to_string(),
@@ -41,7 +43,8 @@ fn setup_case(tmp: &TempDir, source_ids: &[&str]) -> rusqlite::Connection {
             imported_at: Utc::now(),
             provenance: DataSourceProvenance::unknown(),
         };
-        let mut storage = DataSourceStorage::source_db(source_id, Some("linux"), None);
+        let mut storage =
+            persistence_source::control::source_storage(source_id, Some("linux"), None);
         storage.import_state = "ready".to_string();
         DataSourceRepo::new(&connection)
             .insert_with_storage(&CaseId("case-1".to_string()), &source, &storage)
@@ -119,8 +122,7 @@ fn insert_entries(tmp: &TempDir, source_id: &str, documents: &[SearchFileDocumen
     let mut writer = index.metadata_writer().unwrap();
     writer.add_documents(documents).unwrap();
     writer.commit().unwrap();
-    let case =
-        persistence_sqlite::open_existing_case_read_only(&tmp.path().join("app.db")).unwrap();
+    let case = persistence_sqlite::CaseReadSession::open(&tmp.path().join("app.db")).unwrap();
     let (reference, _) =
         persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&case)
             .current("case-1", source_id)

@@ -62,15 +62,16 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
         .member_import_configs_from_plan(Arc::clone(&shared))
         .unwrap();
     let case = case_service::create_case(workspace.path(), "LVM logical source", None).unwrap();
-    let connection = case.connection().unwrap();
-    cluster_service::register_linux_evidence_set_import(&connection, &case.meta.id, &plan).unwrap();
+    let mut connection = case.write_session().unwrap();
+    cluster_service::register_linux_evidence_set_import(&*connection, &case.meta.id, &plan)
+        .unwrap();
     cluster_service::write_linux_evidence_set_manifest(&case.case_root, &plan).unwrap();
     for config in configs.into_iter().rev() {
-        let job = JobRepo::new(&connection)
+        let job = JobRepo::new(&*connection)
             .create(&case.meta.id.0, "native PV member")
             .unwrap();
         let (_, catalog) = native_member_catalog::build(
-            &connection,
+            &mut connection,
             &case.case_root,
             &case.meta.id,
             config,
@@ -80,7 +81,7 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
         assert_eq!(catalog.counts.failed, 0);
     }
     cluster_service::validate_collection_publication(
-        &connection,
+        &*connection,
         &case.case_root,
         &case.meta.id,
         &plan,
@@ -89,17 +90,19 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
     )
     .unwrap();
     assert_eq!(
-        DataSourceRepo::new(&connection)
+        DataSourceRepo::new(&*connection)
             .find_by_case(&case.meta.id)
             .unwrap()
             .len(),
         2
     );
-    for source in DataSourceRepo::new(&connection)
+    for source in DataSourceRepo::new(&*connection)
         .find_by_case(&case.meta.id)
         .unwrap()
     {
-        let source_conn = source_db::open_source_db(&case.case_root, &source.id).unwrap();
+        let source_conn =
+            persistence_source::SourceWriteSession::open_or_create(&case.case_root, &source.id)
+                .unwrap();
         let native =
             persistence_source::runtime::open_source_read_only(&case.case_root, &source.id.0)
                 .unwrap();
@@ -131,19 +134,19 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
     let native_plans =
         evidence_access::lvm::discover_volumes_from_collection(&shared, &cancel).unwrap();
     assert_eq!(native_plans.len(), 1);
-    let native_inputs = DataSourceRepo::new(&connection)
+    let native_inputs = DataSourceRepo::new(&*connection)
         .find_by_case(&case.meta.id)
         .unwrap()
         .iter()
         .map(|source| {
-            SourceRevisionRepo::new(&connection)
+            SourceRevisionRepo::new(&*connection)
                 .current(&case.meta.id.0, &source.id.0)
                 .unwrap()
                 .0
         })
         .collect::<Vec<_>>();
     let logical = cluster_service::materialize_lvm_volume(
-        &connection,
+        &mut connection,
         &case.case_root,
         &case.meta.id,
         &native_plans[0],
@@ -152,8 +155,9 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
     .unwrap();
     let logical = &logical;
     assert_eq!(logical.kind, domain::DataSourceKind::LvmLogicalVolume);
+    let mut emulation_reader = persistence_sqlite::CaseReadSession::open(&case.db_path()).unwrap();
     let media = emulation_services::emulation_plan::plan_emulation_media(
-        &connection,
+        &mut emulation_reader,
         &case.case_root,
         &case.meta.id,
         &logical.id,
@@ -162,7 +166,7 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
     assert_eq!(media.media.len(), 2);
     assert_eq!(media.dependencies.len(), 3);
     let error = emulation_services::emulation_plan::emulation_preflight(
-        &connection,
+        &mut emulation_reader,
         &case.case_root,
         &case.meta.id,
         &logical.id,
@@ -177,7 +181,7 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
             if reason == "no supported initramfs storage driver was found"
     ));
     let summary = cluster_service::get_linux_evidence_set_summary(
-        &connection,
+        &*connection,
         &case.case_root,
         &case.meta.id,
         &plan.import_set_id,
@@ -188,7 +192,7 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
         .iter()
         .any(|source| source.data_source_id == logical.id.0));
     let graph = app_services::infrastructure_graph_service::get_infrastructure_graph(
-        &connection,
+        &*connection,
         &case.case_root,
         &case.meta.id,
     )
@@ -266,14 +270,14 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
         );
     }
     assert_eq!(
-        DataSourceRepo::new(&connection)
+        DataSourceRepo::new(&*connection)
             .find_by_case(&case.meta.id)
             .unwrap()
             .len(),
         3
     );
     let repeated = cluster_service::materialize_lvm_volume(
-        &connection,
+        &mut connection,
         &case.case_root,
         &case.meta.id,
         &native_plans[0],
@@ -282,12 +286,14 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
     .unwrap();
     assert_eq!(repeated.id, logical.id);
     assert!(cluster_service::materialize_lvm_source_catalog(
-        &connection,
+        &mut connection,
         &case.case_root,
         &logical.id,
     )
     .is_ok());
-    let source_conn = source_db::open_source_db(&case.case_root, &logical.id).unwrap();
+    let source_conn =
+        persistence_source::SourceWriteSession::open_or_create(&case.case_root, &logical.id)
+            .unwrap();
     let native =
         persistence_source::runtime::open_source_read_only(&case.case_root, &logical.id.0).unwrap();
     let partitions = native
@@ -326,7 +332,7 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
     let cancelled = AtomicBool::new(true);
     assert!(matches!(
         cluster_service::materialize_lvm_volume_with_cancel(
-            &connection,
+            &mut connection,
             &case.case_root,
             &case.meta.id,
             &native_plans[0],
@@ -336,24 +342,18 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
         Err(cluster_service::LvmPlanError::Cancelled)
     ));
 
-    let revisions = SourceRevisionRepo::new(&connection);
-    let phase_repo = DataSourceProcessingPhaseRepo::new(&connection);
-    let catalog_phase = phase_repo
+    let catalog_phase = DataSourceProcessingPhaseRepo::new(&*connection)
         .find(&logical.id, ProcessingPhase::Catalog)
         .unwrap()
         .unwrap();
     assert_eq!(catalog_phase.state, ProcessingPhaseState::Ready);
-    connection
-        .execute(
-            "UPDATE data_source_processing_phases
-             SET state='pending', owner_id=NULL, attempt_id=NULL, stats_json='{}',
-                 last_error=NULL, started_at=NULL, completed_at=NULL,
-                 heartbeat_at=NULL, lease_expires_at=NULL, updated_at=datetime('now')
-             WHERE data_source_id=?1 AND phase='catalog'",
-            [&logical.id.0],
-        )
-        .unwrap();
-    let competing_claim = phase_repo
+    persistence_sqlite::test_fixtures::app_services::storage::apply_catalog_fault(
+        &*connection,
+        &logical.id.0,
+        persistence_sqlite::test_fixtures::app_services::storage::CatalogFault::PendingPhase,
+    )
+    .unwrap();
+    let competing_claim = DataSourceProcessingPhaseRepo::new(&*connection)
         .claim(
             &logical.id,
             ProcessingPhase::Catalog,
@@ -364,72 +364,69 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
         .unwrap();
     assert!(matches!(competing_claim, ProcessingPhaseClaim::Acquired(_)));
     assert!(matches!(
-        cluster_service::materialize_lvm_source_catalog(&connection, &case.case_root, &logical.id,),
+        cluster_service::materialize_lvm_source_catalog(
+            &mut connection,
+            &case.case_root,
+            &logical.id,
+        ),
         Err(cluster_service::LvmPlanError::Busy)
     ));
-    connection
-        .execute(
-            "UPDATE data_source_processing_phases
-             SET lease_expires_at='2000-01-01 00:00:00'
-             WHERE data_source_id=?1 AND phase='catalog'",
-            [&logical.id.0],
-        )
-        .unwrap();
+    persistence_sqlite::test_fixtures::app_services::storage::apply_catalog_fault(
+        &*connection,
+        &logical.id.0,
+        persistence_sqlite::test_fixtures::app_services::storage::CatalogFault::ExpiredLease,
+    )
+    .unwrap();
     assert_eq!(
-        phase_repo
+        DataSourceProcessingPhaseRepo::new(&*connection)
             .recover_interrupted("test owner lease expired")
             .unwrap(),
         1
     );
-    cluster_service::materialize_lvm_source_catalog(&connection, &case.case_root, &logical.id)
+    cluster_service::materialize_lvm_source_catalog(&mut connection, &case.case_root, &logical.id)
         .unwrap();
 
-    let publication = CatalogPublicationRepo::new(&connection)
+    let publication = CatalogPublicationRepo::new(&*connection)
         .find(&logical.id)
         .unwrap()
         .unwrap();
-    connection
-        .execute(
-            "UPDATE data_source_catalog_publications
-             SET state='prepared', published_at=NULL
-             WHERE data_source_id=?1",
-            [&logical.id.0],
-        )
-        .unwrap();
-    connection
-        .execute(
-            "UPDATE data_source_processing_phases
-             SET state='running', completed_at=NULL,
-                 lease_expires_at='2000-01-01 00:00:00'
-             WHERE data_source_id=?1 AND phase='catalog'",
-            [&logical.id.0],
-        )
-        .unwrap();
-    DataSourceRepo::new(&connection)
+    persistence_sqlite::test_fixtures::app_services::storage::apply_catalog_fault(
+        &*connection,
+        &logical.id.0,
+        persistence_sqlite::test_fixtures::app_services::storage::CatalogFault::PreparedPublication,
+    )
+    .unwrap();
+    persistence_sqlite::test_fixtures::app_services::storage::apply_catalog_fault(
+        &*connection,
+        &logical.id.0,
+        persistence_sqlite::test_fixtures::app_services::storage::CatalogFault::RunningExpiredPhase,
+    )
+    .unwrap();
+    DataSourceRepo::new(&*connection)
         .update_import_state(&logical.id, "pending", None)
         .unwrap();
-    cluster_service::materialize_lvm_source_catalog(&connection, &case.case_root, &logical.id)
+    cluster_service::materialize_lvm_source_catalog(&mut connection, &case.case_root, &logical.id)
         .unwrap();
     assert_eq!(
-        CatalogPublicationRepo::new(&connection)
+        CatalogPublicationRepo::new(&*connection)
             .find(&logical.id)
             .unwrap()
             .unwrap()
             .state,
         "published"
     );
-    let recovered_attempt = StructureViewAttemptRepo::new(&connection)
+    let recovered_attempt = StructureViewAttemptRepo::new(&*connection)
         .find(&case.meta.id.0, &logical.id.0)
         .unwrap()
         .unwrap();
     assert_eq!(recovered_attempt.attempt_id, publication.attempt_id);
 
-    connection
-        .execute(
-            "DELETE FROM structure_view_attempts WHERE derived_source_id=?1",
-            [&logical.id.0],
-        )
-        .unwrap();
+    persistence_sqlite::test_fixtures::app_services::storage::apply_catalog_fault(
+        &*connection,
+        &logical.id.0,
+        persistence_sqlite::test_fixtures::app_services::storage::CatalogFault::MissingViewAttempt,
+    )
+    .unwrap();
     let mut tampered_attempt = recovered_attempt.clone();
     tampered_attempt.receipt = format!(
         "{}{}",
@@ -440,47 +437,51 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
         },
         &tampered_attempt.receipt[1..]
     );
-    StructureViewAttemptRepo::new(&connection)
+    StructureViewAttemptRepo::new(&*connection)
         .bind(&case.meta.id.0, &tampered_attempt)
         .unwrap();
     assert!(matches!(
-        cluster_service::materialize_lvm_source_catalog(&connection, &case.case_root, &logical.id,),
+        cluster_service::materialize_lvm_source_catalog(
+            &mut connection,
+            &case.case_root,
+            &logical.id,
+        ),
         Err(cluster_service::LvmPlanError::InvalidPublication)
     ));
-    connection
-        .execute(
-            "DELETE FROM structure_view_attempts WHERE derived_source_id=?1",
-            [&logical.id.0],
-        )
-        .unwrap();
-    StructureViewAttemptRepo::new(&connection)
+    persistence_sqlite::test_fixtures::app_services::storage::apply_catalog_fault(
+        &*connection,
+        &logical.id.0,
+        persistence_sqlite::test_fixtures::app_services::storage::CatalogFault::MissingViewAttempt,
+    )
+    .unwrap();
+    StructureViewAttemptRepo::new(&*connection)
         .bind(&case.meta.id.0, &recovered_attempt)
         .unwrap();
-    cluster_service::materialize_lvm_source_catalog(&connection, &case.case_root, &logical.id)
+    cluster_service::materialize_lvm_source_catalog(&mut connection, &case.case_root, &logical.id)
         .unwrap();
 
-    let version = StorageObjectRepo::new(&connection)
+    let version = StorageObjectRepo::new(&*connection)
         .version_for_source(&case.meta.id.0, &logical.id.0)
         .unwrap()
         .unwrap();
     assert_eq!(
         version.acquisition_ids,
-        SourceRevisionRepo::new(&connection)
+        SourceRevisionRepo::new(&*connection)
             .acquisition_ids(&version.parent_source_revisions)
             .unwrap()
     );
-    let logical_revision = SourceRevisionRepo::new(&connection)
+    let logical_revision = SourceRevisionRepo::new(&*connection)
         .current(&case.meta.id.0, &logical.id.0)
         .unwrap()
         .0;
     registered_native_mapping::assert_lvm_mapping(
-        &connection,
+        &*connection,
         &version,
         &logical_revision,
         &logical.source_path,
     );
     let (receipt, stats) = registered_block_verification::verify_range(
-        &connection,
+        &*connection,
         &case.case_root,
         &logical_revision,
         domain::structure::ByteRange::new(0, 4096).unwrap(),
@@ -500,19 +501,19 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
     }
 
     native_source_processing::execute(
-        &connection,
+        &mut connection,
         &case.case_root,
         &case.meta.id,
         &logical.id,
         &Arc::new(AtomicBool::new(false)),
     );
-    let processing = persistence_sqlite::repositories::processing_phase_repo::DataSourceProcessingPhaseRepo::new(&connection)
+    let processing = persistence_sqlite::repositories::processing_phase_repo::DataSourceProcessingPhaseRepo::new(&*connection)
         .list_for_data_source(&logical.id).unwrap();
     assert_eq!(processing.len(), 1);
     assert!(processing.iter().all(|phase| phase.state
         == persistence_sqlite::repositories::processing_phase_repo::ProcessingPhaseState::Ready));
     let content = app_services::evidence_tasks::plan(
-        &connection,
+        &mut connection,
         &case.case_root,
         &case.meta.id,
         domain::evidence_task::EvidenceTaskRequest::ContentIndex(
@@ -524,7 +525,7 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
     )
     .unwrap();
     let index_summary = content_index_service::build(
-        &connection,
+        &mut connection,
         &case.case_root,
         &case.meta.id,
         &content.input,
@@ -534,7 +535,7 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
     .unwrap();
     assert!(index_summary.complete);
     app_services::evidence_tasks::finish(
-        &connection,
+        &mut connection,
         &case.meta.id,
         &content.task.task_id,
         &content.input,
@@ -545,8 +546,9 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
     .unwrap();
     drop(content);
     drop(media);
+    drop(emulation_reader);
     let search = search_service::search_files_for_case(
-        &connection,
+        &*connection,
         &case.case_root,
         &case.meta.id,
         &domain::file_search::SearchFilesRequest {
@@ -570,7 +572,7 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
         .all(|hit| hit.data_source_id == logical.id.0));
 
     timeline_service::rebuild_timeline_projection(
-        &connection,
+        &*connection,
         &case.case_root,
         &case.meta.id,
         Some(&logical.id.0),
@@ -579,7 +581,7 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
     )
     .unwrap();
     let timeline = timeline_service::query_timeline_for_case(
-        &connection,
+        &*connection,
         &case.case_root,
         &case.meta.id,
         0,
@@ -591,12 +593,14 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
         .items
         .iter()
         .all(|event| event.data_source_id.as_deref() == Some(logical.id.0.as_str())));
-    cluster_service::materialize_lvm_source_catalog(&connection, &case.case_root, &logical.id)
+    cluster_service::materialize_lvm_source_catalog(&mut connection, &case.case_root, &logical.id)
         .unwrap();
 
-    let old_inputs = revisions.inputs(&case.meta.id.0, &logical.id.0).unwrap();
+    let old_inputs = SourceRevisionRepo::new(&*connection)
+        .inputs(&case.meta.id.0, &logical.id.0)
+        .unwrap();
     let descriptor_before_replacement = std::fs::read(&logical.source_path).unwrap();
-    let changed_parent = DataSourceRepo::new(&connection)
+    let changed_parent = DataSourceRepo::new(&*connection)
         .find_by_case(&case.meta.id)
         .unwrap()
         .into_iter()
@@ -617,7 +621,7 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
     let updated_shared = plan.prepare_shared_sources(&cancel).unwrap();
     let mut replacement_inputs = Vec::new();
     for input in &old_inputs {
-        let parent = DataSourceRepo::new(&connection)
+        let parent = DataSourceRepo::new(&*connection)
             .find_by_case(&case.meta.id)
             .unwrap()
             .into_iter()
@@ -626,15 +630,17 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
         let content = updated_shared
             .source_content(&parent.source_path, &parent.kind)
             .unwrap();
-        let (_, mut revision_content) = revisions
+        let (_, mut revision_content) = SourceRevisionRepo::new(&*connection)
             .current(&case.meta.id.0, &input.source_id)
             .unwrap();
         revision_content.logical_size = content.logical_size;
         revision_content.metadata_identity = Some(content.metadata_identity());
-        let replacement_reference = revisions
+        let replacement_reference = SourceRevisionRepo::new(&*connection)
             .bind(&case.meta.id.0, &input.source_id, &revision_content, true)
             .unwrap();
-        let control = source_db::open_source_db(&case.case_root, &parent.id).unwrap();
+        let mut control =
+            persistence_source::SourceWriteSession::open_or_create(&case.case_root, &parent.id)
+                .unwrap();
         evidence_access::source_runtime::content::persist_registered_content(
             &control,
             &replacement_reference,
@@ -647,23 +653,23 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
             &cancel,
         )
         .unwrap();
-        let transaction = rusqlite::Transaction::new_unchecked(
-            &control,
-            rusqlite::TransactionBehavior::Immediate,
-        )
-        .unwrap();
-        let publication = generation.bind(&transaction).unwrap();
-        transaction.commit().unwrap();
+        let mut publication = None;
+        control
+            .with_immediate_tx(|transaction| {
+                publication = Some(generation.bind(transaction)?);
+                Ok::<_, analysis_core::analysis_service::AnalysisServiceError>(())
+            })
+            .unwrap();
         drop(publication);
         generation.commit();
         replacement_inputs.push(replacement_reference);
     }
-    assert!(revisions
+    assert!(SourceRevisionRepo::new(&*connection)
         .require_current_inputs(&case.meta.id.0, &logical.id.0)
         .is_err());
     assert!(
         evidence_access::structure_access::plan_registered_lvm_mapping(
-            &connection,
+            &*connection,
             &logical_revision,
             domain::structure::ByteRange::new(0, 4096).unwrap(),
             &cancel,
@@ -679,7 +685,7 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
         evidence_access::lvm::discover_volumes_from_collection(&updated_shared, &cancel).unwrap();
     assert_eq!(updated_plans.len(), 1);
     let replacement = cluster_service::materialize_lvm_volume_with_cancel(
-        &connection,
+        &mut connection,
         &case.case_root,
         &case.meta.id,
         &updated_plans[0],
@@ -695,20 +701,22 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
         descriptor_before_replacement
     );
     assert_eq!(
-        revisions.inputs(&case.meta.id.0, &logical.id.0).unwrap(),
+        SourceRevisionRepo::new(&*connection)
+            .inputs(&case.meta.id.0, &logical.id.0)
+            .unwrap(),
         old_inputs
     );
     assert_eq!(
-        revisions
+        SourceRevisionRepo::new(&*connection)
             .inputs(&case.meta.id.0, &replacement.id.0)
             .unwrap(),
         replacement_inputs
     );
-    let old_version = StorageObjectRepo::new(&connection)
+    let old_version = StorageObjectRepo::new(&*connection)
         .version_for_source(&case.meta.id.0, &logical.id.0)
         .unwrap()
         .unwrap();
-    let replacement_version = StorageObjectRepo::new(&connection)
+    let replacement_version = StorageObjectRepo::new(&*connection)
         .version_for_source(&case.meta.id.0, &replacement.id.0)
         .unwrap()
         .unwrap();
@@ -718,13 +726,13 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
     );
     assert_ne!(old_version.id, replacement_version.id);
     assert_eq!(
-        StorageObjectRepo::new(&connection)
+        StorageObjectRepo::new(&*connection)
             .versions_for_object(&case.meta.id.0, &old_version.storage_object_id)
             .unwrap()
             .len(),
         2
     );
-    let (_, output_revision) = revisions
+    let (_, output_revision) = SourceRevisionRepo::new(&*connection)
         .current(&case.meta.id.0, &replacement.id.0)
         .unwrap();
     assert_eq!(
@@ -732,7 +740,9 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
         Some(replacement_version.id.0.as_str())
     );
 
-    let replacement_conn = source_db::open_source_db(&case.case_root, &replacement.id).unwrap();
+    let replacement_conn =
+        persistence_source::SourceWriteSession::open_or_create(&case.case_root, &replacement.id)
+            .unwrap();
     let replacement_native =
         persistence_source::runtime::open_source_read_only(&case.case_root, &replacement.id.0)
             .unwrap();
@@ -769,10 +779,13 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
     drop(source_conn);
     drop(replacement_native);
     drop(replacement_conn);
-    case_service::delete_data_source_in(&connection, &case.case_root, &logical.id.0).unwrap();
+    case_service::delete_data_source_in(&mut connection, &case.case_root, &logical.id.0).unwrap();
     assert!(!source_db::source_dir(&case.case_root, &logical.id).exists());
-    assert!(revisions.inputs(&case.meta.id.0, &logical.id.0).is_err());
-    case_service::delete_data_source_in(&connection, &case.case_root, &replacement.id.0).unwrap();
+    assert!(SourceRevisionRepo::new(&*connection)
+        .inputs(&case.meta.id.0, &logical.id.0)
+        .is_err());
+    case_service::delete_data_source_in(&mut connection, &case.case_root, &replacement.id.0)
+        .unwrap();
     assert!(!source_db::source_dir(&case.case_root, &replacement.id).exists());
     assert_eq!(receipt.bytes_verified, 4096);
     assert_eq!(receipt.source_revision, logical_revision);
@@ -780,13 +793,13 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
         assert!(receipt.dependency_revisions.contains(parent));
     }
     assert_eq!(
-        DataSourceRepo::new(&connection)
+        DataSourceRepo::new(&*connection)
             .find_by_case(&case.meta.id)
             .unwrap()
             .len(),
         2
     );
-    case_service::close_case_drain(&connection, &case.meta.id.0, 1000).unwrap();
+    case_service::close_case_drain(&mut connection, &case.meta.id.0, 1000).unwrap();
     let case_root = case.case_root.clone();
     drop(connection);
     drop(case);

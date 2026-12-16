@@ -2,7 +2,7 @@ use domain::structure::RunKey;
 
 use super::{storage, RunRecord, RunRepoError, RunRepoResult, StructureRunRepo};
 
-impl StructureRunRepo<'_> {
+impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
     pub fn find_by_job(&self, job_id: &str) -> RunRepoResult<Option<RunRecord>> {
         storage::label(job_id)?;
         let ids = self

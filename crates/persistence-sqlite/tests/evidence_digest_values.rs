@@ -6,8 +6,8 @@ use persistence_sqlite::repositories::{
 
 #[test]
 fn file_sha256_lookup_is_bounded_and_scoped_to_current_completed_file_records() {
-    let connection = persistence_sqlite::open_in_memory().unwrap();
-    persistence_sqlite::runner::run_all(&connection).unwrap();
+    let connection = persistence_sqlite::CaseWriteSession::open_in_memory().unwrap();
+    connection.run_migrations().unwrap();
     let now = chrono::Utc::now();
     for id in ["one", "two"] {
         CaseRepo::new(&connection)

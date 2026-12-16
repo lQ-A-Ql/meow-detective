@@ -12,7 +12,7 @@ pub struct RunCapabilityProducer {
     pub capability: Value,
 }
 
-impl StructureRunRepo<'_> {
+impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
     pub fn capability_producer(
         &self,
         key: &RunKey,
@@ -56,7 +56,10 @@ impl StructureRunRepo<'_> {
         checkpoint_id: &str,
         event_sequence: u64,
         json: &str,
-    ) -> RunRepoResult<()> {
+    ) -> RunRepoResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         let conflicted: bool = self.conn.query_row(
             "SELECT EXISTS(
                 SELECT 1 FROM json_each(?4,'$.capabilities') AS entry

@@ -1,6 +1,7 @@
 //! Bounded-memory oracle for large NTFS benchmarks. Sorting uses SQLite's disk
 //! sorter, and only one row is materialized in Rust at a time.
-use rusqlite::{functions::FunctionFlags, types::Value, Connection};
+use super::Value;
+use persistence_source::SourceReadAccess;
 use sha2::{Digest, Sha256};
 use std::{collections::HashMap, path::Path, sync::Arc};
 
@@ -38,7 +39,7 @@ pub(super) fn profile(path: &Path, workers: usize) -> serde_json::Value {
         mode,
         |conn, case_conn, root, case, source, report| {
             let replacements = super::canonical_replacements(conn, case, source);
-            let normalizer = configure(conn, replacements.clone());
+            let normalizer = configure_graph(conn, replacements.clone());
             let catalog = fingerprint_rows(
                 super::native_catalog_snapshot(conn, &replacements),
                 &normalizer,
@@ -102,74 +103,59 @@ impl Normalizer {
     }
 }
 
-pub(super) fn configure(conn: &Connection, replacements: Vec<(String, String)>) -> Normalizer {
-    conn.execute_batch("PRAGMA cache_size=-16384; PRAGMA temp_store=FILE; PRAGMA threads=1;")
-        .unwrap();
-    let normalizer = Normalizer {
+pub(super) fn configure(replacements: Vec<(String, String)>) -> Normalizer {
+    Normalizer {
         identities: Arc::new(replacements.into_iter().collect()),
         regex: Arc::new(
             regex::Regex::new(r"(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
                 .unwrap(),
         ),
-    };
+    }
+}
+
+pub(super) fn configure_graph(
+    conn: &(impl SourceReadAccess + ?Sized),
+    replacements: Vec<(String, String)>,
+) -> Normalizer {
+    let normalizer = configure(replacements);
     let function = normalizer.clone();
-    conn.create_scalar_function(
-        "benchmark_identity",
-        1,
-        FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
-        move |context| {
-            let value = context.get::<String>(0)?;
-            Ok(function.normalize(&value))
-        },
-    )
-    .unwrap();
+    persistence_source::test_fixtures::app_services::support::benchmark::configure_graph_normalizer(conn, move |value| function.normalize(value)).unwrap();
     normalizer
 }
 
 pub(super) fn fingerprint(
-    conn: &Connection,
-    queries: &[&str],
+    conn: &(impl SourceReadAccess + ?Sized),
+    queries: &[super::GraphQuery],
     normalizer: &Normalizer,
 ) -> Fingerprint {
-    let mut hasher = Sha256::new();
-    let mut count = 0;
-    for query in queries {
-        // Every exported table has a unique, non-null text id. Canonical ids
-        // therefore define a total order independently of generated UUIDs.
-        let mut statement = conn
-            .prepare(&format!("{query} ORDER BY benchmark_identity(id)"))
-            .unwrap();
-        let columns = statement.column_count();
-        let mut rows = statement.query([]).unwrap();
-        while let Some(row) = rows.next().unwrap() {
-            let mut values = Vec::with_capacity(columns);
-            for column in 0..columns {
-                let value: Value = row.get(column).unwrap();
-                values.push(match value {
-                    Value::Null => serde_json::json!(["null"]),
-                    Value::Integer(n) => serde_json::json!(["integer", n]),
-                    Value::Real(n) => serde_json::json!(["real", n]),
-                    Value::Text(value) => {
-                        let normalized = normalizer.normalize(&value);
-                        serde_json::json!(["text", normalized])
-                    }
-                    Value::Blob(value) => serde_json::json!(["blob", hex::encode(value)]),
-                });
-            }
-            hasher.update(serde_json::to_vec(&values).unwrap());
-            hasher.update(b"\n");
-            count += 1;
-        }
-    }
-    Fingerprint {
-        rows: count,
-        sha256: hex::encode(hasher.finalize()),
-    }
+    let (rows, sha256) =
+        persistence_source::test_fixtures::app_services::support::benchmark::graph_fingerprint(
+            conn,
+            queries,
+            |value| normalizer.normalize(value),
+        )
+        .unwrap();
+    Fingerprint { rows, sha256 }
 }
 
 pub(super) fn fingerprint_rows(rows: Vec<Vec<Value>>, normalizer: &Normalizer) -> Fingerprint {
     let mut hasher = Sha256::new();
     let mut count = 0;
+    let mut rows = rows
+        .into_iter()
+        .map(|mut row| {
+            for value in &mut row {
+                if let Value::Text(text) = value {
+                    *text = normalizer.normalize(text);
+                }
+            }
+            row
+        })
+        .collect::<Vec<_>>();
+    rows.sort_by(|left, right| match (left.first(), right.first()) {
+        (Some(Value::Text(left)), Some(Value::Text(right))) => left.cmp(right),
+        _ => format!("{left:?}").cmp(&format!("{right:?}")),
+    });
     for row in rows {
         let values = row
             .into_iter()

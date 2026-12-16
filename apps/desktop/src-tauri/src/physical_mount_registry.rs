@@ -119,7 +119,7 @@ impl PhysicalMountRegistry {
 
     pub(crate) fn mount(
         &self,
-        case_conn: &rusqlite::Connection,
+        case_conn: &mut persistence_sqlite::CaseReadSession,
         case_root: &std::path::Path,
         case_id: &domain::CaseId,
         data_source_id: &domain::DataSourceId,

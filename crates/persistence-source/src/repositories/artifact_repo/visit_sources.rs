@@ -2,7 +2,7 @@ use super::{visiting, ArtifactRepo};
 use domain::Artifact;
 use persistence_sqlite::DbResult;
 
-impl ArtifactRepo<'_> {
+impl<M: crate::session::SourceAccessMode> ArtifactRepo<'_, M> {
     pub fn visit_analysis_outputs_for_sources<F>(
         &self,
         source_object_ids: &[&str],
@@ -15,11 +15,11 @@ impl ArtifactRepo<'_> {
         if source_object_ids.is_empty() {
             return Ok(());
         }
-        if crate::detail::source_id(self.conn)?.is_some() {
+        if crate::detail::source_id_raw(self.conn)?.is_some() {
             let store = self.open_store()?.ok_or_else(|| {
                 persistence_sqlite::DbError::System("source detail storage is missing".into())
             })?;
-            let source_id = crate::detail::source_id(self.conn)?.ok_or_else(|| {
+            let source_id = crate::detail::source_id_raw(self.conn)?.ok_or_else(|| {
                 persistence_sqlite::DbError::System("source identity is missing".into())
             })?;
             let repository =

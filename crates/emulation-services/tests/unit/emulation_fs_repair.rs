@@ -2,10 +2,9 @@ use super::*;
 
 use domain::{CaseId, CaseMeta, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use evidence_emulation::{CowDiskConfig, ParentIdentity};
-use persistence_sqlite::repositories::{
-    case_repo::CaseRepo,
-    datasource_repo::{DataSourceRepo, DataSourceStorage},
-};
+use persistence_sqlite::repositories::{case_repo::CaseRepo, datasource_repo::DataSourceRepo};
+
+use persistence_sqlite::{CaseReadAccess, CaseWriteSession};
 
 const BPS: usize = 512;
 const PART_OFFSET: u64 = 1_048_576; // LBA 2048
@@ -96,7 +95,7 @@ struct RepairFixture {
     case_root: std::path::PathBuf,
     case_id: CaseId,
     data_source_id: DataSourceId,
-    conn: rusqlite::Connection,
+    conn: CaseWriteSession,
     image_path: std::path::PathBuf,
 }
 
@@ -107,8 +106,8 @@ fn setup(image: &[u8]) -> RepairFixture {
     let image_path = temp.path().join("source.raw");
     std::fs::write(&image_path, image).unwrap();
 
-    let conn = rusqlite::Connection::open_in_memory().unwrap();
-    persistence_sqlite::runner::run_all(&conn).unwrap();
+    let conn = CaseWriteSession::open_in_memory().unwrap();
+    conn.run_migrations().unwrap();
     let case_id = CaseId("case-fs-repair".to_string());
     CaseRepo::new(&conn)
         .create(&CaseMeta {
@@ -130,13 +129,14 @@ fn setup(image: &[u8]) -> RepairFixture {
         imported_at: chrono::Utc::now(),
         provenance: DataSourceProvenance::unknown(),
     };
-    let mut storage = DataSourceStorage::source_db("ds-xfs", Some("linux"), None);
+    let mut storage = persistence_source::control::source_storage("ds-xfs", Some("linux"), None);
     storage.import_state = "ready".to_string();
     DataSourceRepo::new(&conn)
         .insert_with_storage(&case_id, &source, &storage)
         .unwrap();
     let source_conn =
-        persistence_source::control::open_source_db(&case_root, &data_source_id).unwrap();
+        persistence_source::SourceWriteSession::open_or_create(&case_root, &data_source_id)
+            .unwrap();
     let storage =
         persistence_source::runtime::open_source_for_build(&source_conn, &data_source_id).unwrap();
     storage
@@ -199,7 +199,7 @@ fn session_disk(fixture: &RepairFixture) -> Arc<CowDisk> {
 
 fn context(fixture: &RepairFixture) -> BypassCaseContext<'_> {
     BypassCaseContext {
-        case_conn: &fixture.conn,
+        case_conn: fixture.conn.read(),
         case_root: &fixture.case_root,
         case_id: &fixture.case_id,
         data_source_id: &fixture.data_source_id,
@@ -247,9 +247,11 @@ fn dirty_log_is_cleared_and_mount_metadata_normalized() {
 fn unsupported_second_volume_prevents_writes_to_the_first() {
     let image = dirty_xfs_disk();
     let fixture = setup(&image);
-    let source_conn =
-        persistence_source::control::open_source_db(&fixture.case_root, &fixture.data_source_id)
-            .unwrap();
+    let source_conn = persistence_source::SourceWriteSession::open_or_create(
+        &fixture.case_root,
+        &fixture.data_source_id,
+    )
+    .unwrap();
     let storage =
         persistence_source::runtime::open_source_for_build(&source_conn, &fixture.data_source_id)
             .unwrap();

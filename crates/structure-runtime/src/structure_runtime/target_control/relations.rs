@@ -182,6 +182,24 @@ impl TargetConsumers {
         Ok(())
     }
 
+    pub(in crate::structure_runtime) fn has_analysis_target_binding(
+        &self,
+        key: &str,
+        consumer: &str,
+        definition: &ActivityDefinition,
+    ) -> bool {
+        // Target-subject analysis entries enter `required` only after the exact
+        // namespace/source binding succeeds in `bind_analysis`.
+        self.explicit
+            && definition.scope_id == self.scope_id
+            && definition.stage == StructureStage::InvestigationAnalysis
+            && definition.subject.target().is_some()
+            && self
+                .required
+                .get(consumer)
+                .is_some_and(|keys| keys.contains(key))
+    }
+
     fn bind_analysis(
         &mut self,
         request: &StructureRequest,

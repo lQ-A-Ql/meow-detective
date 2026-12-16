@@ -2,20 +2,20 @@ use std::{collections::HashMap, path::Path, sync::atomic::AtomicBool};
 
 use domain::graph_query::{GraphProvenanceEntry, GraphQuery, GraphQueryResult, GraphSnapshot};
 use domain::{CaseId, DataSourceId, GraphNode};
-use rusqlite::Connection;
+use persistence_sqlite::CaseReadAccess;
 
 use persistence_source::control::encode_source_scoped_id;
 use source_kernel::source_db;
 
 use super::{
     case_graph::{ensure_case_graph, query_case_graph},
-    query::provenance_chain,
+    query::{case_provenance_chain, provenance_chain},
     snapshot::{get_graph_snapshot, graph_density},
     GraphServiceError,
 };
 
 pub fn rebuild_case_graph_for_case(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &str,
     cancel_token: &AtomicBool,
@@ -34,7 +34,7 @@ fn ensure_not_cancelled(cancel_token: &AtomicBool) -> Result<(), GraphServiceErr
 }
 
 pub fn get_graph_snapshot_for_case(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &str,
 ) -> Result<GraphSnapshot, GraphServiceError> {
@@ -73,7 +73,7 @@ pub fn get_graph_snapshot_for_case(
 }
 
 pub fn get_graph_snapshot_for_case_read_only(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &str,
 ) -> Result<GraphSnapshot, GraphServiceError> {
@@ -121,7 +121,7 @@ pub fn get_graph_snapshot_for_case_read_only(
 }
 
 pub fn query_graph_for_case(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &str,
     query: GraphQuery,
@@ -130,7 +130,7 @@ pub fn query_graph_for_case(
 }
 
 pub fn query_graph_for_case_read_only(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &str,
     query: GraphQuery,
@@ -139,7 +139,7 @@ pub fn query_graph_for_case_read_only(
 }
 
 pub fn get_node_neighborhood_for_case(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &str,
     node_id: &str,
@@ -161,7 +161,7 @@ pub fn get_node_neighborhood_for_case(
 }
 
 pub fn get_node_neighborhood_for_case_read_only(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &str,
     node_id: &str,
@@ -183,14 +183,14 @@ pub fn get_node_neighborhood_for_case_read_only(
 }
 
 pub fn get_provenance_chain_for_case(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &str,
     edge_id: &str,
 ) -> Result<Vec<GraphProvenanceEntry>, GraphServiceError> {
     if edge_id.starts_with("case:edge:") {
         let case_graph = ensure_case_graph(case_conn, case_root, case_id)?;
-        return provenance_chain(&case_graph.connection, edge_id);
+        return case_provenance_chain(&case_graph.connection, edge_id);
     }
     let (source_id, local_id) = parse_scoped_id("Graph edge id", edge_id, "graph edges")?;
     let source = source_db::open_ready_source_read_only_by_id(
@@ -207,7 +207,7 @@ pub fn get_provenance_chain_for_case(
 }
 
 pub fn get_provenance_chain_for_case_read_only(
-    case_conn: &Connection,
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &str,
     edge_id: &str,
@@ -220,7 +220,7 @@ pub fn get_provenance_chain_for_case_read_only(
                 "case graph projection is not current".into(),
             ));
         };
-        return provenance_chain(&case_graph.connection, edge_id);
+        return case_provenance_chain(&case_graph.connection, edge_id);
     }
     let (source_id, local_id) = parse_scoped_id("Graph edge id", edge_id, "graph edges")?;
     let source = source_db::open_ready_source_read_only_by_id(

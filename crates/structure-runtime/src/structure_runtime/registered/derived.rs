@@ -31,7 +31,7 @@ pub(super) fn source_role(capture: &SourceCaptureRef) -> Result<String, RuntimeE
 }
 
 pub(super) fn view_id(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     capture: &SourceCaptureRef,
 ) -> Result<String, RuntimeError> {
     evidence_access::structure_access::registered_block_view_id(connection, &capture.source)
@@ -39,7 +39,7 @@ pub(super) fn view_id(
 }
 
 pub(super) fn version(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     capture: &SourceCaptureRef,
 ) -> Result<StorageObjectVersion, RuntimeError> {
     let sources = DataSourceRepo::new(connection);
@@ -110,7 +110,7 @@ fn validate_version(
 }
 
 fn validate_parents(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     capture: &SourceCaptureRef,
     version: &StorageObjectVersion,
 ) -> Result<(), RuntimeError> {
@@ -141,7 +141,7 @@ fn validate_parents(
 }
 
 pub(super) fn seed(
-    connection: &rusqlite::Connection,
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     capture: &SourceCaptureRef,
     scope_id: &str,
     target_size: u64,

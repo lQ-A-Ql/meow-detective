@@ -2,9 +2,13 @@ use domain::structure::{
     AcquisitionId, NativeObservation, NativeVersion, ObservationIndex, ObservationLocation,
     SourceRevisionContent, SourceRevisionRef,
 };
-use persistence_sqlite::repositories::{
-    source_revision_repo::SourceRevisionRepo,
-    structure_observation_repo::{ObservationState, StructureObservationRepo},
+use persistence_sqlite::{
+    repositories::{
+        source_revision_repo::SourceRevisionRepo,
+        structure_observation_repo::{ObservationState, StructureObservationRepo},
+    },
+    test_fixtures::{insert_case, insert_source, structure::activity},
+    CaseWriteAccess, CaseWriteSession,
 };
 
 #[test]
@@ -21,15 +25,7 @@ fn observation_index_publication_is_immutable_and_revision_bound() {
     repo.insert("case-a", &index, ObservationState::Published)
         .unwrap();
     assert_eq!(repo.count_published(&revision).unwrap(), 1);
-    assert!(conn
-        .execute(
-            "UPDATE structure_observations SET native_identity='changed'",
-            []
-        )
-        .is_err());
-    assert!(conn
-        .execute("UPDATE structure_observations SET state='pending'", [])
-        .is_err());
+    activity::assert_observation_publication_is_immutable(&conn).unwrap();
 }
 
 #[test]
@@ -54,20 +50,21 @@ fn observation_index_rejects_cross_case_and_missing_revisions() {
         .is_err());
 }
 
-fn setup() -> rusqlite::Connection {
-    let conn = persistence_sqlite::open_in_memory().unwrap();
-    persistence_sqlite::runner::run_all(&conn).unwrap();
-    conn.execute_batch(
-        "INSERT INTO cases(id,name) VALUES('case-a','A'),('case-b','B');
-         INSERT INTO data_sources(id,case_id,name,kind,source_path) VALUES
-         ('source-a','case-a','A','raw','a.raw'),
-         ('source-b','case-b','B','raw','b.raw');",
-    )
-    .unwrap();
+fn setup() -> CaseWriteSession {
+    let conn = CaseWriteSession::open_in_memory().unwrap();
+    conn.run_migrations().unwrap();
+    insert_case(&conn, "case-a", "A").unwrap();
+    insert_case(&conn, "case-b", "B").unwrap();
+    insert_source(&conn, "case-a", "source-a", "A", "raw", "a.raw").unwrap();
+    insert_source(&conn, "case-b", "source-b", "B", "raw", "b.raw").unwrap();
     conn
 }
 
-fn bind_revision(conn: &rusqlite::Connection, source_id: &str, case_id: &str) -> SourceRevisionRef {
+fn bind_revision(
+    conn: &(impl CaseWriteAccess + ?Sized),
+    source_id: &str,
+    case_id: &str,
+) -> SourceRevisionRef {
     SourceRevisionRepo::new(conn)
         .bind(
             case_id,

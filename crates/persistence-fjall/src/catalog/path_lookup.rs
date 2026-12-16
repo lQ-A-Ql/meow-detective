@@ -50,7 +50,7 @@ pub(super) fn key(record: &FileEntryRecord) -> Result<Vec<u8>> {
     Ok(key)
 }
 
-impl CatalogRecordStore {
+impl<S: crate::read_capability::SourceRecordRead> CatalogRecordStore<S> {
     pub fn find_by_partition_path_ci(
         &self,
         snapshot: &SourceReadSnapshot,

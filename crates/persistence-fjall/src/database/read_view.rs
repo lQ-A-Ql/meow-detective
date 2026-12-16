@@ -108,6 +108,30 @@ impl SourceReadHandle {
     pub fn read_snapshot(&self) -> SourceReadSnapshot {
         self.database.read_snapshot()
     }
+
+    pub fn read_raw(
+        &self,
+        snapshot: &SourceReadSnapshot,
+        keyspace: KeyspaceName,
+        key: &[u8],
+    ) -> Result<Option<Vec<u8>>> {
+        snapshot.get(keyspace, key)
+    }
+
+    pub fn read_envelope(
+        &self,
+        snapshot: &SourceReadSnapshot,
+        keyspace: KeyspaceName,
+        key: &[u8],
+    ) -> Result<Option<crate::VersionedEnvelope>> {
+        self.read_raw(snapshot, keyspace, key)?
+            .map(|value| crate::VersionedEnvelope::decode(&value))
+            .transpose()
+    }
+
+    pub(crate) fn database(&self) -> &SourceDatabase {
+        &self.database
+    }
 }
 
 impl SourceDatabase {

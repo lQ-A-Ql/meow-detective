@@ -3,18 +3,19 @@ use crate::staging::{
     get_staging_meta, merge_all_staging_to_main_with_catalog, open_partition_staging,
     set_staging_meta, StagingError, StagingManifest,
 };
-use rusqlite::params;
+use domain::EntryType;
+use persistence_source::staging::test_fixtures::{self, StagingFile};
 
 #[test]
 fn staging_merge_honors_cancellation_before_writing() {
     let tmp = tempfile::TempDir::new().unwrap();
-    let source = NativeSourceFixture::new(tmp.path(), "ds-cancel");
+    let mut source = NativeSourceFixture::new(tmp.path(), "ds-cancel");
     let mut manifest = StagingManifest::create("ds-cancel", "/test.E01", "E01");
     manifest.partitions.push(done_partition(0, "P0", 1));
     let cancelled = std::sync::atomic::AtomicBool::new(true);
 
     let error = match merge_all_staging_to_main_with_catalog(
-        &source.conn,
+        &mut source.conn,
         tmp.path(),
         "ds-cancel",
         &manifest,
@@ -35,23 +36,22 @@ fn staging_merge_honors_cancellation_before_writing() {
 fn staging_merge_combines_two_partitions_and_reports_progress() {
     let tmp = tempfile::TempDir::new().unwrap();
     let ds_id = "ds-two-part";
-    let source = NativeSourceFixture::new(tmp.path(), ds_id);
+    let mut source = NativeSourceFixture::new(tmp.path(), ds_id);
 
     for (partition, rows) in [(0, 3), (1, 2)] {
         let staging = open_partition_staging(tmp.path(), ds_id, partition).unwrap();
         for row in 0..rows {
-            staging
-                .execute(
-                    "INSERT INTO file_entries (id, data_source_id, path, name, entry_type)
-                     VALUES (?1, ?2, ?3, ?4, 'File')",
-                    params![
-                        format!("p{partition}f{row}"),
-                        ds_id,
-                        format!("/p{partition}/file{row}.txt"),
-                        format!("file{row}.txt")
-                    ],
-                )
-                .unwrap();
+            test_fixtures::insert_file(
+                &staging,
+                &StagingFile::new(
+                    format!("p{partition}f{row}"),
+                    ds_id,
+                    format!("/p{partition}/file{row}.txt"),
+                    format!("file{row}.txt"),
+                    EntryType::File,
+                ),
+            )
+            .unwrap();
         }
     }
 
@@ -62,7 +62,7 @@ fn staging_merge_combines_two_partitions_and_reports_progress() {
     let callback = |completed, total| progress.lock().unwrap().push((completed, total));
 
     let stats = merge_all_staging_to_main_with_catalog(
-        &source.conn,
+        &mut source.conn,
         tmp.path(),
         ds_id,
         &manifest,
@@ -105,21 +105,19 @@ fn staging_merge_combines_two_partitions_and_reports_progress() {
 fn staging_merge_projects_fjall_before_committing_sqlite_projection() {
     let tmp = tempfile::TempDir::new().unwrap();
     let ds_id = "ds-fjall-first";
-    let source = NativeSourceFixture::new(tmp.path(), ds_id);
+    let mut source = NativeSourceFixture::new(tmp.path(), ds_id);
     let staging = open_partition_staging(tmp.path(), ds_id, 0).unwrap();
-    staging
-        .execute(
-            "INSERT INTO file_entries (id, data_source_id, path, name, entry_type)
-             VALUES ('f1', ?1, '/f1', 'f1', 'File')",
-            [ds_id],
-        )
-        .unwrap();
+    test_fixtures::insert_file(
+        &staging,
+        &StagingFile::new("f1", ds_id, "/f1", "f1", EntryType::File),
+    )
+    .unwrap();
     drop(staging);
     let mut manifest = StagingManifest::create(ds_id, "/test.E01", "E01");
     manifest.partitions.push(done_partition(0, "P0", 1));
 
     merge_all_staging_to_main_with_catalog(
-        &source.conn,
+        &mut source.conn,
         tmp.path(),
         ds_id,
         &manifest,
@@ -130,16 +128,7 @@ fn staging_merge_projects_fjall_before_committing_sqlite_projection() {
     )
     .unwrap();
 
-    let detail_tables: i64 = source
-        .conn
-        .query_row(
-            "SELECT COUNT(*) FROM sqlite_schema
-             WHERE type = 'table'
-               AND name IN ('file_entries', 'artifacts', 'timeline_events')",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
+    let detail_tables = test_fixtures::merge::source_detail_table_count(&source.conn).unwrap();
     assert_eq!(detail_tables, 0);
     let records = source.catalog_records();
     assert_eq!(records.len(), 2);
@@ -150,22 +139,24 @@ fn staging_merge_projects_fjall_before_committing_sqlite_projection() {
 fn staging_merge_preserves_encrypted_file_flag() {
     let tmp = tempfile::TempDir::new().unwrap();
     let ds_id = "ds-encrypted";
-    let source = NativeSourceFixture::new(tmp.path(), ds_id);
+    let mut source = NativeSourceFixture::new(tmp.path(), ds_id);
     let staging = open_partition_staging(tmp.path(), ds_id, 0).unwrap();
-    staging
-        .execute(
-            "INSERT INTO file_entries
-             (id, data_source_id, path, name, entry_type, read_only, encrypted)
-             VALUES ('efs-file', ?1, '/secret.txt', 'secret.txt', 'file', 1, 1)",
-            [ds_id],
-        )
-        .unwrap();
+    let mut file = StagingFile::new(
+        "efs-file",
+        ds_id,
+        "/secret.txt",
+        "secret.txt",
+        EntryType::File,
+    );
+    file.read_only = true;
+    file.encrypted = Some(true);
+    test_fixtures::insert_file(&staging, &file).unwrap();
     drop(staging);
     let mut manifest = StagingManifest::create(ds_id, "/test.E01", "E01");
     manifest.partitions.push(done_partition(0, "NTFS", 1));
 
     merge_all_staging_to_main_with_catalog(
-        &source.conn,
+        &mut source.conn,
         tmp.path(),
         ds_id,
         &manifest,
@@ -189,22 +180,20 @@ fn staging_merge_preserves_encrypted_file_flag() {
 fn staging_merge_is_idempotent_after_merged_marker() {
     let tmp = tempfile::TempDir::new().unwrap();
     let ds_id = "ds-idempotent";
-    let source = NativeSourceFixture::new(tmp.path(), ds_id);
+    let mut source = NativeSourceFixture::new(tmp.path(), ds_id);
     let staging = open_partition_staging(tmp.path(), ds_id, 0).unwrap();
-    staging
-        .execute(
-            "INSERT INTO file_entries (id, data_source_id, path, name, entry_type)
-             VALUES ('f1', ?1, '/f1', 'f1', 'File')",
-            [ds_id],
-        )
-        .unwrap();
+    test_fixtures::insert_file(
+        &staging,
+        &StagingFile::new("f1", ds_id, "/f1", "f1", EntryType::File),
+    )
+    .unwrap();
     drop(staging);
     let mut manifest = StagingManifest::create(ds_id, "/test.E01", "E01");
     manifest.partitions.push(done_partition(0, "P0", 1));
 
     assert_eq!(
         merge_all_staging_to_main_with_catalog(
-            &source.conn,
+            &mut source.conn,
             tmp.path(),
             ds_id,
             &manifest,
@@ -219,7 +208,7 @@ fn staging_merge_is_idempotent_after_merged_marker() {
     );
     assert_eq!(
         merge_all_staging_to_main_with_catalog(
-            &source.conn,
+            &mut source.conn,
             tmp.path(),
             ds_id,
             &manifest,
@@ -243,7 +232,7 @@ fn staging_merge_is_idempotent_after_merged_marker() {
 fn staging_merge_conflict_is_visible_and_rolls_back() {
     let tmp = tempfile::TempDir::new().unwrap();
     let ds_id = "ds-conflict";
-    let source = NativeSourceFixture::new(tmp.path(), ds_id);
+    let mut source = NativeSourceFixture::new(tmp.path(), ds_id);
     persistence_source::repositories::file_repo::FileRepo::new(&source.conn)
         .insert_batch(&[domain::FileEntry {
             id: domain::FileEntryId("existing".into()),
@@ -269,19 +258,17 @@ fn staging_merge_conflict_is_visible_and_rolls_back() {
         }])
         .unwrap();
     let staging = open_partition_staging(tmp.path(), ds_id, 0).unwrap();
-    staging
-        .execute(
-            "INSERT INTO file_entries (id, data_source_id, path, name, entry_type)
-             VALUES ('existing', ?1, '/changed', 'changed', 'File')",
-            [ds_id],
-        )
-        .unwrap();
+    test_fixtures::insert_file(
+        &staging,
+        &StagingFile::new("existing", ds_id, "/changed", "changed", EntryType::File),
+    )
+    .unwrap();
     drop(staging);
     let mut manifest = StagingManifest::create(ds_id, "/test.E01", "E01");
     manifest.partitions.push(done_partition(0, "P0", 1));
 
     let error = merge_all_staging_to_main_with_catalog(
-        &source.conn,
+        &mut source.conn,
         tmp.path(),
         ds_id,
         &manifest,
@@ -306,26 +293,22 @@ fn staging_merge_conflict_is_visible_and_rolls_back() {
 }
 
 #[test]
-fn staging_merge_failure_rolls_back_and_detaches_database() {
+fn staging_merge_rejects_foreign_source_without_writes_or_attachments() {
     let tmp = tempfile::TempDir::new().unwrap();
-    let main = persistence_sqlite::open_or_create(&tmp.path().join("app.db")).unwrap();
-    persistence_sqlite::migrations::runner::run_all(&main).unwrap();
     let ds_id = "ds-failure";
-    let foreign_source = NativeSourceFixture::new(tmp.path(), "foreign-source");
+    let mut foreign_source = NativeSourceFixture::new(tmp.path(), "foreign-source");
     let staging = open_partition_staging(tmp.path(), ds_id, 0).unwrap();
-    staging
-        .execute(
-            "INSERT INTO file_entries (id, data_source_id, path, name, entry_type)
-             VALUES ('f1', ?1, '/f1', 'f1', 'File')",
-            [ds_id],
-        )
-        .unwrap();
+    test_fixtures::insert_file(
+        &staging,
+        &StagingFile::new("f1", ds_id, "/f1", "f1", EntryType::File),
+    )
+    .unwrap();
     drop(staging);
     let mut manifest = StagingManifest::create(ds_id, "/test.E01", "E01");
     manifest.partitions.push(done_partition(0, "P0", 1));
 
     let error = merge_all_staging_to_main_with_catalog(
-        &main,
+        &mut foreign_source.conn,
         tmp.path(),
         ds_id,
         &manifest,
@@ -334,21 +317,29 @@ fn staging_merge_failure_rolls_back_and_detaches_database() {
         None,
         None,
     )
-    .expect_err("an app-db-shaped target must be rejected before reading staging");
+    .expect_err("a foreign source target must be rejected before reading staging");
     assert!(
-        error.to_string().contains("source identity is missing"),
+        error
+            .to_string()
+            .contains("catalog staging source identity mismatch"),
         "unexpected merge target error: {error}"
     );
-    assert!(!attached_db_names(&main)
+    assert!(foreign_source.catalog_records().is_empty());
+    assert!(!attached_db_names(&foreign_source.conn)
         .iter()
         .any(|name| name == "staging"));
+    let staging = open_partition_staging(tmp.path(), ds_id, 0).unwrap();
+    assert_ne!(
+        get_staging_meta(&staging, "merged").unwrap().as_deref(),
+        Some("true")
+    );
 }
 
 #[test]
 fn staging_merge_skips_previously_merged_and_empty_databases() {
     let tmp = tempfile::TempDir::new().unwrap();
     let ds_id = "ds-skip";
-    let source = NativeSourceFixture::new(tmp.path(), ds_id);
+    let mut source = NativeSourceFixture::new(tmp.path(), ds_id);
     let staging = open_partition_staging(tmp.path(), ds_id, 0).unwrap();
     set_staging_meta(&staging, "merged", "true").unwrap();
     drop(staging);
@@ -360,7 +351,7 @@ fn staging_merge_skips_previously_merged_and_empty_databases() {
 
     assert_eq!(
         merge_all_staging_to_main_with_catalog(
-            &source.conn,
+            &mut source.conn,
             tmp.path(),
             ds_id,
             &manifest,

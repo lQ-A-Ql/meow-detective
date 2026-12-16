@@ -48,7 +48,7 @@ fn request(fixture: &fixture::Fixture, source: SourceRevisionRef) -> NamespaceRu
 
 #[test]
 fn namespace_pages_commit_resume_and_finish_without_duplicate_objects() {
-    let fixture = fixture::Fixture::new();
+    let mut fixture = fixture::Fixture::new();
     let unrelated = fixture.source("unrelated", b"independent physical source");
     let source = layers::logical_source(
         &fixture,
@@ -61,28 +61,26 @@ fn namespace_pages_commit_resume_and_finish_without_duplicate_objects() {
     );
     assert_ne!(source.source.source_id, unrelated.source.source_id);
     let cancel = AtomicBool::new(false);
-    let mut run = NamespaceRun::open(
-        &fixture.connection,
-        fixture.root.path(),
-        request(&fixture, source.source.clone()),
-    )
-    .unwrap();
+    let run_request = request(&fixture, source.source.clone());
+    let mut run =
+        NamespaceRun::open(&mut fixture.connection, fixture.root.path(), run_request).unwrap();
     assert!(run
-        .advance(&fixture.connection, fixture.root.path(), &cancel)
+        .advance(&mut fixture.connection, fixture.root.path(), &cancel)
         .unwrap());
     let report = run.report();
     assert_eq!(report.checkpoint.verified_objects, 1);
     assert_eq!(report.checkpoint.next_page, 1);
     let original = report.last_output.unwrap();
     drop(run);
+    let resumed_request = request(&fixture, source.source.clone());
     let mut resumed = NamespaceRun::open(
-        &fixture.connection,
+        &mut fixture.connection,
         fixture.root.path(),
-        request(&fixture, source.source.clone()),
+        resumed_request,
     )
     .unwrap();
     while resumed
-        .advance(&fixture.connection, fixture.root.path(), &cancel)
+        .advance(&mut fixture.connection, fixture.root.path(), &cancel)
         .unwrap()
     {}
     let report = resumed.report();
@@ -102,18 +100,15 @@ fn namespace_pages_commit_resume_and_finish_without_duplicate_objects() {
 
 #[test]
 fn cancellation_retains_the_last_committed_page_and_resumes_from_its_receipt() {
-    let fixture = fixture::Fixture::new();
+    let mut fixture = fixture::Fixture::new();
     let unrelated = fixture.source("unrelated", b"independent physical source");
     let source = layers::logical_source(&fixture, "catalog", &[("a", b"first"), ("b", b"second")]);
     assert_ne!(source.source, unrelated.source);
-    let mut run = NamespaceRun::open(
-        &fixture.connection,
-        fixture.root.path(),
-        request(&fixture, source.source.clone()),
-    )
-    .unwrap();
+    let run_request = request(&fixture, source.source.clone());
+    let mut run =
+        NamespaceRun::open(&mut fixture.connection, fixture.root.path(), run_request).unwrap();
     run.advance(
-        &fixture.connection,
+        &mut fixture.connection,
         fixture.root.path(),
         &AtomicBool::new(false),
     )
@@ -121,22 +116,23 @@ fn cancellation_retains_the_last_committed_page_and_resumes_from_its_receipt() {
     let prior = run.report().checkpoint;
     assert!(run
         .advance(
-            &fixture.connection,
+            &mut fixture.connection,
             fixture.root.path(),
             &AtomicBool::new(true)
         )
         .is_err());
     assert_eq!(prior, run.report().checkpoint);
     drop(run);
+    let resumed_request = request(&fixture, source.source);
     let mut resumed = NamespaceRun::open(
-        &fixture.connection,
+        &mut fixture.connection,
         fixture.root.path(),
-        request(&fixture, source.source),
+        resumed_request,
     )
     .unwrap();
     while resumed
         .advance(
-            &fixture.connection,
+            &mut fixture.connection,
             fixture.root.path(),
             &AtomicBool::new(false),
         )

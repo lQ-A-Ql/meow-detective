@@ -1,4 +1,5 @@
 use app_services::evidence::{metadata, EvidenceContext};
+use persistence_sqlite::CaseReadAccess;
 use tauri::{
     ipc::{Request, Response},
     State,
@@ -27,7 +28,7 @@ pub fn get_file_metadata(
                 run_read_case_command(app_state, move |connection, active| {
                     metadata(
                         &EvidenceContext {
-                            connection,
+                            connection: connection.read(),
                             case_root: &active.case_root,
                             case_id: &active.meta.id,
                         },

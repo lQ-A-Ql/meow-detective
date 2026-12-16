@@ -13,8 +13,8 @@ use crate::repositories::{
     storage_object_repo::StorageObjectRepo, structure_receipt_repo::StructureReceiptRepo,
 };
 
-pub(super) fn validate(
-    repository: &EvidenceLineageRepo<'_>,
+pub(super) fn validate<M: crate::CaseWriteMode>(
+    repository: &EvidenceLineageRepo<'_, M>,
     request: &ExportReportRequest,
     report_id: &str,
     binding: ReportSourceBinding,
@@ -38,7 +38,7 @@ pub(super) fn validate(
     super::super::storage::digest(&binding.manifest_sha256)?;
     super::super::storage::text(&binding.artifact_generation)?;
     super::super::reference_validation::require_current(repository.conn, source)?;
-    let receipt = StructureReceiptRepo::new(repository.conn)
+    let receipt = StructureReceiptRepo::<M>::from_conn(repository.conn)
         .confirmed_snapshot(&request.case_id, binding.receipt.id())?
         .ok_or(LineageRepoError::Binding("confirmed report receipt"))?;
     if ReceiptRef::from_snapshot(&receipt)? != binding.receipt
@@ -72,7 +72,7 @@ pub(super) fn validate(
         }
     }
     if let Some(object) = &binding.object {
-        let stored = StorageObjectRepo::new(repository.conn)
+        let stored = StorageObjectRepo::<M>::from_conn(repository.conn)
             .version_by_id(&request.case_id, &object.id.0)?;
         if stored.as_ref() != Some(object) || object.derived_source_id != source.source_id {
             return Err(LineageRepoError::Binding("report object binding"));

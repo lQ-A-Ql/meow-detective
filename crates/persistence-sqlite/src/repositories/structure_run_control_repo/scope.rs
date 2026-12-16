@@ -9,7 +9,7 @@ use crate::repositories::structure_run_repo::{RunRecord, StructureRunRepo};
 
 use super::{RunControlError, RunControlResult, RunControlScope, StructureRunControlRepo};
 
-impl StructureRunControlRepo<'_> {
+impl<M: crate::CaseAccessMode> StructureRunControlRepo<'_, M> {
     pub fn validate_request_scope(
         &self,
         owner: &RunOwner,
@@ -78,7 +78,7 @@ impl StructureRunControlRepo<'_> {
     }
 
     fn target_complete(&self, owner: &RunOwner, id: &str) -> RunControlResult<bool> {
-        let repository = StructureRunRepo::new(self.conn);
+        let repository = StructureRunRepo::<M>::from_conn(self.conn);
         if repository
             .goal_results(&owner.key, &owner.attempt_id)?
             .iter()
@@ -121,9 +121,11 @@ impl StructureRunControlRepo<'_> {
         if repository.target_lineage_pending(owner, id)? {
             return Ok(false);
         }
-        if let Some(target) =
-            StructureRunRepo::new(self.conn).get_target(&owner.key, &owner.attempt_id, id)?
-        {
+        if let Some(target) = StructureRunRepo::<M>::from_conn(self.conn).get_target(
+            &owner.key,
+            &owner.attempt_id,
+            id,
+        )? {
             return Ok(target.status == TargetStatus::Verified);
         }
         let attempt = repository

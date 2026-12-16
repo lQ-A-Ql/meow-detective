@@ -1,3 +1,4 @@
+use persistence_sqlite::CaseReadAccess;
 use std::{path::Path, sync::atomic::AtomicBool};
 
 use domain::{CaseId, DataSource, DataSourceId};
@@ -30,7 +31,7 @@ use recovery::reuse_existing_catalog;
 use registration::{build_data_source, register_derived_source, validate_existing_registration};
 
 pub(super) struct RbdMaterializationContext<'a> {
-    pub(super) case_conn: &'a rusqlite::Connection,
+    pub(super) case_conn: &'a mut persistence_sqlite::CaseWriteSession,
     pub(super) case_root: &'a Path,
     pub(super) case_id: &'a CaseId,
     pub(super) ceph_scope_id: &'a str,
@@ -51,15 +52,15 @@ enum PreparedDerivedSource {
 }
 
 pub(super) fn materialize_one_rbd_source(
-    context: RbdMaterializationContext<'_>,
+    mut context: RbdMaterializationContext<'_>,
     descriptor: RbdImageDescriptor,
 ) -> DerivedSourceResult<MaterializedRbdSource> {
     ensure_not_cancelled(context.cancel_token)?;
     if let Some(guard) = context.publication_guard {
-        guard(context.case_conn)?;
+        guard(context.case_conn.read())?;
     }
     let data_source_id = derived_data_source_id(context.ceph_scope_id, &descriptor.metadata.id)?;
-    match prepare_derived_source(&context, &data_source_id, &descriptor)? {
+    match prepare_derived_source(&mut context, &data_source_id, &descriptor)? {
         PreparedDerivedSource::Ready(ready) => Ok(ready),
         PreparedDerivedSource::Pending {
             data_source,
@@ -75,7 +76,7 @@ pub(super) fn materialize_one_rbd_source(
 }
 
 fn prepare_derived_source(
-    context: &RbdMaterializationContext<'_>,
+    context: &mut RbdMaterializationContext<'_>,
     data_source_id: &DataSourceId,
     descriptor: &RbdImageDescriptor,
 ) -> DerivedSourceResult<PreparedDerivedSource> {
@@ -148,7 +149,7 @@ fn run_catalog_materialization(
         }
     };
     let catalog_result = build_and_enumerate_source(CatalogBuildRequest {
-        case_conn: context.case_conn,
+        case_conn: context.case_conn.read(),
         case_root: context.case_root,
         case_id: context.case_id,
         data_source: &data_source,
@@ -189,7 +190,7 @@ fn run_catalog_materialization(
 
 #[allow(clippy::too_many_arguments)]
 fn handle_catalog_result(
-    case_conn: &rusqlite::Connection,
+    case_conn: &mut persistence_sqlite::CaseWriteSession,
     case_root: &Path,
     case_id: &CaseId,
     data_source: DataSource,
@@ -247,7 +248,7 @@ fn handle_catalog_result(
 }
 
 fn start_catalog(
-    case_conn: &rusqlite::Connection,
+    case_conn: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
     data_source_id: &DataSourceId,
     fingerprint: &str,
 ) -> DerivedSourceResult<ProcessingPhaseAttempt> {
@@ -263,7 +264,7 @@ fn start_catalog(
 
 #[allow(clippy::too_many_arguments)]
 fn finish_materialization(
-    case_conn: &rusqlite::Connection,
+    case_conn: &mut persistence_sqlite::CaseWriteSession,
     case_root: &Path,
     case_id: &CaseId,
     data_source: DataSource,
@@ -288,7 +289,7 @@ fn finish_materialization(
         crate::derived_source_service::catalog_manifest::catalog_fingerprint_for_source(
             fingerprint,
         );
-    let request = publication_request(
+    let mut request = publication_request(
         case_conn,
         case_root,
         case_id,
@@ -299,7 +300,7 @@ fn finish_materialization(
         cancel_token,
     );
     persistence_source::publication::catalog_publication::publish_build(
-        &request,
+        &mut request,
         publication_digest,
     )?;
     Ok(MaterializedRbdSource {
@@ -309,7 +310,7 @@ fn finish_materialization(
 }
 
 fn record_catalog_deferred(
-    case_conn: &rusqlite::Connection,
+    case_conn: &mut persistence_sqlite::CaseWriteSession,
     data_source_id: &DataSourceId,
     fingerprint: &str,
     attempt: &ProcessingPhaseAttempt,
@@ -327,29 +328,27 @@ fn record_catalog_deferred(
 }
 
 fn persist_catalog_deferred(
-    case_conn: &rusqlite::Connection,
+    case_conn: &mut persistence_sqlite::CaseWriteSession,
     data_source_id: &DataSourceId,
     fingerprint: &str,
     attempt: &ProcessingPhaseAttempt,
     reason: &str,
 ) -> DerivedSourceResult<()> {
-    let transaction = case_conn
-        .unchecked_transaction()
-        .map_err(persistence_sqlite::DbError::from)?;
-    defer_catalog_phase(&transaction, data_source_id, fingerprint, attempt, reason)?;
-    DataSourceRepo::new(&transaction).update_import_state(
-        data_source_id,
-        "pending",
-        Some(reason),
-    )?;
-    transaction
-        .commit()
-        .map_err(persistence_sqlite::DbError::from)?;
+    case_conn.with_immediate_tx(|transaction| {
+        defer_catalog_phase(transaction, data_source_id, fingerprint, attempt, reason)?;
+        DataSourceRepo::new(transaction).update_import_state(
+            data_source_id,
+            "pending",
+            Some(reason),
+        )?;
+
+        Ok::<_, DerivedSourceError>(())
+    })?;
     Ok(())
 }
 
 fn record_catalog_failure(
-    case_conn: &rusqlite::Connection,
+    case_conn: &mut persistence_sqlite::CaseWriteSession,
     data_source_id: &DataSourceId,
     fingerprint: &str,
     attempt: &ProcessingPhaseAttempt,
@@ -367,30 +366,28 @@ fn record_catalog_failure(
 }
 
 fn persist_catalog_failure(
-    case_conn: &rusqlite::Connection,
+    case_conn: &mut persistence_sqlite::CaseWriteSession,
     data_source_id: &DataSourceId,
     fingerprint: &str,
     attempt: &ProcessingPhaseAttempt,
     error: &DerivedSourceError,
 ) -> DerivedSourceResult<()> {
-    let transaction = case_conn
-        .unchecked_transaction()
-        .map_err(persistence_sqlite::DbError::from)?;
-    fail_catalog_phase(
-        &transaction,
-        data_source_id,
-        fingerprint,
-        attempt,
-        &error.to_string(),
-    )?;
-    DataSourceRepo::new(&transaction).update_import_state(
-        data_source_id,
-        "failed",
-        Some(&error.to_string()),
-    )?;
-    transaction
-        .commit()
-        .map_err(persistence_sqlite::DbError::from)?;
+    case_conn.with_immediate_tx(|transaction| {
+        fail_catalog_phase(
+            transaction,
+            data_source_id,
+            fingerprint,
+            attempt,
+            &error.to_string(),
+        )?;
+        DataSourceRepo::new(transaction).update_import_state(
+            data_source_id,
+            "failed",
+            Some(&error.to_string()),
+        )?;
+
+        Ok::<_, DerivedSourceError>(())
+    })?;
     Ok(())
 }
 

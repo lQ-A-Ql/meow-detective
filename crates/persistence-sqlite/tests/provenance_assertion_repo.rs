@@ -6,7 +6,6 @@ use domain::{
     structure::{AcquisitionId, SourceRevisionContent},
 };
 use persistence_sqlite::{
-    open_in_memory,
     repositories::{
         evidence_lineage_repo::{
             AssertionPublication, EvidenceLineageRepo, HeadExpectation, LineageRepoError,
@@ -15,20 +14,26 @@ use persistence_sqlite::{
         provenance_assertion_repo::{ProvenanceAssertionRecord, ProvenanceAssertionRepo},
         source_revision_repo::SourceRevisionRepo,
     },
-    runner,
+    test_fixtures::{insert_case, insert_source, provenance},
+    CaseReadAccess, CaseReadSession, CaseWriteSession, CaseWriteTx,
 };
-use rusqlite::Connection;
 
-fn database() -> Connection {
-    let conn = open_in_memory().unwrap();
-    runner::run_all(&conn).unwrap();
-    conn.execute_batch(
-        "INSERT INTO cases (id, name) VALUES ('case-prov', 'provenance');
-         INSERT INTO data_sources (id, case_id, name, kind, source_path)
-         VALUES ('source-prov', 'case-prov', 'provenance input', 'raw', 'input.raw');",
+fn database() -> (tempfile::TempDir, CaseWriteSession, CaseReadSession) {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("case.db");
+    let session = CaseWriteSession::open_or_create(&path).unwrap();
+    session.run_migrations().unwrap();
+    insert_case(&session, "case-prov", "provenance").unwrap();
+    insert_source(
+        &session,
+        "case-prov",
+        "source-prov",
+        "provenance input",
+        "raw",
+        "input.raw",
     )
     .unwrap();
-    SourceRevisionRepo::new(&conn)
+    SourceRevisionRepo::new(&session)
         .bind(
             "case-prov",
             "source-prov",
@@ -41,7 +46,8 @@ fn database() -> Connection {
             false,
         )
         .unwrap();
-    conn
+    let reader = CaseReadSession::open(&path).unwrap();
+    (directory, session, reader)
 }
 
 fn record() -> ProvenanceAssertionRecord {
@@ -62,8 +68,11 @@ fn record() -> ProvenanceAssertionRecord {
     }
 }
 
-fn version(conn: &Connection, record: &ProvenanceAssertionRecord) -> AssertionSemanticVersion {
-    let source = SourceRevisionRepo::new(conn)
+fn version(
+    session: &(impl CaseReadAccess + ?Sized),
+    record: &ProvenanceAssertionRecord,
+) -> AssertionSemanticVersion {
+    let source = SourceRevisionRepo::new(session)
         .current("case-prov", "source-prov")
         .unwrap()
         .0;
@@ -86,8 +95,12 @@ fn version(conn: &Connection, record: &ProvenanceAssertionRecord) -> AssertionSe
     .unwrap()
 }
 
-fn publish(conn: &Connection, version: &AssertionSemanticVersion, head: HeadExpectation<'_>) {
-    EvidenceLineageRepo::new(conn)
+fn publish(
+    session: &CaseWriteSession,
+    version: &AssertionSemanticVersion,
+    head: HeadExpectation<'_>,
+) {
+    EvidenceLineageRepo::new(session)
         .publish(&AssertionPublication {
             version,
             relation: LineageRelationKind::Observation,
@@ -98,41 +111,43 @@ fn publish(conn: &Connection, version: &AssertionSemanticVersion, head: HeadExpe
         .unwrap();
 }
 
-fn project(
-    conn: &Connection,
+fn project_in_transaction(
+    transaction: &CaseWriteTx<'_>,
     version: &AssertionSemanticVersion,
     record: &ProvenanceAssertionRecord,
 ) -> LineageRepoResult<()> {
-    let transaction = conn.unchecked_transaction()?;
-    ProvenanceAssertionRepo::new(&transaction).project_version(&transaction, version, record)?;
-    transaction.commit()?;
-    Ok(())
+    ProvenanceAssertionRepo::new(transaction).project_version(transaction, version, record)
+}
+
+fn project(
+    session: &mut CaseWriteSession,
+    version: &AssertionSemanticVersion,
+    record: &ProvenanceAssertionRecord,
+) -> LineageRepoResult<()> {
+    session.with_immediate_tx(|transaction| project_in_transaction(transaction, version, record))
 }
 
 #[test]
 fn provenance_assertion_records_preserve_parser_and_source_identity() {
-    let conn = database();
+    let (_directory, mut session, reader) = database();
     let record = record();
-    let version = version(&conn, &record);
-    publish(&conn, &version, HeadExpectation::Absent);
-    let transaction = conn.unchecked_transaction().unwrap();
-    let repo = ProvenanceAssertionRepo::new(&transaction);
-    repo.project_version(&transaction, &version, &record)
+    let version = version(&reader, &record);
+    publish(&session, &version, HeadExpectation::Absent);
+    session
+        .with_immediate_tx(|transaction| -> LineageRepoResult<()> {
+            project_in_transaction(transaction, &version, &record)?;
+            project_in_transaction(transaction, &version, &record)
+        })
         .unwrap();
-    repo.project_version(&transaction, &version, &record)
-        .unwrap();
-    transaction.commit().unwrap();
 
-    let row: (String, String, String, String) = conn
-        .query_row(
-            "SELECT subject_domain, subject_id, parser, parser_version
-             FROM provenance_assertions WHERE id = 'assertion-1'",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
-        )
-        .unwrap();
+    let projected = provenance::projection_record(&reader, "assertion-1").unwrap();
     assert_eq!(
-        row,
+        (
+            projected.subject_domain,
+            projected.subject_id,
+            projected.parser,
+            projected.parser_version,
+        ),
         (
             "environment".to_string(),
             "env:kubernetes:1".to_string(),
@@ -140,18 +155,12 @@ fn provenance_assertion_records_preserve_parser_and_source_identity() {
             "1".to_string()
         )
     );
-    let (source, details, count): (String, String, u64) = conn
-        .query_row(
-            "SELECT source_data_source_id,details_json,
-            (SELECT COUNT(*) FROM provenance_assertions)
-         FROM provenance_assertions WHERE id='assertion-1'",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        )
-        .unwrap();
-    assert_eq!(source, "source-prov");
-    assert_eq!(count, 1);
-    let details: serde_json::Value = serde_json::from_str(&details).unwrap();
+    assert_eq!(
+        projected.source_data_source_id.as_deref(),
+        Some("source-prov")
+    );
+    assert_eq!(provenance::projection_count(&reader).unwrap(), 1);
+    let details: serde_json::Value = serde_json::from_str(&projected.details_json).unwrap();
     assert_eq!(
         details["assertionVersionId"],
         version.identity().version_id()
@@ -160,82 +169,60 @@ fn provenance_assertion_records_preserve_parser_and_source_identity() {
 
 #[test]
 fn projection_requires_a_stored_version_with_the_exact_record_payload() {
-    let conn = database();
+    let (_directory, mut session, reader) = database();
     let record = record();
-    let version = version(&conn, &record);
+    let version = version(&reader, &record);
     assert!(matches!(
-        project(&conn, &version, &record),
+        project(&mut session, &version, &record),
         Err(LineageRepoError::Conflict(_))
     ));
-    publish(&conn, &version, HeadExpectation::Absent);
+    publish(&session, &version, HeadExpectation::Absent);
     let mut changed = record.clone();
     changed.subject_id = "another-environment".into();
     assert!(matches!(
-        project(&conn, &version, &changed),
+        project(&mut session, &version, &changed),
         Err(LineageRepoError::Binding(_))
     ));
-    let count: u64 = conn
-        .query_row("SELECT COUNT(*) FROM provenance_assertions", [], |row| {
-            row.get(0)
-        })
-        .unwrap();
-    assert_eq!(count, 0);
+    assert_eq!(provenance::projection_count(&reader).unwrap(), 0);
 }
 
 #[test]
 fn a_new_semantic_version_updates_the_projection_and_preserves_existing_links() {
-    let conn = database();
+    let (_directory, mut session, reader) = database();
     let original = record();
-    let first = version(&conn, &original);
-    publish(&conn, &first, HeadExpectation::Absent);
-    project(&conn, &first, &original).unwrap();
-    conn.execute(
-        "INSERT INTO analysis_object_links (
-            analysis_object_id,analysis_kind,relation_kind,provenance_assertion_id
-         ) VALUES ('artifact-1','artifact','supported_by','assertion-1')",
-        [],
-    )
-    .unwrap();
+    let first = version(&reader, &original);
+    publish(&session, &first, HeadExpectation::Absent);
+    project(&mut session, &first, &original).unwrap();
+    provenance::insert_artifact_support_link(&session, "artifact-1", "assertion-1").unwrap();
     let mut updated = original.clone();
     updated.basis = "additional source-local configuration".into();
     updated.details_json = r#"{"path":"/etc/kubernetes/kubelet.conf"}"#.into();
-    let second = version(&conn, &updated);
+    let second = version(&reader, &updated);
     assert_ne!(first.identity(), second.identity());
-    publish(&conn, &second, HeadExpectation::Version(first.identity()));
-    let transaction = conn.unchecked_transaction().unwrap();
-    ProvenanceAssertionRepo::new(&transaction)
-        .project_version(&transaction, &second, &updated)
-        .unwrap();
-    transaction.commit().unwrap();
+    publish(
+        &session,
+        &second,
+        HeadExpectation::Version(first.identity()),
+    );
+    project(&mut session, &second, &updated).unwrap();
     assert!(matches!(
-        project(&conn, &first, &original),
+        project(&mut session, &first, &original),
         Err(LineageRepoError::Conflict(_))
     ));
-    let (basis, details): (String, String) = conn
-        .query_row(
-            "SELECT basis,details_json FROM provenance_assertions WHERE id='assertion-1'",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .unwrap();
-    assert_eq!(basis, updated.basis);
-    let details: serde_json::Value = serde_json::from_str(&details).unwrap();
+    let projected = provenance::projection_record(&reader, "assertion-1").unwrap();
+    assert_eq!(projected.basis, updated.basis);
+    let details: serde_json::Value = serde_json::from_str(&projected.details_json).unwrap();
     assert_eq!(details["path"], "/etc/kubernetes/kubelet.conf");
     assert_eq!(
         details["assertionVersionId"],
         second.identity().version_id()
     );
-    let links: u64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM analysis_object_links
-         WHERE provenance_assertion_id='assertion-1'",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
-    assert_eq!(links, 1);
     assert_eq!(
-        EvidenceLineageRepo::new(&conn)
+        provenance::analysis_link_count(&reader, "assertion-1").unwrap(),
+        1
+    );
+    assert_eq!(
+        EvidenceLineageRepo::new(&reader)
             .version("case-prov", first.identity().version_id())
             .unwrap()
             .unwrap()
@@ -246,56 +233,49 @@ fn a_new_semantic_version_updates_the_projection_and_preserves_existing_links() 
 
 #[test]
 fn abandoning_projection_update_preserves_the_published_version_and_original_record() {
-    let conn = database();
+    let (_directory, mut session, reader) = database();
     let original = record();
-    let first = version(&conn, &original);
-    publish(&conn, &first, HeadExpectation::Absent);
-    project(&conn, &first, &original).unwrap();
-    let before: String = conn
-        .query_row(
-            "SELECT details_json FROM provenance_assertions WHERE id='assertion-1'",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
+    let first = version(&reader, &original);
+    publish(&session, &first, HeadExpectation::Absent);
+    project(&mut session, &first, &original).unwrap();
+    let before = provenance::projection_record(&reader, "assertion-1")
+        .unwrap()
+        .details_json;
     let mut updated = original.clone();
     updated.basis = "additional source-local configuration".into();
-    let second = version(&conn, &updated);
-    {
-        let transaction = conn.unchecked_transaction().unwrap();
-        EvidenceLineageRepo::new(&transaction)
-            .publish_in_transaction(
-                &transaction,
-                &AssertionPublication {
-                    version: &second,
-                    relation: LineageRelationKind::Observation,
-                    head: HeadExpectation::Version(first.identity()),
-                    actor_id: "system",
-                    projections: &[],
-                },
-            )
-            .unwrap();
-        ProvenanceAssertionRepo::new(&transaction)
-            .project_version(&transaction, &second, &updated)
-            .unwrap();
-    }
-    let actual: (String, String) = conn
-        .query_row(
-            "SELECT basis,details_json FROM provenance_assertions WHERE id='assertion-1'",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .unwrap();
-    assert_eq!(actual, (original.basis, before));
+    let second = version(&reader, &updated);
+    let abandoned = session.with_immediate_tx(|transaction| -> LineageRepoResult<()> {
+        EvidenceLineageRepo::new(transaction).publish_in_transaction(
+            transaction,
+            &AssertionPublication {
+                version: &second,
+                relation: LineageRelationKind::Observation,
+                head: HeadExpectation::Version(first.identity()),
+                actor_id: "system",
+                projections: &[],
+            },
+        )?;
+        project_in_transaction(transaction, &second, &updated)?;
+        Err(LineageRepoError::Invalid("abandon projection update"))
+    });
+    assert!(matches!(
+        abandoned,
+        Err(LineageRepoError::Invalid("abandon projection update"))
+    ));
+    let projected = provenance::projection_record(&reader, "assertion-1").unwrap();
     assert_eq!(
-        EvidenceLineageRepo::new(&conn)
+        (projected.basis, projected.details_json),
+        (original.basis, before)
+    );
+    assert_eq!(
+        EvidenceLineageRepo::new(&reader)
             .head("case-prov", first.identity().logical_key())
             .unwrap()
             .unwrap()
             .identity,
         *first.identity()
     );
-    assert!(EvidenceLineageRepo::new(&conn)
+    assert!(EvidenceLineageRepo::new(&reader)
         .version("case-prov", second.identity().version_id())
         .unwrap()
         .is_none());

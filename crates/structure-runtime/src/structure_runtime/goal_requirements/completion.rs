@@ -18,6 +18,7 @@ pub(in crate::structure_runtime) struct ReportInputs<'a> {
     pub dag: &'a ActivityDag,
     pub capabilities: &'a CapabilityIndex,
     pub plan: &'a DemandPlan,
+    pub bindings: &'a super::super::target_control::TargetConsumers,
     pub report: &'a RuntimeReport,
     pub captures: &'a std::collections::BTreeMap<String, domain::structure::SourceCaptureRef>,
     pub identity: &'a RequestIdentity<'a>,
@@ -33,6 +34,7 @@ pub(super) struct GoalContext<'a> {
     pub dag: &'a ActivityDag,
     pub capabilities: &'a CapabilityIndex,
     pub plan: &'a DemandPlan,
+    pub bindings: &'a super::super::target_control::TargetConsumers,
     pub report: &'a RuntimeReport,
     pub request_consumer_id: String,
     pub captures: &'a std::collections::BTreeMap<String, domain::structure::SourceCaptureRef>,
@@ -47,6 +49,7 @@ pub(in crate::structure_runtime) fn collect(
         dag,
         capabilities,
         plan,
+        bindings,
         report,
         captures,
         identity,
@@ -64,6 +67,7 @@ pub(in crate::structure_runtime) fn collect(
         dag,
         capabilities,
         plan,
+        bindings,
         report,
         request_consumer_id: if request.goals.contains(&StructureGoal::Analyze) {
             start

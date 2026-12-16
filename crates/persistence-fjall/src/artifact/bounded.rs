@@ -3,7 +3,7 @@ use crate::{
     encode_key, KeyPart, KeyspaceName, Result, ScanDirection, SourceReadSnapshot, VersionedEnvelope,
 };
 
-impl ArtifactRecordStore {
+impl<S: crate::read_capability::SourceRecordRead> ArtifactRecordStore<S> {
     pub fn list_by_source_bounded(
         &self,
         snapshot: &SourceReadSnapshot,

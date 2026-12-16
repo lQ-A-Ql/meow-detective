@@ -11,7 +11,7 @@ use super::EvidenceService;
 impl EvidenceService {
     pub fn text_preview(
         &self,
-        connection: &rusqlite::Connection,
+        connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
         case_root: &std::path::Path,
         case_id: &CaseId,
         handle_id: &str,
@@ -30,7 +30,7 @@ impl EvidenceService {
 
     pub fn image_preview(
         &self,
-        connection: &rusqlite::Connection,
+        connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
         case_root: &std::path::Path,
         case_id: &CaseId,
         handle_id: &str,
@@ -48,7 +48,7 @@ impl EvidenceService {
 
     pub fn document_preview(
         &self,
-        connection: &rusqlite::Connection,
+        connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
         case_root: &std::path::Path,
         case_id: &CaseId,
         handle_id: &str,
@@ -65,7 +65,7 @@ impl EvidenceService {
 
     pub fn image_metadata_preview(
         &self,
-        connection: &rusqlite::Connection,
+        connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
         case_root: &std::path::Path,
         case_id: &CaseId,
         handle_id: &str,
@@ -82,7 +82,7 @@ impl EvidenceService {
 
     pub fn image_steg_preview(
         &self,
-        connection: &rusqlite::Connection,
+        connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
         case_root: &Path,
         case_id: &CaseId,
         handle_id: &str,
@@ -99,7 +99,7 @@ impl EvidenceService {
 
     pub fn image_steg_for_ref(
         &self,
-        connection: &rusqlite::Connection,
+        connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
         case_root: &Path,
         case_id: &CaseId,
         file_ref: &EvidenceRef,
@@ -113,7 +113,7 @@ impl EvidenceService {
 
     pub fn ntfs_preview(
         &self,
-        connection: &rusqlite::Connection,
+        connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
         case_root: &std::path::Path,
         case_id: &CaseId,
         handle_id: &str,
