@@ -2,7 +2,7 @@ mod catalog;
 mod preview;
 mod service;
 
-pub use catalog::{children, jump, metadata, rows, tree, EvidenceContext};
+pub use catalog::{children, jump, metadata, rows, source_rows, tree, EvidenceContext};
 pub use evidence_access::file_service::{
     clear_e01_reader_cache_for_case, CaseFileExtractionRequest, FileExtractionDestinationScope,
     FileExtractionProgressPhase, FileExtractionProgressUpdate, HexScanOutcome, HexScanProgress,

@@ -62,6 +62,21 @@ pub fn rows(
     )
 }
 
+/// Queries an explicit source's root or directory through the shared catalog reader.
+pub fn source_rows(
+    context: &EvidenceContext<'_>,
+    source_id: &domain::DataSourceId,
+    request: &FileRowsRequest,
+) -> Result<FileRowsPage, file_service::FileServiceError> {
+    file_service::get_file_rows_for_source_case(
+        &context.connection,
+        context.case_root,
+        context.case_id,
+        source_id,
+        request,
+    )
+}
+
 pub fn jump(
     context: &EvidenceContext<'_>,
     request: &FileJumpRequest,

@@ -12,14 +12,21 @@ pub fn list_files(
     if source_id.trim().is_empty() || request.limit == 0 || request.limit > 200 {
         return Err(McpHostServiceError::InvalidInput);
     }
-    evidence_access::file_service::list_file_entries_page_for_case(
-        &context.connection,
-        context.case_root,
-        &context.case_meta.id,
+    let request = FileRowsRequest {
+        parent_id: request.parent_id.clone(),
+        offset: request.offset,
+        limit: request.limit,
+        show_hidden: true,
+        ..Default::default()
+    };
+    app_services::evidence::source_rows(
+        &app_services::evidence::EvidenceContext {
+            connection: context.connection,
+            case_root: context.case_root,
+            case_id: &context.case_meta.id,
+        },
         &DataSourceId(source_id.into()),
-        request.parent_id.as_deref(),
-        request.offset,
-        request.limit,
+        &request,
     )
     .map_err(McpHostServiceError::File)
 }

@@ -6,10 +6,7 @@ use domain::file_catalog::{
 use domain::{CaseId, DataSourceId, FileEntryId};
 use persistence_sqlite::CaseReadAccess;
 
-use crate::file_service::{
-    browse::{get_file_children_lazy_with_visibility, get_file_rows_for_request},
-    FileServiceError,
-};
+use crate::file_service::{browse::get_file_children_lazy_with_visibility, FileServiceError};
 use persistence_source::control::GlobalFileId;
 
 use super::shared::{catalog_scope, open_source_for_file_id, resolve_catalog_file_reference};
@@ -68,7 +65,10 @@ fn wrap_jump_context(context: &mut FileJumpContext, data_source_id: &DataSourceI
     }
 }
 
-fn wrap_row_id(row: &mut domain::file_catalog::FileEntryRow, data_source_id: &DataSourceId) {
+pub(super) fn wrap_row_id(
+    row: &mut domain::file_catalog::FileEntryRow,
+    data_source_id: &DataSourceId,
+) {
     if !row.id.starts_with("ds:") {
         row.id = GlobalFileId::new(data_source_id.clone(), FileEntryId(row.id.clone()))
             .encode()
@@ -150,24 +150,14 @@ pub fn get_file_rows_for_case(
             truncated: false,
         });
     };
-    let (global_id, source_conn, scope) =
-        open_browse_source(case_conn, case_root, case_id, parent_id)?;
-    let generation = scope.generation_ref()?;
-    let mut local_request = request.clone();
-    local_request.parent_id = Some(global_id.local_id.0);
-    let mut page = get_file_rows_for_request(&source_conn, &local_request, &generation)?;
-    for row in &mut page.rows {
-        wrap_row_id(row, &global_id.data_source_id);
-    }
-    super::digests::apply_file_sha256(
+    let parent = GlobalFileId::parse(&FileEntryId(parent_id.to_owned()))?;
+    super::file_page::get_file_rows_for_source_case(
         case_conn,
         case_root,
         case_id,
-        &global_id.data_source_id,
-        &mut page.rows,
-    )?;
-    scope.validate_cached()?;
-    Ok(page)
+        &parent.data_source_id,
+        request,
+    )
 }
 
 pub fn get_file_jump_context_for_case(

@@ -130,8 +130,7 @@ pub fn get_file_rows_for_request(
         None => None,
     };
     let parent_id = parent_entry.as_ref().map(|entry| &entry.id);
-    let total_count = repo.count_entries_visible(parent_id, request.show_hidden)?;
-    let page = repo.find_entries_page_visible_ordered(
+    let (page, total_count) = repo.find_entries_page_visible_ordered_with_total(
         parent_id,
         request.offset,
         request.limit,
