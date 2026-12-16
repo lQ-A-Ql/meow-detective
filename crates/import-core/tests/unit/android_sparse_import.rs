@@ -4,7 +4,7 @@ use crate::import_pipeline;
 use domain::DataSourceKind;
 use evidence_access::datasource_service;
 use image_android::{AndroidSparseReader, SPARSE_MAGIC, SPARSE_RAW_CHUNK};
-use tempfile::NamedTempFile;
+use tempfile::{NamedTempFile, TempPath};
 
 const SPARSE_BLOCK_SIZE: usize = 4096;
 
@@ -33,17 +33,15 @@ fn android_sparse_images_reach_the_matching_filesystem_reader() {
 #[test]
 fn sparse_factory_uses_logical_size_without_expansion() {
     let sparse = write_sparse_image(&testing::builders::minimal_ext4_image());
-    let logical_size = AndroidSparseReader::open(sparse.path())
+    let logical_size = AndroidSparseReader::open(&sparse)
         .expect("open sparse image")
         .logical_size();
 
-    let factory = evidence_access::source_runtime::open_factory(
-        sparse.path(),
-        &DataSourceKind::AndroidSparse,
-    )
-    .expect("prepare sparse source");
+    let factory =
+        evidence_access::source_runtime::open_factory(&sparse, &DataSourceKind::AndroidSparse)
+            .expect("prepare sparse source");
     assert_eq!(factory.logical_size(), logical_size);
-    assert!(factory.logical_size() > sparse.as_file().metadata().expect("sparse metadata").len());
+    assert!(factory.logical_size() > std::fs::metadata(&sparse).expect("sparse metadata").len());
 }
 
 fn assert_sparse_file_read(
@@ -53,9 +51,9 @@ fn assert_sparse_file_read(
     expected_content: &[u8],
 ) {
     let sparse = write_sparse_image(&logical_image);
-    let mut reader = AndroidSparseReader::open(sparse.path()).expect("open sparse image");
+    let mut reader = AndroidSparseReader::open(&sparse).expect("open sparse image");
     assert!(
-        sparse.as_file().metadata().expect("sparse metadata").len() < reader.logical_size(),
+        std::fs::metadata(&sparse).expect("sparse metadata").len() < reader.logical_size(),
         "the test source must remain smaller than its logical address space"
     );
     let mut sparse_tail = [0xff; 1];
@@ -77,7 +75,7 @@ fn assert_sparse_file_read(
         .find(|partition| partition.index == partition_index)
         .expect("candidate partition metadata");
     let work = import_pipeline::partition::build_partition_work_typed_with_factory(
-        sparse.path(),
+        &sparse,
         &DataSourceKind::AndroidSparse,
         partition_index,
         &partition.name,
@@ -97,7 +95,7 @@ fn assert_sparse_file_read(
     );
 }
 
-fn write_sparse_image(logical_image: &[u8]) -> NamedTempFile {
+fn write_sparse_image(logical_image: &[u8]) -> TempPath {
     assert_eq!(logical_image.len() % SPARSE_BLOCK_SIZE, 0);
     let raw_blocks = u32::try_from(logical_image.len() / SPARSE_BLOCK_SIZE).expect("block count");
     let total_blocks = raw_blocks.checked_add(1).expect("total block count");
@@ -125,5 +123,5 @@ fn write_sparse_image(logical_image: &[u8]) -> NamedTempFile {
     let mut file = NamedTempFile::new().expect("create sparse image");
     file.write_all(&bytes).expect("write sparse image");
     file.flush().expect("flush sparse image");
-    file
+    file.into_temp_path()
 }
