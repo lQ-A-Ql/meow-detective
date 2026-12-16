@@ -158,7 +158,9 @@ pub(super) fn prepare(
         evidence_access::structure_access::acquire_registered_scope(connection, root, revision)?
     };
     if let Some(file) = file.filter(|_| registry.is_none()) {
-        scope = bind_file(connection, root, case, file, scope)?;
+        scope = evidence_access::file_service::bind_file_content_scope(
+            connection, root, case, file, scope,
+        )?;
     }
     let binding = binding_for_scope(&scope);
     let identity = match request {
@@ -191,53 +193,6 @@ pub(super) fn prepare(
         request: request.clone(),
         case_root: root.canonicalize()?,
     })
-}
-
-fn bind_file(
-    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
-    root: &Path,
-    case: &CaseId,
-    reference: &domain::evidence_lineage::EvidenceRef,
-    scope: SourceReadScope,
-) -> Result<SourceReadScope, EvidenceTaskError> {
-    let id = DataSourceId(scope.source().source_id.clone());
-    let repository = persistence_sqlite::repositories::DataSourceRepo::new(connection);
-    let path = match repository.source_kind(&id)? {
-        domain::DataSourceKind::LogicalDirectory => {
-            let global = persistence_source::control::GlobalFileId::new(
-                id.clone(),
-                domain::FileEntryId(
-                    reference
-                        .local_id()
-                        .expect("validated file reference")
-                        .into(),
-                ),
-            )
-            .encode()
-            .0;
-            let (_, source) = evidence_access::file_service::open_source_for_file_id(
-                connection, root, case, &global,
-            )?;
-            let context = evidence_access::file_service::SourceReadContext::new_bound(
-                &source,
-                connection,
-                root,
-                scope.clone(),
-            )?;
-            Some(evidence_access::file_service::get_file_path_for_entry(
-                context,
-                reference.local_id().expect("validated file reference"),
-            )?)
-        }
-        domain::DataSourceKind::LogicalArchive => {
-            Some(std::path::PathBuf::from(repository.source_path(&id)?))
-        }
-        _ => None,
-    };
-    match path {
-        Some(path) => Ok(scope.with_backing_files(&[path])?),
-        None => Ok(scope),
-    }
 }
 
 pub fn fingerprint(

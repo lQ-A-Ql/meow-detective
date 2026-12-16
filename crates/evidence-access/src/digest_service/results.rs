@@ -50,6 +50,8 @@ fn read_results(
             if global.data_source_id.0 != request.data_source_id {
                 return Err(DigestServiceError::InvalidInput);
             }
+            let scope =
+                crate::file_service::bind_file_content_scope(conn, root, case, file_ref, scope)?;
             scope.validate_cached().map_err(identity::scope_error)?;
             Ok((global.encode().0, scope))
         })

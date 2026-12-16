@@ -11,6 +11,11 @@ use std::sync::{
 mod fixture;
 use fixture::{Fixture, Successor, OLD_BYTES};
 
+#[path = "results_child.rs"]
+mod child;
+#[path = "file_binding.rs"]
+mod file_binding;
+
 fn request(fixture: &Fixture, file_ref: Option<EvidenceRef>) -> DigestResultsRequest {
     DigestResultsRequest {
         data_source_id: fixture.source.source_id.clone(),

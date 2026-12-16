@@ -18,6 +18,8 @@ mod derived_filesystem;
 mod enumeration;
 mod error;
 mod extraction;
+mod file_binding;
+pub use file_binding::bind_file_content_scope;
 mod file_graph;
 pub(crate) mod filesystem_locators;
 mod filesystem_range;

@@ -120,6 +120,26 @@ impl Fixture {
         CaseReadSession::open(&self.root.path().join("app.db")).unwrap()
     }
 
+    pub fn child_path(&self) -> PathBuf {
+        self.root.path().join("evidence").join(&self.old.path)
+    }
+
+    pub fn calculate_file_digest(&mut self) -> domain::evidence_task::EvidenceDigest {
+        crate::digest_service::calculate_evidence_digest(
+            &mut self.conn,
+            self.root.path(),
+            &self.case,
+            domain::evidence_task::DigestScope::File,
+            domain::evidence_task::DigestAlgorithm::Sha256,
+            crate::digest_service::DigestTarget {
+                data_source_id: Some(&self.source.source_id),
+                file_id: Some(&self.global),
+                partition_index: None,
+            },
+        )
+        .unwrap()
+    }
+
     pub fn file_ref(&self) -> EvidenceRef {
         let scope =
             source_kernel::source_runtime::SourceReadScope::acquire(self.root.path(), &self.source)
