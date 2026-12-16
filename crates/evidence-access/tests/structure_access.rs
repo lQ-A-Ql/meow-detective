@@ -421,11 +421,17 @@ fn collection_truncation_rejects_changed_metadata_before_reading() {
         .open(&paths[0])
         .unwrap();
     changed.set_len(0).unwrap();
+    drop(changed);
     let mut output = [0x5a; 16];
     let error = view.read(&mut output).unwrap_err();
-    assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+    assert_eq!(
+        error.kind(),
+        std::io::ErrorKind::InvalidData,
+        "error={error:?}; raw_os_error={:?}; source={:?}",
+        error.raw_os_error(),
+        std::error::Error::source(&error)
+    );
     assert_eq!(output, [0x5a; 16]);
-    drop(changed);
     drop(view);
     drop(collection);
     workspace.close().unwrap();
