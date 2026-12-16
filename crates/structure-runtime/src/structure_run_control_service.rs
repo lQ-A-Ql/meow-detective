@@ -3,6 +3,7 @@ mod error;
 mod metadata;
 mod planning;
 pub(crate) mod publication;
+mod queued_cancellation;
 mod recovery;
 mod recovery_errors;
 mod recovery_failure;

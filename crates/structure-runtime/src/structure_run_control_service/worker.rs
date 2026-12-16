@@ -84,6 +84,11 @@ pub(super) fn execute_validated_and_publish(
         capabilities,
     } = execution;
     let job = metadata::job(connection, &run.record)?;
+    if run.record.registration.owner == *owner
+        && super::queued_cancellation::settle(connection, owner, cancel.load(Ordering::Acquire))?
+    {
+        return Ok(RunState::Cancelled);
+    }
     let observed = crate::structure_run_event_service::observe_structure_run(
         root,
         active_case_id,
@@ -155,10 +160,20 @@ fn execute_observed_and_publish(
     } = execution;
     run.require_queued(owner)
         .map_err(|_| StructureRunControlError::Unavailable)?;
+    if super::queued_cancellation::settle(connection, owner, cancel.load(Ordering::Acquire))? {
+        return Ok(RunState::Cancelled);
+    }
     if let Err(error) =
         crate::structure_import_service::recover_run_manifest(connection, root, &owner.key)
     {
         if let crate::structure_import_service::StructureImportError::Manifest(failure) = error {
+            if super::queued_cancellation::settle(
+                connection,
+                owner,
+                cancel.load(Ordering::Acquire),
+            )? {
+                return Ok(RunState::Cancelled);
+            }
             let failure = super::recovery_errors::manifest(failure);
             super::recovery_failure::record(connection, owner, &failure)?;
             return Err(StructureRunControlError::Recovery(failure));
@@ -246,6 +261,10 @@ fn settle_queued(
     run: &ValidatedRun,
     state: RunState,
 ) -> Result<()> {
+    if state == RunState::Cancelled && super::queued_cancellation::settle(connection, owner, true)?
+    {
+        return Ok(());
+    }
     StructureRunRepo::new(connection).transition(owner, RunState::Queued, state)?;
     let job = JobId(
         run.record

@@ -30,6 +30,9 @@ pub fn cancel_owned_run(
         return Ok(false);
     }
     let job = metadata::job(connection, &run.record)?;
+    if !tasks.is_running(&job.0) && super::queued_cancellation::settle(connection, owner, true)? {
+        return Ok(true);
+    }
     let changed = StructureRunControlRepo::new(connection).cancel(owner, &RunControlScope::Run)?;
     tasks.cancel(&job.0);
     if tasks.is_running(&job.0) {
@@ -48,6 +51,9 @@ pub fn cancel_owned_run(
             return Err(StructureRunControlError::Unavailable);
         }
         if current.record.state == RunState::Queued {
+            if super::queued_cancellation::settle(connection, owner, false)? {
+                return Ok(changed);
+            }
             super::worker::execute_validated_and_publish(
                 StructureRunExecution {
                     connection,

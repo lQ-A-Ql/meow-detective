@@ -46,9 +46,15 @@ fn recover_one(connection: &mut CaseWriteSession, root: &Path, key: &RunKey) -> 
     else {
         return Ok(false);
     };
+    if super::queued_cancellation::settle(connection, &owner, false)? {
+        return Ok(true);
+    }
     match crate::structure_import_service::recover_run_manifest(connection, root, key) {
         Ok(_) => {}
         Err(crate::structure_import_service::StructureImportError::Manifest(failure)) => {
+            if super::queued_cancellation::settle(connection, &owner, false)? {
+                return Ok(true);
+            }
             recovery_failure::record(connection, &owner, &recovery_errors::manifest(failure))?;
             return Ok(false);
         }
