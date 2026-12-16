@@ -78,16 +78,16 @@ powershell -ExecutionPolicy Bypass -File scripts/check-crate-facade-guard.ps1
 | Tauri commands | 170 |
 | app-services source modules | 28 |
 | SQLite repositories | 81 logical repositories |
-| SQLite migration scripts | 100 |
-| frontend test files | 199 |
+| SQLite migration scripts | 101 |
+| frontend test files | 202 |
 
 | 路径 | 数量 |
 |---|---:|
 | `frontend/src/app/pages/*.tsx` | 12 |
-| `frontend/tests/**/*.{test,spec}.{ts,tsx}` | 199 |
+| `frontend/tests/**/*.{test,spec}.{ts,tsx}` | 202 |
 | `apps/desktop/src-tauri/src/command_handler.rs` | 170 |
 
-SQLite migration scripts 总计跨两个存储所有者：`crates/persistence-sqlite/src/migrations/scripts/` 有 75 个案件/案件图谱脚本，`crates/persistence-source/src/migrations/scripts/` 有 25 个来源/staging 脚本。来源迁移注册与执行由 `persistence-source` 管理，不再从案件迁移目录加载。
+SQLite migration scripts 总计跨两个存储所有者：`crates/persistence-sqlite/src/migrations/scripts/` 有 76 个案件/案件图谱脚本，`crates/persistence-source/src/migrations/scripts/` 有 25 个来源/staging 脚本。来源迁移注册与执行由 `persistence-source` 管理，不再从案件迁移目录加载。
 
 能力边界由模块可见性、依赖方向和资源所有权约束。源码体积由模块与函数守卫检查；资源预算由运行时准入管理。
 

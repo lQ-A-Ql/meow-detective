@@ -80,3 +80,51 @@ fn binary_local_disk_sizes_preserve_every_uint64_bit() {
     assert_eq!(value.items[0].size, u64::MAX);
     assert_eq!(value.items[0].disk_number, 7);
 }
+
+#[test]
+fn accepted_import_response_preserves_original_job_and_optional_preparation_failure() {
+    use domain::{
+        import::ImportAcceptance,
+        structure::{
+            RunRecoveryCode, RunRecoveryFailure, RunRecoveryStage, RunReference, RunState,
+        },
+        JobId,
+    };
+    for issue in [
+        None,
+        Some(RunRecoveryFailure {
+            stage: RunRecoveryStage::Preparation,
+            code: RunRecoveryCode::ManifestWriteUnavailable,
+        }),
+    ] {
+        let encoded = imports::import_response(Ok(ImportAcceptance {
+            reference: RunReference {
+                case_id: "case-a".into(),
+                run_id: "original-run".into(),
+                attempt_id: "original-attempt".into(),
+                state: RunState::Interrupted,
+            },
+            job_id: JobId("original-job".into()),
+            preparation_failure: issue.clone(),
+        }));
+        let decoded = wire::ImportDataSourceResponse::decode(encoded.as_slice()).unwrap();
+        let Some(wire::import_data_source_response::Result::Value(value)) = decoded.result else {
+            panic!("accepted identity is required");
+        };
+        assert_eq!(
+            (
+                value.case_id.as_str(),
+                value.run_id.as_str(),
+                value.attempt_id.as_str()
+            ),
+            ("case-a", "original-run", "original-attempt")
+        );
+        assert_eq!(decoded.job_id, "original-job");
+        assert_eq!(decoded.preparation_failure.is_some(), issue.is_some());
+        if let (Some(actual), Some(issue)) = (decoded.preparation_failure, issue) {
+            assert_eq!(actual.code, issue.code.as_str());
+            assert_eq!(actual.message, issue.message());
+            assert!(actual.retryable);
+        }
+    }
+}

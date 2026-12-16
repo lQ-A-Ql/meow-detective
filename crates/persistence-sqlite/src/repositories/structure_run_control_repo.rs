@@ -2,6 +2,7 @@ mod attempt_selection;
 mod cancellation;
 mod identity;
 mod model;
+mod preparation_cancellation;
 mod query;
 mod queued_cancellation;
 mod resume;

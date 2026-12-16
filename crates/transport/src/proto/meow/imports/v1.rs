@@ -15,8 +15,21 @@ pub struct ImportDataSourceRequest {
     #[prost(string, tag = "6")]
     pub case_id: ::prost::alloc::string::String,
 }
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ImportPreparationFailure {
+    #[prost(string, tag = "1")]
+    pub code: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub message: ::prost::alloc::string::String,
+    #[prost(bool, tag = "3")]
+    pub retryable: bool,
+}
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ImportDataSourceResponse {
+    #[prost(string, tag = "3")]
+    pub job_id: ::prost::alloc::string::String,
+    #[prost(message, optional, tag = "4")]
+    pub preparation_failure: ::core::option::Option<ImportPreparationFailure>,
     #[prost(oneof = "import_data_source_response::Result", tags = "1, 2")]
     pub result: ::core::option::Option<import_data_source_response::Result>,
 }

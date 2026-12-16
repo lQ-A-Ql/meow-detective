@@ -11,17 +11,7 @@ use crate::{
 };
 
 pub(super) fn manifest(failure: ManifestRecoveryFailure) -> RunRecoveryFailure {
-    use ManifestRecoveryFailure as F;
-    let code = match failure {
-        F::MissingHandoff => Code::ManifestMissing,
-        F::DestinationConflict => Code::ManifestConflict,
-        F::WriteUnavailable => Code::ManifestWriteUnavailable,
-        _ => Code::ManifestInvalid,
-    };
-    RunRecoveryFailure {
-        stage: RunRecoveryStage::Preparation,
-        code,
-    }
+    crate::structure_import_service::manifest_failure(failure)
 }
 
 pub(super) fn publication(error: &StructureRunControlError) -> Option<RunRecoveryFailure> {

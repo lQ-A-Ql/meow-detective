@@ -1,6 +1,6 @@
 use persistence_sqlite::repositories::RunCreation;
 use source_kernel::source_db::ActiveCase;
-use structure_runtime::intake::recover_run_manifest;
+use structure_runtime::intake::prepare_accepted_import;
 use structure_runtime::intake::replay_import_job;
 use structure_runtime::intake::submit_import_job;
 use structure_runtime::intake::ImportJobRequest;
@@ -20,12 +20,11 @@ pub(super) fn submit(
         &request.client_request_key,
         &input_sha256,
     )? {
-        recover_run_manifest(
-            &connection,
+        return Ok(prepare_accepted_import(
+            &mut connection,
             &active.case_root,
-            &existing.run.registration.owner.key,
-        )?;
-        return Ok(existing);
+            existing,
+        )?);
     }
     let plan = planner::plan(request)?;
     Ok(submit_import_job(ImportJobRequest {

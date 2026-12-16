@@ -76,6 +76,7 @@ describe('ImportDataSourceDialog', () => {
     advanceToConfirm();
     clickImport();
     expect(baseProps.onImport).toHaveBeenCalledWith({
+      clientRequestKey: expect.any(String),
       sourcePath: 'L:/RAID',
       sourceKind: 'linuxEvidenceSet',
       platform: 'linux',
@@ -134,6 +135,7 @@ describe('ImportDataSourceDialog', () => {
     clickImport();
 
     expect(baseProps.onImport).toHaveBeenCalledWith({
+      clientRequestKey: expect.any(String),
       sourcePath: '/path/to/source',
       platform: 'linux',
       profile: 'ubuntu-server',
@@ -154,6 +156,7 @@ describe('ImportDataSourceDialog', () => {
     clickImport();
 
     expect(baseProps.onImport).toHaveBeenCalledWith({
+      clientRequestKey: expect.any(String),
       sourcePath: 'D:/pve/images',
       sourceKind: 'linuxEvidenceSet',
       platform: 'linux',
@@ -171,6 +174,7 @@ describe('ImportDataSourceDialog', () => {
     clickImport();
 
     expect(baseProps.onImport).toHaveBeenCalledWith({
+      clientRequestKey: expect.any(String),
       sourcePath: 'C:/evidence/win.E01',
       platform: 'windows',
       profile: undefined,
@@ -268,6 +272,7 @@ describe('ImportDataSourceDialog', () => {
     expect(screen.getByText(/GB/)).toBeDefined();
     clickImport();
     expect(baseProps.onImport).toHaveBeenCalledWith({
+      clientRequestKey: expect.any(String),
       sourcePath: '\\\\.\\PhysicalDrive0',
       sourceKind: 'localDisk',
       platform: 'windows',

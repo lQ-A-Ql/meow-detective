@@ -49,15 +49,29 @@ pub fn validate_request(value: &wire::ImportDataSourceRequest) -> Result<(), Com
     Ok(())
 }
 
-pub fn import_response(result: Result<domain::structure::RunReference, CommandError>) -> Vec<u8> {
+pub fn import_response(result: Result<domain::import::ImportAcceptance, CommandError>) -> Vec<u8> {
     use wire::import_data_source_response::Result;
-    wire::ImportDataSourceResponse {
-        result: Some(match result {
-            Ok(value) => Result::Value(crate::structure_runs::run_reference(value)),
-            Err(error) => Result::Error(crate::rpc::error(error)),
-        }),
-    }
-    .encode_to_vec()
+    let response = match result {
+        Ok(value) => wire::ImportDataSourceResponse {
+            result: Some(Result::Value(crate::structure_runs::run_reference(
+                value.reference,
+            ))),
+            job_id: value.job_id.0,
+            preparation_failure: value.preparation_failure.map(|failure| {
+                wire::ImportPreparationFailure {
+                    code: failure.code.as_str().into(),
+                    message: failure.message().into(),
+                    retryable: failure.retryable(),
+                }
+            }),
+        },
+        Err(error) => wire::ImportDataSourceResponse {
+            result: Some(Result::Error(crate::rpc::error(error))),
+            job_id: String::new(),
+            preparation_failure: None,
+        },
+    };
+    response.encode_to_vec()
 }
 
 pub fn cancel_response(result: Result<bool, CommandError>) -> Vec<u8> {

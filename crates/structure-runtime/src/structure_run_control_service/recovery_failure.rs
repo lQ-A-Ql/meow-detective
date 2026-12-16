@@ -1,49 +1,23 @@
 use std::path::Path;
 
 use domain::structure::{RunOwner, RunRecoveryFailure, RunState};
-use persistence_sqlite::repositories::{JobRepo, StructureLifecycleRepo, StructureRunRepo};
 use persistence_sqlite::CaseWriteSession;
 
-use super::{metadata, Result, StructureRunControlError};
+use super::{Result, StructureRunControlError};
 
 pub(super) fn record(
     connection: &mut CaseWriteSession,
     owner: &RunOwner,
     failure: &RunRecoveryFailure,
 ) -> Result<()> {
-    connection.with_immediate_tx(|transaction| {
-        let repository = StructureRunRepo::new(transaction);
-        let mut record = repository
-            .get(&owner.key)?
-            .ok_or(StructureRunControlError::Unavailable)?;
-        if record.registration.owner != *owner {
-            return Err(StructureRunControlError::Unavailable);
+    use crate::run_recovery::RecoveryRecordError;
+    use persistence_sqlite::repositories::RunRepoError;
+    crate::run_recovery::record(connection, owner, failure).map_err(|error| match error {
+        RecoveryRecordError::Run(RunRepoError::NotFound | RunRepoError::LostOwner) => {
+            StructureRunControlError::Unavailable
         }
-        let job = metadata::job(transaction, &record)?;
-        if matches!(record.state, RunState::Queued | RunState::Running) {
-            repository.transition_in_transaction(owner, record.state, RunState::Interrupted)?;
-            record.state = RunState::Interrupted;
-        }
-        repository.record_recovery_failure_in_transaction(owner, record.state, failure)?;
-        if StructureLifecycleRepo::new(transaction)
-            .get_publication(owner)?
-            .is_some_and(|publication| publication.status != "published")
-        {
-            StructureLifecycleRepo::new(transaction).mark_publication_failed(
-                owner,
-                failure.code.as_str(),
-                failure.message(),
-            )?;
-        }
-        JobRepo::new(transaction).publish_run_outcome(
-            &job,
-            RunState::Interrupted,
-            failure.message(),
-            0,
-            0,
-            0,
-        )?;
-        Ok(())
+        RecoveryRecordError::JobBinding => StructureRunControlError::JobBinding,
+        RecoveryRecordError::Run(error) => error.into(),
     })
 }
 

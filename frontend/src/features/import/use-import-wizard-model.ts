@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { errorMessage } from '@/lib/errors';
 import { formatBytes } from '@/lib/format-bytes';
 import type { ImportDataSourceRequest, ImportTargetPlatform, LocalDisk } from '@/types/models';
 import type { ImportDataSourceDialogProps, SourceKind, Step } from './types';
 import { STEP_ORDER } from './steps';
+import { subscribeToEvent } from '@/lib/events/subscribers';
 
 export function useImportWizardModel({
   open,
@@ -29,8 +30,23 @@ export function useImportWizardModel({
   const [error, setError] = useState('');
   const [disks, setDisks] = useState<LocalDisk[]>([]);
   const [disksLoading, setDisksLoading] = useState(false);
+  const operation = useRef<{ fingerprint: string; key: string } | undefined>(undefined);
+  const requestFingerprint = JSON.stringify([platform, sourceKind, path.trim(), name.trim() || null]);
+
+  useEffect(() => {
+    const clear = () => {
+      operation.current = undefined;
+    };
+    const unsubscribe = [subscribeToEvent('case-opened', clear), subscribeToEvent('case-closed', clear)];
+    return () => unsubscribe.forEach((stop) => stop());
+  }, []);
+
+  useEffect(() => {
+    if (operation.current?.fingerprint !== requestFingerprint) operation.current = undefined;
+  }, [requestFingerprint]);
 
   const reset = useCallback(() => {
+    operation.current = undefined;
     setStep(initialStep);
     setPlatform(initialPlatform);
     setSourceKind(initialSourceKind);
@@ -124,6 +140,10 @@ export function useImportWizardModel({
       profile: name.trim() || undefined,
     };
     if (sourceKind !== 'auto') request.sourceKind = sourceKind;
+    if (operation.current?.fingerprint !== requestFingerprint) {
+      operation.current = { fingerprint: requestFingerprint, key: crypto.randomUUID() };
+    }
+    request.clientRequestKey = operation.current.key;
     onImport(request);
   }
 

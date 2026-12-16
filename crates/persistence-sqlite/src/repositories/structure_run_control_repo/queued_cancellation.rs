@@ -24,6 +24,9 @@ impl<M: crate::CaseAccessMode> StructureRunControlRepo<'_, M> {
         {
             return Err(RunControlError::Transaction);
         }
+        if self.settle_preparation_cancel_in_transaction(owner, request_cancel)? {
+            return Ok(true);
+        }
         let run = self.current(owner)?;
         if !matches!(run.state, RunState::Queued | RunState::Cancelled) {
             return Ok(false);
@@ -71,7 +74,7 @@ impl<M: crate::CaseAccessMode> StructureRunControlRepo<'_, M> {
         Ok(true)
     }
 
-    fn attempt_has_cancelled_content(&self, owner: &RunOwner) -> RunControlResult<bool> {
+    pub(super) fn attempt_has_cancelled_content(&self, owner: &RunOwner) -> RunControlResult<bool> {
         let activity_run_id = owner
             .activity_run_id()
             .map_err(|_| RunControlError::InvalidRecord)?;

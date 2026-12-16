@@ -28,11 +28,19 @@ message ImportDataSourceRequest {
   string case_id = 6;
 }
 
+message ImportPreparationFailure {
+  string code = 1;
+  string message = 2;
+  bool retryable = 3;
+}
+
 message ImportDataSourceResponse {
   oneof result {
     meow.structure.v1.RunReference value = 1;
     meow.common.v1.RpcError error = 2;
   }
+  string job_id = 3;
+  ImportPreparationFailure preparation_failure = 4;
 }
 
 message CancelImportRequest { string job_id = 1; }

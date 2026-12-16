@@ -86,6 +86,5 @@ pub fn submit_import_job(request: ImportJobRequest<'_>) -> StructureImportResult
         )?;
         Ok::<_, StructureImportError>(created)
     })?;
-    super::recover_run_manifest(connection, root, &created.run.registration.owner.key)?;
-    Ok(created)
+    super::prepare_accepted_import(connection, root, created)
 }

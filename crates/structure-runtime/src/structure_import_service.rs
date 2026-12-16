@@ -1,3 +1,4 @@
+mod acceptance;
 mod job_submission;
 mod outcome;
 mod outcome_counts;
@@ -18,6 +19,8 @@ use source_reconstruction::cluster_service::LinuxEvidenceSetImportPlan;
 use crate::structure_intake_service::StructureIntakeServiceError;
 
 pub use crate::structure_runtime::native_processing::NativeProcessingSelection;
+pub(crate) use acceptance::manifest_failure;
+pub use acceptance::prepare_accepted_import;
 pub use job_submission::{replay_import_job, submit_import_job, ImportJobRequest};
 pub use outcome::publish_import_outcome;
 pub(crate) use outcome::publish_validated_import_outcome;
@@ -121,6 +124,9 @@ impl domain::error::ServiceErrorCategory for StructureImportError {
 
     fn user_message(&self) -> Option<&'static str> {
         match self {
+            Self::InputSettings => Some(
+                "Import settings or input changed; close the dialog and confirm a new import operation.",
+            ),
             Self::Intake(StructureIntakeServiceError::Resource(ResourceError::Busy)) => {
                 Some("Evidence preparation resources are busy")
             }

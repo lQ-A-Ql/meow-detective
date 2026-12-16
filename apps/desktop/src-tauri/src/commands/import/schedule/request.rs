@@ -13,7 +13,7 @@ pub async fn import_data_source(
     app: AppHandle,
     request: wire::ImportDataSourceRequest,
     expected: crate::state::ActiveCaseSnapshot,
-) -> Result<domain::structure::RunReference, CommandError> {
+) -> Result<domain::import::ImportAcceptance, CommandError> {
     tauri::async_runtime::spawn_blocking(move || {
         let settings = app_services::cases::load_app_settings(app_state.app_settings_path())
             .map_err(CommandError::from_typed_service_error)?;

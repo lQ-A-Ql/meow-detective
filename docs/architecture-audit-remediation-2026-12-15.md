@@ -255,10 +255,16 @@
 - **已复核链路**：[cancellation.rs](file:///d:/process/forensic/crates/structure-runtime/src/structure_run_control_service/cancellation.rs#L23-L62) 持久化取消并对 Queued Run 复用执行入口；[worker.rs](file:///d:/process/forensic/crates/structure-runtime/src/structure_run_control_service/worker.rs#L143-L153) 先恢复清单再检查取消，清单故障可能由外层 `interrupt_job_outcome` 记成 Interrupted。仅前移检查仍不够，现 `settle_queued` 转 Cancelled 后继续通用 publish，仍可能依赖未生成结果。
 - **范围与验收**：在 current owner/attempt、Queued、未启动且无已发布内容的约束下，以控制事务直接结算 Run=Cancelled、Job=cancelled 和原取消选择，不依赖清单/结果重建、不伪造证据。保留 Running、目标级取消、draining/consumer scope 及已有有效发布结果。坏清单/目标不可写时取消应不启动 worker、不覆盖原冲突文件、不变成 Interrupted、不新增发布；重复取消和重开状态一致。排在专项 I 之后独立实施。
 
+- **独立提交验收（已完成）**：`c22e6fb4c` 在原取消入口、worker 与案件恢复的清单处理前，先对 current owner/attempt、全 Run 取消、未启动且无结果内容的尝试做同事务 Run/Job 控制结算；不建立 outcome/publication row。旧实现两条真实失败（公开取消回准备错误、持久取消重开仍 Interrupted）与原发布保护一条通过；补丁后新三例及四条原取消回归共 7/7 通过，三包严格 library Clippy 和模块/函数/测试布局通过。原有效发布结果、Running/目标取消与 consumer scope 保留。
+
 **专项 K（P2，用户 4）：区分请求受理与准备结果，固定一次操作的请求键**
 
 - **已复核链路**：[job_submission.rs](file:///d:/process/forensic/crates/structure-runtime/src/structure_import_service/job_submission.rs#L62-L89) 先提交 Job/Run/request，再因自身清单恢复失败返回 Err；[应用重放](file:///d:/process/forensic/crates/app-services/src/import/submission.rs#L17-L28) 也在补写成功前不返回原身份。`ImportTask` 尚无“已受理、准备失败”分支；[前端 hook](file:///d:/process/forensic/frontend/src/features/import/hooks/use-import-data-source.ts#L12-L20) 在无键的每次 mutation 内生成 UUID，向导当前未固定一次操作键。后端同键幂等已存在，但再次点按可换键后新增 Run/Job。
 - **范围与验收**：事务成功后返回原 Run/Job 身份及类型化 accepted + preparation_failed、原因和可重试性；事务前/案件级写入失败仍报正常错误。受理不等于可调度，准备失败不得启动工作；重放不重规划原集合、不换 ID。通过 Protobuf 源声明同步传输与卡片，前端一次操作在网络重试、未知结果和再次点按时沿用键；确认新导入或输入变化后换键，不能按同路径永久去重。覆盖提交后故障/响应丢失重复操作只有一套绑定/Run/Job、同键改输入冲突、新键确可新增，以及实际原因/重试入口可见。排在取消修复之后。
+
+- **本笔实现与定向验收（已完成）**：事务已提交的 manifest 局部故障返回原 Run/Job、类型化准备故障与可重试原因，失败仍由 Run/Job 同事务记账；准备失败和非 Queued 重放均不调度。回执把原 owner 的 attempt 状态与诊断放入同一读快照，未重新选择 successor。imports 专用 Protobuf 响应保留原 RunReference 并增加 Job 与准备故障；前端向导显式操作键及 hook 失败回退键保持未知结果重试幂等，真实 case-opened/closed、输入变化或新会话重置，迟到旧响应不清新操作键。全局 settings 不在前端另建权威，同键设置变化按后端安全冲突提示要求显式新操作。
+- **取消与迁移边界**：正式 `0100_preparation_failure_cancellation` 仅允许 exact current owner、Preparation 诊断、空且未启动 attempt、原失败 Job 和全 Run 取消意图下的 Interrupted→Cancelled；Run/attempt/意图三个数据库触发器保留原 Queued/Running 与 0098 续读分支，不开放一般 Interrupted 转换。控制状态、原 Job 取消和清当前故障同事务，不生成 outcome/publication/receipt；不可变历史及既有结果保持。
+- **实际验证**：旧 public submit 在已落库后返回错误的运行红例已记录；最终应用 13 个唯一用例取得 PASS，涵盖已受理准备失败、same-key/unknown/new-key、无调度回执、真实只读数据库故障、取消/重开/重放、原 Queued/Running/续读边界。imports Rust 往返 4/4、Desktop 相关 11/11、前端 43/43 及 typecheck/定向 lint/format 通过；四包严格 library Clippy 和相关模块/函数/测试布局、SQL/SQLite/门面、文档守卫通过。最后一次只补一个实际 intent-trigger 缺口及两条旧意图正例，不重复已通过集合；未执行工作区 Nextest/release。
 
 **专项 L（P2，用户 5）：逻辑目录摘要绑定实际子文件身份**
 
@@ -273,10 +279,14 @@
 - **已复核链路**：Desktop [evidence::rows](file:///d:/process/forensic/crates/app-services/src/evidence/catalog.rs#L53-L63) 传完整 FileRowsRequest；MCP [list_files](file:///d:/process/forensic/crates/mcp-adapter/src/list_files.rs#L7-L25) 另调底层 file_page，仅 parent/offset/limit；[数据源列表](file:///d:/process/forensic/crates/mcp-adapter/src/data_sources.rs#L32-L40) 绕过现成 evidence::sources。metadata 已共用应用入口，不重列待修。MCP 当前协议未开放排序/隐藏参数，不能写成已吞用户字段或当前结果必然不同。
 - **范围与验收**：数据源先接已有 sources，保留 active-case、summary 脱敏和无 host path 输出。文件分页共用来源归属/版本校验、固定 reader/scope 生命周期、全局 IDs/evidence refs、摘要、总数/truncated 组装和必要同快照读取，不只是两个入口继续各调不同底层链。保留 Desktop parent=None 空页、完整排序/隐藏选项，与 MCP 显式来源根目录、既有默认和 200 上限差别，不顺手扩 schema。相同源/目录/等价选项结果一致；MCP 来源根可列；跨源父 ID、未就绪、过期/换代均按同规则拒绝；原 hidden/system、排序及双源同 local ID 回归保留。
 
+- **独立提交验收（已完成）**：`37edb228e` 收敛应用目录/来源入口，来源固定 reader 已有快照与计数/分页同次查询，保留 MCP 来源根和 Desktop 筛选差别。作者新回归 8/8 通过；主树十条既有 listing/sort/reference/source 脱敏消费者通过，受影响四包及新 MCP 测试严格 Clippy 通过。与第 5 项文件绑定导出合并保并集，不重跑无冲突核心八例。
+
 **专项 N（P3，用户 7）：摘要入口确认失效统一返回 evidence_changed**
 
 - **已复核链路**：[results.rs](file:///d:/process/forensic/crates/evidence-access/src/digest_service/results.rs#L43-L55) 入口解析直接 `?` 经 From<FileServiceError> 包成 DigestServiceError::File，外层 code/user_message 不透传其明确失效原因，后续才用精确分类器。更早 acquire_catalog_scope 还可能先经 `DbError::System(error.to_string())` 丢 typed cause，不能靠 message matching 弥补。
 - **范围与验收**：先在所有者边界保留可识别失效类型，再统一已确认 stale revision/generation、SourceInvalidated/明确撤销的稳定 evidence_changed 与刷新/重选提示；普通 NotReady、权限/共享/USN 不支持、损坏数据/DB、错误引用种类及不能确认为过期的缺失继续原错误语义，不泛化所有 File/Io/System。回归覆盖调用前已过期、解析后/指纹前、采样后/返回前和显式撤销，Desktop/MCP 检查实际 code/category/脱敏提示；PermissionDenied、SharingViolation、不支持身份、真实 DB 故障不能误映射。F 已完成的版本持有行为不变。
+
+- **独立提交验收（已完成）**：`dc4aa7c4c` 在实际错误所有者保留 typed scope I/O 原因，统一精确失效分类与静态刷新/重选提示，MCP 仅处理现有 Digest(EvidenceChanged) 分支。核心 22/22 通过；主树 Desktop codec 两例、MCP 包装两例均通过，受影响 library 与新 MCP target 严格 Clippy 通过。普通 I/O、数据库与同文案 System 负例保留，未添加不存在的 MCP 摘要历史工具。
 
 **专项 O（P3，用户 8）：按用例明确门面命名并审真实导出职责**
 

@@ -1,5 +1,5 @@
 import type { ImportDataSourceRequest, LocalDisk } from '@/types/models';
-import type { StructureRunSubmissionResult } from '@/types/structureRun';
+import type { ImportAcceptance } from '@/types/models';
 import {
   CancelImportRequestSchema,
   CancelImportResponseSchema,
@@ -13,9 +13,9 @@ import {
 import { apiClient } from './client';
 import { COMMANDS } from './commands';
 import { protobufValue } from './protobuf';
-import { runReference } from './source-codec';
+import { importAcceptance } from './import-codec';
 
-export async function importDataSource(request: ImportDataSourceRequest): Promise<StructureRunSubmissionResult> {
+export async function importDataSource(request: ImportDataSourceRequest): Promise<ImportAcceptance> {
   const response = await apiClient.requestProto(
     COMMANDS.files.IMPORT_DATA_SOURCE,
     ImportDataSourceRequestSchema,
@@ -35,7 +35,7 @@ export async function importDataSource(request: ImportDataSourceRequest): Promis
     },
     ImportDataSourceResponseSchema,
   );
-  return runReference(protobufValue(response.result));
+  return importAcceptance(response);
 }
 
 export async function cancelImport(jobId: string): Promise<boolean> {

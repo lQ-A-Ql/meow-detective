@@ -26,12 +26,12 @@ pub fn cancel_owned_run(
     if run.record.registration.owner != *owner {
         return Err(StructureRunControlError::Unavailable);
     }
-    if !matches!(run.record.state, RunState::Queued | RunState::Running) {
-        return Ok(false);
-    }
     let job = metadata::job(connection, &run.record)?;
     if !tasks.is_running(&job.0) && super::queued_cancellation::settle(connection, owner, true)? {
         return Ok(true);
+    }
+    if !matches!(run.record.state, RunState::Queued | RunState::Running) {
+        return Ok(false);
     }
     let changed = StructureRunControlRepo::new(connection).cancel(owner, &RunControlScope::Run)?;
     tasks.cancel(&job.0);
@@ -93,14 +93,20 @@ pub(super) fn cancel(
         let run = metadata::run(&*connection, &active.meta.id, &request.run_id)?;
         let job = metadata::job(&*connection, &run.record)?;
         let owner = &run.record.registration.owner;
-        let controls = StructureRunControlRepo::new(&*connection);
+        if matches!(scope, RunControlScope::Run)
+            && !service.tasks.is_running(&job.0)
+            && super::queued_cancellation::settle(&mut connection, owner, true)?
+        {
+            drop(connection);
+            return metadata::summary(active, request.run_id.clone());
+        }
         if !matches!(run.record.state, RunState::Queued | RunState::Running) {
-            controls.validate_request_scope(owner, &scope)?;
+            StructureRunControlRepo::new(&*connection).validate_request_scope(owner, &scope)?;
             drop(connection);
             return metadata::summary(active, request.run_id.clone());
         }
         if let RunControlScope::Targets { target_ids } = &scope {
-            controls.cancel(owner, &scope)?;
+            StructureRunControlRepo::new(&*connection).cancel(owner, &scope)?;
             service
                 .tasks
                 .cancel_consumers(&job.0, &owner.attempt_id, target_ids);

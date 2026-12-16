@@ -82,3 +82,5 @@ import type {
   PerformanceMetric as ProtoMetric,
   PerformanceReport as ProtoPerformance,
 } from '@/gen/proto/meow/events/imports/v1/import_pb';
+
+export type ImportAcceptance = ReturnType<typeof import('@/lib/api/import-codec').importAcceptance>;

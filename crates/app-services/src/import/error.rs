@@ -50,4 +50,13 @@ impl domain::error::ServiceErrorCategory for ImportError {
             Self::Control(error) => error.category(),
         }
     }
+
+    fn user_message(&self) -> Option<&'static str> {
+        match self {
+            Self::Import(StructureImportError::InputSettings) => Some(
+                "Import settings or input changed; close the dialog and confirm a new import operation.",
+            ),
+            _ => None,
+        }
+    }
 }

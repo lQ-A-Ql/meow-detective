@@ -87,18 +87,23 @@ impl Fixture {
             std::fs::create_dir_all(path.parent().unwrap().parent().unwrap()).unwrap();
             std::fs::write(path.parent().unwrap(), b"not a directory").unwrap();
         }
-        let result = submit_import_job(ImportJobRequest {
-            connection: &mut self.connection,
-            root: &self.active.case_root,
-            case_id: &self.active.meta.id,
-            request_key: key,
-            input_sha256: &"a".repeat(64),
-            sources: plan.member_import_configs().unwrap(),
-            evidence_set: Some(&plan),
-            analysis_mode: ImportAnalysisMode::MetadataOnly,
-            max_import_workers: Some(1),
-            max_analysis_workers: Some(1),
-        });
+        let job = JobRepo::new(&self.connection)
+            .create(&self.active.meta.id.0, "Queued manifest recovery fixture")
+            .unwrap();
+        let result = structure_runtime::intake::submit_structure_import(
+            structure_runtime::intake::StructureImportRequest {
+                connection: &mut self.connection,
+                case_root: &self.active.case_root,
+                case_id: &self.active.meta.id,
+                job_id: &job,
+                client_request_key: key,
+                sources: plan.member_import_configs().unwrap(),
+                evidence_set: Some(&plan),
+                analysis_mode: ImportAnalysisMode::MetadataOnly,
+                max_import_workers: Some(1),
+                max_analysis_workers: Some(1),
+            },
+        );
         assert!(result.is_err());
         let binding = StructureLifecycleRepo::new(&self.connection)
             .find_request(&self.active.meta.id.0, key)

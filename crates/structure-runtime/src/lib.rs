@@ -3,6 +3,7 @@
 mod evidence_lineage;
 pub mod evidence_lineage_service;
 pub mod intake;
+mod run_recovery;
 pub mod runs;
 mod structure_import_service;
 mod structure_intake_service;
