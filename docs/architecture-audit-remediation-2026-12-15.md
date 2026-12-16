@@ -210,6 +210,7 @@
 - **已核验链路**：[results.rs](file:///d:/process/forensic/crates/evidence-access/src/digest_service/results.rs) 校验 `file_ref` 后仅保留无代次的全局文件 ID，并据此读摘要；[identity.rs](file:///d:/process/forensic/crates/evidence-access/src/digest_service/identity.rs) 的 `snapshot` / `snapshot_files` 重新读取当前来源、目录和 capture，未持有入口 scope。两段之间发布新代际时，请求可能使用新代指纹计算 stale，而不是拒绝旧引用。
 - **修复方向**：保留入口解析的原始 `SourceReadScope`，将它传入文件身份/指纹计算，以 `scope.open_control_reader()` 固定已捕获的目录 reader，并以该 scope 验证 capture 和文件元数据；在任何结果（包括空列表）返回前再次验证同一 scope。不要以重新捕获“当前 scope”替代原 scope，不把裸 ID 当版本权威。保留既有同摘要不可变目录后继代次的合法语义；不同内容/代次错配必须失败。
 - **验收**：构造两代共用同一文件 ID、内容及目录摘要不同，在首次校验后确定性切换来源代次；旧请求既不能返回新代摘要，也不能按新代指纹产生 stale 结论。覆盖切换后摘要列表为空、返回前切换、来源删除/撤销及同摘要允许后继；无文件过滤的来源级查询保持其显式契约，仍可在没有 ready catalog 的场景返回来源 stale 信息，不因本修复强加文件级 scope。文件过滤也会包含 repo 合法返回的来源级记录，它们保留来源指纹语义，但整个请求仍执行原文件 scope 的返回前校验。
+- **验证完成（2026-12-16，独立修复提交）**：在生产摘要代码不变的状态下，两项旧 API 确定性回归分别复现旧 G1 引用成功返回 G2 摘要且 `stale=false`、保留 G1 摘要却按 G2 判断 `stale=true`；两项均在预期拒绝断言处失败，未将编译错误作为复现证据。修复将入口 scope 留到指纹和最终返回，固定原 generation reader 与原 revision/acquisition；空列表和来源级记录也校验整个文件请求，同不可变摘要后继仍允许。十项新增结果查询回归与十三项既有 digest/captured 回归共 23 项通过，实际导入、读取并计算文件摘要的 `file_digest_publication` 回归通过；`evidence-access` / `persistence-sqlite` 全 target 严格 Clippy、格式、模块/函数/测试布局、SQLite、Stage 4/6、媒体及文档守卫通过，独立复核无阻塞问题。未修改基线，不代表全工作区回归已执行。范围限于 catalog/revision/lease 一致性：逻辑目录子文件在 metadata 采样后再变化的持续物理身份策略未扩展，不能将本次目录换代测试当作该边界或新增 RAW/E01 物理变更红绿证据。
 
 **专项 G（P2，契约一致性）：MCP 公布 schema 与文件执行入口对齐**
 

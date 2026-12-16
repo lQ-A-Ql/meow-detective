@@ -50,3 +50,30 @@ pub fn on_next_transaction_start(
     ))?;
     Ok(())
 }
+
+/// Invoke once when the digest result query is prepared, after file-ref validation.
+/// The callback must use a separate writer and never reenter this session.
+pub fn on_next_evidence_digest_read(
+    session: &mut CaseReadSession,
+    mut callback: impl FnMut() + Send + 'static,
+) -> DbResult<()> {
+    let mut started = false;
+    session.test_connection_mut().authorizer(Some(
+        move |context: rusqlite::hooks::AuthContext<'_>| {
+            if !started
+                && matches!(
+                    context.action,
+                    rusqlite::hooks::AuthAction::Read {
+                        table_name: "evidence_digests",
+                        ..
+                    }
+                )
+            {
+                started = true;
+                callback();
+            }
+            rusqlite::hooks::Authorization::Allow
+        },
+    ))?;
+    Ok(())
+}

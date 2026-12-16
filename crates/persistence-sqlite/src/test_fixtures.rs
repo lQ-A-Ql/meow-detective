@@ -97,7 +97,9 @@ pub use ceph_rbd_lineage::{
     insert_replacement_rbd_parent, remove_pending_rbd_replica, seed_rbd_lineage,
     set_pending_rbd_image_name,
 };
-pub use concurrency::{on_next_source_revision_read, on_next_transaction_start};
+pub use concurrency::{
+    on_next_evidence_digest_read, on_next_source_revision_read, on_next_transaction_start,
+};
 pub use desktop::{
     application_file_entry_count, file_catalog_object_count,
     first_ceph_scope_id as desktop_first_ceph_scope_id, is_interrupt, linux_import_sets,

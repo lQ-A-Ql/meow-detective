@@ -6,6 +6,7 @@ use persistence_source::repositories::FileRepo;
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::SourceRevisionRepo;
 use sha2::{Digest, Sha256};
+use source_kernel::source_runtime::{binding_for_scope, SourceReadScope};
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
@@ -95,17 +96,7 @@ pub fn snapshot_files(
             .get(&file.local_id.0)
             .ok_or(DigestServiceError::NotFound)?;
         let mut hasher = base.clone();
-        hasher.update(b"file\0");
-        hasher.update(entry.id.0.as_bytes());
-        hasher.update(entry.path.as_bytes());
-        hasher.update(entry.size.unwrap_or_default().to_le_bytes());
-        hasher.update(
-            format!(
-                "{:?}:{:?}:{:?}",
-                entry.entry_type, entry.modified_at, entry.changed_at
-            )
-            .as_bytes(),
-        );
+        hash_file_entry(&mut hasher, entry);
         if kind == DataSourceKind::LogicalDirectory {
             let path =
                 crate::file_service::get_file_path_for_entry(&mut context, &file.local_id.0)?;
@@ -126,11 +117,116 @@ pub fn snapshot_files(
     Ok(identities)
 }
 
+/// Resolve a file identity through the scope accepted at the request boundary.
+pub(super) fn snapshot_bound_file(
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
+    root: &Path,
+    case: &CaseId,
+    target: &DigestTarget<'_>,
+    scope: &SourceReadScope,
+) -> Result<DigestIdentity, DigestServiceError> {
+    let id = target.file_id.ok_or(DigestServiceError::InvalidInput)?;
+    let file = persistence_source::control::GlobalFileId::parse(&FileEntryId(id.to_owned()))
+        .map_err(|_| DigestServiceError::InvalidInput)?;
+    if scope.source().case_id != case.0
+        || scope.source().source_id != file.data_source_id.0
+        || target
+            .data_source_id
+            .is_some_and(|source| source != file.data_source_id.0)
+    {
+        return Err(DigestServiceError::InvalidInput);
+    }
+    let source = scope.open_control_reader().map_err(scope_error)?;
+    let entry = FileRepo::new(&source)
+        .find_by_id(&file.local_id)?
+        .ok_or(DigestServiceError::NotFound)?;
+    let binding = binding_for_scope(scope);
+    let (mut hasher, kind, capture, capture_matches_input) = source_base_with_capture(
+        conn,
+        case,
+        &file.data_source_id,
+        false,
+        Some(binding.capture()),
+    )?;
+    let mut context =
+        crate::file_service::SourceReadContext::new_bound(&source, conn, root, scope.clone())
+            .map_err(bound_file_error)?;
+    hash_file_entry(&mut hasher, &entry);
+    if kind == DataSourceKind::LogicalDirectory {
+        let path = crate::file_service::get_file_path_for_entry(&mut context, &file.local_id.0)
+            .map_err(bound_file_error)?;
+        hash_metadata(&mut hasher, &path)?;
+    }
+    scope.validate_full().map_err(scope_error)?;
+    Ok(DigestIdentity {
+        capture,
+        source_id: file.data_source_id.0.clone(),
+        file_id: Some(file.encode().0),
+        revision: hex::encode(hasher.finalize()),
+        capture_matches_input,
+    })
+}
+
+pub(super) fn scope_error(error: std::io::Error) -> DigestServiceError {
+    if invalidated(&error) {
+        DigestServiceError::EvidenceChanged
+    } else {
+        error.into()
+    }
+}
+
+fn invalidated(error: &std::io::Error) -> bool {
+    error
+        .get_ref()
+        .is_some_and(|cause| cause.is::<source_kernel::source_runtime::SourceInvalidated>())
+}
+
+fn bound_file_error(error: crate::file_service::FileServiceError) -> DigestServiceError {
+    use crate::file_service::FileServiceError;
+    use source_kernel::source_runtime::BindingError;
+    match &error {
+        FileServiceError::Io(cause) | FileServiceError::Binding(BindingError::Scope(cause))
+            if invalidated(cause) =>
+        {
+            DigestServiceError::EvidenceChanged
+        }
+        FileServiceError::Binding(BindingError::Changed)
+        | FileServiceError::Db(persistence_sqlite::DbError::SourceRevisionChanged) => {
+            DigestServiceError::EvidenceChanged
+        }
+        _ => DigestServiceError::File(error),
+    }
+}
+
+fn hash_file_entry(hasher: &mut Sha256, entry: &domain::FileEntry) {
+    hasher.update(b"file\0");
+    hasher.update(entry.id.0.as_bytes());
+    hasher.update(entry.path.as_bytes());
+    hasher.update(entry.size.unwrap_or_default().to_le_bytes());
+    hasher.update(
+        format!(
+            "{:?}:{:?}:{:?}",
+            entry.entry_type, entry.modified_at, entry.changed_at
+        )
+        .as_bytes(),
+    );
+}
+
 fn source_base(
     conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case: &CaseId,
     source_id: &DataSourceId,
     include_tree: bool,
+) -> Result<(Sha256, DataSourceKind, SourceCaptureRef, bool), DigestServiceError> {
+    source_base_with_capture(conn, case, source_id, include_tree, None)
+}
+
+fn source_base_with_capture(
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
+    case: &CaseId,
+    source_id: &DataSourceId,
+    include_tree: bool,
+    expected: Option<&SourceCaptureRef>,
 ) -> Result<(Sha256, DataSourceKind, SourceCaptureRef, bool), DigestServiceError> {
     let source = DataSourceRepo::new(conn)
         .find_by_case(case)?
@@ -152,7 +248,7 @@ fn source_base(
             .ok_or(DigestServiceError::NotFound)?;
         hasher.update(locator.revision.as_bytes());
         hasher.update(locator.length.to_le_bytes());
-        let (capture, capture_matches_input) = capture(conn, case, source_id, None)?;
+        let (capture, capture_matches_input) = capture(conn, case, source_id, None, expected)?;
         hasher.update(serde_json::to_vec(&capture).map_err(|_| DigestServiceError::InvalidInput)?);
         return Ok((hasher, source.kind, capture, capture_matches_input));
     }
@@ -179,7 +275,7 @@ fn source_base(
         None
     };
     let (capture, capture_matches_input) =
-        capture(conn, case, source_id, physical_paths.as_deref())?;
+        capture(conn, case, source_id, physical_paths.as_deref(), expected)?;
     hasher.update(serde_json::to_vec(&capture).map_err(|_| DigestServiceError::InvalidInput)?);
     Ok((hasher, source.kind, capture, capture_matches_input))
 }
@@ -189,10 +285,26 @@ fn capture(
     case: &CaseId,
     source_id: &DataSourceId,
     physical_paths: Option<&[PathBuf]>,
+    expected: Option<&SourceCaptureRef>,
 ) -> Result<(SourceCaptureRef, bool), DigestServiceError> {
     let revisions = SourceRevisionRepo::new(conn);
-    let (source, content) = revisions.current(&case.0, &source_id.0)?;
-    revisions.require_current(&source)?;
+    let (source, content) = if let Some(expected) = expected {
+        if expected.source.case_id != case.0 || expected.source.source_id != source_id.0 {
+            return Err(DigestServiceError::InvalidInput);
+        }
+        revisions.require_current(&expected.source)?;
+        let content = revisions
+            .find_revision(&expected.source)?
+            .ok_or(DigestServiceError::NotFound)?;
+        if content.acquisition_id != expected.acquisition_id {
+            return Err(DigestServiceError::EvidenceChanged);
+        }
+        (expected.source.clone(), content)
+    } else {
+        let (source, content) = revisions.current(&case.0, &source_id.0)?;
+        revisions.require_current(&source)?;
+        (source, content)
+    };
     let capture_matches_input = if let Some(paths) = physical_paths {
         let current =
             crate::source_runtime::snapshot::SourceSnapshot::capture(paths).map_err(io_error)?;
