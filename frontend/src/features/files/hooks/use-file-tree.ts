@@ -8,6 +8,7 @@ import { useFileTreeKeyboard } from './use-file-tree-keyboard';
 import { useFileTreeReveal } from './use-file-tree-reveal';
 import { useResizablePanel } from '@/hooks/use-resizable-panel';
 import { formatPartitionRootDisplayName } from '@/lib/partition-display';
+import { fileReferenceIdentity } from '@/lib/evidence-reference';
 import { dataSourceQualifiedName } from '@/lib/data-source-utils';
 import {
   findTreeNode,
@@ -30,6 +31,10 @@ import type { DataSourcePartition, DataSourceSummary, FileTreeNode } from '@/typ
 import type { EvidenceRef } from '@/gen/proto/meow/evidence/v1/reference_pb';
 
 const MAX_TREE_CACHE_SIZE = 100;
+
+function directoryGeneration(reference: EvidenceRef) {
+  return JSON.stringify(fileReferenceIdentity(reference).slice(0, 4));
+}
 
 function rootsForDataSource(
   rootTree: FileTreeNode[] | undefined,
@@ -81,7 +86,7 @@ export function useFileTree({
   dataSources,
   caseId,
   revealDirectoryIds,
-  jumpPathNodes,
+  jumpPathNodes: requestedPathNodes,
   deferInitialSelection = false,
 }: UseFileTreeOptions) {
   const expansionScope = caseId ?? DEFAULT_FILE_TREE_SCOPE;
@@ -123,7 +128,34 @@ export function useFileTree({
     [expansionScope],
   );
 
-  const { data: rootTree, isFetching: rootTreeFetching } = useFileTreeQuery(showHidden, caseId);
+  const {
+    data: rootTree,
+    isFetching: rootTreeFetching,
+    error: rootTreeError,
+    refetch: refreshRoots,
+  } = useFileTreeQuery(showHidden, caseId);
+  const rootGenerations = useMemo(
+    () =>
+      new Set((rootTree ?? []).flatMap((node) => (node.evidenceRef ? [directoryGeneration(node.evidenceRef)] : []))),
+    [rootTree],
+  );
+  const generationKey = JSON.stringify(Array.from(rootGenerations).sort());
+  const generationOwner = useRef(generationKey);
+  if (generationOwner.current !== generationKey) {
+    generationOwner.current = generationKey;
+    // The same display IDs may reappear in a replacement generation. Do not
+    // retain earlier pages or continue their offsets when the roots change.
+    setTreeChildren({});
+    setTreeChildOffsets({});
+  }
+  const belongsToRootGeneration = useCallback(
+    (ref: EvidenceRef) => rootGenerations.has(directoryGeneration(ref)),
+    [rootGenerations],
+  );
+  const jumpPathNodes = useMemo(
+    () => requestedPathNodes?.filter((node) => node.evidenceRef && belongsToRootGeneration(node.evidenceRef)),
+    [belongsToRootGeneration, requestedPathNodes],
+  );
 
   const showHiddenMountedRef = useRef(false);
   useEffect(() => {
@@ -226,27 +258,29 @@ export function useFileTree({
   // active directory. The walk loads one level per commit, so restoring a large
   // remembered expansion set cannot fan out into a query per remembered branch.
   const branchRequests = useMemo<FileChildrenBranchRequest[]>(() => {
-    const parentIds = new Set<string>();
-    for (const node of flatTree) {
-      if (expandedIdSet.has(node.id) && !isDataSourceTreeNodeId(node.id)) {
-        parentIds.add(node.id);
+    const parents = new Map<string, EvidenceRef>();
+    const add = (node: FileTreeNode) => {
+      if (node.evidenceRef && node.entryType !== 'file' && belongsToRootGeneration(node.evidenceRef)) {
+        parents.set(node.id, node.evidenceRef);
       }
+    };
+    for (const node of flatTree) {
+      if (expandedIdSet.has(node.id)) add(node);
     }
-    if (activeDirectoryId && !activeDirectoryIsDataSource && expandedIdSet.has(activeDirectoryId)) {
-      parentIds.add(activeDirectoryId);
+    // A jump supplies the exact ancestor references before the branches are visible.
+    for (const node of jumpPathNodes ?? []) {
+      if (revealDirectoryIds?.includes(node.id)) add(node);
     }
-    // A programmatic reveal knows the ancestor ids before they are reachable, so
-    // those levels are fetched together instead of stalling the tree walk.
-    for (const id of revealDirectoryIds ?? []) {
-      if (id && !isDataSourceTreeNodeId(id)) parentIds.add(id);
-    }
-    return Array.from(parentIds, (parentId) => ({
+    return Array.from(parents, ([parentId, directoryRef]) => ({
       parentId,
+      directoryRef,
       offset: treeChildOffsets[parentId] ?? 0,
     }));
-  }, [activeDirectoryId, activeDirectoryIsDataSource, expandedIdSet, flatTree, revealDirectoryIds, treeChildOffsets]);
+  }, [belongsToRootGeneration, expandedIdSet, flatTree, jumpPathNodes, revealDirectoryIds, treeChildOffsets]);
 
   const branchQueries = useFileChildrenBranches(branchRequests, pageLimit, showHidden, caseId);
+  const activeBranch = branchQueries[branchRequests.findIndex((request) => request.parentId === activeDirectoryId)];
+  const failedBranch = activeBranch?.error ? activeBranch : undefined;
 
   const jumpPathChildren = useMemo(() => {
     const result = new Map<string, FileTreeNode>();
@@ -306,11 +340,7 @@ export function useFileTree({
     }
   }, [deferInitialSelection, rootNodes, selectedDirectoryId, setExpandedDirectoryIds, setSelectedDirectoryId]);
 
-  const activeBranchIndex = useMemo(
-    () => branchRequests.findIndex((request) => request.parentId === activeDirectoryId),
-    [activeDirectoryId, branchRequests],
-  );
-  const activeChildrenPage = activeBranchIndex >= 0 ? branchQueries[activeBranchIndex]?.data : undefined;
+  const activeChildrenPage = activeBranch?.data;
 
   const currentDirectory = flatTree.find((node) => node.id === activeDirectoryId);
   const parentDirectory = useMemo(() => {
@@ -436,6 +466,10 @@ export function useFileTree({
     setExpandedDirectoryIds,
     activeDirectoryId,
     activeDirectoryIsDataSource,
+    belongsToRootGeneration,
+    refreshRoots,
+    catalogLoadError: rootTreeError ?? failedBranch?.error,
+    retryCatalog: failedBranch?.refetch ?? refreshRoots,
     activeChildrenPage,
     activeTreeChildrenLoaded,
     canLoadMoreTreeChildren,

@@ -2,11 +2,10 @@ import { create } from '@bufbuild/protobuf';
 import type { RegistryBrowserClient } from '@/lib/api/registry-browser';
 import type { RegistryKeyMetadata, RegistryValueMetadata } from '@/types/registryBrowser';
 import { DiagnosticSchema } from '@/gen/proto/meow/registry/browser/v1/browser_pb';
-import { sameFileReference } from '@/lib/evidence-reference';
+import { evidenceRecordId, sameFileReference } from '@/lib/evidence-reference';
 import { REGISTRY_BROWSER_LAYOUT } from '@/design/registry-browser';
 import fixture from './data.json';
-import type { RegistryHiveView } from '@/types/registryBrowser';
-import { hives, inputFingerprint, keys, recovery, registryFileRef, sourceRevision, values } from './fixtures';
+import { hives, inputFingerprint, keys, recovery, sourceRevision, values } from './fixtures';
 
 export type RegistryPreviewScenario = 'standard' | 'emptySource' | 'failedSource';
 type MockKey = (typeof keys)[number];
@@ -57,12 +56,12 @@ export function createRegistryBrowserMock(
   scenario: RegistryPreviewScenario = 'standard',
   delayMs = 0,
 ): RegistryBrowserClient {
-  const sessions = new Map<string, { fileId: string; hive: string; view: RegistryHiveView }>();
+  const sessions = new Map<string, string>();
   let sequence = 0;
   const pause = () => new Promise<void>((resolve) => setTimeout(resolve, delayMs));
   const owned = (sessionId: string, keyId: string) => {
     const session = sessions.get(sessionId);
-    const key = keys.find((item) => item.keyId === keyId && item.hive === session?.hive);
+    const key = keys.find((item) => item.keyId === keyId && item.hive === session);
     if (!session || !key) throw failure('expiredSession');
     if (key.readState === 'corrupt') throw failure('corruptKey');
     return key;
@@ -87,17 +86,18 @@ export function createRegistryBrowserMock(
       const hive = hives.find((item) => sameFileReference(item.fileRef, request.fileRef));
       if (!hive || !['base', 'recovered'].includes(request.view)) throw failure('invalidRequest');
       if (hive.readState === 'locked') throw failure('lockedHive');
-      const name = hive.fileId.split(':').slice(-1)[0];
+      const fileId = evidenceRecordId(hive.fileRef);
+      const name = fileId.split(':').at(-1)!;
       const root = keys.find((key) => key.keyId === roots[name])!;
       const sessionId = `synthetic-session-${++sequence}`;
-      sessions.set(sessionId, { fileId: hive.fileId, hive: name, view: request.view });
+      sessions.set(sessionId, name);
       return {
-        fileRef: registryFileRef(hive.fileId),
+        fileRef: hive.fileRef,
         sessionId,
         source: {
           caseId: fixture.caseId,
           dataSourceId: hive.dataSourceId,
-          fileId: hive.fileId,
+          fileId,
           sourceRevision,
           inputFingerprint,
           view: request.view,
@@ -107,7 +107,7 @@ export function createRegistryBrowserMock(
         expiresAt: '2099-01-01T00:00:00Z',
         diagnostics:
           hive.name === 'SOFTWARE' && request.view === 'base'
-            ? [create(DiagnosticSchema, { code: 'transactionLogsNotMerged', recoverable: false, itemId: hive.fileId })]
+            ? [create(DiagnosticSchema, { code: 'transactionLogsNotMerged', recoverable: false, itemId: fileId })]
             : [],
         recovery:
           request.view === 'recovered'
@@ -122,7 +122,7 @@ export function createRegistryBrowserMock(
       await pause();
       const session = sessions.get(request.sessionId);
       const key = keys.find(
-        (item) => item.hive === session?.hive && item.path.toLowerCase() === request.keyPath.toLowerCase(),
+        (item) => item.hive === session && item.path.toLowerCase() === request.keyPath.toLowerCase(),
       );
       if (!key) throw failure('keyNotFound');
       return keyMetadata(owned(request.sessionId, key.keyId));

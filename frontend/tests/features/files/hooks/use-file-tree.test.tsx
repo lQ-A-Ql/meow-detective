@@ -2,11 +2,13 @@ import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useFileTree } from '@/features/files/hooks/use-file-tree';
 import { resetFileTreeExpansion } from '@/features/files/file-tree-expansion-store';
+import { fileReference } from '../../../support/evidence-reference';
 import type { DataSourceSummary, FileTreeNode } from '@/types/models';
 
 const rootTree: FileTreeNode[] = [
   {
     id: 'partition-root-0',
+    evidenceRef: fileReference('ds-1', 'partition-root-0', 'case-a'),
     name: '[P0]',
     depth: 0,
     hasChildren: true,
@@ -35,6 +37,7 @@ const childrenByParent: Record<string, FileTreeNode[]> = {
   'partition-root-0': [
     {
       id: 'dir-a',
+      evidenceRef: fileReference('ds-1', 'dir-a', 'case-a'),
       name: 'Windows',
       depth: 2,
       hasChildren: true,
@@ -46,6 +49,7 @@ const childrenByParent: Record<string, FileTreeNode[]> = {
   'dir-a': [
     {
       id: 'dir-b',
+      evidenceRef: fileReference('ds-1', 'dir-b', 'case-a'),
       name: 'System32',
       depth: 3,
       hasChildren: false,
@@ -188,13 +192,49 @@ describe('useFileTree branch materialization', () => {
     expect(result.current.currentDirectory?.id).toBe('dir-b');
     expect(mocks.useFileChildrenBranches).toHaveBeenCalledWith(
       expect.arrayContaining([
-        { parentId: 'partition-root-0', offset: 0 },
-        { parentId: 'dir-a', offset: 0 },
+        { parentId: 'partition-root-0', directoryRef: rootTree[0].evidenceRef, offset: 0 },
+        { parentId: 'dir-a', directoryRef: childrenByParent['partition-root-0'][0].evidenceRef, offset: 0 },
       ]),
       500,
       false,
       'case-a',
     );
+  });
+
+  it('drops accumulated pages when the same directory ID gets a new generation', () => {
+    const rootId = 'partition-root-0';
+    const original = (branches: Array<{ parentId: string; offset: number }>) =>
+      branches.map((branch) => childrenPage(branch.parentId));
+    const updatedRef = fileReference('ds-1', rootId, 'case-a', 1n, 'next-catalog');
+    try {
+      const { result, rerender } = renderTree({ selectedDirectoryId: rootId });
+      act(() => {
+        result.current.setExpandedDirectoryIds((current) => [...current, rootId]);
+      });
+      expect(result.current.treeChildren[rootId]?.map((child) => child.id)).toEqual(['dir-a']);
+      act(() => result.current.loadMoreActiveTreeChildren());
+      expect(mocks.useFileChildrenBranches).toHaveBeenLastCalledWith(
+        [{ parentId: rootId, directoryRef: rootTree[0].evidenceRef, offset: 500 }],
+        500,
+        false,
+        'case-a',
+      );
+      mocks.useFileTreeQuery.mockReturnValue({ data: [{ ...rootTree[0], evidenceRef: updatedRef }] });
+      mocks.useFileChildrenBranches.mockImplementation((branches) =>
+        branches.map((branch) => childrenPage(`missing-${branch.parentId}`)),
+      );
+      rerender({ selectedDirectoryId: rootId, caseId: 'case-a' });
+      expect(mocks.useFileChildrenBranches).toHaveBeenLastCalledWith(
+        [{ parentId: rootId, directoryRef: updatedRef, offset: 0 }],
+        500,
+        false,
+        'case-a',
+      );
+      expect(result.current.treeChildren[rootId] ?? []).toEqual([]);
+    } finally {
+      mocks.useFileTreeQuery.mockImplementation(() => ({ data: rootTree }));
+      mocks.useFileChildrenBranches.mockImplementation(original);
+    }
   });
 
   it('walks one level at a time for a restored expansion instead of querying every branch', () => {

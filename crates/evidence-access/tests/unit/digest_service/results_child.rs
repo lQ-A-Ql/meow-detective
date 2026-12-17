@@ -1,7 +1,7 @@
 use super::*;
 use std::{fs, fs::OpenOptions, io::Write};
 
-fn read_pending(fixture: &Fixture) -> PendingResults {
+fn read_pending(fixture: &Fixture) -> PendingResults<'_> {
     read_results(
         &fixture.conn,
         fixture.root.path(),

@@ -33,10 +33,7 @@ pub fn write(session: &mut persistence_source::SourceWriteSession) {
 }
 
 pub fn write_store(session: &persistence_source::SourceWriteSession) {
-    let _ = session.require_store().unwrap().write_raw(
-        persistence_source::test_fixtures::KeyspaceName::Meta,
-        b"contract".to_vec(),
-        b"permitted".to_vec(),
-        persistence_source::store::PersistMode::SyncAll,
-    );
+    let store: std::sync::Arc<persistence_source::store::SourceStore> =
+        session.require_store().unwrap();
+    let _ = (store, persistence_source::store::SourceStore::write_raw);
 }

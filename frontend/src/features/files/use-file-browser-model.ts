@@ -17,7 +17,7 @@ import { useUiStore } from '@/stores/ui-store';
 import { partitionIndexFromRootName } from '@/lib/partition-display';
 import type { DataSourcePartition } from '@/types/models';
 import { CapabilityKind } from '@/types/models';
-import { errorMessage } from '@/lib/errors';
+import { errorMessage, isApiErrorDto } from '@/lib/errors';
 import { parseSourceScopedFileId } from './source-scoped-file-id';
 import { useNestedEvidenceModel } from './hooks/use-nested-evidence-model';
 import { useEvidenceDigestModel } from './hooks/use-evidence-digest-model';
@@ -90,7 +90,12 @@ export function useFileBrowserModel() {
     deferInitialSelection: location.deferInitialSelection,
   });
 
+  const selectedRef =
+    location.directoryReference?.id === tree.activeDirectoryId ? location.directoryReference?.evidenceRef : undefined;
+  const directoryRef =
+    selectedRef && tree.belongsToRootGeneration(selectedRef) ? selectedRef : tree.currentDirectory?.evidenceRef;
   const pagination = useFilePagination({
+    activeDirectoryRef: directoryRef,
     activeDirectoryId: tree.activeDirectoryIsDataSource ? undefined : tree.activeDirectoryId,
     pageLimit: FILE_BROWSER_PAGE_LIMIT,
     showHidden,
@@ -181,6 +186,8 @@ export function useFileBrowserModel() {
     navigate('/timeline');
   };
 
+  const directoryLoadError = pagination.rowsError ?? location.directoryError ?? tree.catalogLoadError;
+
   return {
     currentCase,
     treeWidth: tree.treeWidth,
@@ -205,11 +212,24 @@ export function useFileBrowserModel() {
     treeNodes: tree.treeNodes,
     sortedRows: pagination.sortedRows,
     activateEntry,
-    directoryLoadErrorText:
-      pagination.rowsError || location.directoryError
-        ? errorMessage(pagination.rowsError ?? location.directoryError)
-        : undefined,
-    retryDirectoryLoad: () => (location.directoryError ? location.retryDirectory() : pagination.retryRows()),
+    directoryLoadErrorText: directoryLoadError ? errorMessage(directoryLoadError) : undefined,
+    retryDirectoryLoad: async () => {
+      if (isApiErrorDto(directoryLoadError) && directoryLoadError.code === 'EVIDENCE_BINDING_CHANGED') {
+        const previous = useSelectionStore.getState();
+        const refreshed = await tree.refreshRoots();
+        const current = useSelectionStore.getState();
+        if (
+          refreshed.isSuccess &&
+          current.selectedDirectoryId === previous.selectedDirectoryId &&
+          current.selectedDirectoryReference === previous.selectedDirectoryReference &&
+          current.selectedFileId === previous.selectedFileId
+        )
+          setSelectedDirectoryId(undefined);
+        return;
+      }
+      if (location.directoryError) return location.retryDirectory();
+      return pagination.rowsError ? pagination.retryRows() : tree.retryCatalog();
+    },
     selectedFileId,
     viewerTab,
     fileSortKey: pagination.fileSortKey,

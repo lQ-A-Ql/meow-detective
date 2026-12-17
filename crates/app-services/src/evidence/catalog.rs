@@ -1,6 +1,6 @@
 use domain::file_catalog::{
-    FileChildrenPage, FileChildrenRequest, FileJumpContext, FileJumpRequest, FileRowsPage,
-    FileRowsRequest, FileTreeNode, FileTreeRequest,
+    FileChildrenPage, FileChildrenRequest, FileDirectoryRowsRequest, FileJumpContext,
+    FileJumpRequest, FileRowsPage, FileRowsRequest, FileTreeNode, FileTreeRequest,
 };
 use domain::CaseId;
 use evidence_access::file_service;
@@ -15,14 +15,11 @@ pub fn children(
     context: &EvidenceContext<'_>,
     request: &FileChildrenRequest,
 ) -> Result<FileChildrenPage, file_service::FileServiceError> {
-    file_service::get_file_children_for_case(
+    file_service::get_file_children_for_directory_ref(
         &context.connection,
         context.case_root,
         context.case_id,
-        &request.parent_id,
-        request.offset,
-        request.limit,
-        request.show_hidden,
+        request,
     )
 }
 
@@ -52,9 +49,9 @@ pub fn metadata(
 
 pub fn rows(
     context: &EvidenceContext<'_>,
-    request: &FileRowsRequest,
+    request: &FileDirectoryRowsRequest,
 ) -> Result<FileRowsPage, file_service::FileServiceError> {
-    file_service::get_file_rows_for_case(
+    file_service::get_file_rows_for_directory_ref(
         &context.connection,
         context.case_root,
         context.case_id,

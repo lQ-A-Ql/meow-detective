@@ -1,6 +1,7 @@
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { getFileChildren, getFileChildrenPage, getFileRows, getFileRowsPage, getFileTree } from '@/lib/api/files';
 import type { FileSortKey, FileSortDirection } from '@/lib/file-sort';
+import { fileReferenceKey } from '@/lib/evidence-reference';
 import { fileJumpQuery } from './file-jump-query';
 import type { EvidenceRef } from '@/gen/proto/meow/evidence/v1/reference_pb';
 
@@ -13,16 +14,16 @@ export function useFileTree(showHidden = false, caseId?: string) {
   });
 }
 
-export function useFileRows(parentId?: string, showHidden = false, caseId?: string) {
+export function useFileRows(directoryRef?: EvidenceRef, showHidden = false, caseId?: string) {
   return useQuery({
-    queryKey: ['files', 'rows', caseId ?? null, parentId ?? null, showHidden],
-    queryFn: () => getFileRows(parentId, showHidden),
-    enabled: parentId !== undefined,
+    queryKey: ['files', 'rows', caseId ?? null, fileReferenceKey(directoryRef), showHidden],
+    queryFn: () => getFileRows(directoryRef!, showHidden),
+    enabled: directoryRef !== undefined,
   });
 }
 
 export function useFileRowsPage(
-  parentId?: string,
+  directoryRef?: EvidenceRef,
   offset = 0,
   limit = 500,
   showHidden = false,
@@ -35,15 +36,15 @@ export function useFileRowsPage(
       'files',
       'rows-page',
       caseId ?? null,
-      parentId ?? null,
+      fileReferenceKey(directoryRef),
       offset,
       limit,
       showHidden,
       sortKey,
       sortDirection,
     ],
-    queryFn: () => getFileRowsPage(parentId, offset, limit, showHidden, sortKey, sortDirection),
-    enabled: parentId !== undefined,
+    queryFn: () => getFileRowsPage(directoryRef!, offset, limit, showHidden, sortKey, sortDirection),
+    enabled: directoryRef !== undefined,
   });
 }
 
@@ -58,26 +59,33 @@ export function useFileJumpContext(
   return useQuery(fileJumpQuery(caseId, fileRef, showHidden, pageLimit, sortKey, sortDirection));
 }
 
-export function useFileChildren(parentId?: string, showHidden = false, caseId?: string) {
+export function useFileChildren(directoryRef?: EvidenceRef, showHidden = false, caseId?: string) {
   return useQuery({
-    queryKey: ['files', 'children', caseId ?? null, parentId, showHidden],
-    queryFn: () => getFileChildren(parentId!, showHidden),
-    enabled: Boolean(parentId),
+    queryKey: ['files', 'children', caseId ?? null, fileReferenceKey(directoryRef), showHidden],
+    queryFn: () => getFileChildren(directoryRef!, showHidden),
+    enabled: Boolean(directoryRef),
     staleTime: 60_000,
   });
 }
 
-export function useFileChildrenPage(parentId?: string, offset = 0, limit = 500, showHidden = false, caseId?: string) {
+export function useFileChildrenPage(
+  directoryRef?: EvidenceRef,
+  offset = 0,
+  limit = 500,
+  showHidden = false,
+  caseId?: string,
+) {
   return useQuery({
-    queryKey: ['files', 'children-page', caseId ?? null, parentId, offset, limit, showHidden],
-    queryFn: () => getFileChildrenPage(parentId!, offset, limit, showHidden),
-    enabled: Boolean(parentId),
+    queryKey: ['files', 'children-page', caseId ?? null, fileReferenceKey(directoryRef), offset, limit, showHidden],
+    queryFn: () => getFileChildrenPage(directoryRef!, offset, limit, showHidden),
+    enabled: Boolean(directoryRef),
     staleTime: 60_000,
   });
 }
 
 export interface FileChildrenBranchRequest {
   parentId: string;
+  directoryRef: EvidenceRef;
   offset: number;
 }
 
@@ -99,9 +107,16 @@ export function useFileChildrenBranches(
 ) {
   return useQueries({
     queries: branches.map((branch) => ({
-      queryKey: ['files', 'children-page', caseId ?? null, branch.parentId, branch.offset, limit, showHidden],
-      queryFn: () => getFileChildrenPage(branch.parentId, branch.offset, limit, showHidden),
-      enabled: Boolean(branch.parentId),
+      queryKey: [
+        'files',
+        'children-page',
+        caseId ?? null,
+        fileReferenceKey(branch.directoryRef),
+        branch.offset,
+        limit,
+        showHidden,
+      ],
+      queryFn: () => getFileChildrenPage(branch.directoryRef, branch.offset, limit, showHidden),
       staleTime: 60_000,
     })),
   });

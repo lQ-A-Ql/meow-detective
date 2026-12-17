@@ -13,7 +13,9 @@ pub(super) fn cancel(
     source: &str,
     kind: ExecutableCapability,
 ) -> Result<bool, PostImportError> {
-    let connection = source_kernel::source_db::open_existing_case_db(&root.join("app.db"))?;
+    let connection = source_kernel::source_db::open_existing_case_db(
+        &source_kernel::source_db::case_db_path(root),
+    )?;
     let Some(run) = StructureRunRepo::new(&connection).find_processing_run(
         &case.0,
         source,
@@ -31,7 +33,9 @@ pub(super) fn cancel_run(
     root: &Path,
     run: &RunRecord,
 ) -> Result<bool, PostImportError> {
-    let mut connection = source_kernel::source_db::open_existing_case_db(&root.join("app.db"))?;
+    let mut connection = source_kernel::source_db::open_existing_case_db(
+        &source_kernel::source_db::case_db_path(root),
+    )?;
     let runs = StructureRunRepo::new(&connection);
     let current = runs.get(run.key())?.ok_or(PostImportError::Interrupted)?;
     if current.registration.owner != run.registration.owner

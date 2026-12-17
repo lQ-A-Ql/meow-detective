@@ -122,8 +122,14 @@ pub struct FileJumpRequest {
 }
 
 #[derive(Debug, Clone)]
+pub struct FileDirectoryRowsRequest {
+    pub directory_ref: EvidenceRef,
+    pub options: FileRowsRequest,
+}
+
+#[derive(Debug, Clone)]
 pub struct FileChildrenRequest {
-    pub parent_id: String,
+    pub directory_ref: EvidenceRef,
     pub offset: u64,
     pub limit: u32,
     pub show_hidden: bool,

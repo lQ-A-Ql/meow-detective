@@ -41,7 +41,9 @@ fn recover(
     case: &CaseId,
     cancel: &AtomicBool,
 ) -> Result<(), PostImportError> {
-    let connection = source_kernel::source_db::open_existing_case_db(&root.join("app.db"))?;
+    let connection = source_kernel::source_db::open_existing_case_db(
+        &source_kernel::source_db::case_db_path(root),
+    )?;
     let sources = persistence_sqlite::repositories::DataSourceRepo::new(&connection);
     for source in sources.find_by_case(case)? {
         if !sources

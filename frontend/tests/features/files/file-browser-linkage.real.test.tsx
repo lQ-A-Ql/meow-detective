@@ -15,7 +15,7 @@ import { FileTreePanel } from '@/features/files/components/FileTreePanel';
 import { FileListPanel } from '@/features/files/components/FileListPanel';
 import { FileVisibilityToggle } from '@/features/files/components/FileVisibilityToggle';
 import { DENSE_TABLE_ROW_HEIGHT } from '@/components/tables/dense-table-metrics';
-import type { DataSourceSummary, FileJumpContext, FileRowsPage } from '@/types/models';
+import type { DataSourceSummary, FileChildrenPage, FileJumpContext, FileRowsPage, FileTreeNode } from '@/types/models';
 import { fromJson, type JsonValue } from '@bufbuild/protobuf';
 import {
   FileTreeSchema,
@@ -56,6 +56,37 @@ const responses: ServiceSnapshot[] = fixturePath
       }),
     }))
   : [];
+function directoryReference(source: ServiceSnapshot, id: string | undefined) {
+  for (const { key, data } of source.queries) {
+    const kind = key[1];
+    const context = kind === 'jump-context' ? (data as FileJumpContext) : undefined;
+    const nodes =
+      kind === 'tree'
+        ? (data as FileTreeNode[])
+        : kind === 'children-page'
+          ? (data as FileChildrenPage).children
+          : kind === 'rows-page'
+            ? (data as FileRowsPage).rows
+            : [...(context?.ancestorNodes ?? []), context?.directory];
+    const found = nodes.find((node) => node?.id === id)?.evidenceRef;
+    if (found) return found;
+  }
+  return undefined;
+}
+
+function seedQueries(client: QueryClient, source: ServiceSnapshot) {
+  for (const query of source.queries) {
+    const key = [...query.key];
+    if (key[1] === 'jump-context') key[3] = fileReferenceKey((query.data as FileJumpContext).target.evidenceRef);
+    if (key[1] === 'rows-page' || key[1] === 'children-page') {
+      const ref = directoryReference(source, key[3] as string);
+      if (!ref) throw new Error(`Missing fixture directory reference: ${String(key[3])}`);
+      key[3] = fileReferenceKey(ref);
+    }
+    client.setQueryData(key, query.data);
+  }
+}
+
 const errors: unknown[] = [];
 let client: QueryClient;
 
@@ -88,6 +119,7 @@ function Browser({ source }: { source: ServiceSnapshot }) {
     showHidden,
     pageLimit: 500,
     activeDirectoryId: tree.activeDirectoryIsDataSource ? undefined : tree.activeDirectoryId,
+    activeDirectoryRef: directoryReference(source, tree.activeDirectoryId),
   });
   const navigation = useFileBrowserCoordinator({
     caseId: source.caseId,
@@ -196,11 +228,7 @@ function open(source: ServiceSnapshot, directory = source.listingId, fileId?: st
       },
     },
   });
-  for (const query of source.queries) {
-    const key = [...query.key];
-    if (key[1] === 'jump-context') key[3] = fileReferenceKey((query.data as FileJumpContext).target.evidenceRef);
-    client.setQueryData(key, query.data);
-  }
+  seedQueries(client, source);
   render(
     <QueryClientProvider client={client}>
       <Browser source={source} />
@@ -334,12 +362,13 @@ describe.skipIf(!fixturePath)('file browser with real source-service responses',
         queryCache: new QueryCache({ onError: (error) => errors.push(error) }),
         defaultOptions: { queries: { staleTime: Infinity, retry: false } },
       });
-      for (const query of source.queries) client.setQueryData(query.key, query.data);
+      seedQueries(client, source);
       const { result, rerender } = renderHook(
         ({ directory }) =>
           useFilePagination({
             caseId: source.caseId,
             activeDirectoryId: directory,
+            activeDirectoryRef: directoryReference(source, directory),
             pageLimit: 500,
             showHidden: true,
           }),

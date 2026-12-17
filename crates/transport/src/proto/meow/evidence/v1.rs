@@ -321,19 +321,17 @@ pub mod get_file_metadata_response {
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct GetFileChildrenRequest {
-    #[prost(string, tag = "1")]
-    pub parent_id: ::prost::alloc::string::String,
     #[prost(uint64, tag = "2")]
     pub offset: u64,
     #[prost(uint32, optional, tag = "3")]
     pub limit: ::core::option::Option<u32>,
     #[prost(bool, tag = "4")]
     pub show_hidden: bool,
+    #[prost(message, optional, tag = "5")]
+    pub directory_ref: ::core::option::Option<EvidenceRef>,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct GetFileRowsRequest {
-    #[prost(string, optional, tag = "1")]
-    pub parent_id: ::core::option::Option<::prost::alloc::string::String>,
     #[prost(uint64, tag = "2")]
     pub offset: u64,
     #[prost(uint32, optional, tag = "3")]
@@ -344,6 +342,8 @@ pub struct GetFileRowsRequest {
     pub sort_key: i32,
     #[prost(enumeration = "FileSortDirection", tag = "6")]
     pub sort_direction: i32,
+    #[prost(message, optional, tag = "7")]
+    pub directory_ref: ::core::option::Option<EvidenceRef>,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct GetFileJumpContextRequest {

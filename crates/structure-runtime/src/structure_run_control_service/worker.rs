@@ -17,7 +17,9 @@ use persistence_sqlite::repositories::StructureRunControlRepo;
 use persistence_sqlite::repositories::StructureRunRepo;
 use persistence_sqlite::{CaseReadAccess, CaseWriteSession};
 
-use crate::structure_runtime::{RunTaskEvent, RunTaskPhase, RuntimeCapabilityPort};
+use crate::structure_runtime::{
+    RunTaskCompletion, RunTaskEvent, RunTaskPhase, RuntimeCapabilityPort,
+};
 
 use crate::structure_run_service::{execute_validated_run, StructureRunExecution, ValidatedRun};
 use import_core::pipeline::acquire_import_group_slot;
@@ -85,7 +87,18 @@ pub(super) fn execute_validated_and_publish(
     } = execution;
     let job = metadata::job(connection, &run.record)?;
     if run.record.registration.owner == *owner
-        && super::queued_cancellation::settle(connection, owner, cancel.load(Ordering::Acquire))?
+        && super::queued_cancellation::settle_live(
+            connection,
+            cancel.load(Ordering::Acquire),
+            capabilities,
+            RunTaskCompletion {
+                case_root: root,
+                owner,
+                job: &job,
+                cancel,
+                state: RunState::Cancelled,
+            },
+        )?
     {
         return Ok(RunState::Cancelled);
     }
@@ -134,14 +147,16 @@ pub(super) fn execute_validated_and_publish(
     if record.registration.owner != *owner {
         return Err(StructureRunControlError::Unavailable);
     }
-    capabilities.run_task_event(RunTaskEvent {
-        connection: connection.read(),
-        case_root: root,
-        owner,
-        job: &job,
-        cancel,
-        phase: RunTaskPhase::Finished(record.state),
-    })?;
+    capabilities.finish_run_task(
+        connection,
+        RunTaskCompletion {
+            case_root: root,
+            owner,
+            job: &job,
+            cancel,
+            state: record.state,
+        },
+    )?;
     outcome
 }
 

@@ -5,6 +5,7 @@ use std::{
 
 use domain::structure::StructureRequest;
 use import_core::processing::NativeProcessingProgress;
+use persistence_sqlite::{CaseReadAccess, CaseWriteSession};
 
 use super::{frontier::CapabilityEntry, ExecutableRegistry, RuntimeError};
 
@@ -23,9 +24,43 @@ pub struct RunTaskEvent<'run> {
     pub phase: RunTaskPhase,
 }
 
+/// The terminal notification borrows the same case writer that settled the run.
+pub struct RunTaskCompletion<'run> {
+    pub case_root: &'run Path,
+    pub owner: &'run domain::structure::RunOwner,
+    pub job: &'run domain::JobId,
+    pub cancel: &'run Arc<AtomicBool>,
+    pub state: domain::structure::RunState,
+}
+
+impl<'run> RunTaskCompletion<'run> {
+    pub fn notification(
+        self,
+        connection: persistence_sqlite::CaseReadView<'run>,
+    ) -> RunTaskEvent<'run> {
+        RunTaskEvent {
+            connection,
+            case_root: self.case_root,
+            owner: self.owner,
+            job: self.job,
+            cancel: self.cancel,
+            phase: RunTaskPhase::Finished(self.state),
+        }
+    }
+}
+
 /// Lifecycle notifications emitted when structure-run jobs queue, start, or finish.
 pub trait RunLifecyclePort: Send + Sync {
     fn run_task_event(&self, event: RunTaskEvent<'_>) -> std::io::Result<()>;
+
+    /// Application-owned finalizers may persist terminal state before notifying observers.
+    fn finish_run_task(
+        &self,
+        connection: &mut CaseWriteSession,
+        completion: RunTaskCompletion<'_>,
+    ) -> std::io::Result<()> {
+        self.run_task_event(completion.notification(connection.read()))
+    }
 }
 
 /// Optional telemetry, profiler, and progress sinks injected into import and processing phases.

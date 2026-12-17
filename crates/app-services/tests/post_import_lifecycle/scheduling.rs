@@ -90,10 +90,16 @@ fn cancelling_a_source_queued_run_publishes_the_bound_attempt_and_terminal_job()
         ApplicationEvent::CapabilityStatusChanged { attempt_id, .. }
             if attempt_id == &queued.registration.owner.attempt_id
     )));
-    assert!(recorded.iter().any(|event| matches!(event,
-        ApplicationEvent::Job { job_id, change: JobChange::Cancelled(_), .. }
-            if job_id == &job.0
-    )));
+    assert_eq!(
+        recorded
+            .iter()
+            .filter(|event| matches!(event,
+                ApplicationEvent::Job { job_id, change: JobChange::Cancelled(_), .. }
+                    if job_id == &job.0
+            ))
+            .count(),
+        1
+    );
     assert!(!recorded.iter().any(|event| matches!(event,
         ApplicationEvent::Job { job_id, change: JobChange::Started(_), .. }
             if job_id == &job.0

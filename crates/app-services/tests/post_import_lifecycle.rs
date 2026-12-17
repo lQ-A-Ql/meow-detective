@@ -1049,20 +1049,22 @@ fn android_partial_extraction_publishes_available_facts_and_a_partial_capability
 }
 
 #[test]
-fn case_open_resumes_queued_processing_after_job_recovery() {
+fn case_open_resumes_original_queued_attempt_after_job_recovery() {
     let fixture = import_directory();
     let before = prepare_processing(
         &fixture,
         structure_runtime::intake::NativeProcessingSelection::Artifacts,
     );
+    let original_job = domain::JobId(before.registration.job_id.clone().unwrap());
     {
         let conn = fixture.case.write_session().unwrap();
-        app_services::tasks::recover_interrupted_jobs(&*conn).unwrap();
+        let recovered = app_services::tasks::recover_interrupted_jobs(&*conn).unwrap();
+        assert!(!recovered.recovered_job_ids.contains(&original_job.0));
         let job = JobRepo::new(&*conn)
-            .find_by_id(&domain::JobId(before.registration.job_id.clone().unwrap()))
+            .find_by_id(&original_job)
             .unwrap()
             .unwrap();
-        assert_eq!(job.status, "failed");
+        assert_eq!(job.status, "pending");
         assert_eq!(
             StructureRunRepo::new(&*conn)
                 .get(before.key())
@@ -1090,7 +1092,12 @@ fn case_open_resumes_queued_processing_after_job_recovery() {
         post_import_service::ExecutableCapability::Artifacts,
     );
     assert_eq!(after.key(), before.key());
-    assert_eq!(after.attempt_number, before.attempt_number + 1);
+    assert_eq!(after.attempt_number, before.attempt_number);
+    assert_eq!(after.registration.owner, before.registration.owner);
+    assert_eq!(
+        after.registration.job_id.as_deref(),
+        Some(original_job.0.as_str())
+    );
     assert_eq!(after.state, RunState::Succeeded);
     let conn = fixture.case.write_session().unwrap();
     assert_eq!(

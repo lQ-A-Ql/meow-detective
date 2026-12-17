@@ -12,7 +12,9 @@ use persistence_sqlite::repositories::StructureRunRepo;
 use persistence_sqlite::{CaseReadAccess, CaseWriteSession};
 use source_kernel::task_runtime::{TaskPriority, TaskRegistrationError, TaskScope};
 
-use crate::structure_runtime::{RunTaskEvent, RunTaskPhase, RuntimeCapabilityPort};
+use crate::structure_runtime::{
+    RunTaskCompletion, RunTaskEvent, RunTaskPhase, RuntimeCapabilityPort,
+};
 
 use source_kernel::task_runtime::TaskManager;
 
@@ -142,14 +144,16 @@ fn registration_failed_for_request(
             )?,
         );
     }
-    request.capabilities.run_task_event(RunTaskEvent {
-        connection: request.connection.read(),
-        case_root: request.case_root,
-        owner: request.owner,
-        job: request.job,
-        cancel,
-        phase: RunTaskPhase::Finished(RunState::Interrupted),
-    })?;
+    request.capabilities.finish_run_task(
+        request.connection,
+        RunTaskCompletion {
+            case_root: request.case_root,
+            owner: request.owner,
+            job: request.job,
+            cancel,
+            state: RunState::Interrupted,
+        },
+    )?;
     Ok(())
 }
 

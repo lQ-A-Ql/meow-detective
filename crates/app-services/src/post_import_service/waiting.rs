@@ -28,7 +28,9 @@ pub(super) fn wait(
         }
         let _ = runtime.tasks.wait_task(task, Duration::from_millis(250));
     }
-    let connection = source_kernel::source_db::open_existing_case_db(&root.join("app.db"))?;
+    let connection = source_kernel::source_db::open_existing_case_db(
+        &source_kernel::source_db::case_db_path(root),
+    )?;
     let attempt = StructureRunRepo::new(&connection)
         .get_attempt(run.key(), &run.registration.owner.attempt_id)?
         .ok_or(PostImportError::Interrupted)?;

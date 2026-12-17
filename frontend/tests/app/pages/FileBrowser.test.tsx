@@ -89,7 +89,8 @@ vi.mock('@/features/files/hooks', async (importOriginal) => {
       caseId?: string,
     ) => branches.map((branch) => mocks.fileChildren(branch.parentId, branch.offset, limit, showHidden, caseId)),
     useFileJumpContext: mocks.fileJumpContext,
-    useFileRowsPage: mocks.fileRows,
+    useFileRowsPage: (reference: ReturnType<typeof fileReference> | undefined, ...args: unknown[]) =>
+      mocks.fileRows(reference?.target.case === 'file' ? reference.target.value.fileEntryId : undefined, ...args),
     useFileTree: mocks.fileTree,
     useFileHandle: mocks.fileHandle,
     useFileViewer: mocks.fileViewer,
@@ -992,6 +993,7 @@ describe('FileBrowser media preview', () => {
           ? [
               {
                 id: 'dir-mid',
+                evidenceRef: fileReference('source', 'dir-mid', 'case-1'),
                 name: 'mid-branch',
                 depth: 1,
                 hasChildren: true,
@@ -1004,6 +1006,7 @@ describe('FileBrowser media preview', () => {
             ? [
                 {
                   id: 'dir-deep',
+                  evidenceRef: fileReference('source', 'dir-deep', 'case-1'),
                   name: 'deep-branch',
                   depth: 2,
                   hasChildren: true,
@@ -1087,6 +1090,7 @@ describe('FileBrowser media preview', () => {
           ? [
               {
                 id: 'dir-mid',
+                evidenceRef: fileReference('source', 'dir-mid', 'case-1'),
                 name: 'mid-branch',
                 depth: 1,
                 hasChildren: true,
@@ -1099,6 +1103,7 @@ describe('FileBrowser media preview', () => {
             ? [
                 {
                   id: 'dir-deep',
+                  evidenceRef: fileReference('source', 'dir-deep', 'case-1'),
                   name: 'deep-branch',
                   depth: 2,
                   hasChildren: true,

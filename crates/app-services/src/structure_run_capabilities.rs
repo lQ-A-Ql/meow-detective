@@ -10,9 +10,11 @@ use import_core::pipeline::publish_application_event;
 use import_core::pipeline::ApplicationEvent;
 use import_core::pipeline::ApplicationEventSink;
 use import_core::pipeline::JobChange;
+use persistence_sqlite::{CaseReadAccess, CaseWriteSession};
 use structure_runtime::{
-    AnalysisExecutionPort, CapabilityEntry, ExecutableRegistry, RunLifecyclePort, RunTaskEvent,
-    RunTaskPhase, RunTelemetryPort, RuntimeError, VolumeRegistrationPort,
+    AnalysisExecutionPort, CapabilityEntry, ExecutableRegistry, RunLifecyclePort,
+    RunTaskCompletion, RunTaskEvent, RunTaskPhase, RunTelemetryPort, RuntimeError,
+    VolumeRegistrationPort,
 };
 
 use crate::bitlocker_service::catalog::BitLockerReaderPort;
@@ -121,6 +123,17 @@ impl StructureRunCapabilityPort {
 }
 
 impl RunLifecyclePort for StructureRunCapabilityPort {
+    fn finish_run_task(
+        &self,
+        connection: &mut CaseWriteSession,
+        completion: RunTaskCompletion<'_>,
+    ) -> std::io::Result<()> {
+        if let Some(processing) = &self.lifecycle.processing_run {
+            processing.persist_terminal(connection, &completion)?;
+        }
+        self.run_task_event(completion.notification(connection.read()))
+    }
+
     fn run_task_event(&self, event: RunTaskEvent<'_>) -> std::io::Result<()> {
         if let Some(processing) = &self.lifecycle.processing_run {
             return processing.notify(event);

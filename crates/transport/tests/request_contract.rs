@@ -166,19 +166,20 @@ fn report_scope_defaults_include_structured_sections() {
 
 #[test]
 fn file_rows_request_preserves_show_hidden_and_page_range() {
-    let request = transport::catalog::rows_request(
-        from_value(
-            "meow.evidence.v1.GetFileRowsRequest",
-            json!({"parentId":"root","offset":"10","limit":50,"showHidden":true}),
-        )
-        .unwrap(),
-    )
+    let request = transport::catalog::rows_request(wire::GetFileRowsRequest {
+        directory_ref: Some(file_reference()),
+        offset: 10,
+        limit: Some(50),
+        show_hidden: true,
+        ..Default::default()
+    })
     .unwrap();
 
-    assert_eq!(request.parent_id.as_deref(), Some("root"));
-    assert_eq!(request.offset, 10);
-    assert_eq!(request.limit, 50);
-    assert!(request.show_hidden);
+    assert_eq!(request.directory_ref.local_id(), Some("file-1"));
+    assert_eq!(request.options.offset, 10);
+    assert_eq!(request.options.limit, 50);
+    assert!(request.options.show_hidden);
+    assert!(transport::catalog::rows_request(wire::GetFileRowsRequest::default()).is_err());
 }
 
 #[test]
@@ -189,17 +190,16 @@ fn file_tree_request_defaults_show_hidden_to_false() {
 
 #[test]
 fn file_children_request_preserves_show_hidden() {
-    let request = transport::catalog::children_request(
-        from_value(
-            "meow.evidence.v1.GetFileChildrenRequest",
-            json!({"parentId":"root","showHidden":true}),
-        )
-        .unwrap(),
-    )
+    let request = transport::catalog::children_request(wire::GetFileChildrenRequest {
+        directory_ref: Some(file_reference()),
+        show_hidden: true,
+        ..Default::default()
+    })
     .unwrap();
 
-    assert_eq!(request.parent_id, "root");
+    assert_eq!(request.directory_ref.local_id(), Some("file-1"));
     assert!(request.show_hidden);
+    assert!(transport::catalog::children_request(wire::GetFileChildrenRequest::default()).is_err());
 }
 
 #[test]

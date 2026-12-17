@@ -40,15 +40,37 @@ pub(super) fn active(
     Ok(())
 }
 
-pub(super) fn publish(
+pub(super) fn persist_terminal(
     conn: &mut persistence_sqlite::CaseWriteSession,
+    work: &Work,
+    state: RunState,
+) -> Result<(), PostImportError> {
+    match state {
+        RunState::Succeeded | RunState::Partial => Ok(()),
+        RunState::Cancelled | RunState::Failed | RunState::Interrupted => {
+            terminal(conn, work, state)
+        }
+        _ => Err(PostImportError::Interrupted),
+    }
+}
+
+pub(super) fn notify_terminal(
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     work: &Work,
     state: RunState,
 ) -> Result<(), PostImportError> {
     let row = match state {
         RunState::Succeeded | RunState::Partial => published(conn, work)?,
         RunState::Cancelled | RunState::Failed | RunState::Interrupted => {
-            terminal(conn, work, state)?
+            let run = StructureRunRepo::new(conn)
+                .get(&work.owner.key)?
+                .ok_or(PostImportError::Interrupted)?;
+            if run.registration.owner != work.owner || run.state != state {
+                return Err(PostImportError::Interrupted);
+            }
+            SourceCapabilityRepo::new(conn)
+                .get(&work.owner.key.case_id, &work.source, work.kind.wire())?
+                .ok_or(PostImportError::Interrupted)?
         }
         _ => return Err(PostImportError::Interrupted),
     };
@@ -84,7 +106,7 @@ fn terminal(
     connection: &mut persistence_sqlite::CaseWriteSession,
     work: &Work,
     state: RunState,
-) -> Result<SourceCapabilityRow, PostImportError> {
+) -> Result<(), PostImportError> {
     connection.with_immediate_tx(|transaction| {
         let run = StructureRunRepo::new(transaction)
             .get(&work.owner.key)?
@@ -95,7 +117,7 @@ fn terminal(
         let rows = SourceCapabilityRepo::new(transaction);
         if let Some(existing) = rows.get(&work.owner.key.case_id, &work.source, work.kind.wire())? {
             if matches!(existing.state.as_str(), "ready" | "partial") {
-                return Ok(existing);
+                return Ok(());
             }
         }
         let mut row = rows
@@ -112,7 +134,7 @@ fn terminal(
         row.error_code = None;
         row.updated_at = chrono::Utc::now().to_rfc3339();
         rows.upsert(&row)?;
-        Ok(row)
+        Ok(())
     })
 }
 

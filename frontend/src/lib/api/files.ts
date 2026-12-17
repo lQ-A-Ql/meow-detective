@@ -89,13 +89,13 @@ export async function getFileMetadata(fileRef: EvidenceRef): Promise<FileEntryRo
   return catalogRow(protobufValue(response.result));
 }
 
-export async function getFileRows(parentId?: string, showHidden = false) {
-  const rows = await getFileRowsPage(parentId, 0, 500, showHidden);
+export async function getFileRows(directoryRef: EvidenceRef, showHidden = false) {
+  const rows = await getFileRowsPage(directoryRef, 0, 500, showHidden);
   return rows.rows;
 }
 
 export async function getFileRowsPage(
-  parentId?: string,
+  directoryRef: EvidenceRef,
   offset = 0,
   limit = 500,
   showHidden = false,
@@ -106,7 +106,7 @@ export async function getFileRowsPage(
     COMMANDS.files.GET_FILE_ROWS_REQUEST,
     GetFileRowsRequestSchema,
     {
-      parentId,
+      directoryRef: requireFileReference(directoryRef),
       offset: jsonByteOffset(offset),
       limit,
       showHidden,
@@ -118,13 +118,13 @@ export async function getFileRowsPage(
   return catalogPage(protobufValue(response.result));
 }
 
-export async function getFileChildren(parentId: string, showHidden = false): Promise<FileTreeNode[]> {
-  const page = await getFileChildrenPage(parentId, 0, 500, showHidden);
+export async function getFileChildren(directoryRef: EvidenceRef, showHidden = false): Promise<FileTreeNode[]> {
+  const page = await getFileChildrenPage(directoryRef, 0, 500, showHidden);
   return page.children;
 }
 
 export async function getFileChildrenPage(
-  parentId: string,
+  directoryRef: EvidenceRef,
   offset = 0,
   limit = 500,
   showHidden = false,
@@ -132,7 +132,7 @@ export async function getFileChildrenPage(
   const response = await apiClient.requestProto(
     COMMANDS.files.GET_FILE_CHILDREN_REQUEST,
     GetFileChildrenRequestSchema,
-    { parentId, offset: jsonByteOffset(offset), limit, showHidden },
+    { directoryRef: requireFileReference(directoryRef), offset: jsonByteOffset(offset), limit, showHidden },
     GetFileChildrenResponseSchema,
   );
   return catalogChildren(protobufValue(response.result));

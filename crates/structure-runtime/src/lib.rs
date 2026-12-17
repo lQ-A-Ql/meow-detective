@@ -15,8 +15,8 @@ pub mod structure_runtime;
 
 pub use structure_runtime::{
     ActivityDefinition, AnalysisExecutionPort, CapabilityEntry, ExecutableRegistry,
-    RunLifecyclePort, RunTaskEvent, RunTaskPhase, RunTelemetryPort, RuntimeCapabilityPort,
-    RuntimeError, VolumeRegistrationPort,
+    RunLifecyclePort, RunTaskCompletion, RunTaskEvent, RunTaskPhase, RunTelemetryPort,
+    RuntimeCapabilityPort, RuntimeError, VolumeRegistrationPort,
 };
 
 #[cfg(test)]

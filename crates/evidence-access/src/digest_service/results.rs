@@ -4,11 +4,9 @@ use domain::{
     digest::{DigestResult, DigestResultsRequest},
     evidence_task::{DigestAlgorithm, DigestScope, DigestStatus, EvidenceDigest},
 };
+use persistence_sqlite::{repositories::SourceRevisionRepo, CaseReadAccess, CaseReadView};
 use source_kernel::source_runtime::SourceReadScope;
-use std::{
-    collections::{btree_map::Entry, BTreeMap},
-    path::Path,
-};
+use std::path::Path;
 
 pub fn list(
     conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
@@ -20,26 +18,30 @@ pub fn list(
 }
 
 // Keep the request's leases alive until all rows have been read and validated.
-struct PendingResults {
+struct PendingResults<'case> {
     scope: Option<SourceReadScope>,
+    source: Option<(CaseReadView<'case>, domain::structure::SourceRevisionRef)>,
     results: Vec<DigestResult>,
 }
 
-impl PendingResults {
+impl PendingResults<'_> {
     fn finish(self) -> Result<Vec<DigestResult>, DigestServiceError> {
         if let Some(scope) = &self.scope {
             scope.validate_full().map_err(identity::scope_error)?;
+        }
+        if let Some((connection, revision)) = &self.source {
+            SourceRevisionRepo::new(connection).require_current(revision)?;
         }
         Ok(self.results)
     }
 }
 
-fn read_results(
-    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
+fn read_results<'case>(
+    conn: &'case (impl CaseReadAccess + ?Sized),
     root: &Path,
     case: &CaseId,
     request: DigestResultsRequest,
-) -> Result<PendingResults, DigestServiceError> {
+) -> Result<PendingResults<'case>, DigestServiceError> {
     load_source(conn, case, Some(&request.data_source_id))?;
     let file = request
         .file_ref
@@ -62,39 +64,82 @@ fn read_results(
         file.as_ref().map(|(id, _)| id.as_str()),
         request.partition_index,
     )?;
-    let mut fingerprints = BTreeMap::new();
+    let fingerprints = fingerprints(
+        conn,
+        root,
+        case,
+        &request.data_source_id,
+        &records,
+        file.as_ref(),
+    )?;
     let results = records
         .into_iter()
         .map(|record| {
-            let target = DigestTarget {
-                data_source_id: record.data_source_id.as_deref(),
-                file_id: record.file_id.as_deref(),
-                partition_index: record.partition_index,
-            };
-            let fingerprint =
-                match fingerprints.entry((record.file_id.clone(), record.partition_index)) {
-                    Entry::Occupied(entry) => entry.into_mut(),
-                    Entry::Vacant(entry) => {
-                        let current = if let Some((_, scope)) = &file {
-                            if target.file_id.is_some() {
-                                identity::snapshot_bound_file(conn, root, case, &target, scope)?
-                            } else {
-                                identity::snapshot(conn, root, case, &target)?
-                            }
-                        } else {
-                            identity::snapshot(conn, root, case, &target)?
-                        };
-                        entry.insert(current.revision)
-                    }
-                };
-            let stale = fingerprint.as_str() != record.source_revision;
+            let current = if record.file_id.is_some() {
+                fingerprints.file.as_deref()
+            } else {
+                fingerprints
+                    .source
+                    .as_ref()
+                    .map(|identity| identity.revision.as_str())
+            }
+            .ok_or(DigestServiceError::InvalidInput)?;
+            let stale = current != record.source_revision;
             result(record, stale)
         })
         .collect::<Result<_, _>>()?;
     Ok(PendingResults {
         scope: file.map(|(_, scope)| scope),
+        source: fingerprints
+            .source
+            .map(|identity| (conn.read(), identity.capture.source)),
         results,
     })
+}
+
+struct Fingerprints {
+    file: Option<String>,
+    source: Option<identity::DigestIdentity>,
+}
+
+fn fingerprints(
+    conn: &(impl CaseReadAccess + ?Sized),
+    root: &Path,
+    case: &CaseId,
+    source_id: &str,
+    records: &[persistence_sqlite::repositories::EvidenceDigestRecord],
+    file: Option<&(String, SourceReadScope)>,
+) -> Result<Fingerprints, DigestServiceError> {
+    // A partition digest is bound to the same underlying source capture as a
+    // whole-source digest. Observe that identity once, not once per partition.
+    let source = records
+        .iter()
+        .any(|record| record.file_id.is_none())
+        .then(|| {
+            identity::snapshot(
+                conn,
+                root,
+                case,
+                &DigestTarget {
+                    data_source_id: Some(source_id),
+                    file_id: None,
+                    partition_index: None,
+                },
+            )
+        })
+        .transpose()?;
+    let file = if records.iter().any(|record| record.file_id.is_some()) {
+        let (file_id, scope) = file.ok_or(DigestServiceError::InvalidInput)?;
+        let target = DigestTarget {
+            data_source_id: Some(source_id),
+            file_id: Some(file_id),
+            partition_index: None,
+        };
+        Some(identity::snapshot_bound_file(conn, root, case, &target, scope)?.revision)
+    } else {
+        None
+    };
+    Ok(Fingerprints { file, source })
 }
 
 fn result(

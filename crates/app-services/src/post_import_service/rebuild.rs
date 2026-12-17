@@ -67,7 +67,9 @@ fn rebuild_sources(
     target: Option<&str>,
     cancel: &AtomicBool,
 ) -> Result<TimelineProjectionStatus, PostImportError> {
-    let conn = source_kernel::source_db::open_existing_case_db(&root.join("app.db"))?;
+    let conn = source_kernel::source_db::open_existing_case_db(
+        &source_kernel::source_db::case_db_path(root),
+    )?;
     let status = projection_status(&conn, root, case)?;
     let sources = match target {
         Some(source) => vec![source.to_owned()],

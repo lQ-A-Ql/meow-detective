@@ -101,6 +101,7 @@ export function useFileBrowserLocation({
 
   return {
     pendingJump,
+    directoryReference,
     directoryContext,
     revealDirectoryIds,
     pathNodes: context?.ancestorNodes,

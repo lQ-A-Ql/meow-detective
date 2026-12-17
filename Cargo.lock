@@ -5052,6 +5052,7 @@ dependencies = [
  "domain",
  "hex",
  "persistence-fjall",
+ "persistence-source",
  "persistence-sqlite",
  "rusqlite",
  "serde",

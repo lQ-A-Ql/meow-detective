@@ -10,6 +10,7 @@ use persistence_sqlite::CaseWriteSession;
 use source_kernel::source_db::ActiveCase;
 
 use crate::structure_run_service::StructureRunExecution;
+use crate::structure_runtime::{RunTaskCompletion, RuntimeCapabilityPort};
 
 use super::{metadata, Result, StructureRunControlError, StructureRunControlService};
 
@@ -18,7 +19,7 @@ pub fn cancel_owned_run(
     connection: &mut CaseWriteSession,
     root: &std::path::Path,
     owner: &domain::structure::RunOwner,
-    capabilities: &dyn crate::structure_runtime::RuntimeCapabilityPort,
+    capabilities: &dyn RuntimeCapabilityPort,
 ) -> Result<bool> {
     let case = domain::CaseId(owner.key.case_id.clone());
     let run = metadata::run(connection, &case, &owner.key.run_id)?;
@@ -35,7 +36,17 @@ pub fn cancel_owned_run(
     {
         return Ok(false);
     }
-    if !tasks.is_running(&job.0) && super::queued_cancellation::settle(connection, owner, true)? {
+    let cancel_signal = Arc::new(AtomicBool::new(true));
+    let completion = || RunTaskCompletion {
+        case_root: root,
+        owner,
+        job: &job,
+        cancel: &cancel_signal,
+        state: RunState::Cancelled,
+    };
+    if !tasks.is_running(&job.0)
+        && super::queued_cancellation::settle_live(connection, true, capabilities, completion())?
+    {
         return Ok(true);
     }
     if !matches!(run.record.state, RunState::Queued | RunState::Running) {
@@ -59,7 +70,12 @@ pub fn cancel_owned_run(
             return Err(StructureRunControlError::Unavailable);
         }
         if current.record.state == RunState::Queued {
-            if super::queued_cancellation::settle(connection, owner, false)? {
+            if super::queued_cancellation::settle_live(
+                connection,
+                false,
+                capabilities,
+                completion(),
+            )? {
                 return Ok(changed);
             }
             super::worker::execute_validated_and_publish(
@@ -68,7 +84,7 @@ pub fn cancel_owned_run(
                     case_root: root,
                     active_case_id: &case,
                     owner,
-                    cancel: &Arc::new(AtomicBool::new(true)),
+                    cancel: &cancel_signal,
                     capabilities,
                 },
                 &current,
@@ -103,7 +119,18 @@ pub(super) fn cancel(
         let owner = &run.record.registration.owner;
         if matches!(scope, RunControlScope::Run)
             && !service.tasks.is_running(&job.0)
-            && super::queued_cancellation::settle(&mut connection, owner, true)?
+            && super::queued_cancellation::settle_live(
+                &mut connection,
+                true,
+                capabilities.as_ref(),
+                RunTaskCompletion {
+                    case_root: &active.case_root,
+                    owner,
+                    job: &job,
+                    cancel: &Arc::new(AtomicBool::new(true)),
+                    state: RunState::Cancelled,
+                },
+            )?
         {
             drop(connection);
             return metadata::summary(active, request.run_id.clone());

@@ -13,7 +13,8 @@ use import_core::pipeline::publish_application_event;
 use import_core::pipeline::ApplicationEvent;
 use import_core::pipeline::JobChange;
 use persistence_sqlite::repositories::RunRecord;
-use structure_runtime::structure_runtime::{RunTaskEvent, RunTaskPhase};
+use persistence_sqlite::CaseWriteSession;
+use structure_runtime::structure_runtime::{RunTaskCompletion, RunTaskEvent, RunTaskPhase};
 
 #[derive(Clone)]
 pub(super) struct Work {
@@ -83,6 +84,18 @@ pub(super) fn capabilities(
 }
 
 impl ProcessingRunLifecycle {
+    pub(crate) fn persist_terminal(
+        &self,
+        connection: &mut CaseWriteSession,
+        completion: &RunTaskCompletion<'_>,
+    ) -> std::io::Result<()> {
+        if completion.owner != &self.work.owner || completion.job != &self.work.job {
+            return Err(std::io::Error::other(PostImportError::Interrupted));
+        }
+        super::result::persist_terminal(connection, &self.work, completion.state)
+            .map_err(std::io::Error::other)
+    }
+
     pub(crate) fn notify(&self, event: RunTaskEvent<'_>) -> std::io::Result<()> {
         self.progress.bind_cancellation(event.cancel);
         self.notify_run(event).map_err(std::io::Error::other)
@@ -102,10 +115,7 @@ impl ProcessingRunLifecycle {
                 JobChange::Started("Source processing started".into())
             }
             RunTaskPhase::Finished(state) => {
-                let mut connection = source_kernel::source_db::open_existing_case_db(
-                    &self.work.root.join("app.db"),
-                )?;
-                super::result::publish(&mut connection, &self.work, state)?;
+                super::result::notify_terminal(&event.connection, &self.work, state)?;
                 if let Some(error) = self.progress.take_error() {
                     return Err(error.into());
                 }
@@ -137,3 +147,7 @@ impl ProcessingRunLifecycle {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/post_import_completion.rs"]
+mod tests;

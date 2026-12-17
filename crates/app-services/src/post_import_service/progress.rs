@@ -84,10 +84,11 @@ impl CapabilityProgress {
     }
 
     fn active(&self) {
-        let result =
-            source_kernel::source_db::open_existing_case_db(&self.work.root.join("app.db"))
-                .map_err(super::PostImportError::from)
-                .and_then(|connection| super::result::active(&connection, &self.work));
+        let result = source_kernel::source_db::open_existing_case_db(
+            &source_kernel::source_db::case_db_path(&self.work.root),
+        )
+        .map_err(super::PostImportError::from)
+        .and_then(|connection| super::result::active(&connection, &self.work));
         if let Err(cause) = result {
             let mut error = self.error.lock().unwrap();
             if error.is_none() {

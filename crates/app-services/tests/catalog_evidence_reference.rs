@@ -435,3 +435,119 @@ fn file_open_rejects_another_case_and_a_non_file_reference() {
     ));
     assert_eq!(registry.stats().unwrap().session_count, 0);
 }
+
+#[test]
+fn directory_pages_reject_a_catalog_replacement_with_equal_counts() {
+    use domain::file_catalog::{FileChildrenRequest, FileDirectoryRowsRequest, FileRowsRequest};
+    use domain::{EntryType, FileEntryId};
+    use persistence_source::repositories::FileRepo;
+
+    let case = fixture::EvidenceCase::new();
+    let directory = case.temp.path().join("evidence");
+    std::fs::create_dir(&directory).unwrap();
+    let connection = case.active.write_session().unwrap();
+    let source = case.building_source(
+        &*connection,
+        "source",
+        &directory,
+        DataSourceKind::LogicalDirectory,
+    );
+    fixture::entry_with_metadata(
+        &source,
+        "source",
+        "root",
+        "/",
+        0,
+        EntryType::Directory,
+        None,
+    );
+    let files = FileRepo::new(&source);
+    let root = files
+        .find_by_id(&FileEntryId("root".into()))
+        .unwrap()
+        .unwrap();
+    let first = domain::FileEntry {
+        id: FileEntryId("first".into()),
+        parent_id: Some(root.id.clone()),
+        path: "first".into(),
+        name: "first".into(),
+        ..root.clone()
+    };
+    let mut second = domain::FileEntry {
+        id: FileEntryId("second".into()),
+        path: "second".into(),
+        name: "second".into(),
+        ..first.clone()
+    };
+    files.insert_batch(&[first, second.clone()]).unwrap();
+    fixture::publish_source(&source, "source");
+    let root_ref = || {
+        file_service::get_file_tree_for_case(
+            &*connection,
+            &case.active.case_root,
+            &case.active.meta.id,
+            false,
+        )
+        .unwrap()
+        .into_iter()
+        .find(|node| node.id == "ds:source:root")
+        .unwrap()
+        .evidence_ref
+    };
+    let rows = |directory_ref: &EvidenceRef, offset| {
+        file_service::get_file_rows_for_directory_ref(
+            &*connection,
+            &case.active.case_root,
+            &case.active.meta.id,
+            &FileDirectoryRowsRequest {
+                directory_ref: directory_ref.clone(),
+                options: FileRowsRequest {
+                    offset,
+                    limit: 1,
+                    ..Default::default()
+                },
+            },
+        )
+    };
+    let children = |directory_ref: &EvidenceRef, offset| {
+        file_service::get_file_children_for_directory_ref(
+            &*connection,
+            &case.active.case_root,
+            &case.active.meta.id,
+            &FileChildrenRequest {
+                directory_ref: directory_ref.clone(),
+                offset,
+                limit: 1,
+                show_hidden: false,
+            },
+        )
+    };
+    let before = root_ref();
+    let first_page = rows(&before, 0).unwrap();
+    let second_page = rows(&before, 1).unwrap();
+    assert_eq!(first_page.total_count, 2);
+    assert_eq!(first_page.rows[0].name, "first");
+    assert_eq!(second_page.rows[0].name, "second");
+    assert_eq!(children(&before, 0).unwrap().children[0].name, "first");
+    assert_eq!(children(&before, 1).unwrap().children[0].name, "second");
+
+    second.path = "third".into();
+    second.name = "third".into();
+    successor::replace_file(&source, &second);
+    let after = root_ref();
+    assert_eq!(before.local_id(), after.local_id());
+    assert_eq!(before.source(), after.source());
+    assert_ne!(before.generation(), after.generation());
+    assert_eq!(
+        rows(&before, 1).unwrap_err().code(),
+        Some("EVIDENCE_BINDING_CHANGED")
+    );
+    assert_eq!(
+        children(&before, 1).unwrap_err().code(),
+        Some("EVIDENCE_BINDING_CHANGED")
+    );
+    let page = rows(&after, 1).unwrap();
+    assert_eq!(page.total_count, 2);
+    assert_eq!(page.rows[0].name, "third");
+    assert_eq!(children(&after, 1).unwrap().children[0].name, "third");
+}

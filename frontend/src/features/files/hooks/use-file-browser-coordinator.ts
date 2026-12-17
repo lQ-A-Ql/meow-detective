@@ -1,5 +1,6 @@
 import { useCallback, useEffect } from 'react';
 import { useFileNavigationStore } from '@/stores/file-navigation-store';
+import { sameFileReference } from '@/lib/evidence-reference';
 import type { FileEntryRow } from '@/types/models';
 import { directoryExpansionIds, hiddenDirectoryDestination } from '../file-browser-location';
 import type { useFileBrowserLocation } from './use-file-browser-location';
@@ -16,7 +17,14 @@ interface FileBrowserCoordinatorOptions {
   tree: Pick<ReturnType<typeof useFileTree>, 'setExpandedDirectoryIds'>;
   pagination: Pick<
     ReturnType<typeof useFilePagination>,
-    'rowsOffset' | 'setRowsOffset' | 'rows' | 'rowsReady' | 'goToPreviousRows' | 'goToNextRows' | 'handleSort'
+    | 'activeDirectoryRef'
+    | 'rowsOffset'
+    | 'setRowsOffset'
+    | 'rows'
+    | 'rowsReady'
+    | 'goToPreviousRows'
+    | 'goToNextRows'
+    | 'handleSort'
   >;
 }
 
@@ -37,6 +45,7 @@ export function useFileBrowserCoordinator({
   // on the members rather than on the container object (which would invalidate the
   // effects on every render).
   const setExpandedDirectoryIds = tree.setExpandedDirectoryIds;
+  const activeDirectoryRef = pagination.activeDirectoryRef;
   const rowsOffset = pagination.rowsOffset;
   const setRowsOffset = pagination.setRowsOffset;
   const paginationHandleSort = pagination.handleSort;
@@ -60,6 +69,11 @@ export function useFileBrowserCoordinator({
       const next = [...new Set([...current, ...directoryExpansionIds(context, true)])];
       return next.length === current.length ? current : next;
     });
+    if (!activeDirectoryRef) return;
+    if (!sameFileReference(activeDirectoryRef, context.directory.evidenceRef)) {
+      useFileNavigationStore.getState().consume(pending);
+      return;
+    }
     const offset = context.target.entryType === 'file' ? context.rowOffset : 0;
     if (rowsOffset !== offset) {
       setRowsOffset(offset);
@@ -67,6 +81,7 @@ export function useFileBrowserCoordinator({
     }
     useFileNavigationStore.getState().consume(pending);
   }, [
+    activeDirectoryRef,
     location.pendingJump,
     onShowHidden,
     rowsOffset,

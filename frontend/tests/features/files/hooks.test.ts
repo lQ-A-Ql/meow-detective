@@ -143,17 +143,23 @@ describe('files hooks', () => {
       expect(result.current.isStale).toBe(false);
     });
 
-    it('does not reuse another parent directory page while switching branches', async () => {
+    it('does not reuse a parent page after its catalog generation changes', async () => {
       const firstPage = deferred<FileChildrenPage>();
       const secondPage = deferred<FileChildrenPage>();
       mocks.getFileChildrenPage.mockReturnValueOnce(firstPage.promise).mockReturnValueOnce(secondPage.promise);
 
-      const { result, rerender } = renderHook(({ parentId }: { parentId?: string }) => useFileChildrenPage(parentId), {
-        initialProps: { parentId: 'parent-a' },
-        wrapper: createWrapper(),
-      });
+      const { result, rerender } = renderHook(
+        ({ generation }) =>
+          useFileChildrenPage(fileReferenceMessage('same-parent', 'case-a', 'source-a', 1n, generation)),
+        {
+          initialProps: { generation: 'catalog-1' },
+          wrapper: createWrapper(),
+        },
+      );
 
-      await waitFor(() => expect(mocks.getFileChildrenPage).toHaveBeenCalledWith('parent-a', 0, 500, false));
+      await waitFor(() =>
+        expect(mocks.getFileChildrenPage).toHaveBeenCalledWith(fileReferenceMessage('same-parent'), 0, 500, false),
+      );
       await act(async () => {
         firstPage.resolve({
           children: [
@@ -168,7 +174,7 @@ describe('files hooks', () => {
       });
       await waitFor(() => expect(result.current.data?.children[0]?.id).toBe('child-a'));
 
-      rerender({ parentId: 'parent-b' });
+      rerender({ generation: 'catalog-2' });
 
       expect(result.current.data).toBeUndefined();
     });

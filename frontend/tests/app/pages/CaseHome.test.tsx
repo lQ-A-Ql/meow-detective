@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CaseHome } from '@/app/pages/CaseHome';
+import type { ImportAcceptance } from '@/types/models';
 
 const mocks = vi.hoisted(() => ({
   currentCase: vi.fn(),
@@ -321,7 +322,14 @@ describe('CaseHome page', () => {
 
   it('closes the import dialog after the import command is accepted', async () => {
     const mutate = vi.fn((_request, options) => {
-      options?.onSuccess?.('job-import-1');
+      options?.onSuccess?.({
+        caseId: 'case-001',
+        runId: 'run-import-1',
+        attemptId: 'attempt-import-1',
+        jobId: 'job-import-1',
+        state: 'queued',
+        preparationFailure: undefined,
+      } satisfies ImportAcceptance);
     });
     mocks.currentCase.mockReturnValue(
       mockQueryState({
@@ -356,6 +364,7 @@ describe('CaseHome page', () => {
     expect(mutate).toHaveBeenCalledWith(
       {
         sourcePath: 'D:/evidence/disk.E01',
+        clientRequestKey: expect.stringMatching(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i),
         platform: 'windows',
         profile: undefined,
       },

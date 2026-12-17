@@ -107,19 +107,23 @@ message GetFileMetadataResponse {
 }
 
 message GetFileChildrenRequest {
-  string parent_id = 1;
+  reserved 1;
+  reserved "parent_id";
   uint64 offset = 2;
   optional uint32 limit = 3;
   bool show_hidden = 4;
+  EvidenceRef directory_ref = 5;
 }
 
 message GetFileRowsRequest {
-  optional string parent_id = 1;
+  reserved 1;
+  reserved "parent_id";
   uint64 offset = 2;
   optional uint32 limit = 3;
   bool show_hidden = 4;
   FileSortKey sort_key = 5;
   FileSortDirection sort_direction = 6;
+  EvidenceRef directory_ref = 7;
 }
 
 message GetFileJumpContextRequest {

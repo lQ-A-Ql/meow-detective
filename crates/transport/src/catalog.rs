@@ -37,27 +37,34 @@ fn sort_direction(value: i32) -> Result<model::FileSortDirection, CommandError> 
     }
 }
 
+fn directory_ref(
+    value: Option<wire::EvidenceRef>,
+) -> Result<domain::evidence_lineage::EvidenceRef, CommandError> {
+    let value = value.ok_or_else(|| invalid("directoryRef is required"))?;
+    crate::evidence_reference::file_from_proto(&value).map_err(|error| invalid(error.to_string()))
+}
+
 pub fn rows_request(
     value: wire::GetFileRowsRequest,
-) -> Result<model::FileRowsRequest, CommandError> {
-    Ok(model::FileRowsRequest {
-        parent_id: value.parent_id,
-        offset: value.offset,
-        limit: page_length(value.limit)?,
-        show_hidden: value.show_hidden,
-        sort_key: sort_key(value.sort_key)?,
-        sort_direction: sort_direction(value.sort_direction)?,
+) -> Result<model::FileDirectoryRowsRequest, CommandError> {
+    Ok(model::FileDirectoryRowsRequest {
+        directory_ref: directory_ref(value.directory_ref)?,
+        options: model::FileRowsRequest {
+            parent_id: None,
+            offset: value.offset,
+            limit: page_length(value.limit)?,
+            show_hidden: value.show_hidden,
+            sort_key: sort_key(value.sort_key)?,
+            sort_direction: sort_direction(value.sort_direction)?,
+        },
     })
 }
 
 pub fn children_request(
     value: wire::GetFileChildrenRequest,
 ) -> Result<model::FileChildrenRequest, CommandError> {
-    if value.parent_id.is_empty() {
-        return Err(invalid("parentId is required"));
-    }
     Ok(model::FileChildrenRequest {
-        parent_id: value.parent_id,
+        directory_ref: directory_ref(value.directory_ref)?,
         offset: value.offset,
         limit: page_length(value.limit)?,
         show_hidden: value.show_hidden,

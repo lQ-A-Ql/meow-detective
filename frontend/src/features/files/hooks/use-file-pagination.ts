@@ -1,20 +1,37 @@
 import { useCallback, useRef, useState, type SetStateAction } from 'react';
 import { useFileRowsPage } from '@/features/files/hooks';
+import type { EvidenceRef } from '@/gen/proto/meow/evidence/v1/reference_pb';
+import { fileReferenceKey } from '@/lib/evidence-reference';
 import { useUiStore } from '@/stores/ui-store';
 
 interface UseFilePaginationOptions {
   activeDirectoryId?: string;
+  activeDirectoryRef?: EvidenceRef;
   pageLimit: number;
   showHidden: boolean;
   caseId?: string;
 }
 
-export function useFilePagination({ activeDirectoryId, pageLimit, showHidden, caseId }: UseFilePaginationOptions) {
+export function useFilePagination({
+  activeDirectoryId,
+  activeDirectoryRef,
+  pageLimit,
+  showHidden,
+  caseId,
+}: UseFilePaginationOptions) {
   const fileSortKey = useUiStore((s) => s.fileSortKey);
   const fileSortDirection = useUiStore((s) => s.fileSortDirection);
   const setFileSortKey = useUiStore((s) => s.setFileSortKey);
   const toggleFileSortDirection = useUiStore((s) => s.toggleFileSortDirection);
-  const scope = JSON.stringify([caseId, activeDirectoryId, pageLimit, showHidden, fileSortKey, fileSortDirection]);
+  const scope = JSON.stringify([
+    caseId,
+    activeDirectoryId,
+    fileReferenceKey(activeDirectoryRef),
+    pageLimit,
+    showHidden,
+    fileSortKey,
+    fileSortDirection,
+  ]);
   const owner = useRef({ scope });
   if (owner.current.scope !== scope) owner.current = { scope };
   const currentOwner = owner.current;
@@ -36,7 +53,7 @@ export function useFilePagination({ activeDirectoryId, pageLimit, showHidden, ca
     isSuccess: rowsReady,
     error: rowsError,
     refetch: retryRows,
-  } = useFileRowsPage(activeDirectoryId, rowsOffset, pageLimit, showHidden, fileSortKey, fileSortDirection, caseId);
+  } = useFileRowsPage(activeDirectoryRef, rowsOffset, pageLimit, showHidden, fileSortKey, fileSortDirection, caseId);
   const rows = rowsPage?.rows;
 
   const handleSort = useCallback(
@@ -68,6 +85,7 @@ export function useFilePagination({ activeDirectoryId, pageLimit, showHidden, ca
   }, [rowsPage, pageLimit, setRowsOffset]);
 
   return {
+    activeDirectoryRef,
     rowsOffset,
     rowsContextKey: `${scope}:${rowsOffset}`,
     setRowsOffset,

@@ -28,4 +28,6 @@ tempfile.workspace = true
 windows-sys.workspace = true
 
 [dev-dependencies]
+# Enable the fixture facade for this package's own integration tests only.
+persistence-source = { path = ".", features = ["test-support"] }
 persistence-sqlite = { workspace = true, features = ["test-fixtures"] }

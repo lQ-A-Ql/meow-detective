@@ -33,7 +33,9 @@ pub(super) fn enqueue(
     if run.state != RunState::Queued {
         return Err(PostImportError::AlreadyActive);
     }
-    let mut connection = source_kernel::source_db::open_existing_case_db(&root.join("app.db"))?;
+    let mut connection = source_kernel::source_db::open_existing_case_db(
+        &source_kernel::source_db::case_db_path(root),
+    )?;
     Ok(schedule_owned_run(
         &runtime.tasks,
         OwnedRunSchedule {
