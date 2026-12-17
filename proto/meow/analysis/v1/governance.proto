@@ -125,7 +125,9 @@ message GovernanceSnapshot {
   SecurityAuditSummary security = 9; repeated ErrorTaxonomyEntry error_taxonomy_entries = 10;
   repeated ReleaseGateEntry release_gates = 11; ReleaseScorecard release_scorecard = 12;
   GovernanceRuntimeSignals runtime_signals = 13; GraphStatistics graph_statistics = 14;
-  PlatformCoverage platform_coverage = 15; BatchStatus batch_status = 16; NotebookStatistics notebook_stats = 17;
+  PlatformCoverage platform_coverage = 15; BatchStatus batch_status = 16;
+  reserved 17;
+  reserved "notebook_stats";
 }
 message GraphStatistics {
   map<string, uint64> node_count_by_type = 1; map<string, uint64> edge_count_by_type = 2;
@@ -141,7 +143,6 @@ message BatchStatus {
   uint32 active_jobs = 1; uint32 completed_jobs = 2; uint32 failed_jobs = 3;
   uint32 queued_jobs = 4; uint32 total_jobs = 5;
 }
-message NotebookStatistics { uint32 entry_count = 1; uint32 citation_count = 2; }
 message FamilyCount { string family = 1; uint64 count = 2; }
 message CorrelationOverview {
   uint32 node_count = 1; uint32 edge_count = 2; uint32 cluster_count = 3;

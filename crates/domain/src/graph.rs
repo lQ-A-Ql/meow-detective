@@ -2,7 +2,7 @@
 //!
 //! Provides the core node and edge types used to represent investigative
 //! relationships between files, artifacts, timeline events, entities, leads,
-//! and notebook entries within a case.
+//! and leads within a case.
 
 use serde::{Deserialize, Serialize};
 mod provenance;
@@ -16,7 +16,6 @@ pub enum NodeType {
     TimelineEvent,
     Entity,
     Lead,
-    NotebookEntry,
 }
 
 /// The type of a graph edge, describing the semantic relationship between two nodes.

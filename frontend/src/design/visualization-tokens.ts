@@ -6,7 +6,6 @@ export const visualizationTokens = {
       timelineEvent: '--forensics-graph-node-timeline-event',
       entity: '--forensics-graph-node-entity',
       lead: '--forensics-graph-node-lead',
-      notebookEntry: '--forensics-graph-node-notebook-entry',
     },
     edge: {
       contains: '--forensics-graph-edge-contains',

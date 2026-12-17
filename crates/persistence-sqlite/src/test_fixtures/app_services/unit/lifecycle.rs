@@ -58,35 +58,6 @@ pub fn reject_projection_confirmation(session: &(impl CaseWriteAccess + ?Sized))
     Ok(())
 }
 
-pub fn tamper_first_ledger_details(session: &(impl CaseWriteAccess + ?Sized)) -> DbResult<()> {
-    crate::session::write_conn(session).execute(
-        "UPDATE forensic_ledger SET details='changed' WHERE sequence=1",
-        [],
-    )?;
-    Ok(())
-}
-
-pub fn change_unrelated_ledger_schema(session: &(impl CaseWriteAccess + ?Sized)) -> DbResult<()> {
-    crate::session::write_conn(session)
-        .execute_batch("CREATE TABLE ledger_observation_test(id INTEGER PRIMARY KEY)")?;
-    Ok(())
-}
-
-pub fn observe_ledger_page_work(
-    session: &mut crate::CaseReadSession,
-) -> DbResult<std::sync::Arc<std::sync::atomic::AtomicUsize>> {
-    let count = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let observed = count.clone();
-    session.test_connection_mut().progress_handler(
-        1,
-        Some(move || {
-            observed.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            false
-        }),
-    )?;
-    Ok(count)
-}
-
 pub fn case_reader_is_read_only(session: &crate::CaseReadSession) -> DbResult<bool> {
     Ok(crate::session::read_conn(session).is_readonly("main")?)
 }

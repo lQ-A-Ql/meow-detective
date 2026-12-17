@@ -296,17 +296,24 @@ fn recorded_steps_are_persisted_and_listable() {
     .unwrap();
 
     let reader = persistence_sqlite::CaseReadSession::open(&case.case_root.join("app.db")).unwrap();
-    let all =
-        persistence_sqlite::notebook::list_steps(&reader, "case-persist", &StepFilters::default())
-            .unwrap();
+    let all = persistence_sqlite::investigation_steps::list_steps(
+        &reader,
+        "case-persist",
+        &StepFilters::default(),
+    )
+    .unwrap();
     assert_eq!(all.len(), 2);
 
     let search_filter = StepFilters {
         step_kind: Some("search".to_string()),
         ..Default::default()
     };
-    let filtered =
-        persistence_sqlite::notebook::list_steps(&reader, "case-persist", &search_filter).unwrap();
+    let filtered = persistence_sqlite::investigation_steps::list_steps(
+        &reader,
+        "case-persist",
+        &search_filter,
+    )
+    .unwrap();
     assert_eq!(filtered.len(), 1);
     assert_eq!(filtered[0].step_kind, "search");
     assert_eq!(filtered[0].duration_ms, Some(42));

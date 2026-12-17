@@ -15,7 +15,6 @@ export const NODE_COLORS: Record<NodeType, string> = {
   timelineEvent: 'var(--forensics-graph-node-timeline-event)',
   entity: 'var(--forensics-graph-node-entity)',
   lead: 'var(--forensics-graph-node-lead)',
-  notebookEntry: 'var(--forensics-graph-node-notebook-entry)',
 };
 
 export const NODE_TYPE_KEYS: Record<NodeType, string> = {
@@ -24,7 +23,6 @@ export const NODE_TYPE_KEYS: Record<NodeType, string> = {
   timelineEvent: 'graph.nodeTypes.timelineEvent',
   entity: 'graph.nodeTypes.entity',
   lead: 'graph.nodeTypes.lead',
-  notebookEntry: 'graph.nodeTypes.notebookEntry',
 };
 
 export const EDGE_COLORS: Record<EdgeType, string> = {

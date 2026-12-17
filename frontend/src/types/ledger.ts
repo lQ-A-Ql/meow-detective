@@ -1,9 +1,0 @@
-export type {
-  Entry as LedgerEntry,
-  Batch as LedgerBatch,
-  BatchVerification as LedgerBatchVerification,
-  Verification as LedgerVerification,
-  Snapshot as LedgerSnapshot,
-  ProofStep as LedgerProofStep,
-  Proof as LedgerProof,
-} from '@/gen/proto/meow/ledger/v1/ledger_pb';

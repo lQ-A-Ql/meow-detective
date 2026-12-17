@@ -1,5 +1,5 @@
 use persistence_sqlite::{
-    repositories::{InvestigationStep, NotebookRepo},
+    repositories::{InvestigationStep, InvestigationStepRepo},
     test_fixtures::insert_case,
     CaseWriteSession,
 };
@@ -17,7 +17,7 @@ fn database() -> CaseWriteSession {
 #[test]
 fn phase_attempts_are_isolated_by_case_step_kind_import_set_and_phase() {
     let conn = database();
-    let repo = NotebookRepo::new(&conn);
+    let repo = InvestigationStepRepo::new(&conn);
     assert_eq!(
         repo.count_import_phase_steps("case-a", "linux_evidence_set_import", "set-a", "initialize")
             .unwrap(),
@@ -77,7 +77,7 @@ fn phase_attempts_are_isolated_by_case_step_kind_import_set_and_phase() {
 #[test]
 fn failed_phase_query_is_not_reported_as_zero_attempts() {
     let conn = CaseWriteSession::open_in_memory().unwrap();
-    assert!(NotebookRepo::new(&conn)
+    assert!(InvestigationStepRepo::new(&conn)
         .count_import_phase_steps("case", "kind", "set", "phase")
         .is_err());
 }

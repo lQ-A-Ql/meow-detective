@@ -51,7 +51,6 @@ describe('GraphNodeDetails', () => {
       ['timelineEvent', '时间线'],
       ['entity', '实体'],
       ['lead', '线索'],
-      ['notebookEntry', '笔记'],
     ] as const;
 
     for (const [nodeType, label] of types) {

@@ -1,14 +1,9 @@
 use crate::connection::{DbError, DbResult};
 use chrono::Utc;
-pub use domain::ledger::{
-    LedgerBatch, LedgerBatchVerification, LedgerEntry, LedgerProof, LedgerVerification,
-};
+pub use domain::ledger::{LedgerEntry, LedgerVerification};
 use domain::{ForensicLedgerEvent, LedgerScope, LEDGER_GENESIS_HASH};
-use rusqlite::{params, Connection, OptionalExtension, Row, Transaction, TransactionBehavior};
+use rusqlite::{params, Connection, OptionalExtension, Row};
 use uuid::Uuid;
-
-mod page;
-pub use page::{LedgerHead, LedgerPage};
 
 pub struct LedgerEventInput<'a> {
     pub case_id: Option<&'a str>,
@@ -39,25 +34,6 @@ impl<'a, M: crate::CaseAccessMode> LedgerRepo<'a, M> {
 
     pub fn is_available(&self) -> DbResult<bool> {
         table_exists(self.conn)
-    }
-
-    pub fn append_audit_event(&self, input: LedgerEventInput<'_>) -> DbResult<Option<LedgerEntry>>
-    where
-        M: crate::CaseWriteMode,
-    {
-        if !self.is_available()? {
-            return Ok(None);
-        }
-        let owned_tx = self
-            .conn
-            .is_autocommit()
-            .then(|| Transaction::new_unchecked(self.conn, TransactionBehavior::Immediate))
-            .transpose()?;
-        let entry = append_in_transaction_raw(self.conn, input)?;
-        if let Some(tx) = owned_tx {
-            tx.commit()?;
-        }
-        Ok(Some(entry))
     }
 
     pub fn verify(&self, case_id: Option<&str>) -> DbResult<LedgerVerification> {
@@ -117,13 +93,6 @@ impl<'a, M: crate::CaseAccessMode> LedgerRepo<'a, M> {
             first_error: None,
         })
     }
-}
-
-pub fn append_in_transaction(
-    tx: &crate::CaseWriteTx<'_>,
-    input: LedgerEventInput<'_>,
-) -> DbResult<LedgerEntry> {
-    append_in_transaction_raw(tx.transaction(), input)
 }
 
 pub(crate) fn append_in_transaction_raw(

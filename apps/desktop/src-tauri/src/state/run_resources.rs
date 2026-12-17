@@ -27,8 +27,4 @@ impl AppState {
     pub(crate) fn evidence_lineage(&self) -> &Arc<EvidenceLineageService> {
         &self.evidence_lineage
     }
-
-    pub(crate) fn ledger(&self) -> &Arc<app_services::investigation::LedgerService> {
-        &self.ledger
-    }
 }

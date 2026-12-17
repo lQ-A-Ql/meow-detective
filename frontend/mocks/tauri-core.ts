@@ -139,9 +139,6 @@ const emulationSessions = [
   },
 ];
 
-/** Commands whose real payload is a bare array, so an empty array is a valid empty answer. */
-const emptyByDefault = ['list_notebook_entries'];
-
 /**
  * Commands whose payload is an object. Returning `{}` is not safe here: consumers read nested
  * arrays (`.items`, `.nodes`, `.leads`) and a missing field blanked whole routes with
@@ -504,7 +501,6 @@ export async function invoke<T>(command: string, payload?: MockCommandPayload): 
       } as T;
     }
     default: {
-      if (emptyByDefault.includes(command)) return [] as T;
       const shaped = shapedDefaults[command];
       if (shaped) return shaped() as T;
       // Surface drift instead of silently returning an empty object: a command the mock does

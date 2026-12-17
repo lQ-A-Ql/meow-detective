@@ -2,7 +2,7 @@ use std::path::Path;
 
 use domain::CaseId;
 use persistence_sqlite::repositories::InvestigationStep;
-use persistence_sqlite::repositories::NotebookRepo;
+use persistence_sqlite::repositories::InvestigationStepRepo;
 
 use super::Result;
 
@@ -22,7 +22,7 @@ pub fn record_linux_import_phase(
     input: LinuxImportPhaseInput<'_>,
 ) -> Result<InvestigationStep> {
     let step_kind = "linux_evidence_set_import";
-    let attempt = NotebookRepo::new(connection)
+    let attempt = InvestigationStepRepo::new(connection)
         .count_import_phase_steps(
             &input.case_id.0,
             step_kind,

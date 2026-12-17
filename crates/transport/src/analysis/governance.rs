@@ -102,7 +102,6 @@ message!(PlatformCoverageDto => PlatformCoverage {
 message!(BatchStatusDto => BatchStatus {
     active_jobs: direct, completed_jobs: direct, failed_jobs: direct, queued_jobs: direct, total_jobs: direct,
 });
-message!(NotebookStatsDto => NotebookStatistics { entry_count: direct, citation_count: direct });
 message!(CorrelationOverviewDto => CorrelationOverview {
     node_count: direct, edge_count: direct, cluster_count: direct, lead_count: direct, family_coverage: list,
 });
@@ -153,7 +152,6 @@ impl TryFrom<model::V3GovernanceSnapshotDto> for wire::GovernanceSnapshot {
             graph_statistics: Some(value.graph_statistics.try_into()?),
             platform_coverage: Some(value.platform_coverage.try_into()?),
             batch_status: Some(value.batch_status.try_into()?),
-            notebook_stats: Some(value.notebook_stats.try_into()?),
         })
     }
 }

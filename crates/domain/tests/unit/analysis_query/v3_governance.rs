@@ -124,10 +124,6 @@ fn v3_snapshot_serializes_camel_case() {
             queued_jobs: 0,
             total_jobs: 4,
         },
-        notebook_stats: NotebookStatsDto {
-            entry_count: 5,
-            citation_count: 12,
-        },
     };
 
     let json = serde_json::to_value(&v3).unwrap();
@@ -147,8 +143,7 @@ fn v3_snapshot_serializes_camel_case() {
     assert_eq!(json["batchStatus"]["activeJobs"], 1);
     assert_eq!(json["batchStatus"]["totalJobs"], 4);
 
-    assert_eq!(json["notebookStats"]["entryCount"], 5);
-    assert_eq!(json["notebookStats"]["citationCount"], 12);
+    assert!(json.get("notebookStats").is_none());
 }
 
 #[test]
@@ -181,16 +176,12 @@ fn empty_v3_snapshot_serializes_without_errors() {
             queued_jobs: 0,
             total_jobs: 0,
         },
-        notebook_stats: NotebookStatsDto {
-            entry_count: 0,
-            citation_count: 0,
-        },
     };
 
     let json = serde_json::to_value(&v3).unwrap();
     assert_eq!(json["graphStatistics"]["totalNodes"], 0);
     assert_eq!(json["platformCoverage"]["totalFamilies"], 0);
-    assert_eq!(json["notebookStats"]["entryCount"], 0);
+    assert!(json.get("notebookStats").is_none());
 }
 
 #[test]

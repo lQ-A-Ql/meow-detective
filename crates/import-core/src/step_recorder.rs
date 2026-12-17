@@ -6,7 +6,7 @@
 //! databases are the source of truth.
 
 use persistence_sqlite::repositories::InvestigationStep;
-use persistence_sqlite::repositories::NotebookRepo;
+use persistence_sqlite::repositories::InvestigationStepRepo;
 use persistence_sqlite::{CaseReadAccess, CaseWriteAccess};
 use sha2::{Digest, Sha256};
 use std::path::Path;
@@ -63,7 +63,7 @@ pub struct CaseStepInput<'a> {
 /// Record an investigation step, computing the case state hash automatically.
 ///
 /// Creates a UUID id and current timestamp, computes the state hash, and
-/// persists the step through the notebook repository.
+/// persists the step through the investigation-step repository.
 pub fn record_step(
     conn: &(impl CaseWriteAccess + ?Sized),
     case_root: &Path,
@@ -82,7 +82,7 @@ pub fn record_step(
         success: Some(input.success),
         error_code: input.error_code.map(str::to_string),
     };
-    NotebookRepo::new(conn).record_step(&step)?;
+    InvestigationStepRepo::new(conn).record_step(&step)?;
     Ok(step)
 }
 

@@ -1,7 +1,8 @@
 pub(crate) mod atomic;
 pub(crate) mod connection;
+#[cfg(feature = "test-fixtures")]
+pub mod investigation_steps;
 pub(crate) mod migrations;
-pub mod notebook;
 pub(crate) mod read_operation;
 pub(crate) mod read_pool;
 pub mod repositories;

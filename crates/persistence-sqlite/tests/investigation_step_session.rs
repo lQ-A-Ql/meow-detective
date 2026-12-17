@@ -1,7 +1,7 @@
-use domain::notebook::{InvestigationStep, StepFilters};
-use persistence_sqlite::repositories::NotebookRepo;
+use domain::investigation_steps::{InvestigationStep, StepFilters};
+use persistence_sqlite::repositories::InvestigationStepRepo;
 use persistence_sqlite::test_fixtures::insert_case;
-use persistence_sqlite::{notebook, CaseReadSession, CaseWriteSession, DbResult};
+use persistence_sqlite::{investigation_steps, CaseReadSession, CaseWriteSession, DbResult};
 
 fn step(id: &str) -> InvestigationStep {
     InvestigationStep {
@@ -18,33 +18,31 @@ fn step(id: &str) -> InvestigationStep {
 }
 
 #[test]
-fn revision_and_rows_share_a_read_snapshot_during_concurrent_step_recording() {
+fn step_rows_share_a_read_snapshot_during_concurrent_recording() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("app.db");
     let writer = CaseWriteSession::open_or_create(&path).unwrap();
     writer.run_migrations().unwrap();
     insert_case(&writer, "case", "case").unwrap();
-    NotebookRepo::new(&writer).record_step(&step("a")).unwrap();
+    InvestigationStepRepo::new(&writer)
+        .record_step(&step("a"))
+        .unwrap();
     let mut reader = CaseReadSession::open(&path).unwrap();
-    let revision = notebook::steps_revision(&reader, "case").unwrap();
     reader
         .with_read_snapshot(|snapshot| -> DbResult<()> {
-            assert_eq!(notebook::steps_revision(snapshot, "case")?, revision);
             assert_eq!(
-                notebook::list_steps(snapshot, "case", &StepFilters::default())?.len(),
+                investigation_steps::list_steps(snapshot, "case", &StepFilters::default())?.len(),
                 1
             );
-            NotebookRepo::new(&writer).record_step(&step("b"))?;
-            assert_eq!(notebook::steps_revision(snapshot, "case")?, revision);
-            let rows = notebook::list_steps(snapshot, "case", &StepFilters::default())?;
+            InvestigationStepRepo::new(&writer).record_step(&step("b"))?;
+            let rows = investigation_steps::list_steps(snapshot, "case", &StepFilters::default())?;
             assert_eq!(rows.len(), 1);
             assert_eq!(rows[0].duration_ms, Some(0));
             assert_eq!(rows[0].success, Some(false));
             Ok(())
         })
         .unwrap();
-    assert!(notebook::steps_revision(&reader, "case").unwrap() > revision);
-    let rows = notebook::list_steps(&reader, "case", &StepFilters::default()).unwrap();
+    let rows = investigation_steps::list_steps(&reader, "case", &StepFilters::default()).unwrap();
     assert_eq!(
         rows.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(),
         ["b", "a"]

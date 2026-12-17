@@ -83,12 +83,11 @@ pub use app_services::support::{
 };
 pub use app_services::timeline::mark_timeline_sources_ready_linux;
 pub use app_services::unit::lifecycle::{
-    case_reader_is_read_only, change_unrelated_ledger_schema, fail_publication_output,
-    insert_publication_output, legacy_import_storage_counts, observe_ledger_page_work,
-    on_publication_output_insert, plugin_registration_counts, prepare_publication_output,
-    prepare_ready_publication_output, publication_output_count, publication_output_is_ready,
-    ready_source, register_examined_case, reject_projection_confirmation, search_step_params,
-    set_case_notes as set_lifecycle_case_notes, tamper_first_ledger_details,
+    case_reader_is_read_only, fail_publication_output, insert_publication_output,
+    legacy_import_storage_counts, on_publication_output_insert, plugin_registration_counts,
+    prepare_publication_output, prepare_ready_publication_output, publication_output_count,
+    publication_output_is_ready, ready_source, register_examined_case,
+    reject_projection_confirmation, search_step_params, set_case_notes as set_lifecycle_case_notes,
 };
 pub use app_services::unit::report::{
     allow_analysis_confirmation, assertion_count, document_facts, exit_during_publication,

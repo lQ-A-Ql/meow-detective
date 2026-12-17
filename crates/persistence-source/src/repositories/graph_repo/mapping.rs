@@ -11,7 +11,6 @@ pub(super) fn node_type_str(node_type: &NodeType) -> &'static str {
         NodeType::TimelineEvent => "timeline_event",
         NodeType::Entity => "entity",
         NodeType::Lead => "lead",
-        NodeType::NotebookEntry => "notebook_entry",
     }
 }
 
@@ -22,7 +21,6 @@ fn parse_node_type(value: &str, column: usize) -> rusqlite::Result<NodeType> {
         "timeline_event" => NodeType::TimelineEvent,
         "entity" => NodeType::Entity,
         "lead" => NodeType::Lead,
-        "notebook_entry" => NodeType::NotebookEntry,
         _ => {
             return Err(rusqlite::Error::FromSqlConversionFailure(
                 column,

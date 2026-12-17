@@ -100,13 +100,6 @@ $policies = [ordered]@{
     "get_node_neighborhood",
     "get_provenance_chain"
   )
-  "ledger_commands/snapshot.rs" = @("get_ledger_snapshot")
-  "ledger_commands/proof.rs" = @("get_ledger_proof")
-  "notebook_commands/list.rs" = @(
-    "list_notebook_entries",
-    "get_notebook_thread"
-  )
-  "notebook_commands/steps.rs" = @("list_investigation_steps")
   "plugin_action_commands.rs" = @("list_plugin_actions")
   "emulation_commands/preflight.rs" = @("get_emulation_preflight")
   "emulation_commands/accounts.rs" = @(

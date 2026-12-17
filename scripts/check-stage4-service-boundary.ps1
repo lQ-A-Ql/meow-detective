@@ -213,7 +213,6 @@ $facades = @(
   'crates/evidence-access/src/datasource_service/lvm.rs',
   'crates/app-services/src/governance/scoring.rs',
   'crates/import-core/src/import_analysis/mod.rs',
-  'crates/app-services/src/notebook_service/mod.rs',
   'crates/app-services/src/report/mod.rs'
 )
 

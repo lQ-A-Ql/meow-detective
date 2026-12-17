@@ -54,7 +54,7 @@ fn phase_ledger_preserves_results_and_retries_only_its_own_import_set_phase() {
     }
     let reader = persistence_sqlite::CaseReadSession::open(&case.db_path()).unwrap();
     assert_eq!(
-        persistence_sqlite::notebook::list_steps(
+        persistence_sqlite::investigation_steps::list_steps(
             &reader,
             &case.meta.id.0,
             &StepFilters::default(),
@@ -81,7 +81,7 @@ fn phase_ledger_preserves_results_and_retries_only_its_own_import_set_phase() {
         Err(ClusterServiceError::Db(_))
     ));
     assert_eq!(
-        persistence_sqlite::notebook::list_steps(
+        persistence_sqlite::investigation_steps::list_steps(
             &reader,
             &case.meta.id.0,
             &StepFilters::default(),

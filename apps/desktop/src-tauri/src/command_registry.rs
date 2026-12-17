@@ -69,16 +69,11 @@ pub(crate) use crate::commands::{
     import::pipeline::import_data_source,
     infrastructure_commands::{get_infrastructure_graph, get_storage_range_plan},
     job_commands::get_jobs_snapshot,
-    ledger_commands::{get_ledger_proof, get_ledger_snapshot, seal_ledger_batch},
     mcp_commands::{
         call_mcp_host_tool, get_mcp_host_status, list_mcp_host_tools, set_mcp_host_settings,
     },
     mount_commands::{
         get_mount_status, list_mounts, mount_image, mount_physical_image, unmount_image,
-    },
-    notebook_commands::{
-        add_evidence_citation, create_notebook_entry, get_notebook_thread,
-        list_investigation_steps, list_notebook_entries, update_notebook_entry,
     },
     plugin_action_commands::list_plugin_actions,
     registry_browser_commands::{

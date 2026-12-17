@@ -11,7 +11,7 @@ The first command checks only that the smoke test bundles with the production fr
 
 The scratch directory must already exist. The script creates a unique child workspace and one synthetic text file there. It opens and closes only its own case, and retains the workspace and JSON report for inspection. The current command generates its own source fixture and no longer takes an external evidence path.
 
-The acceptance uses the same binary Protobuf requests and codecs as the frontend. It checks import acceptance and publication, catalog and preview bytes, plan replay, queued cancellation, retry and start, run pages, case reopen, and native event delivery. A bundle pass alone is not a desktop acceptance pass.
+The acceptance uses the same binary Protobuf requests and codecs as the frontend. It checks import acceptance and publication, catalog and preview bytes, plan replay, queued cancellation, retry and start, run pages, case reopen, and native event delivery. It also verifies that the nine retired Notebook and Ledger commands are unregistered both before import and after reopening the case. A bundle pass alone is not a desktop acceptance pass.
 
 A reproducible test build from the repository root (with the native toolchain ready) is:
 

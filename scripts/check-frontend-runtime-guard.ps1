@@ -109,13 +109,6 @@ function Assert-NoRawControlsOutsideAllowedCases {
       if ($primitiveAllowedPaths -contains $relative) {
         $isAllowed = $true
       } elseif (
-        $relative -eq 'frontend/src/features/notebook/components/helpers.tsx' -and
-        $tagName -eq 'input' -and
-        $tagText -match 'type\s*=\s*["'']checkbox["'']' -and
-        $tagText -match '\bdisabled\b'
-      ) {
-        $isAllowed = $true
-      } elseif (
         $mediaRangeAllowedPaths -contains $relative -and
         $tagName -eq 'input' -and
         $tagText -match 'type\s*=\s*["'']range["'']'
@@ -524,10 +517,6 @@ Assert-NoRuntimeFilesUnder `
 Assert-NoRuntimeFilesUnder `
   -RelativePath 'frontend/src/components/mcp' `
   -Message "MCP domain components belong under frontend/src/features/mcp/components"
-
-Assert-NoRuntimeFilesUnder `
-  -RelativePath 'frontend/src/components/notebook' `
-  -Message "Notebook domain components belong under frontend/src/features/notebook/components"
 
 Assert-NoMatchesInRuntimeFiles `
   -Files $runtimeFiles `

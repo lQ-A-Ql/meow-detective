@@ -1046,13 +1046,9 @@ Hex 搜索使用完整文件 `EvidenceRef`，任务复用条件包含引用、�
 - `apps/desktop/src-tauri/src/state/{bitlocker_dictionary,hex_search}.rs`。
 - `frontend/src/features/files/{bitlocker,hooks/use-bitlocker-volume,hooks/use-hex-search}.ts`。
 
-### 7.13 笔记与账本
+### 7.13 Investigation steps and audit chain
 
-笔记请求携带案件身份。`CitationTarget` 使用 `oneof` 表示文件／制品／时间线证据引用、实体、线索或笔记。证据引用保存已经验证的完整不可变 `EvidenceRef`，后续来源发布保留该引用的历史语义。实体与线索验证使用单节点路由，来源节点只打开所属数据库。
-
-笔记列表、步骤与线程使用有界分页。游标固定案件、集合修订、过滤条件、页大小和稳定位置。集合更新后原游标返回 `NOTEBOOK_CURSOR_CHANGED`。`0095_notebook_protocol.sql` 定义集合修订、更新触发器、分页索引及引用持久化字段。
-
-账本请求使用案件身份；`LedgerService` 由 `AppState` 拥有，缓存一个案件会话的验证结果和稳定只读观察连接。首个页面执行完整链与 Merkle 批次验证；续页使用原观察连接、`data_version`、固定账本头部和顺序游标。记录与批次各自限制在请求页大小。案件关闭或切换时释放缓存。变化返回 `LEDGER_SNAPSHOT_CHANGED`，刷新需要新的首个页面请求。
+Notebook and Ledger commands, DTOs, and paging state are not registered in production. Reports and evidence snapshots still use the case audit hash chain. Search provenance and import-phase attempt counting still write to and read from the case-bound investigation steps. Migration `0102_retire_notebook_query_state.sql` removes only derived cursor revisions and their triggers; existing note, citation, and sealed-batch records are not erased.
 
 ### 7.14 制品与时间线查询身份
 

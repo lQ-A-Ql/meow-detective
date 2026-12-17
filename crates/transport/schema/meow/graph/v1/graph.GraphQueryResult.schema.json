@@ -158,8 +158,7 @@
         "GRAPH_NODE_TYPE_ARTIFACT",
         "GRAPH_NODE_TYPE_TIMELINE_EVENT",
         "GRAPH_NODE_TYPE_ENTITY",
-        "GRAPH_NODE_TYPE_LEAD",
-        "GRAPH_NODE_TYPE_NOTEBOOK_ENTRY"
+        "GRAPH_NODE_TYPE_LEAD"
       ]
     },
     ".meow.graph.v1.GraphQueryResult": {

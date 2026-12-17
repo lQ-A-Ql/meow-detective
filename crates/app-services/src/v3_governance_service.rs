@@ -1,13 +1,13 @@
 //! V3 governance snapshot service.
 //!
 //! Extends V2 governance with graph statistics, platform coverage,
-//! batch job status, and notebook metadata.
+//! and batch job status.
 //!
 //! # Design
 //!
 //! - Reuses the case-scoped V2 governance snapshot for shared fields.
 //! - Adds V3-specific fields: graph statistics, platform coverage,
-//!   batch job breakdown, and notebook statistics.
+//!   and batch job breakdown.
 //! - All queries are read-only and operate against the active case database.
 
 mod artifact_family_platform;
@@ -18,9 +18,7 @@ mod platform_coverage;
 use persistence_sqlite::CaseReadAccess;
 use std::path::Path;
 
-use domain::analysis_query::{
-    BatchStatusDto, GraphStatsDto, NotebookStatsDto, V3GovernanceSnapshotDto,
-};
+use domain::analysis_query::{BatchStatusDto, GraphStatsDto, V3GovernanceSnapshotDto};
 
 pub use error::V3GovernanceError;
 pub use overview::get_case_overview_snapshot_for_case;
@@ -42,14 +40,12 @@ pub fn get_v3_governance_snapshot_for_case(
     apply_platform_integrity_gate(&mut v2, &platform_assessment);
     let platform_coverage = platform_assessment.coverage;
     let batch_status = build_batch_status(conn, case_id)?;
-    let notebook_stats = build_notebook_stats(conn, case_id)?;
 
     Ok(V3GovernanceSnapshotDto {
         v2,
         graph_statistics,
         platform_coverage,
         batch_status,
-        notebook_stats,
     })
 }
 pub fn get_v3_governance_snapshot_for_case_read_only(
@@ -66,14 +62,12 @@ pub fn get_v3_governance_snapshot_for_case_read_only(
     apply_platform_integrity_gate(&mut v2, &platform_assessment);
     let platform_coverage = platform_assessment.coverage;
     let batch_status = build_batch_status(conn, case_id)?;
-    let notebook_stats = build_notebook_stats(conn, case_id)?;
 
     Ok(V3GovernanceSnapshotDto {
         v2,
         graph_statistics,
         platform_coverage,
         batch_status,
-        notebook_stats,
     })
 }
 
@@ -129,25 +123,5 @@ fn build_batch_status(
         failed_jobs: counts.failed_jobs,
         queued_jobs: counts.queued_jobs,
         total_jobs: counts.total_jobs,
-    })
-}
-
-// ── Notebook Stats ─────────────────────────────────────────────────────────
-
-fn build_notebook_stats(
-    conn: &(impl CaseReadAccess + ?Sized),
-    case_id: &str,
-) -> Result<NotebookStatsDto, V3GovernanceError> {
-    let repo = persistence_sqlite::repositories::NotebookRepo::new(conn);
-    let entry_count = repo
-        .count_active_entries_for_case(case_id)
-        .map_err(|error| V3GovernanceError::Other(format!("count notebook entries: {error}")))?;
-    let citation_count = repo
-        .count_citations_for_case(case_id)
-        .map_err(|error| V3GovernanceError::Other(format!("count notebook citations: {error}")))?;
-
-    Ok(NotebookStatsDto {
-        entry_count,
-        citation_count,
     })
 }

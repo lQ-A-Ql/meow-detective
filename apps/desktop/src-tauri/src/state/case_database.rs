@@ -75,9 +75,6 @@ impl std::fmt::Debug for CaseReadConnection {
 
 impl AppState {
     pub(crate) fn clear_case_read_pool(&self) -> Result<(), CommandError> {
-        self.ledger
-            .clear()
-            .map_err(CommandError::from_typed_service_error)?;
         let mut pool = self
             .read_pool
             .lock()

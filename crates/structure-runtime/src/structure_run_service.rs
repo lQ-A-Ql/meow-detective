@@ -63,7 +63,7 @@ pub enum StructureRunServiceError {
     #[error(transparent)]
     ImportProfile(#[from] import_core::catalog::ImportProfileOutputError),
     #[error(transparent)]
-    Notebook(#[from] import_core::pipeline::StepRecorderError),
+    StepRecording(#[from] import_core::pipeline::StepRecorderError),
     #[error(transparent)]
     BootstrapActivity(#[from] domain::structure::BootstrapActivityError),
     #[error(transparent)]
@@ -100,7 +100,7 @@ impl domain::error::ServiceErrorCategory for StructureRunServiceError {
     fn category(&self) -> domain::error::ErrorCategory {
         match self {
             Self::ImportProfile(error) => domain::error::ServiceErrorCategory::category(error),
-            Self::Notebook(error) => domain::error::ServiceErrorCategory::category(error),
+            Self::StepRecording(error) => domain::error::ServiceErrorCategory::category(error),
             Self::CaseMismatch => domain::error::ErrorCategory::Security,
             Self::InvalidRequest
             | Self::NotQueued

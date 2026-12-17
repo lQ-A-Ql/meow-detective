@@ -23,8 +23,8 @@ pub(crate) mod fingerprint_repo;
 pub(crate) mod graph_repo;
 pub(crate) mod infrastructure_graph_repo;
 pub(crate) mod infrastructure_network_fact_repo;
+pub(crate) mod investigation_step_repo;
 pub(crate) mod job_repo;
-pub(crate) mod ledger_batch_repo;
 pub(crate) mod ledger_repo;
 pub(crate) mod linux_import_set_repo;
 pub(crate) mod linux_topology_artifact_repo;
@@ -33,7 +33,6 @@ pub(crate) mod linux_topology_membership_repo;
 pub(crate) mod linux_topology_scope_repo;
 pub(crate) mod mcp_task_binding_repo;
 pub(crate) mod nested_evidence_repo;
-pub(crate) mod notebook_repo;
 pub(crate) mod processing_phase_repo;
 pub(crate) mod provenance_assertion_repo;
 pub(crate) mod report_repo;
@@ -111,11 +110,11 @@ pub use infrastructure_graph_repo::{
 pub use infrastructure_network_fact_repo::{
     InfrastructureNetworkFactRecord, InfrastructureNetworkFactRepo,
 };
+#[cfg(feature = "test-fixtures")]
+pub use investigation_step_repo::StepFilters;
+pub use investigation_step_repo::{InvestigationStep, InvestigationStepRepo};
 pub use job_repo::{JobRepo, JobSummaryRow};
-pub use ledger_repo::{
-    append_in_transaction, LedgerBatch, LedgerBatchVerification, LedgerEntry, LedgerEventInput,
-    LedgerHead, LedgerPage, LedgerProof, LedgerRepo, LedgerVerification,
-};
+pub use ledger_repo::{LedgerEntry, LedgerEventInput, LedgerRepo, LedgerVerification};
 pub use linux_cluster_query_repo::{LinuxClusterQueryRepo, LinuxImportSetSummaryRecord};
 pub use linux_import_set_repo::{
     LinuxImportSetMemberRecord, LinuxImportSetRecord, LinuxImportSetRepo,
@@ -131,10 +130,6 @@ pub use linux_topology_scope_repo::{
 };
 pub use mcp_task_binding_repo::{McpTaskBinding, McpTaskBindingRepo};
 pub use nested_evidence_repo::{NestedEvidenceDerivedRow, NestedEvidenceRepo, NestedRangeLocator};
-pub use notebook_repo::{
-    InvestigationStep, NotebookEntryFilters, NotebookPageKey, NotebookRepo, NotebookThreadKey,
-    StepFilters,
-};
 pub use processing_phase_repo::{
     DataSourceProcessingPhaseRecord, DataSourceProcessingPhaseRepo, ProcessingPhase,
     ProcessingPhaseClaim, ProcessingPhaseCompletion, ProcessingPhaseState,

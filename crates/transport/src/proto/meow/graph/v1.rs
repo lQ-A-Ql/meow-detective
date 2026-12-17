@@ -241,7 +241,6 @@ pub enum GraphNodeType {
     TimelineEvent = 3,
     Entity = 4,
     Lead = 5,
-    NotebookEntry = 6,
 }
 impl GraphNodeType {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -256,7 +255,6 @@ impl GraphNodeType {
             Self::TimelineEvent => "GRAPH_NODE_TYPE_TIMELINE_EVENT",
             Self::Entity => "GRAPH_NODE_TYPE_ENTITY",
             Self::Lead => "GRAPH_NODE_TYPE_LEAD",
-            Self::NotebookEntry => "GRAPH_NODE_TYPE_NOTEBOOK_ENTRY",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -268,7 +266,6 @@ impl GraphNodeType {
             "GRAPH_NODE_TYPE_TIMELINE_EVENT" => Some(Self::TimelineEvent),
             "GRAPH_NODE_TYPE_ENTITY" => Some(Self::Entity),
             "GRAPH_NODE_TYPE_LEAD" => Some(Self::Lead),
-            "GRAPH_NODE_TYPE_NOTEBOOK_ENTRY" => Some(Self::NotebookEntry),
             _ => None,
         }
     }

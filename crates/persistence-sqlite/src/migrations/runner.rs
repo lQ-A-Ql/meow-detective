@@ -292,6 +292,10 @@ pub(super) const MIGRATIONS: &[(&str, &str)] = &[
         "0101_structure_result_regeneration",
         include_str!("scripts/0101_structure_result_regeneration.sql"),
     ),
+    (
+        "0102_retire_notebook_query_state",
+        include_str!("scripts/0102_retire_notebook_query_state.sql"),
+    ),
 ];
 
 pub use super::case_graph::latest_version as latest_case_graph_version;
@@ -371,3 +375,7 @@ fn all_migrations_recorded(conn: &Connection, migrations: &[(&str, &str)]) -> bo
     let recorded = rows.filter_map(Result::ok).collect::<HashSet<_>>();
     migrations.iter().all(|(name, _)| recorded.contains(*name))
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/notebook_retirement.rs"]
+mod tests;

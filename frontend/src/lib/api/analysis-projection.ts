@@ -37,7 +37,6 @@ const REQUIRED_MESSAGE_FIELDS = [
   'graphStatistics',
   'platformCoverage',
   'batchStatus',
-  'notebookStats',
   'correlationStatistics',
   'evidenceRef',
 ] as const;

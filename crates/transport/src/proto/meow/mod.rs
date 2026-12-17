@@ -80,18 +80,6 @@ pub mod capability {
 pub mod bitlocker {
     pub mod v1;
 }
-pub mod ledger {
-    pub mod v1;
-}
-pub mod notebook {
-    pub mod v1;
-    pub mod citations {
-        pub mod v1;
-    }
-    pub mod steps {
-        pub mod v1;
-    }
-}
 pub mod tasks {
     pub mod v1;
     pub mod input {

@@ -52,17 +52,10 @@ impl ClauseBuilder {
         self
     }
 
-    /// Push a `column {op} ?N` comparison clause (e.g. `op` = `">="`, `"<="`, `"LIKE"`).
-    pub fn push_cmp<T: ToSql + 'static>(&mut self, column: &str, op: &str, value: T) -> &mut Self {
-        let idx = self.push_param(value);
-        self.clauses.push(format!("{column} {op} ?{idx}"));
-        self
-    }
-
     /// Push a caller-built clause fragment (already containing its own `?N`
     /// placeholders obtained via [`ClauseBuilder::next_param`]) along with
-    /// the values it binds, in order. Covers shapes `push_eq`/`push_cmp`
-    /// don't, such as multi-column `OR` groups.
+    /// the values it binds, in order, including multi-column predicates.
+    #[cfg(any(test, feature = "test-fixtures"))]
     pub fn push_raw<T: ToSql + 'static>(&mut self, clause: String, values: Vec<T>) -> &mut Self {
         self.clauses.push(clause);
         for value in values {
@@ -79,11 +72,6 @@ impl ClauseBuilder {
         } else {
             format!("WHERE {}", self.clauses.join(" AND "))
         }
-    }
-
-    /// Render accumulated clauses as comma-joined `SET` assignments.
-    pub fn set_clause(&self) -> String {
-        self.clauses.join(", ")
     }
 
     /// Borrowed `&dyn ToSql` references suitable for `query_map`/`execute`.

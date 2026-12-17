@@ -30,8 +30,6 @@ function nodeType(value: WireNodeType): NodeType {
       return 'entity';
     case WireNodeType.LEAD:
       return 'lead';
-    case WireNodeType.NOTEBOOK_ENTRY:
-      return 'notebookEntry';
     default:
       throw new Error('graph node type is unspecified');
   }

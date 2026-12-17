@@ -32,7 +32,7 @@ pub struct CorrelationOverviewDto {
 // ── V3 Governance Snapshot ────────────────────────────────────────────────
 
 /// V3 governance snapshot: extends V2 with graph, platform,
-/// batch, and notebook fields for a richer governance dashboard.
+/// and batch fields for a richer governance dashboard.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct V3GovernanceSnapshotDto {
@@ -46,8 +46,6 @@ pub struct V3GovernanceSnapshotDto {
     pub platform_coverage: PlatformCoverageDto,
     /// Batch job status breakdown.
     pub batch_status: BatchStatusDto,
-    /// Notebook entry and citation statistics.
-    pub notebook_stats: NotebookStatsDto,
 }
 
 // ── Graph Statistics ──────────────────────────────────────────────────────
@@ -112,18 +110,6 @@ pub struct BatchStatusDto {
     pub queued_jobs: u32,
     /// Total number of batch jobs in the system.
     pub total_jobs: u32,
-}
-
-// ── Notebook Stats ────────────────────────────────────────────────────────
-
-/// Notebook entry and citation statistics.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct NotebookStatsDto {
-    /// Total number of notebook entries for the case.
-    pub entry_count: u32,
-    /// Total number of evidence citations across all entries.
-    pub citation_count: u32,
 }
 
 #[cfg(test)]

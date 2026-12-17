@@ -10,7 +10,6 @@ fn node_type(value: graph_model::NodeType) -> wire::GraphNodeType {
         graph_model::NodeType::TimelineEvent => wire::GraphNodeType::TimelineEvent,
         graph_model::NodeType::Entity => wire::GraphNodeType::Entity,
         graph_model::NodeType::Lead => wire::GraphNodeType::Lead,
-        graph_model::NodeType::NotebookEntry => wire::GraphNodeType::NotebookEntry,
     }
 }
 

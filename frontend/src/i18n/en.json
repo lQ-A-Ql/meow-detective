@@ -171,31 +171,6 @@
       "listLabel": "MCP tool list"
     }
   },
-  "notebook": {
-    "citation": {
-      "title": "Citation picker",
-      "description": "Search and select graph nodes as citation sources",
-      "searchPlaceholder": "Search by name, summary or tag...",
-      "allTypes": "All types",
-      "empty": "No matching nodes",
-      "selected": "{{count}} nodes selected",
-      "cancel": "Cancel",
-      "confirm": "Confirm ({{count}})"
-    },
-    "entryForm": {
-      "replyTitle": "Reply",
-      "newTitle": "New note",
-      "titlePlaceholder": "Note title",
-      "bodyPlaceholder": "Record analysis notes in Markdown...",
-      "type": "Type:",
-      "tagsPlaceholder": "Enter a tag and press Enter to add...",
-      "cancel": "Cancel",
-      "save": "Save",
-      "collapse": "Collapse entry",
-      "expand": "Expand entry",
-      "replies": "{{count}} replies"
-    }
-  },
   "dashboard": {
     "refresh": "Refresh",
     "loading": "Loading forensic overview...",
@@ -424,8 +399,7 @@
       "artifact": "Artifact",
       "timelineEvent": "Timeline",
       "entity": "Entity",
-      "lead": "Lead",
-      "notebookEntry": "Notebook"
+      "lead": "Lead"
     },
     "edgeTypes": {
       "contains": "Contains",

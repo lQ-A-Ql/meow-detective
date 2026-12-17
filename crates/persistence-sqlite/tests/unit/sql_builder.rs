@@ -11,8 +11,8 @@ fn placeholders_generates_sequential_list() {
 fn clause_builder_tracks_param_indices() {
     let mut builder = ClauseBuilder::new();
     builder.push_eq("case_id", "case-1".to_string());
-    builder.push_cmp("ts", ">=", "2025-01-01".to_string());
-    assert_eq!(builder.where_clause(), "WHERE case_id = ?1 AND ts >= ?2");
+    builder.push_eq("ts", "2025-01-01".to_string());
+    assert_eq!(builder.where_clause(), "WHERE case_id = ?1 AND ts = ?2");
     assert_eq!(builder.param_refs().len(), 2);
 }
 
@@ -20,14 +20,6 @@ fn clause_builder_tracks_param_indices() {
 fn empty_builder_produces_empty_where_clause() {
     let builder = ClauseBuilder::new();
     assert_eq!(builder.where_clause(), "");
-}
-
-#[test]
-fn set_clause_joins_with_commas() {
-    let mut builder = ClauseBuilder::new();
-    builder.push_eq("title", "New title".to_string());
-    builder.push_eq("updated_at", "2025-01-01".to_string());
-    assert_eq!(builder.set_clause(), "title = ?1, updated_at = ?2");
 }
 
 #[test]

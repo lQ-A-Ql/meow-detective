@@ -171,31 +171,6 @@
       "listLabel": "MCP 工具列表"
     }
   },
-  "notebook": {
-    "citation": {
-      "title": "引用选择器",
-      "description": "搜索并选择图谱节点作为引用来源",
-      "searchPlaceholder": "按名称、摘要或标签搜索...",
-      "allTypes": "全部类型",
-      "empty": "未找到匹配的节点",
-      "selected": "已选 {{count}} 个节点",
-      "cancel": "取消",
-      "confirm": "确认 ({{count}})"
-    },
-    "entryForm": {
-      "replyTitle": "回复",
-      "newTitle": "新建笔记",
-      "titlePlaceholder": "笔记标题",
-      "bodyPlaceholder": "使用 Markdown 格式记录分析笔记...",
-      "type": "类型:",
-      "tagsPlaceholder": "输入标签后回车添加...",
-      "cancel": "取消",
-      "save": "保存",
-      "collapse": "折叠条目",
-      "expand": "展开条目",
-      "replies": "{{count}} 回复"
-    }
-  },
   "dashboard": {
     "refresh": "刷新",
     "loading": "正在加载取证总览快照...",
@@ -424,8 +399,7 @@
       "artifact": "痕迹",
       "timelineEvent": "时间线",
       "entity": "实体",
-      "lead": "线索",
-      "notebookEntry": "笔记"
+      "lead": "线索"
     },
     "edgeTypes": {
       "contains": "包含",

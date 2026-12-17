@@ -195,17 +195,4 @@ export const COMMANDS = {
     RETRY_SOURCE_CAPABILITY: 'retry_source_capability',
     CANCEL_SOURCE_CAPABILITY: 'cancel_source_capability',
   },
-  notebook: {
-    LIST_NOTEBOOK_ENTRIES: 'list_notebook_entries',
-    GET_NOTEBOOK_THREAD: 'get_notebook_thread',
-    CREATE_NOTEBOOK_ENTRY: 'create_notebook_entry',
-    UPDATE_NOTEBOOK_ENTRY: 'update_notebook_entry',
-    ADD_EVIDENCE_CITATION: 'add_evidence_citation',
-    LIST_INVESTIGATION_STEPS: 'list_investigation_steps',
-  },
-  ledger: {
-    GET_LEDGER_SNAPSHOT: 'get_ledger_snapshot',
-    SEAL_LEDGER_BATCH: 'seal_ledger_batch',
-    GET_LEDGER_PROOF: 'get_ledger_proof',
-  },
 } as const;

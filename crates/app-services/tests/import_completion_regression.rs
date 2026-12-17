@@ -123,7 +123,7 @@ fn finalization_cancellation_retains_cancelled_outcome_and_no_ready_event() {
             .unwrap();
             assert_eq!(result.state, RunState::Cancelled);
             let reader = persistence_sqlite::CaseReadSession::open(&active.db_path()).unwrap();
-            let steps = persistence_sqlite::notebook::list_steps(
+            let steps = persistence_sqlite::investigation_steps::list_steps(
                 &reader,
                 &active.meta.id.0,
                 &StepFilters::default(),
@@ -236,7 +236,7 @@ fn finalization_journal_failure_prevents_ready_and_successful_outcome() {
             assert_eq!(failure.category, "io");
             assert_eq!(failure.code, "IMPORT_PROFILE_OUTPUT");
             let reader = persistence_sqlite::CaseReadSession::open(&active.db_path()).unwrap();
-            let steps = persistence_sqlite::notebook::list_steps(
+            let steps = persistence_sqlite::investigation_steps::list_steps(
                 &reader,
                 &active.meta.id.0,
                 &StepFilters::default(),

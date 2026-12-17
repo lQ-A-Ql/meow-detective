@@ -11,7 +11,8 @@ enum GraphNodeType {
   GRAPH_NODE_TYPE_TIMELINE_EVENT = 3;
   GRAPH_NODE_TYPE_ENTITY = 4;
   GRAPH_NODE_TYPE_LEAD = 5;
-  GRAPH_NODE_TYPE_NOTEBOOK_ENTRY = 6;
+  reserved 6;
+  reserved "GRAPH_NODE_TYPE_NOTEBOOK_ENTRY";
 }
 
 enum GraphEdgeType {

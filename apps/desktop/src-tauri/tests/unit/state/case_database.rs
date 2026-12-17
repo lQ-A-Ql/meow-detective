@@ -158,13 +158,13 @@ async fn opaque_session_retains_the_captured_case_until_blocking_read_exits() {
             worker_state.with_case_read_session(&expected, |session| {
                 started_tx.send(()).unwrap();
                 release_rx.recv_timeout(Duration::from_secs(5)).unwrap();
-                app_services::investigation::list_steps(
+                let _ = persistence_sqlite::investigation_steps::list_steps(
                     session,
                     &expected.case_id,
-                    &domain::notebook::StepFilters::default(),
-                    None,
+                    &Default::default(),
                 )
-                .map_err(CommandError::from_typed_service_error)
+                .unwrap();
+                Ok(())
             })
         })
         .await

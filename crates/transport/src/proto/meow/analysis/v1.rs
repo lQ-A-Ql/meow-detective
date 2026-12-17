@@ -1439,8 +1439,6 @@ pub struct GovernanceSnapshot {
     pub platform_coverage: ::core::option::Option<PlatformCoverage>,
     #[prost(message, optional, tag = "16")]
     pub batch_status: ::core::option::Option<BatchStatus>,
-    #[prost(message, optional, tag = "17")]
-    pub notebook_stats: ::core::option::Option<NotebookStatistics>,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GraphStatistics {
@@ -1490,13 +1488,6 @@ pub struct BatchStatus {
     pub queued_jobs: u32,
     #[prost(uint32, tag = "5")]
     pub total_jobs: u32,
-}
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct NotebookStatistics {
-    #[prost(uint32, tag = "1")]
-    pub entry_count: u32,
-    #[prost(uint32, tag = "2")]
-    pub citation_count: u32,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct FamilyCount {

@@ -1,3 +1,4 @@
+import { invoke } from '@tauri-apps/api/core';
 import { closeCase, createCase, getCurrentCase, getDataSources, openCase } from '@/lib/api/case';
 import {
   closeFileHandle,
@@ -41,6 +42,25 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 function check(value: unknown, message: string): asserts value {
   if (!value) throw new Error(message);
 }
+const retiredInvestigationCommands = [
+  'create_notebook_entry',
+  'update_notebook_entry',
+  'list_notebook_entries',
+  'get_notebook_thread',
+  'add_evidence_citation',
+  'list_investigation_steps',
+  'get_ledger_snapshot',
+  'seal_ledger_batch',
+  'get_ledger_proof',
+] as const;
+
+async function checkRetiredInvestigationCommands() {
+  for (const command of retiredInvestigationCommands) {
+    const error = await invoke(command).then(() => undefined, (reason: unknown) => reason);
+    check(/not found|unknown command/i.test(String(error)), "Retired IPC command was registered: " + command);
+  }
+}
+
 async function finished(caseId: string, runId: string) {
   for (let tries = 0; tries < 80; tries++) {
     const run = await getStructureRun({ caseId, runId });
@@ -141,6 +161,7 @@ export async function accept(fixture: Fixture) {
     const active = await createCase(fixture.workspace, fixture.caseName);
     caseId = active.id;
     check((await getCurrentCase())?.id === caseId, 'Active case differs from created case');
+    await checkRetiredInvestigationCommands();
     checkpoints.push(stage);
 
     stage = 'import and publish';
@@ -342,6 +363,7 @@ export async function accept(fixture: Fixture) {
     await closeCase(caseId);
     check((await getCurrentCase()) === null, 'Close did not clear the active case');
     check((await openCase(fixture.caseRoot)).id === caseId, 'Reopen changed case identity');
+    await checkRetiredInvestigationCommands();
     check(
       (await getStructureRun({ caseId, runId: imported.runId })).attemptId === imported.attemptId,
       'Reopen changed the accepted import attempt',

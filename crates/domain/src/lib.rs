@@ -28,12 +28,12 @@ pub mod hex_search;
 pub mod image_inspection;
 pub mod import;
 pub mod infrastructure_graph;
+pub mod investigation_steps;
 pub mod job;
 pub mod job_query;
 pub mod ledger;
 pub mod mcp;
 pub mod mount;
-pub mod notebook;
 pub mod ntfs_preview;
 pub mod query_page;
 pub mod registry_browser;
@@ -66,11 +66,7 @@ pub use global_file_id::{
 };
 pub use graph::{EdgeType, GraphEdge, GraphNode, NodeType};
 pub use job::JobId;
-pub use ledger::{
-    merkle_proof, merkle_root, verify_merkle_proof, ForensicLedgerEvent, LedgerScope, MerkleError,
-    MerkleProof, MerkleProofStep, LEDGER_GENESIS_HASH, LEDGER_SCHEMA_VERSION,
-};
-pub use notebook::{EntryStatus, EntryType as NotebookEntryType, EvidenceCitation, NotebookEntry};
+pub use ledger::{ForensicLedgerEvent, LedgerScope, LEDGER_GENESIS_HASH, LEDGER_SCHEMA_VERSION};
 pub use query_page::QueryPage;
 pub use timeline::{TimelineEvent, TimelineEventId};
 pub use topology::{

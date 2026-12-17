@@ -1,7 +1,7 @@
 export type EdgeType =
   'contains' | 'references' | 'correlatesWith' | 'derivesFrom' | 'precedes' | 'cites' | 'annotates';
 
-export type NodeType = 'file' | 'artifact' | 'timelineEvent' | 'entity' | 'lead' | 'notebookEntry';
+export type NodeType = 'file' | 'artifact' | 'timelineEvent' | 'entity' | 'lead';
 
 export interface GraphEdge {
   id: string;
