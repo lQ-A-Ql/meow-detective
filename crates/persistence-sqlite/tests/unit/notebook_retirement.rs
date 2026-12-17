@@ -81,17 +81,13 @@ fn fresh_case_records_all_migrations_without_creating_retired_tables() {
     let mut conn = Connection::open_in_memory().unwrap();
     conn.pragma_update(None, "foreign_keys", true).unwrap();
     conn.authorizer(Some(|context: AuthContext<'_>| match context.action {
-        AuthAction::CreateTable { table_name }
-            if matches!(
-                table_name,
+        AuthAction::CreateTable {
+            table_name:
                 "notebook_entries"
-                    | "evidence_citations"
-                    | "notebook_query_revisions"
-                    | "forensic_ledger_batches"
-            ) =>
-        {
-            Authorization::Deny
-        }
+                | "evidence_citations"
+                | "notebook_query_revisions"
+                | "forensic_ledger_batches",
+        } => Authorization::Deny,
         _ => Authorization::Allow,
     }))
     .unwrap();

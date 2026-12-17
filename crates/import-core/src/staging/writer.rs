@@ -1,13 +1,13 @@
+//! Writer-facing staging operations.
+//!
+//! Import orchestration owns one session per staging database. These helpers
+//! deliberately operate on a caller-owned session so they cannot create
+//! hidden competing writers.
+
 use persistence_source::staging::{
     StagingReadAccess, StagingRepo, StagingSession, StagingWriteAccess,
 };
 use persistence_sqlite::DbResult;
-
-/// Writer-facing staging operations.
-///
-/// Import orchestration owns one session per staging database. These helpers
-/// deliberately operate on a caller-owned session so they cannot create
-/// hidden competing writers.
 
 pub fn reset_partition_staging(conn: &mut StagingSession) -> DbResult<()> {
     StagingRepo::reset_partition_staging(conn)
