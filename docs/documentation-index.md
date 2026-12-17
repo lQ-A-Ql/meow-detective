@@ -77,7 +77,7 @@ powershell -ExecutionPolicy Bypass -File scripts/check-crate-facade-guard.ps1
 | Rust workspace crate | 54 |
 | Tauri commands | 160 |
 | app-services source modules | 28 |
-| SQLite repositories | 81 logical repositories |
+| SQLite repositories | 80 logical repositories |
 | SQLite migration scripts | 104 |
 | frontend test files | 204 |
 

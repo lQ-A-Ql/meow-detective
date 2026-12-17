@@ -175,18 +175,17 @@ $commandCount = (
     ForEach-Object { $_.Matches } |
     Measure-Object
 ).Count
-# Source-scoped detail repositories live in persistence-source after S4b; the
-# logical repository count spans both repositories roots.
-$repositoryRoots = @(
-  (Join-Path $repoRoot 'crates/persistence-sqlite/src/repositories'),
-  (Join-Path $repoRoot 'crates/persistence-source/src/repositories')
-)
+# Source-scoped detail repositories live in persistence-source after S4b.
+# Count tracked paths so empty or ignored local directories cannot affect CI facts.
+$repositoryFiles = @(git ls-files -- 'crates/persistence-sqlite/src/repositories/' 'crates/persistence-source/src/repositories/')
+if ($LASTEXITCODE -ne 0) {
+  throw 'Unable to inspect tracked SQLite repository paths'
+}
 $repositoryNames = @(
-  foreach ($repositoryRoot in $repositoryRoots) {
-    Get-ChildItem -LiteralPath $repositoryRoot -File -Filter '*_repo.rs' |
-      ForEach-Object { $_.BaseName }
-    Get-ChildItem -LiteralPath $repositoryRoot -Directory -Filter '*_repo' |
-      ForEach-Object { $_.Name }
+  foreach ($path in $repositoryFiles) {
+    if ($path -cmatch '/repositories/([^/]+_repo)(?:\.rs$|/)') {
+      $Matches[1]
+    }
   }
 )
 $repoCount = @($repositoryNames | Sort-Object -Unique).Count
