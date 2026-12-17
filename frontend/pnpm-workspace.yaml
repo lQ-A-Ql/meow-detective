@@ -7,3 +7,5 @@ allowBuilds:
 
 overrides:
   '@tauri-apps/api': '$@tauri-apps/api'
+  'eslint>cross-spawn': 7.1.1
+  'jsdom>ws': 8.23.0
