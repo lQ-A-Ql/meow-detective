@@ -32,24 +32,12 @@ jobs:
   check:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: Prepare workspace temporary files and diagnostics
-        shell: pwsh
-        run: |
-          $temporary = Join-Path $env:GITHUB_WORKSPACE 'output/ci-runtime/tmp'
-          $logs = Join-Path $env:GITHUB_WORKSPACE 'output/ci-runtime/logs'
-          New-Item -ItemType Directory -Path $temporary, $logs -Force | Out-Null
-          "TEMP=$temporary" | Add-Content -LiteralPath $env:GITHUB_ENV -Encoding utf8
-          "TMP=$temporary" | Add-Content -LiteralPath $env:GITHUB_ENV -Encoding utf8
       - name: Prepare NTFS change journal for evidence tests
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $false
-          # New evidence files must have a nonzero native USN after the writer closes.
-          # Both repo fixtures and TEMP are on the workspace volume.
+          # NTFS does not backfill per-file USNs for fixtures written before journaling was enabled.
           $drive = [IO.DriveInfo]::new([IO.Path]::GetPathRoot($env:GITHUB_WORKSPACE))
           if ($drive.DriveType -ne [IO.DriveType]::Fixed -or $drive.DriveFormat -ne 'NTFS') {
             throw "Evidence tests require a fixed NTFS workspace volume: $($drive.Name)"
@@ -66,14 +54,35 @@ jobs:
             & fsutil.exe usn queryjournal $volume
             if ($LASTEXITCODE -ne 0) { throw "Could not query the activated USN journal on $volume" }
           }
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Prepare workspace temporary files and diagnostics
+        shell: pwsh
+        run: |
+          $temporary = Join-Path $env:GITHUB_WORKSPACE 'output/ci-runtime/tmp'
+          $logs = Join-Path $env:GITHUB_WORKSPACE 'output/ci-runtime/logs'
+          New-Item -ItemType Directory -Path $temporary, $logs -Force | Out-Null
+          "TEMP=$temporary" | Add-Content -LiteralPath $env:GITHUB_ENV -Encoding utf8
+          "TMP=$temporary" | Add-Content -LiteralPath $env:GITHUB_ENV -Encoding utf8
+      - name: Verify NTFS change numbers for checked-out and new evidence
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          function Assert-EvidenceUsn([string] $Path) {
+            $record = & fsutil.exe usn readdata $Path 2>&1
+            if ($LASTEXITCODE -ne 0 -or ($record -join [char]10) -notmatch '(?im)^\s*Usn\s*:\s*0x0*[1-9a-f][0-9a-f]*\s*$') {
+              throw ('USN preflight failed for {0}: {1}' -f $Path, ($record -join [char]10))
+            }
+          }
+          # Tests acquire this checked-in E01 directly, not a temporary copy.
+          Assert-EvidenceUsn (Join-Path $env:GITHUB_WORKSPACE 'testdata/fixtures/public-small/e01/tiny.E01')
           $probe = Join-Path $env:TEMP ("meow-ci-usn-" + [guid]::NewGuid().ToString('N') + '.raw')
           try {
             [IO.File]::WriteAllText($probe, 'synthetic evidence for CI preflight')
-            $record = & fsutil.exe usn readdata $probe 2>&1
-            if ($LASTEXITCODE -ne 0 -or ($record -join [char]10) -notmatch '(?im)^\s*Usn\s*:\s*0x0*[1-9a-f][0-9a-f]*\s*$') {
-              throw "USN preflight failed: newly written evidence on $volume has no nonzero USN. $record"
-            }
-            Write-Host "Verified a native USN for new evidence on $volume."
+            Assert-EvidenceUsn $probe
+            Write-Host 'Verified native USNs for checked-out and newly written evidence.'
           } finally {
             Remove-Item -LiteralPath $probe -ErrorAction SilentlyContinue
           }
