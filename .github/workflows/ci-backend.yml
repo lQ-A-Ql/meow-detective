@@ -43,6 +43,40 @@ jobs:
           New-Item -ItemType Directory -Path $temporary, $logs -Force | Out-Null
           "TEMP=$temporary" | Add-Content -LiteralPath $env:GITHUB_ENV -Encoding utf8
           "TMP=$temporary" | Add-Content -LiteralPath $env:GITHUB_ENV -Encoding utf8
+      - name: Prepare NTFS change journal for evidence tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          # New evidence files must have a nonzero native USN after the writer closes.
+          # Both repo fixtures and TEMP are on the workspace volume.
+          $drive = [IO.DriveInfo]::new([IO.Path]::GetPathRoot($env:GITHUB_WORKSPACE))
+          if ($drive.DriveType -ne [IO.DriveType]::Fixed -or $drive.DriveFormat -ne 'NTFS') {
+            throw "Evidence tests require a fixed NTFS workspace volume: $($drive.Name)"
+          }
+          $volume = $drive.Name.TrimEnd('\')
+          $query = & fsutil.exe usn queryjournal $volume 2>&1
+          if ($LASTEXITCODE -ne 0) {
+            if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
+              throw "No readable USN journal on $volume. Refusing to change a non-hosted runner volume: $query"
+            }
+            Write-Host "Creating a USN change journal on the disposable runner workspace volume ($volume)."
+            & fsutil.exe usn createjournal m=33554432 a=8388608 $volume
+            if ($LASTEXITCODE -ne 0) { throw "Could not activate the USN journal on $volume" }
+            & fsutil.exe usn queryjournal $volume
+            if ($LASTEXITCODE -ne 0) { throw "Could not query the activated USN journal on $volume" }
+          }
+          $probe = Join-Path $env:TEMP ("meow-ci-usn-" + [guid]::NewGuid().ToString('N') + '.raw')
+          try {
+            [IO.File]::WriteAllText($probe, 'synthetic evidence for CI preflight')
+            $record = & fsutil.exe usn readdata $probe 2>&1
+            if ($LASTEXITCODE -ne 0 -or ($record -join [char]10) -notmatch '(?im)^\s*Usn\s*:\s*0x0*[1-9a-f][0-9a-f]*\s*$') {
+              throw "USN preflight failed: newly written evidence on $volume has no nonzero USN. $record"
+            }
+            Write-Host "Verified a native USN for new evidence on $volume."
+          } finally {
+            Remove-Item -LiteralPath $probe -ErrorAction SilentlyContinue
+          }
       - uses: dtolnay/rust-toolchain@1.99.0
         with:
           components: rustfmt, clippy, llvm-tools-preview
