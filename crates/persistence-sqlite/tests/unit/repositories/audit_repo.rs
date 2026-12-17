@@ -1,23 +1,7 @@
 use super::*;
-use crate::session::write_conn;
-
 fn setup_conn() -> crate::CaseWriteSession {
     let conn = crate::CaseWriteSession::open_in_memory().unwrap();
-    write_conn(&conn)
-        .execute_batch(
-            "CREATE TABLE audit_log (
-            id TEXT PRIMARY KEY,
-            case_id TEXT,
-            user_id TEXT,
-            action TEXT,
-            resource_type TEXT,
-            resource_id TEXT,
-            details TEXT,
-            ip_address TEXT,
-            created_at TEXT DEFAULT (datetime('now'))
-        );",
-        )
-        .unwrap();
+    conn.run_migrations().unwrap();
     conn
 }
 

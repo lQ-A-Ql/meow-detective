@@ -307,7 +307,7 @@ pub(crate) use super::case_graph::run_all as run_case_graph_all;
 
 pub const MIGRATION_COUNT: usize = MIGRATIONS.len();
 pub use super::run_case::latest_version;
-pub(crate) use super::run_case::{current_version, run_all};
+pub(crate) use super::run_case::{current_version, remove_retired_tables_from_new_case, run_all};
 
 pub(super) fn run_migrations(conn: &Connection, migrations: &[(&str, &str)]) -> DbResult<u32> {
     if all_migrations_recorded(conn, migrations) {

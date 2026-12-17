@@ -85,6 +85,24 @@ fn ledger_chains_are_isolated_by_case_and_global_scope() {
 }
 
 #[test]
+fn audit_without_ledger_leaves_no_row_even_if_outer_transaction_commits() {
+    let mut conn = setup_conn();
+    crate::session::write_conn(&conn)
+        .execute_batch("DROP TABLE forensic_ledger")
+        .unwrap();
+    conn.with_immediate_tx(|tx| -> crate::DbResult<()> {
+        let audit = AuditRepo::new(tx);
+        assert!(!audit.has_required_tables()?);
+        assert!(audit
+            .log_simple(Some("case-1"), &AuditAction::CaseOpen, Some("case-1"))
+            .is_err());
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(AuditRepo::new(&conn).count(Some("case-1")).unwrap(), 0);
+}
+
+#[test]
 fn audit_and_ledger_write_roll_back_together() {
     let conn = setup_conn();
     crate::session::write_conn(&conn)

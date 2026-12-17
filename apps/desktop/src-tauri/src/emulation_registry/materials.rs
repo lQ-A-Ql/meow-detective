@@ -71,33 +71,16 @@ pub(crate) fn maintenance_tool_available() -> bool {
     resolve_maintenance_tool().is_some()
 }
 
-/// Resolution order: explicit environment override, a `tools/` directory next
-/// to the running application, then the workspace build output used in
-/// development.
+/// A release never selects a helper from the environment or neighboring files.
 fn resolve_maintenance_tool() -> Option<PathBuf> {
-    if let Some(override_path) = std::env::var_os("MEOW_MAINTENANCE_TOOL") {
-        let path = PathBuf::from(override_path);
-        if path.is_file() {
-            return Some(path);
-        }
-    }
-    let file_name = "meow-winpe-maintenance.exe";
-    if let Some(path) = crate::embedded_maintenance::path() {
+    #[cfg(debug_assertions)]
+    if let Some(path) = std::env::var_os("MEOW_MAINTENANCE_TOOL")
+        .map(PathBuf::from)
+        .filter(|path| path.is_file())
+    {
         return Some(path);
     }
-    if let Ok(executable) = std::env::current_exe() {
-        let bundled = executable.parent()?.join("tools").join(file_name);
-        if bundled.is_file() {
-            return Some(bundled);
-        }
-    }
-    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let packaged = manifest_dir.join("resources").join("tools").join(file_name);
-    if packaged.is_file() {
-        return Some(packaged);
-    }
-    let dev = manifest_dir.join("../../../target/release").join(file_name);
-    dev.is_file().then_some(dev)
+    crate::embedded_maintenance::path()
 }
 
 /// The guest identity the VMX/VMDK pair is rendered for.

@@ -264,6 +264,42 @@ fn open_case_reads_metadata() {
     let opened = case_service::open_case(&tmp.path().join("open-test")).unwrap();
     assert_eq!(opened.case_root, tmp.path().join("open-test"));
     assert_eq!(opened.meta.examiner.as_deref(), Some("examiner-1"));
+    opened
+        .with_read(|conn| -> persistence_sqlite::DbResult<()> {
+            let audit = AuditRepo::new(&conn);
+            assert_eq!(audit.count_by_action("case.create")?, 1);
+            assert_eq!(audit.count_by_action("case.open")?, 1);
+            let chain = persistence_sqlite::repositories::LedgerRepo::new(&conn)
+                .verify(Some(&opened.meta.id.0))?;
+            assert!(chain.valid, "{:?}", chain.first_error);
+            assert_eq!(chain.entry_count, 2);
+            Ok(())
+        })
+        .unwrap();
+}
+
+#[test]
+fn open_case_rejects_missing_ledger_even_with_current_migration_version() {
+    let tmp = TempDir::new().unwrap();
+    let active = case_service::create_case(tmp.path(), "audit-required", None).unwrap();
+    active
+        .with_write(|conn| persistence_sqlite::test_fixtures::remove_required_ledger(conn))
+        .unwrap();
+    let root = active.case_root.clone();
+    drop(active);
+
+    match case_service::open_case(&root) {
+        Err(case_service::CaseServiceError::InvalidCaseDir(message)) => {
+            assert!(message.contains("forensic_ledger"), "{message}");
+        }
+        Err(error) => panic!("unexpected case admission error: {error}"),
+        Ok(_) => panic!("case without audit ledger unexpectedly opened"),
+    }
+    let conn = persistence_sqlite::CaseWriteSession::open_existing(&root.join("app.db")).unwrap();
+    assert_eq!(
+        AuditRepo::new(&conn).count_by_action("case.open").unwrap(),
+        0
+    );
 }
 
 #[test]

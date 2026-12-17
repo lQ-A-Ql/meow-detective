@@ -44,6 +44,35 @@ fn retire_only_derived_cursor_state() {
     assert_eq!(counts, (1, 1, 2, 0));
 }
 
+#[test]
+fn new_case_omits_retired_tables_without_touching_existing_cases() {
+    let dir = tempfile::tempdir().unwrap();
+    let existing_path = dir.path().join("existing.db");
+    let existing = crate::CaseWriteSession::open_or_create(&existing_path).unwrap();
+    existing.run_migrations().unwrap();
+    let new_path = dir.path().join("new.db");
+    let new_case = crate::CaseWriteSession::create_new_case(&new_path).unwrap();
+    assert!(crate::CaseWriteSession::create_new_case(&existing_path).is_err());
+    let table_count = |session: &crate::CaseWriteSession, table_names: &str| -> i64 {
+        crate::session::read_conn(session)
+            .query_row(
+                &format!("SELECT COUNT(*) FROM main.sqlite_schema WHERE type='table' AND name IN ({table_names})"),
+                [],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+    let retired = "'notebook_entries','evidence_citations','forensic_ledger_batches'";
+    let active = "'audit_log','forensic_ledger','investigation_steps','entity_merge_log'";
+    assert_eq!(table_count(&existing, retired), 3);
+    assert_eq!(table_count(&new_case, retired), 0);
+    assert_eq!(table_count(&new_case, active), 4);
+    assert_eq!(
+        new_case.current_schema_version().unwrap().as_deref(),
+        Some(super::latest_version())
+    );
+}
+
 type Migration = (&'static str, &'static str);
 
 fn migration_slices(name: &str) -> (&'static [Migration], &'static [Migration]) {

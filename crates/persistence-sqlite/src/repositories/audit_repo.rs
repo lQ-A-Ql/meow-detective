@@ -161,6 +161,16 @@ impl<'a, M: crate::CaseAccessMode> AuditRepo<'a, M> {
         }
     }
 
+    /// Case admission requires both sides of every audited write.
+    pub fn has_required_tables(&self) -> DbResult<bool> {
+        Ok(self.conn.query_row(
+            "SELECT COUNT(*) = 2 FROM main.sqlite_schema
+             WHERE type = 'table' AND name IN ('audit_log', 'forensic_ledger')",
+            [],
+            |row| row.get(0),
+        )?)
+    }
+
     pub fn log(
         &self,
         case_id: Option<&str>,
@@ -228,19 +238,8 @@ impl<'a, M: crate::CaseAccessMode> AuditRepo<'a, M> {
     where
         M: crate::CaseWriteMode,
     {
-        if ledger_table_exists(tx)? {
-            self.log_with_ledger_in_transaction_raw(
-                tx,
-                case_id,
-                user_id,
-                action,
-                resource_id,
-                details,
-            )?;
-        } else {
-            self.insert_log(tx, case_id, user_id, action, resource_id, details)?;
-        }
-        Ok(())
+        self.log_with_ledger_in_transaction_raw(tx, case_id, user_id, action, resource_id, details)
+            .map(|_| ())
     }
 
     /// Requires the forensic ledger and returns its native entry.
@@ -279,9 +278,10 @@ impl<'a, M: crate::CaseAccessMode> AuditRepo<'a, M> {
     where
         M: crate::CaseWriteMode,
     {
-        let id = self.insert_log(tx, case_id, user_id, action, resource_id, details)?;
-        append_in_transaction_raw(
-            tx,
+        let scope = crate::atomic::AtomicWrite::new(tx)?;
+        let id = self.insert_log(&scope, case_id, user_id, action, resource_id, details)?;
+        let entry = append_in_transaction_raw(
+            &scope,
             LedgerEventInput {
                 case_id,
                 audit_id: &id,
@@ -291,7 +291,9 @@ impl<'a, M: crate::CaseAccessMode> AuditRepo<'a, M> {
                 resource_id,
                 details,
             },
-        )
+        )?;
+        scope.commit()?;
+        Ok(entry)
     }
 
     fn insert_log(
@@ -425,14 +427,6 @@ impl<'a, M: crate::CaseAccessMode> AuditRepo<'a, M> {
         )?;
         Ok(count)
     }
-}
-
-fn ledger_table_exists(conn: &Connection) -> DbResult<bool> {
-    Ok(conn.query_row(
-        "SELECT COUNT(*) > 0 FROM sqlite_master WHERE type = 'table' AND name = 'forensic_ledger'",
-        [],
-        |row| row.get(0),
-    )?)
 }
 
 #[cfg(test)]

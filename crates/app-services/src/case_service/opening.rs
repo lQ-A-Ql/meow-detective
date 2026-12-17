@@ -26,13 +26,19 @@ pub fn open_case(root: &Path) -> Result<ActiveCase> {
         total_ms = started.elapsed().as_millis(),
         "case open stage timing"
     );
-    let _ = active.with_write(|conn| {
-        AuditRepo::new(conn).log_simple(
-            Some(&active.meta.id.0),
-            &AuditAction::CaseOpen,
-            Some(&active.meta.id.0),
-        )
-    });
+    active
+        .with_write(|conn| {
+            AuditRepo::new(conn).log_simple(
+                Some(&active.meta.id.0),
+                &AuditAction::CaseOpen,
+                Some(&active.meta.id.0),
+            )
+        })
+        .map_err(|error: persistence_sqlite::DbError| {
+            CaseServiceError::InvalidCaseDir(format!(
+                "case open audit could not be recorded: {error}"
+            ))
+        })?;
     Ok(active)
 }
 
@@ -68,6 +74,11 @@ fn preflight_case_workspace(
     ensure_storage_manifest(root, case_id)?;
     let mut conn = CaseWriteSession::open_existing(db_path)?;
     ensure_current_schema(&conn)?;
+    if !AuditRepo::new(&conn).has_required_tables()? {
+        return Err(CaseServiceError::InvalidCaseDir(
+            "case database is missing required audit tables (audit_log or forensic_ledger)".into(),
+        ));
+    }
     let stored = load_case_record(&conn, case_id)?;
     ensure_current_source_schemas(&conn, root, case_id)?;
     import_core::catalog::recover_catalog_handoffs(

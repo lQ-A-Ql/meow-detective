@@ -36,7 +36,7 @@ impl FileSystemReader for ExfatReader {
                 let mut node = fs_node_with_attributes(
                     entry.name,
                     is_dir,
-                    entry.valid_data_length,
+                    entry.data_length,
                     entry.attributes & ATTR_HIDDEN != 0,
                     entry.attributes & ATTR_SYSTEM != 0,
                     false,

@@ -10,6 +10,12 @@ use std::path::PathBuf;
 use tempfile::TempDir;
 use test_support::NativeSourceFixture;
 
+impl SourceReadContext<'_> {
+    pub(crate) fn cached_descriptor_count(&self) -> usize {
+        self.state.descriptors.len()
+    }
+}
+
 struct MemoryEvidence {
     cursor: Cursor<Vec<u8>>,
     info: evidence_core::ReaderInfo,

@@ -1048,7 +1048,7 @@ Hex 搜索使用完整文件 `EvidenceRef`，任务复用条件包含引用、�
 
 ### 7.13 Investigation steps and audit chain
 
-Notebook and Ledger commands, DTOs, and paging state are not registered in production. Reports and evidence snapshots still use the case audit hash chain. Search provenance and import-phase attempt counting still write to and read from the case-bound investigation steps. Migration `0102_retire_notebook_query_state.sql` removes only derived cursor revisions and their triggers; existing note, citation, and sealed-batch records are not erased.
+Notebook and Ledger commands, DTOs, and paging state are not registered in production. Reports and evidence snapshots still use the case audit hash chain. Search provenance and import-phase attempt counting still write to and read from the case-bound investigation steps. Migration `0102_retire_notebook_query_state.sql` removes only derived cursor revisions and their triggers; existing note, citation, and sealed-batch records are not erased. Fresh case databases omit the retired `notebook_entries`, `evidence_citations`, and `forensic_ledger_batches` tables. Creating or reopening a case requires its audit event and corresponding ledger entry to be written together; a case with missing audit tables is rejected before recovery starts.
 
 ### 7.14 制品与时间线查询身份
 

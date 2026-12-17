@@ -235,6 +235,95 @@ fn exfat_range_read_nonzero_offset_reads_only_requested_extent() {
 }
 
 #[test]
+fn exfat_logical_reads_zero_fill_uninitialized_bytes() {
+    for flags in [NO_FAT_CHAIN, 0] {
+        let mut img = build_exfat_fixture();
+        let stream = 32 * 512 + 32;
+        img[stream + 1] = flags;
+        img[stream + 8..stream + 16].copy_from_slice(&5u64.to_le_bytes());
+        img[stream + 24..stream + 32].copy_from_slice(&520u64.to_le_bytes());
+        let fat = 24 * 512;
+        img[fat + 12..fat + 16].copy_from_slice(&5u32.to_le_bytes());
+        img[fat + 20..fat + 24].copy_from_slice(&u32::MAX.to_le_bytes());
+        let reads = Arc::new(Mutex::new(Vec::new()));
+        let reader =
+            ExfatReader::open(Box::new(FakeReader::with_read_log(img, reads.clone())), 0).unwrap();
+
+        reads.lock().unwrap().clear();
+        assert_eq!(reader.list_children("").unwrap()[0].size, 520);
+        assert_eq!(
+            reader.read_file_range("TEST.TXT", 3, 5).unwrap(),
+            b"lo\0\0\0"
+        );
+        assert_eq!(reader.read_file_range("TEST.TXT", 510, 6).unwrap(), [0; 6]);
+        assert!(reader
+            .read_file_range("TEST.TXT", 520, 4)
+            .unwrap()
+            .is_empty());
+        let mut data = Vec::new();
+        reader
+            .open_file("TEST.TXT")
+            .unwrap()
+            .read_to_end(&mut data)
+            .unwrap();
+        assert_eq!(&data[..5], b"Hello");
+        assert_eq!(&data[5..], &[0; 515]);
+
+        let mut seekable = reader.open_file_seekable("TEST.TXT").unwrap();
+        assert_eq!(seekable.seek(SeekFrom::End(-2)).unwrap(), 518);
+        let mut tail = [9; 4];
+        assert_eq!(seekable.read(&mut tail).unwrap(), 2);
+        assert_eq!(tail, [0, 0, 9, 9]);
+        assert_eq!(seekable.read(&mut tail).unwrap(), 0);
+        let first_file_offset = 33 * 512;
+        assert!(reads.lock().unwrap().iter().all(|&(offset, len)| {
+            offset < first_file_offset || offset + len as u64 <= first_file_offset + 5
+        }));
+    }
+}
+
+#[test]
+fn exfat_large_uninitialized_tail_does_not_allocate_or_read_the_extent() {
+    let mut img = build_exfat_fixture();
+    let logical_length = 16_u64 * 1024 * 1024 * 1024;
+    let stream = 32 * 512 + 32;
+    img[stream + 8..stream + 16].fill(0);
+    img[stream + 24..stream + 32].copy_from_slice(&logical_length.to_le_bytes());
+    let reads = Arc::new(Mutex::new(Vec::new()));
+    let mut reader =
+        ExfatReader::open(Box::new(FakeReader::with_read_log(img, reads.clone())), 0).unwrap();
+    // Only the boot geometry needs to describe the virtual extent; no tail bytes are read.
+    reader.boot.cluster_count = (logical_length / 512) as u32 + 2;
+    reads.lock().unwrap().clear();
+    let mut file = reader.open_file_seekable("TEST.TXT").unwrap();
+    assert_eq!(file.seek(SeekFrom::End(-8)).unwrap(), logical_length - 8);
+    let mut tail = [0xff; 8];
+    file.read_exact(&mut tail).unwrap();
+    assert_eq!(tail, [0; 8]);
+    assert_eq!(
+        reader
+            .read_file_range("TEST.TXT", logical_length - 4, 8)
+            .unwrap(),
+        [0; 4]
+    );
+    assert!(reads
+        .lock()
+        .unwrap()
+        .iter()
+        .all(|&(offset, _)| offset < 33 * 512));
+}
+
+#[test]
+fn exfat_rejects_valid_length_greater_than_logical_length() {
+    let mut img = build_exfat_fixture();
+    let stream = 32 * 512 + 32;
+    img[stream + 8..stream + 16].copy_from_slice(&12u64.to_le_bytes());
+    let reader = ExfatReader::open(Box::new(FakeReader::new(img)), 0).unwrap();
+    assert!(reader.read_file_range("TEST.TXT", 0, 1).is_err());
+    assert!(reader.open_file("TEST.TXT").is_err());
+}
+
+#[test]
 fn exfat_open_nonexistent() {
     let img = build_exfat_fixture();
     let reader: Box<dyn EvidenceReader> = Box::new(FakeReader::new(img));

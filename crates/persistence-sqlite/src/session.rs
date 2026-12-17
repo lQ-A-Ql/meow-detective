@@ -294,6 +294,18 @@ impl CaseWriteSession {
         })
     }
 
+    /// Initialize a new case, without changing or replacing an existing database.
+    pub fn create_new_case(path: &Path) -> DbResult<Self> {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(path)?;
+        let session = Self::open_existing(path)?;
+        session.run_migrations()?;
+        runner::remove_retired_tables_from_new_case(&session.conn)?;
+        Ok(session)
+    }
+
     pub fn run_migrations(&self) -> DbResult<()> {
         let _ = runner::run_all(&self.conn)?;
         Ok(())

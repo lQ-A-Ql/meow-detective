@@ -3,38 +3,7 @@ use crate::session::write_conn;
 
 fn setup_db() -> crate::CaseWriteSession {
     let conn = crate::CaseWriteSession::open_in_memory().unwrap();
-    write_conn(&conn)
-        .execute_batch(
-            "CREATE TABLE cases (
-            id TEXT PRIMARY KEY NOT NULL,
-            name TEXT NOT NULL,
-            number TEXT,
-            examiner TEXT,
-            notes TEXT,
-            created_at TEXT NOT NULL DEFAULT (datetime('now')),
-            updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-        );
-        CREATE TABLE jobs (
-            id TEXT PRIMARY KEY NOT NULL,
-            case_id TEXT NOT NULL REFERENCES cases(id),
-            kind TEXT NOT NULL,
-            status TEXT NOT NULL DEFAULT 'pending',
-            progress INTEGER NOT NULL DEFAULT 0,
-            detail TEXT NOT NULL DEFAULT '',
-            created_at TEXT NOT NULL DEFAULT (datetime('now')),
-            started_at TEXT,
-            finished_at TEXT,
-            current_partition TEXT DEFAULT NULL,
-            completed_partitions INTEGER DEFAULT 0,
-            total_partitions INTEGER DEFAULT 0,
-            partition_progress INTEGER DEFAULT 0,
-            warning_count INTEGER NOT NULL DEFAULT 0,
-            skipped_count INTEGER NOT NULL DEFAULT 0,
-            failed_count INTEGER NOT NULL DEFAULT 0,
-            partial INTEGER NOT NULL DEFAULT 0
-        );",
-        )
-        .unwrap();
+    conn.run_migrations().unwrap();
     write_conn(&conn).execute(
         "INSERT INTO cases (id, name, created_at, updated_at) VALUES (?1, ?2, datetime('now'), datetime('now'))",
         params!["case-1", "Test Case"],
@@ -215,8 +184,11 @@ fn find_interrupted_returns_pending_running_and_cancelling() {
     let conn = setup_db();
     let repo = JobRepo::new(&conn);
 
+    let pending = repo.create("case-1", "import").unwrap();
     let running = repo.create("case-1", "import").unwrap();
+    assert!(repo.start(&running).unwrap());
     let cancelling = repo.create("case-1", "import").unwrap();
+    assert!(repo.start(&cancelling).unwrap());
     repo.mark_cancelling(&cancelling, "test").unwrap();
 
     let completed = repo.create("case-1", "import").unwrap();
@@ -227,7 +199,8 @@ fn find_interrupted_returns_pending_running_and_cancelling() {
 
     let interrupted = repo.find_interrupted().unwrap();
     let ids: Vec<&str> = interrupted.iter().map(|id| id.0.as_str()).collect();
-    assert_eq!(interrupted.len(), 2);
+    assert_eq!(interrupted.len(), 3);
+    assert!(ids.contains(&pending.0.as_str()));
     assert!(ids.contains(&running.0.as_str()));
     assert!(ids.contains(&cancelling.0.as_str()));
 }

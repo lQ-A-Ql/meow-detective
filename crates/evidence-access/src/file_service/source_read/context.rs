@@ -26,11 +26,6 @@ impl<'a> SourceReadContext<'a> {
         self.source_conn
     }
 
-    #[cfg(test)]
-    pub(crate) fn cached_descriptor_count(&self) -> usize {
-        self.state.descriptors.len()
-    }
-
     pub fn read_file_header_by_id(
         &mut self,
         file_id: &FileEntryId,

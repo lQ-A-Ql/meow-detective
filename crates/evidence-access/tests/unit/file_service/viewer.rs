@@ -2217,6 +2217,11 @@ fn raw_exfat_mid_file_range_uses_exfat_range_reader_without_materialize() {
     let dir = tempfile::TempDir::new().unwrap();
     let raw_path = dir.path().join("exfat.raw");
     write_exfat_raw_fixture(&raw_path).unwrap();
+    let mut image = std::fs::read(&raw_path).unwrap();
+    let valid_length_offset = 32 * 512 + 32 + 8;
+    image[valid_length_offset..valid_length_offset + 8]
+        .copy_from_slice(&(512u64 + 18).to_le_bytes());
+    std::fs::write(&raw_path, image).unwrap();
 
     let ds_id = DataSourceId("ds-raw-exfat-range".to_string());
     let fixture = native_logical_source(
@@ -2259,6 +2264,16 @@ fn raw_exfat_mid_file_range_uses_exfat_range_reader_without_materialize() {
     .unwrap();
 
     assert_eq!(response.raw_bytes, vec![b'B'; 9]);
+    let response = read_file_range_for_case(
+        conn,
+        &FileRangeRequest {
+            handle_id: "file:file-raw-exfat-large".to_string(),
+            offset: 512 + 16,
+            length: 6,
+        },
+    )
+    .unwrap();
+    assert_eq!(response.raw_bytes, b"BB\0\0\0\0");
 
     set_native_encryption(&fixture, "file-raw-exfat-large", Some(true));
     let error = read_file_bytes_for_case(

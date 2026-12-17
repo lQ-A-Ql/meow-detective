@@ -57,8 +57,7 @@ pub fn create_case(root: &Path, name: &str, examiner: Option<&str>) -> Result<Ac
         fs::create_dir_all(case_root.join(dir))?;
     }
     let db_path = case_root.join("app.db");
-    let conn = CaseWriteSession::open_or_create(&db_path)?;
-    conn.run_migrations()?;
+    let mut conn = CaseWriteSession::create_new_case(&db_path)?;
     let now = Utc::now();
     let case = CaseMeta {
         id: CaseId(Uuid::new_v4().to_string()),
@@ -69,14 +68,17 @@ pub fn create_case(root: &Path, name: &str, examiner: Option<&str>) -> Result<Ac
         created_at: now,
         updated_at: now,
     };
-    CaseRepo::new(&conn).create(&case)?;
-    let _ = AuditRepo::new(&conn).log(
-        Some(&case.id.0),
-        "system",
-        &AuditAction::CaseCreate,
-        Some(&case.id.0),
-        &serde_json::json!({"name": name, "examiner": examiner}).to_string(),
-    );
+    conn.with_immediate_tx(|tx| {
+        CaseRepo::new(tx).create(&case)?;
+        AuditRepo::new(tx).log_in_transaction(
+            tx,
+            Some(&case.id.0),
+            "system",
+            &AuditAction::CaseCreate,
+            Some(&case.id.0),
+            &serde_json::json!({"name": name, "examiner": examiner}).to_string(),
+        )
+    })?;
     fs::write(
         case_root.join("case.json"),
         serde_json::to_string_pretty(&case)?,

@@ -26,7 +26,7 @@ impl ExfatReader {
         }
     }
 
-    fn validate_chain_matches_length(
+    pub(crate) fn validate_chain_matches_length(
         &self,
         start_cluster: u32,
         data_length: u64,
@@ -176,7 +176,33 @@ impl ExfatReader {
         }
     }
 
-    fn bounded_range_len(data_length: u64, offset: u64, length: usize) -> io::Result<usize> {
+    pub(crate) fn validate_file_allocation(
+        &self,
+        cluster: u32,
+        data_length: u64,
+        no_fat_chain: bool,
+    ) -> io::Result<()> {
+        if data_length == 0 {
+            return Ok(());
+        }
+        if no_fat_chain {
+            self.validate_contiguous_run(cluster, data_length)?;
+        } else {
+            self.validate_cluster(cluster)?;
+            if data_length.div_ceil(self.boot.cluster_size()) > u64::from(self.boot.cluster_count) {
+                return Err(invalid_fs_data(
+                    "file allocation exceeds declared cluster count",
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn bounded_range_len(
+        data_length: u64,
+        offset: u64,
+        length: usize,
+    ) -> io::Result<usize> {
         if offset >= data_length || length == 0 {
             return Ok(0);
         }
