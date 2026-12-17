@@ -34,11 +34,6 @@ message SourceImported {
   string job_id = 5;
 }
 
-message ArtifactAdded {
-  string artifact_id = 1;
-  string artifact_type = 2;
-}
-
 message SourceProjection {
   string case_id = 1;
   string data_source_id = 2;

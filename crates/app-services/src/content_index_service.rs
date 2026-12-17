@@ -286,7 +286,6 @@ fn index_remaining(
         if entries.is_empty() {
             break;
         }
-        let mut statuses = Vec::with_capacity(entries.len());
         for entry in entries {
             ensure_active(run.cancel)?;
             let (status, text) = projection::read(context, &entry, run.cancel)?;
@@ -304,7 +303,6 @@ fn index_remaining(
                 .add_content_document(&run.projection.entry(&entry)?, &text, &artifacts)
                 .map_err(index_error)?;
             after.clone_from(&entry.id.0);
-            statuses.push((entry.id.0, status.into()));
         }
         let opstamp = writer.checkpoint().map_err(index_error)?;
         run.connection.with_immediate_tx(|transaction| {
@@ -312,7 +310,6 @@ fn index_remaining(
                 run.key,
                 after,
                 &encode(summary)?,
-                &statuses,
                 opstamp,
             )?;
             Ok::<_, ContentIndexError>(())

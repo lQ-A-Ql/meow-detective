@@ -86,17 +86,6 @@ impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
             params![owner.key.case_id, owner.key.run_id, owner.attempt_id,
                 work_key, checkpoint_id, event_sequence, json],
         )?;
-        self.conn.execute(
-            "INSERT OR IGNORE INTO structure_run_capability_roles
-                (case_id,run_id,attempt_id,scope_id,kind,native_role,capability_id)
-             SELECT ?1,?2,?3,capability.scope_id,capability.kind,role.value,capability.capability_id
-             FROM json_each(?4,'$.capabilities') AS entry
-             CROSS JOIN structure_run_capabilities AS capability
-             CROSS JOIN json_each(capability.capability_json,'$.nativeRoles') AS role
-             WHERE capability.case_id=?1 AND capability.run_id=?2 AND capability.attempt_id=?3
-                AND capability.capability_id=json_extract(entry.value,'$.capability.id')",
-            params![owner.key.case_id, owner.key.run_id, owner.attempt_id, json],
-        )?;
         Ok(())
     }
 }

@@ -1,4 +1,6 @@
 use super::*;
+use crate::file_service::{source_read::MAX_SOURCE_DESCRIPTOR_CACHE_ENTRIES, SourceReadSession};
+use persistence_sqlite::repositories::SourceRevisionRepo;
 use std::time::{Duration, Instant};
 
 const CASE_ID: &str = "case-header-real-capacity";
@@ -106,19 +108,27 @@ fn prepare_files(count: usize) -> (tempfile::TempDir, NativeSourceFixture) {
     (root, fixture)
 }
 
-fn read_files(database: &std::path::Path, count: usize) -> WorkerResult {
+fn read_files(root: &std::path::Path, count: usize) -> WorkerResult {
     let started = Instant::now();
-    let connection = persistence_source::SourceReadSession::open_at_path(database).unwrap();
-    let cache = FileHeaderReadCache::new(CASE_ID);
+    let case = persistence_sqlite::CaseReadSession::open(&root.join("app.db")).unwrap();
+    let (revision, _) = SourceRevisionRepo::new(&case)
+        .current(CASE_ID, SOURCE_ID)
+        .unwrap();
+    let scope = crate::source_runtime::acquire_catalog_scope(&case, root, &revision).unwrap();
+    let mut headers = SourceReadSession::open_bound(root, scope).unwrap();
     let mut peak_entries = 0;
     let mut peak_rss = source_kernel::resources::current_rss_mb();
     log_phase("read-start", 0, count, started.elapsed(), started.elapsed());
     let mut report_started = Instant::now();
     for index in 0..count {
         let id = FileEntryId(format!("header-{index:06}"));
-        let actual = cache.read_file_header_by_id(&connection, &id, 8).unwrap();
+        let (actual, entries) = headers
+            .with_context(|context| {
+                let bytes = context.read_file_header_by_id(&id, 8)?;
+                Ok((bytes, context.cached_descriptor_count()))
+            })
+            .unwrap();
         assert_eq!(actual, (index as u64).to_le_bytes());
-        let entries = cache.descriptors.borrow().len();
         assert!(entries <= MAX_SOURCE_DESCRIPTOR_CACHE_ENTRIES);
         peak_entries = peak_entries.max(entries);
         if index % 256 == 0 {
@@ -135,13 +145,15 @@ fn read_files(database: &std::path::Path, count: usize) -> WorkerResult {
             report_started = Instant::now();
         }
     }
-    assert_eq!(
-        cache
-            .read_file_header_by_id(&connection, &FileEntryId("header-000000".into()), 8)
-            .unwrap(),
-        0u64.to_le_bytes()
-    );
-    let final_entries = cache.descriptors.borrow().len();
+    let final_entries = headers
+        .with_context(|context| {
+            assert_eq!(
+                context.read_file_header_by_id(&FileEntryId("header-000000".into()), 8)?,
+                0u64.to_le_bytes()
+            );
+            Ok(context.cached_descriptor_count())
+        })
+        .unwrap();
     log_phase(
         "read-complete",
         count,
@@ -178,13 +190,25 @@ fn log_phase(
 }
 
 #[test]
+fn bound_header_reader_caches_real_file_descriptors() {
+    let count = 32;
+    let (_root, fixture) = prepare_files(count);
+    let root = fixture.connection.case_root().unwrap().unwrap();
+    let result = read_files(&root, count);
+    assert_eq!(result.files_read, count);
+    assert_eq!(result.peak_entries, count);
+    assert_eq!(result.final_entries, count);
+}
+
+#[test]
 #[ignore = "explicit 100K real-file header cache benchmark"]
 fn header_read_cache_real_100k_files_remains_bounded() {
     let (_root, fixture) = prepare_files(100_000);
     let _store = persistence_source::runtime::open_store(&fixture.connection)
         .unwrap()
         .unwrap();
-    let result = read_files(&fixture.source_dir.join("source.db"), 100_000);
+    let root = fixture.connection.case_root().unwrap().unwrap();
+    let result = read_files(&root, 100_000);
     assert_eq!(result.files_read, 100_000);
     assert_eq!(result.peak_entries, MAX_SOURCE_DESCRIPTOR_CACHE_ENTRIES);
     assert!(result.final_entries <= MAX_SOURCE_DESCRIPTOR_CACHE_ENTRIES);
@@ -203,10 +227,10 @@ fn header_read_cache_real_worker_matrix_remains_bounded() {
         .unwrap()
         .unwrap();
     for workers in [1, 2, 4] {
-        let database = fixture.source_dir.join("source.db");
+        let root = fixture.connection.case_root().unwrap().unwrap();
         let results = std::thread::scope(|scope| {
             let handles = (0..workers)
-                .map(|_| scope.spawn(|| read_files(&database, count)))
+                .map(|_| scope.spawn(|| read_files(&root, count)))
                 .collect::<Vec<_>>();
             handles
                 .into_iter()

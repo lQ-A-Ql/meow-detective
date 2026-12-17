@@ -8,7 +8,6 @@ use std::{
     time::Duration,
 };
 
-use domain::structure::RunOwner;
 use rusqlite::params;
 
 use crate::{
@@ -104,24 +103,6 @@ pub fn case_run_event_count(
         "SELECT COUNT(*) FROM structure_run_events WHERE case_id=?1",
         [case_id],
         |row| row.get(0),
-    )?)
-}
-
-pub fn capability_role_counts(
-    session: &(impl CaseReadAccess + ?Sized),
-    owner: &RunOwner,
-    native_role: &str,
-) -> DbResult<(u64, u64)> {
-    Ok(read_conn(session).query_row(
-        "SELECT COUNT(*),COUNT(*) FILTER(WHERE native_role=?4)
-         FROM structure_run_capability_roles WHERE case_id=?1 AND run_id=?2 AND attempt_id=?3",
-        params![
-            owner.key.case_id,
-            owner.key.run_id,
-            owner.attempt_id,
-            native_role
-        ],
-        |row| Ok((row.get(0)?, row.get(1)?)),
     )?)
 }
 

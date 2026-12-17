@@ -1,3 +1,6 @@
+#[path = "support/source_header.rs"]
+mod source_header;
+
 use domain::{CaseId, CaseMeta};
 use persistence_source::repositories::FileRepo;
 use persistence_sqlite::repositories::CaseRepo;
@@ -132,9 +135,7 @@ fn mdraid_btrfs_catalog_materializes_to_completion() {
         .find_by_partition_and_path(&source.id, 1, "@rootfs/etc/passwd")
         .expect("look up passwd")
         .expect("passwd entry");
-    let header_cache = evidence_access::file_service::FileHeaderReadCache::new(case_id.0.clone());
-    let header = header_cache
-        .read_file_header_by_id(&source_conn, &entry.id, 256)
+    let header = source_header::read(&conn, &case_root, &case_id, &source.id, &entry.id, 256)
         .expect("read MD RAID preview header");
     assert!(
         !header.is_empty() && header.windows(5).any(|window| window == b"root:"),

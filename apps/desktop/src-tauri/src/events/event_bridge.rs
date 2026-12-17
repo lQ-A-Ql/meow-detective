@@ -129,16 +129,6 @@ pub fn emit_data_source_imported(
     );
 }
 
-pub fn emit_artifact_added(app: &AppHandle, artifact_id: &str, artifact_type: &str) {
-    publish(
-        app,
-        Payload::ArtifactAdded(life::ArtifactAdded {
-            artifact_id: artifact_id.into(),
-            artifact_type: artifact_type.into(),
-        }),
-    );
-}
-
 pub fn emit_partition_progress(
     app: &AppHandle,
     case_id: &str,

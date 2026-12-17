@@ -1583,13 +1583,19 @@ fn e01_full_import() {
             );
 
             eprintln!("\n[4/7] Verifying system information analysis...");
-            let header_cache =
-                evidence_access::file_service::FileHeaderReadCache::new(active.meta.id.0.clone());
+            let (revision, _) = persistence_sqlite::repositories::SourceRevisionRepo::new(&*conn)
+                .current(&active.meta.id.0, &data_source_id.0)?;
+            let scope = evidence_access::source_runtime::acquire_catalog_scope(
+                &*conn, &active.case_root, &revision,
+            ).expect("bind system information evidence");
+            let mut headers = evidence_access::file_service::SourceReadSession::open_bound(
+                &active.case_root, scope,
+            ).expect("open system information evidence");
             let system_info =
                 analysis_core::analysis_service::extract_system_info_for_case(
                     &source_conn,
                     |file_id, max_bytes| {
-                        header_cache.read_file_header_by_id(&source_conn, file_id, max_bytes)
+                        headers.with_context(|context| context.read_file_header_by_id(file_id, max_bytes))
                     },
                 );
             eprintln!(

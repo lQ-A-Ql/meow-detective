@@ -34,12 +34,18 @@ pub fn evidence_digest_count(session: &impl CaseReadAccess) -> DbResult<u64> {
     )?)
 }
 
-pub fn content_index_entry_count(session: &impl CaseReadAccess) -> DbResult<u64> {
-    Ok(crate::session::read_conn(session).query_row(
-        "SELECT COUNT(*) FROM content_index_entries",
-        [],
+pub fn content_index_checkpoint(
+    session: &impl CaseReadAccess,
+    source_id: &str,
+) -> DbResult<crate::repositories::ContentIndexCheckpoint> {
+    let fingerprint: String = crate::session::read_conn(session).query_row(
+        "SELECT fingerprint FROM content_index_checkpoints WHERE data_source_id=?1",
+        [source_id],
         |row| row.get(0),
-    )?)
+    )?;
+    crate::repositories::ContentIndexRepo::new(session)
+        .checkpoint(&fingerprint)?
+        .ok_or_else(|| crate::DbError::System("fixture content checkpoint is missing".into()))
 }
 
 pub fn sealed_unpublished_content_generation(session: &impl CaseReadAccess) -> DbResult<String> {

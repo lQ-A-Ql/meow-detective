@@ -224,13 +224,6 @@ fn exercise(profile: &str, members: usize) {
         .unwrap()
         .unwrap();
     let expected = std::fs::read(fixtures.join("oracle.bin")).unwrap();
-    let cache = file_service::FileHeaderReadCache::new(case.meta.id.0.clone());
-    assert_eq!(
-        cache
-            .read_file_header_by_id(&source_connection, &file.id, 257)
-            .unwrap(),
-        expected[..257]
-    );
     let reference = SourceRevisionRepo::new(&*connection)
         .current(&case.meta.id.0, &source.id.0)
         .unwrap()
@@ -249,6 +242,10 @@ fn exercise(profile: &str, members: usize) {
         scope,
     )
     .unwrap();
+    assert_eq!(
+        context.read_file_header_by_id(&file.id, 257).unwrap(),
+        expected[..257]
+    );
     let mut stream = match context.open_file_range_by_id(&file.id).unwrap() {
         file_service::RangeContentReader::Seekable(reader) => reader,
         _ => panic!("Btrfs file should provide bounded seekable content"),
@@ -457,9 +454,7 @@ fn exercise(profile: &str, members: usize) {
             .bind(&case.meta.id.0, &inputs[0].source_id, &content, true)
             .unwrap();
         assert!(stream.read(&mut []).is_err());
-        assert!(cache
-            .read_file_header_by_id(&source_connection, &file.id, 16)
-            .is_err());
+        assert!(context.read_file_header_by_id(&file.id, 16).is_err());
         for proof in proofs.iter().chain(&deep_proofs) {
             assert!(proof.validate().is_err());
         }
@@ -482,7 +477,6 @@ fn exercise(profile: &str, members: usize) {
     drop(stream);
     drop(context);
     drop(case_reader);
-    drop(cache);
     drop(source_connection);
     case_service::delete_data_source_in(&mut connection, &case.case_root, &source.id.0).unwrap();
     assert_eq!(

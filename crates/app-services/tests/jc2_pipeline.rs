@@ -280,11 +280,16 @@ fn jc2_full_pipeline() {
             // Phase 4: File pagination
             let t_page = Instant::now();
             let repo = persistence_source::repositories::FileRepo::new(conn);
-            let page_result = repo.find_children_page(&domain::FileEntryId("mft:1:5".to_string()), 0, 50);
+            let (page, total) = repo.find_entries_page_visible_ordered_with_total(
+                Some(&domain::FileEntryId("mft:1:5".to_string())), 0, 50, true,
+                persistence_source::repositories::FileSortKey::Name,
+                persistence_source::repositories::FileSortDirection::Asc,
+            ).expect("browse the NTFS root through the production catalog page");
             let page_ms = t_page.elapsed().as_millis();
-            let page_count = page_result.as_ref().map(|p| p.len()).unwrap_or(0);
+            let page_count = page.len();
+            assert_eq!(page_count as u64, total.min(50));
             println!(
-                "[BENCH-OUTPUT] scenario=file_paginate dataset_level=large p95_ms={page_ms} rss_mb={rss_after_artifacts} row_count={page_count}"
+                "[BENCH-OUTPUT] scenario=file_paginate dataset_level=large p95_ms={page_ms} rss_mb={rss_after_artifacts} row_count={page_count} total_count={total}"
             );
 
             // Phase 5: Timeline projection + filter

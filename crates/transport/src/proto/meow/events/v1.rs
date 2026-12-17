@@ -8,7 +8,7 @@ pub struct EventFrame {
     pub timestamp: ::prost::alloc::string::String,
     #[prost(
         oneof = "event_frame::Payload",
-        tags = "3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25"
+        tags = "3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25"
     )]
     pub payload: ::core::option::Option<event_frame::Payload>,
 }
@@ -34,8 +34,6 @@ pub mod event_frame {
         JobCancelled(super::super::lifecycle::v1::JobMessage),
         #[prost(message, tag = "11")]
         DataSourceImported(super::super::lifecycle::v1::SourceImported),
-        #[prost(message, tag = "12")]
-        ArtifactAdded(super::super::lifecycle::v1::ArtifactAdded),
         #[prost(message, tag = "13")]
         TimelineUpdated(super::super::lifecycle::v1::SourceProjection),
         #[prost(message, tag = "14")]

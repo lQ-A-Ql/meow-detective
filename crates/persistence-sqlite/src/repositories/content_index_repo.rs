@@ -58,23 +58,11 @@ impl<M: CaseWriteMode> ContentIndexRepo<'_, M> {
         Ok(())
     }
 
-    pub fn save_page(
-        &self,
-        key: &str,
-        after: &str,
-        summary: &str,
-        entries: &[(String, String)],
-        opstamp: u64,
-    ) -> DbResult<()> {
-        let transaction = crate::atomic::AtomicWrite::new(self.conn)?;
-        for (file, status) in entries {
-            self.conn.execute("INSERT INTO content_index_entries(fingerprint,file_id,status) VALUES(?1,?2,?3) ON CONFLICT(fingerprint,file_id) DO UPDATE SET status=excluded.status",params![key,file,status])?;
-        }
+    pub fn save_page(&self, key: &str, after: &str, summary: &str, opstamp: u64) -> DbResult<()> {
         self.conn.execute(
             "UPDATE content_index_checkpoints SET after_id=?2,summary_json=?3,index_opstamp=?4 WHERE fingerprint=?1 AND sealed=0",
             params![key, after, summary, opstamp],
         )?;
-        transaction.commit()?;
         Ok(())
     }
 

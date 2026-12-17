@@ -15,6 +15,8 @@ use std::{fs::File, io::Read, path::PathBuf, sync::atomic::AtomicBool};
 mod registered_block_verification;
 #[path = "support/registered_lvm_on_md.rs"]
 mod registered_lvm_on_md;
+#[path = "support/source_header.rs"]
+mod source_header;
 
 fn exercise(name: &str, filesystem: &str) {
     let fixtures =
@@ -154,9 +156,15 @@ fn exercise(name: &str, filesystem: &str) {
         .unwrap();
     let expected = std::fs::read(fixtures.join("mdraid/oracle.bin")).unwrap();
     assert_eq!(
-        file_service::FileHeaderReadCache::new(case.meta.id.0.clone())
-            .read_file_header_by_id(&source_connection, &file.id, 512)
-            .unwrap(),
+        source_header::read(
+            &*connection,
+            &case.case_root,
+            &case.meta.id,
+            &source.id,
+            &file.id,
+            512
+        )
+        .unwrap(),
         expected[..512]
     );
     let reference = SourceRevisionRepo::new(&*connection)

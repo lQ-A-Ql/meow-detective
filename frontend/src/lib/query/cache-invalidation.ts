@@ -21,7 +21,6 @@ export const PROJECTION_EVENT_TOPICS = [
   'job-failed',
   'job-cancelled',
   'data-source-imported',
-  'artifact-added',
   'timeline-updated',
   'search-index-progress',
   'capability-status-changed',
@@ -115,8 +114,8 @@ function invalidateProjectionKeys(queryClient: QueryInvalidator, keys: Projectio
 }
 
 /**
- * High-frequency backend events (artifact-added, partial results, cache
- * status) can fire dozens of times per second during import/extraction.
+ * High-frequency progress, partial results, and cache status can fire
+ * dozens of times per second during import/extraction.
  * Invalidating whole query families per event turns into an IPC/refetch
  * storm, so those paths are coalesced: keys accumulate and flush once per
  * interval with the union of all pending families.
@@ -272,9 +271,6 @@ export function invalidateEventProjectionQueries(
       return;
     case 'capability-progress':
       updateCapabilityProgress(queryClient, payload);
-      return;
-    case 'artifact-added':
-      scheduleProjectionInvalidation(queryClient, ['artifacts', 'timeline']);
       return;
     case 'search-index-progress':
       scheduleProjectionInvalidation(queryClient, ['search']);

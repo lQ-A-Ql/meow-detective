@@ -8,6 +8,9 @@ import "meow/events/imports/v1/import.proto";
 import "meow/events/lifecycle/v1/lifecycle.proto";
 
 message EventFrame {
+  reserved 12;
+  reserved "artifact_added";
+
   string event_id = 1;
   string timestamp = 2;
   oneof payload {
@@ -20,7 +23,6 @@ message EventFrame {
     meow.events.lifecycle.v1.JobMessage job_failed = 9;
     meow.events.lifecycle.v1.JobMessage job_cancelled = 10;
     meow.events.lifecycle.v1.SourceImported data_source_imported = 11;
-    meow.events.lifecycle.v1.ArtifactAdded artifact_added = 12;
     meow.events.lifecycle.v1.SourceProjection timeline_updated = 13;
     meow.events.lifecycle.v1.SearchIndexProgress search_index_progress = 14;
     meow.events.lifecycle.v1.PartitionProgress partition_progress = 15;

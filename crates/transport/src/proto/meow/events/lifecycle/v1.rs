@@ -46,13 +46,6 @@ pub struct SourceImported {
     pub job_id: ::prost::alloc::string::String,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct ArtifactAdded {
-    #[prost(string, tag = "1")]
-    pub artifact_id: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub artifact_type: ::prost::alloc::string::String,
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SourceProjection {
     #[prost(string, tag = "1")]
     pub case_id: ::prost::alloc::string::String,

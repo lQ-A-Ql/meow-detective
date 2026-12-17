@@ -176,7 +176,14 @@ fn assert_import(
             .unwrap();
         assert_eq!(partitions.records.len(), 1);
         assert_eq!(partitions.records[0].filesystem.as_deref(), Some("Ext4"));
-        assert_native_files(&control, case, &source.id);
+        let (revision, _) = SourceRevisionRepo::new(conn)
+            .current(&case.0, &source.id.0)
+            .unwrap();
+        let scope =
+            evidence_access::source_runtime::acquire_catalog_scope(conn, root, &revision).unwrap();
+        let mut headers =
+            evidence_access::file_service::SourceReadSession::open_bound(root, scope).unwrap();
+        assert_native_files(&control, &mut headers, &source.id);
         let stats = &processing["artifacts"]["details"];
         assert_eq!(stats["status"], "notFound");
         assert_eq!(stats["scannedCount"], 0);
@@ -208,7 +215,7 @@ fn assert_import(
 
 fn assert_native_files(
     conn: &(impl SourceReadAccess + ?Sized),
-    case: &CaseId,
+    headers: &mut evidence_access::file_service::SourceReadSession,
     source: &domain::DataSourceId,
 ) {
     use sha2::{Digest, Sha256};
@@ -241,8 +248,8 @@ fn assert_native_files(
         let mut bytes = Vec::new();
         reader.read_to_end(&mut bytes).unwrap();
         assert_eq!(hex::encode(Sha256::digest(&bytes)), sha256, "{path}");
-        let header = evidence_access::file_service::FileHeaderReadCache::new(case.0.clone())
-            .read_file_header_by_id(conn, &entry.id, 64)
+        let header = headers
+            .with_context(|context| context.read_file_header_by_id(&entry.id, 64))
             .unwrap();
         assert_eq!(header, bytes[..bytes.len().min(64)]);
     }

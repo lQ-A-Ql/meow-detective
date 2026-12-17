@@ -66,6 +66,21 @@ fn descriptor_cache_is_bounded_for_large_analysis_scans() {
 }
 
 #[test]
+fn descriptor_cache_updates_at_capacity_without_clearing() {
+    let mut cache = BoundedCache::new(2, cache_limits::DESCRIPTOR_CACHE_BYTES);
+    cache_preview_descriptor(&mut cache, "old", &serde_json::json!({"fileId": 0}));
+    cache_preview_descriptor(&mut cache, "other", &serde_json::json!({"fileId": 1}));
+    cache_preview_descriptor(&mut cache, "old", &serde_json::json!({"fileId": 2}));
+    assert_eq!(cache.len(), 2);
+    assert_eq!(cache.get("old"), Some(&serde_json::json!({"fileId": 2})));
+    cache_preview_descriptor(&mut cache, "new", &serde_json::json!({"fileId": 3}));
+    assert_eq!(cache.len(), 2);
+    assert!(cache.contains_key("old"));
+    assert!(cache.contains_key("new"));
+    assert!(!cache.contains_key("other"));
+}
+
+#[test]
 fn cache_byte_limits_evict_the_least_recent_entry_and_reject_oversized_values() {
     let mut cache = BoundedCache::new(8, 1024);
     cache.insert("first".to_owned(), "a".repeat(300));

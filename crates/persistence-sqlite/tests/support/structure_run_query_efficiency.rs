@@ -1,7 +1,7 @@
 use domain::structure::{CapabilityIntegrity, CapabilityRef};
 use persistence_sqlite::{
     repositories::{EvidenceLineageRepo, LineagePageRequest},
-    test_fixtures::{capability_role_counts, measure_run_operations},
+    test_fixtures::measure_run_operations,
 };
 
 use super::*;
@@ -73,7 +73,7 @@ fn window_pages_keep_the_original_sequence_boundary_across_later_checkpoints() {
 }
 
 #[test]
-fn capability_role_indexing_is_bounded_by_the_current_checkpoint() {
+fn capability_publication_is_bounded_and_keeps_roles_on_the_producer() {
     let mut connection = setup();
     let owner = running(&connection);
     let registration = activity(&owner, "role-view", BTreeSet::new());
@@ -122,10 +122,17 @@ fn capability_role_indexing_is_bounded_by_the_current_checkpoint() {
         repository.save_checkpoint(&owner, work_key, &conflicting),
         Err(RunRepoError::Conflict("capability identity"))
     ));
-    let (roles, foreign_roles) =
-        capability_role_counts(&connection, &owner, "foreign-role").unwrap();
-    assert_eq!(roles, 161);
-    assert_eq!(foreign_roles, 0);
+    for position in 0..=160 {
+        let checkpoint = capability_checkpoint(position);
+        let expected = &checkpoint.payload["capabilities"][0];
+        let capability_id = expected["capability"]["id"].as_str().unwrap();
+        let producer = repository
+            .capability_producer(&owner.key, &owner.attempt_id, capability_id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(producer.checkpoint_id, checkpoint.checkpoint_id);
+        assert_eq!(&producer.capability, expected);
+    }
     assert!(repository
         .get_checkpoint(
             &owner.key,

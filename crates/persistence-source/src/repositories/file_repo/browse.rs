@@ -17,22 +17,6 @@ impl<M: crate::session::SourceAccessMode> FileRepo<'_, M> {
         Ok(entries)
     }
 
-    pub fn find_children_page(
-        &self,
-        parent_id: &FileEntryId,
-        offset: u64,
-        limit: u32,
-    ) -> DbResult<Vec<FileEntry>> {
-        self.find_entries_page_visible_ordered(
-            Some(parent_id),
-            offset,
-            limit,
-            true,
-            FileSortKey::Name,
-            FileSortDirection::Asc,
-        )
-    }
-
     pub fn find_children_visible(
         &self,
         parent_id: &FileEntryId,
@@ -58,17 +42,6 @@ impl<M: crate::session::SourceAccessMode> FileRepo<'_, M> {
             false,
         )?;
         Ok(entries)
-    }
-
-    pub fn find_root_entries_page(&self, offset: u64, limit: u32) -> DbResult<Vec<FileEntry>> {
-        self.find_entries_page_visible_ordered(
-            None,
-            offset,
-            limit,
-            true,
-            FileSortKey::Name,
-            FileSortDirection::Asc,
-        )
     }
 
     pub fn find_root_entries_visible(&self, show_hidden: bool) -> DbResult<Vec<FileEntry>> {

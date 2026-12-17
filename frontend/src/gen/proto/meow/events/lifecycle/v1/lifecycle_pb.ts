@@ -14,7 +14,7 @@ import type { Message } from '@bufbuild/protobuf';
 export const file_meow_events_lifecycle_v1_lifecycle: GenFile =
   /*@__PURE__*/
   fileDesc(
-    'CihtZW93L2V2ZW50cy9saWZlY3ljbGUvdjEvbGlmZWN5Y2xlLnByb3RvEhhtZW93LmV2ZW50cy5saWZlY3ljbGUudjEiMAoKQ2FzZU9wZW5lZBIPCgdjYXNlX2lkGAEgASgJEhEKCWNhc2VfbmFtZRgCIAEoCSIdCgpDYXNlQ2xvc2VkEg8KB2Nhc2VfaWQYASABKAkiPQoKSm9iTWVzc2FnZRIOCgZqb2JfaWQYASABKAkSDgoGZGV0YWlsGAIgASgJEg8KB2Nhc2VfaWQYAyABKAkiUAoLSm9iUHJvZ3Jlc3MSDgoGam9iX2lkGAEgASgJEhAKCHByb2dyZXNzGAIgASgNEg4KBmRldGFpbBgDIAEoCRIPCgdjYXNlX2lkGAQgASgJImUKDlNvdXJjZUltcG9ydGVkEg8KB2Nhc2VfaWQYASABKAkSFgoOZGF0YV9zb3VyY2VfaWQYAiABKAkSDAoEbmFtZRgDIAEoCRIMCgRraW5kGAQgASgJEg4KBmpvYl9pZBgFIAEoCSI7Cg1BcnRpZmFjdEFkZGVkEhMKC2FydGlmYWN0X2lkGAEgASgJEhUKDWFydGlmYWN0X3R5cGUYAiABKAkiOwoQU291cmNlUHJvamVjdGlvbhIPCgdjYXNlX2lkGAEgASgJEhYKDmRhdGFfc291cmNlX2lkGAIgASgJIn8KE1NlYXJjaEluZGV4UHJvZ3Jlc3MSDwoHY2FzZV9pZBgBIAEoCRIWCg5kYXRhX3NvdXJjZV9pZBgCIAEoCRIVCg1pbmRleGVkX2NvdW50GAMgASgEEhgKC3RvdGFsX2NvdW50GAQgASgESACIAQFCDgoMX3RvdGFsX2NvdW50IqMBChFQYXJ0aXRpb25Qcm9ncmVzcxIOCgZqb2JfaWQYASABKAkSGQoRY3VycmVudF9wYXJ0aXRpb24YAiABKAkSHAoUY29tcGxldGVkX3BhcnRpdGlvbnMYAyABKA0SGAoQdG90YWxfcGFydGl0aW9ucxgEIAEoDRIaChJwYXJ0aXRpb25fcHJvZ3Jlc3MYBSABKA0SDwoHY2FzZV9pZBgGIAEoCSLUAQoXQ2FwYWJpbGl0eVN0YXR1c0NoYW5nZWQSDwoHY2FzZV9pZBgBIAEoCRIWCg5kYXRhX3NvdXJjZV9pZBgCIAEoCRI2CgpjYXBhYmlsaXR5GAMgASgOMiIubWVvdy5jYXBhYmlsaXR5LnYxLkNhcGFiaWxpdHlLaW5kEjIKBXN0YXRlGAQgASgOMiMubWVvdy5jYXBhYmlsaXR5LnYxLkNhcGFiaWxpdHlTdGF0ZRIQCghyZXZpc2lvbhgFIAEoBBISCgphdHRlbXB0X2lkGAYgASgJIsQBChJDYXBhYmlsaXR5UHJvZ3Jlc3MSDwoHY2FzZV9pZBgBIAEoCRIWCg5kYXRhX3NvdXJjZV9pZBgCIAEoCRI2CgpjYXBhYmlsaXR5GAMgASgOMiIubWVvdy5jYXBhYmlsaXR5LnYxLkNhcGFiaWxpdHlLaW5kEhIKCmF0dGVtcHRfaWQYBCABKAkSDAoEZG9uZRgFIAEoBBISCgV0b3RhbBgGIAEoBEgAiAEBEg0KBXBoYXNlGAcgASgJQggKBl90b3RhbCJiChRTdHJ1Y3R1cmVSdW5BY3Rpdml0eRIQCgh3b3JrX2tleRgBIAEoCRISCgpzdWJqZWN0X2lkGAIgASgJEhYKCXRhcmdldF9pZBgDIAEoCUgAiAEBQgwKCl90YXJnZXRfaWQiJwoSU3RydWN0dXJlUnVuVGFyZ2V0EhEKCXRhcmdldF9pZBgBIAEoCSISChBTdHJ1Y3R1cmVSdW5Sb290IrwCChNTdHJ1Y3R1cmVSdW5DaGFuZ2VkEg8KB2Nhc2VfaWQYASABKAkSDgoGcnVuX2lkGAIgASgJEhIKCmF0dGVtcHRfaWQYAyABKAkSFgoOYXR0ZW1wdF9udW1iZXIYBCABKA0SEAoIc2VxdWVuY2UYBSABKAQSOQoDcnVuGAYgASgLMioubWVvdy5ldmVudHMubGlmZWN5Y2xlLnYxLlN0cnVjdHVyZVJ1blJvb3RIABJCCghhY3Rpdml0eRgHIAEoCzIuLm1lb3cuZXZlbnRzLmxpZmVjeWNsZS52MS5TdHJ1Y3R1cmVSdW5BY3Rpdml0eUgAEj4KBnRhcmdldBgIIAEoCzIsLm1lb3cuZXZlbnRzLmxpZmVjeWNsZS52MS5TdHJ1Y3R1cmVSdW5UYXJnZXRIAEIHCgVzY29wZWIGcHJvdG8z',
+    'CihtZW93L2V2ZW50cy9saWZlY3ljbGUvdjEvbGlmZWN5Y2xlLnByb3RvEhhtZW93LmV2ZW50cy5saWZlY3ljbGUudjEiMAoKQ2FzZU9wZW5lZBIPCgdjYXNlX2lkGAEgASgJEhEKCWNhc2VfbmFtZRgCIAEoCSIdCgpDYXNlQ2xvc2VkEg8KB2Nhc2VfaWQYASABKAkiPQoKSm9iTWVzc2FnZRIOCgZqb2JfaWQYASABKAkSDgoGZGV0YWlsGAIgASgJEg8KB2Nhc2VfaWQYAyABKAkiUAoLSm9iUHJvZ3Jlc3MSDgoGam9iX2lkGAEgASgJEhAKCHByb2dyZXNzGAIgASgNEg4KBmRldGFpbBgDIAEoCRIPCgdjYXNlX2lkGAQgASgJImUKDlNvdXJjZUltcG9ydGVkEg8KB2Nhc2VfaWQYASABKAkSFgoOZGF0YV9zb3VyY2VfaWQYAiABKAkSDAoEbmFtZRgDIAEoCRIMCgRraW5kGAQgASgJEg4KBmpvYl9pZBgFIAEoCSI7ChBTb3VyY2VQcm9qZWN0aW9uEg8KB2Nhc2VfaWQYASABKAkSFgoOZGF0YV9zb3VyY2VfaWQYAiABKAkifwoTU2VhcmNoSW5kZXhQcm9ncmVzcxIPCgdjYXNlX2lkGAEgASgJEhYKDmRhdGFfc291cmNlX2lkGAIgASgJEhUKDWluZGV4ZWRfY291bnQYAyABKAQSGAoLdG90YWxfY291bnQYBCABKARIAIgBAUIOCgxfdG90YWxfY291bnQiowEKEVBhcnRpdGlvblByb2dyZXNzEg4KBmpvYl9pZBgBIAEoCRIZChFjdXJyZW50X3BhcnRpdGlvbhgCIAEoCRIcChRjb21wbGV0ZWRfcGFydGl0aW9ucxgDIAEoDRIYChB0b3RhbF9wYXJ0aXRpb25zGAQgASgNEhoKEnBhcnRpdGlvbl9wcm9ncmVzcxgFIAEoDRIPCgdjYXNlX2lkGAYgASgJItQBChdDYXBhYmlsaXR5U3RhdHVzQ2hhbmdlZBIPCgdjYXNlX2lkGAEgASgJEhYKDmRhdGFfc291cmNlX2lkGAIgASgJEjYKCmNhcGFiaWxpdHkYAyABKA4yIi5tZW93LmNhcGFiaWxpdHkudjEuQ2FwYWJpbGl0eUtpbmQSMgoFc3RhdGUYBCABKA4yIy5tZW93LmNhcGFiaWxpdHkudjEuQ2FwYWJpbGl0eVN0YXRlEhAKCHJldmlzaW9uGAUgASgEEhIKCmF0dGVtcHRfaWQYBiABKAkixAEKEkNhcGFiaWxpdHlQcm9ncmVzcxIPCgdjYXNlX2lkGAEgASgJEhYKDmRhdGFfc291cmNlX2lkGAIgASgJEjYKCmNhcGFiaWxpdHkYAyABKA4yIi5tZW93LmNhcGFiaWxpdHkudjEuQ2FwYWJpbGl0eUtpbmQSEgoKYXR0ZW1wdF9pZBgEIAEoCRIMCgRkb25lGAUgASgEEhIKBXRvdGFsGAYgASgESACIAQESDQoFcGhhc2UYByABKAlCCAoGX3RvdGFsImIKFFN0cnVjdHVyZVJ1bkFjdGl2aXR5EhAKCHdvcmtfa2V5GAEgASgJEhIKCnN1YmplY3RfaWQYAiABKAkSFgoJdGFyZ2V0X2lkGAMgASgJSACIAQFCDAoKX3RhcmdldF9pZCInChJTdHJ1Y3R1cmVSdW5UYXJnZXQSEQoJdGFyZ2V0X2lkGAEgASgJIhIKEFN0cnVjdHVyZVJ1blJvb3QivAIKE1N0cnVjdHVyZVJ1bkNoYW5nZWQSDwoHY2FzZV9pZBgBIAEoCRIOCgZydW5faWQYAiABKAkSEgoKYXR0ZW1wdF9pZBgDIAEoCRIWCg5hdHRlbXB0X251bWJlchgEIAEoDRIQCghzZXF1ZW5jZRgFIAEoBBI5CgNydW4YBiABKAsyKi5tZW93LmV2ZW50cy5saWZlY3ljbGUudjEuU3RydWN0dXJlUnVuUm9vdEgAEkIKCGFjdGl2aXR5GAcgASgLMi4ubWVvdy5ldmVudHMubGlmZWN5Y2xlLnYxLlN0cnVjdHVyZVJ1bkFjdGl2aXR5SAASPgoGdGFyZ2V0GAggASgLMiwubWVvdy5ldmVudHMubGlmZWN5Y2xlLnYxLlN0cnVjdHVyZVJ1blRhcmdldEgAQgcKBXNjb3BlYgZwcm90bzM',
     [file_meow_capability_v1_capability],
   );
 
@@ -159,29 +159,6 @@ export const SourceImportedSchema: GenMessage<SourceImported> =
   messageDesc(file_meow_events_lifecycle_v1_lifecycle, 4);
 
 /**
- * @generated from message meow.events.lifecycle.v1.ArtifactAdded
- */
-export type ArtifactAdded = Message<'meow.events.lifecycle.v1.ArtifactAdded'> & {
-  /**
-   * @generated from field: string artifact_id = 1;
-   */
-  artifactId: string;
-
-  /**
-   * @generated from field: string artifact_type = 2;
-   */
-  artifactType: string;
-};
-
-/**
- * Describes the message meow.events.lifecycle.v1.ArtifactAdded.
- * Use `create(ArtifactAddedSchema)` to create a new message.
- */
-export const ArtifactAddedSchema: GenMessage<ArtifactAdded> =
-  /*@__PURE__*/
-  messageDesc(file_meow_events_lifecycle_v1_lifecycle, 5);
-
-/**
  * @generated from message meow.events.lifecycle.v1.SourceProjection
  */
 export type SourceProjection = Message<'meow.events.lifecycle.v1.SourceProjection'> & {
@@ -202,7 +179,7 @@ export type SourceProjection = Message<'meow.events.lifecycle.v1.SourceProjectio
  */
 export const SourceProjectionSchema: GenMessage<SourceProjection> =
   /*@__PURE__*/
-  messageDesc(file_meow_events_lifecycle_v1_lifecycle, 6);
+  messageDesc(file_meow_events_lifecycle_v1_lifecycle, 5);
 
 /**
  * @generated from message meow.events.lifecycle.v1.SearchIndexProgress
@@ -235,7 +212,7 @@ export type SearchIndexProgress = Message<'meow.events.lifecycle.v1.SearchIndexP
  */
 export const SearchIndexProgressSchema: GenMessage<SearchIndexProgress> =
   /*@__PURE__*/
-  messageDesc(file_meow_events_lifecycle_v1_lifecycle, 7);
+  messageDesc(file_meow_events_lifecycle_v1_lifecycle, 6);
 
 /**
  * @generated from message meow.events.lifecycle.v1.PartitionProgress
@@ -278,7 +255,7 @@ export type PartitionProgress = Message<'meow.events.lifecycle.v1.PartitionProgr
  */
 export const PartitionProgressSchema: GenMessage<PartitionProgress> =
   /*@__PURE__*/
-  messageDesc(file_meow_events_lifecycle_v1_lifecycle, 8);
+  messageDesc(file_meow_events_lifecycle_v1_lifecycle, 7);
 
 /**
  * @generated from message meow.events.lifecycle.v1.CapabilityStatusChanged
@@ -321,7 +298,7 @@ export type CapabilityStatusChanged = Message<'meow.events.lifecycle.v1.Capabili
  */
 export const CapabilityStatusChangedSchema: GenMessage<CapabilityStatusChanged> =
   /*@__PURE__*/
-  messageDesc(file_meow_events_lifecycle_v1_lifecycle, 9);
+  messageDesc(file_meow_events_lifecycle_v1_lifecycle, 8);
 
 /**
  * @generated from message meow.events.lifecycle.v1.CapabilityProgress
@@ -369,7 +346,7 @@ export type CapabilityProgress = Message<'meow.events.lifecycle.v1.CapabilityPro
  */
 export const CapabilityProgressSchema: GenMessage<CapabilityProgress> =
   /*@__PURE__*/
-  messageDesc(file_meow_events_lifecycle_v1_lifecycle, 10);
+  messageDesc(file_meow_events_lifecycle_v1_lifecycle, 9);
 
 /**
  * @generated from message meow.events.lifecycle.v1.StructureRunActivity
@@ -397,7 +374,7 @@ export type StructureRunActivity = Message<'meow.events.lifecycle.v1.StructureRu
  */
 export const StructureRunActivitySchema: GenMessage<StructureRunActivity> =
   /*@__PURE__*/
-  messageDesc(file_meow_events_lifecycle_v1_lifecycle, 11);
+  messageDesc(file_meow_events_lifecycle_v1_lifecycle, 10);
 
 /**
  * @generated from message meow.events.lifecycle.v1.StructureRunTarget
@@ -415,7 +392,7 @@ export type StructureRunTarget = Message<'meow.events.lifecycle.v1.StructureRunT
  */
 export const StructureRunTargetSchema: GenMessage<StructureRunTarget> =
   /*@__PURE__*/
-  messageDesc(file_meow_events_lifecycle_v1_lifecycle, 12);
+  messageDesc(file_meow_events_lifecycle_v1_lifecycle, 11);
 
 /**
  * @generated from message meow.events.lifecycle.v1.StructureRunRoot
@@ -428,7 +405,7 @@ export type StructureRunRoot = Message<'meow.events.lifecycle.v1.StructureRunRoo
  */
 export const StructureRunRootSchema: GenMessage<StructureRunRoot> =
   /*@__PURE__*/
-  messageDesc(file_meow_events_lifecycle_v1_lifecycle, 13);
+  messageDesc(file_meow_events_lifecycle_v1_lifecycle, 12);
 
 /**
  * @generated from message meow.events.lifecycle.v1.StructureRunChanged
@@ -493,4 +470,4 @@ export type StructureRunChanged = Message<'meow.events.lifecycle.v1.StructureRun
  */
 export const StructureRunChangedSchema: GenMessage<StructureRunChanged> =
   /*@__PURE__*/
-  messageDesc(file_meow_events_lifecycle_v1_lifecycle, 14);
+  messageDesc(file_meow_events_lifecycle_v1_lifecycle, 13);

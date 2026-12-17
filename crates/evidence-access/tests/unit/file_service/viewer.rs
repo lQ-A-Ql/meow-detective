@@ -5,7 +5,6 @@ use super::{
 crate::native_source_test_support!();
 use crate::file_service::{
     preview_runtime::{PreparedFile, PreviewRuntimeRegistry, PreviewSession},
-    source_read::MAX_SOURCE_DESCRIPTOR_CACHE_ENTRIES,
     FileServiceError,
 };
 use crate::tests::successor;
@@ -1366,7 +1365,7 @@ fn preview_descriptor_fails_closed_without_exact_partition_index() {
 }
 
 #[test]
-fn header_read_cache_reuses_preview_descriptor_across_chunks() {
+fn bound_header_reuses_preview_descriptor_across_chunks_and_rejects_a_new_revision() {
     let dir = tempfile::TempDir::new().unwrap();
     let evidence_dir = dir.path().join("evidence");
     std::fs::create_dir_all(&evidence_dir).unwrap();
@@ -1393,21 +1392,25 @@ fn header_read_cache_reuses_preview_descriptor_across_chunks() {
     let conn = &fixture.connection;
 
     let case = crate::tests::support::publish_source(conn, bytes.len() as u64);
-    let cache = FileHeaderReadCache::new("case-header-cache");
-    let read = cache
-        .read_file_header_by_id(
-            conn,
-            &FileEntryId("file-header-cache".to_string()),
-            bytes.len(),
-        )
+    let root = conn.case_root().unwrap().unwrap();
+    let (revision, _) = persistence_sqlite::repositories::SourceRevisionRepo::new(&case)
+        .current("case-header-cache", &ds_id.0)
         .unwrap();
-
+    let scope = crate::source_runtime::acquire_catalog_scope(&case, &root, &revision).unwrap();
+    let mut headers = crate::file_service::SourceReadSession::open_bound(&root, scope).unwrap();
+    let file = FileEntryId("file-header-cache".into());
+    let read = headers
+        .with_context(|context| context.read_file_header_by_id(&file, bytes.len()))
+        .unwrap();
     assert_eq!(read, bytes);
-
-    let again = cache
-        .read_file_header_by_id(conn, &FileEntryId("file-header-cache".to_string()), 8)
+    let again = headers
+        .with_context(|context| {
+            let bytes = context.read_file_header_by_id(&file, 8)?;
+            assert_eq!(context.cached_descriptor_count(), 1);
+            Ok(bytes)
+        })
         .unwrap();
-    assert_eq!(again, bytes[..8].to_vec());
+    assert_eq!(again, bytes[..8]);
 
     let revisions = persistence_sqlite::repositories::SourceRevisionRepo::new(&case);
     let (_, mut revision) = revisions.current("case-header-cache", &ds_id.0).unwrap();
@@ -1415,74 +1418,9 @@ fn header_read_cache_reuses_preview_descriptor_across_chunks() {
     revisions
         .bind("case-header-cache", &ds_id.0, &revision, true)
         .unwrap();
-    assert!(cache
-        .read_file_header_by_id(conn, &FileEntryId("file-header-cache".to_string()), 8)
+    assert!(headers
+        .with_context(|context| context.read_file_header_by_id(&file, 8))
         .is_err());
-}
-
-#[test]
-fn header_read_cache_bounds_distinct_descriptors() {
-    let cache = FileHeaderReadCache::new("case-header-cache-bounded");
-    for index in 0..5_000 {
-        cache.cache_descriptor(
-            &format!("file-{index}"),
-            &serde_json::json!({"fileId": index}),
-        );
-    }
-
-    assert!(cache.descriptors.borrow().len() <= MAX_SOURCE_DESCRIPTOR_CACHE_ENTRIES);
-    assert!(cache.descriptors.borrow().len() > 0);
-}
-
-#[test]
-fn header_read_cache_accepts_entries_after_reaching_capacity() {
-    let cache = FileHeaderReadCache::new("case-header-cache-refill");
-    for index in 0..20_000 {
-        cache.cache_descriptor(
-            &format!("file-{index}"),
-            &serde_json::json!({"fileId": index}),
-        );
-    }
-
-    assert!(cache.descriptors.borrow().len() <= MAX_SOURCE_DESCRIPTOR_CACHE_ENTRIES);
-    assert!(cache.descriptors.borrow().len() > 0);
-
-    cache.cache_descriptor(
-        "file-after-clear",
-        &serde_json::json!({"fileId": "after-clear"}),
-    );
-    assert!(cache.descriptors.borrow().len() <= MAX_SOURCE_DESCRIPTOR_CACHE_ENTRIES);
-    assert!(cache.descriptors.borrow().len() > 0);
-}
-
-#[test]
-fn header_read_cache_updates_at_capacity_without_clearing() {
-    let cache = FileHeaderReadCache::new("case-header-cache-update");
-    for index in 0..MAX_SOURCE_DESCRIPTOR_CACHE_ENTRIES {
-        cache.cache_descriptor(
-            &format!("file-{index}"),
-            &serde_json::json!({"fileId": index}),
-        );
-    }
-    assert_eq!(
-        cache.descriptors.borrow().len(),
-        MAX_SOURCE_DESCRIPTOR_CACHE_ENTRIES
-    );
-
-    cache.cache_descriptor("file-0", &serde_json::json!({"fileId": "updated"}));
-    assert_eq!(
-        cache.descriptors.borrow().len(),
-        MAX_SOURCE_DESCRIPTOR_CACHE_ENTRIES
-    );
-
-    cache.cache_descriptor("file-new", &serde_json::json!({"fileId": "new"}));
-    assert_eq!(
-        cache.descriptors.borrow().len(),
-        MAX_SOURCE_DESCRIPTOR_CACHE_ENTRIES
-    );
-    assert!(cache.descriptors.borrow().contains_key("file-new"));
-    assert!(cache.descriptors.borrow().contains_key("file-0"));
-    assert!(!cache.descriptors.borrow().contains_key("file-1"));
 }
 
 #[test]

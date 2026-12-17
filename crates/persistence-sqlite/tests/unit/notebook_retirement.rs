@@ -4,8 +4,7 @@ use rusqlite::Connection;
 #[test]
 fn retire_only_derived_cursor_state() {
     let conn = Connection::open_in_memory().unwrap();
-    let (last, before) = MIGRATIONS.split_last().unwrap();
-    assert_eq!(last.0, "0102_retire_notebook_query_state");
+    let (before, through) = migration_slices("0102_retire_notebook_query_state");
     run_migrations(&conn, before).unwrap();
     conn.execute_batch(
         "INSERT INTO cases(id,name) VALUES('case','case');
@@ -18,7 +17,7 @@ fn retire_only_derived_cursor_state() {
     )
     .unwrap();
 
-    assert_eq!(run_migrations(&conn, MIGRATIONS).unwrap(), 1);
+    assert_eq!(run_migrations(&conn, through).unwrap(), 1);
     conn.execute_batch(
         "INSERT INTO cases(id,name) VALUES('new','new');
          INSERT INTO investigation_steps(id,case_id,step_kind,timestamp)
@@ -43,4 +42,63 @@ fn retire_only_derived_cursor_state() {
         )
         .unwrap();
     assert_eq!(counts, (1, 1, 2, 0));
+}
+
+type Migration = (&'static str, &'static str);
+
+fn migration_slices(name: &str) -> (&'static [Migration], &'static [Migration]) {
+    let position = MIGRATIONS
+        .iter()
+        .position(|(migration, _)| *migration == name)
+        .expect("migration registered");
+    (&MIGRATIONS[..position], &MIGRATIONS[..=position])
+}
+
+#[test]
+fn retire_write_only_projections_preserves_checkpoints() {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.pragma_update(None, "foreign_keys", true).unwrap();
+    let (before, through) = migration_slices("0103_retire_write_only_projections");
+    run_migrations(&conn, before).unwrap();
+    conn.execute_batch(
+        "INSERT INTO cases(id,name) VALUES('case','case');
+         INSERT INTO data_sources(id,case_id,name,kind,source_path)
+             VALUES('source','case','source','logicalDirectory','example');
+         INSERT INTO content_index_checkpoints
+             (fingerprint,data_source_id,source_revision,after_id,summary_json,build_id,index_generation,index_opstamp)
+             VALUES('key','source','revision','file','{}','build','generation',17);
+         INSERT INTO content_index_entries(fingerprint,file_id,status)
+             VALUES('key','file','indexed');",
+    )
+    .unwrap();
+
+    assert_eq!(run_migrations(&conn, through).unwrap(), 1);
+    let derived_tables: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='table'
+             AND name IN ('content_index_entries','structure_run_capability_roles')",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(derived_tables, 0);
+    let checkpoint = crate::repositories::ContentIndexRepo::<crate::ReadOnly>::from_conn(&conn)
+        .checkpoint("key")
+        .unwrap()
+        .unwrap();
+    assert_eq!(checkpoint.after_id, "file");
+    assert_eq!(checkpoint.summary_json, "{}");
+    assert_eq!(checkpoint.build_id.as_deref(), Some("build"));
+    assert_eq!(checkpoint.index_generation.as_deref(), Some("generation"));
+    assert_eq!(checkpoint.index_opstamp, 17);
+    assert!(!checkpoint.published && !checkpoint.sealed);
+    let live_tables: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='table'
+             AND name IN ('structure_run_capabilities','structure_run_activity_checkpoints')",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(live_tables, 2);
 }

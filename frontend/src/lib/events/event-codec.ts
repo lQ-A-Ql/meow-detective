@@ -71,8 +71,6 @@ export function applicationEvent(frame: EventFrame): EventEnvelope {
       };
     case 'dataSourceImported':
       return { ...envelope, topic: 'data-source-imported', payload: payload.value };
-    case 'artifactAdded':
-      return { ...envelope, topic: 'artifact-added', payload: payload.value };
     case 'timelineUpdated':
       return { ...envelope, topic: 'timeline-updated', payload: payload.value };
     case 'searchIndexProgress':

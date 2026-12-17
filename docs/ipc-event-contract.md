@@ -81,7 +81,6 @@ PNG carving 复用 `start_evidence_task` / 查询 / 取消链路，任务输入�
 | `job-failed` | `job_failed` | `lifecycle.JobMessage` | `jobId`、`detail`、`caseId` |
 | `job-cancelled` | `job_cancelled` | `lifecycle.JobMessage` | `jobId`、`detail`、`caseId` |
 | `data-source-imported` | `data_source_imported` | `lifecycle.SourceImported` | `caseId`、`dataSourceId`、`name`、`kind`、`jobId` |
-| `artifact-added` | `artifact_added` | `lifecycle.ArtifactAdded` | `artifactId`、`artifactType` |
 | `timeline-updated` | `timeline_updated` | `lifecycle.SourceProjection` | `caseId`、`dataSourceId` |
 | `search-index-progress` | `search_index_progress` | `lifecycle.SearchIndexProgress` | `caseId`、`dataSourceId`、`indexedCount`、可选 `totalCount` |
 | `partition-progress` | `partition_progress` | `lifecycle.PartitionProgress` | `jobId`、分区计数、`partitionProgress`、`caseId` |
@@ -95,6 +94,8 @@ PNG carving 复用 `start_evidence_task` / 查询 / 取消链路，任务输入�
 | `capability-status-changed` | `capability_status_changed` | `lifecycle.CapabilityStatusChanged` | 来源、能力、状态、修订、尝试标识 |
 | `capability-progress` | `capability_progress` | `lifecycle.CapabilityProgress` | 来源、能力、尝试标识、完成量、阶段 |
 | `structure-run-changed` | `structure_run_changed` | `lifecycle.StructureRunChanged` | 运行身份、序号、`run/activity/target` 范围 |
+
+`EventFrame` 保留已退役的字段号 12 和名称 `artifact_added`。制品查询仍由 `artifactFamily` 部分结果、制品能力发布和任务终态刷新。
 
 `file-extract-progress.phase` 依次使用 `preparing`、`copying`、`finalizing` 和终态。`finalizing` 表示证据字节复制完成，但仍在执行目标文件 flush、持久化同步和原子发布；终态为 `completed`、`completedWithWarning` 或 `failed`。进度事件按字节与时间双重节流，终态和阶段切换不丢弃。
 

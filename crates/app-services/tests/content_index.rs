@@ -251,10 +251,6 @@ fn complete_generation_reports_every_skip_reason_and_truthful_field_matches() {
             .unwrap();
             assert!(coverage.summary.complete);
             assert!(!coverage.stale);
-            assert_eq!(
-                persistence_sqlite::test_fixtures::content_index_entry_count(&*conn).unwrap(),
-                7
-            );
             Ok(())
         })
         .unwrap();
@@ -283,8 +279,11 @@ fn cancellation_preserves_the_published_index_and_retries_from_checkpoint() {
             assert_eq!(search(conn, &case, "named").len(), 1);
             assert!(search(conn, &case, "distinctive").is_empty());
             let before =
-                persistence_sqlite::test_fixtures::content_index_entry_count(&*conn).unwrap();
-            assert_eq!(before, 7);
+                persistence_sqlite::test_fixtures::content_index_checkpoint(&*conn, "source")
+                    .unwrap();
+            assert!(!before.after_id.is_empty());
+            assert!(before.index_opstamp > 0);
+            assert!(!before.sealed && !before.published);
             let resumed = {
                 let prepared_input = input(conn, &case.active.case_root, &case.active.meta.id);
                 content_index_service::build(
@@ -300,10 +299,14 @@ fn cancellation_preserves_the_published_index_and_retries_from_checkpoint() {
             assert!(resumed.complete);
             assert_eq!(resumed.expected, 7);
             assert_eq!(search(conn, &case, "distinctive").len(), 1);
-            assert_eq!(
-                persistence_sqlite::test_fixtures::content_index_entry_count(&*conn).unwrap(),
-                before
-            );
+            let after =
+                persistence_sqlite::test_fixtures::content_index_checkpoint(&*conn, "source")
+                    .unwrap();
+            assert_eq!(after.after_id, before.after_id);
+            assert_eq!(after.build_id, before.build_id);
+            assert_eq!(after.index_generation, before.index_generation);
+            assert!(after.index_opstamp >= before.index_opstamp);
+            assert!(after.sealed && after.published && after.directory_published);
             Ok(())
         })
         .unwrap();

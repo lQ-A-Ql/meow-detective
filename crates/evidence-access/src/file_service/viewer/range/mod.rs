@@ -6,7 +6,7 @@ mod logical;
 mod scan;
 
 pub use api::{open_file_content_by_id, read_file_bytes_for_case, read_file_range_for_case};
-pub use header::{read_file_header_by_id, FileHeaderReadCache};
+pub use header::read_file_header_by_id;
 pub(crate) use header::{
     read_file_header_for_descriptor_with_context, read_file_header_with_context,
 };

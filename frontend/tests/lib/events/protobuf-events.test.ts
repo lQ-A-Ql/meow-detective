@@ -101,6 +101,12 @@ describe('Protobuf application events', () => {
     expect(signal.scope).toMatchObject({ kind: 'activity', workKey: 'work', subjectId: 'source' });
   });
 
+  it('does not interpret the retired field 12 as an event payload', () => {
+    const frame = fromBinary(EventFrameSchema, Uint8Array.of(0x62, 0x00));
+    expect(frame.payload.case).toBeUndefined();
+    expect(() => applicationEvent(frame)).toThrow();
+  });
+
   it('rejects absent event payloads, required metrics and unknown enum values', () => {
     for (const frame of [
       create(EventFrameSchema),

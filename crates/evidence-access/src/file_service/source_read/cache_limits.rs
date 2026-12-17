@@ -6,7 +6,6 @@ pub(crate) const MAX_SOURCE_PARTITION_CACHE_ENTRIES: usize = 64;
 pub(crate) const MAX_CEPHFS_PREPARED_READERS: usize = 8;
 pub(crate) const MAX_RESOLVED_PATH_CACHE_ENTRIES: usize = 4_096;
 pub(crate) const MAX_NATIVE_FILESYSTEM_CACHE_ENTRIES: usize = 4;
-pub(crate) const MAX_BOUND_HEADER_DESCRIPTOR_CACHE_ENTRIES: usize = 4_096;
 
 pub(crate) const DESCRIPTOR_CACHE_BYTES: usize = 32 * MIB as usize;
 pub(crate) const PARTITION_CACHE_BYTES: usize = 256 * 1024;

@@ -1,8 +1,6 @@
 //! File browsing, metadata routing, preview, and extraction services.
 
 mod block_filesystem;
-mod bound_header;
-pub use bound_header::BoundEvidenceReaderResolver;
 mod browse;
 pub(crate) mod btrfs_adapter;
 mod candidate_reader;
@@ -112,8 +110,8 @@ pub use viewer::{
     clear_e01_reader_cache, clear_e01_reader_cache_for_case, get_file_path_for_entry,
     media_preview_plan_for_file, open_file_content_by_id, open_file_handle_real,
     read_file_bytes_for_case, read_file_header_by_id, read_file_range_for_case, safe_relative_path,
-    scan_chunks, scan_preview_session_bytes, skip_reader_bytes, FileHeaderReadCache,
-    HexScanOutcome, HexScanProgress, HexScanSessionRequest, MediaPreviewPlan, HEX_SCAN_CHUNK_BYTES,
+    scan_chunks, scan_preview_session_bytes, skip_reader_bytes, HexScanOutcome, HexScanProgress,
+    HexScanSessionRequest, MediaPreviewPlan, HEX_SCAN_CHUNK_BYTES,
 };
 pub use viewer::{
     entry_image_path_candidates, open_host_evidence_reader,

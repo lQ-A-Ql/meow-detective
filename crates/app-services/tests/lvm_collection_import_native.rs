@@ -34,6 +34,8 @@ mod prepared_lvm_analysis;
 mod registered_block_verification;
 #[path = "support/registered_native_mapping.rs"]
 pub mod registered_native_mapping;
+#[path = "support/source_header.rs"]
+mod source_header;
 
 #[test]
 fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle() {
@@ -321,9 +323,15 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
         .unwrap()
         .unwrap();
     let expected = std::fs::read(fixtures.join("mdraid/oracle.bin")).unwrap();
-    let preview = file_service::FileHeaderReadCache::new(case.meta.id.0.clone())
-        .read_file_header_by_id(&source_conn, &file.id, 1024)
-        .unwrap();
+    let preview = source_header::read(
+        &*connection,
+        &case.case_root,
+        &case.meta.id,
+        &logical.id,
+        &file.id,
+        1024,
+    )
+    .unwrap();
     assert_eq!(preview, expected[..1024]);
     let mut stream = file_service::open_file_content_by_id(&source_conn, &file.id).unwrap();
     let mut bytes = Vec::new();
@@ -681,11 +689,15 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
         )
         .is_err()
     );
-    assert!(
-        file_service::FileHeaderReadCache::new(case.meta.id.0.clone())
-            .read_file_header_by_id(&source_conn, &file.id, 1024)
-            .is_err()
-    );
+    assert!(source_header::read(
+        &*connection,
+        &case.case_root,
+        &case.meta.id,
+        &logical.id,
+        &file.id,
+        1024
+    )
+    .is_err());
     let updated_plans =
         evidence_access::storage_pools::discover_volumes_from_collection(&updated_shared, &cancel)
             .unwrap();
@@ -775,9 +787,15 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
         .unwrap()
         .unwrap();
     assert_eq!(
-        file_service::FileHeaderReadCache::new(case.meta.id.0.clone())
-            .read_file_header_by_id(&replacement_conn, &replacement_file.id, 1024)
-            .unwrap(),
+        source_header::read(
+            &*connection,
+            &case.case_root,
+            &case.meta.id,
+            &replacement.id,
+            &replacement_file.id,
+            1024
+        )
+        .unwrap(),
         expected[..1024]
     );
 

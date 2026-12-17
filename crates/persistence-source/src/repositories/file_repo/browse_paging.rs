@@ -34,29 +34,6 @@ impl<M: crate::session::SourceAccessMode> FileRepo<'_, M> {
             .total)
     }
 
-    pub fn find_entries_page_visible_ordered(
-        &self,
-        parent_id: Option<&FileEntryId>,
-        offset: u64,
-        limit: u32,
-        show_hidden: bool,
-        sort: FileSortKey,
-        direction: FileSortDirection,
-    ) -> DbResult<Vec<FileEntry>> {
-        Ok(self
-            .indexed_page(
-                parent_id,
-                offset,
-                limit,
-                show_hidden,
-                Some((sort, direction)),
-            )?
-            .records
-            .into_iter()
-            .map(crate::detail::file_entry)
-            .collect())
-    }
-
     /// Returns rows and their total from the same native catalog snapshot.
     pub fn find_entries_page_visible_ordered_with_total(
         &self,

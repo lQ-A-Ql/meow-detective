@@ -45,7 +45,7 @@ pub use app_services::integration::ceph::{
     registered_cephfs_source_count,
 };
 pub use app_services::integration::evidence::{
-    completed_evidence_task_count, content_index_entry_count, evidence_digest_count,
+    completed_evidence_task_count, content_index_checkpoint, evidence_digest_count,
     evidence_task_count, evidence_task_state, exit_before_content_publication,
     published_content_generation, sealed_unpublished_content_generation,
 };
@@ -202,10 +202,10 @@ pub use structure::receipt::{
     sole_receipt_json, stored_receipt_counts,
 };
 pub use structure::run::{
-    attempt_storage_corruption, capability_role_counts, case_run_event_count, delete_run_case,
-    insert_import_job, measure_run_operations, registered_run_count, repeat_run_schema_migrations,
-    run_schema_status, set_submission_busy_timeout,
-    source_revision_count as run_source_revision_count, RunSchemaStatus, RunStorageCorruption,
+    attempt_storage_corruption, case_run_event_count, delete_run_case, insert_import_job,
+    measure_run_operations, registered_run_count, repeat_run_schema_migrations, run_schema_status,
+    set_submission_busy_timeout, source_revision_count as run_source_revision_count,
+    RunSchemaStatus, RunStorageCorruption,
 };
 
 /// Insert the minimal registered case row used by persistence contract fixtures.

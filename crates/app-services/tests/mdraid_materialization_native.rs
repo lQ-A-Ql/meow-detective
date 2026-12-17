@@ -19,6 +19,8 @@ mod registered_block_verification;
 pub mod registered_native_mapping;
 #[path = "support/resource_admission_log.rs"]
 mod resource_admission_log;
+#[path = "support/source_header.rs"]
+mod source_header;
 
 #[test]
 fn native_md_ext4_catalog_publishes_and_previews_through_file_identity() {
@@ -375,9 +377,15 @@ fn exercise_native_catalog(fixture: &str, member_prefix: &str, sources_per_membe
     } else {
         std::fs::read(fixtures.join("mdraid/oracle.bin")).unwrap()
     };
-    let preview = file_service::FileHeaderReadCache::new(case.meta.id.0.clone())
-        .read_file_header_by_id(&source_connection, &file.id, 1024)
-        .unwrap();
+    let preview = source_header::read(
+        &*connection,
+        &case.case_root,
+        &case.meta.id,
+        &source.id,
+        &file.id,
+        1024,
+    )
+    .unwrap();
     assert_eq!(preview, expected[..1024]);
     let mut file_reader =
         file_service::open_file_content_by_id(&source_connection, &file.id).unwrap();
@@ -400,9 +408,15 @@ fn exercise_native_catalog(fixture: &str, member_prefix: &str, sources_per_membe
         .unwrap();
     assert_ne!(file.data_source_id, independent_file.data_source_id);
     assert_eq!(
-        file_service::FileHeaderReadCache::new(case.meta.id.0.clone())
-            .read_file_header_by_id(&independent_connection, &independent_file.id, 1024)
-            .unwrap(),
+        source_header::read(
+            &*connection,
+            &case.case_root,
+            &case.meta.id,
+            &independent.id,
+            &independent_file.id,
+            1024
+        )
+        .unwrap(),
         expected[..1024],
     );
     persistence_sqlite::test_fixtures::apply_catalog_fault(
@@ -546,11 +560,15 @@ fn exercise_native_catalog(fixture: &str, member_prefix: &str, sources_per_membe
     persistence_sqlite::repositories::SourceRevisionRepo::new(&*connection)
         .require_current_inputs(&case.meta.id.0, &independent.id.0)
         .unwrap();
-    assert!(
-        file_service::FileHeaderReadCache::new(case.meta.id.0.clone())
-            .read_file_header_by_id(&source_connection, &file.id, 1024)
-            .is_err()
-    );
+    assert!(source_header::read(
+        &*connection,
+        &case.case_root,
+        &case.meta.id,
+        &source.id,
+        &file.id,
+        1024
+    )
+    .is_err());
     assert!(cluster_service::materialize_mdraid_array(
         &mut connection,
         &case.case_root,

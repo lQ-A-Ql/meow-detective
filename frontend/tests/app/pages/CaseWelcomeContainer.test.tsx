@@ -2,8 +2,8 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { create } from '@bufbuild/protobuf';
 import { RecentCaseSchema } from '@/gen/proto/meow/cases/v1/lifecycle_pb';
 import { describe, expect, it, vi } from 'vitest';
-import { CaseWelcomeForms } from '@/features/case/components/CaseActions';
-import type { CaseWelcomeFormsProps } from '@/features/case/components/CaseActions';
+import { CaseWelcomeContainer } from '@/features/case/containers/CaseWelcomeContainer';
+import type { CaseWelcomeFormsProps } from '@/features/case/components/case-welcome-types';
 
 function baseWelcomeProps(overrides: Partial<CaseWelcomeFormsProps> = {}): CaseWelcomeFormsProps {
   return {
@@ -25,9 +25,9 @@ function baseWelcomeProps(overrides: Partial<CaseWelcomeFormsProps> = {}): CaseW
   };
 }
 
-describe('CaseWelcomeForms', () => {
+describe('CaseWelcomeContainer', () => {
   it('disables create button when case root or name is missing', () => {
-    render(<CaseWelcomeForms {...baseWelcomeProps({ caseRoot: '', caseName: '' })} />);
+    render(<CaseWelcomeContainer {...baseWelcomeProps({ caseRoot: '', caseName: '' })} />);
 
     const createButton = screen.getByRole('button', { name: '创建案件' }) as HTMLButtonElement;
     expect(createButton.disabled).toBe(true);
@@ -35,7 +35,7 @@ describe('CaseWelcomeForms', () => {
 
   it('enables create button and invokes onCreateCase when fields are filled', () => {
     const onCreateCase = vi.fn();
-    render(<CaseWelcomeForms {...baseWelcomeProps({ caseRoot: 'C:\\cases', caseName: 'case-1', onCreateCase })} />);
+    render(<CaseWelcomeContainer {...baseWelcomeProps({ caseRoot: 'C:\\cases', caseName: 'case-1', onCreateCase })} />);
 
     const createButton = screen.getByRole('button', { name: '创建案件' }) as HTMLButtonElement;
     expect(createButton.disabled).toBe(false);
@@ -45,7 +45,7 @@ describe('CaseWelcomeForms', () => {
 
   it('shows creating label and create error message', () => {
     render(
-      <CaseWelcomeForms
+      <CaseWelcomeContainer
         {...baseWelcomeProps({
           caseRoot: 'C:\\cases',
           caseName: 'case-1',
@@ -61,13 +61,13 @@ describe('CaseWelcomeForms', () => {
 
   it('disables open button when path is empty and calls onOpenCase with the path otherwise', () => {
     const onOpenCase = vi.fn();
-    const { rerender } = render(<CaseWelcomeForms {...baseWelcomeProps({ openCasePath: '' })} />);
+    const { rerender } = render(<CaseWelcomeContainer {...baseWelcomeProps({ openCasePath: '' })} />);
     fireEvent.mouseDown(screen.getByRole('tab', { name: '打开已有案件' }), { button: 0, ctrlKey: false });
 
     let openButton = screen.getByRole('button', { name: '打开案件' }) as HTMLButtonElement;
     expect(openButton.disabled).toBe(true);
 
-    rerender(<CaseWelcomeForms {...baseWelcomeProps({ openCasePath: 'C:\\cases\\case-1', onOpenCase })} />);
+    rerender(<CaseWelcomeContainer {...baseWelcomeProps({ openCasePath: 'C:\\cases\\case-1', onOpenCase })} />);
     openButton = screen.getByRole('button', { name: '打开案件' }) as HTMLButtonElement;
     expect(openButton.disabled).toBe(false);
     fireEvent.click(openButton);
@@ -75,13 +75,13 @@ describe('CaseWelcomeForms', () => {
   });
 
   it('shows open error message', () => {
-    render(<CaseWelcomeForms {...baseWelcomeProps({ openError: '路径无效' })} />);
+    render(<CaseWelcomeContainer {...baseWelcomeProps({ openError: '路径无效' })} />);
     fireEvent.mouseDown(screen.getByRole('tab', { name: '打开已有案件' }), { button: 0, ctrlKey: false });
     expect(screen.getByText('路径无效')).toBeDefined();
   });
 
   it('keeps the landing page free of explanatory copy and empty history', () => {
-    render(<CaseWelcomeForms {...baseWelcomeProps({ recentCases: [] })} />);
+    render(<CaseWelcomeContainer {...baseWelcomeProps({ recentCases: [] })} />);
     expect(screen.getByRole('heading', { name: 'Meow~Detective' })).toBeDefined();
     expect(screen.queryByText(/当前没有活动案件/)).not.toBeInTheDocument();
     expect(screen.queryByText(/这里会保留最近打开过的案件/)).not.toBeInTheDocument();
@@ -91,7 +91,7 @@ describe('CaseWelcomeForms', () => {
   it('renders recent cases and opens one on click', () => {
     const onOpenCase = vi.fn();
     render(
-      <CaseWelcomeForms
+      <CaseWelcomeContainer
         {...baseWelcomeProps({
           recentCases: [
             create(RecentCaseSchema, { caseRoot: 'C:\\cases\\case-1', name: 'Case One', openedAt: '2026-06-01' }),
@@ -115,7 +115,7 @@ describe('CaseWelcomeForms', () => {
     const onOpenCase = vi.fn();
 
     render(
-      <CaseWelcomeForms
+      <CaseWelcomeContainer
         {...baseWelcomeProps({
           recentCases: [
             create(RecentCaseSchema, { caseRoot: 'C:\\cases\\case-1', name: 'Case One', openedAt: '2026-06-01' }),
@@ -150,7 +150,7 @@ describe('CaseWelcomeForms', () => {
       }),
       create(RecentCaseSchema, { caseRoot: 'E:/cases/second', name: 'Same name', openedAt: '2026-10-18' }),
     ];
-    render(<CaseWelcomeForms {...baseWelcomeProps({ recentCases: cases, onRequestDeleteCase, onOpenCase })} />);
+    render(<CaseWelcomeContainer {...baseWelcomeProps({ recentCases: cases, onRequestDeleteCase, onOpenCase })} />);
     fireEvent.click(screen.getByRole('button', { name: '最近打开案件' }));
     const actions = screen.getAllByRole('button', { name: '删除案件' });
     expect(actions).toHaveLength(2);
