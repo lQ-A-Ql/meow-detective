@@ -78,9 +78,8 @@ pub use entity_repo::{
     delete_entity_nodes, delete_graph_node, find_entity_index_row, get_entity_index_row,
     get_existing_artifact_node_ids, insert_merge_log, list_all_entity_index_rows,
     query_entity_nodes, relationship_candidates, repoint_incoming_edges, repoint_outgoing_edges,
-    resolved_entities, update_entity_index_source_ids, upsert_entity_index,
-    upsert_entity_relationship, upsert_resolved_entity, EntityIndexEntry, RelationshipCandidate,
-    RelationshipPattern, ResolvedEntitySummary,
+    update_entity_index_source_ids, upsert_entity_index, upsert_entity_relationship,
+    upsert_resolved_entity, EntityIndexEntry, RelationshipCandidate, RelationshipPattern,
 };
 pub use environment_object_repo::{EnvironmentObjectRecord, EnvironmentObjectRepo};
 pub use evidence_digest_repo::{

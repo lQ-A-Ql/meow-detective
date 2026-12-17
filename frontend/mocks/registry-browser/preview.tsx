@@ -7,7 +7,7 @@ import { RegistryBrowserContainer } from '@/features/registry-browser/containers
 import { createRegistryBrowserMock, type RegistryPreviewScenario } from './client';
 import { sourceRevision } from './fixtures';
 import fixture from './data.json';
-import '@/i18n';
+import { REGISTRY_PREVIEW_NAMESPACE } from './i18n';
 import '@/styles/index.css';
 import './preview.css';
 
@@ -20,22 +20,22 @@ const context = {
 };
 
 function Preview() {
-  const { t } = useTranslation();
+  const { t } = useTranslation(REGISTRY_PREVIEW_NAMESPACE);
   const [scenario, setScenario] = useState<RegistryPreviewScenario>('standard');
   const client = useMemo(() => createRegistryBrowserMock(scenario, 35), [scenario]);
   const queryClient = useMemo(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }), [scenario]);
   return (
     <div className="registry-preview">
       <div className="registry-preview-toolbar">
-        <span>{t('registryBrowser.prototype')}</span>
+        <span>{t('prototype')}</span>
         <Select value={scenario} onValueChange={(value) => setScenario(value as RegistryPreviewScenario)}>
-          <SelectTrigger aria-label={t('registryBrowser.scenario')}>
+          <SelectTrigger aria-label={t('scenario')}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
             {['standard', 'emptySource', 'failedSource'].map((value) => (
               <SelectItem key={value} value={value}>
-                {t(`registryBrowser.scenarios.${value}`)}
+                {t(`scenarios.${value}`)}
               </SelectItem>
             ))}
           </SelectContent>

@@ -1,0 +1,9 @@
+{
+  "prototype": "P0 交互样稿 · 全部数据为合成示例",
+  "scenario": "样稿场景",
+  "scenarios": {
+    "standard": "标准浏览",
+    "emptySource": "未发现 Hive",
+    "failedSource": "来源读取失败"
+  }
+}

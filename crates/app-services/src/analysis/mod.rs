@@ -113,7 +113,6 @@ pub use crate::correlation::{
 };
 
 pub use crate::entity_resolution::{
-    CrossCaseEntityMatcher, CrossCaseMatch, EntityMergeEngine, EntityRelationship,
-    EntityRelationshipEngine, EntityResolutionError, MatchStrategy, RelationshipType,
-    ResolvedEntity,
+    EntityMergeEngine, EntityRelationship, EntityRelationshipEngine, EntityResolutionError,
+    RelationshipType, ResolvedEntity,
 };

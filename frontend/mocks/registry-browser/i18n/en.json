@@ -1,0 +1,9 @@
+{
+  "prototype": "P0 interaction preview · All data is synthetic",
+  "scenario": "Preview scenario",
+  "scenarios": {
+    "standard": "Standard browsing",
+    "emptySource": "No hives",
+    "failedSource": "Source read failure"
+  }
+}

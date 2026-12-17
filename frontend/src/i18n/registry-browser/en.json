@@ -1,7 +1,6 @@
 {
   "title": "Registry browser",
   "rawTab": "Raw values",
-  "prototype": "P0 interaction preview · All data is synthetic",
   "baseView": "Base hive",
   "readOnly": "Read-only",
   "treeTitle": "Hives and keys",
@@ -69,12 +68,6 @@
   "resizeTree": "Resize key tree",
   "resizeDetails": "Resize value details",
   "source": "Source",
-  "scenario": "Preview scenario",
-  "scenarios": {
-    "standard": "Standard browsing",
-    "emptySource": "No hives",
-    "failedSource": "Source read failure"
-  },
   "errors": {
     "failed": "Read failed",
     "sourceUnavailable": "Source is unavailable",

@@ -49,12 +49,12 @@ function baseSummary(overrides: Partial<LinuxArtifactSummary> = {}): LinuxArtifa
 
 describe('LinuxArtifactsPanel', () => {
   it('renders header with section title', () => {
-    render(createElement(LinuxArtifactsPanel, {}));
+    render(createElement(LinuxArtifactsPanel, { summary: baseSummary() }));
     expect(screen.getByText('Linux 痕迹分析')).toBeDefined();
   });
 
-  it('renders empty overview state when no data', () => {
-    render(createElement(LinuxArtifactsPanel, {}));
+  it('renders an empty overview for a real zero summary', () => {
+    render(createElement(LinuxArtifactsPanel, { summary: baseSummary() }));
     expect(screen.getByText('尚未从当前数据源发现或提取 Linux 痕迹。')).toBeDefined();
   });
 
@@ -89,7 +89,7 @@ describe('LinuxArtifactsPanel', () => {
   });
 
   it('renders journal content when activeTab is journal', () => {
-    render(createElement(LinuxArtifactsPanel, { activeTab: 'journal' }));
+    render(createElement(LinuxArtifactsPanel, { summary: baseSummary(), activeTab: 'journal' }));
     expect(screen.getByText('暂无 systemd 日志')).toBeDefined();
   });
 
@@ -156,7 +156,7 @@ describe('LinuxArtifactsPanel', () => {
   });
 
   it('renders sudo content when activeTab is sudo', () => {
-    render(createElement(LinuxArtifactsPanel, { activeTab: 'sudo' }));
+    render(createElement(LinuxArtifactsPanel, { summary: baseSummary(), activeTab: 'sudo' }));
     expect(screen.getByText('暂无 sudo/提权事件')).toBeDefined();
   });
 

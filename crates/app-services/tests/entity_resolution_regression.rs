@@ -1,14 +1,10 @@
 mod entity_phase4_support;
 
-use app_services::analysis::CrossCaseEntityMatcher;
 use app_services::analysis::EntityMergeEngine;
 use app_services::analysis::EntityRelationshipEngine;
-use app_services::analysis::MatchStrategy;
 use app_services::analysis::RelationshipType;
 use domain::{EdgeType, NodeType};
-use entity_phase4_support::{
-    case_db, create_case_file, insert_graph_edge, insert_graph_node, CASE_ID,
-};
+use entity_phase4_support::{case_db, insert_graph_edge, insert_graph_node, CASE_ID};
 
 #[test]
 fn merge_canonicalizes_groups_and_sorts_sources() {
@@ -279,64 +275,4 @@ fn logged_in_and_executed_patterns_remain_available() {
     assert!(relationships
         .iter()
         .any(|item| item.relationship_type == RelationshipType::Executed));
-}
-
-#[test]
-fn cross_case_exact_normalized_and_fuzzy_matching_is_stable() {
-    let temp = tempfile::TempDir::new().expect("temporary directory");
-    let first = create_case_file(
-        temp.path(),
-        "case-a",
-        &[
-            ("person-a", "person", "alice@example.com"),
-            ("account-a", "account", "DOMAIN\\jdoe"),
-            ("device-a", "device", "desktop-a"),
-        ],
-    );
-    let second = create_case_file(
-        temp.path(),
-        "case-b",
-        &[
-            ("person-b", "person", "alice@example.com"),
-            ("account-b", "account", "jdoe"),
-            ("device-b", "device", "desktop-b"),
-        ],
-    );
-
-    let first_run =
-        CrossCaseEntityMatcher::match_entities_across_cases(&[first.clone(), second.clone()])
-            .expect("match entities");
-    let second_run = CrossCaseEntityMatcher::match_entities_across_cases(&[first, second])
-        .expect("repeat matching");
-    assert_eq!(
-        first_run.iter().map(|item| &item.id).collect::<Vec<_>>(),
-        second_run.iter().map(|item| &item.id).collect::<Vec<_>>()
-    );
-    assert!(first_run
-        .iter()
-        .any(|item| item.match_strategy == MatchStrategy::Exact));
-    assert!(first_run
-        .iter()
-        .any(|item| item.match_strategy == MatchStrategy::Normalized));
-    assert!(first_run
-        .iter()
-        .any(|item| item.match_strategy == MatchStrategy::Fuzzy));
-}
-
-#[test]
-fn cross_case_requires_two_databases() {
-    let result = CrossCaseEntityMatcher::match_entities_across_cases(&[]);
-    assert!(result.is_err());
-}
-
-#[test]
-fn cross_case_empty_databases_return_no_matches() {
-    let temp = tempfile::TempDir::new().expect("temporary directory");
-    let first = create_case_file(temp.path(), "case-empty-a", &[]);
-    let second = create_case_file(temp.path(), "case-empty-b", &[]);
-    assert!(
-        CrossCaseEntityMatcher::match_entities_across_cases(&[first, second])
-            .expect("match empty databases")
-            .is_empty()
-    );
 }

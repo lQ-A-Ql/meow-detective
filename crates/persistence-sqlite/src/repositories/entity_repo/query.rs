@@ -12,32 +12,6 @@ pub enum RelationshipPattern {
     Executed,
 }
 
-#[derive(Debug, Clone)]
-pub struct ResolvedEntitySummary {
-    pub entity_id: String,
-    pub case_id: String,
-    pub entity_type: String,
-    pub canonical_value: String,
-}
-
-pub fn resolved_entities(
-    access: &(impl CaseReadAccess + ?Sized),
-) -> DbResult<Vec<ResolvedEntitySummary>> {
-    let mut statement = read_conn(access).prepare(
-        "SELECT id, case_id, entity_type, canonical_value
-         FROM resolved_entities ORDER BY case_id, id",
-    )?;
-    let rows = statement.query_map([], |row| {
-        Ok(ResolvedEntitySummary {
-            entity_id: row.get(0)?,
-            case_id: row.get(1)?,
-            entity_type: row.get(2)?,
-            canonical_value: row.get(3)?,
-        })
-    })?;
-    Ok(rows.collect::<Result<Vec<_>, _>>()?)
-}
-
 pub fn relationship_candidates(
     access: &(impl CaseReadAccess + ?Sized),
     case_id: &str,

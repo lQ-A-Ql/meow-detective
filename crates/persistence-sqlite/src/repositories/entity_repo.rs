@@ -8,10 +8,7 @@
 //! - Entity-related graph operations (delete entity nodes, edge repointing).
 
 mod query;
-pub use query::{
-    relationship_candidates, resolved_entities, RelationshipCandidate, RelationshipPattern,
-    ResolvedEntitySummary,
-};
+pub use query::{relationship_candidates, RelationshipCandidate, RelationshipPattern};
 
 use crate::connection::{DbError, DbResult};
 use rusqlite::{params, OptionalExtension};

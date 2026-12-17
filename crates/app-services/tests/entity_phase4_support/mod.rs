@@ -205,29 +205,3 @@ pub fn seed_file(
         }])
         .expect("insert file");
 }
-
-pub fn create_case_file(
-    directory: &Path,
-    case_id: &str,
-    entities: &[(&str, &str, &str)],
-) -> PathBuf {
-    let path = directory.join(format!("{case_id}.db"));
-    let conn = persistence_sqlite::CaseWriteSession::open_or_create(&path).expect("open case file");
-    conn.run_migrations().expect("run case migrations");
-    seed_case(&conn, case_id, case_id);
-    for (entity_id, entity_type, canonical_value) in entities {
-        persistence_sqlite::repositories::upsert_resolved_entity(
-            &conn,
-            entity_id,
-            case_id,
-            entity_type,
-            canonical_value,
-            1,
-            0.85,
-            "[]",
-        )
-        .expect("insert resolved entity");
-    }
-    drop(conn);
-    path
-}

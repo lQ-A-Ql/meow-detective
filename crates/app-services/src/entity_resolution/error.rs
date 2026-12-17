@@ -7,8 +7,6 @@ pub enum EntityResolutionError {
     Db(#[from] persistence_sqlite::DbError),
     #[error("serialization error: {0}")]
     Json(#[from] serde_json::Error),
-    #[error("invalid input: {0}")]
-    InvalidInput(String),
     #[error("{0}")]
     Other(String),
 }
@@ -18,7 +16,6 @@ impl domain::error::ServiceErrorCategory for EntityResolutionError {
         match self {
             Self::Db(_) => domain::error::ErrorCategory::Io,
             Self::Json(_) => domain::error::ErrorCategory::Parser,
-            Self::InvalidInput(_) => domain::error::ErrorCategory::Validation,
             Self::Other(_) => domain::error::ErrorCategory::Internal,
         }
     }

@@ -77,7 +77,7 @@ export function LinuxAnalysisView({
           ) : null
         ) : loading || summaryLoading ? (
           <AnalysisLoadingPanel text={loading ? t('analysis.loading.case') : t('analysis.loading.linuxArtifacts')} />
-        ) : (
+        ) : summary ? (
           <LinuxArtifactsPanel
             summary={summary}
             activeTab={activeTab}
@@ -90,7 +90,11 @@ export function LinuxAnalysisView({
             onLoadMore={onLoadMore}
             onRetryLoadMore={onRetryLoadMore}
           />
-        )}
+        ) : !error ? (
+          <p role="status" className="flex h-64 items-center justify-center text-forensics-muted-lighter">
+            {t('linuxArtifacts.noSummary')}
+          </p>
+        ) : null}
       </ScrollArea>
     </div>
   );

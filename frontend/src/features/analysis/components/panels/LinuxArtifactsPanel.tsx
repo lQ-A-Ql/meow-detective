@@ -60,7 +60,7 @@ function LoadProgressLine({ loaded, total, truncated }: { loaded: number; total:
 }
 
 export function LinuxArtifactsPanel({
-  summary,
+  summary: info,
   activeTab = 'overview',
   extractionRunning = false,
   hasMore = false,
@@ -71,7 +71,7 @@ export function LinuxArtifactsPanel({
   loadContextKey,
   loadStateKey,
 }: {
-  summary?: LinuxArtifactSummary;
+  summary: LinuxArtifactSummary;
   activeTab?: LinuxArtifactTabKey;
   extractionRunning?: boolean;
   hasMore?: boolean;
@@ -83,64 +83,6 @@ export function LinuxArtifactsPanel({
   loadStateKey?: string | number;
 }) {
   const { t } = useTranslation();
-
-  const fallbackInfo: LinuxArtifactSummary = {
-    status: 'unavailable',
-    journalCount: 0n,
-    textLogCount: 0n,
-    loginCount: 0n,
-    bashCommandCount: 0n,
-    aptEventCount: 0n,
-    cronJobCount: 0n,
-    sudoEventCount: 0n,
-    systemConfigCount: 0n,
-    webSiteCount: 0n,
-    webAccessLogCount: 0n,
-    webErrorLogCount: 0n,
-    webFindingCount: 0n,
-    mysqlConfigCount: 0n,
-    mysqlLogCount: 0n,
-    mysqlFindingCount: 0n,
-    totalCount: 0n,
-    truncated: false,
-    coverageRatio: 0,
-    journalEntries: [],
-    loginRecords: [],
-    bashCommands: [],
-    aptEvents: [],
-    cronJobs: [],
-    sudoEvents: [],
-    systemConfigs: [],
-    webSites: [],
-    webAccessLogs: [],
-    webErrorLogs: [],
-    webFindings: [],
-    mysqlConfigs: [],
-    mysqlLogs: [],
-    mysqlFindings: [],
-    warnings: [t('linuxArtifacts.fallbackWarning')],
-    coverageNotes: [],
-    generatedAt: '',
-  };
-  const info = summary
-    ? {
-        ...summary,
-        journalEntries: summary.journalEntries ?? [],
-        loginRecords: summary.loginRecords ?? [],
-        bashCommands: summary.bashCommands ?? [],
-        aptEvents: summary.aptEvents ?? [],
-        cronJobs: summary.cronJobs ?? [],
-        sudoEvents: summary.sudoEvents ?? [],
-        systemConfigs: summary.systemConfigs ?? [],
-        webSites: summary.webSites ?? [],
-        webAccessLogs: summary.webAccessLogs ?? [],
-        webErrorLogs: summary.webErrorLogs ?? [],
-        webFindings: summary.webFindings ?? [],
-        mysqlConfigs: summary.mysqlConfigs ?? [],
-        mysqlLogs: summary.mysqlLogs ?? [],
-        mysqlFindings: summary.mysqlFindings ?? [],
-      }
-    : fallbackInfo;
 
   // Loaded rows vs backend counts per family; the journal family combines
   // journald rows and text-log fallback lines.

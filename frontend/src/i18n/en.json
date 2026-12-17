@@ -2458,7 +2458,7 @@
       "yes": "Yes",
       "no": "No"
     },
-    "fallbackWarning": "Linux artifact summary is unavailable.",
+    "noSummary": "No Linux artifact summary is available for this data source yet.",
     "loadProgress": "Loaded {{loaded}} / {{total}}",
     "truncatedWarning": "Results are truncated; only partial content is shown.",
     "overview": {

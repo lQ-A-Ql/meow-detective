@@ -1,11 +1,12 @@
 import { createElement } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DataAnalysis } from '@/app/pages/DataAnalysis';
 import { CAPABILITY_MATRIX_QUERY_KEY } from '@/features/capability/hooks';
 import { useAnalysisStore } from '@/stores/analysis-store';
-import type { CapabilityMatrix, DataSourceSummary } from '@/types/models';
+import type { CapabilityMatrix, DataSourceSummary, LinuxArtifactSummary } from '@/types/models';
+import i18n from '@/i18n';
 import { create } from '@bufbuild/protobuf';
 import { CapabilityKind, CapabilityState, CapabilityMatrixSchema } from '@/gen/proto/meow/capability/v1/capability_pb';
 import { FileClassificationBoardSchema } from '@/gen/proto/meow/analysis/classification/v1/classification_pb';
@@ -78,6 +79,45 @@ function queryState(overrides: Record<string, unknown> = {}) {
     ...overrides,
   };
 }
+
+const emptyLinuxSummary: LinuxArtifactSummary = {
+  status: 'notFound',
+  journalCount: 0n,
+  textLogCount: 0n,
+  loginCount: 0n,
+  bashCommandCount: 0n,
+  aptEventCount: 0n,
+  cronJobCount: 0n,
+  sudoEventCount: 0n,
+  systemConfigCount: 0n,
+  webSiteCount: 0n,
+  webAccessLogCount: 0n,
+  webErrorLogCount: 0n,
+  webFindingCount: 0n,
+  mysqlConfigCount: 0n,
+  mysqlLogCount: 0n,
+  mysqlFindingCount: 0n,
+  totalCount: 0n,
+  truncated: false,
+  coverageRatio: 0,
+  journalEntries: [],
+  loginRecords: [],
+  bashCommands: [],
+  aptEvents: [],
+  cronJobs: [],
+  sudoEvents: [],
+  systemConfigs: [],
+  webSites: [],
+  webAccessLogs: [],
+  webErrorLogs: [],
+  webFindings: [],
+  mysqlConfigs: [],
+  mysqlLogs: [],
+  mysqlFindings: [],
+  coverageNotes: [],
+  warnings: [],
+  generatedAt: '2026-06-01T10:14:00Z',
+};
 
 const windowsDataSource: DataSourceSummary = {
   id: 'ds-win',
@@ -474,48 +514,7 @@ describe('DataAnalysis page', () => {
         },
       }),
     );
-    mocks.linuxSummary.mockReturnValue(
-      queryState({
-        data: {
-          status: 'notFound',
-          journalCount: 0n,
-          textLogCount: 0n,
-          loginCount: 0n,
-          bashCommandCount: 0n,
-          aptEventCount: 0n,
-          cronJobCount: 0n,
-          sudoEventCount: 0n,
-          systemConfigCount: 0n,
-          webSiteCount: 0n,
-          webAccessLogCount: 0n,
-          webErrorLogCount: 0n,
-          webFindingCount: 0n,
-          mysqlConfigCount: 0n,
-          mysqlLogCount: 0n,
-          mysqlFindingCount: 0n,
-          totalCount: 0n,
-          truncated: false,
-          coverageRatio: 0,
-          journalEntries: [],
-          loginRecords: [],
-          bashCommands: [],
-          aptEvents: [],
-          cronJobs: [],
-          sudoEvents: [],
-          systemConfigs: [],
-          webSites: [],
-          webAccessLogs: [],
-          webErrorLogs: [],
-          webFindings: [],
-          mysqlConfigs: [],
-          mysqlLogs: [],
-          mysqlFindings: [],
-          coverageNotes: [],
-          warnings: [],
-          generatedAt: '2026-06-01T10:14:00Z',
-        },
-      }),
-    );
+    mocks.linuxSummary.mockReturnValue(queryState({ data: emptyLinuxSummary }));
     mocks.androidDeviceInfo.mockReturnValue(
       queryState({
         data: {
@@ -673,6 +672,68 @@ describe('DataAnalysis page', () => {
 
     fireEvent.click(screen.getByLabelText('Linux Server / 命令历史'));
     await waitFor(() => expect(screen.getByText('暂无 Shell 命令')).toBeDefined());
+  });
+
+  it.each([
+    ['pending', { isLoading: true, isSuccess: false }, 'analysis.loading.linuxArtifacts'],
+    ['unpublished', {}, 'linuxArtifacts.noSummary'],
+  ])(
+    'shows an explicit %s Linux summary state without presenting an empty result table',
+    async (_state, query, key) => {
+      mocks.dataSources.mockReturnValue(queryState({ data: [linuxDataSource] }));
+      mocks.linuxSummary.mockReturnValue(queryState(query));
+      renderPage();
+      expect(await screen.findByText(i18n.t(key))).toBeInTheDocument();
+      expect(screen.queryByText(i18n.t('linuxArtifacts.title'))).not.toBeInTheDocument();
+      expect(screen.queryByText(i18n.t('linuxArtifacts.empty.overview.description'))).not.toBeInTheDocument();
+      expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    },
+  );
+
+  it('shows only the initial Linux query error and can retry it', async () => {
+    const retry = vi.fn().mockResolvedValue(undefined);
+    const message = 'Could not read the published Linux summary';
+    mocks.dataSources.mockReturnValue(queryState({ data: [linuxDataSource] }));
+    mocks.linuxSummary.mockReturnValue(queryState({ error: new Error(message), isSuccess: false, refetch: retry }));
+    renderPage();
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(screen.queryByText(i18n.t('linuxArtifacts.noSummary'))).not.toBeInTheDocument();
+    expect(screen.queryByText(i18n.t('linuxArtifacts.title'))).not.toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('viewer.error.retry') }));
+    await waitFor(() => expect(retry).toHaveBeenCalledOnce());
+  });
+
+  it('preserves loaded Linux text logs and page retry when the next page fails', async () => {
+    const retry = vi.fn().mockResolvedValue(undefined);
+    const message = 'Already loaded syslog entry';
+    const nextPageError = 'Cannot read the next Linux summary page';
+    mocks.dataSources.mockReturnValue(queryState({ data: [linuxDataSource] }));
+    mocks.linuxSummary.mockReturnValue(
+      queryState({
+        data: {
+          ...emptyLinuxSummary,
+          status: 'partial',
+          textLogCount: 2n,
+          totalCount: 2n,
+          journalEntries: [
+            { artifactId: 'syslog-1', fileId: 'file-1', sourcePath: '/var/log/syslog', message, logKind: 'syslog' },
+          ],
+        },
+        error: new Error(nextPageError),
+        hasNextPage: true,
+        isFetchNextPageError: true,
+        refetch: retry,
+      }),
+    );
+    renderPage();
+    fireEvent.click(await screen.findByLabelText('Linux Server / 系统日志'));
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(screen.getByText(nextPageError)).toBeInTheDocument();
+    expect(screen.getByText(i18n.t('denseTable.loadMoreError'))).toBeInTheDocument();
+    expect(screen.queryByText(i18n.t('linuxArtifacts.noSummary'))).not.toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole('table')).getByRole('button', { name: i18n.t('denseTable.retry') }));
+    await waitFor(() => expect(retry).toHaveBeenCalledOnce());
   });
 
   it('places Linux summary counts on their source tree nodes', async () => {
@@ -877,7 +938,7 @@ describe('DataAnalysis page', () => {
     mocks.linuxSummary.mockReturnValue(queryState({ refetch: linuxRefetch }));
 
     renderPage();
-    await waitFor(() => expect(screen.getByText('Linux 痕迹分析')).toBeDefined());
+    await waitFor(() => expect(screen.getByText(i18n.t('linuxArtifacts.noSummary'))).toBeDefined());
     expect(screen.queryByRole('tab', { name: /系统信息/ })).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: /刷新/ }));

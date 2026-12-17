@@ -1,11 +1,9 @@
-//! Entity canonicalization, relationship inference, and cross-case matching.
+//! Single-case entity canonicalization and relationship inference.
 
-mod cross_case;
 mod error;
 mod merge;
 mod relationships;
 
-pub use cross_case::{CrossCaseEntityMatcher, CrossCaseMatch, MatchStrategy};
 pub use error::EntityResolutionError;
 pub use merge::{EntityMergeEngine, ResolvedEntity};
 pub use relationships::{EntityRelationship, EntityRelationshipEngine, RelationshipType};
