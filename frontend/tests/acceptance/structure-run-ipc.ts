@@ -56,8 +56,11 @@ const retiredInvestigationCommands = [
 
 async function checkRetiredInvestigationCommands() {
   for (const command of retiredInvestigationCommands) {
-    const error = await invoke(command).then(() => undefined, (reason: unknown) => reason);
-    check(/not found|unknown command/i.test(String(error)), "Retired IPC command was registered: " + command);
+    const error = await invoke(command).then(
+      () => undefined,
+      (reason: unknown) => reason,
+    );
+    check(/not found|unknown command/i.test(String(error)), 'Retired IPC command was registered: ' + command);
   }
 }
 
@@ -132,13 +135,16 @@ export async function accept(fixture: Fixture) {
       if (
         payload.capability !== CapabilityKind.ARTIFACTS ||
         ![CapabilityState.READY, CapabilityState.PARTIAL, CapabilityState.CANCELLED].includes(payload.state)
-      ) return;
+      )
+        return;
       const key = JSON.stringify([payload.caseId, payload.dataSourceId, payload.attemptId]);
       processingTerminalEvents.set(key, (processingTerminalEvents.get(key) ?? 0) + 1);
     }),
   );
   unlisten.push(
-    subscribeToEvent<StructureRunSignal>('structure-run-changed', ({ payload }) => { runSignals.push(payload); }),
+    subscribeToEvent<StructureRunSignal>('structure-run-changed', ({ payload }) => {
+      runSignals.push(payload);
+    }),
   );
   let caseId: string | undefined;
   let handleId: string | undefined;
@@ -306,7 +312,9 @@ export async function accept(fixture: Fixture) {
     const cancelled = await cancelStructureRun(processingCancel);
     const repeated = await cancelStructureRun(processingCancel);
     check(
-      [cancelled, repeated].every((result) => result.state === 'cancelled' && result.attemptId === processing.attemptId),
+      [cancelled, repeated].every(
+        (result) => result.state === 'cancelled' && result.attemptId === processing.attemptId,
+      ),
       'Cancellation changed the processing attempt',
     );
     check(cancelled.eventSequence === repeated.eventSequence, 'Replayed cancellation appended another Run event');
@@ -323,7 +331,8 @@ export async function accept(fixture: Fixture) {
     const cancelledKey = JSON.stringify([caseId, processingJob.id]);
     for (
       let tries = 0;
-      tries < 20 && (!processingTerminalEvents.has(terminalKey) || !cancelledJobs.has(cancelledKey) || !terminalRunSignals().length);
+      tries < 20 &&
+      (!processingTerminalEvents.has(terminalKey) || !cancelledJobs.has(cancelledKey) || !terminalRunSignals().length);
       tries++
     ) {
       await sleep(100);
