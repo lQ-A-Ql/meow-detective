@@ -32,8 +32,8 @@ use evidence_core::{EvidenceReader, FileSystemReader, FsNode, PartitionWindowRea
 use fs_ntfs::mft_scanner::{MftRecord, MftScanner};
 use fs_ntfs::{NtfsDirectoryEntry, NtfsReader};
 use image_e01::E01Reader;
-use persistence_source::staging::NtfsStagingRepo;
 use persistence_source::staging::StagingWriteAccess;
+use persistence_source::staging::{NtfsStagingRepo, StagingRepo};
 use persistence_source::test_fixtures as fixtures;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{self, Cursor, Read, Seek, SeekFrom};
@@ -1453,7 +1453,7 @@ fn recursive_enum_cancel_rolls_back_current_staging_transaction() {
     );
     assert!(progress_seen.load(Ordering::SeqCst) > 0);
     let conn = staging::open_partition_staging(tmp.path(), "ds-cancel-rollback", 0).unwrap();
-    assert_eq!(staging::staging_db_row_count(&conn).unwrap(), 0);
+    assert_eq!(StagingRepo::staging_db_row_count(&conn).unwrap(), 0);
     assert_eq!(
         staging::get_staging_meta(&conn, "status")
             .unwrap()

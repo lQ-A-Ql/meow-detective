@@ -3,7 +3,9 @@ use crate::state::ActiveCaseSnapshot;
 use crate::state::AppState;
 use domain::{mcp::ToolCallRequest, report::ReportFormat};
 use mcp_adapter::task_submission::{self, TaskSubmission};
+use persistence_sqlite::repositories::{EvidenceTaskRepo, StructureRunRepo};
 use serde_json::Value;
+use structure_runtime::runs::{cancel_owned_run, StructureRunControlError};
 use transport::{proto::meow::mcp::v1 as wire, CommandError};
 
 pub(super) fn cancel_job(
@@ -14,27 +16,70 @@ pub(super) fn cancel_job(
     let input: wire::HostJobRequest =
         transport::proto_json::from_value("meow.mcp.v1.HostJobRequest", request.arguments.clone())
             .map_err(|_| CommandError::invalid_input("任务标识无效"))?;
-    let connection = source_kernel::source_db::open_existing_case_db(&active.db_path())
-        .map_err(CommandError::from_typed_service_error)?;
-    let job_id = domain::JobId(input.job_id.clone());
+    let job_id = domain::JobId(input.job_id);
+    if job_id.0.trim().is_empty() || job_id.0.len() > 128 {
+        return Err(CommandError::invalid_input("Invalid job ID"));
+    }
+    let result = state.with_active_case(active, |case| {
+        let mut connection = case
+            .write_session()
+            .map_err(CommandError::from_typed_service_error)?;
+        let changed = cancel_job_owner(state, case, &mut connection, &job_id)?;
+        let job = app_services::tasks::get_job_from_db(&*connection, &job_id)
+            .map_err(CommandError::from_typed_service_error)?;
+        Ok(wire::CancelHostJobResult {
+            job_id: job_id.0,
+            cancel_requested: changed,
+            status: job.status.as_str().into(),
+        })
+    })?;
+    transport::proto_json::to_value("meow.mcp.v1.CancelHostJobResult", &result)
+        .map_err(|error| CommandError::internal(error.to_string()))
+}
+
+fn cancel_job_owner(
+    state: &AppState,
+    case: &source_kernel::source_db::ActiveCase,
+    connection: &mut persistence_sqlite::CaseWriteSession,
+    job_id: &domain::JobId,
+) -> Result<bool, CommandError> {
+    if let Some(run) = StructureRunRepo::new(connection)
+        .find_by_job(&job_id.0)
+        .map_err(StructureRunControlError::from)
+        .map_err(CommandError::from_typed_service_error)?
+    {
+        let owner = &run.registration.owner;
+        if owner.key.case_id != case.meta.id.0 {
+            return Err(CommandError::conflict("Case context changed"));
+        }
+        return cancel_owned_run(
+            state.task_manager(),
+            connection,
+            &case.case_root,
+            owner,
+            state.structure_run_capabilities().as_ref(),
+        )
+        .map_err(CommandError::from_typed_service_error);
+    }
+    if EvidenceTaskRepo::new(connection)
+        .find(&case.meta.id.0, &job_id.0)
+        .map_err(CommandError::from_typed_service_error)?
+        .is_some()
+    {
+        let (_, changed) =
+            crate::evidence_task_jobs::cancel_in_case(state, connection, &case.meta.id, &job_id.0)?;
+        return Ok(changed);
+    }
     let changed = app_services::tasks::request_cancellation(
-        &connection,
-        &job_id,
+        connection,
+        job_id,
         "Cancellation requested by MCP client",
     )
     .map_err(CommandError::from_typed_service_error)?;
     if changed {
-        state.task_manager().cancel(&input.job_id);
+        state.task_manager().cancel(&job_id.0);
     }
-    let job = app_services::tasks::get_job_from_db(&connection, &job_id)
-        .map_err(CommandError::from_typed_service_error)?;
-    let result = wire::CancelHostJobResult {
-        job_id: input.job_id,
-        cancel_requested: changed,
-        status: job.status.as_str().into(),
-    };
-    transport::proto_json::to_value("meow.mcp.v1.CancelHostJobResult", &result)
-        .map_err(|error| CommandError::internal(error.to_string()))
+    Ok(changed)
 }
 
 pub(super) fn start_content_index(

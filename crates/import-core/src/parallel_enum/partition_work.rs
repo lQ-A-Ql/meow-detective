@@ -6,7 +6,9 @@ use crate::import_pipeline::{profile::PhaseRecorder, ImportProfiler};
 use crate::staging;
 use domain::import::benchmark::{ImportBenchmarkPhase as Phase, ImportBenchmarkState as State};
 use evidence_core::SharedReaderFactory;
-use persistence_source::staging::StagingSession;
+use persistence_source::staging::{
+    EnumerationCheckpoint, EnumerationCounts, StagingRepo, StagingSession,
+};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
@@ -49,7 +51,7 @@ impl PartitionResult {
         }
     }
 
-    fn completed(index: usize, stats: EnumerationStats) -> Self {
+    fn completed(index: usize, stats: EnumerationCounts) -> Self {
         Self {
             index,
             file_count: stats.file_count,
@@ -90,8 +92,12 @@ pub(super) fn enumerate_single_partition(
             return PartitionResult::failed(index, error.into());
         }
     };
-    if let Some(result) = completed_staging_result(&mut conn, index) {
-        return result;
+    match StagingRepo::enumeration_checkpoint(&conn) {
+        Ok(EnumerationCheckpoint::Done(counts)) => {
+            return PartitionResult::completed(index, counts)
+        }
+        Ok(EnumerationCheckpoint::Incomplete | EnumerationCheckpoint::Failed) => {}
+        Err(error) => return PartitionResult::failed(index, error.into()),
     }
 
     let _ = staging::set_staging_meta(&conn, "status", "running");
@@ -121,20 +127,6 @@ pub(super) fn enumerate_single_partition(
     result
 }
 
-fn completed_staging_result(conn: &mut StagingSession, index: usize) -> Option<PartitionResult> {
-    let status = staging::get_staging_meta(conn, "status").ok().flatten()?;
-    if status != "done" {
-        return None;
-    }
-    Some(PartitionResult {
-        index,
-        file_count: staging::staging_db_row_count(conn).unwrap_or(0),
-        dir_count: 0,
-        total_size: 0,
-        error: None,
-    })
-}
-
 fn finish_partition(
     conn: &mut StagingSession,
     index: usize,
@@ -142,12 +134,13 @@ fn finish_partition(
 ) -> PartitionResult {
     match result {
         Ok(stats) => {
-            match persistence_source::staging::StagingRepo::complete_enum(
-                conn,
-                stats.file_count,
-                stats.dir_count,
-            ) {
-                Ok(()) => PartitionResult::completed(index, stats),
+            let counts = EnumerationCounts {
+                file_count: stats.file_count,
+                dir_count: stats.dir_count,
+                total_size: stats.total_size,
+            };
+            match StagingRepo::complete_enum(conn, counts) {
+                Ok(()) => PartitionResult::completed(index, counts),
                 Err(error) => failed_partition(conn, index, error.into()),
             }
         }
@@ -168,6 +161,6 @@ fn failed_partition(
     }
     tracing::warn!(partition_index = index, error = %error, "Partition enumeration failed");
     let _ = staging::set_staging_meta(conn, "status", "failed");
-    let _ = staging::set_staging_meta(conn, "error", &error.to_string());
+
     PartitionResult::failed(index, error)
 }

@@ -1,7 +1,10 @@
 use domain::DataSourceId;
 use evidence_access::file_service::EnumerationStats;
 use evidence_core::{EvidenceReader, FileSystemDiagnostic, FileSystemDiagnosticKind};
-use persistence_source::{staging::CatalogMerge, SourceWriteAccess};
+use persistence_source::{
+    staging::{CatalogMerge, EnumerationCounts, StagingRepo},
+    SourceWriteAccess,
+};
 use std::{path::Path, sync::atomic::AtomicBool};
 
 use super::BitLockerCatalogError;
@@ -31,13 +34,20 @@ pub(super) fn enumerate(
     )?;
     drop(staging);
     super::active(cancel, deadline_unix_ms)?;
-    let staging = crate::staging::open_partition_staging(workspace, &id.0, partition as usize)?;
+    let mut staging = crate::staging::open_partition_staging(workspace, &id.0, partition as usize)?;
     let mut catalog = CatalogMerge::new(connection, &id.0)?;
     catalog.append_partition(&staging, partition as usize, name, cancel)?;
     super::active(cancel, deadline_unix_ms)?;
     catalog.finish(cancel)?;
     super::active(cancel, deadline_unix_ms)?;
-    crate::staging::set_staging_meta(&staging, "status", "done")?;
+    StagingRepo::complete_enum(
+        &mut staging,
+        EnumerationCounts {
+            file_count: stats.file_count,
+            dir_count: stats.dir_count,
+            total_size: stats.total_size,
+        },
+    )?;
     let diagnostics = if stats.directory_index_failures == 0 {
         vec![]
     } else {

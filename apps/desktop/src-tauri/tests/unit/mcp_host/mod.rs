@@ -263,6 +263,87 @@ async fn http_can_cancel_an_existing_case_job() {
 }
 
 #[tokio::test]
+async fn http_cancel_job_settles_a_queued_import_and_survives_reopen() {
+    use domain::structure::RunState;
+    use persistence_sqlite::repositories::{JobRepo, StructureLifecycleRepo, StructureRunRepo};
+    use structure_runtime::intake::{submit_import_job, ImportJobRequest};
+
+    let (state, endpoint, temporary) = server().await;
+    let active =
+        app_services::cases::create_case(temporary.path(), "MCP import cancel", None).unwrap();
+    let root = active.case_root.clone();
+    let image = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../testdata/fixtures/public-medium/iso/medium.iso");
+    let (owner, job_id) = {
+        let mut connection = active.write_session().unwrap();
+        let config = import_core::pipeline::prepare_import_source_config_with_kind(
+            image.to_str().unwrap(),
+            domain::DataSourcePlatform::Linux,
+            None,
+            Some(domain::DataSourceKind::Raw),
+        )
+        .unwrap();
+        let submitted = submit_import_job(ImportJobRequest {
+            connection: &mut connection,
+            root: &root,
+            case_id: &active.meta.id,
+            request_key: "mcp-cancel-queued",
+            input_sha256: &"b".repeat(64),
+            sources: vec![config],
+            evidence_set: None,
+            analysis_mode: import_core::processing::ImportAnalysisMode::MetadataOnly,
+            max_import_workers: Some(1),
+            max_analysis_workers: Some(1),
+        })
+        .unwrap();
+        assert_eq!(submitted.run.state, RunState::Queued);
+        (
+            submitted.run.registration.owner,
+            submitted.run.registration.job_id.unwrap(),
+        )
+    };
+    state.set_test_case(Some(active));
+    let first = call(&endpoint, "forensics.cancel_job", json!({"jobId":&job_id})).await;
+    assert_eq!(first["isError"], false, "{first}");
+    assert_eq!(first["structuredContent"]["cancelRequested"], true);
+    assert_eq!(first["structuredContent"]["status"], "cancelled");
+    let repeated = call(&endpoint, "forensics.cancel_job", json!({"jobId":&job_id})).await;
+    assert_eq!(repeated["isError"], false, "{repeated}");
+    let replay: transport::proto::meow::mcp::v1::CancelHostJobResult =
+        transport::proto_json::from_value(
+            "meow.mcp.v1.CancelHostJobResult",
+            repeated["structuredContent"].clone(),
+        )
+        .unwrap();
+    assert!(!replay.cancel_requested);
+    assert_eq!(replay.status, "cancelled");
+
+    state.set_test_case(None);
+    let reopened = app_services::cases::open_case(&root).unwrap();
+    let conn = reopened.write_session().unwrap();
+    let run = StructureRunRepo::new(&*conn)
+        .get(&owner.key)
+        .unwrap()
+        .unwrap();
+    assert_eq!(run.state, RunState::Cancelled);
+    assert_eq!(run.registration.owner, owner);
+    assert_eq!(
+        JobRepo::new(&*conn)
+            .find_by_id(&domain::JobId(job_id))
+            .unwrap()
+            .unwrap()
+            .status,
+        "cancelled"
+    );
+    assert!(StructureLifecycleRepo::new(&*conn)
+        .get_publication(&owner)
+        .unwrap()
+        .is_none());
+    assert_eq!(state.task_manager().task_count(), 0);
+    state.mcp_host().shutdown();
+}
+
+#[tokio::test]
 async fn persisted_stop_and_invalid_settings_keep_the_service_stopped() {
     let temporary = tempfile::tempdir().unwrap();
     let state = AppState::new(temporary.path().to_owned());

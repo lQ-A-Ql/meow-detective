@@ -16,10 +16,10 @@ fn partition_staging_reset_clears_rows_and_transient_metadata_only() {
         .unwrap();
     for (key, value) in [
         ("status", "failed"),
-        ("error", "old failure"),
         ("merged", "true"),
         ("file_count", "90"),
         ("dir_count", "10"),
+        ("total_size", "9000"),
         ("source_identity", "keep-me"),
     ] {
         StagingRepo::set_staging_meta(&connection, key, value).unwrap();
@@ -28,7 +28,7 @@ fn partition_staging_reset_clears_rows_and_transient_metadata_only() {
     StagingRepo::reset_partition_staging(&mut connection).unwrap();
 
     assert_eq!(StagingRepo::staging_db_row_count(&connection).unwrap(), 0);
-    for key in ["status", "error", "merged", "file_count", "dir_count"] {
+    for key in ["status", "merged", "file_count", "dir_count", "total_size"] {
         assert_eq!(
             StagingRepo::get_staging_meta(&connection, key).unwrap(),
             None

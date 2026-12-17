@@ -5,8 +5,7 @@ use std::{
 
 use domain::structure::RunState;
 use domain::structure_query::{CancelRunRequest, RunSummary};
-use persistence_sqlite::repositories::RunControlScope;
-use persistence_sqlite::repositories::StructureRunControlRepo;
+use persistence_sqlite::repositories::{JobRepo, RunControlScope, StructureRunControlRepo};
 use persistence_sqlite::CaseWriteSession;
 use source_kernel::source_db::ActiveCase;
 
@@ -27,6 +26,15 @@ pub fn cancel_owned_run(
         return Err(StructureRunControlError::Unavailable);
     }
     let job = metadata::job(connection, &run.record)?;
+    // Settlement also returns true when a queued cancellation has already been
+    // finalized. Only report a new request when state still needs to change.
+    if run.record.state == RunState::Cancelled
+        && JobRepo::new(connection)
+            .find_by_id(&job)?
+            .is_some_and(|record| record.status == "cancelled")
+    {
+        return Ok(false);
+    }
     if !tasks.is_running(&job.0) && super::queued_cancellation::settle(connection, owner, true)? {
         return Ok(true);
     }

@@ -19,24 +19,14 @@ impl NtfsStagingRepo {
         session: &(impl StagingWriteAccess + ?Sized),
     ) -> DbResult<(i64, i64, i64, i64)> {
         let conn = read_conn(session);
-        conn.execute(
-            "DELETE FROM ntfs_staging_meta WHERE key='tree_validated'",
-            [],
-        )?;
+
         conn.execute_batch(
             "CREATE INDEX IF NOT EXISTS ntfs_parent ON ntfs_paths(catalog_parent_record_num)",
         )?;
-        let shape: (i64, i64, i64, i64) =
-            conn.query_row(include_str!("ntfs_staging/tree_shape.sql"), [], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
-            })?;
-        if shape.0 > 0 && shape.1 == 1 && shape.2 == 0 && shape.3 == shape.0 {
-            conn.execute(
-                "INSERT OR REPLACE INTO ntfs_staging_meta(key,value) VALUES('tree_validated','1')",
-                [],
-            )?;
-        }
-        Ok(shape)
+        conn.query_row(include_str!("ntfs_staging/tree_shape.sql"), [], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })
+        .map_err(Into::into)
     }
 
     pub fn ensure_schema(session: &(impl StagingWriteAccess + ?Sized)) -> DbResult<()> {

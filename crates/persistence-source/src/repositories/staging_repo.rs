@@ -45,8 +45,8 @@ impl StagingRepo {
             Self::reset_catalog(transaction)?;
             read_conn(transaction).execute_batch(
                 "DELETE FROM staging_meta
-                 WHERE key IN ('status', 'error', 'merged',
-                               'file_count', 'dir_count');",
+                 WHERE key IN ('status', 'merged',
+                               'file_count', 'dir_count', 'total_size');",
             )?;
             Ok(())
         })
@@ -82,5 +82,6 @@ fn open_staging_with_schema(path: &Path, schema: &str) -> DbResult<Connection> {
 }
 
 mod completion;
+pub use completion::{EnumerationCheckpoint, EnumerationCounts};
 mod metadata;
 mod schema;

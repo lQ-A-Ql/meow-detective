@@ -27,15 +27,18 @@ pub fn request_cancel(
     connection: &mut CaseWriteSession,
     case: &CaseId,
     task_id: &str,
-) -> Result<EvidenceTask, EvidenceTaskError> {
+) -> Result<(EvidenceTask, bool), EvidenceTaskError> {
     connection.with_immediate_tx(|transaction| {
-        let task = get(transaction, case, task_id)?;
-        if !task.state.is_terminal() {
-            EvidenceTaskRepo::new(transaction).request_cancel(&case.0, task_id)?;
-            JobRepo::new(transaction)
-                .mark_cancelling(&domain::JobId(task_id.into()), "Cancellation requested")?;
+        let before = get(transaction, case, task_id)?;
+        if before.state.is_terminal() {
+            return Ok((before, false));
         }
-        get(transaction, case, task_id)
+        EvidenceTaskRepo::new(transaction).request_cancel(&case.0, task_id)?;
+        JobRepo::new(transaction)
+            .mark_cancelling(&domain::JobId(task_id.into()), "Cancellation requested")?;
+        let task = get(transaction, case, task_id)?;
+        let changed = task.state != before.state;
+        Ok((task, changed))
     })
 }
 

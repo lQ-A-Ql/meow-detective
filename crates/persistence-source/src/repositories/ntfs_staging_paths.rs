@@ -36,7 +36,7 @@ impl NtfsStagingRepo {
         conn.execute_batch("SAVEPOINT ntfs_paths_build")
             .map_err(DbError::from)?;
         let result = (|| {
-            conn.execute_batch("DROP INDEX IF EXISTS ntfs_parent; DELETE FROM ntfs_paths; DELETE FROM ntfs_staging_meta WHERE key IN ('paths_complete','tree_validated')").map_err(DbError::from)?;
+            conn.execute_batch("DROP INDEX IF EXISTS ntfs_parent; DELETE FROM ntfs_paths; DELETE FROM ntfs_staging_meta WHERE key='paths_complete'").map_err(DbError::from)?;
             let statement = conn.prepare_cached("INSERT INTO ntfs_paths(record_num,resolved_path,catalog_name,catalog_parent_record_num,resolution_status) VALUES(?1,?2,?3,?4,?5)").map_err(DbError::from)?;
             let value = write(&mut NtfsPathWriter { statement })?;
             conn.execute(

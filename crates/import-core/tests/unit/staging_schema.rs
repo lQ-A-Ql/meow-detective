@@ -1,9 +1,9 @@
 use super::staging_support::done_partition;
 use crate::staging::{
-    get_staging_meta, open_partition_staging, set_staging_meta, staging_db_row_count, ImportPhase,
-    StagingManifest,
+    get_staging_meta, open_partition_staging, set_staging_meta, ImportPhase, StagingManifest,
 };
 use domain::EntryType;
+use persistence_source::staging::StagingRepo;
 use persistence_source::test_fixtures;
 use persistence_source::test_fixtures::StagingFile;
 
@@ -49,7 +49,7 @@ fn staging_schema_supports_rows_and_metadata() {
     .unwrap();
     set_staging_meta(&conn, "status", "done").unwrap();
 
-    assert_eq!(staging_db_row_count(&conn).unwrap(), 1);
+    assert_eq!(StagingRepo::staging_db_row_count(&conn).unwrap(), 1);
     assert_eq!(
         get_staging_meta(&conn, "status").unwrap().as_deref(),
         Some("done")

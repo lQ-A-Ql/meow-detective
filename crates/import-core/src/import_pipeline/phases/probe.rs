@@ -1,6 +1,7 @@
 use crate::native_catalog_service::NativeCatalogError as CatalogBuildError;
 use evidence_core::{EvidenceReader, RawImageReader};
 use image_e01::E01Reader;
+use persistence_source::staging::{EnumerationCheckpoint, StagingRepo};
 
 use crate::staging;
 use evidence_access::{datasource_service, file_service};
@@ -54,7 +55,7 @@ pub(super) fn refresh_partition_statuses(
     manifest: &mut staging::StagingManifest,
 ) -> Result<(), CatalogBuildError> {
     for partition in &mut manifest.partitions {
-        refresh_partition_status(case_root, data_source_id, partition);
+        refresh_partition_status(case_root, data_source_id, partition)?;
     }
     manifest.save(case_root).map_err(CatalogBuildError::from)
 }
@@ -294,27 +295,24 @@ fn refresh_partition_status(
     case_root: &std::path::Path,
     data_source_id: &str,
     partition: &mut staging::PartitionEntry,
-) {
+) -> Result<(), CatalogBuildError> {
     let path = staging::staging_db_path(case_root, data_source_id, partition.index);
-    if !path.exists() {
-        return;
+    if !path.try_exists()? {
+        return Ok(());
     }
-    let Ok(connection) =
-        staging::open_partition_staging(case_root, data_source_id, partition.index)
-    else {
-        return;
-    };
-    let Ok(Some(status)) = staging::get_staging_meta(&connection, "status") else {
-        return;
-    };
-    match status.as_str() {
-        "done" => {
+    let connection = staging::open_partition_staging(case_root, data_source_id, partition.index)?;
+    match StagingRepo::enumeration_checkpoint(&connection)? {
+        EnumerationCheckpoint::Done(counts) => {
             partition.status = staging::PartitionStatus::Done;
-            partition.file_count = staging::staging_db_row_count(&connection).unwrap_or(0);
+            partition.file_count = counts.file_count;
+            partition.dir_count = counts.dir_count;
+            partition.total_size = counts.total_size;
+            partition.error = None;
         }
-        "failed" => partition.status = staging::PartitionStatus::Failed,
-        _ => {}
+        EnumerationCheckpoint::Failed => partition.status = staging::PartitionStatus::Failed,
+        EnumerationCheckpoint::Incomplete => {}
     }
+    Ok(())
 }
 
 fn repair_resumed_partition_metadata(

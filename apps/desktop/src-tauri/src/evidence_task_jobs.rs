@@ -139,15 +139,21 @@ pub(crate) fn cancel(
     let case = &active.meta.id;
     let mut connection = source_kernel::source_db::open_existing_case_db(&database)
         .map_err(CommandError::from_typed_service_error)?;
-    let task = evidence_tasks::get(&connection, case, id)
+    cancel_in_case(state, &mut connection, case, id).map(|(task, _)| task)
+}
+
+pub(crate) fn cancel_in_case(
+    state: &AppState,
+    connection: &mut persistence_sqlite::CaseWriteSession,
+    case: &domain::CaseId,
+    id: &str,
+) -> Result<(EvidenceTask, bool), CommandError> {
+    let (task, changed) = evidence_tasks::request_cancel(connection, case, id)
         .map_err(CommandError::from_typed_service_error)?;
     if !task.state.is_terminal() {
         state.task_manager().cancel(id);
-        evidence_tasks::request_cancel(&mut connection, case, id)
-            .map_err(CommandError::from_typed_service_error)
-    } else {
-        Ok(task)
     }
+    Ok((task, changed))
 }
 
 #[cfg(test)]

@@ -1,7 +1,54 @@
+use crate::staging::{PartitionEntry, PartitionStatus};
 use domain::error::{ErrorCategory, ServiceErrorCategory};
 use evidence_access::datasource_service::{
     ImageFilesystemProbe, ImageFilesystemSource, UnsupportedImageKind, UnsupportedImageVolume,
 };
+use persistence_source::staging::{EnumerationCounts, StagingRepo};
+
+#[test]
+fn refresh_restores_all_partition_counters_before_saving_manifest() {
+    let root = tempfile::tempdir().unwrap();
+    let mut manifest = crate::staging::StagingManifest::create("resume-source", "test.raw", "raw");
+    manifest.partitions.push(PartitionEntry {
+        index: 1,
+        name: "partition".into(),
+        fs_kind: "ntfs".into(),
+        staging_db: "enum_partition_1.db".into(),
+        status: PartitionStatus::Pending,
+        file_count: 0,
+        dir_count: 0,
+        total_size: 0,
+        last_path: None,
+        completed_at: None,
+        error: Some("stale failure".into()),
+    });
+    let mut session =
+        crate::staging::open_partition_staging(root.path(), "resume-source", 1).unwrap();
+    StagingRepo::complete_enum(
+        &mut session,
+        EnumerationCounts {
+            file_count: 13,
+            dir_count: 4,
+            total_size: 123_456,
+        },
+    )
+    .unwrap();
+    drop(session);
+    super::refresh_partition_statuses(root.path(), "resume-source", &mut manifest).unwrap();
+    let persisted = crate::staging::StagingManifest::load(root.path(), "resume-source").unwrap();
+    let partition = &persisted.partitions[0];
+    assert_eq!(partition.status, PartitionStatus::Done);
+    assert_eq!(
+        (
+            partition.file_count,
+            partition.dir_count,
+            partition.total_size
+        ),
+        (13, 4, 123_456)
+    );
+    assert!(partition.error.is_none());
+}
+
 fn bluestore_volume(name: &str) -> UnsupportedImageVolume {
     UnsupportedImageVolume {
         kind: UnsupportedImageKind::CephBlueStore,

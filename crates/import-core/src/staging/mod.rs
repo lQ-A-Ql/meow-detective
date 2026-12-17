@@ -14,6 +14,4 @@ pub use schema::{
     open_partition_staging, staging_db_path, staging_dir, ImportPhase, PartitionEntry,
     PartitionStatus, StagingManifest,
 };
-pub use writer::{
-    get_staging_meta, reset_partition_staging, set_staging_meta, staging_db_row_count,
-};
+pub use writer::{get_staging_meta, reset_partition_staging, set_staging_meta};

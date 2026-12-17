@@ -7,7 +7,7 @@ use evidence_access::datasource_service::{
     ImageFilesystemCandidate, ImageFilesystemKind, ImageFilesystemSource,
 };
 
-use persistence_source::staging::StagingSession;
+use persistence_source::staging::{EnumerationCounts, StagingSession};
 
 use super::ntfs_fixture as fixture;
 
@@ -79,8 +79,16 @@ fn lazy_eligibility_excludes_other_sources_and_non_direct_views() {
 #[test]
 fn completed_staging_reuses_results_without_opening_a_missing_source() {
     let temp = tempfile::TempDir::new().unwrap();
-    let conn = StagingSession::open_partition(temp.path(), "done-source", 1).unwrap();
-    staging::set_staging_meta(&conn, "status", "done").unwrap();
+    let mut conn = StagingSession::open_partition(temp.path(), "done-source", 1).unwrap();
+    StagingRepo::complete_enum(
+        &mut conn,
+        EnumerationCounts {
+            file_count: 7,
+            dir_count: 3,
+            total_size: 8193,
+        },
+    )
+    .unwrap();
     drop(conn);
     let profiler = ImportProfiler::default();
     let result = enumerate_single_partition(
@@ -93,6 +101,10 @@ fn completed_staging_reuses_results_without_opening_a_missing_source() {
         Some(profiler.clone()),
     );
     assert!(result.error.is_none());
+    assert_eq!(
+        (result.file_count, result.dir_count, result.total_size),
+        (7, 3, 8193)
+    );
     assert!(profiler.report().samples.is_empty());
 }
 
@@ -226,7 +238,7 @@ fn sqlite_stage_failure_restores_empty_staging() {
     );
     let conn = StagingSession::open_partition(temp.path(), "db-source", 1).unwrap();
     assert!(matches!(result.error, Some(ParallelEnumError::Staging(_))));
-    assert_eq!(staging::staging_db_row_count(&conn).unwrap(), 0);
+    assert_eq!(StagingRepo::staging_db_row_count(&conn).unwrap(), 0);
 }
 
 #[test]
@@ -308,7 +320,7 @@ fn cancellation_after_a_parallel_batch_restores_empty_staging() {
     );
     assert!(matches!(result.error, Some(ParallelEnumError::Cancelled)));
     let conn = StagingSession::open_partition(temp.path(), "cancel-parallel", 1).unwrap();
-    assert_eq!(staging::staging_db_row_count(&conn).unwrap(), 0);
+    assert_eq!(StagingRepo::staging_db_row_count(&conn).unwrap(), 0);
     assert_ne!(
         staging::get_staging_meta(&conn, "status")
             .unwrap()
