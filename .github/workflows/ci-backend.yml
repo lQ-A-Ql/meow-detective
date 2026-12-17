@@ -23,6 +23,7 @@ on:
       - 'scripts/**'
       - 'testdata/**'
       - 'vendor/bbolt-rs/**'
+      - '.config/nextest.toml'
       - '.github/workflows/ci-backend.yml'
   pull_request:
     branches: [master]
@@ -124,13 +125,27 @@ jobs:
       - name: Clippy
         shell: pwsh
         run: ./scripts/run-ci-native.ps1 -FilePath cargo -Arguments @('clippy', '--workspace', '--all-targets', '--', '-D', 'warnings') -LogPath output/ci-runtime/logs/clippy.log
+      - name: Install Nextest
+        run: cargo install cargo-nextest --locked --version 0.9.152
       - name: Test
+        id: test
         shell: pwsh
         env:
+          # Full MSVC PDBs can exceed linker limits for workspace integration tests.
+          CARGO_PROFILE_TEST_DEBUG: "0"
           FORENSICS_BOLT_READER_EXE: ${{ github.workspace }}\target\debug\meow-bolt-worker.exe
         run: |
           ./scripts/run-ci-native.ps1 -FilePath cargo -Arguments @('build', '-p', 'containers-bolt', '--bin', 'meow-bolt-worker') -LogPath output/ci-runtime/logs/bolt-worker-build.log
-          ./scripts/run-ci-native.ps1 -FilePath cargo -Arguments @('test', '--workspace', '--no-fail-fast', '--', '--nocapture') -LogPath output/ci-runtime/logs/workspace-tests.log
+          # Each test gets its own process-wide resource budget, as in the local Nextest suite.
+          ./scripts/run-ci-native.ps1 -FilePath cargo -Arguments @('nextest', 'run', '--workspace', '--locked', '--no-fail-fast') -LogPath output/ci-runtime/logs/workspace-tests.log
+      - name: Rust documentation tests
+        if: ${{ !cancelled() && (steps.test.outcome == 'success' || steps.test.outcome == 'failure') }}
+        shell: pwsh
+        env:
+          CARGO_PROFILE_TEST_DEBUG: "0"
+          FORENSICS_BOLT_READER_EXE: ${{ github.workspace }}\target\debug\meow-bolt-worker.exe
+        run: |
+          ./scripts/run-ci-native.ps1 -FilePath cargo -Arguments @('test', '--workspace', '--locked', '--doc', '--no-fail-fast') -LogPath output/ci-runtime/logs/workspace-doctests.log
       - name: Benchmark catalog and baseline structure
         shell: pwsh
         run: ./scripts/check-benchmark-regression.ps1 -StructureOnly
@@ -207,7 +222,7 @@ jobs:
           CARGO_PROFILE_DEV_DEBUG: line-tables-only
           FORENSICS_BOLT_READER_EXE: ${{ github.workspace }}\target\debug\meow-bolt-worker.exe
         run: |
-          ./scripts/run-ci-native.ps1 -FilePath cargo -Arguments @('llvm-cov', '--workspace', '--all-targets', '--no-report') -LogPath output/ci-runtime/logs/coverage.log
+          ./scripts/run-ci-native.ps1 -FilePath cargo -Arguments @('llvm-cov', 'nextest', '--workspace', '--all-targets', '--no-report') -LogPath output/ci-runtime/logs/coverage.log
           ./scripts/export-rust-lcov.ps1 -OutputPath rust-lcov.info
       - name: Upload Rust coverage
         uses: actions/upload-artifact@v4
