@@ -37,17 +37,18 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 struct Fixture {
-    root: tempfile::TempDir,
     connection: CaseWriteSession,
     case: CaseId,
+    // SQLite must close before the temporary directory is removed on Windows.
+    root: tempfile::TempDir,
 }
 
 impl Fixture {
     fn new() -> Self {
-        let workspace = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../target/test-workspaces/snapshot-analysis-results");
-        std::fs::create_dir_all(&workspace).unwrap();
-        let root = tempfile::tempdir_in(workspace).unwrap();
+        let root = tempfile::Builder::new()
+            .prefix("meow-snapshot-results-")
+            .tempdir()
+            .unwrap();
         let connection = CaseWriteSession::open_or_create(&root.path().join("app.db")).unwrap();
         connection.run_migrations().unwrap();
         let case = CaseId(uuid::Uuid::new_v4().to_string());
@@ -63,9 +64,9 @@ impl Fixture {
             })
             .unwrap();
         Self {
-            root,
             connection,
             case,
+            root,
         }
     }
 

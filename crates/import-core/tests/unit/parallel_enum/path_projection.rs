@@ -119,7 +119,7 @@ fn narrow_paths_keep_facts_and_exact_root_orphan_deleted_cycle_values() {
             .parent_record,
         Some(999)
     );
-    assert!(validate_mft_staging_shape(&stage, "source", 4).is_err()); // cycles must not become Ready
+    assert!(validate_mft_staging_shape(&stage).is_err()); // cycles must not become Ready
 }
 #[test]
 fn cancellation_during_narrow_insert_restores_the_previous_projection_and_marker() {

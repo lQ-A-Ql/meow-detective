@@ -1,5 +1,4 @@
 use super::error::ParallelEnumError;
-use super::partition_work::enumerate_single_partition_profiled;
 use super::partition_work::{enumerate_single_partition, PartitionResult, PartitionWork};
 use super::progress::{heartbeat_percent, PROGRESS_CHANNEL_CAPACITY};
 use crate::import_pipeline::ImportProfiler;
@@ -191,26 +190,15 @@ fn spawn_worker(
                 let progress = |entries, size| {
                     let _ = progress_tx.try_send((index, entries, size));
                 };
-                let result = if let Some(profiler) = &execution.profiler {
-                    enumerate_single_partition_profiled(
-                        &case_root,
-                        &data_source_id,
-                        partition,
-                        &cancel_token,
-                        execution.deadline_unix_ms,
-                        Some(&progress),
-                        Some(profiler.clone()),
-                    )
-                } else {
-                    enumerate_single_partition(
-                        &case_root,
-                        &data_source_id,
-                        partition,
-                        &cancel_token,
-                        execution.deadline_unix_ms,
-                        Some(&progress),
-                    )
-                };
+                let result = enumerate_single_partition(
+                    &case_root,
+                    &data_source_id,
+                    partition,
+                    &cancel_token,
+                    execution.deadline_unix_ms,
+                    Some(&progress),
+                    execution.profiler.clone(),
+                );
                 if result_tx.send(result).is_err() {
                     break;
                 }

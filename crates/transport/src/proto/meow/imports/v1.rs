@@ -44,31 +44,6 @@ pub mod import_data_source_response {
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct CancelImportRequest {
-    #[prost(string, tag = "1")]
-    pub job_id: ::prost::alloc::string::String,
-}
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct CancelImportResult {
-    #[prost(bool, tag = "1")]
-    pub requested: bool,
-}
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct CancelImportResponse {
-    #[prost(oneof = "cancel_import_response::Result", tags = "1, 2")]
-    pub result: ::core::option::Option<cancel_import_response::Result>,
-}
-/// Nested message and enum types in `CancelImportResponse`.
-pub mod cancel_import_response {
-    #[derive(Clone, PartialEq, ::prost::Oneof)]
-    pub enum Result {
-        #[prost(message, tag = "1")]
-        Value(super::CancelImportResult),
-        #[prost(message, tag = "2")]
-        Error(super::super::super::common::v1::RpcError),
-    }
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct LocalDisk {
     #[prost(uint32, tag = "1")]
     pub disk_number: u32,

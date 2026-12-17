@@ -4,7 +4,6 @@ mod policy;
 pub(crate) mod session;
 #[cfg(feature = "test-support")]
 pub(crate) mod test_fixtures;
-mod tree_shape;
 mod writers;
 
 pub use crate::directory_queue::{DirectoryQueueEntry, DirectoryQueueSpill};

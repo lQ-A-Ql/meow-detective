@@ -3,10 +3,6 @@ use thiserror::Error;
 /// Typed error for the import analysis pipeline.
 #[derive(Debug, Error)]
 pub enum ImportAnalysisError {
-    /// The post-import pipeline only supports explicitly classified sources.
-    #[error("unsupported data source platform `{0}` for post-import analysis")]
-    UnsupportedPlatform(String),
-
     /// Persistence-layer error from staging or main DB open operations.
     #[error("persistence error: {0}")]
     Persistence(#[from] persistence_sqlite::DbError),
@@ -22,10 +18,6 @@ pub enum ImportAnalysisError {
     #[error("verified analysis evidence read failed: {0}")]
     Evidence(#[from] evidence_access::file_service::FileServiceError),
 
-    /// Staging subsystem context error (merge failures, contextual wraps).
-    #[error("staging error: {0}")]
-    Staging(String),
-
     /// Catch-all for channel send failures, thread join panics,
     /// cancellation, and other contextual errors.
     #[error("{0}")]
@@ -35,11 +27,9 @@ pub enum ImportAnalysisError {
 impl domain::error::ServiceErrorCategory for ImportAnalysisError {
     fn category(&self) -> domain::error::ErrorCategory {
         match self {
-            Self::UnsupportedPlatform(_) => domain::error::ErrorCategory::Unsupported,
             Self::Persistence(_) | Self::Storage(_) | Self::Io(_) | Self::Evidence(_) => {
                 domain::error::ErrorCategory::Io
             }
-            Self::Staging(_) => domain::error::ErrorCategory::Validation,
             Self::Other(_) => domain::error::ErrorCategory::Internal,
         }
     }

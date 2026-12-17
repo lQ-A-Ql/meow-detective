@@ -74,17 +74,6 @@ pub fn import_response(result: Result<domain::import::ImportAcceptance, CommandE
     response.encode_to_vec()
 }
 
-pub fn cancel_response(result: Result<bool, CommandError>) -> Vec<u8> {
-    use wire::cancel_import_response::Result;
-    wire::CancelImportResponse {
-        result: Some(match result {
-            Ok(requested) => Result::Value(wire::CancelImportResult { requested }),
-            Err(error) => Result::Error(crate::rpc::error(error)),
-        }),
-    }
-    .encode_to_vec()
-}
-
 pub fn local_disks_response(result: Result<Vec<(u32, String, u64)>, CommandError>) -> Vec<u8> {
     use wire::list_local_disks_response::Result;
     wire::ListLocalDisksResponse {

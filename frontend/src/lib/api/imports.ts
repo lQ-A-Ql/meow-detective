@@ -1,8 +1,6 @@
 import type { ImportDataSourceRequest, LocalDisk } from '@/types/models';
 import type { ImportAcceptance } from '@/types/models';
 import {
-  CancelImportRequestSchema,
-  CancelImportResponseSchema,
   ImportDataSourceRequestSchema,
   ImportDataSourceResponseSchema,
   ListLocalDisksRequestSchema,
@@ -36,16 +34,6 @@ export async function importDataSource(request: ImportDataSourceRequest): Promis
     ImportDataSourceResponseSchema,
   );
   return importAcceptance(response);
-}
-
-export async function cancelImport(jobId: string): Promise<boolean> {
-  const response = await apiClient.requestProto(
-    COMMANDS.files.CANCEL_IMPORT,
-    CancelImportRequestSchema,
-    { jobId },
-    CancelImportResponseSchema,
-  );
-  return protobufValue(response.result).requested;
 }
 
 export async function listLocalDisks(): Promise<LocalDisk[]> {

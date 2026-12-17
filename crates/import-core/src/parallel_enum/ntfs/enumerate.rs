@@ -7,7 +7,6 @@ use super::path_reconstruction::MftCatalog;
 use super::validation::validate_mft_staging_shape;
 use super::writer::{stage_batches, MFT_WRITER_BATCH_RECORDS};
 use crate::import_pipeline::profile::{Counters, PhaseRecorder};
-use crate::staging;
 use domain::import::benchmark::{ImportBenchmarkPhase as Phase, ImportBenchmarkState as State};
 use persistence_source::staging::{
     NtfsStagingRepo, StagingRepo, StagingSession, StagingWriteAccess,
@@ -90,7 +89,6 @@ fn enumerate_scan(
     ctx: &mut EnumerationContext<'_>,
     scan: &mut mft_scan::MftScan,
 ) -> Result<EnumerationStats, ParallelEnumError> {
-    let total_records = scan.total_records();
     let observed_commit = std::cell::Cell::new(None);
     let result: Result<_, ParallelEnumError> = conn.with_deferred_tx_observed(
         |transaction| {
@@ -122,8 +120,6 @@ fn enumerate_scan(
     }
     let stats = result?;
     ctx.profile.observe_staging_wal(Phase::MftCommit, conn);
-    staging::set_staging_meta(conn, "enum_strategy", "mft")?;
-    staging::set_staging_meta(conn, "mft_records", &total_records.to_string())?;
     Ok(stats)
 }
 
@@ -192,9 +188,8 @@ fn scan_mft_transaction(
     materialize_catalog_paths(conn, ctx, &mut catalog)?;
     let stats = catalog.stats();
     drop(catalog);
-    ctx.profile.measure(Phase::MftValidate, || {
-        validate_mft_staging_shape(conn, ctx.data_source_id, ctx.partition_index)
-    })?;
+    ctx.profile
+        .measure(Phase::MftValidate, || validate_mft_staging_shape(conn))?;
     Ok(stats)
 }
 

@@ -34,7 +34,6 @@ macro_rules! desktop_command_handler {
             delete_data_source,
             remove_case_from_list,
             import_data_source,
-            cancel_import,
             plan_structure_run,
             start_structure_run,
             cancel_structure_run,

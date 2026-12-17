@@ -16,7 +16,7 @@ import type { Message } from '@bufbuild/protobuf';
 export const file_meow_imports_v1_imports: GenFile =
   /*@__PURE__*/
   fileDesc(
-    'Ch1tZW93L2ltcG9ydHMvdjEvaW1wb3J0cy5wcm90bxIPbWVvdy5pbXBvcnRzLnYxIuIBChdJbXBvcnREYXRhU291cmNlUmVxdWVzdBIaChJjbGllbnRfcmVxdWVzdF9rZXkYASABKAkSEwoLc291cmNlX3BhdGgYAiABKAkSMAoLc291cmNlX2tpbmQYAyABKA4yGy5tZW93LmltcG9ydHMudjEuU291cmNlS2luZBIxCghwbGF0Zm9ybRgEIAEoDjIfLm1lb3cuaW1wb3J0cy52MS5UYXJnZXRQbGF0Zm9ybRIUCgdwcm9maWxlGAUgASgJSACIAQESDwoHY2FzZV9pZBgGIAEoCUIKCghfcHJvZmlsZSJMChhJbXBvcnRQcmVwYXJhdGlvbkZhaWx1cmUSDAoEY29kZRgBIAEoCRIPCgdtZXNzYWdlGAIgASgJEhEKCXJldHJ5YWJsZRgDIAEoCCLZAQoYSW1wb3J0RGF0YVNvdXJjZVJlc3BvbnNlEjAKBXZhbHVlGAEgASgLMh8ubWVvdy5zdHJ1Y3R1cmUudjEuUnVuUmVmZXJlbmNlSAASKQoFZXJyb3IYAiABKAsyGC5tZW93LmNvbW1vbi52MS5ScGNFcnJvckgAEg4KBmpvYl9pZBgDIAEoCRJGChNwcmVwYXJhdGlvbl9mYWlsdXJlGAQgASgLMikubWVvdy5pbXBvcnRzLnYxLkltcG9ydFByZXBhcmF0aW9uRmFpbHVyZUIICgZyZXN1bHQiJQoTQ2FuY2VsSW1wb3J0UmVxdWVzdBIOCgZqb2JfaWQYASABKAkiJwoSQ2FuY2VsSW1wb3J0UmVzdWx0EhEKCXJlcXVlc3RlZBgBIAEoCCKBAQoUQ2FuY2VsSW1wb3J0UmVzcG9uc2USNAoFdmFsdWUYASABKAsyIy5tZW93LmltcG9ydHMudjEuQ2FuY2VsSW1wb3J0UmVzdWx0SAASKQoFZXJyb3IYAiABKAsyGC5tZW93LmNvbW1vbi52MS5ScGNFcnJvckgAQggKBnJlc3VsdCI8CglMb2NhbERpc2sSEwoLZGlza19udW1iZXIYASABKA0SDAoEcGF0aBgCIAEoCRIMCgRzaXplGAMgASgEIjcKCkxvY2FsRGlza3MSKQoFaXRlbXMYASADKAsyGi5tZW93LmltcG9ydHMudjEuTG9jYWxEaXNrIhcKFUxpc3RMb2NhbERpc2tzUmVxdWVzdCJ7ChZMaXN0TG9jYWxEaXNrc1Jlc3BvbnNlEiwKBXZhbHVlGAEgASgLMhsubWVvdy5pbXBvcnRzLnYxLkxvY2FsRGlza3NIABIpCgVlcnJvchgCIAEoCzIYLm1lb3cuY29tbW9uLnYxLlJwY0Vycm9ySABCCAoGcmVzdWx0Kn8KClNvdXJjZUtpbmQSGwoXU09VUkNFX0tJTkRfVU5TUEVDSUZJRUQQABIUChBTT1VSQ0VfS0lORF9BVVRPEAESIgoeU09VUkNFX0tJTkRfTElOVVhfRVZJREVOQ0VfU0VUEAISGgoWU09VUkNFX0tJTkRfTE9DQUxfRElTSxADKoYBCg5UYXJnZXRQbGF0Zm9ybRIfChtUQVJHRVRfUExBVEZPUk1fVU5TUEVDSUZJRUQQABIbChdUQVJHRVRfUExBVEZPUk1fV0lORE9XUxABEhkKFVRBUkdFVF9QTEFURk9STV9MSU5VWBACEhsKF1RBUkdFVF9QTEFURk9STV9BTkRST0lEEANiBnByb3RvMw',
+    'Ch1tZW93L2ltcG9ydHMvdjEvaW1wb3J0cy5wcm90bxIPbWVvdy5pbXBvcnRzLnYxIuIBChdJbXBvcnREYXRhU291cmNlUmVxdWVzdBIaChJjbGllbnRfcmVxdWVzdF9rZXkYASABKAkSEwoLc291cmNlX3BhdGgYAiABKAkSMAoLc291cmNlX2tpbmQYAyABKA4yGy5tZW93LmltcG9ydHMudjEuU291cmNlS2luZBIxCghwbGF0Zm9ybRgEIAEoDjIfLm1lb3cuaW1wb3J0cy52MS5UYXJnZXRQbGF0Zm9ybRIUCgdwcm9maWxlGAUgASgJSACIAQESDwoHY2FzZV9pZBgGIAEoCUIKCghfcHJvZmlsZSJMChhJbXBvcnRQcmVwYXJhdGlvbkZhaWx1cmUSDAoEY29kZRgBIAEoCRIPCgdtZXNzYWdlGAIgASgJEhEKCXJldHJ5YWJsZRgDIAEoCCLZAQoYSW1wb3J0RGF0YVNvdXJjZVJlc3BvbnNlEjAKBXZhbHVlGAEgASgLMh8ubWVvdy5zdHJ1Y3R1cmUudjEuUnVuUmVmZXJlbmNlSAASKQoFZXJyb3IYAiABKAsyGC5tZW93LmNvbW1vbi52MS5ScGNFcnJvckgAEg4KBmpvYl9pZBgDIAEoCRJGChNwcmVwYXJhdGlvbl9mYWlsdXJlGAQgASgLMikubWVvdy5pbXBvcnRzLnYxLkltcG9ydFByZXBhcmF0aW9uRmFpbHVyZUIICgZyZXN1bHQiPAoJTG9jYWxEaXNrEhMKC2Rpc2tfbnVtYmVyGAEgASgNEgwKBHBhdGgYAiABKAkSDAoEc2l6ZRgDIAEoBCI3CgpMb2NhbERpc2tzEikKBWl0ZW1zGAEgAygLMhoubWVvdy5pbXBvcnRzLnYxLkxvY2FsRGlzayIXChVMaXN0TG9jYWxEaXNrc1JlcXVlc3QiewoWTGlzdExvY2FsRGlza3NSZXNwb25zZRIsCgV2YWx1ZRgBIAEoCzIbLm1lb3cuaW1wb3J0cy52MS5Mb2NhbERpc2tzSAASKQoFZXJyb3IYAiABKAsyGC5tZW93LmNvbW1vbi52MS5ScGNFcnJvckgAQggKBnJlc3VsdCp/CgpTb3VyY2VLaW5kEhsKF1NPVVJDRV9LSU5EX1VOU1BFQ0lGSUVEEAASFAoQU09VUkNFX0tJTkRfQVVUTxABEiIKHlNPVVJDRV9LSU5EX0xJTlVYX0VWSURFTkNFX1NFVBACEhoKFlNPVVJDRV9LSU5EX0xPQ0FMX0RJU0sQAyqGAQoOVGFyZ2V0UGxhdGZvcm0SHwobVEFSR0VUX1BMQVRGT1JNX1VOU1BFQ0lGSUVEEAASGwoXVEFSR0VUX1BMQVRGT1JNX1dJTkRPV1MQARIZChVUQVJHRVRfUExBVEZPUk1fTElOVVgQAhIbChdUQVJHRVRfUExBVEZPUk1fQU5EUk9JRBADYgZwcm90bzM',
     [file_meow_common_v1_error, file_meow_structure_v1_run],
   );
 
@@ -135,75 +135,6 @@ export const ImportDataSourceResponseSchema: GenMessage<ImportDataSourceResponse
   messageDesc(file_meow_imports_v1_imports, 2);
 
 /**
- * @generated from message meow.imports.v1.CancelImportRequest
- */
-export type CancelImportRequest = Message<'meow.imports.v1.CancelImportRequest'> & {
-  /**
-   * @generated from field: string job_id = 1;
-   */
-  jobId: string;
-};
-
-/**
- * Describes the message meow.imports.v1.CancelImportRequest.
- * Use `create(CancelImportRequestSchema)` to create a new message.
- */
-export const CancelImportRequestSchema: GenMessage<CancelImportRequest> =
-  /*@__PURE__*/
-  messageDesc(file_meow_imports_v1_imports, 3);
-
-/**
- * @generated from message meow.imports.v1.CancelImportResult
- */
-export type CancelImportResult = Message<'meow.imports.v1.CancelImportResult'> & {
-  /**
-   * @generated from field: bool requested = 1;
-   */
-  requested: boolean;
-};
-
-/**
- * Describes the message meow.imports.v1.CancelImportResult.
- * Use `create(CancelImportResultSchema)` to create a new message.
- */
-export const CancelImportResultSchema: GenMessage<CancelImportResult> =
-  /*@__PURE__*/
-  messageDesc(file_meow_imports_v1_imports, 4);
-
-/**
- * @generated from message meow.imports.v1.CancelImportResponse
- */
-export type CancelImportResponse = Message<'meow.imports.v1.CancelImportResponse'> & {
-  /**
-   * @generated from oneof meow.imports.v1.CancelImportResponse.result
-   */
-  result:
-    | {
-        /**
-         * @generated from field: meow.imports.v1.CancelImportResult value = 1;
-         */
-        value: CancelImportResult;
-        case: 'value';
-      }
-    | {
-        /**
-         * @generated from field: meow.common.v1.RpcError error = 2;
-         */
-        value: RpcError;
-        case: 'error';
-      }
-    | { case: undefined; value?: undefined };
-};
-
-/**
- * Describes the message meow.imports.v1.CancelImportResponse.
- * Use `create(CancelImportResponseSchema)` to create a new message.
- */
-export const CancelImportResponseSchema: GenMessage<CancelImportResponse> =
-  /*@__PURE__*/
-  messageDesc(file_meow_imports_v1_imports, 5);
-
-/**
  * @generated from message meow.imports.v1.LocalDisk
  */
 export type LocalDisk = Message<'meow.imports.v1.LocalDisk'> & {
@@ -227,7 +158,7 @@ export type LocalDisk = Message<'meow.imports.v1.LocalDisk'> & {
  * Describes the message meow.imports.v1.LocalDisk.
  * Use `create(LocalDiskSchema)` to create a new message.
  */
-export const LocalDiskSchema: GenMessage<LocalDisk> = /*@__PURE__*/ messageDesc(file_meow_imports_v1_imports, 6);
+export const LocalDiskSchema: GenMessage<LocalDisk> = /*@__PURE__*/ messageDesc(file_meow_imports_v1_imports, 3);
 
 /**
  * @generated from message meow.imports.v1.LocalDisks
@@ -243,7 +174,7 @@ export type LocalDisks = Message<'meow.imports.v1.LocalDisks'> & {
  * Describes the message meow.imports.v1.LocalDisks.
  * Use `create(LocalDisksSchema)` to create a new message.
  */
-export const LocalDisksSchema: GenMessage<LocalDisks> = /*@__PURE__*/ messageDesc(file_meow_imports_v1_imports, 7);
+export const LocalDisksSchema: GenMessage<LocalDisks> = /*@__PURE__*/ messageDesc(file_meow_imports_v1_imports, 4);
 
 /**
  * @generated from message meow.imports.v1.ListLocalDisksRequest
@@ -256,7 +187,7 @@ export type ListLocalDisksRequest = Message<'meow.imports.v1.ListLocalDisksReque
  */
 export const ListLocalDisksRequestSchema: GenMessage<ListLocalDisksRequest> =
   /*@__PURE__*/
-  messageDesc(file_meow_imports_v1_imports, 8);
+  messageDesc(file_meow_imports_v1_imports, 5);
 
 /**
  * @generated from message meow.imports.v1.ListLocalDisksResponse
@@ -289,7 +220,7 @@ export type ListLocalDisksResponse = Message<'meow.imports.v1.ListLocalDisksResp
  */
 export const ListLocalDisksResponseSchema: GenMessage<ListLocalDisksResponse> =
   /*@__PURE__*/
-  messageDesc(file_meow_imports_v1_imports, 9);
+  messageDesc(file_meow_imports_v1_imports, 6);
 
 /**
  * @generated from enum meow.imports.v1.SourceKind

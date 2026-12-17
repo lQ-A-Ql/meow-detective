@@ -10,8 +10,6 @@ pub enum ImportError {
     UnsupportedPlatform,
     #[error("import task is missing")]
     MissingTask,
-    #[error("import task belongs to another case")]
-    ForeignCase,
     #[error("import run has no job")]
     MissingJob,
     #[error(transparent)]
@@ -25,8 +23,6 @@ pub enum ImportError {
     #[error(transparent)]
     Database(#[from] persistence_sqlite::DbError),
     #[error(transparent)]
-    Job(#[from] crate::job_service::JobServiceError),
-    #[error(transparent)]
     Identity(#[from] domain::structure::CanonicalIdentityError),
     #[error(transparent)]
     Control(#[from] structure_runtime::runs::StructureRunControlError),
@@ -35,9 +31,7 @@ pub enum ImportError {
 impl domain::error::ServiceErrorCategory for ImportError {
     fn category(&self) -> domain::error::ErrorCategory {
         match self {
-            Self::Request(_) | Self::MissingTask | Self::ForeignCase => {
-                domain::error::ErrorCategory::Validation
-            }
+            Self::Request(_) | Self::MissingTask => domain::error::ErrorCategory::Validation,
             Self::UnsupportedPlatform => domain::error::ErrorCategory::Unsupported,
             Self::MissingJob | Self::Run(_) | Self::Identity(_) => {
                 domain::error::ErrorCategory::Internal
@@ -46,7 +40,6 @@ impl domain::error::ServiceErrorCategory for ImportError {
             Self::Cluster(error) => error.category(),
             Self::Import(error) => error.category(),
             Self::Database(_) => domain::error::ErrorCategory::Io,
-            Self::Job(error) => error.category(),
             Self::Control(error) => error.category(),
         }
     }

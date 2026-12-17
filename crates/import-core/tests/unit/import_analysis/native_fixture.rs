@@ -22,14 +22,13 @@ use persistence_sqlite::repositories::JobRepo;
 use persistence_sqlite::repositories::SourceRevisionRepo;
 
 pub(crate) fn workspace() -> tempfile::TempDir {
-    let parent = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../target/test-workspaces/private-native-analysis");
-    std::fs::create_dir_all(&parent).unwrap();
-    tempfile::tempdir_in(parent).unwrap()
+    tempfile::Builder::new()
+        .prefix("meow-native-analysis-")
+        .tempdir()
+        .unwrap()
 }
 
 pub(crate) struct Fixture {
-    _root: tempfile::TempDir,
     pub case_root: PathBuf,
     pub evidence: PathBuf,
     pub connection: persistence_sqlite::CaseWriteSession,
@@ -38,6 +37,8 @@ pub(crate) struct Fixture {
     pub job: JobId,
     pub cancel: Arc<AtomicBool>,
     platform: DataSourcePlatform,
+    // Drop the database connection before removing the workspace on Windows.
+    _root: tempfile::TempDir,
 }
 
 impl Fixture {
@@ -85,7 +86,6 @@ impl Fixture {
             .create(&case_id.0, "Native catalog")
             .unwrap();
         Self {
-            _root: root,
             case_root,
             evidence,
             connection,
@@ -94,6 +94,7 @@ impl Fixture {
             job,
             cancel: Arc::new(AtomicBool::new(false)),
             platform,
+            _root: root,
         }
     }
 

@@ -67,25 +67,6 @@ pub(super) fn enumerate_single_partition(
     cancel_token: &AtomicBool,
     deadline_unix_ms: Option<u64>,
     progress_cb: Option<&dyn Fn(u64, u64)>,
-) -> PartitionResult {
-    enumerate_single_partition_profiled(
-        case_root,
-        data_source_id,
-        partition,
-        cancel_token,
-        deadline_unix_ms,
-        progress_cb,
-        None,
-    )
-}
-
-pub(super) fn enumerate_single_partition_profiled(
-    case_root: &Path,
-    data_source_id: &str,
-    partition: PartitionWork,
-    cancel_token: &AtomicBool,
-    deadline_unix_ms: Option<u64>,
-    progress_cb: Option<&dyn Fn(u64, u64)>,
     profiler: Option<ImportProfiler>,
 ) -> PartitionResult {
     let index = partition.index;

@@ -1,6 +1,6 @@
 use super::*;
 use crate::import_pipeline::{partition::build_partition_work_typed_with_factory, ImportProfiler};
-use crate::parallel_enum::partition_work::enumerate_single_partition_profiled;
+use crate::parallel_enum::partition_work::enumerate_single_partition;
 use domain::import::benchmark::{ImportBenchmarkPhase as Phase, ImportBenchmarkState as State};
 use domain::DataSourceKind;
 use evidence_access::datasource_service::{
@@ -83,7 +83,7 @@ fn completed_staging_reuses_results_without_opening_a_missing_source() {
     staging::set_staging_meta(&conn, "status", "done").unwrap();
     drop(conn);
     let profiler = ImportProfiler::default();
-    let result = enumerate_single_partition_profiled(
+    let result = enumerate_single_partition(
         temp.path(),
         "done-source",
         deferred(&temp.path().join("missing.raw"), DataSourceKind::Raw),
@@ -119,7 +119,7 @@ fn prefixed_volume_keeps_its_read_offset_and_only_builds_the_backfill_reader() {
     )
     .unwrap();
     let profiler = ImportProfiler::default();
-    let result = enumerate_single_partition_profiled(
+    let result = enumerate_single_partition(
         temp.path(),
         "prefix-source",
         work,
@@ -151,10 +151,9 @@ fn invalid_mft_stream_preserves_unmodified_staging_and_reports_failure() {
     fixture::write_e01(&path, &bytes).unwrap();
     let conn = StagingSession::open_partition(temp.path(), "invalid-source", 1).unwrap();
     insert_staging_entry(&conn, "old-mft-row", "invalid-source");
-    staging::set_staging_meta(&conn, "enum_strategy", "mft").unwrap();
     drop(conn);
     let profiler = ImportProfiler::default();
-    let result = enumerate_single_partition_profiled(
+    let result = enumerate_single_partition(
         temp.path(),
         "invalid-source",
         deferred(&path, DataSourceKind::E01),
@@ -172,10 +171,6 @@ fn invalid_mft_stream_preserves_unmodified_staging_and_reports_failure() {
         result.error
     );
     assert!(fixtures::file(&conn, "old-mft-row").unwrap().is_some());
-    assert_eq!(
-        staging::get_staging_meta(&conn, "enum_strategy").unwrap(),
-        Some("mft".into())
-    );
     let report = profiler.report();
     let parameters = report
         .samples
@@ -191,7 +186,7 @@ fn cancelled_scan_reports_cancelled_enumeration() {
     let temp = tempfile::TempDir::new().unwrap();
     let work = deferred(&temp.path().join("missing.raw"), DataSourceKind::Raw);
     let profiler = ImportProfiler::default();
-    let result = enumerate_single_partition_profiled(
+    let result = enumerate_single_partition(
         temp.path(),
         "cancel-source",
         work,
@@ -227,6 +222,7 @@ fn sqlite_stage_failure_restores_empty_staging() {
         &AtomicBool::new(false),
         None,
         None,
+        None,
     );
     let conn = StagingSession::open_partition(temp.path(), "db-source", 1).unwrap();
     assert!(matches!(result.error, Some(ParallelEnumError::Staging(_))));
@@ -241,7 +237,7 @@ fn completion_marker_failure_is_a_partition_failure() {
     drop(conn);
     let work = fake_partitions(1, 3, Duration::ZERO).pop().unwrap();
     let profiler = ImportProfiler::default();
-    let result = enumerate_single_partition_profiled(
+    let result = enumerate_single_partition(
         temp.path(),
         "completion-source",
         work,
@@ -271,7 +267,7 @@ fn invalid_deferred_offset_is_rejected_before_reader_initialization() {
     let mut work = deferred(&temp.path().join("missing.raw"), DataSourceKind::Raw);
     work.volume_offset = 512;
     let profiler = ImportProfiler::default();
-    let result = enumerate_single_partition_profiled(
+    let result = enumerate_single_partition(
         temp.path(),
         "invalid-source",
         work,
@@ -308,6 +304,7 @@ fn cancellation_after_a_parallel_batch_restores_empty_staging() {
         &cancel,
         None,
         Some(&progress),
+        None,
     );
     assert!(matches!(result.error, Some(ParallelEnumError::Cancelled)));
     let conn = StagingSession::open_partition(temp.path(), "cancel-parallel", 1).unwrap();

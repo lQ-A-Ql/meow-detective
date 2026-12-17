@@ -400,6 +400,7 @@ fn recursive_enum_persists_partition_index_for_every_row() {
         &AtomicBool::new(false),
         None,
         None,
+        None,
     );
 
     assert!(result.error.is_none());
@@ -770,51 +771,52 @@ fn ntfs_mft_deleted_orphan_uses_deleted_orphans_path() {
 fn ntfs_mft_data_volume_without_windows_directories_is_accepted() {
     let conn = fixtures::in_memory().unwrap();
     let ds_id = "ds-flat-mft";
-    let entry =
-        fixtures::StagingFile::new("mft:3:5", ds_id, "\\", "\\", domain::EntryType::Directory);
-    fixtures::insert_file(&conn, &entry).unwrap();
-    let mut entry = fixtures::StagingFile::new(
-        "mft:3:5662",
-        ds_id,
-        "Media",
-        "Media",
-        domain::EntryType::Directory,
-    );
-    entry.parent_id = Some("mft:3:5".into());
-    fixtures::insert_file(&conn, &entry).unwrap();
-    let mut entry = fixtures::StagingFile::new(
-        "mft:3:109959",
-        ds_id,
-        "Media/video.mp4",
-        "video.mp4",
-        domain::EntryType::File,
-    );
-    entry.parent_id = Some("mft:3:5662".into());
-    fixtures::insert_file(&conn, &entry).unwrap();
-
-    validate_mft_staging_shape(&conn, ds_id, 3).unwrap();
+    let records = [
+        fake_mft_record(5, 5, ".", true),
+        fake_mft_record(5662, 5, "Media", true),
+        fake_mft_record(109959, 5662, "video.mp4", false),
+    ];
+    let mut catalog = stage_mft_records_for_test(&conn, &records, ds_id, 3);
+    catalog
+        .update_staging_paths(&conn, ds_id, 3, &AtomicBool::new(false), None)
+        .unwrap();
+    validate_mft_staging_shape(&conn).unwrap();
 }
 
 #[test]
-fn ntfs_mft_orphaned_tree_is_rejected() {
+fn ntfs_mft_rejects_a_numeric_projection_with_an_orphan() {
     let conn = fixtures::in_memory().unwrap();
-    let ds_id = "ds-orphan-mft";
-    let entry =
-        fixtures::StagingFile::new("mft:4:5", ds_id, "\\", "\\", domain::EntryType::Directory);
-    fixtures::insert_file(&conn, &entry).unwrap();
-    let mut entry = fixtures::StagingFile::new(
-        "mft:4:42",
-        ds_id,
-        "orphan.txt",
-        "orphan.txt",
-        domain::EntryType::File,
-    );
-    entry.parent_id = Some("mft:4:999".into());
-    fixtures::insert_file(&conn, &entry).unwrap();
+    let records = [
+        fake_mft_record(5, 5, ".", true),
+        fake_mft_record(42, 5, "a.txt", false),
+    ];
+    stage_mft_records_for_test(&conn, &records, "ds-orphan", 4);
+    NtfsStagingRepo::write_paths(&conn, |paths| {
+        paths.insert(5, "", ".", None, 0)?;
+        paths.insert(42, "a.txt", "a.txt", Some(999), 1)?;
+        Ok::<(), persistence_sqlite::DbError>(())
+    })
+    .unwrap();
 
-    let error = validate_mft_staging_shape(&conn, ds_id, 4).unwrap_err();
+    let error = validate_mft_staging_shape(&conn).unwrap_err();
     assert!(error.to_string().contains("reachable=1"));
     assert!(error.to_string().contains("orphans=1"));
+}
+
+#[test]
+fn ntfs_mft_rejects_generic_staging_even_with_a_well_formed_tree() {
+    let conn = fixtures::in_memory().unwrap();
+    let ds_id = "ds-string-mft";
+    let root =
+        fixtures::StagingFile::new("mft:4:5", ds_id, "\\", "\\", domain::EntryType::Directory);
+    fixtures::insert_file(&conn, &root).unwrap();
+    let mut child =
+        fixtures::StagingFile::new("mft:4:42", ds_id, "a.txt", "a.txt", domain::EntryType::File);
+    child.parent_id = Some(root.id);
+    fixtures::insert_file(&conn, &child).unwrap();
+
+    let error = validate_mft_staging_shape(&conn).unwrap_err();
+    assert!(error.to_string().contains("not using numeric staging"));
 }
 
 #[test]
@@ -1442,6 +1444,7 @@ fn recursive_enum_cancel_rolls_back_current_staging_transaction() {
             progress_seen.fetch_add(1, Ordering::SeqCst);
             cancel.store(true, Ordering::Relaxed);
         }),
+        None,
     );
 
     assert_eq!(

@@ -3,8 +3,7 @@ use std::path::{Path, PathBuf};
 use app_services::import::{
     ImportAnalysisMode, ImportError, ImportRequest, ImportService, ImportSettings, ImportSourceKind,
 };
-use domain::error::{ErrorCategory, ServiceErrorCategory};
-use domain::{structure::RunState, CaseId, DataSourcePlatform};
+use domain::{structure::RunState, DataSourcePlatform};
 use persistence_sqlite::repositories::JobRepo;
 use persistence_sqlite::repositories::StructureRunRepo;
 use source_kernel::source_db::ActiveCase;
@@ -86,7 +85,7 @@ fn replay_uses_original_job_after_source_is_moved() {
 }
 
 #[test]
-fn status_queries_current_persisted_state_and_checks_case() {
+fn replay_returns_current_persisted_run_state() {
     let case = ImportCase::new();
     let service = ImportService::new();
     let task = service.submit(&case.active, case.request()).unwrap();
@@ -96,41 +95,50 @@ fn status_queries_current_persisted_state_and_checks_case() {
         .transition(&task.owner, RunState::Queued, RunState::Running)
         .unwrap();
 
-    assert_eq!(
-        service
-            .status(&connection, &case.active.meta.id, &task.job_id)
-            .unwrap(),
-        RunState::Running
-    );
+    let replay = service.submit(&case.active, case.request()).unwrap();
+    assert!(replay.replayed);
+    assert_eq!(replay.owner, task.owner);
+    assert_eq!(replay.job_id, task.job_id);
+    assert_eq!(replay.state, RunState::Running);
     assert_eq!(task.state, RunState::Queued);
-    assert!(matches!(
-        service.status(&connection, &CaseId("another-case".into()), &task.job_id),
-        Err(ImportError::ForeignCase)
-    ));
 }
 
 #[test]
-fn cancellation_preserves_read_only_database_error() {
+fn run_cancellation_keeps_the_original_import_job_on_replay() {
+    use domain::structure_query::{CancelRunRequest, RunScope};
+    use source_kernel::task_runtime::TaskManager;
+    use std::sync::Arc;
+    use structure_runtime::runs::StructureRunControlService;
+
     let case = ImportCase::new();
     let service = ImportService::new();
     let task = service.submit(&case.active, case.request()).unwrap();
-    let read_only = persistence_sqlite::test_fixtures::open_read_only_import_cancellation_case(
-        &case.active.db_path(),
-    )
-    .unwrap();
-
-    let error = service
-        .cancel(&read_only, &case.active.meta.id, &task.job_id)
-        .unwrap_err();
-    assert!(matches!(error, ImportError::Job(_)));
-    assert_eq!(error.category(), ErrorCategory::Io);
-
-    let writer =
-        persistence_sqlite::CaseWriteSession::open_existing(&case.active.db_path()).unwrap();
-    assert!(service
-        .cancel(&writer, &case.active.meta.id, &task.job_id)
-        .unwrap());
-    assert!(!service
-        .cancel(&writer, &case.active.meta.id, &task.job_id)
-        .unwrap());
+    let controls = StructureRunControlService::new(
+        Arc::new(TaskManager::new()),
+        Arc::new(app_services::import::StructureRunCapabilityPort::ordinary()),
+    );
+    let mut cancel = CancelRunRequest {
+        case_id: "another-case".into(),
+        run_id: task.owner.key.run_id.clone(),
+        scope: RunScope::Run,
+    };
+    assert!(controls.cancel(&case.active, &cancel).is_err());
+    assert_eq!(
+        service.submit(&case.active, case.request()).unwrap().state,
+        RunState::Queued
+    );
+    cancel.case_id = task.owner.key.case_id.clone();
+    for _ in 0..2 {
+        let result = controls.cancel(&case.active, &cancel).unwrap();
+        assert_eq!(result.reference.state, RunState::Cancelled);
+        assert_eq!(result.reference.attempt_id, task.owner.attempt_id);
+    }
+    let replay = service.submit(&case.active, case.request()).unwrap();
+    assert_eq!(replay.owner, task.owner);
+    assert_eq!(replay.job_id, task.job_id);
+    assert_eq!(replay.state, RunState::Cancelled);
+    let connection = persistence_sqlite::CaseReadSession::open(&case.active.db_path()).unwrap();
+    let jobs = JobRepo::new(&connection).list_recent(10).unwrap();
+    assert_eq!(jobs.len(), 1);
+    assert_eq!(jobs[0].status, "cancelled");
 }

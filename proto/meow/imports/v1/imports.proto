@@ -43,15 +43,6 @@ message ImportDataSourceResponse {
   ImportPreparationFailure preparation_failure = 4;
 }
 
-message CancelImportRequest { string job_id = 1; }
-message CancelImportResult { bool requested = 1; }
-message CancelImportResponse {
-  oneof result {
-    CancelImportResult value = 1;
-    meow.common.v1.RpcError error = 2;
-  }
-}
-
 message LocalDisk {
   uint32 disk_number = 1;
   string path = 2;

@@ -45,7 +45,7 @@ impl StagingRepo {
             Self::reset_catalog(transaction)?;
             read_conn(transaction).execute_batch(
                 "DELETE FROM staging_meta
-                 WHERE key IN ('status', 'error', 'merged', 'enum_strategy', 'mft_records',
+                 WHERE key IN ('status', 'error', 'merged',
                                'file_count', 'dir_count');",
             )?;
             Ok(())

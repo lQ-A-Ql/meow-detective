@@ -66,7 +66,7 @@ pub(crate) use crate::commands::{
         query_graph,
     },
     hex_search_commands::{cancel_hex_search, get_hex_search_status, start_hex_search},
-    import::pipeline::{cancel_import, import_data_source},
+    import::pipeline::import_data_source,
     infrastructure_commands::{get_infrastructure_graph, get_storage_range_plan},
     job_commands::get_jobs_snapshot,
     ledger_commands::{get_ledger_proof, get_ledger_snapshot, seal_ledger_batch},

@@ -3,9 +3,8 @@ use std::sync::Arc;
 use domain::{
     import::ImportAcceptance,
     structure::{RunOwner, RunRecoveryFailure, RunRecoveryStage, RunReference, RunState},
-    CaseId, JobId,
+    JobId,
 };
-use persistence_sqlite::repositories::RunRecord;
 use persistence_sqlite::repositories::StructureRunRepo;
 use source_kernel::source_db::ActiveCase;
 use source_kernel::task_runtime::TaskManager;
@@ -111,41 +110,4 @@ impl ImportService {
             preparation_failure: None,
         })
     }
-
-    pub fn cancel(
-        &self,
-        connection: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
-        case_id: &CaseId,
-        job_id: &JobId,
-    ) -> Result<bool, ImportError> {
-        find_run(connection, case_id, job_id)?;
-        Ok(crate::job_service::request_cancellation(
-            connection,
-            job_id,
-            "Cancel requested by user",
-        )?)
-    }
-
-    pub fn status(
-        &self,
-        connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
-        case_id: &CaseId,
-        job_id: &JobId,
-    ) -> Result<RunState, ImportError> {
-        Ok(find_run(connection, case_id, job_id)?.state)
-    }
-}
-
-fn find_run(
-    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
-    case_id: &CaseId,
-    job_id: &JobId,
-) -> Result<RunRecord, ImportError> {
-    let run = StructureRunRepo::new(connection)
-        .find_by_job(&job_id.0)?
-        .ok_or(ImportError::MissingTask)?;
-    if run.registration.owner.key.case_id != case_id.0 {
-        return Err(ImportError::ForeignCase);
-    }
-    Ok(run)
 }
