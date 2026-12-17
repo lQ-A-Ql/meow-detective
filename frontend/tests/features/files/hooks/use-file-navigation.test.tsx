@@ -134,3 +134,32 @@ describe('source-owned file navigation', () => {
     expect(useSelectionStore.getState().selectedFileId).toBe('new-file');
   });
 });
+
+it('clears both file and directory references on each case reset', () => {
+  const cache = new QueryClient();
+  const replacementCase = create(CaseSummarySchema, { id: 'case-b', name: 'other case' });
+  try {
+    for (const nextCase of [replacementCase, null]) {
+      useSelectionStore.setState({
+        selectedFileId: 'file-1',
+        selectedDirectoryId: 'dir-1',
+        selectedFileReference: { id: 'file-1', evidenceRef: fileReferenceMessage('file-1') },
+        selectedDirectoryReference: { id: 'dir-1', evidenceRef: fileReferenceMessage('dir-1') },
+      });
+      resetSearchContext(cache, nextCase);
+      const state = useSelectionStore.getState();
+      expect(state.selectedFileId).toBeUndefined();
+      expect(state.selectedDirectoryId).toBeUndefined();
+      expect(state.selectedFileReference).toBeUndefined();
+      expect(state.selectedDirectoryReference).toBeUndefined();
+    }
+  } finally {
+    cache.clear();
+    useSelectionStore.setState({
+      selectedFileId: undefined,
+      selectedDirectoryId: undefined,
+      selectedFileReference: undefined,
+      selectedDirectoryReference: undefined,
+    });
+  }
+});

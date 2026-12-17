@@ -19,7 +19,7 @@ type SelectionState = {
   selectedArtifactId?: string;
   selectedArtifactReference?: EvidenceRef;
   setSelectedDirectoryId: (id?: string) => void;
-  setSelectedFileId: (id?: string) => void;
+  selectFile: (reference?: FileSelectionReference) => void;
   setSelectedSearchHitId: (id?: string) => void;
   selectTimeline: (reference?: EvidenceRef) => void;
   setSelectedArtifactFamily: (family: string) => void;
@@ -39,11 +39,10 @@ export const useSelectionStore = create<SelectionState>((set) => ({
       selectedDirectoryReference:
         current.selectedDirectoryReference?.id === id ? current.selectedDirectoryReference : undefined,
     })),
-  setSelectedFileId: (id) =>
-    set((current) => ({
-      selectedFileId: id,
-      selectedFileReference: current.selectedFileReference?.id === id ? current.selectedFileReference : undefined,
-    })),
+  selectFile: (reference) => {
+    if (reference && reference.evidenceRef.target.case !== 'file') throw new Error('File reference is required');
+    set({ selectedFileId: reference?.id, selectedFileReference: reference });
+  },
   setSelectedSearchHitId: (id) => set({ selectedSearchHitId: id }),
   selectTimeline: (reference) =>
     set({

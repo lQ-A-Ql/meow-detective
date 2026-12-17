@@ -71,3 +71,31 @@ it('does not preview a replacement page row until the new generation is explicit
     useFileNavigationStore.getState().cancel();
   }
 });
+
+it('publishes the file ID and EvidenceRef together when a different row is activated', () => {
+  const next = {
+    ...original,
+    id: 'file-2',
+    path: '/evidence/file-2.txt',
+    name: 'file-2.txt',
+    evidenceRef: fileReferenceMessage('file-2', 'case-1'),
+  };
+  useSelectionStore.setState({ selectedFileId: original.id, selectedFileReference: original });
+  mocks.pagination.mockReturnValue({ rows: [original, next], rowsReady: true });
+  mocks.preview.mockReturnValue({});
+  const { result, unmount } = renderHook(() => useFileBrowserModel(), { wrapper: MemoryRouter });
+  const observed = vi.fn();
+  const stop = useSelectionStore.subscribe(({ selectedFileId, selectedFileReference }) =>
+    observed(selectedFileId, selectedFileReference),
+  );
+  try {
+    act(() => result.current.activateEntry(next));
+    expect(observed.mock.calls).toEqual([[next.id, { id: next.id, evidenceRef: next.evidenceRef }]]);
+    expect(result.current.selectedFile).toBe(next);
+  } finally {
+    stop();
+    unmount();
+    useSelectionStore.setState({ selectedFileId: undefined, selectedFileReference: undefined });
+    useFileNavigationStore.getState().cancel();
+  }
+});

@@ -93,8 +93,7 @@ export function useFileBrowserLocation({
   const selectFile = useCallback(
     (id?: string, evidenceRef?: EvidenceRef) => {
       cancelNavigation();
-      useSelectionStore.getState().setSelectedFileId(id);
-      if (id && evidenceRef) useSelectionStore.setState({ selectedFileReference: { id, evidenceRef } });
+      useSelectionStore.getState().selectFile(id && evidenceRef ? { id, evidenceRef } : undefined);
     },
     [cancelNavigation],
   );

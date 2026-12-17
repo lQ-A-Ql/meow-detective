@@ -23,6 +23,7 @@ import {
 } from '@/lib/api/structureRuns';
 import { startTauriEventBridge, stopTauriEventBridge } from '@/lib/events/tauri-bridge';
 import { subscribeToEvent } from '@/lib/events/subscribers';
+import type { StructureRunSignal } from '@/types/structureRunSignal';
 import { CapabilityKind, CapabilityState } from '@/gen/proto/meow/capability/v1/capability_pb';
 import { Goal, ReadPriority } from '@/gen/proto/meow/structure/primitives/v1/primitives_pb';
 
@@ -81,6 +82,7 @@ export async function accept(fixture: Fixture) {
   const cleanupErrors: unknown[] = [];
   const cancelledJobs = new Set<string>();
   const processingTerminalEvents = new Map<string, number>();
+  const runSignals: StructureRunSignal[] = [];
   const topics = [
     'case-opened',
     'case-closed',
@@ -114,6 +116,9 @@ export async function accept(fixture: Fixture) {
       const key = JSON.stringify([payload.caseId, payload.dataSourceId, payload.attemptId]);
       processingTerminalEvents.set(key, (processingTerminalEvents.get(key) ?? 0) + 1);
     }),
+  );
+  unlisten.push(
+    subscribeToEvent<StructureRunSignal>('structure-run-changed', ({ payload }) => { runSignals.push(payload); }),
   );
   let caseId: string | undefined;
   let handleId: string | undefined;
@@ -277,18 +282,27 @@ export async function accept(fixture: Fixture) {
     );
     check(processingJob, 'Source processing run has no bound Job');
     const processingCancel = { caseId, runId: processing.runId, scope };
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const result = await cancelStructureRun(processingCancel);
-      check(
-        result.state === 'cancelled' && result.attemptId === processing.attemptId,
-        'Cancellation changed the processing attempt',
+    const cancelled = await cancelStructureRun(processingCancel);
+    const repeated = await cancelStructureRun(processingCancel);
+    check(
+      [cancelled, repeated].every((result) => result.state === 'cancelled' && result.attemptId === processing.attemptId),
+      'Cancellation changed the processing attempt',
+    );
+    check(cancelled.eventSequence === repeated.eventSequence, 'Replayed cancellation appended another Run event');
+    const terminalRunSignals = () =>
+      runSignals.filter(
+        (signal) =>
+          signal.caseId === caseId &&
+          signal.runId === processing.runId &&
+          signal.attemptId === processing.attemptId &&
+          signal.scope.kind === 'run' &&
+          BigInt(signal.sequence) === BigInt(cancelled.eventSequence),
       );
-    }
     const terminalKey = JSON.stringify([caseId, sourceId, processing.attemptId]);
     const cancelledKey = JSON.stringify([caseId, processingJob.id]);
     for (
       let tries = 0;
-      tries < 20 && (!processingTerminalEvents.has(terminalKey) || !cancelledJobs.has(cancelledKey));
+      tries < 20 && (!processingTerminalEvents.has(terminalKey) || !cancelledJobs.has(cancelledKey) || !terminalRunSignals().length);
       tries++
     ) {
       await sleep(100);
@@ -298,6 +312,7 @@ export async function accept(fixture: Fixture) {
       'Missing or duplicate terminal capability event for the cancelled processing attempt',
     );
     check(cancelledJobs.has(cancelledKey), 'Missing terminal Job event for the cancelled processing attempt');
+    check(terminalRunSignals().length === 1, 'Missing or duplicate committed Run signal for the cancelled attempt');
     checkpoints.push(stage);
 
     stage = 'start and inspect';

@@ -12,6 +12,8 @@ export function resetSearchContext(cache: QueryClient, currentCase: CaseSummary 
   useSelectionStore.setState({
     selectedDirectoryId: undefined,
     selectedFileId: undefined,
+    selectedDirectoryReference: undefined,
+    selectedFileReference: undefined,
     selectedSearchHitId: undefined,
     selectedArtifactId: undefined,
     selectedTimelineId: undefined,

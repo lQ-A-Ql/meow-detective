@@ -208,17 +208,16 @@ fn control_start_and_queued_cancellation_observe_their_published_attempt() {
             StructureRunCapabilityPort::ordinary().with_processing_progress(observed.clone()),
         );
         if cancelled {
-            service
-                .cancel_with_capabilities(
-                    &active,
-                    &CancelRunRequest {
-                        case_id: fixture.case_id.0.clone(),
-                        run_id: planned.reference.run_id.clone(),
-                        scope: RunScope::Run,
-                    },
-                    capabilities,
-                )
-                .unwrap();
+            let cancel = CancelRunRequest {
+                case_id: fixture.case_id.0.clone(),
+                run_id: planned.reference.run_id.clone(),
+                scope: RunScope::Run,
+            };
+            for _ in 0..2 {
+                service
+                    .cancel_with_capabilities(&active, &cancel, capabilities.clone())
+                    .unwrap();
+            }
         } else {
             service
                 .start_with_capabilities(
@@ -250,7 +249,23 @@ fn control_start_and_queued_cancellation_observe_their_published_attempt() {
             }
         );
         let signals = observed.0.lock().unwrap();
-        assert!(signals.len() > 1);
+        if cancelled {
+            // No worker or activity is started; the terminal Run notification
+            // must agree with the durable journal and must not repeat.
+            let events = read_structure_run_event_page(
+                &fixture.connection,
+                &fixture.case_id,
+                &current.registration.owner,
+                planned.event_sequence,
+            )
+            .unwrap();
+            assert_eq!(signals.len(), 1);
+            assert_eq!(signals[0].scope, RunSignalScope::Run);
+            assert_eq!(Some(&signals[0]), events.signals.last());
+            assert!(signals[0].sequence > planned.event_sequence);
+        } else {
+            assert!(signals.len() > 1);
+        }
         assert_eq!(signals.last().unwrap().sequence, current.event_sequence);
         assert!(signals.iter().all(|signal| {
             signal.case_id == fixture.case_id.0

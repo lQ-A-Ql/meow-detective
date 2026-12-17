@@ -1,8 +1,9 @@
 use domain::structure::RunOwner;
-use domain::structure::RunState;
+use domain::{structure::RunState, CaseId};
 use persistence_sqlite::repositories::{JobRepo, StructureRunControlRepo, StructureRunRepo};
 use persistence_sqlite::CaseWriteSession;
 
+use crate::structure_run_event_service::structure_run_snapshot_signal;
 use crate::structure_runtime::{RunTaskCompletion, RuntimeCapabilityPort};
 
 use super::Result;
@@ -19,14 +20,16 @@ pub(super) fn settle(
     })
 }
 
-/// Only the live caller that newly settled the attempt emits its terminal event.
+/// Only the caller that newly settles the attempt notifies live subscribers.
+/// Unlike an executed run, this path never starts the journal observer.
 pub(super) fn settle_live(
     connection: &mut CaseWriteSession,
     request_cancel: bool,
     capabilities: &dyn RuntimeCapabilityPort,
     completion: RunTaskCompletion<'_>,
 ) -> Result<bool> {
-    let (settled, already_cancelled) = connection.with_immediate_tx(|transaction| {
+    let progress = capabilities.processing_progress();
+    let (settled, newly_settled, signal) = connection.with_immediate_tx(|transaction| {
         let already_cancelled = StructureRunRepo::new(transaction)
             .get(&completion.owner.key)?
             .is_some_and(|run| run.state == RunState::Cancelled)
@@ -35,10 +38,27 @@ pub(super) fn settle_live(
                 .is_some_and(|job| job.status == "cancelled");
         let settled = StructureRunControlRepo::new(transaction)
             .settle_unstarted_cancel_in_transaction(completion.owner, request_cancel)?;
-        Ok::<_, super::StructureRunControlError>((settled, already_cancelled))
+        let newly_settled = settled && !already_cancelled;
+        // Capture the winning attempt's terminal sequence inside the writer
+        // transaction, but never notify a subscriber before it commits.
+        let signal = if newly_settled && progress.is_some() {
+            Some(structure_run_snapshot_signal(
+                transaction,
+                &CaseId(completion.owner.key.case_id.clone()),
+                completion.owner,
+            )?)
+        } else {
+            None
+        };
+        Ok::<_, super::StructureRunControlError>((settled, newly_settled, signal))
     })?;
-    if settled && !already_cancelled {
-        capabilities.finish_run_task(connection, completion)?;
+    if newly_settled {
+        let finished = capabilities.finish_run_task(connection, completion);
+        // A later capability/job delivery error must not hide the committed Run.
+        if let (Some(progress), Some(signal)) = (progress, signal) {
+            progress.run_changed(&signal);
+        }
+        finished?;
     }
     Ok(settled)
 }

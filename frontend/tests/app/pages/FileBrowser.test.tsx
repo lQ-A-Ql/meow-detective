@@ -48,7 +48,7 @@ const mocks = vi.hoisted(() => ({
     selectedArtifactFamily: 'LNK',
     selectedArtifactId: undefined as string | undefined,
     setSelectedDirectoryId: vi.fn(),
-    setSelectedFileId: vi.fn(),
+    selectFile: vi.fn(),
     setSelectedSearchHitId: vi.fn(),
     selectTimeline: vi.fn(),
     setSelectedArtifactFamily: vi.fn(),
@@ -293,13 +293,15 @@ describe('FileBrowser media preview', () => {
     mocks.selectionState.setSelectedDirectoryId.mockImplementation((id?: string) => {
       mocks.selectionState.selectedDirectoryId = id;
     });
-    mocks.selectionState.setSelectedFileId.mockImplementation((id?: string) => {
-      mocks.selectionState.selectedFileId = id;
-    });
+    mocks.selectionState.selectFile.mockImplementation(
+      (reference?: { id: string; evidenceRef: ReturnType<typeof fileReference> }) => {
+        Object.assign(mocks.selectionState, { selectedFileId: reference?.id, selectedFileReference: reference });
+      },
+    );
     Object.assign(mocks.selectionState, {
       selectedDirectoryId: undefined,
-      selectedFileId: 'video-1',
-      selectedFileReference: undefined,
+      selectedFileId: videoFile.id,
+      selectedFileReference: { id: videoFile.id, evidenceRef: videoFile.evidenceRef },
       selectedDirectoryReference: undefined,
       selectedSearchHitId: undefined,
       selectedTimelineId: undefined,
@@ -375,7 +377,10 @@ describe('FileBrowser media preview', () => {
   it('passes the case and global MFT identifier through the NTFS model to the inspector', () => {
     const fileId = 'ds:sample-source:mft:0:42';
     const evidenceRef = fileReference('sample-source', 'mft:0:42', 'case-1');
-    mocks.selectionState.selectedFileId = fileId;
+    Object.assign(mocks.selectionState, {
+      selectedFileId: fileId,
+      selectedFileReference: { id: fileId, evidenceRef },
+    });
     mocks.fileRows.mockReturnValue(
       queryState({
         rows: [{ ...videoFile, id: fileId, evidenceRef }],
