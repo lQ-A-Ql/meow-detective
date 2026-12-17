@@ -105,22 +105,21 @@ powershell -ExecutionPolicy Bypass -File scripts\generate-tiny-fixtures.ps1
 
 ## Parser Plugins
 
-The standalone plugin workspace at `plugins-src/` is deliberately not part of
-the repository workspace (see `docs/plugin-development-contract.md`). Build it
-and stage the DLLs into the exe-adjacent `plugins/<platform>/` layout the host
-`plugin_loader` scans:
+This repository contains the ABI and plugin host, not the historical standalone
+parser DLL sources. On Windows, verify the host with:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\build-plugins.ps1
+cargo nextest run --locked -p plugin-api -p analysis-plugins
+cargo nextest run --locked -p app-services --test plugin_loader_load --test plugin_loader_reject --test plugin_extractor_run --test plugin_extractor_bad_payload --test plugin_extractor_panic --test plugin_action --test plugin_analysis_pipeline --test plugin_runtime_confirmation
+cargo build --release --locked -p forensics-desktop
+powershell -ExecutionPolicy Bypass -File scripts\check-release-guard.ps1
 ```
 
-The script compiles `plugins-src/` in release mode into `target/plugins-src/`,
-then copies each plugin DLL to `target/release/plugins/<evidence-platform>/`
-and, when present, to `apps/desktop/src-tauri/target/release/plugins/` next to
-the `cargo tauri build` output. It is idempotent; the per-plugin platform
-mapping inside the script must mirror each plugin's declared
-`evidence_platform` in `meow_plugin_info`. Distribution stays green-software:
-ship the DLL folder next to the exe in the zip; no NSIS bundle step.
+The app-services tests build real test DLLs from their checked-in fixture
+workspace and load them in isolated directories. These tests and the desktop
+release build verify the host, not any independently distributed parser DLL.
+See [the plugin development contract](../docs/plugin-development-contract.md)
+for how the host loads external DLLs.
 
 ## Guard Scripts
 

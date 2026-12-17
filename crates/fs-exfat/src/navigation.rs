@@ -69,6 +69,10 @@ impl ExfatReader {
             return Ok(Vec::new());
         }
         let initialized = ExfatReader::bounded_range_len(entry.valid_data_length, offset, count)?;
+        if initialized < count {
+            // Do not synthesize bytes for an allocation that the FAT does not support.
+            self.require_complete_file_chain(&entry)?;
+        }
         let mut bytes = self.read_entry_range(
             entry.cluster,
             entry.data_length,
@@ -98,11 +102,18 @@ impl ExfatReader {
         Ok(entry)
     }
 
-    pub(crate) fn open_file_cursor(&self, path: &str) -> io::Result<LogicalFileCursor> {
-        let entry = self.resolve_file(path)?;
+    // The contiguous run is already checked in resolve_file. Traversing the FAT
+    // is needed at open or before zero fill, not for an initialized-only range.
+    fn require_complete_file_chain(&self, entry: &ResolvedEntry) -> io::Result<()> {
         if !entry.no_fat_chain && entry.data_length != 0 {
             self.validate_chain_matches_length(entry.cluster, entry.data_length)?;
         }
+        Ok(())
+    }
+
+    pub(crate) fn open_file_cursor(&self, path: &str) -> io::Result<LogicalFileCursor> {
+        let entry = self.resolve_file(path)?;
+        self.require_complete_file_chain(&entry)?;
         let length = usize::try_from(entry.valid_data_length).map_err(|_| {
             fs_out_of_memory("initialized exFAT file data exceeds addressable memory")
         })?;

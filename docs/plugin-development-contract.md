@@ -9,9 +9,8 @@
   插件 DLL 可以在对应操作系统上直接运行。
 - 插件在宿主进程内运行，继承宿主的管理员令牌和地址空间。ABI 检查不是沙箱；只应
   加载经过组织审查、签名或哈希白名单确认的可信 DLL。
-- 插件源工程位于独立的 `plugins-src/`，不加入主 Rust workspace，也不随公共应用源码
-  发布。发布物是 exe 旁 `plugins/` 目录中的 DLL；本规范和 `crates/plugin-api` 是公开
-  接口。
+- 外部插件在各自的独立工程中构建，不加入主 Rust workspace。公开应用源码保留 ABI
+  `crates/plugin-api` 和宿主，不提供历史 Prefetch、微信和宝塔解析 DLL 的源码或构建入口。
 - 原始证据由宿主以只读、受限字节缓冲提供。插件不能修改证据、案件数据库或宿主文件；
   需要副作用的动作必须单独审查并在动作描述中披露。
 
@@ -31,7 +30,7 @@
 推荐布局：
 
 ```text
-plugins-src/
+external-parser-workspace/
   Cargo.toml                 # 独立 workspace，不加入根 Cargo.toml
   <plugin-name>/
     Cargo.toml               # crate-type = ["cdylib"]
@@ -225,26 +224,20 @@ meow_plugin_action(*const u8, u64) -> MeowExtractResponse
 非 Windows 目标上返回空插件集，以保持跨平台 crate 图可编译，但不会宣称 Linux 主机
 可以直接加载这些 Windows DLL。
 
-## 8. 构建、分发与平台登记
+## 8. 外部插件交付与宿主验证
 
-统一构建入口：
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts/build-plugins.ps1
-```
-
-脚本使用 `plugins-src/Cargo.toml` 的独立 workspace 做 release 构建，并按插件元信息中
-的 `evidence_platform` 将 DLL staged 到：
+插件作者在各自工程内构建 Windows x64 `cdylib`，并按
+`meow_plugin_info.evidence_platform` 将已审核的 DLL 放在宿主扫描目录：
 
 ```text
-target/release/plugins/windows/
-target/release/plugins/linux/
+<exe-dir>/plugins/windows/
+<exe-dir>/plugins/linux/
 ```
 
-若 Tauri release 目录已存在，也同步复制到其 exe 旁的 `plugins/`。构建脚本中的插件
-清单、`meow_plugin_info.evidence_platform`、支持矩阵和发布包目录必须一致。绿色软件
-发布将 `plugins/` 与 exe 一起分发；一期不把插件 DLL 嵌入 NSIS bundle，也不自动安装
-依赖项。
+`windows` / `linux` 指证据平台，两种目录中的 DLL 都运行于 Windows 宿主。
+公共发布流程不构建、安装或验证这些外部 DLL。宿主的验证命令见
+[`scripts/README.md`](../scripts/README.md#parser-plugins)，其中测试 DLL 仅用于回归，
+不随应用发布，也不能代替具体解析器的验证。
 
 新增插件时必须登记：
 
@@ -282,7 +275,7 @@ target/release/plugins/linux/
 - `testdata/governance/v2-verification-catalog.json` 的验证链路（若该插件进入治理）；
 - `docs/expected-json-contract.md` 的 guaranteed/bestEffort/notGuaranteed 字段；
 - `docs/known-unsupported-formats.md` 的格式缺口；
-- 本文档、构建脚本清单和插件许可证/发布哈希记录。
+- 外部插件的发布清单和签名/校验记录。
 
 ## 10. 版本演进
 

@@ -1,9 +1,44 @@
 use domain::structure::{RunRecoveryCode, RunRecoveryFailure, RunRecoveryStage, RunState};
 use persistence_sqlite::repositories::{
     JobRepo, RunRepoError, StructureRunControlRepo, StructureRunRepo,
+    UnstartedCancellationSettlement,
 };
 
 use super::fixture::Fixture;
+
+#[test]
+fn unstarted_cancellation_distinguishes_unhandled_newly_and_already_settled() {
+    use UnstartedCancellationSettlement::{AlreadySettled, NewlySettled, NotHandled};
+
+    for preparation_failure in [false, true] {
+        let mut fixture = Fixture::new();
+        let owner = fixture.run.registration.owner.clone();
+        if preparation_failure {
+            interrupt(&mut fixture, Some(&preparation()));
+        }
+        let mut settle = |request_cancel| {
+            fixture
+                .connection
+                .with_immediate_tx(|tx| {
+                    StructureRunControlRepo::new(tx)
+                        .settle_unstarted_cancel_in_transaction(&owner, request_cancel)
+                })
+                .unwrap()
+        };
+        assert_eq!(settle(false), NotHandled);
+        assert_eq!(settle(true), NewlySettled);
+        assert_eq!(settle(false), AlreadySettled);
+        assert_eq!(settle(true), AlreadySettled);
+        assert_eq!(
+            JobRepo::new(&fixture.connection)
+                .find_by_id(&fixture.job)
+                .unwrap()
+                .unwrap()
+                .status,
+            "cancelled"
+        );
+    }
+}
 
 fn preparation() -> RunRecoveryFailure {
     RunRecoveryFailure {
@@ -96,7 +131,7 @@ fn an_executed_job_does_not_advertise_preparation_cancel_or_settle_from_a_stale_
             StructureRunControlRepo::new(tx).settle_unstarted_cancel_in_transaction(&owner, true)
         })
         .unwrap();
-    assert!(!settled);
+    assert_eq!(settled, UnstartedCancellationSettlement::NotHandled);
     assert_eq!(
         StructureRunRepo::new(&fixture.connection)
             .get(&owner.key)

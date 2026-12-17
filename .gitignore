@@ -108,8 +108,7 @@ apps/desktop/src-tauri/resources/tools/
 /crates/app-services/tests/fixtures/plugin-fixtures/Cargo.lock
 /crates/app-services/tests/fixtures/plugin-fixtures/target/
 
-# Pilot plugin workspace byproducts (plugins-src/, built on demand by
-# crates/app-services/tests/plugin_fixture_util.rs into /target/plugins-src/)
+# Local external parser plugin checkout (not part of this repository).
 /plugins-src/
 
 # JFS 4.9 experiment logs, hashes, and derived copies are workstation-local.

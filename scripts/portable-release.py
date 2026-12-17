@@ -17,8 +17,9 @@ MAGIC = b"MEOW-PORTABLE-V1"
 
 def schema_digest(root=ROOT):
     digest = hashlib.sha256()
-    for path in sorted((root / "crates/persistence-sqlite/src/migrations/scripts").glob("*.sql")):
-        digest.update(path.name.encode() + b"\0")
+    migration_root = root / "crates/persistence-sqlite/src/migrations/scripts"
+    for path in sorted(migration_root.rglob("*.sql")):
+        digest.update(path.relative_to(migration_root).as_posix().encode() + b"\0")
         digest.update(path.read_text(encoding="utf-8").replace("\r\n", "\n").encode() + b"\0")
     return digest.hexdigest()
 

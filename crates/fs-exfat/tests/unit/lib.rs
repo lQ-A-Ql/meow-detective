@@ -283,6 +283,32 @@ fn exfat_logical_reads_zero_fill_uninitialized_bytes() {
 }
 
 #[test]
+fn exfat_range_does_not_zero_fill_an_incomplete_fat_chain() {
+    let mut img = build_exfat_fixture();
+    let stream = 32 * 512 + 32;
+    img[stream + 1] = 0; // Use the FAT: the fixture terminates after one file cluster.
+    img[stream + 8..stream + 16].copy_from_slice(&5u64.to_le_bytes());
+    img[stream + 24..stream + 32].copy_from_slice(&520u64.to_le_bytes());
+    let reader = ExfatReader::open(Box::new(FakeReader::new(img)), 0).unwrap();
+
+    assert_eq!(
+        reader.open_file("TEST.TXT").err().unwrap().kind(),
+        io::ErrorKind::InvalidData
+    );
+    // A read entirely within the initialized prefix remains a bounded local read.
+    assert_eq!(reader.read_file_range("TEST.TXT", 0, 5).unwrap(), b"Hello");
+    for (offset, length) in [(3, 5), (512, 8)] {
+        assert_eq!(
+            reader
+                .read_file_range("TEST.TXT", offset, length)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidData,
+        );
+    }
+}
+
+#[test]
 fn exfat_large_uninitialized_tail_does_not_allocate_or_read_the_extent() {
     let mut img = build_exfat_fixture();
     let logical_length = 16_u64 * 1024 * 1024 * 1024;

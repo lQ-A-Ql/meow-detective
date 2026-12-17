@@ -1,7 +1,9 @@
 use std::path::Path;
 
 use domain::structure::{RunKey, RunOwner, RunState};
-use persistence_sqlite::repositories::{RunControlScope, StructureLifecycleRepo, StructureRunRepo};
+use persistence_sqlite::repositories::{
+    RunControlScope, StructureLifecycleRepo, StructureRunRepo, UnstartedCancellationSettlement,
+};
 use persistence_sqlite::CaseWriteSession;
 
 use super::{recovery_errors, recovery_failure, Result};
@@ -46,18 +48,14 @@ fn recover_one(connection: &mut CaseWriteSession, root: &Path, key: &RunKey) -> 
     else {
         return Ok(false);
     };
-    if let Some(newly_settled) =
-        super::queued_cancellation::settle_status(connection, &owner, false)?
-    {
-        return Ok(newly_settled);
+    if let Some(recovered) = recover_unstarted_cancel(connection, &owner)? {
+        return Ok(recovered);
     }
     match crate::structure_import_service::recover_run_manifest(connection, root, key) {
         Ok(_) => {}
         Err(crate::structure_import_service::StructureImportError::Manifest(failure)) => {
-            if let Some(newly_settled) =
-                super::queued_cancellation::settle_status(connection, &owner, false)?
-            {
-                return Ok(newly_settled);
+            if let Some(recovered) = recover_unstarted_cancel(connection, &owner)? {
+                return Ok(recovered);
             }
             recovery_failure::record(connection, &owner, &recovery_errors::manifest(failure))?;
             return Ok(false);
@@ -66,6 +64,20 @@ fn recover_one(connection: &mut CaseWriteSession, root: &Path, key: &RunKey) -> 
     }
     let state = interrupt_unfinished(connection, &owner, record.state)?;
     recovery_failure::publish_or_record(connection, root, &owner, &job, state)
+}
+
+fn recover_unstarted_cancel(
+    connection: &mut CaseWriteSession,
+    owner: &RunOwner,
+) -> Result<Option<bool>> {
+    use UnstartedCancellationSettlement::{AlreadySettled, NewlySettled, NotHandled};
+    Ok(
+        match super::queued_cancellation::settle_status(connection, owner, false)? {
+            NotHandled => None,
+            AlreadySettled => Some(false),
+            NewlySettled => Some(true),
+        },
+    )
 }
 
 fn interrupt_unfinished(

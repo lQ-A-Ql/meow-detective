@@ -22,6 +22,8 @@ pub use model::{
     MAX_CONTROL_BYTES, MAX_CONTROL_TARGETS,
 };
 
+pub use queued_cancellation::UnstartedCancellationSettlement;
+
 pub type RunControlResult<T> = Result<T, RunControlError>;
 
 #[derive(Debug, thiserror::Error)]

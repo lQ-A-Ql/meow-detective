@@ -160,7 +160,7 @@
 - 持久层与内核门面迁移完成：`persistence-sqlite` 顶层 `pub mod` 声明 8 → 3（另保留浅层 `runner` 模块导出），`persistence-source` 12 → 9（另有浅层 instrumentation 导出），`source-kernel` 15 → 6。实现模块及 fixture 子模块不再公开；同名不同语义的 fixture 使用明确导出名，两个完全相同的辅助实现已去重。
 - 全仓调用方原子迁移；`cargo check --workspace --all-targets -j 2` 与严格 `cargo clippy --workspace --all-targets -j 2 -- -D warnings` 通过。三个所有者 Nextest 共执行 1053 项、全部通过，6 项既有跳过，包含两类 session 编译正/负例。此处不声称全工作区测试已经执行。
 - 模块/函数/测试布局、SQLite 封装、Stage 2/4/6 边界、导入优化、文档守卫及 diff 检查通过；尺寸与测试基线未增加。新 facade 守卫合成自测 74 例及无效 UTF-8 负例通过，真实扫描对 Phase 3.1 三个目标的违规数为零；Phase 3.2 的其余表面和路径仍有待迁移，不能把当前全仓 facade 扫描表述为通过。
-- 不透明会话与 COMMIT/USN/LVM 行为保持原样；下节新增问题安排独立行为修复，不混入本门面提交。外部 parser 插件 workspace 在历史提交 `3b07b429e` 已删除，后续不能以运行旧 `build-plugins.ps1` 的缺失 manifest 代替插件验收，使用现有 `analysis-plugins` 回归与 release 检查并披露该限制。
+- 不透明会话与 COMMIT/USN/LVM 行为保持原样；下节新增问题安排独立行为修复，不混入本门面提交。外部 parser 插件 workspace 在历史提交 `3b07b429e` 已删除；当前只验收 ABI、宿主及发布构建，不把宿主 fixture 结果当作外部解析器验收。
 
 #### Phase 3.2 门面 checkpoint（2026-12-16，按用户新优先级收口）
 
@@ -368,7 +368,7 @@
 | :--- | :--- | :--- | :--- | :--- |
 | **Stage 1** | `check-proto-generated.ps1`、`check-dto-drift.ps1`、`check-proto-evidence-ref-guard.ps1` | `cargo nextest run -p domain -p transport -p mcp-adapter -p forensics-desktop` 及受影响 `evidence-access` / `analysis-core` / `app-services` | `pnpm typecheck`、`pnpm lint`、`pnpm format:check`、`pnpm test`、`check-frontend-architecture.ps1` | 构造过期 `catalog_generation` 与错配 `source_revision`，验证 Desktop 与 MCP 的 `get_file_metadata` / `list_evidence_digests` 均一致返回错误 |
 | **Stage 2** | `check-command-sql-boundary.ps1`、`check-query-command-boundary.ps1`、`check-stage6-persistence-boundary.ps1`、`check-sqlite-encapsulation-guard.ps1` | `cargo nextest run -p persistence-sqlite -p persistence-source -p app-services -p mcp-adapter -p evidence-access -p structure-runtime -p source-reconstruction -p import-core -p analysis-core` | 验证只读查询与写入任务并发执行无锁争用回归 | 运行 `scripts/run-progress-real-samples.ps1` 验证导入、Fjall/SQLite 代次发布与恢复全链路 |
-| **Stage 3** | `check-crate-facade-guard.ps1`、`check-module-size.ps1`、`check-rust-function-size.ps1`、`check-dead-code-allow-guard.ps1` | `cargo nextest run --workspace` | `check-doc-drift.ps1`、`check-doc-archive.ps1` | 全量 release check 与插件构建（`scripts/build-plugins.ps1`） |
+| **Stage 3** | `check-crate-facade-guard.ps1`、`check-module-size.ps1`、`check-rust-function-size.ps1`、`check-dead-code-allow-guard.ps1` | `cargo nextest run --workspace` | `check-doc-drift.ps1`、`check-doc-archive.ps1` | 保留全量 release check；Windows 宿主使用 [实际插件回归与 release 构建](../scripts/README.md#parser-plugins)，不验收未随仓库提供的解析器 DLL |
 | **Stage 4** | `check-layer-fanout-guard.ps1`、`check-stage4-service-boundary.ps1`、`check-stage5-parser-boundary.ps1`、`check-workspace-dep-hygiene.ps1` + 全量守卫 `-SelfTest` | `cargo nextest run --workspace` 与完整 `scripts/run-ci-native.ps1` | `pnpm build` + 全量前端测试与 `check-frontend-ui-boundary.ps1` | 运行 `scripts/check-benchmark-regression.ps1` 与 `scripts/run-webview2-media-smoke.ps1` |
 
 ## 7. 执行顺序与风险控制

@@ -1,7 +1,7 @@
 use domain::structure::{RunOwner, RunRecoveryStage, RunState};
 use rusqlite::{params, OptionalExtension};
 
-use crate::repositories::StructureRunRepo;
+use crate::repositories::{RunRecord, StructureRunRepo};
 
 use super::{RunControlError, RunControlResult, RunControlScope, StructureRunControlRepo};
 
@@ -9,20 +9,16 @@ impl<M: crate::CaseAccessMode> StructureRunControlRepo<'_, M> {
     /// Only the exact empty preparation-failed attempt may use this control transition.
     pub(super) fn settle_preparation_cancel_in_transaction(
         &self,
-        owner: &RunOwner,
+        run: &RunRecord,
         request_cancel: bool,
     ) -> RunControlResult<bool>
     where
         M: crate::CaseWriteMode,
     {
-        if self.conn.transaction_state(Some(rusqlite::MAIN_DB))?
-            != rusqlite::TransactionState::Write
-        {
-            return Err(RunControlError::Transaction);
-        }
-        let Some(job) = self.preparation_cancellation_job(owner)? else {
+        let Some(job) = self.preparation_cancellation_job(run)? else {
             return Ok(false);
         };
+        let owner = &run.registration.owner;
         let runs = StructureRunRepo::<M>::from_conn(self.conn);
         let intent = self.cancellation(owner)? == Some(RunControlScope::Run);
         if !request_cancel && !intent {
@@ -41,20 +37,20 @@ impl<M: crate::CaseAccessMode> StructureRunControlRepo<'_, M> {
                 ],
             )?;
         }
-        self.transition_preparation_cancel(owner, &job)?;
+        self.transition_preparation_cancel(owner, job)?;
         runs.clear_recovery_failure_in_transaction(owner, RunState::Cancelled)?;
         Ok(true)
     }
 
     /// The shared read predicate for summary capability and atomic execution.
-    pub(super) fn preparation_cancellation_job(
+    pub(super) fn preparation_cancellation_job<'run>(
         &self,
-        owner: &RunOwner,
-    ) -> RunControlResult<Option<String>> {
-        let run = self.current(owner)?;
+        run: &'run RunRecord,
+    ) -> RunControlResult<Option<&'run str>> {
         if run.state != RunState::Interrupted {
             return Ok(None);
         }
+        let owner = &run.registration.owner;
         let runs = StructureRunRepo::<M>::from_conn(self.conn);
         if !runs
             .recovery_failure(owner)?
@@ -63,7 +59,11 @@ impl<M: crate::CaseAccessMode> StructureRunControlRepo<'_, M> {
         {
             return Ok(None);
         }
-        let job = run.registration.job_id.ok_or(RunControlError::JobBinding)?;
+        let job = run
+            .registration
+            .job_id
+            .as_deref()
+            .ok_or(RunControlError::JobBinding)?;
         let eligible = self.conn.query_row(
             "SELECT status='failed' AND started_at IS NULL FROM jobs WHERE id=?1 AND case_id=?2",
             params![job, owner.key.case_id], |row| row.get::<_, bool>(0),

@@ -31,7 +31,13 @@ pub(super) const MIGRATIONS: &[(&str, &str)] = &[
         include_str!("scripts/0019_data_source_provenance.sql"),
     ),
     ("0023_graph", include_str!("scripts/0023_graph.sql")),
-    ("0024_notebook", include_str!("scripts/0024_notebook.sql")),
+    (
+        "0024_notebook",
+        concat!(
+            include_str!("scripts/0024_notebook.sql"),
+            include_str!("scripts/fragments/0024_investigation_steps.sql"),
+        ),
+    ),
     ("0025_batch", include_str!("scripts/0025_batch.sql")),
     (
         "0026_correlation_cache",
@@ -263,7 +269,10 @@ pub(super) const MIGRATIONS: &[(&str, &str)] = &[
     ),
     (
         "0095_notebook_protocol",
-        include_str!("scripts/0095_notebook_protocol.sql"),
+        concat!(
+            include_str!("scripts/0095_notebook_protocol.sql"),
+            include_str!("scripts/fragments/0095_investigation_step_paging.sql"),
+        ),
     ),
     (
         "0096_evidence_task_input",
@@ -307,7 +316,7 @@ pub(crate) use super::case_graph::run_all as run_case_graph_all;
 
 pub const MIGRATION_COUNT: usize = MIGRATIONS.len();
 pub use super::run_case::latest_version;
-pub(crate) use super::run_case::{current_version, remove_retired_tables_from_new_case, run_all};
+pub(crate) use super::run_case::{current_version, run_all, run_new_case};
 
 pub(super) fn run_migrations(conn: &Connection, migrations: &[(&str, &str)]) -> DbResult<u32> {
     if all_migrations_recorded(conn, migrations) {

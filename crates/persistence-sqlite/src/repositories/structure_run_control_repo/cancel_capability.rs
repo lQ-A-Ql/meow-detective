@@ -25,7 +25,7 @@ impl<M: crate::CaseAccessMode> StructureRunControlRepo<'_, M> {
             Err(error) => return Err(error),
         };
         if run.state == RunState::Interrupted {
-            return match self.preparation_cancellation_job(owner) {
+            return match self.preparation_cancellation_job(&run) {
                 Ok(job) => Ok(job.is_some()),
                 Err(RunControlError::JobBinding | RunControlError::LostOwner) => Ok(false),
                 Err(error) => Err(error),

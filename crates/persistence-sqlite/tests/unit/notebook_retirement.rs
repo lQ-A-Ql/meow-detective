@@ -1,5 +1,8 @@
 use super::{run_migrations, MIGRATIONS};
-use rusqlite::Connection;
+use rusqlite::{
+    hooks::{AuthAction, AuthContext, Authorization},
+    Connection,
+};
 
 #[test]
 fn retire_only_derived_cursor_state() {
@@ -70,6 +73,76 @@ fn new_case_omits_retired_tables_without_touching_existing_cases() {
     assert_eq!(
         new_case.current_schema_version().unwrap().as_deref(),
         Some(super::latest_version())
+    );
+}
+
+#[test]
+fn fresh_case_records_all_migrations_without_creating_retired_tables() {
+    let mut conn = Connection::open_in_memory().unwrap();
+    conn.pragma_update(None, "foreign_keys", true).unwrap();
+    conn.authorizer(Some(|context: AuthContext<'_>| match context.action {
+        AuthAction::CreateTable { table_name }
+            if matches!(
+                table_name,
+                "notebook_entries"
+                    | "evidence_citations"
+                    | "notebook_query_revisions"
+                    | "forensic_ledger_batches"
+            ) =>
+        {
+            Authorization::Deny
+        }
+        _ => Authorization::Allow,
+    }))
+    .unwrap();
+    assert_eq!(
+        super::run_new_case(&conn).unwrap() as usize,
+        super::MIGRATION_COUNT
+    );
+    let mut query = conn
+        .prepare("SELECT name FROM schema_migrations ORDER BY id")
+        .unwrap();
+    let recorded = query
+        .query_map([], |row| row.get::<_, String>(0))
+        .unwrap()
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .unwrap();
+    assert_eq!(
+        recorded,
+        MIGRATIONS.iter().map(|(name, _)| *name).collect::<Vec<_>>()
+    );
+    assert_eq!(super::run_all(&conn).unwrap(), 0);
+    assert_eq!(
+        super::current_version(&conn).unwrap().as_deref(),
+        Some(super::latest_version())
+    );
+    let investigation_indexes: usize = conn
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_schema WHERE type='index'
+             AND tbl_name='investigation_steps' AND name LIKE 'idx_%'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(investigation_indexes, 4);
+    let foreign_key_errors: usize = conn
+        .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(foreign_key_errors, 0);
+
+    // The public file constructor must execute the same DDL as the run
+    // whose authorizer rejected even temporary creation of retired tables.
+    let dir = tempfile::tempdir().unwrap();
+    let new_case = crate::CaseWriteSession::create_new_case(&dir.path().join("new.db")).unwrap();
+    let schema_cookie = |db: &Connection| -> i64 {
+        db.query_row("PRAGMA schema_version", [], |row| row.get(0))
+            .unwrap()
+    };
+    assert_eq!(
+        schema_cookie(crate::session::read_conn(&new_case)),
+        schema_cookie(&conn)
     );
 }
 

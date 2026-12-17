@@ -8,6 +8,14 @@ use crate::repositories::{JobRepo, StructureRunRepo};
 
 use super::{RunControlError, RunControlResult, RunControlScope, StructureRunControlRepo};
 
+/// Result of settling cancellation for an attempt that has not produced evidence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnstartedCancellationSettlement {
+    NotHandled,
+    AlreadySettled,
+    NewlySettled,
+}
+
 impl<M: crate::CaseAccessMode> StructureRunControlRepo<'_, M> {
     /// Settle only an empty, unstarted attempt; this creates no evidence outcome.
     /// The caller commits cancellation intent, Run state and its original Job together.
@@ -15,7 +23,7 @@ impl<M: crate::CaseAccessMode> StructureRunControlRepo<'_, M> {
         &self,
         owner: &RunOwner,
         request_cancel: bool,
-    ) -> RunControlResult<bool>
+    ) -> RunControlResult<UnstartedCancellationSettlement>
     where
         M: crate::CaseWriteMode,
     {
@@ -24,19 +32,25 @@ impl<M: crate::CaseAccessMode> StructureRunControlRepo<'_, M> {
         {
             return Err(RunControlError::Transaction);
         }
-        if self.settle_preparation_cancel_in_transaction(owner, request_cancel)? {
-            return Ok(true);
-        }
+        use UnstartedCancellationSettlement::{AlreadySettled, NewlySettled, NotHandled};
+
         let run = self.current(owner)?;
+        if run.state == RunState::Interrupted {
+            return if self.settle_preparation_cancel_in_transaction(&run, request_cancel)? {
+                Ok(NewlySettled)
+            } else {
+                Ok(NotHandled)
+            };
+        }
         if !matches!(run.state, RunState::Queued | RunState::Cancelled) {
-            return Ok(false);
+            return Ok(NotHandled);
         }
         let intent = self.cancellation(owner)? == Some(RunControlScope::Run);
         if !intent && (!request_cancel || run.state == RunState::Cancelled) {
-            return Ok(false);
+            return Ok(NotHandled);
         }
         if self.attempt_has_cancelled_content(owner)? {
-            return Ok(false);
+            return Ok(NotHandled);
         }
         let job = run.registration.job_id.ok_or(RunControlError::JobBinding)?;
         let status: String = self
@@ -51,10 +65,10 @@ impl<M: crate::CaseAccessMode> StructureRunControlRepo<'_, M> {
         // A retry resets its Job admission. Do not infer attempt execution from a
         // stale timestamp; current Run/attempt, Job admission and empty content agree.
         if run.state == RunState::Cancelled && status == "cancelled" {
-            return Ok(true);
+            return Ok(AlreadySettled);
         }
         if !matches!(status.as_str(), "pending" | "cancelling") {
-            return Ok(false);
+            return Ok(NotHandled);
         }
         if run.state == RunState::Queued {
             if !intent {
@@ -71,7 +85,7 @@ impl<M: crate::CaseAccessMode> StructureRunControlRepo<'_, M> {
         {
             return Err(RunControlError::JobBinding);
         }
-        Ok(true)
+        Ok(NewlySettled)
     }
 
     pub(super) fn attempt_has_cancelled_content(&self, owner: &RunOwner) -> RunControlResult<bool> {

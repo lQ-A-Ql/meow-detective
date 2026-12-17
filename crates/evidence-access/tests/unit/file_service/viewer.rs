@@ -2298,6 +2298,50 @@ fn raw_exfat_mid_file_range_uses_exfat_range_reader_without_materialize() {
 }
 
 #[test]
+fn raw_exfat_preview_rejects_zero_fill_for_an_incomplete_fat_chain() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let path = dir.path().join("exfat-short-chain.raw");
+    write_exfat_raw_fixture(&path).unwrap();
+    let mut image = std::fs::read(&path).unwrap();
+    let stream = 32 * 512 + 32;
+    image[stream + 1] = 0; // The fixture's FAT ends after the first file cluster.
+    image[stream + 8..stream + 16].copy_from_slice(&512u64.to_le_bytes());
+    std::fs::write(&path, image).unwrap();
+
+    let fixture = native_logical_source(
+        "ds-raw-exfat-short-chain",
+        "case-raw-exfat-short-chain",
+        path,
+        DataSourceKind::Raw,
+    );
+    insert_native_preview_file(
+        &fixture,
+        "exfat-short-chain",
+        "LARGE.BIN",
+        1536,
+        None,
+        Some(false),
+        Some(0),
+    );
+    insert_native_partition(&fixture, 0, "EXFAT");
+    fixture.seal();
+
+    let error = read_file_range_for_case(
+        &fixture.connection,
+        &FileRangeRequest {
+            handle_id: "file:exfat-short-chain".to_string(),
+            offset: 512,
+            length: 8,
+        },
+    )
+    .unwrap_err();
+    assert!(
+        matches!(error, FileServiceError::Io(ref cause) if cause.kind() == std::io::ErrorKind::InvalidData),
+        "expected the exFAT allocation error, got {error:?}",
+    );
+}
+
+#[test]
 fn typed_exfat_construction_and_preview_use_bounded_file_access() {
     let root =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.codex-tmp/typed-exfat");

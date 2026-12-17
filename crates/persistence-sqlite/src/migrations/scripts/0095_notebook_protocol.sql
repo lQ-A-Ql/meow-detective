@@ -33,4 +33,3 @@ CREATE TRIGGER notebook_step_deleted AFTER DELETE ON investigation_steps BEGIN
 END;
 
 CREATE INDEX idx_notebook_case_page ON notebook_entries(case_id, created_at DESC, id DESC);
-CREATE INDEX idx_steps_case_page ON investigation_steps(case_id, timestamp DESC, id DESC);

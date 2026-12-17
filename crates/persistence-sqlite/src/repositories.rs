@@ -165,8 +165,8 @@ pub use structure_receipt_repo::{
 };
 pub use structure_run_control_repo::{
     RunAttemptSelection, RunControlError, RunControlResult, RunControlRetry, RunControlScope,
-    RunControlSnapshot, RunRetryIntent, StructureRunControlRepo, MAX_CONTROL_BYTES,
-    MAX_CONTROL_TARGETS,
+    RunControlSnapshot, RunRetryIntent, StructureRunControlRepo, UnstartedCancellationSettlement,
+    MAX_CONTROL_BYTES, MAX_CONTROL_TARGETS,
 };
 pub use structure_run_input_repo::{
     RunInputCursor, RunInputPage, RunInputPageRequest, RunInputRecord, RunInputSourceReceipt,

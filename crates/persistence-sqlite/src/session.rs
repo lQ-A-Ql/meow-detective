@@ -301,8 +301,7 @@ impl CaseWriteSession {
             .create_new(true)
             .open(path)?;
         let session = Self::open_existing(path)?;
-        session.run_migrations()?;
-        runner::remove_retired_tables_from_new_case(&session.conn)?;
+        runner::run_new_case(&session.conn)?;
         Ok(session)
     }
 
