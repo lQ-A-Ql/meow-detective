@@ -52,44 +52,48 @@ impl<T: Read + Seek> ReadSeek for T {}
 
 /// Wraps a single `EvtxFileHeader`.
 ///
-///
 /// Example usage (single threaded):
 ///
 /// ```rust
-/// # use evtx::EvtxParser;
-/// # let fp = std::path::PathBuf::from(format!("{}/samples/security.evtx", std::env::var("CARGO_MANIFEST_DIR").unwrap()));
+/// use evtx::{EvtxParser, ParserSettings};
+/// use std::path::Path;
 ///
-///
-/// let mut parser = EvtxParser::from_path(fp).unwrap();
-///
-/// for record in parser.records() {
-///     match record {
-///         Ok(r) => println!("Record {}\n{}", r.event_record_id, r.data),
-///         Err(e) => eprintln!("{}", e),
+/// fn print_first_record(path: &Path) -> evtx::err::Result<()> {
+///     let settings = ParserSettings::default().num_threads(1);
+///     let mut parser = EvtxParser::from_path(path)?.with_configuration(settings);
+///     if let Some(record) = parser.records().next() {
+///         let record = record?;
+///         println!("Record {}\n{}", record.event_record_id, record.data);
 ///     }
+///     Ok(())
 /// }
-///
-///
+/// # let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+/// #     .join("../../testdata/fixtures/public-small/evtx/system.evtx");
+/// # assert!(EvtxParser::from_path(&fixture).unwrap().records().next().unwrap().is_ok());
+/// # print_first_record(&fixture).unwrap();
 /// ```
-/// Example usage (multi-threaded):
+///
+/// Example usage (parallel with the `multithreading` feature):
 ///
 /// ```rust
-/// # use evtx::{EvtxParser, ParserSettings};
-/// # let fp = std::path::PathBuf::from(format!("{}/samples/security.evtx", std::env::var("CARGO_MANIFEST_DIR").unwrap()));
+/// use evtx::{EvtxParser, ParserSettings};
+/// use std::path::Path;
 ///
-///
-/// let settings = ParserSettings::default().num_threads(0);
-/// let mut parser = EvtxParser::from_path(fp).unwrap().with_configuration(settings);
-///
-/// for record in parser.records() {
-///     match record {
-///         Ok(r) => println!("Record {}\n{}", r.event_record_id, r.data),
-///         Err(e) => eprintln!("{}", e),
+/// fn print_records(path: &Path) -> evtx::err::Result<()> {
+///     let settings = ParserSettings::default().num_threads(0);
+///     let mut parser = EvtxParser::from_path(path)?.with_configuration(settings);
+///     for record in parser.records() {
+///         match record {
+///             Ok(record) => println!("Record {}\n{}", record.event_record_id, record.data),
+///             Err(error) => eprintln!("{error}"),
+///         }
 ///     }
+///     Ok(())
 /// }
-///
+/// # let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+/// #     .join("../../testdata/fixtures/public-small/evtx/system.evtx");
+/// # print_records(&fixture).unwrap();
 /// ```
-///
 pub struct EvtxParser<T: ReadSeek> {
     data: T,
     header: EvtxFileHeader,

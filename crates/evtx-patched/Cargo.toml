@@ -24,7 +24,6 @@ wevt_templates = ["glob", "goblin"]
 [lib]
 name = "evtx"
 path = "src/lib.rs"
-doctest = false
 
 [[test]]
 name = "serialized_records"

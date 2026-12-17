@@ -2,7 +2,8 @@
 mod evidence;
 
 use app_services::evidence::{self as catalog, EvidenceContext};
-use domain::file_catalog::{FileRowsPage, FileRowsRequest};
+use domain::evidence_lineage::EvidenceRef;
+use domain::file_catalog::{FileDirectoryRowsRequest, FileRowsPage, FileRowsRequest};
 use domain::{DataSourceId, DataSourceKind, EntryType, FileEntry, FileEntryId};
 use mcp_adapter::{McpHostQueryContext, McpHostServiceError};
 use persistence_source::repositories::FileRepo;
@@ -103,10 +104,15 @@ impl Fixture {
         .unwrap()
     }
 
+    pub fn file_ref(&self, connection: &impl CaseReadAccess, id: &str) -> EvidenceRef {
+        self.case.file_reference(connection, id)
+    }
+
     pub fn desktop(
         &self,
         connection: &impl CaseReadAccess,
-        request: &FileRowsRequest,
+        directory_ref: &EvidenceRef,
+        options: &FileRowsRequest,
     ) -> Result<FileRowsPage, evidence_access::file_service::FileServiceError> {
         catalog::rows(
             &EvidenceContext {
@@ -114,7 +120,13 @@ impl Fixture {
                 case_root: &self.case.active.case_root,
                 case_id: &self.case.active.meta.id,
             },
-            request,
+            &FileDirectoryRowsRequest {
+                directory_ref: directory_ref.clone(),
+                options: FileRowsRequest {
+                    parent_id: None,
+                    ..options.clone()
+                },
+            },
         )
     }
 

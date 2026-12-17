@@ -213,6 +213,34 @@ fn recovery_preserves_partial_target_cancellation_and_distinguishes_run_cancella
                     .cancellation,
                 Some(scope.clone())
             );
+            let job_record = JobRepo::new(&fixture.connection)
+                .find_by_id(&job)
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                job_record.status,
+                if scope == RunControlScope::Run {
+                    "cancelled"
+                } else {
+                    "failed"
+                }
+            );
+            if state == RunState::Queued && scope == RunControlScope::Run {
+                assert!(StructureLifecycleRepo::new(&fixture.connection)
+                    .get_publication(&owner)
+                    .unwrap()
+                    .is_none());
+            }
+            assert_eq!(
+                recover_case_runs(
+                    &mut fixture.connection,
+                    fixture.root.path(),
+                    &fixture.case_id.0,
+                )
+                .unwrap(),
+                0,
+                "second recovery repeated {state:?} / {scope:?}"
+            );
         }
     }
 }

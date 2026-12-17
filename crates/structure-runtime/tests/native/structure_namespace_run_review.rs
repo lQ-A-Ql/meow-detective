@@ -298,6 +298,25 @@ fn real_inventory_receipt_from_another_attempt_cannot_authorize_checkpoint_resto
         .unwrap();
     let completed_checkpoint = completed.report().checkpoint;
     drop(completed);
+    let original_request = request(
+        &fixture,
+        &capture.source,
+        NamespaceRunMode::Inventory,
+        "completed-review",
+    );
+    let restored = NamespaceRun::open(
+        &mut fixture.connection,
+        fixture.root.path(),
+        original_request,
+    )
+    .unwrap()
+    .report();
+    assert_eq!(restored.checkpoint, completed_checkpoint);
+    assert_eq!(
+        restored.last_output.unwrap().receipt_id,
+        completed_checkpoint.output_receipt.clone().unwrap()
+    );
+
     let mut other_request = request(
         &fixture,
         &capture.source,
@@ -322,14 +341,18 @@ fn real_inventory_receipt_from_another_attempt_cannot_authorize_checkpoint_resto
     );
     rejected_other_request.attempt.attempt_id = "other-actual-attempt".into();
     rejected_other_request.attempt.owner = "other-actual-owner".into();
-    assert!(matches!(
-        NamespaceRun::open(
-            &mut fixture.connection,
-            fixture.root.path(),
-            rejected_other_request
-        ),
-        Err(NamespaceRunError::InvalidCheckpoint)
-    ));
+    let committed = stored_checkpoint(&fixture, &pending);
+    let error = NamespaceRun::open(
+        &mut fixture.connection,
+        fixture.root.path(),
+        rejected_other_request,
+    )
+    .err();
+    assert!(
+        matches!(error, Some(NamespaceRunError::InvalidCheckpoint)),
+        "expected attempt-mismatched checkpoint rejection, got {error:?}"
+    );
+    assert_eq!(stored_checkpoint(&fixture, &pending), committed);
 }
 
 #[test]

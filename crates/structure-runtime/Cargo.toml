@@ -40,6 +40,7 @@ transport.workspace = true
 ceph-wire.workspace = true
 flate2.workspace = true
 image-e01.workspace = true
+persistence-source = { workspace = true, features = ["test-support"] }
 persistence-sqlite = { workspace = true, features = ["test-fixtures"] }
 syn.workspace = true
 tempfile.workspace = true

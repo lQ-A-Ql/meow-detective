@@ -1,8 +1,9 @@
 use app_services::cases as case_service;
+use domain::structure::{RunRecoveryCode, RunRecoveryStage, RunState};
 use import_core::processing::ImportAnalysisMode;
 use persistence_sqlite::repositories::JobRepo;
 use persistence_sqlite::repositories::LinuxImportSetRepo;
-use persistence_sqlite::repositories::StructureLifecycleRepo;
+use persistence_sqlite::repositories::{StructureLifecycleRepo, StructureRunRepo};
 use std::{path::PathBuf, process::Command};
 use structure_runtime::intake::submit_import_job;
 use structure_runtime::intake::ImportJobRequest;
@@ -49,13 +50,16 @@ fn multi_image_commit_recovers_original_manifest_and_replays_original_job() {
             assert_eq!(handoffs.len(), 1);
             let (set, status) = handoffs.into_iter().next().unwrap();
             assert_eq!(status, "failed");
-            assert!(!active
+            let manifest_path = active
                 .case_root
                 .join("import-sets")
                 .join(&set)
-                .join("import-set-manifest.json")
-                .exists());
-            std::fs::remove_file(active.case_root.join("import-sets")).unwrap();
+                .join("import-set-manifest.json");
+            assert_eq!(
+                std::fs::read(&manifest_path).unwrap(),
+                b"conflicting manifest"
+            );
+            std::fs::remove_file(manifest_path).unwrap();
             case_service::open_case(&active.case_root).unwrap();
             source_reconstruction::cluster_service::validate_linux_evidence_set_manifest(
                 &active.case_root,
@@ -114,12 +118,15 @@ fn import_submission_process_worker() {
     if before {
         persistence_sqlite::test_fixtures::exit_before_import_request_binding(&*connection, 73)
             .unwrap();
-    } else {
-        std::fs::write(root.join("import-sets"), b"blocked directory").unwrap();
     }
     let planned = plan(&PathBuf::from(
         std::env::var_os("FORENSICS_IMPORT_IMAGES").unwrap(),
     ));
+    if !before {
+        let path = root.join(&planned.manifest_rel_path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, b"conflicting manifest").unwrap();
+    }
     let result = submit_import_job(ImportJobRequest {
         connection: &mut connection,
         root: &root,
@@ -133,7 +140,24 @@ fn import_submission_process_worker() {
         max_analysis_workers: Some(1),
     });
     if !before {
-        assert!(result.is_err());
+        // Admission was committed before manifest preparation. The returned
+        // failure must belong to that accepted Run and its original Job.
+        let accepted = result.expect("manifest failure follows committed admission");
+        assert!(accepted.created);
+        assert_eq!(accepted.run.state, RunState::Interrupted);
+        let owner = &accepted.run.registration.owner;
+        let failure = StructureRunRepo::new(&*connection)
+            .recovery_failure(owner)
+            .unwrap()
+            .expect("durable preparation diagnostic");
+        assert_eq!(failure.stage, RunRecoveryStage::Preparation);
+        assert_eq!(failure.code, RunRecoveryCode::ManifestConflict);
+        let job = domain::JobId(accepted.run.registration.job_id.unwrap());
+        let stored = JobRepo::new(&*connection)
+            .find_by_id(&job)
+            .unwrap()
+            .unwrap();
+        assert_eq!(stored.status, "failed");
         std::process::exit(73);
     }
     result.unwrap();

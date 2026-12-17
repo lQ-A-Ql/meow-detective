@@ -4,6 +4,7 @@ mod fixture;
 mod successor;
 
 use domain::error::ServiceErrorCategory;
+use domain::evidence_lineage::EvidenceRef;
 use domain::file_catalog::{FileSortDirection, FileSortKey};
 use evidence_access::file_service::FileServiceError;
 use fixture::{global, page_json, request, Fixture, OTHER, SOURCE};
@@ -31,7 +32,8 @@ fn desktop_and_mcp_share_rows_references_counts_and_current_digests() {
     let parent = global(SOURCE, "directory");
     let mut query = request(Some(&parent));
     query.limit = 100;
-    let desktop = fixture.desktop(&reader, &query).unwrap();
+    let directory_ref = fixture.file_ref(&reader, &parent);
+    let desktop = fixture.desktop(&reader, &directory_ref, &query).unwrap();
     let mcp = fixture.mcp(&reader, SOURCE, &query).unwrap();
     assert_eq!(page_json(desktop.clone()), page_json(mcp));
     assert_eq!(desktop.total_count, 5);
@@ -52,7 +54,14 @@ fn desktop_and_mcp_share_rows_references_counts_and_current_digests() {
     SourceRevisionRepo::new(&writer)
         .bind(&fixture.case.active.meta.id.0, SOURCE, &content, true)
         .unwrap();
-    let current = fixture.desktop(&reader, &query).unwrap();
+    assert!(matches!(
+        fixture.desktop(&reader, &directory_ref, &query),
+        Err(FileServiceError::Binding(
+            source_kernel::source_runtime::BindingError::Changed
+        ))
+    ));
+    let current_ref = fixture.file_ref(&reader, &parent);
+    let current = fixture.desktop(&reader, &current_ref, &query).unwrap();
     assert!(current
         .rows
         .iter()
@@ -67,16 +76,15 @@ fn desktop_and_mcp_share_rows_references_counts_and_current_digests() {
 }
 
 #[test]
-fn explicit_source_roots_and_desktop_empty_selection_remain_distinct() {
+fn explicit_source_roots_and_desktop_required_selection_remain_distinct() {
     let fixture = Fixture::new();
     let reader = fixture.reader();
     let query = request(None);
-    let empty = fixture.desktop(&reader, &query).unwrap();
-    assert!(empty.rows.is_empty());
-    assert_eq!(empty.total_count, 0);
-    assert_eq!(empty.offset, query.offset);
-    assert_eq!(empty.limit, query.limit);
-    assert!(!empty.truncated);
+    let empty = transport::catalog::rows_request(
+        transport::proto::meow::evidence::v1::GetFileRowsRequest::default(),
+    )
+    .unwrap_err();
+    assert_eq!(empty.message, "directoryRef is required");
     let root = fixture.mcp(&reader, SOURCE, &query).unwrap();
     assert_eq!(root.total_count, 1);
     assert_eq!(root.rows[0].id, global(SOURCE, "directory"));
@@ -92,7 +100,8 @@ fn desktop_keeps_sort_and_visibility_while_mcp_keeps_protocol_defaults() {
     let source = fixture.source();
     let parent = global(SOURCE, "directory");
     let defaults = request(Some(&parent));
-    let expected_mcp = page_json(fixture.desktop(&reader, &defaults).unwrap());
+    let directory_ref = fixture.file_ref(&reader, &parent);
+    let expected_mcp = page_json(fixture.desktop(&reader, &directory_ref, &defaults).unwrap());
     for key in [
         FileSortKey::Name,
         FileSortKey::Size,
@@ -105,7 +114,7 @@ fn desktop_keeps_sort_and_visibility_while_mcp_keeps_protocol_defaults() {
                 query.sort_key = key;
                 query.sort_direction = direction;
                 query.show_hidden = show_hidden;
-                let page = fixture.desktop(&reader, &query).unwrap();
+                let page = fixture.desktop(&reader, &directory_ref, &query).unwrap();
                 let mut oracle = FileRepo::new(&source)
                     .find_children(&domain::FileEntryId("directory".into()))
                     .unwrap();
@@ -154,9 +163,19 @@ fn desktop_keeps_sort_and_visibility_while_mcp_keeps_protocol_defaults() {
 fn both_entry_points_reject_missing_and_non_directory_parents() {
     let fixture = Fixture::new();
     let reader = fixture.reader();
+    let directory = fixture.file_ref(&reader, &global(SOURCE, "directory"));
     for (local, missing) in [("missing", true), ("file", false)] {
         let query = request(Some(&global(SOURCE, local)));
-        let desktop = fixture.desktop(&reader, &query).unwrap_err();
+        let reference = if missing {
+            EvidenceRef::file(
+                directory.generation().unwrap().clone(),
+                domain::FileEntryId(local.into()),
+            )
+            .unwrap()
+        } else {
+            fixture.file_ref(&reader, &global(SOURCE, local))
+        };
+        let desktop = fixture.desktop(&reader, &reference, &query).unwrap_err();
         let McpHostServiceError::File(mcp) = fixture.mcp(&reader, SOURCE, &query).unwrap_err()
         else {
             panic!("expected shared file error")
@@ -188,10 +207,12 @@ fn source_ownership_ranges_and_not_ready_remain_checked() {
         fixture.mcp(&reader, SOURCE, &foreign),
         Err(McpHostServiceError::File(FileServiceError::Security(_)))
     ));
-    let mut invalid = request(Some(&global(SOURCE, "directory")));
+    let parent = global(SOURCE, "directory");
+    let directory_ref = fixture.file_ref(&reader, &parent);
+    let mut invalid = request(Some(&parent));
     invalid.offset = u64::MAX;
     assert!(matches!(
-        fixture.desktop(&reader, &invalid),
+        fixture.desktop(&reader, &directory_ref, &invalid),
         Err(FileServiceError::InvalidInput(_))
     ));
     assert!(matches!(
@@ -208,7 +229,9 @@ fn source_ownership_ranges_and_not_ready_remain_checked() {
         .update_import_state(&domain::DataSourceId(SOURCE.into()), "failed", None)
         .unwrap();
     let query = request(Some(&global(SOURCE, "directory")));
-    let desktop = fixture.desktop(&reader, &query).unwrap_err();
+    let desktop = fixture
+        .desktop(&reader, &directory_ref, &query)
+        .unwrap_err();
     let McpHostServiceError::File(mcp) = fixture.mcp(&reader, SOURCE, &query).unwrap_err() else {
         panic!("expected shared readiness error")
     };
@@ -224,6 +247,7 @@ fn both_queries_reject_catalog_change_before_digest_assembly_finishes() {
         let fixture = Fixture::new();
         fixture.calculate_digest();
         let mut reader = fixture.reader();
+        let directory_ref = fixture.file_ref(&reader, &global(SOURCE, "directory"));
         let root = fixture.case.active.case_root.clone();
         let replacement_path = fixture
             .case
@@ -262,7 +286,7 @@ fn both_queries_reject_catalog_change_before_digest_assembly_finishes() {
                 .map_err(|error| format!("{error:?}"))
         } else {
             fixture
-                .desktop(&reader, &query)
+                .desktop(&reader, &directory_ref, &query)
                 .map(|_| ())
                 .map_err(|error| format!("{error:?}"))
         };
@@ -326,6 +350,7 @@ fn both_queries_reject_a_revision_replaced_after_the_page_is_read() {
     for mcp in [false, true] {
         let fixture = Fixture::new();
         let mut reader = fixture.reader();
+        let directory_ref = fixture.file_ref(&reader, &global(SOURCE, "directory"));
         let writer = fixture.writer();
         let case_id = fixture.case.active.meta.id.0.clone();
         let calls = Arc::new(AtomicUsize::new(0));
@@ -347,7 +372,7 @@ fn both_queries_reject_a_revision_replaced_after_the_page_is_read() {
                 .map_err(|error| format!("{error:?}"))
         } else {
             fixture
-                .desktop(&reader, &query)
+                .desktop(&reader, &directory_ref, &query)
                 .map(|_| ())
                 .map_err(|error| format!("{error:?}"))
         };

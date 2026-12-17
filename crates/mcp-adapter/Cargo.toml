@@ -22,7 +22,7 @@ chrono.workspace = true
 evidence-core.workspace = true
 hex.workspace = true
 infrastructure.workspace = true
-persistence-source.workspace = true
+persistence-source = { workspace = true, features = ["test-support"] }
 persistence-sqlite = { workspace = true, features = ["test-fixtures"] }
 png.workspace = true
 source-kernel.workspace = true

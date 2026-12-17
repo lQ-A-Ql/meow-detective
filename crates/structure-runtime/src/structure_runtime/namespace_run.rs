@@ -5,7 +5,7 @@ use domain::structure::{
     StructureResourcePolicy,
 };
 use persistence_source::analysis_results::{
-    AnalysisResultRef, AnalysisResultScope, SourcePageStorage,
+    AnalysisResultError, AnalysisResultRef, AnalysisResultScope, SourcePageStorage,
 };
 use persistence_sqlite::repositories::NamespaceCheckpointRecord;
 use persistence_sqlite::repositories::StructureNamespaceCheckpointRepo;
@@ -120,7 +120,17 @@ impl NamespaceRun {
         let Some(receipt) = self.checkpoint.output_receipt.clone() else {
             return Ok(());
         };
-        let stored = self.page_storage(root)?.read_result(&receipt)?;
+        let stored = self
+            .page_storage(root)?
+            .read_result(&receipt)
+            .map_err(|error| {
+                match error {
+                    // A receipt from another attempt cannot bind this checkpoint, even
+                    // when the attempt-scoped store rejects it before reading the body.
+                    AnalysisResultError::AttemptMismatch => NamespaceRunError::InvalidCheckpoint,
+                    error => NamespaceRunError::Storage(error),
+                }
+            })?;
         if stored.receipt.target_id != self.checkpoint.target_id
             || stored.receipt.attempt != self.request.attempt
             || stored.receipt.input_capability_ids

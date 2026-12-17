@@ -111,18 +111,22 @@ See [`docs/wevt_templates.md`](docs/wevt_templates.md) for details and backgroun
 ## Example usage (as library):
 ```rust
 use evtx::EvtxParser;
-use std::path::PathBuf;
+use std::path::Path;
 
-// Change this to a path of your .evtx sample.
-let fp = PathBuf::from(format!("{}/samples/security.evtx", std::env::var("CARGO_MANIFEST_DIR").unwrap()));
-
-let mut parser = EvtxParser::from_path(fp).unwrap();
-for record in parser.records() {
-    match record {
-        Ok(r) => println!("Record {}\n{}", r.event_record_id, r.data),
-        Err(e) => eprintln!("{}", e),
+fn print_records(path: &Path) -> evtx::err::Result<()> {
+    let mut parser = EvtxParser::from_path(path)?;
+    for record in parser.records() {
+        match record {
+            Ok(record) => println!("Record {}\n{}", record.event_record_id, record.data),
+            Err(error) => eprintln!("{error}"),
+        }
     }
+    Ok(())
 }
+// Replace this repository fixture path with the path to your EVTX file.
+let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+    .join("../../testdata/fixtures/public-small/evtx/system.evtx");
+print_records(&path).unwrap();
 ```
 
 The parallel version is enabled when compiling with feature "multithreading" (enabled by default).
