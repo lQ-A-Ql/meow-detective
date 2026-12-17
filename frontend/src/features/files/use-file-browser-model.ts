@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useSelectionStore } from '@/stores/selection-store';
 import { useNavigate } from 'react-router';
 import { useCurrentCase, useDataSources } from '@/lib/query/case-session';
@@ -18,11 +18,13 @@ import { partitionIndexFromRootName } from '@/lib/partition-display';
 import type { DataSourcePartition } from '@/types/models';
 import { CapabilityKind } from '@/types/models';
 import { errorMessage, isApiErrorDto } from '@/lib/errors';
+import { sameFileReference } from '@/lib/evidence-reference';
 import { parseSourceScopedFileId } from './source-scoped-file-id';
 import { useNestedEvidenceModel } from './hooks/use-nested-evidence-model';
 import { useEvidenceDigestModel } from './hooks/use-evidence-digest-model';
 import { useFileBrowserLocation } from './hooks/use-file-browser-location';
 import { useFileBrowserCoordinator } from './hooks/use-file-browser-coordinator';
+import { changedViewerSource } from './hooks/viewer-range';
 
 const FILE_BROWSER_PAGE_LIMIT = 500;
 
@@ -49,6 +51,7 @@ export function useFileBrowserModel() {
   const [showHidden, setShowHiddenState] = useState(true);
 
   const { selectedDirectoryId, selectedFileId, selectTimeline } = useFileSelection();
+  const selectedFileReference = useSelectionStore((state) => state.selectedFileReference);
 
   const { data: capabilityMatrix } = useCapabilityMatrix();
   const browsableDataSources = useMemo(
@@ -113,13 +116,14 @@ export function useFileBrowserModel() {
     pagination,
   });
 
-  const selectedFile = pagination.rows?.find((row) => row.id === selectedFileId);
-  useEffect(() => {
-    if (selectedFile)
-      useSelectionStore.setState({
-        selectedFileReference: { id: selectedFile.id, evidenceRef: selectedFile.evidenceRef },
-      });
-  }, [selectedFile]);
+  const selectedRow = pagination.rows?.find((row) => row.id === selectedFileId);
+  const selectedFile =
+    selectedRow &&
+    selectedFileReference?.id === selectedRow.id &&
+    sameFileReference(selectedRow.evidenceRef, selectedFileReference.evidenceRef)
+      ? selectedRow
+      : undefined;
+  const selectionChanged = Boolean(selectedRow && selectedFileReference?.id === selectedRow.id && !selectedFile);
 
   const activePartitionContext = useMemo(() => {
     const node = findActivePartitionNode(tree.treeNodes, tree.activeDirectoryId);
@@ -230,7 +234,7 @@ export function useFileBrowserModel() {
       if (location.directoryError) return location.retryDirectory();
       return pagination.rowsError ? pagination.retryRows() : tree.retryCatalog();
     },
-    selectedFileId,
+    selectedFileId: selectedFile?.id,
     viewerTab,
     fileSortKey: pagination.fileSortKey,
     fileSortDirection: pagination.fileSortDirection,
@@ -273,8 +277,8 @@ export function useFileBrowserModel() {
     evidenceDigest,
     mediaUrl: preview.mediaUrl,
     documentPreview: preview.documentPreview,
-    previewError: preview.previewError,
-    onRetryPreview: preview.onRetryPreview,
+    previewError: selectionChanged ? changedViewerSource() : preview.previewError,
+    onRetryPreview: selectionChanged ? undefined : preview.onRetryPreview,
     selectedFile,
     activePartition,
     bitLockerPartition: bitLockerTarget ? activePartition : undefined,

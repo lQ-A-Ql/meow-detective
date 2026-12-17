@@ -315,6 +315,55 @@ fn source_and_partition_share_one_fingerprint_and_validate_it_at_return() {
 }
 
 #[test]
+fn source_and_partition_reject_backing_rewrite_at_return() {
+    let fixture = Fixture::new();
+    let fingerprint = fixture.source_fingerprint();
+    let mut partition = fixture.record(false, "sha256", &fingerprint, "partition-value");
+    partition.scope = "Partition".into();
+    partition.partition_index = Some(3);
+    fixture.save(&partition);
+    fixture.save(&fixture.record(false, "sha256", &fingerprint, "source-value"));
+
+    let mut request = request(&fixture, None);
+    request.partition_index = Some(3);
+    let pending = read_results(
+        &fixture.conn,
+        fixture.root.path(),
+        &fixture.case,
+        request.clone(),
+    )
+    .unwrap();
+    assert_eq!(pending.results.len(), 2);
+    assert!(pending.results.iter().all(|record| !record.stale));
+
+    std::fs::write(
+        fixture.root.path().join("evidence/old.txt"),
+        fixture::NEW_BYTES,
+    )
+    .unwrap();
+    let revisions = persistence_sqlite::repositories::SourceRevisionRepo::new(&fixture.conn);
+    assert_eq!(
+        revisions
+            .current(&fixture.case.0, &fixture.source.source_id)
+            .unwrap()
+            .0,
+        fixture.source
+    );
+    assert_ne!(fixture.source_fingerprint(), fingerprint);
+    assert!(matches!(
+        pending.finish(),
+        Err(DigestServiceError::EvidenceChanged)
+    ));
+
+    let refreshed = list(&fixture.conn, fixture.root.path(), &fixture.case, request).unwrap();
+    assert_eq!(refreshed.len(), 2);
+    assert!(refreshed.iter().all(|record| record.stale));
+    assert!(refreshed
+        .iter()
+        .all(|record| record.input_fingerprint == fingerprint));
+}
+
+#[test]
 fn return_guard_rejects_source_revision_changes_and_explicit_revocation() {
     for new_revision in [false, true] {
         let fixture = Fixture::new();

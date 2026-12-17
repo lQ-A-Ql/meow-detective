@@ -16,16 +16,18 @@ pub fn cancel_structure_run(
         .and_then(codec::cancel_request)
         .and_then(|input| {
             let expected = require_case(&state, &input.case_id)?;
-            let capabilities = super::support::capabilities(&state, &input.case_id)?;
-            Ok((input, expected, capabilities))
+            let app = state.app_handle();
+            let mut runtime = crate::post_import_scheduler::runtime(&state, app.as_ref());
+            runtime.capabilities = super::support::capabilities(&state, &input.case_id)?;
+            Ok((input, expected, runtime))
         });
     let state = state.inner().clone();
     async move {
         let result = match decoded {
-            Ok((input, expected, capabilities)) => {
+            Ok((input, expected, runtime)) => {
                 super::support::execute(state, expected, move |service, active| {
-                    service
-                        .cancel_with_capabilities(active, &input, capabilities)
+                    runtime
+                        .cancel_structure_run(service, active, &input)
                         .map_err(CommandError::from_typed_service_error)
                 })
                 .await

@@ -23,6 +23,7 @@ import {
 } from '@/lib/api/structureRuns';
 import { startTauriEventBridge, stopTauriEventBridge } from '@/lib/events/tauri-bridge';
 import { subscribeToEvent } from '@/lib/events/subscribers';
+import { CapabilityKind, CapabilityState } from '@/gen/proto/meow/capability/v1/capability_pb';
 import { Goal, ReadPriority } from '@/gen/proto/meow/structure/primitives/v1/primitives_pb';
 
 interface Fixture {
@@ -79,6 +80,7 @@ export async function accept(fixture: Fixture) {
   const events = new Map<string, Set<string>>();
   const cleanupErrors: unknown[] = [];
   const cancelledJobs = new Set<string>();
+  const processingTerminalEvents = new Map<string, number>();
   const topics = [
     'case-opened',
     'case-closed',
@@ -95,6 +97,22 @@ export async function accept(fixture: Fixture) {
         cancelledJobs.add(JSON.stringify([owner, event.payload.jobId]));
       }
       events.set(owner, received);
+    }),
+  );
+  unlisten.push(
+    subscribeToEvent<{
+      caseId: string;
+      dataSourceId: string;
+      attemptId: string;
+      capability: CapabilityKind;
+      state: CapabilityState;
+    }>('capability-status-changed', ({ payload }) => {
+      if (
+        payload.capability !== CapabilityKind.ARTIFACTS ||
+        ![CapabilityState.READY, CapabilityState.PARTIAL, CapabilityState.CANCELLED].includes(payload.state)
+      ) return;
+      const key = JSON.stringify([payload.caseId, payload.dataSourceId, payload.attemptId]);
+      processingTerminalEvents.set(key, (processingTerminalEvents.get(key) ?? 0) + 1);
     }),
   );
   let caseId: string | undefined;
@@ -239,6 +257,47 @@ export async function accept(fixture: Fixture) {
       'Retry must retain the run and create a new attempt',
     );
     check((await finished(caseId, retried.runId)).state === 'succeeded', 'Retried registered source did not succeed');
+    checkpoints.push(stage);
+
+    stage = 'source processing cancellation';
+    const processing = await planStructureRun({
+      clientRequestKey: 'acceptance-source-processing',
+      submission: {
+        ...request.submission,
+        targets: [],
+        goals: [Goal.ANALYZE],
+        analysisProfiles: ['native-artifacts'],
+      },
+    });
+    check(processing.state === 'queued', 'Source processing run unexpectedly started');
+    const sourceId = capture.source?.sourceId;
+    check(sourceId, 'Source processing run has no captured data source');
+    const processingJob = (await getJobsSnapshot(caseId)).find(
+      (item) => item.structureRun?.runId === processing.runId && item.structureRun.attemptId === processing.attemptId,
+    );
+    check(processingJob, 'Source processing run has no bound Job');
+    const processingCancel = { caseId, runId: processing.runId, scope };
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const result = await cancelStructureRun(processingCancel);
+      check(
+        result.state === 'cancelled' && result.attemptId === processing.attemptId,
+        'Cancellation changed the processing attempt',
+      );
+    }
+    const terminalKey = JSON.stringify([caseId, sourceId, processing.attemptId]);
+    const cancelledKey = JSON.stringify([caseId, processingJob.id]);
+    for (
+      let tries = 0;
+      tries < 20 && (!processingTerminalEvents.has(terminalKey) || !cancelledJobs.has(cancelledKey));
+      tries++
+    ) {
+      await sleep(100);
+    }
+    check(
+      processingTerminalEvents.get(terminalKey) === 1,
+      'Missing or duplicate terminal capability event for the cancelled processing attempt',
+    );
+    check(cancelledJobs.has(cancelledKey), 'Missing terminal Job event for the cancelled processing attempt');
     checkpoints.push(stage);
 
     stage = 'start and inspect';

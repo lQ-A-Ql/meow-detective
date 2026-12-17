@@ -276,6 +276,7 @@
   "viewer": {
     "error": {
       "title": "文件预览失败",
+      "evidenceChanged": "证据已变化，请重新选择文件以预览当前版本。",
       "copyDetails": "复制错误详情",
       "retryPreview": "重试预览",
       "retry": "重试"

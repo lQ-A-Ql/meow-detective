@@ -1,10 +1,33 @@
 use std::path::Path;
 
-use domain::{structure::RunState, CaseId};
+use domain::{
+    structure::RunState,
+    structure_query::{CancelRunRequest, RunSummary},
+    CaseId,
+};
 use persistence_sqlite::repositories::RunRecord;
 use persistence_sqlite::repositories::StructureRunRepo;
+use source_kernel::source_db::ActiveCase;
+use structure_runtime::runs::{StructureRunControlError, StructureRunControlService};
 
 use super::{lifecycle, ExecutableCapability, PostImportError, PostImportRuntime};
+
+impl PostImportRuntime {
+    pub fn cancel_structure_run(
+        &self,
+        service: &StructureRunControlService,
+        active: &ActiveCase,
+        request: &CancelRunRequest,
+    ) -> Result<RunSummary, StructureRunControlError> {
+        service.cancel_with_capability_resolver(active, request, |connection, run| {
+            if StructureRunRepo::new(connection).is_source_processing_run(run.key())? {
+                return Ok(lifecycle::capabilities(self, &active.case_root, run)
+                    .map_err(std::io::Error::other)?);
+            }
+            Ok(self.capabilities.clone())
+        })
+    }
+}
 
 pub(super) fn cancel(
     runtime: &PostImportRuntime,

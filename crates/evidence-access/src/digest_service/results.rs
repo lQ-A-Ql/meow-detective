@@ -4,7 +4,7 @@ use domain::{
     digest::{DigestResult, DigestResultsRequest},
     evidence_task::{DigestAlgorithm, DigestScope, DigestStatus, EvidenceDigest},
 };
-use persistence_sqlite::{repositories::SourceRevisionRepo, CaseReadAccess, CaseReadView};
+use persistence_sqlite::{CaseReadAccess, CaseReadView};
 use source_kernel::source_runtime::SourceReadScope;
 use std::path::Path;
 
@@ -20,17 +20,17 @@ pub fn list(
 // Keep the request's leases alive until all rows have been read and validated.
 struct PendingResults<'case> {
     scope: Option<SourceReadScope>,
-    source: Option<(CaseReadView<'case>, domain::structure::SourceRevisionRef)>,
+    source: Option<(CaseReadView<'case>, identity::DigestIdentity)>,
     results: Vec<DigestResult>,
 }
 
 impl PendingResults<'_> {
     fn finish(self) -> Result<Vec<DigestResult>, DigestServiceError> {
+        if let Some((connection, observed)) = &self.source {
+            identity::validate_source_snapshot(connection, observed)?;
+        }
         if let Some(scope) = &self.scope {
             scope.validate_full().map_err(identity::scope_error)?;
-        }
-        if let Some((connection, revision)) = &self.source {
-            SourceRevisionRepo::new(connection).require_current(revision)?;
         }
         Ok(self.results)
     }
@@ -90,9 +90,7 @@ fn read_results<'case>(
         .collect::<Result<_, _>>()?;
     Ok(PendingResults {
         scope: file.map(|(_, scope)| scope),
-        source: fingerprints
-            .source
-            .map(|identity| (conn.read(), identity.capture.source)),
+        source: fingerprints.source.map(|identity| (conn.read(), identity)),
         results,
     })
 }

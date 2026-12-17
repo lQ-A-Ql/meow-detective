@@ -50,6 +50,23 @@ impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
             .collect()
     }
 
+    /// Identify the lifecycle owner using the same persisted request contract
+    /// as source-scoped cancellation and recovery.
+    pub fn is_source_processing_run(&self, key: &RunKey) -> RunRepoResult<bool> {
+        storage::label(&key.case_id)?;
+        storage::label(&key.run_id)?;
+        Ok(self.conn.query_row(
+            &format!(
+                "SELECT EXISTS (
+                SELECT 1 FROM structure_runs AS run
+                WHERE run.case_id=?1 AND run.run_id=?2 AND {PROCESSING_REQUEST}
+            )"
+            ),
+            params![key.case_id, key.run_id],
+            |row| row.get(0),
+        )?)
+    }
+
     pub fn find_processing_run(
         &self,
         case_id: &str,

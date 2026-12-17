@@ -276,6 +276,7 @@
   "viewer": {
     "error": {
       "title": "File preview failed",
+      "evidenceChanged": "Evidence changed. Select the file again to preview the current version.",
       "copyDetails": "Copy error details",
       "retryPreview": "Retry preview",
       "retry": "Retry"

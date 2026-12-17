@@ -21,6 +21,7 @@ use domain::{
     structure::RunReference,
     structure_query::{CancelRunRequest, PlanRunRequest, RetryRunRequest, RunRequest, RunSummary},
 };
+use persistence_sqlite::{repositories::RunRecord, CaseWriteSession};
 use source_kernel::source_db::ActiveCase;
 use source_kernel::task_runtime::TaskManager;
 
@@ -81,7 +82,18 @@ impl StructureRunControlService {
         request: &CancelRunRequest,
         capabilities: Arc<dyn RuntimeCapabilityPort>,
     ) -> Result<RunSummary> {
-        cancellation::cancel(self, active, request, capabilities)
+        self.cancel_with_capability_resolver(active, request, |_, _| Ok(capabilities))
+    }
+
+    /// Let the application select the run's lifecycle using the same session and
+    /// persisted owner that cancellation will use.
+    pub fn cancel_with_capability_resolver(
+        &self,
+        active: &ActiveCase,
+        request: &CancelRunRequest,
+        resolve: impl FnOnce(&CaseWriteSession, &RunRecord) -> Result<Arc<dyn RuntimeCapabilityPort>>,
+    ) -> Result<RunSummary> {
+        cancellation::cancel(self, active, request, resolve)
     }
 
     pub fn retry(&self, active: &ActiveCase, request: &RetryRunRequest) -> Result<RunReference> {

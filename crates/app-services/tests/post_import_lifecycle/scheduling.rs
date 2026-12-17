@@ -2,6 +2,68 @@ use super::*;
 use import_core::pipeline::JobChange;
 
 #[test]
+fn generic_cancel_of_an_unstarted_source_run_updates_its_capability_once() {
+    use domain::structure_query::{CancelRunRequest, RunScope};
+    use structure_runtime::runs::StructureRunControlService;
+
+    let fixture = import_directory();
+    let events = Arc::new(ProgressEvents::default());
+    let mut runtime = runtime();
+    runtime.events = Some(events.clone());
+    let prepared = prepare_processing(
+        &fixture,
+        structure_runtime::intake::NativeProcessingSelection::Artifacts,
+    );
+    let owner = &prepared.registration.owner;
+    let job = domain::JobId(prepared.registration.job_id.clone().unwrap());
+    assert_eq!(prepared.state, RunState::Queued);
+    assert!(!runtime.tasks.is_running(&job.0));
+    runtime.capabilities = Arc::new(runtime.capabilities.with_application_events(events.clone()));
+    let controls =
+        StructureRunControlService::new(runtime.tasks.clone(), runtime.capabilities.clone());
+    let previous = state(&fixture, CapabilityKindDto::Artifacts);
+    assert_eq!(previous, CapabilityStateDto::Ready);
+    let request = CancelRunRequest {
+        case_id: owner.key.case_id.clone(),
+        run_id: owner.key.run_id.clone(),
+        scope: RunScope::Run,
+    };
+    for _ in 0..2 {
+        runtime
+            .cancel_structure_run(&controls, &fixture.case, &request)
+            .unwrap();
+    }
+
+    let cancelled = processing_run(
+        &fixture,
+        post_import_service::ExecutableCapability::Artifacts,
+    );
+    assert_eq!(&cancelled.registration.owner, owner);
+    assert_eq!(cancelled.state, RunState::Cancelled);
+    assert_eq!(state(&fixture, CapabilityKindDto::Artifacts), previous);
+    let conn = fixture.case.write_session().unwrap();
+    let settled_job = JobRepo::new(&*conn).find_by_id(&job).unwrap().unwrap();
+    assert_eq!(settled_job.status, "cancelled");
+    let records = events.0.lock().unwrap();
+    let observed: Vec<_> = records.iter().filter(|event| matches!(event,
+        ApplicationEvent::CapabilityStatusChanged {
+            data_source_id, attempt_id, state, ..
+        } if data_source_id == &fixture.source.0 && attempt_id == &owner.attempt_id && *state == previous
+    )).collect();
+    assert_eq!(observed.len(), 1);
+    assert_eq!(
+        records
+            .iter()
+            .filter(|event| matches!(event,
+                ApplicationEvent::Job { job_id, change: JobChange::Cancelled(_), .. }
+                    if job_id == &job.0
+            ))
+            .count(),
+        1
+    );
+}
+
+#[test]
 fn cancelling_a_source_queued_run_publishes_the_bound_attempt_and_terminal_job() {
     let fixture = import_directory();
     let events = Arc::new(ProgressEvents::default());

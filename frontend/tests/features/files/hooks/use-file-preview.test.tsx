@@ -1,10 +1,11 @@
-import { renderHook } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiErrorDto } from '@/types/models';
 import { FilePreviewKind } from '@/gen/proto/meow/viewer/v1/viewer_pb';
 import { fileReferenceMessage } from '../../../support/file-reference-message';
 
 const mocks = vi.hoisted(() => ({
+  getFileMetadata: vi.fn(),
   useFileHandle: vi.fn(),
   useFileViewer: vi.fn(),
   useTextPreview: vi.fn(),
@@ -15,6 +16,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@/features/files/hooks', () => mocks);
+vi.mock('@/lib/api/files', () => ({ getFileMetadata: mocks.getFileMetadata }));
 
 import { useFilePreview } from '@/features/files/hooks/use-file-preview';
 import type { FileEntryRow } from '@/types/models';
@@ -29,6 +31,7 @@ const inert = () => ({
   jumpToOffset: vi.fn(),
   loadNextRange: vi.fn(),
   loadPreviousRange: vi.fn(),
+  clearRanges: vi.fn(),
 });
 
 const selectedFile: FileEntryRow = {
@@ -139,4 +142,69 @@ describe('useFilePreview image gating', () => {
     expect(mocks.useFileHandle).toHaveBeenLastCalledWith(nextFile.evidenceRef, true, 'case-1');
     expect(mocks.useTextPreview).toHaveBeenLastCalledWith('handle-1', true, 'case-1', nextFile.evidenceRef);
   });
+});
+
+describe('useFilePreview retry evidence binding', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    setQueries({ previewKind: 'image' });
+  });
+
+  it('retries the active query when refreshed metadata still matches the pinned file', async () => {
+    const refetch = vi.fn();
+    mocks.useFileViewer.mockReturnValue({ ...inert(), error, isError: true, refetch });
+    mocks.getFileMetadata.mockResolvedValue({ ...selectedFile, size: 2048n });
+    const { result } = renderHook(() => useFilePreview({ selectedFile, viewerTab: 'hex', caseId: 'case-1' }));
+
+    await act(async () => {
+      result.current.onRetryPreview?.();
+    });
+    expect(mocks.getFileMetadata).toHaveBeenCalledOnce();
+    expect(refetch).toHaveBeenCalledOnce();
+    expect(mocks.useFileViewer).toHaveBeenLastCalledWith(selectedFile.evidenceRef, true, 'case-1');
+  });
+
+  it.each(['hex', 'text'] as const)(
+    'keeps the old catalog selected when a %s retry gets a replacement with the same file ID',
+    async (viewerTab) => {
+      const replacement = {
+        ...selectedFile,
+        evidenceRef: fileReferenceMessage('file-1', 'case-1', 'source-a', 1n, 'catalog-2'),
+      };
+      const refetch = vi.fn();
+      const failed = { ...inert(), error, isError: true, refetch };
+      if (viewerTab === 'hex') mocks.useFileViewer.mockReturnValue(failed);
+      else mocks.useTextPreview.mockReturnValue(failed);
+      mocks.getFileMetadata.mockResolvedValue(replacement);
+      const { result, rerender } = renderHook(
+        ({ file }) => useFilePreview({ selectedFile: file, viewerTab, caseId: 'case-1' }),
+        { initialProps: { file: selectedFile } },
+      );
+
+      expect(result.current.onRetryPreview).toBeTypeOf('function');
+      await act(async () => {
+        result.current.onRetryPreview?.();
+      });
+      expect(mocks.getFileMetadata).toHaveBeenCalledWith(selectedFile.evidenceRef);
+      expect(mocks.useFileViewer).not.toHaveBeenCalledWith(replacement.evidenceRef, expect.any(Boolean), 'case-1');
+      expect(mocks.useFileHandle).not.toHaveBeenCalledWith(replacement.evidenceRef, expect.any(Boolean), 'case-1');
+      expect(mocks.useTextPreview).not.toHaveBeenCalledWith(
+        expect.any(String),
+        expect.any(Boolean),
+        'case-1',
+        replacement.evidenceRef,
+      );
+      expect(refetch).not.toHaveBeenCalled();
+      expect(result.current.previewError?.code).toBe('EVIDENCE_BINDING_CHANGED');
+      expect(result.current.onRetryPreview).toBeUndefined();
+
+      rerender({ file: replacement });
+      if (viewerTab === 'hex') {
+        expect(mocks.useFileViewer).toHaveBeenLastCalledWith(replacement.evidenceRef, true, 'case-1');
+      } else {
+        expect(mocks.useFileHandle).toHaveBeenLastCalledWith(replacement.evidenceRef, true, 'case-1');
+      }
+      expect(result.current.previewError).toEqual(error);
+    },
+  );
 });

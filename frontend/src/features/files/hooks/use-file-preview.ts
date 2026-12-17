@@ -15,6 +15,7 @@ import { FilePreviewKind as ProtoPreviewKind } from '@/gen/proto/meow/viewer/v1/
 import { useMemo, useRef, useState } from 'react';
 import { getFileMetadata } from '@/lib/api/files';
 import { fileReferenceKey, sameFileReference } from '@/lib/evidence-reference';
+import { changedViewerSource } from './viewer-range';
 
 interface UseFilePreviewOptions {
   selectedFile: FileEntryRow | undefined;
@@ -108,7 +109,9 @@ export function useFilePreview({ selectedFile: inputFile, viewerTab, caseId }: U
     refreshError?.owner === owner ? refreshError.error : activePreviewQuery.error,
   );
   const onRetryPreview =
-    activePreviewQuery.isError && (viewerTab === 'hex' || previewError?.recoverable)
+    activePreviewQuery.isError &&
+    previewError?.code !== 'EVIDENCE_BINDING_CHANGED' &&
+    (viewerTab === 'hex' || previewError?.recoverable)
       ? () => {
           if (!selectedFile) return;
           if (viewerTab === 'hex') viewerQuery.clearRanges();
@@ -116,10 +119,12 @@ export function useFilePreview({ selectedFile: inputFile, viewerTab, caseId }: U
           void getFileMetadata(selectedFile.evidenceRef)
             .then((file) => {
               if (activeOwner.current !== owner) return;
-              setRefreshed({ owner, file });
-              if (sameFileReference(file.evidenceRef, selectedFile.evidenceRef)) {
-                void activePreviewQuery.refetch();
+              if (!sameFileReference(file.evidenceRef, selectedFile.evidenceRef)) {
+                setRefreshError({ owner, error: changedViewerSource() });
+                return;
               }
+              setRefreshed({ owner, file });
+              void activePreviewQuery.refetch();
             })
             .catch((error: unknown) => {
               if (activeOwner.current === owner) setRefreshError({ owner, error });

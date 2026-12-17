@@ -56,6 +56,27 @@ pub fn snapshot(
     })
 }
 
+/// Recheck one source/partition batch against the same metadata identity it used for
+/// its stale flags, without recalculating the evidence content digest.
+pub(super) fn validate_source_snapshot(
+    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
+    observed: &DigestIdentity,
+) -> Result<(), DigestServiceError> {
+    let source = &observed.capture.source;
+    // Reject a changed registration before traversing a potentially large directory.
+    SourceRevisionRepo::new(conn).require_current(source)?;
+    let case = CaseId(source.case_id.clone());
+    let source_id = DataSourceId(source.source_id.clone());
+    let (hasher, _, _, capture_matches_input) =
+        source_base_with_capture(conn, &case, &source_id, true, Some(&observed.capture))?;
+    if hex::encode(hasher.finalize()) != observed.revision
+        || capture_matches_input != observed.capture_matches_input
+    {
+        return Err(DigestServiceError::EvidenceChanged);
+    }
+    Ok(())
+}
+
 pub fn snapshot_files(
     conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,

@@ -5,7 +5,9 @@ use std::{
 
 use domain::structure::RunState;
 use domain::structure_query::{CancelRunRequest, RunSummary};
-use persistence_sqlite::repositories::{JobRepo, RunControlScope, StructureRunControlRepo};
+use persistence_sqlite::repositories::{
+    JobRepo, RunControlScope, RunRecord, StructureRunControlRepo,
+};
 use persistence_sqlite::CaseWriteSession;
 use source_kernel::source_db::ActiveCase;
 
@@ -101,7 +103,7 @@ pub(super) fn cancel(
     service: &StructureRunControlService,
     active: &ActiveCase,
     request: &CancelRunRequest,
-    capabilities: Arc<dyn crate::structure_runtime::RuntimeCapabilityPort>,
+    resolve: impl FnOnce(&CaseWriteSession, &RunRecord) -> Result<Arc<dyn RuntimeCapabilityPort>>,
 ) -> Result<RunSummary> {
     request
         .validate()
@@ -117,6 +119,7 @@ pub(super) fn cancel(
         let run = metadata::run(&*connection, &active.meta.id, &request.run_id)?;
         let job = metadata::job(&*connection, &run.record)?;
         let owner = &run.record.registration.owner;
+        let capabilities = resolve(&connection, &run.record)?;
         if matches!(scope, RunControlScope::Run)
             && !service.tasks.is_running(&job.0)
             && super::queued_cancellation::settle_live(

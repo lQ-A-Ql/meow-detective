@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
+use app_services::import::StructureRunCapabilityPort;
 use source_kernel::source_db::ActiveCase;
 use structure_runtime::runs::StructureRunControlService;
-use structure_runtime::structure_runtime::RuntimeCapabilityPort;
 use transport::CommandError;
 
 use crate::state::ActiveCaseSnapshot;
@@ -11,7 +11,7 @@ use crate::state::AppState;
 pub(super) fn capabilities(
     state: &AppState,
     case_id: &str,
-) -> Result<Arc<dyn RuntimeCapabilityPort>, CommandError> {
+) -> Result<Arc<StructureRunCapabilityPort>, CommandError> {
     let app = state
         .app_handle()
         .ok_or_else(|| CommandError::internal("Application handle is unavailable"))?;

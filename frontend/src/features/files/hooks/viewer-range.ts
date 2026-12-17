@@ -89,7 +89,7 @@ export function changedViewerSource() {
   return {
     code: 'EVIDENCE_BINDING_CHANGED',
     category: 'validation' as const,
-    message: i18n.t('viewer.error.title'),
+    message: i18n.t('viewer.error.evidenceChanged'),
     recoverable: false,
   };
 }
