@@ -1,6 +1,24 @@
 use super::super::Requirement;
 use super::*;
 
+#[test]
+fn receipt_prefixes_do_not_revalidate_older_inputs_after_capacity_eviction() {
+    let mut memo = ReceiptInputMemo::new(4);
+    memo.remember("prefix-0".into());
+    for segment in 1..=24 {
+        assert!(memo.contains(&format!("prefix-{}", segment - 1)));
+        memo.remember(format!("segment-{segment}"));
+        memo.remember(format!("prefix-{segment}"));
+    }
+    assert!(!memo.contains("prefix-0"));
+    assert!(memo.contains("prefix-24"));
+    assert_eq!(memo.completed.len(), 4);
+    memo.clear();
+    assert!(!memo.contains("prefix-24"));
+    memo.remember("prefix-24".into());
+    assert_eq!(memo.order.len(), 1);
+}
+
 fn key(id: &str) -> ValidationKey {
     ValidationKey::Reference(Requirement::Available, id.into())
 }

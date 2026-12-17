@@ -11,7 +11,7 @@ use super::{
     storage, EvidenceLineageRepo, LineageRepoError, LineageRepoResult, SnapshotExecutionEvidence,
 };
 mod memo;
-use memo::ValidationMemo;
+use memo::{ReceiptInputMemo, ValidationMemo};
 
 const MAX_VALIDATED_REFERENCES: usize = 4096;
 const MAX_PENDING_REFERENCES: usize = 16384;
@@ -41,12 +41,14 @@ pub(super) enum PublicationValidation<'a> {
 enum Visit {
     Enter(EvidenceRef),
     Complete(ValidationKey, Option<u64>),
+    CompleteReceiptInputs(String),
 }
 
 pub(super) struct ProjectionValidation {
     pub(super) registered: super::projection_registration::RegisteredReferences,
     dependencies: Vec<SourceRevisionRef>,
     memo: ValidationMemo,
+    receipt_inputs: ReceiptInputMemo,
     snapshot_checkpoint: Option<(Option<String>, Option<String>)>,
     changes: u64,
 }
@@ -57,6 +59,7 @@ impl ProjectionValidation {
             registered: Default::default(),
             dependencies,
             memo: ValidationMemo::new(MAX_VALIDATED_REFERENCES, MAX_PENDING_REFERENCES),
+            receipt_inputs: ReceiptInputMemo::new(MAX_VALIDATED_REFERENCES),
             snapshot_checkpoint: None,
             changes,
         }
@@ -80,6 +83,7 @@ impl ProjectionValidation {
     pub(super) fn clear(&mut self) {
         self.registered.clear();
         self.memo.clear();
+        self.receipt_inputs.clear();
         self.snapshot_checkpoint = None;
     }
 
@@ -162,10 +166,20 @@ impl ProjectionValidation {
                     self.memo.complete(&key, ordinal);
                     continue;
                 }
+                Visit::CompleteReceiptInputs(id) => {
+                    self.receipt_inputs.remember(id.clone());
+                    active.remove(&ValidationKey::Reference(Requirement::ReceiptInputs, id));
+                    continue;
+                }
                 Visit::Enter(reference) => reference,
             };
-            let key = ValidationKey::Reference(requirement, reference.canonical_id()?);
-            if self.memo.contains(&key) || !active.insert(key.clone()) {
+            let id = reference.canonical_id()?;
+            let key = ValidationKey::Reference(requirement, id.clone());
+            let cached = match requirement {
+                Requirement::ReceiptInputs => self.receipt_inputs.contains(&id),
+                _ => self.memo.contains(&key),
+            };
+            if cached || !active.insert(key.clone()) {
                 continue;
             }
             if active.len() > MAX_VALIDATED_REFERENCES {
@@ -202,12 +216,19 @@ impl ProjectionValidation {
             {
                 return Err(LineageRepoError::Limit("projection pending references"));
             }
-            let dependencies = children
-                .iter()
-                .map(|child| Ok(ValidationKey::Reference(requirement, child.canonical_id()?)))
-                .collect::<LineageRepoResult<BTreeSet<_>>>()?;
-            let ordinal = self.memo.track(key.clone(), dependencies);
-            pending.push(Visit::Complete(key, ordinal));
+            if requirement == Requirement::ReceiptInputs {
+                // These checks bind immutable assertion/object versions to this authority's
+                // fixed receipt revisions. Evicting a child proof does not change the result
+                // of a completed parent proof. Keep mutable availability on the graph memo.
+                pending.push(Visit::CompleteReceiptInputs(id));
+            } else {
+                let dependencies = children
+                    .iter()
+                    .map(|child| Ok(ValidationKey::Reference(requirement, child.canonical_id()?)))
+                    .collect::<LineageRepoResult<BTreeSet<_>>>()?;
+                let ordinal = self.memo.track(key.clone(), dependencies);
+                pending.push(Visit::Complete(key, ordinal));
+            }
             pending.extend(children.into_iter().rev().map(Visit::Enter));
         }
         Ok(())

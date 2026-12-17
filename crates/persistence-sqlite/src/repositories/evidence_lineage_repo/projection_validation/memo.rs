@@ -1,6 +1,45 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use super::ValidationKey;
+
+/// Bounded completed checks under a fixed receipt and projection authority.
+/// Clear together with the authority on rollback or untracked database changes.
+pub(super) struct ReceiptInputMemo {
+    completed: BTreeSet<String>,
+    order: VecDeque<String>,
+    limit: usize,
+}
+
+impl ReceiptInputMemo {
+    pub(super) fn new(limit: usize) -> Self {
+        Self {
+            completed: BTreeSet::new(),
+            order: VecDeque::new(),
+            limit,
+        }
+    }
+
+    pub(super) fn contains(&self, id: &str) -> bool {
+        self.completed.contains(id)
+    }
+
+    pub(super) fn remember(&mut self, id: String) {
+        if self.limit == 0 || !self.completed.insert(id.clone()) {
+            return;
+        }
+        self.order.push_back(id);
+        if self.completed.len() > self.limit {
+            if let Some(expired) = self.order.pop_front() {
+                self.completed.remove(&expired);
+            }
+        }
+    }
+
+    pub(super) fn clear(&mut self) {
+        self.completed.clear();
+        self.order.clear();
+    }
+}
 
 struct Entry {
     complete: bool,
