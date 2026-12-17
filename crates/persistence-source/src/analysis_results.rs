@@ -15,7 +15,6 @@ use sha2::{Digest, Sha256};
 
 use source::AnalysisSource;
 
-const RECEIPT_PREFIX: &str = "snapshot-analysis-receipt-v1-";
 const DIRECTORY_NAME: &str = "analysis-results";
 const RECORD_KIND: &str = "snapshot_analysis_result";
 
@@ -73,7 +72,8 @@ pub fn write_analysis_result_with_scope(
     validate_write(receipt, output)?;
     let source = AnalysisSource::acquire(case_root, &receipt.source_revision, scope, true)?;
     source.require_receipt_inputs(receipt)?;
-    SourcePageStorage::from_source(source)?.write_validated_result(receipt, output)
+    SourcePageStorage::from_source(source, &receipt.attempt)?
+        .write_validated_result(receipt, output)
 }
 
 pub fn read_analysis_result(
@@ -95,9 +95,9 @@ pub fn read_analysis_result_with_scope(
     receipt_id: &str,
     scope: AnalysisResultScope,
 ) -> Result<AnalysisResult, AnalysisResultError> {
-    validate_receipt_id(receipt_id)?;
+    let store = validate_receipt_id(receipt_id)?;
     let source = AnalysisSource::acquire(case_root, source, scope, false)?;
-    let directory = source.read_page_directory()?;
+    let directory = source.read_page_directory(store)?;
     let runtime = crate::runtime::ReadOnlyStorageRuntime::open(directory)?;
     let result = storage::read(
         runtime.source().source_store(),
@@ -121,6 +121,10 @@ fn validate_write(
 pub enum AnalysisResultError {
     #[error("analysis result receipt identity is unsafe")]
     InvalidReceiptId,
+    #[error("analysis result belongs to a different execution attempt")]
+    AttemptMismatch,
+    #[error(transparent)]
+    StoreIdentity(#[from] domain::structure::CanonicalIdentityError),
     #[error("analysis result directory is outside its source or is a link")]
     UnsafePath,
     #[error("analysis result source ownership does not match")]
@@ -155,16 +159,9 @@ pub enum AnalysisResultError {
     Io(#[from] std::io::Error),
 }
 
-fn validate_receipt_id(value: &str) -> Result<(), AnalysisResultError> {
-    if !value.strip_prefix(RECEIPT_PREFIX).is_some_and(|digest| {
-        digest.len() == 64
-            && digest
-                .bytes()
-                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-    }) {
-        return Err(AnalysisResultError::InvalidReceiptId);
-    }
-    Ok(())
+fn validate_receipt_id(value: &str) -> Result<&str, AnalysisResultError> {
+    SnapshotAnalysisReceipt::publication_store_from_id(value)
+        .ok_or(AnalysisResultError::InvalidReceiptId)
 }
 
 fn verify_output(

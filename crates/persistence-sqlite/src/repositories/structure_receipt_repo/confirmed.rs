@@ -6,6 +6,26 @@ use super::{
 };
 
 impl<M: crate::CaseAccessMode> StructureReceiptRepo<'_, M> {
+    /// A superseded result is retained for audit, but cannot seed new output.
+    pub fn is_superseded_result(
+        &self,
+        case_id: &str,
+        receipt_id: &str,
+    ) -> StructureReceiptResult<bool> {
+        super::query::validate_lookup(case_id, receipt_id)?;
+        Ok(self.conn.query_row(
+            "SELECT EXISTS(
+                SELECT 1 FROM structure_receipt_runs AS receipt
+                JOIN structure_superseded_result_attempts AS superseded
+                    ON superseded.case_id=receipt.case_id AND superseded.run_id=receipt.run_id
+                    AND superseded.attempt_id=receipt.attempt_id AND superseded.owner_id=receipt.owner_id
+                WHERE receipt.case_id=?1 AND receipt.receipt_id=?2
+            )",
+            params![case_id, receipt_id],
+            |row| row.get(0),
+        )?)
+    }
+
     pub fn confirmed_snapshot(
         &self,
         case_id: &str,

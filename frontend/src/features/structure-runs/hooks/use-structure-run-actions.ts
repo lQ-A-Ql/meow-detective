@@ -4,6 +4,8 @@ import { cancelStructureRun, retryStructureRun } from '@/lib/api/structureRuns';
 import { errorMessage } from '@/lib/errors';
 import type { StructureRunScope } from '@/types/structureRun';
 
+type RetryOperation = 'execution' | 'publication' | 'regeneration';
+
 export function useStructureRunActions(
   caseId: string | undefined,
   runId: string | undefined,
@@ -11,7 +13,7 @@ export function useStructureRunActions(
   operationKind: 'execution' | 'publication' = 'execution',
 ) {
   const cache = useQueryClient();
-  const retryKeys = useRef(new Map<'execution' | 'publication', { selection: string; key: string }>());
+  const retryKeys = useRef(new Map<RetryOperation, { selection: string; key: string }>());
   const refresh = () => {
     cache.invalidateQueries({ queryKey: ['structure-run', caseId, runId] });
     cache.invalidateQueries({ queryKey: ['jobs', 'snapshot', caseId] });
@@ -22,15 +24,22 @@ export function useStructureRunActions(
     retry: false,
   });
   const retry = useMutation({
-    mutationFn: (scope: StructureRunScope) => {
-      const selection = JSON.stringify([caseId, runId, attemptId, operationKind, scope]);
-      let operation = retryKeys.current.get(operationKind);
+    mutationFn: ({ scope, kind }: { scope: StructureRunScope; kind: RetryOperation }) => {
+      if (kind === 'regeneration' && !attemptId) throw new Error('Missing attempt for regeneration');
+      const selection = JSON.stringify([caseId, runId, attemptId, kind, scope]);
+      let operation = retryKeys.current.get(kind);
       if (operation?.selection !== selection) {
         operation = { selection, key: crypto.randomUUID() };
-        retryKeys.current.set(operationKind, operation);
+        retryKeys.current.set(kind, operation);
       }
       const key = operation.key;
-      return retryStructureRun({ caseId, runId, scope, clientRequestKey: key });
+      return retryStructureRun({
+        caseId,
+        runId,
+        scope,
+        clientRequestKey: key,
+        ...(kind === 'regeneration' ? { regenerateAttemptId: attemptId } : {}),
+      });
     },
     onSettled: refresh,
     retry: false,
@@ -38,8 +47,10 @@ export function useStructureRunActions(
   const error = cancellation.error ?? retry.error;
   return {
     cancel: () => cancellation.mutate({ scope: { case: 'run', value: {} } }),
-    retry: () => retry.mutate({ scope: { case: 'run', value: {} } }),
-    retryTarget: (targetId: string) => retry.mutate({ scope: { case: 'targets', value: { targetIds: [targetId] } } }),
+    retry: () => retry.mutate({ kind: operationKind, scope: { scope: { case: 'run', value: {} } } }),
+    regenerate: () => retry.mutate({ kind: 'regeneration', scope: { scope: { case: 'run', value: {} } } }),
+    retryTarget: (targetId: string) =>
+      retry.mutate({ kind: 'execution', scope: { scope: { case: 'targets', value: { targetIds: [targetId] } } } }),
     pending: cancellation.isPending || retry.isPending,
     errorText: error ? errorMessage(error) : undefined,
   };

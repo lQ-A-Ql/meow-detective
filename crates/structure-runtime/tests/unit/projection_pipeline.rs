@@ -312,9 +312,13 @@ fn build_scenario(
     let cancel = AtomicBool::new(false);
     let mut writer =
         PageWriter::new(binding.clone(), origin, verification, &policy, &cancel).unwrap();
-    let native =
-        SourcePageStorage::open(dir.path(), &source, AnalysisResultScope::VerifiedPhysical)
-            .unwrap();
+    let native = SourcePageStorage::open(
+        dir.path(),
+        &source,
+        AnalysisResultScope::VerifiedPhysical,
+        &receipt.attempt,
+    )
+    .unwrap();
     for idx in 0..fact_count {
         let mut payload = json!({
             "index": idx,

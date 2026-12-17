@@ -290,6 +290,7 @@ fn retry_and_retry_replay_finish_single_image_while_another_handoff_stays_failed
         )
         .unwrap();
     let request = RetryRunRequest {
+        regenerate_attempt_id: None,
         case_id: owner.key.case_id.clone(),
         run_id: owner.key.run_id.clone(),
         scope: RunScope::Run,

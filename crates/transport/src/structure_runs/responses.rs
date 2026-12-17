@@ -26,6 +26,7 @@ pub fn summary_response(result: Result<model::RunSummary, CommandError>) -> Vec<
                 target_count: value.target_count,
                 activity_count: value.activity_count,
                 can_cancel: value.can_cancel,
+                can_regenerate: value.can_regenerate,
                 recovery_failure: value
                     .recovery_failure
                     .map(|failure| query::RunRecoveryFailure {

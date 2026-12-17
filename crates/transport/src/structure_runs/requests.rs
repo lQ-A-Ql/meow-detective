@@ -58,6 +58,7 @@ pub fn retry_request(value: wire::RetryRunRequest) -> Result<model::RetryRunRequ
         run_id: value.run_id,
         scope: scope(super::required(value.scope, "scope")?)?,
         client_request_key: value.client_request_key,
+        regenerate_attempt_id: value.regenerate_attempt_id,
     };
     request.validate().map_err(|_| super::invalid())?;
     Ok(request)

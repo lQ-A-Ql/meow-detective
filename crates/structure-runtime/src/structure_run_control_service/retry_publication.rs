@@ -29,6 +29,12 @@ pub(super) fn retry_publication(
     let publication = StructureLifecycleRepo::new(&*connection).get_publication(owner)?;
     let failure = StructureRunRepo::new(&*connection).recovery_failure(owner)?;
     let controls = StructureRunControlRepo::new(&*connection);
+    if controls
+        .find_retry(&owner.key, &request.client_request_key)?
+        .is_some_and(|intent| intent.previous_state == RunState::Succeeded)
+    {
+        return Err(persistence_sqlite::repositories::RunControlError::Conflict.into());
+    }
     let replay = controls.publication_retry_request(&owner.key, &request.client_request_key)?;
     let published = publication.is_some_and(|value| value.status == "published");
     if failure

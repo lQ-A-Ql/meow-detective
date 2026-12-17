@@ -283,6 +283,7 @@ fn cancel_before_start_creates_no_read_activities_and_retry_keeps_the_original_j
     assert_eq!(cancelled.reference.state, RunState::Cancelled);
     assert_eq!(cancelled.activity_count, 0);
     let retry_request = RetryRunRequest {
+        regenerate_attempt_id: None,
         case_id: fixture.case_id.0.clone(),
         run_id: planned.reference.run_id.clone(),
         scope: RunScope::Run,
@@ -351,6 +352,7 @@ fn target_retry_executes_only_the_selected_actual_range() {
         .retry(
             &active,
             &RetryRunRequest {
+                regenerate_attempt_id: None,
                 case_id: fixture.case_id.0.clone(),
                 run_id: planned.reference.run_id.clone(),
                 scope: RunScope::Targets {

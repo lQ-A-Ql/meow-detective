@@ -288,6 +288,10 @@ pub(super) const MIGRATIONS: &[(&str, &str)] = &[
         "0100_preparation_failure_cancellation",
         include_str!("scripts/0100_preparation_failure_cancellation.sql"),
     ),
+    (
+        "0101_structure_result_regeneration",
+        include_str!("scripts/0101_structure_result_regeneration.sql"),
+    ),
 ];
 
 pub use super::case_graph::latest_version as latest_case_graph_version;

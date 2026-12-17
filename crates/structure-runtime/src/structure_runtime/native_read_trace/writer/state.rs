@@ -68,6 +68,7 @@ impl WriterState {
                 &writer.configuration.root,
                 &writer.binding.source_revision,
                 storage::scope(&writer.configuration.root, &writer.binding.source_revision)?,
+                &writer.binding.attempt,
             )?);
         }
         self.native.as_ref().ok_or(NativeTraceError::Binding)

@@ -259,7 +259,16 @@ fn verify_window(count: usize, limit: usize, interrupt: bool) {
     .filter(|entry| entry.file_type().unwrap().is_dir())
     .map(|entry| entry.file_name())
     .collect::<Vec<_>>();
-    assert_eq!(page_stores, [std::ffi::OsString::from("publication-pages")]);
+    let attempt = domain::structure::StructureAttemptRef {
+        attempt_id: owner.attempt_id.clone(),
+        owner: owner.owner_id.clone(),
+    };
+    assert_eq!(
+        page_stores,
+        [std::ffi::OsString::from(
+            attempt.publication_store_id().unwrap()
+        )]
+    );
     let targets = request
         .targets
         .iter()

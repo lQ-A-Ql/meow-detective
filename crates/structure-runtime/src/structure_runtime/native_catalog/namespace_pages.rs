@@ -87,6 +87,10 @@ impl<'a> NativeNamespacePages<'a> {
                 root,
                 &result.capture.source,
                 AnalysisResultScope::PublishedGeneration,
+                &domain::structure::StructureAttemptRef {
+                    attempt_id: result.checkpoint.attempt_id.clone(),
+                    owner: result.checkpoint.owner_id.clone(),
+                },
             )?,
             cancel,
             deadline_unix_ms,

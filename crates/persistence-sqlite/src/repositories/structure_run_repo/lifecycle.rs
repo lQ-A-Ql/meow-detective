@@ -95,10 +95,26 @@ impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
     where
         M: crate::CaseWriteMode,
     {
+        if !expected.allows_retry() {
+            return Err(RunRepoError::Invalid("retry requires a retryable attempt"));
+        }
+        self.replace_attempt_in_transaction(previous, expected, next)
+    }
+
+    /// A successful run can only be replaced through the guarded regeneration transition.
+    pub(in crate::repositories) fn replace_attempt_in_transaction(
+        &self,
+        previous: &RunOwner,
+        expected: RunState,
+        next: &RunOwner,
+    ) -> RunRepoResult<RunAttemptRecord>
+    where
+        M: crate::CaseWriteMode,
+    {
         self.require_transaction()?;
         previous.validate()?;
         next.validate()?;
-        if !expected.allows_retry()
+        if !(expected.allows_retry() || expected == RunState::Succeeded)
             || previous.key != next.key
             || previous.attempt_id == next.attempt_id
         {

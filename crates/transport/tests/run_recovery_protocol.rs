@@ -23,6 +23,7 @@ fn summary(recovery_failure: Option<RunRecoveryFailure>) -> RunSummary {
         activity_count: 5,
         plan: None,
         can_cancel: false,
+        can_regenerate: false,
         recovery_failure,
     }
 }
@@ -85,10 +86,39 @@ fn a_summary_without_a_recovery_failure_does_not_create_one_during_encoding() {
 }
 
 #[test]
-fn cancellation_capability_roundtrips_without_inference_from_run_state_or_failure() {
+fn control_capabilities_roundtrip_without_inference_from_run_state_or_failure() {
     for allowed in [false, true] {
         let mut value = summary(None);
         value.can_cancel = allowed;
-        assert_eq!(decode(value).can_cancel, allowed);
+        value.can_regenerate = !allowed;
+        let result = decode(value);
+        assert_eq!(result.can_cancel, allowed);
+        assert_eq!(result.can_regenerate, !allowed);
     }
+}
+
+#[test]
+fn regeneration_request_roundtrips_and_rejects_target_scope() {
+    use transport::{proto::meow::structure::v1 as control, structure_runs::retry_request};
+    let mut wire = control::RetryRunRequest {
+        case_id: "case-a".into(),
+        run_id: "original-run".into(),
+        scope: Some(control::RunScope {
+            scope: Some(control::run_scope::Scope::Run(control::EntireRun {})),
+        }),
+        client_request_key: "same-regeneration".into(),
+        regenerate_attempt_id: Some("original-attempt".into()),
+    };
+    let decoded = control::RetryRunRequest::decode(wire.encode_to_vec().as_slice()).unwrap();
+    let request = retry_request(decoded).unwrap();
+    assert_eq!(
+        request.regenerate_attempt_id.as_deref(),
+        Some("original-attempt")
+    );
+    assert_eq!(request.scope, domain::structure_query::RunScope::Run);
+    wire.scope.as_mut().unwrap().scope =
+        Some(control::run_scope::Scope::Targets(control::TargetScope {
+            target_ids: vec!["target-a".into()],
+        }));
+    assert!(retry_request(wire).is_err());
 }

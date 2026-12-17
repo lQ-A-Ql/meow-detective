@@ -61,6 +61,7 @@ pub fn prepare(
         root,
         binding.receipt.generation().source_revision(),
         writer.manifest.origin.scope(),
+        output.proof.attempt(),
     )?;
     match output.proof.as_ref() {
         ActivityProof::Range(proof) => native.require_range_inputs(proof.receipt())?,

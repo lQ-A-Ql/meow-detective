@@ -7,6 +7,7 @@ mod queued_cancellation;
 mod recovery;
 mod recovery_errors;
 mod recovery_failure;
+mod regeneration;
 mod retry;
 mod retry_publication;
 mod schedule;

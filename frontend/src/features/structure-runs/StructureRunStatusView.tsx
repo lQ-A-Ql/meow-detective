@@ -20,8 +20,7 @@ export function StructureRunStatusView({ model, expanded, onExpandedChange }: Pr
   const summary = model.summary;
   const active = summary?.state === 'queued' || summary?.state === 'running';
   const recovery = summary?.recoveryFailure;
-  const canRetryPublication =
-    summary?.state === 'succeeded' && recovery?.stage === 'publication' && recovery.retryable;
+  const canRetryPublication = summary?.state === 'succeeded' && recovery?.stage === 'publication' && recovery.retryable;
   const canRetry =
     summary && (canRetryPublication || ['partial', 'failed', 'cancelled', 'interrupted'].includes(summary.state));
   return (
@@ -54,6 +53,11 @@ export function StructureRunStatusView({ model, expanded, onExpandedChange }: Pr
         {canRetry ? (
           <Button shape="pill" variant="ghost" disabled={model.actions.pending} onClick={model.actions.retry}>
             {canRetryPublication ? t('structureRun.retryPublication') : t('common.retry')}
+          </Button>
+        ) : null}
+        {summary?.canRegenerate ? (
+          <Button shape="pill" variant="ghost" disabled={model.actions.pending} onClick={model.actions.regenerate}>
+            {t('structureRun.regenerateResults')}
           </Button>
         ) : null}
       </div>

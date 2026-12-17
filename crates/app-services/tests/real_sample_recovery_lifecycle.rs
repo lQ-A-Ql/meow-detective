@@ -50,6 +50,7 @@ fn retained_real_import_recovery_completes_case_lifecycle() {
         .retry(
             &active,
             &RetryRunRequest {
+                regenerate_attempt_id: None,
                 case_id: key.case_id.clone(),
                 run_id,
                 scope: RunScope::Run,

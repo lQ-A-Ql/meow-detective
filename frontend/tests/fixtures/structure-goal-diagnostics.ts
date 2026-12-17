@@ -7,7 +7,7 @@ import { TargetStatus } from '@/gen/proto/meow/structure/v1/run_pb';
 import { goalMetadata } from '@/lib/api/structure-page-codec';
 
 export const goalWorkKey = `structure-work-v1-${'a'.repeat(64)}`;
-export const goalReceipt = `snapshot-analysis-receipt-v1-${'b'.repeat(64)}`;
+export const goalReceipt = `snapshot-analysis-receipt-v2-${'a'.repeat(64)}-${'b'.repeat(64)}`;
 
 export const verifiedRangeGoal: StructureGoalMetadata = goalMetadata(
   create(GoalMetadataSchema, {

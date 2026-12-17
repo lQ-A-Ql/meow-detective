@@ -27,6 +27,7 @@ function run(
   recovery: { stage: string; retryable: boolean; message?: string } | undefined,
   state = RunState.SUCCEEDED,
   canCancel = false,
+  canRegenerate = false,
 ) {
   return projectSummary(
     create(RunSummarySchema, {
@@ -37,6 +38,7 @@ function run(
       targetCount: 0n,
       activityCount: 0n,
       canCancel,
+      canRegenerate,
       recoveryFailure: recovery
         ? {
             stage: recovery.stage,
@@ -171,6 +173,32 @@ describe('saved import recovery controls', () => {
     const view = show(run(failure));
     expect(screen.queryByRole('button', { name: /^Retry/ })).not.toBeInTheDocument();
     expect(requests.retry).not.toHaveBeenCalled();
+    view.cache.clear();
+  });
+
+  it('offers regeneration only when authorized, using a different key and the displayed attempt', async () => {
+    const failure = { stage: 'publication', retryable: true };
+    const denied = show(run(failure));
+    expect(screen.queryByRole('button', { name: 'Regenerate results' })).not.toBeInTheDocument();
+    denied.unmount();
+    denied.cache.clear();
+    const view = show(run(failure, RunState.SUCCEEDED, false, true));
+    const publication = screen.getByRole('button', { name: 'Retry publication' });
+    const regenerate = screen.getByRole('button', { name: 'Regenerate results' });
+    fireEvent.click(publication);
+    await waitFor(() => expect(requests.retry).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(regenerate).toBeEnabled());
+    fireEvent.click(regenerate);
+    await waitFor(() => expect(requests.retry).toHaveBeenCalledTimes(2));
+    const first = requests.retry.mock.calls[0][0];
+    const second = requests.retry.mock.calls[1][0];
+    expect(first).not.toHaveProperty('regenerateAttemptId');
+    expect(second).toMatchObject({ runId: 'original-run', regenerateAttemptId: 'original-attempt' });
+    expect(second.clientRequestKey).not.toBe(first.clientRequestKey);
+    await waitFor(() => expect(regenerate).toBeEnabled());
+    fireEvent.click(regenerate);
+    await waitFor(() => expect(requests.retry).toHaveBeenCalledTimes(3));
+    expect(requests.retry.mock.calls[2][0]).toEqual(second);
     view.cache.clear();
   });
 

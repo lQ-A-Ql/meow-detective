@@ -140,6 +140,12 @@ const RUN_RECOVERY: &str =
         AND json_extract(assertion.version_json,'$.definition.payload.manifest.binding.owner.key.runId')=?2
         AND json_extract(assertion.version_json,'$.definition.payload.manifest.binding.owner.attemptId')=checkpoint.attempt_id
         AND json_extract(assertion.version_json,'$.definition.payload.manifest.binding.workKey')=checkpoint.work_key
+        AND NOT EXISTS (
+            SELECT 1 FROM structure_superseded_result_attempts AS superseded
+            WHERE superseded.case_id=checkpoint.case_id AND superseded.run_id=checkpoint.run_id
+                AND superseded.attempt_id=checkpoint.attempt_id
+                AND superseded.owner_id=json_extract(assertion.version_json,'$.definition.payload.manifest.binding.owner.ownerId')
+        )
         AND intent.ledger_sequence<=?5
         AND (?3=?9 OR EXISTS(SELECT 1 FROM lineage_projection_intents AS native
             WHERE native.case_id=intent.case_id AND native.assertion_version_id=intent.assertion_version_id

@@ -205,17 +205,17 @@ impl AnalysisSource {
         generation_identity(path, &self.source.source_id)
     }
 
-    pub(super) fn write_page_directory(&self) -> Result<PathBuf, AnalysisResultError> {
+    pub(super) fn write_page_directory(&self, store: &str) -> Result<PathBuf, AnalysisResultError> {
         self.validate(true)?;
-        let path = self.analysis_parent(true)?.join("publication-pages");
+        let path = self.analysis_parent(true)?.join(store);
         create_directory_if_absent(&path)?;
         require_local_directory(&path)?;
         Ok(path)
     }
 
-    pub(super) fn read_page_directory(&self) -> Result<PathBuf, AnalysisResultError> {
+    pub(super) fn read_page_directory(&self, store: &str) -> Result<PathBuf, AnalysisResultError> {
         self.validate(false)?;
-        let path = self.analysis_parent(false)?.join("publication-pages");
+        let path = self.analysis_parent(false)?.join(store);
         require_local_directory(&path)?;
         Ok(path)
     }

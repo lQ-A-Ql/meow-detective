@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use domain::structure::{RunKey, RunOwner};
+use domain::structure::{RunKey, RunOwner, RunState};
 use rusqlite::{params, OptionalExtension, Row};
 
 use super::{
@@ -23,7 +23,11 @@ impl<M: crate::CaseAccessMode> StructureRunControlRepo<'_, M> {
         let snapshot = RunControlSnapshot {
             selection: intent.as_ref().map(|intent| intent.scope.clone()),
             cancellation: self.cancellation(owner)?,
-            retry_from: intent.map(|intent| intent.previous),
+            // Regeneration has a durable intent, but must start from the original
+            // submission rather than inheriting an unreadable attempt's outputs.
+            retry_from: intent
+                .filter(|intent| intent.previous_state != RunState::Succeeded)
+                .map(|intent| intent.previous),
         };
         if let Some(transaction) = transaction {
             transaction.commit()?;
@@ -189,7 +193,8 @@ fn validate_intent(intent: RunRetryIntent) -> RunControlResult<RunRetryIntent> {
         .map_err(|_| RunControlError::InvalidRecord)?;
     label(&intent.client_request_key)?;
     intent.scope.validate()?;
-    if !intent.previous_state.allows_retry()
+    if !(intent.previous_state.allows_retry()
+        || intent.previous_state == RunState::Succeeded && intent.scope == RunControlScope::Run)
         || intent.previous.key != intent.next.key
         || intent.previous.attempt_id == intent.next.attempt_id
     {

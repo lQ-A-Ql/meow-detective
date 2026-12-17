@@ -124,6 +124,7 @@ pub struct RetryRunRequest {
     pub run_id: String,
     pub scope: RunScope,
     pub client_request_key: String,
+    pub regenerate_attempt_id: Option<String>,
 }
 
 impl RetryRunRequest {
@@ -131,6 +132,12 @@ impl RetryRunRequest {
         text(&self.case_id, "case_id")?;
         text(&self.run_id, "run_id")?;
         text(&self.client_request_key, "client_request_key")?;
+        if let Some(attempt) = &self.regenerate_attempt_id {
+            text(attempt, "regenerate_attempt_id")?;
+            if self.scope != RunScope::Run {
+                return Err(RunQueryInputError::TargetScope);
+            }
+        }
         self.scope.validate()
     }
 }

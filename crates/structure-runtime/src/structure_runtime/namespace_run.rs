@@ -171,6 +171,7 @@ impl NamespaceRun {
                 root,
                 &self.request.source,
                 AnalysisResultScope::PublishedGeneration,
+                &self.request.attempt,
             )?)),
         }
     }

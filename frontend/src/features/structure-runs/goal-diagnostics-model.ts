@@ -93,12 +93,13 @@ export function goalSupportRows(entries: StructureGoalSupport[]) {
     evidenceId:
       support.evidenceId === undefined
         ? undefined
-        : reference(support.evidenceId, [
-            '',
-            'snapshot-analysis-receipt-v1-',
-            'structure-bootstrap-receipt-v1-',
-            'structure-bootstrap-observation-receipt-v1-',
-          ]),
+        : /^snapshot-analysis-receipt-v2-[0-9a-f]{64}-[0-9a-f]{64}$/.test(support.evidenceId)
+          ? support.evidenceId
+          : reference(support.evidenceId, [
+              '',
+              'structure-bootstrap-receipt-v1-',
+              'structure-bootstrap-observation-receipt-v1-',
+            ]),
   }));
 }
 

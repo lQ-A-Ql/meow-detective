@@ -59,6 +59,9 @@ pub struct RetryRunRequest {
     pub scope: ::core::option::Option<RunScope>,
     #[prost(string, tag = "4")]
     pub client_request_key: ::prost::alloc::string::String,
+    /// Set only to regenerate a successful attempt whose unpublished results are unreadable.
+    #[prost(string, optional, tag = "5")]
+    pub regenerate_attempt_id: ::core::option::Option<::prost::alloc::string::String>,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct RunReferenceResponse {

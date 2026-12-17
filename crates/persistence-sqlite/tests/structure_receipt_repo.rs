@@ -245,7 +245,7 @@ fn both_receipt_variants_keep_natural_ids_and_complete_bodies_across_reopen() {
     assert_eq!(receipts[0].id().len(), 64);
     assert!(receipts[1]
         .id()
-        .starts_with("snapshot-analysis-receipt-v1-"));
+        .starts_with("snapshot-analysis-receipt-v2-"));
     drop(conn);
     let conn = CaseWriteSession::open_existing(&path).unwrap();
     for receipt in &receipts {

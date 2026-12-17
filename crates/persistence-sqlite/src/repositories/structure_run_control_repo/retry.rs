@@ -72,7 +72,12 @@ impl<M: crate::CaseAccessMode> StructureRunControlRepo<'_, M> {
             });
         }
         let run = self.current(previous)?;
-        if run.state != expected || !expected.allows_retry() {
+        if run.state != expected
+            || !(expected.allows_retry()
+                || expected == RunState::Succeeded
+                    && *scope == RunControlScope::Run
+                    && self.can_regenerate(previous)?)
+        {
             return Err(RunControlError::NotRetryable);
         }
         if previous.key != next.key || previous.attempt_id == next.attempt_id {
@@ -81,7 +86,7 @@ impl<M: crate::CaseAccessMode> StructureRunControlRepo<'_, M> {
         self.validate_scope(previous, &run, scope, true)?;
         let job = self.require_job(&run)?;
         let attempt = StructureRunRepo::<M>::from_conn(self.conn)
-            .retry_in_transaction(previous, expected, next)?;
+            .replace_attempt_in_transaction(previous, expected, next)?;
         self.save_retry(&RunRetryIntent {
             previous: previous.clone(),
             previous_state: expected,
@@ -94,6 +99,20 @@ impl<M: crate::CaseAccessMode> StructureRunControlRepo<'_, M> {
             created: true,
             attempt,
         })
+    }
+
+    pub fn can_regenerate(&self, owner: &RunOwner) -> RunControlResult<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM structure_regenerable_attempts
+             WHERE case_id=?1 AND run_id=?2 AND attempt_id=?3 AND owner_id=?4)",
+            params![
+                owner.key.case_id,
+                owner.key.run_id,
+                owner.attempt_id,
+                owner.owner_id
+            ],
+            |row| row.get(0),
+        )?)
     }
 
     fn require_job(&self, run: &RunRecord) -> RunControlResult<String> {

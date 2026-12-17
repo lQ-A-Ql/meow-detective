@@ -62,13 +62,9 @@ pub(super) fn summary(
     let (target_count, activity_count) =
         StructureRunRepo::new(connection).snapshot_counts(owner, record.event_sequence)?;
     let recovery_failure = StructureRunRepo::new(connection).recovery_failure(owner)?;
-    let can_cancel = StructureRunControlRepo::new(connection)
-        .can_cancel_run(owner)
-        .map_err(|error| match error {
-            RunControlError::Database(error) => StructureRunQueryError::from(error),
-            RunControlError::Run(error) => StructureRunQueryError::from(error),
-            _ => StructureRunQueryError::InvalidStoredRecord,
-        })?;
+    let controls = StructureRunControlRepo::new(connection);
+    let can_cancel = controls.can_cancel_run(owner).map_err(control_error)?;
+    let can_regenerate = controls.can_regenerate(owner).map_err(control_error)?;
     let query_version = canonical_identity_digest(
         "structure-run-summary-v1",
         &(
@@ -79,6 +75,7 @@ pub(super) fn summary(
             record.event_sequence,
             &recovery_failure,
             can_cancel,
+            can_regenerate,
         ),
     )
     .map_err(|_| StructureRunQueryError::InvalidStoredRecord)?;
@@ -94,6 +91,15 @@ pub(super) fn summary(
         plan: None,
         recovery_failure,
         can_cancel,
+        can_regenerate,
     };
     Ok(result)
+}
+
+fn control_error(error: RunControlError) -> StructureRunQueryError {
+    match error {
+        RunControlError::Database(error) => StructureRunQueryError::from(error),
+        RunControlError::Run(error) => StructureRunQueryError::from(error),
+        _ => StructureRunQueryError::InvalidStoredRecord,
+    }
 }

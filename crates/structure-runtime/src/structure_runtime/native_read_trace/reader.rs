@@ -85,6 +85,7 @@ impl NativeTraceReader<'static> {
                 root,
                 &receipt.source_revision,
                 storage::scope(root, &receipt.source_revision)?,
+                &receipt.attempt,
             )?;
             source.require_range_inputs(receipt)?;
             Ok(TraceSource::Published(Box::new(source)))

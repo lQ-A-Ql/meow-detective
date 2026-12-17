@@ -29,6 +29,7 @@ message RunSummary {
   RunRecoveryFailure recovery_failure = 8;
   // Current full-Run capability. Cancellation requests still revalidate their owner and contents.
   bool can_cancel = 9;
+  bool can_regenerate = 10;
 }
 
 message RunSummaryResponse {

@@ -2,7 +2,18 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Deserializer, Serialize};
 
-use super::{canonical_identity, CanonicalIdentityError, SourceRevisionRef, StructureAttemptRef};
+use super::{
+    canonical_identity_digest, CanonicalIdentityError, SourceRevisionRef, StructureAttemptRef,
+};
+
+const RECEIPT_PREFIX: &str = "snapshot-analysis-receipt-v2-";
+
+impl StructureAttemptRef {
+    /// Store locator shared by all output and proof pages owned by this attempt.
+    pub fn publication_store_id(&self) -> Result<String, CanonicalIdentityError> {
+        canonical_identity_digest("structure-publication-store-v1", self)
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -102,6 +113,12 @@ impl SnapshotAnalysisReceipt {
         Ok(())
     }
 
+    /// The locator is authenticated by validation of the complete stored receipt.
+    pub fn publication_store_from_id(id: &str) -> Option<&str> {
+        let (store, body) = id.strip_prefix(RECEIPT_PREFIX)?.split_once('-')?;
+        (valid_digest(store) && valid_digest(body)).then_some(store)
+    }
+
     fn canonical_id(&self) -> Result<String, SnapshotAnalysisReceiptError> {
         let identity = ReceiptIdentity {
             source_revision: &self.source_revision,
@@ -115,10 +132,9 @@ impl SnapshotAnalysisReceipt {
             verifier_id: &self.verifier_id,
             policy_version: &self.policy_version,
         };
-        Ok(canonical_identity(
-            "snapshot-analysis-receipt-v1",
-            &identity,
-        )?)
+        let store = self.attempt.publication_store_id()?;
+        let digest = canonical_identity_digest("snapshot-analysis-receipt-v2", &identity)?;
+        Ok(format!("{RECEIPT_PREFIX}{store}-{digest}"))
     }
 }
 
@@ -249,12 +265,15 @@ fn require_text(value: &str, field: &'static str) -> Result<(), SnapshotAnalysis
     Ok(())
 }
 
-fn require_digest(value: &str, field: &'static str) -> Result<(), SnapshotAnalysisReceiptError> {
-    if value.len() != 64
-        || !value
+fn valid_digest(value: &str) -> bool {
+    value.len() == 64
+        && value
             .bytes()
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-    {
+}
+
+fn require_digest(value: &str, field: &'static str) -> Result<(), SnapshotAnalysisReceiptError> {
+    if !valid_digest(value) {
         return Err(SnapshotAnalysisReceiptError::InvalidDigest { field });
     }
     Ok(())

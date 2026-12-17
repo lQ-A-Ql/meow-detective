@@ -75,6 +75,8 @@ message RetryRunRequest {
   string run_id = 2;
   RunScope scope = 3;
   string client_request_key = 4;
+  // Set only to regenerate a successful attempt whose unpublished results are unreadable.
+  optional string regenerate_attempt_id = 5;
 }
 
 message RunReferenceResponse {

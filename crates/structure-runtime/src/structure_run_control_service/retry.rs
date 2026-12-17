@@ -28,6 +28,15 @@ pub(super) fn retry(
     if request.case_id != active.meta.id.0 {
         return Err(StructureRunControlError::Unavailable);
     }
+    if let Some(previous_attempt) = &request.regenerate_attempt_id {
+        return super::regeneration::regenerate(
+            service,
+            active,
+            request,
+            previous_attempt,
+            capabilities,
+        );
+    }
     let scope = metadata::scope(&request.scope)?;
     if let Some(reference) = super::retry_publication::retry_publication(service, active, request)?
     {
@@ -44,7 +53,7 @@ pub(super) fn retry(
         let job = metadata::job(&*connection, &run.record)?;
         let controls = StructureRunControlRepo::new(&*connection);
         if let Some(intent) = controls.find_retry(run.record.key(), &request.client_request_key)? {
-            if intent.scope != scope {
+            if intent.scope != scope || intent.previous_state == RunState::Succeeded {
                 return Err(RunControlError::Conflict.into());
             }
             let attempt = StructureRunRepo::new(&*connection)
@@ -179,7 +188,7 @@ fn resume_completed(
     .map(Some)
 }
 
-fn next_retry_owner(owner: &RunOwner, client_request_key: &str) -> Result<RunOwner> {
+pub(super) fn next_retry_owner(owner: &RunOwner, client_request_key: &str) -> Result<RunOwner> {
     let identity = (&owner.key, client_request_key);
     Ok(RunOwner {
         key: owner.key.clone(),
@@ -190,7 +199,7 @@ fn next_retry_owner(owner: &RunOwner, client_request_key: &str) -> Result<RunOwn
     })
 }
 
-fn complete_attempt_metadata(
+pub(super) fn complete_attempt_metadata(
     transaction: &CaseWriteTx<'_>,
     active: &ActiveCase,
     owner: &RunOwner,

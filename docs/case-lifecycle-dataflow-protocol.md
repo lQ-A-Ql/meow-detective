@@ -957,7 +957,8 @@ message PluginRunRequest {
 **确认与结果保存**
 
 - `completion_fence::commit_success` 继续在同一个案件事务中保存回执、检查点、活动成功状态、谱系登记和能力结果。`SourcePublicationFence` 覆盖该事务的提交窗口。
-- `AnalysisResultRef` 继续保存 `source_id`、`receipt_id`、`output_sha256`、`manifest_sha256`、`generation_name`，其中 `generation_name` 为 `analysis-results/<receipt-id>`；结果信封由现有 `analysis-results/publication-pages` 存储维护。
+- `AnalysisResultRef` 继续保存 `source_id`、`receipt_id`、`output_sha256`、`manifest_sha256`、`generation_name`，其中 `generation_name` 为 `analysis-results/<receipt-id>`；实际页面库为 `analysis-results/<attempt-store-id>`。快照回执 v2 同时绑定尝试库定位摘要和整个回执的内容摘要；从回执直接定位，不依赖当前 attempt，也不扫描或回退到其他库。
+- 对于已成功执行、尚未发布且结果缺失或损坏的导入，有两个独立操作：重试发布使用原 attempt；重新生成绑定当前发布出错的 attempt，保留原 Run、Job、请求和历史回执，在新的 attempt 库内重新执行。旧库不被重置或覆盖。被重新生成替代的尝试仍保留溯源和投影记录，但不再参加自动投影补跑，也不再作为新提取的分析基线，以免新执行再次读取损坏的历史库。其他已验证的分析基线按原规则处理。
 - 制品代次来自已验证结果正文的 `NativeProcessingResult.manifest.generation`。目录不可变身份、结果存储引用与制品代次名称分别维持各自含义。
 - `SourceCapabilityRow` 增加 `result_generation_name: Option<String>`。原生处理发布结果时，从同一份 `NativeProcessingResult` 写入制品代次，并与 `result_source_revision`、`result_attempt_id`、`result_owner_id`、`result_receipt_id`、`result_sha256` 一同提交。
 - 既有能力记录、成功活动与结果回执继续承担发布判定，结果正文提前写入后仍须通过成功事务才能成为正式报告输入。

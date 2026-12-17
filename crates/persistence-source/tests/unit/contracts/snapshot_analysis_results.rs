@@ -177,7 +177,7 @@ impl Fixture {
         .parent()
         .unwrap()
         .join("analysis-results")
-        .join("publication-pages")
+        .join(receipt.attempt.publication_store_id().unwrap())
     }
 }
 
@@ -287,7 +287,7 @@ fn changed_output_is_rejected_before_creating_or_overwriting_a_directory() {
 }
 
 #[test]
-fn separate_attempts_produce_independent_records_in_one_source_database() {
+fn separate_attempts_produce_independent_stores_for_one_source() {
     let fixture = Fixture::new();
     let source = fixture.source("source-a");
     let output = json!({"count": 2});
@@ -312,7 +312,22 @@ fn separate_attempts_produce_independent_records_in_one_source_database() {
             .reference,
         second_reference
     );
-    assert_eq!(fixture.directory(&first), fixture.directory(&second));
+    let first_store = fixture.directory(&first);
+    assert_ne!(first_store, fixture.directory(&second));
+    let closed = crate::runtime::close_source_store_at_path(&first_store)
+        .unwrap()
+        .unwrap();
+    drop(closed);
+    let version = first_store.join("version");
+    std::fs::write(&version, b"damaged previous attempt").unwrap();
+    assert!(read_analysis_result(fixture.root.path(), &source, &first.id).is_err());
+    assert_eq!(
+        read_analysis_result(fixture.root.path(), &source, &second.id)
+            .unwrap()
+            .reference,
+        second_reference
+    );
+    assert_eq!(std::fs::read(version).unwrap(), b"damaged previous attempt");
 }
 
 #[test]
@@ -439,14 +454,16 @@ fn result_requires_the_complete_current_dependency_set() {
 fn receipt_path_validation_rejects_traversal_alternate_prefixes_and_nonhex_names() {
     let fixture = Fixture::new();
     let source = fixture.source("source-a");
+    let digest = "a".repeat(64);
     for id in [
         "../outside".to_string(),
-        "snapshot-analysis-receipt-v1-../../outside".into(),
-        format!("snapshot-analysis-receipt-v1-{}", "A".repeat(64)),
-        format!("snapshot-analysis-receipt-v1-{}", "g".repeat(64)),
-        format!("snapshot-analysis-receipt-v2-{}", "a".repeat(64)),
-        format!("snapshot-analysis-receipt-v1-{}:stream", "a".repeat(64)),
-        format!("snapshot-analysis-receipt-v1-{}", "a".repeat(63)),
+        format!("snapshot-analysis-receipt-v1-{digest}"),
+        format!("snapshot-analysis-receipt-v2-../../outside-{digest}"),
+        format!("snapshot-analysis-receipt-v2-{}-{digest}", "A".repeat(64)),
+        format!("snapshot-analysis-receipt-v2-{digest}-{}", "g".repeat(64)),
+        format!("snapshot-analysis-receipt-v2-{digest}"),
+        format!("snapshot-analysis-receipt-v2-{digest}-{digest}:stream"),
+        format!("snapshot-analysis-receipt-v2-{digest}-{}", "a".repeat(63)),
     ] {
         assert!(matches!(
             read_analysis_result(fixture.root.path(), &source, &id),
@@ -496,10 +513,12 @@ fn sealed_page_reader_retains_the_prepared_store_and_source_lease() {
 
     let fixture = Fixture::new();
     let source = fixture.source("source-a");
+    let receipt = fixture.receipt(&source, &json!({}), "page-attempt");
     let pages = SourcePageStorage::open(
         fixture.root.path(),
         &source,
         AnalysisResultScope::PublishedGeneration,
+        &receipt.attempt,
     )
     .unwrap();
     let record = VersionedEnvelope::new(
@@ -553,6 +572,7 @@ fn owned_result_pages_reuse_the_database_and_reject_revoked_source_access() {
         fixture.root.path(),
         &source,
         AnalysisResultScope::PublishedGeneration,
+        &receipt.attempt,
     )
     .unwrap();
     let path = pages.store().unwrap().source_root().to_owned();
@@ -807,7 +827,11 @@ fn malformed_manifest_and_receipt_identity_are_rejected() {
         .unwrap();
     assert!(read_analysis_result(fixture.root.path(), &source, &receipt.id).is_err());
     let mut invalid = receipt;
-    invalid.id = format!("snapshot-analysis-receipt-v1-{}", "a".repeat(64));
+    invalid.id = format!(
+        "snapshot-analysis-receipt-v2-{}-{}",
+        "a".repeat(64),
+        "b".repeat(64)
+    );
     assert!(matches!(
         write_analysis_result(fixture.root.path(), &invalid, &output),
         Err(AnalysisResultError::Receipt(_))

@@ -39,6 +39,8 @@ pub struct RunSummary {
     /// Current full-Run capability. Cancellation requests still revalidate their owner and contents.
     #[prost(bool, tag = "9")]
     pub can_cancel: bool,
+    #[prost(bool, tag = "10")]
+    pub can_regenerate: bool,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct RunSummaryResponse {

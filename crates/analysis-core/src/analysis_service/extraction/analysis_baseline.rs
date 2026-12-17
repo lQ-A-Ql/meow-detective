@@ -275,7 +275,8 @@ fn confirmed_baseline(
     let receipt_id = row.result_receipt_id.as_deref().ok_or_else(|| {
         AnalysisServiceError::InvalidInput("confirmed artifact receipt is missing".into())
     })?;
-    let receipt = StructureReceiptRepo::new(connection)
+    let receipts = StructureReceiptRepo::new(connection);
+    let receipt = receipts
         .confirmed_snapshot(&capture.source.case_id, receipt_id)
         .map_err(|error| AnalysisServiceError::Other(error.to_string()))?
         .ok_or_else(|| {
@@ -285,6 +286,12 @@ fn confirmed_baseline(
         return Err(AnalysisServiceError::InvalidInput(
             "artifact receipt source changed".into(),
         ));
+    }
+    if receipts
+        .is_superseded_result(&capture.source.case_id, receipt_id)
+        .map_err(|error| AnalysisServiceError::Other(error.to_string()))?
+    {
+        return Ok(None);
     }
     let result = read_analysis_result(root, &capture.source, receipt_id)
         .map_err(|error| AnalysisServiceError::Other(error.to_string()))?;

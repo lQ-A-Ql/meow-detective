@@ -18,6 +18,7 @@ pub struct RunSummary {
     pub recovery_failure: Option<crate::structure::RunRecoveryFailure>,
     /// Current full-Run cancellation capability; the write path revalidates it atomically.
     pub can_cancel: bool,
+    pub can_regenerate: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

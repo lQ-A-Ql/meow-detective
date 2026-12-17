@@ -1,6 +1,8 @@
 use std::path::Path;
 
-use domain::structure::{SnapshotAnalysisReceipt, SourceRevisionRef, VerificationReceipt};
+use domain::structure::{
+    SnapshotAnalysisReceipt, SourceRevisionRef, StructureAttemptRef, VerificationReceipt,
+};
 
 use super::{
     source::AnalysisSource, storage, AnalysisResult, AnalysisResultError, AnalysisResultRef,
@@ -14,6 +16,7 @@ pub use read_only::ReadOnlySourcePageStorage;
 pub struct SourcePageStorage {
     source: AnalysisSource,
     store: ReadWriteSourceStorageHandle,
+    store_id: String,
 }
 
 impl SourcePageStorage {
@@ -21,16 +24,25 @@ impl SourcePageStorage {
         case_root: &Path,
         source: &SourceRevisionRef,
         scope: AnalysisResultScope,
+        attempt: &StructureAttemptRef,
     ) -> Result<Self, AnalysisResultError> {
         let source = AnalysisSource::acquire(case_root, source, scope, true)?;
-        Self::from_source(source)
+        Self::from_source(source, attempt)
     }
 
-    pub(super) fn from_source(source: AnalysisSource) -> Result<Self, AnalysisResultError> {
-        let directory = source.write_page_directory()?;
+    pub(super) fn from_source(
+        source: AnalysisSource,
+        attempt: &StructureAttemptRef,
+    ) -> Result<Self, AnalysisResultError> {
+        let store_id = attempt.publication_store_id()?;
+        let directory = source.write_page_directory(&store_id)?;
         let store = ReadWriteStorageRuntime::open(directory)?.source();
         source.validate(true)?;
-        Ok(Self { source, store })
+        Ok(Self {
+            source,
+            store,
+            store_id,
+        })
     }
 
     pub fn store(&self) -> Result<&ReadWriteSourceStorageHandle, AnalysisResultError> {
@@ -63,13 +75,14 @@ impl SourcePageStorage {
         receipt: &SnapshotAnalysisReceipt,
         output: &serde_json::Value,
     ) -> Result<AnalysisResultRef, AnalysisResultError> {
+        require_attempt(&self.store_id, &receipt.attempt)?;
         let reference = storage::write(self.store.source_store(), receipt, output)?;
         self.source.require_receipt_inputs(receipt)?;
         Ok(reference)
     }
 
     pub fn read_result(&self, receipt_id: &str) -> Result<AnalysisResult, AnalysisResultError> {
-        super::validate_receipt_id(receipt_id)?;
+        require_receipt_store(&self.store_id, receipt_id)?;
         self.source.validate(true)?;
         let result = storage::read(
             self.store.source_store(),
@@ -84,6 +97,7 @@ impl SourcePageStorage {
         &self,
         receipt: &SnapshotAnalysisReceipt,
     ) -> Result<(), AnalysisResultError> {
+        require_attempt(&self.store_id, &receipt.attempt)?;
         self.source.require_receipt_inputs(receipt)
     }
 
@@ -91,10 +105,25 @@ impl SourcePageStorage {
         &self,
         receipt: &VerificationReceipt,
     ) -> Result<(), AnalysisResultError> {
+        require_attempt(&self.store_id, &receipt.attempt)?;
         self.source.require_inputs(
             &receipt.source_revision,
             &receipt.dependency_revisions,
             &receipt.generation_identity,
         )
     }
+}
+
+fn require_attempt(store: &str, attempt: &StructureAttemptRef) -> Result<(), AnalysisResultError> {
+    if store != attempt.publication_store_id()? {
+        return Err(AnalysisResultError::AttemptMismatch);
+    }
+    Ok(())
+}
+
+fn require_receipt_store(store: &str, receipt_id: &str) -> Result<(), AnalysisResultError> {
+    if store != super::validate_receipt_id(receipt_id)? {
+        return Err(AnalysisResultError::AttemptMismatch);
+    }
+    Ok(())
 }

@@ -128,6 +128,7 @@ fn missing_a_result_does_not_block_case_open_or_publish_b() {
         Arc::new(StructureRunCapabilityPort::ordinary()),
     );
     let request = RetryRunRequest {
+        regenerate_attempt_id: None,
         case_id: a.key.case_id.clone(),
         run_id: a.key.run_id.clone(),
         client_request_key: "recover-original-a".into(),
@@ -204,6 +205,7 @@ fn failed_manifest_run_and_job_are_settled_by_one_recovery_owner() {
         .retry(
             &fixture.active,
             &RetryRunRequest {
+                regenerate_attempt_id: None,
                 case_id: failed.key.case_id.clone(),
                 run_id: failed.key.run_id.clone(),
                 scope: RunScope::Run,
@@ -379,6 +381,7 @@ fn ordinary_successful_run_cannot_use_publication_recovery_without_a_bound_reque
         .retry(
             &fixture.active,
             &RetryRunRequest {
+                regenerate_attempt_id: None,
                 case_id: owner.key.case_id.clone(),
                 run_id: owner.key.run_id.clone(),
                 scope: RunScope::Run,
@@ -467,6 +470,7 @@ fn a_prepared_invalid_result_is_isolated_and_repaired_in_its_original_attempt() 
             Arc::new(StructureRunCapabilityPort::ordinary()),
         );
         let request = RetryRunRequest {
+            regenerate_attempt_id: None,
             case_id: a.key.case_id.clone(),
             run_id: a.key.run_id.clone(),
             client_request_key: "repair-prepared".into(),

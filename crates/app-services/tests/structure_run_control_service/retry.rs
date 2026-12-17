@@ -42,6 +42,7 @@ fn interrupted_confirmation_resumes_original_activities_and_receipts() {
     };
     assert!(!original_receipts.is_empty());
     let retry = RetryRunRequest {
+        regenerate_attempt_id: None,
         case_id: fixture.case_id.0.clone(),
         run_id: planned.reference.run_id.clone(),
         scope: RunScope::Run,
@@ -132,6 +133,7 @@ fn run_retry_executes_only_the_cancelled_range_and_retains_the_successful_prior_
         .retry(
             &active,
             &RetryRunRequest {
+                regenerate_attempt_id: None,
                 case_id: fixture.case_id.0.clone(),
                 run_id: planned.reference.run_id.clone(),
                 scope: RunScope::Run,
