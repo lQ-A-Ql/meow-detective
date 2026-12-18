@@ -19,6 +19,53 @@ const ORDINARY_SOURCE_ID: &str = "source-osd-0";
 const OWNER_A: &str = "test-process-a";
 const OWNER_B: &str = "test-process-b";
 
+#[test]
+fn phase_claim_admits_writer_before_reading_its_inputs() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("app.db");
+    let mut claimant = CaseWriteSession::open_or_create(&path).unwrap();
+    claimant.run_migrations().unwrap();
+    insert_case(&claimant, "case-1", "PVE Case").unwrap();
+    insert_source(
+        &claimant,
+        "case-1",
+        DERIVED_SOURCE_ID,
+        "derived",
+        "ceph_rbd",
+        "",
+    )
+    .unwrap();
+
+    let other = CaseWriteSession::open_existing(&path).unwrap();
+    persistence_sqlite::test_fixtures::set_submission_busy_timeout(
+        &other,
+        std::time::Duration::ZERO,
+    )
+    .unwrap();
+    let (outcome_tx, outcome_rx) = std::sync::mpsc::channel();
+    persistence_sqlite::test_fixtures::before_processing_phase_insert(&mut claimant, move || {
+        let result = insert_source(&other, "case-1", ORDINARY_SOURCE_ID, "ordinary", "e01", "");
+        outcome_tx.send(result).unwrap();
+    })
+    .unwrap();
+
+    let outcome = DataSourceProcessingPhaseRepo::new(&claimant).claim(
+        &DataSourceId(DERIVED_SOURCE_ID.into()),
+        ProcessingPhase::Catalog,
+        1,
+        &fingerprint('a'),
+        OWNER_A,
+    );
+    let competing = outcome_rx
+        .try_recv()
+        .expect("the race point must have been exercised");
+    assert!(
+        matches!(outcome, Ok(ProcessingPhaseClaim::Acquired(_))),
+        "claim failed after its reads: {outcome:?}, competing write: {competing:?}"
+    );
+    assert!(competing.unwrap_err().is_busy());
+}
+
 fn fingerprint(byte: char) -> String {
     std::iter::repeat_n(byte, 64).collect()
 }

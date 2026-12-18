@@ -51,6 +51,31 @@ pub fn on_next_transaction_start(
     Ok(())
 }
 
+/// Invoke once just before the claim writes its phase row, after its validation reads.
+pub fn before_processing_phase_insert(
+    session: &mut CaseWriteSession,
+    mut callback: impl FnMut() + Send + 'static,
+) -> DbResult<()> {
+    let mut started = false;
+    session.test_connection_mut().authorizer(Some(
+        move |context: rusqlite::hooks::AuthContext<'_>| {
+            if !started
+                && matches!(
+                    context.action,
+                    rusqlite::hooks::AuthAction::Insert {
+                        table_name: "data_source_processing_phases",
+                    }
+                )
+            {
+                started = true;
+                callback();
+            }
+            rusqlite::hooks::Authorization::Allow
+        },
+    ))?;
+    Ok(())
+}
+
 /// Invoke once when the digest result query is prepared, after file-ref validation.
 /// The callback must use a separate writer and never reenter this session.
 pub fn on_next_evidence_digest_read(

@@ -103,7 +103,8 @@ pub use ceph_rbd_lineage::{
     set_pending_rbd_image_name,
 };
 pub use concurrency::{
-    on_next_evidence_digest_read, on_next_source_revision_read, on_next_transaction_start,
+    before_processing_phase_insert, on_next_evidence_digest_read, on_next_source_revision_read,
+    on_next_transaction_start,
 };
 pub use desktop::{
     application_file_entry_count, file_catalog_object_count,

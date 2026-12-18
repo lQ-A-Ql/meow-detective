@@ -1,5 +1,5 @@
 use domain::DataSourceId;
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, Transaction, TransactionBehavior};
 use uuid::Uuid;
 
 use crate::connection::{DbError, DbResult};
@@ -117,13 +117,27 @@ impl<'a, M: crate::CaseAccessMode> DataSourceProcessingPhaseRepo<'a, M> {
         if !valid_text(owner_id) {
             return invalid("processing phase owner ID is invalid");
         }
-        let transaction = crate::atomic::AtomicWrite::new(self.conn)?;
-        let claim = {
-            let repo = DataSourceProcessingPhaseRepo::<M>::from_conn(&transaction);
-            repo.claim_in_transaction(data_source_id, phase, version, input_fingerprint, owner_id)?
+        let claim = |connection: &Connection| {
+            DataSourceProcessingPhaseRepo::<M>::from_conn(connection).claim_in_transaction(
+                data_source_id,
+                phase,
+                version,
+                input_fingerprint,
+                owner_id,
+            )
         };
+        if self.conn.is_autocommit() {
+            // Admit the writer before upsert's reads: SQLite cannot promote a stale WAL snapshot.
+            let transaction =
+                Transaction::new_unchecked(self.conn, TransactionBehavior::Immediate)?;
+            let result = claim(&transaction)?;
+            transaction.commit()?;
+            return Ok(result);
+        }
+        let transaction = crate::atomic::AtomicWrite::new(self.conn)?;
+        let result = claim(&transaction)?;
         transaction.commit()?;
-        Ok(claim)
+        Ok(result)
     }
 
     pub(crate) fn claim_in_transaction(
