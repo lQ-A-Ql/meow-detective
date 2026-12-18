@@ -2,6 +2,8 @@
 mod fixture;
 #[path = "import_result_recovery/missing_store.rs"]
 mod missing_store;
+#[path = "support/resource_admission_log.rs"]
+mod resource_admission_log;
 
 use app_services::{cases, import::StructureRunCapabilityPort, tasks};
 use domain::{
@@ -397,6 +399,7 @@ fn ordinary_successful_run_cannot_use_publication_recovery_without_a_bound_reque
 
 #[test]
 fn a_prepared_invalid_result_is_isolated_and_repaired_in_its_original_attempt() {
+    resource_admission_log::init();
     use persistence_sqlite::test_fixtures::{
         allow_job_completion, corrupt_run_outcome, reject_job_completion, RunOutcomeFault,
     };

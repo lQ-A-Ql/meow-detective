@@ -41,7 +41,7 @@ impl PublicationQueues {
         }
     }
 
-    fn advance(&mut self, runtime: &mut Coordinator<'_>) -> Result<(), RuntimeError> {
+    fn advance(&mut self, runtime: &mut Coordinator<'_>) -> Result<bool, RuntimeError> {
         let recovering = runtime.recovery.resident() != 0;
         if self.investigation_turn || (self.canonical.is_empty() && !recovering) {
             if let Some(mut task) = self.investigations.pop_front() {
@@ -49,13 +49,13 @@ impl PublicationQueues {
                 if !task.advance(runtime)? {
                     self.investigations.push_back(task);
                 }
-                return Ok(());
+                return Ok(true);
             }
         }
         self.investigation_turn = true;
         if recovering && (self.recovery_turn || self.canonical.is_empty()) {
             self.recovery_turn = false;
-            runtime.advance_recovery()?;
+            return runtime.advance_recovery();
         } else if let Some(task) = self.canonical.pop_front() {
             self.recovery_turn = true;
             let mut pending = Some(task);
@@ -66,7 +66,7 @@ impl PublicationQueues {
                 self.canonical.push_back(task);
             }
         }
-        Ok(())
+        Ok(true)
     }
 }
 
@@ -131,8 +131,8 @@ impl Coordinator<'_> {
                         )?;
                     }
                     if publications.len() + self.recovery.resident() > 0 {
-                        publications.advance(self)?;
-                        advanced = true;
+                        advanced = publications.advance(self)?;
+                        waiting_for_resources |= !advanced;
                     }
                 }
                 if !advanced

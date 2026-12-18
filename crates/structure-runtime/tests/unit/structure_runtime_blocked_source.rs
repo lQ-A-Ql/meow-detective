@@ -241,6 +241,15 @@ fn an_actual_unavailable_parent_blocks_its_registered_successor_and_retains_inde
 
 #[test]
 fn pending_canonical_publication_defers_sibling_cpu_without_losing_progress() {
+    assert_canonical_publication_defers_sibling_cpu(false);
+}
+
+#[test]
+fn recovered_canonical_publication_defers_sibling_cpu_without_losing_progress() {
+    assert_canonical_publication_defers_sibling_cpu(true);
+}
+
+fn assert_canonical_publication_defers_sibling_cpu(recover: bool) {
     use persistence_sqlite::repositories::EvidenceLineageRepo;
     use persistence_sqlite::repositories::LedgerRepo;
     use persistence_sqlite::test_fixtures::canonical_lineage_snapshot;
@@ -398,6 +407,68 @@ fn pending_canonical_publication_defers_sibling_cpu_without_losing_progress() {
             .complete(&key, &definition, output, permit, preparation)
             .unwrap(),
     );
+    if recover {
+        drop(pending.take().unwrap());
+        runtime.recovery =
+            crate::structure_runtime::lineage_recovery::LineageRecovery::new(&runtime.start)
+                .unwrap();
+        runtime.admit_recovery(&mut Default::default(), 0).unwrap();
+        assert_eq!(runtime.recovery.resident(), 1);
+
+        let sibling = runtime.resources.try_activity(&cancel).unwrap();
+        let sibling_cpu = sibling
+            .pool()
+            .acquire(
+                Resources {
+                    cpu: 1,
+                    ..Default::default()
+                },
+                Some(&cancel),
+            )
+            .unwrap();
+        let repo = |connection: &persistence_sqlite::CaseWriteSession| {
+            EvidenceLineageRepo::new(connection)
+                .projection_intent(&checkpoint.case_id, &checkpoint.intent_id)
+                .unwrap()
+                .unwrap()
+        };
+        let before = canonical_lineage_snapshot(&*runtime.start.connection).unwrap();
+        let first = runtime.advance_recovery();
+        let claimed = repo(runtime.start.connection);
+        assert_eq!(claimed.progress.completed_items, 0);
+        assert!(claimed.claim.is_some());
+        assert!(claimed.progress.cursor.is_none());
+        assert!(!first.unwrap());
+        assert!(!runtime.advance_recovery().unwrap());
+        assert_eq!(repo(runtime.start.connection), claimed);
+        assert_eq!(
+            canonical_lineage_snapshot(&*runtime.start.connection).unwrap(),
+            before
+        );
+        assert!(runtime.publishing.contains(&key));
+        assert_eq!(runtime.recovery.resident(), 1);
+
+        drop(sibling_cpu);
+        drop(sibling);
+        for _ in 0..page_count {
+            assert!(runtime.advance_recovery().unwrap());
+        }
+        assert_eq!(runtime.recovery.resident(), 0);
+        assert!(!runtime.publishing.contains(&key));
+        assert!(runtime.capabilities.get(&capability_id).unwrap().is_some());
+        assert_eq!(runtime.proofs[&key].id(), receipt_id);
+        let completed = repo(runtime.start.connection);
+        assert_eq!(completed.progress.completed_items, page_count);
+        assert_eq!(completed.claim, claimed.claim);
+        assert!(completed.progress.cursor.is_none());
+        assert_eq!(
+            persistence_sqlite::test_fixtures::canonical_fact_count(&*runtime.start.connection)
+                .unwrap(),
+            fact_count as i64
+        );
+        assert_eq!(runtime.resources.pool().snapshot().0.cpu, 0);
+        return;
+    }
     let pending_identity = &**pending.as_ref().unwrap() as *const _;
     let capabilities_before = runtime.capabilities.len();
     let proofs_before = runtime.proofs.len();

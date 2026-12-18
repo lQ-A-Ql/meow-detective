@@ -1,3 +1,6 @@
+#[path = "../support/resource_admission_log.rs"]
+mod resource_admission_log;
+
 use crate::{catalog_fixture, fixture, runs};
 
 use std::{
@@ -419,6 +422,7 @@ fn namespace_checkpoint(
 #[test]
 #[ignore = "launched by the process recovery acceptance cases"]
 fn run_persisted_runtime_in_a_separate_process() {
+    resource_admission_log::init();
     let path = PathBuf::from(std::env::var_os("FORENSICS_RUNTIME_RECOVERY_SCENARIO").unwrap());
     let scenario: Scenario = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
     let mut connection =

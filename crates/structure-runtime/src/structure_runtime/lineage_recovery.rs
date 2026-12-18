@@ -123,7 +123,7 @@ impl Coordinator<'_> {
         Ok(())
     }
 
-    pub(super) fn advance_recovery(&mut self) -> Result<(), RuntimeError> {
+    pub(super) fn advance_recovery(&mut self) -> Result<bool, RuntimeError> {
         {
             let (lineage, permit) = self
                 .recovery
@@ -131,8 +131,12 @@ impl Coordinator<'_> {
                 .as_mut()
                 .ok_or(RuntimeError::InvalidOutput)?;
             let _scope = permit.pool().enter();
-            if !lineage_completion::drain_page(&mut self.start, lineage, &mut self.projection)? {
-                return Ok(());
+            match lineage_completion::drain_page(&mut self.start, lineage, &mut self.projection) {
+                Ok(true) => {}
+                Ok(false) => return Ok(true),
+                // Keep the recovered intent and its cursor while another task holds the budget.
+                Err(error) if super::proof_state::is_admission_busy(&error) => return Ok(false),
+                Err(error) => return Err(error),
             }
         }
         let (lineage, _permit) = self.recovery.current.take().expect("active recovery");
@@ -140,6 +144,6 @@ impl Coordinator<'_> {
         if binding.owner == *self.start.owner && self.publishing.contains(&binding.work_key) {
             self.restore_output(&binding.work_key)?;
         }
-        Ok(())
+        Ok(true)
     }
 }
