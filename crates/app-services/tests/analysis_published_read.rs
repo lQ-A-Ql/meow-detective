@@ -162,7 +162,7 @@ fn historical_records_remain_readable_without_using_a_replaced_sources_catalog()
     )
     .unwrap();
     let summary = || {
-        analysis_service::get_source_evidence_summary(
+        app_services::analysis::get_source_evidence_summary(
             &case.connection,
             &case.root,
             &case.case_id,
@@ -300,7 +300,7 @@ fn historical_metadata_summary_rejects_a_different_current_catalog() {
     drop(snapshot);
     drop(catalog);
     drop(successor);
-    let error = analysis_service::get_source_evidence_summary(
+    let error = app_services::analysis::get_source_evidence_summary(
         &case.connection,
         &case.root,
         &case.case_id,

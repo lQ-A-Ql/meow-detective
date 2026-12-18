@@ -1,4 +1,5 @@
 mod error;
+mod query;
 mod submission;
 
 use std::sync::Arc;
@@ -14,6 +15,12 @@ use structure_runtime::runs::RunTaskDispatch;
 use structure_runtime::structure_runtime::RuntimeCapabilityPort;
 
 pub use error::AnalysisError;
+pub use query::{
+    get_file_classification_board, get_linux_evidence_events, get_linux_evidence_set_summary,
+    get_source_android_device_info, get_source_android_package_summary,
+    get_source_evidence_summary, get_source_kubernetes_cluster_summary, get_source_system_info,
+    list_linux_evidence_sets, AnalysisSourceReadRuntime,
+};
 
 #[derive(Default)]
 pub struct AnalysisService;

@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::atomic::AtomicBool;
 
+use app_services::analysis as cluster_service;
 use app_services::cases as case_service;
 use chrono::{Duration, TimeZone, Utc};
 use domain::{CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
@@ -9,7 +10,6 @@ use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::LinuxImportSetMemberRecord;
 use persistence_sqlite::repositories::LinuxImportSetRecord;
 use persistence_sqlite::repositories::LinuxImportSetRepo;
-use source_reconstruction::cluster_service;
 
 #[path = "support/fjall_projection.rs"]
 mod projection_support;
@@ -133,7 +133,15 @@ fn event_merge_reaches_beyond_two_thousand_records_and_keeps_set_and_case_owners
             .then_with(|| left.id.cmp(&right.id))
             .then_with(|| left.data_source_id.cmp(&right.data_source_id))
     });
-    for (offset, limit) in [(0, 7), (2001, 201), (4200, 300), (4595, 10), (4600, 8)] {
+    for (offset, limit) in [
+        (0, 0),
+        (0, 7),
+        (2001, 201),
+        (4200, 300),
+        (4595, 10),
+        (4600, 8),
+        (u64::MAX, 5),
+    ] {
         let actual = cluster_service::get_linux_evidence_events(
             &*conn,
             &case.case_root,

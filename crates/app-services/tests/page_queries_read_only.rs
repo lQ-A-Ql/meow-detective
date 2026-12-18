@@ -188,11 +188,16 @@ fn windows_analysis_queries_preserve_source_database_and_evidence() {
         assert!(!analysis::classify_source_files(&case, root, key, &id, 10)
             .unwrap()
             .is_empty());
-        analysis::get_file_classification_board(&case, root, key, &id, 10, &runtime).unwrap();
-        assert!(analysis::get_source_evidence_summary(&case, root, key, &id, &receipt).is_err());
-        assert!(
-            analysis::get_source_system_info(&case, root, key, &id, &receipt, &runtime).is_err()
-        );
+        app_services::analysis::get_file_classification_board(&case, root, key, &id, 10, &runtime)
+            .unwrap();
+        assert!(app_services::analysis::get_source_evidence_summary(
+            &case, root, key, &id, &receipt
+        )
+        .is_err());
+        assert!(app_services::analysis::get_source_system_info(
+            &case, root, key, &id, &receipt, &runtime
+        )
+        .is_err());
         let request = domain::report::ExportReportRequest {
             case_id: key.0.clone(),
             format: domain::report::ReportFormat::Json,
@@ -261,7 +266,7 @@ fn linux_and_android_summary_queries_do_not_open_writers() {
     });
     assert_source_unchanged(&active.case_root, &ids[1], || {
         let receipt = retired_receipt(&case, &active.meta.id, &ids[1]);
-        assert!(analysis::get_source_android_device_info(
+        assert!(app_services::analysis::get_source_android_device_info(
             &case,
             &active.case_root,
             &active.meta.id,
@@ -269,7 +274,7 @@ fn linux_and_android_summary_queries_do_not_open_writers() {
             &receipt,
         )
         .is_err());
-        assert!(analysis::get_source_android_package_summary(
+        assert!(app_services::analysis::get_source_android_package_summary(
             &case,
             &active.case_root,
             &active.meta.id,

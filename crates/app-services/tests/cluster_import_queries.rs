@@ -1,3 +1,4 @@
+use app_services::analysis::get_linux_evidence_set_summary;
 use app_services::cases as case_service;
 use domain::{
     DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, DataSourceProvenanceStatus,
@@ -11,8 +12,8 @@ use persistence_sqlite::repositories::LinuxImportSetRepo;
 use persistence_sqlite::repositories::StepFilters;
 use serde_json::Value;
 use source_reconstruction::cluster_service::{
-    self, get_linux_evidence_set_summary, write_mdraid_descriptor, ClusterServiceError,
-    LinuxImportPhaseInput, MdRaidArrayPlan, MdRaidMemberPlan,
+    self, write_mdraid_descriptor, ClusterServiceError, LinuxImportPhaseInput, MdRaidArrayPlan,
+    MdRaidMemberPlan,
 };
 
 #[test]
@@ -478,4 +479,123 @@ fn summary_rejects_manifest_contents_with_an_unchanged_digest() {
         .diagnostics
         .iter()
         .any(|value| value.contains("manifest is missing or invalid")));
+}
+
+#[test]
+fn analysis_query_facade_keeps_case_ownership_and_empty_cluster_values() {
+    use app_services::analysis;
+    use domain::analysis_query::AnalysisParseStatusDto;
+    use persistence_sqlite::CaseReadAccess;
+
+    let workspace = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../.codex-tmp/analysis-query-facade");
+    std::fs::create_dir_all(&workspace).unwrap();
+    let directory = tempfile::tempdir_in(workspace).unwrap();
+    let first = case_service::create_case(directory.path(), "First query", None).unwrap();
+    let second = case_service::create_case(directory.path(), "Second query", None).unwrap();
+    let writer = first.write_session().unwrap();
+    persistence_sqlite::repositories::CaseRepo::new(&*writer)
+        .create(&second.meta)
+        .unwrap();
+    for (case_id, set) in [(&first.meta.id, "set-a"), (&second.meta.id, "set-b")] {
+        LinuxImportSetRepo::new(&*writer)
+            .insert(&LinuxImportSetRecord {
+                id: set.into(),
+                case_id: case_id.0.clone(),
+                name: set.into(),
+                root_path: "synthetic-evidence".into(),
+                import_state: "importing".into(),
+                member_count: 1,
+                ready_count: 0,
+                failed_count: 0,
+                last_error: None,
+            })
+            .unwrap();
+        LinuxImportSetRepo::new(&*writer)
+            .insert_member(&LinuxImportSetMemberRecord {
+                import_set_id: set.into(),
+                member_index: 0,
+                source_path: format!("synthetic-evidence/{set}/member.raw"),
+                source_kind: "raw".into(),
+                data_source_id: None,
+                import_state: "pending".into(),
+                last_error: None,
+            })
+            .unwrap();
+    }
+    let changes = writer.total_changes();
+    let reader = persistence_sqlite::CaseReadSession::open(&first.db_path()).unwrap();
+    let sets = analysis::list_linux_evidence_sets(&reader, &first.meta.id).unwrap();
+    assert_eq!(sets.len(), 1);
+    assert_eq!(sets[0].import_set_id, "set-a");
+    let summary = analysis::get_linux_evidence_set_summary(
+        &reader,
+        &first.case_root,
+        &first.meta.id,
+        "set-a",
+    )
+    .unwrap();
+    assert_eq!(summary.manifest_digest, None);
+    assert_eq!(summary.manifest_schema_version, None);
+    assert_eq!(summary.member_count, 1);
+    assert_eq!(summary.ready_count, 0);
+    assert_eq!(summary.members.len(), 1);
+    assert_eq!(summary.members[0].member_index, 0);
+    assert_eq!(summary.members[0].data_source_id, None);
+    assert_eq!(summary.members[0].import_state, "pending");
+    assert!(summary
+        .diagnostics
+        .iter()
+        .any(|value| value.contains("manifest")));
+    assert!(matches!(
+        analysis::get_linux_evidence_events(
+            &reader,
+            &first.case_root,
+            &first.meta.id,
+            "set-a",
+            u64::MAX,
+            500,
+        ),
+        Err(ClusterServiceError::IncompleteImportSet)
+    ));
+    for set in ["set-b", "missing"] {
+        assert!(matches!(
+            analysis::get_linux_evidence_set_summary(
+                &reader,
+                &first.case_root,
+                &first.meta.id,
+                set,
+            ),
+            Err(ClusterServiceError::InvalidClusterId)
+        ));
+        assert!(matches!(
+            analysis::get_linux_evidence_events(
+                &reader,
+                &first.case_root,
+                &first.meta.id,
+                set,
+                0,
+                0,
+            ),
+            Err(ClusterServiceError::InvalidClusterId)
+        ));
+    }
+    let source = DataSourceId("unassigned-source".into());
+    let kubernetes = analysis::get_source_kubernetes_cluster_summary(
+        &reader,
+        &first.case_root,
+        &first.meta.id,
+        &source,
+    )
+    .unwrap();
+    assert!(matches!(
+        kubernetes.status,
+        AnalysisParseStatusDto::NotFound
+    ));
+    assert_eq!(kubernetes.selected_data_source_id, source.0);
+    assert_eq!(kubernetes.scope_id, None);
+    assert_eq!(kubernetes.scope_name, None);
+    assert!(kubernetes.nodes.is_empty());
+    assert!(kubernetes.artifacts.is_empty());
+    assert_eq!(writer.total_changes(), changes);
 }

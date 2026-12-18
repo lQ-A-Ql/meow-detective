@@ -1,6 +1,6 @@
 use std::fs;
 
-use analysis_core::analysis_service::{
+use app_services::analysis::{
     get_source_android_device_info, get_source_android_package_summary, AnalysisSourceReadRuntime,
 };
 use domain::{CaseId, CaseMeta, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
@@ -85,6 +85,34 @@ fn android_analysis_persists_standard_device_and_package_manager_metadata() {
         .iter()
         .any(|package| package.package_name == "org.example.listonly"));
 
+    for offset in [1, 2] {
+        let page = get_source_android_package_summary(
+            &case_connection,
+            case_root.path(),
+            &case_id,
+            &source.id,
+            &receipt,
+            offset,
+            1,
+            &runtime,
+        )
+        .unwrap();
+        assert_eq!(page.result.as_ref(), Some(&receipt));
+        assert_eq!(page.total_count, packages.total_count);
+        assert_eq!(
+            page.packages
+                .iter()
+                .map(|package| &package.package_name)
+                .collect::<Vec<_>>(),
+            packages
+                .packages
+                .iter()
+                .skip(offset as usize)
+                .take(1)
+                .map(|package| &package.package_name)
+                .collect::<Vec<_>>()
+        );
+    }
     confirmed_analysis::artifacts(
         &mut case_connection,
         case_root.path(),

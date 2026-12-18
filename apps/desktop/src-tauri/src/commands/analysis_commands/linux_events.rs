@@ -1,3 +1,4 @@
+use app_services::analysis as analysis_service;
 use tauri::{
     ipc::{Request, Response},
     State,
@@ -25,7 +26,7 @@ pub fn get_linux_evidence_events(
         let result = match request {
             Ok((active, import_set_id, offset, limit)) => {
                 run_bound_read(state, active, move |connection, active| {
-                    source_reconstruction::cluster_service::get_linux_evidence_events(
+                    analysis_service::get_linux_evidence_events(
                         connection,
                         &active.case_root,
                         &active.meta.id,
