@@ -44,12 +44,29 @@ pub(super) struct PhysicalScope {
     _permit: crate::resource_budget::ResourcePermit,
 }
 
+struct ObservedIdentity {
+    bytes: Vec<u8>,
+    missing_host_usn: bool,
+}
+
 impl PhysicalScope {
     pub(super) fn files(&self) -> impl Iterator<Item = &std::fs::File> {
         self.files.iter().map(|(file, _)| file.as_file())
     }
 
     pub(super) fn acquire(paths: &[PathBuf]) -> io::Result<Self> {
+        Self::acquire_with(paths, PhysicalFile::observe_identity, || {
+            tracing::warn!(
+                "Host file USN unavailable for one or more backing files; using metadata-only change detection for those files"
+            );
+        })
+    }
+
+    fn acquire_with(
+        paths: &[PathBuf],
+        observe_identity: impl Fn(&PhysicalFile) -> io::Result<ObservedIdentity>,
+        report_missing_usn: impl FnOnce(),
+    ) -> io::Result<Self> {
         let permit = crate::resource_budget::global_pool()
             .acquire(
                 crate::resource_budget::Resources {
@@ -60,14 +77,19 @@ impl PhysicalScope {
                 None,
             )
             .map_err(crate::resource_budget::ResourceError::into_io)?;
+        let mut missing_host_usn = false;
         let files = paths
             .iter()
             .map(|path| {
                 let file = PhysicalFile::open(path)?;
-                let identity = file.identity()?;
-                Ok((file, identity))
+                let identity = observe_identity(&file)?;
+                missing_host_usn |= identity.missing_host_usn;
+                Ok((file, identity.bytes))
             })
             .collect::<io::Result<Vec<_>>>()?;
+        if missing_host_usn {
+            report_missing_usn();
+        }
         Ok(Self {
             files,
             failed: AtomicBool::new(false),
@@ -85,9 +107,16 @@ impl PhysicalScope {
     }
 
     pub(super) fn validate(&self) -> io::Result<()> {
+        self.validate_with(PhysicalFile::identity)
+    }
+
+    fn validate_with(
+        &self,
+        read_identity: impl Fn(&PhysicalFile) -> io::Result<Vec<u8>>,
+    ) -> io::Result<()> {
         self.validate_epoch()?;
         for (file, expected) in &self.files {
-            if file.identity()? != *expected {
+            if read_identity(file)? != *expected {
                 self.failed.store(true, Ordering::Release);
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidData,
@@ -121,6 +150,13 @@ impl PhysicalFile {
 
     fn identity(&self) -> io::Result<Vec<u8>> {
         Ok(native_identity(&self.0.metadata()?))
+    }
+
+    fn observe_identity(&self) -> io::Result<ObservedIdentity> {
+        Ok(ObservedIdentity {
+            bytes: self.identity()?,
+            missing_host_usn: false,
+        })
     }
 }
 

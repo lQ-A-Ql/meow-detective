@@ -112,6 +112,94 @@ fn native_observation_refuses_an_existing_writer_and_succeeds_after_close() {
 }
 
 #[test]
+fn native_missing_usn_allows_capture_and_never_matches_a_known_sequence() {
+    use std::io::Read;
+
+    let parent = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/test-native-usn-identity");
+    std::fs::create_dir_all(&parent).unwrap();
+    let root = tempfile::tempdir_in(parent).unwrap();
+    let path = root.path().join("source.raw");
+    let contents = b"synthetic RAW";
+    std::fs::write(&path, contents).unwrap();
+    let observe = |sequence| file_observation_with(&path, |_, _| Ok(sequence));
+    let (metadata, absent) = observe(None).unwrap();
+    assert_eq!(metadata.len(), contents.len() as u64);
+    assert_eq!(&absent[49..57], &0_i64.to_le_bytes());
+
+    let file = PhysicalFile::open(&path).unwrap();
+    let mut bytes = Vec::new();
+    file.as_file().read_to_end(&mut bytes).unwrap();
+    assert_eq!(bytes, contents);
+    let reread = change_identity(file.as_file(), |_, _| Ok(None)).unwrap();
+    assert_eq!(reread.bytes, absent);
+    drop(file);
+
+    let known = observe(Some(123)).unwrap().1;
+    assert_eq!(&known[..49], &absent[..49]);
+    assert_ne!(known, absent);
+    assert_ne!(observe(Some(124)).unwrap().1, known);
+    std::fs::write(&path, b"a different size").unwrap();
+    assert_ne!(observe(None).unwrap().1, absent);
+}
+
+#[test]
+fn native_missing_usn_warns_once_per_read_scope_admission() {
+    use std::cell::Cell;
+
+    use super::super::PhysicalScope;
+
+    let parent = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/test-native-usn-identity");
+    std::fs::create_dir_all(&parent).unwrap();
+    let root = tempfile::tempdir_in(parent).unwrap();
+    let paths = [
+        root.path().join("first.raw"),
+        root.path().join("second.raw"),
+    ];
+    for path in &paths {
+        std::fs::write(path, b"backing file").unwrap();
+    }
+    let warnings = Cell::new(0);
+    let warn = || warnings.set(warnings.get() + 1);
+    let observe_missing = |file: &PhysicalFile| change_identity(file.as_file(), |_, _| Ok(None));
+    let read_missing_identity =
+        |file: &PhysicalFile| observe_missing(file).map(|identity| identity.bytes);
+
+    let known_scope = PhysicalScope::acquire_with(
+        &paths,
+        |file| change_identity(file.as_file(), |_, _| Ok(Some(123))),
+        warn,
+    )
+    .unwrap();
+    assert_eq!(warnings.get(), 0);
+    assert_eq!(
+        known_scope
+            .validate_with(read_missing_identity)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::InvalidData
+    );
+    assert_eq!(warnings.get(), 0);
+    drop(known_scope);
+
+    let scope = PhysicalScope::acquire_with(&paths, observe_missing, warn).unwrap();
+    assert_eq!(warnings.get(), 1);
+    for _ in 0..4 {
+        scope.validate_with(read_missing_identity).unwrap();
+        for (path, (_, expected)) in paths.iter().zip(&scope.files) {
+            let (_, identity) = file_observation_with(path, |_, _| Ok(None)).unwrap();
+            assert_eq!(&identity, expected);
+        }
+    }
+    assert_eq!(warnings.get(), 1);
+    drop(scope);
+
+    let _next_scope = PhysicalScope::acquire_with(&paths, observe_missing, warn).unwrap();
+    assert_eq!(warnings.get(), 2);
+}
+
+#[test]
 #[ignore = "requires FORENSICS_FAT_EXFAT_ROOT on an actual FAT/exFAT filesystem"]
 fn fat_metadata_preserves_native_reads_and_verification_epochs_remain_window_bound() {
     use std::{

@@ -14,19 +14,29 @@ use windows_sys::Win32::Storage::FileSystem::{
     FILE_FLAG_BACKUP_SEMANTICS, FILE_ID_INFO, FILE_SHARE_READ,
 };
 
+use super::ObservedIdentity;
+
 pub(super) fn file_identity(path: &Path) -> io::Result<Vec<u8>> {
     file_observation(path).map(|(_, identity)| identity)
 }
 
 pub(super) fn file_observation(path: &Path) -> io::Result<(std::fs::Metadata, Vec<u8>)> {
+    file_observation_with(path, usn::read)
+}
+
+fn file_observation_with(
+    path: &Path,
+    read_usn: impl FnOnce(&File, &FILE_ID_INFO) -> io::Result<Option<i64>>,
+) -> io::Result<(std::fs::Metadata, Vec<u8>)> {
     let file = OpenOptions::new()
         .read(true)
         .share_mode(FILE_SHARE_READ)
         .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
         .open(path)?;
     let identity = match filesystem(&file)?.as_str() {
+        "NTFS" | "ReFS" => change_identity(&file, read_usn)?.bytes,
         "exFAT" | "FAT" | "FAT32" => locked_identity(&file)?,
-        _ => change_identity(&file)?,
+        _ => return Err(unsupported_filesystem()),
     };
     Ok((file.metadata()?, identity))
 }
@@ -59,21 +69,25 @@ impl PhysicalFile {
         match filesystem.as_str() {
             "NTFS" | "ReFS" => Ok(Self::Native(file)),
             "exFAT" | "FAT" | "FAT32" => locked_window(path, &filesystem).map(Self::Locked),
-            _ => Err(io::Error::new(
-                io::ErrorKind::Unsupported,
-                "backing filesystem has no admitted read-scope identity",
-            )),
+            _ => Err(unsupported_filesystem()),
         }
     }
 
     pub(super) fn identity(&self) -> io::Result<Vec<u8>> {
+        self.observe_identity().map(|identity| identity.bytes)
+    }
+
+    pub(super) fn observe_identity(&self) -> io::Result<ObservedIdentity> {
         match self {
             Self::Locked(window) => {
-                let mut identity = locked_identity(&window.file)?;
-                identity.extend_from_slice(window.epoch.as_bytes());
-                Ok(identity)
+                let mut bytes = locked_identity(&window.file)?;
+                bytes.extend_from_slice(window.epoch.as_bytes());
+                Ok(ObservedIdentity {
+                    bytes,
+                    missing_host_usn: false,
+                })
             }
-            Self::Native(file) => change_identity(file),
+            Self::Native(file) => change_identity(file, usn::read),
         }
     }
 }
@@ -167,7 +181,17 @@ fn locked_identity(file: &File) -> io::Result<Vec<u8>> {
     Ok(value)
 }
 
-fn change_identity(file: &File) -> io::Result<Vec<u8>> {
+fn unsupported_filesystem() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::Unsupported,
+        "backing filesystem has no admitted read-scope identity",
+    )
+}
+
+fn change_identity(
+    file: &File,
+    read_usn: impl FnOnce(&File, &FILE_ID_INFO) -> io::Result<Option<i64>>,
+) -> io::Result<ObservedIdentity> {
     let mut basic = FILE_BASIC_INFO::default();
     let mut id = FILE_ID_INFO::default();
     // SAFETY: both buffers have exact native structure sizes and the file handle remains open.
@@ -188,15 +212,20 @@ fn change_identity(file: &File) -> io::Result<Vec<u8>> {
     if !ok {
         return Err(io::Error::last_os_error());
     }
-    let sequence = usn::read(file, &id)?;
+    let sequence = read_usn(file, &id)?;
     let mut value = vec![2];
     value.extend_from_slice(&id.VolumeSerialNumber.to_le_bytes());
     value.extend_from_slice(&id.FileId.Identifier);
     value.extend_from_slice(&basic.ChangeTime.to_le_bytes());
     value.extend_from_slice(&basic.LastWriteTime.to_le_bytes());
     value.extend_from_slice(&file.metadata()?.len().to_le_bytes());
-    value.extend_from_slice(&sequence.to_le_bytes());
-    Ok(value)
+    // Zero encodes an absent USN, not a wildcard. A previously bound nonzero
+    // sequence cannot compare equal when USN support disappears or returns.
+    value.extend_from_slice(&sequence.unwrap_or_default().to_le_bytes());
+    Ok(ObservedIdentity {
+        bytes: value,
+        missing_host_usn: sequence.is_none(),
+    })
 }
 
 #[cfg(test)]

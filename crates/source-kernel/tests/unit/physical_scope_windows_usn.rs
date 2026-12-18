@@ -34,10 +34,10 @@ fn record(major: u16, expected_id: [u8; 16], sequence: i64) -> Vec<u8> {
 fn native_usn_parser_accepts_v2_and_v3_without_reading_content() {
     let mut id = [0u8; 16];
     id[..8].copy_from_slice(&0x0012_3456_789a_bcdeu64.to_le_bytes());
-    assert_eq!(parse(&record(2, id, 123), &id).unwrap(), 123);
-    assert_eq!(parse(&record(3, id, 456), &id).unwrap(), 456);
+    assert_eq!(parse(&record(2, id, 123), &id).unwrap(), Some(123));
+    assert_eq!(parse(&record(3, id, 456), &id).unwrap(), Some(456));
     id[15] = 0x7a;
-    assert_eq!(parse(&record(3, id, 789), &id).unwrap(), 789);
+    assert_eq!(parse(&record(3, id, 789), &id).unwrap(), Some(789));
     assert_eq!(
         parse(&record(2, id, 789), &id).unwrap_err().kind(),
         io::ErrorKind::InvalidData
@@ -45,7 +45,7 @@ fn native_usn_parser_accepts_v2_and_v3_without_reading_content() {
 }
 
 #[test]
-fn native_usn_parser_rejects_unsupported_versions_and_unavailable_sequences() {
+fn native_usn_parser_rejects_unsupported_versions_and_negative_sequences() {
     let id = [0u8; 16];
     for major in [0, 1, 4, u16::MAX] {
         let mut bytes = record(3, id, 7);
@@ -62,13 +62,46 @@ fn native_usn_parser_rejects_unsupported_versions_and_unavailable_sequences() {
         io::ErrorKind::Unsupported
     );
     assert_eq!(
-        parse(&record(3, id, 0), &id).unwrap_err().kind(),
-        io::ErrorKind::Unsupported
-    );
-    assert_eq!(
         parse(&record(3, id, -1), &id).unwrap_err().kind(),
         io::ErrorKind::InvalidData
     );
+}
+
+#[test]
+fn native_usn_downgrades_only_valid_zero_or_confirmed_unavailable_status() {
+    use windows_sys::Win32::Foundation::{
+        ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER, ERROR_IO_DEVICE, ERROR_SHARING_VIOLATION,
+    };
+
+    let id = [0u8; 16];
+    for version in [2, 3] {
+        let zero = record(version, id, 0);
+        assert_eq!(parse(&zero, &id).unwrap(), None);
+        assert_eq!(
+            parse(&zero, &[1; 16]).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+    }
+    for code in [
+        ERROR_INVALID_FUNCTION,
+        ERROR_NOT_SUPPORTED,
+        ERROR_JOURNAL_NOT_ACTIVE,
+        ERROR_JOURNAL_DELETE_IN_PROGRESS,
+    ] {
+        assert_eq!(
+            classify_query_error(io::Error::from_raw_os_error(code as i32)).unwrap(),
+            None
+        );
+    }
+    for code in [
+        ERROR_ACCESS_DENIED,
+        ERROR_INVALID_PARAMETER,
+        ERROR_IO_DEVICE,
+        ERROR_SHARING_VIOLATION,
+    ] {
+        let error = classify_query_error(io::Error::from_raw_os_error(code as i32)).unwrap_err();
+        assert_eq!(error.raw_os_error(), Some(code as i32));
+    }
 }
 
 #[test]

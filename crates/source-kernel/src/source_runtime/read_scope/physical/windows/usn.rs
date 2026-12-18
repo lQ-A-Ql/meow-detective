@@ -1,6 +1,10 @@
 use std::{fs::File, io, mem::offset_of, os::windows::io::AsRawHandle};
 
 use windows_sys::Win32::{
+    Foundation::{
+        ERROR_INVALID_FUNCTION, ERROR_JOURNAL_DELETE_IN_PROGRESS, ERROR_JOURNAL_NOT_ACTIVE,
+        ERROR_NOT_SUPPORTED,
+    },
     Storage::FileSystem::FILE_ID_INFO,
     System::{
         Ioctl::{FSCTL_READ_FILE_USN_DATA, READ_FILE_USN_DATA, USN_RECORD_V2, USN_RECORD_V3},
@@ -12,7 +16,7 @@ const MAX_RECORD_BYTES: usize = 2048;
 
 // The last journaled sequence distinguishes completed writes from clock-stamp
 // collisions. It is not a journal-incarnation or active-writer attestation.
-pub(super) fn read(file: &File, expected: &FILE_ID_INFO) -> io::Result<i64> {
+pub(super) fn read(file: &File, expected: &FILE_ID_INFO) -> io::Result<Option<i64>> {
     let input = READ_FILE_USN_DATA {
         MinMajorVersion: 2,
         MaxMajorVersion: 3,
@@ -34,7 +38,7 @@ pub(super) fn read(file: &File, expected: &FILE_ID_INFO) -> io::Result<i64> {
         )
     };
     if ok == 0 {
-        return Err(io::Error::last_os_error());
+        return classify_query_error(io::Error::last_os_error());
     }
     let record = output
         .get(..returned as usize)
@@ -42,7 +46,19 @@ pub(super) fn read(file: &File, expected: &FILE_ID_INFO) -> io::Result<i64> {
     parse(record, &expected.FileId.Identifier)
 }
 
-fn parse(record: &[u8], expected_id: &[u8; 16]) -> io::Result<i64> {
+fn classify_query_error(error: io::Error) -> io::Result<Option<i64>> {
+    match error.raw_os_error().map(|code| code as u32) {
+        Some(
+            ERROR_INVALID_FUNCTION
+            | ERROR_NOT_SUPPORTED
+            | ERROR_JOURNAL_NOT_ACTIVE
+            | ERROR_JOURNAL_DELETE_IN_PROGRESS,
+        ) => Ok(None),
+        _ => Err(error),
+    }
+}
+
+fn parse(record: &[u8], expected_id: &[u8; 16]) -> io::Result<Option<i64>> {
     let length = u32::from_le_bytes(bytes(record, 0)?) as usize;
     let major = u16::from_le_bytes(bytes(record, 4)?);
     let minor = u16::from_le_bytes(bytes(record, 6)?);
@@ -98,14 +114,14 @@ fn parse(record: &[u8], expected_id: &[u8; 16]) -> io::Result<i64> {
     {
         return Err(invalid("native USN filename range is invalid"));
     }
-    let usn = i64::from_le_bytes(bytes(record, usn_offset)?);
+    validate_sequence(i64::from_le_bytes(bytes(record, usn_offset)?))
+}
+
+fn validate_sequence(usn: i64) -> io::Result<Option<i64>> {
     if usn < 0 {
         return Err(invalid("native USN sequence is negative"));
     }
-    if usn == 0 {
-        return Err(unsupported("native USN sequence is unavailable"));
-    }
-    Ok(usn)
+    Ok((usn != 0).then_some(usn))
 }
 
 fn bytes<const N: usize>(record: &[u8], offset: usize) -> io::Result<[u8; N]> {

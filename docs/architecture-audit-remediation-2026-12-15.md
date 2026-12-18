@@ -174,13 +174,11 @@
 
 下列专项已纳入待办。Phase 3.1 门面提交验证完成后，先实施专项 C（无产物终态）、D（Run 清单隔离）及 F（摘要版本绑定），各自独立回归与提交，再继续 Phase 3.2 门面迁移。其余专项保持待办，按后续优先级衔接。用户在 2026-12-16 进一步明确了“先修导入，再修摘要”的顺序；当前纯可见性迁移不混入业务修复，不提前执行 Stage 4。 专项 C、D、F 现已分别完成独立提交（`2568a4d7a`、`56f7ff124`、`588dcbf13`）；20:08 新增第 1–8 项按下节专项 I–O 独立规划，先收口 Phase 3.2，再依 I（合修 1/2）→J（取消）→K（受理/重复键）推进。
 
-**专项 A：区分所在卷无法提供 USN 与证据发生变化**
+**专项 A：区分宿主 USN 缺失与证据变更（2026-12-18，后端）**
 
-- **已核验链路**：`source-kernel/src/source_runtime/read_scope/physical/windows.rs` 的 `change_identity` 传播 `usn::read` 错误；`windows/usn.rs` 对零 USN 返回 `Unsupported`；`evidence-access` 的 `e01_factory` 在构造工厂时先捕获 `SourceSnapshot`，因此初次导入也会因 USN 不可用被拒绝。这是读取身份能力缺失，不能一律描述为证据已经变化。
-- **产品行为**：继续拒绝尚未验证的证据。为已确认的 USN 不可用状态提供稳定类型及错误码 `EVIDENCE_USN_UNAVAILABLE`，面向用户明确提示“证据所在卷无法提供 USN，无法建立所需的变更校验身份，已停止导入或读取”。不退回时间戳、不静默跳过校验、不自动创建或修改变更日志、不修改原始证据。
-- **错误分类**：正常记录中 USN 为零、日志未启用或删除中、文件系统不支持该查询等已确认能力缺失归入独立 `unsupported` 原因；按 Windows 官方定义逐项映射原生错误码。访问拒绝、共享冲突、普通 I/O 故障、畸形记录、FileId 不匹配和已经捕获的身份比较失败各自保留原有原因，不把所有 `DeviceIoControl` 失败均改写成 USN 不可用。
-- **传播边界**：内部用类型化错误保留原因和原生系统错误来源；兼容现有 `io::Result` 签名时保留可沿 `source()` 识别的错误载荷。检查快照捕获/复验、RAW/E01 工厂、导入预检、任务失败、Desktop/MCP 错误映射的整条链路，保证错误码和脱敏提示最终可见；不泄漏原始宿主路径。无需变更 IPC 协议字段。
-- **验收**：零 USN、明确无日志/不支持错误、无权限、畸形长度/版本、FileId 不匹配均有独立断言；初次 E01/RAW 身份捕获与已保存快照复验保留相同原因；正常 NTFS 与等长改写恢复 mtime 的原回归继续通过。通过可注入的原生结果测试状态，不在用户卷上创建/删除日志。Microsoft 对日志不保证存在、日志删除后文件 USN 归零的说明见 [Creating, Modifying, and Deleting a Change Journal](https://learn.microsoft.com/en-us/windows/win32/fileio/creating-modifying-and-deleting-a-change-journal)。
+- **行为**：宿主 NTFS/ReFS 返回经过验证的零 USN，或明确报告日志未启用、正在删除、查询不支持时，继续采集与读取，使用已有的卷/文件 ID、大小和时间戳。每次建立物理读取作用域时，若任一成员缺少 USN，合计记录一次不含路径或文件名的后端告警；身份重验和摘要的元数据采样保持静默。元数据不变不等于内容已校验。不增设哈希流程、IPC、前端告警字段，不改原始证据或宿主日志。
+- **边界**：缺失的 USN 不匹配已记录的非零 USN；已绑定来源不能因此复用旧结果。权限、共享冲突、普通 I/O、畸形记录、未知版本及 FileId 不匹配仍原样拦截。FAT/exFAT 的读窗口策略不变；CI 仍验证有效 USN 来覆盖强校验路径。
+- **验收**：使用隔离测试模拟零值而不更改宿主日志，覆盖首次采集、重复读取、已记录 USN 随后丢失/变化。解析用例单独检查无日志状态、权限、记录完整性与 FileId，保留真实 NTFS 等长改写并恢复 mtime 的回归。[微软变更日志说明](https://learn.microsoft.com/en-us/windows/win32/fileio/creating-modifying-and-deleting-a-change-journal)。
 
 **专项 B：共享提交保护栈，保持两类会话所有权**
 

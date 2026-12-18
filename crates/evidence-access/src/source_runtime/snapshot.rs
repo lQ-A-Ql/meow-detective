@@ -1,9 +1,12 @@
 //! Native metadata observations for image backing members.
 //!
-//! NTFS/ReFS observations include the file's last USN so completed same-size,
-//! preserved-mtime writes invalidate the observation even when ChangeTime collides.
-//! USNs do not prove journal continuity or content immutability. FAT/exFAT has no
-//! persistent change sequence; content verification remains a read-scope concern.
+//! NTFS/ReFS observations include the file's last USN when available so a
+//! completed write can invalidate the observation even when timestamps collide.
+//! Without USN the observation covers only metadata, and cannot match one that
+//! captured a USN. A USN does not prove journal continuity or content immutability.
+//! FAT/exFAT has no persistent change sequence; verification is read-window bound.
+//! Snapshot capture also serves metadata sampling, so it and validation are quiet.
+//! Missing USN is reported when a physical read scope admits its backing files.
 use sha2::{Digest, Sha256};
 use source_kernel::source_runtime::physical_file_observation;
 use std::{io, path::PathBuf, time::SystemTime};
