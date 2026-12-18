@@ -60,6 +60,9 @@ pub fn accept(phase: &str) {
     let captures = super::discovery::images(&mut case, "lvm-native/shared-ext4", "pv", 1);
     let mut request = case.request(captures.clone());
     request.resource_policy.page_rows = 1;
+    if phase == "first_page_busy" {
+        request.resource_policy.cpu = 1;
+    }
     let owner = case.running(&request, "lineage-crash");
     let mut registry = ExecutableRegistry::new(8).unwrap();
     register_native_discovery(&mut registry).unwrap();
@@ -122,6 +125,7 @@ pub fn accept(phase: &str) {
         "during_projection",
         "replaced_source",
         "page_failure",
+        "first_page_busy",
     ]
     .contains(&phase);
     assert_eq!(
@@ -286,6 +290,51 @@ fn assert_concurrent_resume(
 
 fn facts(connection: &persistence_sqlite::CaseWriteSession) -> Vec<(String, String)> {
     persistence_sqlite::test_fixtures::assertion_versions(connection).unwrap()
+}
+
+fn assert_first_page_busy(
+    connection: &mut persistence_sqlite::CaseWriteSession,
+    scenario: &Scenario,
+    checkpoint: &LineageCheckpoint,
+    recovered: &mut evidence_lineage::RecoveredLineage,
+    cancel: &AtomicBool,
+) {
+    use source_kernel::resources::{current_pool, ResourceError, Resources};
+
+    let held = current_pool()
+        .acquire(
+            Resources {
+                cpu: 1,
+                ..Default::default()
+            },
+            None,
+        )
+        .unwrap();
+    let result = evidence_lineage::drain(
+        connection,
+        recovered,
+        &scenario.owner.owner_id,
+        &scenario.request.resource_policy,
+        cancel,
+        Some(1),
+    );
+    assert!(
+        matches!(
+            result,
+            Err(evidence_lineage::LineagePublicationError::Resource(
+                ResourceError::Busy
+            ))
+        ),
+        "{result:?}"
+    );
+    let intent = EvidenceLineageRepo::new(connection)
+        .projection_intent(&checkpoint.case_id, &checkpoint.intent_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(intent.progress.completed_items, 0);
+    assert_eq!(intent.state, ProjectionState::Pending);
+    assert!(intent.claim.is_none());
+    drop(held);
 }
 
 fn wait_for_lease(connection: &persistence_sqlite::CaseWriteSession) {
@@ -476,6 +525,10 @@ fn execute(
     let mut recovered = prepared.into_projection().unwrap();
     if phase == "page_failure" {
         assert_page_replay(connection, scenario, &checkpoint, recovered, cancel);
+        std::process::exit(73);
+    }
+    if phase == "first_page_busy" {
+        assert_first_page_busy(connection, scenario, &checkpoint, &mut recovered, cancel);
         std::process::exit(73);
     }
     if phase == "during_projection" {

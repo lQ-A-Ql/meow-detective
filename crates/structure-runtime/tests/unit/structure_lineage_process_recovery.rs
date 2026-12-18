@@ -31,6 +31,11 @@ fn projection_page_failure_reuses_the_original_page_and_releases_prefetch_resour
 }
 
 #[test]
+fn first_page_cpu_contention_does_not_strand_a_publication_lease() {
+    process::accept("first_page_busy");
+}
+
+#[test]
 #[ignore = "executed by lineage process acceptance"]
 fn lineage_process_worker() {
     process::worker();

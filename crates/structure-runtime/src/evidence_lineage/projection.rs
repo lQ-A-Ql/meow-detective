@@ -34,6 +34,11 @@ pub struct LineageDrainReport {
     pub complete: bool,
 }
 
+struct ProjectionLease<'a> {
+    checkpoint: &'a LineageCheckpoint,
+    owner: &'a str,
+}
+
 struct PageProjection<'a> {
     manifest: &'a LineageManifest,
     claim: &'a ProjectionClaim,
@@ -137,15 +142,21 @@ pub(crate) fn drain_in_session(
         manifest::PROJECTION
     };
     let checkpoint = recovered.pages.identity.checkpoint(projection)?;
-    if recovered.claim.is_none() && !claim(connection, recovered, &checkpoint, projection_owner)? {
-        return Ok(report(recovered, checkpoint));
+    if recovered.next.is_none() && recovered.claim.is_none() {
+        claim(connection, recovered, &checkpoint, projection_owner)?;
     }
+    let lease = ProjectionLease {
+        checkpoint: &checkpoint,
+        owner: projection_owner,
+    };
     let mut published = 0u32;
     while let Some(cursor) = recovered.next.clone() {
         if page_budget.is_some_and(|limit| published >= limit) {
             break;
         }
-        drain_page(connection, recovered, &cursor, policy, cancel, session)?;
+        drain_page(
+            connection, recovered, &cursor, &lease, policy, cancel, session,
+        )?;
         published += 1;
     }
     Ok(report(recovered, checkpoint))
@@ -184,6 +195,7 @@ fn drain_page(
     connection: &mut CaseWriteSession,
     recovered: &mut RecoveredLineage,
     cursor: &super::pages::LineagePageCursor,
+    lease: &ProjectionLease<'_>,
     policy: &StructureResourcePolicy,
     cancel: &AtomicBool,
     session: &mut ProjectionSession,
@@ -191,12 +203,6 @@ fn drain_page(
     evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
     let (verified, prefetched_batch, prefetched_permit) =
         load_current_page(recovered, cursor, cancel)?;
-    let snapshot_page = recovered
-        .snapshot
-        .as_mut()
-        .map(|snapshot| snapshot.page(&verified))
-        .transpose()?;
-    let evidence = snapshot_page.as_ref().map(|page| page.evidence());
     let next = verified.page().previous.clone();
     let completed = recovered
         .completed_pages
@@ -235,6 +241,17 @@ fn drain_page(
         })
         .transpose()?
         .flatten();
+    // Resource admission can defer this page. Keep a new intent recoverable
+    // until the page has enough resources to reach the publication boundary.
+    if recovered.claim.is_none() && !claim(connection, recovered, lease.checkpoint, lease.owner)? {
+        return Err(LineagePublicationError::Binding);
+    }
+    let snapshot_page = recovered
+        .snapshot
+        .as_mut()
+        .map(|snapshot| snapshot.page(&verified))
+        .transpose()?;
+    let evidence = snapshot_page.as_ref().map(|page| page.evidence());
     session.commit(connection, |session, tx| -> LineagePublicationResult<_> {
         recovered.pages.native.store()?;
         let committed = publish_page(
