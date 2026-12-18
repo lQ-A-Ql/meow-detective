@@ -130,22 +130,20 @@ impl<'case> Coordinator<'case> {
     pub(super) fn advance_publication(
         &mut self,
         pending: &mut Option<Box<PendingPublication>>,
-    ) -> Result<Option<Box<PendingInvestigation>>, RuntimeError> {
+    ) -> Result<(bool, Option<Box<PendingInvestigation>>), RuntimeError> {
+        use super::lineage_completion::{drain_page, PageAdvance};
+
         let publication = pending.as_mut().ok_or(RuntimeError::InvalidOutput)?;
         let _scope = publication.permit.pool().enter();
         if let Some(lineage) = &mut publication.lineage {
-            match super::lineage_completion::drain_page(
-                &mut self.start,
-                lineage,
-                &mut self.projection,
-            ) {
-                Ok(false) => return Ok(None),
-                Ok(true) => {}
-                Err(error) if proof_state::is_admission_busy(&error) => return Ok(None),
+            match drain_page(&mut self.start, lineage, &mut self.projection) {
+                Ok(PageAdvance::Busy) => return Ok((false, None)),
+                Ok(PageAdvance::Advanced) => return Ok((true, None)),
+                Ok(PageAdvance::Complete) => {}
                 Err(RuntimeError::Target(failure)) => {
                     let publication = pending.take().ok_or(RuntimeError::InvalidOutput)?;
                     self.withhold_output(&publication.key, failure);
-                    return Ok(None);
+                    return Ok((true, None));
                 }
                 Err(error) => return Err(error),
             }
@@ -156,12 +154,14 @@ impl<'case> Coordinator<'case> {
             lineage,
             permit,
         } = *pending.take().ok_or(RuntimeError::InvalidOutput)?;
-        if !self.release_output(&key, output)? {
-            return Ok(None);
-        }
-        Ok(lineage
-            .and_then(crate::evidence_lineage::RecoveredLineage::into_investigation)
-            .map(|lineage| Box::new(PendingInvestigation::new(lineage, permit))))
+        let investigation = if self.release_output(&key, output)? {
+            lineage
+                .and_then(crate::evidence_lineage::RecoveredLineage::into_investigation)
+                .map(|lineage| Box::new(PendingInvestigation::new(lineage, permit)))
+        } else {
+            None
+        };
+        Ok((true, investigation))
     }
 
     pub(super) fn withhold_output(&mut self, key: &str, failure: domain::structure::TargetFailure) {

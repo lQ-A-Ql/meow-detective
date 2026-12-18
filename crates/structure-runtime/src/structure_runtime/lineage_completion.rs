@@ -65,12 +65,18 @@ pub(super) fn save_checkpoint(
     Ok(())
 }
 
+pub(super) enum PageAdvance {
+    Busy,
+    Advanced,
+    Complete,
+}
+
 pub(super) fn drain_page(
     start: &mut RuntimeStart<'_>,
     recovered: &mut crate::evidence_lineage::RecoveredLineage,
     session: &mut persistence_sqlite::repositories::ProjectionSession,
-) -> Result<bool, RuntimeError> {
-    let report = evidence_lineage::drain_in_session(
+) -> Result<PageAdvance, RuntimeError> {
+    match evidence_lineage::drain_in_session(
         &mut *start.connection,
         recovered,
         &start.owner.owner_id,
@@ -79,8 +85,13 @@ pub(super) fn drain_page(
         Some(1),
         session,
     )
-    .map_err(classify)?;
-    Ok(report.complete)
+    .map_err(classify)
+    {
+        Ok(report) if report.complete => Ok(PageAdvance::Complete),
+        Ok(_) => Ok(PageAdvance::Advanced),
+        Err(error) if super::proof_state::is_admission_busy(&error) => Ok(PageAdvance::Busy),
+        Err(error) => Err(error),
+    }
 }
 
 pub(super) fn classify(error: LineagePublicationError) -> RuntimeError {

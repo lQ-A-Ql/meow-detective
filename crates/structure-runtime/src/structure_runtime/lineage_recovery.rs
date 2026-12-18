@@ -131,12 +131,11 @@ impl Coordinator<'_> {
                 .as_mut()
                 .ok_or(RuntimeError::InvalidOutput)?;
             let _scope = permit.pool().enter();
-            match lineage_completion::drain_page(&mut self.start, lineage, &mut self.projection) {
-                Ok(true) => {}
-                Ok(false) => return Ok(true),
-                // Keep the recovered intent and its cursor while another task holds the budget.
-                Err(error) if super::proof_state::is_admission_busy(&error) => return Ok(false),
-                Err(error) => return Err(error),
+            use lineage_completion::PageAdvance;
+            match lineage_completion::drain_page(&mut self.start, lineage, &mut self.projection)? {
+                PageAdvance::Busy => return Ok(false),
+                PageAdvance::Advanced => return Ok(true),
+                PageAdvance::Complete => {}
             }
         }
         let (lineage, _permit) = self.recovery.current.take().expect("active recovery");

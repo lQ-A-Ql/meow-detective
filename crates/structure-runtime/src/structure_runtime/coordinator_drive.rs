@@ -9,6 +9,7 @@ use super::{
     coordinator::Coordinator,
     coordinator_work::CompletionStatus,
     investigation_task::PendingInvestigation,
+    lineage_completion::PageAdvance,
     workers::{
         ActivityWorkItem, ActivityWorkerPool, SubmitError, WorkerContext, MAX_COMPLETION_WAIT,
     },
@@ -21,6 +22,18 @@ struct PublicationQueues {
     investigations: VecDeque<Box<PendingInvestigation>>,
     investigation_turn: bool,
     recovery_turn: bool,
+}
+
+#[cfg(test)]
+pub(super) fn advance_test_canonical(
+    runtime: &mut Coordinator<'_>,
+    pending: &mut Option<Box<PendingPublication>>,
+) -> Result<bool, RuntimeError> {
+    let mut queues = PublicationQueues::default();
+    queues.canonical.extend(pending.take());
+    let result = queues.advance(runtime);
+    *pending = queues.canonical.pop_front();
+    result
 }
 
 impl PublicationQueues {
@@ -46,10 +59,13 @@ impl PublicationQueues {
         if self.investigation_turn || (self.canonical.is_empty() && !recovering) {
             if let Some(mut task) = self.investigations.pop_front() {
                 self.investigation_turn = false;
-                if !task.advance(runtime)? {
-                    self.investigations.push_back(task);
-                }
-                return Ok(true);
+                return match task.advance(runtime)? {
+                    PageAdvance::Complete => Ok(true),
+                    step => {
+                        self.investigations.push_back(task);
+                        Ok(!matches!(step, PageAdvance::Busy))
+                    }
+                };
             }
         }
         self.investigation_turn = true;
@@ -59,12 +75,10 @@ impl PublicationQueues {
         } else if let Some(task) = self.canonical.pop_front() {
             self.recovery_turn = true;
             let mut pending = Some(task);
-            if let Some(investigation) = runtime.advance_publication(&mut pending)? {
-                self.investigations.push_back(investigation);
-            }
-            if let Some(task) = pending {
-                self.canonical.push_back(task);
-            }
+            let (advanced, investigation) = runtime.advance_publication(&mut pending)?;
+            self.investigations.extend(investigation);
+            self.canonical.extend(pending);
+            return Ok(advanced);
         }
         Ok(true)
     }
