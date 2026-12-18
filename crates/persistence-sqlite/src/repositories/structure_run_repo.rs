@@ -29,6 +29,7 @@ mod window_outputs;
 
 pub use binding_progress::RunBindingProgress;
 pub use capabilities::RunCapabilityProducer;
+pub use lineage_progress::ActivityLineageState;
 pub use pagination::{RunPage, RunPageCursor, RunPageRequest};
 pub use records::{
     RunActivity, RunActivityRegistration, RunActivityUpdate, RunAttemptRecord, RunCheckpoint,

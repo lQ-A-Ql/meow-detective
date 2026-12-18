@@ -1,4 +1,7 @@
-use std::{collections::VecDeque, sync::atomic::Ordering};
+use std::{
+    collections::{BTreeSet, VecDeque},
+    sync::atomic::Ordering,
+};
 
 use domain::structure::{ActivityState, CancellationScope, TargetFailure};
 use source_kernel::resources::ResourceError;
@@ -95,9 +98,9 @@ impl Coordinator<'_> {
                 context,
                 self.start.request.resource_policy.active_work_items as usize,
             )?;
-            let mut retained: VecDeque<Box<super::workers::ActivityCompletion<Workspace>>> =
-                VecDeque::with_capacity(workers.limits().workers());
-            let mut publications = PublicationQueues::default();
+            let mut retained = VecDeque::with_capacity(workers.limits().workers());
+            let (mut publications, mut rescanned_publications) =
+                (PublicationQueues::default(), BTreeSet::new());
             loop {
                 self.refresh_target_control()?;
                 let mut waiting_for_resources = false;
@@ -143,10 +146,8 @@ impl Coordinator<'_> {
                     && !self.recovery.is_pending()
                     && !waiting_for_resources
                     && (self.start.cancel.load(Ordering::Acquire) || self.frontier.is_empty())
+                    && self.complete_idle_cycle(&mut rescanned_publications)?
                 {
-                    if !self.publishing.is_empty() {
-                        return Err(RuntimeError::LostOwner);
-                    }
                     break;
                 }
                 let timeout = if advanced {

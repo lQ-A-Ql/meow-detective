@@ -225,6 +225,64 @@ fn an_actual_process_exit_and_parent_replacement_block_the_successor_and_keep_in
 }
 
 #[test]
+fn an_actual_process_exit_recovers_a_partially_published_canonical_output() {
+    let fixture = fixture::Fixture::new();
+    let capture = fixture.source(
+        "partial-publication",
+        b"native output with multiple lineage facts",
+    );
+    let mut request = fixture.request(vec![capture.clone()]);
+    request.resource_policy.cpu = 1;
+    request.resource_policy.page_rows = 1;
+    let owner = runs::running(
+        &fixture.connection,
+        &request,
+        "partial-publication",
+        "attempt",
+        "owner",
+    );
+    let scenario = Scenario {
+        root: fixture.root.path().to_owned(),
+        owner,
+        request,
+        interrupted_view: canonical_identity("registered-source-view-v1", &capture).unwrap(),
+        namespace: false,
+    };
+    let path = scenario.root.join("partial-publication-scenario.json");
+    std::fs::write(&path, serde_json::to_vec(&scenario).unwrap()).unwrap();
+    assert_eq!(child(&path, "projection").code(), Some(73));
+    let repo = persistence_sqlite::repositories::EvidenceLineageRepo::new(&fixture.connection);
+    let intent_id =
+        persistence_sqlite::test_fixtures::running_projection_id(&fixture.connection).unwrap();
+    let before = repo
+        .projection_intent(&scenario.owner.key.case_id, &intent_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        before.projection,
+        persistence_sqlite::repositories::NATIVE_EXECUTION_PROJECTION
+    );
+    assert!(before.progress.completed_items > 0);
+    assert!(before.progress.cursor.is_some());
+    assert!(child(&path, "none").success());
+    let after = repo
+        .projection_intent(&scenario.owner.key.case_id, &intent_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        after.state,
+        persistence_sqlite::repositories::ProjectionState::Completed
+    );
+    assert!(after.progress.completed_items > before.progress.completed_items);
+    assert_eq!(
+        after.claim.unwrap().attempt_number,
+        before.claim.unwrap().attempt_number + 1
+    );
+    assert!(after.progress.cursor.is_none());
+    assert!(after.lease_until_ms.is_none());
+}
+
+#[test]
 fn an_actual_running_read_recovers_its_definition_and_verifies_the_original_bytes() {
     assert_running_read_recovery(false);
 }
@@ -432,6 +490,9 @@ fn run_persisted_runtime_in_a_separate_process() {
             73,
         )
         .unwrap();
+    } else if interruption == "projection" {
+        persistence_sqlite::test_fixtures::exit_before_projection_completion(&connection, 73)
+            .unwrap();
     } else if interruption == "running" || interruption == "namespace" {
         interrupt_running_read(&scenario, interruption == "namespace");
     } else {

@@ -10,6 +10,7 @@ use domain::structure::{
     canonical_identity, ActivityState, ConflictReason, StructureAttemptRef, StructureSubmission,
     TargetFailure, TargetStatus,
 };
+use persistence_sqlite::repositories::ProjectionState;
 use persistence_sqlite::CaseReadAccess as _;
 use source_kernel::source_runtime::VerificationBatch;
 use std::{
@@ -437,7 +438,9 @@ fn assert_canonical_publication_defers_sibling_cpu(recover: bool) {
         let first = runtime.advance_recovery();
         let claimed = repo(runtime.start.connection);
         assert_eq!(claimed.progress.completed_items, 0);
-        assert!(claimed.claim.is_some());
+        assert_eq!(claimed.state, ProjectionState::Pending);
+        assert!(claimed.claim.is_none());
+        assert!(claimed.lease_until_ms.is_none());
         assert!(claimed.progress.cursor.is_none());
         assert!(!first.unwrap());
         assert!(!runtime.advance_recovery().unwrap());
@@ -460,7 +463,9 @@ fn assert_canonical_publication_defers_sibling_cpu(recover: bool) {
         assert_eq!(runtime.proofs[&key].id(), receipt_id);
         let completed = repo(runtime.start.connection);
         assert_eq!(completed.progress.completed_items, page_count);
-        assert_eq!(completed.claim, claimed.claim);
+        assert_eq!(completed.state, ProjectionState::Completed);
+        assert_eq!(completed.claim.unwrap().attempt_number, 1);
+        assert!(completed.lease_until_ms.is_none());
         assert!(completed.progress.cursor.is_none());
         assert_eq!(
             persistence_sqlite::test_fixtures::canonical_fact_count(&*runtime.start.connection)
@@ -495,7 +500,9 @@ fn assert_canonical_publication_defers_sibling_cpu(recover: bool) {
         .unwrap();
     assert_eq!(claimed.progress.completed_items, 0);
     assert!(claimed.progress.cursor.is_none());
-    assert!(claimed.claim.is_some());
+    assert_eq!(claimed.state, ProjectionState::Pending);
+    assert!(claimed.claim.is_none());
+    assert!(claimed.lease_until_ms.is_none());
     let second = runtime.advance_test_canonical(&mut pending);
     assert_eq!(&**pending.as_ref().unwrap() as *const _, pending_identity);
     assert_eq!(pending.as_ref().unwrap().key, key);
@@ -553,7 +560,9 @@ fn assert_canonical_publication_defers_sibling_cpu(recover: bool) {
         .unwrap();
     assert_eq!(completed.progress.completed_items, page_count);
     assert!(completed.progress.cursor.is_none());
-    assert_eq!(completed.claim, claimed.claim);
+    assert_eq!(completed.state, ProjectionState::Completed);
+    assert_eq!(completed.claim.unwrap().attempt_number, 1);
+    assert!(completed.lease_until_ms.is_none());
     assert_eq!(
         persistence_sqlite::test_fixtures::canonical_fact_count(&*runtime.start.connection)
             .unwrap(),

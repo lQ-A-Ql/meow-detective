@@ -1,6 +1,11 @@
-use std::{collections::VecDeque, sync::atomic::Ordering};
+use std::{
+    collections::{BTreeSet, VecDeque},
+    sync::atomic::Ordering,
+    time::Duration,
+};
 
 use domain::structure::{ConflictReason, TargetFailure};
+use persistence_sqlite::repositories::{ActivityLineageState, StructureRunRepo};
 use source_kernel::resources::ResourceError;
 use source_kernel::resources::Resources;
 use source_kernel::resources::Workspace;
@@ -121,6 +126,63 @@ impl Coordinator<'_> {
             }
         }
         Ok(())
+    }
+
+    /// An extant projection lease is not loss of the Run owner. Wait only
+    /// at the idle boundary; unrelated work can proceed before we get here.
+    pub(super) fn complete_idle_cycle(
+        &mut self,
+        rescanned: &mut BTreeSet<String>,
+    ) -> Result<bool, RuntimeError> {
+        if self.publishing.is_empty() {
+            return Ok(true);
+        }
+        super::persistence::require_running_owner(&self.start)?;
+        evidence_core::reader::check_read_control(
+            self.start.cancel,
+            self.start.request.resource_policy.deadline_unix_ms,
+        )
+        .map_err(super::proof_state::classify)?;
+        let now = crate::evidence_lineage::projection_now_ms()?;
+        let (completed, refresh, wait) = self.idle_publications(rescanned, now)?;
+        let restored = !completed.is_empty();
+        for key in completed {
+            self.restore_output(&key)?;
+        }
+        if refresh {
+            self.recovery = LineageRecovery::new(&self.start)?;
+        } else if !restored {
+            let wait = wait.ok_or(RuntimeError::LostOwner)?;
+            std::thread::park_timeout(wait.min(Duration::from_millis(250)));
+        }
+        Ok(false)
+    }
+
+    fn idle_publications(
+        &self,
+        rescanned: &mut BTreeSet<String>,
+        now: u64,
+    ) -> Result<(Vec<String>, bool, Option<Duration>), RuntimeError> {
+        rescanned.retain(|key| self.publishing.contains(key));
+        let repo = StructureRunRepo::new(&*self.start.connection);
+        let mut completed = Vec::new();
+        let mut refresh = false;
+        let mut wait: Option<Duration> = None;
+        for key in &self.publishing {
+            match repo.activity_lineage_state(self.start.owner, key)? {
+                Some(ActivityLineageState::Complete) => completed.push(key.clone()),
+                Some(ActivityLineageState::Leased { until_ms }) if until_ms > now => {
+                    rescanned.remove(key);
+                    let remaining = Duration::from_millis(until_ms - now);
+                    wait = Some(wait.map_or(remaining, |prior| prior.min(remaining)));
+                }
+                Some(ActivityLineageState::Recoverable | ActivityLineageState::Leased { .. }) => {
+                    refresh |= rescanned.insert(key.clone());
+                }
+                None => return Err(RuntimeError::LostOwner),
+            }
+        }
+        Ok((completed, refresh, wait))
     }
 
     pub(super) fn advance_recovery(&mut self) -> Result<bool, RuntimeError> {

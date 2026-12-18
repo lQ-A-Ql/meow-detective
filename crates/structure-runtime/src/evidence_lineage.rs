@@ -42,8 +42,8 @@ pub use pages::{
 pub(crate) use pending::RecoveryCursor;
 pub use pending::{recover_pending_for_run, RunLineageRecoveryReport};
 pub use preparation::{prepare, PreparedLineage};
-pub(crate) use projection::drain_in_session;
 pub use projection::{drain, LineageDrainReport};
+pub(crate) use projection::{drain_in_session, now_ms as projection_now_ms};
 pub use publication::stage_in_transaction;
 pub use recovery::{recover, RecoveredLineage};
 pub use recovery_manifest::checkpoint_for_intent;

@@ -413,7 +413,7 @@ fn report(recovered: &RecoveredLineage, checkpoint: LineageCheckpoint) -> Lineag
     }
 }
 
-pub(super) fn now_ms() -> LineagePublicationResult<u64> {
+pub(crate) fn now_ms() -> LineagePublicationResult<u64> {
     u64::try_from(
         SystemTime::now()
             .duration_since(UNIX_EPOCH)

@@ -174,11 +174,11 @@ pub use structure_run_input_repo::{
     MAX_RUN_INPUT_BYTES, MAX_RUN_INPUT_PAGE_BYTES, MAX_RUN_INPUT_PAGE_ROWS,
 };
 pub use structure_run_repo::{
-    RunActivity, RunActivityRegistration, RunActivityUpdate, RunAttemptRecord, RunBindingProgress,
-    RunCapabilityProducer, RunCheckpoint, RunCreation, RunEvent, RunEventRecord, RunPage,
-    RunPageCursor, RunPageRequest, RunRecord, RunRegistration, RunRepoError, RunRepoResult,
-    StructureRunRepo, MAX_DEPENDENCIES, MAX_RECORD_BYTES, MAX_REGISTRATION_BATCH,
-    MAX_REGISTRATION_BYTES, MAX_REGISTRATION_DEPENDENCIES,
+    ActivityLineageState, RunActivity, RunActivityRegistration, RunActivityUpdate,
+    RunAttemptRecord, RunBindingProgress, RunCapabilityProducer, RunCheckpoint, RunCreation,
+    RunEvent, RunEventRecord, RunPage, RunPageCursor, RunPageRequest, RunRecord, RunRegistration,
+    RunRepoError, RunRepoResult, StructureRunRepo, MAX_DEPENDENCIES, MAX_RECORD_BYTES,
+    MAX_REGISTRATION_BATCH, MAX_REGISTRATION_BYTES, MAX_REGISTRATION_DEPENDENCIES,
 };
 pub use structure_view_attempt_repo::StructureViewAttemptRepo;
 pub use topology_projection_repo::TopologyProjectionRepo;
