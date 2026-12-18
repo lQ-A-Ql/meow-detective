@@ -24,18 +24,6 @@ struct PublicationQueues {
     recovery_turn: bool,
 }
 
-#[cfg(test)]
-pub(super) fn advance_test_canonical(
-    runtime: &mut Coordinator<'_>,
-    pending: &mut Option<Box<PendingPublication>>,
-) -> Result<bool, RuntimeError> {
-    let mut queues = PublicationQueues::default();
-    queues.canonical.extend(pending.take());
-    let result = queues.advance(runtime);
-    *pending = queues.canonical.pop_front();
-    result
-}
-
 impl PublicationQueues {
     fn len(&self) -> usize {
         self.canonical.len() + self.investigations.len()
@@ -326,3 +314,7 @@ impl Coordinator<'_> {
         }))
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/structure_runtime_coordinator_drive.rs"]
+mod tests;

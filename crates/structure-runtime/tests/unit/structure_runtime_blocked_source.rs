@@ -488,10 +488,7 @@ fn assert_canonical_publication_defers_sibling_cpu(recover: bool) {
         )
         .unwrap();
     assert_eq!(runtime.resources.pool().snapshot().0.cpu, 1);
-    let first = crate::structure_runtime::coordinator_drive::advance_test_canonical(
-        &mut runtime,
-        &mut pending,
-    );
+    let first = runtime.advance_test_canonical(&mut pending);
     let claimed = EvidenceLineageRepo::new(&*runtime.start.connection)
         .projection_intent(&checkpoint.case_id, &checkpoint.intent_id)
         .unwrap()
@@ -499,10 +496,7 @@ fn assert_canonical_publication_defers_sibling_cpu(recover: bool) {
     assert_eq!(claimed.progress.completed_items, 0);
     assert!(claimed.progress.cursor.is_none());
     assert!(claimed.claim.is_some());
-    let second = crate::structure_runtime::coordinator_drive::advance_test_canonical(
-        &mut runtime,
-        &mut pending,
-    );
+    let second = runtime.advance_test_canonical(&mut pending);
     assert_eq!(&**pending.as_ref().unwrap() as *const _, pending_identity);
     assert_eq!(pending.as_ref().unwrap().key, key);
     assert_eq!(runtime.capabilities.len(), capabilities_before);
@@ -548,13 +542,7 @@ fn assert_canonical_publication_defers_sibling_cpu(recover: bool) {
         if pending.is_none() {
             break;
         }
-        assert!(
-            crate::structure_runtime::coordinator_drive::advance_test_canonical(
-                &mut runtime,
-                &mut pending
-            )
-            .unwrap()
-        );
+        assert!(runtime.advance_test_canonical(&mut pending).unwrap());
     }
     assert!(pending.is_none());
     assert!(runtime.capabilities.get(&capability_id).unwrap().is_some());

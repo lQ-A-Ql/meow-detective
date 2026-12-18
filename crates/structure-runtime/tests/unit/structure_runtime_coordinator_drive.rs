@@ -1,0 +1,14 @@
+use super::{Coordinator, PendingPublication, PublicationQueues, RuntimeError};
+
+impl Coordinator<'_> {
+    pub(in crate::structure_runtime) fn advance_test_canonical(
+        &mut self,
+        pending: &mut Option<Box<PendingPublication>>,
+    ) -> Result<bool, RuntimeError> {
+        let mut queues = PublicationQueues::default();
+        queues.canonical.extend(pending.take());
+        let result = queues.advance(self);
+        *pending = queues.canonical.pop_front();
+        result
+    }
+}
