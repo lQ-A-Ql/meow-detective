@@ -33,7 +33,13 @@ pub fn read(
                 continue;
             }
             let activity = entry.registration.activity;
-            assert_eq!(activity.state, ActivityState::Succeeded, "{activity:?}");
+            assert_eq!(
+                activity.state,
+                ActivityState::Succeeded,
+                "profile={profile}, operation={}, guest_page={}, {activity:?}",
+                entry.registration.definition["work"]["operationId"],
+                entry.registration.definition["parameters"]["guestPage"]["ordinal"]
+            );
             let id = activity.output_receipt.unwrap();
             let checkpoint = repository
                 .get_checkpoint(&owner.key, &owner.attempt_id, &activity.work_key, &id)

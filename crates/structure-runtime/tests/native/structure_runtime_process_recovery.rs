@@ -470,7 +470,19 @@ fn run_persisted_runtime_in_a_separate_process() {
         seeds,
         vec![],
     )
-    .unwrap();
+    .unwrap_or_else(|error| {
+        let owner_running = StructureRunRepo::new(&connection).owner_is_running(&scenario.owner);
+        let projection_lease =
+            persistence_sqlite::test_fixtures::running_projection_lease(&connection);
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|elapsed| elapsed.as_millis());
+        panic!(
+            "runtime recovery failed: {error:?}; interruption={interruption}, \
+             owner_running={owner_running:?}, running_projection_lease_ms_and_pages=\
+             {projection_lease:?}, now_ms={now_ms:?}"
+        );
+    });
     let outcome = Outcome {
         targets: report.target_results,
         unavailable: report.unavailable_activities,

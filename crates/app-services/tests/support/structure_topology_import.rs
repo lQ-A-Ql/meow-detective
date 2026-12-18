@@ -107,7 +107,7 @@ pub fn execute(fixture: &mut Fixture, owner: &RunOwner) -> RunState {
         tracing_subscriber::fmt()
             .with_ansi(false)
             .with_test_writer()
-            .with_env_filter("off,structure_runtime=error")
+            .with_env_filter("off,structure_runtime=error,source_kernel::resource_budget=debug")
             .try_init()
             .expect("topology runtime tracing");
     });
@@ -119,7 +119,17 @@ pub fn execute(fixture: &mut Fixture, owner: &RunOwner) -> RunState {
         cancel: &Arc::new(AtomicBool::new(false)),
         capabilities: &StructureRunCapabilityPort::ordinary(),
     })
-    .unwrap()
+    .unwrap_or_else(|error| {
+        let (in_use, peak) = source_kernel::resources::global_pool().snapshot();
+        let host_available = source_kernel::resources::available_memory_bytes();
+        let run = StructureRunRepo::new(&fixture.connection)
+            .get(&owner.key)
+            .map(|record| record.map(|record| record.state));
+        panic!(
+            "topology run failed: {error:?}; state={run:?}, host_available_bytes={host_available}, \
+             global_in_use={in_use:?}, global_peak={peak:?}"
+        );
+    })
 }
 
 pub fn start_job(fixture: &Fixture) -> JobId {
