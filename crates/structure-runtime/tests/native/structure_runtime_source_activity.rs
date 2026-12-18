@@ -345,10 +345,9 @@ fn revoked_completed_source_preserves_historical_receipts_and_independent_curren
             reason: ConflictReason::InputChanged,
         })
     );
-    assert_eq!(
-        report.native_results[&activity.work_key].source_capture(),
-        &revoked
-    );
+    // A durable receipt precedes release of the native output. The observer
+    // can revoke at either side of that release, so check history through
+    // the persisted receipt and checkpoint below, not the resident map.
     let intact_subject = ActivitySubject::Source { capture: intact };
     let independent = report
         .activities
