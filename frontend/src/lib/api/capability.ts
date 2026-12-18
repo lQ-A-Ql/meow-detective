@@ -5,7 +5,6 @@ import {
   GetSourceCapabilitiesRequestSchema,
   CapabilityMatrixResponseSchema,
   SourceCapabilityRequestSchema,
-  CancelSourceCapabilityResponseSchema,
 } from '@/gen/proto/meow/capability/v1/capability_pb';
 import { protobufValue } from './protobuf';
 
@@ -31,18 +30,4 @@ export async function retrySourceCapability(
     CapabilityMatrixResponseSchema,
   );
   return protobufValue(response.result);
-}
-
-export async function cancelSourceCapability(
-  caseId: string,
-  dataSourceId: string,
-  capability: CapabilityKind.TIMELINE | CapabilityKind.ARTIFACTS | CapabilityKind.SEARCH,
-): Promise<void> {
-  const response = await apiClient.requestProto(
-    COMMANDS.capability.CANCEL_SOURCE_CAPABILITY,
-    SourceCapabilityRequestSchema,
-    { caseId, dataSourceId, capability },
-    CancelSourceCapabilityResponseSchema,
-  );
-  protobufValue(response.result);
 }

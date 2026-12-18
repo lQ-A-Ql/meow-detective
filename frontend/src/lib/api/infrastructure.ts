@@ -1,4 +1,4 @@
-import type { InfrastructureGraph, StorageRangePlan, StorageRangePlanRequest } from '@/types/models';
+import type { InfrastructureGraph } from '@/types/models';
 import { COMMANDS } from './commands';
 import { apiClient } from './client';
 import {
@@ -6,13 +6,8 @@ import {
   GetInfrastructureGraphResponseSchema,
   type InfrastructureGraph as InfrastructureGraphMessage,
 } from '@/gen/proto/meow/infrastructure/v1/graph_pb';
-import {
-  GetStorageRangePlanRequestSchema,
-  GetStorageRangePlanResponseSchema,
-} from '@/gen/proto/meow/infrastructure/v1/storage_range_pb';
 import { requireFileReference } from '@/lib/evidence-reference';
 import { protobufValue } from './protobuf';
-import { storageRangePlan } from './storage-range-codec';
 import type { InfrastructureEvidence, InfrastructureGraphNode } from '@/types/models';
 
 function evidence(value: InfrastructureEvidence): InfrastructureEvidence {
@@ -41,14 +36,4 @@ export async function getInfrastructureGraph(caseId: string): Promise<Infrastruc
     GetInfrastructureGraphResponseSchema,
   );
   return infrastructureGraph(protobufValue(response.result));
-}
-
-export async function getStorageRangePlan(request: StorageRangePlanRequest): Promise<StorageRangePlan> {
-  const response = await apiClient.requestProto(
-    COMMANDS.infrastructure.GET_STORAGE_RANGE_PLAN,
-    GetStorageRangePlanRequestSchema,
-    request,
-    GetStorageRangePlanResponseSchema,
-  );
-  return storageRangePlan(protobufValue(response.result));
 }

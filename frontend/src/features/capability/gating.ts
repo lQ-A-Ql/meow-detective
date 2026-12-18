@@ -9,12 +9,6 @@ export const CATALOG_OPEN_STATES: ReadonlySet<CapabilityState> = new Set([
   CapabilityState.PARTIAL,
 ]);
 
-/** States that mean a capability task is currently making progress. */
-export const ACTIVE_CAPABILITY_STATES: ReadonlySet<CapabilityState> = new Set([
-  CapabilityState.QUEUED,
-  CapabilityState.RUNNING,
-]);
-
 /** Find a single capability row for a source; undefined when the matrix has no row. */
 export function findSourceCapability(
   matrix: CapabilityMatrix | undefined,
@@ -42,20 +36,4 @@ export function isSourceCapabilityEligible(
 ): boolean {
   const row = findSourceCapability(matrix, dataSourceId, capability);
   return row !== undefined && allowStates.has(row.state);
-}
-
-export function isCapabilityActive(state: CapabilityState | undefined): boolean {
-  return state !== undefined && ACTIVE_CAPABILITY_STATES.has(state);
-}
-
-export function isCapabilityPartial(state: CapabilityState | undefined): boolean {
-  return state === CapabilityState.PARTIAL;
-}
-
-export function isCapabilityDeferred(state: CapabilityState | undefined): boolean {
-  return state === CapabilityState.DEFERRED;
-}
-
-export function isCapabilityFailed(state: CapabilityState | undefined): boolean {
-  return state === CapabilityState.FAILED;
 }

@@ -19,7 +19,6 @@ import {
   faCircleCheck,
   faCircleDot,
   faCircleExclamation,
-  faCircleNotch,
   faCircleQuestion,
   faCircleUser,
   faClock,
@@ -39,13 +38,11 @@ import {
   faFaceSmile,
   faFile,
   faFileAudio,
-  faFileCircleCheck,
   faFileCircleExclamation,
   faFileCircleXmark,
   faFileCode,
   faFileLines,
   faFileVideo,
-  faFilter,
   faFolder,
   faFolderOpen,
   faForwardStep,
@@ -131,7 +128,6 @@ export const BarChart3 = createIcon(faChartColumn);
 export const Bookmark = createIcon(faBookmark);
 export const Boxes = createIcon(faBoxesStacked);
 export const Check = createIcon(faCheck);
-export const CheckCircle2 = createIcon(faCircleCheck);
 export const CheckIcon = Check;
 export const ChevronDown = createIcon(faChevronDown);
 export const ChevronDownIcon = ChevronDown;
@@ -141,7 +137,6 @@ export const ChevronUp = createIcon(faChevronUp);
 export const ChevronUpIcon = ChevronUp;
 export const CircleAlert = createIcon(faCircleExclamation);
 export const CircleCheck = createIcon(faCircleCheck);
-export const CircleDashed = createIcon(faCircleNotch);
 export const CircleDot = createIcon(faCircleDot);
 export const CircuitBoard = createIcon(faMicrochip);
 export const Clock = createIcon(faClock);
@@ -156,7 +151,6 @@ export const Eye = createIcon(faEye);
 export const EyeOff = createIcon(faEyeSlash);
 export const File = createIcon(faFile);
 export const FileAudio = createIcon(faFileAudio);
-export const FileCheck2 = createIcon(faFileCircleCheck);
 export const FileClock = createIcon(faFileLines);
 export const FileCode = createIcon(faFileCode);
 export const FileSearch = createIcon(faMagnifyingGlass);
@@ -181,7 +175,6 @@ export const Layers = createIcon(faLayerGroup);
 export const Link = createIcon(faLink);
 export const Link2 = createIcon(faLink);
 export const Link2Off = createIcon(faLinkSlash);
-export const ListFilter = createIcon(faFilter);
 export const LoaderCircle = createIcon(faSpinner);
 export const Lock = createIcon(faLock);
 export const Mail = createIcon(faEnvelope);

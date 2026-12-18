@@ -52,20 +52,6 @@ export async function unmountImage(caseId: string, mountId: string): Promise<voi
     ).result,
   );
 }
-export async function getMountStatus(caseId: string, mountId: string): Promise<MountStatus> {
-  return status(
-    protobufValue(
-      (
-        await apiClient.requestProto(
-          COMMANDS.mount.GET_MOUNT_STATUS,
-          MountRequestSchema,
-          { caseId, mountId },
-          MountResponseSchema,
-        )
-      ).result,
-    ),
-  );
-}
 export async function listMounts(caseId: string): Promise<MountStatus[]> {
   return protobufValue(
     (

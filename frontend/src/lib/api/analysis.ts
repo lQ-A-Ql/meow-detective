@@ -51,16 +51,6 @@ export async function getSystemInfo(caseId: string, dataSourceId: string, result
   return analysisProjection(System.SystemInfoSchema, protobufValue(response.result));
 }
 
-export async function getKubernetesClusterSummary(caseId: string, dataSourceId: string) {
-  const response = await apiClient.requestProto(
-    COMMANDS.analysis.GET_KUBERNETES_CLUSTER_SUMMARY,
-    Cluster.KubernetesSourceRequestSchema,
-    { caseId, dataSourceId },
-    Cluster.KubernetesClusterSummaryResponseSchema,
-  );
-  return analysisProjection(Cluster.KubernetesClusterSummarySchema, protobufValue(response.result));
-}
-
 export async function getFileClassificationBoard(caseId: string, dataSourceId: string, magicLimit = 300) {
   const response = await apiClient.requestProto(
     COMMANDS.analysis.GET_FILE_CLASSIFICATION_BOARD,
@@ -168,16 +158,6 @@ export async function getLinuxArtifactSummary(request: AnalysisExtractionPageReq
   return analysisProjection(Linux.LinuxArtifactSummarySchema, protobufValue(response.result));
 }
 
-export async function getV3GovernanceSnapshot(caseId: string) {
-  const response = await apiClient.requestProto(
-    COMMANDS.analysis.GET_V3_GOVERNANCE_SNAPSHOT,
-    CaseRequestSchema,
-    { caseId },
-    Governance.GovernanceSnapshotResponseSchema,
-  );
-  return analysisProjection(Governance.GovernanceSnapshotSchema, protobufValue(response.result));
-}
-
 export async function getLinuxEvidenceSetSummary(caseId: string, importSetId: string) {
   const response = await apiClient.requestProto(
     COMMANDS.analysis.GET_LINUX_EVIDENCE_SET_SUMMARY,
@@ -197,18 +177,6 @@ export async function listLinuxEvidenceSets(caseId: string) {
   );
   return protobufValue(response.result).items.map((value) =>
     analysisProjection(Cluster.LinuxEvidenceSetListItemSchema, value),
-  );
-}
-
-export async function getLinuxEvidenceEvents(caseId: string, importSetId: string, offset = 0n, limit = 100) {
-  const response = await apiClient.requestProto(
-    COMMANDS.analysis.GET_LINUX_EVIDENCE_EVENTS,
-    Events.LinuxEvidenceEventsRequestSchema,
-    { caseId, importSetId, offset, limit },
-    Events.LinuxEvidenceEventsResponseSchema,
-  );
-  return protobufValue(response.result).items.map((value) =>
-    analysisProjection(Events.LinuxEvidenceEventSchema, value),
   );
 }
 

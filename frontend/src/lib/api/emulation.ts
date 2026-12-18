@@ -142,18 +142,6 @@ export async function repairEmulationFsJournals(caseId: string, sessionId: strin
     ).result,
   );
 }
-export async function getEmulationStatus(caseId: string, sessionId: string) {
-  return protobufValue(
-    (
-      await apiClient.requestProto(
-        COMMANDS.emulation.GET_STATUS,
-        wire.SessionRequestSchema,
-        { caseId, sessionId },
-        wire.SessionResponseSchema,
-      )
-    ).result,
-  );
-}
 export async function listEmulationSessions(caseId: string) {
   return protobufValue(
     (

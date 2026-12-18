@@ -10,7 +10,6 @@ import {
   getRegistryExtractionSummary,
   getRegistryStructuredSummary,
   getSystemInfo,
-  getV3GovernanceSnapshot,
   getCaseOverviewSnapshot,
 } from '@/lib/api/analysis';
 import { useCurrentCase } from '@/lib/query/case-session';
@@ -360,17 +359,6 @@ export function usePluginFamilyEntries(request: {
     ...query,
     data: mergePluginFamilyPages(query.data?.pages ?? []),
   };
-}
-
-export function useV3GovernanceSnapshot() {
-  const currentCase = useCurrentCase();
-  return useQuery({
-    queryKey: ['analysis', 'v3-governance', currentCase.data?.id ?? null],
-    queryFn: () => getV3GovernanceSnapshot(currentCase.data!.id),
-    enabled: currentCase.isSuccess && Boolean(currentCase.data),
-    retry: false,
-    ...ANALYSIS_QUERY_OPTIONS,
-  });
 }
 
 export function useCaseOverviewSnapshot() {

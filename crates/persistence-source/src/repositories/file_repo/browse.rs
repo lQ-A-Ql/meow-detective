@@ -17,18 +17,6 @@ impl<M: crate::session::SourceAccessMode> FileRepo<'_, M> {
         Ok(entries)
     }
 
-    pub fn find_children_visible(
-        &self,
-        parent_id: &FileEntryId,
-        show_hidden: bool,
-    ) -> DbResult<Vec<FileEntry>> {
-        let mut entries = self.find_children(parent_id)?;
-        if !show_hidden {
-            entries.retain(|entry| !entry.hidden && !entry.system);
-        }
-        Ok(entries)
-    }
-
     pub fn count_children(&self, parent_id: &FileEntryId) -> DbResult<u64> {
         self.count_entries_visible(Some(parent_id), true)
     }
@@ -41,54 +29,6 @@ impl<M: crate::session::SourceAccessMode> FileRepo<'_, M> {
             FileSortDirection::Asc,
             false,
         )?;
-        Ok(entries)
-    }
-
-    pub fn find_root_entries_visible(&self, show_hidden: bool) -> DbResult<Vec<FileEntry>> {
-        let mut entries = self.find_root_entries()?;
-        if !show_hidden {
-            entries.retain(|entry| !entry.hidden && !entry.system);
-        }
-        Ok(entries)
-    }
-
-    pub fn count_root_entries(&self) -> DbResult<u64> {
-        self.count_entries_visible(None, true)
-    }
-
-    pub fn find_child_directories(&self, parent_id: &FileEntryId) -> DbResult<Vec<FileEntry>> {
-        let mut entries = self
-            .entries_by_parent(Some(&parent_id.0))?
-            .into_iter()
-            .filter(FileEntry::is_directory)
-            .collect::<Vec<_>>();
-        sort_entries(
-            &mut entries,
-            FileSortKey::Name,
-            FileSortDirection::Asc,
-            true,
-        )?;
-        Ok(entries)
-    }
-
-    pub fn find_child_directories_page(
-        &self,
-        parent_id: &FileEntryId,
-        offset: u64,
-        limit: u32,
-    ) -> DbResult<Vec<FileEntry>> {
-        self.find_child_directories_page_visible(parent_id, offset, limit, true)
-    }
-
-    pub fn find_child_directories_visible(
-        &self,
-        parent_id: &FileEntryId,
-        show_hidden: bool,
-    ) -> DbResult<Vec<FileEntry>> {
-        let mut entries = self.find_child_directories(parent_id)?;
-        if !show_hidden {
-            entries.retain(|entry| !entry.hidden && !entry.system);
-        }
         Ok(entries)
     }
 
@@ -115,10 +55,6 @@ impl<M: crate::session::SourceAccessMode> FileRepo<'_, M> {
             .into_iter()
             .map(crate::detail::file_entry)
             .collect())
-    }
-
-    pub fn count_child_directories(&self, parent_id: &FileEntryId) -> DbResult<u64> {
-        self.count_child_directories_visible(parent_id, true)
     }
 
     pub fn find_roots(&self, data_source_id: &DataSourceId) -> DbResult<Vec<FileEntry>> {
@@ -172,10 +108,6 @@ impl<M: crate::session::SourceAccessMode> FileRepo<'_, M> {
             entries.retain(|entry| !entry.hidden && !entry.system);
         }
         Ok(entries)
-    }
-
-    pub fn has_child_directories(&self, parent_id: &FileEntryId) -> DbResult<bool> {
-        Ok(self.count_child_directories_visible(parent_id, true)? > 0)
     }
 
     pub fn has_child_directories_batch_visible(

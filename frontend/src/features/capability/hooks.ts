@@ -49,20 +49,6 @@ export function useCapabilityMatrix() {
   return query;
 }
 
-/** Index rows of one capability kind by dataSourceId for O(1) gating lookups. */
-export function useCapabilityMap(capability: CapabilityKind): ReadonlyMap<string, SourceCapability> {
-  const { data: matrix } = useCapabilityMatrix();
-  return useMemo(() => {
-    const map = new Map<string, SourceCapability>();
-    for (const row of matrix?.sources ?? []) {
-      if (row.capability === capability) {
-        map.set(row.dataSourceId, row);
-      }
-    }
-    return map;
-  }, [matrix, capability]);
-}
-
 /** Read one source's row for a capability kind; undefined when absent. */
 export function useSourceCapability(
   dataSourceId: string | undefined,

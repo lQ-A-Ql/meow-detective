@@ -1,25 +1,8 @@
-import {
-  CaseMetrics,
-  CaseSummary,
-  DataSourceSummary,
-  NestedEvidenceLineage,
-  RecentCase,
-  RecentObject,
-} from '@/types/models';
+import { CaseMetrics, CaseSummary, DataSourceSummary, RecentCase, RecentObject } from '@/types/models';
 import { COMMANDS } from './commands';
 import { apiClient } from './client';
-import type { EvidenceTask } from '@/types/evidenceTask';
 import { protobufValue } from './protobuf';
 import { sourceSummary } from './source-codec';
-import type { SourceRevisionRef } from '@/gen/proto/meow/common/v1/identity_pb';
-import type { EvidenceRef } from '@/gen/proto/meow/evidence/v1/reference_pb';
-import {
-  GetNestedLineageRequestSchema,
-  GetNestedLineageResponseSchema,
-  MaterializeNestedRequestSchema,
-} from '@/gen/proto/meow/nested/v1/nested_pb';
-import { EvidenceTaskResponseSchema } from '@/gen/proto/meow/tasks/v1/tasks_pb';
-import { evidenceTask } from './evidence-task-codec';
 import {
   GetCaseMetricsRequestSchema,
   GetCaseMetricsResponseSchema,
@@ -97,29 +80,6 @@ export async function getDataSources(caseId: string): Promise<DataSourceSummary[
     GetDataSourcesResponseSchema,
   );
   return protobufValue(response.result).items.map(sourceSummary);
-}
-
-export async function getNestedEvidenceLineage(
-  caseId: string,
-  parentSource: SourceRevisionRef,
-): Promise<NestedEvidenceLineage[]> {
-  const response = await apiClient.requestProto(
-    COMMANDS.case.GET_NESTED_EVIDENCE_LINEAGE,
-    GetNestedLineageRequestSchema,
-    { caseId, parentSource },
-    GetNestedLineageResponseSchema,
-  );
-  return protobufValue(response.result).items;
-}
-
-export async function materializeNestedEvidence(caseId: string, fileRef: EvidenceRef): Promise<EvidenceTask> {
-  const response = await apiClient.requestProto(
-    COMMANDS.case.MATERIALIZE_NESTED_EVIDENCE,
-    MaterializeNestedRequestSchema,
-    { caseId, fileRef },
-    EvidenceTaskResponseSchema,
-  );
-  return evidenceTask(protobufValue(response.result));
 }
 
 export async function createCase(caseRoot: string, name: string, examiner?: string): Promise<CaseSummary> {

@@ -58,4 +58,3 @@ export function McpHostToolsPanelContainer() {
     />
   );
 }
-export const McpHostToolsPanel = McpHostToolsPanelContainer;

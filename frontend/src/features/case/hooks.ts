@@ -1,7 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
-  closeCase,
   createCase,
   deleteCase,
   deleteDataSource,
@@ -83,18 +82,6 @@ export function useRenameDataSource() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['case', 'data-sources'] });
       qc.invalidateQueries({ queryKey: ['analysis', 'case-overview'] });
-    },
-  });
-}
-
-export function useCloseCase() {
-  const qc = useQueryClient();
-  const currentCase = useCurrentCase();
-  return useMutation({
-    mutationFn: () => closeCase(requireCaseId(currentCase.data)),
-    onSuccess: () => {
-      resetSearchContext(qc, null);
-      qc.invalidateQueries();
     },
   });
 }

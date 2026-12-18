@@ -1,14 +1,5 @@
 import type { EvidenceRef } from '@/gen/proto/meow/evidence/v1/reference_pb';
-import {
-  analyzeImageSteg,
-  closeFileHandle,
-  getDocumentPreview,
-  getImageMetadata,
-  getImagePreview,
-  getTextPreview,
-  inspectNtfsFile,
-  openFileHandle,
-} from './files';
+import { analyzeImageSteg, closeFileHandle, getTextPreview, inspectNtfsFile, openFileHandle } from './files';
 
 async function preview<T>(fileRef: EvidenceRef, read: (handleId: string) => Promise<T>): Promise<T> {
   const handle = await openFileHandle(fileRef);
@@ -21,8 +12,5 @@ async function preview<T>(fileRef: EvidenceRef, read: (handleId: string) => Prom
 
 export const textPreviewForReference = (fileRef: EvidenceRef, maxBytes?: number) =>
   preview(fileRef, (handleId) => getTextPreview(handleId, maxBytes));
-export const imagePreviewForReference = (fileRef: EvidenceRef) => preview(fileRef, getImagePreview);
-export const documentPreviewForReference = (fileRef: EvidenceRef) => preview(fileRef, getDocumentPreview);
-export const imageMetadataForReference = (fileRef: EvidenceRef) => preview(fileRef, getImageMetadata);
 export const imageStegForReference = (fileRef: EvidenceRef) => preview(fileRef, analyzeImageSteg);
 export const ntfsForReference = (fileRef: EvidenceRef) => preview(fileRef, inspectNtfsFile);

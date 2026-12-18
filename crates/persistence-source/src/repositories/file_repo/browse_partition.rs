@@ -91,28 +91,6 @@ impl<M: crate::session::SourceAccessMode> FileRepo<'_, M> {
         Ok(entries.into_iter().min_by(|a, b| a.id.0.cmp(&b.id.0)))
     }
 
-    pub fn find_children_page_for_partition(
-        &self,
-        parent: &FileEntryId,
-        source: &DataSourceId,
-        partition: usize,
-        offset: u64,
-        limit: u32,
-    ) -> DbResult<Vec<FileEntry>> {
-        let mut entries = self.native_partition_entries(source, Some(parent), partition)?;
-        entries.sort_by(|a, b| {
-            b.is_directory()
-                .cmp(&a.is_directory())
-                .then_with(|| a.name.cmp(&b.name))
-                .then_with(|| a.id.0.cmp(&b.id.0))
-        });
-        Ok(entries
-            .into_iter()
-            .skip(offset as usize)
-            .take(limit as usize)
-            .collect())
-    }
-
     fn native_partition_entries(
         &self,
         source: &DataSourceId,

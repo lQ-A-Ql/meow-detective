@@ -7,7 +7,6 @@ mod artifact_root;
 pub use artifact_read::ReadOnlyArtifactStore;
 mod bound;
 mod catalog_browse;
-mod catalog_facts;
 mod catalog_identity;
 mod connection;
 mod extensions;

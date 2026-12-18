@@ -10,8 +10,6 @@ import { RunSummaryResponseSchema, RunPageRequestSchema } from '@/gen/proto/meow
 import { TargetPageResponseSchema } from '@/gen/proto/meow/structure/targets/v1/targets_pb';
 import { ActivityPageResponseSchema } from '@/gen/proto/meow/structure/activities/v1/activities_pb';
 import { EventPageResponseSchema } from '@/gen/proto/meow/structure/events/v1/events_pb';
-import { ReceiptRequestSchema, ReceiptResponseSchema } from '@/gen/proto/meow/structure/receipts/v1/receipts_pb';
-import { RunInputRequestSchema, RunInputResponseSchema } from '@/gen/proto/meow/structure/inputs/v1/inputs_pb';
 import { protobufValue } from './protobuf';
 import { summary, runReference } from './structure-codec';
 import { targetPage, activityPage, eventPage } from './structure-page-codec';
@@ -135,31 +133,5 @@ export async function listStructureRunEvents(request: MessageInitShape<typeof Ru
         )
       ).result,
     ),
-  );
-}
-
-export async function getStructureReceipt(request: MessageInitShape<typeof ReceiptRequestSchema>) {
-  return protobufValue(
-    (
-      await apiClient.requestProto(
-        COMMANDS.structureRuns.GET_RECEIPT,
-        ReceiptRequestSchema,
-        request,
-        ReceiptResponseSchema,
-      )
-    ).result,
-  );
-}
-
-export async function getStructureRunInput(request: MessageInitShape<typeof RunInputRequestSchema>) {
-  return protobufValue(
-    (
-      await apiClient.requestProto(
-        COMMANDS.structureRuns.GET_INPUT,
-        RunInputRequestSchema,
-        request,
-        RunInputResponseSchema,
-      )
-    ).result,
   );
 }

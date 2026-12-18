@@ -81,11 +81,6 @@ export function useImportEventState(caseId?: string) {
   );
 }
 
-export function resetImportEventStateForTests() {
-  importEventStateStore.disconnect();
-  importEventStateStore.reset();
-}
-
 export function getImportPhaseLabel(phase?: ImportPhase) {
   return i18n.t(phase ? phaseLabelKeys[phase] : 'jobs.import.phase.idle');
 }
