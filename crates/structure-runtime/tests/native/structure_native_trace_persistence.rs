@@ -1,8 +1,6 @@
-use crate::{native, sealed};
+use crate::{native, resource_admission_log, sealed};
 #[path = "../support/physical_source.rs"]
 mod physical;
-#[path = "../support/resource_admission_log.rs"]
-mod resource_admission_log;
 
 use std::sync::{atomic::AtomicBool, Arc};
 

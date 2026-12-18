@@ -1,7 +1,4 @@
-#[path = "../support/resource_admission_log.rs"]
-mod resource_admission_log;
-
-use crate::{catalog_fixture, fixture, runs};
+use crate::{catalog_fixture, fixture, resource_admission_log, runs};
 
 use std::{
     collections::BTreeMap,
