@@ -939,3 +939,78 @@ fn global_cache_is_one_shared_bounded_instance_without_starting_a_worker() {
 
     assert!(std::ptr::eq(global_leaf_cache(), global_leaf_cache()));
 }
+
+#[test]
+fn idle_eviction_preserves_borrowed_buffer_and_charges_root_exactly_once() {
+    let fixture = Fixture::new();
+    let key = fixture.key();
+    let (cache, root) = cache(UNIT * 2, 2);
+    let reads = AtomicUsize::new(0);
+    let borrowed = fixture.fetch(&cache, &key, range(0), &reads).unwrap();
+    let shared = fixture.fetch(&cache, &key, range(0), &reads).unwrap();
+    assert!(Arc::ptr_eq(&borrowed, &shared));
+    assert_eq!(root.snapshot().0.bytes, UNIT);
+    let snapshot = cache.snapshot().unwrap();
+    assert_eq!(snapshot.resident_bytes, UNIT);
+    assert_eq!(snapshot.indexed_bytes, UNIT);
+    assert_eq!(snapshot.reclaimable_bytes, 0);
+    assert_eq!(snapshot.pinned_bytes, UNIT);
+    assert_eq!(cache.evict_idle().unwrap(), 1);
+    let snapshot = cache.snapshot().unwrap();
+    assert_eq!(snapshot.entries, 0);
+    assert_eq!(snapshot.indexed_bytes, 0);
+    assert_eq!(snapshot.resident_bytes, UNIT);
+    assert_eq!(root.snapshot().0.bytes, UNIT);
+    assert_eq!(borrowed.bytes(), &fixture.bytes[..UNIT as usize]);
+    drop(borrowed);
+    assert_eq!(root.snapshot().0.bytes, UNIT);
+    drop(shared);
+    assert_eq!(root.snapshot().0.bytes, 0);
+    assert_eq!(cache.snapshot().unwrap().resident_bytes, 0);
+}
+
+#[test]
+fn completed_unborrowed_cache_buffer_reports_reclaimable_not_extra_ram() {
+    let fixture = Fixture::new();
+    let (cache, root) = cache(UNIT * 2, 2);
+    let reads = AtomicUsize::new(0);
+    drop(
+        fixture
+            .fetch(&cache, &fixture.key(), range(0), &reads)
+            .unwrap(),
+    );
+    let snapshot = cache.snapshot().unwrap();
+    assert_eq!(snapshot.resident_bytes, UNIT);
+    assert_eq!(snapshot.indexed_bytes, UNIT);
+    assert_eq!(snapshot.reclaimable_bytes, UNIT);
+    assert_eq!(snapshot.pinned_bytes, 0);
+    assert_eq!(cache.evict_idle().unwrap(), 1);
+    assert_eq!(root.snapshot().0.bytes, 0);
+}
+
+#[test]
+fn local_leaf_limit_is_not_removed_when_process_root_has_more_capacity() {
+    let fixture = Fixture::new();
+    let root = ResourcePool::new(Resources {
+        bytes: 4 * UNIT,
+        ..Default::default()
+    });
+    let cache = LeafCache::with_resource_pool(
+        LeafCacheLimits {
+            max_bytes: UNIT,
+            max_entries: 4,
+        },
+        root.clone(),
+    )
+    .unwrap();
+    let reads = AtomicUsize::new(0);
+    let first = fixture
+        .fetch(&cache, &fixture.key(), range(0), &reads)
+        .unwrap();
+    assert!(fixture
+        .fetch(&cache, &fixture.key(), range(1), &reads)
+        .is_err());
+    assert_eq!(root.snapshot().0.bytes, UNIT);
+    drop(first);
+    assert_eq!(root.snapshot().0.bytes, 0);
+}

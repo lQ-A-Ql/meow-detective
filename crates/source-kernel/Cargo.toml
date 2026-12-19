@@ -25,7 +25,7 @@ image-e01.workspace = true
 fs-lvm.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { workspace = true, features = ["Win32_System_IO", "Win32_System_ProcessStatus"] }
+windows-sys = { workspace = true, features = ["Win32_System_IO", "Win32_System_ProcessStatus", "Win32_System_SystemInformation"] }
 
 [dev-dependencies]
 transport.workspace = true

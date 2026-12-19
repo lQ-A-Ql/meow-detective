@@ -55,6 +55,18 @@ impl CacheState {
             .count()
     }
 
+    pub(super) fn retained_bytes(&self) -> (u64, u64) {
+        self.entries
+            .values()
+            .fold((0u64, 0u64), |(indexed, idle), entry| {
+                let (bytes, reclaimable) = entry.flight.retained_bytes();
+                (
+                    indexed.saturating_add(bytes),
+                    idle.saturating_add(if reclaimable { bytes } else { 0 }),
+                )
+            })
+    }
+
     pub(super) fn waiting(&self) -> usize {
         self.entries
             .values()
@@ -62,14 +74,14 @@ impl CacheState {
             .sum()
     }
 
-    fn evict(&mut self) -> bool {
+    fn evict(&mut self) -> Option<Entry> {
         let oldest = self
             .entries
             .iter()
             .filter(|(_, entry)| !entry.flight.is_loading())
             .min_by_key(|(_, entry)| entry.accessed)
             .map(|(key, _)| key.clone());
-        oldest.is_some_and(|key| self.entries.remove(&key).is_some())
+        oldest.and_then(|key| self.entries.remove(&key))
     }
 }
 
@@ -79,6 +91,8 @@ impl Inner {
         unit: &UnitKey,
         key: &LeafReadKey,
     ) -> Result<Lookup, LeafCacheError> {
+        // Declared before the guard: detached owners are always dropped after unlocking.
+        let mut evicted = Vec::new();
         let mut state = self.state.lock().map_err(|_| LeafCacheError::Poisoned)?;
         state.clock = state
             .clock
@@ -97,10 +111,13 @@ impl Inner {
             });
         }
         while state.entries.len() >= self.limits.max_entries {
-            if !state.evict() {
-                return Err(LeafCacheError::EntryLimit {
-                    limit: self.limits.max_entries,
-                });
+            match state.evict() {
+                Some(entry) => evicted.push(entry),
+                None => {
+                    return Err(LeafCacheError::EntryLimit {
+                        limit: self.limits.max_entries,
+                    })
+                }
             }
         }
         let flight = Arc::new(Flight::new(key.clone()));
@@ -120,13 +137,17 @@ impl Inner {
         expected: &Arc<Flight>,
     ) -> Result<(), LeafCacheError> {
         let mut state = self.state.lock().map_err(|_| LeafCacheError::Poisoned)?;
-        if state
+        let removed = if state
             .entries
             .get(unit)
             .is_some_and(|entry| Arc::ptr_eq(&entry.flight, expected))
         {
-            state.entries.remove(unit);
-        }
+            state.entries.remove(unit)
+        } else {
+            None
+        };
+        drop(state);
+        drop(removed);
         Ok(())
     }
 
@@ -138,17 +159,39 @@ impl Inner {
         &self,
         matches: impl Fn(&LeafReadKey) -> bool,
     ) -> Result<usize, LeafCacheError> {
-        let mut state = self.state.lock().map_err(|_| LeafCacheError::Poisoned)?;
-        let before = state.entries.len();
-        state.entries.retain(|_, entry| {
-            if matches(&entry.flight.key) {
-                entry.flight.invalidate();
-                false
-            } else {
-                true
-            }
-        });
-        Ok(before - state.entries.len())
+        let removed = {
+            let mut state = self.state.lock().map_err(|_| LeafCacheError::Poisoned)?;
+            let keys: Vec<_> = state
+                .entries
+                .iter()
+                .filter(|(_, entry)| matches(&entry.flight.key))
+                .map(|(key, _)| key.clone())
+                .collect();
+            keys.into_iter()
+                .filter_map(|key| state.entries.remove(&key))
+                .collect::<Vec<_>>()
+        };
+        for entry in &removed {
+            entry.flight.invalidate();
+        }
+        Ok(removed.len())
+    }
+
+    pub(super) fn evict_idle(&self) -> Result<usize, LeafCacheError> {
+        let removed = {
+            let mut state = self.state.lock().map_err(|_| LeafCacheError::Poisoned)?;
+            let keys: Vec<_> = state
+                .entries
+                .iter()
+                .filter(|(_, entry)| !entry.flight.is_loading())
+                .map(|(key, _)| key.clone())
+                .collect();
+            keys.into_iter()
+                .filter_map(|key| state.entries.remove(&key))
+                .collect::<Vec<_>>()
+        };
+        // No invalidation: already borrowed buffers remain valid and charged.
+        Ok(removed.len())
     }
 
     pub(super) fn reserve(&self, bytes: u64) -> Result<MemoryHold, LeafCacheError> {
@@ -188,10 +231,11 @@ impl Inner {
     }
 
     fn evict_one(&self) -> Result<bool, LeafCacheError> {
-        Ok(self
+        let removed = self
             .state
             .lock()
             .map_err(|_| LeafCacheError::Poisoned)?
-            .evict())
+            .evict();
+        Ok(removed.is_some())
     }
 }

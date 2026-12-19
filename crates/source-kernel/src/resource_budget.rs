@@ -1,7 +1,7 @@
 //! Process-wide admission for estimated resident allocations and finite resources.
 use std::error::Error;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub const MIB: u64 = 1024 * 1024;
@@ -10,10 +10,20 @@ pub const WORKSPACE_BYTES: u64 = 1020 * MIB;
 pub const ENUMERATION_BYTES: u64 = 560 * MIB;
 mod hierarchy;
 mod host;
+mod notification;
+mod profile;
 mod scope;
 mod vector;
 pub use domain::structure::ResourceKind;
-pub use host::{available_memory_bytes, process_memory_capacity_bytes};
+pub use host::{
+    available_memory_bytes, host_memory_snapshot, process_memory_capacity_bytes, HostMemorySnapshot,
+};
+pub(crate) use host::{reclaim_idle, register_reclaimer, PressureReclaimer};
+pub use notification::ResourceChange;
+pub use profile::{
+    configure_process_profile, configured_process_resource_policy, process_resource_policy,
+    validate_process_profile, ProcessResourcePolicy, ProfileError, ResourceProfile,
+};
 pub use scope::{current_pool, ResourceScope};
 pub use vector::Resources;
 
@@ -169,11 +179,15 @@ struct State {
 struct Inner {
     limits: Resources,
     state: Mutex<State>,
-    changed: Condvar,
+    changes: ResourceChange,
+    // Serialize the whole ancestor transaction, including snapshots. A successful
+    // child grant and every ancestor's retained reservation become visible as one
+    // operation; the per-pool state locks alone only protect individual counters.
+    transaction: Arc<Mutex<()>>,
     parent: Option<Mutex<ResourcePermit>>,
     reservation_floor: Resources,
     retired: AtomicBool,
-    host_memory: bool,
+    host_capacity: Option<Arc<dyn Fn() -> u64 + Send + Sync>>,
     deadline_unix_ms: Option<u64>,
 }
 #[derive(Clone)]
@@ -187,34 +201,50 @@ impl ResourcePool {
         Self(Arc::new(Inner {
             limits,
             state: Mutex::new(State::default()),
-            changed: Condvar::new(),
+            changes: ResourceChange::default(),
+            transaction: Arc::new(Mutex::new(())),
             parent: None,
             reservation_floor: Resources::default(),
             retired: AtomicBool::new(false),
-            host_memory: false,
+            host_capacity: None,
             deadline_unix_ms: None,
         }))
     }
     pub fn limits(&self) -> Resources {
         let mut limits = self.0.limits;
-        if self.0.host_memory {
-            limits.bytes = limits.bytes.min(process_memory_capacity_bytes());
+        if let Some(capacity) = &self.0.host_capacity {
+            limits.bytes = limits.bytes.min(capacity());
             limits.metadata = limits.metadata.min(limits.bytes);
         }
         limits
     }
+    pub fn changes(&self) -> ResourceChange {
+        self.0.changes.clone()
+    }
+
     pub fn available(&self) -> Resources {
+        let _transaction = self.0.transaction.lock().unwrap_or_else(|p| p.into_inner());
+        self.available_locked()
+    }
+
+    fn available_locked(&self) -> Resources {
         let limits = self.limits();
-        let current = self.snapshot().0;
+        let current = self
+            .0
+            .state
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .current;
         let mut available = limits.saturating_minus(current);
         if let Some(parent) = &self.0.parent {
             let parent = parent.lock().expect("workspace reservation lock poisoned");
-            let root = parent.pool.available();
+            let root = parent.pool.available_locked();
             available = available.minimum(root.plus(parent.request.saturating_minus(current)));
         }
         available
     }
     pub fn snapshot(&self) -> (Resources, Resources) {
+        let _transaction = self.0.transaction.lock().unwrap_or_else(|p| p.into_inner());
         let state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
         (state.current, state.peak)
     }
@@ -250,8 +280,10 @@ impl ResourcePool {
         if let Some(error) = request.limit_violation(self.0.limits) {
             return Err(error);
         }
-        let mut state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
         loop {
+            let observed = self.0.changes.version();
+            let transaction = self.0.transaction.lock().unwrap_or_else(|p| p.into_inner());
+            let mut state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
             if !self.active() {
                 return Err(ResourceError::Busy);
             }
@@ -267,9 +299,9 @@ impl ResourcePool {
                     if now >= u128::from(deadline) {
                         return Err(ResourceError::DeadlineExceeded);
                     }
-                    Duration::from_millis((u128::from(deadline) - now).min(50) as u64)
+                    Duration::from_millis((u128::from(deadline) - now).min(10) as u64)
                 }
-                None => Duration::from_millis(50),
+                None => Duration::from_millis(10),
             };
             let next = state.current.plus(request);
             let limits = self.limits();
@@ -291,12 +323,9 @@ impl ResourcePool {
                 );
                 return Err(ResourceError::Busy);
             }
-            state = self
-                .0
-                .changed
-                .wait_timeout(state, wait)
-                .unwrap_or_else(|p| p.into_inner())
-                .0;
+            drop(state);
+            drop(transaction);
+            self.0.changes.wait_for_change(observed, wait);
         }
     }
 }
@@ -308,21 +337,35 @@ impl ResourcePermit {
             return Err(error);
         }
         {
+            let _transaction = self
+                .pool
+                .0
+                .transaction
+                .lock()
+                .unwrap_or_else(|p| p.into_inner());
             let mut state = self.pool.0.state.lock().unwrap_or_else(|p| p.into_inner());
             state.current = state.current.minus(self.request).plus(request);
             self.pool.update_parent(&state);
         }
         self.request = request;
-        self.pool.0.changed.notify_all();
+        self.pool.0.changes.notify();
         Ok(self)
     }
 }
 impl Drop for ResourcePermit {
     fn drop(&mut self) {
-        let mut state = self.pool.0.state.lock().unwrap_or_else(|p| p.into_inner());
-        state.current = state.current.minus(self.request);
-        self.pool.update_parent(&state);
-        self.pool.0.changed.notify_all();
+        {
+            let _transaction = self
+                .pool
+                .0
+                .transaction
+                .lock()
+                .unwrap_or_else(|p| p.into_inner());
+            let mut state = self.pool.0.state.lock().unwrap_or_else(|p| p.into_inner());
+            state.current = state.current.minus(self.request);
+            self.pool.update_parent(&state);
+        }
+        self.pool.0.changes.notify();
     }
 }
 
@@ -334,10 +377,18 @@ impl Workspace {
 }
 impl Drop for Workspace {
     fn drop(&mut self) {
-        let state = self.0 .0.state.lock().unwrap_or_else(|p| p.into_inner());
-        self.0 .0.retired.store(true, Ordering::Release);
-        self.0.update_parent(&state);
-        self.0 .0.changed.notify_all();
+        {
+            let _transaction = self
+                .0
+                 .0
+                .transaction
+                .lock()
+                .unwrap_or_else(|p| p.into_inner());
+            let state = self.0 .0.state.lock().unwrap_or_else(|p| p.into_inner());
+            self.0 .0.retired.store(true, Ordering::Release);
+            self.0.update_parent(&state);
+        }
+        self.0 .0.changes.notify();
     }
 }
 pub fn pool_for(lease: Option<&crate::source_runtime::SourcePublicationLease>) -> ResourcePool {
@@ -348,9 +399,10 @@ pub fn pool_for(lease: Option<&crate::source_runtime::SourcePublicationLease>) -
 
 pub fn global_pool() -> &'static ResourcePool {
     static POOL: LazyLock<ResourcePool> = LazyLock::new(|| {
+        let policy = process_resource_policy();
         let mut pool = ResourcePool::new(Resources {
-            bytes: GLOBAL_BYTES,
-            metadata: GLOBAL_BYTES,
+            bytes: policy.root_bytes,
+            metadata: policy.root_bytes,
             readers: u64::MAX,
             handles: u64::MAX,
             workers: u64::MAX,
@@ -360,7 +412,7 @@ pub fn global_pool() -> &'static ResourcePool {
         });
         Arc::get_mut(&mut pool.0)
             .expect("resource pool is exclusively initialized")
-            .host_memory = true;
+            .host_capacity = Some(Arc::new(process_memory_capacity_bytes));
         pool
     });
     &POOL

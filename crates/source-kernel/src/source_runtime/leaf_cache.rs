@@ -146,6 +146,13 @@ pub struct LeafCacheSnapshot {
     pub waiting: usize,
     /// Includes borrowed buffers and reservations for units being loaded.
     pub resident_bytes: u64,
+    /// Completed buffers still present in the index; overlaps resident_bytes.
+    pub indexed_bytes: u64,
+    /// Indexed, completed buffer bytes without a borrower at this snapshot.
+    pub reclaimable_bytes: u64,
+    /// Resident bytes not immediately reclaimable: loading or borrowed, including evicted buffers.
+    /// These categories describe the one allocation and must not be summed as RAM.
+    pub pinned_bytes: u64,
     pub loader_calls: u64,
     pub cache_hits: u64,
     pub shared_waits: u64,
@@ -163,20 +170,20 @@ impl LeafCache {
         if limits.max_bytes == 0 || limits.max_entries == 0 {
             return Err(LeafCacheError::InvalidLimits);
         }
-        Ok(Self {
-            inner: Arc::new(Inner {
-                limits,
-                state: Mutex::new(CacheState::default()),
-                resident: ResourcePool::new(Resources {
-                    bytes: limits.max_bytes,
-                    ..Default::default()
-                }),
-                process,
-                loader_calls: AtomicU64::new(0),
-                cache_hits: AtomicU64::new(0),
-                shared_waits: AtomicU64::new(0),
+        let inner = Arc::new(Inner {
+            limits,
+            state: Mutex::new(CacheState::default()),
+            resident: ResourcePool::new(Resources {
+                bytes: limits.max_bytes,
+                ..Default::default()
             }),
-        })
+            process,
+            loader_calls: AtomicU64::new(0),
+            cache_hits: AtomicU64::new(0),
+            shared_waits: AtomicU64::new(0),
+        });
+        crate::resource_budget::register_reclaimer(inner.clone());
+        Ok(Self { inner })
     }
 
     /// `validate` checks the shared immutable source, without consumer cancellation.
@@ -315,17 +322,27 @@ impl LeafCache {
         })
     }
 
+    /// Drop completed index owners without revoking borrowed buffers or sources.
+    pub fn evict_idle(&self) -> Result<usize, LeafCacheError> {
+        self.inner.evict_idle()
+    }
+
     pub fn snapshot(&self) -> Result<LeafCacheSnapshot, LeafCacheError> {
         let state = self
             .inner
             .state
             .lock()
             .map_err(|_| LeafCacheError::Poisoned)?;
+        let resident_bytes = self.inner.resident.snapshot().0.bytes;
+        let (indexed_bytes, reclaimable_bytes) = state.retained_bytes();
         Ok(LeafCacheSnapshot {
+            indexed_bytes,
+            reclaimable_bytes,
+            pinned_bytes: resident_bytes.saturating_sub(reclaimable_bytes),
             entries: state.len(),
             loading: state.loading(),
             waiting: state.waiting(),
-            resident_bytes: self.inner.resident.snapshot().0.bytes,
+            resident_bytes,
             loader_calls: self.inner.loader_calls.load(Ordering::Acquire),
             cache_hits: self.inner.cache_hits.load(Ordering::Acquire),
             shared_waits: self.inner.shared_waits.load(Ordering::Acquire),
@@ -436,4 +453,10 @@ fn increment(counter: &AtomicU64) -> Result<(), LeafCacheError> {
         })
         .map(|_| ())
         .map_err(|_| LeafCacheError::StatisticsCounterExhausted)
+}
+
+impl crate::resource_budget::PressureReclaimer for Inner {
+    fn reclaim_idle(&self) {
+        let _ = self.evict_idle();
+    }
 }

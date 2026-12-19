@@ -28,6 +28,7 @@ pub struct E01ReaderCacheRegistry {
     flags: HashMap<String, Weak<AtomicBool>>,
     clock: u64,
     factories: HashMap<(String, PathBuf), Vec<Weak<crate::source_runtime::resources::SharedPlan>>>,
+    detached: Vec<E01OpenPlan>,
 }
 impl E01ReaderCacheRegistry {
     fn new() -> Self {
@@ -36,6 +37,7 @@ impl E01ReaderCacheRegistry {
             flags: HashMap::new(),
             clock: 0,
             factories: HashMap::new(),
+            detached: Vec::new(),
         }
     }
     fn tick(&mut self) -> u64 {
@@ -59,7 +61,10 @@ impl E01ReaderCacheRegistry {
                     .min_by_key(|(_, b)| b.used)
                     .map(|(k, _)| k.clone())
                 {
-                    self.buckets.remove(&old);
+                    if let Some(bucket) = self.buckets.remove(&old) {
+                        self.detached
+                            .extend(bucket.plans.into_values().map(|entry| entry.plan));
+                    }
                 }
             }
             self.buckets.insert(
@@ -102,21 +107,27 @@ impl E01ReaderCacheRegistry {
         cancel: &Arc<AtomicBool>,
     ) -> std::io::Result<()> {
         if cancel.load(Ordering::Acquire) {
+            self.detached.push(plan);
             return Err(std::io::Error::other(
                 crate::source_runtime::SourceInvalidated,
             ));
         }
         let used = self.clock.wrapping_add(1);
+        let mut detached = Vec::new();
         let bucket = self.bucket(case);
         if !Arc::ptr_eq(cancel, &bucket.cancel) {
+            self.detached.push(plan);
             return Err(std::io::Error::other(
                 crate::source_runtime::SourceInvalidated,
             ));
         }
         if plan.metadata_bytes() > CASE_BYTES {
+            self.detached.push(plan);
             return Ok(());
         }
-        bucket.plans.insert(path.into(), PlanEntry { plan, used });
+        if let Some(old) = bucket.plans.insert(path.into(), PlanEntry { plan, used }) {
+            detached.push(old.plan);
+        }
         while bucket.plans.len() > E01_READER_CACHE_PER_CASE_MAX_SIZE
             || bucket
                 .plans
@@ -131,11 +142,14 @@ impl E01ReaderCacheRegistry {
                 .min_by_key(|(_, e)| e.used)
                 .map(|(p, _)| p.clone())
             {
-                bucket.plans.remove(&old);
+                if let Some(entry) = bucket.plans.remove(&old) {
+                    detached.push(entry.plan);
+                }
             } else {
                 break;
             }
         }
+        self.detached.extend(detached);
         while self
             .buckets
             .values()
@@ -154,11 +168,15 @@ impl E01ReaderCacheRegistry {
                 })
                 .min_by_key(|e| e.2);
             if let Some((case, path, _)) = old {
-                self.buckets
+                if let Some(entry) = self
+                    .buckets
                     .get_mut(&case)
                     .expect("existing bucket")
                     .plans
-                    .remove(&path);
+                    .remove(&path)
+                {
+                    self.detached.push(entry.plan);
+                }
             } else {
                 break;
             }
@@ -170,31 +188,64 @@ impl E01ReaderCacheRegistry {
         if let Some(flag) = self.flags.remove(case).and_then(|f| f.upgrade()) {
             flag.store(true, Ordering::Release);
         }
-        self.buckets.remove(case);
+        self.evict_case(case);
+    }
+    fn evict_case(&mut self, case: &str) {
+        if let Some(bucket) = self.buckets.remove(case) {
+            self.detached
+                .extend(bucket.plans.into_values().map(|entry| entry.plan));
+        }
     }
     fn clear(&mut self) {
-        self.buckets.clear();
+        for bucket in self.buckets.drain().map(|(_, bucket)| bucket) {
+            self.detached
+                .extend(bucket.plans.into_values().map(|entry| entry.plan));
+        }
         self.flags.retain(|_, flag| flag.strong_count() > 0);
     }
 }
 pub static E01_READER_CACHE: LazyLock<Mutex<E01ReaderCacheRegistry>> =
     LazyLock::new(|| Mutex::new(E01ReaderCacheRegistry::new()));
-fn registry() -> std::sync::MutexGuard<'static, E01ReaderCacheRegistry> {
-    E01_READER_CACHE.lock().unwrap_or_else(|p| {
+// The guard detaches cache owners while locked and always releases their
+// potentially large metadata allocations only after dropping the registry lock.
+struct RegistryGuard(Option<std::sync::MutexGuard<'static, E01ReaderCacheRegistry>>);
+impl std::ops::Deref for RegistryGuard {
+    type Target = E01ReaderCacheRegistry;
+    fn deref(&self) -> &Self::Target {
+        self.0.as_deref().expect("registry guard is live")
+    }
+}
+impl std::ops::DerefMut for RegistryGuard {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.0.as_deref_mut().expect("registry guard is live")
+    }
+}
+impl Drop for RegistryGuard {
+    fn drop(&mut self) {
+        let detached = std::mem::take(&mut self.detached);
+        drop(self.0.take());
+        drop(detached);
+    }
+}
+fn registry() -> RegistryGuard {
+    let guard = E01_READER_CACHE.lock().unwrap_or_else(|p| {
         let mut r = p.into_inner();
         r.clear();
         E01_READER_CACHE.clear_poison();
         r
-    })
+    });
+    RegistryGuard(Some(guard))
 }
 pub fn clear_e01_reader_cache() {
     registry().clear();
 }
 pub fn clear_e01_reader_cache_for_case(case_id: &str) {
     registry().clear_case(case_id);
+    // Case cancellation shares the resource notification with reader/work waiters.
+    crate::resource_budget::global_pool().changes().notify();
 }
 pub fn evict_e01_plans_for_case(case_id: &str) {
-    registry().buckets.remove(case_id);
+    registry().evict_case(case_id);
 }
 pub fn register_factory_plan(
     case: &str,
@@ -270,3 +321,7 @@ pub fn open_e01_reader_cached(path: &Path, case: &str) -> std::io::Result<E01Rea
     plan.with_reader_admission(Arc::new(admission))
         .open_reader()
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/e01_cache_resources.rs"]
+mod tests;

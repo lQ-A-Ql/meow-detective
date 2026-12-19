@@ -105,3 +105,14 @@ fn hard_limit_requires_a_nonzero_rss_at_or_above_the_limit() {
     assert!(!memory_hard_limit_exceeded_for_rss(1, 2));
     assert!(!memory_hard_limit_exceeded_for_rss(0, 0));
 }
+
+#[cfg(target_os = "windows")]
+#[test]
+fn windows_memory_sample_separates_resident_private_and_system_commit() {
+    let sample = super::super::resource_budget::host_memory_snapshot();
+    assert!(sample.valid_at(std::time::Instant::now()));
+    let process = super::process_memory_snapshot();
+    assert!(process.resident_bytes.is_some_and(|n| n > 0));
+    assert!(process.private_bytes.is_some_and(|n| n > 0));
+    assert!(sample.available_commit_bytes.is_some_and(|n| n > 0));
+}

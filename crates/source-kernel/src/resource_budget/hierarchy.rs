@@ -1,6 +1,6 @@
 use std::sync::{
     atomic::{AtomicBool, Ordering},
-    Arc, Condvar, Mutex,
+    Arc, Mutex,
 };
 
 use super::{Inner, ResourceError, ResourcePool, Resources, State, Workspace, WORKSPACE_BYTES};
@@ -109,11 +109,12 @@ impl ResourcePool {
         Workspace(Self(Arc::new(Inner {
             limits,
             state: Mutex::new(State::default()),
-            changed: Condvar::new(),
+            changes: self.0.changes.clone(),
+            transaction: self.0.transaction.clone(),
             parent: Some(Mutex::new(parent)),
             reservation_floor,
             retired: AtomicBool::new(false),
-            host_memory: false,
+            host_capacity: None,
             deadline_unix_ms: self
                 .0
                 .deadline_unix_ms
@@ -156,7 +157,7 @@ impl ResourcePool {
         if !active || !fits {
             tracing::debug!(
                 parent_is_root = parent.pool.0.parent.is_none(),
-                parent_host_memory = parent.pool.0.host_memory,
+                parent_host_memory = parent.pool.0.host_capacity.is_some(),
                 parent_active = active,
                 parent_fits = fits,
                 next = ?next,
@@ -196,7 +197,6 @@ impl ResourcePool {
             parent.pool.update_parent(&root);
             drop(root);
             parent.request = remaining;
-            parent.pool.0.changed.notify_all();
         }
     }
 }

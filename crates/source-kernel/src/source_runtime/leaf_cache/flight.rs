@@ -42,6 +42,17 @@ impl Flight {
         self.loading.load(Ordering::Acquire)
     }
 
+    pub(super) fn retained_bytes(&self) -> (u64, bool) {
+        let state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        match &*state {
+            State::Complete(Ok(buffer)) => (
+                buffer.bytes.capacity() as u64,
+                Arc::strong_count(buffer) == 1,
+            ),
+            _ => (0, false),
+        }
+    }
+
     pub(super) fn waiting(&self) -> usize {
         self.waiting.load(Ordering::Acquire)
     }

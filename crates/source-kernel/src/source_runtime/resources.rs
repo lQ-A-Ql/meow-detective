@@ -155,12 +155,14 @@ impl ReaderAdmission for CaseReaderAdmission {
             if self.cancel.load(Ordering::Acquire) {
                 return Err(ResourceError::Cancelled.into_io());
             }
+            let changes = global_pool().changes();
+            let observed = changes.version();
             match self.budget.acquire() {
                 Err(e)
                     if e.kind() == io::ErrorKind::WouldBlock
                         && self.budget.route.scope().is_none() =>
                 {
-                    std::thread::sleep(std::time::Duration::from_millis(10));
+                    changes.wait_for_change(observed, std::time::Duration::from_millis(10));
                 }
                 result => return result,
             }
@@ -179,6 +181,7 @@ pub fn open_e01_plan(
     // to parse a new plan. Borrowed readers keep their metadata reservation.
     if global_pool().snapshot().0.metadata
         > global_pool().limits().metadata.saturating_sub(258 * MIB)
+        || global_pool().available().bytes < 1024 * MIB
     {
         crate::e01_reader_cache::clear_e01_reader_cache();
     }
