@@ -67,12 +67,14 @@ function Assert-ImportWorkstationPayload {
       $policy.observationScope -cne 'after-import-and-oracle') {
     throw 'Child did not activate the workstation resource policy'
   }
-  foreach ($value in @($Payload.mftReadersMaxPartitionOpened, $policy.rootBytes, $policy.residentTargetBytes)) {
+  foreach ($value in @($Payload.mftReadersMaxPartitionOpened, $policy.rootBytes, $policy.residentTargetBytes,
+      $policy.rootEffectiveBytes, $policy.rootGrantedBytes)) {
     if ($value -isnot [ValueType] -or $value -is [bool] -or [double]::IsNaN([double]$value) -or
-        [double]::IsInfinity([double]$value) -or $value -le 0 -or $value -ne [Math]::Floor([double]$value)) {
-      throw 'Child resource telemetry must contain positive integer observations'
+        [double]::IsInfinity([double]$value) -or $value -lt 0 -or $value -ne [Math]::Floor([double]$value)) {
+      throw 'Child resource telemetry must contain finite nonnegative integer observations'
     }
   }
+  if ($Payload.mftReadersMaxPartitionOpened -lt 1) { throw 'At least one opened MFT reader must be observed' }
   if ($Payload.mftReadersMaxPartitionOpened -gt $Payload.workersResolved -or
       $Payload.actualWorkerScope -cne 'max-single-partition-opened-mft-readers') { throw 'Invalid actual MFT reader observation' }
   $observed = @($Payload.report.partitionAggregates | Where-Object { $_.PSObject.Properties['mftReadersActual'] } |

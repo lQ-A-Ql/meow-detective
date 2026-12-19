@@ -63,6 +63,14 @@ foreach ($mutation in @(
   $changed = New-Trial 6; & $mutation $changed.payload
   Assert-True (-not (Assess @($results[0..3] + $changed) $warmups).measurementGatesPassed) 'Invalid actual policy/worker/RSS/oracle must fail'
 }
+foreach ($field in @('rootEffectiveBytes', 'rootGrantedBytes')) {
+  foreach ($invalid in @([double]::NaN, [double]::PositiveInfinity, [double]::NegativeInfinity, $true, 1.5)) {
+    $changed = New-Trial 6; $changed.payload.resourcePolicy.$field = $invalid
+    Assert-True (-not (Assess @($results[0..3] + $changed) $warmups).measurementGatesPassed) 'Byte observations must be finite integers'
+  }
+}
+$zeroGranted = New-Trial 6; $zeroGranted.payload.resourcePolicy.rootGrantedBytes = 0
+Assert-True (Assess @($results[0..3] + $zeroGranted) $warmups).measurementGatesPassed 'Zero grants after import is a valid observation'
 Assert-True (-not (Assess $results[0..3] $warmups).measurementGatesPassed) 'Missing trial must fail'
 $directory = Join-Path $root ('target/workstation-protocol-test-' + [guid]::NewGuid().ToString('N'))
 $null = New-Item -ItemType Directory -Path $directory
