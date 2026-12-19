@@ -61,7 +61,7 @@ where
             PreparedWork::Parallel {
                 input,
                 weight_bytes,
-            } => input.retained_bytes().max(*weight_bytes),
+            } => input.scheduling_bytes(*weight_bytes),
         };
         lease.grow(actual).map_err(resource_error)?;
         state.submitted += 1;

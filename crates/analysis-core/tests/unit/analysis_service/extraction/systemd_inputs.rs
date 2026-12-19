@@ -164,3 +164,19 @@ fn systemd_owned_vectors_keep_root_lease_until_the_input_cache_drops() {
     drop(inputs);
     assert_eq!(pool.snapshot().0.bytes, 0);
 }
+
+#[test]
+fn deferred_unit_read_buffer_adds_to_task_metadata() {
+    use super::super::super::scheduler::RetainedResult;
+    let mut candidate = reader_candidate(&row(0, 1024));
+    candidate.path.reserve(512 * 1024);
+    let input: InputTask = (
+        candidate.path.clone(),
+        candidate,
+        Box::new(|| Ok(CandidateSource::Bytes(Vec::new()))),
+    );
+    assert_eq!(
+        input.scheduling_bytes(1024 * 1024),
+        input.retained_bytes() + 1024 * 1024
+    );
+}

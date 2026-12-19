@@ -122,6 +122,18 @@ fn error_bytes(error: &AnalysisServiceError) -> usize {
 }
 
 impl super::super::scheduler::RetainedResult for super::PreparedCandidate {
+    fn scheduling_bytes(&self, estimated_buffer_bytes: usize) -> usize {
+        use super::PreparedCandidateInput as Input;
+        match &self.input {
+            // Here retained_bytes counts only owned wrappers/metadata. The
+            // known capture/read buffer is separate, not an alternative bound.
+            Input::Deferred { .. } | Input::Stream(_) => {
+                self.retained_bytes().saturating_add(estimated_buffer_bytes)
+            }
+            _ => self.retained_bytes().max(estimated_buffer_bytes),
+        }
+    }
+
     fn retained_bytes(&self) -> usize {
         use super::PreparedCandidateInput as Input;
         let input = match &self.input {

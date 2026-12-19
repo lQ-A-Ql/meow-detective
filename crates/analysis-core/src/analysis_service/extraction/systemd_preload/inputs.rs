@@ -46,6 +46,10 @@ type Open = Box<dyn FnOnce() -> CandidateReadResult + Send>;
 type InputTask = (String, EvidenceCandidate, Open);
 
 impl super::super::scheduler::RetainedResult for InputTask {
+    fn scheduling_bytes(&self, estimated_buffer_bytes: usize) -> usize {
+        self.retained_bytes().saturating_add(estimated_buffer_bytes)
+    }
+
     fn retained_bytes(&self) -> usize {
         let candidate = &self.1;
         std::mem::size_of::<Self>()

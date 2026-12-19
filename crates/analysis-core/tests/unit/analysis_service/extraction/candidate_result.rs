@@ -42,3 +42,37 @@ fn prepared_bytes_and_ready_summaries_count_capacity_not_length() {
     let warnings = Vec::<String>::with_capacity(20);
     assert_eq!(strings(&warnings), 20 * std::mem::size_of::<String>());
 }
+
+#[test]
+fn deferred_and_stream_buffers_add_to_owned_metadata_instead_of_max() {
+    use super::super::{PreparedCandidate, PreparedCandidateInput as Input};
+    let capacity = 2 * 1024 * 1024;
+    let mut bytes = Vec::with_capacity(capacity);
+    bytes.push(b'#');
+    let open = Box::new(move || Ok(super::super::CandidateSource::Bytes(bytes)));
+    let mut source = candidate();
+    source.path.reserve(512 * 1024);
+    let mut prepared = PreparedCandidate {
+        candidate: source,
+        capability: crate::analysis_service::capability::find_capability("BrowserHistory").unwrap(),
+        input: Input::Deferred {
+            primary: open,
+            companions: Vec::new(),
+        },
+    };
+    let owned = prepared.retained_bytes();
+    assert!(owned > 512 * 1024);
+    assert_eq!(prepared.scheduling_bytes(capacity), owned + capacity);
+    prepared.input = Input::Stream(Box::new(|| {
+        Ok(super::super::CandidateSource::Bytes(Vec::new()))
+    }));
+    assert_eq!(
+        prepared.scheduling_bytes(capacity),
+        prepared.retained_bytes() + capacity
+    );
+    prepared.input = Input::Bytes(Vec::with_capacity(capacity));
+    assert_eq!(
+        prepared.scheduling_bytes(capacity),
+        prepared.retained_bytes()
+    );
+}

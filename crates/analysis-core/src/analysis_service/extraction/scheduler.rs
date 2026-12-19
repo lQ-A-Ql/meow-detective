@@ -64,6 +64,12 @@ pub(super) enum PreparedWork<T, R> {
 pub(super) trait RetainedResult {
     fn retained_bytes(&self) -> usize;
 
+    /// Most inputs report their buffers directly. Deferred inputs override
+    /// this when the read/capture estimate covers a distinct allocation.
+    fn scheduling_bytes(&self, estimated_buffer_bytes: usize) -> usize {
+        self.retained_bytes().max(estimated_buffer_bytes)
+    }
+
     /// Consumers retaining payloads beyond apply transfer the existing lease,
     /// rather than acquiring the same allocation from the root a second time.
     fn retain_lease(&mut self, lease: PayloadLease) -> Option<PayloadLease> {
