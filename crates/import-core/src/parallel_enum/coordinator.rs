@@ -19,6 +19,8 @@ struct WorkerExecution {
 }
 
 type ProgressMessage = (usize, u64, u64);
+type WorkerHandles = Vec<JoinHandle<()>>;
+type SpawnWorkersResult = Result<WorkerHandles, (ParallelEnumError, WorkerHandles)>;
 
 struct Channels {
     queue: Arc<PartitionQueue>,
@@ -135,7 +137,7 @@ fn spawn_workers(
     data_source_id: &DataSourceId,
     channels: &Channels,
     execution: WorkerExecution,
-) -> Result<Vec<JoinHandle<()>>, (ParallelEnumError, Vec<JoinHandle<()>>)> {
+) -> SpawnWorkersResult {
     let mut handles = Vec::with_capacity(worker_count);
     for worker_index in 0..worker_count {
         match spawn_worker(

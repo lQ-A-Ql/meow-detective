@@ -41,8 +41,9 @@ fn serial_domain(work: &PartitionWork) -> Option<ReaderDomain> {
     // Shared factory identity bounds finite reader capability across partitions.
     // Paths are not physical-device identities. Verified unlimited factories
     // retain their existing lower-level physical I/O domain governor.
-    (capabilities.max_concurrent_readers != usize::MAX)
-        .then(|| ReaderDomain::Factory(std::sync::Arc::as_ptr(factory) as *const () as usize))
+    (capabilities.max_concurrent_readers != usize::MAX).then_some(ReaderDomain::Factory(
+        std::sync::Arc::as_ptr(factory) as *const () as usize,
+    ))
 }
 
 impl PartitionQueue {
