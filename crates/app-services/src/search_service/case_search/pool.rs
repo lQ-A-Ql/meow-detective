@@ -15,7 +15,11 @@ use std::{
 
 use crate::search_service::SearchError;
 
-static CACHE: LazyLock<SearchCache> = LazyLock::new(SearchCache::new);
+static CACHE: LazyLock<Arc<SearchCache>> = LazyLock::new(|| {
+    let cache = Arc::new(SearchCache::new());
+    source_kernel::resources::register_reclaimer(cache.clone());
+    cache
+});
 
 pub(super) fn query_session(
     case_root: &Path,

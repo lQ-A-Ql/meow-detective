@@ -1,5 +1,5 @@
+use super::cache::SearchReservation;
 use ::search::{FileSearchOptions, FileSearchQuerySession, SearchIndex};
-use source_kernel::resources::ResourcePermit;
 use std::{ops::Deref, path::PathBuf, sync::Arc};
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -21,13 +21,13 @@ pub(super) struct QueryKey {
 
 pub(super) struct CachedIndex {
     pub index: SearchIndex,
-    pub _permit: ResourcePermit,
+    pub _permit: SearchReservation,
 }
 
 pub(crate) struct CachedSession {
     pub(super) session: FileSearchQuerySession,
     pub(super) _index: Arc<CachedIndex>,
-    pub(super) _permit: ResourcePermit,
+    pub(super) _permit: SearchReservation,
 }
 
 impl Deref for CachedSession {

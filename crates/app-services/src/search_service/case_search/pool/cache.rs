@@ -2,10 +2,9 @@ use super::budget::WORKSPACE_BYTES;
 use super::entry::{CachedIndex, CachedSession, IndexKey, QueryKey};
 use crate::search_service::SearchError;
 use lru::LruCache;
-use source_kernel::resources::ResourceError;
-use source_kernel::resources::ResourcePermit;
-use source_kernel::resources::ResourcePool;
-use source_kernel::resources::Resources;
+use source_kernel::resources::{
+    PressureReclaimer, ResourceError, ResourcePermit, ResourcePool, Resources,
+};
 use std::{
     num::NonZeroUsize,
     sync::{Arc, Mutex},
@@ -25,6 +24,14 @@ struct State {
 pub(super) struct SearchCache {
     state: Mutex<State>,
     resources: ResourcePool,
+    process: ResourcePool,
+}
+
+/// Local cache allowance plus exactly one process-root allocation charge.
+/// These permits are constraints on the same object, not additive RAM samples.
+pub(super) struct SearchReservation {
+    _local: ResourcePermit,
+    _process: ResourcePermit,
 }
 
 enum Evicted {
@@ -34,6 +41,10 @@ enum Evicted {
 
 impl SearchCache {
     pub(super) fn new() -> Self {
+        Self::with_process_pool(source_kernel::resources::global_pool().clone())
+    }
+
+    fn with_process_pool(process: ResourcePool) -> Self {
         Self {
             state: Mutex::new(State {
                 indexes: LruCache::new(CACHE_CAPACITY),
@@ -44,6 +55,7 @@ impl SearchCache {
                 readers: LIVE_OBJECT_LIMIT,
                 ..Default::default()
             }),
+            process,
         }
     }
 
@@ -75,16 +87,9 @@ impl SearchCache {
         Ok(slot)
     }
 
-    pub(super) fn reserve(&self, bytes: u64) -> Result<ResourcePermit, SearchError> {
+    pub(super) fn reserve(&self, bytes: u64) -> Result<SearchReservation, SearchError> {
         loop {
-            match self.resources.acquire(
-                Resources {
-                    bytes,
-                    readers: 1,
-                    ..Default::default()
-                },
-                None,
-            ) {
+            match self.try_reserve(bytes) {
                 Ok(permit) => return Ok(permit),
                 Err(ResourceError::Busy) => {
                     let evicted = {
@@ -109,6 +114,20 @@ impl SearchCache {
                 Err(error) => return Err(error.into()),
             }
         }
+    }
+
+    fn try_reserve(&self, bytes: u64) -> Result<SearchReservation, ResourceError> {
+        let request = Resources {
+            bytes,
+            readers: 1,
+            ..Default::default()
+        };
+        let local = self.resources.acquire(request, None)?;
+        let process = self.process.acquire(request, None)?;
+        Ok(SearchReservation {
+            _local: local,
+            _process: process,
+        })
     }
 
     pub(super) fn remove_where(
@@ -183,3 +202,52 @@ pub(super) fn lock_error<T>(_error: std::sync::PoisonError<T>) -> SearchError {
 #[cfg(test)]
 #[path = "../../../../tests/unit/search_service/cache_budget.rs"]
 mod tests;
+
+impl PressureReclaimer for SearchCache {
+    fn reclaim_idle(&self) {
+        // Never wait for a slot being built while the monitor owns the cache
+        // index. Borrowed sessions/indexes retain their original reservations.
+        let detached = {
+            let Ok(mut state) = self.state.lock() else {
+                return;
+            };
+            let keys = state
+                .queries
+                .iter()
+                .filter_map(|(key, slot)| {
+                    let stored = slot.try_lock().ok()?;
+                    (Arc::strong_count(slot) == 1
+                        && stored
+                            .as_ref()
+                            .is_none_or(|value| Arc::strong_count(value) == 1))
+                    .then(|| key.clone())
+                })
+                .collect::<Vec<_>>();
+            keys.iter()
+                .filter_map(|key| state.queries.pop(key))
+                .collect::<Vec<_>>()
+        };
+        drop(detached);
+        let detached = {
+            let Ok(mut state) = self.state.lock() else {
+                return;
+            };
+            let keys = state
+                .indexes
+                .iter()
+                .filter_map(|(key, slot)| {
+                    let stored = slot.try_lock().ok()?;
+                    (Arc::strong_count(slot) == 1
+                        && stored
+                            .as_ref()
+                            .is_none_or(|value| Arc::strong_count(value) == 1))
+                    .then(|| key.clone())
+                })
+                .collect::<Vec<_>>();
+            keys.iter()
+                .filter_map(|key| state.indexes.pop(key))
+                .collect::<Vec<_>>()
+        };
+        drop(detached);
+    }
+}
