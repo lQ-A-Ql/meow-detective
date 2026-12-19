@@ -87,16 +87,24 @@ pub(crate) fn register_source_import_operation(
 }
 
 pub(crate) fn admit_workspace(
-    ctx: &ImportJobContext<'_>,
+    ctx: &mut ImportJobContext<'_>,
 ) -> Result<Option<source_kernel::resources::Workspace>, CatalogBuildError> {
-    let Some(runtime) = &ctx.runtime else {
+    if !matches!(
+        ctx.import_config.kind,
+        domain::DataSourceKind::Raw
+            | domain::DataSourceKind::E01
+            | domain::DataSourceKind::LocalDisk
+            | domain::DataSourceKind::NestedRange
+    ) {
         return Ok(None);
-    };
+    }
     let admitted = measure_command(ctx.profiler.as_ref(), Phase::WorkspaceAdmission, || {
-        source_kernel::resources::global_pool()
+        ctx.resource_pool
             .workspace(ctx.options.cancel_token)
             .map_err(CatalogBuildError::from)
     })?;
-    runtime.publication_lease().bind_pool(admitted.pool());
+    // Keep the conservative workspace floor, but capture its owner before any
+    // factory metadata is parsed. Never rebind only future readers afterwards.
+    ctx.resource_pool = admitted.pool();
     Ok(Some(admitted))
 }

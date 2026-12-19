@@ -63,6 +63,7 @@ impl CatalogInput {
             profiler: None,
             runtime: Some(runtime.clone()),
             generation_lease: None,
+            resource_pool: source_kernel::resources::current_pool(),
         }
     }
 }

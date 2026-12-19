@@ -10,6 +10,7 @@ use evidence_core::{
     reader::ReaderAllocationScope, EvidenceReader, EvidenceReaderFactory, ReaderCapabilities,
     SharedReaderFactory,
 };
+use source_kernel::resources::{current_pool, ResourcePool};
 
 type AllocationScope = Option<Arc<dyn ReaderAllocationScope>>;
 
@@ -106,11 +107,23 @@ pub fn open_factory_with_cancel(
     kind: &DataSourceKind,
     cancel: &std::sync::atomic::AtomicBool,
 ) -> io::Result<SharedReaderFactory> {
+    open_factory_in_pool(path, kind, cancel, None, current_pool())
+}
+
+/// Capture RAW/E01/device allocation ownership before parsing. Their returned
+/// factories retain the pool across threads; other adapters keep their existing contracts.
+pub fn open_factory_in_pool(
+    path: &Path,
+    kind: &DataSourceKind,
+    cancel: &AtomicBool,
+    case: Option<&str>,
+    pool: ResourcePool,
+) -> io::Result<SharedReaderFactory> {
     match kind {
-        DataSourceKind::E01 => e01_factory(path, cancel, None),
-        DataSourceKind::Raw => raw_factory(path, cancel),
+        DataSourceKind::E01 => e01_factory(path, cancel, case, pool),
+        DataSourceKind::Raw => raw_factory(path, cancel, pool),
         DataSourceKind::AndroidSparse => sparse::factory(path, cancel),
-        DataSourceKind::LocalDisk => device_factory(path, cancel),
+        DataSourceKind::LocalDisk => device_factory(path, cancel, pool),
         DataSourceKind::MdRaid => mdraid_factory(path, cancel),
         DataSourceKind::LvmLogicalVolume => lvm_factory(path),
         _ => Err(io::Error::new(
@@ -203,11 +216,7 @@ pub fn open_factory_for_case(
     cancel: &std::sync::atomic::AtomicBool,
     case: &str,
 ) -> io::Result<SharedReaderFactory> {
-    if *kind == DataSourceKind::E01 {
-        e01_factory(path, cancel, Some(case))
-    } else {
-        open_factory_with_cancel(path, kind, cancel)
-    }
+    open_factory_in_pool(path, kind, cancel, Some(case), current_pool())
 }
 
 pub fn open_reader_for_case(
@@ -226,9 +235,10 @@ fn e01_factory(
     path: &Path,
     cancel: &std::sync::atomic::AtomicBool,
     case: Option<&str>,
+    pool: ResourcePool,
 ) -> io::Result<SharedReaderFactory> {
     let path = path.canonicalize()?;
-    let route = super::resources::ResourceRoute::default();
+    let route = super::resources::ResourceRoute::for_pool(pool);
     let plan = super::resources::open_e01_plan(&path, Some(cancel), None, route.clone())?;
     let reader_bytes = plan.reader_memory_bound();
     let snapshot = super::snapshot::SourceSnapshot::capture(&plan.segment_paths())?;
@@ -262,8 +272,11 @@ fn e01_factory(
 fn raw_factory(
     path: &Path,
     cancel: &std::sync::atomic::AtomicBool,
+    pool: ResourcePool,
 ) -> io::Result<SharedReaderFactory> {
-    let parse = super::resources::raw_parse(Some(cancel))?;
+    let parse = pool
+        .allocation_unit(super::resources::raw_parse_request(), cancel)
+        .map_err(source_kernel::resources::ResourceError::into_io)?;
     let path = path.canonicalize()?;
     let mut members = std::collections::BTreeMap::<_, super::snapshot::SourceSnapshot>::new();
     let template = evidence_core::RawImageReader::open_with_backing_scope(&path, &mut |path| {
@@ -321,7 +334,7 @@ fn raw_factory(
             .map_err(source_kernel::resources::ResourceError::into_io)?,
     ));
     let metadata_identity = Some(snapshot.metadata_identity());
-    let route = super::resources::ResourceRoute::default();
+    let route = super::resources::ResourceRoute::for_pool(pool);
     let opener_snapshot = snapshot.clone();
     Ok(Arc::new(OpenFactory {
         opener: move |_: &AtomicBool, _| {
@@ -354,8 +367,11 @@ fn raw_factory(
 fn device_factory(
     path: &Path,
     cancel: &std::sync::atomic::AtomicBool,
+    pool: ResourcePool,
 ) -> io::Result<SharedReaderFactory> {
-    let parse = super::resources::raw_parse(Some(cancel))?;
+    let parse = pool
+        .allocation_unit(super::resources::raw_parse_request(), cancel)
+        .map_err(source_kernel::resources::ResourceError::into_io)?;
     let template = evidence_core::LocalDiskReader::open(path)?;
     let size = template.info().size;
     let path = path.to_path_buf();
@@ -369,7 +385,7 @@ fn device_factory(
             })
             .map_err(source_kernel::resources::ResourceError::into_io)?,
     );
-    let route = super::resources::ResourceRoute::default();
+    let route = super::resources::ResourceRoute::for_pool(pool);
     Ok(Arc::new(OpenFactory {
         opener: move |_: &AtomicBool, _| evidence_core::LocalDiskReader::open(&path),
         // A live device has no immutable metadata snapshot guarantee.

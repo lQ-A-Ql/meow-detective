@@ -124,11 +124,12 @@ pub(crate) fn open_factory(
             ctx.options.cancel_token,
         )?
     } else {
-        evidence_access::source_runtime::open_factory_for_case(
+        evidence_access::source_runtime::open_factory_in_pool(
             &ctx.import_config.source_path,
             &ctx.import_config.kind,
             ctx.options.cancel_token,
-            &ctx.case_id.0,
+            Some(&ctx.case_id.0),
+            ctx.resource_pool.clone(),
         )?
     };
     if source.kind == domain::DataSourceKind::NestedRange {

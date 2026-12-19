@@ -33,6 +33,10 @@ fn execute(request: NativeCatalogRequest<'_>) -> Result<CatalogBuildResult, Nati
         request.cancel,
         request.deadline_unix_ms,
     )?;
+    let parent = source_kernel::resources::current_pool();
+    let owner = parent.bounded_scope(parent.static_limits(), request.deadline_unix_ms)?;
+    let resource_pool = owner.pool();
+    let _resources = resource_pool.enter();
     let mut counts = JobOutcomeCounts::default();
     let source_path = request.import_config.source_path_display.clone();
     let mut ctx = ImportJobContext {
@@ -55,6 +59,7 @@ fn execute(request: NativeCatalogRequest<'_>) -> Result<CatalogBuildResult, Nati
         profiler: request.profiler.cloned(),
         runtime: None,
         generation_lease: None,
+        resource_pool,
     };
     ctx.report_job_progress(0, "Attaching data source")?;
     crate::import_pipeline::profile::emit_timed_phase_profile(
@@ -65,6 +70,8 @@ fn execute(request: NativeCatalogRequest<'_>) -> Result<CatalogBuildResult, Nati
         std::time::Duration::ZERO,
         "Attaching data source".into(),
     )?;
+    let _workspace = setup::admit_workspace(&mut ctx)?;
+    let _workspace_scope = ctx.resource_pool.enter();
     let mut input = input::prepare(&ctx, request.source, &request.input_policy)?;
     let (mut source_connection, initialize) = match setup::open_source(&ctx, request.source) {
         Ok(opened) => opened,
@@ -93,7 +100,6 @@ fn execute_catalog(
         &ctx.case_id.0,
         &source.id.0,
     ));
-    let _workspace = setup::admit_workspace(ctx)?;
     let catalog = build_fenced(ctx, source)?;
     let result = super::completion::publish(ctx, source, catalog, input, validate_publication)?;
     crate::import_pipeline::phases::emit_data_source_ready(ctx, source)
@@ -129,6 +135,7 @@ fn build_fenced(
             profiler: ctx.profiler.clone(),
             runtime: ctx.runtime.clone(),
             generation_lease: ctx.generation_lease.take(),
+            resource_pool: ctx.resource_pool.clone(),
         };
         let outcome = super::build_catalog(&mut child, source);
         ctx.import_config = child.import_config;

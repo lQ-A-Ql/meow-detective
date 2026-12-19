@@ -23,7 +23,8 @@ pub use content::{
     persist_registered_content, ContentError, SnapshotFactory, SourceContent,
 };
 pub use factory::{
-    open_factory, open_factory_for_case, open_factory_with_cancel, open_reader_for_case,
+    open_factory, open_factory_for_case, open_factory_in_pool, open_factory_with_cancel,
+    open_reader_for_case,
 };
 pub use identity::{SourceIdentity, SourceRuntime};
 pub use media::{

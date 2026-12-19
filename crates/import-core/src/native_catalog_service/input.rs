@@ -54,7 +54,7 @@ impl PreparedInput {
             factory.as_ref(),
             &capture.source,
         )?;
-        ctx.runtime = Some(Arc::new(SourceRuntime::new(
+        let runtime = Arc::new(SourceRuntime::new(
             SourceIdentity {
                 case_id: capture.source.case_id.clone(),
                 data_source_id: source.id.clone(),
@@ -63,7 +63,11 @@ impl PreparedInput {
                 path: source.source_path.clone(),
             },
             factory,
-        )));
+        ));
+        runtime
+            .publication_lease()
+            .bind_pool(ctx.resource_pool.clone());
+        ctx.runtime = Some(runtime);
         Ok(())
     }
 
