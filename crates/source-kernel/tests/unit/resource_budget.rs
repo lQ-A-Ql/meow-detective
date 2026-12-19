@@ -9,6 +9,9 @@ mod notifications;
 #[path = "resource_owner.rs"]
 mod owner;
 
+#[path = "resource_phase_progress.rs"]
+mod phases;
+
 #[test]
 fn default_cpu_budget_uses_every_available_processor_without_override() {
     if std::env::var_os("FORENSICS_TEST_CPU_CAPACITY").is_some() {
