@@ -136,7 +136,11 @@ fn execute_input(
         validate_publication: Some(&validate),
     };
     let preparation = if intake.state == StructureIntakeState::Pending {
-        match super::bootstrap_control::admit(definition.bootstrap.source_kind, &cancel) {
+        match super::bootstrap_control::admit(
+            definition.bootstrap.source_kind,
+            &cancel,
+            run.submission.resource_policy.deadline_unix_ms,
+        ) {
             Ok(workspace) => Some(workspace),
             Err(error) => {
                 return super::bootstrap_control::fail_admission(intake_execution, error);

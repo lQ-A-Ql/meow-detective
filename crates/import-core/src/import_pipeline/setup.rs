@@ -89,12 +89,21 @@ pub(crate) fn register_source_import_operation(
 pub(crate) fn admit_workspace(
     ctx: &mut ImportJobContext<'_>,
 ) -> Result<Option<source_kernel::resources::Workspace>, CatalogBuildError> {
+    if matches!(
+        ctx.import_config.kind,
+        domain::DataSourceKind::Raw | domain::DataSourceKind::E01
+    ) {
+        // RAW/E01 parsing reserves its real preparation peak then shrinks to
+        // metadata in this same task owner. Enumeration retains its separate
+        // conservative stage estimate; do not pin 1020 MiB until publication.
+        measure_command(ctx.profiler.as_ref(), Phase::WorkspaceAdmission, || {
+            ctx.check_active()
+        })?;
+        return Ok(None);
+    }
     if !matches!(
         ctx.import_config.kind,
-        domain::DataSourceKind::Raw
-            | domain::DataSourceKind::E01
-            | domain::DataSourceKind::LocalDisk
-            | domain::DataSourceKind::NestedRange
+        domain::DataSourceKind::LocalDisk | domain::DataSourceKind::NestedRange
     ) {
         return Ok(None);
     }

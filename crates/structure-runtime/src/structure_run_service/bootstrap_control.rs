@@ -9,20 +9,28 @@ use crate::structure_intake_service::StructureIntakeServiceError;
 pub(super) fn admit(
     kind: StructureBootstrapSourceKind,
     cancel: &std::sync::atomic::AtomicBool,
+    deadline_unix_ms: Option<u64>,
 ) -> Result<source_kernel::resources::Workspace, super::StructureRunServiceError> {
     use source_kernel::resources::current_pool;
     use source_kernel::resources::Resources;
-    use source_kernel::resources::MIB;
     use source_kernel::resources::WORKSPACE_BYTES;
+    let pool = current_pool();
+    if matches!(
+        kind,
+        StructureBootstrapSourceKind::RawFile | StructureBootstrapSourceKind::E01File
+    ) {
+        // Ordinary metadata parsing owns its real peak inside the factory and
+        // shrinks afterwards. The bootstrap wrapper must not retain that peak
+        // through catalog enumeration and publication.
+        evidence_core::reader::check_read_control(cancel, deadline_unix_ms)?;
+        return pool
+            .bounded_scope(pool.static_limits(), deadline_unix_ms)
+            .map_err(crate::structure_runtime::run_resources::RunResourceError::from)
+            .map_err(crate::structure_runtime::RuntimeError::from)
+            .map_err(super::StructureRunServiceError::from);
+    }
     let reservation = match kind {
-        StructureBootstrapSourceKind::E01File => Resources {
-            bytes: 1024 * MIB,
-            metadata: 258 * MIB,
-            ..Default::default()
-        },
-        StructureBootstrapSourceKind::RawFile
-        | StructureBootstrapSourceKind::FlatVmdk
-        | StructureBootstrapSourceKind::VirtualDiskFile => {
+        StructureBootstrapSourceKind::FlatVmdk | StructureBootstrapSourceKind::VirtualDiskFile => {
             source_kernel::source_runtime::raw_parse_request()
         }
         _ => Resources {
@@ -30,13 +38,6 @@ pub(super) fn admit(
             ..Default::default()
         },
     };
-    let pool = current_pool();
-    let available = pool.available();
-    if kind == StructureBootstrapSourceKind::E01File
-        && (available.bytes < reservation.bytes || available.metadata < reservation.metadata)
-    {
-        source_kernel::resources::clear_e01_reader_cache();
-    }
     pool.workspace_for(reservation, cancel)
         .map_err(crate::structure_runtime::run_resources::RunResourceError::from)
         .map_err(crate::structure_runtime::RuntimeError::from)
@@ -87,3 +88,7 @@ pub(super) fn fail_admission(
     }
     Ok(crate::structure_intake_service::fail_structure_intake_observation(execution, failure)?)
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/structure_run_service/bootstrap_control.rs"]
+mod tests;
