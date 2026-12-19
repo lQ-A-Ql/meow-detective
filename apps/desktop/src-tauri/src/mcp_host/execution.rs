@@ -205,6 +205,16 @@ fn execute_for_active_case(
             return response;
         }
     };
+    if matches!(
+        request.name.as_str(),
+        "forensics.start_content_index" | "forensics.start_report_export"
+    ) {
+        return with_task_audit(
+            || audit::record_task_attempt(&active, invocation, &request.name),
+            || query_active_case(state, request, invocation, &active, binding),
+            |response| audit::record_for_active(&active, invocation, &request.name, response),
+        );
+    }
     let response = query_active_case(state, request, invocation, &active, binding);
     audit::record_for_active(&active, invocation, &request.name, &response)?;
     // An admitted MCP task has no file session. Keep the result available so
@@ -213,6 +223,22 @@ fn execute_for_active_case(
         invocation.publish_file_session()?;
     }
     response
+}
+
+fn with_task_audit<T>(
+    record_attempt: impl FnOnce() -> Result<(), CommandError>,
+    dispatch: impl FnOnce() -> Result<T, CommandError>,
+    record_outcome: impl FnOnce(&Result<T, CommandError>) -> Result<(), CommandError>,
+) -> Result<T, CommandError> {
+    // Persist an audit entry before any new or recovered Job can be dispatched.
+    record_attempt()?;
+    let outcome = dispatch();
+    // An unavailable outcome audit must not replace the accepted Job result.
+    // The request is already durably audited and can still be monitored.
+    if let Err(error) = record_outcome(&outcome) {
+        tracing::warn!(code = %error.code, "Could not record MCP task dispatch outcome");
+    }
+    outcome
 }
 
 fn query_active_case(
@@ -451,4 +477,32 @@ fn is_analysis_tool(name: &str) -> bool {
             | "forensics.query_graph"
             | "forensics.get_provenance_chain"
     )
+}
+
+#[cfg(test)]
+mod task_audit_tests {
+    use super::*;
+
+    #[test]
+    fn audit_attempt_failure_prevents_dispatch() {
+        let result: Result<(), _> = with_task_audit(
+            || Err(CommandError::internal("audit unavailable")),
+            || panic!("must not dispatch an unaudited task"),
+            |_| panic!("no dispatch outcome to audit"),
+        );
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn audit_outcome_failure_preserves_an_accepted_job() {
+        let result = with_task_audit(
+            || Ok(()),
+            || Ok("accepted-job"),
+            |outcome| {
+                assert_eq!(outcome.as_ref().unwrap(), &"accepted-job");
+                Err(CommandError::internal("audit unavailable"))
+            },
+        );
+        assert_eq!(result.unwrap(), "accepted-job");
+    }
 }

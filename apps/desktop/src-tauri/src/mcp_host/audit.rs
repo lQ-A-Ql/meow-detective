@@ -107,6 +107,32 @@ pub(super) fn record_for_active(
     }
 }
 
+pub(super) fn record_task_attempt(
+    active: &ActiveCaseSnapshot,
+    invocation: &Invocation,
+    tool: &str,
+) -> Result<(), CommandError> {
+    let connection = app_services::cases::open_existing_case_db(&active.db_path())
+        .map_err(CommandError::from_typed_service_error)?;
+    let details = serde_json::json!({
+        "serverId": "embedded",
+        "toolName": tool,
+        "phase": "before_dispatch",
+        "requestId": invocation.request_id,
+        "entryPoint": if invocation.http { "http" } else { "desktop" },
+    });
+    record_audit(
+        &connection,
+        Some(&active.case_id),
+        &invocation.actor,
+        &AuditAction::McpToolCall,
+        Some(tool),
+        &details,
+    )
+    .map_err(CommandError::from_typed_service_error)?;
+    Ok(())
+}
+
 fn persist_event(
     active: &ActiveCaseSnapshot,
     invocation: &Invocation,
