@@ -2,19 +2,21 @@ import { create } from '@bufbuild/protobuf';
 import { describe, expect, it } from 'vitest';
 import {
   AppSettingsSchema,
+  ResourceProfile,
   ImportAnalysisMode,
   GetSettingsResponseSchema,
   SaveSettingsRequestSchema,
 } from '@/gen/proto/meow/application/settings/v1/settings_pb';
 import { ErrorCategory } from '@/gen/proto/meow/common/v1/error_pb';
 import { decodeProto, encodeProto, protobufValue } from '@/lib/api/protobuf';
-import { analysisModes, settingsValue } from '@/lib/api/settings-codec';
+import { analysisModes, resourceProfiles, settingsValue } from '@/lib/api/settings-codec';
 import { parsePositiveByteLimit } from '@/lib/settings';
 
 describe('settings Protobuf boundary', () => {
   it('preserves uint64 byte limits and explicit optional worker counts', () => {
     const message = create(AppSettingsSchema, {
       caseRoot: 'D:/cases',
+      resourceProfile: ResourceProfile.STANDARD,
       importAnalysisMode: ImportAnalysisMode.BUDGETED_CONTENT,
       maxInlineImagePreviewBytes: 9_007_199_254_740_993n,
       maxInlineMediaPreviewBytes: 18_446_744_073_709_551_615n,
@@ -28,7 +30,12 @@ describe('settings Protobuf boundary', () => {
     expect(settings.maxAnalysisWorkers).toBeUndefined();
     expect(settings.importAnalysisMode).toBe('budgetedContent');
     const input = encodeProto(SaveSettingsRequestSchema, {
-      settings: { ...settings, importAnalysisMode: analysisModes[settings.importAnalysisMode] },
+      settings: {
+        ...settings,
+        importAnalysisMode: analysisModes[settings.importAnalysisMode],
+        resourceProfile: resourceProfiles[settings.resourceProfile],
+        activeResourcePolicy: undefined,
+      },
     });
     expect(decodeProto(SaveSettingsRequestSchema, input).settings).toEqual(message);
   });
@@ -48,6 +55,34 @@ describe('settings Protobuf boundary', () => {
       }),
     );
     expect(() => protobufValue(response.result)).toThrow();
+  });
+
+  it('separates next-start request from active resource observations and rejects unknown profiles', () => {
+    const value = settingsValue(
+      create(AppSettingsSchema, {
+        importAnalysisMode: ImportAnalysisMode.METADATA_ONLY,
+        resourceProfile: ResourceProfile.WORKSTATION,
+        activeResourcePolicy: {
+          profile: ResourceProfile.STANDARD,
+          rootBytes: 1610612736n,
+          residentTargetBytes: 2147483648n,
+        },
+      }),
+    );
+    expect(value.resourceProfile).toBe('workstation');
+    expect(value.activeResourcePolicy?.profile).toBe('standard');
+    expect(
+      settingsValue(create(AppSettingsSchema, { importAnalysisMode: ImportAnalysisMode.METADATA_ONLY }))
+        .resourceProfile,
+    ).toBe('standard');
+    expect(() =>
+      settingsValue(
+        create(AppSettingsSchema, {
+          importAnalysisMode: ImportAnalysisMode.METADATA_ONLY,
+          resourceProfile: 999 as ResourceProfile,
+        }),
+      ),
+    ).toThrow('profile');
   });
 
   it('parses byte limits without passing through JavaScript numbers', () => {

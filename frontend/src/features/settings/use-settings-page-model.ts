@@ -55,6 +55,7 @@ export function useSettingsPageModel() {
       maxImportWorkers: remote.maxImportWorkers?.toString() ?? '',
       maxAnalysisWorkers: remote.maxAnalysisWorkers?.toString() ?? '',
       importAnalysisMode: remote.importAnalysisMode,
+      resourceProfile: remote.resourceProfile,
       hexChunkBytes: remote.hexChunkBytes.toString(),
       maxViewerRangeLength: remote.maxViewerRangeLength.toString(),
       maxInlineImagePreviewBytes: remote.maxInlineImagePreviewBytes.toString(),
@@ -99,6 +100,7 @@ export function useSettingsPageModel() {
         maxImportWorkers,
         maxAnalysisWorkers,
         importAnalysisMode: settings.importAnalysisMode,
+        resourceProfile: settings.resourceProfile,
         hexChunkBytes,
         maxViewerRangeLength,
         maxInlineImagePreviewBytes,
@@ -111,6 +113,7 @@ export function useSettingsPageModel() {
         maxImportWorkers: saved.maxImportWorkers?.toString() ?? '',
         maxAnalysisWorkers: saved.maxAnalysisWorkers?.toString() ?? '',
         importAnalysisMode: saved.importAnalysisMode,
+        resourceProfile: saved.resourceProfile,
         hexChunkBytes: saved.hexChunkBytes.toString(),
         maxViewerRangeLength: saved.maxViewerRangeLength.toString(),
         maxInlineImagePreviewBytes: saved.maxInlineImagePreviewBytes.toString(),
@@ -125,6 +128,7 @@ export function useSettingsPageModel() {
 
   return {
     settings,
+    activeResourcePolicy: appSettings.data?.activeResourcePolicy,
     setSettings,
     settingsMessage,
     savingSettings: saveAppSettings.isPending,

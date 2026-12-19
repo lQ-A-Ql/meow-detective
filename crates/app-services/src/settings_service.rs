@@ -1,7 +1,12 @@
+mod runtime;
+pub use runtime::{active_resource_policy, AppResourceRuntime};
+
 use std::{io::Write, path::Path};
 
 use import_core::processing::ImportAnalysisMode;
 use serde::{Deserialize, Serialize};
+use source_kernel::resources::validate_process_profile;
+pub use source_kernel::resources::{ProcessResourcePolicy, ResourceProfile};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -11,6 +16,9 @@ pub struct AppSettings {
     pub dev_event_trace: bool,
     pub max_import_workers: Option<u32>,
     pub max_analysis_workers: Option<u32>,
+    /// Requested next-start policy, never a live process switch.
+    #[serde(default)]
+    pub resource_profile: ResourceProfile,
     pub import_analysis_mode: ImportAnalysisMode,
     pub hex_chunk_bytes: u32,
     pub max_viewer_range_length: u32,
@@ -26,12 +34,14 @@ pub enum SettingsError {
     Io(#[from] std::io::Error),
     #[error(transparent)]
     Json(#[from] serde_json::Error),
+    #[error(transparent)]
+    Profile(#[from] source_kernel::resources::ProfileError),
 }
 
 impl domain::error::ServiceErrorCategory for SettingsError {
     fn category(&self) -> domain::error::ErrorCategory {
         match self {
-            Self::Invalid(_) => domain::error::ErrorCategory::Validation,
+            Self::Invalid(_) | Self::Profile(_) => domain::error::ErrorCategory::Validation,
             Self::Io(_) => domain::error::ErrorCategory::Io,
             Self::Json(_) => domain::error::ErrorCategory::Parser,
         }
@@ -49,6 +59,7 @@ impl AppSettings {
             dev_event_trace: false,
             max_import_workers: None,
             max_analysis_workers: None,
+            resource_profile: ResourceProfile::Standard,
             import_analysis_mode: ImportAnalysisMode::MetadataOnly,
             hex_chunk_bytes: 64 * 1024,
             max_viewer_range_length: 1024 * 1024,
@@ -117,6 +128,7 @@ pub fn load(path: &Path) -> Result<AppSettings, SettingsError> {
 
 pub fn save(path: &Path, settings: AppSettings) -> Result<AppSettings, SettingsError> {
     settings.validate()?;
+    validate_process_profile(settings.resource_profile)?;
     let root = parent(path)?;
     std::fs::create_dir_all(root)?;
     let mut output = tempfile::NamedTempFile::new_in(root)?;

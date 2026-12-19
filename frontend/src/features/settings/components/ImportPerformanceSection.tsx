@@ -3,11 +3,15 @@ import { Field, FieldHint, FieldLabel } from '@/app/components/ui/field';
 import { Input } from '@/app/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/app/components/ui/select';
 import type { LocalSettings } from '@/lib/settings';
+import { parseResourceProfile } from '@/lib/settings';
+import type { AppSettings } from '@/types/models';
 
 interface Props {
   maxImportWorkers: string;
   maxAnalysisWorkers: string;
   importAnalysisMode: LocalSettings['importAnalysisMode'];
+  resourceProfile: LocalSettings['resourceProfile'];
+  activeResourcePolicy?: AppSettings['activeResourcePolicy'];
   setSettings: React.Dispatch<React.SetStateAction<LocalSettings>>;
 }
 
@@ -15,12 +19,39 @@ export function ImportPerformanceSection({
   maxImportWorkers,
   maxAnalysisWorkers,
   importAnalysisMode,
+  resourceProfile,
+  activeResourcePolicy,
   setSettings,
 }: Props) {
   const { t } = useTranslation();
   return (
     <div className="max-w-4xl space-y-5">
       <h2 className="mb-5 text-[14px] text-forensics-ink">{t('settings.sections.importPerformance.title')}</h2>
+      <Field layout="row">
+        <FieldLabel htmlFor="settings-resource-profile">{t('settings.resourceProfile.label')}</FieldLabel>
+        <Select
+          value={resourceProfile}
+          onValueChange={(value) =>
+            setSettings((current) => ({ ...current, resourceProfile: parseResourceProfile(value) }))
+          }
+        >
+          <SelectTrigger id="settings-resource-profile">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="standard">standard</SelectItem>
+            <SelectItem value="workstation">workstation</SelectItem>
+          </SelectContent>
+        </Select>
+        <FieldHint>{t('settings.resourceProfile.hint')}</FieldHint>
+      </Field>
+      <p data-testid="active-resource-profile" className="text-sm text-forensics-muted">
+        {t('settings.resourceProfile.active', {
+          profile: activeResourcePolicy?.profile ?? t('settings.resourceProfile.unavailable'),
+        })}
+        {activeResourcePolicy &&
+          ` · root ${activeResourcePolicy.rootBytes / 1048576n} MiB · resident ${activeResourcePolicy.residentTargetBytes / 1048576n} MiB`}
+      </p>
       <Field layout="row">
         <FieldLabel htmlFor="settings-import-workers">
           {t('settings.sections.importPerformance.maxImportWorkers')}

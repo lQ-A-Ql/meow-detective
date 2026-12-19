@@ -3,6 +3,11 @@ use std::{path::PathBuf, sync::Arc};
 use super::AppState;
 
 impl AppState {
+    pub(crate) fn config_dir() -> PathBuf {
+        dirs::config_dir()
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join("Meow_Detective")
+    }
     pub(crate) fn app_update(&self) -> &Arc<crate::app_update::UpdateRuntime> {
         &self.app_update
     }

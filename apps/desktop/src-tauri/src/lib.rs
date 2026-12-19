@@ -36,6 +36,16 @@ pub fn run() {
     if app_update::startup::recover_if_needed() {
         return;
     }
+    let settings_path = state::AppState::config_dir().join("app-settings.json");
+    let _resources =
+        app_services::cases::AppResourceRuntime::start(&settings_path).unwrap_or_else(|error| {
+            tracing::error!(%error, "Resource profile activation failed");
+            let _ = logs.shutdown();
+            application_logging::show_failure(&format!(
+                "Requested resource profile could not be activated: {error}"
+            ));
+            std::process::exit(1);
+        });
     let app = desktop_runtime::builder()
         .manage(app_services::cases::ApplicationLogService::new(
             logs.clone(),

@@ -1203,6 +1203,12 @@
     }
   },
   "settings": {
+    "resourceProfile": {
+      "label": "Resource profile for next start",
+      "hint": "Saving applies after restart only. Workstation requires at least 32 GiB reported physical memory and is never selected automatically.",
+      "active": "Active process profile: {{profile}}",
+      "unavailable": "not activated"
+    },
     "title": "Settings",
     "save": "Save Settings",
     "saving": "Saving...",

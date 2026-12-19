@@ -157,7 +157,7 @@ fn source_options(
 
 fn resource_policy() -> StructureResourcePolicy {
     StructureResourcePolicy {
-        bytes: 1536 * source_kernel::resources::MIB,
+        bytes: source_kernel::resources::process_resource_policy().root_bytes,
         readers: u32::MAX,
         handles: u32::MAX,
         cpu: source_kernel::resources::default_cpu_budget() as u32,

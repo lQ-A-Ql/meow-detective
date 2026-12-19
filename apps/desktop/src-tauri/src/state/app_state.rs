@@ -20,8 +20,6 @@ use crate::mount_registry::MountRegistry;
 use crate::physical_mount_registry::PhysicalMountRegistry;
 use app_services::evidence::PreviewRuntimeRegistry;
 
-const APP_CODE_NAME: &str = "Meow_Detective";
-
 /// Application state shared across Tauri commands.
 #[derive(Clone)]
 pub struct AppState {
@@ -68,10 +66,7 @@ pub struct AppState {
 
 impl Default for AppState {
     fn default() -> Self {
-        let config_dir = dirs::config_dir()
-            .unwrap_or_else(|| PathBuf::from("."))
-            .join(APP_CODE_NAME);
-        Self::new(config_dir)
+        Self::new(Self::config_dir())
     }
 }
 

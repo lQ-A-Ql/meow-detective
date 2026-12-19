@@ -42,6 +42,7 @@ describe('Settings page', () => {
         maxImportWorkers: 1,
         maxAnalysisWorkers: 4,
         importAnalysisMode: 'budgetedContent',
+        resourceProfile: 'standard',
         hexChunkBytes: 32768,
         maxViewerRangeLength: 1048576,
         maxInlineImagePreviewBytes: 5242880n,
@@ -89,6 +90,7 @@ describe('Settings page', () => {
         maxImportWorkers: 1,
         maxAnalysisWorkers: 4,
         importAnalysisMode: 'budgetedContent',
+        resourceProfile: 'standard',
         hexChunkBytes: 32768,
         maxViewerRangeLength: 1048576,
         maxInlineImagePreviewBytes: 5242880n,
@@ -127,4 +129,20 @@ describe('Settings page', () => {
     expect(await screen.findByText('镜像搜索路径包含非法字符。')).toBeTruthy();
     expect(mocks.saveSettingsMutation.mutateAsync).not.toHaveBeenCalled();
   });
+});
+
+it('shows a pending workstation request separately from the running standard policy', async () => {
+  const remote = mocks.appSettings();
+  mocks.appSettings.mockReturnValue({
+    ...remote,
+    data: {
+      ...remote.data,
+      resourceProfile: 'workstation',
+      activeResourcePolicy: { profile: 'standard', rootBytes: 1610612736n, residentTargetBytes: 2147483648n },
+    },
+  });
+  render(<Settings />);
+  expect((await screen.findByTestId('active-resource-profile')).textContent).toContain('standard');
+  expect(screen.getByTestId('active-resource-profile').textContent).toContain('1536 MiB');
+  expect(screen.getByText(/32 GiB/)).toBeTruthy();
 });

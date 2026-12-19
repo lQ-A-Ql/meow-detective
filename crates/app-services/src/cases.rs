@@ -14,7 +14,8 @@ pub use crate::case_projection_service::{
 };
 
 pub use crate::settings_service::{
-    load as load_app_settings, save as save_app_settings, AppSettings, SettingsError,
+    active_resource_policy, load as load_app_settings, save as save_app_settings,
+    AppResourceRuntime, AppSettings, ProcessResourcePolicy, ResourceProfile, SettingsError,
 };
 
 pub use crate::application_log_service::{

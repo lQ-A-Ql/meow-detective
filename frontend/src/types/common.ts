@@ -12,5 +12,13 @@ export type ErrorCategory =
 
 export type AppSettings = Omit<
   import('@/gen/proto/meow/application/settings/v1/settings_pb').AppSettings,
-  '$typeName' | 'importAnalysisMode'
-> & { importAnalysisMode: import('@/lib/settings').ImportAnalysisMode };
+  '$typeName' | 'importAnalysisMode' | 'resourceProfile' | 'activeResourcePolicy'
+> & {
+  importAnalysisMode: import('@/lib/settings').ImportAnalysisMode;
+  resourceProfile: import('@/lib/settings').ResourceProfile;
+  activeResourcePolicy?: {
+    profile: import('@/lib/settings').ResourceProfile;
+    rootBytes: bigint;
+    residentTargetBytes: bigint;
+  };
+};

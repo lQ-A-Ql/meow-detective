@@ -11,6 +11,18 @@ enum ImportAnalysisMode {
   IMPORT_ANALYSIS_MODE_FULL_CONTENT = 3;
 }
 
+enum ResourceProfile {
+  RESOURCE_PROFILE_UNSPECIFIED = 0;
+  RESOURCE_PROFILE_STANDARD = 1;
+  RESOURCE_PROFILE_WORKSTATION = 2;
+}
+
+message ActiveResourcePolicy {
+  ResourceProfile profile = 1;
+  uint64 root_bytes = 2;
+  uint64 resident_target_bytes = 3;
+}
+
 message AppSettings {
   string case_root = 1;
   repeated string image_search_paths = 2;
@@ -22,6 +34,10 @@ message AppSettings {
   uint32 max_viewer_range_length = 8;
   uint64 max_inline_image_preview_bytes = 9;
   uint64 max_inline_media_preview_bytes = 10;
+  // Requested for the next start; saving cannot switch the running process.
+  ResourceProfile resource_profile = 11;
+  // Response-only observation; ignored in save requests.
+  ActiveResourcePolicy active_resource_policy = 12;
 }
 
 message GetSettingsRequest {}

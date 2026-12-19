@@ -1,4 +1,4 @@
-use app_services::cases::AppSettings;
+use app_services::cases::{active_resource_policy, AppSettings, ResourceProfile};
 use app_services::import::ImportAnalysisMode;
 use prost::Message;
 use transport::{proto::meow::application::settings::v1 as wire, rpc, CommandError};
@@ -25,12 +25,30 @@ pub(super) fn save_request(
         dev_event_trace: value.dev_event_trace,
         max_import_workers: value.max_import_workers,
         max_analysis_workers: value.max_analysis_workers,
+        resource_profile: requested_profile(value.resource_profile)?,
         import_analysis_mode: mode,
         hex_chunk_bytes: value.hex_chunk_bytes,
         max_viewer_range_length: value.max_viewer_range_length,
         max_inline_image_preview_bytes: value.max_inline_image_preview_bytes,
         max_inline_media_preview_bytes: value.max_inline_media_preview_bytes,
     })
+}
+
+fn requested_profile(value: i32) -> Result<ResourceProfile, CommandError> {
+    match wire::ResourceProfile::try_from(value) {
+        Ok(wire::ResourceProfile::Unspecified | wire::ResourceProfile::Standard) => {
+            Ok(ResourceProfile::Standard)
+        }
+        Ok(wire::ResourceProfile::Workstation) => Ok(ResourceProfile::Workstation),
+        _ => Err(CommandError::invalid_input("resource profile is invalid")),
+    }
+}
+
+fn profile(value: ResourceProfile) -> i32 {
+    match value {
+        ResourceProfile::Standard => wire::ResourceProfile::Standard as i32,
+        ResourceProfile::Workstation => wire::ResourceProfile::Workstation as i32,
+    }
 }
 
 fn settings(value: AppSettings) -> wire::AppSettings {
@@ -40,6 +58,12 @@ fn settings(value: AppSettings) -> wire::AppSettings {
         dev_event_trace: value.dev_event_trace,
         max_import_workers: value.max_import_workers,
         max_analysis_workers: value.max_analysis_workers,
+        resource_profile: profile(value.resource_profile),
+        active_resource_policy: active_resource_policy().map(|policy| wire::ActiveResourcePolicy {
+            profile: profile(policy.profile),
+            root_bytes: policy.root_bytes,
+            resident_target_bytes: policy.resident_target_bytes,
+        }),
         import_analysis_mode: match value.import_analysis_mode {
             ImportAnalysisMode::MetadataOnly => wire::ImportAnalysisMode::MetadataOnly as i32,
             ImportAnalysisMode::BudgetedContent => wire::ImportAnalysisMode::BudgetedContent as i32,

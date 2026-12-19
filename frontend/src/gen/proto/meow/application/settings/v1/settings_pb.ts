@@ -14,9 +14,37 @@ import type { Message } from '@bufbuild/protobuf';
 export const file_meow_application_settings_v1_settings: GenFile =
   /*@__PURE__*/
   fileDesc(
-    'CittZW93L2FwcGxpY2F0aW9uL3NldHRpbmdzL3YxL3NldHRpbmdzLnByb3RvEhxtZW93LmFwcGxpY2F0aW9uLnNldHRpbmdzLnYxIqMDCgtBcHBTZXR0aW5ncxIRCgljYXNlX3Jvb3QYASABKAkSGgoSaW1hZ2Vfc2VhcmNoX3BhdGhzGAIgAygJEhcKD2Rldl9ldmVudF90cmFjZRgDIAEoCBIfChJtYXhfaW1wb3J0X3dvcmtlcnMYBCABKA1IAIgBARIhChRtYXhfYW5hbHlzaXNfd29ya2VycxgFIAEoDUgBiAEBEk4KFGltcG9ydF9hbmFseXNpc19tb2RlGAYgASgOMjAubWVvdy5hcHBsaWNhdGlvbi5zZXR0aW5ncy52MS5JbXBvcnRBbmFseXNpc01vZGUSFwoPaGV4X2NodW5rX2J5dGVzGAcgASgNEh8KF21heF92aWV3ZXJfcmFuZ2VfbGVuZ3RoGAggASgNEiYKHm1heF9pbmxpbmVfaW1hZ2VfcHJldmlld19ieXRlcxgJIAEoBBImCh5tYXhfaW5saW5lX21lZGlhX3ByZXZpZXdfYnl0ZXMYCiABKARCFQoTX21heF9pbXBvcnRfd29ya2Vyc0IXChVfbWF4X2FuYWx5c2lzX3dvcmtlcnMiFAoSR2V0U2V0dGluZ3NSZXF1ZXN0IoYBChNHZXRTZXR0aW5nc1Jlc3BvbnNlEjoKBXZhbHVlGAEgASgLMikubWVvdy5hcHBsaWNhdGlvbi5zZXR0aW5ncy52MS5BcHBTZXR0aW5nc0gAEikKBWVycm9yGAIgASgLMhgubWVvdy5jb21tb24udjEuUnBjRXJyb3JIAEIICgZyZXN1bHQiUgoTU2F2ZVNldHRpbmdzUmVxdWVzdBI7CghzZXR0aW5ncxgBIAEoCzIpLm1lb3cuYXBwbGljYXRpb24uc2V0dGluZ3MudjEuQXBwU2V0dGluZ3MihwEKFFNhdmVTZXR0aW5nc1Jlc3BvbnNlEjoKBXZhbHVlGAEgASgLMikubWVvdy5hcHBsaWNhdGlvbi5zZXR0aW5ncy52MS5BcHBTZXR0aW5nc0gAEikKBWVycm9yGAIgASgLMhgubWVvdy5jb21tb24udjEuUnBjRXJyb3JIAEIICgZyZXN1bHQqtAEKEkltcG9ydEFuYWx5c2lzTW9kZRIkCiBJTVBPUlRfQU5BTFlTSVNfTU9ERV9VTlNQRUNJRklFRBAAEiYKIklNUE9SVF9BTkFMWVNJU19NT0RFX01FVEFEQVRBX09OTFkQARIpCiVJTVBPUlRfQU5BTFlTSVNfTU9ERV9CVURHRVRFRF9DT05URU5UEAISJQohSU1QT1JUX0FOQUxZU0lTX01PREVfRlVMTF9DT05URU5UEANiBnByb3RvMw',
+    'CittZW93L2FwcGxpY2F0aW9uL3NldHRpbmdzL3YxL3NldHRpbmdzLnByb3RvEhxtZW93LmFwcGxpY2F0aW9uLnNldHRpbmdzLnYxIokBChRBY3RpdmVSZXNvdXJjZVBvbGljeRI+Cgdwcm9maWxlGAEgASgOMi0ubWVvdy5hcHBsaWNhdGlvbi5zZXR0aW5ncy52MS5SZXNvdXJjZVByb2ZpbGUSEgoKcm9vdF9ieXRlcxgCIAEoBBIdChVyZXNpZGVudF90YXJnZXRfYnl0ZXMYAyABKAQiwAQKC0FwcFNldHRpbmdzEhEKCWNhc2Vfcm9vdBgBIAEoCRIaChJpbWFnZV9zZWFyY2hfcGF0aHMYAiADKAkSFwoPZGV2X2V2ZW50X3RyYWNlGAMgASgIEh8KEm1heF9pbXBvcnRfd29ya2VycxgEIAEoDUgAiAEBEiEKFG1heF9hbmFseXNpc193b3JrZXJzGAUgASgNSAGIAQESTgoUaW1wb3J0X2FuYWx5c2lzX21vZGUYBiABKA4yMC5tZW93LmFwcGxpY2F0aW9uLnNldHRpbmdzLnYxLkltcG9ydEFuYWx5c2lzTW9kZRIXCg9oZXhfY2h1bmtfYnl0ZXMYByABKA0SHwoXbWF4X3ZpZXdlcl9yYW5nZV9sZW5ndGgYCCABKA0SJgoebWF4X2lubGluZV9pbWFnZV9wcmV2aWV3X2J5dGVzGAkgASgEEiYKHm1heF9pbmxpbmVfbWVkaWFfcHJldmlld19ieXRlcxgKIAEoBBJHChByZXNvdXJjZV9wcm9maWxlGAsgASgOMi0ubWVvdy5hcHBsaWNhdGlvbi5zZXR0aW5ncy52MS5SZXNvdXJjZVByb2ZpbGUSUgoWYWN0aXZlX3Jlc291cmNlX3BvbGljeRgMIAEoCzIyLm1lb3cuYXBwbGljYXRpb24uc2V0dGluZ3MudjEuQWN0aXZlUmVzb3VyY2VQb2xpY3lCFQoTX21heF9pbXBvcnRfd29ya2Vyc0IXChVfbWF4X2FuYWx5c2lzX3dvcmtlcnMiFAoSR2V0U2V0dGluZ3NSZXF1ZXN0IoYBChNHZXRTZXR0aW5nc1Jlc3BvbnNlEjoKBXZhbHVlGAEgASgLMikubWVvdy5hcHBsaWNhdGlvbi5zZXR0aW5ncy52MS5BcHBTZXR0aW5nc0gAEikKBWVycm9yGAIgASgLMhgubWVvdy5jb21tb24udjEuUnBjRXJyb3JIAEIICgZyZXN1bHQiUgoTU2F2ZVNldHRpbmdzUmVxdWVzdBI7CghzZXR0aW5ncxgBIAEoCzIpLm1lb3cuYXBwbGljYXRpb24uc2V0dGluZ3MudjEuQXBwU2V0dGluZ3MihwEKFFNhdmVTZXR0aW5nc1Jlc3BvbnNlEjoKBXZhbHVlGAEgASgLMikubWVvdy5hcHBsaWNhdGlvbi5zZXR0aW5ncy52MS5BcHBTZXR0aW5nc0gAEikKBWVycm9yGAIgASgLMhgubWVvdy5jb21tb24udjEuUnBjRXJyb3JIAEIICgZyZXN1bHQqtAEKEkltcG9ydEFuYWx5c2lzTW9kZRIkCiBJTVBPUlRfQU5BTFlTSVNfTU9ERV9VTlNQRUNJRklFRBAAEiYKIklNUE9SVF9BTkFMWVNJU19NT0RFX01FVEFEQVRBX09OTFkQARIpCiVJTVBPUlRfQU5BTFlTSVNfTU9ERV9CVURHRVRFRF9DT05URU5UEAISJQohSU1QT1JUX0FOQUxZU0lTX01PREVfRlVMTF9DT05URU5UEAMqdAoPUmVzb3VyY2VQcm9maWxlEiAKHFJFU09VUkNFX1BST0ZJTEVfVU5TUEVDSUZJRUQQABIdChlSRVNPVVJDRV9QUk9GSUxFX1NUQU5EQVJEEAESIAocUkVTT1VSQ0VfUFJPRklMRV9XT1JLU1RBVElPThACYgZwcm90bzM',
     [file_meow_common_v1_error],
   );
+
+/**
+ * @generated from message meow.application.settings.v1.ActiveResourcePolicy
+ */
+export type ActiveResourcePolicy = Message<'meow.application.settings.v1.ActiveResourcePolicy'> & {
+  /**
+   * @generated from field: meow.application.settings.v1.ResourceProfile profile = 1;
+   */
+  profile: ResourceProfile;
+
+  /**
+   * @generated from field: uint64 root_bytes = 2;
+   */
+  rootBytes: bigint;
+
+  /**
+   * @generated from field: uint64 resident_target_bytes = 3;
+   */
+  residentTargetBytes: bigint;
+};
+
+/**
+ * Describes the message meow.application.settings.v1.ActiveResourcePolicy.
+ * Use `create(ActiveResourcePolicySchema)` to create a new message.
+ */
+export const ActiveResourcePolicySchema: GenMessage<ActiveResourcePolicy> =
+  /*@__PURE__*/
+  messageDesc(file_meow_application_settings_v1_settings, 0);
 
 /**
  * @generated from message meow.application.settings.v1.AppSettings
@@ -71,6 +99,20 @@ export type AppSettings = Message<'meow.application.settings.v1.AppSettings'> & 
    * @generated from field: uint64 max_inline_media_preview_bytes = 10;
    */
   maxInlineMediaPreviewBytes: bigint;
+
+  /**
+   * Requested for the next start; saving cannot switch the running process.
+   *
+   * @generated from field: meow.application.settings.v1.ResourceProfile resource_profile = 11;
+   */
+  resourceProfile: ResourceProfile;
+
+  /**
+   * Response-only observation; ignored in save requests.
+   *
+   * @generated from field: meow.application.settings.v1.ActiveResourcePolicy active_resource_policy = 12;
+   */
+  activeResourcePolicy?: ActiveResourcePolicy | undefined;
 };
 
 /**
@@ -79,7 +121,7 @@ export type AppSettings = Message<'meow.application.settings.v1.AppSettings'> & 
  */
 export const AppSettingsSchema: GenMessage<AppSettings> =
   /*@__PURE__*/
-  messageDesc(file_meow_application_settings_v1_settings, 0);
+  messageDesc(file_meow_application_settings_v1_settings, 1);
 
 /**
  * @generated from message meow.application.settings.v1.GetSettingsRequest
@@ -92,7 +134,7 @@ export type GetSettingsRequest = Message<'meow.application.settings.v1.GetSettin
  */
 export const GetSettingsRequestSchema: GenMessage<GetSettingsRequest> =
   /*@__PURE__*/
-  messageDesc(file_meow_application_settings_v1_settings, 1);
+  messageDesc(file_meow_application_settings_v1_settings, 2);
 
 /**
  * @generated from message meow.application.settings.v1.GetSettingsResponse
@@ -125,7 +167,7 @@ export type GetSettingsResponse = Message<'meow.application.settings.v1.GetSetti
  */
 export const GetSettingsResponseSchema: GenMessage<GetSettingsResponse> =
   /*@__PURE__*/
-  messageDesc(file_meow_application_settings_v1_settings, 2);
+  messageDesc(file_meow_application_settings_v1_settings, 3);
 
 /**
  * @generated from message meow.application.settings.v1.SaveSettingsRequest
@@ -143,7 +185,7 @@ export type SaveSettingsRequest = Message<'meow.application.settings.v1.SaveSett
  */
 export const SaveSettingsRequestSchema: GenMessage<SaveSettingsRequest> =
   /*@__PURE__*/
-  messageDesc(file_meow_application_settings_v1_settings, 3);
+  messageDesc(file_meow_application_settings_v1_settings, 4);
 
 /**
  * @generated from message meow.application.settings.v1.SaveSettingsResponse
@@ -176,7 +218,7 @@ export type SaveSettingsResponse = Message<'meow.application.settings.v1.SaveSet
  */
 export const SaveSettingsResponseSchema: GenMessage<SaveSettingsResponse> =
   /*@__PURE__*/
-  messageDesc(file_meow_application_settings_v1_settings, 4);
+  messageDesc(file_meow_application_settings_v1_settings, 5);
 
 /**
  * @generated from enum meow.application.settings.v1.ImportAnalysisMode
@@ -209,3 +251,30 @@ export enum ImportAnalysisMode {
 export const ImportAnalysisModeSchema: GenEnum<ImportAnalysisMode> =
   /*@__PURE__*/
   enumDesc(file_meow_application_settings_v1_settings, 0);
+
+/**
+ * @generated from enum meow.application.settings.v1.ResourceProfile
+ */
+export enum ResourceProfile {
+  /**
+   * @generated from enum value: RESOURCE_PROFILE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: RESOURCE_PROFILE_STANDARD = 1;
+   */
+  STANDARD = 1,
+
+  /**
+   * @generated from enum value: RESOURCE_PROFILE_WORKSTATION = 2;
+   */
+  WORKSTATION = 2,
+}
+
+/**
+ * Describes the enum meow.application.settings.v1.ResourceProfile.
+ */
+export const ResourceProfileSchema: GenEnum<ResourceProfile> =
+  /*@__PURE__*/
+  enumDesc(file_meow_application_settings_v1_settings, 1);

@@ -36,6 +36,7 @@ fn persisted_app_settings_roundtrip() {
         dev_event_trace: true,
         max_import_workers: Some(4),
         max_analysis_workers: Some(2),
+        resource_profile: ResourceProfile::Standard,
         import_analysis_mode: ImportAnalysisMode::BudgetedContent,
         hex_chunk_bytes: 32 * 1024,
         max_viewer_range_length: 512 * 1024,
@@ -64,4 +65,41 @@ fn persisted_app_settings_roundtrip() {
         loaded.import_analysis_mode,
         ImportAnalysisMode::BudgetedContent
     );
+}
+
+#[test]
+fn wire_profile_defaults_and_requested_active_fields_are_not_conflated() {
+    assert_eq!(requested_profile(0).unwrap(), ResourceProfile::Standard);
+    assert_eq!(requested_profile(1).unwrap(), ResourceProfile::Standard);
+    assert_eq!(requested_profile(2).unwrap(), ResourceProfile::Workstation);
+    assert!(requested_profile(99).is_err());
+    let root = tempfile::tempdir().unwrap();
+    let mut requested = AppSettings::defaults(root.path()).unwrap();
+    requested.resource_profile = ResourceProfile::Workstation;
+    let value = settings(requested);
+    assert_eq!(
+        value.resource_profile,
+        wire::ResourceProfile::Workstation as i32
+    );
+    assert_eq!(
+        value.active_resource_policy.map(|value| value.profile),
+        active_resource_policy().map(|value| profile(value.profile))
+    );
+}
+
+#[test]
+fn a_response_only_active_policy_does_not_override_the_next_start_request() {
+    let root = tempfile::tempdir().unwrap();
+    let requested = AppSettings::defaults(root.path()).unwrap();
+    let mut value = settings(requested);
+    value.active_resource_policy = Some(wire::ActiveResourcePolicy {
+        profile: wire::ResourceProfile::Workstation as i32,
+        root_bytes: 1,
+        resident_target_bytes: 1,
+    });
+    let saved = save_request(wire::SaveSettingsRequest {
+        settings: Some(value),
+    })
+    .unwrap();
+    assert_eq!(saved.resource_profile, ResourceProfile::Standard);
 }

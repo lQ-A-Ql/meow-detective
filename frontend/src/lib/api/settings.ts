@@ -2,7 +2,7 @@ import { AppSettings } from '@/types/models';
 import { COMMANDS } from './commands';
 import { apiClient } from './client';
 import { protobufValue } from './protobuf';
-import { analysisModes, settingsValue } from './settings-codec';
+import { analysisModes, resourceProfiles, settingsValue } from './settings-codec';
 import {
   GetSettingsRequestSchema,
   GetSettingsResponseSchema,
@@ -24,7 +24,14 @@ export async function saveAppSettings(settings: AppSettings): Promise<AppSetting
   const response = await apiClient.requestProto(
     COMMANDS.settings.SAVE_APP_SETTINGS,
     SaveSettingsRequestSchema,
-    { settings: { ...settings, importAnalysisMode: analysisModes[settings.importAnalysisMode] } },
+    {
+      settings: {
+        ...settings,
+        importAnalysisMode: analysisModes[settings.importAnalysisMode],
+        resourceProfile: resourceProfiles[settings.resourceProfile],
+        activeResourcePolicy: undefined,
+      },
+    },
     SaveSettingsResponseSchema,
   );
   return settingsValue(protobufValue(response.result));
