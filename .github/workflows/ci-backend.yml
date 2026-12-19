@@ -162,6 +162,11 @@ jobs:
         run: |
           ./scripts/check-crate-facade-guard.ps1 -SelfTest
           ./scripts/check-crate-facade-guard.ps1
+      - name: Layer fanout guard
+        shell: powershell
+        run: |
+          ./scripts/check-layer-fanout-guard.ps1 -SelfTest
+          ./scripts/check-layer-fanout-guard.ps1
       - name: CI native command runner self-test
         shell: pwsh
         run: ./scripts/test-ci-native.ps1

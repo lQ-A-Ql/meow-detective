@@ -310,6 +310,16 @@
 
 **阶段目标**：消除桌面壳层与上层服务的越层依赖，彻底清零上层直连 `fs-*`/`image-*`，将最长内部依赖链从 13 层压平至 `<= 9–10 层`（并锁死底层驱动白名单与 CI 守卫）。
 
+#### Stage 4 实施记录（2026-12-19）
+
+依赖守卫在 56 个工作区成员中识别出 179 条生产依赖边。桌面直接内部依赖从 22 个降至白名单内的 10 个，5 个上层包的 16 条驱动直连已清零，最长链从 13 个节点降至 10 个。统计合并所有目标和可选特性的普通与构建依赖，按包身份去重，排除仅用于开发的依赖。
+
+- 桌面保留运行时接线和事件适配。`app-services` 负责作业准入、结算及嵌套导入，`emulation-services` 负责固件识别。
+- `evidence-access` 统一提供驱动读取、目录构建与导入预检。`source-reconstruction` 负责派生目录的处理声明，`source-kernel` 提供步骤记录。
+- `structure-runtime` 编排原生处理、时间线投影与 Linux 集群摘要，按需调用 `analysis-core` 获取分析事实。`import-core` 保留索引策略和发布能力，`source-reconstruction` 不再依赖 `import-core` 或 `analysis-core`。
+- 移除上述依赖后，MCP 经 `app-services` 仍形成 11 个节点的路径。新增 `case-operations` 定义文件、查询和任务接口，桌面注入 `app-services` 的实现。`mcp-adapter` 只在测试中依赖该实现。
+- 后端工作流 `ci-backend.yml` 直接运行四组守卫及负例自测。`run-ci-native.ps1` 负责执行单条原生命令。依赖图达标仅覆盖结构验收，完整回归范围见第 6 节。
+
 #### Phase 4.1：桌面壳层依赖收束
 
 - **更改内容**

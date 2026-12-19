@@ -66,6 +66,8 @@ Crate 门面检查入口：
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts/check-crate-facade-guard.ps1 -SelfTest
 powershell -ExecutionPolicy Bypass -File scripts/check-crate-facade-guard.ps1
+powershell -ExecutionPolicy Bypass -File scripts/check-layer-fanout-guard.ps1 -SelfTest
+powershell -ExecutionPolicy Bypass -File scripts/check-layer-fanout-guard.ps1
 ```
 
 门面守卫限定核心 crate 顶层模块数量和嵌套模块公开面，并扫描生产、测试、benchmark、example 与 Cargo 目标的跨 crate 深路径。别名、共享 `#[path]` helper 按实际编译上下文解析；只有已核验 rustc harness 的自有编译负例可保留故意无效路径。守卫不展开宏或计算 cfg，Rust 编译器与会话契约测试仍是可见性验证依据。
@@ -74,9 +76,9 @@ powershell -ExecutionPolicy Bypass -File scripts/check-crate-facade-guard.ps1
 
 | 事实 | 当前值 |
 |---|---:|
-| Rust workspace crate | 54 |
+| Rust workspace crate | 55 |
 | Tauri commands | 160 |
-| app-services source modules | 28 |
+| app-services source modules | 31 |
 | SQLite repositories | 80 logical repositories |
 | SQLite migration scripts | 104 |
 | frontend test files | 204 |

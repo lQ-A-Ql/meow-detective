@@ -1763,10 +1763,10 @@ Windows 构建使用 Visual Studio 开发环境，`CARGO_BUILD_JOBS=1` 和 Nexte
 
 **分析与报告**
 
-- 修改 `crates/import-core/src/native_processing_service.rs` 与 `native_processing_service/admission.rs`：请求接收 `capture` 和 `scope`，执行前比较实际 capture，删除修订重查与独立来源 ID 输入。
-- 修改 `crates/import-core/src/native_processing_service/{execution,artifacts,android,search,search_content,record_sets}.rs`：从 `ProcessingInput` 使用已验证的案件与来源身份，复用其 scope 和 publication lease。
+- 修改 `crates/structure-runtime/src/native_processing_service.rs` 与 `native_processing_service/admission.rs`：请求接收 `capture` 和 `scope`，执行前比较实际 capture，删除修订重查与独立来源 ID 输入。
+- 修改 `crates/structure-runtime/src/native_processing_service/{execution,artifacts,android,search,search_content,record_sets}.rs`：从 `ProcessingInput` 使用已验证的案件与来源身份，复用其 scope 和 publication lease。
 - 修改 `crates/structure-runtime/src/structure_runtime/native_processing/execute.rs`：同一范围同时进入处理器与 `snapshot_session`，保留后置修订、输出预算与 proof 校验。
-- 修改 `crates/import-core/src/native_processing_service/publication.rs`、`import_pipeline/capability.rs`：将 `NativeProcessingResult.manifest.generation` 写入现有能力结果，沿用 `completion_fence::commit_success` 的成功事务。
+- 修改 `crates/structure-runtime/src/native_processing_service/publication.rs`、`crates/import-core/src/import_pipeline/capability.rs`：将 `NativeProcessingResult.manifest.generation` 写入现有能力结果，沿用 `completion_fence::commit_success` 的成功事务。
 - 修改 `crates/persistence-sqlite/src/repositories/source_capability_repo.rs`，新增 `crates/persistence-sqlite/src/migrations/scripts/0093_capability_result_generation.sql` 并登记到 `migrations/runner.rs`：增加 `result_generation_name`，结果回执与制品代次字段一起保存和查询。
 - 修改 `crates/persistence-sqlite/src/repositories/structure_receipt_repo`、`structure_activity_repo.rs` 与 `evidence_lineage_repo/receipts.rs`：提供正式报告需要的成功活动关联查询，复用精确回执解析。
 - 修改 `crates/persistence-sqlite/src/repositories/evidence_lineage_repo/snapshot_evidence/analysis.rs` 与所属公开入口：复用 collection 验证器，提供单独验证制品集合的必要接口。
