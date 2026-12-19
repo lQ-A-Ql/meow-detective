@@ -12,3 +12,147 @@ fn parallel_policy_falls_back_when_memory_headroom_is_insufficient() {
     assert_eq!(parallel_worker_count(1024 * 1024 * 1024, 16, 4000, 4096), 1);
     assert_eq!(parallel_worker_count(1024 * 1024 * 1024, 16, 3968, 4096), 2);
 }
+
+#[test]
+fn parallel_unit_covers_all_chunks_and_refuses_partial_joint_admission() {
+    use source_kernel::resources::{ResourcePool, Resources, MIB};
+    let request = parallel_unit_resources(8 * MIB, 2, 4).unwrap();
+    assert_eq!(request.bytes, 2 * (8 + 64) * MIB + 16 * MIB + 65536);
+    let root = ResourcePool::new(Resources {
+        bytes: request.bytes,
+        readers: 2,
+        handles: 1024,
+        cpu: 2,
+        ..Default::default()
+    });
+    let blocker = root
+        .acquire(
+            Resources {
+                handles: 1,
+                ..Default::default()
+            },
+            None,
+        )
+        .unwrap();
+    assert!(root
+        .try_workspace(request, &std::sync::atomic::AtomicBool::new(false))
+        .is_err());
+    assert_eq!(root.snapshot().0.bytes, 0);
+    assert_eq!(root.snapshot().0.readers, 0);
+    drop(blocker);
+    let unit = root
+        .try_workspace(request, &std::sync::atomic::AtomicBool::new(false))
+        .unwrap();
+    assert_eq!(root.snapshot().0.bytes, request.bytes);
+    drop(unit);
+    assert_eq!(root.snapshot().0, Resources::default());
+}
+
+#[test]
+fn admitted_parallel_reader_buffers_live_until_last_reader_without_holding_cpu_idle() {
+    use source_kernel::resources::{ResourcePool, Resources, MIB};
+    let root = ResourcePool::new(Resources {
+        bytes: 16 * MIB,
+        readers: 2,
+        handles: 2,
+        cpu: 1,
+        ..Default::default()
+    });
+    let owner = std::sync::Arc::new(root.bounded_scope(root.static_limits(), None).unwrap());
+    let unit = std::sync::Arc::new(
+        owner
+            .pool()
+            .try_workspace(
+                Resources {
+                    bytes: 8 * MIB,
+                    ..Default::default()
+                },
+                &std::sync::atomic::AtomicBool::new(false),
+            )
+            .unwrap(),
+    );
+    let mut reader = AdmittedParallelReader {
+        inner: Box::new(std::io::Cursor::new(vec![0x5a; 64])),
+        _unit: unit.clone(),
+        _owner: owner.clone(),
+    };
+    drop(unit);
+    drop(owner);
+    let mut bytes = [0; 8];
+    reader.read_exact(&mut bytes).unwrap();
+    assert_eq!(bytes, [0x5a; 8]);
+    assert_eq!(root.snapshot().0.cpu, 0);
+    let cpu = root
+        .acquire(
+            Resources {
+                cpu: 1,
+                ..Default::default()
+            },
+            None,
+        )
+        .unwrap();
+    reader.read_exact(&mut bytes).unwrap();
+    drop(cpu);
+    reader.seek(std::io::SeekFrom::Start(0)).unwrap();
+    assert_eq!(root.snapshot().0.cpu, 0);
+    assert_eq!(root.snapshot().0.bytes, 8 * MIB);
+    drop(reader);
+    assert_eq!(root.snapshot().0, Resources::default());
+}
+
+#[test]
+fn partial_open_busy_releases_all_readers_and_evidence_errors_remain_errors() {
+    use source_kernel::resources::{ResourcePool, Resources, MIB};
+    let root = ResourcePool::new(Resources {
+        bytes: 16 * MIB,
+        readers: 2,
+        handles: 2,
+        ..Default::default()
+    });
+    let owner = std::sync::Arc::new(root.bounded_scope(root.static_limits(), None).unwrap());
+    let unit = std::sync::Arc::new(
+        owner
+            .pool()
+            .try_workspace(
+                Resources {
+                    bytes: 8 * MIB,
+                    ..Default::default()
+                },
+                &std::sync::atomic::AtomicBool::new(false),
+            )
+            .unwrap(),
+    );
+    let mut calls = 0;
+    let result = collect_parallel_readers(2, || {
+        calls += 1;
+        if calls == 2 {
+            return Err(FileServiceError::Io(
+                source_kernel::resources::ResourceError::Busy.into_io(),
+            ));
+        }
+        Ok(Some(Box::new(AdmittedParallelReader {
+            inner: Box::new(std::io::Cursor::new(vec![0; 8])),
+            _unit: unit.clone(),
+            _owner: owner.clone(),
+        }) as Box<dyn evidence_core::ReadSeek + Send>))
+    })
+    .unwrap();
+    assert!(result.is_none());
+    assert_eq!(std::sync::Arc::strong_count(&unit), 1);
+    let result = collect_parallel_readers(2, || Err(FileServiceError::integrity("source changed")));
+    assert!(matches!(result, Err(FileServiceError::Integrity(_))));
+    drop(unit);
+    drop(owner);
+    assert_eq!(root.snapshot().0, Resources::default());
+}
+
+#[test]
+fn optional_parallel_fallback_never_swallows_cancel_or_deadline() {
+    for resource in [
+        source_kernel::resources::ResourceError::Cancelled,
+        source_kernel::resources::ResourceError::DeadlineExceeded,
+    ] {
+        let result = collect_parallel_readers(2, || Err(FileServiceError::Io(resource.into_io())));
+        assert!(result.is_err());
+    }
+}
