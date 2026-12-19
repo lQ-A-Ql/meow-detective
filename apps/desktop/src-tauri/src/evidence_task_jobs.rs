@@ -1,10 +1,11 @@
 mod operations;
 mod worker;
 
+use crate::job_admission::{Admission, Kind, Origin};
 use app_services::cases::CaseReadAccess;
 use app_services::tasks as evidence_tasks;
 use domain::evidence_task::{EvidenceTask, EvidenceTaskRequest};
-use std::sync::{atomic::AtomicBool, Arc};
+use std::sync::Arc;
 use tauri::AppHandle;
 use transport::CommandError;
 
@@ -69,6 +70,35 @@ pub(crate) fn launch(
     plan: evidence_tasks::EvidenceTaskPlan,
     mut connection: app_services::cases::CaseWriteSession,
 ) -> Result<EvidenceTask, CommandError> {
+    launch_with_origin(state, app, active, plan, &mut connection, Origin::Desktop)
+}
+
+pub(crate) fn launch_with_origin(
+    state: AppState,
+    app: AppHandle,
+    active: ActiveCaseSnapshot,
+    plan: evidence_tasks::EvidenceTaskPlan,
+    connection: &mut app_services::cases::CaseWriteSession,
+    origin: Origin,
+) -> Result<EvidenceTask, CommandError> {
+    launch_worker(state, app, active, plan, connection, origin, worker::run)
+}
+
+fn launch_worker(
+    state: AppState,
+    app: AppHandle,
+    active: ActiveCaseSnapshot,
+    plan: evidence_tasks::EvidenceTaskPlan,
+    connection: &mut app_services::cases::CaseWriteSession,
+    origin: Origin,
+    run: impl FnOnce(
+            Arc<worker::TaskContext>,
+            Arc<std::sync::atomic::AtomicBool>,
+            app_services::cases::CaseWriteSession,
+        ) -> crate::state::TaskResult
+        + Send
+        + 'static,
+) -> Result<EvidenceTask, CommandError> {
     let case = domain::CaseId(active.case_id.clone());
     if plan.task.case_id != active.case_id {
         return Err(CommandError::conflict(
@@ -77,32 +107,34 @@ pub(crate) fn launch(
     }
     let db_path = active.db_path();
     let task = plan.task.clone();
-    if !plan.launch || state.task_manager().is_running(&task.task_id) {
-        return Ok(task);
-    }
-    let prepared = plan
-        .input
-        .validate(&connection, &active.case_root, &case, &plan.request)
-        .map_err(CommandError::from_typed_service_error)
-        .and_then(|()| {
-            app_services::cases::open_existing_case_db(&db_path)
-                .map_err(CommandError::from_typed_service_error)
-        });
-    let worker_connection = match prepared {
-        Ok(session) => session,
-        Err(error) => {
-            evidence_tasks::fail_pending_dispatch(
-                &mut connection,
-                &case,
-                &domain::JobId(task.task_id.clone()),
-                &error.code,
-            )
-            .map_err(CommandError::from_typed_service_error)?;
-            return Err(error);
+    let current = |db: &app_services::cases::CaseWriteSession, task: EvidenceTask| {
+        if origin != Origin::Direct {
+            return Ok(task);
         }
+        // An MCP caller waits for admission. Its original queued snapshot may
+        // already have been superseded by execution, cancellation or reuse.
+        evidence_tasks::get(db, &active.meta.id, &task.task_id).map_err(|error| {
+            let mut error = CommandError::from_typed_service_error(error);
+            error.details = Some(Box::new(serde_json::json!({"taskId":task.task_id})));
+            error
+        })
     };
-    let token = Arc::new(AtomicBool::new(false));
-    let worker_token = token.clone();
+    if !plan.launch || state.task_manager().is_running(&task.task_id) {
+        return current(connection, task);
+    }
+    let admission = Admission {
+        case: case.clone(),
+        job: domain::JobId(task.task_id.clone()),
+        kind: Kind::Evidence,
+        events: Some(app.clone()),
+        origin,
+    };
+    let worker_connection = plan
+        .input
+        .validate(&*connection, &active.case_root, &case, &plan.request)
+        .map_err(CommandError::from_typed_service_error)
+        .and_then(|()| crate::job_admission::open(&db_path))
+        .map_err(|error| admission.reject(connection, error))?;
     let manager = state.task_manager().clone();
     let source = &task.input.binding().capture().source;
     let scope = TaskScope::data_source(&active.case_id, &source.source_id, &task.task_id);
@@ -119,31 +151,12 @@ pub(crate) fn launch(
         bitlocker: state.bitlocker_runtime().clone(),
         preview: state.preview_runtime().clone(),
     });
-    let worker_context = context.clone();
-    if let Err(error) = manager.spawn_scoped(task.task_id.clone(), scope, token, move || {
-        worker::run(worker_context, worker_token, worker_connection)
-    }) {
-        if matches!(
-            error,
-            app_services::tasks::TaskRegistrationError::DuplicateTaskId(_)
-        ) {
-            return Ok(task);
-        }
-        let error = evidence_tasks::EvidenceTaskError::Registration(error);
-        let result = Err(error);
-        evidence_tasks::finish(
-            &mut connection,
-            &active.meta.id,
-            &task.task_id,
-            &context.plan.input,
-            &result,
-        )
-        .map_err(CommandError::from_typed_service_error)?;
-        return result
-            .map(|_| task)
-            .map_err(CommandError::from_typed_service_error);
-    }
-    Ok(task)
+    admission
+        .spawn(&manager, scope, worker_connection, move |db, token| {
+            run(context, token, db)
+        })
+        .map_err(|error| admission.reject(connection, error))?;
+    current(connection, task)
 }
 
 pub(crate) fn cancel(

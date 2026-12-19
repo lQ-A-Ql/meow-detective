@@ -1,7 +1,7 @@
 use super::{JobId, JobRepo, JobServiceError, StructureRunRepo};
 use persistence_sqlite::{
-    repositories::{EvidenceTaskRepo, McpTaskBindingRepo},
-    CaseReadAccess, CaseWriteAccess, CaseWriteSession, DbResult,
+    repositories::{EvidenceTaskRepo, JobAdmissionRow, McpTaskBindingRepo},
+    CaseReadAccess, CaseWriteAccess, CaseWriteSession, CaseWriteTx, DbError, DbResult,
 };
 
 pub enum JobOwner {
@@ -71,13 +71,27 @@ pub fn settle_analysis_job(
     })
 }
 
-pub fn start_bound_job(conn: &mut CaseWriteSession, job: &JobId) -> DbResult<bool> {
+#[derive(Clone, Copy, Eq, PartialEq, Debug)]
+pub enum JobAdmission {
+    /// Only this caller may execute the job and publish its outcome.
+    Started,
+    /// This transaction settled cancellation before execution.
+    Cancelled,
+    AlreadyRunning,
+    Terminal,
+}
+
+pub fn start_report_job(
+    conn: &mut CaseWriteSession,
+    case: &domain::CaseId,
+    job: &JobId,
+) -> DbResult<JobAdmission> {
     conn.with_immediate_tx(|tx| {
-        if McpTaskBindingRepo::new(tx).start_job(job)? {
-            return Ok(true);
+        let row = McpTaskBindingRepo::new(tx).admission(&case.0, job)?;
+        if row.kind != "Report export" || row.evidence_state.is_some() {
+            return Err(DbError::System("Expected a report export job".into()));
         }
-        JobRepo::new(tx).finalize_early_cancel(job)?;
-        Ok(false)
+        admit(tx, case, job, &row)
     })
 }
 
@@ -85,14 +99,77 @@ pub fn start_evidence_job(
     conn: &mut CaseWriteSession,
     case: &domain::CaseId,
     job: &JobId,
-) -> DbResult<bool> {
+) -> DbResult<JobAdmission> {
     conn.with_immediate_tx(|tx| {
-        if !McpTaskBindingRepo::new(tx).start_job(job)? {
-            return Ok(false);
+        let row = McpTaskBindingRepo::new(tx).admission(&case.0, job)?;
+        if row.evidence_state.is_none() {
+            return Err(DbError::System("Missing evidence task".into()));
         }
-        EvidenceTaskRepo::new(tx).start(&case.0, &job.0)?;
-        Ok(true)
+        admit(tx, case, job, &row)
     })
+}
+
+fn admit(
+    tx: &CaseWriteTx<'_>,
+    case: &domain::CaseId,
+    job: &JobId,
+    row: &JobAdmissionRow,
+) -> DbResult<JobAdmission> {
+    use domain::job_query::JobStatus;
+    let invalid = || DbError::System("Inconsistent job admission state".into());
+    let status = JobStatus::from_name(&row.status).ok_or_else(invalid)?;
+    let expected = match status {
+        JobStatus::Pending => "queued",
+        JobStatus::Warning => "completed",
+        _ => status.as_str(),
+    };
+    if row
+        .evidence_state
+        .as_deref()
+        .is_some_and(|state| state != expected)
+        || row
+            .dispatch_started
+            .is_some_and(|started| started != row.started)
+    {
+        return Err(invalid());
+    }
+    match status {
+        JobStatus::Pending if !row.started => {
+            if !McpTaskBindingRepo::new(tx).start_job(job)? {
+                return Err(invalid());
+            }
+            if row.evidence_state.is_some() {
+                EvidenceTaskRepo::new(tx).start(&case.0, &job.0)?;
+            }
+            Ok(JobAdmission::Started)
+        }
+        JobStatus::Cancelling if !row.started => {
+            settle_early_cancel(tx, case, job, row)?;
+            Ok(JobAdmission::Cancelled)
+        }
+        JobStatus::Running | JobStatus::Cancelling if row.started => {
+            Ok(JobAdmission::AlreadyRunning)
+        }
+        JobStatus::Completed | JobStatus::Warning | JobStatus::Failed | JobStatus::Cancelled => {
+            Ok(JobAdmission::Terminal)
+        }
+        _ => Err(invalid()),
+    }
+}
+
+fn settle_early_cancel(
+    tx: &CaseWriteTx<'_>,
+    case: &domain::CaseId,
+    job: &JobId,
+    row: &JobAdmissionRow,
+) -> DbResult<()> {
+    if !JobRepo::new(tx).finalize_early_cancel(job)? {
+        return Err(DbError::System("Early cancellation rejected".into()));
+    }
+    if row.evidence_state.is_some() {
+        EvidenceTaskRepo::new(tx).finish(&case.0, &job.0, "cancelled", None, Some("CANCELLED"))?;
+    }
+    Ok(())
 }
 
 pub fn complete_report_job(
@@ -121,24 +198,25 @@ pub fn fail_pending_dispatch(
     code: &str,
 ) -> DbResult<bool> {
     conn.with_immediate_tx(|tx| {
-        let jobs = JobRepo::new(tx);
-        let tasks = EvidenceTaskRepo::new(tx);
-        if !jobs.fail_pending(&case.0, job, code)? {
-            if let Some(task) = tasks.find(&case.0, &job.0)? {
-                if task.state == "cancelling" && jobs.finalize_early_cancel(job)? {
-                    tasks.finish(&case.0, &job.0, "cancelled", None, Some("CANCELLED"))?;
-                    return Ok(true);
-                }
-            }
+        let row = McpTaskBindingRepo::new(tx).admission(&case.0, job)?;
+        if row.started || row.dispatch_started == Some(true) {
             return Ok(false);
         }
-        if let Some(record) = tasks.find(&case.0, &job.0)? {
-            if record.state != "queued" {
-                return Err(persistence_sqlite::DbError::System(
-                    "Task is no longer queued".into(),
-                ));
+        if row.status == "cancelling" {
+            if row.kind != "Report export" && row.evidence_state.as_deref() != Some("cancelling") {
+                return Err(DbError::System("Evidence task is not cancelling".into()));
             }
-            tasks.finish(&case.0, &job.0, "failed", None, Some(code))?;
+            settle_early_cancel(tx, case, job, &row)?;
+            return Ok(true);
+        }
+        if !JobRepo::new(tx).fail_pending(&case.0, job, code)? {
+            return Ok(false);
+        }
+        if let Some(state) = row.evidence_state {
+            if state != "queued" {
+                return Err(DbError::System("Task is no longer queued".into()));
+            }
+            EvidenceTaskRepo::new(tx).finish(&case.0, &job.0, "failed", None, Some(code))?;
         }
         Ok(true)
     })

@@ -94,7 +94,7 @@ impl<'a, M: crate::CaseAccessMode> EvidenceTaskRepo<'a, M> {
         Ok(())
     }
 
-    pub fn progress(&self, case_id: &str, task_id: &str, bytes: u64, total: u64) -> DbResult<()>
+    pub fn progress(&self, case_id: &str, task_id: &str, bytes: u64, total: u64) -> DbResult<bool>
     where
         M: crate::CaseWriteMode,
     {
@@ -102,9 +102,33 @@ impl<'a, M: crate::CaseAccessMode> EvidenceTaskRepo<'a, M> {
             i64::try_from(bytes).map_err(|_| DbError::System("task byte count overflow".into()))?;
         let total =
             i64::try_from(total).map_err(|_| DbError::System("task total overflow".into()))?;
-        self.conn.execute("UPDATE evidence_tasks SET state=CASE WHEN state='cancelling' THEN state ELSE 'running' END,bytes_processed=?3,total_bytes=?4,updated_at=datetime('now') WHERE case_id=?1 AND task_id=?2 AND state IN ('queued','running','cancelling')",params![case_id,task_id,bytes,total])?;
+        Ok(self.conn.execute(
+            "UPDATE evidence_tasks SET bytes_processed=?3,total_bytes=?4,updated_at=datetime('now')
+             WHERE case_id=?1 AND task_id=?2 AND state='running'
+             AND EXISTS(SELECT 1 FROM jobs WHERE id=?2 AND case_id=?1 AND status='running' AND started_at IS NOT NULL)",
+            params![case_id, task_id, bytes, total],
+        )? == 1)
+    }
+
+    /// A committed result takes precedence over a late cancellation request.
+    pub fn complete(&self, case_id: &str, task_id: &str, total: u64, result: &str) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
+        let total =
+            i64::try_from(total).map_err(|_| DbError::System("task total overflow".into()))?;
+        if self.conn.execute(
+            "UPDATE evidence_tasks SET state='completed',bytes_processed=?3,total_bytes=?3,
+             result_json=?4,error_code=NULL,updated_at=datetime('now')
+             WHERE case_id=?1 AND task_id=?2 AND state IN ('queued','running','cancelling')",
+            params![case_id, task_id, total, result],
+        )? != 1
+        {
+            return Err(DbError::System("Evidence task transition rejected".into()));
+        }
         Ok(())
     }
+
     pub fn finish(
         &self,
         case_id: &str,

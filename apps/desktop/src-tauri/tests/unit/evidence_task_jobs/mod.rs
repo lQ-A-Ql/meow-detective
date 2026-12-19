@@ -162,3 +162,65 @@ fn cancelled_registry_task_finishes_cancelled_without_publishing_search_results(
     assert!(fixture.state.try_case_transition().is_ok());
     assert_eq!(std::fs::read(&fixture.evidence).unwrap(), fixture.original);
 }
+
+#[test]
+fn evidence_worker_claims_both_rows_before_any_progress() {
+    use persistence_sqlite::repositories::McpTaskBindingRepo;
+    use std::sync::mpsc;
+    let fixture = Fixture::new();
+    let session = fixture.open_session();
+    for origin in [super::Origin::Desktop, super::Origin::Direct] {
+        let (active, plan) = fixture.plan(
+            &session,
+            if origin == super::Origin::Desktop {
+                "ProductName"
+            } else {
+                "CurrentBuild"
+            },
+        );
+        let id = domain::JobId(plan.task.task_id.clone());
+        let mut db = fixture.connection();
+        if origin == super::Origin::Direct {
+            McpTaskBindingRepo::new(&db)
+                .prepare_dispatch(&id.0, "{}")
+                .unwrap();
+        }
+        let (ready, entered) = mpsc::channel();
+        let (release, gate) = mpsc::channel();
+        let returned = super::launch_worker(
+            fixture.state.clone(),
+            fixture.app.handle().clone(),
+            active,
+            plan,
+            &mut db,
+            origin,
+            move |ctx, cancel, db| {
+                ready.send(()).unwrap();
+                gate.recv_timeout(Duration::from_secs(10)).unwrap();
+                super::worker::run(ctx, cancel, db)
+            },
+        )
+        .unwrap();
+        if origin == super::Origin::Direct {
+            assert_eq!(returned.state, EvidenceTaskState::Running);
+        }
+        entered.recv_timeout(Duration::from_secs(10)).unwrap();
+        let row = McpTaskBindingRepo::new(&db)
+            .admission(&fixture.case.0, &id)
+            .unwrap();
+        assert_eq!(row.status, "running");
+        assert_eq!(row.evidence_state.as_deref(), Some("running"));
+        assert_eq!(
+            row.dispatch_started,
+            (origin == super::Origin::Direct).then_some(true)
+        );
+        release.send(()).unwrap();
+        assert_eq!(
+            fixture
+                .state
+                .task_manager()
+                .wait_task(&id.0, Duration::from_secs(10)),
+            Some(Ok(()))
+        );
+    }
+}

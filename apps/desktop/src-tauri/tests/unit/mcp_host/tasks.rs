@@ -34,7 +34,9 @@ async fn reopening_dispatches_the_original_pending_report_and_reuses_its_binding
     app_services::tasks::recover_interrupted_jobs(&*reopened.write_session().unwrap()).unwrap();
     state.set_test_case(Some(reopened));
     let snapshot = crate::state::require_active_case(&state).unwrap();
-    crate::mcp_host::recovery::recover_pending(&state, &snapshot).unwrap();
+    crate::mcp_host::recovery::PendingDispatches::default()
+        .recover(&state, &snapshot)
+        .unwrap();
     for (_, result) in state
         .task_manager()
         .wait_all(std::time::Duration::from_secs(10))
@@ -158,6 +160,85 @@ async fn protocol_tasks_are_shared_between_clients_and_bound_to_the_case_session
     let active = app_services::cases::create_case(temporary.path(), "Protocol task", None).unwrap();
     let case_root = active.case_root.clone();
     state.set_test_case(Some(active));
+    let (terminal, query) = protocol_report(&endpoint, None).await;
+    assert_eq!(terminal["status"], "completed", "{terminal}");
+    let output = &terminal["result"]["structuredContent"];
+    assert_eq!(output["status"], "completed");
+    assert!(output["jobId"].is_string());
+    assert_eq!(output["jobId"], output["task"]["id"]);
+    state.set_test_case(Some(app_services::cases::open_case(&case_root).unwrap()));
+    let stale: Value = request(&endpoint, query).await.json().await.unwrap();
+    assert!(stale["error"].is_object(), "{stale}");
+    state.mcp_host().shutdown();
+}
+
+#[tokio::test]
+async fn protocol_reports_failed_and_cancelled_jobs_with_their_persisted_outcomes() {
+    use persistence_sqlite::repositories::JobRepo;
+    let (state, endpoint, temporary) = server().await;
+    let active =
+        app_services::cases::create_case(temporary.path(), "Protocol outcomes", None).unwrap();
+    let mut jobs = Vec::new();
+    {
+        let mut db = active.write_session().unwrap();
+        for key in ["failed", "cancelled"] {
+            let admitted = mcp_adapter::task_submission::report(
+                &app_services::cases::CaseOperations,
+                mcp_adapter::task_submission::TaskSubmission {
+                    connection: &mut db,
+                    root: &active.case_root,
+                    case_id: &active.meta.id,
+                    session_id: &active.session_id,
+                    principal_id: "http",
+                    idempotency_key: Some(key),
+                },
+                domain::report::ReportFormat::Json,
+            )
+            .unwrap();
+            let repo = JobRepo::new(&*db);
+            if key == "failed" {
+                assert!(repo
+                    .fail_pending(
+                        &active.meta.id.0,
+                        &admitted.job_id,
+                        r"SELECT private_data FROM C:\secret.db"
+                    )
+                    .unwrap());
+            } else {
+                assert!(repo
+                    .cancel_pending_report(&admitted.job_id, "cancelled")
+                    .unwrap());
+            }
+            jobs.push((key, admitted.job_id));
+        }
+    }
+    state.set_test_case(Some(active));
+    let snapshot = crate::state::require_active_case(&state).unwrap();
+    for (key, job) in jobs {
+        let (terminal, _) = protocol_report(&endpoint, Some(key)).await;
+        assert_eq!(terminal["status"], key, "{terminal}");
+        assert!(terminal.get("result").is_none());
+        if key == "failed" {
+            assert_eq!(
+                terminal["error"]["data"],
+                json!({
+                    "code":"MCP_BACKGROUND_TASK_FAILED", "jobId":job.0,"status":"failed"
+                })
+            );
+            assert!(!terminal.to_string().contains("private_data"));
+            assert!(!terminal.to_string().contains("secret.db"));
+        } else {
+            assert!(terminal.get("error").is_none());
+        }
+        let db = persistence_sqlite::CaseReadSession::open(&snapshot.db_path()).unwrap();
+        let repo = JobRepo::new(&db);
+        assert_eq!(repo.find_by_id(&job).unwrap().unwrap().status, key);
+        assert_eq!(repo.list_recent(10).unwrap().len(), 2);
+    }
+    state.mcp_host().shutdown();
+}
+
+async fn protocol_report(endpoint: &str, key: Option<&str>) -> (Value, Value) {
     let metadata = json!({
         "io.modelcontextprotocol/clientCapabilities":{
             "extensions":{"io.modelcontextprotocol/tasks":{}}
@@ -168,12 +249,12 @@ async fn protocol_tasks_are_shared_between_clients_and_bound_to_the_case_session
         &wire::StartReportExportRequest {
             template_id: "report-summary".into(),
             format: "json".into(),
-            idempotency_key: None,
+            idempotency_key: key.map(str::to_owned),
         },
     )
     .unwrap();
     let started: Value = request(
-        &endpoint,
+        endpoint,
         json!({
             "jsonrpc":"2.0","id":1,"method":"tools/call","params":{
                 "name":"forensics.start_report_export",
@@ -189,27 +270,19 @@ async fn protocol_tasks_are_shared_between_clients_and_bound_to_the_case_session
     assert_eq!(started["result"]["resultType"], "task", "{started}");
     let task_id = started["result"]["taskId"].as_str().unwrap();
     let query = json!({"jsonrpc":"2.0","id":2,"method":"tasks/get","params":{"taskId":task_id,"_meta":metadata}});
-    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+    let terminal = tokio::time::timeout(std::time::Duration::from_secs(10), async {
         loop {
-            let response: Value = request(&endpoint, query.clone())
-                .await
-                .json()
-                .await
-                .unwrap();
+            let response: Value = request(endpoint, query.clone()).await.json().await.unwrap();
             assert_eq!(response["result"]["taskId"], task_id, "{response}");
             match response["result"]["status"].as_str().unwrap() {
-                "completed" => break,
-                "failed" | "cancelled" => panic!("{response}"),
+                "completed" | "failed" | "cancelled" => break response["result"].clone(),
                 _ => tokio::time::sleep(std::time::Duration::from_millis(50)).await,
             }
         }
     })
     .await
     .unwrap();
-    state.set_test_case(Some(app_services::cases::open_case(&case_root).unwrap()));
-    let stale: Value = request(&endpoint, query).await.json().await.unwrap();
-    assert!(stale["error"].is_object(), "{stale}");
-    state.mcp_host().shutdown();
+    (terminal, query)
 }
 
 #[tokio::test]
@@ -243,7 +316,9 @@ async fn invalid_pending_report_does_not_stop_the_next_dispatch() {
     };
     state.set_test_case(Some(active));
     let snapshot = crate::state::require_active_case(&state).unwrap();
-    crate::mcp_host::recovery::recover_pending(&state, &snapshot).unwrap();
+    crate::mcp_host::recovery::PendingDispatches::default()
+        .recover(&state, &snapshot)
+        .unwrap();
     for (_, result) in state
         .task_manager()
         .wait_all(std::time::Duration::from_secs(10))

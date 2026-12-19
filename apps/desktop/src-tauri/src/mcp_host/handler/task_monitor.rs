@@ -4,12 +4,13 @@ use super::super::{
     execution::{call_with_binding, cancel_in_session, BackgroundTask},
 };
 use crate::state::AppState;
+use domain::{evidence_task::EvidenceTaskState, job_query::JobStatus};
 use rmcp::{
     model::CallToolResult,
     task_manager::{TaskContext, TaskExit},
     ErrorData,
 };
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::{
     sync::{Arc, OnceLock},
     time::Duration,
@@ -41,67 +42,81 @@ pub(super) async fn run(
         }
         result = &mut worker => result,
     };
+    if let Some(task) = binding.get() {
+        let result =
+            wait_for_background_task(&state, &case, result.ok(), task, &task_context).await?;
+        return Ok(CallToolResult::structured(result));
+    }
     match result {
-        Ok(result) => {
-            let task = binding
-                .get()
-                .ok_or_else(|| ErrorData::internal_error("Missing task binding", None))?;
-            let result =
-                wait_for_background_task(&state, &case, result, task, &task_context).await?;
-            Ok(CallToolResult::structured(result))
+        Ok(_) => Err(ErrorData::internal_error("Missing task binding", None).into()),
+        Err(error) if task_context.is_cancel_requested() => {
+            if error.category == "cancelled" {
+                Err(TaskExit::Cancelled)
+            } else {
+                Err(ErrorData::internal_error("Task submission failed", None).into())
+            }
         }
-        Err(error) if task_context.is_cancel_requested() => Err(cancel_during_submission(
-            &state,
-            &case,
-            binding.get(),
-            error,
-        )),
         Err(error) => Ok(super::error_response(error)),
     }
 }
 
-fn cancel_during_submission(
-    state: &AppState,
-    case: &CaseContext,
-    task: Option<&BackgroundTask>,
-    error: transport::CommandError,
-) -> TaskExit {
-    if let Some(task) = task {
-        if let Err(exit) = cancel_background_task(state, case, task) {
-            return exit;
-        }
+fn identity(task: &BackgroundTask) -> Value {
+    match task {
+        BackgroundTask::Report(id) => json!({"jobId":id.0}),
+        BackgroundTask::Evidence(id) => json!({"taskId":id}),
     }
-    if error.category == "cancelled" {
-        TaskExit::Cancelled
-    } else {
-        TaskExit::Error(ErrorData::internal_error("Task submission failed", None))
-    }
+}
+
+fn observation_error(task: &BackgroundTask) -> TaskExit {
+    let mut data = identity(task);
+    data["code"] = json!("MCP_TASK_OBSERVATION_FAILED");
+    TaskExit::Error(ErrorData::internal_error(
+        "Cannot confirm task outcome. Check the original background ID before resubmitting.",
+        Some(data),
+    ))
+}
+
+fn business_failure(task: &BackgroundTask) -> TaskExit {
+    let mut data = identity(task);
+    data["code"] = json!("MCP_BACKGROUND_TASK_FAILED");
+    data["status"] = json!("failed");
+    TaskExit::Error(ErrorData::internal_error(
+        "Background task failed",
+        Some(data),
+    ))
+}
+
+enum Observation {
+    Pending,
+    Active,
+    Finished(&'static str, Value),
 }
 
 async fn wait_for_background_task(
     state: &AppState,
     case: &CaseContext,
-    mut result: Value,
+    submission: Option<Value>,
     task: &BackgroundTask,
     task_context: &TaskContext,
 ) -> Result<Value, TaskExit> {
     let mut cancel_sent = false;
     loop {
-        if !cancel_sent && task_context.is_cancel_requested() {
-            cancel_background_task(state, case, task)?;
-            cancel_sent = true;
-        }
-        let (status, snapshot) = read_background_task(state, case, task)?;
-        if status == "cancelled" {
-            return Err(TaskExit::Cancelled);
-        }
-        if matches!(status.as_str(), "completed" | "failed" | "warning") {
-            let data = result.as_object_mut().ok_or_else(|| {
-                TaskExit::Error(ErrorData::internal_error("任务结果不可用", None))
-            })?;
-            data.insert("status".into(), serde_json::Value::String(status));
-            data.insert("task".into(), snapshot);
-            return Ok(result);
+        let cancel = !cancel_sent && task_context.is_cancel_requested();
+        let observation = observe(state, case, task, cancel)?;
+        cancel_sent |= cancel;
+        match observation {
+            Observation::Finished(status, snapshot) => {
+                let mut result = submission.unwrap_or_else(|| identity(task));
+                let data = result
+                    .as_object_mut()
+                    .ok_or_else(|| observation_error(task))?;
+                data.insert("status".into(), json!(status));
+                data.insert("task".into(), snapshot);
+                return Ok(result);
+            }
+            // A failed handoff may leave recoverable work pending without a worker.
+            Observation::Pending if submission.is_none() => return Err(observation_error(task)),
+            Observation::Pending | Observation::Active => {}
         }
         tokio::select! {
             _ = task_context.cancelled(), if !cancel_sent => {}
@@ -110,46 +125,72 @@ async fn wait_for_background_task(
     }
 }
 
+fn observe(
+    state: &AppState,
+    case: &CaseContext,
+    task: &BackgroundTask,
+    cancel: bool,
+) -> Result<Observation, TaskExit> {
+    let current = read_background_task(state, case, task)?;
+    if !cancel || matches!(current, Observation::Finished(..)) {
+        return Ok(current);
+    }
+    let cancellation = cancel_background_task(state, case, task);
+    // Publication can win the race even if the cancellation request failed.
+    let final_state = read_background_task(state, case, task)?;
+    if !matches!(final_state, Observation::Finished(..)) {
+        cancellation?;
+    }
+    Ok(final_state)
+}
+
 fn read_background_task(
     state: &AppState,
     case: &CaseContext,
     task: &BackgroundTask,
-) -> Result<(String, serde_json::Value), TaskExit> {
-    let active = crate::state::require_active_case(state)
-        .map_err(|_| TaskExit::Error(ErrorData::internal_error("案件状态不可用", None)))?;
+) -> Result<Observation, TaskExit> {
+    let active = crate::state::require_active_case(state).map_err(|_| observation_error(task))?;
     if active.case_id != case.case_id || active.session_id != case.session_id {
-        return Err(TaskExit::Error(ErrorData::invalid_request(
-            "案件上下文已失效",
-            None,
-        )));
+        return Err(observation_error(task));
     }
     let connection = app_services::cases::open_existing_case_db(&active.db_path())
-        .map_err(|_| TaskExit::Error(ErrorData::internal_error("任务状态不可用", None)))?;
+        .map_err(|_| observation_error(task))?;
     match task {
         BackgroundTask::Report(job_id) => {
             let snapshot = app_services::tasks::get_job_from_db(&connection, job_id)
-                .map_err(|_| TaskExit::Error(ErrorData::invalid_request("任务不可用", None)))?;
-            Ok((
-                snapshot.status.as_str().to_owned(),
-                transport::jobs::snapshot_json(snapshot).map_err(|_| {
-                    TaskExit::Error(ErrorData::internal_error("任务结果不可用", None))
-                })?,
-            ))
+                .map_err(|_| observation_error(task))?;
+            match snapshot.status {
+                JobStatus::Pending => Ok(Observation::Pending),
+                JobStatus::Running | JobStatus::Cancelling => Ok(Observation::Active),
+                JobStatus::Cancelled => Err(TaskExit::Cancelled),
+                JobStatus::Failed => Err(business_failure(task)),
+                JobStatus::Completed | JobStatus::Warning => Ok(Observation::Finished(
+                    snapshot.status.as_str(),
+                    transport::jobs::snapshot_json(snapshot)
+                        .map_err(|_| observation_error(task))?,
+                )),
+            }
         }
         BackgroundTask::Evidence(task_id) => {
             let snapshot = app_services::tasks::get(&connection, &active.meta.id, task_id)
-                .map_err(|_| TaskExit::Error(ErrorData::invalid_request("任务不可用", None)))?;
-            Ok((
-                snapshot.state.as_str().to_owned(),
-                transport::evidence_tasks::task_to_proto(snapshot)
-                    .map_err(|_| TaskExit::Error(ErrorData::internal_error("任务结果不可用", None)))
-                    .and_then(|message| {
+                .map_err(|_| observation_error(task))?;
+            match snapshot.state {
+                EvidenceTaskState::Queued => Ok(Observation::Pending),
+                EvidenceTaskState::Running | EvidenceTaskState::Cancelling => {
+                    Ok(Observation::Active)
+                }
+                EvidenceTaskState::Cancelled => Err(TaskExit::Cancelled),
+                EvidenceTaskState::Failed => Err(business_failure(task)),
+                EvidenceTaskState::Completed => {
+                    let status = snapshot.state.as_str();
+                    let message = transport::evidence_tasks::task_to_proto(snapshot)
+                        .map_err(|_| observation_error(task))?;
+                    let value =
                         transport::proto_json::to_value("meow.tasks.v1.EvidenceTask", &message)
-                            .map_err(|_| {
-                                TaskExit::Error(ErrorData::internal_error("任务结果不可用", None))
-                            })
-                    })?,
-            ))
+                            .map_err(|_| observation_error(task))?;
+                    Ok(Observation::Finished(status, value))
+                }
+            }
         }
     }
 }
@@ -172,7 +213,7 @@ fn cancel_background_task(
     audit::record_protocol(state, case, "mcp.tasks.cancel.background", result.is_ok());
     result.map(|_| ()).map_err(|error| {
         tracing::warn!(action = "mcp.tasks.cancel.background", code = %error.code, "Background task cancellation failed");
-        TaskExit::Error(ErrorData::internal_error("Background task cancellation failed", None))
+        observation_error(task)
     })
 }
 

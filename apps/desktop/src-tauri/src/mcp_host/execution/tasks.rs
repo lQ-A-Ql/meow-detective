@@ -136,8 +136,16 @@ pub(super) fn start_content_index(
     if let Some(binding) = binding {
         binding.get_or_init(|| BackgroundTask::Evidence(plan.task.task_id.clone()));
     }
-    let task =
-        crate::evidence_task_jobs::launch(state.clone(), app, active.clone(), plan, connection)?;
+    let task_id = domain::JobId(plan.task.task_id.clone());
+    let task = crate::evidence_task_jobs::launch_with_origin(
+        state.clone(),
+        app,
+        active.clone(),
+        plan,
+        &mut connection,
+        crate::job_admission::Origin::Direct,
+    )
+    .map_err(|error| retry_settlement(state, active, &task_id, error))?;
     let task = transport::evidence_tasks::task_to_proto(task)?;
     tool_response(Ok(transport::proto_json::to_value(
         "meow.tasks.v1.EvidenceTask",
@@ -200,15 +208,32 @@ pub(super) fn start_report_export(
             admitted.request,
             admitted.job_id.0.clone(),
             &mut connection,
-        )?;
+            crate::job_admission::Origin::Direct,
+        )
+        .map_err(|error| retry_settlement(state, active, &admitted.job_id, error))?;
     }
+    let snapshot =
+        app_services::tasks::get_job_from_db(&connection, &admitted.job_id).map_err(|error| {
+            let mut error = CommandError::from_typed_service_error(error);
+            error.details = Some(Box::new(serde_json::json!({"jobId":admitted.job_id.0})));
+            error
+        })?;
     let value = if admitted.created {
-        serde_json::json!({"jobId":admitted.job_id.0,"kind":"Report export","status":"pending"})
+        serde_json::json!({"jobId":admitted.job_id.0,"kind":"Report export","status":snapshot.status.as_str()})
     } else {
-        transport::jobs::snapshot_json(
-            app_services::tasks::get_job_from_db(&connection, &admitted.job_id)
-                .map_err(CommandError::from_typed_service_error)?,
-        )?
+        transport::jobs::snapshot_json(snapshot)?
     };
     tool_response(Ok(value))
+}
+
+fn retry_settlement(
+    state: &AppState,
+    active: &ActiveCaseSnapshot,
+    job: &domain::JobId,
+    error: CommandError,
+) -> CommandError {
+    if error.code == "DISPATCH_SETTLEMENT_PENDING" {
+        super::super::recovery::defer_settlement(state.clone(), active, job.clone());
+    }
+    error
 }

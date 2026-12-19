@@ -1,6 +1,14 @@
 use crate::DbResult;
 use rusqlite::{params, Connection, OptionalExtension};
 
+pub struct JobAdmissionRow {
+    pub kind: String,
+    pub status: String,
+    pub started: bool,
+    pub dispatch_started: Option<bool>,
+    pub evidence_state: Option<String>,
+}
+
 pub struct McpTaskBindingRepo<'a, M: crate::CaseAccessMode = crate::ReadOnly> {
     conn: &'a Connection,
     mode: std::marker::PhantomData<M>,
@@ -86,7 +94,9 @@ impl<'a, M: crate::CaseAccessMode> McpTaskBindingRepo<'a, M> {
         M: crate::CaseWriteMode,
     {
         self.conn.execute(
-            "INSERT INTO mcp_task_dispatch(task_id,request_json) VALUES(?1,?2) ON CONFLICT(task_id) DO NOTHING",
+            "INSERT INTO mcp_task_dispatch(task_id,request_json,started)
+             VALUES(?1,?2,(SELECT started_at IS NOT NULL FROM jobs WHERE id=?1))
+             ON CONFLICT(task_id) DO NOTHING",
             params![task_id, request_json],
         )?;
         Ok(())
@@ -106,6 +116,27 @@ impl<'a, M: crate::CaseAccessMode> McpTaskBindingRepo<'a, M> {
             |row| row.get(0),
         )?)
     }
+    /// Read the ownership markers without loading task inputs or dispatch payloads.
+    pub fn admission(&self, case: &str, id: &domain::JobId) -> DbResult<JobAdmissionRow> {
+        Ok(self.conn.query_row(
+            "SELECT j.kind,j.status,j.started_at IS NOT NULL,d.started,e.state
+             FROM jobs j LEFT JOIN mcp_task_dispatch d ON d.task_id=j.id
+             LEFT JOIN evidence_tasks e ON e.task_id=j.id
+             WHERE j.case_id=?1 AND j.id=?2
+             AND (e.task_id IS NULL OR (e.case_id=j.case_id AND e.kind=j.kind))",
+            params![case, id.0],
+            |row| {
+                Ok(JobAdmissionRow {
+                    kind: row.get(0)?,
+                    status: row.get(1)?,
+                    started: row.get(2)?,
+                    dispatch_started: row.get(3)?,
+                    evidence_state: row.get(4)?,
+                })
+            },
+        )?)
+    }
+
     pub fn start_job(&self, task_id: &domain::JobId) -> DbResult<bool>
     where
         M: crate::CaseWriteMode,
@@ -113,10 +144,19 @@ impl<'a, M: crate::CaseAccessMode> McpTaskBindingRepo<'a, M> {
         let transaction = crate::atomic::AtomicWrite::new(self.conn)?;
         let started = super::job_repo::JobRepo::<M>::from_conn(&transaction).start(task_id)?;
         if started {
-            transaction.execute(
-                "UPDATE mcp_task_dispatch SET started=1 WHERE task_id=?1",
+            let changed = transaction.execute(
+                "UPDATE mcp_task_dispatch SET started=1 WHERE task_id=?1 AND started=0",
                 [&task_id.0],
             )?;
+            if changed == 0
+                && transaction.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM mcp_task_dispatch WHERE task_id=?1)",
+                    [&task_id.0],
+                    |row| row.get::<_, bool>(0),
+                )?
+            {
+                return Err(crate::DbError::System("Dispatch admission rejected".into()));
+            }
         }
         transaction.commit()?;
         Ok(started)

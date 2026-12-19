@@ -41,7 +41,10 @@ fn running_task(case: &fixture::EvidenceCase) -> EvidenceTaskPlan {
     )
     .unwrap();
     let job = JobId(plan.task.task_id.clone());
-    assert!(JobRepo::new(&connection).start(&job).unwrap());
+    assert_eq!(
+        evidence_tasks::start_evidence_job(&mut connection, &case.active.meta.id, &job).unwrap(),
+        evidence_tasks::JobAdmission::Started
+    );
     evidence_tasks::progress(&mut connection, &case.active.meta.id, &job.0, 0, 14).unwrap();
     plan
 }

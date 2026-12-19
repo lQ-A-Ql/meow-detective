@@ -18,8 +18,8 @@ pub use crate::mcp_task_service::{
 
 pub use crate::job_service::execution::{
     admit_analysis_job, complete_report_job, fail_pending_dispatch, queue_analysis_job,
-    resolve_job_owner, settle_analysis_job, settle_job_error, start_bound_job, start_evidence_job,
-    JobOwner,
+    resolve_job_owner, settle_analysis_job, settle_job_error, start_evidence_job, start_report_job,
+    JobAdmission, JobOwner,
 };
 pub use source_kernel::resources::{current_rss_mb, peak_rss_mb};
 pub use source_kernel::task_runtime::{

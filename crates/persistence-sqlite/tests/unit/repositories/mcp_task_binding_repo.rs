@@ -50,3 +50,23 @@ fn binding_is_unique_and_scoped_to_the_case_and_entry_point() {
         .unwrap()
         .is_none());
 }
+
+#[test]
+fn ignored_dispatch_update_rolls_back_the_job_start() {
+    let connection = setup();
+    let repo = McpTaskBindingRepo::new(&connection);
+    let job = domain::JobId("job-1".into());
+    repo.prepare_dispatch(&job.0, "{}").unwrap();
+    write_conn(&connection)
+        .execute_batch(
+            "CREATE TEMP TRIGGER block_dispatch BEFORE UPDATE OF started ON mcp_task_dispatch
+         BEGIN SELECT RAISE(IGNORE); END;",
+        )
+        .unwrap();
+    assert!(repo.start_job(&job).is_err());
+    let row = repo.admission("case-1", &job).unwrap();
+    assert_eq!(row.status, "pending");
+    assert!(!row.started);
+    assert_eq!(row.dispatch_started, Some(false));
+    assert!(repo.awaiting_dispatch(&job.0).unwrap());
+}

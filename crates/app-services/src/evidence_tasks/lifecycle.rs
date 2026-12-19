@@ -48,20 +48,22 @@ pub fn progress(
     task_id: &str,
     bytes: u64,
     total: u64,
-) -> Result<u32, EvidenceTaskError> {
+) -> Result<Option<u32>, EvidenceTaskError> {
     let percent = if total == 0 {
         0
     } else {
         ((u128::from(bytes) * 100 / u128::from(total)).min(99)) as u32
     };
     connection.with_immediate_tx(|transaction| {
-        EvidenceTaskRepo::new(transaction).progress(&case.0, task_id, bytes, total)?;
+        if !EvidenceTaskRepo::new(transaction).progress(&case.0, task_id, bytes, total)? {
+            return Ok(None);
+        }
         JobRepo::new(transaction).update_progress(
             &domain::JobId(task_id.into()),
             percent,
             "Processing evidence",
         )?;
-        Ok(percent)
+        Ok(Some(percent))
     })
 }
 
@@ -99,9 +101,8 @@ pub fn finish(
                     super::result::require_result(transaction, input, result)?;
                     input.scope().validate_full()?;
                     let total = result.processed();
-                    repository.progress(&case.0, task_id, total, total)?;
                     let json = serde_json::to_string(&result)?;
-                    repository.finish(&case.0, task_id, "completed", Some(&json), None)?;
+                    repository.complete(&case.0, task_id, total, &json)?;
                     if !run_owns_job {
                         job.complete_committed(&id, "Evidence task completed")?;
                     }

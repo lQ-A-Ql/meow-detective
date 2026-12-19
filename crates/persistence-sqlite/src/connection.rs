@@ -207,6 +207,13 @@ pub(crate) fn open_existing_case_read_only(path: &Path) -> DbResult<Connection> 
 
 /// Open an existing database file. Returns an error if the file does not exist.
 pub(crate) fn open_existing(path: &Path) -> DbResult<Connection> {
+    open_existing_with_busy_timeout(path, std::time::Duration::from_secs(30))
+}
+
+pub(crate) fn open_existing_with_busy_timeout(
+    path: &Path,
+    timeout: std::time::Duration,
+) -> DbResult<Connection> {
     if !path.exists() {
         return Err(DbError::Io(std::io::Error::new(
             std::io::ErrorKind::NotFound,
@@ -214,9 +221,9 @@ pub(crate) fn open_existing(path: &Path) -> DbResult<Connection> {
         )));
     }
     let conn = open::database(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+    conn.busy_timeout(timeout)?;
     conn.execute_batch(
-        "PRAGMA busy_timeout=30000;
-         PRAGMA journal_mode=WAL;
+        "PRAGMA journal_mode=WAL;
          PRAGMA foreign_keys=ON;
          PRAGMA synchronous=NORMAL;",
     )?;

@@ -285,6 +285,18 @@ impl CaseWriteSession {
         })
     }
 
+    /// Bound lock waits before applying WAL and other connection pragmas.
+    pub fn open_existing_with_busy_timeout(
+        path: &Path,
+        timeout: std::time::Duration,
+    ) -> DbResult<Self> {
+        Ok(Self {
+            conn: crate::connection::open_existing_with_busy_timeout(path, timeout)?,
+            identity: next_session_id(),
+            fences: None,
+        })
+    }
+
     pub fn open_in_memory() -> DbResult<Self> {
         Ok(Self {
             conn: open_in_memory()?,

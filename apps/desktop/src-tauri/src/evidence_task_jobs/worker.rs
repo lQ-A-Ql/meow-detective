@@ -107,9 +107,6 @@ fn execute(
     ctx.plan
         .input
         .validate(conn, &ctx.root, &ctx.case, &ctx.plan.request)?;
-    if !app_services::tasks::start_bound_job(conn, &domain::JobId(ctx.plan.task.task_id.clone()))? {
-        return Err(EvidenceTaskError::Cancelled);
-    }
     let clock = Mutex::new(Instant::now() - Duration::from_secs(1));
     let progress = |bytes, total| {
         let mut last = clock.lock().unwrap_or_else(|error| error.into_inner());
@@ -118,7 +115,7 @@ fn execute(
         }
         *last = Instant::now();
         if let Ok(mut conn) = app_services::cases::open_existing_case_db(&ctx.db_path) {
-            if let Ok(percent) =
+            if let Ok(Some(percent)) =
                 evidence_tasks::progress(&mut conn, &ctx.case, &ctx.plan.task.task_id, bytes, total)
             {
                 crate::events::event_bridge::emit_job_progress(

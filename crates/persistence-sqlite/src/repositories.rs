@@ -127,7 +127,7 @@ pub use linux_topology_scope_repo::{
     LinuxTopologyScopeMembership, LinuxTopologyScopeRecord, LinuxTopologyScopeRepo,
     LinuxTopologyScopeSummary,
 };
-pub use mcp_task_binding_repo::{McpTaskBinding, McpTaskBindingRepo};
+pub use mcp_task_binding_repo::{JobAdmissionRow, McpTaskBinding, McpTaskBindingRepo};
 pub use nested_evidence_repo::{NestedEvidenceDerivedRow, NestedEvidenceRepo, NestedRangeLocator};
 pub use processing_phase_repo::{
     DataSourceProcessingPhaseRecord, DataSourceProcessingPhaseRepo, ProcessingPhase,

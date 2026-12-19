@@ -60,6 +60,7 @@ impl OpenRecovery {
         state: &AppState,
         app: &AppHandle,
         case: &crate::state::ActiveCaseSnapshot,
+        dispatches: &mut crate::mcp_host::recovery::PendingDispatches,
     ) -> Result<(), CommandError> {
         match self {
             Self::Projection => crate::case_projection_jobs::recover_pending(
@@ -83,7 +84,7 @@ impl OpenRecovery {
             )
             .map(|_| ())
             .map_err(CommandError::from_typed_service_error),
-            Self::Mcp => crate::mcp_host::recovery::recover_pending(state, case),
+            Self::Mcp => dispatches.recover(state, case),
         }
     }
 }
@@ -115,6 +116,7 @@ fn schedule_open_recovery(
             OpenRecovery::Search,
             OpenRecovery::Mcp,
         ];
+        let mut dispatches = crate::mcp_host::recovery::PendingDispatches::default();
         let delays = [0, 250, 1000, 3000];
         for (index, delay) in delays.into_iter().enumerate() {
             tokio::time::sleep(Duration::from_millis(delay)).await;
@@ -127,7 +129,7 @@ fn schedule_open_recovery(
             let app = app.clone();
             let identity = case.clone();
             let meta = meta.clone();
-            match tauri::async_runtime::spawn_blocking(move || -> Result<Vec<OpenRecovery>, CommandError> {
+            match tauri::async_runtime::spawn_blocking(move || -> Result<_, CommandError> {
                 let current = super::transition::active_case_identity(&worker)?;
                 let snapshot = crate::state::ActiveCaseSnapshot {
                     case_id: identity.case_id.clone(),
@@ -137,7 +139,7 @@ fn schedule_open_recovery(
                     _access: access,
                 };
                 retain_pending_recovery(&mut pending, &identity, current.as_ref(), |step| {
-                    match step.run(&worker, &app, &snapshot) {
+                    match step.run(&worker, &app, &snapshot, &mut dispatches) {
                         Ok(()) => true,
                         Err(error) => {
                             tracing::warn!(?step, attempt = index + 1, %error, "Case-open recovery step failed");
@@ -145,9 +147,9 @@ fn schedule_open_recovery(
                         }
                     }
                 });
-                Ok(pending)
+                Ok((pending, dispatches))
             }).await {
-                Ok(Ok(remaining)) => pending = remaining,
+                Ok(Ok(remaining)) => (pending, dispatches) = remaining,
                 Ok(Err(error)) => {
                     tracing::error!(%error, "Could not validate case-open recovery session");
                     return;
