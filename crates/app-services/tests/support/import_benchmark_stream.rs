@@ -59,7 +59,7 @@ pub(super) fn profile(path: &Path, workers: usize) -> serde_json::Value {
                 }),
                 "benchmark requires at least one NTFS MFT scan"
             );
-            serde_json::json!({
+            let mut payload = serde_json::json!({
                 "schemaVersion": 2, "oracleVersion": 2,
                 "timelinePolicy": super::projection_policy::describe(),
                 "oracleOrder": "canonical-primary-id; graph-nodes-before-edges",
@@ -72,7 +72,9 @@ pub(super) fn profile(path: &Path, workers: usize) -> serde_json::Value {
                 "timelineRows": timeline.rows, "timelineSha256": timeline.sha256,
                 "semanticOracle": super::semantics::capture(conn, case_conn, root, case, source, &normalizer),
                 "report": report,
-            })
+            });
+            super::resource_observations::attach(&mut payload);
+            payload
         },
     )
 }

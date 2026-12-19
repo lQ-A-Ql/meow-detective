@@ -1,6 +1,6 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-foreach ($module in @('Process', 'Input', 'Report', 'Protocol')) {
+foreach ($module in @('Process', 'Input', 'Report', 'Protocol', 'Workstation')) {
   Import-Module (Join-Path $PSScriptRoot "ImportBenchmark.$module.psm1") -Scope Local
 }
 
@@ -9,7 +9,7 @@ function Invoke-ImportBenchmarkMatrix {
   param([string]$ScriptsRoot, $Protocol, [string]$FixturePath, [int]$Records,
     [string[]]$Formats, [string]$Scenario, [int[]]$Workers, [int]$Runs,
     [int]$WarmupRuns, [int]$Seed, [string]$OutputDir, [string]$RunKind,
-    [bool]$Release, [bool]$SyntheticOptionsExplicit)
+    [bool]$Release, [bool]$SyntheticOptionsExplicit, [switch]$Workstation)
   $repo = (Resolve-Path -LiteralPath (Join-Path $ScriptsRoot '..')).Path
   if ($FixturePath -and ($SyntheticOptionsExplicit)) {
     throw 'Choose FixturePath or synthetic Records/Formats'
@@ -34,6 +34,7 @@ function Invoke-ImportBenchmarkMatrix {
     scenario = if ($FixturePath) { $null } else { $Scenario }
     formats = if ($FixturePath) { @() } else { @($Formats | Sort-Object -Unique) }
   }
+  if ($Workstation) { $configuration.resourceProfile = 'workstation' }
   [IO.File]::WriteAllText($configurationPath, ($configuration | ConvertTo-Json -Depth 8), (New-Object Text.UTF8Encoding($false)))
   $configurationHash = (Get-FileHash -LiteralPath $configurationPath -Algorithm SHA256).Hash.ToLowerInvariant()
   [IO.File]::WriteAllText((Join-Path $directory 'code-context.json'), ($code | ConvertTo-Json -Depth 8), (New-Object Text.UTF8Encoding($false)))
@@ -81,11 +82,13 @@ function Invoke-ImportBenchmarkMatrix {
     foreach ($condition in $order) {
       $sequence++
       $log = Join-Path $directory ('{0:000}-{1}.log' -f $sequence, $condition.key)
+      $test = if ($Workstation) { 'matrix_import_workstation_profile' } else { 'matrix_import_profile' }
       $process = Invoke-ImportBenchmarkProcess -Executable $executable -WorkingDirectory $repo -Log $log `
-        -Arguments @('matrix_import_profile', '--exact', '--ignored', '--nocapture', '--test-threads=1') `
+        -Arguments @($test, '--exact', '--ignored', '--nocapture', '--test-threads=1') `
         -Environment @{ FORENSICS_IMPORT_FIXTURE = $inputs[$condition.input].path; FORENSICS_IMPORT_BENCH_WORKERS = $condition.workers; FORENSICS_IMPORT_BENCH_ANALYSIS = 'metadataOnly' }
       $payload = Read-ImportBenchmarkPayload -Log $log
-      Assert-ImportBenchmarkPayload -Payload $payload -Workers $condition.workers
+      if ($Workstation) { Assert-ImportWorkstationPayload -Payload $payload -Workers $condition.workers }
+      else { Assert-ImportBenchmarkPayload -Payload $payload -Workers $condition.workers }
       # Synthetic RAW and E01 represent identical logical bytes; real input is
       # compared only with itself, across workers, warmups, and repetitions.
       $oracleKey = if ($FixturePath) { [string]$condition.input } else { 'synthetic-logical-image' }
@@ -120,13 +123,16 @@ function Invoke-ImportBenchmarkMatrix {
     statistics = 'median and nearest-rank p95; partition phase durations are work sums, never workflow wall time'
     summary = @(Get-ImportBenchmarkSummary -Results $results.ToArray()); warmups = $warmups.ToArray(); results = $results.ToArray()
   }
-  $afterProtocol = Read-ImportBenchmarkProtocol -Path $protocol.path
+  $afterProtocol = if ($Workstation) { Read-ImportWorkstationProtocol -Path $protocol.path }
+    else { Read-ImportBenchmarkProtocol -Path $protocol.path }
   if ($afterProtocol.sha256 -cne $protocol.sha256 -or
       (Get-FileHash -LiteralPath $configurationPath -Algorithm SHA256).Hash.ToLowerInvariant() -cne $configurationHash) {
     throw 'Protocol or run configuration changed during measurement; reject all timings'
   }
-  $report.assessment = Get-ImportBenchmarkRunAssessment -Protocol $protocol -RunKind $RunKind -Conditions $conditions `
-    -Results $results.ToArray() -Warmups $warmups.ToArray() -Runs $Runs -WarmupRuns $WarmupRuns -Release ([bool]$Release)
+  $assessment = @{ Protocol = $protocol; RunKind = $RunKind; Conditions = $conditions
+    Results = $results.ToArray(); Warmups = $warmups.ToArray(); Runs = $Runs; WarmupRuns = $WarmupRuns; Release = [bool]$Release }
+  $report.assessment = if ($Workstation) { Get-ImportWorkstationAssessment @assessment }
+    else { Get-ImportBenchmarkRunAssessment @assessment }
   $json = Join-Path $directory 'report.json'
   [IO.File]::WriteAllText($json, ($report | ConvertTo-Json -Depth 30), (New-Object Text.UTF8Encoding($false)))
   Write-Host "Validated matrix report: $json"

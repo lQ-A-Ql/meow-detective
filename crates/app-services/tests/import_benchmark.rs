@@ -6,6 +6,8 @@ mod oracle_tests;
 mod projection_policy;
 #[path = "support/import_benchmark_queries.rs"]
 mod queries;
+#[path = "support/import_benchmark_resources.rs"]
+mod resource_observations;
 #[path = "support/import_ntfs_scenarios.rs"]
 mod scenarios;
 #[path = "support/import_benchmark_semantics.rs"]
@@ -14,6 +16,8 @@ mod semantics;
 mod streaming;
 #[path = "support/unified_import_fixture.rs"]
 mod unified_import;
+#[path = "support/import_benchmark_workstation.rs"]
+mod workstation;
 
 use app_services::cases as case_service;
 use app_services::import::StructureRunCapabilityPort;
@@ -988,6 +992,8 @@ fn cancellation_before_enumeration_does_not_register_or_open_a_source() {
 #[test]
 #[ignore = "explicit benchmark matrix; requires FORENSICS_IMPORT_FIXTURE"]
 fn matrix_import_profile() {
+    let _pressure =
+        resource_observations::start(source_kernel::resources::ResourceProfile::Standard);
     let path = std::env::var_os("FORENSICS_IMPORT_FIXTURE")
         .map(std::path::PathBuf::from)
         .expect("set FORENSICS_IMPORT_FIXTURE");
@@ -997,6 +1003,12 @@ fn matrix_import_profile() {
         .expect("valid worker count");
     assert!((1..=4).contains(&workers));
     eprintln!("[import-benchmark] {}", streaming::profile(&path, workers));
+}
+
+#[test]
+#[ignore = "explicit workstation matrix; requires 32 GiB and FORENSICS_IMPORT_FIXTURE"]
+fn matrix_import_workstation_profile() {
+    workstation::run();
 }
 
 #[test]
