@@ -18,6 +18,54 @@ fn public_native_record_staging_rejects_current_metadata_changes_before_binding(
     verify_publication(true);
 }
 
+#[test]
+fn payload_contention_discards_unpublished_writes_before_the_serial_attempt() {
+    use crate::analysis_service::extraction::scheduler::{
+        retry_payload_contention, PayloadAdmissionError,
+    };
+
+    let (root, connection, source) = setup();
+    let cancel = AtomicBool::new(false);
+    let mut abandoned = None;
+    let staged = retry_payload_contention(Some(2), &cancel, |workers| {
+        if workers == Some(1) {
+            let old_attempt: &std::path::PathBuf = abandoned.as_ref().unwrap();
+            assert!(!old_attempt.exists());
+            assert_no_build_generation(root.path());
+        }
+        let generation = super::super::begin_streaming(&connection, "source-1", &cancel, |_| {})?;
+        if workers == Some(2) {
+            generation.write_batch(&[artifact("abandoned", "object", "linux.web.current")], &[])?;
+            abandoned = Some(generation.staged.path.clone());
+            return Err(AnalysisServiceError::Io(
+                PayloadAdmissionError::WindowFull.into_io(),
+            ));
+        }
+        let records = ArtifactRecordStore::from_source_store(generation.store.clone());
+        let view = records.read_snapshot();
+        assert!(records.get(&view, "source-1", "old").unwrap().is_some());
+        assert!(records
+            .get(&view, "source-1", "abandoned")
+            .unwrap()
+            .is_none());
+        generation.write_batch(&[artifact("retried", "object", "linux.web.current")], &[])?;
+        Ok(generation)
+    })
+    .unwrap();
+    let published = ArtifactRecordStore::from_source_store(source);
+    let view = published.read_snapshot();
+    assert!(published
+        .get(&view, "source-1", "abandoned")
+        .unwrap()
+        .is_none());
+    assert!(published
+        .get(&view, "source-1", "retried")
+        .unwrap()
+        .is_none());
+    drop(staged);
+    assert_no_build_generation(root.path());
+}
+
 fn verify_publication(records: bool) {
     for change in ["update", "delete", "insert"] {
         let (root, mut connection, source) = setup();

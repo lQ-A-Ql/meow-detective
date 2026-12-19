@@ -6,13 +6,16 @@ mod gate;
 mod input_budget;
 mod lease;
 mod pipeline;
+mod recovery;
 mod state;
 mod worker;
 pub(crate) use gate::source_extraction_gate;
 use input_budget::reject_oversized;
+pub(super) use lease::PayloadAdmissionError;
 use lease::PayloadBudget;
 pub(super) use lease::PayloadLease;
 use pipeline::coordinate_pipeline;
+pub(super) use recovery::retry_payload_contention;
 use state::CoordinatorState;
 use worker::{worker_loop, WorkerResult, WorkerTask};
 
@@ -96,7 +99,7 @@ pub(super) fn run_bounded_ordered<I, T, R, E, C>(
     policy: ExtractionSchedulingPolicy,
     coordinator: &mut C,
     check_cancel: impl Fn() -> Result<(), E>,
-    resource_error: impl Fn(source_kernel::resources::ResourceError) -> E,
+    resource_error: impl Fn(PayloadAdmissionError) -> E,
     estimate_weight: impl Fn(&I::Item) -> usize,
     mut prepare: impl FnMut(&mut C, I::Item) -> Result<PreparedWork<T, R>, E>,
     work: impl Fn(T) -> R + Sync,
@@ -123,7 +126,7 @@ where
             },
             None,
         )
-        .map_err(&resource_error)?;
+        .map_err(|error| resource_error(error.into()))?;
     let payload_budget = PayloadBudget::new(run_budget.clone(), policy.max_in_flight_bytes);
     std::thread::scope(|scope| {
         let (task_tx, task_rx) = bounded::<WorkerTask<T>>(queue_bound);

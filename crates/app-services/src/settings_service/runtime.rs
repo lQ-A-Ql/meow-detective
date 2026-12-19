@@ -6,7 +6,7 @@ use source_kernel::resources::{
     ProcessResourcePolicy, ResourcePressureMonitor,
 };
 
-use super::{load, SettingsError};
+use super::{read_settings, SettingsError};
 
 pub struct AppResourceRuntime {
     _pressure: ResourcePressureMonitor,
@@ -14,7 +14,8 @@ pub struct AppResourceRuntime {
 
 impl AppResourceRuntime {
     pub fn start(settings_path: &Path) -> Result<Self, SettingsError> {
-        let requested = load(settings_path)?.resource_profile;
+        // Startup must not probe paths that are only needed by individual workflows.
+        let requested = read_settings(settings_path)?.resource_profile;
         configure_process_profile(requested)?;
         Ok(Self {
             _pressure: start_resource_pressure_monitor()?,

@@ -454,6 +454,93 @@ fn actual_result_capacity_cannot_escape_the_byte_limit() {
 }
 
 #[test]
+fn concurrent_growth_retries_once_without_replaying_published_output() {
+    use crate::analysis_service::AnalysisServiceError;
+    use source_kernel::resources::{ResourcePool, Resources};
+
+    let pool = ResourcePool::new(Resources {
+        bytes: 32 * 1024,
+        ..Resources::default()
+    });
+    let _scope = pool.enter();
+    let barrier = std::sync::Barrier::new(2);
+    let mut attempts = Vec::new();
+    let mut published = Vec::new();
+    retry_payload_contention(Some(2), &AtomicBool::new(false), |workers| {
+        assert_eq!(
+            pool.snapshot().0.bytes,
+            0,
+            "leases from prior attempt survived"
+        );
+        let workers = workers.unwrap();
+        attempts.push(workers);
+        let mut staged = Vec::new();
+        run_bounded_ordered(
+            [1usize, 2],
+            ExtractionSchedulingPolicy {
+                worker_count: workers,
+                max_in_flight_items: workers,
+                max_in_flight_bytes: 100,
+            },
+            &mut staged,
+            || Ok(()),
+            |error| AnalysisServiceError::Io(error.into_io()),
+            |_| 8,
+            |_, input| {
+                Ok(PreparedWork::Parallel {
+                    input,
+                    weight_bytes: 8,
+                })
+            },
+            |input| {
+                if workers > 1 {
+                    barrier.wait();
+                }
+                vec![input as u8; 96]
+            },
+            |staged, bytes| {
+                staged.push(bytes[0]);
+                Ok(())
+            },
+            |_, reason| Some(AnalysisServiceError::Extraction(reason)),
+            |snapshot| assert!(snapshot.retained_bytes <= 100),
+        )?;
+        // Like the real generation, only a complete attempt is published.
+        published = staged;
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(attempts, [2, 1]);
+    assert_eq!(published, [1, 2]);
+    assert_eq!(pool.snapshot().0.bytes, 0);
+}
+
+#[test]
+fn only_local_window_contention_can_restart_an_attempt() {
+    use crate::analysis_service::AnalysisServiceError;
+    use source_kernel::resources::ResourceError;
+
+    let cancel = AtomicBool::new(false);
+    let mut calls = 0;
+    let result: Result<(), _> = retry_payload_contention(Some(4), &cancel, |_| {
+        calls += 1;
+        Err(AnalysisServiceError::Io(ResourceError::Busy.into_io()))
+    });
+    assert!(result.is_err());
+    assert_eq!(calls, 1);
+
+    let result: Result<(), _> = retry_payload_contention(Some(4), &cancel, |_| {
+        calls += 1;
+        cancel.store(true, Ordering::Release);
+        Err(AnalysisServiceError::Io(
+            PayloadAdmissionError::WindowFull.into_io(),
+        ))
+    });
+    assert!(matches!(result, Err(AnalysisServiceError::Cancelled)));
+    assert_eq!(calls, 2);
+}
+
+#[test]
 fn cancellation_during_a_full_window_closes_channels_and_joins_workers() {
     let cancel = AtomicBool::new(false);
     let active = AtomicUsize::new(0);

@@ -1,9 +1,9 @@
+use super::PayloadAdmissionError;
 use super::{
     catch_unwind, panic_message, AssertUnwindSafe, AtomicBool, Ordering, PayloadLease,
     RetainedResult,
 };
 use crossbeam_channel::{Receiver, Sender};
-use source_kernel::resources::ResourceError;
 
 pub(super) struct WorkerTask<T> {
     pub(super) sequence: usize,
@@ -20,7 +20,7 @@ pub(super) struct WorkerResult<R> {
 pub(super) enum WorkerOutput<R> {
     Completed(R),
     Panicked(String),
-    Resource(ResourceError),
+    Resource(PayloadAdmissionError),
 }
 
 pub(super) fn worker_loop<T, R>(

@@ -48,7 +48,11 @@ impl SourceReadContext<'_> {
         if candidate.filesystem_kind != crate::datasource_service::ImageFilesystemKind::Ntfs
             || candidate.lvm_identity.is_some()
             || self.is_bitlocker_candidate(candidate)?
-            || self.read_scope.host_io_domain()?.as_known().is_none()
+            || !supports_parallel_domain(|| {
+                self.read_scope
+                    .host_io_domain()
+                    .map(|id| id.as_known().is_some())
+            })?
         {
             return Ok(None);
         }
@@ -189,6 +193,13 @@ fn optional_resource_shortage(error: &(dyn std::error::Error + 'static)) -> bool
         ResourceError::find(error),
         Some(ResourceError::Busy | ResourceError::Limit { .. })
     )
+}
+
+fn supports_parallel_domain(probe: impl FnOnce() -> io::Result<bool>) -> io::Result<bool> {
+    match probe() {
+        Err(error) if optional_resource_shortage(&error) => Ok(false),
+        result => result,
+    }
 }
 
 fn parallel_unit_resources(

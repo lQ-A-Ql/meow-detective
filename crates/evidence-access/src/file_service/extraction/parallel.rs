@@ -15,6 +15,7 @@ use crossbeam_channel::{
     bounded, Receiver, RecvTimeoutError, SendTimeoutError, Sender, TrySendError,
 };
 use sha2::{Digest, Sha256};
+use source_kernel::resources::{current_pool, ResourcePool, Resources};
 
 use crate::file_service::FileServiceError;
 
@@ -95,6 +96,7 @@ fn copy_parallel(
     progress: &mut ProgressReporter<'_>,
 ) -> Result<StreamCopyResult, FileServiceError> {
     let stop = Arc::new(AtomicBool::new(false));
+    let cpu = current_pool();
     std::thread::scope(|scope| {
         let (work_tx, work_rx) = bounded(shape.max_in_flight);
         let (result_tx, result_rx) = bounded(shape.max_in_flight);
@@ -103,9 +105,10 @@ fn copy_parallel(
             let receiver = work_rx.clone();
             let sender = result_tx.clone();
             let worker_stop = Arc::clone(&stop);
+            let worker_cpu = cpu.clone();
             workers.push(scope.spawn(move || {
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    worker_loop(reader, receiver, sender.clone(), &worker_stop)
+                    worker_loop(reader, receiver, sender.clone(), &worker_stop, &worker_cpu)
                 }));
                 if result.is_err() {
                     send_worker_result(
@@ -142,6 +145,7 @@ fn worker_loop(
     receiver: Receiver<ReadWork>,
     sender: Sender<WorkerResult>,
     stop: &AtomicBool,
+    cpu: &ResourcePool,
 ) {
     while !stop.load(Ordering::Acquire) {
         let work = match receiver.recv_timeout(CHANNEL_POLL_INTERVAL) {
@@ -149,7 +153,7 @@ fn worker_loop(
             Err(RecvTimeoutError::Timeout) => continue,
             Err(RecvTimeoutError::Disconnected) => break,
         };
-        match read_chunk(reader.as_mut(), work) {
+        match read_chunk_with_cpu(reader.as_mut(), work, cpu, stop) {
             Ok(bytes) => {
                 if !send_worker_result(
                     &sender,
@@ -178,6 +182,25 @@ fn worker_loop(
             }
         }
     }
+}
+
+fn read_chunk_with_cpu(
+    reader: &mut (dyn evidence_core::ReadSeek + Send),
+    work: ReadWork,
+    cpu: &ResourcePool,
+    stop: &AtomicBool,
+) -> std::io::Result<Vec<u8>> {
+    let _permit = cpu
+        .wait_for(
+            Resources {
+                cpu: 1,
+                ..Resources::default()
+            },
+            stop,
+        )
+        .map_err(source_kernel::resources::ResourceError::into_io)?;
+    // Drop the CPU slot before the worker waits on the result channel.
+    read_chunk(reader, work)
 }
 
 fn send_worker_result(

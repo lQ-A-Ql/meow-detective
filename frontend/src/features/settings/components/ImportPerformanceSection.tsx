@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { Field, FieldHint, FieldLabel } from '@/app/components/ui/field';
 import { Input } from '@/app/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/app/components/ui/select';
-import type { LocalSettings } from '@/lib/settings';
+import type { LocalSettings, ResourceProfile } from '@/lib/settings';
 import { parseResourceProfile } from '@/lib/settings';
 import type { AppSettings } from '@/types/models';
 
@@ -10,7 +10,8 @@ interface Props {
   maxImportWorkers: string;
   maxAnalysisWorkers: string;
   importAnalysisMode: LocalSettings['importAnalysisMode'];
-  resourceProfile: LocalSettings['resourceProfile'];
+  resourceProfile?: ResourceProfile;
+  setResourceProfile: (profile: ResourceProfile) => void;
   activeResourcePolicy?: AppSettings['activeResourcePolicy'];
   setSettings: React.Dispatch<React.SetStateAction<LocalSettings>>;
 }
@@ -20,6 +21,7 @@ export function ImportPerformanceSection({
   maxAnalysisWorkers,
   importAnalysisMode,
   resourceProfile,
+  setResourceProfile,
   activeResourcePolicy,
   setSettings,
 }: Props) {
@@ -30,10 +32,9 @@ export function ImportPerformanceSection({
       <Field layout="row">
         <FieldLabel htmlFor="settings-resource-profile">{t('settings.resourceProfile.label')}</FieldLabel>
         <Select
-          value={resourceProfile}
-          onValueChange={(value) =>
-            setSettings((current) => ({ ...current, resourceProfile: parseResourceProfile(value) }))
-          }
+          value={resourceProfile ?? ''}
+          disabled={!resourceProfile}
+          onValueChange={(value) => setResourceProfile(parseResourceProfile(value))}
         >
           <SelectTrigger id="settings-resource-profile">
             <SelectValue />

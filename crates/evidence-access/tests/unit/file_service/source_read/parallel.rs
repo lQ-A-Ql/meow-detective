@@ -156,3 +156,22 @@ fn optional_parallel_fallback_never_swallows_cancel_or_deadline() {
         assert!(result.is_err());
     }
 }
+
+#[test]
+fn optional_domain_probe_falls_back_only_for_resource_shortages() {
+    use source_kernel::resources::ResourceKind;
+    for error in [
+        ResourceError::Busy,
+        ResourceError::Limit {
+            resource: ResourceKind::Handles,
+            required: 1,
+            limit: 0,
+        },
+    ] {
+        assert!(!supports_parallel_domain(|| Err(error.into_io())).unwrap());
+    }
+    assert!(supports_parallel_domain(|| Err(ResourceError::Cancelled.into_io())).is_err());
+    assert!(supports_parallel_domain(|| Err(ResourceError::DeadlineExceeded.into_io())).is_err());
+    assert!(supports_parallel_domain(|| Err(io::ErrorKind::PermissionDenied.into())).is_err());
+    assert!(supports_parallel_domain(|| Ok(true)).unwrap());
+}

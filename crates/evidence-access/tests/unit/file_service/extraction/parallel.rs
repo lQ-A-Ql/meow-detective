@@ -7,6 +7,65 @@ use std::{
 
 use sha2::{Digest, Sha256};
 
+#[test]
+fn parallel_chunk_cpu_is_shared_released_and_cancellable() {
+    struct ChargedReader<'a> {
+        pool: &'a ResourcePool,
+        inner: Cursor<[u8; 4]>,
+    }
+    impl Read for ChargedReader<'_> {
+        fn read(&mut self, output: &mut [u8]) -> std::io::Result<usize> {
+            assert_eq!(self.pool.snapshot().0.cpu, 1);
+            self.inner.read(output)
+        }
+    }
+    impl Seek for ChargedReader<'_> {
+        fn seek(&mut self, position: SeekFrom) -> std::io::Result<u64> {
+            assert_eq!(self.pool.snapshot().0.cpu, 1);
+            self.inner.seek(position)
+        }
+    }
+    let request = Resources {
+        cpu: 1,
+        ..Resources::default()
+    };
+    let pool = ResourcePool::new(request);
+    let stop = AtomicBool::new(false);
+    let mut reader = ChargedReader {
+        pool: &pool,
+        inner: Cursor::new([1, 2, 3, 4]),
+    };
+    let work = ReadWork {
+        index: 0,
+        offset: 1,
+        length: 2,
+    };
+    assert_eq!(
+        read_chunk_with_cpu(&mut reader, work, &pool, &stop).unwrap(),
+        [2, 3]
+    );
+    assert_eq!(pool.snapshot().0.cpu, 0);
+    let held = pool.acquire(request, None).unwrap();
+    std::thread::scope(|scope| {
+        let (began, entering) = bounded(1);
+        let pool = &pool;
+        let stop = &stop;
+        let waiting = scope.spawn(move || {
+            began.send(()).unwrap();
+            read_chunk_with_cpu(&mut reader, work, pool, stop)
+        });
+        entering.recv().unwrap();
+        stop.store(true, Ordering::Release);
+        let error = waiting.join().unwrap().unwrap_err();
+        assert!(matches!(
+            source_kernel::resources::ResourceError::find(&error),
+            Some(source_kernel::resources::ResourceError::Cancelled)
+        ));
+    });
+    drop(held);
+    assert_eq!(pool.snapshot().0.cpu, 0);
+}
+
 struct DelayedReader {
     inner: Cursor<Vec<u8>>,
 }

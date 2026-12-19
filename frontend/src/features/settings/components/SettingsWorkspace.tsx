@@ -57,7 +57,8 @@ export function SettingsWorkspace({ model, update }: SettingsWorkspaceProps) {
               maxImportWorkers={settings.maxImportWorkers}
               maxAnalysisWorkers={settings.maxAnalysisWorkers}
               importAnalysisMode={settings.importAnalysisMode}
-              resourceProfile={settings.resourceProfile}
+              resourceProfile={model.resourceProfile}
+              setResourceProfile={model.setResourceProfile}
               activeResourcePolicy={model.activeResourcePolicy}
               setSettings={setSettings}
             />

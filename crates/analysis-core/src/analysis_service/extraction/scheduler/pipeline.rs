@@ -10,7 +10,7 @@ pub(super) fn coordinate_pipeline<I, T, R, E, C>(
     policy: ExtractionSchedulingPolicy,
     coordinator: &mut C,
     check_cancel: &impl Fn() -> Result<(), E>,
-    resource_error: &impl Fn(source_kernel::resources::ResourceError) -> E,
+    resource_error: &impl Fn(PayloadAdmissionError) -> E,
     budget: &Arc<PayloadBudget>,
     estimate_weight: &impl Fn(&I::Item) -> usize,
     task_tx: &Sender<WorkerTask<T>>,
@@ -107,7 +107,7 @@ fn wait_for_input_capacity<R: RetainedResult, E, C>(
     coordinator: &mut C,
     apply: &mut impl FnMut(&mut C, R) -> Result<(), E>,
     panic_error: &impl Fn(usize, String) -> Option<E>,
-    resource_error: &impl Fn(source_kernel::resources::ResourceError) -> E,
+    resource_error: &impl Fn(PayloadAdmissionError) -> E,
     check_cancel: &impl Fn() -> Result<(), E>,
     budget: &PayloadBudget,
     observe: &mut impl FnMut(SchedulerSnapshot),
@@ -137,7 +137,7 @@ fn drain_completed<R: RetainedResult, E, C>(
     coordinator: &mut C,
     apply: &mut impl FnMut(&mut C, R) -> Result<(), E>,
     panic_error: &impl Fn(usize, String) -> Option<E>,
-    resource_error: &impl Fn(source_kernel::resources::ResourceError) -> E,
+    resource_error: &impl Fn(PayloadAdmissionError) -> E,
 ) -> Result<(), E> {
     loop {
         match result_rx.try_recv() {
@@ -163,7 +163,7 @@ fn receive_completed<R: RetainedResult, E, C>(
     coordinator: &mut C,
     apply: &mut impl FnMut(&mut C, R) -> Result<(), E>,
     panic_error: &impl Fn(usize, String) -> Option<E>,
-    resource_error: &impl Fn(source_kernel::resources::ResourceError) -> E,
+    resource_error: &impl Fn(PayloadAdmissionError) -> E,
     check_cancel: &impl Fn() -> Result<(), E>,
 ) -> Result<(), E> {
     loop {
@@ -191,7 +191,7 @@ pub(super) fn record_completed<R: RetainedResult, E, C>(
     coordinator: &mut C,
     apply: &mut impl FnMut(&mut C, R) -> Result<(), E>,
     panic_error: &impl Fn(usize, String) -> Option<E>,
-    resource_error: &impl Fn(source_kernel::resources::ResourceError) -> E,
+    resource_error: &impl Fn(PayloadAdmissionError) -> E,
 ) -> Result<(), E> {
     state.in_flight_items -= 1;
     let WorkerResult {
@@ -267,7 +267,7 @@ fn submit_prepared<T: Send, R: RetainedResult, E, C>(
     coordinator: &mut C,
     apply: &mut impl FnMut(&mut C, R) -> Result<(), E>,
     panic_error: &impl Fn(usize, String) -> Option<E>,
-    resource_error: &impl Fn(source_kernel::resources::ResourceError) -> E,
+    resource_error: &impl Fn(PayloadAdmissionError) -> E,
     check_cancel: &impl Fn() -> Result<(), E>,
     budget: &PayloadBudget,
     observe: &mut impl FnMut(SchedulerSnapshot),
@@ -323,7 +323,7 @@ fn finish_pipeline<R: RetainedResult, E, C>(
     coordinator: &mut C,
     apply: &mut impl FnMut(&mut C, R) -> Result<(), E>,
     panic_error: &impl Fn(usize, String) -> Option<E>,
-    resource_error: &impl Fn(source_kernel::resources::ResourceError) -> E,
+    resource_error: &impl Fn(PayloadAdmissionError) -> E,
     check_cancel: &impl Fn() -> Result<(), E>,
     budget: &PayloadBudget,
     observe: &mut impl FnMut(SchedulerSnapshot),

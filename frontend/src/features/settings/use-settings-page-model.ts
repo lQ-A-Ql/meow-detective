@@ -8,6 +8,7 @@ import {
   readLocalSettings,
   validatePathList,
   writeLocalSettings,
+  type ResourceProfile,
 } from '@/lib/settings';
 import { useAppSettings, useSaveAppSettings } from '@/features/settings/hooks';
 
@@ -38,9 +39,11 @@ function parseRequiredPositiveInt(value: string): number {
 export function useSettingsPageModel() {
   const { t } = useTranslation();
   const [settings, setSettings] = useState(() => readLocalSettings());
+  const [profileDraft, setResourceProfile] = useState<ResourceProfile>();
   const [settingsMessage, setSettingsMessage] = useState('');
   const appSettings = useAppSettings();
   const saveAppSettings = useSaveAppSettings();
+  const resourceProfile = profileDraft ?? appSettings.data?.resourceProfile;
 
   useEffect(() => {
     const remote = appSettings.data;
@@ -55,7 +58,6 @@ export function useSettingsPageModel() {
       maxImportWorkers: remote.maxImportWorkers?.toString() ?? '',
       maxAnalysisWorkers: remote.maxAnalysisWorkers?.toString() ?? '',
       importAnalysisMode: remote.importAnalysisMode,
-      resourceProfile: remote.resourceProfile,
       hexChunkBytes: remote.hexChunkBytes.toString(),
       maxViewerRangeLength: remote.maxViewerRangeLength.toString(),
       maxInlineImagePreviewBytes: remote.maxInlineImagePreviewBytes.toString(),
@@ -64,6 +66,10 @@ export function useSettingsPageModel() {
   }, [appSettings.data]);
 
   async function saveSettings() {
+    if (!resourceProfile) {
+      setSettingsMessage(t('settings.saveFailed'));
+      return;
+    }
     if (!settings.caseRoot.trim()) {
       setSettingsMessage(t('settings.validation.caseRootEmpty'));
       return;
@@ -100,7 +106,7 @@ export function useSettingsPageModel() {
         maxImportWorkers,
         maxAnalysisWorkers,
         importAnalysisMode: settings.importAnalysisMode,
-        resourceProfile: settings.resourceProfile,
+        resourceProfile,
         hexChunkBytes,
         maxViewerRangeLength,
         maxInlineImagePreviewBytes,
@@ -113,13 +119,13 @@ export function useSettingsPageModel() {
         maxImportWorkers: saved.maxImportWorkers?.toString() ?? '',
         maxAnalysisWorkers: saved.maxAnalysisWorkers?.toString() ?? '',
         importAnalysisMode: saved.importAnalysisMode,
-        resourceProfile: saved.resourceProfile,
         hexChunkBytes: saved.hexChunkBytes.toString(),
         maxViewerRangeLength: saved.maxViewerRangeLength.toString(),
         maxInlineImagePreviewBytes: saved.maxInlineImagePreviewBytes.toString(),
         maxInlineMediaPreviewBytes: saved.maxInlineMediaPreviewBytes.toString(),
       });
       setSettings(normalized);
+      setResourceProfile(undefined);
       setSettingsMessage(t('settings.saved'));
     } catch (error) {
       setSettingsMessage(errorMessage(error, t('settings.saveFailed')));
@@ -128,6 +134,8 @@ export function useSettingsPageModel() {
 
   return {
     settings,
+    resourceProfile,
+    setResourceProfile,
     activeResourcePolicy: appSettings.data?.activeResourcePolicy,
     setSettings,
     settingsMessage,

@@ -103,7 +103,7 @@ pub fn submit_structure_processing_in_transaction(
         goals: BTreeSet::from([StructureGoal::Analyze]),
         analysis_profiles: BTreeSet::from([selection.profile_id().into()]),
         resource_policy: StructureResourcePolicy {
-            bytes: 1536 * source_kernel::resources::MIB,
+            bytes: source_kernel::resources::process_resource_policy().root_bytes,
             readers: u32::MAX,
             handles: u32::MAX,
             cpu: u32::try_from(workers).map_err(|_| StructureImportError::InputSettings)?,

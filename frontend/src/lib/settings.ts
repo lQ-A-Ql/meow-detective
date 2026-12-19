@@ -10,7 +10,6 @@ export interface LocalSettings {
   devEventTrace: boolean;
   maxImportWorkers: string;
   maxAnalysisWorkers: string;
-  resourceProfile: ResourceProfile;
   importAnalysisMode: ImportAnalysisMode;
   hexChunkBytes: string;
   maxViewerRangeLength: string;
@@ -26,7 +25,6 @@ export const defaultSettings: LocalSettings = {
   devEventTrace: false,
   maxImportWorkers: '',
   maxAnalysisWorkers: '',
-  resourceProfile: 'standard',
   importAnalysisMode: 'metadataOnly',
   hexChunkBytes: '65536',
   maxViewerRangeLength: '1048576',
@@ -35,15 +33,13 @@ export const defaultSettings: LocalSettings = {
 };
 
 export function readLocalSettings(): LocalSettings {
-  let parsed: unknown;
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return defaultSettings;
-    parsed = JSON.parse(raw);
+    return normalizeSettings(JSON.parse(raw));
   } catch {
     return defaultSettings;
   }
-  return normalizeSettings(parsed);
 }
 
 export function writeLocalSettings(settings: LocalSettings) {
@@ -87,8 +83,6 @@ function normalizeSettings(value: unknown): LocalSettings {
       typeof candidate.maxAnalysisWorkers === 'string'
         ? candidate.maxAnalysisWorkers
         : defaultSettings.maxAnalysisWorkers,
-    resourceProfile:
-      candidate.resourceProfile === undefined ? 'standard' : parseResourceProfile(candidate.resourceProfile),
     importAnalysisMode: isImportAnalysisMode(candidate.importAnalysisMode)
       ? candidate.importAnalysisMode
       : defaultSettings.importAnalysisMode,

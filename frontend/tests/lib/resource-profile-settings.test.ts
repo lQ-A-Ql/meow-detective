@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { defaultSettings, parseResourceProfile, readLocalSettings, writeLocalSettings } from '@/lib/settings';
+import {
+  defaultSettings,
+  getPreviewSettings,
+  parseResourceProfile,
+  readLocalSettings,
+  writeLocalSettings,
+} from '@/lib/settings';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -8,17 +14,19 @@ function storage(value: unknown) {
 }
 
 describe('resource profile settings', () => {
-  it('loads standard for legacy settings and preserves explicit next-start selection', () => {
-    vi.stubGlobal('localStorage', storage({ caseRoot: 'D:/cases' }));
-    expect(readLocalSettings().resourceProfile).toBe('standard');
-    expect(writeLocalSettings({ ...defaultSettings, resourceProfile: 'workstation' }).resourceProfile).toBe(
-      'workstation',
-    );
+  it('does not persist the backend resource profile in browser settings', () => {
+    const local = storage({ caseRoot: 'D:/cases', resourceProfile: 'workstation' });
+    vi.stubGlobal('localStorage', local);
+    const saved = writeLocalSettings(readLocalSettings());
+    expect(saved).not.toHaveProperty('resourceProfile');
+    expect(local.setItem).toHaveBeenCalledWith(expect.any(String), JSON.stringify(saved));
   });
 
-  it('rejects unknown explicit profiles instead of silently selecting standard', () => {
-    vi.stubGlobal('localStorage', storage({ resourceProfile: 'future-mode' }));
-    expect(() => readLocalSettings()).toThrow('Resource profile is invalid');
+  it('keeps paths and preview settings readable when the cache has an unknown old profile', () => {
+    vi.stubGlobal('localStorage', storage({ caseRoot: 'D:/cases', resourceProfile: 'future-mode' }));
+    expect(readLocalSettings().caseRoot).toBe('D:/cases');
+    expect(getPreviewSettings().hexChunkBytes).toBe(Number(defaultSettings.hexChunkBytes));
+    expect(() => parseResourceProfile('future-mode')).toThrow('Resource profile is invalid');
     expect(() => parseResourceProfile(null)).toThrow('Resource profile is invalid');
   });
 });

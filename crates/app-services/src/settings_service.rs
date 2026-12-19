@@ -73,6 +73,10 @@ impl AppSettings {
         for path in &self.image_search_paths {
             directory(path)?;
         }
+        self.validate_values()
+    }
+
+    fn validate_values(&self) -> Result<(), SettingsError> {
         if self.max_import_workers == Some(0) || self.max_analysis_workers == Some(0) {
             return Err(SettingsError::Invalid(
                 "worker count must be greater than zero",
@@ -111,6 +115,12 @@ fn parent(path: &Path) -> Result<&Path, SettingsError> {
 }
 
 pub fn load(path: &Path) -> Result<AppSettings, SettingsError> {
+    let settings = read_settings(path)?;
+    settings.validate_values()?;
+    Ok(settings)
+}
+
+fn read_settings(path: &Path) -> Result<AppSettings, SettingsError> {
     let root = parent(path)?;
     let bytes = match std::fs::read(path) {
         Ok(bytes) => bytes,
@@ -121,9 +131,7 @@ pub fn load(path: &Path) -> Result<AppSettings, SettingsError> {
         }
         Err(error) => return Err(error.into()),
     };
-    let settings: AppSettings = serde_json::from_slice(&bytes)?;
-    settings.validate()?;
-    Ok(settings)
+    Ok(serde_json::from_slice(&bytes)?)
 }
 
 pub fn save(path: &Path, settings: AppSettings) -> Result<AppSettings, SettingsError> {

@@ -92,19 +92,23 @@ pub(crate) fn run_analysis_extraction_with_source_and_progress<E: Into<FileServi
     progress: &mut dyn FnMut(ExtractionProgressUpdate),
     mut file_reader: impl FnMut(&EvidenceCandidate, usize) -> Result<CandidateSource, E>,
 ) -> Result<AnalysisExtractionExecution, AnalysisServiceError> {
-    run_analysis_extraction_with_plugin_loader_with_password(
-        conn,
-        _case_id,
-        platform,
-        categories,
-        baseline,
-        cancel_token,
-        browser_password,
-        max_workers,
-        progress,
-        |candidate, read_limit| file_reader(candidate, read_limit).map_err(Into::into),
-        plugins,
-    )
+    // An error here has joined scheduler workers and dropped any unpublished
+    // generation. Only that boundary may restart; never replay finalization.
+    super::scheduler::retry_payload_contention(max_workers, cancel_token, |workers| {
+        run_analysis_extraction_with_plugin_loader_with_password(
+            conn,
+            _case_id,
+            platform,
+            categories,
+            baseline,
+            cancel_token,
+            browser_password,
+            workers,
+            progress,
+            |candidate, read_limit| file_reader(candidate, read_limit).map_err(Into::into),
+            plugins,
+        )
+    })
 }
 
 #[allow(clippy::too_many_arguments)]

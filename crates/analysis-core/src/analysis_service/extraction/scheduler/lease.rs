@@ -3,6 +3,23 @@ use source_kernel::resources::{
 };
 use std::sync::{Arc, Mutex};
 
+#[derive(Debug, thiserror::Error)]
+pub(in crate::analysis_service::extraction) enum PayloadAdmissionError {
+    #[error(transparent)]
+    Resource(#[from] ResourceError),
+    #[error("analysis payload fits alone, but the current parallel window is full")]
+    WindowFull,
+}
+
+impl PayloadAdmissionError {
+    pub(in crate::analysis_service::extraction) fn into_io(self) -> std::io::Error {
+        match self {
+            Self::Resource(error) => error.into_io(),
+            Self::WindowFull => std::io::Error::other(self),
+        }
+    }
+}
+
 pub(super) struct PayloadBudget {
     pool: ResourcePool,
     current: Mutex<usize>,
@@ -22,7 +39,10 @@ impl PayloadBudget {
         *self.current.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    pub(super) fn acquire(self: &Arc<Self>, bytes: usize) -> Result<PayloadLease, ResourceError> {
+    pub(super) fn acquire(
+        self: &Arc<Self>,
+        bytes: usize,
+    ) -> Result<PayloadLease, PayloadAdmissionError> {
         let mut lease = PayloadLease {
             budget: self.clone(),
             permits: Vec::new(),
@@ -55,9 +75,17 @@ pub(in crate::analysis_service::extraction) struct PayloadLease {
 impl PayloadLease {
     /// A prepared allocation must never wait for permanent capacity while it
     /// holds another allocation. Unexpected growth fails visibly instead.
-    pub(super) fn grow(&mut self, bytes: usize) -> Result<(), ResourceError> {
+    pub(super) fn grow(&mut self, bytes: usize) -> Result<(), PayloadAdmissionError> {
         if bytes <= self.bytes {
             return Ok(());
+        }
+        if bytes > self.budget.limit {
+            return Err(ResourceError::Limit {
+                resource: ResourceKind::Bytes,
+                required: bytes as u64,
+                limit: self.budget.limit as u64,
+            }
+            .into());
         }
         let delta = bytes - self.bytes;
         let mut current = self
@@ -67,11 +95,7 @@ impl PayloadLease {
             .unwrap_or_else(|p| p.into_inner());
         let required = current.saturating_add(delta);
         if required > self.budget.limit {
-            return Err(ResourceError::Limit {
-                resource: ResourceKind::Bytes,
-                required: required as u64,
-                limit: self.budget.limit as u64,
-            });
+            return Err(PayloadAdmissionError::WindowFull);
         }
         self.permits.push(self.budget.pool.acquire(
             Resources {
