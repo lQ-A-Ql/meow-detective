@@ -1,9 +1,9 @@
 use crate::reader::ExfatReader;
 use crate::types::{ATTR_ARCHIVE, ATTR_HIDDEN, ATTR_READ_ONLY, ATTR_SYSTEM};
 use evidence_core::filesystem::{
-    child_nodes_with_parent_path_with_separator, fs_node_with_attributes,
-    is_special_directory_name, path_is_not_directory, path_not_found, root_node, FileSystemReader,
-    FsNode,
+    fs_node_with_attributes, is_special_directory_name, node_with_parent_path_with_separator,
+    path_is_not_directory, path_not_found, push_catalog_node, root_node, CatalogMemory,
+    FileSystemReader, FsNode,
 };
 use std::io::{self, Read};
 
@@ -20,18 +20,34 @@ impl FileSystemReader for ExfatReader {
     }
 
     fn list_children(&self, path: &str) -> io::Result<Vec<FsNode>> {
+        self.list_catalog_children(
+            path,
+            &mut CatalogMemory::new(&mut |_| Ok(()), &mut |_| Ok(None)),
+        )
+    }
+
+    fn list_catalog_children(
+        &self,
+        path: &str,
+        memory: &mut CatalogMemory<'_>,
+    ) -> io::Result<Vec<FsNode>> {
         let entry = self
-            .resolve_path(path)?
+            .resolve_path_with_memory(path, memory)?
             .ok_or_else(|| path_not_found(path))?;
         if !entry.is_dir {
             return Err(path_is_not_directory(path));
         }
 
-        let nodes: Vec<FsNode> = self
-            .read_directory_entries(entry.cluster, entry.no_fat_chain, entry.data_length)?
-            .into_iter()
-            .filter(|entry| !is_special_directory_name(&entry.name))
-            .map(|entry| {
+        let mut nodes = Vec::new();
+        self.visit_directory_entries(
+            entry.cluster,
+            entry.no_fat_chain,
+            entry.data_length,
+            memory,
+            |entry, memory| {
+                if is_special_directory_name(&entry.name) {
+                    return Ok(());
+                }
                 let is_dir = entry.is_directory();
                 let mut node = fs_node_with_attributes(
                     entry.name,
@@ -46,13 +62,14 @@ impl FileSystemReader for ExfatReader {
                 );
                 node.read_only = entry.attributes & ATTR_READ_ONLY != 0;
                 node.archive = entry.attributes & ATTR_ARCHIVE != 0;
-                node
-            })
-            .collect();
-
-        Ok(child_nodes_with_parent_path_with_separator(
-            nodes, path, '\\',
-        ))
+                push_catalog_node(
+                    &mut nodes,
+                    node_with_parent_path_with_separator(node, path, '\\'),
+                    &mut |bytes| memory.retain(bytes),
+                )
+            },
+        )?;
+        Ok(nodes)
     }
 
     fn open_file(&self, path: &str) -> io::Result<Box<dyn Read>> {

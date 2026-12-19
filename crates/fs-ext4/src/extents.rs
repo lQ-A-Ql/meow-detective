@@ -1,6 +1,6 @@
 use crate::format::{Ext4Extent, Ext4ExtentHeader};
 use crate::Ext4Reader;
-use evidence_core::filesystem::{fs_out_of_memory, invalid_fs_data};
+use evidence_core::filesystem::{fs_out_of_memory, invalid_fs_data, CatalogMemory, CatalogScratch};
 use std::collections::HashSet;
 use std::io;
 
@@ -19,6 +19,23 @@ impl Ext4Reader {
         offset: u64,
         length: usize,
     ) -> io::Result<Vec<u8>> {
+        self.read_extent_range_with_memory(
+            i_block,
+            file_size,
+            offset,
+            length,
+            &mut CatalogMemory::new(&mut |_| Ok(()), &mut |_| Ok(None)),
+        )
+    }
+
+    pub(crate) fn read_extent_range_with_memory(
+        &self,
+        i_block: &[u8],
+        file_size: u64,
+        offset: u64,
+        length: usize,
+        memory: &mut CatalogMemory<'_>,
+    ) -> io::Result<Vec<u8>> {
         self.validate_declared_size(file_size)?;
         if i_block.len() < 12 || length == 0 || offset >= file_size {
             return Ok(Vec::new());
@@ -32,7 +49,7 @@ impl Ext4Reader {
         if header.eh_depth == 0 {
             self.read_extent_leaves_range(i_block, offset, range_end, &mut next_offset, &mut data)?;
         } else {
-            let mut visited = HashSet::new();
+            let mut walk = ExtentWalk::new(memory);
             self.walk_extent_tree_range(
                 i_block,
                 header.eh_depth,
@@ -42,7 +59,7 @@ impl Ext4Reader {
                 },
                 &mut next_offset,
                 &mut data,
-                &mut visited,
+                &mut walk,
             )?;
         }
         append_zeroes(&mut data, range_end.saturating_sub(next_offset))?;
@@ -64,7 +81,8 @@ impl Ext4Reader {
                 header.eh_depth
             )));
         }
-        for extent in parse_extents(node_data, header.eh_entries)? {
+        for record in extent_records(node_data, header.eh_entries) {
+            let extent = Ext4Extent::parse(record)?;
             self.read_extent_range(extent, range_start, range_end, next_offset, data)?;
         }
         Ok(())
@@ -114,7 +132,7 @@ impl Ext4Reader {
         range: ExtentRange,
         next_offset: &mut u64,
         data: &mut Vec<u8>,
-        visited: &mut HashSet<u64>,
+        walk: &mut ExtentWalk<'_, '_>,
     ) -> io::Result<()> {
         let header = Ext4ExtentHeader::parse(node_data)?;
         if header.eh_depth != depth {
@@ -123,19 +141,15 @@ impl Ext4Reader {
                 header.eh_depth, depth
             )));
         }
-        let mut pending = parse_index_blocks(node_data, header.eh_entries)?
-            .into_iter()
-            .rev()
-            .map(|child_block| (child_block, depth - 1))
-            .collect::<Vec<_>>();
-        while let Some((child_block, expected_depth)) = pending.pop() {
-            if !visited.insert(child_block) {
-                return Err(invalid_fs_data(format!(
-                    "extent index block {child_block} is referenced more than once"
-                )));
-            }
+        // Only one block and its borrowed index records per level are live.
+        // The on-disk header parser bounds recursion to at most five levels.
+        let _scratch = walk.memory.scratch(self.block_size as usize)?;
+        for child in extent_records(node_data, header.eh_entries) {
+            let child_block = u64::from(u32::from_le_bytes(child[4..8].try_into().unwrap()))
+                | (u64::from(u16::from_le_bytes(child[8..10].try_into().unwrap())) << 32);
+            walk.visit(child_block)?;
             let child_data = self.read_block(child_block)?;
-            if expected_depth == 0 {
+            if depth == 1 {
                 self.read_extent_leaves_range(
                     &child_data,
                     range.start,
@@ -145,20 +159,36 @@ impl Ext4Reader {
                 )?;
                 continue;
             }
-            let child_header = Ext4ExtentHeader::parse(&child_data)?;
-            if child_header.eh_depth != expected_depth {
-                return Err(invalid_fs_data(format!(
-                    "extent tree depth {} does not match expected depth {}",
-                    child_header.eh_depth, expected_depth
-                )));
-            }
-            pending.extend(
-                parse_index_blocks(&child_data, child_header.eh_entries)?
-                    .into_iter()
-                    .rev()
-                    .map(|grandchild| (grandchild, expected_depth - 1)),
-            );
+            self.walk_extent_tree_range(&child_data, depth - 1, range, next_offset, data, walk)?;
         }
+        Ok(())
+    }
+}
+
+struct ExtentWalk<'a, 'b> {
+    memory: &'a mut CatalogMemory<'b>,
+    visited: HashSet<u64>,
+    visited_memory: CatalogScratch,
+}
+
+impl<'a, 'b> ExtentWalk<'a, 'b> {
+    fn new(memory: &'a mut CatalogMemory<'b>) -> Self {
+        Self {
+            memory,
+            visited: HashSet::new(),
+            visited_memory: CatalogScratch::default(),
+        }
+    }
+
+    fn visit(&mut self, block: u64) -> io::Result<()> {
+        if self.visited.contains(&block) {
+            return Err(invalid_fs_data(format!(
+                "extent index block {block} is referenced more than once"
+            )));
+        }
+        self.visited_memory
+            .reserve_set(self.memory, &mut self.visited)?;
+        self.visited.insert(block);
         Ok(())
     }
 }
@@ -169,34 +199,12 @@ struct ExtentRange {
     end: u64,
 }
 
-fn parse_extents(data: &[u8], entries: u16) -> io::Result<Vec<Ext4Extent>> {
-    let mut extents = Vec::new();
-    for index in 0..entries as usize {
-        let offset = 12 + index * 12;
-        if offset + 12 > data.len() {
-            break;
-        }
-        extents.push(Ext4Extent::parse(&data[offset..offset + 12])?);
-    }
-    Ok(extents)
-}
-
-fn parse_index_blocks(data: &[u8], entries: u16) -> io::Result<Vec<u64>> {
-    let mut blocks = Vec::new();
-    for index in 0..entries as usize {
-        let offset = 12 + index * 12;
-        if offset + 12 > data.len() {
-            break;
-        }
-        let low = u32::from_le_bytes(
-            data[offset + 4..offset + 8]
-                .try_into()
-                .map_err(|_| invalid_fs_data("disk parse error"))?,
-        ) as u64;
-        let high = u16::from_le_bytes([data[offset + 8], data[offset + 9]]) as u64;
-        blocks.push(low | (high << 32));
-    }
-    Ok(blocks)
+fn extent_records(data: &[u8], entries: u16) -> impl Iterator<Item = &[u8; 12]> {
+    data[12..]
+        .as_chunks::<12>()
+        .0
+        .iter()
+        .take(usize::from(entries))
 }
 
 fn append_zeroes(data: &mut Vec<u8>, count: u64) -> io::Result<()> {

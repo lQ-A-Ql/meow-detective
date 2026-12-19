@@ -1,31 +1,23 @@
 use std::collections::BTreeSet;
 
-use domain::structure::{CancellationScope, RunOwner, StructureBootstrapSourceKind, TargetFailure};
+use domain::structure::{CancellationScope, RunOwner, TargetFailure};
 use persistence_sqlite::repositories::RunControlScope;
 use persistence_sqlite::repositories::StructureRunControlRepo;
 
 use crate::structure_intake_service::StructureIntakeServiceError;
 
 pub(super) fn admit(
-    kind: StructureBootstrapSourceKind,
     cancel: &std::sync::atomic::AtomicBool,
     deadline_unix_ms: Option<u64>,
 ) -> Result<source_kernel::resources::Workspace, super::StructureRunServiceError> {
     use source_kernel::resources::current_pool;
     let pool = current_pool();
-    evidence_core::reader::check_read_control(cancel, deadline_unix_ms)?;
-    if matches!(
-        kind,
-        StructureBootstrapSourceKind::FlatVmdk | StructureBootstrapSourceKind::VirtualDiskFile
-    ) {
-        pool.workspace_for(source_kernel::source_runtime::raw_parse_request(), cancel)
-    } else {
-        // Metadata, reader and catalog phases acquire their own resources.
-        pool.bounded_scope(pool.static_limits(), deadline_unix_ms)
-    }
-    .map_err(crate::structure_runtime::run_resources::RunResourceError::from)
-    .map_err(crate::structure_runtime::RuntimeError::from)
-    .map_err(super::StructureRunServiceError::from)
+    evidence_core::reader::check_read_control(cancel, deadline_unix_ms)
+        .map_err(StructureIntakeServiceError::from)?;
+    pool.bounded_scope(pool.static_limits(), deadline_unix_ms)
+        .map_err(crate::structure_runtime::run_resources::RunResourceError::from)
+        .map_err(crate::structure_runtime::RuntimeError::from)
+        .map_err(super::StructureRunServiceError::from)
 }
 
 pub(super) fn require_active(

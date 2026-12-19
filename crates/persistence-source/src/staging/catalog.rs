@@ -10,11 +10,14 @@ use rusqlite::Row;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 const PAGE_SIZE: usize = 512;
+type InputHold = Box<dyn Send + Sync>;
+type ReserveInput = dyn Fn(usize) -> std::io::Result<Option<InputHold>> + 'static;
 
 pub struct CatalogMerge {
     catalog: CatalogRecordStore,
     source_id: String,
     session: Option<CatalogWriteSession>,
+    reserve_input: Box<ReserveInput>,
 }
 
 impl CatalogMerge {
@@ -32,7 +35,16 @@ impl CatalogMerge {
             catalog: CatalogRecordStore::from_source_store((*store).clone()),
             source_id: source_id.to_owned(),
             session: None,
+            reserve_input: Box::new(|_| Ok(None)),
         })
+    }
+
+    pub fn with_input_reservation(
+        mut self,
+        reserve: impl Fn(usize) -> std::io::Result<Option<InputHold>> + 'static,
+    ) -> Self {
+        self.reserve_input = Box::new(reserve);
+        self
     }
 
     pub fn append_partition(
@@ -62,10 +74,13 @@ impl CatalogMerge {
             Some(session) => session,
             slot @ None => slot.insert(self.catalog.begin_write(source_id).map_err(storage_error)?),
         };
-        let outcome = session.append(cancel, || {
+        let outcome = session.append_with_input_holds(cancel, || {
             let result = (|| -> DbResult<_> {
-                let mut batch = Vec::with_capacity(PAGE_SIZE);
+                let mut memory = InputReservation::new(self.reserve_input.as_ref());
+                memory.grow((PAGE_SIZE + 1) * 4 * std::mem::size_of::<FileEntryRecord>())?;
+                let mut batch = Vec::with_capacity(PAGE_SIZE + 1);
                 if let Some(root) = root_record.take() {
+                    memory.grow((root.name.len() + root.id.len() + source_id.len()) * 4)?;
                     batch.push(root);
                 }
                 while batch.len() < PAGE_SIZE {
@@ -73,6 +88,17 @@ impl CatalogMerge {
                         break;
                     };
                     persistence_sqlite::ensure_active()?;
+                    // Charge actual SQLite values before copying them into Rust
+                    // records, including transient mapping and encoded key copies.
+                    let payload = (0..20).try_fold(0usize, |bytes, column| {
+                        let len = match row.get_ref(column)? {
+                            rusqlite::types::ValueRef::Text(v)
+                            | rusqlite::types::ValueRef::Blob(v) => v.len(),
+                            _ => 0,
+                        };
+                        Ok::<_, rusqlite::Error>(bytes.saturating_add(len))
+                    })?;
+                    memory.grow(payload.saturating_mul(5))?;
                     let mut record = record(row, source_id, partition)?;
                     if let Some(group) = orphan_group(&record, &root.id) {
                         if emitted_groups.insert(group.key) {
@@ -83,7 +109,7 @@ impl CatalogMerge {
                     batch.push(record);
                     merged += 1;
                 }
-                Ok((!batch.is_empty()).then_some(batch))
+                Ok((!batch.is_empty()).then(|| (batch, Box::new(memory.holds) as InputHold)))
             })();
             match result {
                 Ok(batch) => Ok(batch),
@@ -104,6 +130,48 @@ impl CatalogMerge {
         if let Some(session) = self.session {
             session.finish(cancel).map_err(storage_error)?;
         }
+        Ok(())
+    }
+}
+
+struct InputReservation<'a> {
+    reserve: &'a ReserveInput,
+    remaining: usize,
+    holds: Vec<InputHold>,
+}
+
+impl<'a> InputReservation<'a> {
+    fn new(reserve: &'a ReserveInput) -> Self {
+        Self {
+            reserve,
+            remaining: 0,
+            holds: Vec::new(),
+        }
+    }
+
+    fn grow(&mut self, bytes: usize) -> std::io::Result<()> {
+        if bytes > self.remaining {
+            let missing = bytes - self.remaining;
+            let preferred = missing.max(64 * 1024);
+            match (self.reserve)(preferred) {
+                Ok(hold) => {
+                    self.holds.extend(hold);
+                    self.remaining += preferred;
+                }
+                Err(error)
+                    if preferred != missing
+                        && matches!(
+                            error.kind(),
+                            std::io::ErrorKind::WouldBlock | std::io::ErrorKind::OutOfMemory
+                        ) =>
+                {
+                    self.holds.extend((self.reserve)(missing)?);
+                    self.remaining += missing;
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        self.remaining -= bytes;
         Ok(())
     }
 }

@@ -9,6 +9,24 @@ pub use plan::RawImageOpenPlan;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::PathBuf;
 
+type ParseHold = Box<dyn Send + Sync>;
+type Reserve<'a> = dyn FnMut(u64, bool) -> io::Result<Option<ParseHold>> + 'a;
+
+struct OpenAdmission<'a> {
+    bind: &'a mut dyn FnMut(&std::path::Path) -> io::Result<()>,
+    reserve: &'a mut Reserve<'a>,
+}
+
+impl OpenAdmission<'_> {
+    fn scratch(&mut self, bytes: u64) -> io::Result<Option<ParseHold>> {
+        (self.reserve)(bytes, false)
+    }
+
+    fn table(&mut self, bytes: u64) -> io::Result<()> {
+        (self.reserve)(bytes, true).map(drop)
+    }
+}
+
 /// Read-only reader for raw/dd images and supported monolithic-flat VMDKs.
 ///
 /// VMDK support intentionally covers descriptor files which reference one

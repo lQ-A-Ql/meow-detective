@@ -51,7 +51,7 @@ fn failed_finalization_cannot_finish_or_reopen_as_complete() {
         .unwrap();
     assert!(session
         .write_streamed(PersistMode::Buffer, |_, writer| {
-            writer.put(KeyspaceName::Meta, b"partial".to_vec(), vec![1]);
+            writer.put(KeyspaceName::Meta, b"partial".to_vec(), vec![1])?;
             Err(FjallStorageError::Cancelled)
         })
         .is_err());

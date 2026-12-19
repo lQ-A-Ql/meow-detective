@@ -3,8 +3,12 @@ use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Component, Path, PathBuf};
 
 use super::vhdx_guid;
+use crate::image::raw_reader::OpenAdmission;
 
-pub(crate) fn read_qcow_backing_path(path: &Path) -> io::Result<Option<PathBuf>> {
+pub(in crate::image::raw_reader) fn read_qcow_backing_path(
+    path: &Path,
+    admission: &mut OpenAdmission<'_>,
+) -> io::Result<Option<PathBuf>> {
     let mut file = File::open(path)?;
     let mut header = [0u8; 72];
     let count = file.read(&mut header)?;
@@ -20,6 +24,7 @@ pub(crate) fn read_qcow_backing_path(path: &Path) -> io::Result<Option<PathBuf>>
         return Err(invalid_data("QCOW backing file reference is invalid"));
     }
     file.seek(SeekFrom::Start(backing_offset))?;
+    let _scratch = admission.scratch(u64::from(backing_size) * 3)?;
     let mut bytes = vec![0u8; backing_size as usize];
     file.read_exact(&mut bytes)?;
     let name = std::str::from_utf8(&bytes)
@@ -32,12 +37,16 @@ pub(crate) fn read_qcow_backing_path(path: &Path) -> io::Result<Option<PathBuf>>
     resolve_image_parent_path(path, name).map(Some)
 }
 
-pub(crate) fn read_vhdx_parent_path(path: &Path) -> io::Result<Option<PathBuf>> {
+pub(in crate::image::raw_reader) fn read_vhdx_parent_path(
+    path: &Path,
+    admission: &mut OpenAdmission<'_>,
+) -> io::Result<Option<PathBuf>> {
     let mut file = File::open(path)?;
     let mut signature = [0u8; 8];
     if file.read_exact(&mut signature).is_err() || &signature != b"vhdxfile" {
         return Ok(None);
     }
+    let _scratch = admission.scratch(4 * 64 * 1024)?;
     let metadata_offset = read_vhdx_metadata_offset(&mut file)?;
     let mut table = vec![0u8; 64 * 1024];
     file.seek(SeekFrom::Start(metadata_offset))?;

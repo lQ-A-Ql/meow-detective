@@ -3,7 +3,7 @@ use crate::dir::{self, FileEntrySet};
 use crate::fat::{FatEntry, FatReader};
 use crate::types::MIN_CLUSTER;
 use crate::upcase::{self, UpcaseTable};
-use evidence_core::filesystem::{invalid_fs_data, unsupported_fs};
+use evidence_core::filesystem::{invalid_fs_data, unsupported_fs, CatalogMemory};
 use evidence_core::EvidenceReader;
 use std::cell::RefCell;
 use std::io::{self, Read, Seek, SeekFrom};
@@ -142,17 +142,15 @@ impl ExfatReader {
         self.upcase.fold(left) == self.upcase.fold(right)
     }
 
-    pub(crate) fn read_directory_entries(
+    pub(crate) fn visit_directory_entries(
         &self,
         cluster: u32,
         no_fat_chain: bool,
         data_length: u64,
-    ) -> io::Result<Vec<FileEntrySet>> {
-        let data = if no_fat_chain {
-            self.read_no_fat_chain_data(cluster, data_length)?
-        } else {
-            self.read_cluster_chain_data(cluster)?
-        };
-        dir::parse_directory_entries(&data)
+        memory: &mut CatalogMemory<'_>,
+        visit: impl FnMut(FileEntrySet, &mut CatalogMemory<'_>) -> io::Result<()>,
+    ) -> io::Result<()> {
+        let data = self.read_directory_data(cluster, no_fat_chain, data_length, memory)?;
+        dir::visit_directory_entries(&data, memory, visit)
     }
 }

@@ -1,8 +1,6 @@
 use super::error::StagingError;
 use super::partition_root::PartitionMergeStats;
-use super::schema::{
-    enum_staging_db_path, open_partition_staging, PartitionStatus, StagingManifest,
-};
+use super::schema::{open_partition_staging, staging_db_path, PartitionStatus, StagingManifest};
 use super::writer::get_staging_meta;
 use persistence_source::{
     staging::{StagingReadAccess, StagingSession},
@@ -45,23 +43,19 @@ pub fn merge_all_staging_to_main_with_catalog(
     let mut merged_partitions = Vec::new();
     let total = manifest.partitions.len();
     main_conn.with_deferred_tx(|transaction| {
-        let mut catalog =
-            persistence_source::staging::CatalogMerge::new(transaction, data_source_id)?;
+        let mut catalog = catalog_merge(transaction, data_source_id)?;
 
         for (position, partition) in manifest.partitions.iter().enumerate() {
             check_active(cancel, deadline_unix_ms)?;
             if partition.status != PartitionStatus::Done
-                || !enum_staging_db_path(case_root, data_source_id, partition.index).exists()
+                || !staging_db_path(case_root, data_source_id, partition.index).exists()
             {
                 report_progress(progress_cb, position + 1, total);
                 continue;
             }
 
             let started = Instant::now();
-            let staging_conn = open_partition_staging(case_root, data_source_id, partition.index)
-                .map_err(|error| {
-                StagingError::Other(format!("Open staging DB {}: {error}", partition.index))
-            })?;
+            let staging_conn = open_partition_staging(case_root, data_source_id, partition.index)?;
             if partition_already_merged(&staging_conn, partition.index)? {
                 report_progress(progress_cb, position + 1, total);
                 continue;
@@ -103,6 +97,29 @@ pub fn merge_all_staging_to_main_with_catalog(
     }
 
     Ok(stats)
+}
+
+pub(crate) fn catalog_merge(
+    source: &(impl persistence_source::SourceWriteAccess + ?Sized),
+    source_id: &str,
+) -> persistence_sqlite::DbResult<persistence_source::staging::CatalogMerge> {
+    use source_kernel::resources::{current_pool, ResourceError, Resources};
+    let pool = current_pool();
+    Ok(
+        persistence_source::staging::CatalogMerge::new(source, source_id)?.with_input_reservation(
+            move |bytes| {
+                pool.acquire(
+                    Resources {
+                        bytes: bytes as u64,
+                        ..Default::default()
+                    },
+                    None,
+                )
+                .map(|hold| Some(Box::new(hold) as Box<dyn Send + Sync>))
+                .map_err(ResourceError::into_io)
+            },
+        ),
+    )
 }
 
 fn check_active(cancel: &AtomicBool, deadline_unix_ms: Option<u64>) -> Result<(), StagingError> {

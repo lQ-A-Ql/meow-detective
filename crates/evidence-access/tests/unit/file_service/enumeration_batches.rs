@@ -118,6 +118,28 @@ fn native_catalog_persists_every_file_after_multiple_batches() {
 }
 
 #[test]
+fn logical_catalog_uses_an_incremental_budget_below_the_old_phase_floor() {
+    use source_kernel::resources::{ResourcePool, Resources, MIB};
+
+    let root = tempfile::tempdir().unwrap();
+    add_files(root.path(), "metered", 100);
+    let reader = LogicalFsReader::open(root.path(), "metered-files").unwrap();
+    let fixture = test_support::NativeSourceFixture::new("budget-source", "budget-case");
+    let source = DataSourceId(fixture.source_id.clone());
+    let pool = ResourcePool::new(Resources {
+        bytes: 2 * MIB,
+        ..Resources::default()
+    });
+    let _scope = pool.enter();
+    let stats = enumerate_filesystem(&fixture.connection, &source, &reader).unwrap();
+    assert_eq!(stats.file_count, 100);
+    assert_eq!(FileRepo::new(&fixture.connection).count_all().unwrap(), 101);
+    let (current, peak) = pool.snapshot();
+    assert_eq!(current, Resources::default());
+    assert!((1..=2 * MIB).contains(&peak.bytes), "peak={peak:?}");
+}
+
+#[test]
 fn cancellation_does_not_consume_more_pending_children_or_change_counts() {
     let root = tempfile::tempdir().unwrap();
     add_files(root.path(), "cancel", 2000);

@@ -37,7 +37,7 @@ impl CatalogRecordStore {
                         let mut actions = Vec::new();
                         crate::record_metrics::advance(snapshot, &mut actions, "catalog")?;
                         for action in actions {
-                            stream_action(writer, action);
+                            writer.apply(action)?;
                         }
                     }
                     Ok::<usize, FjallStorageError>(state.visited)
@@ -156,18 +156,7 @@ fn stream_record_update(
         key: tombstone_key(&updated.data_source_id, &updated.id)?,
     });
     for action in actions {
-        stream_action(writer, action);
+        writer.apply(action)?;
     }
     Ok(())
-}
-
-fn stream_action(writer: &mut WriteStream<'_>, action: WriteAction) {
-    match action {
-        WriteAction::Put {
-            keyspace,
-            key,
-            value,
-        } => writer.put(keyspace, key, value),
-        WriteAction::Delete { keyspace, key } => writer.delete(keyspace, key),
-    }
 }

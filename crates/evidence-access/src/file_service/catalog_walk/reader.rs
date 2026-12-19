@@ -1,7 +1,9 @@
-use super::{DirectoryResult, DirectoryWork};
+use super::{BatchReservation, DirectoryResult, DirectoryWork};
 use crossbeam_channel::{Receiver, Sender};
 use evidence_core::{
-    reader::check_read_control, FileSystemDiagnostic, FileSystemDiagnosticKind, FileSystemReader,
+    filesystem::{CatalogMemory, CatalogMemoryHold},
+    reader::check_read_control,
+    FileSystemDiagnostic, FileSystemDiagnosticKind, FileSystemReader,
 };
 use persistence_sqlite::{DbError, DbResult};
 use source_kernel::resources::{
@@ -22,7 +24,29 @@ pub(super) fn read_directory(
     deadline_unix_ms: Option<u64>,
 ) -> DbResult<DirectoryResult> {
     check_control(cancel, deadline_unix_ms)?;
-    let outcome = reader.list_children(&work.path);
+    let pool = current_pool();
+    let mut reservation = BatchReservation::default();
+    let outcome = reader.list_catalog_children(
+        &work.path,
+        &mut CatalogMemory::new(
+            &mut |bytes| {
+                reservation
+                    .grow(&pool, bytes)
+                    .map_err(ResourceError::into_io)
+            },
+            &mut |bytes| {
+                pool.acquire(
+                    Resources {
+                        bytes: bytes as u64,
+                        ..Resources::default()
+                    },
+                    None,
+                )
+                .map(|hold| Some(Box::new(hold) as CatalogMemoryHold))
+                .map_err(ResourceError::into_io)
+            },
+        ),
+    );
     check_control(cancel, deadline_unix_ms)?;
     let (children, unreadable) = match outcome {
         Ok(children) => (children, None),
@@ -45,6 +69,7 @@ pub(super) fn read_directory(
         work,
         children,
         diagnostics,
+        reservation,
     })
 }
 

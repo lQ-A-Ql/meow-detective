@@ -1,6 +1,6 @@
 //! Allocation ownership shared by import factories and preview E01 plans.
 use crate::resource_budget::{
-    global_pool, ResourceError, ResourceKind, ResourcePermit, ResourcePool, Resources, MIB,
+    global_pool, ResourceError, ResourceKind, ResourcePool, Resources, MIB,
 };
 use evidence_core::reader::{ReaderAdmission, ReaderAllocationScope, ReaderResourceHold};
 use evidence_core::{EvidenceReader, ReaderInfo};
@@ -284,19 +284,5 @@ impl EvidenceReader for BudgetedReader {
     }
     fn read_metrics(&self) -> evidence_core::reader::EvidenceReadMetrics {
         self.reader.read_metrics()
-    }
-}
-pub fn raw_parse(cancel: Option<&AtomicBool>) -> io::Result<ResourcePermit> {
-    global_pool()
-        .acquire(raw_parse_request(), cancel)
-        .map_err(ResourceError::into_io)
-}
-
-pub fn raw_parse_request() -> Resources {
-    Resources {
-        bytes: 384 * MIB,
-        metadata: 256 * MIB,
-        handles: 32,
-        ..Default::default()
     }
 }

@@ -1,5 +1,22 @@
 use super::*;
 
+fn parse_index_allocation(
+    allocation: &[u8],
+    bitmap: &[u8],
+    record_size: usize,
+    sector_size: usize,
+    cluster_size: u64,
+) -> io::Result<Vec<DirEntry>> {
+    parse_index_allocation_with_reservation(
+        allocation,
+        bitmap,
+        record_size,
+        sector_size,
+        cluster_size,
+        &mut |_| Ok(()),
+    )
+}
+
 fn index_entry(reference: u64, name: &str) -> Vec<u8> {
     let utf16 = name.encode_utf16().collect::<Vec<_>>();
     let mut entry = vec![0u8; 0x52 + utf16.len() * 2];

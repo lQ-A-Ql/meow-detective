@@ -1,4 +1,7 @@
-use super::EnumerationStats;
+use super::{
+    catalog_walk::{BatchReservation, CatalogBatch},
+    EnumerationStats,
+};
 use domain::{FileEntry, FileEntryId};
 use evidence_core::{FileSystemReader, FsNode};
 use infrastructure::constants::FILE_INSERT_BATCH_SIZE;
@@ -6,6 +9,7 @@ use persistence_source::repositories::CatalogFileRepo;
 use persistence_source::repositories::FileRepo;
 use persistence_source::SourceWriteAccess;
 use persistence_sqlite::{DbError, DbResult};
+use source_kernel::resources::{current_pool, ResourceError, ResourcePool};
 use std::sync::atomic::AtomicBool;
 
 // Amortize WAL commits while bounding both row count and long-path heap usage.
@@ -98,6 +102,8 @@ fn enumeration_progress(processed: u64) -> u32 {
 struct CatalogBatchWriter {
     batch: Vec<FileEntry>,
     batch_bytes: usize,
+    reservation: BatchReservation,
+    pool: ResourcePool,
     partition_index: usize,
     committed: u64,
 }
@@ -105,8 +111,10 @@ struct CatalogBatchWriter {
 impl CatalogBatchWriter {
     fn new(partition_index: usize) -> Self {
         Self {
-            batch: Vec::with_capacity(CATALOG_COMMIT_BATCH_ROWS),
+            batch: Vec::new(),
             batch_bytes: 0,
+            reservation: BatchReservation::default(),
+            pool: current_pool(),
             partition_index,
             committed: 0,
         }
@@ -115,19 +123,30 @@ impl CatalogBatchWriter {
     fn extend(
         &mut self,
         conn: &(impl SourceWriteAccess + ?Sized),
-        entries: Vec<FileEntry>,
+        entries: CatalogBatch,
         cancel_token: &AtomicBool,
         deadline_unix_ms: Option<u64>,
         progress_fn: Option<&dyn Fn(u32)>,
     ) -> DbResult<()> {
         for entry in entries {
             super::catalog_walk::check_control(cancel_token, deadline_unix_ms)?;
-            let entry_bytes = estimated_entry_bytes(&entry);
+            let entry_bytes =
+                entry_string_bytes(&entry).saturating_add(std::mem::size_of::<FileEntry>());
             if !self.batch.is_empty()
                 && (self.batch.len() >= CATALOG_COMMIT_BATCH_ROWS
                     || self.batch_bytes.saturating_add(entry_bytes) > CATALOG_COMMIT_BATCH_BYTES)
             {
                 self.flush(conn, cancel_token, deadline_unix_ms, progress_fn)?;
+            }
+            match self.admit(&entry) {
+                Ok(()) => {}
+                Err(ResourceError::Busy | ResourceError::Limit { .. })
+                    if !self.batch.is_empty() =>
+                {
+                    self.flush(conn, cancel_token, deadline_unix_ms, progress_fn)?;
+                    self.admit(&entry).map_err(ResourceError::into_io)?;
+                }
+                Err(error) => return Err(error.into_io().into()),
             }
             self.batch.push(entry);
             self.batch_bytes = self.batch_bytes.saturating_add(entry_bytes);
@@ -136,6 +155,25 @@ impl CatalogBatchWriter {
             {
                 self.flush(conn, cancel_token, deadline_unix_ms, progress_fn)?;
             }
+        }
+        Ok(())
+    }
+
+    fn admit(&mut self, entry: &FileEntry) -> Result<(), ResourceError> {
+        let cap = self.batch.capacity();
+        let slots = if self.batch.len() == cap {
+            cap.saturating_mul(2).clamp(1, CATALOG_COMMIT_BATCH_ROWS)
+        } else {
+            cap
+        };
+        self.reservation.grow(
+            &self.pool,
+            (slots - cap)
+                .saturating_mul(std::mem::size_of::<FileEntry>())
+                .saturating_add(entry_string_bytes(entry)),
+        )?;
+        if slots > cap {
+            self.batch.reserve_exact(slots - self.batch.len());
         }
         Ok(())
     }
@@ -169,7 +207,8 @@ impl CatalogBatchWriter {
         CatalogFileRepo::new(conn)
             .insert_batch_with_partition_index(&self.batch, self.partition_index)?;
         self.committed = self.committed.saturating_add(self.batch.len() as u64);
-        self.batch.clear();
+        self.batch = Vec::new();
+        self.reservation = BatchReservation::default();
         self.batch_bytes = 0;
         if let Some(progress) = progress_fn {
             progress(enumeration_progress(self.committed));
@@ -178,15 +217,22 @@ impl CatalogBatchWriter {
     }
 }
 
-fn estimated_entry_bytes(entry: &FileEntry) -> usize {
-    std::mem::size_of::<FileEntry>()
-        .saturating_add(entry.id.0.len())
-        .saturating_add(entry.parent_id.as_ref().map_or(0, |parent| parent.0.len()))
-        .saturating_add(entry.data_source_id.0.len())
-        .saturating_add(entry.path.len())
-        .saturating_add(entry.name.len())
-        .saturating_add(entry.ext.as_ref().map_or(0, String::len))
-        .saturating_add(entry.hash_sha256.as_ref().map_or(0, String::len))
+fn entry_string_bytes(entry: &FileEntry) -> usize {
+    entry
+        .id
+        .0
+        .capacity()
+        .saturating_add(
+            entry
+                .parent_id
+                .as_ref()
+                .map_or(0, |parent| parent.0.capacity()),
+        )
+        .saturating_add(entry.data_source_id.0.capacity())
+        .saturating_add(entry.path.capacity())
+        .saturating_add(entry.name.capacity())
+        .saturating_add(entry.ext.as_ref().map_or(0, String::capacity))
+        .saturating_add(entry.hash_sha256.as_ref().map_or(0, String::capacity))
 }
 
 #[cfg(test)]

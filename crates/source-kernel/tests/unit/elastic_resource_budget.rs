@@ -7,8 +7,12 @@ fn workspace_borrows_idle_memory_and_releases_the_expanded_reservation() {
         workers: 64,
         ..Default::default()
     });
-    let first = root.workspace(&AtomicBool::new(false)).unwrap();
-    let second = root.workspace(&AtomicBool::new(false)).unwrap();
+    let first = root
+        .workspace_for(fixture_workspace_request(), &AtomicBool::new(false))
+        .unwrap();
+    let second = root
+        .workspace_for(fixture_workspace_request(), &AtomicBool::new(false))
+        .unwrap();
     let working = first
         .pool()
         .acquire(
@@ -47,7 +51,10 @@ fn multiple_workspaces_share_memory_without_a_storage_worker_cap() {
         ..Default::default()
     });
     let jobs = (0..3)
-        .map(|_| root.workspace(&AtomicBool::new(false)).unwrap())
+        .map(|_| {
+            root.workspace_for(fixture_workspace_request(), &AtomicBool::new(false))
+                .unwrap()
+        })
         .collect::<Vec<_>>();
     assert_eq!(root.snapshot().0.bytes, 3 * WORKSPACE_BYTES);
     assert!(matches!(
@@ -70,7 +77,9 @@ fn finished_phase_returns_borrowed_memory_while_the_workspace_remains_active() {
         bytes: 4 * WORKSPACE_BYTES,
         ..Default::default()
     });
-    let workspace = root.workspace(&AtomicBool::new(false)).unwrap();
+    let workspace = root
+        .workspace_for(fixture_workspace_request(), &AtomicBool::new(false))
+        .unwrap();
     let allocation = workspace
         .pool()
         .acquire(
@@ -100,7 +109,9 @@ fn reduced_capacity_preserves_existing_grants_and_rejects_growth_in_each_limited
         catalogs: 1,
         io_domains: 1,
     });
-    let workspace = root.workspace(&AtomicBool::new(false)).unwrap();
+    let workspace = root
+        .workspace_for(fixture_workspace_request(), &AtomicBool::new(false))
+        .unwrap();
     let existing = workspace
         .pool()
         .acquire(
@@ -198,7 +209,7 @@ fn nested_catalog_admission_reuses_its_workspace_floor_without_new_memory_capaci
         .pool()
         .acquire(
             Resources {
-                bytes: ENUMERATION_BYTES,
+                bytes: TEST_CATALOG_DEMAND,
                 catalogs: 1,
                 handles: 2,
                 ..Default::default()
@@ -231,7 +242,7 @@ fn nested_catalog_admission_reuses_its_workspace_floor_without_new_memory_capaci
         Err(ResourceError::Busy),
     ));
     drop(preparation);
-    assert_eq!(root.snapshot().0.bytes, ENUMERATION_BYTES);
+    assert_eq!(root.snapshot().0.bytes, TEST_CATALOG_DEMAND);
     drop(catalog);
     drop(run);
     assert_eq!(root.snapshot().0, Resources::default());

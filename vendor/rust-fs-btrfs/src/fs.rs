@@ -426,8 +426,9 @@ pub struct Filesystem {
     nodes: std::sync::Mutex<NodeCache>,
 }
 
-/// Tree blocks a mount keeps: 1024, 16 MiB at the default 16 KiB node.
+/// Upper count for cached tree blocks; the byte cap can lower this.
 pub const NODE_CACHE_BLOCKS: usize = 1024;
+const NODE_CACHE_MAX_BYTES: usize = 8 * 1024 * 1024;
 
 /// A least-recently-used set of verified tree blocks by logical address.
 pub(crate) struct NodeCache {
@@ -437,6 +438,12 @@ pub(crate) struct NodeCache {
 }
 
 impl NodeCache {
+    fn for_node_size(node_size: u32) -> Self {
+        // Trees keep parsed item tables in addition to the raw block.
+        let buffered_size = (node_size as usize).saturating_mul(2).max(1);
+        Self::new(NODE_CACHE_BLOCKS.min(NODE_CACHE_MAX_BYTES / buffered_size))
+    }
+
     fn new(capacity: usize) -> Self {
         Self {
             capacity,
@@ -567,13 +574,7 @@ impl Filesystem {
         // `read_path_cost` -- which asserts a cache never fetches more bytes
         // than the uncached mount -- failed on it once it ran against a
         // fixture (#70).
-        Self::open_pool(
-            device,
-            BTreeMap::new(),
-            None,
-            Some((sb, copy)),
-            false,
-        )
+        Self::open_pool(device, BTreeMap::new(), None, Some((sb, copy)), false)
     }
 
     /// Mount the committed trees of a read-only filesystem even when the
@@ -584,24 +585,16 @@ impl Filesystem {
     /// callers must surface that limitation to the user. This entry point is
     /// for forensic read-only access where returning the committed generation
     /// is preferable to refusing the entire volume.
-    pub fn mount_committed_with_cache(
-        device: Arc<dyn BlockRead>,
-        blocks: usize,
-    ) -> Result<Self> {
+    pub fn mount_committed_with_cache(device: Arc<dyn BlockRead>, blocks: usize) -> Result<Self> {
         if blocks == 0 {
             return Self::open_pool(device, BTreeMap::new(), None, None, true);
         }
         let (sb, copy) = crate::superblock::read_superblock(&*device)?;
         let sectorsize = u64::from(sb.sectorsize);
+        let blocks = blocks.min(4 * 1024 * 1024 / sectorsize as usize);
         let device: Arc<dyn BlockRead> =
             fs_core::CachingDevice::read_only(device, sectorsize, blocks);
-        Self::open_pool(
-            device,
-            BTreeMap::new(),
-            None,
-            Some((sb, copy)),
-            true,
-        )
+        Self::open_pool(device, BTreeMap::new(), None, Some((sb, copy)), true)
     }
 
     /// Open `device` for reading **and writing**.
@@ -934,6 +927,7 @@ impl Filesystem {
             fs_and_csum_tree_roots(&tree, sb.root)?
         };
 
+        let node_size = sb.nodesize;
         let fs = Filesystem {
             device,
             devices,
@@ -942,7 +936,7 @@ impl Filesystem {
             map,
             fs_tree_root,
             csum_tree_root,
-            nodes: std::sync::Mutex::new(NodeCache::new(NODE_CACHE_BLOCKS)),
+            nodes: std::sync::Mutex::new(NodeCache::for_node_size(node_size)),
         };
         Ok(fs)
     }
@@ -1133,7 +1127,7 @@ impl Filesystem {
             // A subvolume is another tree on the same volume, so its
             // data is checksummed by the same csum tree.
             csum_tree_root: self.csum_tree_root,
-            nodes: std::sync::Mutex::new(NodeCache::new(NODE_CACHE_BLOCKS)),
+            nodes: std::sync::Mutex::new(NodeCache::for_node_size(self.sb.nodesize)),
         };
         Ok(fs)
     }
@@ -1276,22 +1270,38 @@ impl Filesystem {
     /// `.` and `..` are never returned, matching the sibling XFS driver
     /// so a caller does not have to special-case per filesystem.
     pub fn read_dir(&self, ino: u64) -> Result<Vec<DirEntry>> {
+        let mut out = Vec::new();
+        self.visit_dir(ino, |entry| {
+            out.push(entry);
+            true
+        })?;
+        Ok(out)
+    }
+
+    /// Visit directory entries in index order without collecting the item run.
+    pub fn visit_dir(&self, ino: u64, mut visit: impl FnMut(DirEntry) -> bool) -> Result<()> {
         let inode = self.read_inode(ino)?;
         if !inode.is_dir() {
             return Err(Error::NotADirectory);
         }
-        let mut out = Vec::new();
-        for ((objectid, key_type, _), data) in &self.item_run(ino, DIR_INDEX_KEY)? {
-            if *objectid != ino || *key_type != DIR_INDEX_KEY {
-                break;
-            }
-            for e in dir::parse_dir_items(data)? {
-                if e.name != b"." && e.name != b".." {
-                    out.push(e);
+        let start = DiskKey {
+            objectid: ino,
+            key_type: DIR_INDEX_KEY,
+            offset: 0,
+        };
+        self.with_fs_tree(|tree, root| {
+            tree.for_each_from(root, &start, &mut |key, data| {
+                if key.objectid != ino || key.key_type != DIR_INDEX_KEY {
+                    return Ok(false);
                 }
-            }
-        }
-        Ok(out)
+                for entry in dir::parse_dir_items(data)? {
+                    if entry.name != b"." && entry.name != b".." && !visit(entry) {
+                        return Ok(false);
+                    }
+                }
+                Ok(true)
+            })
+        })
     }
 
     /// Look up one name within a directory.

@@ -3,6 +3,7 @@ mod cache;
 mod extents;
 mod navigation;
 mod shortform;
+mod shortform_recovery;
 mod types;
 
 pub(crate) use cache::BoundedDirectoryEntryCache;

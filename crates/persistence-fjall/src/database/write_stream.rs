@@ -2,6 +2,8 @@ use super::read_view::SharedTransaction;
 use super::*;
 use fjall::Readable;
 
+type WriteAdmission = Box<dyn FnMut(usize) -> std::io::Result<()>>;
+
 pub(crate) struct WriteStream<'a> {
     transaction: SharedTransaction,
     keyspaces: &'a HashMap<KeyspaceName, Keyspace>,
@@ -14,6 +16,7 @@ pub(crate) struct WriteStream<'a> {
     immutable_sealed: &'a AtomicBool,
     analysis_epoch: &'a AtomicU64,
     analysis_changed: bool,
+    reserve: Option<WriteAdmission>,
 }
 
 impl<'a> WriteStream<'a> {
@@ -37,10 +40,38 @@ impl<'a> WriteStream<'a> {
             immutable_sealed,
             analysis_epoch,
             analysis_changed: false,
+            reserve: None,
         }
     }
 
-    pub(crate) fn put(&mut self, keyspace: KeyspaceName, key: Vec<u8>, value: Vec<u8>) {
+    pub(crate) fn set_admission(
+        &mut self,
+        reserve: impl FnMut(usize) -> std::io::Result<()> + 'static,
+    ) {
+        self.reserve = Some(Box::new(reserve));
+    }
+
+    fn admit(&mut self, key: usize, value: usize) -> Result<()> {
+        if let Some(reserve) = &mut self.reserve {
+            // Retained payload, native memtable/index and commit-batch overhead.
+            // Charge before handing bytes to the transaction; the permit
+            // owner stays here through commit or rollback.
+            reserve(
+                key.saturating_add(value)
+                    .saturating_mul(2)
+                    .saturating_add(256),
+            )?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn put(
+        &mut self,
+        keyspace: KeyspaceName,
+        key: Vec<u8>,
+        value: Vec<u8>,
+    ) -> Result<()> {
+        self.admit(key.capacity(), value.capacity())?;
         self.immutable_changed |= immutable_keyspace(keyspace);
         self.analysis_changed |= analysis_keyspace(keyspace);
         self.action_bytes += key.len() + value.len();
@@ -65,9 +96,11 @@ impl<'a> WriteStream<'a> {
             .expect("transaction is active")
             .insert(keyspace, key, value);
         self.operation_count += 1;
+        Ok(())
     }
 
-    pub(crate) fn delete(&mut self, keyspace: KeyspaceName, key: Vec<u8>) {
+    pub(crate) fn delete(&mut self, keyspace: KeyspaceName, key: Vec<u8>) -> Result<()> {
+        self.admit(key.capacity(), 0)?;
         self.immutable_changed |= immutable_keyspace(keyspace);
         self.analysis_changed |= analysis_keyspace(keyspace);
         self.action_bytes += key.len();
@@ -91,6 +124,18 @@ impl<'a> WriteStream<'a> {
             .expect("transaction is active")
             .remove(keyspace, key);
         self.operation_count += 1;
+        Ok(())
+    }
+
+    pub(crate) fn apply(&mut self, action: WriteAction) -> Result<()> {
+        match action {
+            WriteAction::Put {
+                keyspace,
+                key,
+                value,
+            } => self.put(keyspace, key, value),
+            WriteAction::Delete { keyspace, key } => self.delete(keyspace, key),
+        }
     }
 
     pub(crate) fn get(&self, keyspace: KeyspaceName, key: &[u8]) -> Result<Option<Vec<u8>>> {
@@ -127,6 +172,9 @@ impl<'a> WriteStream<'a> {
             .expect("streamed write digest is available")
             .finalize()
             .into();
+        if self.operation_count > 0 {
+            self.admit(b"batch/".len() + digest.len(), std::mem::size_of::<u64>())?;
+        }
         let mut transaction = self
             .transaction
             .lock()

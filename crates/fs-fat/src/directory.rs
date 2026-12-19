@@ -1,29 +1,54 @@
 use crate::types::{FatReader, FatType};
 use evidence_core::filesystem::{
-    child_nodes_with_parent_path, fs_node_with_attributes, is_special_directory_name,
-    path_components, FsNode,
+    fs_node_with_attributes, is_special_directory_name, node_with_parent_path, path_components,
+    push_catalog_node, CatalogBuffer, CatalogMemory, CatalogScratch, FsNode,
 };
 use std::io::{self, Read, Seek, SeekFrom};
 
 type DirectoryEntry = (String, u32, bool, u64);
 
 impl FatReader {
-    pub(crate) fn read_root_data(&self) -> io::Result<Vec<u8>> {
-        if self.fat_type == FatType::Fat32 {
-            return self.walk_cluster_chain(self.root_cluster);
+    pub(crate) fn read_directory_data(
+        &self,
+        cluster: u32,
+        memory: &mut CatalogMemory<'_>,
+    ) -> io::Result<CatalogBuffer<u8>> {
+        if cluster != 0 || self.fat_type == FatType::Fat32 {
+            let start = if cluster == 0 {
+                self.root_cluster
+            } else {
+                cluster
+            };
+            let (data, charge) = self.read_cluster_chain(start, memory)?;
+            return Ok(CatalogBuffer::new(data, charge));
         }
 
         let offset = self.volume_offset
             + (self.reserved_sectors as u64 + self.fat_count as u64 * self.sectors_per_fat as u64)
                 * self.bytes_per_sector as u64;
-        let mut data = vec![0u8; self.root_entries as usize * 32];
+        let mut charge = CatalogScratch::default();
+        let mut data = Vec::new();
+        let len = self.root_entries as usize * 32;
+        charge.reserve_vec(memory, &mut data, len)?;
+        data.resize(len, 0);
         let mut reader = self.reader.borrow_mut();
         reader.seek(SeekFrom::Start(offset))?;
         reader.read_exact(&mut data)?;
-        Ok(data)
+        Ok(CatalogBuffer::new(data, charge))
     }
 
     pub(crate) fn resolve_path_cluster(&self, path: &str) -> io::Result<Option<(u32, bool, u64)>> {
+        self.resolve_path_cluster_with_memory(
+            path,
+            &mut CatalogMemory::new(&mut |_| Ok(()), &mut |_| Ok(None)),
+        )
+    }
+
+    pub(crate) fn resolve_path_cluster_with_memory(
+        &self,
+        path: &str,
+        memory: &mut CatalogMemory<'_>,
+    ) -> io::Result<Option<(u32, bool, u64)>> {
         let components = path_components(path);
         if components.is_empty() {
             return Ok(Some((0, true, 0)));
@@ -31,46 +56,43 @@ impl FatReader {
 
         let mut current_cluster = 0;
         for component in &components[..components.len() - 1] {
-            let data = self.read_directory_data(current_cluster)?;
+            let data = self.read_directory_data(current_cluster, memory)?;
             match find_entry_in_data(&data, component) {
                 Some((_, cluster, true, _)) => current_cluster = cluster,
                 _ => return Ok(None),
             }
         }
 
-        let data = self.read_directory_data(current_cluster)?;
+        let data = self.read_directory_data(current_cluster, memory)?;
         Ok(components
             .last()
             .and_then(|name| find_entry_in_data(&data, name))
             .map(|(_, cluster, is_dir, size)| (cluster, is_dir, size)))
     }
 
-    fn read_directory_data(&self, cluster: u32) -> io::Result<Vec<u8>> {
-        if cluster == 0 {
-            self.read_root_data()
-        } else {
-            self.walk_cluster_chain(cluster)
-        }
-    }
-
-    pub(crate) fn parse_directory_entries(data: &[u8], parent_path: &str) -> Vec<FsNode> {
+    pub(crate) fn parse_directory_entries(
+        data: &[u8],
+        parent_path: &str,
+        memory: &mut CatalogMemory<'_>,
+    ) -> io::Result<Vec<FsNode>> {
         let mut nodes = Vec::new();
-        let mut long_name = String::new();
+        let mut long_name = LongName::default();
 
         for entry in data.as_chunks::<32>().0 {
             if entry[0] == 0x00 {
                 break;
             }
             if entry[0] == 0xE5 {
-                long_name.clear();
+                long_name.slots = 0;
+                long_name.next = 0;
                 continue;
             }
             if entry[11] == 0x0F {
-                append_long_name_part(&mut long_name, entry);
+                long_name.push(entry);
                 continue;
             }
 
-            let name = take_entry_name(&mut long_name, entry);
+            let name = long_name.take(entry);
             if name.is_empty() || is_special_directory_name(&name) {
                 continue;
             }
@@ -89,30 +111,35 @@ impl FatReader {
             );
             node.read_only = attributes & 0x01 != 0;
             node.archive = attributes & 0x20 != 0;
-            nodes.push(node);
+            push_catalog_node(
+                &mut nodes,
+                node_with_parent_path(node, parent_path),
+                &mut |bytes| memory.retain(bytes),
+            )?;
         }
 
-        child_nodes_with_parent_path(nodes, parent_path)
+        Ok(nodes)
     }
 }
 
 fn find_entry_in_data(data: &[u8], target: &str) -> Option<DirectoryEntry> {
     let target_lower = target.to_lowercase();
-    let mut long_name = String::new();
+    let mut long_name = LongName::default();
     for entry in data.as_chunks::<32>().0 {
         if entry[0] == 0x00 {
             break;
         }
         if entry[0] == 0xE5 {
-            long_name.clear();
+            long_name.slots = 0;
+            long_name.next = 0;
             continue;
         }
         if entry[11] == 0x0F {
-            append_long_name_part(&mut long_name, entry);
+            long_name.push(entry);
             continue;
         }
 
-        let name = take_entry_name(&mut long_name, entry);
+        let name = long_name.take(entry);
         if name.to_lowercase() == target_lower {
             let cluster = u16::from_le_bytes([entry[26], entry[27]]) as u32
                 | ((u16::from_le_bytes([entry[20], entry[21]]) as u32) << 16);
@@ -123,35 +150,76 @@ fn find_entry_in_data(data: &[u8], target: &str) -> Option<DirectoryEntry> {
     None
 }
 
-fn append_long_name_part(long_name: &mut String, entry: &[u8]) {
-    if entry[0] & 0x40 != 0 {
-        long_name.clear();
-    }
-    let mut part = String::new();
-    for chunk in [&entry[1..11], &entry[14..26], &entry[28..32]] {
-        for pair in chunk.as_chunks::<2>().0 {
-            let character = u16::from_le_bytes([pair[0], pair[1]]);
-            if character != 0 && character != 0xFFFF {
-                part.push(char::from_u32(character as u32).unwrap_or('\u{FFFD}'));
-            }
+const LFN_SLOT_UNITS: usize = 13;
+const LFN_MAX_UNITS: usize = 255;
+const LFN_MAX_SLOTS: usize = LFN_MAX_UNITS.div_ceil(LFN_SLOT_UNITS);
+
+struct LongName {
+    units: [u16; LFN_MAX_SLOTS * LFN_SLOT_UNITS],
+    slots: usize,
+    next: usize,
+    checksum: u8,
+}
+
+impl Default for LongName {
+    fn default() -> Self {
+        Self {
+            units: [0; LFN_MAX_SLOTS * LFN_SLOT_UNITS],
+            slots: 0,
+            next: 0,
+            checksum: 0,
         }
-    }
-    let position = (entry[0] as usize & 0x3F).saturating_sub(1) * 13;
-    while long_name.len() < position {
-        long_name.push(' ');
-    }
-    if long_name.len() == position {
-        long_name.push_str(&part);
-    } else {
-        long_name.insert_str(position, &part);
     }
 }
 
-fn take_entry_name(long_name: &mut String, entry: &[u8]) -> String {
-    if long_name.is_empty() {
+impl LongName {
+    fn push(&mut self, entry: &[u8]) {
+        let slot = usize::from(entry[0] & 0x3f);
+        if slot == 0 || slot > LFN_MAX_SLOTS {
+            self.slots = 0;
+            self.next = 0;
+            return;
+        }
+        if entry[0] & 0x40 != 0 {
+            self.slots = slot;
+            self.next = slot;
+            self.checksum = entry[13];
+        }
+        if self.next != slot || self.checksum != entry[13] {
+            self.slots = 0;
+            self.next = 0;
+            return;
+        }
+        let start = (slot - 1) * LFN_SLOT_UNITS;
+        let units = [&entry[1..11], &entry[14..26], &entry[28..32]]
+            .into_iter()
+            .flat_map(|chunk| chunk.as_chunks::<2>().0)
+            .map(|pair| u16::from_le_bytes(*pair));
+        for (index, unit) in units.enumerate() {
+            self.units[start + index] = unit;
+        }
+        self.next -= 1;
+    }
+
+    fn take(&mut self, entry: &[u8]) -> String {
+        let slots = std::mem::take(&mut self.slots);
+        let complete = std::mem::take(&mut self.next) == 0;
+        let checksum = entry[..11]
+            .iter()
+            .fold(0u8, |sum, &byte| sum.rotate_right(1).wrapping_add(byte));
+        if slots != 0 && complete && self.checksum == checksum {
+            let units = &self.units[..slots * LFN_SLOT_UNITS];
+            let end = units
+                .iter()
+                .position(|unit| matches!(unit, 0 | 0xffff))
+                .unwrap_or(units.len());
+            if end != 0 && end <= LFN_MAX_UNITS {
+                return String::from_utf16_lossy(&units[..end])
+                    .trim_end()
+                    .to_owned();
+            }
+        }
         read_sfn_name(entry)
-    } else {
-        std::mem::take(long_name).trim_end().to_string()
     }
 }
 

@@ -1,6 +1,7 @@
 use crate::reader::ExfatReader;
 use evidence_core::filesystem::{
     file_not_found, fs_out_of_memory, invalid_fs_data, path_components, path_is_directory,
+    CatalogMemory,
 };
 use std::io::{self, Read, Seek, SeekFrom};
 
@@ -14,6 +15,17 @@ pub(crate) struct ResolvedEntry {
 
 impl ExfatReader {
     pub(crate) fn resolve_path(&self, path: &str) -> io::Result<Option<ResolvedEntry>> {
+        self.resolve_path_with_memory(
+            path,
+            &mut CatalogMemory::new(&mut |_| Ok(()), &mut |_| Ok(None)),
+        )
+    }
+
+    pub(crate) fn resolve_path_with_memory(
+        &self,
+        path: &str,
+        memory: &mut CatalogMemory<'_>,
+    ) -> io::Result<Option<ResolvedEntry>> {
         let components = path_components(path);
         if components.is_empty() {
             return Ok(Some(ResolvedEntry {
@@ -37,14 +49,19 @@ impl ExfatReader {
                 return Ok(None);
             }
 
-            let entries = self.read_directory_entries(
+            let mut found = None;
+            self.visit_directory_entries(
                 resolved.cluster,
                 resolved.no_fat_chain,
                 resolved.data_length,
+                memory,
+                |entry, _| {
+                    if found.is_none() && self.names_equal(&entry.name, component) {
+                        found = Some(entry);
+                    }
+                    Ok(())
+                },
             )?;
-            let found = entries
-                .into_iter()
-                .find(|entry| self.names_equal(&entry.name, component));
             let Some(entry) = found else {
                 return Ok(None);
             };

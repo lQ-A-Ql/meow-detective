@@ -62,6 +62,55 @@ fn iso_constructor_cannot_read_beyond_the_published_partition_length() {
 }
 
 #[test]
+fn iso_catalog_charges_index_until_reader_drops_and_releases_on_denial() {
+    use source_kernel::resources::{ResourcePool, Resources};
+    use std::io::ErrorKind;
+
+    let directory = workspace();
+    let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../testdata/fixtures/public-medium/iso/medium.iso");
+    let path = directory.path().join("catalog.iso");
+    std::fs::copy(source, &path).unwrap();
+    let open = || {
+        open_block_filesystem(
+            ImageFilesystemKind::Iso9660,
+            Box::new(RawImageReader::open(&path).unwrap()),
+            0,
+            None,
+        )
+    };
+
+    {
+        let pool = ResourcePool::new(Resources {
+            bytes: 1024,
+            ..Default::default()
+        });
+        let _scope = pool.enter();
+        let Err(evidence_access::file_service::FileServiceError::Io(error)) = open() else {
+            panic!("too little working memory must fail before the ISO index is loaded");
+        };
+        assert_eq!(error.kind(), ErrorKind::OutOfMemory);
+        assert_eq!(pool.snapshot().0.bytes, 0);
+    }
+    {
+        let pool = ResourcePool::new(Resources {
+            bytes: 512 * 1024,
+            ..Default::default()
+        });
+        let _scope = pool.enter();
+        let reader = open().unwrap();
+        assert!(pool.snapshot().0.bytes > 0);
+        assert!(reader
+            .list_children("REPORT")
+            .unwrap()
+            .iter()
+            .any(|node| node.name == "DATA"));
+        drop(reader);
+        assert_eq!(pool.snapshot().0.bytes, 0);
+    }
+}
+
+#[test]
 fn filesystem_type_label_and_probe_keep_exfat_distinct_from_fat() {
     assert_eq!(
         "EXFAT".parse::<ImageFilesystemKind>().unwrap(),

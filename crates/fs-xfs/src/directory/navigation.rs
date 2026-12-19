@@ -1,8 +1,9 @@
 use super::{
-    XfsDirectoryEntry, XfsResolvedDirectoryEntry, DIR2_SF_HDR_4, DIR2_SF_HDR_8, XFS_DIR3_FT_DIR,
-    XFS_DIR3_FT_MAX, XFS_DIR3_FT_UNKNOWN,
+    ResidentDirectoryEntries, XfsDirectoryEntry, XfsResolvedDirectoryEntry, XFS_DIR3_FT_DIR,
+    XFS_DIR3_FT_UNKNOWN,
 };
 use crate::inode::XfsInodeMetadata;
+use crate::reader::CachedDirectoryInode;
 use crate::{XfsReader, FORMAT_BTREE, FORMAT_EXTENTS, FORMAT_LOCAL};
 use evidence_core::filesystem::{
     invalid_fs_data, unix_path_components, FileSystemDiagnostic, FileSystemDiagnosticKind,
@@ -20,15 +21,16 @@ pub(crate) struct XfsResolvedPath {
 }
 
 impl XfsReader {
-    pub(crate) fn read_directory_entries(
+    pub(crate) fn visit_directory_entries(
         &self,
         ino: u64,
-    ) -> io::Result<Vec<XfsResolvedDirectoryEntry>> {
+        mut visit: impl FnMut(XfsResolvedDirectoryEntry) -> io::Result<()>,
+    ) -> io::Result<()> {
         let inode = self
             .directory_inode_cache
             .borrow()
             .get(&ino)
-            .cloned()
+            .map(|cached| cached.inode.clone())
             .map_or_else(|| self.read_inode(ino), Ok)?;
         Self::validate_inode_magic(&inode)?;
         if !Self::inode_is_dir(&inode) {
@@ -36,14 +38,21 @@ impl XfsReader {
         }
 
         let entries = self.raw_directory_entries(ino, &inode)?;
-        Ok(self.annotate_directory_entries(entries.iter().cloned()))
+        for entry in entries
+            .iter()
+            .cloned()
+            .filter_map(|entry| self.annotate_directory_entry(entry))
+        {
+            visit(entry)?;
+        }
+        Ok(())
     }
 
     fn raw_directory_entries(
         &self,
         ino: u64,
         inode: &[u8],
-    ) -> io::Result<Arc<Vec<XfsDirectoryEntry>>> {
+    ) -> io::Result<Arc<ResidentDirectoryEntries>> {
         if let Some(entries) = self.directory_entry_cache.borrow_mut().get(ino) {
             return Ok(entries);
         }
@@ -55,12 +64,27 @@ impl XfsReader {
                 let data_fork = Self::data_fork(inode)?;
                 let raw = Self::parse_shortform_dir(data_fork, self.has_ftype)?;
                 (
-                    Self::shortform_entries_to_directory_entries(raw, self.has_ftype, data_fork),
+                    self.resident_shortform(Self::shortform_entries_to_directory_entries(
+                        raw,
+                        self.has_ftype,
+                        data_fork,
+                    ))?,
                     true,
                 )
             }
             FORMAT_EXTENTS => match self.read_extent_directory_entries(inode) {
                 Ok(entries) => (entries, true),
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::WouldBlock
+                            | io::ErrorKind::OutOfMemory
+                            | io::ErrorKind::Interrupted
+                            | io::ErrorKind::TimedOut
+                    ) =>
+                {
+                    return Err(error);
+                }
                 Err(block_error) => {
                     if !self
                         .extent_directory_data_is_all_zero(inode)
@@ -85,7 +109,7 @@ impl XfsReader {
                                 "block dir all-zero (sf->block conversion artifact), recovery failed",
                             )
                         })?;
-                    (recovered, false)
+                    (self.resident_shortform(recovered)?, false)
                 }
             },
             FORMAT_BTREE => {
@@ -107,147 +131,42 @@ impl XfsReader {
         Ok(entries)
     }
 
-    pub(super) fn recover_shortform_dir_entries_raw(
+    fn resident_shortform(
         &self,
-        slices: &[&[u8]],
-        prefer_ftype: bool,
-    ) -> Option<Vec<XfsDirectoryEntry>> {
-        for slice in slices {
-            if let Some(entries) = self.try_shortform_dir_scan(slice, prefer_ftype) {
-                return Some(entries);
-            }
-            if let Some(entries) = self.try_shortform_dir_scan(slice, !prefer_ftype) {
-                return Some(entries);
-            }
-        }
-        None
+        entries: Vec<XfsDirectoryEntry>,
+    ) -> io::Result<ResidentDirectoryEntries> {
+        let mut resident = ResidentDirectoryEntries::default();
+        self.append_directory_entries(&mut resident, entries)?;
+        Ok(resident)
     }
 
-    fn try_shortform_dir_scan(
+    fn annotate_directory_entry(
         &self,
-        slice: &[u8],
-        has_ftype: bool,
-    ) -> Option<Vec<XfsDirectoryEntry>> {
-        for start in 0..slice.len().saturating_sub(DIR2_SF_HDR_4) {
-            let count = usize::from(slice[start]);
-            if count == 0 || count > 128 {
-                continue;
-            }
-            let i8count = usize::from(slice[start + 1]);
-            if i8count > count {
-                continue;
-            }
-            let raw = match Self::parse_shortform_dir(&slice[start..], has_ftype) {
-                Ok(raw) if raw.len() == count => raw,
-                _ => continue,
-            };
-            if raw
-                .iter()
-                .all(|(name, inode)| is_plausible_shortform_name(name) && *inode > 0)
-            {
-                return Some(Self::shortform_entries_to_directory_entries(
-                    raw,
-                    has_ftype,
-                    &slice[start..],
-                ));
-            }
-        }
-        None
-    }
-
-    fn shortform_entries_to_directory_entries(
-        raw: Vec<(String, u64)>,
-        has_ftype: bool,
-        data: &[u8],
-    ) -> Vec<XfsDirectoryEntry> {
-        let file_types = Self::parse_shortform_dir_ftypes(data, has_ftype).unwrap_or_default();
-        raw.into_iter()
-            .enumerate()
-            .map(|(index, (name, inode))| XfsDirectoryEntry {
-                name,
-                inode,
-                ftype: file_types.get(index).copied().flatten(),
-            })
-            .collect()
-    }
-
-    fn parse_shortform_dir_ftypes(
-        data_fork: &[u8],
-        has_ftype: bool,
-    ) -> io::Result<Vec<Option<u8>>> {
-        if data_fork.len() < DIR2_SF_HDR_4 {
-            return Err(invalid_fs_data("shortform dir too small for header"));
-        }
-        let count = usize::from(data_fork[0]);
-        let i8count = usize::from(data_fork[1]);
-        let header_size = if i8count == 0 {
-            DIR2_SF_HDR_4
-        } else {
-            DIR2_SF_HDR_8
-        };
-        if data_fork.len() < header_size {
-            return Err(invalid_fs_data("shortform dir header truncated"));
-        }
-
-        let mut position = header_size;
-        let mut file_types = Vec::with_capacity(count);
-        for _ in 0..count {
-            if position + 3 > data_fork.len() {
-                break;
-            }
-            let name_len = usize::from(data_fork[position]);
-            let name_end = position + 3 + name_len;
-            if name_len == 0 || name_end > data_fork.len() {
-                break;
-            }
-            let inode_len = if i8count != 0 { 8 } else { 4 };
-            let file_type = if has_ftype {
-                if name_end + 1 + inode_len > data_fork.len() {
-                    break;
+        entry: XfsDirectoryEntry,
+    ) -> Option<XfsResolvedDirectoryEntry> {
+        let fallback_is_dir = dirent_is_dir(entry.ftype);
+        match self.child_inode_metadata(entry.inode) {
+            Ok((metadata, _)) => {
+                if let Err(error) = validate_dirent_type(entry.inode, entry.ftype, metadata.is_dir)
+                {
+                    self.record_diagnostic(
+                        FileSystemDiagnostic::new(
+                            FileSystemDiagnosticKind::TypeConflict,
+                            error.to_string(),
+                        )
+                        .with_inode(entry.inode),
+                    );
                 }
-                Some(data_fork[name_end]).filter(|value| *value < XFS_DIR3_FT_MAX)
-            } else {
-                if name_end + inode_len > data_fork.len() {
-                    break;
-                }
-                None
-            };
-            file_types.push(file_type);
-            position = name_end + inode_len + usize::from(has_ftype);
-        }
-        Ok(file_types)
-    }
-
-    fn annotate_directory_entries(
-        &self,
-        raw: impl IntoIterator<Item = XfsDirectoryEntry>,
-    ) -> Vec<XfsResolvedDirectoryEntry> {
-        raw.into_iter()
-            .filter_map(|entry| {
-                let fallback_is_dir = dirent_is_dir(entry.ftype);
-                match self.child_inode_metadata(entry.inode) {
-                    Ok((metadata, _)) => {
-                        if let Err(error) =
-                            validate_dirent_type(entry.inode, entry.ftype, metadata.is_dir)
-                        {
-                            self.record_diagnostic(
-                                FileSystemDiagnostic::new(
-                                    FileSystemDiagnosticKind::TypeConflict,
-                                    error.to_string(),
-                                )
-                                .with_inode(entry.inode),
-                            );
-                        }
-                        Some(XfsResolvedDirectoryEntry {
-                            name: entry.name,
-                            inode: entry.inode,
-                            is_dir: metadata.is_dir,
-                            metadata: Some(metadata),
-                        })
-                    }
-                    Err(error) => {
-                        let Some(is_dir) = fallback_is_dir else {
-                            self.record_diagnostic(
+                Some(XfsResolvedDirectoryEntry {
+                    name: entry.name,
+                    inode: entry.inode,
+                    is_dir: metadata.is_dir,
+                    metadata: Some(metadata),
+                })
+            }
+            Err(error) => {
+                let Some(is_dir) = fallback_is_dir else {
+                    self.record_diagnostic(
                                 FileSystemDiagnostic::new(
                                     FileSystemDiagnosticKind::EntryUnavailable,
                                     format!(
@@ -257,9 +176,9 @@ impl XfsReader {
                                 )
                                 .with_inode(entry.inode),
                             );
-                            return None;
-                        };
-                        self.record_diagnostic(
+                    return None;
+                };
+                self.record_diagnostic(
                             FileSystemDiagnostic::new(
                                 FileSystemDiagnosticKind::MetadataDegraded,
                                 format!(
@@ -269,16 +188,14 @@ impl XfsReader {
                             )
                             .with_inode(entry.inode),
                         );
-                        Some(XfsResolvedDirectoryEntry {
-                            name: entry.name,
-                            inode: entry.inode,
-                            is_dir,
-                            metadata: None,
-                        })
-                    }
-                }
-            })
-            .collect()
+                Some(XfsResolvedDirectoryEntry {
+                    name: entry.name,
+                    inode: entry.inode,
+                    is_dir,
+                    metadata: None,
+                })
+            }
+        }
     }
 
     pub(crate) fn record_diagnostic(&self, diagnostic: FileSystemDiagnostic) {
@@ -302,8 +219,17 @@ impl XfsReader {
         Self::validate_directory_inode_metadata(ino, &inode, &metadata)?;
         if metadata.is_dir {
             let mut cache = self.directory_inode_cache.borrow_mut();
-            if cache.len() < MAX_DIRECTORY_INODE_CACHE_ENTRIES {
-                cache.entry(ino).or_insert_with(|| inode.clone());
+            if cache.len() < MAX_DIRECTORY_INODE_CACHE_ENTRIES && !cache.contains_key(&ino) {
+                let bytes = inode.len() + 3 * (std::mem::size_of::<(u64, Vec<u8>)>() + 1);
+                if let Ok(hold) = self.reserve_catalog_memory(bytes) {
+                    cache.insert(
+                        ino,
+                        CachedDirectoryInode {
+                            inode: inode.clone(),
+                            _hold: hold,
+                        },
+                    );
+                }
             }
         }
         Ok((metadata, inode))
@@ -314,7 +240,7 @@ impl XfsReader {
             .directory_inode_cache
             .borrow()
             .get(&ino)
-            .cloned()
+            .map(|cached| cached.inode.clone())
             .map_or_else(|| self.read_inode(ino), Ok)?;
         Self::validate_inode_magic(&inode)?;
         if !Self::inode_is_dir(&inode) {
@@ -372,7 +298,7 @@ impl XfsReader {
             .directory_path_cache
             .borrow()
             .get(&normalized_path)
-            .copied()
+            .map(|locator| locator.inode)
         {
             return Ok(Some(XfsResolvedPath {
                 inode_number,
@@ -452,7 +378,7 @@ impl XfsReader {
                 prefix.push('/');
             }
             prefix.push_str(component);
-            if let Some(inode) = cache.get(&prefix).copied() {
+            if let Some(inode) = cache.get(&prefix).map(|locator| locator.inode) {
                 longest = (inode, prefix.clone(), index + 1);
             }
         }
@@ -477,14 +403,4 @@ fn dirent_is_dir(ftype: Option<u8>) -> Option<bool> {
     ftype
         .filter(|value| *value != XFS_DIR3_FT_UNKNOWN)
         .map(|value| value == XFS_DIR3_FT_DIR)
-}
-
-fn is_plausible_shortform_name(name: &str) -> bool {
-    !name.is_empty()
-        && name.len() <= 255
-        && !name.contains('\0')
-        && !matches!(name, "." | "..")
-        && name
-            .bytes()
-            .all(|byte| byte.is_ascii_graphic() || byte == b' ')
 }

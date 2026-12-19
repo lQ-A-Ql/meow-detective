@@ -48,7 +48,6 @@ fn admitted_native_readers_are_charged_once_and_preserve_actual_ext4_bytes() {
             &filesystem_factory(evidence.clone()),
             16,
             reader_bytes,
-            0,
             Some(&scope),
             &AtomicBool::new(false),
         )
@@ -82,7 +81,6 @@ fn cancellation_releases_catalog_buffers_before_creating_evidence_readers() {
         &filesystem_factory(evidence),
         4,
         reader_bytes,
-        0,
         Some(&scope),
         &AtomicBool::new(true),
     )
@@ -97,7 +95,6 @@ fn reader_buffer_overflow_keeps_the_requested_bytes_and_representable_limit() {
         &filesystem_factory(evidence),
         1,
         u64::MAX,
-        0,
         None,
         &AtomicBool::new(false),
     )

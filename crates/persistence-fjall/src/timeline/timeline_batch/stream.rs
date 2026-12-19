@@ -4,22 +4,11 @@ pub(super) fn stream_delete(writer: &mut WriteStream<'_>, record: &TimelineRecor
     writer.delete(
         KeyspaceName::TimelineRecords,
         record_key(&record.data_source_id, &record.id)?,
-    );
+    )?;
     for index in index_keys(record)? {
-        writer.delete(KeyspaceName::TimelineIndexes, index);
+        writer.delete(KeyspaceName::TimelineIndexes, index)?;
     }
     Ok(())
-}
-
-pub(super) fn stream_action(writer: &mut WriteStream<'_>, action: WriteAction) {
-    match action {
-        WriteAction::Put {
-            keyspace,
-            key,
-            value,
-        } => writer.put(keyspace, key, value),
-        WriteAction::Delete { keyspace, key } => writer.delete(keyspace, key),
-    }
 }
 
 pub(crate) fn record_action(record: &TimelineRecord) -> Result<WriteAction> {

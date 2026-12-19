@@ -147,13 +147,9 @@ pub(super) fn fixture() -> Fixture {
         .map(|path| LvmDiscoverySource::new(path, DataSourceKind::Raw))
         .collect::<Vec<_>>();
     let cancel = Arc::new(AtomicBool::new(false));
-    let collection = {
-        let workspace = source_kernel::resources::global_pool()
-            .workspace(&cancel)
-            .unwrap();
-        let _resources = workspace.pool().enter();
-        Arc::new(ImageCollectionPlan::prepare(&sources, &cancel).unwrap())
-    };
+    // The plan retains source factories beyond preparation. Let its own
+    // preparation permit end without retiring the factories' resource owner.
+    let collection = Arc::new(ImageCollectionPlan::prepare(&sources, &cancel).unwrap());
     let native = collection
         .native_observations(&paths[1], &DataSourceKind::Raw)
         .unwrap()

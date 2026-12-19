@@ -134,6 +134,20 @@ pub(super) fn validate_source(
     Ok(())
 }
 
+pub(super) fn baseline_before_registration(
+    connection: &(impl CaseReadAccess + ?Sized),
+    locator: &IntakeLocator,
+) -> Result<Option<(SourceRevisionRef, SourceRevisionContent)>, StructureIntakeServiceError> {
+    let id = DataSourceId(locator.definition.input.source_id.clone());
+    if DataSourceRepo::new(connection).find_storage(&id)?.is_none() {
+        // The strict revision query requires a registered source. A new
+        // intake has no baseline; completion rechecks this after registration.
+        return Ok(None);
+    }
+    validate_source(connection, locator)?;
+    revision_baseline(connection, locator)
+}
+
 pub(super) fn revision_baseline(
     connection: &(impl CaseReadAccess + ?Sized),
     locator: &IntakeLocator,

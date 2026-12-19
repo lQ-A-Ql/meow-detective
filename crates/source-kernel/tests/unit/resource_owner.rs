@@ -221,7 +221,9 @@ fn standard_cached_metadata_plus_e01_prepare_uses_one_floor_and_returns_to_zero(
             None,
         )
         .unwrap();
-    let task = pool.workspace(&AtomicBool::new(false)).unwrap();
+    let task = pool
+        .workspace_for(fixture_workspace_request(), &AtomicBool::new(false))
+        .unwrap();
     let task_pool = task.pool();
     let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../testdata/fixtures/public-small/e01/tiny.E01");
@@ -260,7 +262,9 @@ fn e01_prepare_above_standard_cached_peak_fails_without_pinning_its_own_floor() 
             None,
         )
         .unwrap();
-    let task = root.workspace(&AtomicBool::new(false)).unwrap();
+    let task = root
+        .workspace_for(fixture_workspace_request(), &AtomicBool::new(false))
+        .unwrap();
     let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../testdata/fixtures/public-small/e01/tiny.E01");
     let error = crate::source_runtime::open_e01_plan(

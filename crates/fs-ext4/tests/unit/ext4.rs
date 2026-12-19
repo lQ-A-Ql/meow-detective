@@ -161,6 +161,50 @@ mod cases {
     }
 
     #[test]
+    fn catalog_directory_admits_raw_extent_before_reading_and_releases_after_listing() {
+        use evidence_core::filesystem::{CatalogMemory, CatalogMemoryHold};
+        use std::sync::atomic::AtomicBool;
+
+        struct Held(Arc<AtomicBool>);
+        impl Drop for Held {
+            fn drop(&mut self) {
+                self.0.store(false, Ordering::Relaxed);
+            }
+        }
+
+        let fs = Ext4Reader::open(Box::new(FakeReader::new(build_ext4_fixture())), 0).unwrap();
+        let active = Arc::new(AtomicBool::new(false));
+        let listed = fs
+            .list_catalog_children(
+                "",
+                &mut CatalogMemory::new(
+                    &mut |_| {
+                        assert!(active.load(Ordering::Relaxed));
+                        Ok(())
+                    },
+                    &mut |bytes| {
+                        assert_eq!(bytes, 8192);
+                        assert!(!active.swap(true, Ordering::Relaxed));
+                        Ok(Some(Box::new(Held(active.clone())) as CatalogMemoryHold))
+                    },
+                ),
+            )
+            .unwrap();
+        assert!(!listed.is_empty());
+        assert!(!active.load(Ordering::Relaxed));
+        let error = fs
+            .list_catalog_children(
+                "",
+                &mut CatalogMemory::new(
+                    &mut |_| panic!("catalog row cannot be charged after parser refusal"),
+                    &mut |_| Err(io::ErrorKind::WouldBlock.into()),
+                ),
+            )
+            .unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::WouldBlock);
+    }
+
+    #[test]
     fn test_64bit_group_descriptors_use_declared_entry_width() {
         let mut img = build_ext4_fixture();
         let sb = &mut img[1024..2048];

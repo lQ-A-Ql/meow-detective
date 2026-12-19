@@ -23,7 +23,13 @@ fn configured_sessions_retain_the_original_scope_and_release_connection_permits(
     let bytes = fixture::bytes();
     let reference = fixture.source("session-source", &bytes, &[]);
     let scope = scope(&fixture, &reference);
-    let preparation = source_kernel::source_runtime::raw_parse_request();
+    // The fixture is a small plain RAW, not a maximum-size virtual disk.
+    let preparation = Resources {
+        bytes: 4 * source_kernel::resources::MIB,
+        metadata: source_kernel::resources::MIB,
+        handles: 2,
+        ..Default::default()
+    };
     let reservation = crate::file_service::source_read::cache_limits::reservation();
     let budget = source_kernel::resources::global_pool()
         .bounded_scope(

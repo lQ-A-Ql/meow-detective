@@ -1,5 +1,5 @@
 use crate::types::{FatReader, FatType};
-use evidence_core::filesystem::{fs_out_of_memory, invalid_fs_data};
+use evidence_core::filesystem::{fs_out_of_memory, invalid_fs_data, CatalogMemory, CatalogScratch};
 use std::collections::HashSet;
 use std::io::{self, Read, Seek, SeekFrom};
 
@@ -107,13 +107,28 @@ impl FatReader {
     }
 
     pub(crate) fn walk_cluster_chain(&self, start_cluster: u32) -> io::Result<Vec<u8>> {
+        self.read_cluster_chain(
+            start_cluster,
+            &mut CatalogMemory::new(&mut |_| Ok(()), &mut |_| Ok(None)),
+        )
+        .map(|(data, _)| data)
+    }
+
+    pub(crate) fn read_cluster_chain(
+        &self,
+        start_cluster: u32,
+        memory: &mut CatalogMemory<'_>,
+    ) -> io::Result<(Vec<u8>, CatalogScratch)> {
         self.validate_data_cluster(start_cluster)?;
+        let mut buffer_memory = CatalogScratch::default();
+        let mut visited_memory = CatalogScratch::default();
         let mut data = Vec::new();
         let mut cluster = start_cluster;
         let mut visited = HashSet::new();
 
         loop {
             self.validate_data_cluster(cluster)?;
+            visited_memory.reserve_set(memory, &mut visited)?;
             if !visited.insert(cluster) {
                 return Err(invalid_fs_data(format!(
                     "cycle detected in cluster chain at cluster {}",
@@ -121,6 +136,7 @@ impl FatReader {
                 )));
             }
             let start = data.len();
+            buffer_memory.reserve_vec(memory, &mut data, self.cluster_size as usize)?;
             data.resize(start + self.cluster_size as usize, 0);
             let mut reader = self.reader.borrow_mut();
             reader.seek(SeekFrom::Start(self.cluster_to_offset(cluster)))?;
@@ -138,7 +154,7 @@ impl FatReader {
             }
             cluster = next;
         }
-        Ok(data)
+        Ok((data, buffer_memory))
     }
 
     pub(crate) fn read_cluster_chain_range(

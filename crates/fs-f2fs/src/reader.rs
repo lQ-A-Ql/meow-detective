@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use evidence_core::filesystem::path_components;
+use evidence_core::filesystem::CatalogMemory;
 use evidence_core::EvidenceReader;
 
 use crate::checkpoint::Checkpoint;
@@ -82,27 +83,50 @@ impl F2fsReader {
             F2FS_BLOCK_SIZE,
         )?;
         let inode = Arc::new(F2fsInode::parse(&bytes, nid, nat.inode)?);
-        self.inode_cache
+        let mut cache = self
+            .inode_cache
             .lock()
-            .map_err(|_| F2fsError::Invalid("inode cache lock is poisoned".to_string()))?
-            .insert(nid, Arc::clone(&inode));
+            .map_err(|_| F2fsError::Invalid("inode cache lock is poisoned".to_string()))?;
+        // Keep cache memory bounded by the reader, not by file count.
+        if cache.len() >= 256 {
+            cache.clear();
+        }
+        cache.insert(nid, Arc::clone(&inode));
         Ok(inode)
     }
 
     pub(crate) fn resolve_path(&self, path: &str) -> Result<Arc<F2fsInode>> {
+        self.resolve_path_with_memory(
+            path,
+            &mut CatalogMemory::new(&mut |_| Ok(()), &mut |_| Ok(None)),
+        )
+    }
+
+    pub(crate) fn resolve_path_with_memory(
+        &self,
+        path: &str,
+        memory: &mut CatalogMemory<'_>,
+    ) -> Result<Arc<F2fsInode>> {
         let mut inode = self.read_inode(self.superblock.root_inode)?;
         for component in path_components(path) {
-            let child = self
-                .read_directory(&inode)?
-                .into_iter()
-                .find(|entry| entry.name == component)
-                .ok_or_else(|| F2fsError::NotFound(path.to_string()))?;
-            inode = self.read_inode(child.inode)?;
+            let mut child = None;
+            self.visit_directory(&inode, memory, |entry, _| {
+                if child.is_none() && entry.name == component {
+                    child = Some(entry.inode);
+                }
+                Ok(())
+            })?;
+            inode = self.read_inode(child.ok_or_else(|| F2fsError::NotFound(path.to_string()))?)?;
         }
         Ok(inode)
     }
 
-    pub(crate) fn read_directory(&self, inode: &F2fsInode) -> Result<Vec<DirectoryEntry>> {
+    pub(crate) fn visit_directory(
+        &self,
+        inode: &F2fsInode,
+        memory: &mut CatalogMemory<'_>,
+        mut visit: impl FnMut(DirectoryEntry, &mut CatalogMemory<'_>) -> Result<()>,
+    ) -> Result<()> {
         if !inode.is_directory() {
             return Err(F2fsError::Invalid(format!(
                 "inode {} is not a directory",
@@ -110,13 +134,18 @@ impl F2fsReader {
             )));
         }
         inode.require_readable_data("directory entries")?;
+        // One raw block plus its bounded entry vector and borrowed names copied
+        // out of the slot table. No directory-sized intermediate is needed.
+        let _scratch = memory.scratch(F2FS_BLOCK_SIZE * 5)?;
         if let Some(data) = inode.inline_directory_data() {
-            return parse_inline_directory(data);
+            for entry in parse_inline_directory(data)? {
+                visit(entry, memory)?;
+            }
+            return Ok(());
         }
         inode.require_external_data("directory entries")?;
         let block_count = inode.required_blocks()?;
         let resolver = self.block_resolver(inode, block_count)?;
-        let mut entries = Vec::new();
         for logical_block in 0..block_count {
             let block = resolver.resolve(logical_block)?;
             if block == 0 {
@@ -132,9 +161,11 @@ impl F2fsReader {
                 block_offset(self.volume_offset, block)?,
                 F2FS_BLOCK_SIZE,
             )?;
-            entries.extend(parse_directory_block(&bytes)?);
+            for entry in parse_directory_block(&bytes)? {
+                visit(entry, memory)?;
+            }
         }
-        Ok(entries)
+        Ok(())
     }
 
     pub(crate) fn open_file_data(&self, inode: &F2fsInode) -> Result<F2fsFile> {

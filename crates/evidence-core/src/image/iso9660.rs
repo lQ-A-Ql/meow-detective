@@ -1,10 +1,19 @@
-use crate::filesystem::{join_child_path, FileSystemReader, FsNode, ReadSeek};
+use crate::filesystem::{
+    join_child_path, push_catalog_node, CatalogMemory, CatalogMemoryHold, CatalogScratch,
+    FileSystemReader, FsNode, ReadSeek,
+};
 use crate::image::raw_reader::RawImageReader;
 use crate::EvidenceReader;
 use std::collections::{HashMap, HashSet};
-use std::io::{self, Read, Seek, SeekFrom};
+use std::io::{self, Read, SeekFrom};
+use std::mem::size_of;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
+
+mod file;
+mod record;
+use file::IsoFileReader;
+use record::directory_record_name;
 
 const BLOCK_SIZE: u64 = 2048;
 const MAX_VOLUME_DESCRIPTORS: usize = 256;
@@ -28,6 +37,13 @@ struct IsoVolumeContext {
     byte_len: u64,
 }
 
+struct IsoCatalogBuild<'a, 'memory> {
+    memory: &'a mut CatalogMemory<'memory>,
+    visited: HashSet<u64>,
+    visited_charge: CatalogScratch,
+    entries: usize,
+}
+
 /// Read-only ISO9660 reader with Joliet name support.
 ///
 /// Rock Ridge and UDF extensions are deliberately outside this adapter. The
@@ -39,6 +55,7 @@ pub struct Iso9660Reader {
     data_source_name: String,
     directories: HashMap<String, Vec<IsoEntry>>,
     files: HashMap<String, IsoEntry>,
+    _index_hold: Option<CatalogMemoryHold>,
 }
 
 impl std::fmt::Debug for Iso9660Reader {
@@ -62,8 +79,20 @@ impl Iso9660Reader {
     }
 
     pub fn from_reader(
+        reader: Box<dyn EvidenceReader>,
+        data_source_name: Option<&str>,
+    ) -> io::Result<Self> {
+        Self::from_reader_metered(
+            reader,
+            data_source_name,
+            &mut CatalogMemory::new(&mut |_| Ok(()), &mut |_| Ok(None)),
+        )
+    }
+
+    pub fn from_reader_metered(
         mut reader: Box<dyn EvidenceReader>,
         data_source_name: Option<&str>,
+        memory: &mut CatalogMemory<'_>,
     ) -> io::Result<Self> {
         let (primary, joliet) = read_volume_descriptors(reader.as_mut())?;
         let descriptor = joliet.as_ref().unwrap_or(&primary);
@@ -91,15 +120,26 @@ impl Iso9660Reader {
             data_source_name: data_source_name.unwrap_or("ISO image").to_string(),
             directories: HashMap::new(),
             files: HashMap::new(),
+            _index_hold: None,
         };
-        let mut visited = HashSet::new();
+        let mut build = IsoCatalogBuild {
+            memory,
+            visited: HashSet::new(),
+            visited_charge: CatalogScratch::default(),
+            entries: 0,
+        };
         let reader = Arc::clone(&output.reader);
         let mut reader = reader
             .lock()
             .map_err(|_| io::Error::other("ISO9660 reader lock is poisoned"))?;
-        output.parse_directory(reader.as_mut(), "", root, volume, 0, &mut visited)?;
+        output.parse_directory(reader.as_mut(), "", root, volume, 0, &mut build)?;
         drop(reader);
         Ok(output)
+    }
+
+    pub fn with_index_hold(mut self, hold: CatalogMemoryHold) -> Self {
+        self._index_hold = Some(hold);
+        self
     }
 
     fn parse_directory(
@@ -109,19 +149,24 @@ impl Iso9660Reader {
         location: (u64, u32),
         volume: IsoVolumeContext,
         depth: usize,
-        visited: &mut HashSet<u64>,
+        build: &mut IsoCatalogBuild<'_, '_>,
     ) -> io::Result<()> {
         let (extent, size) = location;
         if depth > MAX_DIRECTORY_DEPTH || size > MAX_DIRECTORY_BYTES {
             return Err(invalid_data("ISO9660 directory exceeds safety limits"));
         }
-        if !visited.insert(extent) {
+        if build.visited.contains(&extent) {
             return Ok(());
         }
+        build
+            .visited_charge
+            .reserve_set(build.memory, &mut build.visited)?;
+        build.visited.insert(extent);
         let byte_offset = extent
             .checked_mul(BLOCK_SIZE)
             .ok_or_else(|| invalid_data("ISO9660 directory offset overflows u64"))?;
         reader.seek(SeekFrom::Start(byte_offset))?;
+        let _raw = build.memory.scratch(size as usize)?;
         let mut bytes = vec![0u8; size as usize];
         reader.read_exact(&mut bytes)?;
         let mut children = Vec::new();
@@ -132,50 +177,36 @@ impl Iso9660Reader {
                 position = ((position / BLOCK_SIZE as usize) + 1) * BLOCK_SIZE as usize;
                 continue;
             }
-            if length < 34 || position + length > bytes.len() {
-                return Err(invalid_data("ISO9660 directory record is truncated"));
-            }
-            if position % BLOCK_SIZE as usize + length > BLOCK_SIZE as usize {
-                return Err(invalid_data(
-                    "ISO9660 directory record crosses a block boundary",
-                ));
-            }
-            let record = &bytes[position..position + length];
-            if record[1] != 0 || record[26] != 0 || record[27] != 0 {
-                return Err(io::Error::new(
-                    io::ErrorKind::Unsupported,
-                    "ISO9660 extended attributes and interleaved extents are unsupported",
-                ));
-            }
-            if record[25] & 0x80 != 0 {
-                return Err(io::Error::new(
-                    io::ErrorKind::Unsupported,
-                    "ISO9660 multi-extent files are unsupported",
-                ));
-            }
-            let name_len = record[32] as usize;
-            if 33 + name_len > record.len() {
-                return Err(invalid_data("ISO9660 directory name exceeds record"));
-            }
-            let raw_name = &record[33..33 + name_len];
+            let (record, raw_name) = directory_record_name(&bytes, position, length)?;
             if raw_name != [0] && raw_name != [1] {
                 let name = decode_name(raw_name, volume.joliet)?;
                 if !name.is_empty() && name != "." && name != ".." {
                     let path = join_child_path(parent, &name);
+                    let is_dir = record[25] & 0x02 != 0;
+                    let payload = name.capacity() + path.capacity();
+                    // Include geometric vector slack and, for files, hash buckets and
+                    // the separate key. Account before cloning or indexing the row.
+                    let retained = 2 * size_of::<IsoEntry>()
+                        + payload
+                        + if is_dir {
+                            0
+                        } else {
+                            3 * (size_of::<(String, IsoEntry)>() + 1) + payload + path.capacity()
+                        };
+                    if build.entries >= MAX_DIRECTORY_ENTRIES {
+                        return Err(invalid_data("ISO9660 contains too many directory entries"));
+                    }
+                    build.memory.retain(retained)?;
+                    build.entries += 1;
                     let child = IsoEntry {
                         name,
                         path: path.clone(),
-                        is_dir: record[25] & 0x02 != 0,
+                        is_dir,
                         size: read_both_endian_u32(record, 10)? as u64,
                         extent: read_both_endian_u32(record, 2)? as u64,
                         hidden: record[25] & 0x01 != 0,
                     };
                     validate_extent(child.extent, child.size, volume.byte_len)?;
-                    if self.files.len() + self.directories.len() + children.len()
-                        >= MAX_DIRECTORY_ENTRIES
-                    {
-                        return Err(invalid_data("ISO9660 contains too many directory entries"));
-                    }
                     children.push(child.clone());
                     if child.is_dir {
                         self.parse_directory(
@@ -184,7 +215,7 @@ impl Iso9660Reader {
                             (child.extent, child.size as u32),
                             volume,
                             depth + 1,
-                            visited,
+                            build,
                         )?;
                     } else {
                         self.files.insert(path, child);
@@ -193,7 +224,13 @@ impl Iso9660Reader {
             }
             position += length;
         }
+        let _sort = build
+            .memory
+            .scratch(children.len() * size_of::<IsoEntry>())?;
         children.sort_by(|a, b| a.is_dir.cmp(&b.is_dir).reverse().then(a.name.cmp(&b.name)));
+        build
+            .memory
+            .retain(3 * (size_of::<(String, Vec<IsoEntry>)>() + 1) + parent.len())?;
         self.directories.insert(parent.to_string(), children);
         Ok(())
     }
@@ -227,29 +264,45 @@ impl FileSystemReader for Iso9660Reader {
     }
 
     fn list_children(&self, path: &str) -> io::Result<Vec<FsNode>> {
+        self.list_catalog_children(
+            path,
+            &mut CatalogMemory::new(&mut |_| Ok(()), &mut |_| Ok(None)),
+        )
+    }
+
+    fn list_catalog_children(
+        &self,
+        path: &str,
+        memory: &mut CatalogMemory<'_>,
+    ) -> io::Result<Vec<FsNode>> {
         let key = normalize_path(path);
         let children = self.directories.get(&key).ok_or_else(|| {
             io::Error::new(io::ErrorKind::NotFound, "ISO9660 directory not found")
         })?;
-        Ok(children
-            .iter()
-            .map(|entry| FsNode {
-                name: entry.name.clone(),
-                path: entry.path.clone(),
-                is_dir: entry.is_dir,
-                size: entry.size,
-                hidden: entry.hidden,
-                system: false,
-                read_only: true,
-                encrypted: false,
-                archive: false,
-                unix_mode: None,
-                created_at: None,
-                modified_at: None,
-                accessed_at: None,
-                changed_at: None,
-            })
-            .collect())
+        let mut nodes = Vec::new();
+        for entry in children {
+            push_catalog_node(
+                &mut nodes,
+                FsNode {
+                    name: entry.name.clone(),
+                    path: entry.path.clone(),
+                    is_dir: entry.is_dir,
+                    size: entry.size,
+                    hidden: entry.hidden,
+                    system: false,
+                    read_only: true,
+                    encrypted: false,
+                    archive: false,
+                    unix_mode: None,
+                    created_at: None,
+                    modified_at: None,
+                    accessed_at: None,
+                    changed_at: None,
+                },
+                &mut |bytes| memory.retain(bytes),
+            )?;
+        }
+        Ok(nodes)
     }
 
     fn open_file(&self, path: &str) -> io::Result<Box<dyn Read>> {
@@ -282,54 +335,6 @@ impl Iso9660Reader {
             length: entry.size,
             position: 0,
         }))
-    }
-}
-
-struct IsoFileReader {
-    reader: Arc<Mutex<Box<dyn EvidenceReader>>>,
-    offset: u64,
-    length: u64,
-    position: u64,
-}
-
-impl Read for IsoFileReader {
-    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        if self.position >= self.length || buffer.is_empty() {
-            return Ok(0);
-        }
-        let amount = (self.length - self.position).min(buffer.len() as u64) as usize;
-        let mut reader = self
-            .reader
-            .lock()
-            .map_err(|_| io::Error::other("ISO9660 reader lock is poisoned"))?;
-        reader.seek(SeekFrom::Start(self.offset + self.position))?;
-        let read = reader.read(&mut buffer[..amount])?;
-        if read == 0 {
-            return Err(io::Error::new(
-                io::ErrorKind::UnexpectedEof,
-                "ISO9660 file extent ended before its declared length",
-            ));
-        }
-        self.position = self.position.saturating_add(read as u64);
-        Ok(read)
-    }
-}
-
-impl Seek for IsoFileReader {
-    fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
-        let next = match position {
-            SeekFrom::Start(offset) => i128::from(offset),
-            SeekFrom::Current(offset) => i128::from(self.position) + i128::from(offset),
-            SeekFrom::End(offset) => i128::from(self.length) + i128::from(offset),
-        };
-        if next < 0 || next > i128::from(u64::MAX) {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "seek position is outside the ISO9660 file",
-            ));
-        }
-        self.position = next as u64;
-        Ok(self.position)
     }
 }
 

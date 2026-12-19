@@ -200,7 +200,15 @@ fn scoped_raw_reader_survives_workspace_and_factory_then_returns_its_bytes() {
         ..Default::default()
     });
     let cancel = Arc::new(AtomicBool::new(false));
-    let workspace = root.workspace(&cancel).unwrap();
+    let workspace = root
+        .workspace_for(
+            Resources {
+                bytes: 128 * MIB,
+                ..Default::default()
+            },
+            &cancel,
+        )
+        .unwrap();
     let pool = workspace.pool();
     runtime.publication_lease().bind_pool(pool.clone());
     let mut reader = runtime.open_reader().unwrap();
@@ -258,7 +266,15 @@ fn factory_e01_plan_is_reused_inside_workspace_without_metadata_reparse() {
         workers: 1,
         ..Default::default()
     });
-    let workspace = root.workspace(&cancel).unwrap();
+    let workspace = root
+        .workspace_for(
+            Resources {
+                bytes: 128 * MIB,
+                ..Default::default()
+            },
+            &cancel,
+        )
+        .unwrap();
     let pool = workspace.pool();
     runtime.publication_lease().bind_pool(pool.clone());
     let factory = runtime.factory(&cancel, None);

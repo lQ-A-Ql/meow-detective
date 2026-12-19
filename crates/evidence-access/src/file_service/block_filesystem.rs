@@ -1,4 +1,8 @@
-use evidence_core::{EvidenceReader, FileSystemReader, PartitionWindowReader};
+use evidence_core::{
+    filesystem::{CatalogMemory, CatalogMemoryHold},
+    EvidenceReader, FileSystemReader, PartitionWindowReader,
+};
+use source_kernel::resources::{current_pool, MemoryCharge, ResourceError, Resources};
 
 use crate::datasource_service::ImageFilesystemKind;
 
@@ -30,8 +34,24 @@ pub fn open_block_filesystem(
         ImageFilesystemKind::Erofs => fs_erofs::ErofsReader::open(reader, 0)
             .map(|filesystem| Box::new(filesystem) as Box<dyn FileSystemReader + Send>)
             .map_err(std::io::Error::other),
-        ImageFilesystemKind::Xfs => fs_xfs::XfsReader::open(reader, 0)
-            .map(|filesystem| Box::new(filesystem) as Box<dyn FileSystemReader + Send>),
+        ImageFilesystemKind::Xfs => {
+            let pool = current_pool();
+            fs_xfs::XfsReader::open(reader, 0)
+                .map(|filesystem| {
+                    filesystem.with_catalog_reservation(move |bytes| {
+                        pool.acquire(
+                            Resources {
+                                bytes: bytes as u64,
+                                ..Resources::default()
+                            },
+                            None,
+                        )
+                        .map(|hold| Some(Box::new(hold) as CatalogMemoryHold))
+                        .map_err(ResourceError::into_io)
+                    })
+                })
+                .map(|filesystem| Box::new(filesystem) as Box<dyn FileSystemReader + Send>)
+        }
         ImageFilesystemKind::Btrfs => fs_btrfs::BtrfsReader::open(reader, 0)
             .map(|filesystem| Box::new(filesystem) as Box<dyn FileSystemReader + Send>),
         ImageFilesystemKind::Iso9660 => {
@@ -41,7 +61,28 @@ pub fn open_block_filesystem(
                 .file_name()
                 .and_then(|name| name.to_str())
                 .map(str::to_owned);
-            evidence_core::Iso9660Reader::from_reader(reader, name.as_deref())
+            let pool = current_pool();
+            let mut index = MemoryCharge::default();
+            let filesystem = evidence_core::Iso9660Reader::from_reader_metered(
+                reader,
+                name.as_deref(),
+                &mut CatalogMemory::new(
+                    &mut |bytes| index.grow(&pool, bytes).map_err(ResourceError::into_io),
+                    &mut |bytes| {
+                        pool.acquire(
+                            Resources {
+                                bytes: bytes as u64,
+                                ..Resources::default()
+                            },
+                            None,
+                        )
+                        .map(|hold| Some(Box::new(hold) as CatalogMemoryHold))
+                        .map_err(ResourceError::into_io)
+                    },
+                ),
+            );
+            filesystem
+                .map(|filesystem| filesystem.with_index_hold(Box::new(index)))
                 .map(|filesystem| Box::new(filesystem) as Box<dyn FileSystemReader + Send>)
         }
         ImageFilesystemKind::BitLocker | ImageFilesystemKind::LvmPool => {

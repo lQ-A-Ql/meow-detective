@@ -53,8 +53,8 @@ pub use read_scope::{
     require_generation, require_match, BindingError, ScopedEvidenceReader, SourceReadScope,
 };
 pub use resources::{
-    open_e01_plan, raw_parse, raw_parse_request, BudgetedReader, CaseReaderAdmission, ReaderBudget,
-    ResourceRoute, SharedPlan, WorkspaceAdmission,
+    open_e01_plan, BudgetedReader, CaseReaderAdmission, ReaderBudget, ResourceRoute, SharedPlan,
+    WorkspaceAdmission,
 };
 pub use snapshot_analysis::{
     acquire_published_scope, SnapshotAnalysisProof, SnapshotAnalysisSession,

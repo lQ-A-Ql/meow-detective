@@ -14,6 +14,7 @@ use evidence_access::source_runtime::open_factory_with_cancel;
 use evidence_access::source_runtime::ContentError;
 use evidence_access::source_runtime::SourceContent;
 use evidence_core::SharedReaderFactory;
+use source_kernel::resources::ResourceError;
 use source_kernel::source_runtime::SourceInvalidated;
 
 use super::{locator::IntakeLocator, StructureIntakeServiceError};
@@ -94,6 +95,18 @@ pub(super) fn snapshot_io(error: io::Error) -> StructureIntakeServiceError {
 }
 
 pub(super) fn input_io(error: io::Error) -> StructureIntakeServiceError {
+    if let Some(ResourceError::Limit {
+        resource,
+        required,
+        limit,
+    }) = ResourceError::find(&error)
+    {
+        return StructureIntakeServiceError::Input(TargetFailure::ResourceLimit {
+            resource: *resource,
+            required: *required,
+            limit: *limit,
+        });
+    }
     let failure = if error
         .get_ref()
         .is_some_and(|error| error.is::<SourceInvalidated>())

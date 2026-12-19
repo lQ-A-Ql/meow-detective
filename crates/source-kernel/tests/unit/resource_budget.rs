@@ -1,5 +1,46 @@
 use super::*;
 
+const WORKSPACE_BYTES: u64 = 1020 * MIB;
+const TEST_CATALOG_DEMAND: u64 = 180 * MIB;
+
+fn fixture_workspace_request() -> Resources {
+    Resources {
+        bytes: WORKSPACE_BYTES,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn incremental_memory_charge_uses_exact_headroom_and_releases_on_drop() {
+    let request = |bytes| Resources {
+        bytes,
+        ..Default::default()
+    };
+    let pool = ResourcePool::new(request(64 * 1024));
+    let occupied = pool.acquire(request(60 * 1024), None).unwrap();
+    let mut charge = MemoryCharge::default();
+    charge.grow(&pool, 1024).unwrap();
+    assert_eq!(charge.used(), 1024);
+    assert_eq!(pool.snapshot().0.bytes, 61 * 1024);
+    assert!(matches!(
+        charge.grow(&pool, 4 * 1024),
+        Err(ResourceError::Busy)
+    ));
+    assert_eq!(charge.used(), 1024);
+    drop(occupied);
+    charge.grow(&pool, 4 * 1024).unwrap();
+    assert!(matches!(
+        charge.grow(&pool, 64 * 1024),
+        Err(ResourceError::Limit {
+            resource: ResourceKind::Bytes,
+            ..
+        })
+    ));
+    assert_eq!(charge.used(), 5 * 1024);
+    drop(charge);
+    assert_eq!(pool.snapshot().0, Resources::default());
+}
+
 #[path = "elastic_resource_budget.rs"]
 mod elastic;
 
@@ -133,7 +174,9 @@ fn retired_workspace_keeps_only_borrowed_bytes_charged_until_last_drop() {
         workers: u64::MAX,
         ..Default::default()
     });
-    let job = root.workspace(&AtomicBool::new(false)).unwrap();
+    let job = root
+        .workspace_for(fixture_workspace_request(), &AtomicBool::new(false))
+        .unwrap();
     let child = job.pool();
     let borrowed = child
         .acquire(
@@ -163,7 +206,9 @@ fn nested_phase_cannot_wait_on_resources_it_already_holds() {
         workers: u64::MAX,
         ..Default::default()
     });
-    let job = root.workspace(&AtomicBool::new(false)).unwrap();
+    let job = root
+        .workspace_for(fixture_workspace_request(), &AtomicBool::new(false))
+        .unwrap();
     let child = job.pool();
     let phase = child
         .acquire(
@@ -204,7 +249,9 @@ fn two_maximum_e01_metadata_owners_leave_capacity_for_one_workspace() {
     };
     let first = root.acquire(request, None).unwrap();
     let second = root.acquire(request, None).unwrap();
-    let workspace = root.workspace(&AtomicBool::new(false)).unwrap();
+    let workspace = root
+        .workspace_for(fixture_workspace_request(), &AtomicBool::new(false))
+        .unwrap();
     assert_eq!(root.snapshot().0.bytes, root.limits().bytes);
     drop(workspace);
     drop(first);
@@ -230,7 +277,9 @@ fn collection_metadata_and_one_heavy_workspace_share_the_process_budget() {
             None,
         )
         .unwrap();
-    let workspace = root.workspace(&AtomicBool::new(false)).unwrap();
+    let workspace = root
+        .workspace_for(fixture_workspace_request(), &AtomicBool::new(false))
+        .unwrap();
     assert!(matches!(
         root.acquire(
             Resources {
@@ -255,7 +304,7 @@ fn collection_metadata_and_one_heavy_workspace_share_the_process_budget() {
         .pool()
         .acquire(
             Resources {
-                bytes: ENUMERATION_BYTES,
+                bytes: TEST_CATALOG_DEMAND,
                 ..Default::default()
             },
             None,
@@ -265,7 +314,7 @@ fn collection_metadata_and_one_heavy_workspace_share_the_process_budget() {
     drop(workspace);
     assert_eq!(
         root.snapshot().0.bytes,
-        4 * MIB + 256 * MIB + ENUMERATION_BYTES
+        4 * MIB + 256 * MIB + TEST_CATALOG_DEMAND
     );
     drop(verification);
     drop(enumeration);

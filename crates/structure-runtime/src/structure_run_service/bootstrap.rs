@@ -137,7 +137,6 @@ fn execute_input(
     };
     let preparation = if intake.state == StructureIntakeState::Pending {
         match super::bootstrap_control::admit(
-            definition.bootstrap.source_kind,
             &cancel,
             run.submission.resource_policy.deadline_unix_ms,
         ) {

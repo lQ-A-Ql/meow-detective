@@ -65,29 +65,31 @@ impl SourceReadContext<'_> {
                 .map_err(|error| FileServiceError::Io(error.into_io()))?,
         );
         let path = std::path::Path::new(&descriptor.source_path);
-        let parse = if kind == domain::DataSourceKind::E01 {
-            Resources {
+        // E01 still pre-admits its own parsing phase. RAW parsing is now
+        // nonblocking and charges each table as its validated size is known.
+        let preparation = if kind == domain::DataSourceKind::E01 {
+            let parse = Resources {
                 bytes: 1024 * MIB,
                 metadata: 258 * MIB,
                 handles: image_e01::existing_segment_paths(path, 512)?.len() as u64,
                 ..Default::default()
+            };
+            match owner.pool().try_workspace(parse, &AtomicBool::new(false)) {
+                Ok(preparation) => Some(preparation),
+                Err(ResourceError::Busy | ResourceError::Limit { .. }) => return Ok(None),
+                Err(error) => return Err(FileServiceError::Io(error.into_io())),
             }
         } else {
-            source_kernel::source_runtime::raw_parse_request()
-        };
-        // Speculation must not wait while this caller retains its source/session.
-        // Pre-admit the full parse peak; its child admission cannot self-wait.
-        let preparation = match owner.pool().try_workspace(parse, &AtomicBool::new(false)) {
-            Ok(preparation) => preparation,
-            Err(ResourceError::Busy | ResourceError::Limit { .. }) => return Ok(None),
-            Err(error) => return Err(FileServiceError::Io(error.into_io())),
+            None
         };
         let factory = match crate::source_runtime::open_factory_in_pool(
             path,
             &kind,
             &AtomicBool::new(false),
             None,
-            preparation.pool(),
+            preparation
+                .as_ref()
+                .map_or_else(|| owner.pool(), Workspace::pool),
         ) {
             Ok(factory) => factory,
             Err(error) if optional_resource_shortage(&error) => return Ok(None),

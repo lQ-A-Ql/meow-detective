@@ -1,6 +1,7 @@
 use std::io;
 
 use crate::inode::XfsInodeMetadata;
+use evidence_core::filesystem::{CatalogMemory, CatalogMemoryHold, CatalogScratch};
 
 pub(crate) const DIR2_SF_HDR_8: usize = 10;
 pub(super) const DIR2_SF_HDR_4: usize = 6;
@@ -39,8 +40,39 @@ pub(crate) struct XfsResolvedDirectoryEntry {
 }
 
 #[derive(Default)]
+pub(crate) struct ResidentDirectoryEntries {
+    entries: Vec<XfsDirectoryEntry>,
+    slots: CatalogScratch,
+    names: Vec<CatalogMemoryHold>,
+}
+
+impl ResidentDirectoryEntries {
+    pub(super) fn append(
+        &mut self,
+        mut entries: Vec<XfsDirectoryEntry>,
+        memory: &mut CatalogMemory<'_>,
+    ) -> io::Result<()> {
+        let name_bytes = entries.iter().map(|entry| entry.name.capacity()).sum();
+        let names = memory.scratch(name_bytes)?;
+        self.slots
+            .reserve_vec(memory, &mut self.entries, entries.len())?;
+        self.entries.append(&mut entries);
+        self.names.extend(names);
+        Ok(())
+    }
+}
+
+impl std::ops::Deref for ResidentDirectoryEntries {
+    type Target = [XfsDirectoryEntry];
+
+    fn deref(&self) -> &Self::Target {
+        &self.entries
+    }
+}
+
+#[derive(Default)]
 pub(super) struct DirectoryReadOutcome {
-    pub(super) entries: Vec<XfsDirectoryEntry>,
+    pub(super) entries: ResidentDirectoryEntries,
     pub(super) first_error: Option<io::Error>,
     pub(super) saw_recoverable_block: bool,
     pub(super) scanned_bytes: u64,
@@ -57,7 +89,7 @@ impl DirectoryReadOutcome {
         self.saw_recoverable_block
     }
 
-    pub(super) fn into_result(self) -> io::Result<Vec<XfsDirectoryEntry>> {
+    pub(super) fn into_result(self) -> io::Result<ResidentDirectoryEntries> {
         match (self.entries.is_empty(), self.first_error) {
             (false, _) => Ok(self.entries),
             (true, Some(error)) => Err(error),

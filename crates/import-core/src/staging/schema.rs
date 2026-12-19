@@ -97,14 +97,6 @@ fn manifest_path(case_root: &Path, data_source_id: &str) -> PathBuf {
 }
 
 pub fn staging_db_path(case_root: &Path, data_source_id: &str, partition_index: usize) -> PathBuf {
-    enum_staging_db_path(case_root, data_source_id, partition_index)
-}
-
-pub fn enum_staging_db_path(
-    case_root: &Path,
-    data_source_id: &str,
-    partition_index: usize,
-) -> PathBuf {
     staging_dir(case_root, data_source_id).join(format!("enum_partition_{partition_index}.db"))
 }
 
@@ -113,13 +105,22 @@ pub fn open_partition_staging(
     data_source_id: &str,
     partition_index: usize,
 ) -> DbResult<StagingSession> {
-    open_enum_staging(case_root, data_source_id, partition_index)
-}
-
-pub fn open_enum_staging(
-    case_root: &Path,
-    data_source_id: &str,
-    partition_index: usize,
-) -> DbResult<StagingSession> {
-    StagingSession::open_partition(case_root, data_source_id, partition_index)
+    StagingSession::open_partition_with_cache_reservation(
+        case_root,
+        data_source_id,
+        partition_index,
+        |bytes| {
+            use source_kernel::resources::{current_pool, ResourceError, Resources};
+            current_pool()
+                .acquire(
+                    Resources {
+                        bytes,
+                        ..Default::default()
+                    },
+                    None,
+                )
+                .map(|hold| Box::new(hold) as Box<dyn Send + Sync>)
+                .map_err(ResourceError::into_io)
+        },
+    )
 }

@@ -2,7 +2,18 @@ use std::io::{Read, Seek, SeekFrom};
 
 use crate::error::{Result, SparseImageError};
 
+mod headers;
 mod mapping;
+
+use headers::{parse_chunk_header, parse_header};
+
+pub(crate) type GrowthHold = Box<dyn Send + Sync>;
+type AdmitGrowth<'a> = dyn FnMut(u64, u64) -> std::io::Result<Option<GrowthHold>> + 'a;
+
+struct MetadataAdmission<'a> {
+    limit: u64,
+    grow: &'a mut AdmitGrowth<'a>,
+}
 
 pub const MAX_SPARSE_METADATA_BYTES: u64 = 95 * 1024 * 1024;
 
@@ -69,12 +80,25 @@ pub struct SparseImage {
 
 impl SparseImage {
     pub fn parse<R: Read + Seek>(source: &mut R, metadata_limit: u64) -> Result<Self> {
+        Self::parse_admitted(source, metadata_limit, &mut |_, _| Ok(None))
+    }
+
+    pub(crate) fn parse_admitted<'a, R: Read + Seek>(
+        source: &mut R,
+        limit: u64,
+        grow: &'a mut AdmitGrowth<'a>,
+    ) -> Result<Self> {
         let source_size = source.seek(SeekFrom::End(0))?;
         source.seek(SeekFrom::Start(0))?;
         let header = parse_header(source, source_size)?;
         let logical_size = header.logical_size()?;
         source.seek(SeekFrom::Start(u64::from(header.file_header_size)))?;
-        let parsed = parse_chunks(source, source_size, &header, metadata_limit)?;
+        let parsed = parse_chunks(
+            source,
+            source_size,
+            &header,
+            &mut MetadataAdmission { limit, grow },
+        )?;
 
         if parsed.logical_blocks != u64::from(header.total_blocks) {
             return Err(SparseImageError::InvalidHeader(format!(
@@ -225,7 +249,7 @@ fn parse_chunks<R: Read + Seek>(
     source: &mut R,
     source_size: u64,
     header: &SparseHeader,
-    metadata_limit: u64,
+    admission: &mut MetadataAdmission<'_>,
 ) -> Result<ParsedChunks> {
     let mut parsed = ParsedChunks {
         chunks: Vec::new(),
@@ -233,14 +257,7 @@ fn parse_chunks<R: Read + Seek>(
         logical_blocks: 0,
     };
     for index in 0..header.total_chunks {
-        parse_next_chunk(
-            source,
-            source_size,
-            header,
-            index,
-            &mut parsed,
-            metadata_limit,
-        )?;
+        parse_next_chunk(source, source_size, header, index, &mut parsed, admission)?;
     }
     Ok(parsed)
 }
@@ -251,7 +268,7 @@ fn parse_next_chunk<R: Read + Seek>(
     header: &SparseHeader,
     index: u32,
     parsed: &mut ParsedChunks,
-    metadata_limit: u64,
+    admission: &mut MetadataAdmission<'_>,
 ) -> Result<()> {
     let chunk_start = source.stream_position()?;
     let (chunk_type, chunk_blocks, total_size) = parse_chunk_header(source, index)?;
@@ -280,13 +297,7 @@ fn parse_next_chunk<R: Read + Seek>(
         payload_offset,
     };
     let entry = parse_chunk_entry(source, header, descriptor)?;
-    parsed.push(
-        entry,
-        chunk_blocks,
-        header.total_blocks,
-        index,
-        metadata_limit,
-    )?;
+    parsed.push(entry, chunk_blocks, header.total_blocks, index, admission)?;
     source.seek(SeekFrom::Start(chunk_end))?;
     Ok(())
 }
@@ -384,63 +395,6 @@ fn parse_checksum_chunk<R: Read + Seek>(
             "internal checksum chunk classification mismatch",
         )),
     }
-}
-
-fn parse_header<R: Read>(source: &mut R, source_size: u64) -> Result<SparseHeader> {
-    let mut bytes = [0u8; 28];
-    source.read_exact(&mut bytes)?;
-    let header = SparseHeader {
-        major_version: u16::from_le_bytes([bytes[4], bytes[5]]),
-        minor_version: u16::from_le_bytes([bytes[6], bytes[7]]),
-        file_header_size: u16::from_le_bytes([bytes[8], bytes[9]]),
-        chunk_header_size: u16::from_le_bytes([bytes[10], bytes[11]]),
-        block_size: u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]),
-        total_blocks: u32::from_le_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]),
-        total_chunks: u32::from_le_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]),
-        image_checksum: u32::from_le_bytes([bytes[24], bytes[25], bytes[26], bytes[27]]),
-    };
-    let magic = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
-    if magic != SPARSE_MAGIC {
-        return Err(SparseImageError::InvalidHeader(format!(
-            "unexpected magic 0x{magic:08x}"
-        )));
-    }
-    if header.major_version != 1 {
-        return Err(SparseImageError::InvalidHeader(format!(
-            "unsupported major version {}",
-            header.major_version
-        )));
-    }
-    if header.file_header_size < SPARSE_HEADER_SIZE
-        || header.chunk_header_size < SPARSE_CHUNK_HEADER_SIZE
-    {
-        return Err(SparseImageError::InvalidHeader(
-            "header sizes are smaller than the format minimum".to_string(),
-        ));
-    }
-    if header.block_size == 0 || !header.block_size.is_multiple_of(4) {
-        return Err(SparseImageError::InvalidHeader(
-            "block size must be a non-zero multiple of four".to_string(),
-        ));
-    }
-    if u64::from(header.file_header_size) > source_size {
-        return Err(SparseImageError::InvalidHeader(
-            "file header extends past the source file".to_string(),
-        ));
-    }
-    Ok(header)
-}
-
-fn parse_chunk_header<R: Read>(source: &mut R, index: u32) -> Result<(u16, u32, u32)> {
-    let mut bytes = [0u8; 12];
-    source
-        .read_exact(&mut bytes)
-        .map_err(|error| SparseImageError::invalid_chunk(index, error.to_string()))?;
-    Ok((
-        u16::from_le_bytes([bytes[0], bytes[1]]),
-        u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]),
-        u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]),
-    ))
 }
 
 fn chunk_payload_size(header: &SparseHeader, blocks: u32) -> Result<u64> {

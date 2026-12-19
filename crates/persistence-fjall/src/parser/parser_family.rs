@@ -6,8 +6,7 @@ use crate::{
     codec::{encode_key, KeyPart, VersionedEnvelope},
     database::{SourceReadSnapshot, WriteStream},
     source_store::ensure_not_cancelled,
-    FjallStorageError, KeyspaceName, PersistMode, Result, ScanDirection, WriteAction,
-    WriteBatchReceipt,
+    FjallStorageError, KeyspaceName, PersistMode, Result, ScanDirection, WriteBatchReceipt,
 };
 use std::{collections::HashSet, sync::atomic::AtomicBool};
 
@@ -111,9 +110,9 @@ impl ParserRecordStore {
                     return Err(FjallStorageError::ParserIndexCorrupt);
                 }
                 for action in index_deletes(&record)? {
-                    apply(stream, action);
+                    stream.apply(action)?;
                 }
-                stream.delete(KeyspaceName::ParserRecords, entry.value.clone());
+                stream.delete(KeyspaceName::ParserRecords, entry.value.clone())?;
                 completed = completed.checked_add(1).ok_or_else(progress_overflow)?;
                 progress(completed);
                 ensure_not_cancelled(cancel)?;
@@ -170,22 +169,11 @@ fn write_record(stream: &mut WriteStream<'_>, record: &ParserRecord) -> Result<(
         KeyspaceName::ParserRecords,
         record_key(&record.data_source_id, &record.id)?,
         envelope.encode()?,
-    );
+    )?;
     for action in index_writes(record)? {
-        apply(stream, action);
+        stream.apply(action)?;
     }
     Ok(())
-}
-
-fn apply(stream: &mut WriteStream<'_>, action: WriteAction) {
-    match action {
-        WriteAction::Put {
-            keyspace,
-            key,
-            value,
-        } => stream.put(keyspace, key, value),
-        WriteAction::Delete { keyspace, key } => stream.delete(keyspace, key),
-    }
 }
 
 fn progress_overflow() -> FjallStorageError {

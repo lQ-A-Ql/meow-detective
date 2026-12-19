@@ -23,6 +23,7 @@ pub(super) struct ArchiveEntryMeta {
 pub(super) fn index_tar_entry<R: Read>(
     entry: &tar::Entry<'_, R>,
     entries: &mut BTreeMap<String, ArchiveEntryMeta>,
+    reserve: &mut dyn FnMut(usize) -> io::Result<()>,
 ) -> io::Result<bool> {
     let raw_path = entry.path_bytes();
     let path = normalize_archive_path(&raw_path)?;
@@ -61,13 +62,14 @@ pub(super) fn index_tar_entry<R: Read>(
     } else {
         0
     };
-    ensure_parent_directories(entries, &path)?;
+    ensure_parent_directories(entries, &path, reserve)?;
     if let Some(existing) = entries.get(&path) {
         if existing.is_dir != is_dir {
             return Err(invalid_data(format!("archive path changes type: {path}")));
         }
         return Err(invalid_data(format!("archive path is duplicated: {path}")));
     }
+    reserve(index_entry_cost(path.len(), name.len()))?;
     entries.insert(
         path.clone(),
         ArchiveEntryMeta {
@@ -87,6 +89,7 @@ pub(super) fn index_tar_entry<R: Read>(
 fn ensure_parent_directories(
     entries: &mut BTreeMap<String, ArchiveEntryMeta>,
     path: &str,
+    reserve: &mut dyn FnMut(usize) -> io::Result<()>,
 ) -> io::Result<()> {
     let components = path.split('/').collect::<Vec<_>>();
     let mut parent = String::new();
@@ -110,6 +113,7 @@ fn ensure_parent_directories(
             }
             continue;
         }
+        reserve(index_entry_cost(parent.len(), component.len()))?;
         let name = component.to_string();
         entries.insert(
             parent.clone(),
@@ -131,11 +135,22 @@ fn ensure_parent_directories(
 pub(super) fn build_children(
     entries: &BTreeMap<String, ArchiveEntryMeta>,
     control: &ReadControl,
+    reserve: &mut dyn FnMut(usize) -> io::Result<()>,
 ) -> io::Result<BTreeMap<String, Vec<String>>> {
     let mut children = BTreeMap::<String, Vec<String>>::new();
     for path in entries.keys().filter(|path| !path.is_empty()) {
         control.check()?;
         let (parent, _) = path.rsplit_once('/').unwrap_or(("", path));
+        let parent_cost = if children.contains_key(parent) {
+            0
+        } else {
+            parent.len().saturating_add(128)
+        };
+        reserve(
+            parent_cost
+                .saturating_add(path.len())
+                .saturating_add(2 * std::mem::size_of::<String>()),
+        )?;
         children
             .entry(parent.to_string())
             .or_default()
@@ -143,6 +158,13 @@ pub(super) fn build_children(
     }
     control.check()?;
     Ok(children)
+}
+
+pub(super) fn index_entry_cost(path_bytes: usize, name_bytes: usize) -> usize {
+    path_bytes
+        .saturating_mul(2)
+        .saturating_add(name_bytes)
+        .saturating_add(std::mem::size_of::<ArchiveEntryMeta>() + 128)
 }
 
 pub(super) fn normalize_lookup_path(path: &str) -> io::Result<String> {

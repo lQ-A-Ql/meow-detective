@@ -112,3 +112,21 @@ fn fat_reader_entry_offset() {
     assert_eq!(reader.entry_offset(2), 24 * 512 + 8);
     assert_eq!(reader.entry_offset(100), 24 * 512 + 400);
 }
+fn walk_cluster_chain_with_limit(
+    start: u32,
+    limit: Option<usize>,
+    read: impl Fn(u32) -> std::io::Result<crate::fat::FatEntry>,
+) -> std::io::Result<Vec<u32>> {
+    let mut clusters = Vec::new();
+    crate::fat::visit_cluster_chain(
+        start,
+        limit,
+        &mut evidence_core::filesystem::CatalogMemory::new(&mut |_| Ok(()), &mut |_| Ok(None)),
+        read,
+        |cluster, _| {
+            clusters.push(cluster);
+            Ok(())
+        },
+    )?;
+    Ok(clusters)
+}

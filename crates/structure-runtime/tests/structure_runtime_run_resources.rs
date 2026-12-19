@@ -297,7 +297,8 @@ fn explicit_memory_policy_rejects_the_real_raw_parser_before_any_reservation_is_
     let _gate = GATE.lock().unwrap();
     let (_root, path, _) = input();
     let mut policy = policy();
-    policy.bytes = 64 * MIB;
+    policy.bytes = 4096;
+    policy.page_bytes = 1024;
     let run = RunResources::new(&policy).unwrap();
     let _scope = run.enter();
     let result = evidence_access::source_runtime::open_factory_with_cancel(
@@ -310,20 +311,20 @@ fn explicit_memory_policy_rejects_the_real_raw_parser_before_any_reservation_is_
         Ok(_) => panic!("the native RAW parser exceeds the explicit run budget"),
     };
     assert_eq!(error.kind(), std::io::ErrorKind::OutOfMemory);
-    assert!(matches!(
-        error.get_ref().unwrap().downcast_ref::<ResourceError>(),
+    let required = match error.get_ref().unwrap().downcast_ref::<ResourceError>() {
         Some(ResourceError::Limit {
             resource: ResourceKind::Bytes,
             required,
             limit,
-        }) if *required == 384 * MIB && *limit == policy.bytes
-    ));
+        }) if *required > *limit && *limit == policy.bytes => *required,
+        other => panic!("expected typed RAW memory denial, got {other:?}"),
+    };
     let failure = structure_runtime::structure_runtime::classify_input_error(&error).unwrap();
     assert_eq!(
         failure,
         TargetFailure::ResourceLimit {
             resource: ResourceKind::Bytes,
-            required: 384 * MIB,
+            required,
             limit: policy.bytes,
         }
     );
@@ -345,7 +346,7 @@ fn activity_floor_is_reused_by_actual_raw_and_e01_parser_admission() {
     let (_e01_root, e01_path, _) = e01_input();
     let cancel = Arc::new(AtomicBool::new(false));
     for (path, kind, parser_bytes) in [
-        (raw_path, domain::DataSourceKind::Raw, 384 * MIB),
+        (raw_path, domain::DataSourceKind::Raw, 8 * MIB),
         (e01_path, domain::DataSourceKind::E01, 1024 * MIB),
     ] {
         let mut policy = policy();

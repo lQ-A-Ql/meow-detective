@@ -3,8 +3,8 @@ use crate::BtrfsReader;
 use btrfs_driver::inode::Inode;
 use btrfs_driver::subvol::EMPTY_SUBVOL_DIR_OBJECTID;
 use evidence_core::filesystem::{
-    child_nodes_with_parent_path, fs_node, is_special_directory_name, path_components,
-    path_is_directory, root_node, FileSystemReader, FsNode, FsTimestamp,
+    fs_node, is_special_directory_name, node_with_parent_path, path_components, path_is_directory,
+    push_catalog_node, root_node, CatalogMemory, FileSystemReader, FsNode, FsTimestamp,
 };
 use std::io::{self, Read, Seek, SeekFrom};
 use std::sync::Arc;
@@ -22,6 +22,17 @@ impl FileSystemReader for BtrfsReader {
     }
 
     fn list_children(&self, path: &str) -> io::Result<Vec<FsNode>> {
+        self.list_catalog_children(
+            path,
+            &mut CatalogMemory::new(&mut |_| Ok(()), &mut |_| Ok(None)),
+        )
+    }
+
+    fn list_catalog_children(
+        &self,
+        path: &str,
+        memory: &mut CatalogMemory<'_>,
+    ) -> io::Result<Vec<FsNode>> {
         let normalized = normalize_path(path);
         let target = self
             .filesystem
@@ -33,24 +44,31 @@ impl FileSystemReader for BtrfsReader {
 
         let mut nodes = Vec::new();
         let tree = target.fs(&self.filesystem);
-        for entry in tree.read_dir(target.inode.ino).map_err(btrfs_error)? {
-            let name = String::from_utf8_lossy(&entry.name).into_owned();
-            if is_special_directory_name(&name) {
-                continue;
-            }
-            let child_path = join_path(&normalized, &name);
-            let inode = if entry.is_inode() {
-                tree.read_inode(entry.ino).map_err(btrfs_error)?
-            } else {
-                self.filesystem
-                    .resolve_path(&child_path)
-                    .map_err(btrfs_error)?
-                    .inode
-            };
-            let is_directory = inode.is_dir() || inode.ino == EMPTY_SUBVOL_DIR_OBJECTID;
-            nodes.push(node_from_inode(name, &inode, is_directory));
-        }
-        Ok(child_nodes_with_parent_path(nodes, path))
+        let mut outcome = Ok(());
+        tree.visit_dir(target.inode.ino, |entry| {
+            outcome = (|| {
+                let name = String::from_utf8_lossy(&entry.name).into_owned();
+                if is_special_directory_name(&name) {
+                    return Ok(());
+                }
+                let child_path = join_path(&normalized, &name);
+                let inode = if entry.is_inode() {
+                    tree.read_inode(entry.ino).map_err(btrfs_error)?
+                } else {
+                    self.filesystem
+                        .resolve_path(&child_path)
+                        .map_err(btrfs_error)?
+                        .inode
+                };
+                let is_directory = inode.is_dir() || inode.ino == EMPTY_SUBVOL_DIR_OBJECTID;
+                let node = node_with_parent_path(node_from_inode(name, &inode, is_directory), path);
+                push_catalog_node(&mut nodes, node, &mut |bytes| memory.retain(bytes))
+            })();
+            outcome.is_ok()
+        })
+        .map_err(btrfs_error)?;
+        outcome?;
+        Ok(nodes)
     }
 
     fn open_file(&self, path: &str) -> io::Result<Box<dyn Read>> {

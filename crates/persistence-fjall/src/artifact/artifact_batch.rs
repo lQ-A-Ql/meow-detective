@@ -4,7 +4,7 @@ use super::{
 };
 use crate::{
     codec::VersionedEnvelope,
-    database::{PersistMode, WriteAction, WriteStream},
+    database::{PersistMode, WriteAction},
     keyspaces::KeyspaceName,
     Result,
 };
@@ -100,9 +100,9 @@ impl ArtifactRecordStore {
                             writer.delete(
                                 KeyspaceName::ArtifactRecords,
                                 record_key(source_id, &record.id)?,
-                            );
+                            )?;
                             for action in index_deletes(&record)? {
-                                stream_action(writer, action);
+                                writer.apply(action)?;
                             }
                             crate::record_metrics::adjust(&mut deltas, "artifact", source_id, -1)?;
                             if counts_ready {
@@ -126,7 +126,7 @@ impl ArtifactRecordStore {
                         type_counts::append_actions(snapshot, &mut actions, type_deltas)?;
                         actions.push(self.revision_action(snapshot)?);
                         for action in actions {
-                            stream_action(writer, action);
+                            writer.apply(action)?;
                         }
                     }
                     Ok::<(usize, ()), crate::FjallStorageError>((deleted, ()))
@@ -214,16 +214,5 @@ impl ArtifactRecordStore {
         }
         actions.push(self.revision_action(snapshot)?);
         Ok(actions)
-    }
-}
-
-fn stream_action(writer: &mut WriteStream<'_>, action: WriteAction) {
-    match action {
-        WriteAction::Put {
-            keyspace,
-            key,
-            value,
-        } => writer.put(keyspace, key, value),
-        WriteAction::Delete { keyspace, key } => writer.delete(keyspace, key),
     }
 }

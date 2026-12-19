@@ -62,25 +62,28 @@ impl FatReader {
 }
 
 /// Walk a cluster chain with an optional maximum chain length.
-pub fn walk_cluster_chain_with_limit<F>(
+pub(crate) fn visit_cluster_chain<F>(
     start_cluster: u32,
     max_clusters: Option<usize>,
+    memory: &mut evidence_core::filesystem::CatalogMemory<'_>,
     read_fat_entry: F,
-) -> io::Result<Vec<u32>>
+    mut visit: impl FnMut(u32, &mut evidence_core::filesystem::CatalogMemory<'_>) -> io::Result<()>,
+) -> io::Result<()>
 where
     F: Fn(u32) -> io::Result<FatEntry>,
 {
     if start_cluster < MIN_CLUSTER {
-        return Ok(Vec::new());
+        return Ok(());
     }
 
-    let mut clusters = Vec::new();
+    let mut count = 0;
     let mut current = start_cluster;
+    let mut scratch = evidence_core::filesystem::CatalogScratch::default();
     let mut visited = std::collections::HashSet::new();
 
     loop {
         if let Some(max) = max_clusters {
-            if clusters.len() >= max {
+            if count >= max {
                 return Err(invalid_fs_data(format!(
                     "cluster chain exceeds declared cluster count ({})",
                     max
@@ -89,6 +92,7 @@ where
         }
 
         // Cycle detection
+        scratch.reserve_set(memory, &mut visited)?;
         if !visited.insert(current) {
             return Err(invalid_fs_data(format!(
                 "cycle detected in cluster chain at cluster {}",
@@ -96,7 +100,8 @@ where
             )));
         }
 
-        clusters.push(current);
+        visit(current, memory)?;
+        count += 1;
 
         let entry = read_fat_entry(current)?;
 
@@ -133,12 +138,12 @@ where
         }
 
         // Sanity check: limit chain length to prevent infinite loops
-        if clusters.len() > 100_000_000 {
+        if count > 100_000_000 {
             return Err(invalid_fs_data("cluster chain too long (>100M clusters)"));
         }
     }
 
-    Ok(clusters)
+    Ok(())
 }
 
 #[cfg(test)]

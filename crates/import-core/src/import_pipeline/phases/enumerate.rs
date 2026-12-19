@@ -28,7 +28,6 @@ pub(crate) fn run_enumeration_phase(
     )
     .acquire(
         source_kernel::resources::Resources {
-            bytes: source_kernel::resources::ENUMERATION_BYTES,
             catalogs: 1,
             ..Default::default()
         },

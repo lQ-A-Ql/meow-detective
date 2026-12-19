@@ -155,13 +155,27 @@ impl FileSystemReader for LogicalFsReader {
     }
 
     fn list_children(&self, relative_path: &str) -> io::Result<Vec<FsNode>> {
+        self.list_catalog_children(
+            relative_path,
+            &mut super::CatalogMemory::new(&mut |_| Ok(()), &mut |_| Ok(None)),
+        )
+    }
+
+    fn list_catalog_children(
+        &self,
+        relative_path: &str,
+        memory: &mut super::CatalogMemory<'_>,
+    ) -> io::Result<Vec<FsNode>> {
         let full = self.to_full(relative_path)?;
         let dir = fs::read_dir(&full)?;
         let mut children = Vec::new();
         for entry in dir {
             self.control.check()?;
-            let entry = entry?;
-            children.push(self.node_from_entry(&entry)?);
+            super::push_catalog_node(
+                &mut children,
+                self.node_from_entry(&entry?)?,
+                &mut |bytes| memory.retain(bytes),
+            )?;
         }
         children.sort_by(|a, b| {
             b.is_dir

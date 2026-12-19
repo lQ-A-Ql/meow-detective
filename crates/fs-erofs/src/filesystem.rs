@@ -1,8 +1,8 @@
 use std::io::{self, Read, Seek, SeekFrom};
 
 use evidence_core::filesystem::{
-    child_nodes_with_parent_path, fs_node_without_timestamps, path_is_directory,
-    path_is_not_directory, root_node, FileSystemReader, FsNode,
+    fs_node_without_timestamps, node_with_parent_path, path_is_directory, path_is_not_directory,
+    push_catalog_node, root_node, CatalogMemory, FileSystemReader, FsNode,
 };
 
 use crate::{ErofsError, ErofsReader};
@@ -20,14 +20,26 @@ impl FileSystemReader for ErofsReader {
     }
 
     fn list_children(&self, path: &str) -> io::Result<Vec<FsNode>> {
-        let inode = self.resolve_path(path).map_err(ErofsError::into_io)?;
+        self.list_catalog_children(
+            path,
+            &mut CatalogMemory::new(&mut |_| Ok(()), &mut |_| Ok(None)),
+        )
+    }
+
+    fn list_catalog_children(
+        &self,
+        path: &str,
+        memory: &mut CatalogMemory<'_>,
+    ) -> io::Result<Vec<FsNode>> {
+        let inode = self
+            .resolve_path_with_memory(path, memory)
+            .map_err(ErofsError::into_io)?;
         if !inode.is_directory() {
             return Err(path_is_not_directory(path));
         }
-        let entries = self.read_directory(&inode).map_err(ErofsError::into_io)?;
-        let mut nodes = Vec::with_capacity(entries.len());
-        for entry in entries {
-            let inode = self.read_inode(entry.nid).map_err(ErofsError::into_io)?;
+        let mut nodes = Vec::new();
+        self.visit_directory(&inode, memory, |entry, memory| {
+            let inode = self.read_inode(entry.nid)?;
             let is_directory = inode.is_directory();
             if entry.file_type == 2 && !is_directory {
                 return Err(io::Error::new(
@@ -36,7 +48,8 @@ impl FileSystemReader for ErofsReader {
                         "directory entry `{}` has inconsistent file type",
                         entry.name
                     ),
-                ));
+                )
+                .into());
             }
             let mut node = fs_node_without_timestamps(
                 entry.name,
@@ -45,9 +58,15 @@ impl FileSystemReader for ErofsReader {
             );
             node.read_only = inode.mode & 0o222 == 0;
             node.unix_mode = Some(u32::from(inode.mode));
-            nodes.push(node);
-        }
-        Ok(child_nodes_with_parent_path(nodes, path))
+            push_catalog_node(
+                &mut nodes,
+                node_with_parent_path(node, path),
+                &mut |bytes| memory.retain(bytes),
+            )?;
+            Ok(())
+        })
+        .map_err(ErofsError::into_io)?;
+        Ok(nodes)
     }
 
     fn open_file(&self, path: &str) -> io::Result<Box<dyn Read>> {

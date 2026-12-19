@@ -78,8 +78,7 @@ pub(super) fn stream_adjust(
     let count = previous.checked_add_signed(delta).ok_or_else(|| {
         FjallStorageError::InvalidEnvelope("catalog browse count overflow".into())
     })?;
-    writer.put(KeyspaceName::Meta, key, count.to_be_bytes().to_vec());
-    Ok(())
+    writer.put(KeyspaceName::Meta, key, count.to_be_bytes().to_vec())
 }
 
 pub(super) fn count(

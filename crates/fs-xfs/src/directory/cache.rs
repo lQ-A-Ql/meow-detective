@@ -1,4 +1,4 @@
-use super::XfsDirectoryEntry;
+use super::{ResidentDirectoryEntries, XfsDirectoryEntry};
 use std::collections::{HashMap, VecDeque};
 use std::mem::size_of;
 use std::sync::Arc;
@@ -8,7 +8,7 @@ const MAX_DIRECTORY_ENTRY_CACHE_ITEMS: usize = 32_768;
 const CACHE_QUEUE_COMPACTION_FACTOR: usize = 4;
 
 struct CachedDirectoryEntries {
-    entries: Arc<Vec<XfsDirectoryEntry>>,
+    entries: Arc<ResidentDirectoryEntries>,
     bytes: usize,
     generation: u64,
 }
@@ -22,7 +22,7 @@ pub(crate) struct BoundedDirectoryEntryCache {
 }
 
 impl BoundedDirectoryEntryCache {
-    pub(crate) fn get(&mut self, inode: u64) -> Option<Arc<Vec<XfsDirectoryEntry>>> {
+    pub(crate) fn get(&mut self, inode: u64) -> Option<Arc<ResidentDirectoryEntries>> {
         let generation = self.next_generation();
         let entries = {
             let cached = self.entries.get_mut(&inode)?;
@@ -34,7 +34,7 @@ impl BoundedDirectoryEntryCache {
         Some(entries)
     }
 
-    pub(crate) fn insert(&mut self, inode: u64, entries: Arc<Vec<XfsDirectoryEntry>>) {
+    pub(crate) fn insert(&mut self, inode: u64, entries: Arc<ResidentDirectoryEntries>) {
         if self.entries.contains_key(&inode) {
             return;
         }

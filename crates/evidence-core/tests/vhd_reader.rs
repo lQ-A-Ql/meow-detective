@@ -279,6 +279,24 @@ fn opens_vhdx_with_more_than_one_million_bat_entries() {
     assert_eq!(reader.info().size, 1u64 << 40);
 }
 
+#[test]
+fn vhdx_large_table_is_admitted_before_allocation() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("large.vhdx");
+    write_synthetic_vhdx_with_virtual_size(&path, b"", false, None, 1u64 << 40);
+    let mut retained = 0;
+    let error = RawImageReader::open_with_admission(&path, &mut |_| Ok(()), &mut |bytes, table| {
+        if table {
+            retained = bytes;
+            return Err(std::io::Error::from(std::io::ErrorKind::OutOfMemory));
+        }
+        Ok(None)
+    })
+    .unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::OutOfMemory);
+    assert!(retained >= 8 * 1024 * 1024);
+}
+
 fn write_synthetic_vhdx_with_virtual_size(
     path: &std::path::Path,
     payload: &[u8],

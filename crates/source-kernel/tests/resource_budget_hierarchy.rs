@@ -6,8 +6,17 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use source_kernel::resources::{
     current_pool, global_pool, ResourceError, ResourceKind, ResourcePool, Resources, GLOBAL_BYTES,
-    MIB, WORKSPACE_BYTES,
+    MIB,
 };
+
+const WORKSPACE_BYTES: u64 = 1020 * MIB;
+
+fn fixture_workspace_request() -> Resources {
+    Resources {
+        bytes: WORKSPACE_BYTES,
+        ..Default::default()
+    }
+}
 
 fn limits() -> Resources {
     Resources {
@@ -37,7 +46,9 @@ fn nested_workspace_accounts_every_dimension_and_keeps_borrowed_permits_until_re
     let root = ResourcePool::new(limits());
     let run = root.bounded_scope(limits(), None).unwrap();
     let run_pool = run.pool();
-    let workspace = run_pool.workspace(&AtomicBool::new(false)).unwrap();
+    let workspace = run_pool
+        .workspace_for(fixture_workspace_request(), &AtomicBool::new(false))
+        .unwrap();
     let pool = workspace.pool();
     let request = Resources {
         bytes: MIB,
@@ -153,7 +164,9 @@ fn busy_activity_workspace_releases_its_floor_before_parser_readmission() {
         )
         .unwrap();
     assert!(matches!(
-        activity.pool().workspace(&cancel),
+        activity
+            .pool()
+            .try_workspace(fixture_workspace_request(), &cancel),
         Err(ResourceError::Busy)
     ));
     drop(retained);
@@ -162,7 +175,10 @@ fn busy_activity_workspace_releases_its_floor_before_parser_readmission() {
     assert_eq!(root.snapshot().0.cpu, 0);
     drop(held);
     let activity = run.pool().try_workspace(floor, &cancel).unwrap();
-    let native = activity.pool().workspace(&cancel).unwrap();
+    let native = activity
+        .pool()
+        .try_workspace(fixture_workspace_request(), &cancel)
+        .unwrap();
     assert_eq!(root.snapshot().0.bytes, WORKSPACE_BYTES);
     drop(native);
     assert_eq!(root.snapshot().0, floor);
@@ -391,7 +407,10 @@ fn sibling_run_workspaces_wait_without_cpu_and_cancel_or_resume_when_capacity_re
     let root = ResourcePool::new(limits());
     let first = root.bounded_scope(limits(), None).unwrap();
     let second = root.bounded_scope(limits(), None).unwrap();
-    let first_workspace = first.pool().workspace(&AtomicBool::new(false)).unwrap();
+    let first_workspace = first
+        .pool()
+        .workspace_for(fixture_workspace_request(), &AtomicBool::new(false))
+        .unwrap();
     let cancel = Arc::new(AtomicBool::new(false));
     let (started, waiting) = mpsc::sync_channel(1);
     let (finished, result) = mpsc::sync_channel(1);
@@ -400,7 +419,9 @@ fn sibling_run_workspaces_wait_without_cpu_and_cancel_or_resume_when_capacity_re
         let token = Arc::clone(&cancel);
         let worker = scope.spawn(move || {
             started.send(()).unwrap();
-            finished.send(pool.workspace(&token)).unwrap();
+            finished
+                .send(pool.workspace_for(fixture_workspace_request(), &token))
+                .unwrap();
         });
         waiting.recv_timeout(Duration::from_secs(5)).unwrap();
         assert!(matches!(
@@ -425,7 +446,7 @@ fn sibling_run_workspaces_wait_without_cpu_and_cancel_or_resume_when_capacity_re
         let worker = scope.spawn(move || {
             started.send(()).unwrap();
             finished
-                .send(pool.workspace(&AtomicBool::new(false)))
+                .send(pool.workspace_for(fixture_workspace_request(), &AtomicBool::new(false)))
                 .unwrap();
         });
         waiting.recv_timeout(Duration::from_secs(5)).unwrap();
@@ -687,13 +708,16 @@ fn routed_cpu_wait_inherits_run_deadline_and_never_changes_cancellation() {
 #[test]
 fn waiting_native_workspace_expires_without_parent_reservations_or_cpu() {
     let root = ResourcePool::new(limits());
-    let held = root.workspace(&AtomicBool::new(false)).unwrap();
+    let held = root
+        .workspace_for(fixture_workspace_request(), &AtomicBool::new(false))
+        .unwrap();
     let run = root
         .bounded_scope(limits(), Some(deadline_after(Duration::from_millis(150))))
         .unwrap();
     let cancel = AtomicBool::new(false);
     assert!(matches!(
-        run.pool().workspace(&cancel),
+        run.pool()
+            .workspace_for(fixture_workspace_request(), &cancel),
         Err(ResourceError::DeadlineExceeded)
     ));
     assert!(!cancel.load(Ordering::Acquire));
@@ -703,7 +727,10 @@ fn waiting_native_workspace_expires_without_parent_reservations_or_cpu() {
     drop(held);
     assert_eq!(root.snapshot().0, Resources::default());
     let fresh = root.bounded_scope(limits(), None).unwrap();
-    let workspace = fresh.pool().workspace(&cancel).unwrap();
+    let workspace = fresh
+        .pool()
+        .workspace_for(fixture_workspace_request(), &cancel)
+        .unwrap();
     assert_eq!(root.snapshot().0.bytes, WORKSPACE_BYTES);
     drop(workspace);
     assert_eq!(root.snapshot().0, Resources::default());

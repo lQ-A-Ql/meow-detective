@@ -71,12 +71,12 @@ pub(super) fn enumerate_catalog_to_staging(
             reader,
             |walker| {
                 let mut writer = transaction.file_writer()?;
-                while let Some(batch) = walker.next_batch()? {
-                    for mut entry in batch {
+                while let Some(mut batch) = walker.next_batch()? {
+                    for entry in batch.iter_mut() {
                         if entry.parent_id.as_ref() == Some(&root_id) {
                             entry.parent_id = None;
                         }
-                        writer.insert(partition_index, &entry)?;
+                        writer.insert(partition_index, entry)?;
                     }
                 }
                 Ok(())

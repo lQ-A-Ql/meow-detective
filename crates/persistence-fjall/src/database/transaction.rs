@@ -23,14 +23,7 @@ impl SourceDatabase {
     ) -> Result<WriteBatchReceipt> {
         let (_, receipt) = self.commit_stream(mode, |view, writer| {
             for action in plan(view)? {
-                match action {
-                    WriteAction::Put {
-                        keyspace,
-                        key,
-                        value,
-                    } => writer.put(keyspace, key, value),
-                    WriteAction::Delete { keyspace, key } => writer.delete(keyspace, key),
-                }
+                writer.apply(action)?;
             }
             Ok::<_, FjallStorageError>(())
         })?;
@@ -79,8 +72,9 @@ impl SourceDatabase {
             &self.inner.immutable_sealed,
             &self.inner.analysis_epoch,
         );
-        let value = plan(&view, &mut stream)?;
+        let value = plan(&view, &mut stream);
         drop(view);
+        let value = value?;
         let receipt = stream.finish().map_err(E::from)?;
         Ok((value, receipt))
     }

@@ -1,7 +1,7 @@
 use crate::file_service::FilesystemFactory;
 use evidence_core::reader::{ReaderAllocationScope, ReaderResourceHold};
 use persistence_sqlite::{DbError, DbResult};
-use source_kernel::resources::global_pool;
+use source_kernel::resources::current_pool;
 use source_kernel::resources::ResourceError;
 use source_kernel::resources::Resources;
 use source_kernel::resources::MIB;
@@ -19,7 +19,6 @@ pub fn prepare_readers(
     factory: &FilesystemFactory,
     requested: usize,
     reader_bytes: u64,
-    base_bytes: u64,
     scope: Option<&dyn ReaderAllocationScope>,
     cancel: &AtomicBool,
 ) -> DbResult<CatalogReaders> {
@@ -32,26 +31,21 @@ pub fn prepare_readers(
         .into_io()
     })?;
     let available = scope.map_or_else(
-        || global_pool().available().bytes,
+        || current_pool().available().bytes,
         ReaderAllocationScope::available_work_bytes,
     );
-    let capacity = available.saturating_sub(base_bytes) / per_worker;
+    let capacity = available / per_worker;
     let count = requested.max(1).min(capacity.max(1) as usize);
     let mut admitted = CatalogReaders {
         readers: Vec::new(),
         _permits: Vec::new(),
     };
-    if base_bytes != 0 {
-        admitted
-            ._permits
-            .push(reserve_buffers(base_bytes, 0, scope, cancel)?);
-    }
     for _ in 0..count {
         if cancel.load(std::sync::atomic::Ordering::Acquire) {
             return Err(ResourceError::Cancelled.into_io().into());
         }
         let open = || -> DbResult<_> {
-            let permit = reserve_buffers(16 * MIB, 1, scope, cancel)?;
+            let permit = reserve_buffers(16 * MIB, scope)?;
             let reader = factory()?;
             Ok((reader, permit))
         };
@@ -79,24 +73,18 @@ pub fn prepare_readers(
 
 fn reserve_buffers(
     bytes: u64,
-    workers: u64,
     scope: Option<&dyn ReaderAllocationScope>,
-    cancel: &AtomicBool,
 ) -> io::Result<Arc<dyn ReaderResourceHold>> {
     if let Some(scope) = scope {
-        return scope.acquire_work(bytes, workers);
+        return scope.acquire_work(bytes, 1);
     }
     let resources = Resources {
         bytes,
-        workers,
+        workers: 1,
         ..Default::default()
     };
-    let admitted = if workers == 0 {
-        global_pool().wait_for(resources, cancel)
-    } else {
-        global_pool().acquire(resources, None)
-    };
-    admitted
+    current_pool()
+        .acquire(resources, None)
         .map(|permit| Arc::new(permit) as Arc<dyn ReaderResourceHold>)
         .map_err(ResourceError::into_io)
 }

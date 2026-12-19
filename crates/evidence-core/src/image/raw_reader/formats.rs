@@ -6,7 +6,7 @@ use std::sync::Arc;
 mod parent;
 const MAX_VHDX_BAT_BYTES: u64 = 16 * 1024 * 1024;
 
-pub(crate) use parent::{
+pub(super) use parent::{
     read_qcow_backing_path, read_vhd_parent_name, read_vhdx_parent_path, resolve_vhd_parent_path,
 };
 
@@ -318,11 +318,12 @@ pub(crate) struct VhdFooter {
     pub(crate) data_offset: u64,
 }
 
-pub(crate) fn open_dynamic_vhd(
+pub(super) fn open_dynamic_vhd(
     mut file: File,
     path: &Path,
     footer: &VhdFooter,
     parent: Option<Box<Backend>>,
+    admission: &mut super::OpenAdmission<'_>,
 ) -> io::Result<Backend> {
     let mut header = [0u8; 1024];
     file.seek(SeekFrom::Start(footer.data_offset))?;
@@ -345,6 +346,10 @@ pub(crate) fn open_dynamic_vhd(
             "VHD metadata table exceeds reader capacity",
         ));
     }
+    let bytes = u64::from(entries) * 4;
+    admission.table(bytes)?;
+    // The raw table and the temporary Vec used to build the Arc may overlap.
+    let _scratch = admission.scratch(bytes * 2)?;
     let mut bat = vec![
         0u8;
         usize::try_from(u64::from(entries) * 4)
@@ -369,9 +374,10 @@ pub(crate) fn open_dynamic_vhd(
     })
 }
 
-pub(crate) fn open_qcow2(
+pub(super) fn open_qcow2(
     path: &Path,
     parent: Option<Box<Backend>>,
+    admission: &mut super::OpenAdmission<'_>,
 ) -> io::Result<Option<(Backend, u64)>> {
     let mut file = File::open(path)?;
     let mut header = [0u8; 72];
@@ -391,11 +397,10 @@ pub(crate) fn open_qcow2(
             read_qcow_l1(
                 file,
                 path,
-                virtual_size,
-                cluster_bits,
-                l2_bits,
+                (virtual_size, cluster_bits, l2_bits),
                 l1_offset,
                 parent,
+                admission,
             )?,
             virtual_size,
         )));
@@ -421,6 +426,9 @@ pub(crate) fn open_qcow2(
     if l1_size == 0 || l1_size != expected_l1_count || l1_size > 1_000_000 {
         return Err(invalid_data("QCOW2 L1 table is too large"));
     }
+    let table_bytes = l1_size as u64 * 8;
+    admission.table(table_bytes)?;
+    let _scratch = admission.scratch(table_bytes * 2)?;
     let mut raw = vec![0u8; l1_size * 8];
     file.seek(SeekFrom::Start(l1_offset))?;
     file.read_exact(&mut raw)?;
@@ -447,18 +455,21 @@ pub(crate) fn open_qcow2(
 fn read_qcow_l1(
     mut file: File,
     path: &Path,
-    virtual_size: u64,
-    cluster_bits: u32,
-    l2_bits: u32,
+    geometry: (u64, u32, u32),
     l1_offset: u64,
     parent: Option<Box<Backend>>,
+    admission: &mut super::OpenAdmission<'_>,
 ) -> io::Result<Backend> {
+    let (virtual_size, cluster_bits, l2_bits) = geometry;
     let cluster_size = 1u64 << cluster_bits;
     let l2_entries = 1u64 << l2_bits;
     let l1_count = virtual_size.div_ceil(cluster_size * l2_entries) as usize;
     if l1_count > 1_000_000 {
         return Err(invalid_data("QCOW L1 table is too large"));
     }
+    let table_bytes = l1_count as u64 * 8;
+    admission.table(table_bytes)?;
+    let _scratch = admission.scratch(table_bytes * 2)?;
     let mut raw = vec![0u8; l1_count * 8];
     file.seek(SeekFrom::Start(l1_offset))?;
     file.read_exact(&mut raw)?;
@@ -479,15 +490,17 @@ fn read_qcow_l1(
     })
 }
 
-pub(crate) fn open_vhdx(
+pub(super) fn open_vhdx(
     path: &Path,
     parent: Option<Box<Backend>>,
+    admission: &mut super::OpenAdmission<'_>,
 ) -> io::Result<Option<(Backend, u64)>> {
     let mut file = File::open(path)?;
     let mut signature = [0u8; 8];
     if file.read_exact(&mut signature).is_err() || &signature != b"vhdxfile" {
         return Ok(None);
     }
+    let _scratch = admission.scratch(64 * 1024 + 128)?;
     let (bat_offset, bat_length, metadata_offset) = read_vhdx_regions(&mut file)?;
     let (params, virtual_size, logical_sector) = read_vhdx_metadata(&mut file, metadata_offset)?;
     if !matches!(logical_sector, Some(512) | Some(4096)) {
@@ -497,7 +510,14 @@ pub(crate) fn open_vhdx(
     if !(1 << 20..=256 << 20).contains(&block_size) || !block_size.is_power_of_two() {
         return Err(invalid_data("invalid VHDX block size"));
     }
-    let bat = read_vhdx_bat(&mut file, bat_offset, bat_length, block_size, virtual_size)?;
+    let bat = read_vhdx_bat(
+        &mut file,
+        bat_offset,
+        bat_length,
+        block_size,
+        virtual_size,
+        admission,
+    )?;
     let chunk_ratio = (1u64 << 23) * 512 / block_size;
     Ok(Some((
         Backend::Vhdx {
@@ -506,7 +526,7 @@ pub(crate) fn open_vhdx(
             block_size,
             chunk_ratio,
             virtual_size,
-            bat: bat.into(),
+            bat,
             parent,
         },
         virtual_size,
@@ -621,7 +641,8 @@ fn read_vhdx_bat(
     bat_length: u32,
     block_size: u64,
     virtual_size: u64,
-) -> io::Result<Vec<u64>> {
+    admission: &mut super::OpenAdmission<'_>,
+) -> io::Result<std::sync::Arc<[u64]>> {
     let data_blocks = virtual_size.div_ceil(block_size);
     let chunk_ratio = (1u64 << 23) * 512 / block_size;
     let bat_entries = data_blocks + data_blocks.saturating_sub(1) / chunk_ratio;
@@ -637,6 +658,8 @@ fn read_vhdx_bat(
             "VHDX BAT exceeds reader capacity",
         ));
     }
+    admission.table(bat_bytes)?;
+    let _scratch = admission.scratch(bat_bytes * 2)?;
     let mut raw = vec![
         0u8;
         usize::try_from(bat_bytes)
@@ -649,7 +672,8 @@ fn read_vhdx_bat(
         .0
         .iter()
         .map(|value| u64::from_le_bytes(*value))
-        .collect())
+        .collect::<Vec<_>>()
+        .into())
 }
 pub(crate) fn read_vhd_footer(path: &Path) -> io::Result<Option<VhdFooter>> {
     let mut file = File::open(path)?;

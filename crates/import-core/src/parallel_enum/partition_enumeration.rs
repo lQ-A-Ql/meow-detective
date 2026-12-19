@@ -97,7 +97,6 @@ fn enumerate_factory(
         factory,
         requested,
         evidence.reader_memory_bound(),
-        0,
         scope.as_deref(),
         cancel,
     )?;

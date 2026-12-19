@@ -49,17 +49,34 @@ pub(crate) fn read_conn<S: StagingReadAccess + ?Sized>(session: &S) -> &Connecti
 /// Owns the single writer connection of a partition enumeration workspace.
 pub struct StagingSession {
     conn: Connection,
+    _cache_hold: Option<Box<dyn Send + Sync>>,
 }
 
 impl StagingSession {
     pub(crate) fn from_connection(conn: Connection) -> Self {
-        Self { conn }
+        Self {
+            conn,
+            _cache_hold: None,
+        }
     }
 
     pub fn open_partition(case_root: &Path, source_id: &str, partition: usize) -> DbResult<Self> {
         crate::repositories::staging_repo::StagingRepo::open_partition(
             case_root, source_id, partition,
         )
+    }
+
+    pub fn open_partition_with_cache_reservation(
+        case_root: &Path,
+        source_id: &str,
+        partition: usize,
+        reserve: impl FnOnce(u64) -> std::io::Result<Box<dyn Send + Sync>>,
+    ) -> DbResult<Self> {
+        let bytes = crate::repositories::staging_repo::STAGING_CACHE_SIZE_KIB as u64 * 1024;
+        let hold = reserve(bytes)?;
+        let mut session = Self::open_partition(case_root, source_id, partition)?;
+        session._cache_hold = Some(hold);
+        Ok(session)
     }
 
     pub fn mark_partition_merged(

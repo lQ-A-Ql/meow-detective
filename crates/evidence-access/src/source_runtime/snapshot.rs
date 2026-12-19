@@ -57,13 +57,8 @@ impl SourceSnapshot {
                     paths.extend(image_e01::existing_segment_paths(&source.source_path, 512)?)
                 }
                 domain::DataSourceKind::Raw => {
-                    let _parse = super::resources::raw_parse(None)?;
-                    paths.extend(
-                        evidence_core::RawImageReader::open(&source.source_path)?
-                            .backing_paths()
-                            .iter()
-                            .cloned(),
-                    );
+                    let (_, snapshot) = Self::capture_raw_image(&source.source_path)?;
+                    paths.extend(snapshot.paths().map(PathBuf::from));
                 }
                 domain::DataSourceKind::AndroidSparse => {
                     paths.insert(source.source_path.canonicalize()?);
@@ -91,6 +86,11 @@ impl SourceSnapshot {
             }
         }
         Self::capture(&paths.into_iter().collect::<Vec<_>>())
+    }
+
+    /// Observe the exact backing members of a RAW or virtual-disk reader.
+    pub fn capture_raw_image(path: &std::path::Path) -> io::Result<(String, Self)> {
+        super::factory::inspect_raw(path)
     }
 
     pub(crate) fn metadata_bytes(&self) -> u64 {

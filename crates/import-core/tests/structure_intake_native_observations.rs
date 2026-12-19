@@ -362,6 +362,8 @@ fn logical_archive_intake_observes_extracted_metadata_without_claiming_a_contain
 
 #[test]
 fn android_sparse_intake_reuses_native_sparse_and_ext4_readers_with_recorded_metadata() {
+    use source_kernel::resources::{global_pool, ResourcePool, Resources, MIB};
+
     let mut fixture = Fixture::new();
     let logical = testing::builders::minimal_ext4_image();
     let path = fixture.root.path().join("system.sparse");
@@ -371,7 +373,15 @@ fn android_sparse_intake_reuses_native_sparse_and_ext4_readers_with_recorded_met
         StructureBootstrapSourceKind::AndroidSparse,
         DataSourcePlatform::Android,
     );
-    let (result, catalog) = fixture.complete(&definition);
+    let pool = ResourcePool::new(Resources {
+        bytes: 96 * MIB,
+        ..global_pool().static_limits()
+    });
+    let (result, catalog) = {
+        let _resources = pool.enter();
+        fixture.complete(&definition)
+    };
+    assert_eq!(pool.snapshot().0.bytes, 0);
     assert_native_observation(&fixture, &definition, &result, &catalog);
     let StructureBootstrapResult::Observed { receipt } = result else {
         unreachable!()

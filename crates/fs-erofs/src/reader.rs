@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom};
 use std::sync::{Arc, Mutex};
 
+use evidence_core::filesystem::CatalogMemory;
 use evidence_core::EvidenceReader;
 
 use crate::directory::{parse_directory_block, DirectoryEntry};
@@ -67,27 +68,51 @@ impl ErofsReader {
             .ok_or_else(|| ErofsError::Invalid("inode offset overflows".to_string()))?;
         let bytes = read_exact_at(&self.source, offset, 64)?;
         let inode = Arc::new(ErofsInode::parse(&bytes, nid, offset)?);
-        self.inode_cache
+        let mut cache = self
+            .inode_cache
             .lock()
-            .map_err(|_| ErofsError::Invalid("inode cache lock is poisoned".to_string()))?
-            .insert(nid, Arc::clone(&inode));
+            .map_err(|_| ErofsError::Invalid("inode cache lock is poisoned".to_string()))?;
+        // Keep cache memory bounded by the reader, not by file count.
+        if cache.len() >= 256 {
+            cache.clear();
+        }
+        cache.insert(nid, Arc::clone(&inode));
         Ok(inode)
     }
 
     pub(crate) fn resolve_path(&self, path: &str) -> Result<Arc<ErofsInode>> {
+        self.resolve_path_with_memory(
+            path,
+            &mut CatalogMemory::new(&mut |_| Ok(()), &mut |_| Ok(None)),
+        )
+    }
+
+    pub(crate) fn resolve_path_with_memory(
+        &self,
+        path: &str,
+        memory: &mut CatalogMemory<'_>,
+    ) -> Result<Arc<ErofsInode>> {
         let mut inode = self.read_inode(self.superblock.root_nid)?;
         for component in evidence_core::filesystem::path_components(path) {
-            let child = self
-                .read_directory(&inode)?
-                .into_iter()
-                .find(|entry| entry.name == component)
-                .ok_or_else(|| ErofsError::NotFound(path.to_string()))?;
-            inode = self.read_inode(child.nid)?;
+            let mut child = None;
+            self.visit_directory(&inode, memory, |entry, _| {
+                if child.is_none() && entry.name == component {
+                    child = Some(entry.nid);
+                }
+                Ok(())
+            })?;
+            inode =
+                self.read_inode(child.ok_or_else(|| ErofsError::NotFound(path.to_string()))?)?;
         }
         Ok(inode)
     }
 
-    pub(crate) fn read_directory(&self, inode: &ErofsInode) -> Result<Vec<DirectoryEntry>> {
+    pub(crate) fn visit_directory(
+        &self,
+        inode: &ErofsInode,
+        memory: &mut CatalogMemory<'_>,
+        mut visit: impl FnMut(DirectoryEntry, &mut CatalogMemory<'_>) -> Result<()>,
+    ) -> Result<()> {
         if !inode.is_directory() {
             return Err(ErofsError::Invalid(format!(
                 "inode {} is not a directory",
@@ -95,20 +120,26 @@ impl ErofsReader {
             )));
         }
         inode.require_readable_layout("directory entries")?;
+        // Bound the raw block, decoded names, and the maximum number of
+        // fixed-size entries that fit into its 12-byte on-disk slots.
+        let size = self.superblock.block_size;
+        let _scratch =
+            memory.scratch(2 * size + (size / 12) * std::mem::size_of::<DirectoryEntry>())?;
         let mut file = self.open_inode_data(inode)?;
         let blocks = inode.size.div_ceil(self.superblock.block_size as u64);
-        let mut entries = Vec::new();
+        let mut bytes = vec![0u8; self.superblock.block_size];
         for index in 0..blocks {
             let remaining = inode.size - index * self.superblock.block_size as u64;
             let valid = usize::try_from(remaining)
                 .unwrap_or(self.superblock.block_size)
                 .min(self.superblock.block_size);
-            let mut bytes = vec![0u8; self.superblock.block_size];
             file.seek(SeekFrom::Start(index * self.superblock.block_size as u64))?;
             file.read_exact(&mut bytes[..valid])?;
-            entries.extend(parse_directory_block(&bytes, valid)?);
+            for entry in parse_directory_block(&bytes, valid)? {
+                visit(entry, memory)?;
+            }
         }
-        Ok(entries)
+        Ok(())
     }
 
     pub(crate) fn open_file_data(&self, inode: &ErofsInode) -> Result<ErofsFile> {

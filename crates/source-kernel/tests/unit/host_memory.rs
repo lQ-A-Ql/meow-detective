@@ -55,15 +55,15 @@ fn resampling_and_rss_decline_do_not_erase_live_commitments() {
 }
 
 #[test]
-fn standard_e01_parse_then_floor_and_reader_have_minimum_progress_space() {
+fn standard_e01_parse_and_incremental_reader_have_progress_space() {
     let now = Instant::now();
     let policy = policy(ResourceProfile::Standard);
     let first = sample(now);
     assert!(first.growth_bytes(policy, 0, now) >= 1024 * MIB);
-    // Parse shrinks to metadata before the retained 1020 MiB workspace floor is taken.
-    assert!(first.growth_bytes(policy, 258 * MIB, now) >= 1020 * MIB);
-    // A small retained plan plus the floor still leaves a reader-sized incremental slot.
-    assert!(first.growth_bytes(policy, 1020 * MIB + 64 * MIB, now) >= 192 * MIB);
+    // A retained metadata plan does not lock a catalog-wide workspace.
+    assert!(first.growth_bytes(policy, 258 * MIB, now) >= 192 * MIB);
+    // Held bytes near the process ceiling still leave room for a reader.
+    assert!(first.growth_bytes(policy, 1084 * MIB, now) >= 192 * MIB);
 }
 
 #[test]

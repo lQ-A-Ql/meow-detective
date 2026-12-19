@@ -10,10 +10,13 @@ use evidence_core::{
     reader::ReaderAllocationScope, EvidenceReader, EvidenceReaderFactory, ReaderCapabilities,
     SharedReaderFactory,
 };
-use source_kernel::resources::{current_pool, ResourcePool};
+use source_kernel::resources::{
+    current_pool, ResourceError, ResourcePermit, ResourcePool, Resources,
+};
 
 type AllocationScope = Option<Arc<dyn ReaderAllocationScope>>;
 
+mod raw;
 mod sparse;
 
 struct OpenFactory<F> {
@@ -122,7 +125,7 @@ pub fn open_factory_in_pool(
     match kind {
         DataSourceKind::E01 => e01_factory(path, cancel, case, pool),
         DataSourceKind::Raw => raw_factory(path, cancel, pool),
-        DataSourceKind::AndroidSparse => sparse::factory(path, cancel),
+        DataSourceKind::AndroidSparse => sparse::factory(path, cancel, pool),
         DataSourceKind::LocalDisk => device_factory(path, cancel, pool),
         DataSourceKind::MdRaid => mdraid_factory(path, cancel),
         DataSourceKind::LvmLogicalVolume => lvm_factory(path),
@@ -274,28 +277,9 @@ fn raw_factory(
     cancel: &std::sync::atomic::AtomicBool,
     pool: ResourcePool,
 ) -> io::Result<SharedReaderFactory> {
-    let parse = pool
-        .allocation_unit(super::resources::raw_parse_request(), cancel)
-        .map_err(source_kernel::resources::ResourceError::into_io)?;
     let path = path.canonicalize()?;
-    let mut members = std::collections::BTreeMap::<_, super::snapshot::SourceSnapshot>::new();
-    let template = evidence_core::RawImageReader::open_with_backing_scope(&path, &mut |path| {
-        let path = path.canonicalize()?;
-        match members.entry(path) {
-            std::collections::btree_map::Entry::Occupied(entry) => entry.get().validate(),
-            std::collections::btree_map::Entry::Vacant(entry) => {
-                let snapshot =
-                    super::snapshot::SourceSnapshot::capture(std::slice::from_ref(entry.key()))?;
-                entry.insert(snapshot);
-                Ok(())
-            }
-        }
-    })?
-    .into_open_plan();
+    let (template, snapshot, metadata) = raw::open(&path, cancel, &pool)?;
     let size = template.info().size;
-    let snapshot =
-        super::snapshot::SourceSnapshot::merged(&members.into_values().collect::<Vec<_>>());
-    snapshot.validate()?;
     let handles = template.backing_paths().len() as u64;
     let mapping_bound = template
         .metadata_bytes()
@@ -309,10 +293,6 @@ fn raw_factory(
         }
         .into_io());
     }
-    let metadata_bytes = snapshot
-        .metadata_bytes()
-        .saturating_add(template.metadata_bytes())
-        .max(65536);
     let reader_bytes = snapshot
         .metadata_bytes()
         .saturating_add(handles * 4096)
@@ -323,16 +303,7 @@ fn raw_factory(
         1
     };
     let template = Arc::new(template);
-    let metadata = Arc::new((
-        Arc::clone(&template),
-        parse
-            .shrink(source_kernel::resources::Resources {
-                bytes: metadata_bytes,
-                metadata: metadata_bytes,
-                ..Default::default()
-            })
-            .map_err(source_kernel::resources::ResourceError::into_io)?,
-    ));
+    let metadata = Arc::new((Arc::clone(&template), metadata));
     let metadata_identity = Some(snapshot.metadata_identity());
     let route = super::resources::ResourceRoute::for_pool(pool);
     let opener_snapshot = snapshot.clone();
@@ -364,26 +335,32 @@ fn raw_factory(
     }))
 }
 
+pub(super) fn inspect_raw(path: &Path) -> io::Result<(String, super::snapshot::SourceSnapshot)> {
+    let (plan, snapshot, metadata) = raw::open(path, &AtomicBool::new(false), &current_pool())?;
+    let kind = plan.info().kind.clone();
+    drop(plan);
+    drop(metadata);
+    Ok((kind, snapshot))
+}
+
 fn device_factory(
     path: &Path,
     cancel: &std::sync::atomic::AtomicBool,
     pool: ResourcePool,
 ) -> io::Result<SharedReaderFactory> {
-    let parse = pool
-        .allocation_unit(super::resources::raw_parse_request(), cancel)
-        .map_err(source_kernel::resources::ResourceError::into_io)?;
+    let parse = admit_open(&pool, cancel, 4096, 4096, 1)?;
     let template = evidence_core::LocalDiskReader::open(path)?;
     let size = template.info().size;
     let path = path.to_path_buf();
     drop(template);
     let metadata = Arc::new(
         parse
-            .shrink(source_kernel::resources::Resources {
+            .shrink(Resources {
                 bytes: 4096,
                 metadata: 4096,
                 ..Default::default()
             })
-            .map_err(source_kernel::resources::ResourceError::into_io)?,
+            .map_err(ResourceError::into_io)?,
     );
     let route = super::resources::ResourceRoute::for_pool(pool);
     Ok(Arc::new(OpenFactory {
@@ -409,6 +386,28 @@ fn device_factory(
             metadata,
         )),
     }))
+}
+
+fn admit_open(
+    pool: &ResourcePool,
+    cancel: &AtomicBool,
+    bytes: u64,
+    metadata: u64,
+    handles: u64,
+) -> io::Result<ResourcePermit> {
+    check_cancel(cancel)?;
+    // A parser already holds earlier allocations. Waiting at the root could
+    // make it wait for its own handles or buffers to be released.
+    pool.acquire(
+        Resources {
+            bytes,
+            metadata,
+            handles,
+            ..Default::default()
+        },
+        None,
+    )
+    .map_err(ResourceError::into_io)
 }
 
 fn check_cancel(cancel: &AtomicBool) -> io::Result<()> {

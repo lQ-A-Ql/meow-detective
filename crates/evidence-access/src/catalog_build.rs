@@ -93,7 +93,6 @@ pub fn enumerate_partition(
         &factory,
         source_kernel::resources::default_cpu_budget(),
         reader_bytes,
-        source_kernel::resources::ENUMERATION_BYTES,
         None,
         cancel,
     )?;

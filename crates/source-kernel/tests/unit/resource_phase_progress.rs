@@ -23,9 +23,9 @@ fn open_plan(pool: ResourcePool) -> std::io::Result<image_e01::E01OpenPlan> {
 }
 
 fn enumeration_request() -> Resources {
-    // The generic/catalog retained working-set estimate is deliberately retained.
+    // Model the retained demand of this test's catalog stage.
     Resources {
-        bytes: ENUMERATION_BYTES,
+        bytes: TEST_CATALOG_DEMAND,
         catalogs: 1,
         ..Default::default()
     }
@@ -56,7 +56,7 @@ fn phase_owned_two_e01_tasks_overlap_enumeration_without_a_whole_job_floor() {
     assert_eq!(
         root.snapshot().0.bytes,
         metadata
-            + 2 * ENUMERATION_BYTES
+            + 2 * TEST_CATALOG_DEMAND
             + first_plan.reader_memory_bound()
             + second_plan.reader_memory_bound()
     );
@@ -85,10 +85,12 @@ fn phase_owned_task_keeps_stage_backpressure_and_retries_after_real_release() {
     let second = root.bounded_scope(root.static_limits(), None).unwrap();
     let first_plan = open_plan(first.pool()).unwrap();
     let second_plan = open_plan(second.pool()).unwrap();
+    let outside_bytes =
+        root.static_limits().bytes - root.snapshot().0.bytes - TEST_CATALOG_DEMAND * 3 / 2;
     let outside = root
         .acquire(
             Resources {
-                bytes: 450 * MIB,
+                bytes: outside_bytes,
                 ..Default::default()
             },
             None,

@@ -4,6 +4,7 @@ mod archive_helpers;
 mod archive_index;
 mod archive_readers;
 mod capabilities;
+mod catalog_memory;
 mod diagnostic;
 mod errors;
 mod logical_fs;
@@ -15,6 +16,7 @@ use std::io::{self, Read, Seek};
 
 pub use archive::ArchiveFsReader;
 pub use capabilities::{FileRangeMode, FileSeekMode, FileSystemReadCapabilities};
+pub use catalog_memory::{CatalogBuffer, CatalogMemory, CatalogMemoryHold, CatalogScratch};
 pub use diagnostic::{FileSystemDiagnostic, FileSystemDiagnosticKind};
 pub use errors::{
     file_not_found, fs_out_of_memory, invalid_fs_data, path_is_directory, path_is_not_directory,
@@ -66,10 +68,53 @@ impl FileSystemReadMetrics {
 pub trait ReadSeek: Read + Seek {}
 impl<T> ReadSeek for T where T: Read + Seek {}
 
+/// Append one retained catalog node, including room for vector and sort scratch.
+pub fn push_catalog_node(
+    nodes: &mut Vec<FsNode>,
+    node: FsNode,
+    reserve: &mut dyn FnMut(usize) -> io::Result<()>,
+) -> io::Result<()> {
+    let slots = if nodes.len() == nodes.capacity() {
+        nodes.capacity().max(1)
+    } else {
+        0
+    };
+    reserve(
+        slots
+            .saturating_mul(std::mem::size_of::<FsNode>() * 2)
+            .saturating_add(node.name.capacity())
+            .saturating_add(node.path.capacity()),
+    )?;
+    if slots != 0 {
+        nodes.try_reserve_exact(slots).map_err(io::Error::other)?;
+    }
+    nodes.push(node);
+    Ok(())
+}
+
 pub trait FileSystemReader {
     fn read_capabilities(&self) -> FileSystemReadCapabilities;
     fn root(&self) -> io::Result<FsNode>;
     fn list_children(&self, path: &str) -> io::Result<Vec<FsNode>>;
+    /// List a directory with metered results. Production readers also override
+    /// this method to account for parser allocations that precede the result.
+    fn list_catalog_children(
+        &self,
+        path: &str,
+        memory: &mut CatalogMemory<'_>,
+    ) -> io::Result<Vec<FsNode>> {
+        let children = self.list_children(path)?;
+        let base = children
+            .capacity()
+            .saturating_mul(2 * std::mem::size_of::<FsNode>());
+        let bytes = children.iter().fold(base, |bytes, child| {
+            bytes
+                .saturating_add(child.name.capacity())
+                .saturating_add(child.path.capacity())
+        });
+        memory.retain(bytes)?;
+        Ok(children)
+    }
     fn open_file(&self, path: &str) -> io::Result<Box<dyn Read>>;
 
     /// Drain non-fatal diagnostics produced while reading the filesystem.

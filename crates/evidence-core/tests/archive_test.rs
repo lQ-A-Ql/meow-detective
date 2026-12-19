@@ -63,6 +63,137 @@ fn write_tar(path: &Path, gzip: bool) {
 }
 
 #[test]
+fn catalog_tar_charges_index_and_directory_results() {
+    use std::io;
+    use std::sync::Arc;
+
+    let temp = workspace();
+    for gzip in [false, true] {
+        let path = temp.path().join(if gzip {
+            "evidence.tar.gz"
+        } else {
+            "evidence.tar"
+        });
+        write_tar(&path, gzip);
+        let mut scratch_calls = 0;
+        let mut index_charges = Vec::new();
+        let reader = ArchiveFsReader::open_for_catalog(
+            &path,
+            "evidence",
+            Arc::default(),
+            None,
+            &mut |bytes| {
+                index_charges.push(bytes);
+                Ok(())
+            },
+            &mut |_| {
+                scratch_calls += 1;
+                Ok(None)
+            },
+        )
+        .unwrap();
+        assert_eq!(scratch_calls, 0);
+        assert!(index_charges.len() >= 6);
+        assert!(index_charges.iter().all(|bytes| *bytes > 0));
+        let reject = &mut |_| Err(io::Error::from(io::ErrorKind::WouldBlock));
+        let error = reader
+            .list_catalog_children(
+                "nested",
+                &mut evidence_core::filesystem::CatalogMemory::new(reject, &mut |_| Ok(None)),
+            )
+            .unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::WouldBlock);
+        let error = ArchiveFsReader::open_for_catalog(
+            &path,
+            "evidence",
+            Arc::default(),
+            None,
+            reject,
+            &mut |_| Ok(None),
+        )
+        .err()
+        .expect("index growth must require admission");
+        assert_eq!(error.kind(), io::ErrorKind::WouldBlock);
+    }
+}
+
+#[test]
+fn catalog_single_gzip_does_not_reserve_tar_scratch() {
+    use std::sync::Arc;
+    let temp = workspace();
+    let path = temp.path().join("evidence.txt.gz");
+    let mut encoder = GzEncoder::new(File::create(&path).unwrap(), Compression::default());
+    encoder.write_all(b"payload").unwrap();
+    encoder.finish().unwrap();
+    let mut index_bytes = 0;
+    let reader = ArchiveFsReader::open_for_catalog(
+        &path,
+        "evidence",
+        Arc::default(),
+        None,
+        &mut |bytes| {
+            index_bytes += bytes;
+            Ok(())
+        },
+        &mut |_| panic!("single gzip has no TAR extension parser"),
+    )
+    .unwrap();
+    assert!(index_bytes > 0);
+    assert_eq!(reader.list_children("").unwrap()[0].name, "evidence.txt");
+}
+
+#[test]
+fn catalog_tar_admits_long_names_before_reading_extension_data() {
+    use std::io;
+    use std::sync::Arc;
+
+    let temp = workspace();
+    let filename = format!("{}.txt", "a".repeat(150));
+    let mut builder = Builder::new(Vec::new());
+    append_file(&mut builder, &filename, b"first");
+    append_file(&mut builder, &filename.replace('a', "b"), b"second");
+    let raw = builder.into_inner().unwrap();
+    for gzip in [false, true] {
+        let path = temp
+            .path()
+            .join(if gzip { "long.tar.gz" } else { "long.tar" });
+        if gzip {
+            let mut encoder = GzEncoder::new(File::create(&path).unwrap(), Compression::default());
+            encoder.write_all(&raw).unwrap();
+            encoder.finish().unwrap();
+        } else {
+            std::fs::write(&path, &raw).unwrap();
+        }
+        let mut charges = Vec::new();
+        let reader = ArchiveFsReader::open_for_catalog(
+            &path,
+            "long",
+            Arc::default(),
+            None,
+            &mut |_| Ok(()),
+            &mut |bytes| {
+                charges.push(bytes);
+                Ok(None)
+            },
+        )
+        .unwrap();
+        assert_eq!(charges, [filename.len() + 1; 2]);
+        assert_eq!(reader.list_children("").unwrap()[0].name, filename);
+        let error = ArchiveFsReader::open_for_catalog(
+            &path,
+            "long",
+            Arc::default(),
+            None,
+            &mut |_| panic!("entry must not be indexed after admission failure"),
+            &mut |_| Err(io::ErrorKind::WouldBlock.into()),
+        )
+        .err()
+        .expect("extension admission must be enforced");
+        assert_eq!(error.kind(), io::ErrorKind::WouldBlock);
+    }
+}
+
+#[test]
 fn tar_reader_indexes_implicit_directories_and_reads_ranges() {
     let temp = workspace();
     let path = temp.path().join("evidence.tar");

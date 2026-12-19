@@ -18,17 +18,19 @@ pub enum CatalogStreamError<E> {
 }
 
 impl CatalogRecordStore {
-    pub fn replace_subtree_streamed<E, F>(
+    pub fn replace_subtree_streamed<E, F, B>(
         &self,
         source_id: &str,
         root: &FileEntryRecord,
         partition_index: u32,
         mode: PersistMode,
+        reserve: impl FnMut(usize) -> std::io::Result<()> + 'static,
         mut next_batch: F,
     ) -> std::result::Result<u64, CatalogStreamError<E>>
     where
         E: std::error::Error + 'static,
-        F: FnMut() -> std::result::Result<Option<Vec<FileEntryRecord>>, E>,
+        F: FnMut() -> std::result::Result<Option<B>, E>,
+        B: AsMut<[FileEntryRecord]>,
     {
         validate_record(root)?;
         if root.data_source_id != source_id || root.parent_id.is_some() {
@@ -41,6 +43,7 @@ impl CatalogRecordStore {
             self.source_store
                 .database()
                 .write_streamed(mode, |snapshot, writer| {
+                    writer.set_admission(reserve);
                     let max_nodes = usize::try_from(self.count(snapshot, Some(source_id))?)
                         .map_err(|_| {
                             FjallStorageError::InvalidEnvelope(
@@ -69,6 +72,7 @@ impl CatalogRecordStore {
                     while let Some(mut records) =
                         next_batch().map_err(CatalogStreamError::Producer)?
                     {
+                        let records = records.as_mut();
                         if records.is_empty() {
                             return Err(CatalogStreamError::Storage(
                                 FjallStorageError::InvalidEnvelope(
@@ -76,7 +80,7 @@ impl CatalogRecordStore {
                                 ),
                             ));
                         }
-                        for record in &mut records {
+                        for record in records.iter_mut() {
                             if record.data_source_id != source_id {
                                 return Err(CatalogStreamError::Storage(
                                     FjallStorageError::InvalidEnvelope(
@@ -97,7 +101,7 @@ impl CatalogRecordStore {
                     super::browse_counts::mark(&mut actions, source_id)?;
                     super::path_lookup::mark(&mut actions, source_id)?;
                     for action in actions {
-                        stream_action(writer, action);
+                        writer.apply(action)?;
                     }
                     Ok::<_, CatalogStreamError<E>>(inserted)
                 })?;
@@ -188,7 +192,7 @@ impl CatalogRecordStore {
             1,
             record,
         )?;
-        writer.put(KeyspaceName::CatalogRecords, key, envelope.encode()?);
+        writer.put(KeyspaceName::CatalogRecords, key, envelope.encode()?)?;
         let mut actions = Vec::new();
         Self::index_writes(&mut actions, record)?;
         if record.entry_type == CatalogEntryType::Directory {
@@ -213,7 +217,7 @@ impl CatalogRecordStore {
             key: tombstone_key(&record.data_source_id, &record.id)?,
         });
         for action in actions {
-            stream_action(writer, action);
+            writer.apply(action)?;
         }
         unindex_orphan(writer, record)?;
         Ok(())
@@ -242,11 +246,11 @@ impl CatalogRecordStore {
         writer.delete(
             KeyspaceName::CatalogRecords,
             record_key(&record.data_source_id, &record.id)?,
-        );
+        )?;
         let mut actions = Vec::new();
         self.index_deletes(&mut actions, record)?;
         for action in actions {
-            stream_action(writer, action);
+            writer.apply(action)?;
         }
         unindex_orphan(writer, record)?;
         record_metrics::adjust(metrics, "catalog", &record.data_source_id, -1)?;
@@ -260,7 +264,7 @@ impl CatalogRecordStore {
 
 fn unindex_orphan(writer: &mut WriteStream<'_>, record: &FileEntryRecord) -> Result<()> {
     if record.entry_type == CatalogEntryType::Directory {
-        writer.delete(KeyspaceName::CatalogIndexes, orphan_key(record)?);
+        writer.delete(KeyspaceName::CatalogIndexes, orphan_key(record)?)?;
     }
     Ok(())
 }
@@ -272,15 +276,4 @@ fn validate_record(record: &FileEntryRecord) -> Result<()> {
         ));
     }
     Ok(())
-}
-
-fn stream_action(writer: &mut WriteStream<'_>, action: WriteAction) {
-    match action {
-        WriteAction::Put {
-            keyspace,
-            key,
-            value,
-        } => writer.put(keyspace, key, value),
-        WriteAction::Delete { keyspace, key } => writer.delete(keyspace, key),
-    }
 }

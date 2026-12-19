@@ -1,9 +1,9 @@
 use crate::format::{require_extents_layout, S_IFDIR, S_IFLNK};
 use crate::Ext4Reader;
 use evidence_core::filesystem::{
-    child_nodes_with_parent_path, file_not_found, fs_node_without_timestamps, invalid_fs_data,
-    is_special_directory_name, path_is_directory, path_not_found, root_node, FileSystemReader,
-    FsNode,
+    file_not_found, fs_node_without_timestamps, invalid_fs_data, is_special_directory_name,
+    node_with_parent_path, path_is_directory, path_not_found, push_catalog_node, root_node,
+    CatalogMemory, FileSystemReader, FsNode,
 };
 use std::io::{self, Read};
 
@@ -20,38 +20,58 @@ impl FileSystemReader for Ext4Reader {
     }
 
     fn list_children(&self, path: &str) -> io::Result<Vec<FsNode>> {
+        self.list_catalog_children(
+            path,
+            &mut CatalogMemory::new(&mut |_| Ok(()), &mut |_| Ok(None)),
+        )
+    }
+
+    fn list_catalog_children(
+        &self,
+        path: &str,
+        memory: &mut CatalogMemory<'_>,
+    ) -> io::Result<Vec<FsNode>> {
         let (inode_number, is_dir) = self
-            .resolve_path(path)?
+            .resolve_path_with_memory(path, memory)?
             .ok_or_else(|| path_not_found(path))?;
         if !is_dir {
             return Err(evidence_core::filesystem::path_is_not_directory(path));
         }
         let mut nodes = Vec::new();
-        for (name, child_inode, file_type) in self.read_directory_entries(inode_number)? {
-            if is_special_directory_name(&name) {
-                continue;
-            }
-            let fallback_is_dir = file_type == 2;
-            let inode = self.read_inode(child_inode)?;
-            let mode = Self::inode_mode(&inode)?;
-            let is_dir = mode & 0xF000 == S_IFDIR;
-            if is_dir != fallback_is_dir && file_type != 0 {
-                return Err(invalid_fs_data(format!(
-                    "directory entry `{name}` inode type disagrees with directory file type"
-                )));
-            }
-            let size = if is_dir { 0 } else { Self::inode_size(&inode)? };
-            let mut node = fs_node_without_timestamps(name, is_dir, size);
-            node.read_only = mode & 0o222 == 0;
-            node.encrypted = Self::inode_is_encrypted(&inode)?;
-            node.unix_mode = Some(u32::from(mode));
-            node.created_at = Self::inode_created_at(&inode);
-            node.modified_at = Self::inode_modified_at(&inode);
-            node.accessed_at = Self::inode_accessed_at(&inode);
-            node.changed_at = Self::inode_changed_at(&inode);
-            nodes.push(node);
-        }
-        Ok(child_nodes_with_parent_path(nodes, path))
+        self.visit_directory_entries(
+            inode_number,
+            memory,
+            |name, child_inode, file_type, memory| {
+                if is_special_directory_name(name) {
+                    return Ok(true);
+                }
+                let fallback_is_dir = file_type == 2;
+                let inode = self.read_inode(child_inode)?;
+                let mode = Self::inode_mode(&inode)?;
+                let is_dir = mode & 0xF000 == S_IFDIR;
+                if is_dir != fallback_is_dir && file_type != 0 {
+                    return Err(invalid_fs_data(format!(
+                        "directory entry `{name}` inode type disagrees with directory file type"
+                    )));
+                }
+                let size = if is_dir { 0 } else { Self::inode_size(&inode)? };
+                let mut node = fs_node_without_timestamps(name.to_owned(), is_dir, size);
+                node.read_only = mode & 0o222 == 0;
+                node.encrypted = Self::inode_is_encrypted(&inode)?;
+                node.unix_mode = Some(u32::from(mode));
+                node.created_at = Self::inode_created_at(&inode);
+                node.modified_at = Self::inode_modified_at(&inode);
+                node.accessed_at = Self::inode_accessed_at(&inode);
+                node.changed_at = Self::inode_changed_at(&inode);
+                push_catalog_node(
+                    &mut nodes,
+                    node_with_parent_path(node, path),
+                    &mut |bytes| memory.retain(bytes),
+                )?;
+                Ok(true)
+            },
+        )?;
+        Ok(nodes)
     }
 
     fn open_file(&self, path: &str) -> io::Result<Box<dyn Read>> {

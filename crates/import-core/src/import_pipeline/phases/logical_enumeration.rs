@@ -3,11 +3,14 @@ use evidence_core::{ArchiveFsReader, FileSystemReader, LogicalFsReader};
 use crate::import_pipeline::context::ImportJobContext;
 use crate::native_catalog_service::NativeCatalogError as CatalogBuildError;
 use evidence_access::file_service;
+use source_kernel::resources::{current_pool, MemoryCharge, ResourceError, Resources};
 
 pub(super) fn enumerate_logical_source(
     ctx: &ImportJobContext<'_>,
     data_source: &domain::DataSource,
 ) -> Result<file_service::EnumerationStats, CatalogBuildError> {
+    let pool = current_pool();
+    let mut archive_index = MemoryCharge::default();
     let fs: Box<dyn FileSystemReader> = match ctx.import_config.kind {
         domain::DataSourceKind::LogicalDirectory => Box::new(LogicalFsReader::open_with_control(
             &ctx.import_config.source_path,
@@ -15,11 +18,27 @@ pub(super) fn enumerate_logical_source(
             std::sync::Arc::clone(ctx.options.cancel_token),
             ctx.options.deadline_unix_ms,
         )?),
-        domain::DataSourceKind::LogicalArchive => Box::new(ArchiveFsReader::open_with_control(
+        domain::DataSourceKind::LogicalArchive => Box::new(ArchiveFsReader::open_for_catalog(
             &ctx.import_config.source_path,
             &data_source.name,
             std::sync::Arc::clone(ctx.options.cancel_token),
             ctx.options.deadline_unix_ms,
+            &mut |bytes| {
+                archive_index
+                    .grow(&pool, bytes)
+                    .map_err(ResourceError::into_io)
+            },
+            &mut |bytes| {
+                pool.acquire(
+                    Resources {
+                        bytes: bytes as u64,
+                        ..Resources::default()
+                    },
+                    None,
+                )
+                .map(|hold| Some(Box::new(hold) as Box<dyn Send + Sync>))
+                .map_err(ResourceError::into_io)
+            },
         )?),
         _ => return Err(CatalogBuildError::UnsupportedSourceKind),
     };

@@ -80,8 +80,40 @@ fn staging_connections_use_bounded_single_writer_pragmas() {
 
     assert_eq!(policy.journal_mode, "wal");
     assert_eq!(policy.synchronous, 0);
-    assert_eq!(policy.temp_store, 2);
+    assert_eq!(policy.temp_store, 1);
     assert_eq!(policy.foreign_keys, 1);
     assert_eq!(policy.cache_size, -(16 * 1024));
     assert_eq!(policy.locking_mode, "normal");
+}
+
+#[test]
+fn staging_reserves_the_page_cache_before_creating_the_database() {
+    use source_kernel::resources::{ResourceError, ResourcePool, Resources, MIB};
+
+    let tmp = tempfile::TempDir::new().unwrap();
+    {
+        let pool = ResourcePool::new(Resources {
+            bytes: 8 * MIB,
+            ..Default::default()
+        });
+        let _scope = pool.enter();
+        let Err(error) = open_partition_staging(tmp.path(), "cache-lease", 0) else {
+            panic!("insufficient cache budget must fail before opening the database");
+        };
+        assert!(matches!(
+            ResourceError::find(&error),
+            Some(ResourceError::Limit { .. })
+        ));
+        assert_eq!(pool.snapshot().0.bytes, 0);
+        assert!(!tmp.path().join("staging").exists());
+    }
+    let pool = ResourcePool::new(Resources {
+        bytes: 16 * MIB,
+        ..Default::default()
+    });
+    let _scope = pool.enter();
+    let conn = open_partition_staging(tmp.path(), "cache-lease", 0).unwrap();
+    assert_eq!(pool.snapshot().0.bytes, 16 * MIB);
+    drop(conn);
+    assert_eq!(pool.snapshot().0.bytes, 0);
 }

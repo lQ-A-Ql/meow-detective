@@ -423,13 +423,22 @@ fn logical_directory_publishes_a_native_namespace_without_analysis() {
 
 #[test]
 fn explicit_raw_iso_preserves_the_committed_native_directory_oracle() {
+    use source_kernel::resources::{global_pool, ResourcePool, Resources, MIB};
+
     let mut fixture = Fixture::new(
         &fixture_path("public-medium/iso/medium.iso"),
         DataSourceKind::Raw,
     );
     let capture = fixture.freeze();
-    let result =
-        build_native_catalog(fixture.request(CatalogInputPolicy::Frozen(capture.clone()))).unwrap();
+    let pool = ResourcePool::new(Resources {
+        bytes: 96 * MIB,
+        ..global_pool().static_limits()
+    });
+    let result = {
+        let _scope = pool.enter();
+        build_native_catalog(fixture.request(CatalogInputPolicy::Frozen(capture.clone()))).unwrap()
+    };
+    assert_eq!(pool.snapshot().0.bytes, 0);
     assert_eq!(result.capture, capture);
     assert_catalog_only(&fixture, &result);
     let paths = namespace_paths(&fixture, &result);

@@ -5,7 +5,7 @@ use evidence_core::filesystem::{
     invalid_fs_data, unix_path_components, FileSystemDirectoryLocator, FileSystemFileLocator,
 };
 
-use crate::XfsReader;
+use crate::{reader::CachedLocator, XfsReader};
 
 const MAX_DIRECTORY_PATH_CACHE_ENTRIES: usize = 100_000;
 const MAX_FILE_PATH_CACHE_ENTRIES: usize = 150_000;
@@ -36,11 +36,18 @@ impl XfsReader {
             MAX_DIRECTORY_PATH_CACHE_ENTRIES.saturating_sub(1),
             "directory",
         )?;
-        seed_cache(
-            &mut self.directory_path_cache.borrow_mut(),
-            parsed,
-            MAX_DIRECTORY_PATH_CACHE_ENTRIES,
-        );
+        let mut cache = self.directory_path_cache.borrow_mut();
+        for (path, inode) in parsed {
+            if !cache.contains_key(&path) {
+                self.cache_path(
+                    &mut cache,
+                    path,
+                    inode,
+                    true,
+                    MAX_DIRECTORY_PATH_CACHE_ENTRIES,
+                );
+            }
+        }
         Ok(())
     }
 
@@ -55,38 +62,41 @@ impl XfsReader {
             MAX_FILE_PATH_CACHE_ENTRIES,
             "file",
         )?;
-        let inserted = seed_cache(
-            &mut self.file_path_cache.borrow_mut(),
-            parsed,
-            MAX_FILE_PATH_CACHE_ENTRIES,
-        );
-        self.unverified_file_path_cache
-            .borrow_mut()
-            .extend(inserted);
+        let mut cache = self.file_path_cache.borrow_mut();
+        for (path, inode) in parsed {
+            if !cache.contains_key(&path) {
+                self.cache_path(&mut cache, path, inode, false, MAX_FILE_PATH_CACHE_ENTRIES);
+            }
+        }
         Ok(())
     }
 
     pub(crate) fn cache_directory_path(&self, path: String, inode: u64) {
-        cache_path(
+        self.cache_path(
             &mut self.directory_path_cache.borrow_mut(),
             path,
             inode,
+            true,
             MAX_DIRECTORY_PATH_CACHE_ENTRIES,
         );
     }
 
     pub(crate) fn cache_file_path(&self, path: String, inode: u64) {
-        self.unverified_file_path_cache.borrow_mut().remove(&path);
-        cache_path(
+        self.cache_path(
             &mut self.file_path_cache.borrow_mut(),
             path,
             inode,
+            true,
             MAX_FILE_PATH_CACHE_ENTRIES,
         );
     }
 
     pub(crate) fn resolve_cached_file_locator(&self, path: &str) -> Option<(u64, Vec<u8>, bool)> {
-        let inode = self.file_path_cache.borrow().get(path).copied()?;
+        let (inode, requires_binding_validation) = self
+            .file_path_cache
+            .borrow()
+            .get(path)
+            .map(|locator| (locator.inode, !locator.verified))?;
         let bytes = self.read_inode(inode).and_then(|bytes| {
             Self::validate_inode_magic(&bytes)?;
             if Self::inode_is_dir(&bytes) {
@@ -97,8 +107,6 @@ impl XfsReader {
             Ok(bytes)
         });
         if let Ok(bytes) = bytes {
-            let requires_binding_validation =
-                self.unverified_file_path_cache.borrow().contains(path);
             return Some((inode, bytes, requires_binding_validation));
         }
         self.discard_cached_file_locator(path);
@@ -106,20 +114,57 @@ impl XfsReader {
     }
 
     pub(crate) fn mark_cached_file_locator_verified(&self, path: &str) {
-        self.unverified_file_path_cache.borrow_mut().remove(path);
+        if let Some(locator) = self.file_path_cache.borrow_mut().get_mut(path) {
+            locator.verified = true;
+        }
     }
 
     pub(crate) fn discard_cached_file_locator(&self, path: &str) {
         self.file_path_cache.borrow_mut().remove(path);
-        self.unverified_file_path_cache.borrow_mut().remove(path);
+    }
+
+    fn cache_path(
+        &self,
+        cache: &mut HashMap<String, CachedLocator>,
+        path: String,
+        inode: u64,
+        verified: bool,
+        limit: usize,
+    ) {
+        if inode == 0 {
+            return;
+        }
+        if let Some(existing) = cache.get_mut(&path) {
+            existing.inode = inode;
+            existing.verified = verified;
+            return;
+        }
+        if cache.len() < limit {
+            // Capacity includes the exported path/locator while publishing hints.
+            let bytes =
+                2 * path.capacity() + 3 * (std::mem::size_of::<(String, CachedLocator)>() + 1) + 64;
+            if let Ok(hold) = self.reserve_catalog_memory(bytes) {
+                cache.insert(
+                    path,
+                    CachedLocator {
+                        inode,
+                        verified,
+                        _hold: hold,
+                    },
+                );
+            }
+        }
     }
 }
 
-fn export_locators(cache: &HashMap<String, u64>, omit_root: bool) -> Vec<(String, String)> {
+fn export_locators(
+    cache: &HashMap<String, CachedLocator>,
+    omit_root: bool,
+) -> Vec<(String, String)> {
     let mut locators = cache
         .iter()
         .filter(|(path, _)| !omit_root || !path.is_empty())
-        .map(|(path, inode)| (path.clone(), inode.to_string()))
+        .map(|(path, locator)| (path.clone(), locator.inode.to_string()))
         .collect::<Vec<_>>();
     locators.sort_by(|left, right| left.0.cmp(&right.0));
     locators
@@ -153,28 +198,4 @@ fn parse_locators<'a>(
         parsed.push((components.join("/"), inode));
     }
     Ok(parsed)
-}
-
-fn seed_cache(
-    cache: &mut HashMap<String, u64>,
-    locators: Vec<(String, u64)>,
-    limit: usize,
-) -> Vec<String> {
-    let mut inserted = Vec::new();
-    for (path, inode) in locators {
-        if cache.len() >= limit {
-            break;
-        }
-        if let std::collections::hash_map::Entry::Vacant(entry) = cache.entry(path) {
-            inserted.push(entry.key().clone());
-            entry.insert(inode);
-        }
-    }
-    inserted
-}
-
-fn cache_path(cache: &mut HashMap<String, u64>, path: String, inode: u64, limit: usize) {
-    if inode != 0 && cache.len() < limit {
-        cache.insert(path, inode);
-    }
 }

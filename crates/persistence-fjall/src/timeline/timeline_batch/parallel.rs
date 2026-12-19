@@ -88,7 +88,7 @@ impl TimelineRecordStore {
         )?;
         session.write_streamed(mode, |current, stream| {
             rebuild(current, stream)?;
-            stream.put(KeyspaceName::Meta, key, value);
+            stream.put(KeyspaceName::Meta, key, value)?;
             Ok(())
         })?;
         let native_writes = session.finish()?;

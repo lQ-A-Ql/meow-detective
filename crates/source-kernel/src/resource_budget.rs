@@ -6,10 +6,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub const MIB: u64 = 1024 * 1024;
 pub const GLOBAL_BYTES: u64 = 1536 * MIB;
-pub const WORKSPACE_BYTES: u64 = 1020 * MIB;
-pub const ENUMERATION_BYTES: u64 = 560 * MIB;
 mod hierarchy;
 mod host;
+mod memory_charge;
 mod notification;
 mod profile;
 mod scope;
@@ -18,6 +17,7 @@ pub use domain::structure::ResourceKind;
 pub(crate) use host::reclaim_idle;
 pub use host::{available_memory_bytes, host_memory_snapshot, HostMemorySnapshot};
 pub use host::{register_reclaimer, PressureReclaimer};
+pub use memory_charge::MemoryCharge;
 pub use notification::ResourceChange;
 pub use profile::{
     configure_process_profile, configured_process_resource_policy, process_resource_policy,

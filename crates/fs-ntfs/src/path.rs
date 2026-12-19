@@ -2,7 +2,7 @@
 
 use crate::directory::DirEntry;
 use crate::file_not_found;
-use evidence_core::filesystem::path_components;
+use evidence_core::filesystem::{path_components, CatalogMemory};
 use std::io;
 
 impl crate::NtfsReader {
@@ -96,6 +96,17 @@ impl crate::NtfsReader {
     /// Resolve a path from root, walking top-down through directory INDX entries.
     /// Returns the MFT inode of the final component, or None if not found.
     pub(crate) fn resolve_path(&self, path: &str) -> io::Result<Option<u64>> {
+        self.resolve_path_metered(
+            path,
+            &mut CatalogMemory::new(&mut |_| Ok(()), &mut |_| Ok(None)),
+        )
+    }
+
+    pub(crate) fn resolve_path_metered(
+        &self,
+        path: &str,
+        memory: &mut CatalogMemory<'_>,
+    ) -> io::Result<Option<u64>> {
         let components = path_components(path);
         if components.is_empty() {
             return Ok(Some(5));
@@ -103,13 +114,16 @@ impl crate::NtfsReader {
         let mut current_inode = 5u64;
         let mut remaining = &components[..];
         while let Some((target, rest)) = remaining.split_first() {
-            let children = self.list_dir_by_inode(current_inode)?;
+            let (children, holds) = self.list_dir_metered(current_inode, memory)?;
             let found = children
                 .iter()
-                .find(|e| e.node.name.eq_ignore_ascii_case(target) && e.node.is_dir);
+                .find(|e| e.node.name.eq_ignore_ascii_case(target) && e.node.is_dir)
+                .map(|entry| entry.mft_ref);
+            drop(children);
+            drop(holds);
             match found {
-                Some(entry) => {
-                    current_inode = entry.mft_ref;
+                Some(inode) => {
+                    current_inode = inode;
                     remaining = rest;
                 }
                 None => return Ok(None),

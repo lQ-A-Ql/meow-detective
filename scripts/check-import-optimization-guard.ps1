@@ -27,6 +27,21 @@ $caseDatabasePath = Join-Path $repoRoot "apps/desktop/src-tauri/src/state/case_d
 $persistenceConnectionPath = Join-Path $repoRoot "crates/persistence-sqlite/src/connection.rs"
 $profileScriptPath = Join-Path $repoRoot "scripts/run-e01-import-profile.ps1"
 $performanceGatePath = Join-Path $repoRoot "scripts/check-e01-import-performance.ps1"
+$catalogAdmissionSources = @(
+  "crates/source-kernel/src/resources.rs",
+  "crates/source-kernel/src/resource_budget/hierarchy.rs",
+  "crates/source-kernel/src/source_runtime/resources.rs",
+  "crates/import-core/src/import_pipeline/phases/enumerate.rs",
+  "crates/import-core/src/native_catalog_service/execution.rs",
+  "crates/evidence-access/src/catalog_build.rs",
+  "crates/evidence-access/src/source_runtime/factory.rs"
+)
+foreach ($relative in $catalogAdmissionSources) {
+  $source = Get-Content -LiteralPath (Join-Path $repoRoot $relative) -Raw -Encoding UTF8
+  if ($source -match '\b(?:ENUMERATION_BYTES|WORKSPACE_BYTES|raw_parse_request)\b|\.workspace\(') {
+    throw "retired fixed import reservation in $relative"
+  }
+}
 
 foreach ($path in @(
     $e01PipelineTestPath,
@@ -88,19 +103,20 @@ if ($timelineBatch -notmatch 'replace_by_parser_prefix_streamed') {
 foreach ($pattern in @(
     'PRAGMA\s+journal_mode\s*=\s*WAL',
     'PRAGMA\s+synchronous\s*=\s*OFF',
-    'PRAGMA\s+temp_store\s*=\s*MEMORY',
+    'PRAGMA\s+temp_store\s*=\s*FILE',
     'PRAGMA\s+cache_size\s*=\s*-\{STAGING_CACHE_SIZE_KIB\}',
     'PRAGMA\s+mmap_size\s*=\s*\{STAGING_MMAP_SIZE_BYTES\}',
     'STAGING_CACHE_SIZE_KIB:\s*i64\s*=\s*16\s*\*\s*1024',
     'STAGING_MMAP_SIZE_BYTES:\s*i64\s*=\s*64\s*\*\s*1024\s*\*\s*1024'
   )) {
   if ($staging -notmatch $pattern) {
-    throw "staging DB aggressive temp pragma is missing or weakened: $pattern"
+    throw "staging DB bounded per-connection policy is missing: $pattern"
   }
 }
 if ($stagingMerge -notmatch 'persistence_source::staging::CatalogMerge::new\(' -or
     $catalogMerge -notmatch 'self\.catalog\.begin_write\(' -or
-    $catalogMerge -notmatch 'session\.append\(' -or
+    $catalogMerge -notmatch 'session\.append_with_input_holds\(' -or
+    $stagingMerge -notmatch '\.with_input_reservation\(' -or
     $catalogMerge -notmatch 'session\.finish\(' -or
     $catalogSql -notmatch 'FROM\s+file_entries') {
   throw "enumeration staging must publish records through the streamed native CatalogWriteSession"

@@ -6,45 +6,59 @@ use std::{
 
 use evidence_core::{ReaderCapabilities, SharedReaderFactory};
 use image_android::AndroidSparseReader;
+use source_kernel::resources::ResourcePool;
 
 use super::super::{
-    resources::{self, ReaderBudget, ResourceRoute},
+    resources::{ReaderBudget, ResourceRoute},
     snapshot::SourceSnapshot,
     SourceInvalidated,
 };
 use super::OpenFactory;
 
-pub(super) fn factory(path: &Path, cancel: &AtomicBool) -> io::Result<SharedReaderFactory> {
+pub(super) fn factory(
+    path: &Path,
+    cancel: &AtomicBool,
+    pool: ResourcePool,
+) -> io::Result<SharedReaderFactory> {
     super::check_cancel(cancel)?;
-    let parse = resources::raw_parse(Some(cancel))?;
+    let reserve =
+        |bytes, metadata, handles| super::admit_open(&pool, cancel, bytes, metadata, handles);
+    let _handle = reserve(0, 0, 1)?;
     let path = path.canonicalize()?;
+    let snapshot_bytes = 8192 + path.as_os_str().len() as u64 * 8;
+    let metadata = Arc::new(reserve(snapshot_bytes, snapshot_bytes, 0)?);
     let snapshot = SourceSnapshot::capture(std::slice::from_ref(&path))?;
-    let template = AndroidSparseReader::open(&path).map_err(open_error)?;
+    let mut holds = Vec::new();
+    let mut admitted = 0;
+    let template = AndroidSparseReader::open_with_admission(&path, u64::MAX, |bytes, overlap| {
+        let demand = bytes.saturating_sub(admitted);
+        holds.push(reserve(demand, demand, 0)?);
+        admitted = admitted.max(bytes);
+        if overlap != 0 {
+            Ok(Some(Box::new(reserve(overlap, 0, 0)?)))
+        } else {
+            Ok(None)
+        }
+    })
+    .map_err(open_error)?;
     snapshot.validate()?;
     let size = template.logical_size();
-    let reader_bytes = template
-        .metadata_bytes()
-        .saturating_mul(2)
-        .saturating_add(1024 * 1024);
-    let metadata_bytes = snapshot.metadata_bytes().max(65536);
+    let mapping_bytes = template.metadata_bytes();
+    let reader_bytes = mapping_bytes.saturating_mul(2).saturating_add(1024 * 1024);
     let metadata_identity = Some(snapshot.metadata_identity());
     drop(template);
-    let metadata = Arc::new(
-        parse
-            .shrink(source_kernel::resources::Resources {
-                bytes: metadata_bytes,
-                metadata: metadata_bytes,
-                ..Default::default()
-            })
-            .map_err(source_kernel::resources::ResourceError::into_io)?,
-    );
-    let route = ResourceRoute::default();
+    drop(holds);
+    let route = ResourceRoute::for_pool(pool);
     let opener_snapshot = snapshot.clone();
     Ok(Arc::new(OpenFactory {
         opener: move |cancel: &AtomicBool, _| {
             super::check_cancel(cancel)?;
             opener_snapshot.validate()?;
-            let reader = AndroidSparseReader::open(&path).map_err(open_error)?;
+            // ReaderBudget owns this peak before reopening; growth may not
+            // exceed the size captured by its admitted template.
+            let reader =
+                AndroidSparseReader::open_with_admission(&path, mapping_bytes, |_, _| Ok(None))
+                    .map_err(open_error)?;
             if reader.logical_size() != size {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidData,

@@ -3,7 +3,7 @@ use std::sync::{
     Arc, Mutex,
 };
 
-use super::{Inner, ResourceError, ResourcePool, Resources, State, Workspace, WORKSPACE_BYTES};
+use super::{Inner, ResourceError, ResourcePool, Resources, State, Workspace};
 
 impl ResourcePool {
     pub fn bounded_scope(
@@ -61,36 +61,6 @@ impl ResourcePool {
             return Err(error);
         }
         let parent = self.wait_for(reservation_floor, cancel)?;
-        Ok(self.child(
-            self.0.limits,
-            reservation_floor,
-            parent,
-            self.0.deadline_unix_ms,
-        ))
-    }
-
-    /// Admit the complete import before allocating any phase working sets.
-    pub fn workspace(&self, cancel: &AtomicBool) -> Result<Workspace, ResourceError> {
-        if let Some(pool) = self.routed() {
-            return pool.workspace(cancel);
-        }
-        let reservation_floor = Resources {
-            bytes: WORKSPACE_BYTES,
-            ..Default::default()
-        };
-        let parent = if self.0.reservation_floor == Resources::default() {
-            self.wait_for(reservation_floor, cancel)?
-        } else {
-            if let Some(error) = self
-                .snapshot()
-                .0
-                .plus(reservation_floor)
-                .limit_violation(self.0.limits)
-            {
-                return Err(error);
-            }
-            self.acquire(reservation_floor, Some(cancel))?
-        };
         Ok(self.child(
             self.0.limits,
             reservation_floor,

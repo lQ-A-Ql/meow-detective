@@ -1,7 +1,7 @@
 use crate::dir::DirectoryEntry;
 use crate::reader::ExfatReader;
-use evidence_core::filesystem::invalid_fs_data;
-use std::io;
+use evidence_core::filesystem::{invalid_fs_data, CatalogMemory};
+use std::io::{self, Read, Seek, SeekFrom};
 
 const UPCASE_CODEPOINTS: usize = 0x1_0000;
 const MAX_UPCASE_TABLE_BYTES: u64 = 512 * 1024;
@@ -94,30 +94,31 @@ impl UpcaseTable {
 }
 
 pub(crate) fn load(reader: &ExfatReader) -> io::Result<UpcaseTable> {
-    let root_data = reader.read_cluster_chain_data(reader.boot.first_cluster_of_root)?;
     let mut upcase_entry = None;
-    for chunk in root_data.as_chunks::<{ crate::types::DIR_ENTRY_SIZE }>().0 {
-        match DirectoryEntry::parse(chunk)? {
-            DirectoryEntry::UpcaseTable {
-                checksum,
-                first_cluster,
-                data_length,
-            } => {
-                if upcase_entry.is_some() {
-                    return Err(invalid_fs_data(
-                        "exFAT root directory contains multiple up-case tables",
-                    ));
+    let mut buffer = [0u8; 4096];
+    reader.visit_directory_clusters(
+        reader.boot.first_cluster_of_root,
+        &mut CatalogMemory::new(&mut |_| Ok(()), &mut |_| Ok(None)),
+        |cluster, _| {
+            let mut source = reader.reader.borrow_mut();
+            source.seek(SeekFrom::Start(reader.cluster_to_abs_offset(cluster)))?;
+            let mut remaining = reader.boot.cluster_size();
+            while remaining > 0 {
+                let bytes = remaining.min(buffer.len() as u64) as usize;
+                source.read_exact(&mut buffer[..bytes])?;
+                for chunk in buffer[..bytes]
+                    .as_chunks::<{ crate::types::DIR_ENTRY_SIZE }>()
+                    .0
+                {
+                    if chunk[0] == 0x82 {
+                        find_upcase_entry(chunk, &mut upcase_entry)?;
+                    }
                 }
-                upcase_entry = Some((first_cluster, data_length, checksum));
+                remaining -= bytes as u64;
             }
-            DirectoryEntry::Deleted => {}
-            DirectoryEntry::Unknown
-            | DirectoryEntry::File { .. }
-            | DirectoryEntry::Stream { .. }
-            | DirectoryEntry::FileName { .. }
-            | DirectoryEntry::VolumeLabel => {}
-        }
-    }
+            Ok(())
+        },
+    )?;
 
     match upcase_entry {
         Some(entry) => UpcaseTable::from_directory_entry(reader, entry),
@@ -125,6 +126,22 @@ pub(crate) fn load(reader: &ExfatReader) -> io::Result<UpcaseTable> {
     }
 }
 
+fn find_upcase_entry(bytes: &[u8], current: &mut Option<(u32, u64, u32)>) -> io::Result<()> {
+    if let DirectoryEntry::UpcaseTable {
+        checksum,
+        first_cluster,
+        data_length,
+    } = DirectoryEntry::parse(bytes)?
+    {
+        if current.is_some() {
+            return Err(invalid_fs_data(
+                "exFAT root directory contains multiple up-case tables",
+            ));
+        }
+        *current = Some((first_cluster, data_length, checksum));
+    }
+    Ok(())
+}
 fn checksum32(data: &[u8]) -> u32 {
     data.iter().fold(0u32, |checksum, byte| {
         checksum.rotate_right(1).wrapping_add(u32::from(*byte))

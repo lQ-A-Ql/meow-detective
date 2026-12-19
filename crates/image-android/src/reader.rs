@@ -5,7 +5,7 @@ use std::path::Path;
 use evidence_core::{EvidenceReader, ReaderInfo};
 
 use crate::error::{Result, SparseImageError};
-use crate::format::{SparseChunkKind, SparseImage};
+use crate::format::{GrowthHold, SparseChunkKind, SparseImage};
 
 pub struct AndroidSparseReader {
     file: File,
@@ -16,8 +16,24 @@ pub struct AndroidSparseReader {
 
 impl AndroidSparseReader {
     pub fn open(path: &Path) -> Result<Self> {
+        Self::open_with_admission(path, crate::format::MAX_SPARSE_METADATA_BYTES, |_, _| {
+            Ok(None)
+        })
+    }
+
+    /// Charge the retained mapping and any old vector still live during growth
+    /// before allocating. The callback owns the retained part.
+    pub fn open_with_admission(
+        path: &Path,
+        metadata_limit: u64,
+        mut grow: impl FnMut(u64, u64) -> io::Result<Option<GrowthHold>>,
+    ) -> Result<Self> {
         let mut file = File::open(path)?;
-        let image = SparseImage::parse(&mut file, crate::format::MAX_SPARSE_METADATA_BYTES)?;
+        let image = SparseImage::parse_admitted(
+            &mut file,
+            metadata_limit.min(crate::format::MAX_SPARSE_METADATA_BYTES),
+            &mut grow,
+        )?;
         let info = ReaderInfo {
             path: path.to_path_buf(),
             size: image.logical_size(),

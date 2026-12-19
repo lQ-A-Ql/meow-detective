@@ -71,6 +71,7 @@ exclude = [
   "vendor/image-webp-0.2.4",
   "vendor/jpeg-decoder-0.3.2",
   "vendor/skia-jpeg-scanner",
+  "vendor/tar-0.4.46",
 ]
 
 [workspace.package]
@@ -267,6 +268,8 @@ source-reconstruction = { path = "crates/source-reconstruction" }
 structure-runtime = { path = "crates/structure-runtime" }
 
 [patch.crates-io]
+# Admit GNU/PAX and sparse-entry working memory before allocation.
+tar = { path = "vendor/tar-0.4.46" }
 jpeg-decoder = { path = "vendor/jpeg-decoder-0.3.2" }
 image-webp = { path = "vendor/image-webp-0.2.4" }
 ico = { path = "vendor/ico-0.6.0" }

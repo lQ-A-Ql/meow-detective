@@ -1,7 +1,7 @@
 use crate::types::{FatReader, FatType};
 use evidence_core::filesystem::{
-    file_not_found, path_is_directory, root_node, truncate_data_to_declared_size, FileSystemReader,
-    FsNode,
+    file_not_found, path_is_directory, root_node, truncate_data_to_declared_size, CatalogMemory,
+    FileSystemReader, FsNode,
 };
 use std::io::{self, Read};
 
@@ -43,14 +43,21 @@ impl FileSystemReader for FatReader {
     }
 
     fn list_children(&self, path: &str) -> io::Result<Vec<FsNode>> {
-        match self.resolve_path_cluster(path)? {
+        self.list_catalog_children(
+            path,
+            &mut CatalogMemory::new(&mut |_| Ok(()), &mut |_| Ok(None)),
+        )
+    }
+
+    fn list_catalog_children(
+        &self,
+        path: &str,
+        memory: &mut CatalogMemory<'_>,
+    ) -> io::Result<Vec<FsNode>> {
+        match self.resolve_path_cluster_with_memory(path, memory)? {
             Some((cluster, true, _)) => {
-                let data = if cluster == 0 {
-                    self.read_root_data()?
-                } else {
-                    self.walk_cluster_chain(cluster)?
-                };
-                Ok(Self::parse_directory_entries(&data, path))
+                let data = self.read_directory_data(cluster, memory)?;
+                Self::parse_directory_entries(&data, path, memory)
             }
             _ => Ok(Vec::new()),
         }

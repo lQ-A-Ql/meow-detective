@@ -1,6 +1,8 @@
 use crate::fat::{self, FatEntry};
 use crate::reader::ExfatReader;
-use evidence_core::filesystem::{fs_out_of_memory, invalid_fs_data};
+use evidence_core::filesystem::{
+    fs_out_of_memory, invalid_fs_data, CatalogBuffer, CatalogMemory, CatalogScratch,
+};
 use std::collections::HashSet;
 use std::io::{self, Read, Seek, SeekFrom};
 
@@ -77,7 +79,12 @@ impl ExfatReader {
         Ok(())
     }
 
-    pub(crate) fn read_cluster_chain_data(&self, start_cluster: u32) -> io::Result<Vec<u8>> {
+    pub(crate) fn visit_directory_clusters(
+        &self,
+        start_cluster: u32,
+        memory: &mut CatalogMemory<'_>,
+        visit: impl FnMut(u32, &mut CatalogMemory<'_>) -> io::Result<()>,
+    ) -> io::Result<()> {
         let cluster_size = usize::try_from(self.boot.cluster_size())
             .map_err(|_| fs_out_of_memory("exFAT cluster size exceeds addressable memory"))?;
         let max_clusters =
@@ -88,33 +95,44 @@ impl ExfatReader {
                 "exFAT cluster size exceeds directory read limit",
             ));
         }
-        let clusters =
-            fat::walk_cluster_chain_with_limit(start_cluster, Some(max_clusters), |cluster| {
-                self.read_fat_entry(cluster)
-            })?;
-        let capacity = clusters
-            .len()
-            .checked_mul(cluster_size)
-            .ok_or_else(|| fs_out_of_memory("directory data size overflows memory capacity"))?;
-        if u64::try_from(capacity).unwrap_or(u64::MAX) > MAX_DIRECTORY_DATA_BYTES {
-            return Err(fs_out_of_memory(format!(
-                "directory data exceeds {} MiB",
-                MAX_DIRECTORY_DATA_BYTES / (1024 * 1024)
-            )));
-        }
-        let mut data = Vec::with_capacity(capacity);
+        debug_assert!(cluster_size > 0);
+        fat::visit_cluster_chain(
+            start_cluster,
+            Some(max_clusters),
+            memory,
+            |cluster| self.read_fat_entry(cluster),
+            visit,
+        )
+    }
 
-        for cluster in clusters {
-            let offset = self.cluster_to_abs_offset(cluster);
+    pub(crate) fn read_directory_data(
+        &self,
+        start_cluster: u32,
+        contiguous: bool,
+        data_length: u64,
+        memory: &mut CatalogMemory<'_>,
+    ) -> io::Result<CatalogBuffer<u8>> {
+        let cluster_size = usize::try_from(self.boot.cluster_size())
+            .map_err(|_| fs_out_of_memory("exFAT cluster size exceeds addressable memory"))?;
+        let mut scratch = CatalogScratch::default();
+        let mut data = Vec::new();
+        let mut read = |cluster, memory: &mut CatalogMemory<'_>| {
+            scratch.reserve_vec(memory, &mut data, cluster_size)?;
+            let start = data.len();
+            data.resize(start + cluster_size, 0);
             let mut reader = self.reader.borrow_mut();
-            reader.seek(SeekFrom::Start(offset))?;
-
-            let mut buf = vec![0u8; cluster_size];
-            reader.read_exact(&mut buf)?;
-            data.extend_from_slice(&buf);
+            reader.seek(SeekFrom::Start(self.cluster_to_abs_offset(cluster)))?;
+            reader.read_exact(&mut data[start..])
+        };
+        if contiguous {
+            let (end, _) = self.validate_contiguous_run(start_cluster, data_length)?;
+            for cluster in start_cluster..=end {
+                read(cluster, memory)?;
+            }
+        } else {
+            self.visit_directory_clusters(start_cluster, memory, read)?;
         }
-
-        Ok(data)
+        Ok(CatalogBuffer::new(data, scratch))
     }
 
     pub(crate) fn read_no_fat_chain_data(

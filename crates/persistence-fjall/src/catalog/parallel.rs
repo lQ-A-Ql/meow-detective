@@ -17,6 +17,8 @@ pub struct CatalogWriteSession {
     session: SourceWriteSession,
 }
 
+type AdmittedCatalogBatch = (Vec<FileEntryRecord>, Box<dyn Send + Sync>);
+
 impl CatalogRecordStore {
     pub fn begin_write(&self, source: &str) -> Result<CatalogWriteSession> {
         let marker = super::browse_counts::marker(source)?;
@@ -227,10 +229,62 @@ impl CatalogWriteSession {
         )
     }
 
+    /// Keep a producer's row allocation alive and admitted through the encoder.
+    pub fn append_with_input_holds(
+        &self,
+        cancel: &AtomicBool,
+        mut producer: impl FnMut() -> Result<Option<AdmittedCatalogBatch>>,
+    ) -> Result<()> {
+        self.session.run(
+            cancel,
+            || {
+                producer().map(|batch| {
+                    batch.map(|(records, hold)| {
+                        let hold: std::sync::Arc<dyn Send + Sync> = hold.into();
+                        records
+                            .into_iter()
+                            .map(|record| AdmittedRecord {
+                                record,
+                                hold: hold.clone(),
+                            })
+                            .collect()
+                    })
+                })
+            },
+            |entry| {
+                let mut hash = std::collections::hash_map::DefaultHasher::new();
+                entry.record.id.hash(&mut hash);
+                hash.finish()
+            },
+            |handle, records| {
+                let (records, holds): (Vec<_>, Vec<_>) = records
+                    .into_iter()
+                    .map(|entry| (entry.record, entry.hold))
+                    .unzip();
+                let encoded =
+                    self.catalog
+                        .parallel_actions(&handle.read_snapshot(), &self.source, records);
+                drop(holds);
+                encoded
+            },
+        )
+    }
+
     pub fn finish(mut self, cancel: &AtomicBool) -> Result<NativeWriteReport> {
         self.catalog
             .rebuild_parallel_metrics(&mut self.session, &self.source, cancel)?;
         self.session.finish()
+    }
+}
+
+struct AdmittedRecord {
+    record: FileEntryRecord,
+    hold: std::sync::Arc<dyn Send + Sync>,
+}
+
+impl crate::NativeWriteInput for AdmittedRecord {
+    fn budget_bytes(&self) -> Result<usize> {
+        crate::NativeWriteInput::budget_bytes(&self.record)
     }
 }
 

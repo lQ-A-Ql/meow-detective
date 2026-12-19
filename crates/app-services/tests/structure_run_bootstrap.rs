@@ -256,22 +256,16 @@ fn all_input_failures_finish_the_run_without_creating_content_receipts() {
 #[test]
 fn bootstrap_resource_and_deadline_failures_are_persisted_before_opening_source_storage() {
     use domain::structure::{ResourceKind, StructureBootstrapResult, TargetFailure};
-    use source_kernel::resources::MIB;
 
     for deadline in [false, true] {
         let mut fixture = Fixture::new();
         let mut submission = submission(&fixture, 1);
-        let expected = if deadline {
+        if deadline {
             submission.resource_policy.deadline_unix_ms = Some(1);
-            TargetFailure::DeadlineExceeded
         } else {
-            submission.resource_policy.bytes = 64 * MIB;
-            TargetFailure::ResourceLimit {
-                resource: ResourceKind::Bytes,
-                required: 384 * MIB,
-                limit: 64 * MIB,
-            }
-        };
+            submission.resource_policy.bytes = 4096;
+            submission.resource_policy.page_bytes = 1024;
+        }
         let path = fixture.root.path().join("admission.raw");
         std::fs::write(&path, [0x62; 4096]).unwrap();
         prepare(
@@ -307,17 +301,28 @@ fn bootstrap_resource_and_deadline_failures_are_persisted_before_opening_source_
             .find(owner, "ticket-0")
             .unwrap()
             .unwrap();
-        assert!(matches!(
-            input.result,
-            StructureBootstrapResult::Failed { failure, .. } if failure == expected
-        ));
+        let StructureBootstrapResult::Failed { failure, .. } = input.result else {
+            panic!("admission must record the failure");
+        };
+        if deadline {
+            assert_eq!(failure, TargetFailure::DeadlineExceeded);
+        } else {
+            assert!(matches!(
+                failure,
+                TargetFailure::ResourceLimit {
+                    resource: ResourceKind::Bytes,
+                    required,
+                    limit: 4096,
+                } if required > 4096
+            ));
+        }
         let activities = StructureRunRepo::new(&fixture.connection)
             .list_activities(&owner.key, &owner.attempt_id, RunPageRequest::default())
             .unwrap();
         assert_eq!(activities.entries.len(), 1);
         let activity = &activities.entries[0].registration.activity;
         assert_eq!(activity.state, ActivityState::Failed);
-        assert_eq!(activity.failure.as_ref(), Some(&expected));
+        assert_eq!(activity.failure.as_ref(), Some(&failure));
         assert!(activity.output_receipt.is_none());
         assert!(!cancel.load(std::sync::atomic::Ordering::Acquire));
         let source = domain::DataSourceId("observed-source-0".into());

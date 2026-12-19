@@ -3,51 +3,16 @@ use crate::format::{
     EXT4_XATTR_INDEX_SYSTEM, EXT4_XATTR_MAGIC, I_BLOCK_SIZE, S_IFDIR,
 };
 use crate::Ext4Reader;
-use evidence_core::filesystem::{invalid_fs_data, unix_path_components};
+use evidence_core::filesystem::{fs_out_of_memory, invalid_fs_data, CatalogMemory};
 use std::io;
 
 impl Ext4Reader {
-    fn parse_directory_entries(data: &[u8]) -> io::Result<Vec<(String, u32, u8)>> {
-        let mut entries = Vec::new();
-        let mut offset = 0usize;
-        while offset + 8 <= data.len() {
-            let inode = u32::from_le_bytes(
-                data[offset..offset + 4]
-                    .try_into()
-                    .map_err(|_| invalid_fs_data("disk parse error"))?,
-            );
-            let record_length = u16::from_le_bytes([data[offset + 4], data[offset + 5]]) as usize;
-            let name_length = data[offset + 6] as usize;
-            let file_type = data[offset + 7];
-            if record_length < 8
-                || !record_length.is_multiple_of(4)
-                || offset + record_length > data.len()
-            {
-                break;
-            }
-            if inode == 0 {
-                offset += record_length;
-                continue;
-            }
-            if name_length > 0 && name_length <= record_length - 8 {
-                let start = offset + 8;
-                let end = (start..start + name_length)
-                    .find(|&index| data[index] == 0)
-                    .unwrap_or(start + name_length);
-                let name = String::from_utf8_lossy(&data[start..end]).to_string();
-                if !name.is_empty() {
-                    entries.push((name, inode, file_type));
-                }
-            }
-            offset += record_length;
-        }
-        Ok(entries)
-    }
-
-    pub(crate) fn read_directory_entries(
+    pub(crate) fn visit_directory_entries(
         &self,
         inode_number: u32,
-    ) -> io::Result<Vec<(String, u32, u8)>> {
+        memory: &mut CatalogMemory<'_>,
+        mut visit: impl FnMut(&str, u32, u8, &mut CatalogMemory<'_>) -> io::Result<bool>,
+    ) -> io::Result<()> {
         let inode = self.read_inode(inode_number)?;
         if Self::inode_mode(&inode)? & S_IFDIR == 0 {
             return Err(invalid_fs_data(format!(
@@ -62,34 +27,59 @@ impl Ext4Reader {
             )));
         }
         require_extents_layout(&inode, &format!("directory inode {inode_number}"))?;
-        let data = self.read_extent_data(Self::inode_i_block(&inode), Self::inode_size(&inode)?)?;
-        Self::parse_directory_entries(&data)
+        let size = Self::inode_size(&inode)?;
+        self.validate_declared_size(size)?;
+        let length = usize::try_from(size)
+            .map_err(|_| fs_out_of_memory("ext4 directory exceeds addressable memory"))?;
+        // The destination and a read of a contiguous extent may coexist.
+        let peak = length
+            .checked_mul(2)
+            .ok_or_else(|| fs_out_of_memory("ext4 directory scratch exceeds addressable memory"))?;
+        let _scratch = memory.scratch(peak)?;
+        let data = self.read_extent_range_with_memory(
+            Self::inode_i_block(&inode),
+            size,
+            0,
+            length,
+            memory,
+        )?;
+        for (name, inode, file_type) in directory_records(&data) {
+            if !visit(&String::from_utf8_lossy(name), inode, file_type, memory)? {
+                break;
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn resolve_path(&self, path: &str) -> io::Result<Option<(u32, bool)>> {
-        let components = unix_path_components(path);
-        if components.is_empty() {
-            return Ok(Some((2, true)));
-        }
+        self.resolve_path_with_memory(
+            path,
+            &mut CatalogMemory::new(&mut |_| Ok(()), &mut |_| Ok(None)),
+        )
+    }
+
+    pub(crate) fn resolve_path_with_memory(
+        &self,
+        path: &str,
+        memory: &mut CatalogMemory<'_>,
+    ) -> io::Result<Option<(u32, bool)>> {
+        let mut components = path.split('/').filter(|part| !part.is_empty()).peekable();
         let mut current_inode = 2;
-        for (index, component) in components.iter().enumerate() {
-            let entries = self.read_directory_entries(current_inode)?;
-            let is_last = index == components.len() - 1;
-            match entries.iter().find(|(name, _, _)| name == component) {
-                Some((_, inode_number, file_type)) => {
-                    let is_dir = *file_type == 2;
-                    if is_last {
-                        return Ok(Some((*inode_number, is_dir)));
-                    }
-                    if !is_dir {
-                        return Ok(None);
-                    }
-                    current_inode = *inode_number;
+        while let Some(component) = components.next() {
+            let mut result = None;
+            self.visit_directory_entries(current_inode, memory, |name, inode, file_type, _| {
+                if name == component {
+                    result = Some((inode, file_type == 2));
                 }
-                None => return Ok(None),
+                Ok(result.is_none())
+            })?;
+            match result {
+                Some((inode, true)) if components.peek().is_some() => current_inode = inode,
+                _ if components.peek().is_none() => return Ok(result),
+                _ => return Ok(None),
             }
         }
-        Ok(None)
+        Ok(Some((current_inode, true)))
     }
 
     pub(crate) fn read_symlink_target(&self, inode: &[u8]) -> io::Result<String> {
@@ -107,6 +97,28 @@ impl Ext4Reader {
             Ok(String::from_utf8_lossy(&data).to_string())
         }
     }
+}
+
+fn directory_records(mut data: &[u8]) -> impl Iterator<Item = (&[u8], u32, u8)> {
+    std::iter::from_fn(move || loop {
+        let header = data.get(..8)?;
+        let inode = u32::from_le_bytes([header[0], header[1], header[2], header[3]]);
+        let length = usize::from(u16::from_le_bytes([header[4], header[5]]));
+        if length < 8 || !length.is_multiple_of(4) || length > data.len() {
+            return None;
+        }
+        let (record, rest) = data.split_at(length);
+        data = rest;
+        if inode == 0 {
+            continue;
+        }
+        if let Some(name) = record.get(8..8 + usize::from(header[6])) {
+            let name = name.split(|byte| *byte == 0).next().unwrap_or_default();
+            if !name.is_empty() {
+                return Some((name, inode, header[7]));
+            }
+        }
+    })
 }
 
 fn decode_target(bytes: &[u8]) -> String {

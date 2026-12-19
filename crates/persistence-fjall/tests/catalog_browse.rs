@@ -246,11 +246,12 @@ fn streamed_replacement_counts_commit_and_rollback_with_catalog_records() {
     parent.parent_id = None;
     let mut first = Some(vec![record(1, "first"), record(2, "second")]);
     store
-        .replace_subtree_streamed::<std::io::Error, _>(
+        .replace_subtree_streamed::<std::io::Error, _, _>(
             "source",
             &parent,
             0,
             PersistMode::SyncAll,
+            |_| Ok(()),
             || Ok(first.take()),
         )
         .unwrap();
@@ -259,11 +260,12 @@ fn streamed_replacement_counts_commit_and_rollback_with_catalog_records() {
         .unwrap()
         .records;
     let mut pending = Some(vec![record(3, "third")]);
-    let interrupted = store.replace_subtree_streamed::<std::io::Error, _>(
+    let interrupted = store.replace_subtree_streamed::<std::io::Error, _, _>(
         "source",
         &parent,
         0,
         PersistMode::SyncAll,
+        |_| Ok(()),
         || {
             if let Some(records) = pending.take() {
                 return Ok(Some(records));
@@ -276,13 +278,48 @@ fn streamed_replacement_counts_commit_and_rollback_with_catalog_records() {
     let page = store.browse(&store.read_snapshot(), &query()).unwrap();
     assert_eq!(page.total, 2);
     assert_eq!(page.records, before);
+
+    let remaining = std::rc::Rc::new(std::cell::Cell::new(None));
+    let budget = remaining.clone();
+    let mut pending = Some(vec![record(5, "rejected")]);
+    let rejected = store.replace_subtree_streamed::<std::io::Error, _, _>(
+        "source",
+        &parent,
+        0,
+        PersistMode::SyncAll,
+        move |bytes| {
+            assert!(bytes > 0);
+            if let Some(remaining) = budget.get() {
+                if remaining == 0 {
+                    return Err(std::io::Error::from(std::io::ErrorKind::WouldBlock));
+                }
+                budget.set(Some(remaining - 1));
+            }
+            Ok(())
+        },
+        || {
+            remaining.set(Some(2));
+            Ok(pending.take())
+        },
+    );
+    assert!(matches!(
+        rejected,
+        Err(persistence_fjall::CatalogStreamError::Storage(
+            persistence_fjall::FjallStorageError::Io(error)
+        )) if error.kind() == std::io::ErrorKind::WouldBlock
+    ));
+    let page = store.browse(&store.read_snapshot(), &query()).unwrap();
+    assert_eq!(page.total, 2);
+    assert_eq!(page.records, before);
+
     let mut replacement = Some(vec![record(4, "fourth")]);
     store
-        .replace_subtree_streamed::<std::io::Error, _>(
+        .replace_subtree_streamed::<std::io::Error, _, _>(
             "source",
             &parent,
             0,
             PersistMode::SyncAll,
+            |_| Ok(()),
             || Ok(replacement.take()),
         )
         .unwrap();

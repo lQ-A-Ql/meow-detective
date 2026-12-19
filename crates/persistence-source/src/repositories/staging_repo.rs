@@ -5,7 +5,7 @@ use rusqlite::Connection;
 use std::path::{Path, PathBuf};
 
 const STAGING_DIR_NAME: &str = "staging";
-const STAGING_CACHE_SIZE_KIB: i64 = 16 * 1024;
+pub(crate) const STAGING_CACHE_SIZE_KIB: i64 = 16 * 1024;
 const STAGING_MMAP_SIZE_BYTES: i64 = 64 * 1024 * 1024;
 
 pub struct StagingRepo;
@@ -70,7 +70,7 @@ fn open_staging_with_schema(path: &Path, schema: &str) -> DbResult<Connection> {
         "PRAGMA page_size=8192;
          PRAGMA journal_mode=WAL;
          PRAGMA synchronous=OFF;
-         PRAGMA temp_store=MEMORY;
+         PRAGMA temp_store=FILE;
          PRAGMA foreign_keys=ON;
          PRAGMA busy_timeout=5000;
          PRAGMA cache_size=-{STAGING_CACHE_SIZE_KIB};

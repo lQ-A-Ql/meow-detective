@@ -9,7 +9,7 @@
 use crate::time::parse_exfat_date_time;
 use crate::types::*;
 use chrono::{DateTime, Utc};
-use evidence_core::filesystem::{invalid_fs_data, unexpected_fs_eof};
+use evidence_core::filesystem::{invalid_fs_data, unexpected_fs_eof, CatalogMemory};
 use std::io;
 
 /// Parsed directory entry types.
@@ -232,8 +232,11 @@ impl Default for FileEntrySet {
 ///
 /// This function processes the raw directory entries and groups them into
 /// complete file entry sets (File + Stream + FileName[]).
-pub fn parse_directory_entries(data: &[u8]) -> io::Result<Vec<FileEntrySet>> {
-    let mut entries = Vec::new();
+pub(crate) fn visit_directory_entries(
+    data: &[u8],
+    memory: &mut CatalogMemory<'_>,
+    mut visit: impl FnMut(FileEntrySet, &mut CatalogMemory<'_>) -> io::Result<()>,
+) -> io::Result<()> {
     let mut i = 0;
 
     while i + DIR_ENTRY_SIZE <= data.len() {
@@ -248,9 +251,7 @@ pub fn parse_directory_entries(data: &[u8]) -> io::Result<Vec<FileEntrySet>> {
             ..
         } = entry
         {
-            let set_len = (secondary_count as usize + 1)
-                .checked_mul(DIR_ENTRY_SIZE)
-                .ok_or_else(|| invalid_fs_data("exFAT directory entry set length overflows"))?;
+            let set_len = (usize::from(secondary_count) + 1) * DIR_ENTRY_SIZE;
             let set_end = i
                 .checked_add(set_len)
                 .ok_or_else(|| invalid_fs_data("exFAT directory entry set offset overflows"))?;
@@ -271,18 +272,17 @@ pub fn parse_directory_entries(data: &[u8]) -> io::Result<Vec<FileEntrySet>> {
                 ..FileEntrySet::new()
             };
 
-            // Parse secondary entries
             let expected_secondaries = secondary_count as usize;
+            // One file entry set at a time: UTF-16 fragments, UTF-8 strings,
+            // the growable fragment vector, and the final joined name.
+            let _scratch =
+                memory.scratch(expected_secondaries * (2 * std::mem::size_of::<String>() + 128))?;
             let mut name_parts = Vec::new();
             let mut entry_name_length: Option<usize> = None;
             let mut has_stream = false;
 
             for _ in 0..expected_secondaries {
                 i += DIR_ENTRY_SIZE;
-                if i + DIR_ENTRY_SIZE > data.len() {
-                    return Err(unexpected_fs_eof("truncated exFAT directory entry set"));
-                }
-
                 let secondary = DirectoryEntry::parse(&data[i..i + DIR_ENTRY_SIZE])?;
                 match secondary {
                     DirectoryEntry::Stream {
@@ -320,14 +320,14 @@ pub fn parse_directory_entries(data: &[u8]) -> io::Result<Vec<FileEntrySet>> {
                 && expected_name_entries == name_parts.len()
                 && file_set.name.encode_utf16().count() == expected_name_length
             {
-                entries.push(file_set);
+                visit(file_set, memory)?;
             }
         }
 
         i += DIR_ENTRY_SIZE;
     }
 
-    Ok(entries)
+    Ok(())
 }
 
 fn entry_set_checksum(data: &[u8]) -> u16 {

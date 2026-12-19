@@ -2,7 +2,7 @@ use domain::DataSourceId;
 use evidence_access::file_service::EnumerationStats;
 use evidence_core::{EvidenceReader, FileSystemDiagnostic, FileSystemDiagnosticKind};
 use persistence_source::{
-    staging::{CatalogMerge, EnumerationCounts, StagingRepo},
+    staging::{EnumerationCounts, StagingRepo},
     SourceWriteAccess,
 };
 use std::{path::Path, sync::atomic::AtomicBool};
@@ -35,7 +35,7 @@ pub(super) fn enumerate(
     drop(staging);
     super::active(cancel, deadline_unix_ms)?;
     let mut staging = crate::staging::open_partition_staging(workspace, &id.0, partition as usize)?;
-    let mut catalog = CatalogMerge::new(connection, &id.0)?;
+    let mut catalog = crate::staging::catalog_merge(connection, &id.0)?;
     catalog.append_partition(&staging, partition as usize, name, cancel)?;
     super::active(cancel, deadline_unix_ms)?;
     catalog.finish(cancel)?;

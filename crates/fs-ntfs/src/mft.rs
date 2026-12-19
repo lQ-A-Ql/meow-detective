@@ -9,8 +9,8 @@ use crate::utils::{
 };
 use crate::{ATTR_TYPE_INDEX_ROOT, MAX_BUFFERED_FILE_BYTES};
 use evidence_core::filesystem::{
-    child_nodes_with_parent_path, invalid_fs_data as core_invalid_fs_data, root_node,
-    FileSystemReader, FsNode,
+    child_nodes_with_parent_path, invalid_fs_data as core_invalid_fs_data, node_with_parent_path,
+    push_catalog_node, root_node, CatalogMemory, CatalogMemoryHold, FileSystemReader, FsNode,
 };
 use evidence_core::EvidenceReader;
 use std::cell::RefCell;
@@ -126,9 +126,33 @@ impl NtfsReader {
     /// Reads $INDEX_ROOT (resident) and falls back to $INDEX_ALLOCATION
     /// (non-resident B-Tree) for large directories.
     pub(crate) fn list_dir_by_inode(&self, inode: u64) -> io::Result<Vec<DirEntry>> {
+        self.list_dir_metered(
+            inode,
+            &mut CatalogMemory::new(&mut |_| Ok(()), &mut |_| Ok(None)),
+        )
+        .map(|(entries, _)| entries)
+    }
+
+    pub(crate) fn list_dir_metered(
+        &self,
+        inode: u64,
+        memory: &mut CatalogMemory<'_>,
+    ) -> io::Result<(Vec<DirEntry>, Vec<CatalogMemoryHold>)> {
+        let mut holds = Vec::new();
+        let mut reserve_entries = |memory: &mut CatalogMemory<'_>, bytes: usize| {
+            // Parsed rows, aliases grouped by reference, sort/name deduplication,
+            // and canonical output overlap. An entry has at least 82 wire bytes.
+            let row_bytes = 6 * (bytes / 82) * std::mem::size_of::<DirEntry>();
+            if let Some(hold) = memory.scratch(row_bytes + 4 * bytes)? {
+                holds.push(hold);
+            }
+            Ok(())
+        };
         let rec = self.read_mft_record(inode)?;
+        reserve_entries(memory, rec.len())?;
         let index_root_entries = self.index_root_entries_from_record(&rec);
-        let index_alloc_entries = self.index_allocation_entries(inode, &rec)?;
+        let index_alloc_entries =
+            self.index_allocation_entries(inode, &rec, memory, &mut reserve_entries)?;
         if index_alloc_entries.is_empty() && index_root_entries.is_some() {
             let root_count = index_root_entries.as_ref().map_or(0, Vec::len);
             tracing::warn!(
@@ -142,7 +166,7 @@ impl NtfsReader {
         if let Some(root) = index_root_entries {
             entries.extend(root);
         }
-        Ok(canonicalize_indx_entries(entries))
+        Ok((canonicalize_indx_entries(entries), holds))
     }
 
     fn index_root_entries_from_record(&self, record: &[u8]) -> Option<Vec<DirEntry>> {
@@ -274,6 +298,28 @@ impl FileSystemReader for NtfsReader {
             return self.list_root_children();
         }
         self.list_subdir_children(path)
+    }
+
+    fn list_catalog_children(
+        &self,
+        path: &str,
+        memory: &mut CatalogMemory<'_>,
+    ) -> io::Result<Vec<FsNode>> {
+        let Some(inode) = self.resolve_path_metered(path, memory)? else {
+            return Ok(Vec::new());
+        };
+        let (entries, holds) = self.list_dir_metered(inode, memory)?;
+        let mut output = Vec::new();
+        let outcome = entries.into_iter().try_for_each(|entry| {
+            push_catalog_node(
+                &mut output,
+                node_with_parent_path(entry.node, path),
+                &mut |bytes| memory.retain(bytes),
+            )
+        });
+        drop(holds);
+        outcome?;
+        Ok(output)
     }
 
     fn open_file(&self, path: &str) -> io::Result<Box<dyn Read>> {

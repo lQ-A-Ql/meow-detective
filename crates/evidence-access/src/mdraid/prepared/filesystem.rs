@@ -4,8 +4,9 @@ use std::{
 };
 
 use evidence_core::{
-    filesystem::ReadSeek, FileSystemDiagnostic, FileSystemDirectoryLocator, FileSystemFileLocator,
-    FileSystemReadMetrics, FileSystemReader, FsNode,
+    filesystem::{CatalogMemory, ReadSeek},
+    FileSystemDiagnostic, FileSystemDirectoryLocator, FileSystemFileLocator, FileSystemReadMetrics,
+    FileSystemReader, FsNode,
 };
 
 use super::Device;
@@ -38,6 +39,13 @@ impl FileSystemReader for Filesystem {
     }
     fn list_children(&self, path: &str) -> io::Result<Vec<FsNode>> {
         self.checked(|| self.inner.list_children(path))
+    }
+    fn list_catalog_children(
+        &self,
+        path: &str,
+        memory: &mut CatalogMemory<'_>,
+    ) -> io::Result<Vec<FsNode>> {
+        self.checked(|| self.inner.list_catalog_children(path, memory))
     }
     fn open_file(&self, path: &str) -> io::Result<Box<dyn Read>> {
         let inner = self.checked(|| self.inner.open_file(path))?;

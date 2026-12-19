@@ -3,7 +3,6 @@ use std::{io, path::Path, sync::Arc};
 use domain::DataSourceKind;
 use evidence_core::reader::ReaderAllocationScope;
 use source_kernel::resources::current_pool;
-use source_kernel::source_runtime::raw_parse_request;
 use source_kernel::source_runtime::WorkspaceAdmission;
 
 use super::{
@@ -56,14 +55,6 @@ fn require_capacity(
     let mut handles = 0u64;
     let mut peak_handles = 0u64;
     for (path, kind, known_handles, needs_raw_parse) in physical {
-        if *needs_raw_parse {
-            peak_handles = peak_handles.max(
-                handles
-                    .checked_add(raw_parse_request().handles)
-                    .ok_or_else(|| invalid("composite parser handle count overflows"))?,
-            );
-            require(peak_handles)?;
-        }
         let input_handles = match known_handles {
             Some(handles) => *handles,
             None => {
@@ -77,7 +68,11 @@ fn require_capacity(
         handles = handles
             .checked_add(input_handles)
             .ok_or_else(|| invalid("composite reader handle count overflows"))?;
-        peak_handles = peak_handles.max(handles);
+        peak_handles = peak_handles.max(
+            handles
+                .checked_add(u64::from(*needs_raw_parse))
+                .ok_or_else(|| invalid("composite parser handle count overflows"))?,
+        );
     }
     require(peak_handles)
 }

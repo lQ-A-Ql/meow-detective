@@ -107,7 +107,15 @@ fn reader_verification_uses_its_workspace_and_releases_the_memory() {
         workers: 12,
         ..Default::default()
     });
-    let workspace = root.workspace(&AtomicBool::new(false)).unwrap();
+    let workspace = root
+        .workspace_for(
+            Resources {
+                bytes: 128 * MIB,
+                ..Default::default()
+            },
+            &AtomicBool::new(false),
+        )
+        .unwrap();
     let factory = build_factory(&path, MIB, true);
     factory.bind_reader_scope(Arc::new(
         crate::source_runtime::resources::WorkspaceAdmission(workspace.pool()),
@@ -360,7 +368,15 @@ fn bound_workspace_pool_carries_reader_allocation_until_reader_drops() {
         ..Default::default()
     });
     let cancel = AtomicBool::new(false);
-    let workspace = root.workspace(&cancel).unwrap();
+    let workspace = root
+        .workspace_for(
+            Resources {
+                bytes: 128 * MIB,
+                ..Default::default()
+            },
+            &cancel,
+        )
+        .unwrap();
     let pool = workspace.pool();
     lease.bind_pool(pool.clone());
     let mut reader = factory.open_reader().unwrap();

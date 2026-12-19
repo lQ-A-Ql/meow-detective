@@ -42,7 +42,8 @@ pub use browse::{
 };
 pub use catalog_entry::{child, extension, visibility};
 pub use catalog_walk::{
-    progress_percent, with_catalog_walk, CatalogWalker, FilesystemFactory, WalkReader, WalkSettings,
+    progress_percent, with_catalog_walk, CatalogBatch, CatalogBatchIter, CatalogWalker,
+    FilesystemFactory, WalkReader, WalkSettings,
 };
 pub use checkpointed_enumeration::replace_placeholder_root_checkpointed;
 pub use data_sources::{get_recent_objects_for_case, rename_data_source_real};

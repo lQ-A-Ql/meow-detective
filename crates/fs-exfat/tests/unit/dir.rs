@@ -348,3 +348,15 @@ fn entry_set_checksum_includes_secondary_checksum_offsets() {
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].name, "A");
 }
+fn parse_directory_entries(data: &[u8]) -> std::io::Result<Vec<FileEntrySet>> {
+    let mut entries = Vec::new();
+    visit_directory_entries(
+        data,
+        &mut CatalogMemory::new(&mut |_| Ok(()), &mut |_| Ok(None)),
+        |entry, _| {
+            entries.push(entry);
+            Ok(())
+        },
+    )?;
+    Ok(entries)
+}

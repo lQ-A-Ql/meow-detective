@@ -2,7 +2,7 @@ use super::{adjust_count_deltas, count_schema_marker_action, COUNT_FAMILY};
 use crate::{
     database::{TransactionReadView, WriteStream},
     encode_key, FjallStorageError, KeyPart, KeyspaceName, PersistMode, Result, ScanDirection,
-    SourceReadSnapshot, TimelineRecordStore, WriteAction,
+    SourceReadSnapshot, TimelineRecordStore,
 };
 use std::{
     collections::HashMap,
@@ -55,9 +55,9 @@ impl TimelineRecordStore {
                         KeyspaceName::TimelineIndexes,
                         key,
                         count.to_be_bytes().to_vec(),
-                    );
+                    )?;
                 }
-                stream_action(stream, count_schema_marker_action(source_id)?);
+                stream.apply(count_schema_marker_action(source_id)?)?;
                 let next = revision.checked_add(1).ok_or_else(|| {
                     FjallStorageError::InvalidEnvelope("timeline revision overflowed".to_owned())
                 })?;
@@ -65,7 +65,7 @@ impl TimelineRecordStore {
                     KeyspaceName::Meta,
                     super::super::revision_key("timeline")?,
                     next.to_be_bytes().to_vec(),
-                );
+                )?;
                 ensure_not_cancelled(cancel)
             },
         )
@@ -127,22 +127,11 @@ fn clear_counts(
         let count = page.len();
         for entry in page {
             ensure_not_cancelled(cancel)?;
-            stream.delete(KeyspaceName::TimelineIndexes, entry.key);
+            stream.delete(KeyspaceName::TimelineIndexes, entry.key)?;
         }
         if count < PAGE_SIZE {
             return Ok(());
         }
-    }
-}
-
-fn stream_action(stream: &mut WriteStream<'_>, action: WriteAction) {
-    match action {
-        WriteAction::Put {
-            keyspace,
-            key,
-            value,
-        } => stream.put(keyspace, key, value),
-        WriteAction::Delete { keyspace, key } => stream.delete(keyspace, key),
     }
 }
 

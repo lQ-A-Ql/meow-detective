@@ -2,15 +2,19 @@ use super::EnumerationStats;
 use crossbeam_channel::{bounded, Receiver, Sender};
 use domain::{DataSourceId, FileEntryId};
 use evidence_core::{FileSystemDiagnostic, FileSystemReader, FsNode};
-use persistence_sqlite::DbResult;
+use persistence_source::store::{CatalogStreamError, StorageError};
+use persistence_sqlite::{DbError, DbResult};
 use std::{
     path::Path,
     sync::{atomic::AtomicBool, Arc},
 };
 
+mod batch;
 mod producer;
 mod queue;
 mod reader;
+pub(crate) use batch::BatchReservation;
+pub use batch::{CatalogBatch, CatalogBatchIter};
 pub use producer::CatalogWalker;
 pub(crate) use reader::check_control;
 
@@ -48,6 +52,7 @@ struct DirectoryResult {
     work: DirectoryWork,
     children: Vec<FsNode>,
     diagnostics: Vec<FileSystemDiagnostic>,
+    reservation: BatchReservation,
 }
 
 enum ReaderSource<'a> {
@@ -110,4 +115,12 @@ pub fn with_catalog_walk<T>(
 
 pub fn progress_percent(entries: u64) -> u32 {
     (entries.saturating_mul(100) / entries.saturating_add(1000)).min(99) as u32
+}
+
+pub(super) fn stream_error(error: CatalogStreamError<DbError>) -> DbError {
+    match error {
+        CatalogStreamError::Storage(StorageError::Io(error)) => error.into(),
+        CatalogStreamError::Storage(error) => DbError::System(error.to_string()),
+        CatalogStreamError::Producer(error) => error,
+    }
 }

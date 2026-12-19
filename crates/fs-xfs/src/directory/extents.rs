@@ -1,10 +1,11 @@
 use super::{
-    DirectoryReadOutcome, XfsDirectoryEntry, XFS_DIR2_DATA_SPACE, XFS_DIR2_LEAF_SPACE,
-    XFS_DIR2_SPACE_SIZE,
+    DirectoryReadOutcome, ResidentDirectoryEntries, XfsDirectoryEntry, XFS_DIR2_DATA_SPACE,
+    XFS_DIR2_LEAF_SPACE, XFS_DIR2_SPACE_SIZE,
 };
 use crate::{XfsExtent, XfsReader, BMBT_REC_SIZE, MAX_DIRECTORY_SCAN_BYTES};
 use evidence_core::filesystem::{
-    fs_out_of_memory, invalid_fs_data, FileSystemDiagnostic, FileSystemDiagnosticKind,
+    fs_out_of_memory, invalid_fs_data, CatalogMemory, FileSystemDiagnostic,
+    FileSystemDiagnosticKind,
 };
 use std::io;
 
@@ -30,8 +31,8 @@ impl XfsReader {
     pub(super) fn read_extent_directory_entries(
         &self,
         inode: &[u8],
-    ) -> io::Result<Vec<XfsDirectoryEntry>> {
-        let outcome = self.read_directory_entries_from_extents(&Self::inline_extents(inode)?);
+    ) -> io::Result<ResidentDirectoryEntries> {
+        let outcome = self.read_directory_entries_from_extents(&Self::inline_extents(inode)?)?;
         self.directory_entries_from_outcome_raw(inode, outcome)
     }
 
@@ -51,19 +52,22 @@ impl XfsReader {
         Ok(extents)
     }
 
-    fn read_directory_entries_from_extents(&self, extents: &[XfsExtent]) -> DirectoryReadOutcome {
+    fn read_directory_entries_from_extents(
+        &self,
+        extents: &[XfsExtent],
+    ) -> io::Result<DirectoryReadOutcome> {
         let mut outcome = DirectoryReadOutcome::default();
         let dir_block_fsblocks = match self.directory_block_fsblocks() {
             Ok(value) => value,
             Err(error) => {
                 outcome.record_error(error);
-                return outcome;
+                return Ok(outcome);
             }
         };
         for extent in extents {
-            self.read_directory_extent_blocks(*extent, dir_block_fsblocks, &mut outcome);
+            self.read_directory_extent_blocks(*extent, dir_block_fsblocks, &mut outcome)?;
         }
-        outcome
+        Ok(outcome)
     }
 
     fn read_directory_extent_blocks(
@@ -71,9 +75,9 @@ impl XfsReader {
         extent: XfsExtent,
         dir_block_fsblocks: u64,
         outcome: &mut DirectoryReadOutcome,
-    ) {
+    ) -> io::Result<()> {
         if extent.unwritten {
-            return;
+            return Ok(());
         }
         let step = dir_block_fsblocks.max(1);
         let mut relative_fsb = 0u64;
@@ -92,17 +96,24 @@ impl XfsReader {
                 outcome.record_error(invalid_fs_data(format!(
                     "XFS directory scan exceeds the {MAX_DIRECTORY_SCAN_BYTES} byte limit"
                 )));
-                return;
+                return Ok(());
             }
+            let bytes = usize::try_from(scan_bytes)
+                .map_err(|_| fs_out_of_memory("XFS directory block exceeds addressable memory"))?;
+            // Raw block plus the record vector and decoded names for this block.
+            let slots = bytes / 16;
+            let _block = self.reserve_catalog_memory(
+                4 * bytes + 2 * slots * std::mem::size_of::<XfsDirectoryEntry>(),
+            )?;
             match self
                 .add_fsblocks_within_ag(extent.start_block, relative_fsb)
                 .and_then(|start_fsb| self.read_directory_block(start_fsb, read_fsblocks))
             {
                 Ok(block_data) => {
                     outcome.scanned_bytes = outcome.scanned_bytes.saturating_add(scan_bytes);
-                    let mut parse = self.parse_block_dir_entries_lossy(&block_data);
+                    let parse = self.parse_block_dir_entries_lossy(&block_data);
                     outcome.saw_recoverable_block |= parse.saw_recoverable_block;
-                    outcome.entries.append(&mut parse.entries);
+                    self.append_directory_entries(&mut outcome.entries, parse.entries)?;
                     if let Some(error) = parse.error {
                         outcome.record_error(error);
                     }
@@ -111,13 +122,27 @@ impl XfsReader {
             }
             relative_fsb = relative_fsb.saturating_add(read_fsblocks);
         }
+        Ok(())
+    }
+
+    pub(super) fn append_directory_entries(
+        &self,
+        target: &mut ResidentDirectoryEntries,
+        entries: Vec<XfsDirectoryEntry>,
+    ) -> io::Result<()> {
+        target.append(
+            entries,
+            &mut CatalogMemory::new(&mut |_| Ok(()), &mut |bytes| {
+                self.reserve_catalog_memory(bytes)
+            }),
+        )
     }
 
     fn directory_entries_from_outcome_raw(
         &self,
         inode: &[u8],
         mut outcome: DirectoryReadOutcome,
-    ) -> io::Result<Vec<XfsDirectoryEntry>> {
+    ) -> io::Result<ResidentDirectoryEntries> {
         self.recover_residual_shortform(inode, &mut outcome)?;
         if !outcome.entries.is_empty() {
             if let Some(error) = outcome.first_error.as_ref() {
@@ -148,15 +173,18 @@ impl XfsReader {
         if let Some(recovered) =
             self.recover_shortform_dir_entries_raw(&[data_fork, full_literal], self.has_ftype)
         {
+            let mut distinct = Vec::<XfsDirectoryEntry>::new();
             for entry in recovered {
                 if !outcome
                     .entries
                     .iter()
+                    .chain(&distinct)
                     .any(|existing| existing.name == entry.name)
                 {
-                    outcome.entries.push(entry);
+                    distinct.push(entry);
                 }
             }
+            self.append_directory_entries(&mut outcome.entries, distinct)?;
         }
         if outcome.entries.is_empty() && !had_entries {
             return Err(outcome.first_error.take().unwrap_or_else(|| {
@@ -213,8 +241,9 @@ impl XfsReader {
     pub(super) fn read_btree_directory_entries(
         &self,
         inode: &[u8],
-    ) -> io::Result<Vec<XfsDirectoryEntry>> {
-        let outcome = self.read_directory_entries_from_extents(&self.collect_btree_extents(inode)?);
+    ) -> io::Result<ResidentDirectoryEntries> {
+        let outcome =
+            self.read_directory_entries_from_extents(&self.collect_btree_extents(inode)?)?;
         self.directory_entries_from_outcome_raw(inode, outcome)
     }
 }

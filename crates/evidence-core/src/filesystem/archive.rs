@@ -14,13 +14,15 @@ use super::archive_helpers::{
     archive_error, gzip_size, gzip_stream_looks_like_tar, strip_gzip_suffix, InflatedLimit,
 };
 use super::archive_index::{
-    build_children, enforce_entry_limit, index_tar_entry, normalize_lookup_path, ArchiveEntryMeta,
-    MAX_ARCHIVE_INFLATED_SIZE, MAX_ENTRY_SIZE,
+    build_children, enforce_entry_limit, index_entry_cost, index_tar_entry, normalize_lookup_path,
+    ArchiveEntryMeta, MAX_ARCHIVE_INFLATED_SIZE, MAX_ENTRY_SIZE,
 };
 use super::archive_readers::{
     skip_exact, BoundedFileReader, GzipSingleEntryReader, GzipTarEntryReader,
 };
 use super::read_control::ReadControl;
+type TarAdmission<'a> = dyn FnMut(usize) -> io::Result<Option<Box<dyn Send + Sync>>> + 'a;
+mod entry_read;
 
 const GZIP_MAGIC: [u8; 2] = [0x1f, 0x8b];
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,7 +45,13 @@ pub struct ArchiveFsReader {
 
 impl ArchiveFsReader {
     pub fn open(path: &Path, data_source_name: &str) -> io::Result<Self> {
-        Self::open_controlled(path, data_source_name, ReadControl::default())
+        Self::open_controlled(
+            path,
+            data_source_name,
+            ReadControl::default(),
+            &mut |_| Ok(()),
+            None,
+        )
     }
 
     pub fn open_with_control(
@@ -56,6 +64,27 @@ impl ArchiveFsReader {
             path,
             data_source_name,
             ReadControl::new(cancel, deadline_unix_ms),
+            &mut |_| Ok(()),
+            None,
+        )
+    }
+
+    /// Charge the retained index before growing it. The caller keeps its
+    /// reservation for as long as the catalog reader can use the index.
+    pub fn open_for_catalog(
+        path: &Path,
+        data_source_name: &str,
+        cancel: Arc<AtomicBool>,
+        deadline_unix_ms: Option<u64>,
+        reserve: &mut dyn FnMut(usize) -> io::Result<()>,
+        tar_scratch: &mut TarAdmission<'_>,
+    ) -> io::Result<Self> {
+        Self::open_controlled(
+            path,
+            data_source_name,
+            ReadControl::new(cancel, deadline_unix_ms),
+            reserve,
+            Some(tar_scratch),
         )
     }
 
@@ -63,6 +92,8 @@ impl ArchiveFsReader {
         path: &Path,
         data_source_name: &str,
         control: ReadControl,
+        reserve: &mut dyn FnMut(usize) -> io::Result<()>,
+        tar_scratch: Option<&mut TarAdmission<'_>>,
     ) -> io::Result<Self> {
         control.check()?;
         let metadata = std::fs::metadata(path)?;
@@ -74,9 +105,9 @@ impl ArchiveFsReader {
         let is_gzip = magic_file.read_exact(&mut magic).is_ok() && magic == GZIP_MAGIC;
         control.check()?;
         if is_gzip {
-            Self::open_gzip(path, data_source_name, control)
+            Self::open_gzip(path, data_source_name, control, reserve, tar_scratch)
         } else {
-            Self::open_tar(path, data_source_name, control)
+            Self::open_tar(path, data_source_name, control, reserve, tar_scratch)
         }
     }
 
@@ -84,56 +115,49 @@ impl ArchiveFsReader {
         super::archive_cache::open_cached(path, data_source_name)
     }
 
-    fn open_tar(path: &Path, data_source_name: &str, control: ReadControl) -> io::Result<Self> {
+    fn open_tar(
+        path: &Path,
+        data_source_name: &str,
+        control: ReadControl,
+        reserve: &mut dyn FnMut(usize) -> io::Result<()>,
+        tar_scratch: Option<&mut TarAdmission<'_>>,
+    ) -> io::Result<Self> {
         let file = File::open(path)?;
         let length = file.metadata()?.len();
-        let mut archive = Archive::new(BoundedFileReader::new(file, length, control.clone()));
-        let mut entries = BTreeMap::new();
-        let mut skipped = 0usize;
-        for item in archive.entries()? {
-            control.check()?;
-            let entry = item.map_err(|error| archive_error(error, "invalid tar entry"))?;
-            if index_tar_entry(&entry, &mut entries)? {
-                skipped = skipped.saturating_add(1);
-            }
-            enforce_entry_limit(entries.len(), skipped)?;
-        }
-        Self::from_index(
+        Self::index_tar(
             path,
             data_source_name,
             ArchiveKind::Tar,
-            entries,
-            skipped,
+            BoundedFileReader::new(file, length, control.clone()),
             control,
+            reserve,
+            tar_scratch,
         )
     }
 
-    fn open_gzip(path: &Path, data_source_name: &str, control: ReadControl) -> io::Result<Self> {
+    fn open_gzip(
+        path: &Path,
+        data_source_name: &str,
+        control: ReadControl,
+        reserve: &mut dyn FnMut(usize) -> io::Result<()>,
+        tar_scratch: Option<&mut TarAdmission<'_>>,
+    ) -> io::Result<Self> {
         if gzip_stream_looks_like_tar(path, &control)? {
             let file = File::open(path)?;
             let length = file.metadata()?.len();
-            let mut archive = Archive::new(InflatedLimit::new(
+            let reader = InflatedLimit::new(
                 MultiGzDecoder::new(BoundedFileReader::new(file, length, control.clone())),
                 MAX_ARCHIVE_INFLATED_SIZE,
                 control.clone(),
-            ));
-            let mut entries = BTreeMap::new();
-            let mut skipped = 0usize;
-            for item in archive.entries()? {
-                control.check()?;
-                let entry = item.map_err(|error| archive_error(error, "invalid gzip tar entry"))?;
-                if index_tar_entry(&entry, &mut entries)? {
-                    skipped = skipped.saturating_add(1);
-                }
-                enforce_entry_limit(entries.len(), skipped)?;
-            }
-            Self::from_index(
+            );
+            Self::index_tar(
                 path,
                 data_source_name,
                 ArchiveKind::GzipTar,
-                entries,
-                skipped,
+                reader,
                 control,
+                reserve,
+                tar_scratch,
             )
         } else {
             let file_name = path
@@ -147,6 +171,7 @@ impl ArchiveFsReader {
                     "gzip payload exceeds the per-entry size limit",
                 ));
             }
+            reserve(index_entry_cost(name.len(), name.len()))?;
             let mut entries = BTreeMap::new();
             entries.insert(
                 name.clone(),
@@ -168,8 +193,56 @@ impl ArchiveFsReader {
                 entries,
                 0,
                 control,
+                reserve,
             )
         }
+    }
+
+    fn index_tar(
+        path: &Path,
+        data_source_name: &str,
+        kind: ArchiveKind,
+        reader: impl Read,
+        control: ReadControl,
+        reserve: &mut dyn FnMut(usize) -> io::Result<()>,
+        tar_scratch: Option<&mut TarAdmission<'_>>,
+    ) -> io::Result<Self> {
+        let mut archive = Archive::new(reader);
+        let mut entries = BTreeMap::new();
+        let mut skipped = 0usize;
+        let context = if kind == ArchiveKind::GzipTar {
+            "invalid gzip tar entry"
+        } else {
+            "invalid tar entry"
+        };
+        let metered = tar_scratch.is_some();
+        let mut tar_scratch = tar_scratch;
+        let mut admit = |bytes| match tar_scratch.as_deref_mut() {
+            Some(reserve) => reserve(bytes),
+            None => Ok(None),
+        };
+        let items = if metered {
+            archive.entries_with_reservation(&mut admit)?
+        } else {
+            archive.entries()?
+        };
+        for item in items {
+            control.check()?;
+            let entry = item.map_err(|error| archive_error(error, context))?;
+            if index_tar_entry(&entry, &mut entries, reserve)? {
+                skipped = skipped.saturating_add(1);
+            }
+            enforce_entry_limit(entries.len(), skipped)?;
+        }
+        Self::from_index(
+            path,
+            data_source_name,
+            kind,
+            entries,
+            skipped,
+            control,
+            reserve,
+        )
     }
 
     fn from_index(
@@ -179,16 +252,19 @@ impl ArchiveFsReader {
         mut entries: BTreeMap<String, ArchiveEntryMeta>,
         skipped: usize,
         control: ReadControl,
+        reserve: &mut dyn FnMut(usize) -> io::Result<()>,
     ) -> io::Result<Self> {
         control.check()?;
+        let root_name = source_path
+            .file_name()
+            .map(|value| value.to_string_lossy().into_owned())
+            .unwrap_or_else(|| data_source_name.to_string());
+        reserve(index_entry_cost(0, root_name.len()))?;
         entries
             .entry(String::new())
             .or_insert_with(|| ArchiveEntryMeta {
                 path: String::new(),
-                name: source_path
-                    .file_name()
-                    .map(|value| value.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| data_source_name.to_string()),
+                name: root_name,
                 is_dir: true,
                 readable: false,
                 size: 0,
@@ -196,7 +272,7 @@ impl ArchiveFsReader {
                 modified_at: None,
                 unix_mode: None,
             });
-        let children = build_children(&entries, &control)?;
+        let children = build_children(&entries, &control, reserve)?;
         let diagnostics = if skipped == 0 {
             Vec::new()
         } else {
@@ -241,44 +317,6 @@ impl ArchiveFsReader {
             changed_at: None,
         }
     }
-
-    fn open_entry(&self, entry: &ArchiveEntryMeta) -> io::Result<Box<dyn Read>> {
-        self.control.check()?;
-        if entry.is_dir {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "archive path is a directory",
-            ));
-        }
-        if !entry.readable {
-            return Err(io::Error::new(
-                io::ErrorKind::Unsupported,
-                "symbolic and hard links are not followed",
-            ));
-        }
-        match self.kind {
-            ArchiveKind::Tar => {
-                let mut file = File::open(&self.source_path)?;
-                file.seek(SeekFrom::Start(entry.data_offset))?;
-                Ok(Box::new(BoundedFileReader::new(
-                    file,
-                    entry.size,
-                    self.control.clone(),
-                )))
-            }
-            ArchiveKind::GzipTar => Ok(Box::new(GzipTarEntryReader::new(
-                &self.source_path,
-                entry.data_offset,
-                entry.size,
-                self.control.clone(),
-            )?)),
-            ArchiveKind::GzipSingle => Ok(Box::new(GzipSingleEntryReader::new(
-                &self.source_path,
-                entry.size,
-                self.control.clone(),
-            )?)),
-        }
-    }
 }
 
 impl FileSystemReader for ArchiveFsReader {
@@ -304,6 +342,17 @@ impl FileSystemReader for ArchiveFsReader {
     }
 
     fn list_children(&self, path: &str) -> io::Result<Vec<FsNode>> {
+        self.list_catalog_children(
+            path,
+            &mut super::CatalogMemory::new(&mut |_| Ok(()), &mut |_| Ok(None)),
+        )
+    }
+
+    fn list_catalog_children(
+        &self,
+        path: &str,
+        memory: &mut super::CatalogMemory<'_>,
+    ) -> io::Result<Vec<FsNode>> {
         self.control.check()?;
         let normalized = normalize_lookup_path(path)?;
         let parent = self.lookup(&normalized)?;
@@ -317,7 +366,9 @@ impl FileSystemReader for ArchiveFsReader {
         for child in self.children.get(&normalized).into_iter().flatten() {
             self.control.check()?;
             if let Some(entry) = self.entries.get(child) {
-                result.push(self.node_for(entry));
+                super::push_catalog_node(&mut result, self.node_for(entry), &mut |bytes| {
+                    memory.retain(bytes)
+                })?;
             }
         }
         result.sort_by(|left, right| {

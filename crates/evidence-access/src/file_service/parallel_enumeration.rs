@@ -92,22 +92,14 @@ pub(super) fn enumerate_partition(
                     u32::try_from(partition)
                         .map_err(|_| DbError::System("Partition identity exceeds range".into()))?,
                     persistence_source::store::PersistMode::SyncAll,
+                    walker.write_admission(),
                     || {
-                        walker.next_batch().map(|batch| {
-                            batch.map(|rows| {
-                                rows.iter()
-                                    .map(persistence_source::repositories::file_record)
-                                    .collect()
-                            })
-                        })
+                        walker
+                            .next_batch()
+                            .map(|batch| batch.map(catalog_walk::CatalogBatch::project))
                     },
                 )
-                .map_err(|error| match error {
-                    persistence_source::store::CatalogStreamError::Storage(error) => {
-                        DbError::System(error.to_string())
-                    }
-                    persistence_source::store::CatalogStreamError::Producer(error) => error,
-                })
+                .map_err(catalog_walk::stream_error)
         },
     )?;
     if let Some(progress) = progress {

@@ -1,11 +1,13 @@
 use super::{
-    queue::DirectoryQueue, reader, DirectoryResult, DirectoryWork, ReaderSource, WalkSettings,
+    queue::DirectoryQueue, reader, BatchReservation, CatalogBatch, DirectoryResult, DirectoryWork,
+    ReaderSource, WalkSettings,
 };
 use crate::file_service::{catalog_entry, EnumerationStats};
-use domain::{FileEntry, FileEntryId};
+use domain::FileEntryId;
 use evidence_core::FsNode;
 use infrastructure::constants::FILE_INSERT_BATCH_SIZE;
 use persistence_sqlite::{DbError, DbResult};
+use source_kernel::resources::{current_pool, ResourcePool};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
@@ -16,20 +18,38 @@ pub struct CatalogWalker<'a> {
     settings: WalkSettings<'a>,
     source: ReaderSource<'a>,
     queue: DirectoryQueue,
+    pool: ResourcePool,
     parent: FileEntryId,
     depth: u32,
     children: std::vec::IntoIter<FsNode>,
+    child_reservation: BatchReservation,
     stats: EnumerationStats,
     stop: Arc<AtomicBool>,
 }
 
 impl<'a> CatalogWalker<'a> {
+    pub(crate) fn write_admission(&self) -> impl FnMut(usize) -> std::io::Result<()> + 'static {
+        let pool = self.pool.clone();
+        let mut reservation = BatchReservation::default();
+        move |bytes| {
+            reservation.grow(&pool, bytes).map_err(|error| {
+                if pool.active() {
+                    error
+                } else {
+                    source_kernel::resources::ResourceError::Cancelled
+                }
+                .into_io()
+            })
+        }
+    }
+
     pub(super) fn new(
         settings: WalkSettings<'a>,
         source: ReaderSource<'a>,
         stop: Arc<AtomicBool>,
     ) -> DbResult<Self> {
-        let mut queue = DirectoryQueue::new(settings.workspace);
+        let pool = current_pool();
+        let mut queue = DirectoryQueue::new(settings.workspace, pool.clone());
         queue.push(DirectoryWork {
             parent: settings.root.clone(),
             path: settings.root_path.clone(),
@@ -40,9 +60,11 @@ impl<'a> CatalogWalker<'a> {
             settings,
             source,
             queue,
+            pool,
             stop,
             depth: 0,
             children: Vec::new().into_iter(),
+            child_reservation: BatchReservation::default(),
             stats: EnumerationStats {
                 file_count: 0,
                 dir_count: 1,
@@ -53,15 +75,20 @@ impl<'a> CatalogWalker<'a> {
         })
     }
 
-    pub fn next_batch(&mut self) -> DbResult<Option<Vec<FileEntry>>> {
+    pub fn next_batch(&mut self) -> DbResult<Option<CatalogBatch>> {
         reader::check_control(self.settings.cancel, self.settings.deadline_unix_ms)?;
-        let mut batch = Vec::with_capacity(FILE_INSERT_BATCH_SIZE);
+        let mut batch = CatalogBatch::new();
         while batch.len() < FILE_INSERT_BATCH_SIZE {
-            if let Some(node) = self.children.next() {
+            if let Some(node) = self.children.as_slice().first() {
                 reader::check_control(self.settings.cancel, self.settings.deadline_unix_ms)?;
                 if matches!(node.name.as_str(), "." | "..") {
+                    self.children.next();
                     continue;
                 }
+                if !batch.admit(&self.pool, node, self.settings.source, &self.parent)? {
+                    break;
+                }
+                let node = self.children.next().expect("catalog child was inspected");
                 let id = FileEntryId(uuid::Uuid::new_v4().to_string());
                 if node.is_dir {
                     let depth = self.depth.saturating_add(1);
@@ -94,6 +121,8 @@ impl<'a> CatalogWalker<'a> {
                 }
                 continue;
             }
+            self.children = Vec::new().into_iter();
+            self.child_reservation = BatchReservation::default();
             let Some(directory) = self.next_directory()? else {
                 break;
             };
@@ -104,6 +133,7 @@ impl<'a> CatalogWalker<'a> {
                 self.stats.diagnostics.push(diagnostic);
             }
             self.children = directory.children.into_iter();
+            self.child_reservation = directory.reservation;
         }
         if batch.len() < FILE_INSERT_BATCH_SIZE {
             if let Some(progress) = self.settings.progress {

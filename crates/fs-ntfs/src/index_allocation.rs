@@ -1,9 +1,10 @@
 use std::io;
 
-use crate::attribute::DataAttributeExtent;
+use crate::attribute::{data_extents_declared_size, DataAttributeExtent};
 use crate::directory::{parse_indx_entries, DirEntry};
 use crate::utils::apply_record_fixup;
 use crate::{invalid_fs_data, ATTR_TYPE_BITMAP, ATTR_TYPE_INDEX_ALLOCATION};
+use evidence_core::filesystem::CatalogMemory;
 
 const INDEX_VBN_BLOCK_BYTES: u64 = 512;
 
@@ -12,6 +13,8 @@ impl crate::NtfsReader {
         &self,
         inode: u64,
         record: &[u8],
+        memory: &mut CatalogMemory<'_>,
+        reserve_entries: &mut dyn FnMut(&mut CatalogMemory<'_>, usize) -> io::Result<()>,
     ) -> io::Result<Vec<DirEntry>> {
         let allocation = self.collect_index_extents(inode, record, ATTR_TYPE_INDEX_ALLOCATION)?;
         if allocation.is_empty() {
@@ -23,14 +26,28 @@ impl crate::NtfsReader {
                 "NTFS $INDEX_ALLOCATION has no matching $BITMAP stream",
             ));
         }
+        let bytes = [&allocation, &bitmap]
+            .into_iter()
+            .try_fold(0usize, |total, extents| {
+                let size = data_extents_declared_size(extents, self.cluster_size)?;
+                if size > crate::MAX_BUFFERED_FILE_BYTES as u64 {
+                    return Err(invalid_fs_data(
+                        "NTFS index stream exceeds the buffered read limit",
+                    ));
+                }
+                Ok(total + 3 * size as usize)
+            })?;
+        // The requested range and its per-extent read buffers can coexist.
+        let _streams = memory.scratch(bytes)?;
         let allocation_data = self.read_data_extents_to_vec(&allocation)?;
         let bitmap_data = self.read_data_extents_to_vec(&bitmap)?;
-        parse_index_allocation(
+        parse_index_allocation_with_reservation(
             &allocation_data,
             &bitmap_data,
             self.index_record_size as usize,
             self.bytes_per_sector as usize,
             self.cluster_size,
+            &mut |bytes| reserve_entries(memory, bytes),
         )
     }
 
@@ -49,12 +66,13 @@ impl crate::NtfsReader {
     }
 }
 
-fn parse_index_allocation(
+fn parse_index_allocation_with_reservation(
     allocation: &[u8],
     bitmap: &[u8],
     record_size: usize,
     sector_size: usize,
     cluster_size: u64,
+    reserve_entries: &mut dyn FnMut(usize) -> io::Result<()>,
 ) -> io::Result<Vec<DirEntry>> {
     if record_size < 0x30 || sector_size < 2 || !record_size.is_multiple_of(sector_size) {
         return Err(invalid_fs_data("invalid NTFS index-record geometry"));
@@ -76,6 +94,7 @@ fn parse_index_allocation(
             .checked_mul(record_size)
             .ok_or_else(|| invalid_fs_data("NTFS index-record offset overflow"))?;
         let expected_vbn = bitmap_bit_vbn(bit, record_size, cluster_size)?;
+        reserve_entries(record_size)?;
         entries.extend(parse_index_record(
             &allocation[start..start + record_size],
             sector_size,

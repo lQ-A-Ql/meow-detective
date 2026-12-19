@@ -14,7 +14,7 @@ mod parallel;
 mod stream;
 
 pub(super) use self::stream::record_action;
-use self::stream::{stream_action, stream_delete};
+use self::stream::stream_delete;
 
 impl TimelineRecordStore {
     pub fn upsert_batch(&self, records: &[TimelineRecord], mode: PersistMode) -> Result<()> {
@@ -294,13 +294,13 @@ impl TimelineRecordStore {
             }
             stream_delete(writer, existing)?;
         }
-        stream_action(writer, record_action(record)?);
+        writer.apply(record_action(record)?)?;
         for index in index_keys(record)? {
             writer.put(
                 KeyspaceName::TimelineIndexes,
                 index,
                 record_key(&record.data_source_id, &record.id)?,
-            );
+            )?;
         }
         if policy.0 {
             super::timeline_count::adjust_count_deltas(count_deltas, record, 1)?;
@@ -337,7 +337,7 @@ impl TimelineRecordStore {
             value: revision.to_be_bytes().to_vec(),
         });
         for action in actions {
-            stream_action(writer, action);
+            writer.apply(action)?;
         }
         Ok(())
     }

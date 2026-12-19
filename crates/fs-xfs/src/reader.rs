@@ -2,11 +2,11 @@ use crate::directory::BoundedDirectoryEntryCache;
 use crate::inode_cache::BoundedInodeBlockCache;
 use crate::log::XfsLogGeometry;
 use evidence_core::filesystem::{
-    invalid_fs_data, unsupported_fs, FileSystemDiagnostic, FileSystemReadMetrics,
+    invalid_fs_data, unsupported_fs, CatalogMemoryHold, FileSystemDiagnostic, FileSystemReadMetrics,
 };
 use evidence_core::EvidenceReader;
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::sync::Arc;
 
@@ -112,12 +112,25 @@ pub(crate) fn be_u64(buf: &[u8], off: usize) -> u64 {
     ])
 }
 
+type CatalogReserve = dyn Fn(usize) -> io::Result<Option<CatalogMemoryHold>> + Send + Sync;
+mod admission;
+
+pub(crate) struct CachedLocator {
+    pub(crate) inode: u64,
+    pub(crate) verified: bool,
+    pub(crate) _hold: Option<CatalogMemoryHold>,
+}
+
+pub(crate) struct CachedDirectoryInode {
+    pub(crate) inode: Vec<u8>,
+    pub(crate) _hold: Option<CatalogMemoryHold>,
+}
+
 pub struct XfsReader {
     pub(crate) reader: RefCell<Box<dyn EvidenceReader>>,
-    pub(crate) directory_path_cache: RefCell<HashMap<String, u64>>,
-    pub(crate) file_path_cache: RefCell<HashMap<String, u64>>,
-    pub(crate) unverified_file_path_cache: RefCell<HashSet<String>>,
-    pub(crate) directory_inode_cache: RefCell<HashMap<u64, Vec<u8>>>,
+    pub(crate) directory_path_cache: RefCell<HashMap<String, CachedLocator>>,
+    pub(crate) file_path_cache: RefCell<HashMap<String, CachedLocator>>,
+    pub(crate) directory_inode_cache: RefCell<HashMap<u64, CachedDirectoryInode>>,
     pub(crate) directory_entry_cache: RefCell<BoundedDirectoryEntryCache>,
     pub(crate) inode_block_cache: RefCell<BoundedInodeBlockCache>,
     pub(crate) read_metrics: RefCell<FileSystemReadMetrics>,
@@ -140,6 +153,7 @@ pub struct XfsReader {
     pub(crate) superblock_lsn: u64,
     pub(crate) metadata_uuid: [u8; 16],
     pub(crate) has_reflink: bool,
+    catalog_reserve: Option<Box<CatalogReserve>>,
 }
 
 impl XfsReader {
@@ -163,23 +177,7 @@ impl XfsReader {
         let inopblock = be_u16(&sb_buf, sb_off::INOPBLOCK);
         let root_ino = be_u64(&sb_buf, sb_off::ROOTINO);
 
-        if !(MIN_BLOCK_SIZE..=MAX_BLOCK_SIZE).contains(&block_size) || !block_size.is_power_of_two()
-        {
-            return Err(invalid_fs_data(format!(
-                "invalid XFS block size {block_size} (need a power of two in {MIN_BLOCK_SIZE}..={MAX_BLOCK_SIZE})"
-            )));
-        }
-        if dblocks == 0 || ag_count == 0 {
-            return Err(invalid_fs_data("invalid XFS superblock geometry"));
-        }
-        if !inode_size.is_power_of_two()
-            || inode_size < INODE_CORE_SIZE_V3 as u16
-            || u64::from(inode_size) > block_size
-        {
-            return Err(invalid_fs_data(format!(
-                "invalid XFS inode size {inode_size} (need a power of two in {INODE_CORE_SIZE_V3}..={block_size})"
-            )));
-        }
+        admission::validate_geometry(block_size, dblocks, ag_count, inode_size)?;
         let ag_blocks = if ag_blocks_from_sb != 0 {
             ag_blocks_from_sb
         } else {
@@ -211,15 +209,22 @@ impl XfsReader {
         let inode_cache_page_size =
             aligned_inode_cache_page_size(block_size, reader.preferred_read_granularity());
         let mut directory_path_cache = HashMap::new();
-        directory_path_cache.insert(String::new(), root_ino);
+        directory_path_cache.insert(
+            String::new(),
+            CachedLocator {
+                inode: root_ino,
+                verified: true,
+                _hold: None,
+            },
+        );
 
         Ok(Self {
             reader: RefCell::new(reader),
             directory_path_cache: RefCell::new(directory_path_cache),
             file_path_cache: RefCell::new(HashMap::new()),
-            unverified_file_path_cache: RefCell::new(HashSet::new()),
             directory_inode_cache: RefCell::new(HashMap::new()),
             directory_entry_cache: RefCell::new(BoundedDirectoryEntryCache::default()),
+            catalog_reserve: None,
             inode_block_cache: RefCell::new(BoundedInodeBlockCache::default()),
             read_metrics: RefCell::new(FileSystemReadMetrics::default()),
             diagnostics: RefCell::new(Vec::new()),

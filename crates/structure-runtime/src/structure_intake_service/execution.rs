@@ -116,9 +116,11 @@ fn scan(
     evidence_core::reader::check_read_control(execution.cancel, execution.deadline_unix_ms)
         .map_err(capture::input_io)?;
     locator.validate_metadata_snapshot()?;
-    let control = registration::open(execution, locator)?;
-    let baseline = registration::revision_baseline(&*execution.connection, locator)?;
+    let baseline = registration::baseline_before_registration(&*execution.connection, locator)?;
     let captured = capture::capture(locator, baseline, execution.cancel)?;
+    // The reader now admits its actual needs during capture. A rejected
+    // capture must not register a source or create its writable database.
+    let control = registration::open(execution, locator)?;
     Ok((control, captured))
 }
 

@@ -1,7 +1,6 @@
 use std::path::{Path, PathBuf};
 
 use domain::structure::StructureBootstrapSourceKind;
-use evidence_core::EvidenceReader;
 use source_kernel::resources::ResourceError;
 
 use evidence_access::source_runtime::SourceSnapshot;
@@ -56,15 +55,13 @@ pub(super) fn inspect(
     ) {
         return Ok((requested, snapshot(requested, path)?));
     }
-    let _admission =
-        source_kernel::source_runtime::raw_parse(None).map_err(
-            |error| match ResourceError::find(&error) {
-                Some(error) => StructureIntakeServiceError::Resource(*error),
-                None => input_io(error),
-            },
-        )?;
-    let reader = evidence_core::RawImageReader::open(path).map_err(input_io)?;
-    let actual = match reader.info().kind.as_str() {
+    let (kind, snapshot) = SourceSnapshot::capture_raw_image(path).map_err(|error| {
+        match ResourceError::find(&error) {
+            Some(error) => StructureIntakeServiceError::Resource(*error),
+            None => input_io(error),
+        }
+    })?;
+    let actual = match kind.as_str() {
         "raw" => Kind::RawFile,
         "vmdk" => Kind::FlatVmdk,
         _ => Kind::VirtualDiskFile,
@@ -72,10 +69,7 @@ pub(super) fn inspect(
     if requested != Kind::RawFile && requested != actual {
         return Err(StructureIntakeServiceError::InvalidAuthorization);
     }
-    Ok((
-        actual,
-        SourceSnapshot::capture(reader.backing_paths()).map_err(input_io)?,
-    ))
+    Ok((actual, snapshot))
 }
 
 pub(super) fn snapshot(

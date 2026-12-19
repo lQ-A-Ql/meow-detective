@@ -4,10 +4,12 @@ use super::formats::{
 };
 use super::*;
 use std::fs::File;
-use std::io::{self, Read, Seek, SeekFrom};
-use std::path::{Component, Path, PathBuf};
-const VMDK_SECTOR_SIZE: u64 = 512;
-const MAX_DESCRIPTOR_BYTES: u64 = 1024 * 1024;
+use std::io;
+use std::path::{Path, PathBuf};
+
+mod vmdk;
+use vmdk::{read_vmdk_descriptor, VMDK_SECTOR_SIZE};
+
 const MAX_CHAIN_DEPTH: usize = 16;
 impl RawImageReader {
     /// Opens a raw image or a supported monolithic-flat VMDK descriptor.
@@ -19,26 +21,37 @@ impl RawImageReader {
         path: &Path,
         bind: &mut dyn FnMut(&Path) -> io::Result<()>,
     ) -> io::Result<Self> {
-        Self::open_with_depth(path, 0, bind)
+        Self::open_with_admission(path, bind, &mut |_, _| Ok(None))
+    }
+
+    /// Reserve temporary buffers and retained metadata before allocating.
+    /// For retained tables the callback owns the reservation through the
+    /// lifetime of the reader or the open plan made from it.
+    pub fn open_with_admission<'a>(
+        path: &Path,
+        bind: &'a mut dyn FnMut(&Path) -> io::Result<()>,
+        reserve: &'a mut Reserve<'a>,
+    ) -> io::Result<Self> {
+        Self::open_with_depth(path, 0, &mut OpenAdmission { bind, reserve })
     }
 
     fn open_with_depth(
         path: &Path,
         depth: usize,
-        bind: &mut dyn FnMut(&Path) -> io::Result<()>,
+        admission: &mut OpenAdmission<'_>,
     ) -> io::Result<Self> {
         if depth > MAX_CHAIN_DEPTH {
             return Err(invalid_data("virtual disk parent chain is too deep"));
         }
-        bind(path)?;
+        (admission.bind)(path)?;
         reject_split_raw_member(path)?;
         if let Some(vhd) = read_vhd_footer(path)? {
-            return open_vhd_source(path, vhd, depth, bind);
+            return open_vhd_source(path, vhd, depth, admission);
         }
-        if let Some(reader) = open_virtual_source(path, depth, bind)? {
+        if let Some(reader) = open_virtual_source(path, depth, admission)? {
             return Ok(reader);
         }
-        open_raw_or_vmdk(path, bind)
+        open_raw_or_vmdk(path, admission)
     }
 
     pub fn path(&self) -> &Path {
@@ -62,13 +75,13 @@ fn open_vhd_source(
     path: &Path,
     vhd: super::formats::VhdFooter,
     depth: usize,
-    bind: &mut dyn FnMut(&Path) -> io::Result<()>,
+    admission: &mut OpenAdmission<'_>,
 ) -> io::Result<RawImageReader> {
     let file = File::open(path)?;
     let physical_len = file.metadata()?.len();
     if vhd.disk_type == 3 {
         return Ok(RawImageReader {
-            backend: open_dynamic_vhd(file, path, &vhd, None)?,
+            backend: open_dynamic_vhd(file, path, &vhd, None, admission)?,
             info: ReaderInfo {
                 path: path.to_path_buf(),
                 size: vhd.virtual_size,
@@ -82,13 +95,19 @@ fn open_vhd_source(
     if vhd.disk_type == 4 {
         let parent_name = read_vhd_parent_name(path)?;
         let parent_path = resolve_vhd_parent_path(path, &parent_name)?;
-        let parent_reader = RawImageReader::open_with_depth(&parent_path, depth + 1, bind)?;
+        let parent_reader = RawImageReader::open_with_depth(&parent_path, depth + 1, admission)?;
         if parent_reader.len() < vhd.virtual_size {
             return Err(invalid_data("VHD parent is smaller than child"));
         }
         let parent_paths = parent_reader.backing_paths.clone();
         return Ok(RawImageReader {
-            backend: open_dynamic_vhd(file, path, &vhd, Some(Box::new(parent_reader.backend)))?,
+            backend: open_dynamic_vhd(
+                file,
+                path,
+                &vhd,
+                Some(Box::new(parent_reader.backend)),
+                admission,
+            )?,
             info: ReaderInfo {
                 path: path.to_path_buf(),
                 size: vhd.virtual_size,
@@ -130,17 +149,18 @@ fn open_vhd_source(
 fn open_virtual_source(
     path: &Path,
     depth: usize,
-    bind: &mut dyn FnMut(&Path) -> io::Result<()>,
+    admission: &mut OpenAdmission<'_>,
 ) -> io::Result<Option<RawImageReader>> {
-    let (qcow_parent, qcow_parent_paths) = match read_qcow_backing_path(path)? {
+    let (qcow_parent, qcow_parent_paths) = match read_qcow_backing_path(path, admission)? {
         Some(parent_path) => {
-            let parent_reader = RawImageReader::open_with_depth(&parent_path, depth + 1, bind)?;
+            let parent_reader =
+                RawImageReader::open_with_depth(&parent_path, depth + 1, admission)?;
             let parent_paths = parent_reader.backing_paths.clone();
             (Some(Box::new(parent_reader.backend)), parent_paths)
         }
         None => (None, Vec::new()),
     };
-    if let Some((backend, virtual_size)) = open_qcow2(path, qcow_parent)? {
+    if let Some((backend, virtual_size)) = open_qcow2(path, qcow_parent, admission)? {
         return Ok(Some(RawImageReader {
             backend,
             info: ReaderInfo {
@@ -155,15 +175,16 @@ fn open_virtual_source(
                 .collect(),
         }));
     }
-    let (vhdx_parent, vhdx_parent_paths) = match read_vhdx_parent_path(path)? {
+    let (vhdx_parent, vhdx_parent_paths) = match read_vhdx_parent_path(path, admission)? {
         Some(parent_path) => {
-            let parent_reader = RawImageReader::open_with_depth(&parent_path, depth + 1, bind)?;
+            let parent_reader =
+                RawImageReader::open_with_depth(&parent_path, depth + 1, admission)?;
             let parent_paths = parent_reader.backing_paths.clone();
             (Some(Box::new(parent_reader.backend)), parent_paths)
         }
         None => (None, Vec::new()),
     };
-    if let Some((backend, virtual_size)) = open_vhdx(path, vhdx_parent)? {
+    if let Some((backend, virtual_size)) = open_vhdx(path, vhdx_parent, admission)? {
         return Ok(Some(RawImageReader {
             backend,
             info: ReaderInfo {
@@ -181,14 +202,11 @@ fn open_virtual_source(
     Ok(None)
 }
 
-fn open_raw_or_vmdk(
-    path: &Path,
-    bind: &mut dyn FnMut(&Path) -> io::Result<()>,
-) -> io::Result<RawImageReader> {
-    let descriptor = read_vmdk_descriptor(path)?;
+fn open_raw_or_vmdk(path: &Path, admission: &mut OpenAdmission<'_>) -> io::Result<RawImageReader> {
+    let descriptor = read_vmdk_descriptor(path, admission)?;
     let (backend, logical_len, kind, backing_paths) = match descriptor {
         Some((extent, sector_count)) => {
-            bind(&extent)?;
+            (admission.bind)(&extent)?;
             let file = File::open(&extent)?;
             let extent_len = file.metadata()?.len();
             let logical_len = sector_count
@@ -264,222 +282,6 @@ fn reject_split_raw_member(path: &Path) -> io::Result<()> {
         ));
     }
     Ok(())
-}
-
-fn read_vmdk_descriptor(path: &Path) -> io::Result<Option<(PathBuf, u64)>> {
-    let Some(text) = read_descriptor_candidate(path)? else {
-        if has_vmdk_extension(path) {
-            return Err(io::Error::new(
-                io::ErrorKind::Unsupported,
-                "VMDK descriptor or supported container was not recognized",
-            ));
-        }
-        return Ok(None);
-    };
-    if !text
-        .lines()
-        .any(|line| line.trim() == "# Disk DescriptorFile")
-    {
-        if has_vmdk_extension(path) {
-            return Err(io::Error::new(
-                io::ErrorKind::Unsupported,
-                "VMDK descriptor or supported container was not recognized",
-            ));
-        }
-        return Ok(None);
-    }
-    parse_vmdk_descriptor(path, &text).map(Some)
-}
-
-fn has_vmdk_extension(path: &Path) -> bool {
-    path.extension()
-        .and_then(|value| value.to_str())
-        .is_some_and(|value| value.eq_ignore_ascii_case("vmdk"))
-}
-
-fn read_descriptor_candidate(path: &Path) -> io::Result<Option<String>> {
-    let mut file = File::open(path)?;
-    let metadata = file.metadata()?;
-    if metadata.is_dir() {
-        return Err(invalid_data(format!(
-            "cannot open directory as raw image: {}",
-            path.display()
-        )));
-    }
-    let mut magic = [0u8; 4];
-    let magic_len = file.read(&mut magic)?;
-    file.seek(SeekFrom::Start(0))?;
-    if magic_len == magic.len() && matches!(&magic, b"KDMV" | b"COWD") {
-        return Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "sparse and stream-optimized VMDK containers are unsupported",
-        ));
-    }
-    if metadata.len() == 0 || metadata.len() > MAX_DESCRIPTOR_BYTES {
-        return Ok(None);
-    }
-    let mut bytes = Vec::with_capacity(metadata.len() as usize);
-    file.take(MAX_DESCRIPTOR_BYTES + 1)
-        .read_to_end(&mut bytes)?;
-    let Ok(text) = String::from_utf8(bytes) else {
-        return Ok(None);
-    };
-    Ok(Some(text))
-}
-
-fn parse_vmdk_descriptor(path: &Path, text: &str) -> io::Result<(PathBuf, u64)> {
-    let create_type = required_descriptor_value(text, "createType")?;
-    if create_type != "\"monolithicFlat\"" {
-        return Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            format!("unsupported VMDK createType {create_type}"),
-        ));
-    }
-    let parent_cid = required_descriptor_value(text, "parentCID")?;
-    if !parent_cid.eq_ignore_ascii_case("ffffffff")
-        || descriptor_values(text, "parentFileNameHint")
-            .next()
-            .is_some()
-    {
-        return Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "VMDK parent and snapshot chains are unsupported",
-        ));
-    }
-    let mut extents = text.lines().filter(|line| is_extent(line));
-    let extent_line = extents
-        .next()
-        .ok_or_else(|| invalid_data("VMDK descriptor is missing an extent"))?;
-    if extents.next().is_some() {
-        return Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "VMDK descriptors with multiple extents are unsupported",
-        ));
-    }
-    if !is_rw_extent(extent_line) {
-        return Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "VMDK extent access mode must be RW",
-        ));
-    }
-    let (extent_name, sector_count) = parse_flat_extent(extent_line)?;
-    let extent = resolve_extent_path(path, extent_name)?;
-    Ok((extent, sector_count))
-}
-
-fn is_extent(line: &str) -> bool {
-    matches!(
-        line.split_whitespace().next(),
-        Some("RW" | "RDONLY" | "NOACCESS")
-    )
-}
-
-fn is_rw_extent(line: &str) -> bool {
-    line.trim_start()
-        .strip_prefix("RW")
-        .is_some_and(|rest| rest.starts_with(char::is_whitespace))
-}
-
-fn descriptor_values<'a>(text: &'a str, key: &'a str) -> impl Iterator<Item = &'a str> {
-    text.lines().filter_map(move |line| {
-        let (candidate, value) = line.trim().split_once('=')?;
-        (candidate.trim() == key).then(|| value.trim())
-    })
-}
-
-fn required_descriptor_value<'a>(text: &'a str, key: &'a str) -> io::Result<&'a str> {
-    let mut values = descriptor_values(text, key);
-    let value = values
-        .next()
-        .ok_or_else(|| invalid_data(format!("VMDK descriptor is missing {key}")))?;
-    if values.next().is_some() {
-        return Err(invalid_data(format!(
-            "VMDK descriptor contains duplicate {key} fields"
-        )));
-    }
-    Ok(value)
-}
-
-fn parse_flat_extent(extent_line: &str) -> io::Result<(&str, u64)> {
-    let line = extent_line.trim();
-    let rest = line
-        .strip_prefix("RW")
-        .filter(|rest| rest.starts_with(char::is_whitespace))
-        .ok_or_else(|| invalid_data("VMDK extent declaration is invalid"))?
-        .trim_start();
-    let sector_end = rest
-        .find(char::is_whitespace)
-        .ok_or_else(|| invalid_data("VMDK extent sector count is missing"))?;
-    let sector_text = &rest[..sector_end];
-    let extent_spec = rest[sector_end..].trim_start();
-    let remainder = extent_spec
-        .strip_prefix("FLAT")
-        .filter(|rest| rest.starts_with(char::is_whitespace))
-        .ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::Unsupported,
-                "VMDK descriptor must contain one FLAT extent",
-            )
-        })?
-        .trim_start();
-    let quoted = remainder
-        .strip_prefix('"')
-        .ok_or_else(|| invalid_data("VMDK extent path must be quoted"))?;
-    let quote_end = quoted
-        .find('"')
-        .ok_or_else(|| invalid_data("VMDK extent path must be quoted"))?;
-    let extent_name = &quoted[..quote_end];
-    if quoted[quote_end + 1..].trim() != "0" {
-        return Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "VMDK FLAT extents with non-zero offsets are unsupported",
-        ));
-    }
-    let sector_count = sector_text
-        .parse::<u64>()
-        .map_err(|_| invalid_data("VMDK extent sector count is invalid"))?;
-    if extent_name.is_empty() || sector_count == 0 {
-        return Err(invalid_data("VMDK extent sector count must be non-zero"));
-    }
-    Ok((extent_name, sector_count))
-}
-
-fn resolve_extent_path(descriptor: &Path, extent_name: &str) -> io::Result<PathBuf> {
-    if extent_name.is_empty() || extent_name.contains(['\r', '\n', '"']) {
-        return Err(invalid_data("VMDK extent path is invalid"));
-    }
-    let normalized = extent_name.replace('\\', "/");
-    let relative = Path::new(&normalized);
-    if relative.is_absolute()
-        || relative
-            .components()
-            .any(|component| !matches!(component, Component::Normal(_)))
-    {
-        return Err(io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            "VMDK extent path must remain relative to the descriptor",
-        ));
-    }
-    let parent = descriptor
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."))
-        .canonicalize()?;
-    let joined = parent.join(relative);
-    let canonical_parent = parent;
-    let canonical_extent = joined.canonicalize()?;
-    if !canonical_extent.starts_with(&canonical_parent) {
-        return Err(io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            "VMDK extent resolves outside the descriptor directory",
-        ));
-    }
-    if canonical_extent == descriptor.canonicalize()? {
-        return Err(invalid_data(
-            "VMDK descriptor cannot also be its own FLAT extent",
-        ));
-    }
-    Ok(canonical_extent)
 }
 
 fn invalid_data(message: impl Into<String>) -> io::Error {

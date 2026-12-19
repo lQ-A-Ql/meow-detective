@@ -106,7 +106,10 @@ impl<R: Read> Read for InflatedLimit<R> {
 
 pub(super) fn archive_error(error: io::Error, context: &str) -> io::Error {
     match error.kind() {
-        io::ErrorKind::Interrupted | io::ErrorKind::TimedOut => error,
+        io::ErrorKind::Interrupted
+        | io::ErrorKind::TimedOut
+        | io::ErrorKind::WouldBlock
+        | io::ErrorKind::OutOfMemory => error,
         _ => invalid_data(format!("{context}: {error}")),
     }
 }

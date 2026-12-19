@@ -1,7 +1,7 @@
 use crate::XfsReader;
 use evidence_core::filesystem::{
-    child_nodes_with_parent_path, file_not_found, invalid_fs_data, is_special_directory_name,
-    join_child_path, path_is_directory, path_is_not_directory, path_not_found, root_node,
+    file_not_found, invalid_fs_data, is_special_directory_name, join_child_path, path_is_directory,
+    path_is_not_directory, path_not_found, push_catalog_node, root_node, CatalogMemory,
     FileSystemReader, FsNode,
 };
 use std::io::{self, Read};
@@ -33,6 +33,17 @@ impl FileSystemReader for XfsReader {
     }
 
     fn list_children(&self, path: &str) -> io::Result<Vec<FsNode>> {
+        self.list_catalog_children(
+            path,
+            &mut CatalogMemory::new(&mut |_| Ok(()), &mut |_| Ok(None)),
+        )
+    }
+
+    fn list_catalog_children(
+        &self,
+        path: &str,
+        memory: &mut CatalogMemory<'_>,
+    ) -> io::Result<Vec<FsNode>> {
         let (ino, is_dir) = self
             .resolve_path(path)?
             .ok_or_else(|| path_not_found(path))?;
@@ -40,26 +51,23 @@ impl FileSystemReader for XfsReader {
             return Err(path_is_not_directory(path));
         }
 
-        let entries = self.read_directory_entries(ino)?;
-        for entry in &entries {
+        let mut nodes = Vec::new();
+        self.visit_directory_entries(ino, |entry| {
             if is_special_directory_name(&entry.name) {
-                continue;
+                return Ok(());
             }
             let child_path = join_child_path(path, &entry.name);
             if entry.is_dir {
-                self.cache_directory_path(child_path, entry.inode);
+                self.cache_directory_path(child_path.clone(), entry.inode);
             } else {
-                self.cache_file_path(child_path, entry.inode);
+                self.cache_file_path(child_path.clone(), entry.inode);
             }
-        }
-        let nodes: Vec<FsNode> = entries
-            .into_iter()
-            .filter(|entry| !is_special_directory_name(&entry.name))
-            .map(|entry| {
-                let metadata = entry.metadata.as_ref();
+            let metadata = entry.metadata.as_ref();
+            push_catalog_node(
+                &mut nodes,
                 FsNode {
                     name: entry.name,
-                    path: String::new(),
+                    path: child_path,
                     is_dir: entry.is_dir,
                     size: if entry.is_dir {
                         0
@@ -77,10 +85,11 @@ impl FileSystemReader for XfsReader {
                     modified_at: metadata.and_then(|value| value.modified_at),
                     accessed_at: metadata.and_then(|value| value.accessed_at),
                     changed_at: metadata.and_then(|value| value.changed_at),
-                }
-            })
-            .collect();
-        Ok(child_nodes_with_parent_path(nodes, path))
+                },
+                &mut |bytes| memory.retain(bytes),
+            )
+        })?;
+        Ok(nodes)
     }
 
     fn take_diagnostics(&self) -> Vec<evidence_core::filesystem::FileSystemDiagnostic> {

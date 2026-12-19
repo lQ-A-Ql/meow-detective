@@ -7,6 +7,44 @@ use std::sync::{Arc, Mutex};
 
 type ReadLog = Arc<Mutex<Vec<(u64, usize)>>>;
 
+#[test]
+fn long_name_joins_utf16_before_decoding_split_surrogate() {
+    use evidence_core::filesystem::CatalogMemory;
+
+    let name = "abcdefghijkl🐈-报告.txt";
+    let short_name = b"REPORT~1TXT";
+    let checksum = short_name
+        .iter()
+        .fold(0u8, |sum, &byte| sum.rotate_right(1).wrapping_add(byte));
+    let mut units = [0xffffu16; 26];
+    let encoded = name.encode_utf16().collect::<Vec<_>>();
+    units[..encoded.len()].copy_from_slice(&encoded);
+    units[encoded.len()] = 0;
+
+    let mut directory = [0u8; 96];
+    for (index, slot) in [2usize, 1].into_iter().enumerate() {
+        let start = index * 32;
+        directory[start] = slot as u8 | if index == 0 { 0x40 } else { 0 };
+        directory[start + 11] = 0x0f;
+        directory[start + 13] = checksum;
+        for (unit, offset) in units[(slot - 1) * 13..slot * 13]
+            .iter()
+            .zip([1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30])
+        {
+            directory[start + offset..start + offset + 2].copy_from_slice(&unit.to_le_bytes());
+        }
+    }
+    directory[64..75].copy_from_slice(short_name);
+    let children = FatReader::parse_directory_entries(
+        &directory,
+        "",
+        &mut CatalogMemory::new(&mut |_| Ok(()), &mut |_| Ok(None)),
+    )
+    .unwrap();
+    assert_eq!(children.len(), 1);
+    assert_eq!(children[0].name, name);
+}
+
 struct FakeReader {
     data: Vec<u8>,
     pos: u64,

@@ -198,7 +198,10 @@ fn open_candidate_filesystem(
         offset,
         candidate.length,
     )
-    .map_err(std::io::Error::other)
+    .map_err(|error| match error {
+        evidence_access::file_service::FileServiceError::Io(error) => error,
+        other => std::io::Error::other(other),
+    })
 }
 
 #[cfg(test)]
