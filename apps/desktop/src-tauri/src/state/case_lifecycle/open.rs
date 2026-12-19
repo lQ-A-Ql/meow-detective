@@ -11,7 +11,7 @@ use super::{
     lifecycle_support::initialize_and_remember,
     open_restore::restore_enabled_bitlocker_volumes,
     recovery::recover_interrupted_jobs,
-    transition::{begin_active_case_transition, same_path},
+    transition::{begin_active_case_transition, same_path, ActiveCaseIdentity},
 };
 use crate::{events::event_bridge, state::AppState};
 
@@ -39,22 +39,130 @@ pub(crate) async fn execute(
     restore_enabled_bitlocker_volumes(&app_state, &root, &meta, _lifecycle.clone()).await;
     transition.commit();
     recover_interrupted_jobs(&app_state);
-    crate::case_projection_jobs::recover_pending(&app_state.task_manager, &app, &meta.id.0, &root)?;
-    crate::post_import_scheduler::enqueue_case_pending(&app_state, Some(&app), &meta.id.0, &root)?;
-    app_services::import::rebuild_invalid_search_indexes(
-        &crate::post_import_scheduler::runtime(&app_state, Some(&app)),
-        &root,
-        &meta.id,
-    )
-    .map_err(CommandError::from_typed_service_error)?;
-    drop(_lifecycle);
-    let snapshot = crate::state::require_active_case(&app_state)?;
-    if snapshot.case_id != meta.id.0 {
-        return Err(CommandError::conflict("案件已经切换"));
-    }
-    crate::mcp_host::recovery::recover_pending(&app_state, &snapshot)?;
+    let identity = super::transition::require_case_identity(&app_state, &meta.id.0)?;
     event_bridge::emit_case_opened(&app, &meta.id.0, &meta.name);
+    drop(_lifecycle);
+    schedule_open_recovery(app_state, app, identity, meta.clone());
     Ok(meta)
+}
+
+#[derive(Clone, Copy, Debug)]
+enum OpenRecovery {
+    Projection,
+    PostImport,
+    Search,
+    Mcp,
+}
+
+impl OpenRecovery {
+    fn run(
+        self,
+        state: &AppState,
+        app: &AppHandle,
+        case: &crate::state::ActiveCaseSnapshot,
+    ) -> Result<(), CommandError> {
+        match self {
+            Self::Projection => crate::case_projection_jobs::recover_pending(
+                &state.task_manager,
+                app,
+                &case.case_id,
+                &case.case_root,
+            )
+            .map(|_| ()),
+            Self::PostImport => crate::post_import_scheduler::enqueue_case_pending(
+                state,
+                Some(app),
+                &case.case_id,
+                &case.case_root,
+            )
+            .map(|_| ()),
+            Self::Search => app_services::import::rebuild_invalid_search_indexes(
+                &crate::post_import_scheduler::runtime(state, Some(app)),
+                &case.case_root,
+                &case.meta.id,
+            )
+            .map(|_| ())
+            .map_err(CommandError::from_typed_service_error),
+            Self::Mcp => crate::mcp_host::recovery::recover_pending(state, case),
+        }
+    }
+}
+
+/// Retire pending work when the original case session no longer owns it.
+fn retain_pending_recovery(
+    pending: &mut Vec<OpenRecovery>,
+    expected: &ActiveCaseIdentity,
+    active: Option<&ActiveCaseIdentity>,
+    mut run: impl FnMut(OpenRecovery) -> bool,
+) {
+    if active != Some(expected) {
+        pending.clear();
+        return;
+    }
+    pending.retain(|step| !run(*step));
+}
+
+fn schedule_open_recovery(
+    state: AppState,
+    app: AppHandle,
+    case: ActiveCaseIdentity,
+    meta: domain::CaseMeta,
+) {
+    tauri::async_runtime::spawn(async move {
+        let mut pending = vec![
+            OpenRecovery::Projection,
+            OpenRecovery::PostImport,
+            OpenRecovery::Search,
+            OpenRecovery::Mcp,
+        ];
+        let delays = [0, 250, 1000, 3000];
+        for (index, delay) in delays.into_iter().enumerate() {
+            tokio::time::sleep(Duration::from_millis(delay)).await;
+            let Ok(access) =
+                tokio::time::timeout(Duration::from_secs(5), state.wait_case_access()).await
+            else {
+                continue;
+            };
+            let worker = state.clone();
+            let app = app.clone();
+            let identity = case.clone();
+            let meta = meta.clone();
+            match tauri::async_runtime::spawn_blocking(move || -> Result<Vec<OpenRecovery>, CommandError> {
+                let current = super::transition::active_case_identity(&worker)?;
+                let snapshot = crate::state::ActiveCaseSnapshot {
+                    case_id: identity.case_id.clone(),
+                    session_id: identity.session_id.clone(),
+                    case_root: identity.case_root.clone(),
+                    meta,
+                    _access: access,
+                };
+                retain_pending_recovery(&mut pending, &identity, current.as_ref(), |step| {
+                    match step.run(&worker, &app, &snapshot) {
+                        Ok(()) => true,
+                        Err(error) => {
+                            tracing::warn!(?step, attempt = index + 1, %error, "Case-open recovery step failed");
+                            false
+                        }
+                    }
+                });
+                Ok(pending)
+            }).await {
+                Ok(Ok(remaining)) => pending = remaining,
+                Ok(Err(error)) => {
+                    tracing::error!(%error, "Could not validate case-open recovery session");
+                    return;
+                }
+                Err(error) => {
+                    tracing::error!(%error, "Case-open recovery worker failed");
+                    return;
+                }
+            }
+            if pending.is_empty() {
+                return;
+            }
+        }
+        tracing::error!(case_id = %case.case_id, ?pending, "Case-open recovery exhausted retries; reopen the case to retry");
+    });
 }
 
 pub(crate) fn current_case_summary(
@@ -70,3 +178,7 @@ pub(crate) fn current_case_summary(
         .filter(|active| same_path(&active.case_root, root))
         .map(|active| active.meta.clone()))
 }
+
+#[cfg(test)]
+#[path = "../../../tests/unit/state/case_open_recovery.rs"]
+mod tests;
