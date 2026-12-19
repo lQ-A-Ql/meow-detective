@@ -1,8 +1,11 @@
 use super::*;
 use crate::analysis_service::extraction::{
-    reader::{read_candidate_source_with_progress, CandidateExtractionError, CandidateSource},
+    reader::{read_exact_candidate_source, CandidateExtractionError, CandidateSource},
     scheduler::{run_bounded_ordered, ExtractionSchedulingPolicy, PreparedWork},
 };
+
+const UNIT_BYTES: usize = 1024 * 1024;
+const UNIT_SET_BYTES: usize = 32 * UNIT_BYTES;
 
 pub(super) struct UnitInputs {
     pub bytes: BTreeMap<String, Vec<u8>>,
@@ -70,6 +73,7 @@ pub(super) fn prepare(
     read: &mut impl FnMut(&EvidenceCandidate, usize) -> CandidateReadResult,
     max_workers: Option<usize>,
 ) -> Result<UnitInputs, AnalysisServiceError> {
+    validate_unit_set(rows, cancel)?;
     let mut inputs = UnitInputs {
         bytes: BTreeMap::new(),
         errors: BTreeMap::new(),
@@ -83,11 +87,11 @@ pub(super) fn prepare(
         &mut coordinator,
         || ensure_not_cancelled(cancel),
         |error| AnalysisServiceError::Io(error.into_io()),
-        |(_, row)| row.size.min(1024 * 1024) as usize,
+        |(_, row)| if readable(row) { row.size as usize } else { 0 },
         |(_, read), (path, row)| {
             ensure_not_cancelled(cancel)?;
             let candidate = reader_candidate(row);
-            if row.encrypted || row.size > 1024 * 1024 {
+            if !readable(row) {
                 return Ok(PreparedWork::Ready(InputResult {
                     lease: None,
                     path: path.clone(),
@@ -96,7 +100,7 @@ pub(super) fn prepare(
                     )),
                 }));
             }
-            let source = match read(&candidate, 1024 * 1024 + 1) {
+            let source = match read(&candidate, UNIT_BYTES + 1) {
                 Ok(source) => source,
                 Err(error) => return Err(AnalysisServiceError::Read(format!("{path}: {error}"))),
             };
@@ -130,10 +134,8 @@ pub(super) fn prepare(
                     inputs.total = inputs.total.checked_add(bytes.capacity()).ok_or_else(|| {
                         AnalysisServiceError::Unsupported("systemd input size overflow".into())
                     })?;
-                    if inputs.total > 32 * 1024 * 1024 {
-                        return Err(AnalysisServiceError::Unsupported(
-                            "systemd input set exceeds the 32 MiB budget".into(),
-                        ));
+                    if inputs.total > UNIT_SET_BYTES {
+                        return Err(unit_set_limit());
                     }
                     inputs.bytes.insert(input.path, bytes);
                 }
@@ -144,10 +146,7 @@ pub(super) fn prepare(
                     CandidateExtractionError::Warning(reason)
                     | CandidateExtractionError::CorruptInput(reason),
                 ) => {
-                    if !rows
-                        .get(&input.path)
-                        .is_some_and(|row| row.encrypted || row.size > 1024 * 1024)
-                    {
+                    if !rows.get(&input.path).is_some_and(|row| !readable(row)) {
                         return Err(AnalysisServiceError::Read(format!(
                             "{}: {reason}",
                             input.path
@@ -164,23 +163,39 @@ pub(super) fn prepare(
     Ok(inputs)
 }
 
+fn readable(row: &SystemdCatalogRow) -> bool {
+    !row.encrypted && row.size <= UNIT_BYTES as u64
+}
+
+fn validate_unit_set(
+    rows: &BTreeMap<String, SystemdCatalogRow>,
+    cancel: &AtomicBool,
+) -> Result<(), AnalysisServiceError> {
+    ensure_not_cancelled(cancel)?;
+    let mut planned = 0usize;
+    for row in rows.values() {
+        ensure_not_cancelled(cancel)?;
+        if readable(row) {
+            planned = planned.saturating_add(row.size as usize);
+            if planned > UNIT_SET_BYTES {
+                return Err(unit_set_limit());
+            }
+        }
+    }
+    Ok(())
+}
+
+fn unit_set_limit() -> AnalysisServiceError {
+    AnalysisServiceError::Unsupported("systemd input set exceeds the 32 MiB budget".into())
+}
+
 fn load(
     path: String,
     candidate: EvidenceCandidate,
     source: CandidateSource,
     cancel: &AtomicBool,
 ) -> InputResult {
-    let result =
-        read_candidate_source_with_progress(&candidate, source, 1024 * 1024 + 1, cancel, |_| {})
-            .and_then(|bytes| {
-                if bytes.len() as u64 == candidate.size {
-                    Ok(bytes)
-                } else {
-                    Err(CandidateExtractionError::CorruptInput(
-                        "unit dependency length changed or was truncated".into(),
-                    ))
-                }
-            });
+    let result = read_exact_candidate_source(&candidate, source, UNIT_BYTES, cancel, |_| {});
     InputResult {
         path,
         result,

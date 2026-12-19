@@ -116,3 +116,83 @@ pub(super) fn read_candidate_source_with_progress(
 fn check_candidate_cancelled(cancel_token: &AtomicBool) -> Result<(), CandidateExtractionError> {
     ensure_not_cancelled(cancel_token).map_err(|_| CandidateExtractionError::Cancelled)
 }
+
+/// The caller reserves the catalog-sized payload before opening the source.
+/// Read into that one allocation, then probe EOF without growing it.
+pub(super) fn read_exact_candidate_source(
+    candidate: &EvidenceCandidate,
+    source: CandidateSource,
+    limit: usize,
+    cancel: &AtomicBool,
+    mut on_read: impl FnMut(usize),
+) -> Result<Vec<u8>, CandidateExtractionError> {
+    check_candidate_cancelled(cancel)?;
+    if let Some(warning) = encrypted_candidate_warning(candidate) {
+        return Err(CandidateExtractionError::Warning(warning));
+    }
+    let length_error = || {
+        CandidateExtractionError::CorruptInput(format!(
+            "{} input length changed or was truncated",
+            candidate.path
+        ))
+    };
+    let expected = usize::try_from(candidate.size)
+        .ok()
+        .filter(|size| *size <= limit)
+        .ok_or_else(length_error)?;
+    let mut reader = match source {
+        CandidateSource::Seekable(reader) => reader as Box<dyn Read>,
+        CandidateSource::Reader(reader) => reader,
+        CandidateSource::Bytes(bytes) if bytes.len() == expected => {
+            on_read(expected);
+            return Ok(bytes);
+        }
+        CandidateSource::Bytes(_) => return Err(length_error()),
+        CandidateSource::Deferred(_) => unreachable!("open a deferred source before reading"),
+    };
+    let mut bytes = Vec::new();
+    bytes.try_reserve_exact(expected).map_err(|error| {
+        CandidateExtractionError::Warning(format!("{} allocation failed: {error}", candidate.path))
+    })?;
+    bytes.resize(expected, 0);
+    let mut filled = 0;
+    while filled < expected {
+        check_candidate_cancelled(cancel)?;
+        let end = filled.saturating_add(READ_BUFFER_BYTES).min(expected);
+        let read = exact_read(&mut reader, &mut bytes[filled..end], candidate, cancel)?;
+        if read == 0 {
+            return Err(length_error());
+        }
+        filled += read;
+        on_read(filled);
+    }
+    if exact_read(&mut reader, &mut [0], candidate, cancel)? != 0 {
+        return Err(length_error());
+    }
+    check_candidate_cancelled(cancel)?;
+    Ok(bytes)
+}
+
+fn exact_read(
+    reader: &mut dyn Read,
+    buffer: &mut [u8],
+    candidate: &EvidenceCandidate,
+    cancel: &AtomicBool,
+) -> Result<usize, CandidateExtractionError> {
+    loop {
+        check_candidate_cancelled(cancel)?;
+        match reader.read(buffer) {
+            Ok(read) => return Ok(read),
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(error) => {
+                let reason = format!("{} read failed: {error}", candidate.path);
+                return Err(match error.kind() {
+                    std::io::ErrorKind::InvalidData | std::io::ErrorKind::UnexpectedEof => {
+                        CandidateExtractionError::CorruptInput(reason)
+                    }
+                    _ => CandidateExtractionError::Warning(reason),
+                });
+            }
+        }
+    }
+}

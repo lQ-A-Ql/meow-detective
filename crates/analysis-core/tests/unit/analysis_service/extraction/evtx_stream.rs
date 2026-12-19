@@ -127,3 +127,30 @@ fn file_backed_evtx_stream_honors_cancellation_before_reading() {
     ));
     assert_eq!(ArtifactRepo::new(&fixture.connection).count().unwrap(), 0);
 }
+
+#[test]
+fn buffered_evtx_visitor_matches_the_file_visitor_without_publishing() {
+    let cancel = AtomicBool::new(false);
+    let candidates = candidate();
+    let file = std::fs::File::open(testing::fixtures::tiny_system_evtx()).unwrap();
+    let bytes = std::fs::read(testing::fixtures::tiny_system_evtx()).unwrap();
+    let parse = |reader: Box<dyn evidence_core::ReadSeek>| {
+        let fixture = source();
+        let generation = crate::analysis_service::extraction::native_output::begin_streaming(
+            &fixture.connection,
+            "evtx-source",
+            &cancel,
+            |_| {},
+        )
+        .unwrap();
+        let outcome = persist_reader(&generation, &candidates, reader, &cancel).unwrap();
+        assert_eq!(ArtifactRepo::new(&fixture.connection).count().unwrap(), 0);
+        outcome
+    };
+    let file = parse(Box::new(file));
+    let buffer = parse(Box::new(std::io::Cursor::new(bytes)));
+    assert!(file.artifact_count > 0);
+    assert_eq!(file.artifact_count, buffer.artifact_count);
+    assert_eq!(file.output_digest, buffer.output_digest);
+    assert_eq!(file.warnings, buffer.warnings);
+}

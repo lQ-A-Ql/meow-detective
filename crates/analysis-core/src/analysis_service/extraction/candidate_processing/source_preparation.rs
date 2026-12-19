@@ -345,11 +345,17 @@ where
         }
         source => source,
     };
-    let probe_limit = read_limit.saturating_add(1);
-    let bytes = match read_candidate_source_with_progress(
+    if candidate.size > read_limit as u64 {
+        let warning = format!(
+            "{} exceeds the {} byte buffered EVTX limit and the evidence reader is not seekable",
+            candidate.path, read_limit
+        );
+        return Ok(ready_capability_limit(candidate, capability, warning));
+    }
+    let bytes = match super::super::reader::read_exact_candidate_source(
         &candidate,
         source,
-        probe_limit,
+        read_limit,
         coordinator.context.cancel_token,
         |bytes_read| {
             coordinator.progress.report_read_progress(
@@ -371,22 +377,15 @@ where
             return Err(AnalysisServiceError::Cancelled);
         }
     };
-    if bytes.len() > read_limit || candidate.size > read_limit as u64 {
-        let warning = format!(
-            "{} exceeds the {} byte buffered EVTX limit and the evidence reader is not seekable",
-            candidate.path, read_limit
-        );
-        return Ok(ready_capability_limit(candidate, capability, warning));
-    }
-    let weight_bytes = bytes.len();
-    Ok(PreparedWork::Parallel {
-        input: PreparedCandidate {
-            candidate,
-            capability,
-            input: PreparedCandidateInput::Bytes(bytes),
-        },
-        weight_bytes,
-    })
+    // A bounded input buffer does not require a file-wide output Vec. Reuse
+    // the same event visitor and staged page publication as a seekable file.
+    let weight = bytes.capacity();
+    Ok(super::streaming::prepare(
+        candidate,
+        capability,
+        Box::new(move || Ok(CandidateSource::Bytes(bytes))),
+        weight,
+    ))
 }
 
 fn read_candidate_input<F>(

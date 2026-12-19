@@ -1219,6 +1219,39 @@ fn encrypted_rbd_event_log_never_opens_seekable_provider() {
 }
 
 #[test]
+fn nonseekable_evtx_reuses_staged_visitor_and_matches_seekable_output() {
+    let bytes = std::fs::read(testing::fixtures::tiny_system_evtx()).unwrap();
+    let parse = |seekable| {
+        let mut fixture = source_connection();
+        insert_event_log_candidate(&fixture.connection, bytes.len() as u64);
+        let execution = run_analysis_extraction_with_source(
+            &mut fixture.connection,
+            "case-1",
+            DataSourcePlatform::Windows,
+            &["EventLogs"],
+            &AtomicBool::new(false),
+            &mut |_| {},
+            |_, _| {
+                let buffer = std::io::Cursor::new(bytes.clone());
+                Ok::<_, FileServiceError>(if seekable {
+                    CandidateSource::Seekable(Box::new(buffer))
+                } else {
+                    CandidateSource::Reader(Box::new(buffer))
+                })
+            },
+        )
+        .unwrap();
+        (
+            execution.dto.artifact_count,
+            execution.dto.timeline_event_count,
+        )
+    };
+    let expected = parse(true);
+    assert!(expected.0 > 0);
+    assert_eq!(parse(false), expected);
+}
+
+#[test]
 fn seekable_evtx_persists_atomically_and_replays_complete_checkpoint() {
     let mut connection = source_connection();
     let bytes = std::fs::read(testing::fixtures::tiny_system_evtx())

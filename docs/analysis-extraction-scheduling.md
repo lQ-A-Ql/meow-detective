@@ -52,12 +52,16 @@ worker execution.
 Browser and plugin inputs preserve companion identity, encryption checks, byte
 limits and complete-input checks. Image analysis uses the existing image parser.
 Worker results reference writes already completed in the unpublished generation.
+Systemd dependencies and nonseekable EVTX inputs with a known catalog size
+precharge their input bytes, fill one bounded buffer and probe for excess data
+without growing it. Buffered EVTX uses the same staged event visitor as
+seekable EVTX, not a file-wide vector of parsed events.
 
 Task and completion channels are bounded. Running input bytes and completed
 results waiting for ordered application share the scheduler byte allowance:
 256 MiB normally and 128 MiB under memory pressure. Result types report their
 retained allocation estimate. The outstanding sequence window is bounded to
-twice the selected worker count. Finishing computation releases its execution
+the selected worker count. Finishing computation releases its execution
 slot; retained results remain counted until applied. Oversized inputs produce
 the existing capability-limit outcome.
 

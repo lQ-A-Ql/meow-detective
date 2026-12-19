@@ -180,3 +180,71 @@ fn deferred_unit_read_buffer_adds_to_task_metadata() {
         input.retained_bytes() + 1024 * 1024
     );
 }
+
+#[test]
+fn unit_read_reserves_catalog_bytes_before_open_and_stops_after_one_extra_byte() {
+    use source_kernel::resources::{ResourcePool, Resources};
+    use std::io::{Cursor, Read};
+    struct Counted {
+        inner: Cursor<Vec<u8>>,
+        seen: Arc<AtomicUsize>,
+    }
+    impl Read for Counted {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            let size = self.inner.read(buf)?;
+            self.seen.fetch_add(size, Ordering::Relaxed);
+            Ok(size)
+        }
+    }
+
+    let expected = 96 * 1024 + 13;
+    let pool = ResourcePool::new(Resources {
+        bytes: 2 * 1024 * 1024,
+        ..Default::default()
+    });
+    let _scope = pool.enter();
+    let record = row(0, expected as u64);
+    let rows = BTreeMap::from([(record.path.clone(), record)]);
+    for (length, read_bytes, success) in [
+        (expected, expected, true),
+        (expected + 32768, expected + 1, false),
+        (expected - 1, expected - 1, false),
+    ] {
+        let seen = Arc::new(AtomicUsize::new(0));
+        let mut read = |_: &EvidenceCandidate, _: usize| {
+            assert!(pool.snapshot().0.bytes >= expected as u64);
+            Ok(CandidateSource::Reader(Box::new(Counted {
+                inner: Cursor::new(vec![b'#'; length]),
+                seen: seen.clone(),
+            })))
+        };
+        let result = prepare(&rows, &AtomicBool::new(false), &mut read, Some(1));
+        if success {
+            let inputs = result.unwrap();
+            let bytes = inputs.bytes.values().next().unwrap();
+            assert_eq!(bytes.len(), expected);
+            assert_eq!(bytes.capacity(), expected);
+        } else {
+            assert!(matches!(result, Err(AnalysisServiceError::Read(_))));
+        }
+        assert_eq!(seen.load(Ordering::Relaxed), read_bytes);
+        assert_eq!(pool.snapshot().0.bytes, 0);
+    }
+}
+
+#[test]
+fn unit_set_over_budget_is_rejected_before_opening_any_source() {
+    let rows = (0..33)
+        .map(|id| {
+            let record = row(id, UNIT_BYTES as u64);
+            (record.path.clone(), record)
+        })
+        .collect();
+    let mut read = |_: &EvidenceCandidate, _: usize| -> CandidateReadResult {
+        panic!("over-budget input set must not open sources");
+    };
+    assert!(matches!(
+        prepare(&rows, &AtomicBool::new(false), &mut read, Some(1)),
+        Err(AnalysisServiceError::Unsupported(reason)) if reason.contains("32 MiB")
+    ));
+}

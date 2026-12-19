@@ -114,7 +114,8 @@ fn wait_for_input_capacity<R: RetainedResult, E, C>(
 ) -> Result<(), E> {
     while state.outstanding() >= policy.max_in_flight_items.max(1)
         || (state.in_flight_items > 0
-            && budget.current().saturating_add(estimate) > policy.max_in_flight_bytes.max(1))
+            && (budget.current().saturating_add(estimate) > policy.max_in_flight_bytes.max(1)
+                || !budget.root_can_stage(estimate)))
     {
         receive_completed(
             state,

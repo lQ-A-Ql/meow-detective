@@ -64,6 +64,51 @@ fn bounded_scheduler_runs_work_in_parallel_and_applies_in_input_order() {
 }
 
 #[test]
+fn scheduler_drains_before_staging_when_only_one_payload_fits_the_root() {
+    use source_kernel::resources::{ResourcePool, Resources};
+    let policy = ExtractionSchedulingPolicy {
+        worker_count: 2,
+        max_in_flight_items: 2,
+        max_in_flight_bytes: 8192,
+    };
+    let root = ResourcePool::new(Resources {
+        bytes: (bookkeeping_bytes::<usize, usize>(policy) + 1024 + 4096) as u64,
+        ..Resources::default()
+    });
+    let _scope = root.enter();
+    let mut applied = Vec::new();
+    run_bounded_ordered(
+        [0, 1],
+        policy,
+        &mut applied,
+        || Ok(()),
+        |error| error.to_string(),
+        |_| 4096,
+        |applied, value| {
+            assert_eq!(
+                applied.len(),
+                value,
+                "must drain before preparing next input"
+            );
+            Ok(PreparedWork::Parallel {
+                input: value,
+                weight_bytes: 4096,
+            })
+        },
+        |value| value,
+        |applied, value| {
+            applied.push(value);
+            Ok(())
+        },
+        |_, message| Some(message),
+        |_| {},
+    )
+    .unwrap();
+    assert_eq!(applied, [0, 1]);
+    assert_eq!(root.snapshot().0.bytes, 0);
+}
+
+#[test]
 fn oversized_estimate_is_rejected_before_preparation() {
     let preparations = AtomicUsize::new(0);
     let result = run_bounded_ordered(
@@ -728,7 +773,7 @@ fn closing_a_full_result_channel_releases_worker_payloads() {
         assert!(tasks
             .send(WorkerTask {
                 sequence,
-                input: sequence as usize,
+                input: sequence,
                 lease: budget.acquire(1).unwrap(),
             })
             .is_ok());

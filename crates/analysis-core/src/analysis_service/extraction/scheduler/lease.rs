@@ -3,6 +3,8 @@ use source_kernel::resources::{
 };
 use std::sync::{Arc, Mutex};
 
+const SEQUENCE_BYTES: u64 = 1024;
+
 #[derive(Debug, thiserror::Error)]
 pub(in crate::analysis_service::extraction) enum PayloadAdmissionError {
     #[error(transparent)]
@@ -39,6 +41,10 @@ impl PayloadBudget {
         *self.current.lock().unwrap_or_else(|p| p.into_inner())
     }
 
+    pub(super) fn root_can_stage(&self, estimated_bytes: usize) -> bool {
+        self.pool.available().bytes >= (estimated_bytes as u64).saturating_add(SEQUENCE_BYTES)
+    }
+
     pub(super) fn acquire(
         self: &Arc<Self>,
         bytes: usize,
@@ -53,7 +59,7 @@ impl PayloadBudget {
         // payload bytes. Its finite envelope is also charged to the same root.
         lease.permits.push(self.pool.acquire(
             Resources {
-                bytes: 1024,
+                bytes: SEQUENCE_BYTES,
                 ..Resources::default()
             },
             None,
