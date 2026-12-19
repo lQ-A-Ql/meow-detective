@@ -4,6 +4,9 @@ use evidence_core::{
     reader::check_read_control, FileSystemDiagnostic, FileSystemDiagnosticKind, FileSystemReader,
 };
 use persistence_sqlite::{DbError, DbResult};
+use source_kernel::resources::{
+    current_pool, ResourceError, ResourcePermit, ResourcePool, Resources,
+};
 use std::{
     io,
     sync::{
@@ -68,18 +71,61 @@ pub(super) fn spawn<'scope, 'env>(
     cancel: &'env AtomicBool,
     deadline_unix_ms: Option<u64>,
 ) {
+    let pool = current_pool();
     scope.spawn(move || {
+        let _resource_scope = pool.enter();
         while let Ok(directory) = work.recv() {
             if stop.load(Ordering::Acquire) {
                 return;
             }
-            let outcome = read_directory(reader.as_ref(), directory, cancel, deadline_unix_ms);
+            let outcome =
+                directory_cpu(&pool, &stop, cancel, deadline_unix_ms).and_then(|permit| {
+                    let outcome =
+                        read_directory(reader.as_ref(), directory, cancel, deadline_unix_ms);
+                    drop(permit); // A full result channel must never retain CPU admission.
+                    outcome
+                });
+            if stop.load(Ordering::Acquire) {
+                return;
+            }
             let failed = outcome.is_err();
             if result.send(outcome).is_err() || failed {
                 return;
             }
         }
     });
+}
+
+fn directory_cpu(
+    pool: &ResourcePool,
+    stop: &AtomicBool,
+    cancel: &AtomicBool,
+    deadline_unix_ms: Option<u64>,
+) -> DbResult<ResourcePermit> {
+    let changes = pool.changes();
+    loop {
+        let observed = changes.version();
+        check_control(cancel, deadline_unix_ms)?;
+        if stop.load(Ordering::Acquire) {
+            return Err(DbError::ReadCancelled);
+        }
+        match pool.acquire(
+            Resources {
+                cpu: 1,
+                ..Default::default()
+            },
+            None,
+        ) {
+            Ok(permit) => return Ok(permit),
+            Err(ResourceError::Busy) => {
+                if !pool.active() {
+                    return Err(ResourceError::Cancelled.into_io().into());
+                }
+                changes.wait_for_change(observed, std::time::Duration::from_millis(10));
+            }
+            Err(error) => return Err(error.into_io().into()),
+        }
+    }
 }
 
 pub(crate) fn check_control(cancel: &AtomicBool, deadline_unix_ms: Option<u64>) -> DbResult<()> {
@@ -89,3 +135,7 @@ pub(crate) fn check_control(cancel: &AtomicBool, deadline_unix_ms: Option<u64>) 
         _ => DbError::Io(error),
     })
 }
+
+#[cfg(test)]
+#[path = "../../../tests/unit/file_service/catalog_walk_cpu.rs"]
+mod tests;

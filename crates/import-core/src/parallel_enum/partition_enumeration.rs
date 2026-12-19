@@ -22,7 +22,7 @@ pub(super) fn enumerate_partition(
         &partition.strategy,
         PartitionEnumStrategy::NtfsDeferred(_) | PartitionEnumStrategy::Factory(_)
     ) {
-        None // MFT producers acquire every CPU slot, including the first.
+        None // MFT and catalog directory producers admit each execution separately.
     } else {
         Some(
             source_kernel::resources::current_pool()
