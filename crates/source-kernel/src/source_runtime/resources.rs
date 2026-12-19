@@ -1,6 +1,6 @@
 //! Allocation ownership shared by import factories and preview E01 plans.
 use crate::resource_budget::{
-    global_pool, ResourceError, ResourceKind, ResourcePermit, Resources, MIB,
+    global_pool, ResourceError, ResourceKind, ResourcePermit, ResourcePool, Resources, MIB,
 };
 use evidence_core::reader::{ReaderAdmission, ReaderAllocationScope, ReaderResourceHold};
 use evidence_core::{EvidenceReader, ReaderInfo};
@@ -18,13 +18,41 @@ pub struct SharedPlan {
 }
 
 #[derive(Clone, Default)]
-pub struct ResourceRoute(Arc<Mutex<Option<Arc<dyn ReaderAllocationScope>>>>);
+pub struct ResourceRoute(Arc<Mutex<RouteState>>);
+
+#[derive(Default)]
+struct RouteState {
+    reader_scope: Option<Arc<dyn ReaderAllocationScope>>,
+    allocation_pool: Option<ResourcePool>,
+}
 impl ResourceRoute {
+    /// Capture an explicit allocation owner for parsing and all future reader
+    /// opens, including opens on other threads without a routing TLS scope.
+    pub fn for_pool(pool: ResourcePool) -> Self {
+        Self(Arc::new(Mutex::new(RouteState {
+            reader_scope: Some(Arc::new(WorkspaceAdmission(pool.clone()))),
+            allocation_pool: Some(pool),
+        })))
+    }
+    pub fn allocation_pool(&self) -> Option<ResourcePool> {
+        self.0
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .allocation_pool
+            .clone()
+    }
     pub fn bind(&self, scope: Arc<dyn ReaderAllocationScope>) {
-        *self.0.lock().unwrap_or_else(|p| p.into_inner()) = Some(scope);
+        self.0
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .reader_scope = Some(scope);
     }
     pub fn scope(&self) -> Option<Arc<dyn ReaderAllocationScope>> {
-        self.0.lock().unwrap_or_else(|p| p.into_inner()).clone()
+        self.0
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .reader_scope
+            .clone()
     }
 }
 pub struct WorkspaceAdmission(pub crate::resource_budget::ResourcePool);
@@ -185,17 +213,18 @@ pub fn open_e01_plan(
     {
         crate::e01_reader_cache::clear_e01_reader_cache();
     }
-    let parse = global_pool()
-        .acquire(
-            Resources {
-                bytes: 1024 * MIB,
-                metadata: 258 * MIB,
-                handles,
-                ..Default::default()
-            },
-            cancel,
-        )
-        .map_err(ResourceError::into_io)?;
+    let request = Resources {
+        bytes: 1024 * MIB,
+        metadata: 258 * MIB,
+        handles,
+        ..Default::default()
+    };
+    let parse = match (route.allocation_pool(), cancel) {
+        (Some(pool), Some(cancel)) => pool.allocation_unit(request, cancel),
+        (Some(pool), None) => pool.acquire(request, None),
+        (None, cancel) => global_pool().acquire(request, cancel),
+    }
+    .map_err(ResourceError::into_io)?;
     let plan =
         image_e01::E01Reader::open_with_segment_limit_cancellable(path, handles as u32, cancel)?
             .open_plan()?;

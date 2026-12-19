@@ -210,6 +210,12 @@ impl ResourcePool {
             deadline_unix_ms: None,
         }))
     }
+    /// Profile/configuration ceiling before transient host pressure. Use this to
+    /// build nested owner scopes; instant availability is not a permanent policy.
+    pub fn static_limits(&self) -> Resources {
+        self.0.limits
+    }
+
     pub fn limits(&self) -> Resources {
         let mut limits = self.0.limits;
         if let Some(capacity) = &self.0.host_capacity {
@@ -255,7 +261,19 @@ impl ResourcePool {
         request: Resources,
         cancel: Option<&AtomicBool>,
     ) -> Result<ResourcePermit, ResourceError> {
-        self.admit(request, cancel, false)
+        self.admit(request, cancel, false, false)
+    }
+
+    /// Reserve a complete allocation unit before dispatch. An empty task owner
+    /// may queue; an owner already retaining allocation bytes must not wait for
+    /// those same bytes to disappear. In that case Busy is an explicit boundary
+    /// failure, so the caller can unwind/reduce the unit instead of self-deadlocking.
+    pub fn allocation_unit(
+        &self,
+        request: Resources,
+        cancel: &AtomicBool,
+    ) -> Result<ResourcePermit, ResourceError> {
+        self.admit(request, Some(cancel), true, true)
     }
 
     /// For admission boundaries that hold no resources needed by the requested work.
@@ -264,7 +282,7 @@ impl ResourcePool {
         request: Resources,
         cancel: &AtomicBool,
     ) -> Result<ResourcePermit, ResourceError> {
-        self.admit(request, Some(cancel), true)
+        self.admit(request, Some(cancel), true, false)
     }
 
     #[track_caller]
@@ -273,9 +291,10 @@ impl ResourcePool {
         request: Resources,
         cancel: Option<&AtomicBool>,
         wait_child: bool,
+        allocation_unit: bool,
     ) -> Result<ResourcePermit, ResourceError> {
         if let Some(pool) = self.routed() {
-            return pool.admit(request, cancel, wait_child);
+            return pool.admit(request, cancel, wait_child, allocation_unit);
         }
         if let Some(error) = request.limit_violation(self.0.limits) {
             return Err(error);
@@ -313,7 +332,12 @@ impl ResourcePool {
                     request,
                 });
             }
-            if cancel.is_none() || (self.0.parent.is_some() && !wait_child) {
+            if cancel.is_none()
+                || (self.0.parent.is_some() && !wait_child)
+                || (allocation_unit
+                    && self.0.parent.is_some()
+                    && state.current != Resources::default())
+            {
                 tracing::debug!(
                     request = ?request,
                     current = ?state.current,
