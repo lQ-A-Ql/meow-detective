@@ -2,15 +2,13 @@ use std::collections::BTreeSet;
 
 use domain::{
     structure::{
-        AcquisitionId, ReadPriority, StructureGoal, StructureImportAnalysisMode,
-        StructureImportOptions, StructureImportSetMember, StructureInputRef, StructureIntakeRef,
-        StructureResourcePolicy, StructureSourceImportOptions, StructureSubmission,
-        VersionSelection,
+        AcquisitionId, ReadPriority, StructureGoal, StructureImportOptions,
+        StructureImportSetMember, StructureInputRef, StructureIntakeRef, StructureResourcePolicy,
+        StructureSourceImportOptions, StructureSubmission, VersionSelection,
     },
     DataSourceKind,
 };
 use import_core::pipeline::ImportSourceConfig;
-use import_core::processing::ImportAnalysisMode;
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::SourceRevisionRepo;
 
@@ -57,11 +55,7 @@ pub(super) fn prepare(
         adapter_hints: BTreeSet::new(),
         import_options: Some(StructureImportOptions {
             sources,
-            analysis_mode: match request.analysis_mode {
-                ImportAnalysisMode::MetadataOnly => StructureImportAnalysisMode::MetadataOnly,
-                ImportAnalysisMode::BudgetedContent => StructureImportAnalysisMode::BudgetedContent,
-                ImportAnalysisMode::FullContent => StructureImportAnalysisMode::FullContent,
-            },
+            analysis_mode: request.analysis_mode,
             max_import_workers: worker_limit(request.max_import_workers)?,
             max_analysis_workers: worker_limit(request.max_analysis_workers)?,
         }),

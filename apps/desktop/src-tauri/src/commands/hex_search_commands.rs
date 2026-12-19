@@ -3,8 +3,8 @@
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
+use app_services::tasks::TaskPriority;
 use domain::hex_search::{HexSearchError, HexSearchPhase, HexSearchRequest, HexSearchStatus};
-use source_kernel::task_runtime::TaskPriority;
 use tauri::State;
 use transport::CommandError;
 

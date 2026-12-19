@@ -39,6 +39,7 @@ fn process_exit_before_binding_rolls_back_job_and_after_commit_reuses_it() {
         job_service::recover_interrupted_jobs(&*connection).unwrap();
         let reserve = |connection: &mut persistence_sqlite::CaseWriteSession| {
             task_submission::report(
+                &app_services::cases::CaseOperations,
                 TaskSubmission {
                     connection,
                     root: &active.case_root,
@@ -95,6 +96,7 @@ fn conflicting_report_parameters_do_not_allocate_another_job() {
     let mut connection = active.write_session().unwrap();
     let reserve = |connection: &mut persistence_sqlite::CaseWriteSession, format: ReportFormat| {
         task_submission::report(
+            &app_services::cases::CaseOperations,
             TaskSubmission {
                 connection,
                 root: &active.case_root,
@@ -127,6 +129,7 @@ fn content_binding_and_task_commit_together_and_reuse_the_original_dispatch() {
     fixture::entry(&source, "source", "file", "file.txt", 16);
     let submit = |connection: &mut persistence_sqlite::CaseWriteSession| {
         task_submission::content(
+            &app_services::cases::CaseOperations,
             TaskSubmission {
                 connection,
                 root: &case.active.case_root,
@@ -200,6 +203,7 @@ fn cancelled_pending_content_is_terminal_after_restart_and_cannot_be_dispatched(
     drop(source);
     let submit = |connection: &mut persistence_sqlite::CaseWriteSession| {
         task_submission::content(
+            &app_services::cases::CaseOperations,
             TaskSubmission {
                 connection,
                 root: &case.active.case_root,
@@ -248,6 +252,7 @@ fn mcp_submission_process_worker() {
         persistence_sqlite::test_fixtures::exit_before_mcp_binding(&connection, 73).unwrap();
     }
     task_submission::report(
+        &app_services::cases::CaseOperations,
         TaskSubmission {
             connection: &mut connection,
             root: &root,

@@ -67,11 +67,11 @@ pub(super) fn text_candidate(file: &FileEntry, platform: DataSourcePlatform) -> 
     }
 }
 
-pub(crate) fn should_read_text_index(file: &FileEntry, platform: DataSourcePlatform) -> bool {
+pub fn should_read_text_index(file: &FileEntry, platform: DataSourcePlatform) -> bool {
     !matches!(text_candidate(file, platform), TextCandidate::Unknown)
 }
 
-pub(crate) fn search_budget_allows_file(
+pub fn search_budget_allows_file(
     budget: &ContentBudget,
     file: &FileEntry,
     platform: DataSourcePlatform,
@@ -85,10 +85,7 @@ pub(crate) fn search_budget_allows_file(
         || matches!(text_candidate(file, platform), TextCandidate::Sniff)
 }
 
-pub(crate) fn mime_hint_for_entry(
-    file: &FileEntry,
-    platform: DataSourcePlatform,
-) -> Option<&'static str> {
+pub fn mime_hint_for_entry(file: &FileEntry, platform: DataSourcePlatform) -> Option<&'static str> {
     (is_text_extension(file) || is_linux_forensic_text_basename(file, platform))
         .then_some("text/plain")
 }

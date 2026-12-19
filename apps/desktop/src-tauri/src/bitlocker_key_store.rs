@@ -9,7 +9,7 @@ mod platform {
     use app_services::bitlocker_service::{
         BitLockerKeyStore, BitLockerKeyStoreError, BitLockerKeyStoreOperation,
     };
-    use volume_bitlocker::{MetadataFingerprint, PersistedKeyBlob};
+    use app_services::bitlocker_service::{MetadataFingerprint, PersistedKeyBlob};
     use windows::{
         core::{HRESULT, PCWSTR, PWSTR},
         Win32::{
@@ -58,7 +58,7 @@ mod platform {
             let bytes = blob.expose_for_storage();
             let blob_len = u32::try_from(bytes.len()).map_err(|_| {
                 BitLockerKeyStoreError::CorruptBlob(
-                    volume_bitlocker::BitLockerError::PersistedKeyInvalid {
+                    app_services::bitlocker_service::BitLockerError::PersistedKeyInvalid {
                         reason: "credential blob length exceeds the platform field",
                     },
                 )
@@ -135,7 +135,7 @@ mod platform {
         let credential = unsafe { &*allocation.0 };
         if credential.CredentialBlob.is_null() {
             return Err(BitLockerKeyStoreError::CorruptBlob(
-                volume_bitlocker::BitLockerError::PersistedKeyInvalid {
+                app_services::bitlocker_service::BitLockerError::PersistedKeyInvalid {
                     reason: "credential blob pointer is null",
                 },
             ));
@@ -195,9 +195,9 @@ struct UnsupportedBitLockerKeyStore;
 impl BitLockerKeyStore for UnsupportedBitLockerKeyStore {
     fn load(
         &self,
-        _fingerprint: &volume_bitlocker::MetadataFingerprint,
+        _fingerprint: &app_services::bitlocker_service::MetadataFingerprint,
     ) -> Result<
-        Option<volume_bitlocker::PersistedKeyBlob>,
+        Option<app_services::bitlocker_service::PersistedKeyBlob>,
         app_services::bitlocker_service::BitLockerKeyStoreError,
     > {
         Err(app_services::bitlocker_service::BitLockerKeyStoreError::Unsupported)
@@ -205,15 +205,15 @@ impl BitLockerKeyStore for UnsupportedBitLockerKeyStore {
 
     fn store(
         &self,
-        _fingerprint: &volume_bitlocker::MetadataFingerprint,
-        _blob: volume_bitlocker::PersistedKeyBlob,
+        _fingerprint: &app_services::bitlocker_service::MetadataFingerprint,
+        _blob: app_services::bitlocker_service::PersistedKeyBlob,
     ) -> Result<(), app_services::bitlocker_service::BitLockerKeyStoreError> {
         Err(app_services::bitlocker_service::BitLockerKeyStoreError::Unsupported)
     }
 
     fn delete(
         &self,
-        _fingerprint: &volume_bitlocker::MetadataFingerprint,
+        _fingerprint: &app_services::bitlocker_service::MetadataFingerprint,
     ) -> Result<bool, app_services::bitlocker_service::BitLockerKeyStoreError> {
         Err(app_services::bitlocker_service::BitLockerKeyStoreError::Unsupported)
     }

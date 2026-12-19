@@ -44,17 +44,7 @@ pub(super) fn build(
             .required_input_source_ids(execution.owner)?;
     let mut inputs = Vec::new();
     let mut processing_inputs = Vec::new();
-    let analysis_mode = match options.analysis_mode {
-        domain::structure::StructureImportAnalysisMode::MetadataOnly => {
-            import_core::processing::ImportAnalysisMode::MetadataOnly
-        }
-        domain::structure::StructureImportAnalysisMode::BudgetedContent => {
-            import_core::processing::ImportAnalysisMode::BudgetedContent
-        }
-        domain::structure::StructureImportAnalysisMode::FullContent => {
-            import_core::processing::ImportAnalysisMode::FullContent
-        }
-    };
+    let analysis_mode = options.analysis_mode;
     let max_workers = options.max_analysis_workers.map(|workers| workers as usize);
     for capture in captures {
         if !selected.contains(&capture.source.source_id) {

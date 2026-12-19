@@ -4,8 +4,8 @@ use std::{
     time::Duration,
 };
 
+use crate::runs::NativeProcessingProgress;
 use domain::{structure::RunOwner, CaseId};
-use import_core::processing::NativeProcessingProgress;
 
 use super::{read_structure_run_event_page, structure_run_snapshot_signal, StructureRunEventError};
 

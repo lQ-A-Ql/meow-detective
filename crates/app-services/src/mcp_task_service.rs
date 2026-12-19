@@ -8,30 +8,15 @@ use persistence_sqlite::repositories::JobRepo;
 use persistence_sqlite::repositories::McpTaskBinding;
 use persistence_sqlite::repositories::McpTaskBindingRepo;
 use persistence_sqlite::repositories::SourceRevisionRepo;
-use persistence_sqlite::{CaseReadAccess, CaseWriteSession, CaseWriteTx};
-use std::path::Path;
+use persistence_sqlite::{CaseReadAccess, CaseWriteTx};
 
-pub struct TaskSubmission<'a> {
-    pub connection: &'a mut CaseWriteSession,
-    pub root: &'a Path,
-    pub case_id: &'a CaseId,
-    pub session_id: &'a str,
-    pub principal_id: &'a str,
-    pub idempotency_key: Option<&'a str>,
-}
+pub use case_operations::{ReportTaskAdmission, TaskSubmission};
 
 struct TaskIdentity<'a> {
     case_id: &'a CaseId,
     session_id: &'a str,
     principal_id: &'a str,
     idempotency_key: Option<&'a str>,
-}
-
-pub struct ReportTaskAdmission {
-    pub job_id: JobId,
-    pub request: ExportReportRequest,
-    pub created: bool,
-    pub launch: bool,
 }
 
 #[derive(Debug, thiserror::Error)]

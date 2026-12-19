@@ -26,20 +26,15 @@ fn events(
             .map_err(|error| McpHostServiceError::Invalid(error.to_string()))?;
     let request = transport::timeline::rows_request(request)
         .map_err(|error| McpHostServiceError::Invalid(error.message))?;
-    let page = app_services::analysis::query_timeline_filtered_for_case(
-        &context.connection,
-        context.case_root,
-        &context.case_meta.id,
-        app_services::analysis::TimelineQuery {
-            offset: request.offset,
-            limit: request.limit,
-            time_start: request.time_start.as_deref(),
-            time_end: request.time_end.as_deref(),
-            event_type: request.event_type.as_deref(),
-            cursor: request.cursor.as_deref(),
-        },
-    )
-    .map_err(McpHostServiceError::Timeline)?;
+    let page = context
+        .operations
+        .timeline_events(
+            context.connection,
+            context.case_root,
+            &context.case_meta.id,
+            &request,
+        )
+        .map_err(McpHostServiceError::Timeline)?;
     let value = transport::timeline::page(page)
         .map_err(|error| McpHostServiceError::Invalid(error.message))?;
     transport::proto_json::to_value("meow.timeline.v1.TimelinePage", &value)
@@ -60,17 +55,19 @@ fn event(
     let event_id = reference
         .local_id()
         .expect("timeline evidence has an event ID");
-    let event = app_services::analysis::get_timeline_event_by_id_for_case(
-        &context.connection,
-        context.case_root,
-        &context.case_meta.id,
-        &reference,
-    )
-    .map_err(|source| McpHostServiceError::TimelineRead {
-        event_id: event_id.into(),
-        source,
-    })?
-    .ok_or_else(|| McpHostServiceError::NotFoundDetail(format!("timeline event {event_id}")))?;
+    let event = context
+        .operations
+        .timeline_event(
+            context.connection,
+            context.case_root,
+            &context.case_meta.id,
+            &reference,
+        )
+        .map_err(|source| McpHostServiceError::TimelineRead {
+            event_id: event_id.into(),
+            source,
+        })?
+        .ok_or_else(|| McpHostServiceError::NotFoundDetail(format!("timeline event {event_id}")))?;
     let value = transport::timeline::row(event)
         .map_err(|error| McpHostServiceError::Invalid(error.message))?;
     transport::proto_json::to_value("meow.timeline.v1.TimelineEvent", &value)
@@ -89,16 +86,15 @@ fn facets(
     .map_err(|error| McpHostServiceError::Invalid(error.to_string()))?;
     let request = transport::timeline::facets_request(request)
         .map_err(|error| McpHostServiceError::Invalid(error.message))?;
-    let value = app_services::analysis::get_timeline_facets_for_case(
-        &context.connection,
-        context.case_root,
-        &context.case_meta.id,
-        request.time_start.as_deref(),
-        request.time_end.as_deref(),
-        request.event_type.as_deref(),
-        request.bucket_count,
-    )
-    .map_err(McpHostServiceError::Timeline)?;
+    let value = context
+        .operations
+        .timeline_facets(
+            context.connection,
+            context.case_root,
+            &context.case_meta.id,
+            &request,
+        )
+        .map_err(McpHostServiceError::Timeline)?;
     transport::proto_json::to_value(
         "meow.timeline.facets.v1.TimelineFacets",
         &transport::timeline::facets(value),

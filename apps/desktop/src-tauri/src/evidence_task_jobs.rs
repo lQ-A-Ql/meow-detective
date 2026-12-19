@@ -1,9 +1,9 @@
 mod operations;
 mod worker;
 
+use app_services::cases::CaseReadAccess;
 use app_services::tasks as evidence_tasks;
 use domain::evidence_task::{EvidenceTask, EvidenceTaskRequest};
-use persistence_sqlite::CaseReadAccess;
 use std::sync::{atomic::AtomicBool, Arc};
 use tauri::AppHandle;
 use transport::CommandError;
@@ -22,12 +22,12 @@ pub(crate) fn start(
     request
         .validate(&case.0)
         .map_err(|error| CommandError::invalid_input(error.to_string()))?;
-    let mut connection = source_kernel::source_db::open_existing_case_db(&active.db_path())
+    let mut connection = app_services::cases::open_existing_case_db(&active.db_path())
         .map_err(CommandError::from_typed_service_error)?;
     let registry = registry_input(&state, &connection, &active, &request)?;
     let plan = evidence_tasks::plan(&mut connection, &active.case_root, &case, request, registry)
         .map_err(CommandError::from_typed_service_error)?;
-    launch(state, app, active, plan)
+    launch(state, app, active, plan, connection)
 }
 
 fn registry_input(
@@ -39,14 +39,14 @@ fn registry_input(
     let EvidenceTaskRequest::RegistrySearch(request) = request else {
         return Ok(None);
     };
-    let context = analysis_core::registry_browser_service::RegistryBrowserContext {
+    let context = app_services::analysis::RegistryBrowserContext {
         case_conn: connection.read(),
         case_root: &active.case_root,
         case_id: &active.meta.id,
         bitlocker: state.bitlocker_runtime(),
         preview: state.preview_runtime(),
     };
-    let (session, scope) = analysis_core::registry_browser_service::task_input_for_session(
+    let (session, scope) = app_services::analysis::task_input_for_session(
         state.registry_browser(),
         &context,
         &request.session_id,
@@ -67,6 +67,7 @@ pub(crate) fn launch(
     app: AppHandle,
     active: ActiveCaseSnapshot,
     plan: evidence_tasks::EvidenceTaskPlan,
+    mut connection: app_services::cases::CaseWriteSession,
 ) -> Result<EvidenceTask, CommandError> {
     let case = domain::CaseId(active.case_id.clone());
     if plan.task.case_id != active.case_id {
@@ -75,15 +76,31 @@ pub(crate) fn launch(
         ));
     }
     let db_path = active.db_path();
-    let mut connection = source_kernel::source_db::open_existing_case_db(&db_path)
-        .map_err(CommandError::from_typed_service_error)?;
     let task = plan.task.clone();
     if !plan.launch || state.task_manager().is_running(&task.task_id) {
         return Ok(task);
     }
-    plan.input
+    let prepared = plan
+        .input
         .validate(&connection, &active.case_root, &case, &plan.request)
-        .map_err(CommandError::from_typed_service_error)?;
+        .map_err(CommandError::from_typed_service_error)
+        .and_then(|()| {
+            app_services::cases::open_existing_case_db(&db_path)
+                .map_err(CommandError::from_typed_service_error)
+        });
+    let worker_connection = match prepared {
+        Ok(session) => session,
+        Err(error) => {
+            evidence_tasks::fail_pending_dispatch(
+                &mut connection,
+                &case,
+                &domain::JobId(task.task_id.clone()),
+                &error.code,
+            )
+            .map_err(CommandError::from_typed_service_error)?;
+            return Err(error);
+        }
+    };
     let token = Arc::new(AtomicBool::new(false));
     let worker_token = token.clone();
     let manager = state.task_manager().clone();
@@ -104,11 +121,11 @@ pub(crate) fn launch(
     });
     let worker_context = context.clone();
     if let Err(error) = manager.spawn_scoped(task.task_id.clone(), scope, token, move || {
-        worker::run(worker_context, worker_token)
+        worker::run(worker_context, worker_token, worker_connection)
     }) {
         if matches!(
             error,
-            source_kernel::task_runtime::TaskRegistrationError::DuplicateTaskId(_)
+            app_services::tasks::TaskRegistrationError::DuplicateTaskId(_)
         ) {
             return Ok(task);
         }
@@ -137,14 +154,14 @@ pub(crate) fn cancel(
     let database = active.db_path();
     let _access = active._access;
     let case = &active.meta.id;
-    let mut connection = source_kernel::source_db::open_existing_case_db(&database)
+    let mut connection = app_services::cases::open_existing_case_db(&database)
         .map_err(CommandError::from_typed_service_error)?;
     cancel_in_case(state, &mut connection, case, id).map(|(task, _)| task)
 }
 
 pub(crate) fn cancel_in_case(
     state: &AppState,
-    connection: &mut persistence_sqlite::CaseWriteSession,
+    connection: &mut app_services::cases::CaseWriteSession,
     case: &domain::CaseId,
     id: &str,
 ) -> Result<(EvidenceTask, bool), CommandError> {

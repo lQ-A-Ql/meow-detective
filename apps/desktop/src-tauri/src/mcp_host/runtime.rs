@@ -92,8 +92,8 @@ impl McpHostRuntime {
             failed_calls: self.failed_calls.load(Ordering::Acquire),
             cancelled_calls: self.cancelled_calls.load(Ordering::Acquire),
             total_duration: std::time::Duration::from_millis(total_duration_ms),
-            current_rss_mb: source_kernel::resources::current_rss_mb(),
-            peak_rss_mb: source_kernel::resources::peak_rss_mb(),
+            current_rss_mb: app_services::tasks::current_rss_mb(),
+            peak_rss_mb: app_services::tasks::peak_rss_mb(),
         }
     }
 

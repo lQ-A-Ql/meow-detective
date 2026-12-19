@@ -36,3 +36,33 @@ pub use crate::governance::{
     get_v2_governance_snapshot_for_case, get_v2_governance_snapshot_for_case_read_only,
     GovernanceError,
 };
+
+// Case-scoped sessions are the boundary shared by desktop handlers and services.
+pub use persistence_sqlite::repositories::AuditAction;
+pub use persistence_sqlite::{
+    CaseReadAccess, CaseReadSession, CaseReadView, CaseWriteAccess, CaseWriteSession,
+    ReadCancellation, ReadOnlyDbPool, ReadStopReason,
+};
+pub use source_kernel::source_db::{
+    open_existing_case_db, open_existing_case_read_only, ActiveCase,
+};
+pub use source_kernel::storage::recover_interrupted_processing_phases;
+
+pub fn record_audit(
+    connection: &(impl CaseWriteAccess + ?Sized),
+    case_id: Option<&str>,
+    actor: &str,
+    action: &AuditAction,
+    resource_id: Option<&str>,
+    details: &serde_json::Value,
+) -> persistence_sqlite::DbResult<()> {
+    persistence_sqlite::repositories::AuditRepo::new(connection).log(
+        case_id,
+        actor,
+        action,
+        resource_id,
+        &details.to_string(),
+    )
+}
+
+pub use crate::CaseOperations;

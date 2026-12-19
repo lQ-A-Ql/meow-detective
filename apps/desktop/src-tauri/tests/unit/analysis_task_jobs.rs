@@ -45,7 +45,7 @@ fn committed_operation_marks_job_completed() {
     let fixture = fixture("analysis-managed-success");
     let value = execute_with_outcome::<_, _>(
         None,
-        &fixture.db_path,
+        source_kernel::source_db::open_existing_case_db(&fixture.db_path).unwrap(),
         &fixture.case_id.0,
         &fixture.job_id.0,
         "Analysis test",
@@ -63,7 +63,7 @@ fn cancelled_operation_keeps_cancelled_terminal_state() {
     let fixture = fixture("analysis-managed-cancelled");
     let error = execute_with_outcome::<(), _>(
         None,
-        &fixture.db_path,
+        source_kernel::source_db::open_existing_case_db(&fixture.db_path).unwrap(),
         &fixture.case_id.0,
         &fixture.job_id.0,
         "Analysis test",
@@ -81,7 +81,7 @@ fn failed_operation_marks_job_failed() {
     let fixture = fixture("analysis-managed-failed");
     let error = execute_with_outcome::<(), _>(
         None,
-        &fixture.db_path,
+        source_kernel::source_db::open_existing_case_db(&fixture.db_path).unwrap(),
         &fixture.case_id.0,
         &fixture.job_id.0,
         "Analysis test",
@@ -99,7 +99,7 @@ fn published_partial_result_keeps_its_value_and_marks_job_failed() {
     let fixture = fixture("analysis-managed-partial");
     let value = execute_with_outcome(
         None,
-        &fixture.db_path,
+        source_kernel::source_db::open_existing_case_db(&fixture.db_path).unwrap(),
         &fixture.case_id.0,
         &fixture.job_id.0,
         "Analysis test",
@@ -121,7 +121,7 @@ fn committed_warning_only_result_marks_job_completed_with_counts() {
     let fixture = fixture("analysis-managed-warning");
     execute_with_outcome(
         None,
-        &fixture.db_path,
+        source_kernel::source_db::open_existing_case_db(&fixture.db_path).unwrap(),
         &fixture.case_id.0,
         &fixture.job_id.0,
         "Analysis test",
@@ -135,4 +135,25 @@ fn committed_warning_only_result_marks_job_completed_with_counts() {
     assert_eq!(jobs[0].warning_count, 2);
     assert_eq!(jobs[0].failed_count, 0);
     assert!(jobs[0].partial);
+}
+
+#[test]
+fn pre_admission_cancel_never_executes_the_report_operation() {
+    let fixture = fixture("cancel-before-start");
+    let connection = source_kernel::source_db::open_existing_case_db(&fixture.db_path).unwrap();
+    JobRepo::new(&connection)
+        .mark_cancelling(&fixture.job_id, "cancel")
+        .unwrap();
+    let error = execute_with_outcome::<(), _>(
+        None,
+        connection,
+        &fixture.case_id.0,
+        &fixture.job_id.0,
+        "Analysis test",
+        Arc::new(std::sync::atomic::AtomicBool::new(true)),
+        |_, _| panic!("cancelled job was admitted"),
+    )
+    .unwrap_err();
+    assert_eq!(error.category, "cancelled");
+    assert_eq!(status(&fixture), "cancelled");
 }

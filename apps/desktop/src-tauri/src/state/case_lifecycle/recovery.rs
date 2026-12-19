@@ -1,5 +1,5 @@
+use app_services::cases as processing_phase_service;
 use app_services::tasks as job_service;
-use source_kernel::storage as processing_phase_service;
 
 use crate::state::AppState;
 
@@ -16,7 +16,7 @@ pub(super) fn recover_interrupted_jobs(state: &AppState) {
     }
 }
 
-fn recover_jobs(conn: &mut persistence_sqlite::CaseWriteSession) {
+fn recover_jobs(conn: &mut app_services::cases::CaseWriteSession) {
     match job_service::recover_interrupted_jobs(conn) {
         Ok(recovery) => {
             if !recovery.recovered_job_ids.is_empty() {
@@ -33,7 +33,7 @@ fn recover_jobs(conn: &mut persistence_sqlite::CaseWriteSession) {
     }
 }
 
-fn recover_processing_phases(conn: &mut persistence_sqlite::CaseWriteSession) {
+fn recover_processing_phases(conn: &mut app_services::cases::CaseWriteSession) {
     match processing_phase_service::recover_interrupted_processing_phases(conn) {
         Ok(recovered) if recovered > 0 => {
             tracing::info!("Recovered {recovered} interrupted processing phase(s)");

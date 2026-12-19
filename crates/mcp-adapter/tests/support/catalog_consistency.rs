@@ -138,6 +138,7 @@ impl Fixture {
     ) -> Result<FileRowsPage, McpHostServiceError> {
         mcp_adapter::list_files(
             &McpHostQueryContext {
+                operations: &app_services::cases::CaseOperations,
                 connection: connection.read(),
                 case_root: &self.case.active.case_root,
                 case_meta: &self.case.active.meta,
@@ -149,6 +150,7 @@ impl Fixture {
 
     pub fn context<'a>(&'a self, connection: &'a impl CaseReadAccess) -> McpHostQueryContext<'a> {
         McpHostQueryContext {
+            operations: &app_services::cases::CaseOperations,
             connection: connection.read(),
             case_root: &self.case.active.case_root,
             case_meta: &self.case.active.meta,

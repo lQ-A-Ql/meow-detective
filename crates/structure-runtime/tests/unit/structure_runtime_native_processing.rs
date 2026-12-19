@@ -14,6 +14,24 @@ use fixture::Fixture;
 mod publication_order;
 
 #[test]
+fn producer_policies_preserve_persisted_processing_identities() {
+    use crate::runs::NativeProcessingKind as Kind;
+    let extraction = analysis_core::analysis_service::analysis_extraction_policy_identity();
+    for (kind, expected) in [
+        (Kind::Graph, "source-file-graph-v1"),
+        (Kind::Platform, "registered-platform-v1"),
+        (Kind::Artifacts, extraction),
+        (Kind::Email, extraction),
+        (Kind::Plugins, "native-plugin-analysis-v1"),
+        (Kind::Search, "complete-file-metadata-index-v3"),
+        (Kind::Timeline, "macb-only-timeline-v2"),
+        (Kind::Android, "android.system-packages.v1"),
+    ] {
+        assert_eq!(kind.producer_policy(), expected, "{kind:?}");
+    }
+}
+
+#[test]
 fn search_mode_and_worker_budget_are_bound_into_the_activity_identity() {
     let mut fixture = Fixture::new();
     let input = fixture.observed_directory("search-input");
@@ -28,7 +46,7 @@ fn search_mode_and_worker_budget_are_bound_into_the_activity_identity() {
     assert_eq!(second.parameters["settings"]["analysisMode"], "fullContent");
     assert_eq!(
         first.work.policy_version,
-        import_core::processing::NativeProcessingKind::Search.producer_policy()
+        crate::runs::NativeProcessingKind::Search.producer_policy()
     );
     assert!(!metadata
         .descriptors()
@@ -78,7 +96,7 @@ fn unified_processing_orders_generation_writers_before_search_and_timeline() {
 
 #[test]
 fn timeline_policy_is_bound_and_checked_before_actual_native_projection() {
-    use import_core::processing::TimelineProjectionPolicy;
+    use crate::runs::TimelineProjectionPolicy;
     use structure_runtime::structure_runtime::{
         native_processing::{register_selected_native_processing, NativeProcessingSelection},
         ExecutableRegistry,
@@ -123,7 +141,7 @@ fn timeline_policy_is_bound_and_checked_before_actual_native_projection() {
     assert_ne!(activity.key().unwrap(), other_activity.key().unwrap());
     assert_eq!(
         activity.work.policy_version,
-        import_core::processing::NativeProcessingKind::Timeline.producer_policy()
+        crate::runs::NativeProcessingKind::Timeline.producer_policy()
     );
     assert_eq!(
         activity.parameters["settings"]["projectionPolicy"]["workspaceKiB"],
@@ -417,9 +435,9 @@ fn no_windows_artifact_candidates_produce_a_complete_actual_processing_result() 
 #[test]
 fn explicit_namespace_targets_keep_complete_results_when_unrelated_linux_processing_is_incomplete()
 {
-    use import_core::processing::execute_native_processing;
-    use import_core::processing::NativeProcessingKind;
-    use import_core::processing::NativeProcessingRequest;
+    use crate::runs::execute_native_processing;
+    use crate::runs::NativeProcessingKind;
+    use crate::runs::NativeProcessingRequest;
     use std::collections::BTreeSet;
     use structure_runtime::structure_runtime::{
         native_catalog::{published_source_seed, register_published_catalog},

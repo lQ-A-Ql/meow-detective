@@ -286,7 +286,7 @@ fn published_analysis(
     )
     .unwrap();
     assert_eq!(result.receipt, confirmed);
-    let processing: import_core::processing::NativeProcessingResult =
+    let processing: structure_runtime::runs::NativeProcessingResult =
         serde_json::from_value(result.output.clone()).unwrap();
     assert!(processing.manifest.covered_categories.contains("Registry"));
     let receipt = ReceiptRef::from_snapshot(&confirmed).unwrap();

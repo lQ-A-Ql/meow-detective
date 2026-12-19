@@ -16,6 +16,7 @@
 //!    the vendor configuration.
 //! 3. `systemd-bootx64.efi` as the fallback loader.
 
+use evidence_access::structure_access as inspection;
 use std::sync::Arc;
 
 use domain::emulation::{
@@ -59,7 +60,7 @@ impl CowFatIo {
     }
 }
 
-impl fs_fat::FatBlockIo for CowFatIo {
+impl inspection::FatBlockIo for CowFatIo {
     fn read_at(&self, offset: u64, buffer: &mut [u8]) -> std::io::Result<()> {
         let absolute = self.absolute(offset, buffer.len())?;
         self.disk
@@ -115,19 +116,19 @@ fn locate_esp(disk: &Arc<CowDisk>) -> Result<EspLocation, EmulationBypassError> 
 fn open_esp(
     disk: &Arc<CowDisk>,
     esp: &EspLocation,
-) -> Result<fs_fat::FatReader, EmulationBypassError> {
+) -> Result<inspection::FatReader, EmulationBypassError> {
     let window = PartitionWindowReader::new(
         Box::new(CowDiskReader::new(Arc::clone(disk))) as Box<dyn EvidenceReader>,
         esp.offset,
         Some(esp.length),
     )
     .map_err(|error| EmulationBypassError::EvidenceRead(error.to_string()))?;
-    fs_fat::FatReader::open(Box::new(window), 0).map_err(|error| {
+    inspection::FatReader::open(Box::new(window), 0).map_err(|error| {
         EmulationBypassError::Unsupported(format!("ESP is not a readable FAT volume: {error}"))
     })
 }
 
-fn read_loader(fs: &fs_fat::FatReader, path: &str) -> Result<Vec<u8>, EmulationBypassError> {
+fn read_loader(fs: &inspection::FatReader, path: &str) -> Result<Vec<u8>, EmulationBypassError> {
     fs.read_file_range(path, 0, MAX_LOADER_BYTES as usize)
         .map_err(|error| EmulationBypassError::EvidenceRead(format!("{path}: {error}")))
 }
@@ -139,7 +140,7 @@ struct BootChain {
     files: Vec<(String, String)>,
 }
 
-fn find_boot_chain(fs: &fs_fat::FatReader) -> Result<BootChain, EmulationBypassError> {
+fn find_boot_chain(fs: &inspection::FatReader) -> Result<BootChain, EmulationBypassError> {
     let efi = fs
         .list_children("EFI")
         .map_err(|error| EmulationBypassError::EvidenceRead(format!("EFI: {error}")))?;
@@ -232,7 +233,7 @@ pub fn install_efi_fallback(
             Some(esp.length),
         )
         .map_err(|error| EmulationBypassError::EvidenceRead(error.to_string()))?;
-        let install = fs_fat::install_efi_fallback(Box::new(window), 0, &io, &files)
+        let install = inspection::install_overlay_efi_fallback(Box::new(window), 0, &io, &files)
             .map_err(|error| EmulationBypassError::EspEdit(error.to_string()))?;
         // Semantic verification: a fresh filesystem view over the overlay
         // must resolve the fallback loader with the exact bytes written.

@@ -1,8 +1,8 @@
+use crate::runs::NativeProcessingKind;
 use domain::{
     structure::{StructureGoal, StructureGoalFailure, StructureGoalResult, TargetStatus},
     DataSourcePlatform,
 };
-use import_core::processing::NativeProcessingKind;
 
 use super::super::{
     native_processing::{NativeProcessingSelection, NATIVE_PROCESSING_ADAPTER},

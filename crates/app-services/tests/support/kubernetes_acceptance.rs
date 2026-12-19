@@ -1,7 +1,6 @@
 use super::kubernetes_import_log::timed_stage;
 use domain::{CaseId, DataSourceKind};
 use persistence_sqlite::repositories::DataSourceRepo;
-use source_reconstruction::cluster_service;
 use std::{
     path::Path,
     sync::{atomic::AtomicBool, Arc},
@@ -71,14 +70,16 @@ pub fn process_and_verify(
             source.id.0, retained
         );
         let root_facts = timed_stage("read_linux_facts", || {
-            cluster_service::collect_linux_evidence_facts(conn, root, case, &source.id)
+            analysis_core::linux_evidence_facts::collect_linux_evidence_facts(
+                conn, root, case, &source.id,
+            )
         });
         let revisions = persistence_sqlite::repositories::SourceRevisionRepo::new(conn);
         let inputs = revisions.inputs(&case.0, &source.id.0).unwrap();
         assert_eq!(inputs.len(), 1, "sample root LV has one physical parent");
         revisions.require_current(&inputs[0]).unwrap();
         let boot = timed_stage("read_parent_boot_facts", || {
-            cluster_service::collect_linux_evidence_facts(
+            analysis_core::linux_evidence_facts::collect_linux_evidence_facts(
                 conn,
                 root,
                 case,
@@ -143,7 +144,7 @@ pub fn process_and_verify(
         "automatic Linux artifact analysis must publish artifacts"
     );
     let summary =
-        cluster_service::get_linux_evidence_set_summary(conn, root, case, import_set).unwrap();
+        structure_runtime::get_linux_evidence_set_summary(conn, root, case, import_set).unwrap();
     assert_eq!(summary.member_count, 4);
     assert_eq!(summary.ready_count, 4);
     eprintln!("[k8s-import][complete] members=4 root_lvs=4 automatic_artifacts={artifacts}");

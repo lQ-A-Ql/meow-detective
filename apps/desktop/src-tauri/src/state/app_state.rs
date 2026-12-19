@@ -1,13 +1,13 @@
 use app_services::bitlocker_service::BitLockerKeyStore;
+use app_services::bitlocker_service::BitLockerUnlockRegistry;
+use app_services::cases::ActiveCase;
+use app_services::evidence::EvidenceLineageService;
 use app_services::import::StructureRunCapabilityPort;
-use evidence_access::bitlocker_runtime::BitLockerUnlockRegistry;
-use source_kernel::source_db::ActiveCase;
+use app_services::import::StructureRunControlService;
+use app_services::import::StructureRunQueryService;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
-use structure_runtime::evidence_lineage_service::EvidenceLineageService;
-use structure_runtime::runs::StructureRunControlService;
-use structure_runtime::runs::StructureRunQueryService;
 use tauri::AppHandle;
 use tokio::sync::RwLock;
 use transport::CommandError;
@@ -44,8 +44,7 @@ pub struct AppState {
     pub(super) app_settings_path: PathBuf,
     /// Source-scoped evidence runtimes and opaque preview sessions.
     pub(super) preview_runtime: Arc<PreviewRuntimeRegistry>,
-    pub(super) registry_browser:
-        Arc<analysis_core::registry_browser_service::RegistryBrowserRegistry>,
+    pub(super) registry_browser: Arc<app_services::analysis::RegistryBrowserRegistry>,
     /// Session-scoped structure run queries and opaque pagination cursors.
     pub(super) structure_run_queries: Arc<StructureRunQueryService>,
     pub(super) structure_run_controls: Arc<StructureRunControlService>,
@@ -100,9 +99,7 @@ impl AppState {
             mcp_host: Arc::new(crate::mcp_host::McpHostRuntime::default()),
             app_settings_path,
             preview_runtime,
-            registry_browser: Arc::new(
-                analysis_core::registry_browser_service::RegistryBrowserRegistry::default(),
-            ),
+            registry_browser: Arc::new(app_services::analysis::RegistryBrowserRegistry::default()),
             structure_run_queries: Arc::new(StructureRunQueryService::new()),
             structure_run_controls: Arc::new(StructureRunControlService::new(
                 task_manager,

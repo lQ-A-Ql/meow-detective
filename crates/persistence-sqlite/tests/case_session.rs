@@ -526,3 +526,14 @@ fn callback_error_after_a_rejected_commit_is_preserved() {
         .unwrap()
         .is_none());
 }
+
+#[test]
+fn case_read_view_requires_the_original_writer_even_for_the_same_database() {
+    use persistence_sqlite::CaseReadAccess;
+    let (_dir, _root, path) = setup_case_db();
+    let writer = CaseWriteSession::open_existing(&path).unwrap();
+    let other = CaseWriteSession::open_existing(&path).unwrap();
+    let view = writer.read();
+    assert!(view.shares_connection(&writer));
+    assert!(!view.shares_connection(&other));
+}

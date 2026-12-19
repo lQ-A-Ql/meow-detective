@@ -1,6 +1,6 @@
 use super::super::support::{evtx_request, page_request, run_bound_read, source_request};
 use crate::state::AppState;
-use analysis_core::analysis_service;
+use app_services::analysis as analysis_service;
 use tauri::{
     ipc::{Request, Response},
     State,

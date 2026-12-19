@@ -8,6 +8,7 @@
 //! `CowDisk`. A non-empty OSDATA directory is refused rather than partially
 //! torn down.
 
+use evidence_access::structure_access as inspection;
 use std::sync::Arc;
 
 use domain::emulation::{
@@ -87,7 +88,7 @@ pub fn cleanup_osdata(
 fn verify_removal(
     disk: &Arc<CowDisk>,
     context: &crate::emulation_bypass::PartitionFilesystem,
-    edits: &[fs_ntfs::PlannedDiskEdit],
+    edits: &[inspection::PlannedDiskEdit],
 ) -> Result<(), EmulationBypassError> {
     for edit in edits {
         let absolute = disk

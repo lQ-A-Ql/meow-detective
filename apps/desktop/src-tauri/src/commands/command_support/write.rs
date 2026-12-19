@@ -11,7 +11,7 @@ pub(crate) async fn run_active_case_command<T, F>(
 where
     T: Send + 'static,
     F: FnOnce(
-            &mut persistence_sqlite::CaseWriteSession,
+            &mut app_services::cases::CaseWriteSession,
             &ActiveCaseSnapshot,
         ) -> Result<T, CommandError>
         + Send
@@ -34,7 +34,7 @@ pub(crate) async fn run_bound_case_write_command<T, F>(
 where
     T: Send + 'static,
     F: FnOnce(
-            &mut persistence_sqlite::CaseWriteSession,
+            &mut app_services::cases::CaseWriteSession,
             &ActiveCaseSnapshot,
         ) -> Result<T, CommandError>
         + Send

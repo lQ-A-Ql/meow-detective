@@ -1,5 +1,4 @@
 use domain::JobId;
-use persistence_sqlite::repositories::JobRepo;
 use tauri::AppHandle;
 use transport::CommandError;
 
@@ -7,48 +6,52 @@ pub(crate) struct AnalysisTaskOutcome<T> {
     pub(super) value: T,
     warning_count: u32,
     failed_count: u32,
+    published: bool,
 }
 
 impl<T> AnalysisTaskOutcome<T> {
+    pub(crate) fn published(value: T) -> Self {
+        Self {
+            published: true,
+            ..Self::with_counts(value, 0, 0)
+        }
+    }
+
     pub(crate) fn with_counts(value: T, warning_count: u32, failed_count: u32) -> Self {
         Self {
             value,
             warning_count,
             failed_count,
+            published: false,
         }
     }
 }
 
 pub(super) fn settle<T>(
-    repo: &JobRepo<'_, persistence_sqlite::ReadWrite>,
+    connection: &mut app_services::cases::CaseWriteSession,
     case_id: &str,
     job: &JobId,
     kind: &str,
     app: Option<&AppHandle>,
     outcome: &AnalysisTaskOutcome<T>,
 ) -> Result<(), CommandError> {
-    repo.update_outcome_counts(
+    if outcome.published {
+        super::emit_completed(app, case_id, &job.0, &format!("{kind} completed"));
+        return Ok(());
+    }
+    let detail = app_services::tasks::settle_analysis_job(
+        connection,
         job,
+        kind,
         outcome.warning_count,
-        0,
         outcome.failed_count,
-        outcome.warning_count > 0 || outcome.failed_count > 0,
     )
     .map_err(CommandError::from_typed_service_error)?;
     if outcome.failed_count > 0 {
-        let detail = format!(
-            "{kind} finished with {} failed candidates",
-            outcome.failed_count
-        );
-        repo.fail_interrupted(job, &detail)
-            .map_err(CommandError::from_typed_service_error)?;
         if let Some(app) = app {
             crate::events::event_bridge::emit_job_failed(app, case_id, &job.0, &detail);
         }
     } else {
-        let detail = format!("{kind} completed");
-        repo.complete_committed(job, &detail)
-            .map_err(CommandError::from_typed_service_error)?;
         super::emit_completed(app, case_id, &job.0, &detail);
     }
     Ok(())

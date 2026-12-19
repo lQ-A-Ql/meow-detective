@@ -6,8 +6,8 @@ use persistence_sqlite::CaseWriteSession;
 
 use crate::import_pipeline::options::JobOutcomeCounts;
 use crate::import_pipeline::{emit, ImportJobOptions};
-use crate::import_precheck;
 use crate::native_catalog_service::NativeCatalogError as CatalogBuildError;
+use evidence_access::datasource_service::ImportSourceConfig;
 
 pub fn source_import_operation_id(
     source_id: &domain::DataSourceId,
@@ -23,7 +23,7 @@ pub(crate) struct ImportJobContext<'a> {
     pub source_path: &'a str,
     pub job_id: &'a domain::JobId,
     pub options: ImportJobOptions<'a>,
-    pub import_config: import_precheck::ImportSourceConfig,
+    pub import_config: ImportSourceConfig,
     pub ds: Option<&'a domain::DataSource>,
     pub counts: &'a mut JobOutcomeCounts,
     pub content_kind: ImportContentKind,

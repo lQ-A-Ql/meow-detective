@@ -1,4 +1,4 @@
-//! Native, prepared-source and BitLocker catalog capabilities.
+//! Native and BitLocker catalog capabilities.
 
 pub use crate::bitlocker_catalog_service::{
     build_unlocked_catalog, current_bitlocker_catalog, published_bitlocker_catalog,
@@ -6,11 +6,6 @@ pub use crate::bitlocker_catalog_service::{
     BitLockerCatalogPublication, BitLockerCatalogRequest, BitLockerCatalogResult,
     BitLockerCatalogSelection,
 };
-pub use crate::catalog_build::build_and_publish;
-pub use crate::catalog_build::enumerate_block_catalog;
-pub use crate::catalog_build::enumerate_catalog;
-pub use crate::catalog_build::enumerate_partition;
-pub use crate::catalog_build::CatalogRequest;
 pub use crate::native_catalog_service::{
     build_native_catalog, cache_statuses_from_profile, format_partition_progress_detail,
     format_partition_record_root_name, format_partition_root_name, global_import_activity,
@@ -23,4 +18,3 @@ pub use crate::native_catalog_service::{
     ImportActivitySnapshot, ImportEventSink, ImportProfileOutputError, ImportProfiler,
     NativeCatalogError, NativeCatalogRequest, NoopImportEventSink, ParallelEnumError, StagingError,
 };
-pub use evidence_access::file_service::FilesystemFactory;

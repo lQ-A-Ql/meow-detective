@@ -16,7 +16,7 @@ pub fn artifacts(
     case: &CaseId,
     source: &DataSourceId,
     cancel: &Arc<AtomicBool>,
-) -> import_core::processing::NativeProcessingResult {
+) -> structure_runtime::runs::NativeProcessingResult {
     let capture = if DataSourceRepo::new(connection)
         .find_storage(source)
         .unwrap()
@@ -39,7 +39,7 @@ fn run_processing(
     source: &DataSourceId,
     cancel: &Arc<AtomicBool>,
     capture: &domain::structure::SourceCaptureRef,
-) -> import_core::processing::NativeProcessingResult {
+) -> structure_runtime::runs::NativeProcessingResult {
     let job = JobRepo::new(connection)
         .create(&case.0, "Confirm artifact analysis")
         .unwrap();
@@ -122,7 +122,7 @@ fn finish(
     cancel: &Arc<AtomicBool>,
     capture: &domain::structure::SourceCaptureRef,
     owner: &domain::structure::RunOwner,
-) -> import_core::processing::NativeProcessingResult {
+) -> structure_runtime::runs::NativeProcessingResult {
     let state = structure_runtime::runs::execute_and_publish(
         structure_runtime::runs::StructureRunExecution {
             connection,

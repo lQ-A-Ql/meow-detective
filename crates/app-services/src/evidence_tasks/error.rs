@@ -95,4 +95,20 @@ impl ServiceErrorCategory for EvidenceTaskError {
             _ => None,
         }
     }
+    fn user_message(&self) -> Option<&'static str> {
+        match self {
+            Self::Digest(
+                error @ evidence_access::digest_service::DigestServiceError::EvidenceChanged,
+            ) => error.user_message(),
+            _ => None,
+        }
+    }
+    fn recoverable(&self) -> Option<bool> {
+        match self {
+            Self::Digest(
+                error @ evidence_access::digest_service::DigestServiceError::EvidenceChanged,
+            ) => error.recoverable(),
+            _ => None,
+        }
+    }
 }

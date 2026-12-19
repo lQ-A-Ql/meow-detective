@@ -14,7 +14,7 @@ pub(super) fn volume_request(
 }
 
 pub(super) fn resolve(
-    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
+    connection: &(impl app_services::cases::CaseReadAccess + ?Sized),
     active: &crate::state::ActiveCaseSnapshot,
     request: &domain::bitlocker::BitLockerVolumeTarget,
 ) -> Result<app_services::bitlocker_service::BitLockerSource, CommandError> {
@@ -73,10 +73,10 @@ pub(super) async fn execute(
 
 fn execute_write_operation(
     preview: &std::sync::Arc<app_services::evidence::PreviewRuntimeRegistry>,
-    runtime: &std::sync::Arc<evidence_access::bitlocker_runtime::BitLockerUnlockRegistry>,
+    runtime: &std::sync::Arc<app_services::bitlocker_service::BitLockerUnlockRegistry>,
     keys: &dyn app_services::bitlocker_service::BitLockerKeyStore,
     operation: app_services::bitlocker_service::VolumeOperation,
-    connection: &mut persistence_sqlite::CaseWriteSession,
+    connection: &mut app_services::cases::CaseWriteSession,
     active: &crate::state::ActiveCaseSnapshot,
     request: &domain::bitlocker::BitLockerVolumeTarget,
 ) -> Result<domain::bitlocker::BitLockerVolumeStatus, CommandError> {
@@ -91,10 +91,10 @@ fn execute_write_operation(
 
 fn execute_read_operation(
     preview: &std::sync::Arc<app_services::evidence::PreviewRuntimeRegistry>,
-    runtime: &std::sync::Arc<evidence_access::bitlocker_runtime::BitLockerUnlockRegistry>,
+    runtime: &std::sync::Arc<app_services::bitlocker_service::BitLockerUnlockRegistry>,
     keys: &dyn app_services::bitlocker_service::BitLockerKeyStore,
     operation: app_services::bitlocker_service::VolumeOperation,
-    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
+    connection: &(impl app_services::cases::CaseReadAccess + ?Sized),
     active: &crate::state::ActiveCaseSnapshot,
     request: &domain::bitlocker::BitLockerVolumeTarget,
 ) -> Result<domain::bitlocker::BitLockerVolumeStatus, CommandError> {

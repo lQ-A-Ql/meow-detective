@@ -16,9 +16,9 @@ use crate::derived_source_service::catalog_manifest::verify_current_source_manif
 use crate::derived_source_service::DerivedSourceError;
 use crate::derived_source_service::DerivedSourceResult;
 use crate::derived_source_service::MaterializedRbdSource;
+use crate::source_processing::catalog_phase_is_current;
+use crate::source_processing::ProcessingPhaseAttempt;
 use ceph_reconstruction::ceph_reconstruction::load_lineage_fingerprint;
-use import_core::processing::catalog_phase_is_current;
-use import_core::processing::ProcessingPhaseAttempt;
 
 pub(super) fn reuse_existing_catalog(
     case_conn: &mut persistence_sqlite::CaseWriteSession,

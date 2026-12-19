@@ -10,10 +10,10 @@ use persistence_source::publication as source_db;
 use super::catalog_manifest::persist_current_source_manifest;
 use super::filesystem::build_catalog_on_connection;
 use super::{DerivedSourceError, DerivedSourceResult, MaterializedRbdSource};
+use crate::source_processing::ProcessingPhaseAttempt;
 use ceph_reconstruction::ceph_reconstruction::{
     RadosReplicaSource, RbdImageDescriptor, RbdReplicaPolicy,
 };
-use import_core::processing::ProcessingPhaseAttempt;
 
 pub(super) struct CatalogBuildRequest<'a> {
     pub(super) case_conn: persistence_sqlite::CaseReadView<'a>,

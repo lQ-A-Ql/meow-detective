@@ -19,3 +19,5 @@ mod lvm_mapping;
 #[cfg(test)]
 #[path = "../tests/unit/mod.rs"]
 mod tests;
+
+pub use evidence_block::BlockDeviceError;

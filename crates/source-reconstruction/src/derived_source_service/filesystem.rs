@@ -1,4 +1,5 @@
 mod partition_placeholders;
+use evidence_access::storage_pools as pools;
 use partition_placeholders::seed_placeholders;
 
 use std::collections::HashMap;
@@ -151,7 +152,7 @@ fn enumerate_rbd_candidates(context: RbdEnumerationContext<'_>) -> DerivedSource
         )?;
         let open_elapsed = candidate_started.elapsed();
         let enumeration_started = Instant::now();
-        let root_name = import_core::catalog::format_partition_root_name(candidate);
+        let root_name = evidence_access::datasource_service::format_partition_root_name(candidate);
         let stats = enumerate_rbd_candidate(RbdCandidateContext {
             source_conn: &mut *context.source_conn,
             data_source_id: &context.data_source.id,
@@ -342,7 +343,7 @@ fn expand_one_rbd_lvm_pool(
     cancel_token: &AtomicBool,
 ) -> DerivedSourceResult<()> {
     let reader = open_rbd_descriptor(provider, descriptor)?;
-    let pool = fs_lvm::LvmPool::discover(
+    let pool = pools::LvmPool::discover(
         vec![Box::new(reader) as Box<dyn EvidenceReader>],
         vec![pool_candidate.offset],
     )

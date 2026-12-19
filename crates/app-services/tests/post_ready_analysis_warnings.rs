@@ -30,7 +30,7 @@ impl post_import_service::ApplicationEventSink for ProgressEvents {
     }
 }
 
-impl import_core::processing::NativeProcessingProgress for ProgressEvents {
+impl structure_runtime::runs::NativeProcessingProgress for ProgressEvents {
     fn run_changed(&self, _: &domain::structure_query::RunSignal) {}
 
     fn analysis(&self, progress: domain::analysis_query::AnalysisExtractionProgressDto) {

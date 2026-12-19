@@ -1,3 +1,4 @@
+use evidence_access::structure_access as inspection;
 use std::{path::PathBuf, sync::atomic::AtomicBool};
 
 use domain::{
@@ -200,21 +201,17 @@ fn observe_input(
         ));
     }
     if locator.definition.source_kind == StructureBootstrapSourceKind::AndroidSparse {
-        let reader =
-            image_android::AndroidSparseReader::open(&locator.source_path).map_err(sparse_error)?;
+        let size = inspection::sparse_logical_size(&locator.source_path).map_err(sparse_error)?;
         check_cancel(cancel)?;
-        return Ok((
-            Some(reader.logical_size()),
-            Some(locator.snapshot.metadata_identity()),
-        ));
+        return Ok((Some(size), Some(locator.snapshot.metadata_identity())));
     }
     Ok((None, None))
 }
 
-fn sparse_error(error: image_android::SparseImageError) -> StructureIntakeServiceError {
+fn sparse_error(error: inspection::SparseImageError) -> StructureIntakeServiceError {
     match error {
-        image_android::SparseImageError::Io(error) => input_io(error),
-        image_android::SparseImageError::MetadataLimit { required, limit } => {
+        inspection::SparseImageError::Io(error) => input_io(error),
+        inspection::SparseImageError::MetadataLimit { required, limit } => {
             source_kernel::resources::ResourceError::Limit {
                 resource: domain::structure::ResourceKind::Bytes,
                 required,

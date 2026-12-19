@@ -6,8 +6,8 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use evidence_emulation::{
-    build_iso, CowDisk, EmulationError, IsoFile, ParentIdentity, VmOptions, VmdkAdapter,
-    VmdkDescriptor, VmwareFirmware, VmxConfig,
+    build_iso, IsoFile, ParentIdentity, VmOptions, VmdkAdapter, VmdkDescriptor, VmwareFirmware,
+    VmxConfig,
 };
 
 use super::recovery_media::RecoveryMedia;
@@ -145,22 +145,7 @@ pub(super) fn prepare_machine_materials(
     Ok(())
 }
 
-pub(super) fn detect_firmware(
-    disk: &std::sync::Arc<CowDisk>,
-) -> Result<VmwareFirmware, EmulationError> {
-    let mut reader = emulation_services::emulation_cow_reader::CowDiskReader::new(disk.clone());
-    let partitions = evidence_core::volume::read_gpt_partitions(&mut reader, disk.len())?;
-    Ok(match partitions {
-        Some(partitions)
-            if !partitions.iter().any(|partition| {
-                partition.type_guid == evidence_core::volume::BIOS_BOOT_PARTITION_GUID
-            }) =>
-        {
-            VmwareFirmware::Efi
-        }
-        _ => VmwareFirmware::Bios,
-    })
-}
+pub(super) use emulation_services::emulation_cow_reader::detect_firmware;
 
 fn write_guest_maintenance(
     workspace: &SessionWorkspace,

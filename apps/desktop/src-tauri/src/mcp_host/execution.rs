@@ -7,12 +7,12 @@ use super::{
 use crate::state::snapshot_active_case;
 use crate::state::ActiveCaseSnapshot;
 use crate::state::AppState;
+use app_services::cases::{CaseReadAccess, CaseReadSession};
 use domain::mcp::ToolCallRequest;
 use mcp_adapter::{
     execute_analysis_tool, execute_file_tool, execute_tool, is_known_tool,
     McpHostAnalysisQueryContext, McpHostFileQueryContext, McpHostQueryContext,
 };
-use persistence_sqlite::{CaseReadAccess, CaseReadSession};
 use serde_json::Value;
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
@@ -21,6 +21,7 @@ mod files_codec;
 mod report_codec;
 mod tasks;
 
+pub(super) use tasks::{cancel_in_session, BackgroundTask};
 use tasks::{cancel_job, start_content_index, start_report_export};
 
 pub async fn call_tool(state: AppState, request: ToolCallRequest) -> Result<Value, CommandError> {
@@ -32,6 +33,16 @@ pub(super) async fn call_tool_as(
     request: ToolCallRequest,
     case: Option<CaseContext>,
     cancel: CancellationToken,
+) -> Result<Value, CommandError> {
+    call_with_binding(state, request, case, cancel, None).await
+}
+
+pub(super) async fn call_with_binding(
+    state: AppState,
+    request: ToolCallRequest,
+    case: Option<CaseContext>,
+    cancel: CancellationToken,
+    binding: Option<Arc<std::sync::OnceLock<BackgroundTask>>>,
 ) -> Result<Value, CommandError> {
     let known = is_known_tool(&request.name);
     let safe_name = if known {
@@ -88,7 +99,12 @@ pub(super) async fn call_tool_as(
     let (worker_state, worker_invocation) = (state.clone(), invocation.clone());
     match tokio::task::spawn_blocking(move || {
         let _permit = permit;
-        let result = execute_for_active_case(&worker_state, &request, &worker_invocation);
+        let result = execute_for_active_case(
+            &worker_state,
+            &request,
+            &worker_invocation,
+            binding.as_deref(),
+        );
         metrics.finish(
             result.is_ok(),
             result
@@ -162,6 +178,7 @@ fn execute_for_active_case(
     state: &AppState,
     request: &ToolCallRequest,
     invocation: &Invocation,
+    binding: Option<&std::sync::OnceLock<BackgroundTask>>,
 ) -> Result<Value, CommandError> {
     let active = match snapshot_active_case(state) {
         Ok(Some(active))
@@ -188,9 +205,11 @@ fn execute_for_active_case(
             return response;
         }
     };
-    let response = query_active_case(state, request, invocation, &active);
+    let response = query_active_case(state, request, invocation, &active, binding);
     audit::record_for_active(&active, invocation, &request.name, &response)?;
-    if response.is_ok() {
+    // An admitted MCP task has no file session. Keep the result available so
+    // its monitor can forward cancellation and observe the actual terminal state.
+    if response.is_ok() && binding.and_then(std::sync::OnceLock::get).is_none() {
         invocation.publish_file_session()?;
     }
     response
@@ -201,6 +220,7 @@ fn query_active_case(
     request: &ToolCallRequest,
     invocation: &Invocation,
     active: &ActiveCaseSnapshot,
+    binding: Option<&std::sync::OnceLock<BackgroundTask>>,
 ) -> Result<Value, CommandError> {
     invocation.check()?;
     if !state
@@ -222,10 +242,10 @@ fn query_active_case(
             .map_err(|error| CommandError::internal(error.to_string()));
     }
     if request.name == "forensics.start_content_index" {
-        return start_content_index(state, active, request, invocation);
+        return start_content_index(state, active, request, invocation, binding);
     }
     if request.name == "forensics.start_report_export" {
-        return start_report_export(state, active, request, invocation);
+        return start_report_export(state, active, request, invocation, binding);
     }
     if request.name == "forensics.extract_file" {
         return dispatch_extract_file(state, active, request, invocation);
@@ -237,6 +257,7 @@ fn query_active_case(
     let result = dispatch_tool(
         state,
         McpHostQueryContext {
+            operations: &app_services::cases::CaseOperations,
             connection: conn.read(),
             case_root: &active.case_root,
             case_meta: &active.meta,
@@ -259,11 +280,12 @@ fn dispatch_extract_file(
     invocation.check()?;
     let file_request = files_codec::extraction_request(&request.arguments)
         .map_err(CommandError::from_typed_service_error)?;
-    let conn = source_kernel::source_db::open_existing_case_db(&active.db_path())
+    let conn = app_services::cases::open_existing_case_db(&active.db_path())
         .map_err(CommandError::from_typed_service_error)?;
     let destination = if invocation.http {
         Some(
             mcp_adapter::resolve_export_destination(
+                &app_services::cases::CaseOperations,
                 &conn,
                 &active.case_root,
                 &active.meta.id,
@@ -277,6 +299,7 @@ fn dispatch_extract_file(
     let result = files_codec::extract_file(
         McpHostFileQueryContext {
             query: McpHostQueryContext {
+                operations: &app_services::cases::CaseOperations,
                 connection: conn.read(),
                 case_root: &active.case_root,
                 case_meta: &active.meta,
@@ -389,10 +412,9 @@ fn dispatch_tool(
         );
     }
     if is_analysis_tool(&request.name) {
-        let runtime =
-            analysis_core::analysis_service::AnalysisSourceReadRuntime::with_bitlocker_runtime(
-                state.bitlocker_runtime().clone(),
-            );
+        let runtime = app_services::analysis::AnalysisSourceReadRuntime::with_bitlocker_runtime(
+            state.bitlocker_runtime().clone(),
+        );
         return execute_analysis_tool(
             McpHostAnalysisQueryContext {
                 query: context,

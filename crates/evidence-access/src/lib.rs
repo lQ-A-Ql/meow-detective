@@ -32,3 +32,6 @@ pub(crate) mod text_service;
 #[cfg(test)]
 #[path = "../tests/unit/mod.rs"]
 mod tests;
+
+mod catalog_build;
+mod import_precheck;

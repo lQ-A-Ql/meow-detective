@@ -14,7 +14,6 @@ use domain::{
 use import_core::catalog::build_native_catalog;
 use import_core::catalog::CatalogInputPolicy;
 use import_core::catalog::NativeCatalogRequest;
-use import_core::processing::NativeProcessingResult;
 use persistence_source::analysis_results::AnalysisResult;
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::JobRepo;
@@ -25,6 +24,7 @@ use persistence_sqlite::repositories::StructureReceiptRepo;
 use persistence_sqlite::repositories::StructureRunRepo;
 use source_kernel::source_db::ActiveCase;
 use source_kernel::task_runtime::TaskManager;
+use structure_runtime::runs::NativeProcessingResult;
 
 pub struct PluginCase {
     pub active: ActiveCase,

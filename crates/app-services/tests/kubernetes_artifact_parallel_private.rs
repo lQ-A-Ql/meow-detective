@@ -3,7 +3,6 @@ use domain::DataSourceKind;
 use persistence_sqlite::repositories::DataSourceRepo;
 use sha2::{Digest, Sha256};
 use source_kernel::source_db;
-use source_reconstruction::cluster_service;
 use std::{
     path::PathBuf,
     sync::{atomic::AtomicBool, Arc},
@@ -105,7 +104,9 @@ fn retained_kubernetes_artifacts_publish_complete_results_and_reuse_parallel_che
             repeated.dto.scanned_count
         );
         assert_eq!(artifact_inventory(&conn, &root, &source.id), published);
-        let facts = cluster_service::collect_linux_evidence_facts(&conn, &root, &case, &source.id);
+        let facts = analysis_core::linux_evidence_facts::collect_linux_evidence_facts(
+            &conn, &root, &case, &source.id,
+        );
         if matches!(
             facts.hostname.as_deref(),
             Some("master" | "node1" | "node2")

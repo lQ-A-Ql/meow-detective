@@ -20,6 +20,7 @@ mod kubernetes_yaml;
 mod linux_import;
 mod lvm_materialization;
 mod manifest_parser;
+mod manifest_summary;
 mod mdraid_materialization;
 mod member_binding;
 mod network_parser;
@@ -27,14 +28,10 @@ mod phase_ledger;
 mod publication_guard;
 pub use publication_guard::PublicationGuard;
 mod resource_projection;
-mod summary;
 mod topology_projection;
 
 mod kubernetes_paths;
 
-pub use ::analysis_core::linux_evidence_facts::{
-    collect_linux_evidence_facts, persist_linux_evidence_facts,
-};
 pub use domain::{TopologyEdgeKind, TopologyMemberRole, TopologyScopeKind};
 pub use kubernetes_paths::{
     classify_kubernetes_path, discover_kubernetes_artifacts, KubernetesArtifactInventory,
@@ -93,6 +90,7 @@ pub use lvm_materialization::{
 pub use manifest_parser::{
     parse_static_pod_manifests, ManifestContainer, StaticPodManifestSummary,
 };
+pub use manifest_summary::{read_manifest_summary, LinuxManifestSummary};
 pub use mdraid_materialization::{
     materialize_mdraid_array, materialize_mdraid_array_with_cancel,
     materialize_mdraid_array_with_guard, materialize_mdraid_source_catalog,
@@ -105,12 +103,11 @@ pub use network_parser::{
     KubernetesNetworkResource, KubernetesNodeNetworkSummary, KubernetesServiceNetworkSummary,
 };
 pub use phase_ledger::{record_linux_import_phase, LinuxImportPhaseInput};
-pub use summary::{get_linux_evidence_set_summary, list_linux_evidence_sets};
 
 #[derive(Debug, Error)]
 pub enum ClusterServiceError {
     #[error(transparent)]
-    ImportConfig(#[from] import_core::pipeline::ImportSourceConfigError),
+    ImportConfig(#[from] evidence_access::datasource_service::ImportSourceConfigError),
     #[error("collection storage plan failed: {0}")]
     CollectionPlan(#[from] datasource_service::CollectionPlanError),
     #[error("Kubernetes artifact parsing failed: {0}")]
@@ -138,7 +135,7 @@ pub enum ClusterServiceError {
     #[error("database error: {0}")]
     Db(#[from] persistence_sqlite::DbError),
     #[error("investigation step recording failed: {0}")]
-    Step(#[from] import_core::pipeline::StepRecorderError),
+    Step(#[from] source_kernel::storage::StepRecorderError),
     #[error("serialization error: {0}")]
     Json(#[from] serde_json::Error),
     #[error("CephFS presence assessment failed: {0}")]

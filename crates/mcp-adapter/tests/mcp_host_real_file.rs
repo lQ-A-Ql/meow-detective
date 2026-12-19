@@ -59,6 +59,7 @@ fn imported_e01_file_is_read_losslessly_through_mcp_in_bounded_chunks() {
     let mut target = McpFileReadTarget::FileRef(metadata.evidence_ref.clone());
     let context = McpHostFileQueryContext {
         query: McpHostQueryContext {
+            operations: &app_services::cases::CaseOperations,
             connection: conn.read(),
             case_root: &root,
             case_meta: &meta,
@@ -153,6 +154,7 @@ fn imported_wof_file_matches_independent_plaintext_oracle() {
     let mut target = McpFileReadTarget::FileRef(metadata.evidence_ref);
     let context = McpHostFileQueryContext {
         query: McpHostQueryContext {
+            operations: &app_services::cases::CaseOperations,
             connection: conn.read(),
             case_root: &root,
             case_meta: &meta,

@@ -15,7 +15,7 @@ use std::{
 };
 
 pub use error::ReportError;
-pub use export::export_report_for_case;
+pub use export::{export_report_for_case, export_report_for_job};
 pub use history::get_report_history;
 pub use recovery::recover_reports_for_case;
 pub use saving::save_report_for_case;

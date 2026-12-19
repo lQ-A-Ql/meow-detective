@@ -1,8 +1,8 @@
 use super::context::CaseContext;
 use crate::state::AppState;
-use persistence_sqlite::CaseReadAccess;
-use persistence_sqlite::ReadCancellation;
-use persistence_sqlite::ReadStopReason;
+use app_services::cases::CaseReadAccess;
+use app_services::cases::ReadCancellation;
+use app_services::cases::ReadStopReason;
 use std::sync::{Arc, Mutex};
 use tokio_util::sync::CancellationToken;
 use transport::CommandError;

@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 
-use fs_ntfs::mft_scanner::MftRecord;
+use evidence_access::structure_access::MftRecord;
 
 #[derive(Debug)]
 pub struct MftBatch {

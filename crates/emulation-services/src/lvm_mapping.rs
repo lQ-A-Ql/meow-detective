@@ -1,11 +1,10 @@
 use std::sync::{Arc, Weak};
 
+use evidence_access::storage_pools::{
+    LvmPool, LvmPoolPlan, NativeLvRange, NativeLvReadPlanLimits, NativeLvReadTarget,
+};
 use evidence_core::EvidenceReader;
 use evidence_emulation::CowDisk;
-use fs_lvm::{
-    read_plan::{NativeLvRange, NativeLvReadPlanLimits, NativeLvReadTarget},
-    LvmPool, LvmPoolPlan,
-};
 
 use crate::{emulation_bypass::EmulationBypassError, emulation_cow_reader::CowDiskReader};
 

@@ -26,7 +26,7 @@ fn candidate_without_preseeded_placeholder_materializes_partition_subtree() {
                 .upsert_source_local_metadata(&CaseId("case-1".into()), &source)
         })
         .unwrap();
-    let stats = crate::catalog_build::enumerate_partition(
+    let stats = evidence_access::datasource_service::enumerate_partition(
         &mut connection,
         &source,
         4,

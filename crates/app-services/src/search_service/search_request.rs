@@ -11,7 +11,7 @@ use super::instrumented::{
     search_files_for_case_cursor_instrumented, search_files_for_case_instrumented,
 };
 use super::SearchError;
-use import_core::pipeline as step_recorder;
+use source_kernel::storage::{record_step, CaseStepInput};
 
 /// Execute a file search request against an active case.
 ///
@@ -53,10 +53,10 @@ pub fn record_search_step(
         })
         .to_string();
         let _ = conn.with_immediate_tx(|tx| {
-            step_recorder::record_step(
+            record_step(
                 tx,
                 case_root,
-                step_recorder::CaseStepInput {
+                CaseStepInput {
                     case_id: &case_id.0,
                     step_kind: "search",
                     params_json: &params_json,

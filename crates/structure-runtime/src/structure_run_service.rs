@@ -63,7 +63,7 @@ pub enum StructureRunServiceError {
     #[error(transparent)]
     ImportProfile(#[from] import_core::catalog::ImportProfileOutputError),
     #[error(transparent)]
-    StepRecording(#[from] import_core::pipeline::StepRecorderError),
+    StepRecording(#[from] source_kernel::storage::StepRecorderError),
     #[error(transparent)]
     BootstrapActivity(#[from] domain::structure::BootstrapActivityError),
     #[error(transparent)]

@@ -3,6 +3,8 @@ mod error;
 mod execute;
 mod input;
 mod lifecycle;
+mod nested;
+pub use nested::execute_nested;
 mod planning;
 mod record;
 mod result;

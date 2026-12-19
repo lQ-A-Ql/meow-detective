@@ -27,3 +27,5 @@ pub mod task_runtime;
 pub use e01_reader_cache::{
     clear_e01_reader_cache, clear_e01_reader_cache_for_case, open_e01_reader_cached,
 };
+
+mod step_recorder;

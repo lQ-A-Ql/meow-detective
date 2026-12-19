@@ -25,6 +25,7 @@ fn registry_task_reads_the_live_hive_and_publishes_the_actual_search_result() {
         fixture.app.handle().clone(),
         active,
         plan,
+        fixture.connection(),
     )
     .unwrap();
     assert_eq!(
@@ -60,6 +61,7 @@ fn waiting_registry_task_retains_case_access_and_rejects_a_closed_hive_session()
     let fixture = Fixture::new();
     let session = fixture.open_session();
     let (active, plan) = fixture.plan(&session, "ProductName");
+    let launch_connection = fixture.connection();
     let mut connection = fixture.connection();
     let task = connection
         .with_immediate_tx(|writer| -> persistence_sqlite::DbResult<_> {
@@ -68,6 +70,7 @@ fn waiting_registry_task_retains_case_access_and_rejects_a_closed_hive_session()
                 fixture.app.handle().clone(),
                 active,
                 plan,
+                launch_connection,
             )
             .unwrap();
             assert_eq!(
@@ -124,6 +127,7 @@ fn cancelled_registry_task_finishes_cancelled_without_publishing_search_results(
         fixture.app.handle().clone(),
         active,
         plan,
+        fixture.connection(),
     )
     .unwrap();
     assert_eq!(

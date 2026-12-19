@@ -15,7 +15,6 @@ use domain::structure::{
     TargetFailure,
 };
 use domain::structure_query::RunSignal;
-use import_core::processing::NativeProcessingProgress;
 use persistence_sqlite::repositories::JobRepo;
 use persistence_sqlite::repositories::LinuxImportSetRepo;
 use persistence_sqlite::repositories::RunControlScope;
@@ -25,6 +24,7 @@ use persistence_sqlite::repositories::StructureRunInputRepo;
 use persistence_sqlite::repositories::StructureRunRepo;
 use structure_runtime::intake::publish_import_outcome;
 use structure_runtime::runs::execute_structure_run;
+use structure_runtime::runs::NativeProcessingProgress;
 use structure_runtime::runs::StructureRunExecution;
 
 use super::fixture::Fixture;

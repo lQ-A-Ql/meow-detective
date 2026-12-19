@@ -7,6 +7,8 @@
 //! the session COW and then checkpoints the journal superblock.  Evidence is
 //! never written.
 
+use evidence_access::storage_pools as pools;
+use evidence_access::structure_access as inspection;
 use std::sync::Arc;
 
 use domain::emulation::{
@@ -27,14 +29,14 @@ const MAX_JOURNAL_BYTES: usize = 256 * 1024 * 1024;
 const WRITE_CHUNK_BYTES: usize = 8 * 1024 * 1024;
 
 struct Ext4Volume {
-    fs: fs_ext4::Ext4Reader,
+    fs: inspection::Ext4Reader,
     mapping: VolumeMapping,
 }
 
 struct PlannedVolume {
     record: evidence_access::datasource_service::StoredPartitionRecord,
     volume: Ext4Volume,
-    plan: Option<fs_ext4::journal::Ext4JournalRepairPlan>,
+    plan: Option<inspection::Ext4JournalRepairPlan>,
     journal_bytes: u64,
 }
 
@@ -159,7 +161,7 @@ fn open_volume(
             .iter()
             .map(|_| Box::new(CowDiskReader::new(Arc::clone(disk))) as Box<dyn EvidenceReader>)
             .collect();
-        let pool = fs_lvm::LvmPool::discover(readers, offsets)
+        let pool = pools::LvmPool::discover(readers, offsets)
             .map_err(|error| EmulationBypassError::Unsupported(error.to_string()))?;
         let index = pool
             .list_volumes()
@@ -177,7 +179,7 @@ fn open_volume(
         let mapping = VolumeMapping::Lvm {
             mapping: LvmCowMapping::new(&pool, index, Some(disk))?,
         };
-        let fs = fs_ext4::Ext4Reader::open(Box::new(lv), 0)
+        let fs = inspection::Ext4Reader::open(Box::new(lv), 0)
             .map_err(|error| EmulationBypassError::Unsupported(error.to_string()))?;
         Ok(Ext4Volume { fs, mapping })
     } else {
@@ -189,7 +191,7 @@ fn open_volume(
         let reader: Box<dyn EvidenceReader> = Box::new(CowDiskReader::new(Arc::clone(disk)));
         let window = PartitionWindowReader::new(reader, record.offset, Some(record.length))
             .map_err(|error| EmulationBypassError::EvidenceRead(error.to_string()))?;
-        let fs = fs_ext4::Ext4Reader::open(Box::new(window), 0)
+        let fs = inspection::Ext4Reader::open(Box::new(window), 0)
             .map_err(|error| EmulationBypassError::Unsupported(error.to_string()))?;
         Ok(Ext4Volume {
             fs,
@@ -204,7 +206,7 @@ fn open_volume(
 fn validate_plan(
     disk: &Arc<CowDisk>,
     mapping: &VolumeMapping,
-    plan: Option<&fs_ext4::journal::Ext4JournalRepairPlan>,
+    plan: Option<&inspection::Ext4JournalRepairPlan>,
 ) -> Result<(), EmulationBypassError> {
     let Some(plan) = plan else {
         return Ok(());
@@ -236,7 +238,7 @@ fn validate_plan(
 fn apply_plan(
     disk: &Arc<CowDisk>,
     mapping: &VolumeMapping,
-    plan: Option<&fs_ext4::journal::Ext4JournalRepairPlan>,
+    plan: Option<&inspection::Ext4JournalRepairPlan>,
 ) -> Result<(), EmulationBypassError> {
     let Some(plan) = plan else {
         return Ok(());

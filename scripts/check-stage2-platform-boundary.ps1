@@ -85,8 +85,8 @@ $requiredPaths = @(
   'crates/analysis-core/src/analysis_service/use_cases/source.rs',
   'crates/analysis-core/src/analysis_service/candidates.rs',
   'crates/analysis-core/src/analysis_service/extraction/linux.rs',
-  'crates/import-core/src/import_pipeline/artifact_categories.rs',
-  'crates/import-core/src/native_processing_service/admission.rs',
+  'crates/structure-runtime/src/native_processing_service/artifact_categories.rs',
+  'crates/structure-runtime/src/native_processing_service/admission.rs',
   'crates/import-core/src/bitlocker_catalog_service/publication.rs',
   'crates/app-services/src/report/document.rs',
   'crates/source-kernel/src/source_db/ready.rs',
@@ -110,7 +110,7 @@ $serviceRoots = @(
   (Join-Path $repoRoot 'crates/source-kernel/src')
 )
 $nativeWriteRoutes = @{
-  'crates/import-core/src/native_processing_service/admission.rs' = @(
+  'crates/structure-runtime/src/native_processing_service/admission.rs' = @(
     'sources.case_id(&source_id)? != case_id',
     'storage.import_state != "ready"',
     'DataSourcePlatform::from_storage_str(Some(&storage.platform))?',
@@ -285,7 +285,7 @@ if (Test-Path -LiteralPath $importPhasesPath -PathType Leaf) {
   }
 }
 
-$extractorPolicyPath = Join-Path $repoRoot 'crates/import-core/src/import_pipeline/artifact_categories.rs'
+$extractorPolicyPath = Join-Path $repoRoot 'crates/structure-runtime/src/native_processing_service/artifact_categories.rs'
 if (Test-Path -LiteralPath $extractorPolicyPath -PathType Leaf) {
   $extractorPolicy = Read-StrictUtf8 $extractorPolicyPath
   foreach ($required in @(
@@ -299,13 +299,13 @@ if (Test-Path -LiteralPath $extractorPolicyPath -PathType Leaf) {
   }
 }
 
-$relativePath = 'crates/import-core/src/source_processing/artifact_execution.rs'
+$relativePath = 'crates/structure-runtime/src/native_processing_service/artifact_execution.rs'
 $absolutePath = Join-Path $repoRoot $relativePath
 if (Test-Path -LiteralPath $absolutePath -PathType Leaf) {
   $content = Read-StrictUtf8 $absolutePath
   foreach ($required in @(
     'input: &mut AnalysisInput',
-    'crate::import_pipeline::artifact_extraction_categories(input.platform())',
+    'super::artifact_categories::artifact_extraction_categories(input.platform())',
     'analysis_service::run_bound_analysis(input, request, progress)'
   )) {
     if (-not $content.Contains($required)) {
@@ -440,7 +440,7 @@ foreach ($relativePath in @(
   'crates/evidence-access/src/file_service/data_sources.rs',
   'crates/evidence-access/src/file_service/metadata/source_routing/browse.rs',
   'crates/app-services/src/search_service/case_search/source.rs',
-  'crates/import-core/src/step_recorder.rs'
+  'crates/source-kernel/src/step_recorder.rs'
 )) {
   $absolutePath = Join-Path $repoRoot $relativePath
   if (Test-Path -LiteralPath $absolutePath -PathType Leaf) {

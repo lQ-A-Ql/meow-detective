@@ -218,3 +218,175 @@ fn get_trace_items_from_db_reports_one_entry_per_recent_job() {
     assert!(item.message.contains("Imported 42 files"));
     assert!(!item.ts.is_empty());
 }
+
+#[test]
+fn analysis_admission_and_terminal_counts_are_consistent() {
+    use crate::tasks::{
+        admit_analysis_job, queue_analysis_job, resolve_job_owner, settle_analysis_job,
+        settle_job_error, JobOwner,
+    };
+    use domain::job_query::JobStatus;
+    let mut conn = persistence_sqlite::CaseWriteSession::open_in_memory().unwrap();
+    conn.run_migrations().unwrap();
+    persistence_sqlite::test_fixtures::register_examined_case(&conn, "case-1", "Case", "1")
+        .unwrap();
+    for (failures, status) in [(0, JobStatus::Completed), (2, JobStatus::Failed)] {
+        let job = queue_analysis_job(&mut conn, "case-1", "Analysis").unwrap();
+        assert!(matches!(
+            resolve_job_owner(&conn, "case-1", &job).unwrap(),
+            JobOwner::Other
+        ));
+        assert!(admit_analysis_job(&mut conn, &job).unwrap());
+        assert!(!admit_analysis_job(&mut conn, &job).unwrap());
+        settle_analysis_job(&mut conn, &job, "Analysis", 1, failures).unwrap();
+        let snapshot = super::get_job_from_db(&conn, &job).unwrap();
+        assert_eq!(snapshot.status, status);
+        assert_eq!(snapshot.failed_count, failures);
+        assert_eq!(snapshot.warning_count, 1);
+        assert!(snapshot.partial);
+    }
+    let job = queue_analysis_job(&mut conn, "case-1", "Analysis").unwrap();
+    settle_job_error(&conn, &job, true, "cancelled").unwrap();
+    assert!(!admit_analysis_job(&mut conn, &job).unwrap());
+    assert_eq!(
+        super::get_job_from_db(&conn, &job).unwrap().status,
+        JobStatus::Cancelled
+    );
+}
+
+#[test]
+fn report_completion_and_tool_audit_keep_the_case_binding() {
+    use crate::cases::{record_audit, AuditAction};
+    use crate::tasks::{complete_report_job, start_bound_job};
+    let mut conn = persistence_sqlite::CaseWriteSession::open_in_memory().unwrap();
+    conn.run_migrations().unwrap();
+    persistence_sqlite::test_fixtures::register_examined_case(&conn, "case-1", "Case", "1")
+        .unwrap();
+    let job = JobRepo::new(&conn)
+        .create("case-1", "Report export")
+        .unwrap();
+    assert!(start_bound_job(&mut conn, &job).unwrap());
+    complete_report_job(&conn, &job, &domain::CaseId("case-1".into()), "report.pdf").unwrap();
+    assert_eq!(
+        super::get_job_from_db(&conn, &job).unwrap().status,
+        domain::job_query::JobStatus::Completed
+    );
+    let details = serde_json::json!({"success":true});
+    record_audit(
+        &conn,
+        Some("case-1"),
+        "http",
+        &AuditAction::McpToolCall,
+        Some("export"),
+        &details,
+    )
+    .unwrap();
+    let entries = persistence_sqlite::repositories::AuditRepo::new(&conn)
+        .query(
+            Some("case-1"),
+            Some(AuditAction::McpToolCall.as_str()),
+            10,
+            0,
+        )
+        .unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].resource_id.as_deref(), Some("export"));
+    assert_eq!(entries[0].details, details.to_string());
+}
+
+#[test]
+fn cancellation_before_admission_and_failure_during_drain_reach_terminal_states() {
+    use crate::tasks::{admit_analysis_job, queue_analysis_job, settle_job_error, start_bound_job};
+    let mut db = persistence_sqlite::CaseWriteSession::open_in_memory().unwrap();
+    db.run_migrations().unwrap();
+    persistence_sqlite::test_fixtures::register_examined_case(&db, "case-1", "Case", "1").unwrap();
+    for bound in [false, true] {
+        let job = queue_analysis_job(&mut db, "case-1", "Report export").unwrap();
+        JobRepo::new(&db).mark_cancelling(&job, "cancel").unwrap();
+        let started = if bound {
+            start_bound_job(&mut db, &job)
+        } else {
+            admit_analysis_job(&mut db, &job)
+        };
+        assert!(!started.unwrap());
+        assert_eq!(
+            JobRepo::new(&db).find_by_id(&job).unwrap().unwrap().status,
+            "cancelled"
+        );
+        assert!(settle_job_error(&db, &job, false, "late error").is_err());
+    }
+    let job = queue_analysis_job(&mut db, "case-1", "Report export").unwrap();
+    assert!(admit_analysis_job(&mut db, &job).unwrap());
+    super::request_cancellation(&db, &job, "cancel").unwrap();
+    assert!(!admit_analysis_job(&mut db, &job).unwrap());
+    assert_eq!(
+        JobRepo::new(&db).find_by_id(&job).unwrap().unwrap().status,
+        "cancelling"
+    );
+    settle_job_error(&db, &job, false, "I/O failure").unwrap();
+    assert_eq!(
+        JobRepo::new(&db).find_by_id(&job).unwrap().unwrap().status,
+        "failed"
+    );
+}
+
+#[test]
+fn evidence_dispatch_is_atomic_and_only_pending_work_can_be_failed() {
+    use crate::tasks::{fail_pending_dispatch, start_evidence_job};
+    use persistence_sqlite::repositories::{
+        EvidenceTaskRecord, EvidenceTaskRepo, McpTaskBindingRepo,
+    };
+    let mut db = persistence_sqlite::CaseWriteSession::open_in_memory().unwrap();
+    db.run_migrations().unwrap();
+    let case = domain::CaseId("case-1".into());
+    persistence_sqlite::test_fixtures::register_examined_case(&db, &case.0, "Case", "1").unwrap();
+    for launch in [false, true] {
+        let job = JobRepo::new(&db).create(&case.0, "contentIndex").unwrap();
+        McpTaskBindingRepo::new(&db)
+            .prepare_dispatch(&job.0, "{}")
+            .unwrap();
+        assert!(start_evidence_job(&mut db, &case, &job).is_err());
+        assert!(McpTaskBindingRepo::new(&db)
+            .awaiting_dispatch(&job.0)
+            .unwrap());
+        EvidenceTaskRepo::new(&db)
+            .insert(&EvidenceTaskRecord {
+                task_id: job.0.clone(),
+                case_id: case.0.clone(),
+                kind: "contentIndex".into(),
+                state: "queued".into(),
+                request_json: "{}".into(),
+                fingerprint: job.0.clone(),
+                input_json: "{}".into(),
+                bytes_processed: 0,
+                total_bytes: 0,
+                result_json: None,
+                error_code: None,
+            })
+            .unwrap();
+        if launch {
+            assert!(start_evidence_job(&mut db, &case, &job).unwrap());
+        }
+        assert_eq!(
+            fail_pending_dispatch(&mut db, &case, &job, "INPUT_CHANGED").unwrap(),
+            !launch
+        );
+        let expected = if launch { "running" } else { "failed" };
+        assert_eq!(
+            JobRepo::new(&db).find_by_id(&job).unwrap().unwrap().status,
+            expected
+        );
+        let task = EvidenceTaskRepo::new(&db)
+            .find(&case.0, &job.0)
+            .unwrap()
+            .unwrap();
+        assert_eq!(task.state, expected);
+        assert_eq!(
+            task.error_code.as_deref(),
+            (!launch).then_some("INPUT_CHANGED")
+        );
+        assert!(!McpTaskBindingRepo::new(&db)
+            .awaiting_dispatch(&job.0)
+            .unwrap());
+    }
+}

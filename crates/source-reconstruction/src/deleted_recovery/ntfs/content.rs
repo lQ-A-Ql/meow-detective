@@ -1,3 +1,4 @@
+use evidence_access::structure_access as inspection;
 use md5::Md5;
 use persistence_source::repositories::RecoveryRangeRecord;
 use sha1::Sha1;
@@ -65,9 +66,9 @@ impl ContentHashers {
 }
 
 pub(super) fn classify_candidate_content(
-    filesystem: &fs_ntfs::NtfsReader,
+    filesystem: &inspection::NtfsReader,
     bitmap: Option<&[u8]>,
-    candidate: &fs_ntfs::NtfsDeletedFileRecord,
+    candidate: &inspection::NtfsDeletedFileRecord,
     content: &mut NtfsContentAccumulator,
     warnings: &mut Vec<String>,
 ) -> (&'static str, &'static str, Option<CompleteContentHashes>) {
@@ -106,7 +107,7 @@ pub(super) fn classify_candidate_content(
 }
 
 pub(super) fn classify_file_level_efs(
-    candidate: &fs_ntfs::NtfsDeletedFileRecord,
+    candidate: &inspection::NtfsDeletedFileRecord,
     warnings: &mut Vec<String>,
 ) -> Option<(&'static str, &'static str, Option<CompleteContentHashes>)> {
     if !candidate.encrypted {
@@ -119,9 +120,9 @@ pub(super) fn classify_file_level_efs(
 }
 
 fn build_content_ranges(
-    filesystem: &fs_ntfs::NtfsReader,
+    filesystem: &inspection::NtfsReader,
     bitmap: Option<&[u8]>,
-    candidate: &fs_ntfs::NtfsDeletedFileRecord,
+    candidate: &inspection::NtfsDeletedFileRecord,
     content: &mut NtfsContentAccumulator,
     warnings: &mut Vec<String>,
 ) -> Result<(), DeletedRecoveryError> {
@@ -158,10 +159,10 @@ fn build_content_ranges(
 }
 
 fn append_extent_ranges(
-    filesystem: &fs_ntfs::NtfsReader,
+    filesystem: &inspection::NtfsReader,
     bitmap: &[u8],
-    candidate: &fs_ntfs::NtfsDeletedFileRecord,
-    extent: &fs_ntfs::NtfsDataExtent,
+    candidate: &inspection::NtfsDeletedFileRecord,
+    extent: &inspection::NtfsDataExtent,
     ordinal: &mut u32,
     content: &mut NtfsContentAccumulator,
     warnings: &mut Vec<String>,
@@ -178,7 +179,7 @@ fn append_extent_ranges(
         if length == 0 {
             break;
         }
-        if filesystem.classify_data_run(bitmap, run)? == fs_ntfs::NtfsAllocationState::Free {
+        if filesystem.classify_data_run(bitmap, run)? == inspection::NtfsAllocationState::Free {
             append_verified_run_ranges(
                 filesystem,
                 logical_offset,
@@ -201,7 +202,7 @@ fn append_extent_ranges(
 }
 
 fn append_verified_run_ranges(
-    filesystem: &fs_ntfs::NtfsReader,
+    filesystem: &inspection::NtfsReader,
     logical_offset: u64,
     source_offset: u64,
     length: u64,
@@ -280,7 +281,7 @@ fn content_range(
 }
 
 fn hash_source_range(
-    filesystem: &fs_ntfs::NtfsReader,
+    filesystem: &inspection::NtfsReader,
     source_offset: u64,
     length: u64,
     mut full_hashers: Option<&mut ContentHashers>,

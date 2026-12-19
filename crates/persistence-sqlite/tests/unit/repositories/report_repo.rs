@@ -86,3 +86,35 @@ fn failed_report_retains_failure_progress_and_diagnostic() {
     assert!(records[0].file_size.is_none());
     assert!(repo.list_by_case("other-case").unwrap().is_empty());
 }
+
+#[test]
+fn cleanup_retries_are_case_scoped_and_cannot_reopen_terminal_reports() {
+    let connection = setup();
+    let repo = ReportRepo::new(&connection);
+    repo.insert(&record()).unwrap();
+    assert!(repo
+        .record_interruption("other-case", "report-1", true)
+        .is_err());
+    repo.record_interruption("case-1", "report-1", true)
+        .unwrap();
+    assert!(repo
+        .recovery_candidates("other-case", "")
+        .unwrap()
+        .is_empty());
+    assert!(repo
+        .recovery_candidates("case-1", "report-1")
+        .unwrap()
+        .is_empty());
+    assert_eq!(
+        repo.recovery_candidates("case-1", "").unwrap(),
+        vec![(String::from("report-1"), String::from("report.html"))]
+    );
+    repo.record_interruption("case-1", "report-1", true)
+        .unwrap();
+    repo.record_interruption("case-1", "report-1", false)
+        .unwrap();
+    assert!(repo
+        .record_interruption("case-1", "report-1", true)
+        .is_err());
+    assert!(repo.recovery_candidates("case-1", "").unwrap().is_empty());
+}

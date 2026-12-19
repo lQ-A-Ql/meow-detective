@@ -79,6 +79,21 @@ impl<'a, M: crate::CaseAccessMode> EvidenceTaskRepo<'a, M> {
     ) -> DbResult<Option<EvidenceTaskRecord>> {
         self.conn.query_row("SELECT task_id,case_id,kind,state,request_json,fingerprint,input_json,bytes_processed,total_bytes,result_json,error_code FROM evidence_tasks WHERE case_id=?1 AND fingerprint=?2 AND state IN ('queued','running','cancelling','completed') ORDER BY updated_at DESC LIMIT 1",params![case_id,fingerprint],read).optional().map_err(Into::into)
     }
+    pub fn start(&self, case_id: &str, task_id: &str) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
+        if self.conn.execute(
+            "UPDATE evidence_tasks SET state='running',updated_at=datetime('now')
+             WHERE case_id=?1 AND task_id=?2 AND state='queued'",
+            params![case_id, task_id],
+        )? != 1
+        {
+            return Err(DbError::System("Evidence task admission rejected".into()));
+        }
+        Ok(())
+    }
+
     pub fn progress(&self, case_id: &str, task_id: &str, bytes: u64, total: u64) -> DbResult<()>
     where
         M: crate::CaseWriteMode,

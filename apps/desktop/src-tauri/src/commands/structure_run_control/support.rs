@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
+use app_services::cases::ActiveCase;
 use app_services::import::StructureRunCapabilityPort;
-use source_kernel::source_db::ActiveCase;
-use structure_runtime::runs::StructureRunControlService;
+use app_services::import::StructureRunControlService;
 use transport::CommandError;
 
 use crate::state::ActiveCaseSnapshot;

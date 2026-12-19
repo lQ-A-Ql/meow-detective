@@ -1,6 +1,6 @@
+use app_services::cases::CaseReadAccess;
 use app_services::evidence::{tree, EvidenceContext};
 use domain::file_catalog::FileTreeRequest;
-use persistence_sqlite::CaseReadAccess;
 use tauri::{
     ipc::{Request, Response},
     State,

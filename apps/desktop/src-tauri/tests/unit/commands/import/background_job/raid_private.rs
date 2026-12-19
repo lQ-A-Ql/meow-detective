@@ -206,7 +206,7 @@ fn assert_import(
     super::runtime_evidence::assert_linux_processing(&processing);
     assert!(source_db::ready_source_artifact_count(root, &logical.id).unwrap() > 0);
     let summary =
-        cluster_service::get_linux_evidence_set_summary(conn, root, case, import_set).unwrap();
+        structure_runtime::get_linux_evidence_set_summary(conn, root, case, import_set).unwrap();
     assert_eq!(summary.state, "ready");
     assert_eq!(summary.member_count, 4);
     assert_eq!(summary.ready_count, 4);

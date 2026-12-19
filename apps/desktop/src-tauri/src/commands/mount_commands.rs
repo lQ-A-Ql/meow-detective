@@ -1,7 +1,5 @@
+use app_services::evidence::{record_image_unmount_audit, record_logical_mount_audit};
 use domain::mount::MountStatus;
-use source_reconstruction::mount_service::{
-    record_image_unmount_audit, record_logical_mount_audit,
-};
 use tauri::{
     ipc::{Request, Response},
     State,

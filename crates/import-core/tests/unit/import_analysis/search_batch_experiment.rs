@@ -16,7 +16,7 @@ fn disk_search_trial() {
     }
     fixture.publish();
     let request = fixture.request(
-        crate::native_processing_service::NativeProcessingKind::Search,
+        structure_runtime::runs::NativeProcessingKind::Search,
         crate::import_analysis::ImportAnalysisMode::MetadataOnly,
     );
     let scope = request.scope;
@@ -107,7 +107,7 @@ fn catalog_revision_changes_are_detected_on_the_bound_connection() {
         0
     );
     let request = fixture.request(
-        crate::native_processing_service::NativeProcessingKind::Search,
+        structure_runtime::runs::NativeProcessingKind::Search,
         crate::import_analysis::ImportAnalysisMode::MetadataOnly,
     );
     let scope = request.scope;

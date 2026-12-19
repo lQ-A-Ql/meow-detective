@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
+use app_services::evidence::EvidenceLineageService;
 use app_services::import::StructureRunCapabilityPort;
-use structure_runtime::evidence_lineage_service::EvidenceLineageService;
-use structure_runtime::runs::StructureRunControlService;
-use structure_runtime::runs::StructureRunQueryService;
+use app_services::import::StructureRunControlService;
+use app_services::import::StructureRunQueryService;
 
 use super::{AppState, TaskManager};
 

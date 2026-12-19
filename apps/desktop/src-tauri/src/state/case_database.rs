@@ -1,5 +1,5 @@
 //! Sessions retain shared case access until the opaque database owner drops.
-use persistence_sqlite::{CaseReadSession, CaseWriteSession};
+use app_services::cases::{CaseReadSession, CaseWriteSession};
 use std::sync::{Arc, Mutex};
 
 use tokio::sync::OwnedRwLockReadGuard;
@@ -10,7 +10,7 @@ use super::AppState;
 pub(crate) type CaseAccess = Arc<OwnedRwLockReadGuard<()>>;
 
 pub type SharedCaseReadPool =
-    Arc<Mutex<Option<(std::path::PathBuf, Arc<persistence_sqlite::ReadOnlyDbPool>)>>>;
+    Arc<Mutex<Option<(std::path::PathBuf, Arc<app_services::cases::ReadOnlyDbPool>)>>>;
 
 pub struct CaseWriteConnection {
     // Drop the database handle before releasing case access.
@@ -135,7 +135,7 @@ impl AppState {
     pub(crate) fn with_case_read_session<T>(
         &self,
         expected: &super::case_access::ActiveCaseSnapshot,
-        operation: impl FnOnce(&mut persistence_sqlite::CaseReadSession) -> Result<T, CommandError>,
+        operation: impl FnOnce(&mut app_services::cases::CaseReadSession) -> Result<T, CommandError>,
     ) -> Result<T, CommandError> {
         self.with_active_case(expected, |_| Ok(()))?;
         let pool = self.read_pool_for(&expected.db_path())?;
@@ -148,7 +148,7 @@ impl AppState {
     fn read_pool_for(
         &self,
         db_path: &std::path::Path,
-    ) -> Result<Arc<persistence_sqlite::ReadOnlyDbPool>, CommandError> {
+    ) -> Result<Arc<app_services::cases::ReadOnlyDbPool>, CommandError> {
         {
             let pool = self
                 .read_pool
@@ -160,7 +160,7 @@ impl AppState {
         }
         // Opening SQLite/r2d2 can block. Keep it outside the registry lock.
         let candidate = Arc::new(
-            persistence_sqlite::ReadOnlyDbPool::open(db_path)
+            app_services::cases::ReadOnlyDbPool::open(db_path)
                 .map_err(CommandError::from_typed_service_error)?,
         );
         let mut pool = self

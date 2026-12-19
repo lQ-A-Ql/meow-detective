@@ -3,7 +3,6 @@ use std::{
     sync::{atomic::AtomicBool, mpsc, Arc},
 };
 
-use persistence_sqlite::repositories::JobRepo;
 use tauri::AppHandle;
 use transport::CommandError;
 
@@ -32,23 +31,19 @@ pub(crate) fn run_task_with_outcome<T, F>(
 where
     T: Send + 'static,
     F: FnOnce(
-            &mut persistence_sqlite::CaseWriteSession,
+            &mut app_services::cases::CaseWriteSession,
             Arc<AtomicBool>,
+            &domain::JobId,
         ) -> Result<AnalysisTaskOutcome<T>, CommandError>
         + Send
         + 'static,
 {
     let db_path = request.case_root.join("app.db");
-    let connection = source_kernel::source_db::open_existing_case_db(&db_path)
+    let mut connection = app_services::cases::open_existing_case_db(&db_path)
         .map_err(CommandError::from_typed_service_error)?;
-    let job_repo = JobRepo::new(&connection);
-    let job_id = job_repo
-        .create(request.case_id, request.kind)
-        .map_err(CommandError::from_typed_service_error)?;
-    job_repo
-        .update_progress(&job_id, 1, "Queued for analysis admission")
-        .map_err(CommandError::from_typed_service_error)?;
-    drop(connection);
+    let job_id =
+        app_services::tasks::queue_analysis_job(&mut connection, request.case_id, request.kind)
+            .map_err(CommandError::from_typed_service_error)?;
 
     let task_id = job_id.0.clone();
     let scope = match request.data_source_id {
@@ -62,19 +57,21 @@ where
     let (result_tx, result_rx) = mpsc::sync_channel(1);
     let worker_app = app.clone();
     let worker_kind = request.kind.to_string();
-    let worker_db_path = db_path.clone();
+
     let worker_job_id = task_id.clone();
     let worker_case_id = request.case_id.to_owned();
     let manager = state.task_manager().clone();
     let registration = manager.spawn_scoped(task_id.clone(), scope, token, move || {
+        event_bridge::emit_job_created(&worker_app, &worker_case_id, &worker_job_id, &worker_kind);
+        let id = domain::JobId(worker_job_id.clone());
         let result = execute_with_outcome(
             Some(&worker_app),
-            &worker_db_path,
+            connection,
             &worker_case_id,
             &worker_job_id,
             &worker_kind,
             worker_token,
-            operation,
+            move |db, cancel| operation(db, cancel, &id),
         );
         result_tx
             .send(result)
@@ -85,7 +82,6 @@ where
         return Err(registration_error(error));
     }
 
-    event_bridge::emit_job_created(app, request.case_id, &task_id, request.kind);
     let result = result_rx
         .recv()
         .map_err(|_| CommandError::internal("Analysis task ended without a result"))??;
@@ -94,7 +90,7 @@ where
 
 fn execute_with_outcome<T, F>(
     app: Option<&AppHandle>,
-    db_path: &Path,
+    mut connection: app_services::cases::CaseWriteSession,
     case_id: &str,
     job_id: &str,
     kind: &str,
@@ -104,41 +100,46 @@ fn execute_with_outcome<T, F>(
 where
     T: Send + 'static,
     F: FnOnce(
-            &mut persistence_sqlite::CaseWriteSession,
+            &mut app_services::cases::CaseWriteSession,
             Arc<AtomicBool>,
         ) -> Result<AnalysisTaskOutcome<T>, CommandError>
         + Send
         + 'static,
 {
-    let mut connection = source_kernel::source_db::open_existing_case_db(db_path)
-        .map_err(CommandError::from_typed_service_error)?;
     let job = domain::JobId(job_id.to_string());
-    let repo = JobRepo::new(&connection);
-    if !repo
-        .start(&job)
+    if !app_services::tasks::admit_analysis_job(&mut connection, &job)
         .map_err(CommandError::from_typed_service_error)?
     {
+        if let Some(app) = app {
+            let snapshot = app_services::tasks::get_job_from_db(&connection, &job)
+                .map_err(CommandError::from_typed_service_error)?;
+            if snapshot.status == domain::job_query::JobStatus::Cancelled {
+                event_bridge::emit_job_cancelled(
+                    app,
+                    case_id,
+                    job_id,
+                    "Cancelled before execution",
+                );
+            }
+        }
         return Err(CommandError::cancelled(
             "Analysis task cancelled before execution",
         ));
     }
-    repo.update_progress(&job, 2, "Analysis task admitted")
-        .map_err(CommandError::from_typed_service_error)?;
     if let Some(app) = app {
         event_bridge::emit_job_started(app, case_id, job_id, &format!("{kind} started"));
         event_bridge::emit_job_progress(app, case_id, job_id, 2, "Analysis task admitted");
     }
 
     let result = operation(&mut connection, cancel_token);
-    let repo = JobRepo::new(&connection);
     match result {
         Ok(result) => {
-            outcome::settle(&repo, case_id, &job, kind, app, &result)?;
+            outcome::settle(&mut connection, case_id, &job, kind, app, &result)?;
             Ok(result.value)
         }
         Err(error) if error.category == "cancelled" => {
             let detail = error.message.clone();
-            repo.cancel(&job, &detail)
+            app_services::tasks::settle_job_error(&connection, &job, true, &detail)
                 .map_err(CommandError::from_typed_service_error)?;
             if let Some(app) = app {
                 event_bridge::emit_job_cancelled(app, case_id, job_id, &detail);
@@ -147,7 +148,7 @@ where
         }
         Err(error) => {
             let detail = error.message.clone();
-            repo.fail(&job, &detail)
+            app_services::tasks::settle_job_error(&connection, &job, false, &detail)
                 .map_err(CommandError::from_typed_service_error)?;
             if let Some(app) = app {
                 event_bridge::emit_job_failed(app, case_id, job_id, &detail);
@@ -169,11 +170,10 @@ fn settle_registration_failure(
     job_id: &domain::JobId,
     error: &TaskRegistrationError,
 ) -> Result<(), CommandError> {
-    let connection = source_kernel::source_db::open_existing_case_db(db_path)
+    let connection = app_services::cases::open_existing_case_db(db_path)
         .map_err(CommandError::from_typed_service_error)?;
     let detail = format!("Analysis task registration failed: {error}");
-    JobRepo::new(&connection)
-        .fail(job_id, &detail)
+    app_services::tasks::settle_job_error(&connection, job_id, false, &detail)
         .map_err(CommandError::from_typed_service_error)
 }
 

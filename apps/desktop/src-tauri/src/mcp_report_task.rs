@@ -1,7 +1,5 @@
 use crate::state::{AppState, TaskScope};
 use domain::report::ExportReportRequest;
-use persistence_sqlite::repositories::JobRepo;
-use persistence_sqlite::repositories::McpTaskBindingRepo;
 use std::{
     path::Path,
     sync::{atomic::AtomicBool, Arc},
@@ -14,54 +12,64 @@ pub(crate) fn start_existing(
     root: &Path,
     request: ExportReportRequest,
     task_id: String,
+    connection: &mut app_services::cases::CaseWriteSession,
 ) -> Result<(), CommandError> {
     if state.task_manager().is_running(&task_id) {
         return Ok(());
     }
     let case_id = case.id.0.clone();
-    let connection = source_kernel::source_db::open_existing_case_db(&root.join("app.db"))
-        .map_err(CommandError::from_typed_service_error)?;
+
     let job = domain::JobId(task_id);
     let case = case.clone();
     let root = root.to_owned();
     let token = Arc::new(AtomicBool::new(false));
     let worker_token = token.clone();
     let worker_id = job.clone();
+    let mut worker_connection =
+        match app_services::cases::open_existing_case_db(&root.join("app.db")) {
+            Ok(session) => session,
+            Err(error) => {
+                app_services::tasks::fail_pending_dispatch(
+                    connection,
+                    &case.id,
+                    &job,
+                    "REPORT_DISPATCH_FAILED",
+                )
+                .map_err(CommandError::from_typed_service_error)?;
+                return Err(CommandError::from_typed_service_error(error));
+            }
+        };
     let registration = state.task_manager().spawn_scoped(
         job.0.clone(),
         TaskScope::case(case_id, job.0.clone()),
         token,
         move || {
-            let mut connection =
-                source_kernel::source_db::open_existing_case_db(&root.join("app.db"))
-                    .map_err(|error| error.to_string())?;
-            if !McpTaskBindingRepo::new(&connection)
-                .start_job(&worker_id)
+            let connection = &mut worker_connection;
+            if !app_services::tasks::start_bound_job(connection, &worker_id)
                 .map_err(|error| error.to_string())?
             {
                 return Ok(());
             }
-            let result = app_services::investigation::export_report_for_case(
+            let result = app_services::investigation::export_report_for_job(
                 app_services::investigation::ReportExportContext {
-                    connection: &mut connection,
+                    connection,
                     case: &case,
                     case_root: &root,
                     request: &request,
                     cancel: &worker_token,
                 },
+                &worker_id,
             );
-            let repository = JobRepo::new(&connection);
             match result {
-                Ok(report) => repository
-                    .complete_committed(&worker_id, &report.file_name)
-                    .map_err(|error| error.to_string()),
+                Ok(_) => Ok(()),
                 Err(error) => {
                     let error = CommandError::from_typed_service_error(error);
-                    if error.category == "cancelled" {
-                        repository.cancel(&worker_id, &error.message).map(|_| ())
-                    } else {
-                        repository.fail(&worker_id, &error.message)
-                    }
+                    app_services::tasks::settle_job_error(
+                        &*connection,
+                        &worker_id,
+                        error.category == "cancelled",
+                        &error.message,
+                    )
                     .map_err(|error| error.to_string())?;
                     Err(error.to_string())
                 }
@@ -69,13 +77,15 @@ pub(crate) fn start_existing(
         },
     );
     match registration {
-        Ok(()) | Err(source_kernel::task_runtime::TaskRegistrationError::DuplicateTaskId(_)) => {
-            Ok(())
-        }
+        Ok(()) | Err(app_services::tasks::TaskRegistrationError::DuplicateTaskId(_)) => Ok(()),
         Err(error) => {
-            JobRepo::new(&connection)
-                .fail(&job, "Report task registration failed")
-                .map_err(CommandError::from_typed_service_error)?;
+            app_services::tasks::settle_job_error(
+                &*connection,
+                &job,
+                false,
+                "Report task registration failed",
+            )
+            .map_err(CommandError::from_typed_service_error)?;
             Err(CommandError::internal(format!(
                 "Report task registration failed: {error}"
             )))

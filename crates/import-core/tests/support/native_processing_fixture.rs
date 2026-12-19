@@ -8,13 +8,13 @@ use import_core::catalog::build_native_catalog;
 use import_core::catalog::CatalogInputPolicy;
 use import_core::catalog::NativeCatalogRequest;
 use import_core::pipeline::prepare_import_source_config_with_kind;
-use import_core::processing::execute_native_processing;
 use import_core::processing::ImportAnalysisMode;
-use import_core::processing::NativeProcessingError;
-use import_core::processing::NativeProcessingKind;
-use import_core::processing::NativeProcessingRequest;
-use import_core::processing::NativeProcessingResult;
 use persistence_sqlite::repositories::JobRepo;
+use structure_runtime::runs::execute_native_processing;
+use structure_runtime::runs::NativeProcessingError;
+use structure_runtime::runs::NativeProcessingKind;
+use structure_runtime::runs::NativeProcessingRequest;
+use structure_runtime::runs::NativeProcessingResult;
 
 pub struct Fixture {
     pub conn: persistence_sqlite::CaseWriteSession,

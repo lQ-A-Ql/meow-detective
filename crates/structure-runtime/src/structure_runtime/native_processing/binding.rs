@@ -3,6 +3,7 @@ use std::{
     sync::Arc,
 };
 
+use crate::runs::NativeProcessingKind;
 use domain::{
     structure::{
         CapabilityKind, CapabilityRef, SourceCaptureRef, StructureGoal, StructureStage,
@@ -10,7 +11,6 @@ use domain::{
     },
     DataSourcePlatform,
 };
-use import_core::processing::NativeProcessingKind;
 use serde::{Deserialize, Serialize};
 
 use super::super::{
@@ -28,9 +28,9 @@ pub(super) struct ProcessingOperation {
     pub inputs: Arc<BTreeMap<String, NativeProcessingInput>>,
     pub analysis_mode: import_core::processing::ImportAnalysisMode,
     pub max_workers: Option<usize>,
-    pub projection_policy: import_core::processing::TimelineProjectionPolicy,
+    pub projection_policy: crate::runs::TimelineProjectionPolicy,
     pub read_runtime: analysis_core::analysis_service::AnalysisSourceReadRuntime,
-    pub progress: Option<Arc<dyn import_core::processing::NativeProcessingProgress>>,
+    pub progress: Option<Arc<dyn crate::runs::NativeProcessingProgress>>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]

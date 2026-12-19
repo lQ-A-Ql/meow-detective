@@ -44,3 +44,6 @@ mod tests;
 pub use operation::{
     execute_volume_read_operation, execute_volume_write_operation, VolumeOperation,
 };
+
+pub use evidence_access::bitlocker_runtime::BitLockerUnlockRegistry;
+pub use volume_bitlocker::{BitLockerError, MetadataFingerprint, Passphrase, PersistedKeyBlob};

@@ -5,21 +5,21 @@ use std::{
 
 use crate::{
     import_analysis::ImportAnalysisMode,
-    import_precheck::prepare_import_source_config_with_kind,
     native_catalog_service::{
         build_native_catalog, CatalogBuildResult, CatalogInputPolicy, NativeCatalogRequest,
-    },
-    native_processing_service::{
-        execute_native_processing, NativeProcessingError, NativeProcessingKind,
-        NativeProcessingRequest, NativeProcessingResult,
     },
 };
 use domain::{
     structure::{AcquisitionId, SourceCaptureRef, SourceRevisionContent},
     CaseId, DataSource, DataSourceKind, DataSourcePlatform, JobId,
 };
+use evidence_access::datasource_service::prepare_import_source_config_with_kind;
 use persistence_sqlite::repositories::JobRepo;
 use persistence_sqlite::repositories::SourceRevisionRepo;
+use structure_runtime::runs::{
+    execute_native_processing, NativeProcessingError, NativeProcessingKind,
+    NativeProcessingRequest, NativeProcessingResult,
+};
 
 pub(crate) fn workspace() -> tempfile::TempDir {
     tempfile::Builder::new()

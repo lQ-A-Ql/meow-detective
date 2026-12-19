@@ -1,3 +1,5 @@
+use evidence_access::storage_pools as pools;
+use evidence_access::structure_access as inspection;
 use std::collections::BTreeSet;
 
 use domain::structure::{ConflictReason, SourceCaptureRef};
@@ -65,14 +67,10 @@ pub(super) fn native_error(error: impl std::error::Error + Send + Sync + 'static
     RuntimeError::Io(std::io::Error::other(error))
 }
 
-pub(super) fn access_error(
-    error: evidence_access::structure_access::TargetAccessError,
-) -> RuntimeError {
+pub(super) fn access_error(error: inspection::TargetAccessError) -> RuntimeError {
     match error {
-        evidence_access::structure_access::TargetAccessError::Io(error) => {
-            super::super::proof_state::classify(error)
-        }
-        evidence_access::structure_access::TargetAccessError::Database(error) => {
+        inspection::TargetAccessError::Io(error) => super::super::proof_state::classify(error),
+        inspection::TargetAccessError::Database(error) => {
             super::super::native_catalog::catalog_database_error(error)
         }
         error => native_error(error),
@@ -89,7 +87,7 @@ pub(super) fn collection_error(
         }
         CollectionPlanError::Cancelled => cancelled(),
         CollectionPlanError::Content(error) => super::inputs::identity_error(error),
-        CollectionPlanError::Lvm(fs_lvm::LvmError::Io(error)) => {
+        CollectionPlanError::Lvm(pools::LvmError::Io(error)) => {
             super::super::proof_state::classify(error)
         }
         CollectionPlanError::MdRaid(error) => md_error(error.into()),
@@ -99,7 +97,7 @@ pub(super) fn collection_error(
     }
 }
 
-pub(super) fn md_error(error: evidence_access::storage_pools::MdRaidPlanError) -> RuntimeError {
+pub(super) fn md_error(error: pools::MdRaidPlanError) -> RuntimeError {
     use evidence_access::storage_pools::MdRaidPlanError;
     match error {
         MdRaidPlanError::Io(error) => super::super::proof_state::classify(error),
@@ -111,16 +109,16 @@ pub(super) fn md_error(error: evidence_access::storage_pools::MdRaidPlanError) -
             conflict()
         }
         MdRaidPlanError::MdRaid(
-            fs_lvm::mdraid::MdRaidError::MemberCount { .. }
-            | fs_lvm::mdraid::MdRaidError::MissingMember(_)
-            | fs_lvm::mdraid::MdRaidError::EmptyMembers,
+            pools::MdRaidError::MemberCount { .. }
+            | pools::MdRaidError::MissingMember(_)
+            | pools::MdRaidError::EmptyMembers,
         ) => RuntimeError::missing(domain::structure::EvidenceRequirement::ReferencedContent),
-        MdRaidPlanError::MdRaid(fs_lvm::mdraid::MdRaidError::MetadataConflict(_)) => conflict(),
+        MdRaidPlanError::MdRaid(pools::MdRaidError::MetadataConflict(_)) => conflict(),
         error => native_error(error),
     }
 }
 
-pub(super) fn lvm_error(error: evidence_access::storage_pools::LvmPlanError) -> RuntimeError {
+pub(super) fn lvm_error(error: pools::LvmPlanError) -> RuntimeError {
     use evidence_access::storage_pools::LvmPlanError;
     match error {
         LvmPlanError::Io(error) => super::super::proof_state::classify(error),
@@ -133,13 +131,13 @@ pub(super) fn lvm_error(error: evidence_access::storage_pools::LvmPlanError) -> 
     }
 }
 
-pub(super) fn btrfs_error(error: evidence_access::storage_pools::BtrfsSourceError) -> RuntimeError {
+pub(super) fn btrfs_error(error: pools::BtrfsSourceError) -> RuntimeError {
     use evidence_access::storage_pools::BtrfsSourceError;
     match error {
-        BtrfsSourceError::Pool(fs_btrfs::BtrfsPoolError::Incomplete) => {
+        BtrfsSourceError::Pool(pools::BtrfsPoolError::Incomplete) => {
             RuntimeError::missing(domain::structure::EvidenceRequirement::ReferencedContent)
         }
-        BtrfsSourceError::Pool(fs_btrfs::BtrfsPoolError::Conflict) | BtrfsSourceError::Identity => {
+        BtrfsSourceError::Pool(pools::BtrfsPoolError::Conflict) | BtrfsSourceError::Identity => {
             conflict()
         }
         BtrfsSourceError::Cancelled => cancelled(),

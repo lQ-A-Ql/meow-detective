@@ -1,6 +1,6 @@
-use source_kernel::source_db::ActiveCase;
-use structure_runtime::runs::StructureRunQueryError;
-use structure_runtime::runs::StructureRunQueryService;
+use app_services::cases::ActiveCase;
+use app_services::import::StructureRunQueryError;
+use app_services::import::StructureRunQueryService;
 use transport::CommandError;
 
 use crate::state::ActiveCaseSnapshot;

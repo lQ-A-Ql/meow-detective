@@ -20,14 +20,13 @@ thiserror.workspace = true
 tracing.workspace = true
 uuid.workspace = true
 
+timeline.workspace = true
+search.workspace = true
 analysis-core.workspace = true
 ceph-reconstruction.workspace = true
 domain.workspace = true
 evidence-access.workspace = true
 evidence-core.workspace = true
-fs-btrfs.workspace = true
-fs-lvm.workspace = true
-image-android.workspace = true
 import-core.workspace = true
 infrastructure.workspace = true
 persistence-source.workspace = true
@@ -36,6 +35,7 @@ source-kernel.workspace = true
 source-reconstruction.workspace = true
 
 [dev-dependencies]
+fs-lvm.workspace = true
 transport.workspace = true
 ceph-wire.workspace = true
 flate2.workspace = true

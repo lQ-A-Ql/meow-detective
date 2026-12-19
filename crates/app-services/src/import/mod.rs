@@ -23,9 +23,17 @@ pub use crate::post_import_service::CAPABILITY_TASK_GROUP_PREFIX;
 pub use import_core::pipeline::ApplicationEventSink;
 
 pub use crate::structure_run_capabilities::StructureRunCapabilityPort;
-pub use import_core::processing::NativeProcessingProgress;
+pub use structure_runtime::runs::NativeProcessingProgress;
 
 pub use crate::structure_unlocked_import_service::{
     finish_unlocked_catalog, schedule_unlocked_catalog, ScheduledUnlockedCatalogImport,
     UnlockedCatalogImport, UnlockedCatalogImportError,
 };
+
+pub use import_core::catalog::global_import_activity;
+pub use import_core::pipeline::{ApplicationEvent, JobChange};
+pub use structure_runtime::runs::{
+    cancel_owned_run, cancel_source_runs, recover_case_runs, StructureRunControlError,
+    StructureRunControlService, StructureRunQueryError, StructureRunQueryService,
+};
+pub use structure_runtime::structure_runtime::RuntimeCapabilityPort;

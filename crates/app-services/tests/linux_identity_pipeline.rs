@@ -4,7 +4,6 @@ use app_services::import::StructureRunCapabilityPort;
 use import_core::processing::ImportAnalysisMode;
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::JobRepo;
-use source_reconstruction::cluster_service;
 use std::sync::{atomic::AtomicBool, Arc};
 
 #[path = "support/bound_analysis.rs"]
@@ -91,7 +90,7 @@ fn raw_ext4_import_catalog_and_artifact_identity_agree_on_primary_file_and_symli
                     "initial generation manifest is missing: {initial_generation}"
                 );
                 drop(initial_control);
-                let facts = cluster_service::collect_linux_evidence_facts(
+                let facts = analysis_core::linux_evidence_facts::collect_linux_evidence_facts(
                     connection,
                     &active.case_root,
                     &active.meta.id,

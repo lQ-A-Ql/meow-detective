@@ -3,6 +3,7 @@ use domain::{
     DataSource, DataSourceKind,
 };
 use evidence_access::source_runtime::SourceSnapshot;
+use evidence_access::structure_access as inspection;
 
 use crate::import_pipeline::context::ImportJobContext;
 
@@ -25,9 +26,9 @@ impl CatalogObservation {
             _ => None,
         };
         let sparse_size = if source.kind == DataSourceKind::AndroidSparse {
-            let reader = image_android::AndroidSparseReader::open(&source.source_path)?;
+            let size = inspection::sparse_logical_size(&source.source_path)?;
             ctx.check_active()?;
-            Some(reader.logical_size())
+            Some(size)
         } else {
             None
         };

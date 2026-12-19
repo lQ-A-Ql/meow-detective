@@ -33,15 +33,18 @@ pub(super) fn build_and_publish(request: CatalogBuild<'_>) -> Result<(), MdRaidP
         projection: CatalogProjection::Partition,
         cancel: request.cancel,
     };
-    import_core::catalog::build_and_publish(&mut publication, map_publication_error, |connection| {
-        catalog::enumerate_mdraid_catalog(
-            request.case_root,
-            request.source,
-            connection,
-            request.cancel,
-            request.deadline_unix_ms,
-        )?;
-        drop(open_mdraid_reader(request.plan, request.cancel)?);
-        Ok(())
-    })
+    evidence_access::datasource_service::build_and_publish(
+        &mut publication,
+        map_publication_error,
+        |connection| {
+            catalog::enumerate_mdraid_catalog(
+                request.source,
+                connection,
+                request.cancel,
+                request.deadline_unix_ms,
+            )?;
+            drop(open_mdraid_reader(request.plan, request.cancel)?);
+            Ok(())
+        },
+    )
 }

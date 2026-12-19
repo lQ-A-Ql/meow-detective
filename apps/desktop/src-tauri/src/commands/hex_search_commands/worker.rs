@@ -5,9 +5,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use app_services::cases::CaseReadAccess;
 use domain::hex_search::HexSearchPhase;
 use domain::CaseId;
-use persistence_sqlite::CaseReadAccess;
 
 use crate::state::AppState;
 
@@ -36,8 +36,7 @@ pub(super) fn run_hex_search(app_state: AppState, job: HexSearchJob) -> Result<(
         },
     );
     let connection =
-        match source_kernel::source_db::open_existing_case_read_only(&job.case_root.join("app.db"))
-        {
+        match app_services::cases::open_existing_case_read_only(&job.case_root.join("app.db")) {
             Ok(connection) => connection,
             Err(_) => return fail(&app_state, &job, "hex_search_failed"),
         };

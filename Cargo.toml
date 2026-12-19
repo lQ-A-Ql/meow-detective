@@ -4,6 +4,7 @@ members = [
   "apps/desktop/src-tauri",
   "crates/domain",
   "crates/app-services",
+  "crates/case-operations",
   "crates/infrastructure",
   "crates/persistence-sqlite",
   "crates/evidence-core",
@@ -116,6 +117,7 @@ minisign-verify = "~0.2"
 semver = "~1.0"
 transport = { path = "crates/transport" }
 app-services = { path = "crates/app-services" }
+case-operations = { path = "crates/case-operations" }
 mcp-adapter = { path = "crates/mcp-adapter" }
 domain = { path = "crates/domain" }
 infrastructure = { path = "crates/infrastructure" }

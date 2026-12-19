@@ -65,3 +65,14 @@ pub fn open_evidence_reader(
 #[cfg(test)]
 #[path = "../tests/unit/datasource_service.rs"]
 mod tests;
+
+pub use crate::catalog_build::admission::{prepare_readers, CatalogReaders};
+pub use crate::catalog_build::{
+    build_and_publish, enumerate_block_catalog, enumerate_catalog, enumerate_partition,
+    format_partition_root_name, CatalogRequest, FilesystemFactory,
+};
+pub use crate::import_precheck::{
+    prepare_import_source_config, prepare_import_source_config_from_path,
+    prepare_import_source_config_from_path_with_kind, prepare_import_source_config_with_kind,
+    ImportSetMemberConfig, ImportSourceConfig, ImportSourceConfigError, ImportSourceMode,
+};

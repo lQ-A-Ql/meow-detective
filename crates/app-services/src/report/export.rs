@@ -7,7 +7,21 @@ use persistence_sqlite::CaseReadAccess;
 use std::io::Write;
 
 pub fn export_report_for_case(
+    context: ReportExportContext<'_>,
+) -> Result<ReportHistoryItem, ReportError> {
+    export(context, None)
+}
+
+pub fn export_report_for_job(
+    context: ReportExportContext<'_>,
+    job: &domain::JobId,
+) -> Result<ReportHistoryItem, ReportError> {
+    export(context, Some(job))
+}
+
+fn export(
     mut context: ReportExportContext<'_>,
+    job: Option<&domain::JobId>,
 ) -> Result<ReportHistoryItem, ReportError> {
     let id = uuid::Uuid::new_v4().to_string();
     let record = ReportRecord {
@@ -27,20 +41,16 @@ pub fn export_report_for_case(
         sha256: None,
     };
     ReportRepo::new(&*context.connection).insert(&record)?;
-    let generated = generate(&mut context, &record);
+    let generated = generate(&mut context, &record, job);
     match generated {
-        Ok(()) => {}
+        Ok(item) => Ok(item),
         Err(error) => {
             let (status, code, message) = failure_details(&error);
             tracing::error!(report_id = %id, error = %error, "Report export failed");
             ReportRepo::new(&*context.connection).fail(&id, status, code, message)?;
-            return Err(error);
+            Err(error)
         }
     }
-    let record = ReportRepo::new(&*context.connection)
-        .find_by_id(&context.case.id.0, &id)?
-        .ok_or_else(|| ReportError::NotFound("report history record is missing".into()))?;
-    super::history::from_record(record)
 }
 
 fn failure_details(error: &ReportError) -> (&'static str, &'static str, &'static str) {
@@ -63,7 +73,8 @@ fn failure_details(error: &ReportError) -> (&'static str, &'static str, &'static
 fn generate(
     context: &mut ReportExportContext<'_>,
     record: &ReportRecord,
-) -> Result<(), ReportError> {
+    job: Option<&domain::JobId>,
+) -> Result<ReportHistoryItem, ReportError> {
     super::ensure_active(context.cancel)?;
     if context.request.case_id != context.case.id.0 {
         return Err(ReportError::NotFound(
@@ -98,12 +109,14 @@ fn generate(
     let published = temporary
         .persist_noclobber(&destination)
         .map_err(|error| ReportError::Io(error.error))?;
-    if let Err(error) = complete(context, record, &document, &mut lineage, size, &hash) {
-        drop(published);
-        std::fs::remove_file(destination)?;
-        return Err(error);
+    match complete(context, record, &document, &mut lineage, size, &hash, job) {
+        Ok(item) => Ok(item),
+        Err(error) => {
+            drop(published);
+            std::fs::remove_file(destination)?;
+            Err(error)
+        }
     }
-    Ok(())
 }
 
 fn complete(
@@ -113,7 +126,8 @@ fn complete(
     lineage: &mut super::lineage::ReportLineage,
     size: u64,
     hash: &str,
-) -> Result<(), ReportError> {
+    job: Option<&domain::JobId>,
+) -> Result<ReportHistoryItem, ReportError> {
     use persistence_sqlite::repositories::AuditAction;
     use persistence_sqlite::repositories::AuditRepo;
     use source_kernel::source_runtime::SourcePublicationFence;
@@ -139,20 +153,26 @@ fn complete(
             };
             let roots = lineage.publish(tx, &read, &record.id, size, hash, document)?;
             ReportRepo::new(tx).complete(&record.id, size, hash)?;
+            if let Some(job) = job {
+                crate::job_service::execution::complete_report_job(tx, job, &case.id, &record.file_name)?;
+            }
+            let item = ReportRepo::new(tx).find_by_id(&case.id.0, &record.id)?
+                .ok_or_else(|| ReportError::NotFound("report history record is missing".into()))?;
+            let item = super::history::from_record(item)?;
             AuditRepo::new(tx).log_with_ledger_in_transaction(
                 tx,
                 Some(&case.id.0),
                 "system",
                 &AuditAction::ReportGenerate,
                 Some(&record.id),
-                &serde_json::json!({"sha256":hash,"fileSize":size,"lineageRoots":roots})
+                &serde_json::json!({"sha256":hash,"fileSize":size,"lineageRoots":roots,"jobId":job.map(|id| id.0.as_str())})
                     .to_string(),
             )?;
             super::ensure_active(cancel)?;
             for scope in &scopes {
                 scope.validate_full()?;
             }
-            Ok(())
+            Ok(item)
         })
     };
     if guards.is_empty() {

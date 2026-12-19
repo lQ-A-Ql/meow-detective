@@ -14,6 +14,17 @@ use structure_runtime::runs::OwnedRunSchedule;
 use structure_runtime::runs::RunTaskDispatch;
 use structure_runtime::structure_runtime::RuntimeCapabilityPort;
 
+pub use analysis_core::analysis_service::{
+    get_source_browser_summary, get_source_email_summary, get_source_evtx_summary,
+    get_source_linux_summary, get_source_plugin_family_entries, get_source_plugin_modules,
+    get_source_registry_structured_summary, get_source_registry_summary,
+};
+pub use analysis_core::registry_browser_service::{
+    close_hive, list_hives, list_subkeys, list_values, locate_search_hit, open_hive,
+    read_value_range, resolve_key, search_hive, search_hive_with_cancel, task_input_for_session,
+    RegistryBrowserContext, RegistryBrowserError, RegistryBrowserRegistry,
+};
+pub use analysis_plugins::plugin_action_service::{list_plugin_actions, PluginActionError};
 pub use error::AnalysisError;
 pub use query::{
     get_file_classification_board, get_linux_evidence_events, get_linux_evidence_set_summary,
@@ -102,16 +113,16 @@ pub use crate::timeline_service::InstrumentedPage;
 pub use crate::timeline_service::TimelineProjectionPolicy;
 pub use crate::timeline_service::TimelineQuery;
 pub use crate::timeline_service::TimelineServiceError;
-pub use import_core::projections::materialize_file_activity;
-pub use import_core::projections::materialize_file_activity_unknown;
-pub use import_core::projections::materialize_file_activity_unknown_with_cancel;
-pub use import_core::projections::materialize_file_activity_unknown_with_cancel_and_identity;
-pub use import_core::projections::materialize_file_activity_with_identity;
-pub use import_core::projections::materialize_file_activity_with_identity_and_policy;
-pub use import_core::projections::materialize_file_activity_with_policy;
-pub use import_core::projections::TimelineProjectionError;
-pub use import_core::projections::TimelineProjectionStats;
-pub use import_core::projections::TimelineWriteTimings;
+pub use structure_runtime::runs::materialize_file_activity;
+pub use structure_runtime::runs::materialize_file_activity_unknown;
+pub use structure_runtime::runs::materialize_file_activity_unknown_with_cancel;
+pub use structure_runtime::runs::materialize_file_activity_unknown_with_cancel_and_identity;
+pub use structure_runtime::runs::materialize_file_activity_with_identity;
+pub use structure_runtime::runs::materialize_file_activity_with_identity_and_policy;
+pub use structure_runtime::runs::materialize_file_activity_with_policy;
+pub use structure_runtime::runs::TimelineProjectionError;
+pub use structure_runtime::runs::TimelineProjectionStats;
+pub use structure_runtime::runs::TimelineWriteTimings;
 
 pub use crate::correlation::{
     get_correlation_snapshot, get_correlation_snapshot_for_case,

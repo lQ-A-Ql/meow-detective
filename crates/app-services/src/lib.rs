@@ -47,3 +47,10 @@ pub mod tasks;
 #[cfg(test)]
 #[path = "../tests/unit/mod.rs"]
 mod tests;
+
+mod case_file_operations;
+mod case_query_operations;
+mod case_task_operations;
+
+/// Stateless application entry point for case-scoped adapters.
+pub struct CaseOperations;

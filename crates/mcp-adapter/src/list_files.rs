@@ -19,29 +19,22 @@ pub fn list_files(
         show_hidden: true,
         ..Default::default()
     };
-    app_services::evidence::source_rows(
-        &app_services::evidence::EvidenceContext {
-            connection: context.connection,
-            case_root: context.case_root,
-            case_id: &context.case_meta.id,
-        },
-        &DataSourceId(source_id.into()),
-        &request,
-    )
-    .map_err(McpHostServiceError::File)
+    context
+        .operations
+        .source_rows(
+            context.file_case(),
+            &DataSourceId(source_id.into()),
+            &request,
+        )
+        .map_err(McpHostServiceError::File)
 }
 
 pub fn file_metadata(
     context: &McpHostQueryContext<'_>,
     file_ref: &domain::evidence_lineage::EvidenceRef,
 ) -> Result<FileEntryRow, McpHostServiceError> {
-    app_services::evidence::metadata(
-        &app_services::evidence::EvidenceContext {
-            connection: context.connection,
-            case_root: context.case_root,
-            case_id: &context.case_meta.id,
-        },
-        file_ref,
-    )
-    .map_err(McpHostServiceError::File)
+    context
+        .operations
+        .file_metadata(context.file_case(), file_ref)
+        .map_err(McpHostServiceError::File)
 }

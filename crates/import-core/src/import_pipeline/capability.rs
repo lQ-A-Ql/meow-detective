@@ -1,6 +1,6 @@
 //! Persist task-confirmed capability decisions through control-plane repositories.
 
-use crate::native_processing_service::ProcessingPublicationError;
+use crate::publication_error::ProcessingPublicationError;
 use persistence_sqlite::repositories::SourceCapabilityRepo;
 use persistence_sqlite::repositories::SourceCapabilityRow;
 use persistence_sqlite::CaseWriteAccess;
@@ -13,7 +13,7 @@ pub(crate) const READY: &str = "ready";
 ///
 /// `derived = 0` marks the row as task-confirmed; revision is carried over and
 /// only bumped on a transition into `ready`.
-pub(crate) fn mark_capability(
+pub fn mark_capability(
     conn: &(impl CaseWriteAccess + ?Sized),
     case_id: &domain::CaseId,
     source_id: &domain::DataSourceId,

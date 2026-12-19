@@ -13,13 +13,13 @@ mod progress;
 use std::{path::PathBuf, sync::atomic::Ordering};
 
 use domain::DataSourcePlatform;
-use import_core::processing::execute_native_processing;
 use import_core::processing::ImportAnalysisMode;
-use import_core::processing::NativeProcessingError;
-use import_core::processing::NativeProcessingKind;
-use import_core::processing::NativeProcessingResult;
 use persistence_source::repositories::ArtifactRepo;
 use persistence_source::repositories::TimelineRepo;
+use structure_runtime::runs::execute_native_processing;
+use structure_runtime::runs::NativeProcessingError;
+use structure_runtime::runs::NativeProcessingKind;
+use structure_runtime::runs::NativeProcessingResult;
 
 use fixture::Fixture;
 
@@ -54,7 +54,7 @@ fn unknown_guest_runs_graph_search_and_file_timeline_from_the_actual_catalog() {
     let timeline = fixture.run(NativeProcessingKind::Timeline).unwrap();
     assert_eq!(
         timeline.details["projectionPolicy"]["workspaceKiB"],
-        import_core::processing::TimelineProjectionPolicy::default().workspace_kib
+        structure_runtime::runs::TimelineProjectionPolicy::default().workspace_kib
     );
     let conn = fixture.source_connection();
     assert!(timeline.counts.timeline_records > 0);

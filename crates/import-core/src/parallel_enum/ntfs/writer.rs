@@ -1,7 +1,7 @@
 //! Writer batches are independent of reader chunks and never commit a partition.
 use super::super::error::ParallelEnumError;
 use super::path_reconstruction::MftCatalog;
-use fs_ntfs::mft_scanner::MftRecord;
+use evidence_access::structure_access::MftRecord;
 use persistence_source::staging::MftFactWriter;
 use std::sync::atomic::AtomicBool;
 

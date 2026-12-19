@@ -5,6 +5,8 @@ use std::{
 
 mod goals;
 
+use crate::runs::NativeProcessingKind;
+use crate::runs::NativeProcessingResult;
 use crate::structure_runtime::{
     native_catalog::PublishedCatalogResult, ActivityDefinition, RuntimeError,
 };
@@ -14,8 +16,6 @@ use domain::structure::{
 };
 use import_core::catalog::CatalogBuildResult;
 use import_core::processing::JobOutcomeCounts;
-use import_core::processing::NativeProcessingKind;
-use import_core::processing::NativeProcessingResult;
 use persistence_source::analysis_results::{
     read_analysis_result_with_scope, AnalysisResultRef, AnalysisResultScope,
 };

@@ -1,9 +1,9 @@
 //! prepare for emulation sessions.
 use super::*;
-use persistence_sqlite::CaseReadAccess;
+use app_services::cases::CaseReadAccess;
 
 struct SingleSessionRequest<'a> {
-    case_conn: persistence_sqlite::CaseReadView<'a>,
+    case_conn: app_services::cases::CaseReadView<'a>,
     case_root: &'a Path,
     case_id: &'a CaseId,
     data_source_id: &'a DataSourceId,
@@ -16,7 +16,7 @@ struct SingleSessionRequest<'a> {
 impl EmulationRegistry {
     pub fn prepare_session(
         &self,
-        case_conn: &mut persistence_sqlite::CaseReadSession,
+        case_conn: &mut app_services::cases::CaseReadSession,
         case_root: &Path,
         case_id: &CaseId,
         data_source_id: &DataSourceId,

@@ -45,13 +45,13 @@ pub fn require_confirmed_completion(
                 activity.output_receipt.as_deref().unwrap(),
             )
             .unwrap();
-            let output: import_core::processing::NativeProcessingResult =
+            let output: structure_runtime::runs::NativeProcessingResult =
                 serde_json::from_value(result.output).unwrap();
             assert_eq!(output.counts.retryable_failures, 0);
             if output.counts.failed_inputs > 0 {
                 assert_eq!(
                     output.kind,
-                    import_core::processing::NativeProcessingKind::Artifacts
+                    structure_runtime::runs::NativeProcessingKind::Artifacts
                 );
                 let diagnostics: domain::analysis_query::AnalysisDiagnosticCountsDto =
                     serde_json::from_value(output.details["diagnosticCounts"].clone()).unwrap();

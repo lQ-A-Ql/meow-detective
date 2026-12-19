@@ -17,6 +17,7 @@ mod lineage;
 mod lineage_large;
 mod lineage_owner;
 mod process;
+mod recovery;
 use crate::tests::unified_import_fixture;
 
 fn imported_case() -> (tempfile::TempDir, source_kernel::source_db::ActiveCase) {
@@ -278,5 +279,39 @@ fn failed_report_completion_keeps_facts_audit_and_file_invisible() {
     assert_eq!(
         get_report_history(&*connection, &active.meta.id.0).unwrap()[0].status,
         ReportStatusDto::Failed
+    );
+}
+
+#[test]
+fn report_publication_rolls_back_when_the_job_has_already_ended() {
+    let (_root, active) = imported_case();
+    let mut db = active.write_session().unwrap();
+    let job = JobRepo::new(&*db)
+        .create(&active.meta.id.0, "Report export")
+        .unwrap();
+    JobRepo::new(&*db).cancel(&job, "cancelled").unwrap();
+    let request = request(&active.meta, ReportFormatDto::Json);
+    let result = export_report_for_job(
+        ReportExportContext {
+            connection: &mut db,
+            case: &active.meta,
+            case_root: &active.case_root,
+            request: &request,
+            cancel: &AtomicBool::new(false),
+        },
+        &job,
+    );
+    assert!(result.is_err());
+    let history = get_report_history(&*db, &active.meta.id.0).unwrap();
+    assert_eq!(history.len(), 1);
+    assert_eq!(history[0].status, ReportStatusDto::Failed);
+    assert!(!active
+        .case_root
+        .join("reports")
+        .join(&history[0].file_name)
+        .exists());
+    assert_eq!(
+        JobRepo::new(&*db).find_by_id(&job).unwrap().unwrap().status,
+        "cancelled"
     );
 }

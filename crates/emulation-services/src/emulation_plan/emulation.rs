@@ -3,6 +3,8 @@ use domain::emulation::{
     EmulationPreflight as EmulationPreflightDto,
 };
 use domain::{CaseId, DataSourceId};
+use evidence_access::storage_pools as pools;
+use evidence_access::structure_access as inspection;
 use evidence_core::FileSystemReader;
 use persistence_source::repositories::FileRepo;
 use persistence_sqlite::repositories::DataSourceRepo;
@@ -275,7 +277,7 @@ pub(crate) struct EvidenceContext {
     pub(crate) kind: domain::DataSourceKind,
     pub(crate) case_id: String,
     pub(super) scope: source_kernel::source_runtime::SourceReadScope,
-    pub(crate) lvm: std::cell::RefCell<evidence_access::storage_pools::LvmPoolRequestCache>,
+    pub(crate) lvm: std::cell::RefCell<pools::LvmPoolRequestCache>,
     pub(crate) filesystems:
         std::cell::RefCell<lru::LruCache<u32, std::rc::Rc<dyn FileSystemReader>>>,
 }
@@ -331,7 +333,7 @@ fn probe_install_from_fs(
     let reader = context.reader()?;
     let length = (record.length > 0).then_some(record.length);
     let window = evidence_core::PartitionWindowReader::new(reader, record.offset, length)?;
-    let fs = fs_ntfs::NtfsReader::open(Box::new(window), 0)?;
+    let fs = inspection::NtfsReader::open(Box::new(window), 0)?;
     let system32 = fs.list_children("Windows/System32")?;
     let config = fs.list_children("Windows/System32/config")?;
     let present = |nodes: &[evidence_core::FsNode], name: &str| {

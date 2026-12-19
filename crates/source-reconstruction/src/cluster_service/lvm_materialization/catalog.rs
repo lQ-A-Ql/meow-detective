@@ -1,10 +1,10 @@
 use std::sync::{atomic::AtomicBool, Arc};
 
 use domain::DataSource;
+use evidence_access::datasource_service as catalog_build;
+use evidence_access::datasource_service::CatalogRequest;
+use evidence_access::datasource_service::FilesystemFactory;
 use evidence_access::storage_pools as lvm;
-use import_core::catalog as catalog_build;
-use import_core::catalog::CatalogRequest;
-use import_core::catalog::FilesystemFactory;
 
 use evidence_access::storage_pools::LvmPlanError;
 

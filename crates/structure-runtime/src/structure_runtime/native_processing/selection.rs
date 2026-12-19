@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use import_core::processing::NativeProcessingKind;
+use crate::runs::NativeProcessingKind;
 
 use super::super::{goal_requirements::validate_analysis_profiles, RuntimeError};
 

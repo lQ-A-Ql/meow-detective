@@ -75,7 +75,7 @@ fn enumerate_factory(
         1
     };
     let scope = evidence.reader_scope();
-    let mut admitted = crate::catalog_build::admission::prepare_readers(
+    let mut admitted = evidence_access::datasource_service::prepare_readers(
         factory,
         requested,
         evidence.reader_memory_bound(),

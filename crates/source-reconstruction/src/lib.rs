@@ -2,8 +2,8 @@
 //!
 //! Owns cluster/CEPH scope reconstruction, derived-source materialization,
 //! deleted-file recovery and read-only mount orchestration. It sits above
-//! `import-core` and `evidence-access` and must never depend on `app-services`
-//! or Tauri.
+//! `evidence-access` and owns derived catalog claims. Native analysis and
+//! timeline orchestration belong to `structure-runtime`.
 
 pub mod cluster_service;
 pub mod deleted_recovery;
@@ -14,3 +14,5 @@ pub mod structure_facts;
 #[cfg(test)]
 #[path = "../tests/unit/mod.rs"]
 mod tests;
+
+mod source_processing;

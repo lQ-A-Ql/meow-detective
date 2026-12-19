@@ -1,9 +1,9 @@
 //! Desktop adapter for import pipeline events.
 
+use app_services::import::ApplicationEventSink;
 use app_services::import::ImportEventSink;
 use domain::import::{ImportPhaseProgress, IndexCacheStatus, JobCancellation, PartialResult};
 use domain::source_query::DataSourceSummary;
-use import_core::pipeline::ApplicationEventSink;
 use tauri::AppHandle;
 
 use crate::events::event_bridge;
@@ -28,7 +28,7 @@ impl TauriImportEventSink {
 }
 
 impl ApplicationEventSink for TauriImportEventSink {
-    fn emit(&self, event: &import_core::pipeline::ApplicationEvent) -> std::io::Result<()> {
+    fn emit(&self, event: &app_services::import::ApplicationEvent) -> std::io::Result<()> {
         event_bridge::emit_event(&self.app, crate::events::codec::application(event))
             .map_err(std::io::Error::other)
     }

@@ -15,6 +15,7 @@ fn generated_and_dynamic_query_boundaries_reject_unknown_fields_before_source_lo
     let case = case_service::create_case(workspace.path(), "MCP fields", None).unwrap();
     let connection = case.write_session().unwrap();
     let query = || McpHostQueryContext {
+        operations: &app_services::cases::CaseOperations,
         connection: connection.read(),
         case_root: &case.case_root,
         case_meta: &case.meta,
@@ -95,6 +96,7 @@ fn timeline_queries_bind_the_active_case_and_preserve_the_offset_limit() {
     let case = case_service::create_case(workspace.path(), "MCP timeline", None).unwrap();
     let connection = case.write_session().unwrap();
     let query = || McpHostQueryContext {
+        operations: &app_services::cases::CaseOperations,
         connection: connection.read(),
         case_root: &case.case_root,
         case_meta: &case.meta,

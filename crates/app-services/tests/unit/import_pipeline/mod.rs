@@ -193,7 +193,7 @@ impl ImportEventSink for RecordingImportEventSink {
     }
 }
 
-impl import_core::processing::NativeProcessingProgress for RecordingImportEventSink {
+impl structure_runtime::runs::NativeProcessingProgress for RecordingImportEventSink {
     fn run_changed(&self, signal: &domain::structure_query::RunSignal) {
         self.signals.lock().unwrap().push(signal.clone());
     }
@@ -1363,7 +1363,7 @@ fn metadata_only_post_import_does_not_lazy_materialize_timeline() {
             assert_eq!(page.total, 0);
             assert!(page.items.is_empty());
 
-            let first = import_core::projections::materialize_file_activity(
+            let first = structure_runtime::runs::materialize_file_activity(
                 &mut source_conn,
                 domain::DataSourcePlatform::Windows,
                 cancel.as_ref(),
@@ -1386,7 +1386,7 @@ fn metadata_only_post_import_does_not_lazy_materialize_timeline() {
                 ])
             );
 
-            let second = import_core::projections::materialize_file_activity(
+            let second = structure_runtime::runs::materialize_file_activity(
                 &mut source_conn,
                 domain::DataSourcePlatform::Windows,
                 cancel.as_ref(),

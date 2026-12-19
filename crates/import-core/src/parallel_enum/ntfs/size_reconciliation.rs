@@ -1,7 +1,7 @@
 use super::super::batch_sink::EnumerationStats;
 use super::super::error::ParallelEnumError;
-use fs_ntfs::mft_scanner::MftRecord;
-use fs_ntfs::NtfsReader;
+use evidence_access::structure_access::MftRecord;
+use evidence_access::structure_access::NtfsReader;
 use persistence_source::staging::{NtfsStagingRepo, StagingWriteAccess};
 use std::collections::HashMap;
 

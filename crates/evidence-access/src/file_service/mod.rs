@@ -18,7 +18,6 @@ mod error;
 mod extraction;
 mod file_binding;
 pub use file_binding::bind_file_content_scope;
-mod file_graph;
 pub(crate) mod filesystem_locators;
 mod filesystem_range;
 mod linux_root_mounts;
@@ -61,7 +60,6 @@ pub use extraction::{
     record_file_extraction_audit, CaseFileExtractionRequest, FileExtractionDestinationScope,
     FileExtractionProgressCallback, FileExtractionProgressPhase, FileExtractionProgressUpdate,
 };
-pub use file_graph::populate_file_graph_for_data_source;
 pub use filesystem_locators::{
     derived_filesystem_locator_scope, persist_filesystem_locators, preview_candidate_for_locator,
 };

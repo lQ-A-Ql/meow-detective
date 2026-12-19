@@ -277,6 +277,7 @@ dependencies = [
  "artifacts-linux",
  "artifacts-windows",
  "base64 0.22.1",
+ "case-operations",
  "ceph-reconstruction",
  "ceph-wire",
  "chrono",
@@ -951,6 +952,17 @@ checksum = "374b7c592d9c00c1f4972ea58390ac6b18cbb6ab79011f3bdc90a0b82ca06b77"
 dependencies = [
  "serde",
  "toml 0.9.12+spec-1.1.0",
+]
+
+[[package]]
+name = "case-operations"
+version = "0.1.1"
+dependencies = [
+ "domain",
+ "evidence-access",
+ "persistence-sqlite",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -2029,7 +2041,6 @@ dependencies = [
  "fs-ext4",
  "fs-fat",
  "fs-lvm",
- "fs-ntfs",
  "fs-xfs",
  "hex",
  "image-e01",
@@ -2449,13 +2460,11 @@ name = "forensics-desktop"
 version = "0.1.1"
 dependencies = [
  "analysis-core",
- "analysis-plugins",
  "app-services",
  "axum",
  "base64 0.22.1",
  "ceph-reconstruction",
  "chrono",
- "containers-bolt",
  "dirs",
  "dokan",
  "dokan-sys",
@@ -3570,7 +3579,6 @@ dependencies = [
  "tempfile",
  "testing",
  "thiserror 2.0.21",
- "timeline",
  "tracing",
  "transport",
  "uuid",
@@ -4265,6 +4273,7 @@ version = "0.1.1"
 dependencies = [
  "analysis-core",
  "app-services",
+ "case-operations",
  "chrono",
  "domain",
  "evidence-access",
@@ -6901,7 +6910,6 @@ dependencies = [
  "fs-xfs",
  "hex",
  "image-e01",
- "import-core",
  "infrastructure",
  "lru 0.19.0",
  "md-5 0.10.6",
@@ -7049,10 +7057,8 @@ dependencies = [
  "evidence-access",
  "evidence-core",
  "flate2",
- "fs-btrfs",
  "fs-lvm",
  "hex",
- "image-android",
  "image-e01",
  "import-core",
  "infrastructure",
@@ -7062,6 +7068,7 @@ dependencies = [
  "petgraph",
  "rand 0.8.7",
  "rayon",
+ "search",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -7071,6 +7078,7 @@ dependencies = [
  "tempfile",
  "testing",
  "thiserror 2.0.21",
+ "timeline",
  "tracing",
  "tracing-subscriber",
  "transport",

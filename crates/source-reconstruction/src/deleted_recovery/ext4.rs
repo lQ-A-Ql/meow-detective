@@ -1,3 +1,4 @@
+use evidence_access::structure_access as inspection;
 use persistence_source::repositories::DeletedRecoveryAggregate;
 use persistence_source::repositories::DeletedRecoveryRecord;
 use persistence_source::repositories::RecoveryIssueRecord;
@@ -8,7 +9,6 @@ use super::identity::{sha256_hex, stable_id};
 use super::source::RecoveryTarget;
 use super::DeletedRecoveryError;
 
-const MAX_EXT4_JOURNAL_SNAPSHOT_BYTES: usize = 128 * 1024 * 1024;
 const PARSER_VERSION: &str = "ext4-jbd2-v1";
 
 pub(super) fn scan_ext4(
@@ -18,14 +18,13 @@ pub(super) fn scan_ext4(
     filesystem_offset: u64,
     started_at: String,
 ) -> Result<DeletedRecoveryAggregate, DeletedRecoveryError> {
-    let filesystem = fs_ext4::Ext4Reader::open(reader, filesystem_offset)?;
-    let journal = filesystem
-        .read_internal_journal(MAX_EXT4_JOURNAL_SNAPSHOT_BYTES)
-        .map_err(map_journal_error)?;
+    let filesystem = inspection::Ext4Reader::open(reader, filesystem_offset)?;
+    let inspection::Ext4RecoverySnapshot {
+        journal,
+        scan,
+        candidates,
+    } = inspection::inspect_ext4_recovery(&filesystem).map_err(map_journal_error)?;
     let snapshot_identity = sha256_hex(&journal);
-    let scan = fs_ext4::journal::parse_journal(&journal).map_err(map_journal_error)?;
-    let candidates = fs_ext4::journal::recover_deleted_inodes(&filesystem, &journal)
-        .map_err(map_journal_error)?;
     let mut warnings = Vec::new();
     let mut issues = Vec::new();
     if let Some(incomplete) = &scan.incomplete_transaction {
@@ -97,7 +96,7 @@ fn candidate_record(
     partition_index: u32,
     snapshot_identity: &str,
     journal: &[u8],
-    candidate: fs_ext4::journal::DeletedInodeCandidate,
+    candidate: inspection::DeletedInodeCandidate,
 ) -> Result<DeletedRecoveryRecord, DeletedRecoveryError> {
     let inode = candidate.inode.to_string();
     let sequence = candidate.transaction_sequence.to_string();
@@ -142,9 +141,9 @@ fn candidate_record(
         original_path: None,
         entry_type: Some(
             match candidate.kind {
-                fs_ext4::journal::DeletedInodeKind::RegularFile => "file",
-                fs_ext4::journal::DeletedInodeKind::Directory => "directory",
-                fs_ext4::journal::DeletedInodeKind::SymbolicLink => "symlink",
+                inspection::DeletedInodeKind::RegularFile => "file",
+                inspection::DeletedInodeKind::Directory => "directory",
+                inspection::DeletedInodeKind::SymbolicLink => "symlink",
             }
             .to_string(),
         ),
@@ -168,7 +167,7 @@ fn candidate_record(
     })
 }
 
-fn candidate_warnings(candidate: &fs_ext4::journal::DeletedInodeCandidate) -> Vec<String> {
+fn candidate_warnings(candidate: &inspection::DeletedInodeCandidate) -> Vec<String> {
     let mut warnings = Vec::new();
     if !candidate.journal_checksum_verified {
         warnings.push("The journal mapping was not protected by JBD2 v2/v3 checksums".to_string());
@@ -184,7 +183,7 @@ fn candidate_warnings(candidate: &fs_ext4::journal::DeletedInodeCandidate) -> Ve
 
 fn recovery_ranges(
     journal: &[u8],
-    candidate: &fs_ext4::journal::DeletedInodeCandidate,
+    candidate: &inspection::DeletedInodeCandidate,
     warnings: &mut Vec<String>,
 ) -> Result<(Vec<RecoveryRangeRecord>, u64), DeletedRecoveryError> {
     let source_offset = candidate.journal_source_offset;
@@ -222,10 +221,10 @@ fn recovery_ranges(
 
 fn append_content_range(
     ranges: &mut Vec<RecoveryRangeRecord>,
-    range: &fs_ext4::journal::DeletedContentRange,
+    range: &inspection::DeletedContentRange,
     warnings: &mut Vec<String>,
 ) -> Result<(), DeletedRecoveryError> {
-    if range.kind != fs_ext4::journal::DeletedContentRangeKind::RecoverableData {
+    if range.kind != inspection::DeletedContentRangeKind::RecoverableData {
         return Ok(());
     }
     let Some(source_offset) = range.filesystem_source_offset else {
@@ -259,13 +258,13 @@ fn recovery_claim(
     content_md5: Option<String>,
     content_sha1: Option<String>,
     content_sha256: Option<String>,
-    data_allocation_state: fs_ext4::journal::RecoveryAllocationState,
+    data_allocation_state: inspection::RecoveryAllocationState,
 ) -> (String, String, Option<(String, String, String)>) {
     let allocation_state = match data_allocation_state {
-        fs_ext4::journal::RecoveryAllocationState::Unverified => "unverified",
-        fs_ext4::journal::RecoveryAllocationState::Free => "free",
-        fs_ext4::journal::RecoveryAllocationState::Allocated => "allocated",
-        fs_ext4::journal::RecoveryAllocationState::Mixed => "partially_overwritten",
+        inspection::RecoveryAllocationState::Unverified => "unverified",
+        inspection::RecoveryAllocationState::Free => "free",
+        inspection::RecoveryAllocationState::Allocated => "allocated",
+        inspection::RecoveryAllocationState::Mixed => "partially_overwritten",
     }
     .to_string();
     if mapped_recoverable_bytes != persisted_recoverable_bytes {
@@ -285,23 +284,20 @@ fn recovery_claim(
 }
 
 fn append_content_range_warnings(
-    ranges: &[fs_ext4::journal::DeletedContentRange],
+    ranges: &[inspection::DeletedContentRange],
     warnings: &mut Vec<String>,
 ) {
     for (kind, label) in [
         (
-            fs_ext4::journal::DeletedContentRangeKind::AllocatedData,
+            inspection::DeletedContentRangeKind::AllocatedData,
             "currently allocated",
         ),
         (
-            fs_ext4::journal::DeletedContentRangeKind::UnreadableData,
+            inspection::DeletedContentRangeKind::UnreadableData,
             "unreadable",
         ),
-        (fs_ext4::journal::DeletedContentRangeKind::Sparse, "sparse"),
-        (
-            fs_ext4::journal::DeletedContentRangeKind::Unwritten,
-            "unwritten",
-        ),
+        (inspection::DeletedContentRangeKind::Sparse, "sparse"),
+        (inspection::DeletedContentRangeKind::Unwritten, "unwritten"),
     ] {
         let bytes = ranges
             .iter()
@@ -315,12 +311,12 @@ fn append_content_range_warnings(
     }
 }
 
-fn map_journal_error(error: fs_ext4::journal::JournalError) -> DeletedRecoveryError {
+fn map_journal_error(error: inspection::JournalError) -> DeletedRecoveryError {
     match error {
-        fs_ext4::journal::JournalError::Unsupported(message) => {
+        inspection::JournalError::Unsupported(message) => {
             DeletedRecoveryError::Unsupported(message)
         }
-        fs_ext4::journal::JournalError::Io(error) => DeletedRecoveryError::Io(error),
+        inspection::JournalError::Io(error) => DeletedRecoveryError::Io(error),
         other => DeletedRecoveryError::Parser(other.to_string()),
     }
 }

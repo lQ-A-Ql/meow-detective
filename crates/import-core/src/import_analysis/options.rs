@@ -4,28 +4,7 @@ use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum ImportAnalysisMode {
-    #[default]
-    MetadataOnly,
-    BudgetedContent,
-    FullContent,
-}
-
-impl ImportAnalysisMode {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::MetadataOnly => "metadataOnly",
-            Self::BudgetedContent => "budgetedContent",
-            Self::FullContent => "fullContent",
-        }
-    }
-
-    pub fn allows_content(self) -> bool {
-        !matches!(self, Self::MetadataOnly)
-    }
-}
+pub use domain::structure::StructureImportAnalysisMode as ImportAnalysisMode;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

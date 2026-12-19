@@ -3,7 +3,7 @@ use super::{
     execution::call_tool_as,
 };
 use crate::state::AppState;
-use rmcp::task_manager::{TaskExit, TaskManager, TaskOptions};
+use rmcp::task_manager::{TaskManager, TaskOptions};
 use rmcp::transport::streamable_http_server::{
     session::local::LocalSessionManager, StreamableHttpServerConfig, StreamableHttpService,
 };
@@ -25,7 +25,6 @@ use std::{
 };
 mod task_monitor;
 use domain::mcp::{ToolAccess, ToolCallRequest};
-use task_monitor::wait_for_background_task;
 use tokio_util::sync::CancellationToken;
 use transport::CommandError;
 
@@ -101,42 +100,15 @@ impl ServerHandler for HostHandler {
         if supports_tasks(&request.name, &context) {
             let state = self.state.clone();
             let case_for_task = case.clone();
-            let case_for_monitor = case.clone();
-            let request_for_task = request.clone();
             let task = self
                 .tasks
                 .spawn(TaskOptions::default(), move |task_context| {
-                    Box::pin(async move {
-                        let cancellation = CancellationToken::new();
-                        let worker = call_tool_as(
-                            state.clone(),
-                            request_for_task,
-                            Some(case_for_task),
-                            cancellation.clone(),
-                        );
-                        tokio::pin!(worker);
-                        let result = tokio::select! {
-                            result = &mut worker => result,
-                            _ = task_context.cancelled() => {
-                                cancellation.cancel();
-                                let _ = worker.await;
-                                return Err(TaskExit::Cancelled);
-                            }
-                        };
-                        match result {
-                            Ok(result) => {
-                                let result = wait_for_background_task(
-                                    &state,
-                                    &case_for_monitor,
-                                    result,
-                                    &task_context,
-                                )
-                                .await?;
-                                Ok(CallToolResult::structured(result))
-                            }
-                            Err(error) => Ok(error_response(error)),
-                        }
-                    })
+                    Box::pin(task_monitor::run(
+                        state,
+                        case_for_task,
+                        request,
+                        task_context,
+                    ))
                 });
             let task_id = task.task_id.clone();
             self.task_cases

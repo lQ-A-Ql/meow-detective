@@ -1,3 +1,4 @@
+use evidence_access::storage_pools as pools;
 use std::{
     collections::BTreeMap,
     io::{Read, Seek, SeekFrom},
@@ -6,12 +7,9 @@ use std::{
 
 use evidence_access::datasource_service::normalize_lvm_uuid_for_match as normalize;
 use evidence_access::storage_pools::LvmVolumePlan;
+use evidence_access::storage_pools::{LvmPool, NativeLvRange, NativeLvReadTarget};
 use evidence_core::EvidenceReader;
 use evidence_emulation::{CowDisk, CowDiskView, EmulationError};
-use fs_lvm::{
-    read_plan::{NativeLvRange, NativeLvReadTarget},
-    LvmPool,
-};
 
 use crate::emulation_cow_reader::CowDiskReader;
 
@@ -19,8 +17,7 @@ pub fn open_registered_lvm_cow_view(
     descriptor: &std::path::Path,
     media: &BTreeMap<String, Arc<CowDisk>>,
 ) -> Result<Arc<CowDisk>, EmulationError> {
-    let plan =
-        evidence_access::storage_pools::read_lvm_descriptor(descriptor).map_err(mapping_error)?;
+    let plan = pools::read_lvm_descriptor(descriptor).map_err(mapping_error)?;
     open_lvm_cow_view(&plan, media)
 }
 
@@ -213,7 +210,7 @@ fn mapping_error(error: impl std::fmt::Display) -> EmulationError {
     std::io::Error::new(std::io::ErrorKind::Unsupported, error.to_string()).into()
 }
 
-fn writable_dependencies(group: &fs_lvm::VolumeGroup, index: usize) -> bool {
+fn writable_dependencies(group: &pools::VolumeGroup, index: usize) -> bool {
     let mut pending = vec![index];
     let mut visited = std::collections::BTreeSet::new();
     while let Some(index) = pending.pop() {
@@ -226,12 +223,12 @@ fn writable_dependencies(group: &fs_lvm::VolumeGroup, index: usize) -> bool {
         for segment in &volume.segments {
             if !matches!(
                 segment.seg_type,
-                fs_lvm::SegmentType::Linear | fs_lvm::SegmentType::Striped { .. }
+                pools::SegmentType::Linear | pools::SegmentType::Striped { .. }
             ) {
                 return false;
             }
             for area in &segment.areas {
-                if let fs_lvm::SegmentArea::LogicalVolume { name, .. } = area {
+                if let pools::SegmentArea::LogicalVolume { name, .. } = area {
                     let Some(index) = group
                         .logical_volumes
                         .iter()

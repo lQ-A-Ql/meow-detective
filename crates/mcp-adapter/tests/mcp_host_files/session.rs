@@ -367,6 +367,7 @@ fn with_context<Output>(
     let registry_browser = RegistryBrowserRegistry::default();
     operation(&McpHostFileQueryContext {
         query: McpHostQueryContext {
+            operations: &app_services::cases::CaseOperations,
             connection: connection.read(),
             case_root: &fixture.case.case_root,
             case_meta: &fixture.case.meta,

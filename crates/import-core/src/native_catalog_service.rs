@@ -14,11 +14,12 @@ mod publication_error;
 mod published;
 mod result;
 
+use evidence_access::structure_access as inspection;
 use std::{path::Path, sync::atomic::AtomicBool, sync::Arc};
 
 use domain::structure::{AcquisitionId, SourceCaptureRef};
 
-use crate::import_precheck::ImportSourceConfig;
+use evidence_access::datasource_service::ImportSourceConfig;
 
 pub use crate::import_pipeline::{
     cache_statuses_from_profile, format_partition_progress_detail,
@@ -148,19 +149,19 @@ pub enum NativeCatalogError {
     #[error(transparent)]
     Fjall(#[from] persistence_source::store::StorageError),
     #[error(transparent)]
-    Access(#[from] evidence_access::structure_access::TargetAccessError),
+    Access(#[from] inspection::TargetAccessError),
     #[error(transparent)]
     ByteRange(#[from] domain::structure::ByteRangeError),
     #[error(transparent)]
-    Sparse(#[from] image_android::SparseImageError),
+    Sparse(#[from] inspection::SparseImageError),
     #[error(transparent)]
     Ceph(#[from] ceph_reconstruction::import_pipeline::CephMetadataError),
     #[error(transparent)]
     Publication(#[from] CatalogPublicationError),
     #[error(transparent)]
-    ProcessingPublication(#[from] crate::native_processing_service::ProcessingPublicationError),
+    ProcessingPublication(#[from] crate::publication_error::ProcessingPublicationError),
     #[error(transparent)]
-    Observation(#[from] evidence_access::structure_access::StructureObservationError),
+    Observation(#[from] inspection::StructureObservationError),
     #[error(transparent)]
     Profile(#[from] crate::import_pipeline::ImportProfileOutputError),
     #[error(transparent)]

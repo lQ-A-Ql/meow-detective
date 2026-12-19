@@ -1,5 +1,6 @@
 use super::source::{load_source, load_targets, open_target_reader};
 use super::{DeletedRecoveryContext, DeletedRecoveryError};
+use evidence_access::structure_access as inspection;
 use evidence_core::EvidenceReader;
 use persistence_source::repositories::DeletedRecoveryRecord;
 use persistence_source::repositories::DeletedRecoveryRepo;
@@ -45,7 +46,7 @@ pub(super) fn open_recovery_content_source(
     verify_target_identity(&scan, target.filesystem_type)?;
     let (reader, offset) = open_target_reader(context, &source, &target)?;
     let reader = if scan.filesystem_type == "ntfs" {
-        let filesystem = fs_ntfs::NtfsReader::open(reader, offset)?;
+        let filesystem = inspection::NtfsReader::open(reader, offset)?;
         verify_ntfs_volume_identity(&scan, &filesystem)?;
         verify_ntfs_candidate(&filesystem, &recovery)?;
         filesystem.into_reader()
@@ -57,7 +58,7 @@ pub(super) fn open_recovery_content_source(
 
 fn verify_ntfs_volume_identity(
     scan: &RecoveryScanRecord,
-    filesystem: &fs_ntfs::NtfsReader,
+    filesystem: &inspection::NtfsReader,
 ) -> Result<(), DeletedRecoveryError> {
     let current = format!("{:016x}", filesystem.volume_serial());
     if scan.filesystem_uuid.as_deref() != Some(current.as_str()) {
@@ -69,7 +70,7 @@ fn verify_ntfs_volume_identity(
 }
 
 fn verify_ntfs_candidate(
-    filesystem: &fs_ntfs::NtfsReader,
+    filesystem: &inspection::NtfsReader,
     recovery: &DeletedRecoveryRecord,
 ) -> Result<(), DeletedRecoveryError> {
     let sequence = recovery.mft_sequence.ok_or_else(|| {

@@ -106,14 +106,14 @@ pub fn get_linux_evidence_set_summary(
     case_id: &CaseId,
     import_set_id: &str,
 ) -> Result<LinuxEvidenceSetSummaryDto, ClusterServiceError> {
-    cluster_service::get_linux_evidence_set_summary(connection, case_root, case_id, import_set_id)
+    structure_runtime::get_linux_evidence_set_summary(connection, case_root, case_id, import_set_id)
 }
 
 pub fn list_linux_evidence_sets(
     connection: &(impl CaseReadAccess + ?Sized),
     case_id: &CaseId,
 ) -> Result<Vec<LinuxEvidenceSetListItemDto>, ClusterServiceError> {
-    cluster_service::list_linux_evidence_sets(connection, case_id)
+    structure_runtime::list_linux_evidence_sets(connection, case_id)
 }
 
 pub fn get_linux_evidence_events(

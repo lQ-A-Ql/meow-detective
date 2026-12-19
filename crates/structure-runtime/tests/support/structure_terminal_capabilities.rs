@@ -20,7 +20,7 @@ impl RunTelemetryPort for Capabilities {
 
     fn processing_progress(
         &self,
-    ) -> Option<Arc<dyn import_core::processing::NativeProcessingProgress>> {
+    ) -> Option<Arc<dyn structure_runtime::runs::NativeProcessingProgress>> {
         None
     }
 
@@ -30,7 +30,7 @@ impl RunTelemetryPort for Capabilities {
 }
 
 impl AnalysisExecutionPort for Capabilities {
-    fn timeline_policy(&self) -> import_core::processing::TimelineProjectionPolicy {
+    fn timeline_policy(&self) -> structure_runtime::runs::TimelineProjectionPolicy {
         Default::default()
     }
 

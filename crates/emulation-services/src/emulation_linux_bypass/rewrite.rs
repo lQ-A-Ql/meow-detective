@@ -1,3 +1,4 @@
+use evidence_access::structure_access as inspection;
 use std::sync::Arc;
 
 use evidence_emulation::CowDisk;
@@ -82,7 +83,7 @@ pub(crate) fn fit_shadow_content(
 }
 
 pub(crate) fn plan_ext4_rewrite(
-    fs: &fs_ext4::Ext4Reader,
+    fs: &inspection::Ext4Reader,
     content: &[u8],
 ) -> Result<Vec<(u64, Vec<u8>)>, EmulationBypassError> {
     require_clean_journal(fs)?;
@@ -107,7 +108,7 @@ pub(crate) fn plan_ext4_rewrite(
 // original shadow content behind the overlay's back, so a journal that is not
 // provably clean fails closed. Unlike XFS there is no ext4 log-clearing
 // repair path to offer instead.
-fn require_clean_journal(fs: &fs_ext4::Ext4Reader) -> Result<(), EmulationBypassError> {
+fn require_clean_journal(fs: &inspection::Ext4Reader) -> Result<(), EmulationBypassError> {
     match fs.journal_replay_required() {
         Ok(false) => Ok(()),
         Ok(true) => Err(EmulationBypassError::Unsupported(
@@ -117,11 +118,9 @@ fn require_clean_journal(fs: &fs_ext4::Ext4Reader) -> Result<(), EmulationBypass
     }
 }
 
-fn map_journal_assessment_error(error: fs_ext4::journal::JournalError) -> EmulationBypassError {
+fn map_journal_assessment_error(error: inspection::JournalError) -> EmulationBypassError {
     match error {
-        fs_ext4::journal::JournalError::Io(io) => {
-            EmulationBypassError::EvidenceRead(io.to_string())
-        }
+        inspection::JournalError::Io(io) => EmulationBypassError::EvidenceRead(io.to_string()),
         other => EmulationBypassError::Unsupported(format!(
             "cannot prove the ext4 journal is clean: {other}"
         )),
@@ -129,7 +128,7 @@ fn map_journal_assessment_error(error: fs_ext4::journal::JournalError) -> Emulat
 }
 
 fn extent_range_patches(
-    extents: &[fs_ext4::Ext4FileExtent],
+    extents: &[inspection::Ext4FileExtent],
     range_start: u64,
     range_end: u64,
     source: Option<&[u8]>,

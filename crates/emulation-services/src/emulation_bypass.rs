@@ -8,6 +8,7 @@
 //! read-back of the written extents, then a semantic re-read through a fresh
 //! filesystem view over the overlay (account flags, blank NT hash).
 
+use evidence_access::structure_access as inspection;
 use std::sync::Arc;
 
 use domain::emulation::{
@@ -56,7 +57,7 @@ impl domain::error::ServiceErrorCategory for EmulationBypassError {
 }
 
 pub(crate) struct PartitionFilesystem {
-    pub(crate) fs: fs_ntfs::NtfsReader,
+    pub(crate) fs: inspection::NtfsReader,
     pub(crate) partition_offset: u64,
     pub(crate) partition_length: Option<u64>,
 }
@@ -169,7 +170,7 @@ pub(crate) fn open_partition_filesystem(
     let length = (partition.length > 0).then_some(partition.length);
     let window = evidence_core::PartitionWindowReader::new(reader, partition.offset, length)
         .map_err(|error| EmulationBypassError::EvidenceRead(error.to_string()))?;
-    let fs = fs_ntfs::NtfsReader::open(Box::new(window), 0)
+    let fs = inspection::NtfsReader::open(Box::new(window), 0)
         .map_err(|error| EmulationBypassError::Unsupported(error.to_string()))?;
     Ok(PartitionFilesystem {
         fs,
@@ -183,7 +184,7 @@ pub(crate) fn open_partition_filesystem(
 pub(crate) fn open_partition_filesystem_over_overlay(
     disk: &Arc<CowDisk>,
     context: &PartitionFilesystem,
-) -> Result<fs_ntfs::NtfsReader, EmulationBypassError> {
+) -> Result<inspection::NtfsReader, EmulationBypassError> {
     let reader = crate::emulation_cow_reader::CowDiskReader::new(Arc::clone(disk));
     let window = evidence_core::PartitionWindowReader::new(
         Box::new(reader),
@@ -192,7 +193,7 @@ pub(crate) fn open_partition_filesystem_over_overlay(
         context.partition_length,
     )
     .map_err(|error| EmulationBypassError::EvidenceRead(error.to_string()))?;
-    fs_ntfs::NtfsReader::open(Box::new(window), 0)
+    inspection::NtfsReader::open(Box::new(window), 0)
         .map_err(|error| EmulationBypassError::Unsupported(error.to_string()))
 }
 
@@ -200,7 +201,10 @@ pub(crate) fn open_partition_filesystem_over_overlay(
 /// corrupt metadata.
 const MAX_HIVE_BYTES: u64 = 512 * 1024 * 1024;
 
-fn read_whole_file(fs: &fs_ntfs::NtfsReader, path: &str) -> Result<Vec<u8>, EmulationBypassError> {
+fn read_whole_file(
+    fs: &inspection::NtfsReader,
+    path: &str,
+) -> Result<Vec<u8>, EmulationBypassError> {
     let inode = fs
         .preview_file(path)
         .map_err(|error| EmulationBypassError::EvidenceRead(error.to_string()))?

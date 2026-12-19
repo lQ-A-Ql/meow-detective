@@ -1,4 +1,5 @@
 use domain::error::{ErrorCategory, ServiceErrorCategory};
+use evidence_access::structure_access as inspection;
 use source_kernel::resources::ResourceError;
 
 use super::NativeCatalogError;
@@ -38,7 +39,7 @@ impl ServiceErrorCategory for NativeCatalogError {
             Self::Partition(crate::import_pipeline::partition::PartitionBuildError::Reader(
                 error,
             ))
-            | Self::Sparse(image_android::SparseImageError::Io(error))
+            | Self::Sparse(inspection::SparseImageError::Io(error))
             | Self::Content(evidence_access::source_runtime::ContentError::Io(error)) => {
                 match error.kind() {
                     std::io::ErrorKind::Interrupted => ErrorCategory::Cancelled,

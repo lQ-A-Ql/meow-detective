@@ -1,5 +1,4 @@
-use persistence_sqlite::repositories::AuditAction;
-use persistence_sqlite::repositories::AuditRepo;
+use app_services::cases::{record_audit, AuditAction};
 use transport::CommandError;
 
 use crate::state::AppState;
@@ -67,15 +66,15 @@ pub fn write_audit_log(
     resource_id: Option<&str>,
     details: serde_json::Value,
 ) {
-    let details_str = serde_json::to_string(&details).unwrap_or_else(|_| "{}".to_string());
     if let Ok(conn) = state.get_connection() {
         let case_id = current_case_id(state);
-        let _ = AuditRepo::new(conn.session()).log(
+        let _ = record_audit(
+            conn.session(),
             case_id.as_deref(),
             "system",
             &action,
             resource_id,
-            &details_str,
+            &details,
         );
     }
 }
@@ -120,7 +119,7 @@ pub(crate) fn write_emulation_edit_audit_log(
 }
 
 pub(crate) fn persist_file_extract_audit(
-    connection: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
+    connection: &(impl app_services::cases::CaseWriteAccess + ?Sized),
     case_id: Option<&str>,
     file_id: &str,
     details: serde_json::Value,

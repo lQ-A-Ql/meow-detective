@@ -1,3 +1,4 @@
+use crate::runs::NativeProcessingKind;
 use crate::structure_runtime::{
     native_catalog::NATIVE_CATALOG_VERSION,
     native_discovery::NATIVE_ADAPTER_VERSION,
@@ -6,7 +7,6 @@ use crate::structure_runtime::{
     LayerAnalysisProfile,
 };
 use domain::evidence_lineage::{AssertionDefinition, AvailabilityCheck, UnavailableReason};
-use import_core::processing::NativeProcessingKind;
 
 pub(super) fn unavailable(check: AvailabilityCheck<'_>) -> Option<UnavailableReason> {
     match check {

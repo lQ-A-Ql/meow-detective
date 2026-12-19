@@ -1,3 +1,4 @@
+use evidence_access::structure_access as inspection;
 use persistence_source::repositories::DeletedRecoveryAggregate;
 use persistence_source::repositories::DeletedRecoveryRecord;
 use persistence_source::repositories::RecoveryIssueRecord;
@@ -17,14 +18,10 @@ pub(super) fn scan_xfs(
     filesystem_offset: u64,
     started_at: String,
 ) -> Result<DeletedRecoveryAggregate, DeletedRecoveryError> {
-    let filesystem = fs_xfs::XfsReader::open(reader, filesystem_offset)?;
-    let snapshot = filesystem
-        .read_internal_log_snapshot(fs_xfs::log::XFS_LOG_MAX_SNAPSHOT_BYTES)
-        .map_err(map_xfs_error)?;
+    let filesystem = inspection::XfsReader::open(reader, filesystem_offset)?;
+    let (snapshot, analysis) =
+        inspection::inspect_xfs_recovery(&filesystem).map_err(map_xfs_error)?;
     let snapshot_identity = sha256_hex(&snapshot.bytes);
-    let analysis =
-        fs_xfs::log::analyze_log_snapshot(&snapshot, fs_xfs::log::XfsLogParseLimits::default())
-            .map_err(map_xfs_error)?;
     let mut warnings = Vec::new();
     if !snapshot.complete {
         warnings.push(format!(
@@ -104,7 +101,7 @@ fn deleted_candidate_record(
     partition_index: u32,
     snapshot_identity: &str,
     snapshot: &[u8],
-    candidate: fs_xfs::log::XfsDeletedFileCandidate,
+    candidate: inspection::XfsDeletedFileCandidate,
 ) -> Option<DeletedRecoveryRecord> {
     let inode = candidate.inode;
     let cycle = candidate.record_lsn >> 32;
@@ -121,7 +118,7 @@ fn deleted_candidate_record(
         ],
     );
     let (recovery_method, proof_warning) = match candidate.proof {
-        fs_xfs::log::XfsDeletionProof::InodeCoreNlinkZero => (
+        inspection::XfsDeletionProof::InodeCoreNlinkZero => (
             "xfs_logged_inode_nlink_zero",
             "The XFS log proves nlink=0 for this inode, but retained file extents remain unverified",
         ),
@@ -153,7 +150,7 @@ fn deleted_candidate_record(
 
 fn provenance_ranges(
     snapshot: &[u8],
-    spans: &[fs_xfs::log::XfsLogSourceSpan],
+    spans: &[inspection::XfsLogSourceSpan],
 ) -> Option<Vec<RecoveryRangeRecord>> {
     spans
         .iter()
@@ -178,21 +175,21 @@ fn provenance_ranges(
         .collect()
 }
 
-fn issue_record(ordinal: usize, issue: &fs_xfs::log::XfsLogIssue) -> RecoveryIssueRecord {
+fn issue_record(ordinal: usize, issue: &inspection::XfsLogIssue) -> RecoveryIssueRecord {
     let (severity, code) = match issue.kind {
-        fs_xfs::log::XfsLogIssueKind::ExternalLogUnsupported => {
+        inspection::XfsLogIssueKind::ExternalLogUnsupported => {
             ("warning", "xfs.external_log_unsupported")
         }
-        fs_xfs::log::XfsLogIssueKind::InvalidGeometry => ("error", "xfs.invalid_geometry"),
-        fs_xfs::log::XfsLogIssueKind::InvalidRecord => ("error", "xfs.invalid_record"),
-        fs_xfs::log::XfsLogIssueKind::TruncatedRecord => ("error", "xfs.truncated_record"),
-        fs_xfs::log::XfsLogIssueKind::CycleMismatch => ("warning", "xfs.cycle_mismatch"),
-        fs_xfs::log::XfsLogIssueKind::ChecksumMismatch => ("error", "xfs.checksum_mismatch"),
-        fs_xfs::log::XfsLogIssueKind::InvalidOperation => ("error", "xfs.invalid_operation"),
-        fs_xfs::log::XfsLogIssueKind::DeletionEvidenceUnavailable => {
+        inspection::XfsLogIssueKind::InvalidGeometry => ("error", "xfs.invalid_geometry"),
+        inspection::XfsLogIssueKind::InvalidRecord => ("error", "xfs.invalid_record"),
+        inspection::XfsLogIssueKind::TruncatedRecord => ("error", "xfs.truncated_record"),
+        inspection::XfsLogIssueKind::CycleMismatch => ("warning", "xfs.cycle_mismatch"),
+        inspection::XfsLogIssueKind::ChecksumMismatch => ("error", "xfs.checksum_mismatch"),
+        inspection::XfsLogIssueKind::InvalidOperation => ("error", "xfs.invalid_operation"),
+        inspection::XfsLogIssueKind::DeletionEvidenceUnavailable => {
             ("warning", "xfs.deletion_evidence_unavailable")
         }
-        fs_xfs::log::XfsLogIssueKind::LimitReached => ("warning", "xfs.limit_reached"),
+        inspection::XfsLogIssueKind::LimitReached => ("warning", "xfs.limit_reached"),
     };
     RecoveryIssueRecord {
         ordinal: ordinal as u32,
@@ -201,17 +198,17 @@ fn issue_record(ordinal: usize, issue: &fs_xfs::log::XfsLogIssue) -> RecoveryIss
         message: issue.message.clone(),
         log_offset: issue
             .log_block
-            .map(|block| block.saturating_mul(fs_xfs::log::XLOG_BASIC_BLOCK_SIZE as u64)),
+            .map(|block| block.saturating_mul(inspection::XLOG_BASIC_BLOCK_SIZE as u64)),
         sequence: None,
     }
 }
 
-fn map_xfs_error(error: fs_xfs::log::XfsLogError) -> DeletedRecoveryError {
+fn map_xfs_error(error: inspection::XfsLogError) -> DeletedRecoveryError {
     match error {
-        fs_xfs::log::XfsLogError::Unsupported(issue) => {
+        inspection::XfsLogError::Unsupported(issue) => {
             DeletedRecoveryError::Unsupported(issue.to_string())
         }
-        fs_xfs::log::XfsLogError::Io(error) => DeletedRecoveryError::Io(error),
+        inspection::XfsLogError::Io(error) => DeletedRecoveryError::Io(error),
         other => DeletedRecoveryError::Parser(other.to_string()),
     }
 }

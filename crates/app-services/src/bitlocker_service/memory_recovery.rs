@@ -1,3 +1,4 @@
+use evidence_access::structure_access as inspection;
 use std::{io::Read, path::Path};
 
 use domain::bitlocker::{BitLockerVolumeStatus, RecoveryPasswordReconstruction};
@@ -227,7 +228,7 @@ fn unlock_and_validate(
         plaintext,
         &source_info,
     );
-    let fs = fs_ntfs::NtfsReader::open(Box::new(plaintext), 0)
+    let fs = inspection::NtfsReader::open(Box::new(plaintext), 0)
         .map_err(BitLockerServiceError::PlaintextValidation)?;
     if !validate_ntfs_file(&fs, "$UpCase", Some(&UPCASE_PREFIX))
         || !validate_ntfs_file(&fs, "$Bitmap", None)
@@ -238,7 +239,7 @@ fn unlock_and_validate(
 }
 
 fn validate_ntfs_file(
-    fs: &fs_ntfs::NtfsReader,
+    fs: &inspection::NtfsReader,
     path: &str,
     expected_prefix: Option<&[u8]>,
 ) -> bool {

@@ -13,11 +13,11 @@ use crate::derived_source_service::finalizer::begin_catalog_phase;
 use crate::derived_source_service::finalizer::defer_catalog_phase;
 use crate::derived_source_service::finalizer::fail_catalog_phase;
 use crate::derived_source_service::finalizer::start_catalog_heartbeat;
+use crate::source_processing::PhaseClaim;
+use crate::source_processing::ProcessingPhaseAttempt;
 use ceph_reconstruction::ceph_reconstruction::{
     RadosReplicaSource, RbdImageDescriptor, RbdReplicaPolicy,
 };
-use import_core::processing::PhaseClaim;
-use import_core::processing::ProcessingPhaseAttempt;
 
 mod current;
 mod guards;

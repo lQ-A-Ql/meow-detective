@@ -3,6 +3,8 @@ use crate::repositories::fingerprint_repo::ForensicFingerprintRepo;
 use domain::ForensicFingerprint;
 use rusqlite::{params, Connection, OptionalExtension};
 
+const CLEANUP_PENDING: &str = "REPORT_INTERRUPTED_CLEANUP_PENDING";
+
 pub struct ReportRecord {
     pub id: String,
     pub case_id: String,
@@ -76,12 +78,45 @@ impl<'a, M: crate::CaseAccessMode> ReportRepo<'a, M> {
             .map_err(Into::into)
     }
 
-    pub fn running_ids(&self, case_id: &str, after: &str) -> DbResult<Vec<String>> {
+    pub fn recovery_candidates(
+        &self,
+        case_id: &str,
+        after: &str,
+    ) -> DbResult<Vec<(String, String)>> {
         let mut statement = self.conn.prepare(
-            "SELECT id FROM reports WHERE case_id=?1 AND status='running' AND id>?2 ORDER BY id LIMIT 128",
+            "SELECT id, file_name FROM reports WHERE case_id=?1 AND id>?2
+             AND (status='running' OR (status='failed' AND error_code=?3))
+             ORDER BY id LIMIT 128",
         )?;
-        let rows = statement.query_map(params![case_id, after], |row| row.get(0))?;
+        let rows = statement.query_map(params![case_id, after, CLEANUP_PENDING], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+
+    pub fn record_interruption(
+        &self,
+        case_id: &str,
+        id: &str,
+        cleanup_pending: bool,
+    ) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
+        let (code, message) = if cleanup_pending {
+            (
+                CLEANUP_PENDING,
+                "报告生成已中断，残留文件将在下次打开案件时重试清理",
+            )
+        } else {
+            ("REPORT_INTERRUPTED", "报告生成进程已经中断")
+        };
+        require_updated(self.conn.execute(
+            "UPDATE reports SET status='failed', error_code=?3, error_message=?4
+             WHERE case_id=?1 AND id=?2
+             AND (status='running' OR (status='failed' AND error_code=?5))",
+            params![case_id, id, code, message, CLEANUP_PENDING],
+        )?)
     }
 
     pub fn list_by_case(&self, case_id: &str) -> DbResult<Vec<ReportRecord>> {

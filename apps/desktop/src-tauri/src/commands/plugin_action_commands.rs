@@ -1,6 +1,6 @@
 //! List self-described plugin actions.
 
-use analysis_plugins::plugin_action_service;
+use app_services::analysis as plugin_action_service;
 use tauri::ipc::{Request, Response};
 use transport::{proto::meow::plugins::actions::v1 as wire, CommandError};
 

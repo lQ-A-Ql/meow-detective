@@ -100,7 +100,7 @@ pub(super) fn extraction_request(
 
 pub(super) fn extract_file(
     context: McpHostFileQueryContext<'_>,
-    writer: &persistence_sqlite::CaseWriteSession,
+    writer: &app_services::cases::CaseWriteSession,
     request: &mcp_adapter::McpFileExtractionRequest,
 ) -> Result<Value, McpHostServiceError> {
     let result = mcp_adapter::extract_file(&context, writer, request)?;

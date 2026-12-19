@@ -1,6 +1,5 @@
 //! Native import enumeration, source publication and progress components.
 
-mod artifact_categories;
 mod cancellation;
 pub(crate) mod capability;
 mod ceph;
@@ -24,7 +23,6 @@ pub(crate) mod setup;
 pub(crate) mod source_publication;
 pub(crate) mod source_revision;
 
-pub use artifact_categories::artifact_extraction_categories;
 pub use cancellation::job_cancellation_dto;
 pub use context::source_import_operation_id;
 pub use emit::{ImportEventSink, NoopImportEventSink};

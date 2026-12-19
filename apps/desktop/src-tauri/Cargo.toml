@@ -31,26 +31,14 @@ thiserror.workspace = true
 chrono.workspace = true
 transport.workspace = true
 prost.workspace = true
-containers-bolt = { workspace = true, features = ["worker"] }
-app-services.workspace = true
+app-services = { workspace = true, features = ["bolt-worker"] }
 mcp-adapter.workspace = true
-analysis-core.workspace = true
-analysis-plugins.workspace = true
-structure-runtime.workspace = true
-source-reconstruction.workspace = true
-source-kernel.workspace = true
-import-core.workspace = true
-evidence-block.workspace = true
 evidence-mount.workspace = true
 evidence-emulation.workspace = true
 emulation-services.workspace = true
 physical-mount.workspace = true
 domain.workspace = true
 infrastructure.workspace = true
-persistence-sqlite.workspace = true
-evidence-core.workspace = true
-evidence-access.workspace = true
-volume-bitlocker.workspace = true
 uuid.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
@@ -73,6 +61,16 @@ windows = { version = "0.58", features = ["Win32_Foundation", "Win32_Security", 
 windows-sys = { workspace = true, features = ["Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
+source-kernel.workspace = true
+evidence-core.workspace = true
+evidence-block.workspace = true
+import-core.workspace = true
+volume-bitlocker.workspace = true
+evidence-access.workspace = true
+structure-runtime.workspace = true
+source-reconstruction.workspace = true
+analysis-core.workspace = true
 ceph-reconstruction.workspace = true
 flate2.workspace = true
 fs-ntfs.workspace = true

@@ -2,12 +2,7 @@ use super::{
     search_policy::{mime_hint_for_entry, text_candidate, TextCandidate},
     *,
 };
-use crate::{
-    native_processing_service::{
-        execute_native_processing, NativeProcessingError, NativeProcessingKind,
-    },
-    tests::support::native_processing::{workspace, Fixture},
-};
+use crate::tests::support::native_processing::{workspace, Fixture};
 use chrono::{TimeZone, Utc};
 use domain::{
     CaseId, DataSource, DataSourceId, DataSourceKind, DataSourcePlatform, DataSourceProvenance,
@@ -20,6 +15,9 @@ use persistence_sqlite::CaseWriteSession;
 use std::{
     path::PathBuf,
     sync::atomic::{AtomicBool, Ordering},
+};
+use structure_runtime::runs::{
+    execute_native_processing, NativeProcessingError, NativeProcessingKind,
 };
 use tempfile::TempDir;
 

@@ -169,7 +169,7 @@ fn confirmed_plugin_increment_keeps_native_summary_for_default_and_explicit_repo
         before.sources[0].analysis_receipt.id(),
     )
     .unwrap();
-    let initial: import_core::processing::NativeProcessingResult =
+    let initial: structure_runtime::runs::NativeProcessingResult =
         serde_json::from_value(initial_result.output).unwrap();
     let (revision, content) =
         persistence_sqlite::repositories::SourceRevisionRepo::new(&*connection)
@@ -226,11 +226,11 @@ fn confirmed_plugin_increment_keeps_native_summary_for_default_and_explicit_repo
         receipt_id,
     )
     .unwrap();
-    let result: import_core::processing::NativeProcessingResult =
+    let result: structure_runtime::runs::NativeProcessingResult =
         serde_json::from_value(stored.output).unwrap();
     assert_eq!(
         result.kind,
-        import_core::processing::NativeProcessingKind::Plugins
+        structure_runtime::runs::NativeProcessingKind::Plugins
     );
     assert_eq!(result.counts.scanned_inputs, 1);
     assert_eq!(

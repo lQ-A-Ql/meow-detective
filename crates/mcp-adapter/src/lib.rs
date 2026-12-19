@@ -1,7 +1,7 @@
 //! MCP protocol adapter layer translating tool schemas, JSON/Protobuf
 //! arguments, and application-service use cases for the embedded MCP host.
 //!
-//! This crate sits above `app-services` and `transport`, keeping
+//! This crate consumes `case-operations` and `transport`, keeping
 //! `app-services` independent of wire DTOs and MCP tool framing.
 
 mod analysis;

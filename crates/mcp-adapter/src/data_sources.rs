@@ -32,10 +32,8 @@ pub(super) fn get_data_source(
 fn load_sources(
     context: &McpHostQueryContext<'_>,
 ) -> Result<Vec<domain::source_query::DataSourceSummary>, McpHostServiceError> {
-    app_services::evidence::sources(
-        &context.connection,
-        context.case_root,
-        &context.case_meta.id,
-    )
-    .map_err(McpHostServiceError::DataSource)
+    context
+        .operations
+        .file_sources(context.file_case())
+        .map_err(McpHostServiceError::DataSource)
 }

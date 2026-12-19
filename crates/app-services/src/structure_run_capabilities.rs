@@ -19,11 +19,11 @@ use structure_runtime::{
 
 use crate::bitlocker_service::catalog::BitLockerReaderPort;
 
-use import_core::processing::TimelineProjectionPolicy;
+use structure_runtime::runs::TimelineProjectionPolicy;
 
 #[derive(Clone, Default)]
 struct RunTelemetryConfig {
-    processing_progress: Option<Arc<dyn import_core::processing::NativeProcessingProgress>>,
+    processing_progress: Option<Arc<dyn structure_runtime::runs::NativeProcessingProgress>>,
     import_events: Option<Arc<dyn import_core::catalog::ImportEventSink + Send>>,
     import_profiler: Option<import_core::catalog::ImportProfiler>,
 }
@@ -72,7 +72,7 @@ impl StructureRunCapabilityPort {
 
     pub fn with_processing_progress(
         &self,
-        progress: Arc<dyn import_core::processing::NativeProcessingProgress>,
+        progress: Arc<dyn structure_runtime::runs::NativeProcessingProgress>,
     ) -> Self {
         let mut configured = self.clone();
         configured.telemetry.processing_progress = Some(progress);
@@ -201,7 +201,7 @@ impl RunTelemetryPort for StructureRunCapabilityPort {
 
     fn processing_progress(
         &self,
-    ) -> Option<Arc<dyn import_core::processing::NativeProcessingProgress>> {
+    ) -> Option<Arc<dyn structure_runtime::runs::NativeProcessingProgress>> {
         self.telemetry.processing_progress.clone()
     }
 }

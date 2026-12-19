@@ -821,10 +821,10 @@ fn frozen_catalog_rejects_a_different_native_file_with_identical_content() {
 
 #[test]
 fn published_catalog_and_namespace_survive_native_postprocessing_generations() {
-    use import_core::processing::execute_native_processing;
     use import_core::processing::ImportAnalysisMode;
-    use import_core::processing::NativeProcessingKind;
-    use import_core::processing::NativeProcessingRequest;
+    use structure_runtime::runs::execute_native_processing;
+    use structure_runtime::runs::NativeProcessingKind;
+    use structure_runtime::runs::NativeProcessingRequest;
     let mut fixture = Fixture::new(
         &fixture_path("public-medium/iso/medium.iso"),
         DataSourceKind::Raw,

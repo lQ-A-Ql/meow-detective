@@ -8,7 +8,7 @@ use domain::import::TimelineWork as Step;
 use import_core::pipeline::publish_application_event;
 use import_core::pipeline::ApplicationEvent;
 use import_core::pipeline::ApplicationEventSink;
-use import_core::processing::NativeProcessingProgress;
+use structure_runtime::runs::NativeProcessingProgress;
 
 use super::lifecycle::Work;
 

@@ -1,5 +1,5 @@
+use app_services::cases::CaseReadAccess;
 use app_services::evidence::{jump, EvidenceContext};
-use persistence_sqlite::CaseReadAccess;
 use tauri::{
     ipc::{Request, Response},
     State,

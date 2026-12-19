@@ -14,8 +14,6 @@ use domain::{
 };
 use import_core::pipeline::ApplicationEvent;
 use import_core::processing::ImportAnalysisMode;
-use import_core::processing::NativeProcessingKind;
-use import_core::processing::NativeProcessingResult;
 use persistence_source::analysis_results::{
     read_analysis_result_with_scope, AnalysisResultRef, AnalysisResultScope,
 };
@@ -31,6 +29,8 @@ use source_kernel::task_runtime::{TaskManager, TaskPriority, TaskScope};
 use std::collections::BTreeSet;
 use std::sync::{atomic::AtomicBool, mpsc, Arc, Mutex};
 use std::time::Duration;
+use structure_runtime::runs::NativeProcessingKind;
+use structure_runtime::runs::NativeProcessingResult;
 
 #[path = "support/unified_import_fixture.rs"]
 mod unified_import_fixture;

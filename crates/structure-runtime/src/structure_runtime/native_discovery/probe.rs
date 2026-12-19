@@ -1,3 +1,5 @@
+use evidence_access::storage_pools as pools;
+use evidence_access::structure_access as inspection;
 use std::{
     collections::BTreeSet,
     sync::{Arc, Mutex},
@@ -197,7 +199,7 @@ pub(super) fn observation_scope(
     root: &std::path::Path,
     capture: &SourceCaptureRef,
 ) -> Result<source_kernel::source_runtime::SourceReadScope, RuntimeError> {
-    evidence_access::structure_access::acquire_registered_scope(connection, root, &capture.source)
+    inspection::acquire_registered_scope(connection, root, &capture.source)
         .map_err(super::validation::access_error)
 }
 
@@ -276,7 +278,7 @@ pub(super) fn expected_capabilities(
 }
 
 fn result_groups(result: &NativeObservationResult) -> Result<BTreeSet<String>, RuntimeError> {
-    let devices: Vec<(u64, fs_btrfs::BtrfsDeviceIdentity)> =
+    let devices: Vec<(u64, pools::BtrfsDeviceIdentity)> =
         serde_json::from_value(result.probe["btrfsDevices"].clone())
             .map_err(|_| RuntimeError::InvalidOutput)?;
     let mut groups = BTreeSet::new();

@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use crate::runs::NativeProcessingProgress;
 use domain::structure::{StructureGoal, StructureGoalFailure};
-use import_core::processing::NativeProcessingProgress;
 
 use super::super::{
     native_processing::{

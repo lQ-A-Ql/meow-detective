@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use source_kernel::source_db::ActiveCase;
+use app_services::cases::ActiveCase;
 use transport::CommandError;
 
 use super::{case_database::CaseAccess, AppState};

@@ -1,10 +1,10 @@
 use std::{collections::BTreeSet, sync::Arc};
 
+use crate::runs::NativeProcessingKind;
 use domain::{
     structure::{canonical_identity, CapabilityIntegrity, CapabilityKind, CapabilityRef},
     DataSourcePlatform,
 };
-use import_core::processing::NativeProcessingKind;
 use persistence_source::analysis_results::AnalysisResultRef;
 use source_kernel::source_runtime::SnapshotAnalysisProof;
 

@@ -3,7 +3,7 @@ use crate::{
     commands::command_support::{write_emulation_edit_audit_log, EmulationAuditEvent},
     state::AppState,
 };
-use persistence_sqlite::CaseReadAccess;
+use app_services::cases::CaseReadAccess;
 use tauri::{
     ipc::{Request, Response},
     State,

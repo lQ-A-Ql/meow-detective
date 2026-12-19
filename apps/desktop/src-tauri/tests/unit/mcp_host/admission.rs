@@ -16,7 +16,9 @@ async fn wait_pending(admission: &Admission, expected: u32) {
     .unwrap();
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+// Queue deadlines use virtual time so real SQLite audit writes cannot consume
+// the one-second audit admission window while the machine is under load.
+#[tokio::test(start_paused = true)]
 async fn rejected_requests_return_typed_errors_and_audit_safe_metadata() {
     let temporary = tempfile::tempdir().unwrap();
     let state = AppState::new(temporary.path().to_owned());
@@ -156,6 +158,8 @@ async fn waiting_is_bounded_and_cancelled_waiters_release_capacity() {
 async fn queued_calls_cannot_follow_a_case_switch() {
     let temporary = tempfile::tempdir().unwrap();
     let state = AppState::default();
+    // Only the case switch belongs inside the five-second admission window.
+    let other = app_services::cases::create_case(temporary.path(), "Other case", None).unwrap();
     let active = app_services::cases::create_case(temporary.path(), "Queued case", None).unwrap();
     let case = CaseContext {
         case_id: active.meta.id.0.clone(),
@@ -184,9 +188,7 @@ async fn queued_calls_cannot_follow_a_case_switch() {
         .unwrap_err()
     });
     wait_pending(&state.mcp_host().admission, 1).await;
-    state.set_test_case(Some(
-        app_services::cases::create_case(temporary.path(), "Other case", None).unwrap(),
-    ));
+    state.set_test_case(Some(other));
     drop(occupied);
     let result = task.await.unwrap();
     assert_eq!(result.code, "MCP_CASE_CHANGED");

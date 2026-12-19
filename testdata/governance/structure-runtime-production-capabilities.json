@@ -232,7 +232,7 @@
         "id": "runtime.native-processing", "code": {"path": "crates/structure-runtime/src/structure_runtime/native_processing.rs", "anchor": "pub fn register_selected_native_processing("},
         "activation": "native-import selects all six registered native kinds; native-artifacts and native-timeline select their declared subsets, platform applicability remains typed",
         "descriptors": ["native-processing/process-graph", "native-processing/process-platform", "native-processing/process-artifacts", "native-processing/process-search", "native-processing/process-timeline", "native-processing/process-android"],
-        "producer_ids": ["import_core::native_processing_service::graph", "import_core::native_processing_service::platform", "import_core::native_processing_service::artifacts", "import_core::native_processing_service::search", "import_core::native_processing_service::timeline", "import_core::native_processing_service::android"]
+        "producer_ids": ["structure_runtime::native_processing_service::graph", "structure_runtime::native_processing_service::platform", "structure_runtime::native_processing_service::artifacts", "structure_runtime::native_processing_service::search", "structure_runtime::native_processing_service::timeline", "structure_runtime::native_processing_service::android"]
       },
       {
         "id": "runtime.native-topology", "code": {"path": "crates/structure-runtime/src/structure_runtime/native_topology.rs", "anchor": "pub fn register_native_topology("},
@@ -439,12 +439,12 @@
       {"producer_id": "loaded_plugin_metadata.plugin_id", "capability_id": "analysis.plugin-host"},
       {"producer_id": "analysis_plugins::plugin_action_service", "capability_id": "analysis.plugin-action"},
       {"producer_id": "image.metadata.container", "capability_id": "analysis.image-metadata"},
-      {"producer_id": "import_core::native_processing_service::graph", "capability_id": "analysis.graph", "code": {"path": "crates/import-core/src/native_processing_service/graph.rs", "anchor": "fn project("}},
-      {"producer_id": "import_core::timeline_projection::graph", "capability_id": "analysis.graph"},
+      {"producer_id": "structure_runtime::native_processing_service::graph", "capability_id": "analysis.graph", "code": {"path": "crates/structure-runtime/src/native_processing_service/graph.rs", "anchor": "fn project("}},
+      {"producer_id": "structure_runtime::timeline_projection::graph", "capability_id": "analysis.graph"},
       {"producer_id": "native-topology.metadata", "capability_id": "analysis.graph", "entrypoint_id": "entry.control-services", "code": {"path": "crates/structure-runtime/src/structure_runtime/native_topology.rs", "anchor": "pub fn register_native_topology("}},
       {"producer_id": "import_core::import_analysis", "capability_id": "analysis.search"},
       {"producer_id": "app_services::content_index_service", "capability_id": "analysis.search"},
-      {"producer_id": "import_core::timeline_projection::materialize_file_activity_with_identity", "capability_id": "analysis.timeline"},
+      {"producer_id": "structure_runtime::timeline_projection::materialize_file_activity_with_identity", "capability_id": "analysis.timeline"},
       {"producer_id": "evidence_access::file_service::read_file_range_for_case", "capability_id": "downstream.preview"},
       {"producer_id": "evidence_access::file_service::open_file_content_by_id", "capability_id": "downstream.preview"},
       {"producer_id": "evidence_access::file_service::extraction", "capability_id": "downstream.extraction"},
@@ -463,11 +463,11 @@
       {"producer_id": "evidence_access::structure_access::LeafContentReader", "capability_id": "downstream.registered-range"},
       {"producer_id": "import_core::native_catalog_service::build_native_catalog", "entrypoint_id": "entry.import-auto", "code": {"path": "crates/import-core/src/native_catalog_service/execution.rs", "anchor": "pub fn build_native_catalog("}},
       {"producer_id": "import_core::native_catalog_service::published_catalog_result", "entrypoint_id": "entry.raw-service", "code": {"path": "crates/import-core/src/native_catalog_service/published.rs", "anchor": "pub fn published_catalog_result("}},
-      {"producer_id": "import_core::native_processing_service::platform", "entrypoint_id": "entry.auto-host", "code": {"path": "crates/import-core/src/native_processing_service/platform.rs", "anchor": "fn inspect("}},
-      {"producer_id": "import_core::native_processing_service::artifacts", "entrypoint_id": "entry.auto-host", "code": {"path": "crates/import-core/src/native_processing_service/artifacts.rs", "anchor": "fn execute("}},
-      {"producer_id": "import_core::native_processing_service::search", "capability_id": "analysis.search", "code": {"path": "crates/import-core/src/native_processing_service/search.rs", "anchor": "fn execute("}},
-      {"producer_id": "import_core::native_processing_service::timeline", "capability_id": "analysis.timeline", "code": {"path": "crates/import-core/src/native_processing_service/timeline.rs", "anchor": "fn project("}},
-      {"producer_id": "import_core::native_processing_service::android", "entrypoint_id": "entry.auto-android", "code": {"path": "crates/import-core/src/native_processing_service/android.rs", "anchor": "fn execute("}},
+      {"producer_id": "structure_runtime::native_processing_service::platform", "entrypoint_id": "entry.auto-host", "code": {"path": "crates/structure-runtime/src/native_processing_service/platform.rs", "anchor": "fn inspect("}},
+      {"producer_id": "structure_runtime::native_processing_service::artifacts", "entrypoint_id": "entry.auto-host", "code": {"path": "crates/structure-runtime/src/native_processing_service/artifacts.rs", "anchor": "fn execute("}},
+      {"producer_id": "structure_runtime::native_processing_service::search", "capability_id": "analysis.search", "code": {"path": "crates/structure-runtime/src/native_processing_service/search.rs", "anchor": "fn execute("}},
+      {"producer_id": "structure_runtime::native_processing_service::timeline", "capability_id": "analysis.timeline", "code": {"path": "crates/structure-runtime/src/native_processing_service/timeline.rs", "anchor": "fn project("}},
+      {"producer_id": "structure_runtime::native_processing_service::android", "entrypoint_id": "entry.auto-android", "code": {"path": "crates/structure-runtime/src/native_processing_service/android.rs", "anchor": "fn execute("}},
       {"producer_id": "volume_bitlocker::BitLockerReader", "entrypoint_id": "entry.unlocked-catalog", "code": {"path": "crates/volume-bitlocker/src/reader.rs", "anchor": "pub struct BitLockerReader<R>"}},
       {"producer_id": "import_core::bitlocker_catalog_service::build_unlocked_catalog", "entrypoint_id": "entry.unlocked-catalog", "code": {"path": "crates/import-core/src/bitlocker_catalog_service.rs", "anchor": "pub fn build_unlocked_catalog("}}
     ]
@@ -481,7 +481,7 @@
         {"path": "crates/app-services/src/import/submission.rs", "anchor": "submit_import_job(ImportJobRequest {"},
         {"path": "crates/structure-runtime/src/structure_run_control_service/worker.rs", "anchor": "pub fn execute_and_publish("},
         {"path": "crates/structure-runtime/src/structure_run_service/content.rs", "anchor": "RuntimeStart {"},
-        {"path": "crates/import-core/src/import_precheck/prepare.rs", "anchor": "classify_data_source_path"}
+        {"path": "crates/evidence-access/src/import_precheck/prepare.rs", "anchor": "classify_data_source_path"}
       ],
       "boundaries": ["Windows/Linux/Android platform admission; Auto recognizes the retained Raw, E01, directory, archive, Android sparse, ISO and flat VMDK entries", "App-services production tests exercise ISO and flat VMDK Auto admission through submit_structure_import and the application execution service; Tauri IPC, desktop process integration and complete parser acceptance remain unexecuted"]
     },
@@ -512,7 +512,7 @@
       "id": "entry.raw-service",
       "trigger": "prepare_import_source_config_from_path_with_kind / open_evidence_reader with explicit DataSourceKind::Raw",
       "code": [
-        {"path": "crates/import-core/src/import_precheck/prepare.rs", "anchor": "prepare_import_source_config_from_path_with_kind"},
+        {"path": "crates/evidence-access/src/import_precheck/prepare.rs", "anchor": "prepare_import_source_config_from_path_with_kind"},
         {"path": "crates/evidence-access/src/source_runtime/factory.rs", "anchor": "DataSourceKind::Raw => raw_factory(path, cancel)"}
       ],
       "boundaries": ["Internal typed source entrance; desktop request has no explicit Raw variant", "Adapter support alone does not establish Auto path recognition"]
@@ -554,7 +554,7 @@
       "code": [
         {"path": "crates/structure-runtime/src/structure_run_service/production_registry.rs", "anchor": "register_requested_analysis"},
         {"path": "crates/structure-runtime/src/structure_runtime/native_processing/execute.rs", "anchor": "execute_native_processing(NativeProcessingRequest {"},
-        {"path": "crates/import-core/src/native_processing_service/artifacts.rs", "anchor": "AnalysisInput::new"},
+        {"path": "crates/structure-runtime/src/native_processing_service/artifacts.rs", "anchor": "AnalysisInput::new"},
         {"path": "crates/analysis-core/src/analysis_service/use_cases/extraction.rs", "anchor": "pub fn run_bound_analysis("}
       ],
       "boundaries": ["Ready source catalog, candidate ownership, selected capabilities and publication generation", "Companions, checkpoint identities, cancellation and prior successful candidate retention remain required"]
@@ -563,7 +563,7 @@
       "id": "entry.auto-android",
       "trigger": "native-processing activity for published Android standard metadata",
       "code": [
-        {"path": "crates/import-core/src/native_processing_service/android.rs", "anchor": "run_bound_android_analysis"},
+        {"path": "crates/structure-runtime/src/native_processing_service/android.rs", "anchor": "run_bound_android_analysis"},
         {"path": "crates/analysis-core/src/analysis_service/android/extraction.rs", "anchor": "run_android_source_analysis"}
       ],
       "boundaries": ["Published source files and bounded standard device/package artifacts", "Library APK and restrictions parsers are not automatically invoked by this coordinator"]
@@ -2549,11 +2549,11 @@
     },
     {
       "id": "analysis.graph", "group": "analysis", "production_state": "automatic",
-      "producer_ids": ["import_core::native_processing_service::graph", "import_core::timeline_projection::graph", "native-topology.metadata"], "entrypoint_ids": ["entry.auto-host", "entry.storage-services", "entry.control-services"],
+      "producer_ids": ["structure_runtime::native_processing_service::graph", "structure_runtime::timeline_projection::graph", "native-topology.metadata"], "entrypoint_ids": ["entry.auto-host", "entry.storage-services", "entry.control-services"],
       "format": "Published source investigation graph", "features": ["Existing file/artifact/entity projections and cross-source exact identity"],
       "fields": ["node/edge type", "source identity", "entity references", "projection readiness"],
       "boundaries": ["Graph projection does not elevate evidence integrity", "Current postprocessing Guest dependency remains until capability-based integration"],
-      "retained_code": [{"path": "crates/import-core/src/native_processing_service/graph.rs", "anchor": "fn project("}, {"path": "crates/import-core/src/timeline_projection/graph.rs", "anchor": "fn project("}, {"path": "crates/structure-runtime/src/structure_runtime/native_topology.rs", "anchor": "pub fn register_native_topology("}],
+      "retained_code": [{"path": "crates/structure-runtime/src/native_processing_service/graph.rs", "anchor": "fn project("}, {"path": "crates/structure-runtime/src/timeline_projection/graph.rs", "anchor": "fn project("}, {"path": "crates/structure-runtime/src/structure_runtime/native_topology.rs", "anchor": "pub fn register_native_topology("}],
       "planned_capabilities": ["resource_records"], "test_ids": ["test.graph"], "fixture_ids": ["fixture.downstream"], "gaps": ["Independent metadata-target graph subscription and failure isolation pending"]
     },
     {
@@ -2562,16 +2562,16 @@
       "format": "Catalog/artifact metadata and admitted file-content index", "features": ["MetadataOnly/BudgetedContent/FullContent, actual bounded content reads and coverage"],
       "fields": ["indexed field/text", "source/file identity", "skip reason", "generation", "coverage"],
       "boundaries": ["Unavailable/encrypted/unsupported content stays excluded with reason", "Current unknown Guest may defer derived-source Search"],
-      "retained_code": [{"path": "crates/import-core/src/native_processing_service/search.rs", "anchor": "fn project("}, {"path": "crates/app-services/src/content_index_service.rs", "anchor": "pub fn build("}],
+      "retained_code": [{"path": "crates/structure-runtime/src/native_processing_service/search.rs", "anchor": "fn project("}, {"path": "crates/app-services/src/content_index_service.rs", "anchor": "pub fn build("}],
       "planned_capabilities": ["resource_records"], "test_ids": ["test.search"], "fixture_ids": ["fixture.downstream"], "gaps": ["Capability-driven metadata/namespace search scheduling and unified lifecycle pending"]
     },
     {
       "id": "analysis.timeline", "group": "analysis", "production_state": "automatic",
-      "producer_ids": ["import_core::timeline_projection::materialize_file_activity_with_identity"], "entrypoint_ids": ["entry.auto-host", "entry.storage-services"],
+      "producer_ids": ["structure_runtime::timeline_projection::materialize_file_activity_with_identity"], "entrypoint_ids": ["entry.auto-host", "entry.storage-services"],
       "format": "Artifact and filesystem timeline projection", "features": ["Existing event types, source_object_id correlation, input identity and generation readiness"],
       "fields": ["event type/time", "source object", "parser ID/version", "description", "attribution", "cursor snapshot"],
       "boundaries": ["Absent/unverified time does not generate invented events", "Current Artifacts/Guest readiness dependency retained as migration gap"],
-      "retained_code": [{"path": "crates/import-core/src/native_processing_service/timeline.rs", "anchor": "materialize_file_activity_with_progress"}, {"path": "crates/import-core/src/timeline_projection/fjall.rs", "anchor": "fn materialize("}],
+      "retained_code": [{"path": "crates/structure-runtime/src/native_processing_service/timeline.rs", "anchor": "materialize_file_activity_with_progress"}, {"path": "crates/structure-runtime/src/timeline_projection/fjall.rs", "anchor": "fn materialize("}],
       "planned_capabilities": ["event_range"], "test_ids": ["test.timeline", "test.windows-native", "test.linux-extraction"], "fixture_ids": ["fixture.downstream"], "gaps": ["Independent control-plane/event-capability scheduling pending"]
     },
     {

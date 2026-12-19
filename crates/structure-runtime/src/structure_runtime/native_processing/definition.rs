@@ -68,8 +68,7 @@ pub(super) fn parameters(
     let platform = operation.platform(&parameters.capture, &parameters.native_roles)?;
     let expected_plugins = matches!(
         operation.kind,
-        import_core::processing::NativeProcessingKind::Artifacts
-            | import_core::processing::NativeProcessingKind::Plugins
+        crate::runs::NativeProcessingKind::Artifacts | crate::runs::NativeProcessingKind::Plugins
     )
     .then(|| operation.read_runtime.plugin_policy_identity(platform));
     if !matches_request(context.request, &parameters.input.view_id)

@@ -16,10 +16,10 @@ $stagingPath = Join-Path $repoRoot "crates/persistence-source/src/repositories/s
 $stagingMergePath = Join-Path $repoRoot "crates/import-core/src/staging/merge.rs"
 $catalogMergePath = Join-Path $repoRoot "crates/persistence-source/src/staging/catalog.rs"
 $catalogSqlPath = Join-Path $repoRoot "crates/persistence-source/src/staging/catalog_staging.sql"
-$timelineProjectionPath = Join-Path $repoRoot "crates/import-core/src/timeline_projection/fjall.rs"
+$timelineProjectionPath = Join-Path $repoRoot "crates/structure-runtime/src/timeline_projection/fjall.rs"
 # The streamed bounded prefix-replacement primitive moved from import-core's
 # timeline projection into the persistence-fjall TimelineRecordStore during
-# the 63f9e66e constant-cost projection refactor; import-core now pages
+# the 63f9e66e constant-cost projection refactor; structure-runtime now pages
 # through the segmented variant on top of it.
 $timelineBatchPath = Join-Path $repoRoot "crates/persistence-fjall/src/timeline/timeline_batch.rs"
 $appStatePath = Join-Path $repoRoot "apps/desktop/src-tauri/src/state/app_state.rs"

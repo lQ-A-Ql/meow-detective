@@ -6,8 +6,8 @@ use crate::import_pipeline::profile::{Counters, PhaseRecorder};
 
 use crate::parallel_enum::ParallelEnumError;
 use domain::import::benchmark::ImportBenchmarkPhase as Phase;
+use evidence_access::structure_access::NtfsReader;
 use evidence_core::EvidenceReader;
-use fs_ntfs::NtfsReader;
 use persistence_source::staging::StagingWriteAccess;
 use std::collections::{HashSet, VecDeque};
 

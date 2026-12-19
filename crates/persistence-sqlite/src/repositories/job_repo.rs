@@ -206,6 +206,63 @@ impl<'a, M: crate::CaseAccessMode> JobRepo<'a, M> {
         Ok(updated > 0)
     }
 
+    pub fn complete_report(&self, case_id: &str, id: &JobId, file_name: &str) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
+        require_transition(self.conn.execute(
+            "UPDATE jobs SET status='completed',progress=100,detail=?3,finished_at=datetime('now')
+             WHERE case_id=?1 AND id=?2 AND kind='Report export' AND status IN ('running','cancelling')",
+            params![case_id, id.0, file_name],
+        )? == 1)
+    }
+
+    pub fn finalize_early_cancel(&self, id: &JobId) -> DbResult<bool>
+    where
+        M: crate::CaseWriteMode,
+    {
+        Ok(self.conn.execute(
+            "UPDATE jobs SET status='cancelled',detail='Cancelled before execution',finished_at=datetime('now')
+             WHERE id=?1 AND status='cancelling' AND started_at IS NULL", [&id.0],
+        )? == 1)
+    }
+
+    pub fn settle_error(&self, id: &JobId, cancelled: bool, detail: &str) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
+        let status = if cancelled { "cancelled" } else { "failed" };
+        require_transition(
+            self.conn.execute(
+                "UPDATE jobs SET status=?2,detail=?3,finished_at=datetime('now')
+             WHERE id=?1 AND status IN ('pending','running','cancelling')",
+                params![id.0, status, detail],
+            )? == 1,
+        )
+    }
+
+    pub fn cancel_pending_report(&self, id: &JobId, reason: &str) -> DbResult<bool>
+    where
+        M: crate::CaseWriteMode,
+    {
+        Ok(self.conn.execute(
+            "UPDATE jobs SET status='cancelled',detail=?2,finished_at=datetime('now')
+             WHERE id=?1 AND kind='Report export' AND status='pending'",
+            params![id.0, reason],
+        )? == 1)
+    }
+
+    pub fn fail_pending(&self, case_id: &str, id: &JobId, detail: &str) -> DbResult<bool>
+    where
+        M: crate::CaseWriteMode,
+    {
+        Ok(self.conn.execute(
+            "UPDATE jobs SET status='failed',detail=?3,finished_at=datetime('now')
+             WHERE case_id=?1 AND id=?2 AND status='pending'",
+            params![case_id, id.0, detail],
+        )? == 1)
+    }
+
     pub fn fail(&self, id: &JobId, detail: &str) -> DbResult<()>
     where
         M: crate::CaseWriteMode,

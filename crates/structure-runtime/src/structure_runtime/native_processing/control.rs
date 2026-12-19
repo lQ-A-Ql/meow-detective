@@ -1,5 +1,5 @@
+use crate::runs::NativeProcessingError;
 use domain::structure::TargetFailure;
-use import_core::processing::NativeProcessingError;
 
 use super::super::RuntimeError;
 

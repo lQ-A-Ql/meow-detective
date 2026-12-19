@@ -1,6 +1,6 @@
 use super::support;
 use crate::state::AppState;
-use persistence_sqlite::CaseReadAccess;
+use app_services::cases::CaseReadAccess;
 use tauri::{
     ipc::{Request, Response},
     State,
@@ -34,9 +34,8 @@ pub fn get_emulation_bypass_accounts(
         "list-windows-accounts",
         move || {
             let (active, input) = decoded?;
-            let connection =
-                source_kernel::source_db::open_existing_case_read_only(&active.db_path())
-                    .map_err(CommandError::from_typed_service_error)?;
+            let connection = app_services::cases::open_existing_case_read_only(&active.db_path())
+                .map_err(CommandError::from_typed_service_error)?;
             emulation_services::emulation_bypass::list_bypass_accounts(
                 &emulation_services::emulation_bypass::BypassCaseContext {
                     case_conn: connection.read(),
@@ -65,9 +64,8 @@ pub fn get_emulation_linux_accounts(
         "list-linux-accounts",
         move || {
             let (active, input) = decoded?;
-            let connection =
-                source_kernel::source_db::open_existing_case_read_only(&active.db_path())
-                    .map_err(CommandError::from_typed_service_error)?;
+            let connection = app_services::cases::open_existing_case_read_only(&active.db_path())
+                .map_err(CommandError::from_typed_service_error)?;
             emulation_services::emulation_linux_bypass::list_linux_accounts(
                 &emulation_services::emulation_bypass::BypassCaseContext {
                     case_conn: connection.read(),

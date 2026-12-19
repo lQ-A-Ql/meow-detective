@@ -5,7 +5,6 @@ use super::{
     McpFileChunk, McpFileContent, McpFileReadEncoding, McpFileReadRequest, McpFileReadTarget,
     McpHostFileQueryContext, McpHostServiceError, MCP_FILE_READ_MAX_BYTES,
 };
-use app_services::evidence::EvidenceService;
 
 pub fn read_file(
     context: &McpHostFileQueryContext<'_>,
@@ -29,17 +28,14 @@ pub fn read_file(
         ));
     }
     let query = &context.query;
-    let evidence = EvidenceService::new(
-        context.preview_runtime.clone(),
-        context.bitlocker_runtime.clone(),
-    );
+    let evidence = query.operations;
+    let runtime = context.runtime();
     let (handle_id, binding) = match request.target {
         McpFileReadTarget::FileRef(file_ref) => {
             let opened = evidence
-                .open(
-                    &query.connection,
-                    query.case_root,
-                    &query.case_meta.id,
+                .open_file(
+                    runtime,
+                    query.file_case(),
                     &file_ref,
                     request.expected_session_binding.as_ref(),
                 )
@@ -50,7 +46,8 @@ pub fn read_file(
     };
     let newly_opened = binding.is_some();
     let result = evidence
-        .read(
+        .read_file(
+            runtime,
             &query.case_meta.id,
             &FileRangeRequest {
                 handle_id: handle_id.clone(),
@@ -69,7 +66,7 @@ pub fn read_file(
             )
         });
     if newly_opened && result.is_err() {
-        let _ = evidence.close(&query.case_meta.id, &handle_id);
+        let _ = evidence.close_file(runtime, &query.case_meta.id, &handle_id);
     }
     result
 }
@@ -81,12 +78,11 @@ pub fn close_file(
     if handle_id.trim().is_empty() || handle_id.len() > 256 {
         return Err(McpHostServiceError::Invalid("handleId is invalid".into()));
     }
-    EvidenceService::new(
-        context.preview_runtime.clone(),
-        context.bitlocker_runtime.clone(),
-    )
-    .close(&context.query.case_meta.id, handle_id)
-    .map_err(McpHostServiceError::File)
+    context
+        .query
+        .operations
+        .close_file(context.runtime(), &context.query.case_meta.id, handle_id)
+        .map_err(McpHostServiceError::File)
 }
 
 fn file_chunk(

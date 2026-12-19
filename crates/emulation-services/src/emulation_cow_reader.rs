@@ -10,7 +10,7 @@ use std::io::{self, Read, Seek, SeekFrom};
 use std::sync::Arc;
 
 use evidence_core::{EvidenceReader, ReaderInfo};
-use evidence_emulation::CowDisk;
+use evidence_emulation::{CowDisk, EmulationError, VmwareFirmware};
 
 pub struct CowDiskReader {
     disk: Arc<CowDisk>,
@@ -70,4 +70,19 @@ impl EvidenceReader for CowDiskReader {
     fn validate_read_scope(&self) -> io::Result<()> {
         self.disk.validate_read_scope().map_err(io::Error::other)
     }
+}
+
+pub fn detect_firmware(disk: &std::sync::Arc<CowDisk>) -> Result<VmwareFirmware, EmulationError> {
+    let mut reader = CowDiskReader::new(disk.clone());
+    let partitions = evidence_core::volume::read_gpt_partitions(&mut reader, disk.len())?;
+    Ok(match partitions {
+        Some(partitions)
+            if !partitions.iter().any(|partition| {
+                partition.type_guid == evidence_core::volume::BIOS_BOOT_PARTITION_GUID
+            }) =>
+        {
+            VmwareFirmware::Efi
+        }
+        _ => VmwareFirmware::Bios,
+    })
 }

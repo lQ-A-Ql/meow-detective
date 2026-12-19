@@ -1,3 +1,5 @@
+use evidence_access::storage_pools as pools;
+use evidence_access::structure_access as inspection;
 use std::io;
 use std::sync::Arc;
 
@@ -12,8 +14,8 @@ use crate::emulation_bypass::{BypassCaseContext, EmulationBypassError};
 use crate::lvm_mapping::LvmCowMapping;
 
 pub(crate) enum LinuxFilesystem {
-    Ext4(Box<fs_ext4::Ext4Reader>),
-    Xfs(Box<fs_xfs::XfsReader>),
+    Ext4(Box<inspection::Ext4Reader>),
+    Xfs(Box<inspection::XfsReader>),
 }
 
 impl LinuxFilesystem {
@@ -276,7 +278,7 @@ fn open_lvm_partition(
             "reader count does not match the LV's PV layout".to_string(),
         ));
     }
-    let pool = fs_lvm::LvmPool::discover(readers, pv_offsets)
+    let pool = pools::LvmPool::discover(readers, pv_offsets)
         .map_err(|error| EmulationBypassError::Unsupported(error.to_string()))?;
     let lv_index = pool
         .list_volumes()
@@ -303,11 +305,11 @@ fn open_filesystem(
     kind: FilesystemKind,
 ) -> Result<LinuxFilesystem, EmulationBypassError> {
     match kind {
-        FilesystemKind::Ext4 => fs_ext4::Ext4Reader::open(reader, 0)
+        FilesystemKind::Ext4 => inspection::Ext4Reader::open(reader, 0)
             .map(Box::new)
             .map(LinuxFilesystem::Ext4)
             .map_err(|error| EmulationBypassError::Unsupported(error.to_string())),
-        FilesystemKind::Xfs => fs_xfs::XfsReader::open(reader, 0)
+        FilesystemKind::Xfs => inspection::XfsReader::open(reader, 0)
             .map(Box::new)
             .map(LinuxFilesystem::Xfs)
             .map_err(|error| EmulationBypassError::Unsupported(error.to_string())),
@@ -318,9 +320,9 @@ fn open_filesystem(
 /// DTO. Layout-level failures collapse into `UnsupportedLayout`; only
 /// `DirtyLog` and `SharedExtents` keep their own variant.
 pub(crate) fn xfs_blocker_to_dto(
-    blocker: fs_xfs::XfsRewriteBlocker,
+    blocker: inspection::XfsRewriteBlocker,
 ) -> EmulationLinuxBypassBlockerDto {
-    use fs_xfs::XfsRewriteBlocker;
+    use evidence_access::structure_access::XfsRewriteBlocker;
     match blocker {
         XfsRewriteBlocker::DirtyLog => EmulationLinuxBypassBlockerDto::DirtyLog,
         XfsRewriteBlocker::SharedExtents => EmulationLinuxBypassBlockerDto::SharedExtents,
@@ -344,7 +346,7 @@ pub(crate) fn xfs_blocker_to_dto(
 pub(crate) fn classify_xfs_blocker(error: &io::Error) -> Option<EmulationLinuxBypassBlockerDto> {
     error
         .get_ref()
-        .and_then(|payload| payload.downcast_ref::<fs_xfs::XfsRewriteBlocker>())
+        .and_then(|payload| payload.downcast_ref::<inspection::XfsRewriteBlocker>())
         .copied()
         .map(xfs_blocker_to_dto)
 }

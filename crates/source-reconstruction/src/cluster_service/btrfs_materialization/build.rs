@@ -12,9 +12,11 @@ pub(super) fn execute(
 ) -> Result<(), BtrfsSourceError> {
     let data_source = request.source;
     let cancel = request.cancel;
-    import_core::catalog::build_and_publish(request, BtrfsSourceError::from, |source| {
-        populate(data_source, cancel, plan, source, deadline_unix_ms)
-    })
+    evidence_access::datasource_service::build_and_publish(
+        request,
+        BtrfsSourceError::from,
+        |source| populate(data_source, cancel, plan, source, deadline_unix_ms),
+    )
 }
 
 fn populate(
@@ -29,7 +31,7 @@ fn populate(
         Ok(Box::new(filesystem.as_ref().clone())
             as Box<dyn evidence_core::FileSystemReader + Send>)
     });
-    import_core::catalog::enumerate_partition(
+    evidence_access::datasource_service::enumerate_partition(
         source,
         data_source,
         0,

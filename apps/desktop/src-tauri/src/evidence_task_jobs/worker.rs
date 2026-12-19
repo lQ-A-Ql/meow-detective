@@ -1,9 +1,9 @@
+use app_services::cases::CaseReadAccess;
+use app_services::import::global_import_activity;
 use app_services::tasks as evidence_tasks;
 use app_services::tasks::EvidenceTaskError;
 use domain::error::{ErrorCategory, ServiceErrorCategory};
 use domain::evidence_task::{EvidenceTaskRequest, EvidenceTaskResult, TaskInputIdentity};
-use import_core::catalog::global_import_activity;
-use persistence_sqlite::CaseReadAccess;
 use std::{
     path::PathBuf,
     sync::{
@@ -21,14 +21,16 @@ pub(super) struct TaskContext {
     pub case: domain::CaseId,
     pub app: AppHandle,
     pub plan: evidence_tasks::EvidenceTaskPlan,
-    pub registry: Arc<analysis_core::registry_browser_service::RegistryBrowserRegistry>,
-    pub bitlocker: Arc<evidence_access::bitlocker_runtime::BitLockerUnlockRegistry>,
+    pub registry: Arc<app_services::analysis::RegistryBrowserRegistry>,
+    pub bitlocker: Arc<app_services::bitlocker_service::BitLockerUnlockRegistry>,
     pub preview: Arc<app_services::evidence::PreviewRuntimeRegistry>,
     pub capabilities: Arc<app_services::import::StructureRunCapabilityPort>,
 }
-pub(super) fn run(ctx: Arc<TaskContext>, cancel: Arc<AtomicBool>) -> crate::state::TaskResult {
-    let mut conn = source_kernel::source_db::open_existing_case_db(&ctx.db_path)
-        .map_err(|error| error.to_string())?;
+pub(super) fn run(
+    ctx: Arc<TaskContext>,
+    cancel: Arc<AtomicBool>,
+    mut conn: app_services::cases::CaseWriteSession,
+) -> crate::state::TaskResult {
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         execute(&ctx, &mut conn, &cancel)
     }))
@@ -68,7 +70,7 @@ pub(super) fn run(ctx: Arc<TaskContext>, cancel: Arc<AtomicBool>) -> crate::stat
 
 fn complete_result(
     context: &TaskContext,
-    connection: &mut persistence_sqlite::CaseWriteSession,
+    connection: &mut app_services::cases::CaseWriteSession,
     result: Result<EvidenceTaskResult, EvidenceTaskError>,
 ) -> Result<Result<EvidenceTaskResult, EvidenceTaskError>, EvidenceTaskError> {
     match evidence_tasks::finish(
@@ -95,7 +97,7 @@ fn complete_result(
 }
 fn execute(
     ctx: &TaskContext,
-    conn: &mut persistence_sqlite::CaseWriteSession,
+    conn: &mut app_services::cases::CaseWriteSession,
     cancel: &Arc<AtomicBool>,
 ) -> Result<EvidenceTaskResult, EvidenceTaskError> {
     let _activity = global_import_activity().begin();
@@ -105,9 +107,7 @@ fn execute(
     ctx.plan
         .input
         .validate(conn, &ctx.root, &ctx.case, &ctx.plan.request)?;
-    if !persistence_sqlite::repositories::McpTaskBindingRepo::new(conn)
-        .start_job(&domain::JobId(ctx.plan.task.task_id.clone()))?
-    {
+    if !app_services::tasks::start_bound_job(conn, &domain::JobId(ctx.plan.task.task_id.clone()))? {
         return Err(EvidenceTaskError::Cancelled);
     }
     let clock = Mutex::new(Instant::now() - Duration::from_secs(1));
@@ -117,7 +117,7 @@ fn execute(
             return;
         }
         *last = Instant::now();
-        if let Ok(mut conn) = source_kernel::source_db::open_existing_case_db(&ctx.db_path) {
+        if let Ok(mut conn) = app_services::cases::open_existing_case_db(&ctx.db_path) {
             if let Ok(percent) =
                 evidence_tasks::progress(&mut conn, &ctx.case, &ctx.plan.task.task_id, bytes, total)
             {
@@ -140,7 +140,7 @@ fn execute(
 
 fn dispatch(
     ctx: &TaskContext,
-    conn: &mut persistence_sqlite::CaseWriteSession,
+    conn: &mut app_services::cases::CaseWriteSession,
     cancel: &Arc<AtomicBool>,
     progress: &(dyn Fn(u64, u64) + Sync),
 ) -> Result<EvidenceTaskResult, EvidenceTaskError> {
@@ -187,7 +187,7 @@ fn dispatch(
         .map(EvidenceTaskResult::ContentIndex)
         .map_err(Into::into),
         EvidenceTaskRequest::RegistrySearch(request) => {
-            let context = analysis_core::registry_browser_service::RegistryBrowserContext {
+            let context = app_services::analysis::RegistryBrowserContext {
                 case_conn: conn.read(),
                 case_root: &ctx.root,
                 case_id: &ctx.case,
@@ -199,7 +199,7 @@ fn dispatch(
                     "Registry task input is not session bound",
                 ));
             };
-            let (actual, _) = analysis_core::registry_browser_service::task_input_for_session(
+            let (actual, _) = app_services::analysis::task_input_for_session(
                 &ctx.registry,
                 &context,
                 &request.session_id,
@@ -207,7 +207,7 @@ fn dispatch(
             if actual != *session || actual.file_ref != request.file_ref {
                 return Err(EvidenceTaskError::InputChanged);
             }
-            analysis_core::registry_browser_service::search_hive_with_cancel(
+            app_services::analysis::search_hive_with_cancel(
                 &ctx.registry,
                 &context,
                 domain::registry_browser::RegistrySearchRequest {
@@ -227,116 +227,28 @@ fn dispatch(
 
 fn execute_nested(
     ctx: &TaskContext,
-    conn: &mut persistence_sqlite::CaseWriteSession,
+    conn: &mut app_services::cases::CaseWriteSession,
     cancel: &Arc<AtomicBool>,
     request: &domain::evidence_task::NestedImportRequest,
 ) -> Result<EvidenceTaskResult, EvidenceTaskError> {
-    let TaskInputIdentity::Source {
-        input_fingerprint, ..
-    } = &ctx.plan.task.input
-    else {
-        return Err(EvidenceTaskError::InvalidState(
-            "Nested input is not source bound",
-        ));
-    };
-    let prepared = app_services::evidence::register_fixed_vhd_range(
-        conn,
-        &ctx.root,
-        &ctx.case,
-        &request.file_ref,
-        input_fingerprint,
-        cancel,
-    )?;
-    let mut result = prepared.result;
-    let prepared_probe = prepared.probe;
-    let (source, storage) = nested_source(ctx, conn, &result.derived_data_source_id)?;
-    if storage.import_state == "ready" {
-        result.import_state = "ready".into();
-        result.import_job_id = Some(ctx.plan.task.task_id.clone());
-        return Ok(EvidenceTaskResult::NestedImport(result));
-    }
-    let platform = storage
-        .platform
-        .parse::<domain::DataSourcePlatform>()
-        .map_err(|error| {
-            EvidenceTaskError::InvalidInput(format!("Derived source platform is invalid: {error}"))
-        })?;
-    let mut config = import_core::pipeline::ImportSourceConfig::for_nested_range(&source, platform);
-    config.prepared_probe = prepared_probe;
-    let job = domain::JobId(ctx.plan.task.task_id.clone());
     let events = Arc::new(crate::commands::import::events::TauriImportEventSink::new(
         &ctx.app,
         &ctx.case.0,
     ));
-    let capabilities: Arc<dyn structure_runtime::structure_runtime::RuntimeCapabilityPort> =
-        Arc::new(
-            ctx.capabilities
-                .with_import_events(events.clone())
-                .with_processing_progress(events.clone())
-                .with_application_events(events),
-        );
-    let run = structure_runtime::intake::submit_structure_import_for_task(
-        structure_runtime::intake::StructureImportRequest {
-            connection: &mut *conn,
-            case_root: &ctx.root,
-            case_id: &ctx.case,
-            job_id: &job,
-            client_request_key: &job.0,
-            sources: vec![config],
-            evidence_set: None,
-            max_import_workers: Some(1),
-            max_analysis_workers: Some(1),
-            analysis_mode: import_core::processing::ImportAnalysisMode::MetadataOnly,
-        },
-        &job.0,
+    let capabilities = ctx
+        .capabilities
+        .with_import_events(events.clone())
+        .with_processing_progress(events.clone())
+        .with_application_events(events);
+    evidence_tasks::execute_nested(
+        &ctx.root,
+        &ctx.case,
+        &ctx.plan,
+        &capabilities,
+        conn,
+        cancel,
+        request,
     )
-    .map_err(structure_runtime::runs::StructureRunControlError::from)?;
-    let state = structure_runtime::runs::execute_and_publish(
-        structure_runtime::runs::StructureRunExecution {
-            connection: &mut *conn,
-            case_root: &ctx.root,
-            active_case_id: &ctx.case,
-            owner: &run.run.registration.owner,
-            cancel,
-            capabilities: capabilities.as_ref(),
-        },
-        None,
-        || {},
-    )?;
-    result.import_state = match state {
-        domain::structure::RunState::Succeeded => "ready",
-        domain::structure::RunState::Partial => "partial",
-        domain::structure::RunState::Cancelled => {
-            return Err(EvidenceTaskError::Cancelled);
-        }
-        _ => return Err(EvidenceTaskError::InvalidState("Nested import failed")),
-    }
-    .into();
-    result.import_job_id = Some(ctx.plan.task.task_id.clone());
-    Ok(EvidenceTaskResult::NestedImport(result))
-}
-
-fn nested_source(
-    context: &TaskContext,
-    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
-    source_id: &str,
-) -> Result<
-    (
-        domain::DataSource,
-        persistence_sqlite::repositories::DataSourceStorage,
-    ),
-    EvidenceTaskError,
-> {
-    let repository = persistence_sqlite::repositories::DataSourceRepo::new(connection);
-    let source = repository
-        .find_by_case(&context.case)?
-        .into_iter()
-        .find(|source| source.id.0 == source_id)
-        .ok_or(EvidenceTaskError::NotFound)?;
-    let storage = repository
-        .find_storage(&source.id)?
-        .ok_or(EvidenceTaskError::NotFound)?;
-    Ok((source, storage))
 }
 
 #[cfg(test)]

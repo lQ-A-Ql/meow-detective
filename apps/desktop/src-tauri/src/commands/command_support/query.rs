@@ -3,7 +3,7 @@ use crate::state::require_active_case;
 use crate::state::snapshot_active_case;
 use crate::state::ActiveCaseSnapshot;
 use crate::state::AppState;
-use persistence_sqlite::CaseReadSession;
+use app_services::cases::CaseReadSession;
 use transport::CommandError;
 
 /// Execute a query on an opaque read-only case session while retaining the case lease.

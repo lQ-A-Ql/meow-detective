@@ -15,3 +15,7 @@ pub use crate::storage_manifest::{
     STORAGE_MANIFEST_FILE,
 };
 pub use crate::structure_run_status::run_reference;
+
+pub use crate::step_recorder::{
+    compute_case_state_hash, record_step, CaseStepInput, StepRecorderError,
+};

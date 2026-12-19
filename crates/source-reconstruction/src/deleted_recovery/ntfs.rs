@@ -1,3 +1,4 @@
+use evidence_access::structure_access as inspection;
 use persistence_source::repositories::DeletedRecoveryAggregate;
 use persistence_source::repositories::DeletedRecoveryRecord;
 use persistence_source::repositories::RecoveryScanRecord;
@@ -20,7 +21,7 @@ pub(super) fn scan_ntfs(
     filesystem_offset: u64,
     started_at: String,
 ) -> Result<DeletedRecoveryAggregate, DeletedRecoveryError> {
-    let filesystem = fs_ntfs::NtfsReader::open(reader, filesystem_offset)?;
+    let filesystem = inspection::NtfsReader::open(reader, filesystem_offset)?;
     let candidates = filesystem.scan_deleted_file_records()?;
     let bitmap = filesystem.read_volume_bitmap(MAX_BITMAP_BYTES).ok();
     let mut warnings =
@@ -90,7 +91,7 @@ pub(super) fn scan_ntfs(
 fn metadata_only_record(
     data_source_id: &str,
     target: &RecoveryTarget,
-    candidate: &fs_ntfs::NtfsDeletedFileRecord,
+    candidate: &inspection::NtfsDeletedFileRecord,
     failure: String,
 ) -> DeletedRecoveryRecord {
     let inode = candidate.record_number.to_string();
@@ -144,11 +145,11 @@ fn metadata_only_record(
 }
 
 fn candidate_record(
-    filesystem: &fs_ntfs::NtfsReader,
+    filesystem: &inspection::NtfsReader,
     bitmap: Option<&[u8]>,
     data_source_id: &str,
     target: &RecoveryTarget,
-    candidate: &fs_ntfs::NtfsDeletedFileRecord,
+    candidate: &inspection::NtfsDeletedFileRecord,
 ) -> Result<DeletedRecoveryRecord, DeletedRecoveryError> {
     let mut warnings = vec![format!(
         "Original parent MFT reference {} was not reconstructed into a full path",
@@ -228,7 +229,7 @@ fn candidate_record(
 }
 
 fn snapshot_identity(
-    filesystem: &fs_ntfs::NtfsReader,
+    filesystem: &inspection::NtfsReader,
     recoveries: &[DeletedRecoveryRecord],
 ) -> String {
     let mut hasher = Sha256::new();

@@ -6,6 +6,7 @@ authors.workspace = true
 license.workspace = true
 
 [dependencies]
+case-operations.workspace = true
 chrono.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -32,7 +33,6 @@ structure-runtime.workspace = true
 evidence-core.workspace = true
 volume-bitlocker.workspace = true
 memory-windows.workspace = true
-fs-ntfs.workspace = true
 search.workspace = true
 timeline.workspace = true
 reports.workspace = true
@@ -51,6 +51,7 @@ libloading.workspace = true
 windows-sys.workspace = true
 
 [dev-dependencies]
+fs-ntfs.workspace = true
 persistence-sqlite = { workspace = true, features = ["test-fixtures"] }
 persistence-source = { workspace = true, features = ["test-support"] }
 transport.workspace = true
@@ -87,3 +88,6 @@ fs-exfat.workspace = true
 artifacts-core.workspace = true
 artifacts-windows.workspace = true
 plugin-api.workspace = true
+
+[features]
+bolt-worker = ["evidence-access/bolt-worker"]

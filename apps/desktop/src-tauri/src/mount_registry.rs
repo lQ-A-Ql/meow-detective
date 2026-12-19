@@ -1,12 +1,12 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+use app_services::evidence::MountService;
 use domain::mount::{
     MountMode as MountModeDto, MountState as MountStateDto, MountStatus as MountStatusDto,
     MountTarget as MountTargetDto,
 };
 use evidence_mount::MountSession;
-use source_reconstruction::mount_service::MountService;
 use thiserror::Error;
 
 use crate::mount_backend::{self, BackendHandle, MountBackendError};
@@ -34,7 +34,7 @@ pub(crate) enum MountRegistryError {
     #[error("mount backend error: {0}")]
     Backend(#[from] MountBackendError),
     #[error("mount session error: {0}")]
-    Session(#[from] source_reconstruction::mount_service::MountServiceError),
+    Session(#[from] app_services::evidence::MountServiceError),
 }
 
 impl domain::error::ServiceErrorCategory for MountRegistryError {
@@ -115,7 +115,7 @@ impl MountRegistry {
 
     pub(crate) fn mount(
         &self,
-        case_conn: &mut persistence_sqlite::CaseReadSession,
+        case_conn: &mut app_services::cases::CaseReadSession,
         case_root: &std::path::Path,
         case_id: &domain::CaseId,
         data_source_id: &domain::DataSourceId,

@@ -29,6 +29,7 @@ fn linux_config_tools_match_the_analysis_service() {
         let result = execute_analysis_tool(
             McpHostAnalysisQueryContext {
                 query: McpHostQueryContext {
+                    operations: &app_services::cases::CaseOperations,
                     connection: conn.read(),
                     case_root: &root,
                     case_meta: &meta,

@@ -2,10 +2,10 @@
 
 use crate::state::AppState;
 use app_services::import as post_import_service;
+use app_services::import::ApplicationEvent;
 use app_services::import::ApplicationEventSink;
 use app_services::import::PostImportRuntime;
 use domain::CaseId;
-use import_core::pipeline::ApplicationEvent;
 use std::{path::Path, sync::Arc};
 use tauri::AppHandle;
 use transport::CommandError;

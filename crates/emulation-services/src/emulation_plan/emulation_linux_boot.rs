@@ -4,6 +4,7 @@
 
 use domain::emulation::EmulationInstall as EmulationInstallDto;
 use domain::DataSourceId;
+use evidence_access::structure_access as inspection;
 use evidence_core::FileSystemReader;
 
 use super::emulation::EvidenceContext;
@@ -21,7 +22,7 @@ pub(crate) fn annotate_xfs_log_risk(
     data_source_id: &DataSourceId,
     installs: &mut [EmulationInstallDto],
 ) -> Result<(), super::EmulationPlanError> {
-    use fs_xfs::log::{assess_log_state, XfsLogState, XFS_LOG_MAX_SNAPSHOT_BYTES};
+    use evidence_access::structure_access::{assess_xfs_log, XfsLogState};
 
     if installs.is_empty() {
         return Ok(());
@@ -33,11 +34,10 @@ pub(crate) fn annotate_xfs_log_risk(
         .filter(|record| record.filesystem.as_deref() == Some("XFS"))
     {
         let reader = open_linux_volume_reader(context, record)?;
-        let xfs = fs_xfs::XfsReader::open(reader, 0)?;
-        let snapshot = xfs
-            .read_internal_log_snapshot(XFS_LOG_MAX_SNAPSHOT_BYTES)
+        let xfs = inspection::XfsReader::open(reader, 0)?;
+        let state = assess_xfs_log(&xfs)
             .map_err(|error| super::EmulationPlanError::Reader(error.to_string()))?;
-        let assessment = match assess_log_state(&snapshot) {
+        let assessment = match state {
             XfsLogState::Clean => XfsLogAssessment::Clean,
             XfsLogState::Dirty => XfsLogAssessment::Dirty,
         };
@@ -68,7 +68,7 @@ pub(crate) fn annotate_ext4_journal_risk(
         .filter(|record| record.filesystem.as_deref() == Some("Ext4"))
     {
         let reader = open_linux_volume_reader(context, record)?;
-        let fs = fs_ext4::Ext4Reader::open(reader, 0)?;
+        let fs = inspection::Ext4Reader::open(reader, 0)?;
         match fs.journal_replay_required() {
             Ok(true) => assessments.push(Ext4JournalAssessment::Dirty),
             Ok(false) => assessments.push(Ext4JournalAssessment::Clean),
@@ -209,7 +209,7 @@ fn esp_fallback_loader_present(
         .and_then(|length| length.checked_mul(512))
         .ok_or_else(invalid_partition)?;
     let window = evidence_core::PartitionWindowReader::new(reader, esp_offset, Some(esp_length))?;
-    let fs = fs_fat::FatReader::open(Box::new(window), 0)?;
+    let fs = inspection::FatReader::open(Box::new(window), 0)?;
     match fs.open_file("EFI/BOOT/BOOTX64.EFI") {
         Ok(_) => Ok(true),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),

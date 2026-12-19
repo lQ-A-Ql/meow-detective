@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use domain::{CaseId, DataSourceId};
 use emulation_services::emulation_plan::EmulationPlanError;
-use evidence_block::BlockDeviceError;
+use emulation_services::BlockDeviceError;
 use evidence_emulation::{CowDisk, CowDiskConfig, EmulationError, VmOptions, VmwareFirmware};
 use thiserror::Error;
 
@@ -118,7 +118,7 @@ pub struct EmulationRegistry {
 /// Case-scoped references the registry needs to build the service context
 /// after resolving the session's data source.
 pub struct BypassCaseRef<'a> {
-    pub case_conn: persistence_sqlite::CaseReadView<'a>,
+    pub case_conn: app_services::cases::CaseReadView<'a>,
     pub case_root: &'a Path,
     pub case_id: &'a CaseId,
 }

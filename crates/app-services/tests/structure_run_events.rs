@@ -8,7 +8,6 @@ use std::{
 
 use domain::structure::{ByteRange, RunState, StructureGoal, StructureSubmission, TargetSelector};
 use domain::structure_query::{RunSignal, RunSignalScope};
-use import_core::processing::NativeProcessingProgress;
 use persistence_sqlite::repositories::JobRepo;
 use persistence_sqlite::repositories::RunPageRequest;
 use persistence_sqlite::repositories::StructureRunRepo;
@@ -17,6 +16,7 @@ use structure_runtime::runs::execute_structure_run;
 use structure_runtime::runs::read_structure_run_event_page;
 use structure_runtime::runs::structure_run_snapshot_signal;
 use structure_runtime::runs::submit_structure_run;
+use structure_runtime::runs::NativeProcessingProgress;
 use structure_runtime::runs::StructureRunEventError;
 use structure_runtime::runs::StructureRunExecution;
 use structure_runtime::structure_runtime::registered_source_seed;

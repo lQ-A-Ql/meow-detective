@@ -47,3 +47,39 @@ pub use crate::structure_observation::{
     prepare_source_observations, read_source_observations, ObservationPublication,
     PreparedSourceObservations, StructureObservationError,
 };
+
+mod inspection;
+pub use image_android::SparseImageError;
+pub use inspection::{
+    assess_xfs_log, inspect_ext4_recovery, inspect_xfs_recovery, open_e01_reader,
+    open_sparse_reader, sparse_logical_size, Ext4RecoverySnapshot,
+};
+
+// Enumeration and recovery share the same validated record and extent types.
+pub use fs_ext4::{
+    journal::{
+        DeletedContentRange, DeletedContentRangeKind, DeletedInodeCandidate, DeletedInodeKind,
+        JournalError, RecoveryAllocationState,
+    },
+    Ext4Reader,
+};
+pub use fs_ntfs::{
+    mft_record_bytes,
+    mft_scanner::{MftRecord, MftScanner},
+    NtfsAllocationState, NtfsDataExtent, NtfsDeletedFileRecord, NtfsDirectoryEntry, NtfsReader,
+    ValidatedRecord,
+};
+pub use fs_xfs::{
+    log::{
+        XfsDeletedFileCandidate, XfsDeletionProof, XfsLogError, XfsLogIssue, XfsLogIssueKind,
+        XfsLogSourceSpan, XfsLogState, XLOG_BASIC_BLOCK_SIZE,
+    },
+    XfsReader,
+};
+
+// Emulation plans patches against read-only evidence. The EFI installer takes
+// a separate block I/O implementation supplied by the COW overlay.
+pub use fs_ext4::{journal::Ext4JournalRepairPlan, Ext4FileExtent};
+pub use fs_fat::{install_efi_fallback as install_overlay_efi_fallback, FatBlockIo, FatReader};
+pub use fs_ntfs::PlannedDiskEdit;
+pub use fs_xfs::{XfsLogClearPlan, XfsRepairPatch, XfsRewriteBlocker};

@@ -6,6 +6,8 @@ mod process;
 mod profile;
 mod validation;
 
+#[cfg(feature = "bolt-worker")]
+pub use containers_bolt::worker_exit_code as bolt_worker_exit_code;
 pub use containers_bolt::BoltReadReport;
 pub use error::BoltReadError;
 pub use profile::BoltReadMode;

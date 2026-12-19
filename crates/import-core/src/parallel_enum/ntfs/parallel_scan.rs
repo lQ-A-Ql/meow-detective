@@ -4,6 +4,7 @@ use super::mft_scan::{MftScan, MFT_READ_CHUNK_RECORDS};
 use crate::import_pipeline::profile::{Counters, PhaseRecorder};
 use crate::parallel_enum::ParallelEnumError;
 use domain::import::benchmark::{ImportBenchmarkPhase as Phase, ImportBenchmarkState as State};
+use evidence_access::structure_access as inspection;
 use evidence_core::EvidenceReaderFactory;
 use rayon::prelude::*;
 use std::sync::atomic::AtomicBool;
@@ -127,7 +128,7 @@ fn wave_bytes(scan: &MftScan, workers: usize) -> u64 {
     workers as u64
         * (scan.chunk_records
             * (3 * u64::from(scan.record_size())
-                + 2 * std::mem::size_of::<fs_ntfs::mft_scanner::MftRecord>() as u64)
+                + 2 * std::mem::size_of::<inspection::MftRecord>() as u64)
             + 2 * u64::from(scan.record_size()))
 }
 type WaveReservation = (
@@ -169,8 +170,8 @@ fn reserve_wave(
                 })
                 .map_err(source_kernel::resources::ResourceError::into_io)
         };
-    let per_record = 3 * u64::from(scan.record_size())
-        + 2 * std::mem::size_of::<fs_ntfs::mft_scanner::MftRecord>() as u64;
+    let per_record =
+        3 * u64::from(scan.record_size()) + 2 * std::mem::size_of::<inspection::MftRecord>() as u64;
     scan.chunk_records = MFT_READ_CHUNK_RECORDS
         .min(limit.saturating_sub(2 * u64::from(scan.record_size())) / per_record);
     if scan.chunk_records == 0 {

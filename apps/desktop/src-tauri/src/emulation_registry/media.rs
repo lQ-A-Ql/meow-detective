@@ -46,7 +46,7 @@ impl Drop for SessionMedia {
 impl EmulationRegistry {
     pub(super) fn prepare_composed(
         &self,
-        conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
+        conn: &(impl app_services::cases::CaseReadAccess + ?Sized),
         root: &std::path::Path,
         case: &CaseId,
         source: &DataSourceId,

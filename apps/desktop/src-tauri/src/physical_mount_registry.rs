@@ -1,14 +1,12 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+use app_services::evidence::{MountService, MountServiceError, PreparedPhysicalMount};
 use domain::mount::{
     MountMode as MountModeDto, MountState as MountStateDto, MountStatus as MountStatusDto,
     MountTarget as MountTargetDto,
 };
 use physical_mount::{PhysicalMount, PhysicalMountError};
-use source_reconstruction::mount_service::{
-    MountService, MountServiceError, PreparedPhysicalMount,
-};
 use thiserror::Error;
 
 #[derive(Clone, Default)]
@@ -119,7 +117,7 @@ impl PhysicalMountRegistry {
 
     pub(crate) fn mount(
         &self,
-        case_conn: &mut persistence_sqlite::CaseReadSession,
+        case_conn: &mut app_services::cases::CaseReadSession,
         case_root: &std::path::Path,
         case_id: &domain::CaseId,
         data_source_id: &domain::DataSourceId,

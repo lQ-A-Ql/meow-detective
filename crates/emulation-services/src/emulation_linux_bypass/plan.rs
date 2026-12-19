@@ -5,6 +5,7 @@
 //! (possibly after an ext4 journal repair) or an explicitly unavailable layout.
 //! The apply stage consumes the returned plan.
 
+use evidence_access::structure_access as inspection;
 use std::sync::Arc;
 
 use domain::emulation::{
@@ -252,7 +253,7 @@ pub(crate) enum XfsVerdict {
 }
 
 /// Read-only XFS assessment shared by the planner and unit tests.
-pub(crate) fn assess_xfs(fs: &fs_xfs::XfsReader, edited: &[u8]) -> XfsVerdict {
+pub(crate) fn assess_xfs(fs: &inspection::XfsReader, edited: &[u8]) -> XfsVerdict {
     let assessment = fs.assess_in_place_file_rewrite(SHADOW_PATH, edited);
     if assessment.supported {
         return XfsVerdict::HostInPlace;
@@ -266,16 +267,14 @@ pub(crate) fn assess_xfs(fs: &fs_xfs::XfsReader, edited: &[u8]) -> XfsVerdict {
 
 /// Whether the ext4 jbd2 journal still advertises transactions for replay.
 pub(crate) fn ext4_journal_requires_repair(
-    fs: &fs_ext4::Ext4Reader,
+    fs: &inspection::Ext4Reader,
 ) -> Result<bool, EmulationBypassError> {
     fs.journal_replay_required().map_err(map_journal_error)
 }
 
-fn map_journal_error(error: fs_ext4::journal::JournalError) -> EmulationBypassError {
+fn map_journal_error(error: inspection::JournalError) -> EmulationBypassError {
     match error {
-        fs_ext4::journal::JournalError::Io(io) => {
-            EmulationBypassError::EvidenceRead(io.to_string())
-        }
+        inspection::JournalError::Io(io) => EmulationBypassError::EvidenceRead(io.to_string()),
         other => EmulationBypassError::Unsupported(format!(
             "cannot prove the ext4 journal is clean: {other}"
         )),

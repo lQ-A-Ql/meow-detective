@@ -27,8 +27,6 @@ use domain::{
     structure::{AcquisitionId, RunKey, RunState},
     DataSourcePlatform,
 };
-use import_core::processing::NativeProcessingProgress;
-use import_core::processing::NativeProcessingResult;
 use persistence_source::repositories::ArtifactRepo;
 use persistence_source::repositories::FileRepo;
 use persistence_sqlite::repositories::RunControlScope;
@@ -39,6 +37,8 @@ use persistence_sqlite::repositories::StructureReceiptRepo;
 use persistence_sqlite::repositories::StructureRunControlRepo;
 use persistence_sqlite::repositories::StructureRunRepo;
 use source_kernel::task_runtime::TaskManager;
+use structure_runtime::runs::NativeProcessingProgress;
+use structure_runtime::runs::NativeProcessingResult;
 use structure_runtime::AnalysisExecutionPort;
 
 use persistence_sqlite::test_fixtures as fixtures;
@@ -169,7 +169,7 @@ fn actual_fixture_plugin_is_confirmed_with_partial_coverage_and_request_replay()
         receipt.policy_version,
         format!(
             "{}:{}",
-            import_core::processing::NativeProcessingKind::Plugins.producer_policy(),
+            structure_runtime::runs::NativeProcessingKind::Plugins.producer_policy(),
             result.manifest.plugin_policy.unwrap(),
         )
     );

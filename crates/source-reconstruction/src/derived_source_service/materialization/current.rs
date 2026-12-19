@@ -7,8 +7,8 @@ use super::{publication::RbdPublicationValidator, DerivedSourceResult, Materiali
 use crate::derived_source_service::catalog_manifest::load_current_source_summary;
 use crate::derived_source_service::catalog_manifest::verify_current_source_manifest_deep;
 use crate::derived_source_service::DerivedSourceError;
+use crate::source_processing::catalog_phase_is_current;
 use ceph_reconstruction::ceph_reconstruction::load_lineage_fingerprint;
-use import_core::processing::catalog_phase_is_current;
 
 pub(in crate::derived_source_service) fn ready_source_summary_if_current(
     case_conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),

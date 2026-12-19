@@ -72,8 +72,8 @@ pub fn export_report(
                         data_source_id: source_id.as_deref(),
                         kind: "Report export",
                     },
-                    move |connection, cancel| {
-                        let result = app_services::investigation::export_report_for_case(
+                    move |connection, cancel, job| {
+                        let result = app_services::investigation::export_report_for_job(
                             app_services::investigation::ReportExportContext {
                                 connection,
                                 case: &active.meta,
@@ -81,9 +81,10 @@ pub fn export_report(
                                 request: &request,
                                 cancel: &cancel,
                             },
+                            job,
                         )
                         .map_err(CommandError::from_typed_service_error)?;
-                        Ok(AnalysisTaskOutcome::with_counts(result, 0, 0))
+                        Ok(AnalysisTaskOutcome::published(result))
                     },
                 )
             })

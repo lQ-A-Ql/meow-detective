@@ -4,13 +4,13 @@ use domain::{
     evidence_lineage::{ReceiptKind, ReceiptRef},
     structure::SnapshotAnalysisReceipt,
 };
-use import_core::processing::NativeProcessingKind;
-use import_core::processing::NativeProcessingResult;
 use persistence_source::analysis_results::{read_analysis_result, AnalysisResultRef};
 use persistence_sqlite::repositories::EvidenceLineageRepo;
 use persistence_sqlite::repositories::SourceCapabilityRepo;
 use persistence_sqlite::repositories::SourceCapabilityRow;
 use persistence_sqlite::repositories::StructureReceiptRepo;
+use structure_runtime::runs::NativeProcessingKind;
+use structure_runtime::runs::NativeProcessingResult;
 
 use super::{ReportError, ReportReadContext};
 

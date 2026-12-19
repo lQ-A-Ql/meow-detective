@@ -168,6 +168,7 @@ impl Fixture {
         let conn = self.case.write_session().unwrap();
         let context = McpHostFileQueryContext {
             query: McpHostQueryContext {
+                operations: &app_services::cases::CaseOperations,
                 connection: conn.read(),
                 case_root: &self.case.case_root,
                 case_meta: &self.case.meta,
@@ -229,7 +230,7 @@ impl Fixture {
                     relative_path: request.relative_path,
                     overwrite: request.overwrite,
                 };
-                let result = mcp_adapter::extract_file(&context, &conn, &request)?;
+                let result = mcp_adapter::extract_file(&context, &*conn, &request)?;
                 let extraction = transport::catalog::extraction(result)
                     .map_err(|error| McpHostServiceError::Invalid(error.message))?;
                 transport::proto_json::to_value(
@@ -259,6 +260,7 @@ impl Fixture {
         read_file(
             &McpHostFileQueryContext {
                 query: McpHostQueryContext {
+                    operations: &app_services::cases::CaseOperations,
                     connection: conn.read(),
                     case_root: &self.case.case_root,
                     case_meta: &self.case.meta,
@@ -283,6 +285,7 @@ impl Fixture {
         close_file(
             &McpHostFileQueryContext {
                 query: McpHostQueryContext {
+                    operations: &app_services::cases::CaseOperations,
                     connection: conn.read(),
                     case_root: &self.case.case_root,
                     case_meta: &self.case.meta,

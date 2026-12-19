@@ -19,7 +19,7 @@
       "retired": ["crates/app-services/src/parallel_enum/ntfs/run_numbers.rs", "crates/evidence-access/src/file_service/mft"],
       "references": [
         {"path":"crates/evidence-access/src/file_service/viewer/range_fs/ntfs.rs","marker":"fs_ntfs::NtfsReader"},
-        {"path":"crates/import-core/src/parallel_enum/ntfs/mft_scan.rs","marker":"fs_ntfs::mft_scanner"}
+        {"path":"crates/import-core/src/parallel_enum/ntfs/mft_scan.rs","marker":"evidence_access::structure_access::{MftRecord, MftScanner}"}
       ]
     },
     {

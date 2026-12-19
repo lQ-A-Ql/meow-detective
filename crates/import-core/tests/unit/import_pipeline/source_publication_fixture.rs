@@ -9,8 +9,8 @@ use std::{fs::File, path::PathBuf, sync::Arc};
 use crate::import_pipeline::{
     context::ImportContentKind, options::JobOutcomeCounts, setup, source_revision, ImportJobOptions,
 };
-use crate::import_precheck::{ImportSetMemberConfig, ImportSourceConfig};
 use crate::native_catalog_service::{CatalogContent, CatalogCounts, CatalogHandoff};
+use evidence_access::datasource_service::{ImportSetMemberConfig, ImportSourceConfig};
 
 pub(super) struct Fixture {
     pub root: tempfile::TempDir,

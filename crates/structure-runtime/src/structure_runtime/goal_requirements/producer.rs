@@ -1,6 +1,6 @@
+use crate::runs::NativeProcessingKind;
+use crate::runs::NativeProcessingResult;
 use domain::structure::{ActivityState, StructureGoalFailure, StructureGoalResult, TargetStatus};
-use import_core::processing::NativeProcessingKind;
-use import_core::processing::NativeProcessingResult;
 
 use super::super::{
     native_processing::NATIVE_PROCESSING_ADAPTER, ActivityDefinition, RuntimeError,

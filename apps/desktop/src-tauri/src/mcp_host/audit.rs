@@ -2,8 +2,7 @@ use super::invocation::Invocation;
 use crate::state::snapshot_active_case;
 use crate::state::ActiveCaseSnapshot;
 use crate::state::AppState;
-use persistence_sqlite::repositories::AuditAction;
-use persistence_sqlite::repositories::AuditRepo;
+use app_services::cases::{record_audit, AuditAction};
 use serde_json::Value;
 use transport::CommandError;
 
@@ -19,7 +18,7 @@ pub(super) fn record_protocol(
     if active.case_id != case.case_id || active.session_id != case.session_id {
         return;
     }
-    let Ok(connection) = source_kernel::source_db::open_existing_case_db(&active.db_path()) else {
+    let Ok(connection) = app_services::cases::open_existing_case_db(&active.db_path()) else {
         return;
     };
     let details = serde_json::json!({
@@ -28,12 +27,13 @@ pub(super) fn record_protocol(
         "success":success,
         "entryPoint":"http"
     });
-    let _ = AuditRepo::new(&connection).log(
+    let _ = record_audit(
+        &connection,
         Some(&active.case_id),
         "http",
         &AuditAction::McpToolCall,
         Some(operation),
-        &details.to_string(),
+        &details,
     );
 }
 
@@ -113,7 +113,7 @@ fn persist_event(
     tool: &str,
     response: &Result<Value, CommandError>,
 ) -> Result<(), CommandError> {
-    let connection = source_kernel::source_db::open_existing_case_db(&active.db_path())
+    let connection = app_services::cases::open_existing_case_db(&active.db_path())
         .map_err(CommandError::from_typed_service_error)?;
     let error = response.as_ref().err();
     let details = serde_json::json!({
@@ -122,14 +122,14 @@ fn persist_event(
         "entryPoint":if invocation.http { "http" } else { "desktop" },
         "errorCode":error.map(|error| &error.code), "category":error.map(|error| error.category.as_str()),
     });
-    AuditRepo::new(&connection)
-        .log(
-            Some(&active.case_id),
-            &invocation.actor,
-            &AuditAction::McpToolCall,
-            Some(tool),
-            &details.to_string(),
-        )
-        .map_err(CommandError::from_typed_service_error)?;
+    record_audit(
+        &connection,
+        Some(&active.case_id),
+        &invocation.actor,
+        &AuditAction::McpToolCall,
+        Some(tool),
+        &details,
+    )
+    .map_err(CommandError::from_typed_service_error)?;
     Ok(())
 }

@@ -33,7 +33,7 @@ pub(super) fn prepare_linux_network_if_needed(
     is_linux: bool,
     options: VmOptions,
     disk: &Arc<CowDisk>,
-    case_conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
+    case_conn: &(impl app_services::cases::CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     data_source_id: &DataSourceId,

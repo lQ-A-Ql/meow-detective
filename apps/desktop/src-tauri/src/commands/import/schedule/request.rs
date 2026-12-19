@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
+use app_services::import::RuntimeCapabilityPort;
 use app_services::import::{ImportService, ImportSettings};
-use structure_runtime::structure_runtime::RuntimeCapabilityPort;
 use tauri::AppHandle;
 use transport::{proto::meow::imports::v1 as wire, CommandError};
 

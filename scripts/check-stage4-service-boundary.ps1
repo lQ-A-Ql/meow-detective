@@ -244,7 +244,7 @@ foreach ($file in Get-ChildItem -LiteralPath (Join-Path $repoRoot 'crates/app-se
 }
 
 $metadata = Invoke-RustGuardCargoMetadata -RepoRoot $repoRoot
-foreach ($packageName in @('app-services', 'mcp-adapter', 'analysis-core', 'analysis-plugins', 'emulation-services', 'structure-runtime')) {
+foreach ($packageName in @('app-services', 'case-operations', 'mcp-adapter', 'analysis-core', 'analysis-plugins', 'emulation-services', 'structure-runtime')) {
   $packages = @($metadata.packages | Where-Object { $_.name -ceq $packageName })
   if ($packages.Count -ne 1) {
     $errors.Add("cargo metadata must contain exactly one $packageName package; found $($packages.Count)")
@@ -264,7 +264,7 @@ foreach ($packageName in @('app-services', 'mcp-adapter', 'analysis-core', 'anal
 
 foreach ($packageName in @(
   'containers-bolt', 'evidence-access', 'source-kernel', 'analysis-core', 'analysis-plugins',
-  'emulation-services', 'import-core', 'source-reconstruction', 'structure-runtime', 'app-services'
+  'emulation-services', 'import-core', 'source-reconstruction', 'structure-runtime', 'case-operations', 'app-services'
 )) {
   $package = @($metadata.packages | Where-Object { $_.name -ceq $packageName })
   if ($package.Count -ne 1) {
@@ -305,7 +305,7 @@ if ($desktopPackage.Count -eq 1) {
   }
 }
 
-foreach ($packageName in @('app-services', 'mcp-adapter')) {
+foreach ($packageName in @('app-services', 'case-operations', 'mcp-adapter')) {
   $pkg = @($metadata.packages | Where-Object { $_.name -ceq $packageName })
   if ($pkg.Count -eq 1) {
     foreach ($dependency in @($pkg[0].dependencies)) {
@@ -317,6 +317,7 @@ foreach ($packageName in @('app-services', 'mcp-adapter')) {
 }
 
 $serviceRoots = @(
+  (Join-Path $repoRoot 'crates/case-operations/src'),
   (Join-Path $repoRoot 'crates/app-services/src'),
   (Join-Path $repoRoot 'crates/analysis-core/src'),
   (Join-Path $repoRoot 'crates/analysis-plugins/src'),
@@ -373,11 +374,11 @@ Assert-MaskedPattern `
   '\bceph_reconstruction\b' `
   'derived_source_service must retain the native Ceph materialization use case'
 Assert-MaskedPattern `
-  'crates/import-core/src/source_processing/artifact_execution.rs' `
+  'crates/structure-runtime/src/native_processing_service/artifact_execution.rs' `
   '\banalysis_service\b' `
   'native artifact execution must delegate through analysis_service'
 Assert-MaskedPattern `
-  'crates/import-core/src/native_processing_service/graph.rs' `
+  'crates/structure-runtime/src/native_processing_service/graph.rs' `
   '\bGraphRepo\b' `
   'native graph projection must retain the existing graph repository'
 

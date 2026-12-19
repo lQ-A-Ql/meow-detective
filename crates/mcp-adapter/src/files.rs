@@ -19,6 +19,25 @@ pub struct McpHostFileQueryContext<'a> {
     pub managed_destination: Option<&'a Path>,
 }
 
+impl McpHostQueryContext<'_> {
+    pub(crate) fn file_case(&self) -> case_operations::FileCase<'_> {
+        case_operations::FileCase {
+            connection: self.connection,
+            root: self.case_root,
+            id: &self.case_meta.id,
+        }
+    }
+}
+
+impl McpHostFileQueryContext<'_> {
+    pub(crate) fn runtime(&self) -> case_operations::FileRuntime<'_> {
+        case_operations::FileRuntime {
+            preview: self.preview_runtime,
+            bitlocker: self.bitlocker_runtime,
+        }
+    }
+}
+
 pub fn analyze_image_steg(
     context: &McpHostFileQueryContext<'_>,
     file_ref: &domain::evidence_lineage::EvidenceRef,
@@ -26,17 +45,11 @@ pub fn analyze_image_steg(
     domain::evidence_io::BoundFilePreview<domain::image_inspection::StegReport>,
     McpHostServiceError,
 > {
-    app_services::evidence::EvidenceService::new(
-        context.preview_runtime.clone(),
-        context.bitlocker_runtime.clone(),
-    )
-    .image_steg_for_ref(
-        &context.query.connection,
-        context.query.case_root,
-        &context.query.case_meta.id,
-        file_ref,
-    )
-    .map_err(McpHostServiceError::File)
+    context
+        .query
+        .operations
+        .image_steg_for_ref(context.runtime(), context.query.file_case(), file_ref)
+        .map_err(McpHostServiceError::File)
 }
 
 pub fn execute_file_tool(
@@ -202,9 +215,12 @@ fn case_request<T>(
 
 pub fn extract_file(
     context: &McpHostFileQueryContext<'_>,
-    writer: &persistence_sqlite::CaseWriteSession,
+    writer: &dyn persistence_sqlite::CaseWriteAccess,
     request: &McpFileExtractionRequest,
 ) -> Result<domain::file_catalog::FileExtractionResult, McpHostServiceError> {
+    if !context.query.connection.shares_connection(writer) {
+        return Err(McpHostServiceError::InvalidInput);
+    }
     let (destination, destination_scope) = match context.managed_destination {
         Some(destination) => (
             destination.to_path_buf(),
@@ -221,23 +237,20 @@ pub fn extract_file(
             )
         }
     };
-    let mut progress = |_| {};
-    let result = app_services::evidence::EvidenceService::new(
-        context.preview_runtime.clone(),
-        context.bitlocker_runtime.clone(),
-    )
-    .extract(
-        file_service::CaseFileExtractionRequest {
-            case_conn: writer,
-            case_root: context.query.case_root,
-            case_id: &context.query.case_meta.id,
-            file_ref: &request.file_ref,
-            destination_path: &destination,
-            overwrite: request.overwrite,
-            destination_scope,
-        },
-        &mut progress,
-    )
-    .map_err(|error| McpHostServiceError::Extraction(error.to_string()))?;
-    Ok(result)
+    context
+        .query
+        .operations
+        .extract_file(
+            context.runtime(),
+            file_service::CaseFileExtractionRequest {
+                case_conn: writer,
+                case_root: context.query.case_root,
+                case_id: &context.query.case_meta.id,
+                file_ref: &request.file_ref,
+                destination_path: &destination,
+                overwrite: request.overwrite,
+                destination_scope,
+            },
+        )
+        .map_err(|error| McpHostServiceError::Extraction(error.to_string()))
 }

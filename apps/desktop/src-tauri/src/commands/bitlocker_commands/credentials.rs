@@ -5,12 +5,12 @@ use transport::{proto::meow::bitlocker::v1 as wire, CommandError};
 
 pub(super) struct UnlockRequest {
     target: domain::bitlocker::BitLockerVolumeTarget,
-    credential: volume_bitlocker::Passphrase,
+    credential: app_services::bitlocker_service::Passphrase,
 }
 
 pub(super) fn request(request: &Request<'_>) -> Result<UnlockRequest, CommandError> {
     let input = crate::commands::protobuf::decode::<wire::CredentialRequest>(request)?;
-    let credential = volume_bitlocker::Passphrase::new(input.credential);
+    let credential = app_services::bitlocker_service::Passphrase::new(input.credential);
     let revision = transport::bitlocker::source_revision(input.source_revision)?;
     if credential.is_empty() {
         return Err(CommandError::invalid_input(

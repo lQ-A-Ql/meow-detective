@@ -38,6 +38,7 @@ fn current_case_sources_and_details_share_real_service_queries_with_no_host_path
         .insert_with_storage(&case.meta.id, &source, &storage)
         .unwrap();
     let context = || McpHostQueryContext {
+        operations: &app_services::cases::CaseOperations,
         connection: conn.read(),
         case_root: &case.case_root,
         case_meta: &case.meta,
@@ -224,6 +225,7 @@ fn unregistered_task_call_cannot_create_a_job() {
         .unwrap()
         .is_empty());
     let context = || McpHostQueryContext {
+        operations: &app_services::cases::CaseOperations,
         connection: connection.read(),
         case_root: &case.case_root,
         case_meta: &case.meta,
@@ -255,6 +257,7 @@ fn job_queries_read_exact_case_job_and_redact_host_detail() {
         .update_progress(&job_id, 45, r"reading C:\private\evidence")
         .unwrap();
     let context = || McpHostQueryContext {
+        operations: &app_services::cases::CaseOperations,
         connection: conn.read(),
         case_root: &case.case_root,
         case_meta: &case.meta,
@@ -299,6 +302,7 @@ fn timeline_search_and_empty_case_analysis_use_real_read_only_services() {
     let case = case_service::create_case(temporary.path(), "MCP Read Models", None).unwrap();
     let conn = case.write_session().unwrap();
     let context = || McpHostQueryContext {
+        operations: &app_services::cases::CaseOperations,
         connection: conn.read(),
         case_root: &case.case_root,
         case_meta: &case.meta,
@@ -421,6 +425,7 @@ fn source_analysis_routes_share_validation_without_accepting_host_paths() {
     let runtime = AnalysisSourceReadRuntime::default();
     let context = || McpHostAnalysisQueryContext {
         query: McpHostQueryContext {
+            operations: &app_services::cases::CaseOperations,
             connection: conn.read(),
             case_root: &case.case_root,
             case_meta: &case.meta,

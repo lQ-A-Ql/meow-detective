@@ -1,8 +1,8 @@
 use super::super::batch_sink::{insert_ntfs_index_entry, stage_mft_record, EnumerationStats};
 use super::super::error::ParallelEnumError;
 use super::size_reconciliation::ExternalFileSizes;
-use fs_ntfs::mft_scanner::MftRecord;
-use fs_ntfs::NtfsDirectoryEntry;
+use evidence_access::structure_access::MftRecord;
+use evidence_access::structure_access::NtfsDirectoryEntry;
 use persistence_source::staging::{MftFactWriter, NtfsIndexWriter, StagingWriteAccess};
 use std::collections::{HashMap, HashSet};
 

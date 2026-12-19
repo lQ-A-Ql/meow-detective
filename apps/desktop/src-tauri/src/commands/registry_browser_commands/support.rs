@@ -1,8 +1,8 @@
 use crate::state::AppState;
-use analysis_core::registry_browser_service::{
+use app_services::analysis::{
     RegistryBrowserContext, RegistryBrowserError, RegistryBrowserRegistry,
 };
-use persistence_sqlite::CaseReadAccess;
+use app_services::cases::CaseReadAccess;
 use tauri::ipc::{Request, Response};
 use transport::CommandError;
 

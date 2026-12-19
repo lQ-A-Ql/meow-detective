@@ -62,22 +62,7 @@ pub(crate) fn build_partition_work_profiled(
     work
 }
 
-pub fn format_partition_root_name(
-    candidate: &datasource_service::ImageFilesystemCandidate,
-) -> String {
-    let fs_label = candidate.kind.as_str();
-    match candidate.partition_index {
-        Some(index) => datasource_service::partition_display_name(
-            index,
-            fs_label,
-            candidate.partition_name.as_deref(),
-            None,
-        ),
-        None => {
-            datasource_service::volume_display_name(fs_label, candidate.partition_name.as_deref())
-        }
-    }
-}
+pub use evidence_access::datasource_service::format_partition_root_name;
 
 pub fn format_partition_record_root_name(
     partition: &datasource_service::PartitionRecord,

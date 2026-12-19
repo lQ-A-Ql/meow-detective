@@ -74,3 +74,6 @@ sha2.workspace = true
 testing.workspace = true
 flate2.workspace = true
 ruzstd.workspace = true
+
+[features]
+bolt-worker = ["containers-bolt/worker"]

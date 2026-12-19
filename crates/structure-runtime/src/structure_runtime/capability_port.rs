@@ -3,8 +3,8 @@ use std::{
     sync::{atomic::AtomicBool, Arc},
 };
 
+use crate::runs::NativeProcessingProgress;
 use domain::structure::StructureRequest;
-use import_core::processing::NativeProcessingProgress;
 use persistence_sqlite::{CaseReadAccess, CaseWriteSession};
 
 use super::{frontier::CapabilityEntry, ExecutableRegistry, RuntimeError};
@@ -74,7 +74,7 @@ pub trait RunTelemetryPort: Send + Sync {
 
 /// Execution-policy and read-runtime configuration for analysis and timeline phases.
 pub trait AnalysisExecutionPort: Send + Sync {
-    fn timeline_policy(&self) -> import_core::processing::TimelineProjectionPolicy;
+    fn timeline_policy(&self) -> crate::runs::TimelineProjectionPolicy;
 
     fn analysis_runtime(&self) -> analysis_core::analysis_service::AnalysisSourceReadRuntime;
 }

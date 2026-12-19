@@ -96,7 +96,7 @@ fn real_artifacts_reverse_through_md_lvm_versions_to_both_original_pvs() {
         .iter()
         .find(|result| result.output["kind"] == "artifacts")
         .expect("native filesystem parser must publish real Artifacts");
-    let processing: import_core::processing::NativeProcessingResult =
+    let processing: structure_runtime::runs::NativeProcessingResult =
         serde_json::from_value(result.output.clone()).unwrap();
     assert!(processing.is_complete());
     let native = persistence_source::runtime::open_source_read_only(

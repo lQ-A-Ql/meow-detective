@@ -34,14 +34,13 @@ tempfile.workspace = true
 evidence-core.workspace = true
 evidence-mount.workspace = true
 evidence-block.workspace = true
-analysis-core.workspace = true
-import-core.workspace = true
-fs-ext4.workspace = true
-fs-lvm.workspace = true
-fs-ntfs.workspace = true
-fs-xfs.workspace = true
 
 [dev-dependencies]
+analysis-core.workspace = true
+fs-xfs.workspace = true
+fs-ntfs.workspace = true
+fs-lvm.workspace = true
+fs-ext4.workspace = true
 flate2.workspace = true
 image-e01.workspace = true
 persistence-sqlite = { workspace = true, features = ["test-fixtures"] }

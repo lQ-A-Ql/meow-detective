@@ -1,6 +1,7 @@
 use crate::native_catalog_service::NativeCatalogError as CatalogBuildError;
+use evidence_access::structure_access as inspection;
+use evidence_access::structure_access::open_e01_reader;
 use evidence_core::{EvidenceReader, RawImageReader};
-use image_e01::E01Reader;
 use persistence_source::staging::{EnumerationCheckpoint, StagingRepo};
 
 use crate::staging;
@@ -112,12 +113,10 @@ fn probe_image(
     }
     let path = &ctx.import_config.source_path;
     let mut reader: Box<dyn EvidenceReader> = match ctx.import_config.kind {
-        domain::DataSourceKind::E01 => Box::new(E01Reader::open(path)?),
+        domain::DataSourceKind::E01 => open_e01_reader(path)?,
         domain::DataSourceKind::Raw => Box::new(RawImageReader::open(path)?),
         domain::DataSourceKind::LocalDisk => Box::new(evidence_core::LocalDiskReader::open(path)?),
-        domain::DataSourceKind::AndroidSparse => {
-            Box::new(image_android::AndroidSparseReader::open(path)?)
-        }
+        domain::DataSourceKind::AndroidSparse => inspection::open_sparse_reader(path)?,
         domain::DataSourceKind::LogicalDirectory | domain::DataSourceKind::LogicalArchive => {
             return Err(CatalogBuildError::UnsupportedSourceKind)
         }

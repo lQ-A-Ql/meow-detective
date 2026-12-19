@@ -1,9 +1,7 @@
 use crate::{
     import_analysis::ImportAnalysisMode,
     native_catalog_service::{published_catalog_result, NativeCatalogError},
-    native_processing_service::NativeProcessingKind,
     tests::support::native_processing::Fixture,
-    timeline_projection::{FILE_PROJECTION_KEY, GRAPH_PROJECTION_KEY},
 };
 use domain::DataSourcePlatform;
 use persistence_source::repositories::TimelineProjectionMetaState;
@@ -14,6 +12,10 @@ use persistence_source::test_fixtures::KeyspaceName;
 use persistence_source::test_fixtures::WriteAction;
 use persistence_source::SourceWriteSession;
 use persistence_sqlite::repositories::SourceRevisionRepo;
+use structure_runtime::{
+    runs::NativeProcessingKind,
+    runs::{FILE_PROJECTION_KEY, GRAPH_PROJECTION_KEY},
+};
 
 #[test]
 fn native_timeline_and_analysis_clone_preserve_the_published_catalog_receipt() {

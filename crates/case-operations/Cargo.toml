@@ -1,0 +1,13 @@
+[package]
+name = "case-operations"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+domain.workspace = true
+evidence-access.workspace = true
+persistence-sqlite.workspace = true
+thiserror.workspace = true
+serde_json.workspace = true

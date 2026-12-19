@@ -2,8 +2,9 @@ use super::super::error::ParallelEnumError;
 use super::super::partition_work::PartitionWork;
 use crate::import_pipeline::profile::{Counters, PhaseRecorder};
 use domain::import::benchmark::ImportBenchmarkPhase as Phase;
+use evidence_access::structure_access as inspection;
+use evidence_access::structure_access::{MftRecord, MftScanner};
 use evidence_core::EvidenceReader;
-use fs_ntfs::mft_scanner::{MftRecord, MftScanner};
 use std::io::{Read, Seek, SeekFrom};
 
 pub(super) const MFT_READ_CHUNK_RECORDS: u64 = 10_000;
@@ -217,7 +218,7 @@ pub(in crate::parallel_enum) fn read_ntfs_mft_parameters_at(
     let sectors_per_cluster = boot[13];
     let cluster_size = bytes_per_sector as u64 * sectors_per_cluster as u64;
     let mft_cluster = u64::from_le_bytes(boot[0x30..0x38].try_into().unwrap_or([0; 8]));
-    let record_size = fs_ntfs::mft_record_bytes(&boot).map_err(|error| {
+    let record_size = inspection::mft_record_bytes(&boot).map_err(|error| {
         if error.kind() == std::io::ErrorKind::OutOfMemory {
             ParallelEnumError::MftResourceLimit("MFT parameter record exceeds 16 MiB")
         } else {
@@ -229,7 +230,7 @@ pub(in crate::parallel_enum) fn read_ntfs_mft_parameters_at(
         .and_then(|offset| volume_offset.checked_add(offset))
         .ok_or_else(|| invalid_data("MFT record offset overflow"))?;
     let mut record = read_mft_record_zero(reader, offset, record_size)?;
-    let record = fs_ntfs::ValidatedRecord::new(&mut record, bytes_per_sector as usize)
+    let record = inspection::ValidatedRecord::new(&mut record, bytes_per_sector as usize)
         .map_err(|error| format!("Fix up MFT record 0: {error}"))?;
     let data = record
         .mft_data()

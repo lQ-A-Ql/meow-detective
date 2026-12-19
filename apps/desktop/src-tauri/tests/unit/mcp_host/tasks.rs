@@ -16,6 +16,7 @@ async fn reopening_dispatches_the_original_pending_report_and_reuses_its_binding
         let case_root = active.case_root.clone();
         let mut connection = active.write_session().unwrap();
         let admitted = mcp_adapter::task_submission::report(
+            &app_services::cases::CaseOperations,
             mcp_adapter::task_submission::TaskSubmission {
                 connection: &mut connection,
                 root: &case_root,
@@ -208,5 +209,54 @@ async fn protocol_tasks_are_shared_between_clients_and_bound_to_the_case_session
     state.set_test_case(Some(app_services::cases::open_case(&case_root).unwrap()));
     let stale: Value = request(&endpoint, query).await.json().await.unwrap();
     assert!(stale["error"].is_object(), "{stale}");
+    state.mcp_host().shutdown();
+}
+
+#[tokio::test]
+async fn invalid_pending_report_does_not_stop_the_next_dispatch() {
+    use persistence_sqlite::repositories::{JobRepo, McpTaskBindingRepo};
+    let (state, _endpoint, temporary) = server().await;
+    let active =
+        app_services::cases::create_case(temporary.path(), "Mixed dispatch", None).unwrap();
+    let (bad, good) = {
+        let db = active.write_session().unwrap();
+        let jobs = JobRepo::new(&*db);
+        let mut ids = [
+            jobs.create(&active.meta.id.0, "Report export").unwrap(),
+            jobs.create(&active.meta.id.0, "Report export").unwrap(),
+        ];
+        ids.sort_by(|a, b| a.0.cmp(&b.0));
+        let [bad, good] = ids;
+        let dispatch = McpTaskBindingRepo::new(&*db);
+        dispatch.prepare_dispatch(&bad.0, "{}").unwrap();
+        let request = domain::report::ExportReportRequest {
+            case_id: active.meta.id.0.clone(),
+            format: domain::report::ReportFormat::Json,
+            scope: Default::default(),
+            data_source_id: None,
+            analysis_receipts: Vec::new(),
+        };
+        dispatch
+            .prepare_dispatch(&good.0, &serde_json::to_string(&request).unwrap())
+            .unwrap();
+        (bad, good)
+    };
+    state.set_test_case(Some(active));
+    let snapshot = crate::state::require_active_case(&state).unwrap();
+    crate::mcp_host::recovery::recover_pending(&state, &snapshot).unwrap();
+    for (_, result) in state
+        .task_manager()
+        .wait_all(std::time::Duration::from_secs(10))
+    {
+        result.unwrap();
+    }
+    let db = persistence_sqlite::CaseReadSession::open(&snapshot.db_path()).unwrap();
+    let jobs = JobRepo::new(&db);
+    assert_eq!(jobs.find_by_id(&bad).unwrap().unwrap().status, "failed");
+    assert_eq!(jobs.find_by_id(&good).unwrap().unwrap().status, "completed");
+    assert!(McpTaskBindingRepo::new(&db)
+        .pending_dispatches(&snapshot.case_id)
+        .unwrap()
+        .is_empty());
     state.mcp_host().shutdown();
 }

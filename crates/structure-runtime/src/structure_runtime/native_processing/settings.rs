@@ -1,12 +1,12 @@
 use std::collections::BTreeSet;
 
+use crate::runs::NativeProcessingKind;
+use crate::runs::TimelineProjectionPolicy;
 use domain::{
     structure::{SourceCaptureRef, StructureResourcePolicy},
     DataSourcePlatform,
 };
 use import_core::processing::ImportAnalysisMode;
-use import_core::processing::NativeProcessingKind;
-use import_core::processing::TimelineProjectionPolicy;
 use serde::{Deserialize, Serialize};
 
 use super::{super::RuntimeError, binding::ProcessingOperation, NativeProcessingInput};
@@ -81,7 +81,7 @@ impl ProcessingOperation {
 }
 
 mod projection_policy {
-    use import_core::processing::TimelineProjectionPolicy;
+    use crate::runs::TimelineProjectionPolicy;
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
     #[derive(Serialize, Deserialize)]

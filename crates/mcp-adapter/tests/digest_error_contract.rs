@@ -10,7 +10,11 @@ fn changed() -> DigestServiceError {
 
 #[test]
 fn mcp_existing_task_wrapper_preserves_the_confirmed_digest_invalidation_contract() {
-    let error = McpHostServiceError::EvidenceTask(Box::new(EvidenceTaskError::Digest(changed())));
+    let operation = case_operations::OperationError::new(EvidenceTaskError::Digest(changed()));
+    assert!(std::error::Error::source(&operation)
+        .unwrap()
+        .is::<EvidenceTaskError>());
+    let error = McpHostServiceError::EvidenceTask(operation);
     let response = serde_json::to_value(CommandError::from_typed_service_error(error)).unwrap();
     assert_eq!(response["code"], "evidence_changed");
     assert_eq!(response["category"], "security");
@@ -27,7 +31,9 @@ fn mcp_real_digest_io_is_neither_evidence_changed_nor_a_private_path() {
         std::io::ErrorKind::PermissionDenied,
         "C:\\private\\case\\evidence.bin",
     ));
-    let error = McpHostServiceError::EvidenceTask(Box::new(EvidenceTaskError::Digest(digest)));
+    let error = McpHostServiceError::EvidenceTask(case_operations::OperationError::new(
+        EvidenceTaskError::Digest(digest),
+    ));
     let response = serde_json::to_value(CommandError::from_typed_service_error(error)).unwrap();
     assert_ne!(response["code"], "evidence_changed");
     assert_eq!(response["category"], "io");

@@ -37,9 +37,9 @@ pub(crate) async fn execute(
         let timeout = ACTIVE_CASE_DRAIN_TIMEOUT;
         let drain_started = Instant::now();
         drain_source_tasks(&worker_state, &case_id.0, &data_source_id, timeout)?;
-        let mut conn = source_kernel::source_db::open_existing_case_db(&db_path)
+        let mut conn = app_services::cases::open_existing_case_db(&db_path)
             .map_err(CommandError::from_typed_service_error)?;
-        if let Err(error) = structure_runtime::runs::cancel_source_runs(
+        if let Err(error) = app_services::import::cancel_source_runs(
             &mut conn,
             &case_root,
             &case_id.0,

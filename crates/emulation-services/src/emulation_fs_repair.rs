@@ -13,6 +13,8 @@
 //! fail XFS consistency checks. The evidence image is never written; only
 //! volumes whose assessment reports `Dirty` are touched.
 
+use evidence_access::storage_pools as pools;
+use evidence_access::structure_access as inspection;
 use std::sync::Arc;
 
 use domain::emulation::{
@@ -65,14 +67,14 @@ const REPAIR_WRITE_CHUNK_BYTES: usize = 8 * 1024 * 1024;
 /// A located XFS volume plus the translation from volume-relative offsets
 /// to absolute disk offsets.
 struct XfsVolume {
-    fs: fs_xfs::XfsReader,
+    fs: inspection::XfsReader,
     mapping: VolumeMapping,
 }
 
 struct PlannedVolume {
     record: evidence_access::datasource_service::StoredPartitionRecord,
     volume: XfsVolume,
-    plan: Option<fs_xfs::XfsLogClearPlan>,
+    plan: Option<inspection::XfsLogClearPlan>,
     log_bytes: u64,
 }
 
@@ -123,7 +125,7 @@ impl VolumeMapping {
 fn open_lv(
     disk: &Arc<CowDisk>,
     record: &evidence_access::datasource_service::StoredPartitionRecord,
-) -> Result<(fs_lvm::LvReader, LvmCowMapping), EmulationBypassError> {
+) -> Result<(pools::LvReader, LvmCowMapping), EmulationBypassError> {
     let pv_offsets: Vec<u64> = record
         .lvm_pv_offsets_json
         .as_deref()
@@ -137,7 +139,7 @@ fn open_lv(
         .iter()
         .map(|_| Box::new(CowDiskReader::new(Arc::clone(disk))) as Box<dyn EvidenceReader>)
         .collect();
-    let pool = fs_lvm::LvmPool::discover(readers, pv_offsets)
+    let pool = pools::LvmPool::discover(readers, pv_offsets)
         .map_err(|error| EmulationBypassError::Unsupported(error.to_string()))?;
     let volumes = pool.list_volumes();
     let lv_index = volumes
@@ -163,7 +165,7 @@ fn open_xfs_volume(
 ) -> Result<XfsVolume, EmulationBypassError> {
     if record.lvm_lv_name.is_some() {
         let (lv, mapping) = open_lv(disk, record)?;
-        let fs = fs_xfs::XfsReader::open(Box::new(lv), 0)
+        let fs = inspection::XfsReader::open(Box::new(lv), 0)
             .map_err(|error| EmulationBypassError::Unsupported(error.to_string()))?;
         Ok(XfsVolume {
             fs,
@@ -178,7 +180,7 @@ fn open_xfs_volume(
         let reader: Box<dyn EvidenceReader> = Box::new(CowDiskReader::new(Arc::clone(disk)));
         let window = PartitionWindowReader::new(reader, record.offset, Some(record.length))
             .map_err(|error| EmulationBypassError::EvidenceRead(error.to_string()))?;
-        let fs = fs_xfs::XfsReader::open(Box::new(window), 0)
+        let fs = inspection::XfsReader::open(Box::new(window), 0)
             .map_err(|error| EmulationBypassError::Unsupported(error.to_string()))?;
         Ok(XfsVolume {
             fs,
@@ -193,7 +195,7 @@ fn open_xfs_volume(
 fn apply_patch(
     disk: &Arc<CowDisk>,
     mapping: &VolumeMapping,
-    patch: &fs_xfs::XfsRepairPatch,
+    patch: &inspection::XfsRepairPatch,
 ) -> Result<(), EmulationBypassError> {
     let mut written = 0u64;
     while (written as usize) < patch.bytes.len() {
@@ -223,7 +225,7 @@ fn apply_patch(
 fn validate_patch_mapping(
     disk: &Arc<CowDisk>,
     mapping: &VolumeMapping,
-    patch: &fs_xfs::XfsRepairPatch,
+    patch: &inspection::XfsRepairPatch,
 ) -> Result<(), EmulationBypassError> {
     let mut mapped = 0u64;
     while (mapped as usize) < patch.bytes.len() {

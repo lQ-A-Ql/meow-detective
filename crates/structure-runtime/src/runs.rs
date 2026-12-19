@@ -17,3 +17,21 @@ pub use crate::structure_run_service::{
     execute_structure_run, submit_structure_run, StructureRunExecution, StructureRunServiceError,
     STRUCTURE_ENGINE_VERSION, STRUCTURE_RUN_POLICY, STRUCTURE_SUBMISSION_SCHEMA,
 };
+
+pub use crate::native_processing_service::{
+    execute_native_processing, publish_processing_capability, NativeProcessingCounts,
+    NativeProcessingError, NativeProcessingKind, NativeProcessingManifest,
+    NativeProcessingProgress, NativeProcessingRecordSet, NativeProcessingRequest,
+    NativeProcessingResult, TimelineProjectionPolicy,
+};
+
+pub use crate::timeline_projection::{
+    materialize_file_activity, materialize_file_activity_unknown,
+    materialize_file_activity_unknown_with_cancel,
+    materialize_file_activity_unknown_with_cancel_and_identity,
+    materialize_file_activity_with_identity, materialize_file_activity_with_identity_and_policy,
+    materialize_file_activity_with_policy, materialize_file_activity_with_progress,
+    plan_required_bytes, TimelineProgressCallback, TimelineProjectionError,
+    TimelineProjectionStats, TimelineWork, TimelineWriteTimings, FILE_PROJECTION_KEY,
+    GRAPH_PROJECTION_KEY,
+};

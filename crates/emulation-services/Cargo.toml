@@ -30,13 +30,12 @@ persistence-source.workspace = true
 persistence-sqlite.workspace = true
 artifacts-linux.workspace = true
 artifacts-windows.workspace = true
-fs-ext4.workspace = true
-fs-fat.workspace = true
-fs-lvm.workspace = true
-fs-ntfs.workspace = true
-fs-xfs.workspace = true
 
 [dev-dependencies]
+fs-xfs.workspace = true
+fs-lvm.workspace = true
+fs-fat.workspace = true
+fs-ext4.workspace = true
 chrono.workspace = true
 tempfile.workspace = true
 ceph-wire.workspace = true

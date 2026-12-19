@@ -1,3 +1,5 @@
+pub(crate) mod execution;
+
 use domain::job_query::{JobActivity, JobSnapshot, JobStatus, TraceItem, WarningItem};
 use domain::structure::RunReference;
 use domain::JobId;
@@ -201,7 +203,8 @@ pub fn request_cancellation(
     job_id: &JobId,
     reason: &str,
 ) -> Result<bool, JobServiceError> {
-    Ok(JobRepo::new(conn).mark_cancelling(job_id, reason)?)
+    let jobs = JobRepo::new(conn);
+    Ok(jobs.cancel_pending_report(job_id, reason)? || jobs.mark_cancelling(job_id, reason)?)
 }
 
 /// On app restart, detect jobs that were left in `pending`, `running`, or

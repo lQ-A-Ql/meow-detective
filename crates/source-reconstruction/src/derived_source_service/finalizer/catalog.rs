@@ -1,20 +1,18 @@
 use domain::DataSourceId;
-use persistence_sqlite::repositories::ProcessingPhase;
 use serde_json::json;
 
 use crate::derived_source_service::MaterializedRbdSource;
-use import_core::processing::PhaseClaim;
-use import_core::processing::ProcessingPhaseAttempt;
-use import_core::processing::ProcessingPhaseHeartbeat;
-use import_core::processing::ProcessingPhaseRunner;
+use crate::source_processing::PhaseClaim;
+use crate::source_processing::ProcessingPhaseAttempt;
+use crate::source_processing::ProcessingPhaseHeartbeat;
+use crate::source_processing::ProcessingPhaseRunner;
 
 pub(in crate::derived_source_service) fn begin_catalog_phase(
     case_conn: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
     data_source_id: &DataSourceId,
     input_fingerprint: &str,
 ) -> Result<PhaseClaim, persistence_sqlite::DbError> {
-    ProcessingPhaseRunner::new(case_conn, data_source_id, input_fingerprint)
-        .claim(ProcessingPhase::Catalog)
+    ProcessingPhaseRunner::new(case_conn, data_source_id, input_fingerprint).claim_catalog()
 }
 
 pub(in crate::derived_source_service) fn complete_catalog_phase(

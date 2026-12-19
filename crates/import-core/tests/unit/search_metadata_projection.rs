@@ -14,7 +14,7 @@ fn projection() -> (
     fixture.write("report.txt", b"metadata");
     fixture.publish();
     let request = fixture.request(
-        crate::native_processing_service::NativeProcessingKind::Search,
+        structure_runtime::runs::NativeProcessingKind::Search,
         crate::import_analysis::ImportAnalysisMode::MetadataOnly,
     );
     let projection = MetadataProjection::new(&request.scope, "revision-1".into()).unwrap();
@@ -79,7 +79,7 @@ fn publication_rejects_a_replaced_input_revision_before_writing_a_marker() {
     )
     .unwrap();
     let request = fixture.request(
-        crate::native_processing_service::NativeProcessingKind::Search,
+        structure_runtime::runs::NativeProcessingKind::Search,
         crate::import_analysis::ImportAnalysisMode::MetadataOnly,
     );
     let scope = request.scope.clone();

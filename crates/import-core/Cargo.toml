@@ -27,14 +27,13 @@ ceph-reconstruction.workspace = true
 ceph-wire.workspace = true
 evidence-access.workspace = true
 evidence-core.workspace = true
-analysis-core.workspace = true
-timeline.workspace = true
 search.workspace = true
-fs-ntfs.workspace = true
-image-e01.workspace = true
-image-android.workspace = true
 
 [dev-dependencies]
+analysis-core.workspace = true
+image-android.workspace = true
+image-e01.workspace = true
+fs-ntfs.workspace = true
 persistence-sqlite = { workspace = true, features = ["test-fixtures"] }
 persistence-source = { workspace = true, features = ["test-support"] }
 transport.workspace = true

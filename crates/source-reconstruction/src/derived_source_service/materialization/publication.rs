@@ -16,8 +16,8 @@ use crate::derived_source_service::finalizer::defer_catalog_phase;
 use crate::derived_source_service::finalizer::fail_catalog_phase;
 use crate::derived_source_service::finalizer::refresh_catalog_claim;
 use crate::derived_source_service::MaterializedRbdSource;
+use crate::source_processing::ProcessingPhaseAttempt;
 use ceph_reconstruction::ceph_reconstruction::load_lineage_fingerprint;
-use import_core::processing::ProcessingPhaseAttempt;
 
 pub(super) struct RbdPublicationAttempt<'a> {
     pub(super) attempt: &'a ProcessingPhaseAttempt,
