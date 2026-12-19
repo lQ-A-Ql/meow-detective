@@ -23,6 +23,7 @@ pub(super) fn from_record(record: ReportRecord) -> Result<ReportHistoryItem, Rep
         "cancelled" => ReportStatus::Cancelled,
         _ => return Err(ReportError::Other("invalid report history status".into())),
     };
+    let error_code = record.public_error_code().map(str::to_owned);
     Ok(ReportHistoryItem {
         id: record.id,
         file_name: record.file_name,
@@ -32,7 +33,7 @@ pub(super) fn from_record(record: ReportRecord) -> Result<ReportHistoryItem, Rep
         progress: record.progress,
         request: serde_json::from_str(&record.request_json)
             .map_err(|error| ReportError::Other(error.to_string()))?,
-        error_code: record.error_code,
+        error_code,
         error_message: record.error_message,
         file_size: record.file_size,
         sha256: record.sha256,

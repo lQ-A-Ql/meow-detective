@@ -41,16 +41,48 @@ fn export(
         sha256: None,
     };
     ReportRepo::new(&*context.connection).insert(&record)?;
-    let generated = generate(&mut context, &record, job);
-    match generated {
-        Ok(item) => Ok(item),
-        Err(error) => {
-            let (status, code, message) = failure_details(&error);
-            tracing::error!(report_id = %id, error = %error, "Report export failed");
-            ReportRepo::new(&*context.connection).fail(&id, status, code, message)?;
-            Err(error)
+    let mut published_rollback = None;
+    generate(&mut context, &record, job, &mut published_rollback).map_err(|error| {
+        settle_failure(
+            &*context.connection,
+            &id,
+            published_rollback.as_deref(),
+            error,
+        )
+    })
+}
+
+pub(super) fn settle_failure(
+    connection: &persistence_sqlite::CaseWriteSession,
+    id: &str,
+    published_rollback: Option<&std::path::Path>,
+    error: ReportError,
+) -> ReportError {
+    let cleanup_pending = published_rollback.is_some_and(|destination| {
+        match std::fs::remove_file(destination) {
+            Ok(()) => false,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+            Err(error) => {
+                tracing::warn!(report_id = %id, kind = ?error.kind(), "Report rollback cleanup deferred until next case open");
+                true
+            }
         }
+    });
+    let (status, code, message) = failure_details(&error);
+    tracing::error!(report_id = %id, code, "Report export failed");
+    let repo = ReportRepo::new(connection);
+    if cleanup_pending {
+        if repo
+            .fail_with_rollback_cleanup(id, status, code, message)
+            .is_err()
+        {
+            // An unchanged running row is also eligible for recovery.
+            tracing::error!(report_id = %id, "Could not persist report cleanup");
+        }
+    } else if let Err(persist_error) = repo.fail(id, status, code, message) {
+        return persist_error.into();
     }
+    error
 }
 
 fn failure_details(error: &ReportError) -> (&'static str, &'static str, &'static str) {
@@ -74,6 +106,7 @@ fn generate(
     context: &mut ReportExportContext<'_>,
     record: &ReportRecord,
     job: Option<&domain::JobId>,
+    published_rollback: &mut Option<std::path::PathBuf>,
 ) -> Result<ReportHistoryItem, ReportError> {
     super::ensure_active(context.cancel)?;
     if context.request.case_id != context.case.id.0 {
@@ -113,7 +146,7 @@ fn generate(
         Ok(item) => Ok(item),
         Err(error) => {
             drop(published);
-            std::fs::remove_file(destination)?;
+            *published_rollback = Some(destination);
             Err(error)
         }
     }

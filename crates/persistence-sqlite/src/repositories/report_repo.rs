@@ -4,6 +4,7 @@ use domain::ForensicFingerprint;
 use rusqlite::{params, Connection, OptionalExtension};
 
 const CLEANUP_PENDING: &str = "REPORT_INTERRUPTED_CLEANUP_PENDING";
+const ROLLBACK_CLEANUP_PENDING: &str = "REPORT_ROLLBACK_CLEANUP_PENDING:";
 
 pub struct ReportRecord {
     pub id: String,
@@ -19,6 +20,15 @@ pub struct ReportRecord {
     pub error_message: Option<String>,
     pub file_size: Option<u64>,
     pub sha256: Option<String>,
+}
+
+impl ReportRecord {
+    /// The persisted rollback marker is internal; callers retain the failure's original code.
+    pub fn public_error_code(&self) -> Option<&str> {
+        self.error_code
+            .as_deref()
+            .map(|code| code.strip_prefix(ROLLBACK_CLEANUP_PENDING).unwrap_or(code))
+    }
 }
 
 pub struct ReportRepo<'a, M: crate::CaseAccessMode = crate::ReadOnly> {
@@ -85,12 +95,14 @@ impl<'a, M: crate::CaseAccessMode> ReportRepo<'a, M> {
     ) -> DbResult<Vec<(String, String)>> {
         let mut statement = self.conn.prepare(
             "SELECT id, file_name FROM reports WHERE case_id=?1 AND id>?2
-             AND (status='running' OR (status='failed' AND error_code=?3))
+             AND (status='running' OR (status='failed' AND error_code=?3)
+                  OR (status IN ('failed','cancelled') AND instr(error_code, ?4)=1))
              ORDER BY id LIMIT 128",
         )?;
-        let rows = statement.query_map(params![case_id, after, CLEANUP_PENDING], |row| {
-            Ok((row.get(0)?, row.get(1)?))
-        })?;
+        let rows = statement.query_map(
+            params![case_id, after, CLEANUP_PENDING, ROLLBACK_CLEANUP_PENDING],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
@@ -103,6 +115,16 @@ impl<'a, M: crate::CaseAccessMode> ReportRepo<'a, M> {
     where
         M: crate::CaseWriteMode,
     {
+        let rollback = self.conn.execute(
+            "UPDATE reports
+             SET error_code=CASE WHEN ?3 THEN error_code ELSE substr(error_code, length(?4)+1) END
+             WHERE case_id=?1 AND id=?2 AND status IN ('failed','cancelled')
+             AND instr(error_code, ?4)=1",
+            params![case_id, id, cleanup_pending, ROLLBACK_CLEANUP_PENDING],
+        )?;
+        if rollback == 1 {
+            return Ok(());
+        }
         let (code, message) = if cleanup_pending {
             (
                 CLEANUP_PENDING,
@@ -170,6 +192,24 @@ impl<'a, M: crate::CaseAccessMode> ReportRepo<'a, M> {
         M: crate::CaseWriteMode,
     {
         require_updated(self.conn.execute("UPDATE reports SET status = ?2, error_code = ?3, error_message = ?4 WHERE id = ?1 AND status = 'running'", params![id, status, code, message])?)
+    }
+
+    pub fn fail_with_rollback_cleanup(
+        &self,
+        id: &str,
+        status: &str,
+        code: &str,
+        message: &str,
+    ) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
+        self.fail(
+            id,
+            status,
+            &format!("{ROLLBACK_CLEANUP_PENDING}{code}"),
+            message,
+        )
     }
 
     pub fn find_by_id(&self, case_id: &str, id: &str) -> DbResult<Option<ReportRecord>> {
