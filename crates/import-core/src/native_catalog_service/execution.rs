@@ -3,6 +3,7 @@ use persistence_sqlite::CaseReadAccess;
 use crate::import_pipeline::{
     context::{ImportContentKind, ImportJobContext},
     options::JobOutcomeCounts,
+    profile::measure_command,
     runtime, setup, ImportJobOptions,
 };
 
@@ -34,7 +35,17 @@ fn execute(request: NativeCatalogRequest<'_>) -> Result<CatalogBuildResult, Nati
         request.deadline_unix_ms,
     )?;
     let parent = source_kernel::resources::current_pool();
-    let owner = parent.bounded_scope(parent.static_limits(), request.deadline_unix_ms)?;
+    // Admit allocations at their owners, not a whole-catalog byte floor.
+    // The phase remains in benchmark output to measure creating the task scope.
+    let owner = measure_command(
+        request.profiler,
+        domain::import::benchmark::ImportBenchmarkPhase::WorkspaceAdmission,
+        || {
+            parent
+                .bounded_scope(parent.static_limits(), request.deadline_unix_ms)
+                .map_err(NativeCatalogError::from)
+        },
+    )?;
     let resource_pool = owner.pool();
     let _resources = resource_pool.enter();
     let mut counts = JobOutcomeCounts::default();
@@ -70,8 +81,6 @@ fn execute(request: NativeCatalogRequest<'_>) -> Result<CatalogBuildResult, Nati
         std::time::Duration::ZERO,
         "Attaching data source".into(),
     )?;
-    let _workspace = setup::admit_workspace(&mut ctx)?;
-    let _workspace_scope = ctx.resource_pool.enter();
     let mut input = input::prepare(&ctx, request.source, &request.input_policy)?;
     let (mut source_connection, initialize) = match setup::open_source(&ctx, request.source) {
         Ok(opened) => opened,

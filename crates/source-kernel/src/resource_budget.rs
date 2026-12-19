@@ -446,7 +446,7 @@ pub fn global_pool() -> &'static ResourcePool {
         let policy = process_resource_policy();
         let mut pool = ResourcePool::new(Resources {
             bytes: policy.root_bytes,
-            metadata: policy.root_bytes,
+            metadata: policy.metadata_limit_bytes(),
             readers: u64::MAX,
             handles: u64::MAX,
             workers: u64::MAX,

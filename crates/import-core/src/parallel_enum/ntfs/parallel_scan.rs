@@ -79,9 +79,10 @@ pub(super) fn collect_batches_with_budget(
     );
     let pool = source_kernel::resources::current_pool();
     std::thread::scope(|scope| {
-        // One channel slot deliberately exercises backpressure; credits include
-        // running jobs, this channel, reorder storage and the active consumer.
-        let (sender, receiver) = bounded(1);
+        // The same credit follows each batch from admission through send,
+        // reorder and consumption. Do not stall the producers at one ready
+        // batch while the consumer writes a transaction.
+        let (sender, receiver) = bounded(admission.window.capacity());
         let mut handles = Vec::with_capacity(workers);
         for reader in std::iter::once(scan).chain(extra.iter_mut()) {
             let sender = sender.clone();

@@ -253,12 +253,10 @@ pub(super) fn fixture() -> Fixture {
         &reference,
     )
     .unwrap();
-    let workspace = setup::admit_workspace(&context).unwrap();
     let catalog =
         crate::native_catalog_service::build_catalog(&mut context, &publication.source).unwrap();
     source_revision::record_collection_verification(&context).unwrap();
     drop(context);
-    drop(workspace);
     publication.logical_size = catalog.stats.total_size;
     publication.digest = catalog.projection_digest;
     Fixture {

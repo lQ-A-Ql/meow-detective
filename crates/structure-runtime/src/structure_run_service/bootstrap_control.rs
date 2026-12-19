@@ -12,36 +12,20 @@ pub(super) fn admit(
     deadline_unix_ms: Option<u64>,
 ) -> Result<source_kernel::resources::Workspace, super::StructureRunServiceError> {
     use source_kernel::resources::current_pool;
-    use source_kernel::resources::Resources;
-    use source_kernel::resources::WORKSPACE_BYTES;
     let pool = current_pool();
+    evidence_core::reader::check_read_control(cancel, deadline_unix_ms)?;
     if matches!(
         kind,
-        StructureBootstrapSourceKind::RawFile | StructureBootstrapSourceKind::E01File
+        StructureBootstrapSourceKind::FlatVmdk | StructureBootstrapSourceKind::VirtualDiskFile
     ) {
-        // Ordinary metadata parsing owns its real peak inside the factory and
-        // shrinks afterwards. The bootstrap wrapper must not retain that peak
-        // through catalog enumeration and publication.
-        evidence_core::reader::check_read_control(cancel, deadline_unix_ms)?;
-        return pool
-            .bounded_scope(pool.static_limits(), deadline_unix_ms)
-            .map_err(crate::structure_runtime::run_resources::RunResourceError::from)
-            .map_err(crate::structure_runtime::RuntimeError::from)
-            .map_err(super::StructureRunServiceError::from);
+        pool.workspace_for(source_kernel::source_runtime::raw_parse_request(), cancel)
+    } else {
+        // Metadata, reader and catalog phases acquire their own resources.
+        pool.bounded_scope(pool.static_limits(), deadline_unix_ms)
     }
-    let reservation = match kind {
-        StructureBootstrapSourceKind::FlatVmdk | StructureBootstrapSourceKind::VirtualDiskFile => {
-            source_kernel::source_runtime::raw_parse_request()
-        }
-        _ => Resources {
-            bytes: WORKSPACE_BYTES,
-            ..Default::default()
-        },
-    };
-    pool.workspace_for(reservation, cancel)
-        .map_err(crate::structure_runtime::run_resources::RunResourceError::from)
-        .map_err(crate::structure_runtime::RuntimeError::from)
-        .map_err(super::StructureRunServiceError::from)
+    .map_err(crate::structure_runtime::run_resources::RunResourceError::from)
+    .map_err(crate::structure_runtime::RuntimeError::from)
+    .map_err(super::StructureRunServiceError::from)
 }
 
 pub(super) fn require_active(

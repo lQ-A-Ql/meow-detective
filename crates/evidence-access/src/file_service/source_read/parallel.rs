@@ -11,13 +11,13 @@ use crate::file_service::{
     },
     FileServiceError,
 };
-use source_kernel::resources::{current_pool, ResourceError, Resources, Workspace, MIB};
+use source_kernel::resources::{
+    current_pool, ResourceError, ResourcePool, Resources, Workspace, MIB,
+};
 
-const PARALLEL_EXTRACTION_MIN_BYTES: u64 = 512 * MIB;
-const PARALLEL_EXTRACTION_WORKERS: usize = 2;
-const PARALLEL_EXTRACTION_MEMORY_RESERVATION_MB: u64 = 128;
 const FILESYSTEM_READER_ESTIMATE: u64 = 64 * MIB;
 pub const PARALLEL_EXTRACTION_CHUNK_BYTES: usize = 4 * 1024 * 1024;
+const CHUNKS_PER_LANE: usize = 2;
 
 type ParallelReader = Box<dyn evidence_core::ReadSeek + Send>;
 
@@ -35,12 +35,8 @@ impl SourceReadContext<'_> {
         descriptor: &PreviewDescriptor,
     ) -> Result<Option<ParallelSourceReaders>, FileServiceError> {
         self.validate_scope()?;
-        let requested = parallel_worker_count(
-            descriptor.entry_size,
-            source_kernel::resources::default_cpu_budget(),
-            source_kernel::resources::current_rss_mb(),
-            source_kernel::resources::default_memory_soft_limit_mb(),
-        );
+        let parent = current_pool();
+        let requested = chunk_lanes(descriptor.entry_size).min(as_usize(parent.available().cpu));
         if requested < 2 || !matches!(descriptor.source_kind.as_str(), "raw" | "e01") {
             return Ok(None);
         }
@@ -56,15 +52,13 @@ impl SourceReadContext<'_> {
         {
             return Ok(None);
         }
-        // A known domain is not a leaf-domain permit. This preserves the old
-        // two-reader ceiling, never claims new domain parallelism, and keeps
-        // unknown/device/virtual adapters on their conservative serial route.
+        // Domain identity is only an eligibility check. Unknown, device and
+        // virtual adapters stay serial; per-chunk CPU and read scope still apply.
         let kind = if descriptor.source_kind == "e01" {
             domain::DataSourceKind::E01
         } else {
             domain::DataSourceKind::Raw
         };
-        let parent = current_pool();
         let owner = Arc::new(
             parent
                 .bounded_scope(parent.static_limits(), None)
@@ -108,12 +102,7 @@ impl SourceReadContext<'_> {
         }
         let workers = requested
             .min(caps.max_concurrent_readers)
-            .min(
-                descriptor
-                    .entry_size
-                    .div_ceil(PARALLEL_EXTRACTION_CHUNK_BYTES as u64) as usize,
-            )
-            .min(owner.pool().available().cpu as usize);
+            .min(as_usize(owner.pool().available().cpu));
         if workers < 2 {
             return Ok(None);
         }
@@ -128,14 +117,13 @@ impl SourceReadContext<'_> {
         owner: Arc<Workspace>,
         workers: usize,
     ) -> Result<Option<ParallelSourceReaders>, FileServiceError> {
-        let max_in_flight = workers * 2;
-        let request =
-            parallel_unit_resources(factory.reader_memory_bound(), workers, max_in_flight)?;
-        let unit = match owner.pool().try_workspace(request, &AtomicBool::new(false)) {
-            Ok(unit) => Arc::new(unit),
-            Err(ResourceError::Busy | ResourceError::Limit { .. }) => return Ok(None),
-            Err(error) => return Err(FileServiceError::Io(error.into_io())),
+        let Some((workers, unit)) =
+            admit_parallel_unit(&owner.pool(), factory.reader_memory_bound(), workers)?
+        else {
+            return Ok(None);
         };
+        let unit = Arc::new(unit);
+        let max_in_flight = workers * CHUNKS_PER_LANE;
         factory.bind_reader_scope(Arc::new(source_kernel::source_runtime::WorkspaceAdmission(
             unit.pool(),
         )));
@@ -170,6 +158,29 @@ impl SourceReadContext<'_> {
             _allocation: unit,
         }))
     }
+}
+
+fn admit_parallel_unit(
+    pool: &ResourcePool,
+    reader_bytes: u64,
+    workers: usize,
+) -> io::Result<Option<(usize, Workspace)>> {
+    let available = pool.available();
+    let one = parallel_unit_resources(reader_bytes, 1, CHUNKS_PER_LANE)?;
+    let bytes_per_lane = one.bytes - 64 * 1024;
+    let affordable = as_usize(available.bytes.saturating_sub(64 * 1024) / bytes_per_lane)
+        .min(as_usize(available.handles / one.handles))
+        .min(as_usize(available.readers))
+        .min(as_usize(available.cpu));
+    for lanes in (2..=workers.min(affordable)).rev() {
+        let request = parallel_unit_resources(reader_bytes, lanes, lanes * CHUNKS_PER_LANE)?;
+        match pool.try_workspace(request, &AtomicBool::new(false)) {
+            Ok(unit) => return Ok(Some((lanes, unit))),
+            Err(ResourceError::Busy | ResourceError::Limit { .. }) => continue,
+            Err(error) => return Err(error.into_io()),
+        }
+    }
+    Ok(None)
 }
 
 fn collect_parallel_readers(
@@ -244,17 +255,12 @@ impl Seek for AdmittedParallelReader {
     }
 }
 
-fn parallel_worker_count(size: u64, cpu_count: usize, rss_mb: u64, soft_limit_mb: u64) -> usize {
-    if size < PARALLEL_EXTRACTION_MIN_BYTES || cpu_count < 2 {
-        return 1;
-    }
-    if rss_mb > 0
-        && soft_limit_mb > 0
-        && soft_limit_mb.saturating_sub(rss_mb) < PARALLEL_EXTRACTION_MEMORY_RESERVATION_MB
-    {
-        return 1;
-    }
-    PARALLEL_EXTRACTION_WORKERS.min(cpu_count)
+fn chunk_lanes(size: u64) -> usize {
+    as_usize(size.div_ceil(PARALLEL_EXTRACTION_CHUNK_BYTES as u64) / CHUNKS_PER_LANE as u64)
+}
+
+fn as_usize(value: u64) -> usize {
+    usize::try_from(value).unwrap_or(usize::MAX)
 }
 
 #[cfg(test)]

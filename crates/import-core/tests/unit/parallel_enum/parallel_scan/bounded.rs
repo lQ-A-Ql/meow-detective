@@ -214,6 +214,32 @@ fn slow_head_never_dispatches_beyond_credits_and_tail_stays_ordered() {
 }
 
 #[test]
+fn slow_consumer_allows_reads_up_to_the_shared_credit_window() {
+    let mut factory = factory(4);
+    factory.data = fixture::image(80_003).into();
+    let per_batch = 10_000
+        * (3 * 1024
+            + 2 * std::mem::size_of::<evidence_access::structure_access::MftRecord>() as u64)
+        + 2048;
+    let limit = per_batch * 7;
+    let mut next = 0;
+    run(&factory, limit, |batch, _| {
+        assert_eq!(batch.start_record, next);
+        if next == 0 {
+            // One consuming batch and six admitted in flight; a single-slot
+            // channel stops four producers before the seventh read can start.
+            factory.reads.wait(7);
+            assert!(factory.pool.snapshot().0.bytes <= limit);
+        }
+        next += batch.scanned_records;
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(next, 80_003);
+    assert_eq!(factory.pool.snapshot().0, Resources::default());
+}
+
+#[test]
 fn full_channel_sink_error_or_panic_joins_and_releases_every_lease() {
     for panic in [false, true] {
         let factory = factory(4);

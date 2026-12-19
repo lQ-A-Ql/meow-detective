@@ -78,6 +78,15 @@ fn workstation_honors_raw_physical_and_commit_reserve_once() {
     assert_eq!(sample.growth_bytes(policy, 0, now), 1);
 }
 
+#[test]
+fn workstation_metadata_does_not_scale_with_the_root_byte_limit() {
+    let workstation = policy(ResourceProfile::Workstation);
+    let standard = policy(ResourceProfile::Standard);
+    assert!(workstation.root_bytes > standard.root_bytes);
+    assert_eq!(workstation.metadata_limit_bytes(), standard.root_bytes);
+    assert_eq!(standard.metadata_limit_bytes(), standard.root_bytes);
+}
+
 trait IncrementalPolicy {
     fn growth_bytes(&self, policy: ProcessResourcePolicy, outstanding: u64, now: Instant) -> u64;
 }

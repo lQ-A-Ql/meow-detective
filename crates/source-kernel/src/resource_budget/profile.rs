@@ -27,6 +27,14 @@ pub struct ProcessResourcePolicy {
     pub resident_target_bytes: u64,
 }
 
+impl ProcessResourcePolicy {
+    /// Keep retained metadata from consuming the larger Workstation pool.
+    /// Standard retains its existing capacity and Workstation shares that cap.
+    pub fn metadata_limit_bytes(self) -> u64 {
+        self.root_bytes.min(GLOBAL_BYTES)
+    }
+}
+
 #[derive(Debug, Clone, Copy, thiserror::Error)]
 pub enum ProfileError {
     #[error("resource profile already captured as {active:?}; restart to select {requested:?}")]

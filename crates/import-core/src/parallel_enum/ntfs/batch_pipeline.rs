@@ -74,6 +74,10 @@ impl OrderedMftWindow {
         }
     }
 
+    pub(super) fn capacity(&self) -> usize {
+        self.credits.capacity
+    }
+
     pub(super) fn reserve(&self, start_record: u64) -> Option<MftBatchLease> {
         let mut state = self.credits.state.lock().unwrap_or_else(|e| e.into_inner());
         if state.reserved.len() >= self.credits.capacity || start_record < state.next_record {

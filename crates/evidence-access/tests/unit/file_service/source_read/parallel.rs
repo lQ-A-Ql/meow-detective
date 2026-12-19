@@ -1,16 +1,42 @@
 use super::*;
 
 #[test]
-fn parallel_policy_requires_large_file_and_two_cpus() {
-    assert_eq!(parallel_worker_count(512 * 1024 * 1024 - 1, 16, 0, 0), 1);
-    assert_eq!(parallel_worker_count(512 * 1024 * 1024, 1, 0, 0), 1);
-    assert_eq!(parallel_worker_count(512 * 1024 * 1024, 2, 0, 0), 2);
+fn file_must_have_two_chunks_per_parallel_lane() {
+    assert_eq!(chunk_lanes(12 * MIB), 1);
+    assert_eq!(chunk_lanes(16 * MIB), 2);
+    assert_eq!(chunk_lanes(32 * MIB), 4);
 }
 
 #[test]
-fn parallel_policy_falls_back_when_memory_headroom_is_insufficient() {
-    assert_eq!(parallel_worker_count(1024 * 1024 * 1024, 16, 4000, 4096), 1);
-    assert_eq!(parallel_worker_count(1024 * 1024 * 1024, 16, 3968, 4096), 2);
+fn parallel_policy_uses_largest_jointly_affordable_count_and_releases_it() {
+    let request = parallel_unit_resources(8 * MIB, 4, 8).unwrap();
+    for (limits, expected) in [
+        (Resources { cpu: 3, ..request }, Some(3)),
+        (Resources { cpu: 8, ..request }, Some(4)),
+        (
+            Resources {
+                cpu: 8,
+                handles: 1024,
+                ..request
+            },
+            Some(2),
+        ),
+        (
+            Resources {
+                cpu: 8,
+                bytes: 128 * MIB,
+                ..request
+            },
+            None,
+        ),
+    ] {
+        let pool = ResourcePool::new(limits);
+        let outcome = admit_parallel_unit(&pool, 8 * MIB, 8).unwrap();
+        assert_eq!(outcome.as_ref().map(|(lanes, _)| *lanes), expected);
+        assert_eq!(pool.snapshot().0.cpu, 0);
+        drop(outcome);
+        assert_eq!(pool.snapshot().0, Resources::default());
+    }
 }
 
 #[test]
