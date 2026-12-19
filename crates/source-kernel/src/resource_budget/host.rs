@@ -147,14 +147,14 @@ fn capture() -> HostMemorySnapshot {
     }
 }
 
-pub(crate) trait PressureReclaimer: Send + Sync {
+pub trait PressureReclaimer: Send + Sync {
     /// Remove idle cache index owners only; never invalidate a source/session.
     fn reclaim_idle(&self);
 }
 static RECLAIMERS: LazyLock<Mutex<Vec<Weak<dyn PressureReclaimer>>>> =
     LazyLock::new(Mutex::default);
 
-pub(crate) fn register_reclaimer(reclaimer: Arc<dyn PressureReclaimer>) {
+pub fn register_reclaimer(reclaimer: Arc<dyn PressureReclaimer>) {
     let mut reclaimers = RECLAIMERS.lock().unwrap_or_else(|p| p.into_inner());
     reclaimers.retain(|r| r.strong_count() > 0);
     reclaimers.push(Arc::downgrade(&reclaimer));

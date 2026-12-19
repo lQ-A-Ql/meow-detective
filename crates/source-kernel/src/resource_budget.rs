@@ -15,10 +15,11 @@ mod profile;
 mod scope;
 mod vector;
 pub use domain::structure::ResourceKind;
+pub(crate) use host::reclaim_idle;
 pub use host::{
     available_memory_bytes, host_memory_snapshot, process_memory_capacity_bytes, HostMemorySnapshot,
 };
-pub(crate) use host::{reclaim_idle, register_reclaimer, PressureReclaimer};
+pub use host::{register_reclaimer, PressureReclaimer};
 pub use notification::ResourceChange;
 pub use profile::{
     configure_process_profile, configured_process_resource_policy, process_resource_policy,
@@ -336,7 +337,8 @@ impl ResourcePool {
                 || (self.0.parent.is_some() && !wait_child)
                 || (allocation_unit
                     && self.0.parent.is_some()
-                    && state.current != Resources::default())
+                    && (state.current != Resources::default()
+                        || self.0.reservation_floor != Resources::default()))
             {
                 tracing::debug!(
                     request = ?request,

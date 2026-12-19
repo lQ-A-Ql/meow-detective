@@ -294,32 +294,41 @@ pub fn acquire_analysis_plan(
     cancel: &AtomicBool,
 ) -> std::io::Result<Arc<crate::source_runtime::resources::SharedPlan>> {
     let path = path.canonicalize()?;
-    let (plan, _) = case_plan(&path, case, Some(cancel))?;
+    let (plan, case_cancel) = case_plan(&path, case, Some(cancel))?;
     plan.validate_snapshot()?;
-    let plan = Arc::new(crate::source_runtime::resources::SharedPlan { plan });
+    // Only immutable metadata is shared with a previous factory. Reader work
+    // belongs to this caller, not to a potentially retired cached task route.
+    let admission = case_reader_admission(&plan, case_cancel);
+    let plan = Arc::new(crate::source_runtime::resources::SharedPlan {
+        plan: plan.with_reader_admission(admission),
+    });
     register_factory_plan(case, &path, &plan)?;
     Ok(plan)
 }
 
-pub fn open_e01_reader_cached(path: &Path, case: &str) -> std::io::Result<E01Reader> {
-    use crate::source_runtime::resources::{
-        CaseReaderAdmission, ReaderBudget, ResourceRoute, WorkspaceAdmission,
-    };
-    let (plan, cancel) = case_plan(path, case, None)?;
-    let route = ResourceRoute::default();
-    if let Some(pool) = crate::resource_budget::global_pool().routed() {
-        route.bind(Arc::new(WorkspaceAdmission(pool)));
-    }
-    let admission = CaseReaderAdmission {
+fn case_reader_admission(
+    plan: &E01OpenPlan,
+    cancel: Arc<AtomicBool>,
+) -> Arc<dyn evidence_core::reader::ReaderAdmission> {
+    use crate::source_runtime::resources::{CaseReaderAdmission, ReaderBudget, ResourceRoute};
+    let route = crate::resource_budget::global_pool()
+        .routed()
+        .map(ResourceRoute::for_pool)
+        .unwrap_or_default();
+    Arc::new(CaseReaderAdmission {
         budget: ReaderBudget {
             bytes: plan.reader_memory_bound(),
             handles: plan.segment_count() as u64,
             route,
         },
         cancel,
-    };
-    plan.with_reader_admission(Arc::new(admission))
-        .open_reader()
+    })
+}
+
+pub fn open_e01_reader_cached(path: &Path, case: &str) -> std::io::Result<E01Reader> {
+    let (plan, cancel) = case_plan(path, case, None)?;
+    let admission = case_reader_admission(&plan, cancel);
+    plan.with_reader_admission(admission).open_reader()
 }
 
 #[cfg(test)]

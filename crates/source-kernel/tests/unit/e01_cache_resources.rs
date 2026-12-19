@@ -63,3 +63,61 @@ fn borrowed_reader_keeps_shared_plan_hold_after_cache_eviction_until_last_drop()
     drop(reader);
     assert!(released.load(Ordering::Acquire));
 }
+
+#[test]
+fn analysis_reuses_metadata_but_replaces_a_retired_factory_reader_route() {
+    use crate::{
+        resource_budget::global_pool,
+        source_runtime::{open_e01_plan, ResourceRoute, SharedPlan},
+    };
+    let _serial = CACHE_TEST.lock().unwrap();
+    let root = global_pool();
+    let previous = root.bounded_scope(root.static_limits(), None).unwrap();
+    let previous_pool = previous.pool();
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../testdata/fixtures/public-small/e01/tiny.E01")
+        .canonicalize()
+        .unwrap();
+    let original = Arc::new(SharedPlan {
+        plan: open_e01_plan(
+            &path,
+            Some(&AtomicBool::new(false)),
+            None,
+            ResourceRoute::for_pool(previous_pool.clone()),
+        )
+        .unwrap(),
+    });
+    let case = "unit-e01-analysis-reader-owner";
+    register_factory_plan(case, &path, &original).unwrap();
+    let mut borrowed = original.plan.open_reader().unwrap();
+    drop(previous);
+    assert!(!previous_pool.active());
+
+    let next = root.bounded_scope(root.static_limits(), None).unwrap();
+    let next_pool = next.pool();
+    let analysis = {
+        let _scope = next_pool.enter();
+        acquire_analysis_plan(&path, case, &AtomicBool::new(false)).unwrap()
+    };
+    let analysis_copy = analysis.clone();
+    let mut next_reader = std::thread::spawn(move || analysis_copy.plan.open_reader().unwrap())
+        .join()
+        .unwrap();
+    assert_eq!(next_pool.snapshot().0.readers, 1);
+    assert_eq!(next_pool.snapshot().0.metadata, 0);
+    assert!(previous_pool.snapshot().0.metadata > 0);
+    let mut byte = [0; 1];
+    borrowed.read_exact(&mut byte).unwrap();
+    next_reader.read_exact(&mut byte).unwrap();
+    // Eviction and the new route do not cancel the original reader or transfer metadata.
+    evict_e01_plans_for_case(case);
+    drop((analysis, original, next_reader, borrowed));
+    assert_eq!(
+        next_pool.snapshot().0,
+        crate::resource_budget::Resources::default()
+    );
+    assert_eq!(
+        previous_pool.snapshot().0,
+        crate::resource_budget::Resources::default()
+    );
+}

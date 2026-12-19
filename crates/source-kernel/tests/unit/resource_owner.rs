@@ -148,3 +148,133 @@ fn empty_owner_allocation_unit_can_queue_for_sibling_release() {
     drop(worker.join().unwrap());
     assert_eq!(root.snapshot().0, Resources::default());
 }
+
+#[test]
+fn reserved_owner_does_not_wait_for_growth_while_its_floor_pins_the_parent() {
+    let root = ResourcePool::new(Resources {
+        bytes: 1024,
+        ..Default::default()
+    });
+    let owner = root
+        .try_workspace(
+            Resources {
+                bytes: 1020,
+                ..Default::default()
+            },
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+    let sibling = root
+        .acquire(
+            Resources {
+                bytes: 4,
+                ..Default::default()
+            },
+            None,
+        )
+        .unwrap();
+    assert_eq!(owner.pool().snapshot().0.bytes, 0);
+    assert!(matches!(
+        owner.pool().allocation_unit(
+            Resources {
+                bytes: 1024,
+                ..Default::default()
+            },
+            &AtomicBool::new(false)
+        ),
+        Err(ResourceError::Busy)
+    ));
+    assert_eq!(root.snapshot().0.bytes, 1024);
+    drop(sibling);
+    let parse = owner
+        .pool()
+        .allocation_unit(
+            Resources {
+                bytes: 1024,
+                ..Default::default()
+            },
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+    assert_eq!(root.snapshot().0.bytes, 1024);
+    drop(parse);
+    assert_eq!(root.snapshot().0.bytes, 1020);
+    drop(owner);
+    assert_eq!(root.snapshot().0, Resources::default());
+}
+
+#[test]
+fn standard_cached_metadata_plus_e01_prepare_uses_one_floor_and_returns_to_zero() {
+    // Freeze the actual standard byte ceiling, independent of live host telemetry.
+    let pool = ResourcePool::new(Resources {
+        bytes: 1536 * MIB,
+        metadata: 1536 * MIB,
+        ..limits()
+    });
+    let cached = pool
+        .acquire(
+            Resources {
+                bytes: 512 * MIB,
+                metadata: 512 * MIB,
+                ..Default::default()
+            },
+            None,
+        )
+        .unwrap();
+    let task = pool.workspace(&AtomicBool::new(false)).unwrap();
+    let task_pool = task.pool();
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../testdata/fixtures/public-small/e01/tiny.E01");
+    let plan = crate::source_runtime::open_e01_plan(
+        &path,
+        Some(&AtomicBool::new(false)),
+        None,
+        crate::source_runtime::ResourceRoute::for_pool(task_pool.clone()),
+    )
+    .unwrap();
+    assert_eq!(pool.snapshot().1.bytes, 1536 * MIB);
+    assert_eq!(pool.snapshot().0.bytes, 512 * MIB + WORKSPACE_BYTES);
+    let reader = plan.open_reader().unwrap();
+    assert_eq!(pool.snapshot().0.bytes, 512 * MIB + WORKSPACE_BYTES);
+    drop((reader, plan, task));
+    assert_eq!(pool.snapshot().0.bytes, 512 * MIB);
+    drop(cached);
+    assert_eq!(pool.snapshot().0, Resources::default());
+}
+
+#[test]
+fn e01_prepare_above_standard_cached_peak_fails_without_pinning_its_own_floor() {
+    let root = ResourcePool::new(Resources {
+        bytes: 1536 * MIB,
+        metadata: 1536 * MIB,
+        handles: 16,
+        ..Default::default()
+    });
+    let cached = root
+        .acquire(
+            Resources {
+                bytes: 513 * MIB,
+                metadata: 513 * MIB,
+                ..Default::default()
+            },
+            None,
+        )
+        .unwrap();
+    let task = root.workspace(&AtomicBool::new(false)).unwrap();
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../testdata/fixtures/public-small/e01/tiny.E01");
+    let error = crate::source_runtime::open_e01_plan(
+        &path,
+        Some(&AtomicBool::new(false)),
+        None,
+        crate::source_runtime::ResourceRoute::for_pool(task.pool()),
+    )
+    .err()
+    .expect("minimum unit exceeds remaining capacity");
+    assert_eq!(error.kind(), std::io::ErrorKind::WouldBlock);
+    assert_eq!(task.pool().snapshot().0, Resources::default());
+    drop(task);
+    assert_eq!(root.snapshot().0.bytes, 513 * MIB);
+    drop(cached);
+    assert_eq!(root.snapshot().0, Resources::default());
+}
