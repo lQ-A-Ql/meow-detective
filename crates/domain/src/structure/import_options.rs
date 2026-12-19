@@ -5,12 +5,27 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use super::StructureInputRef;
 use crate::{DataSourceKind, DataSourcePlatform};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum StructureImportAnalysisMode {
+    #[default]
     MetadataOnly,
     BudgetedContent,
     FullContent,
+}
+
+impl StructureImportAnalysisMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::MetadataOnly => "metadataOnly",
+            Self::BudgetedContent => "budgetedContent",
+            Self::FullContent => "fullContent",
+        }
+    }
+
+    pub fn allows_content(self) -> bool {
+        !matches!(self, Self::MetadataOnly)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

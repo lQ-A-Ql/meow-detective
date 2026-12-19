@@ -78,6 +78,11 @@ fn import_settings_round_trip_with_existing_source_platform_and_analysis_values(
         ),
         (StructureImportAnalysisMode::FullContent, "fullContent"),
     ] {
+        assert_eq!(mode.as_str(), wire);
+        assert_eq!(
+            mode.allows_content(),
+            mode != StructureImportAnalysisMode::MetadataOnly
+        );
         let mut original = submission();
         let options = original.import_options.as_mut().unwrap();
         options.analysis_mode = mode;
