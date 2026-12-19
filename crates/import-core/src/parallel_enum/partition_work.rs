@@ -22,7 +22,7 @@ pub struct PartitionWork {
     pub source_kind: domain::DataSourceKind,
     pub volume_offset: u64,
     pub reader_factory: Option<SharedReaderFactory>,
-    /// Reader budget assigned by the import coordinator.
+    /// Maximum requested MFT readers; execution obtains shared admission dynamically.
     pub mft_workers: usize,
 }
 

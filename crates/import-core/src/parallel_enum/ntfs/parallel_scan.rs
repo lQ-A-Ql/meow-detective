@@ -1,14 +1,21 @@
-//! A bounded read/parse wave uses the shared Rayon pool; only the caller writes SQLite.
-use super::batch_pipeline::{MftBatch, OrderedMftWindow};
-use super::mft_scan::{MftScan, MFT_READ_CHUNK_RECORDS};
+//! Bounded read/parse producers overlap the caller's only SQLite staging writer.
+use super::batch_admission::{BatchAdmission, RECHECK};
+use super::batch_pipeline::MftBatch;
+use super::mft_scan::MftScan;
 use crate::import_pipeline::profile::{Counters, PhaseRecorder};
 use crate::parallel_enum::ParallelEnumError;
+use crossbeam_channel::{bounded, Receiver, Sender};
 use domain::import::benchmark::{ImportBenchmarkPhase as Phase, ImportBenchmarkState as State};
-use evidence_access::structure_access as inspection;
 use evidence_core::EvidenceReaderFactory;
-use rayon::prelude::*;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
+
+type BatchResult = Result<MftBatch, ParallelEnumError>;
+type Dispatch = (
+    u64,
+    super::batch_pipeline::MftBatchLease,
+    super::batch_admission::Hold,
+);
 
 pub(super) fn collect_batches(
     scan: &mut MftScan,
@@ -17,11 +24,11 @@ pub(super) fn collect_batches(
     cancel: &AtomicBool,
     deadline_unix_ms: Option<u64>,
     profile: &mut PhaseRecorder,
-    mut consume: impl FnMut(&MftBatch, &mut PhaseRecorder) -> Result<(), ParallelEnumError>,
+    consume: impl FnMut(&MftBatch, &mut PhaseRecorder) -> Result<(), ParallelEnumError>,
 ) -> Result<(), ParallelEnumError> {
     let scope = factory.and_then(EvidenceReaderFactory::reader_scope);
     let window_bytes = scope.map_or_else(
-        || source_kernel::resources::global_pool().available().bytes,
+        || source_kernel::resources::current_pool().available().bytes,
         |scope| scope.available_work_bytes(),
     );
     collect_batches_with_budget(
@@ -32,7 +39,7 @@ pub(super) fn collect_batches(
         deadline_unix_ms,
         profile,
         window_bytes,
-        &mut consume,
+        consume,
     )
 }
 
@@ -47,178 +54,187 @@ pub(super) fn collect_batches_with_budget(
     window_bytes: u64,
     mut consume: impl FnMut(&MftBatch, &mut PhaseRecorder) -> Result<(), ParallelEnumError>,
 ) -> Result<(), ParallelEnumError> {
-    let desired = factory.map_or(1, |f| {
-        let c = f.capabilities();
-        if c.independent_cursor && c.stable_snapshot {
-            requested.max(1).min(c.max_concurrent_readers.max(1))
-        } else {
-            1
-        }
-    });
-    let (budget_workers, reserved) = reserve_wave(
+    let total = scan.total_records();
+    let (admission, desired) = BatchAdmission::new(
         scan,
         factory,
-        desired,
+        requested,
         window_bytes,
         cancel,
         deadline_unix_ms,
     )?;
-    scan.resource_hold = Some(reserved);
-    let chunk_records = scan.chunk_records;
-    let total = scan.total_records();
-    let mut extra = open_extra_readers(scan, factory, budget_workers, profile)?;
+    // Secure the head batch's full admission before opening optional readers.
+    // Failed optional opens cannot consume its minimum completion space.
+    let mut initial = admission.next()?;
+    let mut extra = open_extra_readers(scan, factory, desired, cancel, profile)?;
     let workers = extra.len() + 1;
     profile.record_duration(Phase::MftReadParseWall, None, State::NotApplicable);
     profile.count(
         Phase::MftReadParseWall,
         Counters {
             mft_readers: Some(workers as u64),
-            buffered_bytes: Some(wave_bytes(scan, budget_workers)),
-            actual_chunk_records: Some(chunk_records),
+            actual_chunk_records: Some(admission.chunk),
             ..Default::default()
         },
     );
-    let mut readers: Vec<_> = std::iter::once(scan)
-        .chain(extra.iter_mut())
-        .map(|scan| (scan, profile.fork()))
-        .collect();
-    let window = OrderedMftWindow::new(workers);
     let pool = source_kernel::resources::current_pool();
-    let mut start = 0;
-    while start < total {
-        ParallelEnumError::check_active(cancel, deadline_unix_ms)?;
-        // Each wave contains at most `workers` chunks, including out-of-order results.
-        // Reuse independent readers and their buffers across waves.
-        let wave_started = profile.start();
-        let results: Vec<_> = readers
-            .par_iter_mut()
-            .enumerate()
-            .filter_map(|(slot, (scan, recorder))| {
-                let _resource_scope = pool.enter();
-                let offset = start + slot as u64 * chunk_records;
-                (offset < total)
-                    .then(|| read_batch(scan, offset, cancel, deadline_unix_ms, recorder))
-            })
-            .collect();
-        record_wave(profile, wave_started, &results);
-        for result in results {
-            let batch = result?;
-            if !window.reserve(batch.start_record) {
-                return Err(ParallelEnumError::MftParams(
-                    "MFT batch window is full".into(),
-                ));
+    std::thread::scope(|scope| {
+        // One channel slot deliberately exercises backpressure; credits include
+        // running jobs, this channel, reorder storage and the active consumer.
+        let (sender, receiver) = bounded(1);
+        let mut handles = Vec::with_capacity(workers);
+        for reader in std::iter::once(scan).chain(extra.iter_mut()) {
+            let sender = sender.clone();
+            let admission = &admission;
+            let pool = pool.clone();
+            let mut recorder = profile.fork();
+            let initial = initial.take();
+            let handle = std::thread::Builder::new()
+                .name("mft-producer".into())
+                .spawn_scoped(scope, move || {
+                    let _scope = pool.enter();
+                    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        produce(reader, admission, &sender, &mut recorder, initial)
+                    }))
+                    .unwrap_or_else(|_| {
+                        Err(ParallelEnumError::Filesystem(
+                            "MFT producer panicked".into(),
+                        ))
+                    });
+                    reader.release_buffer();
+                    if let Err(error) = result {
+                        admission.stop.store(true, Ordering::Release);
+                        let _ = sender.send(Err(error));
+                    }
+                });
+            match handle {
+                Ok(handle) => handles.push(handle),
+                Err(error) => {
+                    admission.stop.store(true, Ordering::Release);
+                    drop(receiver);
+                    for handle in handles {
+                        let _ = handle.join();
+                    }
+                    return Err(ParallelEnumError::Io(error));
+                }
             }
-            window
-                .submit(batch)
-                .map_err(|_| ParallelEnumError::MftParams("invalid MFT batch".into()))?;
         }
-        while let Some(batch) = window.take_next() {
-            ParallelEnumError::check_active(cancel, deadline_unix_ms)?;
-            start += batch.scanned_records;
-            let writer_started = profile.start();
-            let result = consume(&batch, profile);
-            profile.record(Phase::MftWriterWall, writer_started, result_state(&result));
-            result?;
+        drop(sender);
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            consume_batches(&admission, &receiver, total, profile, &mut consume)
+        }));
+        // stop -> close -> join is required even for consumer panic/error.
+        admission.stop.store(true, Ordering::Release);
+        drop(receiver);
+        for handle in handles {
+            let _ = handle.join();
+        }
+        match result {
+            Ok(result) => result,
+            Err(panic) => std::panic::resume_unwind(panic),
+        }
+    })
+}
+
+fn produce(
+    scan: &mut MftScan,
+    admission: &BatchAdmission<'_>,
+    sender: &Sender<BatchResult>,
+    profile: &mut PhaseRecorder,
+    mut initial: Option<Dispatch>,
+) -> Result<(), ParallelEnumError> {
+    loop {
+        let Some((start, lease, cpu)) = initial
+            .take()
+            .map_or_else(|| admission.next(), |job| Ok(Some(job)))?
+        else {
+            break;
+        };
+        let started = profile.start();
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            read_batch(scan, start, admission, profile)
+        }))
+        .unwrap_or_else(|_| {
+            Err(ParallelEnumError::Filesystem(
+                "MFT producer panicked".into(),
+            ))
+        });
+        // Retain bytes even on read error/panic until raw buffers are released.
+        scan.release_buffer();
+        drop(cpu);
+        record_result(profile, started, &result);
+        let mut batch = result?;
+        batch.lease = Some(lease);
+        if admission.stop.load(Ordering::Acquire) {
+            break;
+        }
+        if sender.send(Ok(batch)).is_err() {
+            break;
         }
     }
     Ok(())
 }
 
-fn wave_bytes(scan: &MftScan, workers: usize) -> u64 {
-    workers as u64
-        * (scan.chunk_records
-            * (3 * u64::from(scan.record_size())
-                + 2 * std::mem::size_of::<inspection::MftRecord>() as u64)
-            + 2 * u64::from(scan.record_size()))
-}
-type WaveReservation = (
-    usize,
-    std::sync::Arc<dyn evidence_core::reader::ReaderResourceHold>,
-);
-
-fn reserve_wave(
-    scan: &mut MftScan,
-    factory: Option<&dyn EvidenceReaderFactory>,
-    requested: usize,
-    limit: u64,
-    cancel: &AtomicBool,
-    deadline_unix_ms: Option<u64>,
-) -> Result<WaveReservation, ParallelEnumError> {
-    use source_kernel::resources::global_pool;
-    use source_kernel::resources::Resources;
-    let scope = factory.and_then(|f| f.reader_scope());
-    let acquire =
-        |bytes,
-         workers|
-         -> std::io::Result<std::sync::Arc<dyn evidence_core::reader::ReaderResourceHold>> {
-            evidence_core::reader::check_read_control(cancel, deadline_unix_ms)?;
-            if let Some(scope) = &scope {
-                return scope.acquire_work(bytes, workers);
-            }
-            global_pool()
-                .acquire(
-                    Resources {
-                        bytes,
-                        workers,
+fn consume_batches(
+    admission: &BatchAdmission<'_>,
+    receiver: &Receiver<BatchResult>,
+    total: u64,
+    profile: &mut PhaseRecorder,
+    consume: &mut impl FnMut(&MftBatch, &mut PhaseRecorder) -> Result<(), ParallelEnumError>,
+) -> Result<(), ParallelEnumError> {
+    let mut consumed = 0;
+    while consumed < total {
+        admission.check()?;
+        match receiver.recv_timeout(RECHECK) {
+            Ok(result) => {
+                let batch = result?;
+                admission
+                    .window
+                    .submit(batch)
+                    .map_err(|_| ParallelEnumError::MftParams("invalid MFT batch".into()))?;
+                profile.count(
+                    Phase::MftReadParseWall,
+                    Counters {
+                        buffered_batches: Some(admission.window.outstanding() as u64),
+                        buffered_bytes: Some(
+                            admission.window.outstanding() as u64 * admission.bytes,
+                        ),
                         ..Default::default()
                     },
-                    if workers == 1 { Some(cancel) } else { None },
-                )
-                .map(|p| {
-                    std::sync::Arc::new(p)
-                        as std::sync::Arc<dyn evidence_core::reader::ReaderResourceHold>
-                })
-                .map_err(source_kernel::resources::ResourceError::into_io)
-        };
-    let per_record =
-        3 * u64::from(scan.record_size()) + 2 * std::mem::size_of::<inspection::MftRecord>() as u64;
-    scan.chunk_records = MFT_READ_CHUNK_RECORDS
-        .min(limit.saturating_sub(2 * u64::from(scan.record_size())) / per_record);
-    if scan.chunk_records == 0 {
-        return Err(ParallelEnumError::MftResourceLimit(
-            "MFT window cannot hold one record",
-        ));
-    }
-    let mut workers =
-        requested.min(scan.total_records().div_ceil(scan.chunk_records).max(1) as usize);
-    while workers > 1 {
-        let bytes = wave_bytes(scan, workers);
-        if bytes <= limit {
-            match acquire(bytes, workers as u64) {
-                Ok(permit) => return Ok((workers, permit)),
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
-                Err(error) => return Err(ParallelEnumError::Io(error)),
+                );
+            }
+            Err(crossbeam_channel::RecvTimeoutError::Timeout) => continue,
+            Err(crossbeam_channel::RecvTimeoutError::Disconnected) => {
+                return Err(ParallelEnumError::Filesystem(
+                    "MFT producers stopped before the final batch".into(),
+                ))
             }
         }
-        workers -= 1;
+        while let Some(batch) = admission.window.take_next() {
+            admission.check()?;
+            let started = profile.start();
+            let result = consume(&batch, profile);
+            profile.record(Phase::MftWriterWall, started, result_state(&result));
+            result?;
+            consumed += batch.scanned_records;
+            // Drop only after consume; its bytes and sequence credit are one lease.
+            drop(batch);
+        }
     }
-    acquire(wave_bytes(scan, 1), 1)
-        .map(|permit| (1, permit))
-        .map_err(ParallelEnumError::Io)
+    admission.check()
 }
 
 fn open_extra_readers(
     scan: &MftScan,
     factory: Option<&dyn EvidenceReaderFactory>,
     requested: usize,
+    cancel: &AtomicBool,
     profile: &mut PhaseRecorder,
 ) -> Result<Vec<MftScan>, ParallelEnumError> {
-    let workers = factory
-        .map_or(1, |factory| {
-            let capabilities = factory.capabilities();
-            if capabilities.independent_cursor && capabilities.stable_snapshot {
-                requested
-                    .max(1)
-                    .min(capabilities.max_concurrent_readers.max(1))
-            } else {
-                1
-            }
-        })
-        .min(scan.total_records().div_ceil(MFT_READ_CHUNK_RECORDS).max(1) as usize);
     let mut extra = Vec::new();
-    for _ in 1..workers {
+    for _ in 1..requested {
         let reader = match profile.measure(Phase::MftReaderOpen, || {
-            scan.reopen(factory.expect("multiple readers require a factory"))
+            scan.reopen(factory.expect("multiple readers require a factory"), cancel)
         }) {
             Ok(reader) => reader,
             Err(ParallelEnumError::Io(error)) if error.kind() == std::io::ErrorKind::WouldBlock => {
@@ -246,33 +262,16 @@ fn result_state<T>(result: &Result<T, ParallelEnumError>) -> State {
     }
 }
 
-fn record_wave(
-    profile: &mut PhaseRecorder,
-    started: Option<Instant>,
-    results: &[Result<MftBatch, ParallelEnumError>],
-) {
-    if started.is_none() {
-        return;
-    }
-    let states = results.iter().map(result_state).collect::<Vec<_>>();
-    let state = if states.contains(&State::Failed) {
-        State::Failed
-    } else if states.contains(&State::Cancelled) {
-        State::Cancelled
-    } else {
-        State::Completed
-    };
-    profile.record(Phase::MftReadParseWall, started, state);
+fn record_result(profile: &mut PhaseRecorder, started: Option<Instant>, result: &BatchResult) {
+    profile.record(Phase::MftReadParseWall, started, result_state(result));
     profile.count(
         Phase::MftReadParseWall,
         Counters {
-            buffered_batches: Some(results.iter().filter(|result| result.is_ok()).count() as u64),
+            buffered_batches: Some(u64::from(result.is_ok())),
             buffered_records: Some(
-                results
-                    .iter()
-                    .filter_map(|result| result.as_ref().ok())
-                    .map(|batch| batch.records.len() as u64)
-                    .sum(),
+                result
+                    .as_ref()
+                    .map_or(0, |batch| batch.records.len() as u64),
             ),
             ..Default::default()
         },
@@ -282,18 +281,18 @@ fn record_wave(
 fn read_batch(
     scan: &mut MftScan,
     start: u64,
-    cancel: &AtomicBool,
-    deadline_unix_ms: Option<u64>,
+    admission: &BatchAdmission<'_>,
     profile: &mut PhaseRecorder,
-) -> Result<MftBatch, ParallelEnumError> {
-    ParallelEnumError::check_active(cancel, deadline_unix_ms)?;
+) -> BatchResult {
+    admission.check()?;
     let (records, scanned_records) = scan.read_chunk(start, profile)?;
-    ParallelEnumError::check_active(cancel, deadline_unix_ms)?;
+    admission.check()?;
     Ok(MftBatch {
         start_record: start,
         scanned_records,
         logical_bytes: scanned_records * scan.record_size() as u64,
         records,
+        lease: None,
     })
 }
 

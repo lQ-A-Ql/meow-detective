@@ -1,4 +1,6 @@
 use super::*;
+#[path = "parallel_scan/bounded.rs"]
+mod bounded;
 #[path = "parallel_scan/pressure.rs"]
 mod pressure;
 #[path = "parallel_scan/resource_grid.rs"]
@@ -91,6 +93,7 @@ fn batch(start_record: u64) -> Result<MftBatch, ParallelEnumError> {
         scanned_records: 1,
         logical_bytes: 1024,
         records: Vec::new(),
+        lease: None,
     })
 }
 
@@ -100,16 +103,14 @@ fn wave_observation_counts_only_completed_payloads_and_preserves_failure_precede
     {
         let mut recorder = PhaseRecorder::new(Some(profiler.clone()), Some(0));
         let started = recorder.start();
-        record_wave(
-            &mut recorder,
-            started,
-            &[
-                batch(0),
-                batch(1),
-                Err(ParallelEnumError::Cancelled),
-                Err(ParallelEnumError::MftParams("injected read failure".into())),
-            ],
-        );
+        for result in [
+            batch(0),
+            batch(1),
+            Err(ParallelEnumError::Cancelled),
+            Err(ParallelEnumError::MftParams("injected read failure".into())),
+        ] {
+            record_result(&mut recorder, started, &result);
+        }
     }
     let report = profiler.report();
     let sample = report
@@ -118,7 +119,7 @@ fn wave_observation_counts_only_completed_payloads_and_preserves_failure_precede
         .find(|s| s.phase == Phase::MftReadParseWall)
         .unwrap();
     assert_eq!(sample.state, State::Failed);
-    assert_eq!(sample.max_buffered_batches, Some(2));
+    assert_eq!(sample.max_buffered_batches, Some(1));
     assert_eq!(sample.max_buffered_records, Some(0));
     assert!(sample.inclusive);
     assert!(sample.elapsed_ns.is_some());
@@ -130,7 +131,7 @@ fn cancelled_wave_does_not_report_a_successful_zero_duration_or_failure() {
     {
         let mut recorder = PhaseRecorder::new(Some(profiler.clone()), Some(0));
         let started = recorder.start();
-        record_wave(&mut recorder, started, &[Err(ParallelEnumError::Cancelled)]);
+        record_result(&mut recorder, started, &Err(ParallelEnumError::Cancelled));
     }
     let report = profiler.report();
     let sample = &report.samples[0];

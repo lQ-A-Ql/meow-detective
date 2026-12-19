@@ -1,3 +1,4 @@
+mod batch_admission;
 pub(super) mod batch_pipeline;
 mod enumerate;
 pub(super) mod mft_scan;

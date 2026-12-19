@@ -115,9 +115,11 @@ fn skew_pause_cancel_and_read_or_sink_failure_join_workers_and_return_window_byt
     for mode in 0..6 {
         let pool = ResourcePool::new(Resources {
             bytes: 256 * MIB,
+            cpu: 4,
             workers: 4,
             ..Default::default()
         });
+        let _scope = pool.enter();
         let factory = Factory {
             bytes: bytes.clone(),
             opened: AtomicUsize::new(0),

@@ -1,4 +1,5 @@
 use super::error::ParallelEnumError;
+use super::partition_queue::PartitionQueue;
 use super::partition_work::{enumerate_single_partition, PartitionResult, PartitionWork};
 use super::progress::{heartbeat_percent, PROGRESS_CHANNEL_CAPACITY};
 use crate::import_pipeline::ImportProfiler;
@@ -20,8 +21,7 @@ struct WorkerExecution {
 type ProgressMessage = (usize, u64, u64);
 
 struct Channels {
-    work_tx: Sender<PartitionWork>,
-    work_rx: Receiver<PartitionWork>,
+    queue: Arc<PartitionQueue>,
     result_tx: Sender<PartitionResult>,
     result_rx: Receiver<PartitionResult>,
     progress_tx: Sender<ProgressMessage>,
@@ -29,13 +29,11 @@ struct Channels {
 }
 
 impl Channels {
-    fn new(work_capacity: usize, worker_count: usize) -> Self {
-        let (work_tx, work_rx) = bounded(work_capacity.max(1));
+    fn new(partitions: Vec<PartitionWork>, worker_count: usize) -> Self {
         let (result_tx, result_rx) = bounded(worker_count.max(1));
         let (progress_tx, progress_rx) = bounded(PROGRESS_CHANNEL_CAPACITY);
         Self {
-            work_tx,
-            work_rx,
+            queue: Arc::new(PartitionQueue::new(partitions)),
             result_tx,
             result_rx,
             progress_tx,
@@ -58,24 +56,35 @@ pub(crate) fn enumerate_partitions_profiled(
     if partitions.is_empty() {
         return Ok(Vec::new());
     }
+    let pool = source_kernel::resources::current_pool();
+    let workspace = pool
+        .bounded_scope(
+            source_kernel::resources::Resources {
+                bytes: u64::MAX,
+                metadata: u64::MAX,
+                readers: u64::MAX,
+                handles: u64::MAX,
+                workers: u64::MAX,
+                cpu: max_workers.max(1) as u64,
+                catalogs: u64::MAX,
+                io_domains: u64::MAX,
+            },
+            deadline_unix_ms,
+        )
+        .map_err(|error| ParallelEnumError::Io(error.into_io()))?;
+    let _resource_scope = workspace.pool().enter();
 
     let worker_count = effective_worker_count(&partitions, max_workers);
     for partition in &mut partitions {
-        partition.mft_workers = (max_workers.max(1) / worker_count).max(1);
+        partition.mft_workers = max_workers.max(1);
     }
-    let channels = Channels::new(partitions.len(), worker_count);
-    let submitted = submit_work(
-        partitions,
-        &channels.work_tx,
-        &cancel_token,
-        deadline_unix_ms,
-        progress_cb,
-    )?;
-    if submitted == 0 {
-        return Ok(Vec::new());
+    let submitted = partitions.len();
+    for partition in &partitions {
+        ParallelEnumError::check_active(&cancel_token, deadline_unix_ms)?;
+        progress_cb(partition.index, 0, &format!("Starting {}", partition.name));
     }
-
-    let handles = spawn_workers(
+    let channels = Channels::new(partitions, worker_count);
+    let handles = match spawn_workers(
         worker_count.min(submitted),
         case_root,
         data_source_id,
@@ -85,8 +94,16 @@ pub(crate) fn enumerate_partitions_profiled(
             deadline_unix_ms,
             profiler,
         },
-    )?;
-    drop(channels.work_tx);
+    ) {
+        Ok(handles) => handles,
+        Err((error, handles)) => {
+            channels.queue.stop();
+            drop(channels.result_rx);
+            drop(channels.progress_rx);
+            join_workers(handles)?;
+            return Err(error);
+        }
+    };
     drop(channels.result_tx);
     drop(channels.progress_tx);
 
@@ -98,6 +115,7 @@ pub(crate) fn enumerate_partitions_profiled(
         deadline_unix_ms,
         progress_cb,
     );
+    channels.queue.stop();
     drop(channels.result_rx);
     drop(channels.progress_rx);
     join_workers(handles)?;
@@ -106,62 +124,32 @@ pub(crate) fn enumerate_partitions_profiled(
     Ok(results)
 }
 
-/// Resolve the actual partition-worker count after evidence-reader safeguards.
+/// Partition threads do not imply permission to read. Each partition obtains
+/// its own capability, domain, CPU and byte admission before running work.
 pub fn effective_worker_count(partitions: &[PartitionWork], requested: usize) -> usize {
-    let bounded = partitions.len().min(requested.max(1)).max(1);
-    partitions.iter().fold(bounded, |workers, partition| {
-        let limit = partition.reader_factory.as_ref().map_or(1, |factory| {
-            let capabilities = factory.capabilities();
-            if capabilities.independent_cursor && capabilities.stable_snapshot {
-                capabilities.max_concurrent_readers.max(1)
-            } else {
-                1
-            }
-        });
-        workers.min(limit)
-    })
+    partitions.len().min(requested.max(1)).max(1)
 }
-
-fn submit_work(
-    partitions: Vec<PartitionWork>,
-    sender: &Sender<PartitionWork>,
-    cancel_token: &AtomicBool,
-    deadline_unix_ms: Option<u64>,
-    progress_cb: &dyn Fn(usize, u32, &str),
-) -> Result<usize, ParallelEnumError> {
-    let mut submitted = 0;
-    for partition in partitions {
-        if cancel_token.load(Ordering::Relaxed) {
-            break;
-        }
-        ParallelEnumError::check_active(cancel_token, deadline_unix_ms)?;
-        progress_cb(partition.index, 0, &format!("Starting {}", partition.name));
-        sender.send(partition).map_err(|error| {
-            ParallelEnumError::Filesystem(format!("Failed to queue partition work: {error}"))
-        })?;
-        submitted += 1;
-    }
-    Ok(submitted)
-}
-
 fn spawn_workers(
     worker_count: usize,
     case_root: &Path,
     data_source_id: &DataSourceId,
     channels: &Channels,
     execution: WorkerExecution,
-) -> Result<Vec<JoinHandle<()>>, ParallelEnumError> {
+) -> Result<Vec<JoinHandle<()>>, (ParallelEnumError, Vec<JoinHandle<()>>)> {
     let mut handles = Vec::with_capacity(worker_count);
     for worker_index in 0..worker_count {
-        handles.push(spawn_worker(
+        match spawn_worker(
             worker_index,
             case_root.to_path_buf(),
             data_source_id.0.clone(),
-            channels.work_rx.clone(),
+            Arc::clone(&channels.queue),
             channels.result_tx.clone(),
             channels.progress_tx.clone(),
             execution.clone(),
-        )?);
+        ) {
+            Ok(handle) => handles.push(handle),
+            Err(error) => return Err((error, handles)),
+        }
     }
     Ok(handles)
 }
@@ -170,7 +158,7 @@ fn spawn_worker(
     worker_index: usize,
     case_root: PathBuf,
     data_source_id: String,
-    work_rx: Receiver<PartitionWork>,
+    queue: Arc<PartitionQueue>,
     result_tx: Sender<PartitionResult>,
     progress_tx: Sender<ProgressMessage>,
     execution: WorkerExecution,
@@ -181,7 +169,9 @@ fn spawn_worker(
         .spawn(move || {
             let _resource_scope = pool.enter();
             let cancel_token = execution.cancel_token;
-            while let Ok(partition) = work_rx.recv() {
+            while let Ok(Some((partition, _domain))) =
+                queue.take(&cancel_token, execution.deadline_unix_ms)
+            {
                 let index = partition.index;
                 if cancel_token.load(Ordering::Relaxed) {
                     let _ = result_tx.send(PartitionResult::cancelled(index));

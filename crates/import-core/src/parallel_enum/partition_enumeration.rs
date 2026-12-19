@@ -18,6 +18,24 @@ pub(super) fn enumerate_partition(
     profile: &mut PhaseRecorder,
 ) -> Result<EnumerationStats, ParallelEnumError> {
     ParallelEnumError::check_active(cancel_token, deadline_unix_ms)?;
+    let _cpu = if matches!(
+        &partition.strategy,
+        PartitionEnumStrategy::NtfsDeferred(_) | PartitionEnumStrategy::Factory(_)
+    ) {
+        None // MFT producers acquire every CPU slot, including the first.
+    } else {
+        Some(
+            source_kernel::resources::current_pool()
+                .wait_for(
+                    source_kernel::resources::Resources {
+                        cpu: 1,
+                        ..Default::default()
+                    },
+                    cancel_token,
+                )
+                .map_err(|error| ParallelEnumError::Io(error.into_io()))?,
+        )
+    };
     match &partition.strategy {
         PartitionEnumStrategy::NtfsDeferred(plan) => {
             plan.validate(partition)?;

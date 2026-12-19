@@ -187,7 +187,7 @@ fn update_max_active(max_active_lists: &AtomicUsize, active: usize) {
     }
 }
 
-fn fake_partition_work(
+pub(super) fn fake_partition_work(
     index: usize,
     entry_count: usize,
     root_list_delay: Duration,
@@ -1272,6 +1272,7 @@ fn parallel_enum_serializes_e01_partition_reads() {
                 max_active_lists.clone(),
             );
             work.source_kind = domain::DataSourceKind::E01;
+            work.source_path = PathBuf::from("shared-serial.e01");
             work
         })
         .collect();

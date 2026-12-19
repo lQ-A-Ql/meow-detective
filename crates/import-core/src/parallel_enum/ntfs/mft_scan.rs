@@ -16,13 +16,13 @@ pub(in crate::parallel_enum) struct MftScan {
     total_records: u64,
     buffer: Vec<u8>,
     pub(super) chunk_records: u64,
-    pub(super) resource_hold: Option<std::sync::Arc<dyn evidence_core::reader::ReaderResourceHold>>,
 }
 
 impl MftScan {
     pub(super) fn reopen(
         &self,
         factory: &dyn evidence_core::EvidenceReaderFactory,
+        cancel: &std::sync::atomic::AtomicBool,
     ) -> Result<Self, ParallelEnumError> {
         let params = self.params.clone();
         let scanner = MftScanner::new(
@@ -34,13 +34,12 @@ impl MftScan {
             params.mft_data_size,
         );
         Ok(Self {
-            reader: Some(factory.open_reader()?),
+            reader: Some(factory.try_open_reader_with_cancel(cancel)?),
             params,
             scanner,
             total_records: self.total_records,
             buffer: Vec::new(),
             chunk_records: self.chunk_records,
-            resource_hold: self.resource_hold.clone(),
         })
     }
 
@@ -119,7 +118,6 @@ impl MftScan {
 
     pub(in crate::parallel_enum) fn release_buffer(&mut self) {
         self.buffer = Vec::new();
-        self.resource_hold = None;
     }
 
     pub(in crate::parallel_enum) fn take_reader(
@@ -186,7 +184,6 @@ pub(in crate::parallel_enum) fn prepare_mft_scan_from_reader(
         total_records,
         buffer: Vec::new(),
         chunk_records: MFT_READ_CHUNK_RECORDS,
-        resource_hold: None,
     })
 }
 
