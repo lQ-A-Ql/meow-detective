@@ -33,28 +33,30 @@ impl HostMemorySnapshot {
             .all(|n| n.is_some_and(|n| n > 0))
     }
 
-    fn admission_capacity(&self, policy: ProcessResourcePolicy, now: Instant) -> u64 {
+    pub(super) fn observed_growth_bytes(&self, policy: ProcessResourcePolicy, now: Instant) -> u64 {
         if !self.valid_at(now) {
             return 0;
         }
+        const UNMANAGED_GROWTH_RESERVE: u64 = 256 * MIB;
         let reserve = physical_reserve(policy.profile, self.total_physical_bytes.unwrap_or(0));
-        let physical_capacity = self
-            .available_physical_bytes
-            .unwrap_or(0)
-            .saturating_sub(reserve)
-            .saturating_add(self.resident_bytes.unwrap_or(0));
         let commit_reserve = match policy.profile {
             ResourceProfile::Standard => reserve,
             ResourceProfile::Workstation => 1024 * MIB,
         };
-        // Keep the existing physical-availability + RSS ledger semantics while
-        // legacy whole-workspace floors exist. RSS-target incremental control is
-        // activated only with real allocation-owner migration, not inferred here.
-        physical_capacity.min(
-            self.available_commit_bytes
-                .unwrap_or(0)
-                .saturating_sub(commit_reserve),
-        )
+        policy
+            .resident_target_bytes
+            .saturating_sub(self.resident_bytes.unwrap_or(0))
+            .saturating_sub(UNMANAGED_GROWTH_RESERVE)
+            .min(
+                self.available_physical_bytes
+                    .unwrap_or(0)
+                    .saturating_sub(reserve),
+            )
+            .min(
+                self.available_commit_bytes
+                    .unwrap_or(0)
+                    .saturating_sub(commit_reserve),
+            )
     }
 }
 
@@ -85,11 +87,6 @@ pub fn available_memory_bytes() -> u64 {
             process_resource_policy().profile,
             sample.total_physical_bytes.unwrap_or(0),
         ))
-}
-
-/// Current conservative ledger ceiling; this is not process RSS nor an OS hard limit.
-pub fn process_memory_capacity_bytes() -> u64 {
-    host_memory_snapshot().admission_capacity(process_resource_policy(), Instant::now())
 }
 
 #[cfg(target_os = "windows")]

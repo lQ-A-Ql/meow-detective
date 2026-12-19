@@ -114,7 +114,8 @@ impl ResourcePool {
             parent: Some(Mutex::new(parent)),
             reservation_floor,
             retired: AtomicBool::new(false),
-            host_capacity: None,
+            host_headroom: None,
+            reclaim_requested: AtomicBool::new(false),
             deadline_unix_ms: self
                 .0
                 .deadline_unix_ms
@@ -155,9 +156,10 @@ impl ResourcePool {
         let limits = parent.pool.limits();
         let fits = total.fits_growth(state.current, limits);
         if !active || !fits {
+            parent.pool.note_host_pressure(state.current, total, limits);
             tracing::debug!(
                 parent_is_root = parent.pool.0.parent.is_none(),
-                parent_host_memory = parent.pool.0.host_capacity.is_some(),
+                parent_host_memory = parent.pool.0.host_headroom.is_some(),
                 parent_active = active,
                 parent_fits = fits,
                 next = ?next,

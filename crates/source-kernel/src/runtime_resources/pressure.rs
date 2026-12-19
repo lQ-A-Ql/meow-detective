@@ -53,7 +53,8 @@ pub fn start_resource_pressure_monitor() -> io::Result<ResourcePressureMonitor> 
                     pool.changes().notify();
                     previous = Some(capacity);
                 }
-                if !valid || pool.available().bytes == 0 {
+                let requested = pool.take_reclaim_request();
+                if requested || !valid || pool.available().bytes == 0 {
                     crate::resource_budget::reclaim_idle();
                 }
                 let stopped = thread_stop.0.lock().unwrap_or_else(|p| p.into_inner());

@@ -7,7 +7,7 @@ fn dynamic_pool(capacity: Arc<AtomicU64>) -> ResourcePool {
         cpu: 2,
         ..Default::default()
     });
-    Arc::get_mut(&mut pool.0).unwrap().host_capacity =
+    Arc::get_mut(&mut pool.0).unwrap().host_headroom =
         Some(Arc::new(move || capacity.load(Ordering::Acquire)));
     pool
 }

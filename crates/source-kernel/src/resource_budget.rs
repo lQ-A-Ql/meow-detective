@@ -16,9 +16,7 @@ mod scope;
 mod vector;
 pub use domain::structure::ResourceKind;
 pub(crate) use host::reclaim_idle;
-pub use host::{
-    available_memory_bytes, host_memory_snapshot, process_memory_capacity_bytes, HostMemorySnapshot,
-};
+pub use host::{available_memory_bytes, host_memory_snapshot, HostMemorySnapshot};
 pub use host::{register_reclaimer, PressureReclaimer};
 pub use notification::ResourceChange;
 pub use profile::{
@@ -188,7 +186,8 @@ struct Inner {
     parent: Option<Mutex<ResourcePermit>>,
     reservation_floor: Resources,
     retired: AtomicBool,
-    host_capacity: Option<Arc<dyn Fn() -> u64 + Send + Sync>>,
+    host_headroom: Option<Arc<dyn Fn() -> u64 + Send + Sync>>,
+    reclaim_requested: AtomicBool,
     deadline_unix_ms: Option<u64>,
 }
 #[derive(Clone)]
@@ -207,7 +206,8 @@ impl ResourcePool {
             parent: None,
             reservation_floor: Resources::default(),
             retired: AtomicBool::new(false),
-            host_capacity: None,
+            host_headroom: None,
+            reclaim_requested: AtomicBool::new(false),
             deadline_unix_ms: None,
         }))
     }
@@ -217,10 +217,12 @@ impl ResourcePool {
         self.0.limits
     }
 
+    /// Snapshot of the current ledger ceiling, before subtracting live charges.
+    /// For new requests use `available`; for permanent validation use `static_limits`.
     pub fn limits(&self) -> Resources {
         let mut limits = self.0.limits;
-        if let Some(capacity) = &self.0.host_capacity {
-            limits.bytes = limits.bytes.min(capacity());
+        if let Some(headroom) = &self.0.host_headroom {
+            limits.bytes = limits.bytes.min(headroom());
             limits.metadata = limits.metadata.min(limits.bytes);
         }
         limits
@@ -229,20 +231,35 @@ impl ResourcePool {
         self.0.changes.clone()
     }
 
+    fn note_host_pressure(&self, current: Resources, next: Resources, limits: Resources) {
+        if self.0.host_headroom.is_some()
+            && ((next.bytes > limits.bytes.max(current.bytes) && next.bytes <= self.0.limits.bytes)
+                || (next.metadata > limits.metadata.max(current.metadata)
+                    && next.metadata <= self.0.limits.metadata))
+        {
+            self.0.reclaim_requested.store(true, Ordering::Release);
+        }
+    }
+
+    pub(crate) fn take_reclaim_request(&self) -> bool {
+        self.0.reclaim_requested.swap(false, Ordering::AcqRel)
+    }
+
     pub fn available(&self) -> Resources {
         let _transaction = self.0.transaction.lock().unwrap_or_else(|p| p.into_inner());
         self.available_locked()
     }
 
     fn available_locked(&self) -> Resources {
-        let limits = self.limits();
         let current = self
             .0
             .state
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .current;
-        let mut available = limits.saturating_minus(current);
+        // In the absence of a proven residency transfer, every live charge
+        // remains a potential commitment across host samples.
+        let mut available = self.limits().saturating_minus(current);
         if let Some(parent) = &self.0.parent {
             let parent = parent.lock().expect("workspace reservation lock poisoned");
             let root = parent.pool.available_locked();
@@ -325,6 +342,7 @@ impl ResourcePool {
             };
             let next = state.current.plus(request);
             let limits = self.limits();
+            self.note_host_pressure(state.current, next, limits);
             if next.fits_growth(state.current, limits) && self.grow_parent(next)? {
                 state.current = next;
                 state.peak = state.peak.maximum(next);
@@ -436,9 +454,10 @@ pub fn global_pool() -> &'static ResourcePool {
             cpu: default_cpu_budget() as u64,
             io_domains: u64::MAX,
         });
-        Arc::get_mut(&mut pool.0)
-            .expect("resource pool is exclusively initialized")
-            .host_capacity = Some(Arc::new(process_memory_capacity_bytes));
+        let inner = Arc::get_mut(&mut pool.0).expect("resource pool is exclusively initialized");
+        inner.host_headroom = Some(Arc::new(move || {
+            host_memory_snapshot().observed_growth_bytes(policy, std::time::Instant::now())
+        }));
         pool
     });
     &POOL

@@ -78,48 +78,145 @@ fn workstation_honors_raw_physical_and_commit_reserve_once() {
     assert_eq!(sample.growth_bytes(policy, 0, now), 1);
 }
 
-// Pending owner-aware policy, deliberately not active in the production floor-based pool.
 trait IncrementalPolicy {
     fn growth_bytes(&self, policy: ProcessResourcePolicy, outstanding: u64, now: Instant) -> u64;
 }
 impl IncrementalPolicy for HostMemorySnapshot {
     fn growth_bytes(&self, policy: ProcessResourcePolicy, outstanding: u64, now: Instant) -> u64 {
-        if !self.valid_at(now) {
-            return 0;
-        }
-        let reserve = physical_reserve(policy.profile, self.total_physical_bytes.unwrap_or(0));
-        let commit_reserve = if policy.profile == ResourceProfile::Workstation {
-            1024 * MIB
-        } else {
-            reserve
-        };
-        policy
-            .resident_target_bytes
-            .saturating_sub(self.resident_bytes.unwrap_or(0))
-            .saturating_sub(256 * MIB)
-            .min(
-                self.available_physical_bytes
-                    .unwrap_or(0)
-                    .saturating_sub(reserve),
-            )
-            .min(
-                self.available_commit_bytes
-                    .unwrap_or(0)
-                    .saturating_sub(commit_reserve),
-            )
+        self.observed_growth_bytes(policy, now)
             .saturating_sub(outstanding)
     }
 }
 
 #[test]
-fn current_standard_capacity_keeps_existing_physical_plus_rss_semantics() {
+fn root_growth_is_shared_and_live_grants_survive_resampling() {
+    use super::super::{ResourceError, ResourcePool, Resources};
+    use std::sync::{
+        atomic::{AtomicU64, Ordering},
+        Barrier,
+    };
+
+    let bytes = |bytes| Resources {
+        bytes,
+        ..Resources::default()
+    };
+    let mut root = ResourcePool::new(bytes(128));
+    let observed = Arc::new(AtomicU64::new(64));
+    let headroom = observed.clone();
+    Arc::get_mut(&mut root.0).unwrap().host_headroom =
+        Some(Arc::new(move || headroom.load(Ordering::Acquire)));
+    let first = root.bounded_scope(bytes(128), None).unwrap();
+    let second = root.bounded_scope(bytes(128), None).unwrap();
+    let barrier = Barrier::new(2);
+    let grants = std::thread::scope(|scope| {
+        let spawn = |pool: ResourcePool| {
+            let barrier = &barrier;
+            scope.spawn(move || {
+                barrier.wait();
+                pool.acquire(bytes(48), None)
+            })
+        };
+        let a = spawn(first.pool());
+        let b = spawn(second.pool());
+        [a.join().unwrap(), b.join().unwrap()]
+    });
+    assert_eq!(grants.iter().filter(|result| result.is_ok()).count(), 1);
+    assert_eq!(root.snapshot().0.bytes, 48);
+    observed.store(72, Ordering::Release);
+    assert_eq!(first.pool().available().bytes, 24);
+    assert_eq!(second.pool().available().bytes, 24);
+    assert!(matches!(
+        root.acquire(bytes(25), None),
+        Err(ResourceError::Busy)
+    ));
+    let extra = root.acquire(bytes(24), None).unwrap();
+    observed.store(0, Ordering::Release);
+    assert!(matches!(
+        root.acquire(bytes(1), None),
+        Err(ResourceError::Busy)
+    ));
+    assert_eq!(root.snapshot().0.bytes, 72);
+    drop(extra);
+    drop(grants);
+    assert_eq!(root.snapshot().0.bytes, 0);
+    observed.store(64, Ordering::Release);
+    assert!(root.acquire(bytes(64), None).is_ok());
+}
+
+#[test]
+fn floor_operations_and_new_workspaces_share_the_same_dynamic_headroom() {
+    use super::super::{ResourceError, ResourcePool, Resources};
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+    let bytes = |bytes| Resources {
+        bytes,
+        ..Resources::default()
+    };
+    let mut root = ResourcePool::new(bytes(128));
+    let headroom = Arc::new(AtomicU64::new(64));
+    let sample = headroom.clone();
+    Arc::get_mut(&mut root.0).unwrap().host_headroom =
+        Some(Arc::new(move || sample.load(Ordering::Acquire)));
+    let cancel = AtomicBool::new(false);
+    let floor = root.try_workspace(bytes(64), &cancel).unwrap();
+    headroom.store(0, Ordering::Release);
+    assert!(matches!(
+        root.try_workspace(bytes(1), &cancel),
+        Err(ResourceError::Busy)
+    ));
+    assert_eq!(root.available().bytes, 0);
+    assert_eq!(floor.pool().available().bytes, 64);
+    let covered = floor.pool().allocation_unit(bytes(64), &cancel).unwrap();
+    assert_eq!(root.snapshot().0.bytes, 64);
+    assert!(matches!(
+        floor.pool().allocation_unit(bytes(1), &cancel),
+        Err(ResourceError::Busy)
+    ));
+    drop(floor);
+    assert_eq!(root.snapshot().0.bytes, 64);
+    drop(covered);
+    assert_eq!(root.snapshot().0.bytes, 0);
+}
+
+#[test]
+fn ordinary_and_workspace_admission_do_not_add_rss_back_to_host_headroom() {
+    use super::super::{ResourceError, ResourcePool, Resources};
+    use std::sync::atomic::AtomicBool;
     let now = Instant::now();
     let mut sample = sample(now);
-    sample.resident_bytes = Some(1536 * MIB);
-    assert!(sample.admission_capacity(policy(ResourceProfile::Standard), now) >= 1536 * MIB);
-    sample.available_commit_bytes = None;
-    assert_eq!(
-        sample.admission_capacity(policy(ResourceProfile::Standard), now),
-        0
-    );
+    let policy = policy(ResourceProfile::Standard);
+    sample.resident_bytes = Some(640 * MIB);
+    sample.available_physical_bytes =
+        Some(physical_reserve(policy.profile, sample.total_physical_bytes.unwrap()) + 128 * MIB);
+    let bytes = |bytes| Resources {
+        bytes,
+        ..Default::default()
+    };
+    let mut root = ResourcePool::new(bytes(policy.root_bytes));
+    Arc::get_mut(&mut root.0).unwrap().host_headroom =
+        Some(Arc::new(move || sample.observed_growth_bytes(policy, now)));
+    assert_eq!(root.available().bytes, 128 * MIB);
+    assert!(!root.take_reclaim_request());
+    assert!(matches!(
+        root.acquire(bytes(129 * MIB), None),
+        Err(ResourceError::Busy)
+    ));
+    assert!(root.take_reclaim_request());
+    assert!(!root.take_reclaim_request());
+    assert!(matches!(
+        root.try_workspace(bytes(129 * MIB), &AtomicBool::new(false)),
+        Err(ResourceError::Busy)
+    ));
+    let first = root.acquire(bytes(64 * MIB), None).unwrap();
+    let second = root
+        .workspace_for(bytes(64 * MIB), &AtomicBool::new(false))
+        .unwrap();
+    assert_eq!(root.available().bytes, 0);
+    let nested = root.bounded_scope(root.static_limits(), None).unwrap();
+    assert!(matches!(
+        nested.pool().acquire(bytes(1), None),
+        Err(ResourceError::Busy)
+    ));
+    assert!(root.take_reclaim_request());
+    drop((first, second));
+    assert_eq!(root.available().bytes, 128 * MIB);
 }

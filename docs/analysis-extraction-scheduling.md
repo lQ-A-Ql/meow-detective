@@ -21,7 +21,16 @@ Existing timeline records retain their independent producer ownership.
 Worker count follows the available logical processors, the explicit request
 limit, and the existing RSS policy with a 192 MiB estimate per worker.
 The shared resource pool controls memory, readers, handles and operation CPU
-permits. The existing 1536 MiB global accounting limit remains in force.
+permits. The same root ledger has a 1536 MiB Standard or 6144 MiB
+Workstation estimate limit. All new root byte grants use the smaller of the
+resident-target, physical and system-commit headrooms, then subtract the live
+root commitments in the same admission transaction. Resampling does not erase
+a live commitment; without proof of residency transfer, live estimates remain
+charged through release. Existing workspace reservations still cover child
+allocations and are not charged twice. A smaller or invalid sample pauses new
+growth without revoking existing grants. This is not an OS memory limit.
+When host pressure blocks a request, the existing monitor can reclaim idle
+caches even if some headroom remains; borrowed allocations retain their grants.
 Reader capabilities and physical-device admission control actual I/O concurrency.
 
 ## Candidate execution

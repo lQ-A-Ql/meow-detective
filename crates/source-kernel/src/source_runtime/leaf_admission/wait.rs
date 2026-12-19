@@ -59,7 +59,9 @@ impl LeafAdmission {
             return Err(LeafAdmissionError::Retired);
         }
         resources.io_domains = domain.device_keys().len().max(1) as u64;
-        validate_resources(resources, pool.limits())?;
+        // Pressure can recede while this caller queues. Only the configured
+        // ceiling makes a request permanently impossible.
+        validate_resources(resources, pool.static_limits())?;
         consumer.deadline_unix_ms = deadline;
         let id = self
             .inner
