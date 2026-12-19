@@ -174,6 +174,7 @@ impl domain::error::ServiceErrorCategory for ResourceError {
 struct State {
     current: Resources,
     peak: Resources,
+    host_charges: host::HostCharges,
 }
 struct Inner {
     limits: Resources,
@@ -186,7 +187,7 @@ struct Inner {
     parent: Option<Mutex<ResourcePermit>>,
     reservation_floor: Resources,
     retired: AtomicBool,
-    host_headroom: Option<Arc<dyn Fn() -> u64 + Send + Sync>>,
+    host_headroom: Option<Arc<dyn Fn() -> Option<host::HostObservation> + Send + Sync>>,
     reclaim_requested: AtomicBool,
     deadline_unix_ms: Option<u64>,
 }
@@ -195,6 +196,7 @@ pub struct ResourcePool(Arc<Inner>);
 pub struct ResourcePermit {
     pool: ResourcePool,
     request: Resources,
+    recent: host::RecentGrant,
 }
 impl ResourcePool {
     pub fn new(limits: Resources) -> Self {
@@ -220,12 +222,11 @@ impl ResourcePool {
     /// Snapshot of the current ledger ceiling, before subtracting live charges.
     /// For new requests use `available`; for permanent validation use `static_limits`.
     pub fn limits(&self) -> Resources {
-        let mut limits = self.0.limits;
-        if let Some(headroom) = &self.0.host_headroom {
-            limits.bytes = limits.bytes.min(headroom());
-            limits.metadata = limits.metadata.min(limits.bytes);
+        if self.0.host_headroom.is_none() {
+            return self.static_limits();
         }
-        limits
+        let _transaction = self.0.transaction.lock().unwrap_or_else(|p| p.into_inner());
+        self.limits_locked(&mut self.0.state.lock().unwrap_or_else(|p| p.into_inner()))
     }
     pub fn changes(&self) -> ResourceChange {
         self.0.changes.clone()
@@ -251,15 +252,14 @@ impl ResourcePool {
     }
 
     fn available_locked(&self) -> Resources {
-        let current = self
-            .0
-            .state
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .current;
-        // In the absence of a proven residency transfer, every live charge
-        // remains a potential commitment across host samples.
-        let mut available = self.limits().saturating_minus(current);
+        let (current, mut available) = {
+            let mut state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
+            let current = state.current;
+            (
+                current,
+                self.limits_locked(&mut state).saturating_minus(current),
+            )
+        };
         if let Some(parent) = &self.0.parent {
             let parent = parent.lock().expect("workspace reservation lock poisoned");
             let root = parent.pool.available_locked();
@@ -341,14 +341,15 @@ impl ResourcePool {
                 None => Duration::from_millis(10),
             };
             let next = state.current.plus(request);
-            let limits = self.limits();
+            let limits = self.limits_locked(&mut state);
             self.note_host_pressure(state.current, next, limits);
             if next.fits_growth(state.current, limits) && self.grow_parent(next)? {
-                state.current = next;
-                state.peak = state.peak.maximum(next);
+                let mut recent = host::RecentGrant::default();
+                self.apply_usage(&mut state, next, &mut recent);
                 return Ok(ResourcePermit {
                     pool: self.clone(),
                     request,
+                    recent,
                 });
             }
             if cancel.is_none()
@@ -388,7 +389,8 @@ impl ResourcePermit {
                 .lock()
                 .unwrap_or_else(|p| p.into_inner());
             let mut state = self.pool.0.state.lock().unwrap_or_else(|p| p.into_inner());
-            state.current = state.current.minus(self.request).plus(request);
+            let next = state.current.minus(self.request).plus(request);
+            self.pool.apply_usage(&mut state, next, &mut self.recent);
             self.pool.update_parent(&state);
         }
         self.request = request;
@@ -406,7 +408,8 @@ impl Drop for ResourcePermit {
                 .lock()
                 .unwrap_or_else(|p| p.into_inner());
             let mut state = self.pool.0.state.lock().unwrap_or_else(|p| p.into_inner());
-            state.current = state.current.minus(self.request);
+            let next = state.current.minus(self.request);
+            self.pool.apply_usage(&mut state, next, &mut self.recent);
             self.pool.update_parent(&state);
         }
         self.pool.0.changes.notify();
@@ -456,7 +459,7 @@ pub fn global_pool() -> &'static ResourcePool {
         });
         let inner = Arc::get_mut(&mut pool.0).expect("resource pool is exclusively initialized");
         inner.host_headroom = Some(Arc::new(move || {
-            host_memory_snapshot().observed_growth_bytes(policy, std::time::Instant::now())
+            host_memory_snapshot().observation(policy, std::time::Instant::now())
         }));
         pool
     });

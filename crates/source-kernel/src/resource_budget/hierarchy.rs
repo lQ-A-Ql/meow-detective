@@ -111,6 +111,7 @@ impl ResourcePool {
             return Ok(true);
         };
         let mut parent = parent.lock().expect("workspace reservation lock poisoned");
+        let parent = &mut *parent;
         let request = parent.request.maximum(next);
         if request == parent.request {
             return Ok(true);
@@ -123,7 +124,7 @@ impl ResourcePool {
             .expect("resource pool lock poisoned");
         let total = state.current.minus(parent.request).plus(request);
         let active = parent.pool.active();
-        let limits = parent.pool.limits();
+        let limits = parent.pool.limits_locked(&mut state);
         let fits = total.fits_growth(state.current, limits);
         if !active || !fits {
             parent.pool.note_host_pressure(state.current, total, limits);
@@ -144,8 +145,9 @@ impl ResourcePool {
         if !parent.pool.grow_parent(total)? {
             return Ok(false);
         }
-        state.current = total;
-        state.peak = state.peak.maximum(total);
+        parent
+            .pool
+            .apply_usage(&mut state, total, &mut parent.recent);
         drop(state);
         parent.request = request;
         Ok(true)
@@ -154,6 +156,7 @@ impl ResourcePool {
     pub(super) fn update_parent(&self, state: &State) {
         if let Some(parent) = &self.0.parent {
             let mut parent = parent.lock().expect("workspace reservation lock poisoned");
+            let parent = &mut *parent;
             let remaining = if self.0.retired.load(Ordering::Acquire) {
                 state.current
             } else {
@@ -165,7 +168,10 @@ impl ResourcePool {
                 .state
                 .lock()
                 .expect("resource pool lock poisoned");
-            root.current = root.current.minus(parent.request).plus(remaining);
+            let total = root.current.minus(parent.request).plus(remaining);
+            parent
+                .pool
+                .apply_usage(&mut root, total, &mut parent.recent);
             parent.pool.update_parent(&root);
             drop(root);
             parent.request = remaining;

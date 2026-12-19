@@ -7,8 +7,14 @@ fn dynamic_pool(capacity: Arc<AtomicU64>) -> ResourcePool {
         cpu: 2,
         ..Default::default()
     });
-    Arc::get_mut(&mut pool.0).unwrap().host_headroom =
-        Some(Arc::new(move || capacity.load(Ordering::Acquire)));
+    let at = std::time::Instant::now();
+    Arc::get_mut(&mut pool.0).unwrap().host_headroom = Some(Arc::new(move || {
+        Some(host::HostObservation {
+            at,
+            growth: [capacity.load(Ordering::Acquire); 2],
+            usage: [0; 2],
+        })
+    }));
     pool
 }
 

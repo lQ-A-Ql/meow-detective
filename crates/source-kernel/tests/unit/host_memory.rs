@@ -87,13 +87,136 @@ fn workstation_metadata_does_not_scale_with_the_root_byte_limit() {
     assert_eq!(standard.metadata_limit_bytes(), standard.root_bytes);
 }
 
+#[test]
+fn workstation_admits_2000_mib_after_3000_mib_becomes_resident() {
+    use super::super::{ResourcePool, Resources};
+
+    let now = Instant::now();
+    let mut initial = sample(now - Duration::from_millis(100));
+    initial.resident_bytes = Some(200 * MIB);
+    initial.private_bytes = Some(250 * MIB);
+    let live = Arc::new(Mutex::new(initial));
+    let policy = policy(ResourceProfile::Workstation);
+    let bytes = |n| Resources {
+        bytes: n * MIB,
+        ..Resources::default()
+    };
+    let mut root = ResourcePool::new(bytes(6144));
+    let source = live.clone();
+    Arc::get_mut(&mut root.0).unwrap().host_headroom = Some(Arc::new(move || {
+        source.lock().unwrap().observation(policy, now)
+    }));
+    let _existing = root.acquire(bytes(3000), None).unwrap();
+    let mut measured = sample(now);
+    measured.resident_bytes = Some(3200 * MIB);
+    measured.private_bytes = Some(3250 * MIB);
+    *live.lock().unwrap() = measured;
+    assert_eq!(root.available().bytes, 2688 * MIB);
+    assert!(root.acquire(bytes(2000), None).is_ok());
+}
+
+#[test]
+fn refresh_without_usage_growth_keeps_lazy_grants_and_commit_is_independent() {
+    use super::super::{ResourceError, ResourcePool, Resources};
+    let now = Instant::now();
+    let live = Arc::new(Mutex::new(Some(HostObservation {
+        at: now,
+        growth: [100, 100],
+        usage: [20, 20],
+    })));
+    let bytes = |bytes| Resources {
+        bytes,
+        ..Resources::default()
+    };
+    let mut root = ResourcePool::new(bytes(300));
+    let source = live.clone();
+    Arc::get_mut(&mut root.0).unwrap().host_headroom =
+        Some(Arc::new(move || *source.lock().unwrap()));
+    let workspace = root.bounded_scope(bytes(300), None).unwrap();
+    let pool = workspace.pool();
+    let existing = pool.acquire(bytes(80), None).unwrap();
+    let advance = |millis, growth, usage| {
+        *live.lock().unwrap() = Some(HostObservation {
+            at: now + Duration::from_millis(millis),
+            growth,
+            usage,
+        });
+    };
+    advance(100, [100, 100], [20, 20]);
+    assert_eq!(pool.available().bytes, 20);
+    advance(200, [120, 100], [100, 20]);
+    // Physical visibility is not proof that system commit has been charged.
+    assert_eq!(pool.available().bytes, 20);
+    assert!(matches!(
+        pool.acquire(bytes(21), None),
+        Err(ResourceError::Busy)
+    ));
+    advance(300, [120, 60], [100, 100]);
+    assert_eq!(root.available().bytes, 60);
+    let temporary = pool.acquire(bytes(40), None).unwrap();
+    assert_eq!(root.available().bytes, 20);
+    advance(400, [120, 60], [100, 100]);
+    assert_eq!(root.available().bytes, 20);
+    drop(temporary);
+    assert_eq!(root.available().bytes, 60);
+    let remaining = root.acquire(bytes(40), None).unwrap();
+    advance(500, [80, 20], [140, 140]);
+    assert_eq!(root.available().bytes, 20);
+    // The nested parent's previously observed bytes disappear when it closes.
+    // That fall must not turn the unrelated root holder back into a debit.
+    drop(existing);
+    advance(600, [160, 100], [60, 60]);
+    assert_eq!(root.available().bytes, 100);
+    *live.lock().unwrap() = None;
+    assert_eq!(root.available().bytes, 0);
+    assert!(matches!(
+        root.acquire(bytes(1), None),
+        Err(ResourceError::Busy)
+    ));
+    drop(remaining);
+    assert_eq!(root.snapshot().0.bytes, 0);
+}
+
+#[test]
+fn standard_profile_resident_grants_leave_room_under_its_static_limit() {
+    use super::super::{ResourcePool, Resources};
+    let now = Instant::now();
+    let mut initial = sample(now - Duration::from_millis(100));
+    initial.resident_bytes = Some(50 * MIB);
+    initial.private_bytes = Some(100 * MIB);
+    let live = Arc::new(Mutex::new(initial));
+    let policy = policy(ResourceProfile::Standard);
+    let bytes = |n| Resources {
+        bytes: n * MIB,
+        ..Resources::default()
+    };
+    let mut root = ResourcePool::new(Resources {
+        bytes: policy.root_bytes,
+        ..Resources::default()
+    });
+    let source = live.clone();
+    Arc::get_mut(&mut root.0).unwrap().host_headroom = Some(Arc::new(move || {
+        source.lock().unwrap().observation(policy, now)
+    }));
+    let _held = root.acquire(bytes(900), None).unwrap();
+    let mut measured = sample(now);
+    measured.resident_bytes = Some(950 * MIB);
+    measured.private_bytes = Some(1000 * MIB);
+    *live.lock().unwrap() = measured;
+    assert_eq!(root.available().bytes, policy.root_bytes - 900 * MIB);
+    assert!(root.acquire(bytes(600), None).is_ok());
+}
+
 trait IncrementalPolicy {
     fn growth_bytes(&self, policy: ProcessResourcePolicy, outstanding: u64, now: Instant) -> u64;
 }
 impl IncrementalPolicy for HostMemorySnapshot {
     fn growth_bytes(&self, policy: ProcessResourcePolicy, outstanding: u64, now: Instant) -> u64 {
-        self.observed_growth_bytes(policy, now)
-            .saturating_sub(outstanding)
+        self.observation(policy, now).map_or(0, |sample| {
+            sample.growth[0]
+                .min(sample.growth[1])
+                .saturating_sub(outstanding)
+        })
     }
 }
 
@@ -112,8 +235,14 @@ fn root_growth_is_shared_and_live_grants_survive_resampling() {
     let mut root = ResourcePool::new(bytes(128));
     let observed = Arc::new(AtomicU64::new(64));
     let headroom = observed.clone();
-    Arc::get_mut(&mut root.0).unwrap().host_headroom =
-        Some(Arc::new(move || headroom.load(Ordering::Acquire)));
+    let at = Instant::now();
+    Arc::get_mut(&mut root.0).unwrap().host_headroom = Some(Arc::new(move || {
+        Some(HostObservation {
+            at,
+            growth: [headroom.load(Ordering::Acquire); 2],
+            usage: [0; 2],
+        })
+    }));
     let first = root.bounded_scope(bytes(128), None).unwrap();
     let second = root.bounded_scope(bytes(128), None).unwrap();
     let barrier = Barrier::new(2);
@@ -163,8 +292,14 @@ fn floor_operations_and_new_workspaces_share_the_same_dynamic_headroom() {
     let mut root = ResourcePool::new(bytes(128));
     let headroom = Arc::new(AtomicU64::new(64));
     let sample = headroom.clone();
-    Arc::get_mut(&mut root.0).unwrap().host_headroom =
-        Some(Arc::new(move || sample.load(Ordering::Acquire)));
+    let at = Instant::now();
+    Arc::get_mut(&mut root.0).unwrap().host_headroom = Some(Arc::new(move || {
+        Some(HostObservation {
+            at,
+            growth: [sample.load(Ordering::Acquire); 2],
+            usage: [0; 2],
+        })
+    }));
     let cancel = AtomicBool::new(false);
     let floor = root.try_workspace(bytes(64), &cancel).unwrap();
     headroom.store(0, Ordering::Release);
@@ -202,7 +337,7 @@ fn ordinary_and_workspace_admission_do_not_add_rss_back_to_host_headroom() {
     };
     let mut root = ResourcePool::new(bytes(policy.root_bytes));
     Arc::get_mut(&mut root.0).unwrap().host_headroom =
-        Some(Arc::new(move || sample.observed_growth_bytes(policy, now)));
+        Some(Arc::new(move || sample.observation(policy, now)));
     assert_eq!(root.available().bytes, 128 * MIB);
     assert!(!root.take_reclaim_request());
     assert!(matches!(

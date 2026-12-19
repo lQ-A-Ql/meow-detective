@@ -5,6 +5,9 @@ use std::{
 
 use super::{process_resource_policy, ProcessResourcePolicy, ResourceProfile, MIB};
 
+mod ledger;
+pub(super) use ledger::{HostCharges, HostObservation, RecentGrant};
+
 pub const MEMORY_SAMPLE_MAX_AGE: Duration = Duration::from_millis(500);
 
 /// Distinct physical, system-commit and process measurements, in bytes.
@@ -33,9 +36,13 @@ impl HostMemorySnapshot {
             .all(|n| n.is_some_and(|n| n > 0))
     }
 
-    pub(super) fn observed_growth_bytes(&self, policy: ProcessResourcePolicy, now: Instant) -> u64 {
+    pub(super) fn observation(
+        &self,
+        policy: ProcessResourcePolicy,
+        now: Instant,
+    ) -> Option<HostObservation> {
         if !self.valid_at(now) {
-            return 0;
+            return None;
         }
         const UNMANAGED_GROWTH_RESERVE: u64 = 256 * MIB;
         let reserve = physical_reserve(policy.profile, self.total_physical_bytes.unwrap_or(0));
@@ -43,20 +50,20 @@ impl HostMemorySnapshot {
             ResourceProfile::Standard => reserve,
             ResourceProfile::Workstation => 1024 * MIB,
         };
-        policy
+        let resident = self.resident_bytes?;
+        let physical_growth = policy
             .resident_target_bytes
-            .saturating_sub(self.resident_bytes.unwrap_or(0))
+            .saturating_sub(resident)
             .saturating_sub(UNMANAGED_GROWTH_RESERVE)
-            .min(
-                self.available_physical_bytes
-                    .unwrap_or(0)
-                    .saturating_sub(reserve),
-            )
-            .min(
-                self.available_commit_bytes
-                    .unwrap_or(0)
-                    .saturating_sub(commit_reserve),
-            )
+            .min(self.available_physical_bytes?.saturating_sub(reserve));
+        Some(HostObservation {
+            at: self.captured_at,
+            growth: [
+                physical_growth,
+                self.available_commit_bytes?.saturating_sub(commit_reserve),
+            ],
+            usage: [resident, self.private_bytes?],
+        })
     }
 }
 
