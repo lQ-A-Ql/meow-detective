@@ -1,0 +1,98 @@
+use source_kernel::resources::{
+    ResourceError, ResourceKind, ResourcePermit, ResourcePool, Resources,
+};
+use std::sync::{Arc, Mutex};
+
+pub(super) struct PayloadBudget {
+    pool: ResourcePool,
+    current: Mutex<usize>,
+    limit: usize,
+}
+
+impl PayloadBudget {
+    pub(super) fn new(pool: ResourcePool, limit: usize) -> Arc<Self> {
+        Arc::new(Self {
+            pool,
+            current: Mutex::new(0),
+            limit: limit.max(1),
+        })
+    }
+
+    pub(super) fn current(&self) -> usize {
+        *self.current.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    pub(super) fn acquire(self: &Arc<Self>, bytes: usize) -> Result<PayloadLease, ResourceError> {
+        let mut lease = PayloadLease {
+            budget: self.clone(),
+            permits: Vec::new(),
+            bytes: 0,
+        };
+        lease.grow(bytes)?;
+        // Sequence credit bounds channel/reorder bookkeeping separately from
+        // payload bytes. Its finite envelope is also charged to the same root.
+        lease.permits.push(self.pool.acquire(
+            Resources {
+                bytes: 1024,
+                ..Resources::default()
+            },
+            None,
+        )?);
+        Ok(lease)
+    }
+}
+
+/// Covers only scheduler-owned allocations, not reader/cache/Fjall buffers.
+/// A single reservation transfers through prepared/running/channel/pending/apply.
+/// Retaining a larger input reservation for a smaller summary is conservative,
+/// but never double charges the same input at the result edge.
+pub(in crate::analysis_service::extraction) struct PayloadLease {
+    budget: Arc<PayloadBudget>,
+    permits: Vec<ResourcePermit>,
+    pub(super) bytes: usize,
+}
+
+impl PayloadLease {
+    /// A prepared allocation must never wait for permanent capacity while it
+    /// holds another allocation. Unexpected growth fails visibly instead.
+    pub(super) fn grow(&mut self, bytes: usize) -> Result<(), ResourceError> {
+        if bytes <= self.bytes {
+            return Ok(());
+        }
+        let delta = bytes - self.bytes;
+        let mut current = self
+            .budget
+            .current
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        let required = current.saturating_add(delta);
+        if required > self.budget.limit {
+            return Err(ResourceError::Limit {
+                resource: ResourceKind::Bytes,
+                required: required as u64,
+                limit: self.budget.limit as u64,
+            });
+        }
+        self.permits.push(self.budget.pool.acquire(
+            Resources {
+                bytes: delta as u64,
+                ..Resources::default()
+            },
+            None,
+        )?);
+        *current = required;
+        self.bytes = bytes;
+        Ok(())
+    }
+}
+
+impl Drop for PayloadLease {
+    fn drop(&mut self) {
+        let mut current = self
+            .budget
+            .current
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        *current -= self.bytes;
+    }
+}

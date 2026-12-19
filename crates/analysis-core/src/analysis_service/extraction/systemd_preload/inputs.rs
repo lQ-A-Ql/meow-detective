@@ -8,14 +8,26 @@ pub(super) struct UnitInputs {
     pub bytes: BTreeMap<String, Vec<u8>>,
     errors: BTreeMap<String, String>,
     total: usize,
+    // Same scheduler leases follow retained byte/error values until this cache
+    // drops; apply is not the end of their ownership.
+    leases: Vec<super::super::scheduler::PayloadLease>,
 }
 
 struct InputResult {
     path: String,
     result: Result<Vec<u8>, CandidateExtractionError>,
+    lease: Option<super::super::scheduler::PayloadLease>,
 }
 
 impl super::super::scheduler::RetainedResult for InputResult {
+    fn retain_lease(
+        &mut self,
+        lease: super::super::scheduler::PayloadLease,
+    ) -> Option<super::super::scheduler::PayloadLease> {
+        self.lease = Some(lease);
+        None
+    }
+
     fn retained_bytes(&self) -> usize {
         std::mem::size_of::<Self>()
             + self.path.capacity()
@@ -31,6 +43,22 @@ impl super::super::scheduler::RetainedResult for InputResult {
 }
 
 type Open = Box<dyn FnOnce() -> CandidateReadResult + Send>;
+type InputTask = (String, EvidenceCandidate, Open);
+
+impl super::super::scheduler::RetainedResult for InputTask {
+    fn retained_bytes(&self) -> usize {
+        let candidate = &self.1;
+        std::mem::size_of::<Self>()
+            + self.0.capacity()
+            + candidate.file_id.0.capacity()
+            + candidate.data_source_id.capacity()
+            + candidate.path.capacity()
+            + candidate.content_identity.capacity()
+            + candidate.evidence_kind.capacity()
+            + candidate.parser.capacity()
+            + candidate.category.capacity()
+    }
+}
 
 pub(super) fn prepare(
     rows: &BTreeMap<String, SystemdCatalogRow>,
@@ -42,18 +70,22 @@ pub(super) fn prepare(
         bytes: BTreeMap::new(),
         errors: BTreeMap::new(),
         total: 0,
+        leases: Vec::new(),
     };
     let mut coordinator = (&mut inputs, read);
     run_bounded_ordered(
         rows.iter(),
         ExtractionSchedulingPolicy::for_current_process(max_workers),
         &mut coordinator,
+        || ensure_not_cancelled(cancel),
+        |error| AnalysisServiceError::Io(error.into_io()),
         |(_, row)| row.size.min(1024 * 1024) as usize,
         |(_, read), (path, row)| {
             ensure_not_cancelled(cancel)?;
             let candidate = reader_candidate(row);
             if row.encrypted || row.size > 1024 * 1024 {
                 return Ok(PreparedWork::Ready(InputResult {
+                    lease: None,
                     path: path.clone(),
                     result: Err(CandidateExtractionError::Warning(
                         "unit dependency is unreadable or exceeds limit".into(),
@@ -80,14 +112,18 @@ pub(super) fn prepare(
         |(path, candidate, open): (String, EvidenceCandidate, Open)| match open() {
             Ok(source) => load(path, candidate, source, cancel),
             Err(error) => InputResult {
+                lease: None,
                 path,
                 result: Err(CandidateExtractionError::Warning(error.to_string())),
             },
         },
-        |(inputs, _), input| {
+        |(inputs, _), mut input| {
+            if let Some(lease) = input.lease.take() {
+                inputs.leases.push(lease);
+            }
             match input.result {
                 Ok(bytes) => {
-                    inputs.total = inputs.total.checked_add(bytes.len()).ok_or_else(|| {
+                    inputs.total = inputs.total.checked_add(bytes.capacity()).ok_or_else(|| {
                         AnalysisServiceError::Unsupported("systemd input size overflow".into())
                     })?;
                     if inputs.total > 32 * 1024 * 1024 {
@@ -141,7 +177,11 @@ fn load(
                     ))
                 }
             });
-    InputResult { path, result }
+    InputResult {
+        path,
+        result,
+        lease: None,
+    }
 }
 
 impl UnitInputs {

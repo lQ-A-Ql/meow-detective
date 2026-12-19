@@ -126,3 +126,41 @@ fn native_unit_read_failure_does_not_become_a_successful_parser_diagnostic() {
         Err(AnalysisServiceError::Read(_))
     ));
 }
+
+#[test]
+fn input_result_counts_real_vec_and_string_capacities() {
+    use super::super::super::scheduler::RetainedResult;
+    let mut bytes = Vec::with_capacity(2 * 1024 * 1024);
+    bytes.push(1);
+    let input = InputResult {
+        path: String::with_capacity(4096),
+        result: Ok(bytes),
+        lease: None,
+    };
+    assert_eq!(
+        input.retained_bytes(),
+        std::mem::size_of::<InputResult>() + 4096 + 2 * 1024 * 1024
+    );
+}
+
+#[test]
+fn systemd_owned_vectors_keep_root_lease_until_the_input_cache_drops() {
+    use source_kernel::resources::{ResourcePool, Resources};
+    let pool = ResourcePool::new(Resources {
+        bytes: 8 * 1024 * 1024,
+        ..Resources::default()
+    });
+    let _scope = pool.enter();
+    let record = row(0, 1);
+    let rows = BTreeMap::from([(record.path.clone(), record)]);
+    let mut read = |_: &EvidenceCandidate, _: usize| {
+        let mut bytes = Vec::with_capacity(1024 * 1024);
+        bytes.push(b'#');
+        Ok(CandidateSource::Bytes(bytes))
+    };
+    let inputs = prepare(&rows, &AtomicBool::new(false), &mut read, Some(1)).unwrap();
+    assert_eq!(inputs.total, 1024 * 1024);
+    assert!(pool.snapshot().0.bytes >= 1024 * 1024);
+    drop(inputs);
+    assert_eq!(pool.snapshot().0.bytes, 0);
+}

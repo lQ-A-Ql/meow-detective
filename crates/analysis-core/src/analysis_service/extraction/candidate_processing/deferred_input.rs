@@ -13,6 +13,7 @@ where
     F: FnMut(&EvidenceCandidate, usize) -> CandidateReadResult,
 {
     let mut companions = Vec::with_capacity(candidate.companions.len());
+    let mut captured_capacity_extra = 0usize;
     for companion in &candidate.companions {
         let input = EvidenceCandidate {
             file_id: companion.file_id.clone(),
@@ -61,7 +62,7 @@ where
                         return super::result::ready_read_error(candidate, capability, error)
                     }
                 };
-                Box::new(move || Ok(CandidateSource::Bytes(bytes)))
+                capture_bytes(bytes, input.size, &mut captured_capacity_extra)
             }
         };
         companions.push((input, open));
@@ -69,7 +70,8 @@ where
     let weight_bytes = source_preparation::estimated_input_weight(&CandidateWorkItem {
         candidate: candidate.clone(),
         capability,
-    });
+    })
+    .saturating_add(captured_capacity_extra);
     Ok(PreparedWork::Parallel {
         input: PreparedCandidate {
             candidate,
@@ -81,6 +83,17 @@ where
         },
         weight_bytes,
     })
+}
+
+fn capture_bytes(bytes: Vec<u8>, catalog_size: u64, extra: &mut usize) -> Open {
+    // The Vec becomes opaque after capture. Replace its catalog-sized estimate
+    // with actual capacity, without charging the same data a second time.
+    *extra = extra.saturating_add(
+        bytes
+            .capacity()
+            .saturating_sub(usize::try_from(catalog_size).unwrap_or(usize::MAX)),
+    );
+    Box::new(move || Ok(CandidateSource::Bytes(bytes)))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -169,3 +182,7 @@ fn companion_limit(candidate: &EvidenceCandidate, capability: AnalysisCapability
         8 * 1024 * 1024
     }
 }
+
+#[cfg(test)]
+#[path = "../../../../tests/unit/analysis_service/extraction/deferred_input.rs"]
+mod tests;

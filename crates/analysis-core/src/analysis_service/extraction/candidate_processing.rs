@@ -169,6 +169,8 @@ where
         work_items,
         policy,
         &mut coordinator,
+        || ensure_not_cancelled(context.cancel_token),
+        |error| AnalysisServiceError::Io(error.into_io()),
         |item| admission::estimated_input_weight(context, item),
         prepare_candidate,
         |prepared| {

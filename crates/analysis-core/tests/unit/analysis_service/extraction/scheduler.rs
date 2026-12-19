@@ -27,6 +27,8 @@ fn bounded_scheduler_runs_work_in_parallel_and_applies_in_input_order() {
             max_in_flight_bytes: 3,
         },
         &mut (),
+        || Ok(()),
+        |error| error.to_string(),
         |_| 1,
         |_, value| {
             assert_eq!(std::thread::current().id(), prepared_thread);
@@ -72,6 +74,8 @@ fn oversized_estimate_is_rejected_before_preparation() {
             max_in_flight_bytes: 128,
         },
         &mut (),
+        || Ok(()),
+        |error| error.to_string(),
         |size| *size,
         |_, size| {
             preparations.fetch_add(1, Ordering::Relaxed);
@@ -103,6 +107,8 @@ fn oversized_work_can_be_skipped_without_reordering_remaining_inputs() {
             max_in_flight_bytes: 128,
         },
         &mut applied,
+        || Ok(()),
+        |error| error.to_string(),
         |size| *size,
         |_, size| {
             Ok::<_, String>(PreparedWork::Parallel {
@@ -158,6 +164,8 @@ fn scheduler_turns_worker_panics_into_typed_errors() {
             max_in_flight_bytes: 1,
         },
         &mut (),
+        || Ok(()),
+        |error| error.to_string(),
         |_| 1,
         |_, value| {
             Ok::<_, String>(PreparedWork::Parallel {
@@ -189,6 +197,8 @@ fn scheduler_degrades_worker_panics_into_skipped_candidates() {
             max_in_flight_bytes: 2,
         },
         &mut (),
+        || Ok(()),
+        |error| error.to_string(),
         |_| 1,
         |_, value| {
             Ok::<_, String>(PreparedWork::Parallel {
@@ -240,6 +250,8 @@ fn scheduler_applies_ready_results_past_a_degraded_panic() {
             max_in_flight_bytes: 4,
         },
         &mut (),
+        || Ok(()),
+        |error| error.to_string(),
         |_| 1,
         |_, value| {
             if value % 2 == 0 {
@@ -312,53 +324,344 @@ fn source_gates_share_the_source_owner_and_allow_independent_sources() {
     let _second = second_gate.acquire(&cancel, |_| {}).unwrap();
 }
 
+impl RetainedResult for Vec<u8> {
+    fn retained_bytes(&self) -> usize {
+        self.capacity()
+    }
+}
+
 #[test]
-fn completed_results_retain_their_capacity_until_ordered_application() {
-    let policy = ExtractionSchedulingPolicy {
-        worker_count: 2,
-        max_in_flight_items: 2,
-        max_in_flight_bytes: 8,
-    };
-    let mut state = CoordinatorState {
-        submitted: 2,
-        in_flight_items: 2,
-        in_flight_bytes: 8,
-        ..CoordinatorState::default()
-    };
+fn slow_first_and_many_ready_results_share_a_finite_sequence_window() {
     let mut applied = Vec::new();
-    let mut apply = |output: &mut Vec<usize>, value| {
-        output.push(value);
-        Ok::<_, String>(())
-    };
-    record_completed(
-        &mut state,
-        WorkerResult::Completed {
-            sequence: 1,
-            output: 1,
-            weight_bytes: 4,
+    run_bounded_ordered(
+        0usize..20_003,
+        ExtractionSchedulingPolicy {
+            worker_count: 2,
+            max_in_flight_items: 3,
+            max_in_flight_bytes: 3,
         },
         &mut applied,
-        &mut apply,
-        &|_, message| Some(message),
+        || Ok(()),
+        |error| error.to_string(),
+        |_| 1,
+        |_, value| {
+            Ok::<_, String>(if value == 0 {
+                PreparedWork::Parallel {
+                    input: value,
+                    weight_bytes: 1,
+                }
+            } else {
+                PreparedWork::Ready(value)
+            })
+        },
+        |value| {
+            std::thread::sleep(std::time::Duration::from_millis(35));
+            value
+        },
+        |values, value| {
+            values.push(value);
+            Ok(())
+        },
+        |_, reason| Some(reason),
+        |snapshot| {
+            assert!(snapshot.outstanding_items <= 3);
+            assert!(snapshot.pending_items <= 3);
+            assert!(snapshot.retained_bytes <= 3);
+        },
     )
     .unwrap();
-    assert_eq!(state.in_flight_items, 1);
-    assert_eq!(state.pending.len(), 1);
-    assert_eq!(state.in_flight_bytes, 4);
-    assert_eq!(state.pending_bytes, 1);
-    assert!(state.in_flight_bytes + state.pending_bytes < policy.max_in_flight_bytes);
-    record_completed(
-        &mut state,
-        WorkerResult::Completed {
-            sequence: 0,
-            output: 0,
-            weight_bytes: 4,
+    assert_eq!(applied, (0usize..20_003).collect::<Vec<_>>());
+}
+
+#[test]
+fn prepared_input_is_charged_during_second_capacity_wait() {
+    use source_kernel::resources::{ResourcePool, Resources};
+    let pool = ResourcePool::new(Resources {
+        bytes: 64 * 1024,
+        ..Resources::default()
+    });
+    let _scope = pool.enter();
+    let mut applied = Vec::new();
+    let mut saw_prepared_wait = false;
+    run_bounded_ordered(
+        [1usize, 2],
+        ExtractionSchedulingPolicy {
+            worker_count: 1,
+            max_in_flight_items: 2,
+            max_in_flight_bytes: 8192,
         },
         &mut applied,
-        &mut apply,
-        &|_, message| Some(message),
+        || Ok(()),
+        |error| error.to_string(),
+        |_| 1,
+        |_, value| {
+            let mut bytes = Vec::with_capacity(2048);
+            bytes.push(value as u8);
+            Ok::<_, String>(PreparedWork::Parallel {
+                input: bytes,
+                weight_bytes: 1,
+            })
+        },
+        |bytes: Vec<u8>| {
+            std::thread::sleep(std::time::Duration::from_millis(30));
+            bytes
+        },
+        |values, bytes| {
+            values.push(bytes[0]);
+            Ok(())
+        },
+        |_, reason| Some(reason),
+        |snapshot| {
+            if snapshot.submitted == 2 && snapshot.completed == 1 {
+                // The second prepared Vec is not submitted to a worker yet.
+                assert_eq!(snapshot.retained_bytes, 2048);
+                assert!(pool.snapshot().0.bytes >= 2048);
+                saw_prepared_wait = true;
+            }
+        },
     )
     .unwrap();
-    assert_eq!(applied, [0, 1]);
-    assert_eq!(state.pending_bytes, 0);
+    assert!(saw_prepared_wait);
+    assert_eq!(applied, [1, 2]);
+    assert_eq!(pool.snapshot().0.bytes, 0);
+}
+
+#[test]
+fn actual_result_capacity_cannot_escape_the_byte_limit() {
+    let result = run_bounded_ordered(
+        [0usize],
+        ExtractionSchedulingPolicy {
+            worker_count: 1,
+            max_in_flight_items: 1,
+            max_in_flight_bytes: 64,
+        },
+        &mut (),
+        || Ok(()),
+        |error| error.to_string(),
+        |_| 1,
+        |_, value| {
+            Ok::<_, String>(PreparedWork::Parallel {
+                input: value,
+                weight_bytes: 1,
+            })
+        },
+        |_| Vec::<u8>::with_capacity(4096),
+        |_, _| Ok(()),
+        |_, reason| Some(reason),
+        |_| {},
+    );
+    assert!(result.unwrap_err().contains("resource limit"));
+}
+
+#[test]
+fn cancellation_during_a_full_window_closes_channels_and_joins_workers() {
+    let cancel = AtomicBool::new(false);
+    let active = AtomicUsize::new(0);
+    let result = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            std::thread::sleep(std::time::Duration::from_millis(30));
+            cancel.store(true, Ordering::Release);
+        });
+        run_bounded_ordered(
+            0usize..100,
+            ExtractionSchedulingPolicy {
+                worker_count: 2,
+                max_in_flight_items: 2,
+                max_in_flight_bytes: 2,
+            },
+            &mut (),
+            || {
+                if cancel.load(Ordering::Acquire) {
+                    Err("cancelled".to_string())
+                } else {
+                    Ok(())
+                }
+            },
+            |error| error.to_string(),
+            |_| 1,
+            |_, value| {
+                Ok::<_, String>(PreparedWork::Parallel {
+                    input: value,
+                    weight_bytes: 1,
+                })
+            },
+            |value| {
+                active.fetch_add(1, Ordering::SeqCst);
+                while !cancel.load(Ordering::Acquire) {
+                    std::thread::yield_now();
+                }
+                active.fetch_sub(1, Ordering::SeqCst);
+                value
+            },
+            |_, _| Ok(()),
+            |_, reason| Some(reason),
+            |_| {},
+        )
+    });
+    assert_eq!(result, Err("cancelled".into()));
+    assert_eq!(active.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn apply_panic_still_stops_and_joins_workers() {
+    let active = AtomicUsize::new(0);
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        run_bounded_ordered(
+            0usize..50,
+            ExtractionSchedulingPolicy {
+                worker_count: 3,
+                max_in_flight_items: 3,
+                max_in_flight_bytes: 3,
+            },
+            &mut (),
+            || Ok(()),
+            |error| error.to_string(),
+            |_| 1,
+            |_, value| {
+                Ok::<_, String>(PreparedWork::Parallel {
+                    input: value,
+                    weight_bytes: 1,
+                })
+            },
+            |value| {
+                active.fetch_add(1, Ordering::SeqCst);
+                std::thread::sleep(std::time::Duration::from_millis(5));
+                active.fetch_sub(1, Ordering::SeqCst);
+                value
+            },
+            |_, _| -> Result<(), String> { panic!("injected apply panic") },
+            |_, reason| Some(reason),
+            |_| {},
+        )
+    }));
+    assert!(result.is_err());
+    assert_eq!(active.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn gate_callback_runs_unlocked_and_release_notifies_waiter() {
+    let gate = ExtractionGate::new();
+    let cancel = AtomicBool::new(false);
+    let mut first = Some(gate.acquire(&cancel, |_| {}).unwrap());
+    // Dropping the owner from the callback would deadlock if callback held
+    // the predicate lock. The waiter must then recheck rather than lose wakeup.
+    let second = gate.acquire(&cancel, |_| drop(first.take())).unwrap();
+    drop(second);
+    assert!(first.is_none());
+}
+
+#[test]
+fn gate_waiter_rechecks_raw_cancellation_without_a_notification() {
+    let gate = ExtractionGate::new();
+    let cancel = AtomicBool::new(false);
+    let owner = gate.acquire(&cancel, |_| {}).unwrap();
+    let result = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            cancel.store(true, Ordering::Release);
+        });
+        gate.acquire(&cancel, |_| {})
+    });
+    assert!(matches!(
+        result,
+        Err(crate::analysis_service::error::AnalysisServiceError::Cancelled)
+    ));
+    drop(owner);
+}
+
+#[test]
+fn a_payload_transfers_one_root_charge_through_worker_and_apply() {
+    use source_kernel::resources::{ResourcePool, Resources};
+    let pool = ResourcePool::new(Resources {
+        bytes: 32 * 1024,
+        ..Resources::default()
+    });
+    let _scope = pool.enter();
+    run_bounded_ordered(
+        [0usize],
+        ExtractionSchedulingPolicy {
+            worker_count: 1,
+            max_in_flight_items: 1,
+            max_in_flight_bytes: 8192,
+        },
+        &mut (),
+        || Ok(()),
+        |error| error.to_string(),
+        |_| 4096,
+        |_, _| {
+            Ok::<_, String>(PreparedWork::Parallel {
+                input: Vec::<u8>::with_capacity(4096),
+                weight_bytes: 4096,
+            })
+        },
+        |bytes| {
+            assert_eq!(
+                pool.snapshot().0.bytes,
+                (4096
+                    + 1024
+                    + bookkeeping_bytes::<Vec<u8>, Vec<u8>>(ExtractionSchedulingPolicy {
+                        worker_count: 1,
+                        max_in_flight_items: 1,
+                        max_in_flight_bytes: 8192,
+                    })) as u64
+            );
+            bytes
+        },
+        |_, _| {
+            assert_eq!(
+                pool.snapshot().0.bytes,
+                (4096
+                    + 1024
+                    + bookkeeping_bytes::<Vec<u8>, Vec<u8>>(ExtractionSchedulingPolicy {
+                        worker_count: 1,
+                        max_in_flight_items: 1,
+                        max_in_flight_bytes: 8192,
+                    })) as u64
+            );
+            Ok(())
+        },
+        |_, reason| Some(reason),
+        |_| {},
+    )
+    .unwrap();
+    assert_eq!(pool.snapshot().0.bytes, 0);
+}
+
+#[test]
+fn closing_a_full_result_channel_releases_worker_payloads() {
+    use source_kernel::resources::{ResourcePool, Resources};
+    let pool = ResourcePool::new(Resources {
+        bytes: 8192,
+        ..Resources::default()
+    });
+    let budget = PayloadBudget::new(pool.clone(), 8);
+    let (tasks, task_rx) = crossbeam_channel::bounded(2);
+    let (results, result_rx) = crossbeam_channel::bounded(1);
+    for sequence in 0..2 {
+        assert!(tasks
+            .send(WorkerTask {
+                sequence,
+                input: sequence as usize,
+                lease: budget.acquire(1).unwrap(),
+            })
+            .is_ok());
+    }
+    let (produced, production) = crossbeam_channel::bounded(2);
+    let stop = AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        let stop = &stop;
+        let work = |value| {
+            produced.send(()).unwrap();
+            value
+        };
+        let worker = scope.spawn(move || worker_loop(task_rx, results, stop, &work));
+        production.recv().unwrap();
+        production.recv().unwrap();
+        // One result fills the queue and the second sender is at its bounded
+        // send edge. Closing the consumer must release both payload leases.
+        drop(result_rx);
+        drop(tasks);
+        worker.join().unwrap();
+    });
+    assert_eq!(pool.snapshot().0.bytes, 0);
 }
