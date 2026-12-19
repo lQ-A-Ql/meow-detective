@@ -89,7 +89,7 @@
     {
       "id": "ntfs-path-boundaries",
       "source": "crates/import-core/tests/unit/parallel_enum/path_projection.rs",
-      "sourceSha256": "40b71d50d58b61c89bf29b56e97b2fee781ccbdc0f275c0caa596827cbcf5d8d",
+      "sourceSha256": "7a23e691e0ff9950d7009b690e01578daeafd614fb999679880f996d836eb94b",
       "license": "Repository MIT",
       "features": [
         "long names",
@@ -107,7 +107,7 @@
     {
       "id": "gpt-boundaries",
       "source": "crates/evidence-core/tests/unit/volume/gpt.rs",
-      "sourceSha256": "777fd76d27da70a4eab9b5b8372dea7cf1a63f6507c9d5b6ce8c8b1e0a571226",
+      "sourceSha256": "2df0209b020f1af795c3ce9c02a653fa193f67b95f080a223cba93ffcf69fd2a",
       "license": "Repository MIT",
       "features": [
         "GUID",
@@ -122,7 +122,7 @@
     {
       "id": "e01-boundaries",
       "source": "crates/image-e01/tests/unit/image_e01.rs",
-      "sourceSha256": "e6de6b5c3d8b468ff5dba6fc075a8e6f526f02bf56c930115dd07e429641111f",
+      "sourceSha256": "a890ce38a88f120b9cc230d22b9aaf3f0fdea6bae88b592e7908f4f5f43161e6",
       "license": "Repository MIT",
       "features": [
         "compressed",
