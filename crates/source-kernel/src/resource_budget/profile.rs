@@ -2,6 +2,9 @@ use std::sync::{LazyLock, Mutex};
 
 use super::{host::host_memory_snapshot, GLOBAL_BYTES, MIB};
 
+// Reserve 2 GiB of tolerance for hardware-reserved memory on 32 GiB hosts.
+const WORKSTATION_MIN_PHYSICAL_GIB: u64 = 30;
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ResourceProfile {
@@ -42,7 +45,10 @@ pub enum ProfileError {
         active: ResourceProfile,
         requested: ResourceProfile,
     },
-    #[error("workstation requires Windows with at least 32 GiB of physical memory")]
+    #[error(
+        "workstation requires Windows with at least {minimum} GiB of system-visible physical memory",
+        minimum = WORKSTATION_MIN_PHYSICAL_GIB
+    )]
     UnsupportedHost,
 }
 
@@ -122,9 +128,11 @@ pub fn validate_process_profile(profile: ResourceProfile) -> Result<(), ProfileE
 
 fn workstation_host() -> bool {
     cfg!(target_os = "windows")
-        && host_memory_snapshot()
-            .total_physical_bytes
-            .is_some_and(|n| n >= 32 * 1024 * MIB)
+        && meets_workstation_memory_minimum(host_memory_snapshot().total_physical_bytes)
+}
+
+fn meets_workstation_memory_minimum(total_physical_bytes: Option<u64>) -> bool {
+    total_physical_bytes.is_some_and(|n| n >= WORKSTATION_MIN_PHYSICAL_GIB * 1024 * MIB)
 }
 
 /// Inspect an already captured profile without selecting the standard default.

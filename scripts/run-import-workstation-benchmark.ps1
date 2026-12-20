@@ -26,12 +26,13 @@ if ($PSBoundParameters.ContainsKey('FixturePath') -and [string]::IsNullOrWhiteSp
   throw 'An explicit FixturePath must not be empty; a missing real input is not a synthetic trial'
 }
 if ($Bridge -and -not $PSBoundParameters.ContainsKey('Workers')) { $Workers = @(1, 2, 4) }
-if (-not $ProtocolPath) { $ProtocolPath = Join-Path $PSScriptRoot 'baselines/import-optimization-workstation-protocol-v1.json' }
+if (-not $ProtocolPath) { $ProtocolPath = Join-Path $PSScriptRoot 'baselines/import-optimization-workstation-protocol-v2.json' }
 $protocol = Read-ImportWorkstationProtocol -Path $ProtocolPath
 Assert-ImportWorkstationConfiguration $protocol $RunKind $Runs $WarmupRuns ([bool]$Release) $Workers ([bool]$Bridge)
-$physical = (Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).TotalPhysicalMemory
-if ($null -eq $physical -or [uint64]$physical -lt $protocol.definition.resourceProfile.minimumHostPhysicalBytes) {
-  throw 'Workstation requires at least 32 GiB reported physical memory; no fallback profile is permitted'
+$visibleKiB = (Get-CimInstance Win32_OperatingSystem -ErrorAction Stop).TotalVisibleMemorySize
+$minimum = $protocol.definition.resourceProfile.minimumHostPhysicalBytes
+if ($null -eq $visibleKiB -or ([uint64]$visibleKiB * 1KB) -lt $minimum) {
+  throw "Workstation requires at least $($minimum / 1GB) GiB of physical memory visible to Windows; no fallback profile is permitted"
 }
 Import-Module (Join-Path $PSScriptRoot 'lib/ImportBenchmark.Matrix.psm1') -Force
 Invoke-ImportBenchmarkMatrix -ScriptsRoot $PSScriptRoot -Protocol $protocol -FixturePath $FixturePath `

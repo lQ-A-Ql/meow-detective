@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "protocolId": "import-optimization-workstation-20261219-v1",
+  "protocolId": "import-optimization-workstation-20261220-v2",
   "baselineRevision": "fc0316f841ad2e134a4ac1998efb7324a9a9fd2a",
   "measurement": {
     "minimumFormalRuns": 5,
@@ -45,7 +45,7 @@
     "name": "workstation",
     "rootBytes": 6442450944,
     "residentTargetBytes": 6442450944,
-    "minimumHostPhysicalBytes": 34359738368,
+    "minimumHostPhysicalBytes": 32212254720,
     "selection": "explicit-once-before-process-root-use; no-active-switch",
     "actualWorkerScope": "max-single-partition-opened-mft-readers"
   }

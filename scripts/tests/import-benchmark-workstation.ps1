@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
 Import-Module (Join-Path $root 'scripts/lib/ImportBenchmark.Workstation.psm1') -Force
 Import-Module (Join-Path $root 'scripts/lib/ImportBenchmark.Protocol.psm1') -Force
-$protocolPath = Join-Path $root 'scripts/baselines/import-optimization-workstation-protocol-v1.json'
+$protocolPath = Join-Path $root 'scripts/baselines/import-optimization-workstation-protocol-v2.json'
 $protocol = Read-ImportWorkstationProtocol $protocolPath
 $checks = 0
 function Assert-True([bool]$Value, [string]$Message) {
@@ -78,10 +78,12 @@ $temporary = Join-Path $directory 'protocol.json'
 try {
   foreach ($mutation in @(
       { param($p) $p.protocolId = 'import-optimization-20261016-v1' },
+      { param($p) $p.protocolId = 'import-optimization-workstation-20261219-v1' },
       { param($p) $p.baselineRevision = ('0' * 40) },
       { param($p) $p.resourceProfile.name = 'standard' },
       { param($p) $p.resourceProfile.rootBytes = 8589934592L },
       { param($p) $p.resourceProfile.minimumHostPhysicalBytes = 0L },
+      { param($p) $p.resourceProfile.minimumHostPhysicalBytes = 32GB },
       { param($p) $p.gates.maxImportProcessPeakRssMiB = 6145 },
       { param($p) $p.measurement.workerBudgets = @(1, 2, 4) },
       { param($p) $p.measurement.minimumFormalRuns = 1 },

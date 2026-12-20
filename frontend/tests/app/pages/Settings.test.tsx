@@ -144,5 +144,5 @@ it('shows a pending workstation request separately from the running standard pol
   render(<Settings />);
   expect((await screen.findByTestId('active-resource-profile')).textContent).toContain('standard');
   expect(screen.getByTestId('active-resource-profile').textContent).toContain('1536 MiB');
-  expect(screen.getByText(/32 GiB/)).toBeTruthy();
+  expect(screen.getByText(/30 GiB/)).toBeTruthy();
 });

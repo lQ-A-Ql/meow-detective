@@ -1200,7 +1200,7 @@
   "settings": {
     "resourceProfile": {
       "label": "下次启动使用的资源配置",
-      "hint": "保存后仅在重启时生效。workstation 要求系统报告至少 32 GiB 物理内存，不会自动选择或静默降级。",
+      "hint": "保存后仅在重启时生效。Workstation 要求 Windows 可见物理内存至少 30 GiB。不满足时以 Standard 启动，不改动已保存的设置。",
       "active": "当前进程配置：{{profile}}",
       "unavailable": "尚未激活"
     },

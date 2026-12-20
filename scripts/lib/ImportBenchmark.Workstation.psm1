@@ -7,12 +7,12 @@ function Read-ImportWorkstationProtocol {
   param([Parameter(Mandatory = $true)][string]$Path)
   $resolved = (Resolve-Path -LiteralPath $Path -ErrorAction Stop).Path
   $definition = [IO.File]::ReadAllText($resolved, (New-Object Text.UTF8Encoding($false, $true))) | ConvertFrom-Json
-  if ($definition.schemaVersion -ne 1 -or $definition.protocolId -cne 'import-optimization-workstation-20261219-v1' -or
+  if ($definition.schemaVersion -ne 1 -or $definition.protocolId -cne 'import-optimization-workstation-20261220-v2' -or
       $definition.baselineRevision -cne 'fc0316f841ad2e134a4ac1998efb7324a9a9fd2a') {
     throw 'Unsupported workstation protocol identity or baseline'
   }
   if ($definition.resourceProfile.name -cne 'workstation' -or $definition.resourceProfile.rootBytes -ne 6442450944 -or
-      $definition.resourceProfile.residentTargetBytes -ne 6442450944 -or $definition.resourceProfile.minimumHostPhysicalBytes -ne 34359738368 -or
+      $definition.resourceProfile.residentTargetBytes -ne 6442450944 -or $definition.resourceProfile.minimumHostPhysicalBytes -ne 30GB -or
       $definition.gates.maxImportProcessPeakRssMiB -ne 6144 -or $definition.oracle.resourcePolicySchemaVersion -ne 1) {
     throw 'Workstation profile resource requirements do not match the versioned contract'
   }

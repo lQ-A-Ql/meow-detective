@@ -1006,7 +1006,7 @@ fn matrix_import_profile() {
 }
 
 #[test]
-#[ignore = "explicit workstation matrix; requires 32 GiB and FORENSICS_IMPORT_FIXTURE"]
+#[ignore = "explicit workstation matrix; requires a supported host and FORENSICS_IMPORT_FIXTURE"]
 fn matrix_import_workstation_profile() {
     workstation::run();
 }

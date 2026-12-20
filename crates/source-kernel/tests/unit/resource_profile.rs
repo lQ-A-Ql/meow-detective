@@ -1,6 +1,15 @@
 use super::*;
 
 #[test]
+fn workstation_requires_30_gib_of_system_visible_memory() {
+    let minimum = 30 * 1024 * MIB;
+    assert!(!meets_workstation_memory_minimum(None));
+    assert!(!meets_workstation_memory_minimum(Some(minimum - 1)));
+    assert!(meets_workstation_memory_minimum(Some(minimum)));
+    assert!(meets_workstation_memory_minimum(Some(31 * 1024 * MIB)));
+}
+
+#[test]
 fn profiles_are_explicit_single_capture_and_default_compatible() {
     let mut selection = ProfileSelection::default();
     let standard = selection.select(ResourceProfile::Standard, false).unwrap();

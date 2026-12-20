@@ -31,6 +31,9 @@ does not clear pending grants. Existing workspace reservations still cover
 child allocations without a second charge. An invalid sample pauses new byte
 growth without revoking existing grants. Resident and private bytes are
 process-wide estimates, not per-allocation measurements or OS memory limits.
+Workstation requires at least 30 GiB visible to Windows, allowing for
+hardware-reserved memory on 32 GiB systems. Its 6 GiB target and live host
+reserves are unchanged.
 When host pressure blocks a request, the existing monitor can reclaim idle
 caches even if some headroom remains; borrowed allocations retain their grants.
 Reader capabilities and physical-device admission control actual I/O concurrency.
