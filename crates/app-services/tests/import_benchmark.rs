@@ -683,7 +683,7 @@ fn emit_benchmark(result: &ImportResult) {
             "catalogRows": result.catalog.len(), "catalogSha256": digest(&result.catalog),
             "graphRows": result.graph.len(), "graphSha256": digest(&result.graph),
             "timelineRows": result.timeline.len(), "timelineSha256": digest(&result.timeline),
-            "oracleVersion": streaming::TABLE_ORACLE_VERSION, "generatedIdsNormalized": true, "graphCreatedAtExcluded": true
+            "oracleVersion": streaming::FINGERPRINT_CONTRACT_VERSION, "generatedIdsNormalized": true, "graphCreatedAtExcluded": true
         })
     );
 }

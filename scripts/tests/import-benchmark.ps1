@@ -47,13 +47,13 @@ $changed.graphSha256 = 'd' * 64
 Assert-Throws { Assert-ImportBenchmarkOracle $payload $changed } 'Changed graph content'
 $changed = New-Payload
 $changed.oracleVersion = 2
-Assert-Throws { Assert-ImportBenchmarkPayload $changed 4 } 'Old V2 payload'
-Assert-Throws { Assert-ImportBenchmarkOracle $payload $changed } 'Mixed V3/V2 fingerprints, even with identical hashes'
+Assert-Throws { Assert-ImportBenchmarkPayload $changed 4 } 'Historical fingerprint payload'
+Assert-Throws { Assert-ImportBenchmarkOracle $payload $changed } 'Mismatched fingerprint contracts, even with identical hashes'
 $changed = New-Payload
 $changed.semanticOracle.version = 2
-Assert-Throws { Assert-ImportBenchmarkPayload $changed 4 } 'Old semantic oracle on a V3 payload'
+Assert-Throws { Assert-ImportBenchmarkPayload $changed 4 } 'Incompatible semantic checks'
 $changed.PSObject.Properties.Remove('semanticOracle')
-Assert-Throws { Assert-ImportBenchmarkPayload $changed 4 } 'Missing semantic oracle on a V3 payload'
+Assert-Throws { Assert-ImportBenchmarkPayload $changed 4 } 'Missing semantic checks'
 Assert-Throws { Assert-ImportBenchmarkPayload $payload 1 } 'Wrong worker condition'
 $changed = New-Payload
 $changed.report.samples[0].state = 'failed'

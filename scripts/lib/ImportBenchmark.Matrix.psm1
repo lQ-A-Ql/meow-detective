@@ -118,7 +118,7 @@ function Invoke-ImportBenchmarkMatrix {
     cacheCondition = if ($WarmupRuns -gt 0) { 'warm-by-full-import' } else { 'uncontrolled' }
     cacheNotes = 'Input SHA256 reads precede trials; OS caches are never cleared. Each trial uses a fresh process and case. Timings exclude oracle and case cleanup.'
     syntheticRecords = if ($FixturePath) { $null } else { $Records }
-    syntheticLayout = if ($FixturePath) { $null } elseif ($Scenario -eq 'resident') { 'resident-files-empty-root-index' } else { 'indexed-fragmented-v1' }
+    syntheticLayout = if ($FixturePath) { $null } elseif ($Scenario -eq 'resident') { 'resident-files-empty-root-index' } else { 'indexed-fragmented' }
     syntheticLogicalSha256 = $logicalHash; inputs = $inputs; seed = $Seed; runs = $Runs; warmupRuns = $WarmupRuns
     statistics = 'median and nearest-rank p95; partition phase durations are work sums, never workflow wall time'
     summary = @(Get-ImportBenchmarkSummary -Results $results.ToArray()); warmups = $warmups.ToArray(); results = $results.ToArray()

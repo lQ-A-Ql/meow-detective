@@ -1,21 +1,22 @@
 {
   "schemaVersion": 1,
-  "protocolId": "import-optimization-standard-v3",
-  "baselineRevision": "b84b67b4d10da9b142320c295aae7a015ab3a4ee",
+  "protocolId": "workstation-import-benchmark",
+  "baselineRevision": "fc0316f841ad2e134a4ac1998efb7324a9a9fd2a",
   "measurement": {
     "minimumFormalRuns": 5,
     "minimumWarmupRuns": 1,
     "formalRequiresRelease": true,
     "pressureRuns": 1,
     "seed": 20261016,
-    "workerBudgets": [1, 2, 4],
+    "workerBudgets": [8, 16],
+    "bridgeWorkerBudgets": [1, 2, 4],
     "analysisMode": "metadataOnly",
     "platform": "windows",
     "statistics": "median-and-nearest-rank-p95",
     "cachePolicy": "input-hash-read-before-trials; no-os-cache-flush"
   },
   "gates": {
-    "maxImportProcessPeakRssMiB": 2048,
+    "maxImportProcessPeakRssMiB": 6144,
     "minimumHotspotReductionPercent": 10,
     "minimumWorkflowReductionPercent": 3,
     "maximumOtherWorkflowRegressionPercent": 3,
@@ -26,11 +27,12 @@
     "payloadSchemaVersion": 2,
     "oracleVersion": 3,
     "reportSchemaVersion": 1,
+    "resourcePolicySchemaVersion": 1,
     "order": "canonical-primary-id; graph-nodes-before-edges",
     "requiredFullTables": ["catalog", "graph", "timeline"],
     "normalization": "normalize identity columns only; generated roots keyed by source or partition; evidence text kept literal",
     "excludedRuntimeColumns": ["graph_nodes.created_at", "graph_edges.created_at"],
-    "additionalCoverage": "semantic-oracle-v3: catalog diagnostics, search coverage, and preview/extraction"
+    "additionalCoverage": "semantic checks: catalog diagnostics, search coverage, and preview/extraction"
   },
   "coverage": {
     "scope": "selected-inputs-only-until-full-release-matrix",
@@ -39,17 +41,12 @@
     "privateInputs": "explicit-path-or-environment-opt-in; absent-is-not-run",
     "singleVersionPerformanceVerdict": "not-evaluated-without-baseline"
   },
-  "baselineStrategyReference": {
-    "scope": "reference-only-not-runtime-configuration",
-    "mftPipeline": "boundedWave",
-    "pathMaterialization": "numericRowUpdate",
-    "mftChunkRecords": 10000,
-    "maximumMftReaders": 4,
-    "timelineGraphBatchRows": 20000,
-    "timelineCacheKiB": 1000000,
-    "freshSourceBuildWalAutocheckpointPages": 16384,
-    "ordinarySourceWalAutocheckpoint": "connection-default-not-build-helper-setting",
-    "schedulerMemoryReservationMiB": 4096,
-    "experimentalOverrides": "not-applied-until-owning-stage-implements-an-options-policy-adapter"
+  "resourceProfile": {
+    "name": "workstation",
+    "rootBytes": 6442450944,
+    "residentTargetBytes": 6442450944,
+    "minimumHostPhysicalBytes": 32212254720,
+    "selection": "explicit-once-before-process-root-use; no-active-switch",
+    "actualWorkerScope": "max-single-partition-opened-mft-readers"
   }
 }

@@ -277,6 +277,8 @@ powershell -ExecutionPolicy Bypass -File scripts\check-evtx-dependency-decision.
 # real samples use FORENSICS_E01_FIXTURE, Timeline stays deferred for image
 # imports, staging-only PRAGMAs stay aggressive, and app.db stays conservative.
 powershell -ExecutionPolicy Bypass -File scripts\check-import-optimization-guard.ps1
+# Optional: run the import benchmark naming check by itself.
+pwsh -File scripts/check-import-benchmark-naming.ps1
 ```
 
 ## Real E01 Import Profiling

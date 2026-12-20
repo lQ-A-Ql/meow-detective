@@ -4,6 +4,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $repoRoot = Resolve-Path (Join-Path $PSScriptRoot "..")
+& (Join-Path $PSScriptRoot 'check-import-benchmark-naming.ps1')
 . (Join-Path $PSScriptRoot 'lib/RustGuard.Common.ps1')
 # The real import profile test lives under the crate's physical tests tree and
 # is linked by the test-only bridge in app-services.

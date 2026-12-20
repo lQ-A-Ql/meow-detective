@@ -5,7 +5,7 @@ use persistence_source::SourceReadAccess;
 use sha2::{Digest, Sha256};
 use std::{collections::HashMap, path::Path, sync::Arc};
 
-pub(super) const TABLE_ORACLE_VERSION: u32 = 3;
+pub(super) const FINGERPRINT_CONTRACT_VERSION: u32 = 3;
 const TABLE_ORACLE_ORDER: &str = "canonical-primary-id; graph-nodes-before-edges";
 
 #[derive(Debug, PartialEq, Eq)]
@@ -59,7 +59,7 @@ pub(super) fn capture_import_profile(path: &Path, workers: usize) -> serde_json:
                 "benchmark requires at least one NTFS MFT scan"
             );
             let mut payload = serde_json::json!({
-                "schemaVersion": 2, "oracleVersion": TABLE_ORACLE_VERSION,
+                "schemaVersion": 2, "oracleVersion": FINGERPRINT_CONTRACT_VERSION,
                 "timelinePolicy": super::projection_policy::describe(),
                 "oracleOrder": TABLE_ORACLE_ORDER,
                 "analysisMode": mode.as_str(), "platform": "windows",

@@ -7,7 +7,7 @@ function Read-ImportWorkstationProtocol {
   param([Parameter(Mandatory = $true)][string]$Path)
   $resolved = (Resolve-Path -LiteralPath $Path -ErrorAction Stop).Path
   $definition = [IO.File]::ReadAllText($resolved, (New-Object Text.UTF8Encoding($false, $true))) | ConvertFrom-Json
-  if ($definition.schemaVersion -ne 1 -or $definition.protocolId -cne 'import-optimization-workstation-v3' -or
+  if ($definition.schemaVersion -ne 1 -or $definition.protocolId -cne 'workstation-import-benchmark' -or
       $definition.baselineRevision -cne 'fc0316f841ad2e134a4ac1998efb7324a9a9fd2a') {
     throw 'Unsupported workstation protocol identity or baseline'
   }

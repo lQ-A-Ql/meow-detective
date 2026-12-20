@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
 Import-Module (Join-Path $root 'scripts/lib/ImportBenchmark.Workstation.psm1') -Force
 Import-Module (Join-Path $root 'scripts/lib/ImportBenchmark.Protocol.psm1') -Force
-$protocolPath = Join-Path $root 'scripts/baselines/import-optimization-workstation-protocol-v3.json'
+$protocolPath = Join-Path $root 'scripts/baselines/workstation-import-benchmark-protocol.json'
 $protocol = Read-ImportWorkstationProtocol $protocolPath
 $checks = 0
 function Assert-True([bool]$Value, [string]$Message) {
@@ -78,8 +78,8 @@ $null = New-Item -ItemType Directory -Path $directory
 $temporary = Join-Path $directory 'protocol.json'
 try {
   foreach ($mutation in @(
-      { param($p) $p.protocolId = 'import-optimization-standard-v3' },
-      { param($p) $p.protocolId = 'import-optimization-workstation-20261219-v1' },
+      { param($p) $p.protocolId = 'standard-import-benchmark' },
+      { param($p) $p.protocolId = 'historical-workstation-measurement' },
       { param($p) $p.baselineRevision = ('0' * 40) },
       { param($p) $p.resourceProfile.name = 'standard' },
       { param($p) $p.resourceProfile.rootBytes = 8589934592L },
@@ -97,7 +97,7 @@ try {
   }
 } finally { Remove-Item -LiteralPath $temporary -ErrorAction SilentlyContinue; Remove-Item -LiteralPath $directory }
 Assert-Throws { Read-ImportBenchmarkProtocol $protocolPath } 'Frozen standard validator must reject workstation'
-Assert-Throws { Read-ImportWorkstationProtocol (Join-Path $root 'scripts/baselines/import-optimization-standard-protocol-v3.json') } 'Workstation cannot load standard'
+Assert-Throws { Read-ImportWorkstationProtocol (Join-Path $root 'scripts/baselines/standard-import-benchmark-protocol.json') } 'Workstation cannot load standard'
 $runner = Join-Path $root 'scripts/run-import-workstation-benchmark.ps1'
 Assert-Throws { & $runner -FixturePath '' } 'Empty explicit fixture'
 Assert-Throws { & $runner -Workers 12 } 'Unsupported workstation worker point'

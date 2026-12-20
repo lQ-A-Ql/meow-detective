@@ -5,13 +5,13 @@
   "tableOracleVersion": 3,
   "timingScope": "after workflow and import RSS capture",
   "analysisModes": ["metadataOnly", "fullContent"],
-  "normalization": "V3 table identity map; native MFT IDs and non-identity evidence cells kept literal",
+  "normalization": "Canonical table identity map; native MFT IDs and non-identity evidence cells kept literal",
   "catalogDiagnostics": {
     "fields": "all 20 Catalog columns, SQLite type tagged",
     "columns": "SHA256 over canonical id, NUL, typed JSON cell, newline in canonical id order",
     "idHashBuckets": "64 buckets selected by first SHA256(canonical id) byte modulo 64; all cells remain in canonical id order",
     "summaries": ["files", "directories", "deleted", "partitionRoots", "missingParents"],
-    "localizationLimit": "field plus id-hash bucket, not a complete row-difference dump; full V3 table fingerprints remain authoritative"
+    "localizationLimit": "field plus id-hash bucket, not a complete row-difference dump; full canonical table fingerprints remain authoritative"
   },
   "search": {
     "indexes": ["metadata", "content when present"],

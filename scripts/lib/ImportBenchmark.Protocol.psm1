@@ -8,7 +8,7 @@ function Read-ImportBenchmarkProtocol {
   $bytes = [IO.File]::ReadAllBytes($resolved)
   $utf8 = New-Object Text.UTF8Encoding($false, $true)
   $definition = $utf8.GetString($bytes).TrimStart([char]0xfeff) | ConvertFrom-Json
-  if ($definition.schemaVersion -ne 1 -or $definition.protocolId -cne 'import-optimization-standard-v3' -or
+  if ($definition.schemaVersion -ne 1 -or $definition.protocolId -cne 'standard-import-benchmark' -or
       $definition.baselineRevision -notmatch '^[0-9a-f]{40}$') { throw 'Unsupported import optimization protocol' }
   foreach ($value in @($definition.measurement.minimumFormalRuns, $definition.measurement.minimumWarmupRuns,
       $definition.measurement.pressureRuns, $definition.gates.maxImportProcessPeakRssMiB, $definition.gates.confirmationRuns)) {

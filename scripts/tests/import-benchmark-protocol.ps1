@@ -2,7 +2,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
 Import-Module (Join-Path $root 'scripts/lib/ImportBenchmark.Protocol.psm1') -Force
-$protocolPath = Join-Path $root 'scripts/baselines/import-optimization-standard-protocol-v3.json'
+$protocolPath = Join-Path $root 'scripts/baselines/standard-import-benchmark-protocol.json'
 $protocol = Read-ImportBenchmarkProtocol -Path $protocolPath
 $checks = 0
 function Assert-True([bool]$Value, [string]$Message) {
@@ -106,5 +106,8 @@ Assert-Throws { & $runner -FixturePath $root } 'Directory fixture must fail befo
 Assert-Throws { & $runner -RunKind Formal -Runs 1 -WarmupRuns 0 -Release } 'Formal CLI must fail before build'
 Import-Module (Join-Path $root 'scripts/lib/ImportBenchmark.Input.psm1') -Force
 $code = Get-ImportBenchmarkCodeContext -RepoRoot $root
-Assert-True (@($code.files | Where-Object { $_.path -eq 'scripts/baselines/import-optimization-standard-protocol-v3.json' }).Count -eq 1) 'Protocol belongs to the versioned code-input hash'
+foreach ($name in @('standard-import-benchmark-protocol', 'workstation-import-benchmark-protocol', 'import-benchmark-semantic-checks')) {
+  $inputs = @($code.files | Where-Object { $_.path -eq "scripts/baselines/$name.json" -and $_.sha256 -match '^[a-f0-9]{64}$' })
+  Assert-True ($inputs.Count -eq 1) "$name must be included in the code-input hash"
+}
 Write-Host "Import benchmark protocol tests passed: $checks assertions"

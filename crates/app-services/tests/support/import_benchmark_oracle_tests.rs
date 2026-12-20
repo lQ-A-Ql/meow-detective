@@ -191,7 +191,7 @@ fn indexed_fragmented_scenario_is_reproducible_and_preserves_catalog_and_bytes()
         "timelineSha256",
         "semanticOracle",
     ] {
-        assert_eq!(a[field], b[field], "V3 parity: {field}");
+        assert_eq!(a[field], b[field], "Canonical fingerprint parity: {field}");
     }
     assert!(
         a["semanticOracle"]["catalog"]["directories"]

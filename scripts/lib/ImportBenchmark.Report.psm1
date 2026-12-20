@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 
 function Assert-ImportBenchmarkOracleContract {
   param($Version, [string]$Order)
-  if ($Version -ne 3) { throw "Unsupported import benchmark oracle version '$Version'; expected V3. Rebuild and rerun both sides with V3." }
+  if ($Version -ne 3) { throw "Unsupported import benchmark oracle version '$Version'; expected the canonical identity fingerprint contract. Rebuild and rerun both sides with the same benchmark implementation." }
   if ($Order -cne 'canonical-primary-id; graph-nodes-before-edges') { throw 'Unsupported import benchmark oracle order' }
 }
 
@@ -13,7 +13,7 @@ function Assert-ImportBenchmarkPayload {
   if ($Payload.schemaVersion -ne 2 -or $Payload.report.schemaVersion -ne 1 -or
       $Payload.analysisMode -notin @('metadataOnly','fullContent') -or $Payload.platform -ne 'windows') { throw 'Incompatible benchmark contract' }
   if (-not $Payload.PSObject.Properties['semanticOracle'] -or $Payload.semanticOracle.version -ne 3) {
-    throw 'Import benchmark requires semantic oracle V3'
+    throw 'Import benchmark requires canonical semantic checks'
   }
   if ($Payload.workersRequested -ne $Workers -or $Payload.workersResolved -lt 1 -or $Payload.workersResolved -gt $Workers) {
     throw 'Worker budget does not match the requested condition'

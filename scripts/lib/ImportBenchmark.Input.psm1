@@ -51,7 +51,7 @@ function Get-ImportBenchmarkCodeContext {
   if ($LASTEXITCODE -ne 0) { throw 'Cannot enumerate code inputs' }
   # Capture clean files too: a commit during the run must not hide changed input.
   $code = @($files | Where-Object { $_ -match '(\.(rs|sql|ps1|psm1|toml)$|Cargo\.lock$|\.cargo/)' -or
-      $_ -match '^scripts/baselines/import-optimization-[^/]+\.json$' } |
+      $_ -match '^scripts/baselines/(?:(?:standard|workstation)-import-benchmark-protocol|import-benchmark-semantic-checks|import-optimization-contracts)\.json$' } |
     Sort-Object -Unique | ForEach-Object {
       $path = Join-Path $RepoRoot $_
       [ordered]@{ path = $_; sha256 = if (Test-Path -LiteralPath $path -PathType Leaf) {

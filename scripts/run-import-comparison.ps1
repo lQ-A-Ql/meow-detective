@@ -12,7 +12,7 @@ $ErrorActionPreference = 'Stop'
 foreach ($name in @('Input','Process','Report','Protocol')) { Import-Module "$PSScriptRoot/lib/ImportBenchmark.$name.psm1" -Force }
 $repo = (Resolve-Path "$PSScriptRoot/..").Path
 if (-not $TempRoot) { $TempRoot=Join-Path $repo 'output/import-comparison-scratch' }
-$protocol = Read-ImportBenchmarkProtocol "$PSScriptRoot/baselines/import-optimization-standard-protocol-v3.json"
+$protocol = Read-ImportBenchmarkProtocol "$PSScriptRoot/baselines/standard-import-benchmark-protocol.json"
 Assert-ImportBenchmarkRunConfiguration $protocol $RunKind $Runs $WarmupRuns $true
 $definition = Get-Content -LiteralPath $DefinitionPath -Raw -Encoding UTF8 | ConvertFrom-Json
 if ($definition.schemaVersion -ne 1 -or -not $definition.versions.Count -or -not $definition.inputs.Count) { throw 'Invalid matrix definition' }
