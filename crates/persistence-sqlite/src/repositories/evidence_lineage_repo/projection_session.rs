@@ -15,6 +15,7 @@ pub const NATIVE_INVESTIGATION_PROJECTION: &str = "native-investigation-v1";
 pub(super) struct ProjectionEffects {
     pub outputs: BTreeSet<String>,
     pub reset: bool,
+    pub incomplete_write: bool,
 }
 
 pub(super) struct SessionPage {
@@ -271,11 +272,41 @@ impl ProjectionSession {
                 "projection session owner",
             )));
         }
-        let page = session.with_immediate_tx(|transaction| {
-            let page = operation(self, transaction)?;
-            self.validate_commit(transaction, &page).map_err(E::from)?;
-            Ok::<_, E>(page)
-        })?;
+        let profile = tracing::enabled!(target: "meow_import_postprocess", tracing::Level::TRACE);
+        let start = profile.then(std::time::Instant::now);
+        let mut entered = None;
+        let mut validated = None;
+        let mut returned_ok = false;
+        let mut validation_ns = None;
+        let result = session.with_immediate_tx(|transaction| {
+            entered = profile.then(std::time::Instant::now);
+            let result = operation(self, transaction).and_then(|page| {
+                let start_validation = profile.then(std::time::Instant::now);
+                let check = self.validate_commit(transaction, &page).map_err(E::from);
+                validation_ns = start_validation.map(|at| projection_ns(at.elapsed()));
+                check.map(|()| page)
+            });
+            returned_ok = result.is_ok();
+            validated = profile.then(std::time::Instant::now);
+            result
+        });
+        if let Some(start) = start {
+            let finished = std::time::Instant::now();
+            tracing::trace!(
+                target: "meow_import_postprocess",
+                stage = "lineageSqliteTransaction",
+                succeeded = result.is_ok(),
+                begin_ns = projection_ns(entered.unwrap_or(finished).duration_since(start)),
+                body_ns = ?entered.zip(validated).map(|(from, to)| projection_ns(to.duration_since(from))),
+                validation_ns = ?validation_ns,
+                // The session wrapper owns tx.commit(); this interval includes its return overhead.
+                commit_tail_ns = ?validated.filter(|_| returned_ok).map(|at| projection_ns(finished.duration_since(at))),
+                // Failed attempts may include rollback or waiting and are excluded from successful hold averages.
+                lock_interval_ns = ?entered.filter(|_| result.is_ok()).map(|at| projection_ns(finished.duration_since(at))),
+                "lineage SQLite transaction finished"
+            );
+        }
+        let page = result?;
         self.apply_commit(page);
         Ok(())
     }
@@ -362,4 +393,8 @@ impl ProjectionSession {
             }
         }
     }
+}
+
+fn projection_ns(elapsed: std::time::Duration) -> u64 {
+    elapsed.as_nanos().try_into().unwrap_or(u64::MAX)
 }

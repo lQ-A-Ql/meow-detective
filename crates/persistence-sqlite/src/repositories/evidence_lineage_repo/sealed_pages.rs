@@ -5,6 +5,7 @@ use domain::evidence_lineage::{
 use domain::structure::{RunOwner, StructureAttemptRef, TargetCoverage};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::{LineageRepoError, LineageRepoResult, SnapshotExecutionEvidence};
 mod verified;
@@ -73,6 +74,67 @@ pub struct SnapshotProjectionPage<'a> {
     next: Option<SealedLineageCursor>,
 }
 
+#[derive(Default)]
+struct SnapshotMembership {
+    files: BTreeSet<String>,
+    artifacts: BTreeMap<String, Option<String>>,
+    timelines: BTreeMap<String, Option<String>>,
+}
+
+impl SnapshotMembership {
+    fn swap(&mut self, evidence: &mut SnapshotExecutionEvidence) {
+        std::mem::swap(&mut self.files, &mut evidence.files);
+        std::mem::swap(&mut self.artifacts, &mut evidence.artifacts);
+        std::mem::swap(&mut self.timelines, &mut evidence.timelines);
+    }
+}
+
+pub struct PreparedSnapshotPage {
+    cursor: Option<SealedLineageCursor>,
+    next: Option<SealedLineageCursor>,
+    binding_sha256: String,
+    namespace: bool,
+    membership: SnapshotMembership,
+}
+
+/// Temporary page membership and cursor for one SQLite write transaction.
+pub struct SnapshotProjectionBatch<'a> {
+    projection: &'a mut SnapshotProjectionEvidence,
+    original: SnapshotMembership,
+    next: Option<SealedLineageCursor>,
+}
+
+impl SnapshotProjectionBatch<'_> {
+    pub fn activate(
+        &mut self,
+        prepared: &mut PreparedSnapshotPage,
+    ) -> LineageRepoResult<&SnapshotExecutionEvidence> {
+        if prepared.cursor.is_none()
+            || self.next != prepared.cursor
+            || prepared.binding_sha256 != self.projection.binding_sha256
+            || prepared.namespace
+                != (self.projection.evidence.native_kind.as_deref() == Some("namespace"))
+        {
+            return Err(LineageRepoError::Binding("sealed lineage page chain"));
+        }
+        prepared.membership.swap(&mut self.projection.evidence);
+        prepared.cursor.take();
+        self.next = prepared.next.take();
+        Ok(&self.projection.evidence)
+    }
+
+    /// Called only after COMMIT succeeds. Membership is temporary even on success.
+    pub fn committed(mut self) {
+        self.projection.next = self.next.take();
+    }
+}
+
+impl Drop for SnapshotProjectionBatch<'_> {
+    fn drop(&mut self) {
+        self.original.swap(&mut self.projection.evidence);
+    }
+}
+
 impl SnapshotProjectionPage<'_> {
     pub fn evidence(&self) -> &SnapshotExecutionEvidence {
         &self.projection.evidence
@@ -129,21 +191,41 @@ impl SnapshotProjectionEvidence {
         &'a mut self,
         verified: &VerifiedLineagePage,
     ) -> LineageRepoResult<SnapshotProjectionPage<'a>> {
-        let page = verified.page();
-        if self.next.as_ref() != Some(verified.cursor())
-            || page.binding_sha256 != self.binding_sha256
-        {
+        if self.next.as_ref() != Some(verified.cursor()) {
             return Err(LineageRepoError::Binding("sealed lineage page chain"));
         }
-        self.evidence.files.clear();
-        self.evidence.artifacts.clear();
-        self.evidence.timelines.clear();
+        let mut prepared = self.prepare_page(verified)?;
+        prepared.membership.swap(&mut self.evidence);
+        Ok(SnapshotProjectionPage {
+            projection: self,
+            next: prepared.next,
+        })
+    }
+
+    pub fn begin_batch(&mut self) -> SnapshotProjectionBatch<'_> {
+        let mut original = SnapshotMembership::default();
+        original.swap(&mut self.evidence);
+        SnapshotProjectionBatch {
+            next: self.next.clone(),
+            projection: self,
+            original,
+        }
+    }
+
+    pub fn prepare_page(
+        &self,
+        verified: &VerifiedLineagePage,
+    ) -> LineageRepoResult<PreparedSnapshotPage> {
+        let page = verified.page();
+        if page.binding_sha256 != self.binding_sha256 {
+            return Err(LineageRepoError::Binding("sealed lineage page binding"));
+        }
+        let namespace = self.evidence.native_kind.as_deref() == Some("namespace");
+        let mut membership = SnapshotMembership::default();
         for fact in &page.facts {
             let subject = &fact.version.definition().subject;
-            if subject.kind() == EvidenceKind::File
-                && self.evidence.native_kind.as_deref() == Some("namespace")
-            {
-                self.evidence.files.insert(
+            if subject.kind() == EvidenceKind::File && namespace {
+                membership.files.insert(
                     subject
                         .local_id()
                         .ok_or(LineageRepoError::Binding("sealed namespace file"))?
@@ -151,7 +233,7 @@ impl SnapshotProjectionEvidence {
                 );
             } else if subject.kind() == EvidenceKind::Artifact {
                 let record = require_record(fact)?;
-                self.evidence.artifacts.insert(
+                membership.artifacts.insert(
                     subject
                         .local_id()
                         .ok_or(LineageRepoError::Binding("sealed artifact"))?
@@ -160,7 +242,7 @@ impl SnapshotProjectionEvidence {
                 );
             } else if subject.kind() == EvidenceKind::Timeline {
                 let record = require_record(fact)?;
-                self.evidence.timelines.insert(
+                membership.timelines.insert(
                     subject
                         .local_id()
                         .ok_or(LineageRepoError::Binding("sealed timeline"))?
@@ -169,9 +251,12 @@ impl SnapshotProjectionEvidence {
                 );
             }
         }
-        Ok(SnapshotProjectionPage {
-            projection: self,
+        Ok(PreparedSnapshotPage {
+            cursor: Some(verified.cursor().clone()),
             next: page.previous.clone(),
+            binding_sha256: page.binding_sha256.clone(),
+            namespace,
+            membership,
         })
     }
 }

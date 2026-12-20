@@ -106,6 +106,16 @@ fn build_scenario(
     fact_count: usize,
     oversized_first_fact: bool,
 ) -> PipelineScenario {
+    build_scenario_with_snapshot(name, policy, fact_count, oversized_first_fact, false)
+}
+
+fn build_scenario_with_snapshot(
+    name: &str,
+    policy: StructureResourcePolicy,
+    fact_count: usize,
+    oversized_first_fact: bool,
+    recoverable_snapshot: bool,
+) -> PipelineScenario {
     let dir = tempfile::tempdir().unwrap();
     let mut conn =
         persistence_sqlite::CaseWriteSession::open_or_create(&dir.path().join("app.db")).unwrap();
@@ -115,15 +125,18 @@ fn build_scenario(
     let raw_bytes = b"actual immutable evidence bytes for pipeline";
     std::fs::write(&raw_path, raw_bytes).unwrap();
     let case_id = CaseId("case-a".into());
+    // Revision leases are process-wide by case/source IDs, not by the fixture's DB path.
+    // Keep independent scenarios isolated while preserving deterministic IDs within one scenario.
+    let source_id = format!("lineage-fixture-{name}");
     let data_source = DataSource {
-        id: DataSourceId("source-a".into()),
+        id: DataSourceId(source_id.clone()),
         name: "source-a".into(),
         kind: DataSourceKind::Raw,
         source_path: raw_path.clone(),
         imported_at: Utc::now(),
         provenance: DataSourceProvenance::unknown(),
     };
-    let mut storage = persistence_source::control::source_storage("source-a", None, None);
+    let mut storage = persistence_source::control::source_storage(&source_id, None, None);
     storage.import_state = "ready".into();
     DataSourceRepo::new(&conn)
         .insert_with_storage(&case_id, &data_source, &storage)
@@ -142,12 +155,12 @@ fn build_scenario(
     revisions
         .bind(
             "case-a",
-            "source-a",
+            &source_id,
             &rev_content(raw_bytes, Some(captured.metadata_identity())),
             false,
         )
         .unwrap();
-    let source = revisions.current("case-a", "source-a").unwrap().0;
+    let source = revisions.current("case-a", &source_id).unwrap().0;
     evidence_access::source_runtime::persist_registered_content(&control, &source, &captured)
         .unwrap();
 
@@ -288,6 +301,19 @@ fn build_scenario(
         AnalysisResultScope::VerifiedPhysical,
     )
     .unwrap();
+    let profile = "source-revision-metadata";
+    let snapshot = recoverable_snapshot.then(|| {
+        persistence_sqlite::repositories::SnapshotExecutionEvidence::analysis(
+            &receipt,
+            profile,
+            &snapshot_payload,
+        )
+        .unwrap()
+    });
+    let output_checkpoint = recoverable_snapshot.then(|| persistence_sqlite::repositories::RunCheckpoint {
+        checkpoint_id: receipt.id.clone(),
+        payload: json!({"nativeKind": null, "analysisProfile": profile, "reference": reference}),
+    });
     let receipt_ref = ReceiptRef::from_snapshot(&receipt).unwrap();
     let binding = LineageBinding {
         owner: owner.clone(),
@@ -302,7 +328,7 @@ fn build_scenario(
         reference,
         scope: AnalysisResultScope::VerifiedPhysical,
         native_kind: None,
-        analysis_profile: None,
+        analysis_profile: recoverable_snapshot.then(|| profile.to_owned()),
     };
     let verification = LineageVerification {
         kind: VerificationKind::MetadataAnalysis,
@@ -366,10 +392,7 @@ fn build_scenario(
         writer.push(&native, encoded).unwrap();
     }
     let pages = writer.finish(native).unwrap();
-    let prepared = PreparedLineage {
-        pages,
-        snapshot: None,
-    };
+    let prepared = PreparedLineage { pages, snapshot };
     let receipt_id = receipt.id.clone();
     conn.with_immediate_tx(|tx| {
         StructureReceiptRepo::new(&tx)
@@ -381,6 +404,11 @@ fn build_scenario(
                 &StoredStructureReceipt::Snapshot(receipt),
             )
             .unwrap();
+        if let Some(checkpoint) = &output_checkpoint {
+            StructureRunRepo::new(&tx)
+                .save_checkpoint_in_transaction(&owner, &work_key, checkpoint)
+                .unwrap();
+        }
         StructureRunRepo::new(&tx)
             .transition_activity_in_transaction(
                 &owner,
@@ -886,4 +914,201 @@ fn write_transaction_acquires_zero_new_page_bytes_across_groups() {
     assert_eq!(fact_count(&scenario.conn), 96);
     drop(scenario.recovered);
     assert_eq!(pool.snapshot().0, Resources::default());
+}
+
+fn test_two_page_batch(
+    connection: &mut CaseWriteSession,
+    recovered: &mut RecoveredLineage,
+    owner: &str,
+    policy: &StructureResourcePolicy,
+    cancel: &AtomicBool,
+) -> Result<u32, LineagePublicationError> {
+    use super::super::projection::{drain_canonical_batch, ProjectionLease};
+    let checkpoint = recovered.pages.identity.checkpoint(PROJECTION)?;
+    let mut session = persistence_sqlite::repositories::ProjectionSession::new(
+        connection,
+        &checkpoint.case_id,
+        policy.active_work_items as usize,
+        policy.page_bytes as usize,
+    )?;
+    let next = recovered.next.clone().expect("test has pending pages");
+    // Keep the two-page atomicity test independent of machine load.
+    drain_canonical_batch(
+        connection,
+        recovered,
+        next,
+        &ProjectionLease {
+            checkpoint: &checkpoint,
+            owner,
+        },
+        policy,
+        cancel,
+        &mut session,
+        2,
+        std::time::Duration::from_secs(120),
+    )
+    .map(|(count, _)| count)
+}
+
+#[test]
+fn scheduler_turn_commits_two_pages_then_yields_before_the_third() {
+    use super::super::projection::{drain_with_window, DrainWindow};
+    let pool = test_pool(4, 4, 64 * 1024 * 1024);
+    let _scope = pool.enter();
+    let policy = default_policy(4, 2, 1024 * 1024);
+    let mut scenario = build_scenario("scheduler-turn", policy.clone(), 6, false);
+    let checkpoint = scenario
+        .recovered
+        .pages
+        .identity
+        .checkpoint(PROJECTION)
+        .unwrap();
+    let mut session = persistence_sqlite::repositories::ProjectionSession::new(
+        &scenario.conn,
+        &checkpoint.case_id,
+        policy.active_work_items as usize,
+        policy.page_bytes as usize,
+    )
+    .unwrap();
+    let cancel = AtomicBool::new(false);
+    // Make the page-count assertion deterministic, independently of disk load.
+    let first = drain_with_window(
+        &mut scenario.conn,
+        &mut scenario.recovered,
+        "scheduler-owner",
+        &policy,
+        &cancel,
+        DrainWindow::SchedulerTurn(std::time::Duration::from_secs(120)),
+        &mut session,
+    )
+    .unwrap();
+    assert_eq!(first.completed_pages, 2);
+    assert!(!first.complete);
+    assert_eq!(fact_count(&scenario.conn), 4);
+    let second = scenario
+        .recovered
+        .drain_scheduler_turn(
+            &mut scenario.conn,
+            "scheduler-owner",
+            &policy,
+            &cancel,
+            &mut session,
+        )
+        .unwrap();
+    assert_eq!(second.completed_pages, 3);
+    assert!(second.complete);
+    assert_eq!(fact_count(&scenario.conn), 6);
+}
+
+#[test]
+fn cancelled_second_page_rolls_back_batch_and_reopens_at_prior_checkpoint() {
+    let pool = test_pool(4, 4, 64 * 1024 * 1024);
+    let _scope = pool.enter();
+    let policy = default_policy(4, 2, 1024 * 1024);
+    let mut scenario =
+        build_scenario_with_snapshot("cancel-second-page", policy.clone(), 6, false, true);
+    let cancel = Arc::new(AtomicBool::new(false));
+    let owner = "multi-page-owner";
+    let initial = drain(
+        &mut scenario.conn,
+        &mut scenario.recovered,
+        owner,
+        &policy,
+        &cancel,
+        Some(1),
+    )
+    .unwrap();
+    assert_eq!(initial.completed_pages, 1);
+    let expected_cursor = scenario.recovered.next.clone();
+    let before = snapshot_db(&scenario.conn);
+
+    let (start_read, read_trigger) = std::sync::mpsc::sync_channel(1);
+    let (read_done, wait_for_read) = std::sync::mpsc::sync_channel(1);
+    let (reader_opened, wait_for_reader) = std::sync::mpsc::sync_channel(1);
+    let db_path = scenario.dir.path().join("app.db");
+    let timeout = std::time::Duration::from_secs(10);
+    let reader = std::thread::spawn(move || {
+        let connection = persistence_sqlite::CaseReadSession::open(&db_path).unwrap();
+        reader_opened.send(()).unwrap();
+        read_trigger.recv_timeout(timeout).unwrap();
+        let visible = persistence_sqlite::test_fixtures::canonical_fact_count(&connection);
+        let _ = read_done.send(());
+        visible
+    });
+    wait_for_reader.recv_timeout(timeout).unwrap();
+
+    let inserts = Arc::new(AtomicUsize::new(0));
+    let read_while_writing = Arc::new(AtomicBool::new(false));
+    let hook_read = Arc::clone(&read_while_writing);
+    let hook_inserts = Arc::clone(&inserts);
+    let hook_cancel = Arc::clone(&cancel);
+    persistence_sqlite::test_fixtures::observe_assertion_inserts(&mut scenario.conn, move || {
+        if hook_inserts.fetch_add(1, Ordering::Relaxed) + 1 == 3 {
+            // The reader sees only the prior checkpoint while page two is being written.
+            let _ = start_read.try_send(());
+            hook_read.store(
+                wait_for_read.recv_timeout(timeout).is_ok(),
+                Ordering::Release,
+            );
+            hook_cancel.store(true, Ordering::Release);
+        }
+    })
+    .unwrap();
+    assert!(test_two_page_batch(
+        &mut scenario.conn,
+        &mut scenario.recovered,
+        owner,
+        &policy,
+        &cancel,
+    )
+    .is_err());
+    assert!(
+        inserts.load(Ordering::Relaxed) >= 3,
+        "second page was not reached"
+    );
+    assert_eq!(reader.join().unwrap().unwrap(), 2);
+    assert!(read_while_writing.load(Ordering::Acquire));
+    assert_eq!(scenario.recovered.completed_pages, 1);
+    assert_eq!(scenario.recovered.next, expected_cursor);
+    let first = super::super::page_storage::read_page(
+        scenario.recovered.pages.native.store().unwrap(),
+        &scenario.recovered.pages.manifest,
+        expected_cursor.as_ref().unwrap(),
+        &AtomicBool::new(false),
+    )
+    .unwrap();
+    assert!(scenario
+        .recovered
+        .snapshot
+        .as_mut()
+        .unwrap()
+        .page(&first)
+        .is_ok());
+    let claim = scenario.recovered.claim.take();
+    drop(scenario.recovered);
+    drop(scenario.conn);
+
+    let mut conn = CaseWriteSession::open_existing(&scenario.dir.path().join("app.db")).unwrap();
+    assert_eq!(snapshot_db(&conn), before);
+    cancel.store(false, Ordering::Release);
+    let mut reopened = super::super::recovery::recover(
+        &conn,
+        scenario.dir.path(),
+        &initial.checkpoint,
+        &policy,
+        &cancel,
+    )
+    .unwrap();
+    assert_eq!(reopened.completed_pages, 1);
+    assert_eq!(reopened.next, expected_cursor);
+    // This is the same worker resuming with its still-live lease.
+    reopened.claim = claim;
+    assert_eq!(
+        test_two_page_batch(&mut conn, &mut reopened, owner, &policy, &cancel,).unwrap(),
+        2
+    );
+    assert_eq!(reopened.completed_pages, 3);
+    assert!(reopened.next.is_none());
+    assert_eq!(fact_count(&conn), 6);
+    assert!(LedgerRepo::new(&conn).verify(Some("case-a")).unwrap().valid);
 }

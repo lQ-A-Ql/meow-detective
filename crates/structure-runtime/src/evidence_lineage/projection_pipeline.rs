@@ -1,8 +1,6 @@
-use std::{
-    ops::Range,
-    sync::atomic::{AtomicBool, Ordering},
-};
+use std::{ops::Range, sync::atomic::AtomicBool};
 
+use super::projection::measure_wall;
 use persistence_sqlite::repositories::EvidenceLineageRepo;
 use persistence_sqlite::repositories::ExecutionBinding;
 use persistence_sqlite::repositories::PreparedProjectionBatch;
@@ -29,19 +27,9 @@ pub(super) struct GroupPlan {
     pub slot_bytes: usize,
 }
 
-enum PageCompute {
-    Done,
-    Inline(ComputeLanes),
-    Pipelined(ComputeLanes),
-}
-
 pub(super) struct PreparedPagePipeline {
-    binding: ExecutionBinding,
-    first_batch: PreparedProjectionBatch,
-    remaining_ranges: Vec<Range<usize>>,
-    slot_bytes: usize,
-    compute: PageCompute,
-    _buffer_permit: ResourcePermit,
+    batches: Vec<PreparedProjectionBatch>,
+    _retained_permits: Vec<ResourcePermit>,
 }
 
 pub(super) fn plan_groups(
@@ -145,7 +133,6 @@ pub(super) fn prepare_page_pipeline(
     manifest: &LineageManifest,
     prefetched_batch: Option<PreparedProjectionBatch>,
     prefetched_permit: Option<ResourcePermit>,
-    has_next: bool,
     cancel: &AtomicBool,
     deadline_unix_ms: Option<u64>,
 ) -> LineagePublicationResult<PreparedPagePipeline> {
@@ -172,230 +159,104 @@ pub(super) fn prepare_page_pipeline(
     let buffer_bytes = (plan.slot_bytes as u64)
         .checked_mul(2)
         .ok_or(LineagePublicationError::Binding)?;
+    let mut usable_prefetched = usable_prefetched;
     let buffer_permit = match prefetched_permit {
         Some(permit) if buffer_bytes <= manifest.page_bytes => permit,
         other => {
+            // Do not hold a speculative page allocation while waiting for the real one.
+            drop(usable_prefetched.take());
             drop(other);
-            pool.acquire(
+            pool.allocation_unit(
                 Resources {
                     bytes: buffer_bytes,
                     ..Default::default()
                 },
-                Some(cancel),
+                cancel,
             )?
         }
     };
     let binding = manifest.binding.execution_binding();
-    let first_range = plan.ranges[0].clone();
-    let first_batch = match usable_prefetched
-        .filter(|batch| batch.range() == first_range && batch.encoded_bytes() <= plan.slot_bytes)
-    {
-        Some(batch) => batch,
-        None => {
-            let init_lanes = ComputeLanes::acquire(first_range.len(), 0, cancel)?;
-            prepare_batch(
-                verified,
-                &binding,
-                first_range,
-                plan.slot_bytes,
-                &init_lanes,
-                cancel,
-                deadline_unix_ms,
-            )?
-        }
-    };
-    let remaining_ranges = plan.ranges[1..].to_vec();
-    let compute = if remaining_ranges.is_empty() {
-        PageCompute::Done
+    let max_len = plan.ranges.iter().map(Range::len).max().unwrap_or(1);
+    let lanes = if max_len == 1 {
+        ComputeLanes::acquire_single(cancel)?
+    } else if let Some(lanes) = ComputeLanes::try_acquire_worker(max_len, 0)? {
+        lanes
     } else {
-        let max_len = remaining_ranges.iter().map(Range::len).max().unwrap_or(1);
-        let reserve = u64::from(has_next);
-        match ComputeLanes::try_acquire_worker(max_len, reserve)? {
-            Some(lanes) => PageCompute::Pipelined(lanes),
-            None => PageCompute::Inline(ComputeLanes::acquire_single(cancel)?),
-        }
+        ComputeLanes::acquire(max_len, 0, cancel)?
     };
+    // The caller holds two page buffers and does not prefetch a second page
+    // into them on the canonical path. Reuse only the spare after accounting
+    // for the decoded page (including its snapshot membership and row overhead).
+    let decoded_bytes = (0..verified.page().facts.len()).fold(0usize, |sum, index| {
+        sum.saturating_add(estimate_fact_prepared_bytes(verified, index))
+    }) as u64;
+    let mut page_credit = manifest
+        .page_bytes
+        .saturating_mul(2)
+        .saturating_sub(decoded_bytes.max(manifest.page_bytes));
+    let mut batches = Vec::with_capacity(plan.ranges.len());
+    let mut retained = Vec::with_capacity(plan.ranges.len());
+    for range in plan.ranges {
+        evidence_core::reader::check_read_control(cancel, deadline_unix_ms)?;
+        let batch = if let Some(batch) = usable_prefetched
+            .take()
+            .filter(|batch| batch.range() == range && batch.encoded_bytes() <= plan.slot_bytes)
+        {
+            batch
+        } else {
+            measure_wall("lineagePrepareGroup", || {
+                prepare_batch(
+                    verified,
+                    &binding,
+                    range,
+                    plan.slot_bytes,
+                    &lanes,
+                    cancel,
+                    deadline_unix_ms,
+                )
+            })?
+        };
+        // The reusable scratch permit covers preparation. Charge the retained batch
+        // before reusing that scratch, without waiting while holding other groups.
+        let bytes = batch.encoded_bytes().saturating_mul(2).saturating_add(
+            std::mem::size_of::<PreparedProjectionBatch>() + std::mem::size_of::<ResourcePermit>(),
+        ) as u64;
+        let covered = page_credit.min(bytes);
+        page_credit -= covered;
+        if covered != bytes {
+            retained.push(pool.acquire(
+                Resources {
+                    bytes: bytes - covered,
+                    ..Default::default()
+                },
+                None,
+            )?);
+        }
+        batches.push(batch);
+    }
+    drop(buffer_permit);
     Ok(PreparedPagePipeline {
-        binding,
-        first_batch,
-        remaining_ranges,
-        slot_bytes: plan.slot_bytes,
-        compute,
-        _buffer_permit: buffer_permit,
+        batches,
+        _retained_permits: retained,
     })
 }
 
 impl PreparedPagePipeline {
     pub(super) fn publish<'connection>(
-        self,
+        &self,
         tx: &CaseWriteTx<'connection>,
         authority: &mut ProjectionExecutionAuthority<'_, 'connection>,
-        verified: &VerifiedLineagePage,
         evidence: Option<&SnapshotExecutionEvidence>,
         cancel: &AtomicBool,
         deadline_unix_ms: Option<u64>,
     ) -> LineagePublicationResult<()> {
-        let Self {
-            binding,
-            first_batch,
-            remaining_ranges,
-            slot_bytes,
-            compute,
-            _buffer_permit,
-        } = self;
-        match compute {
-            PageCompute::Done => {
-                EvidenceLineageRepo::new(tx).publish_prepared_projection_batch_in_transaction(
-                    tx,
-                    &first_batch,
-                    "system",
-                    evidence,
-                    authority,
-                )?;
-                Ok(())
-            }
-            PageCompute::Inline(lanes) => publish_inline(
-                tx,
-                authority,
-                verified,
-                &binding,
-                first_batch,
-                &remaining_ranges,
-                slot_bytes,
-                &lanes,
-                evidence,
-                cancel,
-                deadline_unix_ms,
-            ),
-            PageCompute::Pipelined(lanes) => publish_pipelined(
-                tx,
-                authority,
-                verified,
-                &binding,
-                first_batch,
-                &remaining_ranges,
-                slot_bytes,
-                &lanes,
-                evidence,
-                cancel,
-                deadline_unix_ms,
-            ),
+        let repo = EvidenceLineageRepo::new(tx);
+        for batch in &self.batches {
+            evidence_core::reader::check_read_control(cancel, deadline_unix_ms)?;
+            repo.publish_prepared_projection_in_page(tx, batch, "system", evidence, authority)?;
         }
+        Ok(())
     }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn publish_inline<'connection>(
-    tx: &CaseWriteTx<'connection>,
-    authority: &mut ProjectionExecutionAuthority<'_, 'connection>,
-    verified: &VerifiedLineagePage,
-    binding: &ExecutionBinding,
-    first_batch: PreparedProjectionBatch,
-    remaining_ranges: &[Range<usize>],
-    slot_bytes: usize,
-    lanes: &ComputeLanes,
-    evidence: Option<&SnapshotExecutionEvidence>,
-    cancel: &AtomicBool,
-    deadline_unix_ms: Option<u64>,
-) -> LineagePublicationResult<()> {
-    let repo = EvidenceLineageRepo::new(tx);
-    repo.publish_prepared_projection_batch_in_transaction(
-        tx,
-        &first_batch,
-        "system",
-        evidence,
-        authority,
-    )?;
-    drop(first_batch);
-    for range in remaining_ranges {
-        evidence_core::reader::check_read_control(cancel, deadline_unix_ms)?;
-        let batch = prepare_batch(
-            verified,
-            binding,
-            range.clone(),
-            slot_bytes,
-            lanes,
-            cancel,
-            deadline_unix_ms,
-        )?;
-        repo.publish_prepared_projection_batch_in_transaction(
-            tx, &batch, "system", evidence, authority,
-        )?;
-    }
-    Ok(())
-}
-
-#[allow(clippy::too_many_arguments)]
-fn publish_pipelined<'connection>(
-    tx: &CaseWriteTx<'connection>,
-    authority: &mut ProjectionExecutionAuthority<'_, 'connection>,
-    verified: &VerifiedLineagePage,
-    binding: &ExecutionBinding,
-    first_batch: PreparedProjectionBatch,
-    remaining_ranges: &[Range<usize>],
-    slot_bytes: usize,
-    lanes: &ComputeLanes,
-    evidence: Option<&SnapshotExecutionEvidence>,
-    cancel: &AtomicBool,
-    deadline_unix_ms: Option<u64>,
-) -> LineagePublicationResult<()> {
-    let stop = AtomicBool::new(false);
-    let (sender, receiver) =
-        std::sync::mpsc::sync_channel::<LineagePublicationResult<PreparedProjectionBatch>>(0);
-    let pool = current_pool();
-    std::thread::scope(|scope| {
-        let stop_ref = &stop;
-        let worker_pool = pool.clone();
-        scope.spawn(move || {
-            let _scope = worker_pool.enter();
-            for range in remaining_ranges {
-                if stop_ref.load(Ordering::Acquire) {
-                    break;
-                }
-                let prepared =
-                    match evidence_core::reader::check_read_control(cancel, deadline_unix_ms) {
-                        Ok(()) => prepare_batch(
-                            verified,
-                            binding,
-                            range.clone(),
-                            slot_bytes,
-                            lanes,
-                            cancel,
-                            deadline_unix_ms,
-                        ),
-                        Err(error) => Err(error.into()),
-                    };
-                let failed = prepared.is_err();
-                if sender.send(prepared).is_err() || failed {
-                    break;
-                }
-            }
-        });
-        let write_result = (|| -> LineagePublicationResult<()> {
-            let repo = EvidenceLineageRepo::new(tx);
-            let mut current = first_batch;
-            for _ in 0..remaining_ranges.len() {
-                repo.publish_prepared_projection_batch_in_transaction(
-                    tx, &current, "system", evidence, authority,
-                )?;
-                drop(current);
-                evidence_core::reader::check_read_control(cancel, deadline_unix_ms)?;
-                current = match receiver.recv() {
-                    Ok(next) => next?,
-                    Err(_) => return Err(LineagePublicationError::Binding),
-                };
-            }
-            repo.publish_prepared_projection_batch_in_transaction(
-                tx, &current, "system", evidence, authority,
-            )?;
-            Ok(())
-        })();
-        if write_result.is_err() {
-            stop.store(true, Ordering::Release);
-        }
-        drop(receiver);
-        write_result
-    })
 }
 
 fn estimate_fact_prepared_bytes(verified: &VerifiedLineagePage, fact_index: usize) -> usize {

@@ -72,6 +72,11 @@ impl ProjectionExecutionAuthority<'_, '_> {
         lease_ms: u32,
     ) -> LineageRepoResult<ProjectionExecutionCache> {
         let connection = crate::session::write_conn(transaction);
+        if self.effects.incomplete_write {
+            return Err(LineageRepoError::Binding(
+                "partial projection write must roll back",
+            ));
+        }
         if transaction.owner_identity() != self.owner_identity
             || !std::ptr::eq(transaction.transaction(), self.transaction)
             || claim != &self.claim

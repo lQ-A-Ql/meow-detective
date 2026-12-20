@@ -170,11 +170,10 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         storage::text(case_id)?;
         storage::text(link_id)?;
         self.conn
-            .query_row(
+            .prepare_cached(
                 "SELECT link_json FROM execution_evidence_links WHERE case_id=?1 AND link_id=?2",
-                params![case_id, link_id],
-                |row| row.get::<_, String>(0),
-            )
+            )?
+            .query_row(params![case_id, link_id], |row| row.get::<_, String>(0))
             .optional()?
             .map(|json| {
                 let link: ExecutionEvidenceLink = storage::decode(&json)?;
