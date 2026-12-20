@@ -7,9 +7,11 @@ fn phase_payload_uses_producer_values_not_diagnostic_words_or_numbers() {
     let typed = ImportPhaseProgress {
         partial_results: super::super::results::catalog_merge_results(&source.0, 11),
         ..build_phase_progress(
-            &domain::JobId("job".into()),
-            &domain::CaseId("case".into()),
-            Some(&source),
+            ImportProgressIdentity {
+                job_id: &domain::JobId("job".into()),
+                case_id: &domain::CaseId("case".into()),
+                data_source_id: Some(&source),
+            },
             99,
             "failed and cancelled; phase=analysis rows=999 workers=99 elapsedMs=999".into(),
             false,

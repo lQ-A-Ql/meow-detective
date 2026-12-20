@@ -5,6 +5,12 @@ use domain::import::{
 use crate::import_pipeline::context::ImportJobContext;
 use crate::import_pipeline::emit::ImportEventSink;
 
+struct ImportProgressIdentity<'a> {
+    job_id: &'a domain::JobId,
+    case_id: &'a domain::CaseId,
+    data_source_id: Option<&'a domain::DataSourceId>,
+}
+
 pub(crate) fn emit_phase_profile(
     ctx: &ImportJobContext<'_>,
     data_source_id: Option<&domain::DataSourceId>,
@@ -22,9 +28,11 @@ pub(crate) fn emit_phase_profile(
         state
     };
     let phase_progress = build_phase_progress(
-        ctx.job_id,
-        ctx.case_id,
-        data_source_id,
+        ImportProgressIdentity {
+            job_id: ctx.job_id,
+            case_id: ctx.case_id,
+            data_source_id,
+        },
         progress,
         detail,
         cancel_requested,
@@ -49,9 +57,11 @@ pub(crate) fn emit_timed_phase_profile(
 ) -> Result<(), crate::native_catalog_service::NativeCatalogError> {
     metrics.elapsed_ms = Some(super::elapsed_ms(elapsed));
     let progress = build_phase_progress(
-        ctx.job_id,
-        ctx.case_id,
-        ctx.ds.map(|source| &source.id),
+        ImportProgressIdentity {
+            job_id: ctx.job_id,
+            case_id: ctx.case_id,
+            data_source_id: ctx.ds.map(|source| &source.id),
+        },
         percent,
         detail,
         ctx.cancel_requested(),
@@ -79,9 +89,7 @@ fn emit_progress(event_sink: Option<&dyn ImportEventSink>, phase_progress: &Impo
 }
 
 fn build_phase_progress(
-    job_id: &domain::JobId,
-    case_id: &domain::CaseId,
-    data_source_id: Option<&domain::DataSourceId>,
+    identity: ImportProgressIdentity<'_>,
     progress: u32,
     detail: String,
     cancel_requested: bool,
@@ -89,9 +97,9 @@ fn build_phase_progress(
     metrics: ImportPhaseMetrics,
 ) -> ImportPhaseProgress {
     ImportPhaseProgress {
-        job_id: job_id.0.clone(),
-        case_id: case_id.0.clone(),
-        data_source_id: data_source_id.map(|id| id.0.clone()),
+        job_id: identity.job_id.0.clone(),
+        case_id: identity.case_id.0.clone(),
+        data_source_id: identity.data_source_id.map(|id| id.0.clone()),
         phase,
         state,
         percent: progress.min(99),
