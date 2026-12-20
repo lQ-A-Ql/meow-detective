@@ -99,6 +99,29 @@ fn windows_real_sample_performance_acceptance() {
 }
 
 #[test]
+#[ignore = "requires explicit FORENSICS_PERF_WINDOWS_E01 and FORENSICS_PERF_OUTPUT on a workstation"]
+fn windows_workstation_lifecycle() {
+    use source_kernel::resources::{
+        configure_process_profile, default_cpu_budget, start_resource_pressure_monitor,
+        ResourceProfile,
+    };
+    let policy = configure_process_profile(ResourceProfile::Workstation).unwrap();
+    let _pressure = start_resource_pressure_monitor().unwrap();
+    let workers = default_cpu_budget();
+    eprintln!(
+        "REAL_SAMPLE_POLICY profile={} workers={workers} rootBytes={} residentTargetBytes={}",
+        policy.profile.as_str(),
+        policy.root_bytes,
+        policy.resident_target_bytes
+    );
+    run_with_workers(
+        "FORENSICS_PERF_WINDOWS_E01",
+        DataSourcePlatform::Windows,
+        workers,
+    );
+}
+
+#[test]
 #[ignore = "requires explicit FORENSICS_PERF_LINUX_E01 and FORENSICS_PERF_OUTPUT"]
 fn linux_real_sample_performance_acceptance() {
     run_sample("FORENSICS_PERF_LINUX_E01", DataSourcePlatform::Linux);
@@ -181,6 +204,10 @@ fn write_report(path: &Path, value: &Value) {
 }
 
 fn run_sample(variable: &str, platform: DataSourcePlatform) {
+    run_with_workers(variable, platform, 2);
+}
+
+fn run_with_workers(variable: &str, platform: DataSourcePlatform, workers: usize) {
     if std::env::var_os("FORENSICS_PROFILE_TRACE").is_some() {
         tracing_subscriber::fmt()
             .with_env_filter(
@@ -216,7 +243,7 @@ fn run_sample(variable: &str, platform: DataSourcePlatform) {
     let sink = Arc::new(ProgressSink::default());
     let memory = RssSampler::start();
     let started = Instant::now();
-    let imported = run_import(&active, &fixture, platform, &profiler, &sink);
+    let imported = run_import(&active, &fixture, platform, &profiler, &sink, workers);
     let import_elapsed_ms = started.elapsed().as_millis();
     let import_memory = memory.finish();
     let after_import = input_metadata(&fixture);
@@ -224,6 +251,8 @@ fn run_sample(variable: &str, platform: DataSourcePlatform) {
         &output.join("import.json"),
         &json!({
             "schemaVersion":1, "platform":platform.as_storage_str(), "elapsedMs":import_elapsed_ms,
+            "resourceProfile":source_kernel::resources::process_resource_policy().profile.as_str(),
+            "maxImportWorkers":workers, "maxAnalysisWorkers":workers,
             "memory":import_memory, "profile":profiler.report(), "phaseEvents":sink.report(),
             "inputMetadataUnchanged":before == after_import,
             "inputBefore":before, "inputAfter":after_import,
@@ -345,6 +374,7 @@ fn run_import(
     platform: DataSourcePlatform,
     profiler: &ImportProfiler,
     sink: &Arc<ProgressSink>,
+    workers: usize,
 ) -> persistence_sqlite::DbResult<(DataSourceId, Value)> {
     active.with_write(|connection| -> persistence_sqlite::DbResult<_> {
         let job = JobRepo::new(connection).create(&active.meta.id.0, "real sample acceptance")?;
@@ -359,7 +389,7 @@ fn run_import(
             connection, &active.meta.id, &active.case_root, config, &job,
             unified_import::ImportSettings {
                 cancel: &cancel,
-                max_import_workers: Some(2), max_analysis_workers: Some(2),
+                max_import_workers: Some(workers), max_analysis_workers: Some(workers),
                 analysis_mode: ImportAnalysisMode::MetadataOnly,
                 capabilities: &capabilities,
             },
