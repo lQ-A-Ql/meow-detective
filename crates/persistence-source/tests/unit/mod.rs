@@ -40,14 +40,6 @@ mod linux_evidence_facts_repo;
 mod long_path;
 #[path = "contracts/migration_version_order.rs"]
 mod migration_version_order;
-#[path = "contracts/ntfs_path_projection.rs"]
-mod ntfs_path_projection;
-#[path = "contracts/ntfs_staging_cost.rs"]
-mod ntfs_staging_cost;
-#[path = "contracts/ntfs_staging_lifecycle.rs"]
-mod ntfs_staging_lifecycle;
-#[path = "contracts/optimization_staging.rs"]
-mod optimization_staging;
 #[path = "contracts/read_operation.rs"]
 mod read_operation;
 #[path = "contracts/snapshot_analysis_results.rs"]

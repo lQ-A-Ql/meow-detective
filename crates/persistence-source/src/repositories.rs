@@ -39,8 +39,6 @@ pub(crate) mod ceph_rocksdb_wal_repo;
 pub(crate) mod deleted_recovery_repo;
 pub(crate) mod filesystem_locator_repo;
 pub(crate) mod linux_evidence_facts_repo;
-pub(crate) mod ntfs_staging_paths;
-pub(crate) mod ntfs_staging_repo;
 pub(crate) mod source_meta_repo;
 pub(crate) mod timeline_projection_repo;
 

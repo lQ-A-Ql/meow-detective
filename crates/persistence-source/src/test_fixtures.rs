@@ -29,15 +29,9 @@ pub use observation::{
 pub use crate::staging::test_fixtures::merge::{
     index_names, source_attached_database_names, source_detail_table_count,
 };
-pub use crate::staging::test_fixtures::ntfs::{
-    cancel_on_path_insert, clear_commit_failure, fail_commit_after_record, is_disk_full,
-    limit_additional_pages, reject_completion, reject_fact_inserts, reject_fact_path_updates,
-    restore_page_limit,
-};
 pub use crate::staging::test_fixtures::{
-    attached_database_names, file, file_count, files, in_memory, insert_file,
-    nonempty_media_target, ntfs_count, ntfs_paths, ntfs_records, tree_shape, NtfsPath, NtfsRecord,
-    StagingFile, StagingTreeShape,
+    attached_database_names, file, file_count, files, in_memory, insert_file, reject_completion,
+    StagingFile,
 };
 pub use app_services::continuation::{write_chromium_history, ChromiumHistoryRow};
 pub use app_services::integration::case_state::{

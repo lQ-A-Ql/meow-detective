@@ -34,12 +34,6 @@ pub trait StagingWriteAccess: StagingReadAccess + sealed::WriteConn {
     fn file_writer(&self) -> DbResult<super::FileEntryWriter<'_>> {
         super::FileEntryWriter::new(read_conn(self))
     }
-    fn mft_writer(&self) -> DbResult<super::MftFactWriter<'_>> {
-        super::MftFactWriter::new(read_conn(self))
-    }
-    fn ntfs_index_writer(&self) -> DbResult<super::NtfsIndexWriter<'_>> {
-        super::NtfsIndexWriter::new(read_conn(self))
-    }
 }
 
 pub(crate) fn read_conn<S: StagingReadAccess + ?Sized>(session: &S) -> &Connection {
@@ -77,22 +71,6 @@ impl StagingSession {
         let mut session = Self::open_partition(case_root, source_id, partition)?;
         session._cache_hold = Some(hold);
         Ok(session)
-    }
-
-    pub fn mark_partition_merged(
-        case_root: &Path,
-        source_id: &str,
-        partition: usize,
-    ) -> DbResult<()> {
-        let path = case_root
-            .join("staging")
-            .join(source_id)
-            .join(format!("enum_partition_{partition}.db"));
-        let conn = crate::control::database::open_database(
-            &path,
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE,
-        )?;
-        super::StagingRepo::set_staging_meta(&Self::from_connection(conn), "merged", "true")
     }
 
     pub fn with_deferred_tx<T, E>(

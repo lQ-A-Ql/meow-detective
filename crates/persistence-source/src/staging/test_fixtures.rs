@@ -2,16 +2,20 @@
 
 mod files;
 pub(crate) mod merge;
-pub(crate) mod ntfs;
-mod records;
-mod tree;
 
 pub use files::{file, file_count, files, insert_file, StagingFile};
-pub use records::{ntfs_count, ntfs_paths, ntfs_records, NtfsPath, NtfsRecord};
-pub use tree::{nonempty_media_target, tree_shape, StagingTreeShape};
 
 use super::{session::read_conn, StagingReadAccess, StagingSession};
 use persistence_sqlite::DbResult;
+
+pub fn reject_completion(staging: &impl super::StagingWriteAccess) -> DbResult<()> {
+    read_conn(staging).execute_batch(
+        "CREATE TRIGGER reject_done BEFORE INSERT ON staging_meta
+         WHEN NEW.key = 'status' AND NEW.value = 'done'
+         BEGIN SELECT RAISE(ABORT, 'synthetic completion failure'); END",
+    )?;
+    Ok(())
+}
 
 pub fn in_memory() -> DbResult<StagingSession> {
     let connection = rusqlite::Connection::open_in_memory()?;
