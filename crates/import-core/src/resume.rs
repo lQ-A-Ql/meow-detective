@@ -71,7 +71,8 @@ pub(crate) fn bind_source_view(
     if initialize_view && !staging_exists {
         persistence_source::runtime::open_store_for_write(conn)?;
     }
-    let has_work = staging_exists || FileRepo::new(conn).count_by_data_source(source)? > 1;
+    let has_work = staging_exists
+        || (prior.is_none() && FileRepo::new(conn).count_by_data_source(source)? > 1);
     match (factory.metadata_identity(), prior) {
         (Some(identity), Some(expected)) if identity == expected => Ok(()),
         (Some(_), Some(_)) => Err(ResumeIdentityError::Changed),
@@ -81,6 +82,25 @@ pub(crate) fn bind_source_view(
         (None, None) => Ok(()),
         (None, Some(_)) => Err(ResumeIdentityError::Changed),
     }
+}
+
+pub(crate) fn require_existing_view(
+    connection: &impl SourceWriteAccess,
+    factory: &dyn EvidenceReaderFactory,
+    collection: Option<&str>,
+) -> Result<(), ResumeIdentityError> {
+    let repo = SourceMetaRepo::new(connection);
+    let prior = repo
+        .read(SOURCE_VIEW_KEY)?
+        .ok_or(ResumeIdentityError::Unbound)?;
+    let identity = factory
+        .metadata_identity()
+        .ok_or(ResumeIdentityError::LiveDevice)?;
+    if identity != prior || repo.read(COLLECTION_VIEW_KEY)?.as_deref() != collection {
+        return Err(ResumeIdentityError::Changed);
+    }
+    factory.validate_snapshot()?;
+    Ok(())
 }
 
 pub(crate) fn bind_collection_view(

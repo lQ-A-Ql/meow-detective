@@ -26,11 +26,22 @@ pub enum PartitionStatus {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub enum PartitionOutput {
+    Staged,
+    Direct {
+        merged_rows: u64,
+        directory_index_failures: u64,
+    },
+    Metadata,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PartitionEntry {
     pub index: usize,
     pub name: String,
     pub fs_kind: String,
-    pub staging_db: String,
+    pub output: PartitionOutput,
     pub status: PartitionStatus,
     pub file_count: u64,
     pub dir_count: u64,
@@ -46,6 +57,11 @@ pub struct PartitionEntry {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StagingManifest {
+    pub version: u32,
+    pub attempt: String,
+    pub generation: String,
+    pub build_id: String,
+    pub ranges: Vec<(u64, Option<u64>)>,
     pub data_source_id: String,
     pub source_path: String,
     pub source_kind: String,
@@ -55,8 +71,19 @@ pub struct StagingManifest {
 }
 
 impl StagingManifest {
+    pub(crate) fn has_completed_staging(&self) -> bool {
+        self.partitions.iter().any(|p| {
+            p.status == PartitionStatus::Done && matches!(p.output, PartitionOutput::Staged)
+        })
+    }
+
     pub fn create(data_source_id: &str, source_path: &str, source_kind: &str) -> Self {
         Self {
+            version: 2,
+            attempt: String::new(),
+            generation: String::new(),
+            build_id: uuid::Uuid::new_v4().to_string(),
+            ranges: Vec::new(),
             data_source_id: data_source_id.to_string(),
             source_path: source_path.to_string(),
             source_kind: source_kind.to_string(),
@@ -66,13 +93,28 @@ impl StagingManifest {
         }
     }
 
-    pub fn load(case_root: &Path, data_source_id: &str) -> Option<Self> {
+    pub fn load(case_root: &Path, data_source_id: &str) -> Result<Option<Self>, StagingError> {
         let path = manifest_path(case_root, data_source_id);
-        if !path.exists() {
-            return None;
+        if !path.try_exists()? {
+            return Ok(None);
         }
-        let data = std::fs::read_to_string(path).ok()?;
-        serde_json::from_str(&data).ok()
+        let data = std::fs::read(path)?;
+        let value: serde_json::Value = serde_json::from_slice(&data)?;
+        if value.get("version").is_none()
+            && value["dataSourceId"] == data_source_id
+            && value["partitions"]
+                .as_array()
+                .is_some_and(|partitions| partitions.iter().all(|p| p["stagingDb"].is_string()))
+        {
+            return Ok(None);
+        }
+        let manifest: Self = serde_json::from_value(value)?;
+        if manifest.version != 2 || manifest.data_source_id != data_source_id {
+            return Err(StagingError::InvalidState(
+                "enumeration manifest identity".into(),
+            ));
+        }
+        Ok(Some(manifest))
     }
 
     pub fn save(&self, case_root: &Path) -> Result<(), StagingError> {
@@ -97,7 +139,11 @@ fn manifest_path(case_root: &Path, data_source_id: &str) -> PathBuf {
 }
 
 pub fn staging_db_path(case_root: &Path, data_source_id: &str, partition_index: usize) -> PathBuf {
-    staging_dir(case_root, data_source_id).join(format!("enum_partition_{partition_index}.db"))
+    persistence_source::staging::StagingRepo::partition_path(
+        case_root,
+        data_source_id,
+        partition_index,
+    )
 }
 
 pub fn open_partition_staging(

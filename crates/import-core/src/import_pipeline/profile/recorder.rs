@@ -96,27 +96,6 @@ impl PhaseRecorder {
         self.checkpoint(phase);
     }
 
-    pub(crate) fn observe_staging_wal(
-        &mut self,
-        phase: Phase,
-        conn: &(impl persistence_source::staging::StagingReadAccess + ?Sized),
-    ) {
-        if self.profiler.is_some() {
-            let sampled_wal_bytes = conn.database_path().and_then(|path| {
-                std::fs::metadata(format!("{}-wal", path.display()))
-                    .ok()
-                    .map(|metadata| metadata.len())
-            });
-            self.count(
-                phase,
-                Counters {
-                    sampled_wal_bytes,
-                    ..Counters::default()
-                },
-            );
-        }
-    }
-
     fn checkpoint(&mut self, phase: Phase) {
         if self.last_persisted.is_some_and(|(last_phase, time)| {
             last_phase == phase && time.elapsed() < Duration::from_millis(250)

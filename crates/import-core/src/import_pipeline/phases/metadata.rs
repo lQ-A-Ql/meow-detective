@@ -24,6 +24,7 @@ pub(super) fn complete_metadata_partitions(
         .filter(|entry| metadata.contains(&entry.index))
     {
         partition.status = staging::PartitionStatus::Done;
+        partition.output = staging::PartitionOutput::Metadata;
         partition.file_count = 0;
         partition.dir_count = 0;
         partition.total_size = 0;

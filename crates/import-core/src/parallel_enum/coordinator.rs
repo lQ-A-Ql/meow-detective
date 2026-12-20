@@ -54,6 +54,7 @@ pub(crate) fn enumerate_partitions_profiled(
     deadline_unix_ms: Option<u64>,
     profiler: Option<ImportProfiler>,
     progress_cb: &dyn Fn(usize, u32, &str),
+    consume: &mut dyn FnMut(&mut PartitionResult) -> Result<(), ParallelEnumError>,
 ) -> Result<Vec<PartitionResult>, ParallelEnumError> {
     if partitions.is_empty() {
         return Ok(Vec::new());
@@ -116,12 +117,20 @@ pub(crate) fn enumerate_partitions_profiled(
         &cancel_token,
         deadline_unix_ms,
         progress_cb,
+        consume,
     );
     channels.queue.stop();
     drop(channels.result_rx);
     drop(channels.progress_rx);
-    join_workers(handles)?;
+    let joined = join_workers(handles);
     let mut results = results?;
+    joined?;
+    if results.len() != submitted && !cancel_token.load(Ordering::Acquire) {
+        ParallelEnumError::check_active(&cancel_token, deadline_unix_ms)?;
+        return Err(ParallelEnumError::Filesystem(
+            "partition producer stopped".into(),
+        ));
+    }
     results.sort_by_key(|result| result.index);
     Ok(results)
 }
@@ -209,6 +218,7 @@ fn collect_results(
     cancel: &AtomicBool,
     deadline_unix_ms: Option<u64>,
     progress_cb: &dyn Fn(usize, u32, &str),
+    consume: &mut dyn FnMut(&mut PartitionResult) -> Result<(), ParallelEnumError>,
 ) -> Result<Vec<PartitionResult>, ParallelEnumError> {
     let mut results = Vec::with_capacity(submitted);
     while results.len() < submitted {
@@ -217,7 +227,8 @@ fn collect_results(
         }
         drain_progress(progress_rx, results.len(), submitted, progress_cb);
         match result_rx.recv_timeout(Duration::from_millis(25)) {
-            Ok(result) => {
+            Ok(mut result) => {
+                consume(&mut result)?;
                 report_completion(&result, progress_cb);
                 results.push(result);
             }

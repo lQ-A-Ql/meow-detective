@@ -16,7 +16,7 @@ use super::{observation::CatalogObservation, CatalogInputPolicy, NativeCatalogEr
 pub(super) struct PreparedInput {
     pub acquisition: AcquisitionId,
     pub expected: Option<SourceCaptureRef>,
-    factory: Option<SharedReaderFactory>,
+    pub(super) factory: Option<SharedReaderFactory>,
     observation: CatalogObservation,
 }
 
@@ -48,6 +48,27 @@ impl PreparedInput {
             .expected
             .as_ref()
             .expect("block catalog input has a registered revision");
+        if ctx.initial_catalog
+            && ctx.import_config.collection_plan.is_none()
+            && ctx.source_connection()?.generation_name()? != "source.fjall"
+        {
+            let content = evidence_access::source_runtime::capture_source_content_factory(
+                &source.source_path,
+                &source.kind,
+                &factory,
+                ctx.options.cancel_token,
+            )?;
+            let (_, revision) =
+                SourceRevisionRepo::new(&*ctx.conn).current(&ctx.case_id.0, &source.id.0)?;
+            if revision.metadata_identity.as_deref() != Some(content.metadata_identity().as_str()) {
+                return Err(NativeCatalogError::SourceChanged);
+            }
+            evidence_access::source_runtime::persist_registered_content(
+                ctx.source_connection()?,
+                &capture.source,
+                &content,
+            )?;
+        }
         source_revision::persist_collection_content(
             ctx,
             source,

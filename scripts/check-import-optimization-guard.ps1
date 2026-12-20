@@ -116,7 +116,11 @@ foreach ($pattern in @(
 }
 if ($stagingMerge -notmatch 'persistence_source::staging::CatalogMerge::new\(' -or
     $catalogMerge -notmatch 'self\.catalog\.begin_write\(' -or
-    $catalogMerge -notmatch 'session\.append_with_input_holds\(' -or
+    $catalogMerge -notmatch 'self\.catalog\.begin_initial_catalog\(' -or
+    $catalogMerge -notmatch 'session\.append_partition\(root,\s*true,\s*cancel' -or
+    $catalogMerge -notmatch 'session\.append_partition\(root,\s*false,\s*cancel' -or
+    $catalogMerge -notmatch 'Box::new\(memory\.holds\)' -or
+    $stagingMerge -notmatch 'catalog\.finish\(cancel\)' -or
     $stagingMerge -notmatch '\.with_input_reservation\(' -or
     $catalogMerge -notmatch 'session\.finish\(' -or
     $catalogSql -notmatch 'FROM\s+file_entries') {

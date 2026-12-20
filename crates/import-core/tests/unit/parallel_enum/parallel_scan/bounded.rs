@@ -122,7 +122,7 @@ fn factory(readers: usize) -> Factory {
 fn run(
     factory: &Factory,
     limit: u64,
-    consume: impl FnMut(&MftBatch, &mut PhaseRecorder) -> Result<(), ParallelEnumError>,
+    consume: impl FnMut(&mut MftBatch, &mut PhaseRecorder) -> Result<(), ParallelEnumError>,
 ) -> Result<(), ParallelEnumError> {
     let _scope = factory.pool.enter();
     let mut profile = PhaseRecorder::new(None, Some(0));
@@ -151,7 +151,7 @@ fn one_reader_overlaps_the_single_consumer_without_a_free_cpu_slot() {
     run(&factory, 256 * MIB, |batch, _| {
         seen += batch.scanned_records;
         if batch.start_record == 0 {
-            // The producer can execute the next batch while SQLite owns this one.
+            // The producer can execute the next batch while this one is retained.
             factory.reads.wait(2);
             assert!(
                 factory.pool.snapshot().0.bytes > 0,
@@ -167,7 +167,7 @@ fn one_reader_overlaps_the_single_consumer_without_a_free_cpu_slot() {
 }
 
 #[test]
-fn slow_head_never_dispatches_beyond_credits_and_tail_stays_ordered() {
+fn slow_head_allows_later_ranges_within_the_byte_budget() {
     let mut factory = factory(4);
     let gate = Arc::new((Mutex::new(false), Condvar::new()));
     factory.head = Some(gate.clone());
@@ -195,20 +195,27 @@ fn slow_head_never_dispatches_beyond_credits_and_tail_stays_ordered() {
             *gate.0.lock().unwrap() = true;
             gate.1.notify_all();
             assert!(reached, "head test failed to start four admitted reads");
-            assert_eq!(
-                count, 4,
-                "slow head cannot create a fifth outstanding batch"
-            );
+            assert!(count >= 4);
         });
-        let mut next = 0;
+        let mut ranges = std::collections::BTreeMap::new();
         run(&factory, per_batch * 4, |batch, _| {
-            assert_eq!(batch.start_record, next);
-            next += batch.scanned_records;
+            assert!(ranges
+                .insert(batch.start_record, batch.scanned_records)
+                .is_none());
             assert!(factory.pool.snapshot().0.bytes <= per_batch * 4);
             Ok(())
         })
         .unwrap();
-        assert_eq!(next, 40_003);
+        assert_eq!(
+            ranges.into_iter().collect::<Vec<_>>(),
+            [
+                (0, 10_000),
+                (10_000, 10_000),
+                (20_000, 10_000),
+                (30_000, 10_000),
+                (40_000, 3),
+            ]
+        );
     });
     assert_eq!(factory.pool.snapshot().0, Resources::default());
 }
@@ -224,7 +231,6 @@ fn slow_consumer_allows_reads_up_to_the_shared_credit_window() {
     let limit = per_batch * 7;
     let mut next = 0;
     run(&factory, limit, |batch, _| {
-        assert_eq!(batch.start_record, next);
         if next == 0 {
             // One consuming batch and six admitted in flight; a single-slot
             // channel stops four producers before the seventh read can start.

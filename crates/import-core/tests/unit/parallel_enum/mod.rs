@@ -3,39 +3,24 @@ use super::*;
 mod api;
 use api::enumerate_partitions_parallel;
 mod lazy_ntfs;
-#[path = "../../support/import_ntfs_fixture.rs"]
-pub(super) mod ntfs_fixture;
-mod path_projection;
-mod staging_lifecycle;
-mod writer_cost;
 use super::{
-    batch_sink::EnumerationStats,
-    ntfs::{
-        mft_scan::{
-            open_partition_evidence_reader, read_ntfs_mft_parameters_at, read_ntfs_mft_stream,
-        },
-        path_reconstruction::{
-            directory_reference_sequence_matches,
-            mft_directory_index_backfill_actions_with_representatives,
-            update_mft_staging_paths_via_sqlite, MftCatalog, MftDirectoryIndexBackfillAction,
-        },
-        size_reconciliation::apply_authoritative_size,
-        validation::validate_mft_staging_shape,
+    ntfs::mft_scan::{
+        open_partition_evidence_reader, read_ntfs_mft_parameters_at, read_ntfs_mft_stream,
     },
     partition_work::enumerate_single_partition,
 };
 use crate::staging;
+pub(super) use crate::tests::ntfs_fixture;
 use domain::error::{ErrorCategory, ServiceErrorCategory};
 use domain::DataSourceId;
 use evidence_core::filesystem::root_node;
 use evidence_core::{EvidenceReader, FileSystemReader, FsNode, PartitionWindowReader};
-use fs_ntfs::mft_scanner::{MftRecord, MftScanner};
-use fs_ntfs::{NtfsDirectoryEntry, NtfsReader};
+use fs_ntfs::mft_scanner::MftScanner;
+use fs_ntfs::NtfsReader;
 use image_e01::E01Reader;
-use persistence_source::staging::StagingWriteAccess;
-use persistence_source::staging::{NtfsStagingRepo, StagingRepo};
+use persistence_source::staging::StagingRepo;
 use persistence_source::test_fixtures as fixtures;
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::HashSet;
 use std::io::{self, Cursor, Read, Seek, SeekFrom};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -233,72 +218,6 @@ fn fake_partitions(
         .collect()
 }
 
-fn fake_mft_record(record_number: u64, parent_ref: u64, name: &str, is_dir: bool) -> MftRecord {
-    MftRecord {
-        record_number,
-        sequence_number: 0,
-        name: name.to_string(),
-        parent_ref,
-        parent_sequence_number: 0,
-        is_dir,
-        size: if is_dir { 0 } else { 12 },
-        created_at: None,
-        modified_at: None,
-        accessed_at: None,
-        changed_at: None,
-        hidden: false,
-        system: false,
-        read_only: false,
-        encrypted: false,
-        archive: false,
-        has_attribute_list: false,
-        deleted: false,
-        is_valid: true,
-    }
-}
-
-fn fake_deleted_mft_record(
-    record_number: u64,
-    parent_ref: u64,
-    name: &str,
-    is_dir: bool,
-) -> MftRecord {
-    let mut record = fake_mft_record(record_number, parent_ref, name, is_dir);
-    record.deleted = true;
-    record
-}
-
-fn fake_ntfs_index_entry(
-    mft_ref: u64,
-    name: impl Into<String>,
-    is_dir: bool,
-) -> NtfsDirectoryEntry {
-    NtfsDirectoryEntry {
-        name: name.into(),
-        is_dir,
-        size: if is_dir { 0 } else { 12 },
-        mft_ref,
-        hidden: false,
-        system: false,
-        read_only: false,
-        encrypted: false,
-        archive: false,
-    }
-}
-
-fn mft_directory_index_backfill_actions(
-    path_map: &mut HashMap<u64, (Option<u64>, String, bool)>,
-    directory_ref: u64,
-    entries: Vec<NtfsDirectoryEntry>,
-) -> Vec<MftDirectoryIndexBackfillAction> {
-    mft_directory_index_backfill_actions_with_representatives(
-        path_map,
-        &mut HashMap::new(),
-        directory_ref,
-        entries,
-    )
-}
-
 #[test]
 fn test_default_worker_count() {
     let count = resolve_worker_count(None);
@@ -325,65 +244,6 @@ fn test_resolve_worker_count() {
 #[test]
 fn test_resolve_worker_count_one() {
     assert_eq!(resolve_worker_count(Some(1)), 1);
-}
-
-#[test]
-fn ntfs_mft_fast_path_writes_partition_prefixed_ids() {
-    let conn = fixtures::in_memory().unwrap();
-    let mut encrypted_record = fake_mft_record(43, 42, "notepad.exe", false);
-    encrypted_record.encrypted = true;
-    let records = vec![
-        fake_mft_record(5, 5, ".", true),
-        fake_mft_record(42, 5, "Windows", true),
-        encrypted_record,
-    ];
-    stage_mft_records_for_test(&conn, &records, "ds-1", 3);
-
-    let root_parent: Option<String> = fixtures::file(&conn, "mft:3:5").unwrap().unwrap().parent_id;
-    let child_parent: Option<String> = fixtures::file(&conn, "mft:3:43")
-        .unwrap()
-        .unwrap()
-        .parent_id;
-    assert!(root_parent.is_none());
-    assert_eq!(child_parent.as_deref(), Some("mft:3:42"));
-    let partition_indexes: Vec<i64> = fixtures::files(&conn)
-        .unwrap()
-        .into_iter()
-        .map(|entry| entry.partition_index.unwrap())
-        .collect();
-    assert_eq!(partition_indexes, vec![3, 3, 3]);
-    let encrypted: bool = fixtures::file(&conn, "mft:3:43")
-        .unwrap()
-        .unwrap()
-        .encrypted
-        .unwrap();
-    assert!(encrypted);
-}
-
-#[test]
-fn authoritative_external_data_size_updates_staging_and_statistics() {
-    let conn = fixtures::in_memory().unwrap();
-    let mut record = fake_mft_record(34_971, 5, "SOFTWARE", false);
-    record.size = 8_192;
-    record.has_attribute_list = true;
-    stage_mft_records_for_test(&conn, &[record], "ds-size", 3);
-    let mut stats = EnumerationStats {
-        file_count: 1,
-        total_size: 8_192,
-        ..EnumerationStats::default()
-    };
-
-    assert!(
-        apply_authoritative_size(&conn, "ds-size", 3, 34_971, 8_192, 75_497_472, &mut stats,)
-            .unwrap()
-    );
-    let size: u64 = fixtures::file(&conn, "mft:3:34971")
-        .unwrap()
-        .unwrap()
-        .size
-        .unwrap();
-    assert_eq!(size, 75_497_472);
-    assert_eq!(stats.total_size, 75_497_472);
 }
 
 #[test]
@@ -417,406 +277,6 @@ fn recursive_enum_persists_partition_index_for_every_row() {
         .count();
     assert_eq!(missing, 0);
     assert_eq!(wrong, 0);
-}
-
-fn insert_staging_entry(conn: &impl StagingWriteAccess, id: &str, ds_id: &str) {
-    if !id.starts_with("mft:") {
-        fixtures::insert_file(
-            conn,
-            &fixtures::StagingFile::new(id, ds_id, "", id, domain::EntryType::File),
-        )
-        .unwrap();
-        return;
-    }
-    let mut fields = id.split(':');
-    assert_eq!(fields.next(), Some("mft"));
-    let partition: usize = fields.next().unwrap().parse().unwrap();
-    let record: u64 = fields.next().unwrap().parse().unwrap();
-    if !NtfsStagingRepo::is_numeric(conn).unwrap() {
-        NtfsStagingRepo::begin(conn, ds_id, partition).unwrap();
-    }
-    conn.mft_writer()
-        .unwrap()
-        .insert(&persistence_source::staging::MftFact {
-            record_number: record,
-            parent_record: None,
-            sequence_number: 0,
-            name: id,
-            is_directory: false,
-            size: None,
-            extension: None,
-            deleted: false,
-            hidden: false,
-            system: false,
-            read_only: false,
-            archive: false,
-            encrypted: false,
-            created: None,
-            modified: None,
-            accessed: None,
-            changed: None,
-        })
-        .unwrap();
-}
-
-fn stage_mft_records_for_test(
-    conn: &impl StagingWriteAccess,
-    records: &[MftRecord],
-    data_source_id: &str,
-    partition_index: usize,
-) -> MftCatalog {
-    NtfsStagingRepo::begin(conn, data_source_id, partition_index).unwrap();
-    let mut statement = conn.mft_writer().unwrap();
-    let mut catalog = MftCatalog::default();
-    catalog.stage_records(&mut statement, records).unwrap();
-    drop(statement);
-    catalog
-}
-
-#[test]
-fn ntfs_mft_updates_paths_and_parent_ids() {
-    let conn = fixtures::in_memory().unwrap();
-
-    let records = vec![
-        fake_mft_record(5, 5, ".", true),
-        fake_mft_record(42, 5, "Windows", true),
-        fake_mft_record(43, 42, "notepad.exe", false),
-    ];
-    let mut catalog = stage_mft_records_for_test(&conn, &records, "ds-mft", 3);
-    catalog
-        .update_staging_paths(&conn, "ds-mft", 3, &AtomicBool::new(false), None)
-        .unwrap();
-
-    let (path, parent_id): (String, Option<String>) = {
-        let entry = fixtures::file(&conn, "mft:3:43").unwrap().unwrap();
-        (entry.path, entry.parent_id)
-    };
-    assert_eq!(path, "Windows/notepad.exe");
-    assert_eq!(parent_id.as_deref(), Some("mft:3:42"));
-}
-
-#[test]
-fn ntfs_directory_index_backfill_traverses_newly_discovered_directories() {
-    let mut path_map = HashMap::new();
-    path_map.insert(5, (None, "/".to_string(), true));
-    let mut indexes = HashMap::new();
-    indexes.insert(5, vec![fake_ntfs_index_entry(42, "Users", true)]);
-    indexes.insert(42, vec![fake_ntfs_index_entry(43, "Liu Yang", true)]);
-    indexes.insert(43, vec![fake_ntfs_index_entry(44, "NTUSER.DAT", false)]);
-
-    let mut queue = VecDeque::from([5u64]);
-    let mut visited = HashSet::new();
-    while let Some(dir_ref) = queue.pop_front() {
-        if !visited.insert(dir_ref) {
-            continue;
-        }
-
-        for action in mft_directory_index_backfill_actions(
-            &mut path_map,
-            dir_ref,
-            indexes.remove(&dir_ref).unwrap_or_default(),
-        ) {
-            if action.is_dir && !visited.contains(&action.mft_ref) {
-                queue.push_back(action.mft_ref);
-            }
-        }
-    }
-
-    assert_eq!(visited, HashSet::from([5, 42, 43]));
-    assert_eq!(
-        path_map.get(&44),
-        Some(&(Some(43), "NTUSER.DAT".to_string(), false))
-    );
-}
-
-#[test]
-fn ntfs_directory_index_parentage_corrects_existing_misparented_rows() {
-    let conn = fixtures::in_memory().unwrap();
-    let ds_id = "ds-index-parentage";
-    insert_staging_entry(&conn, "mft:4:5", ds_id);
-    insert_staging_entry(&conn, "mft:4:42", ds_id);
-    insert_staging_entry(&conn, "mft:4:43", ds_id);
-    let mut path_map = HashMap::new();
-    path_map.insert(5, (None, "/".to_string(), true));
-    path_map.insert(42, (Some(5), "Users".to_string(), true));
-    path_map.insert(43, (Some(5), "Liu Yang".to_string(), true));
-
-    let actions = mft_directory_index_backfill_actions(
-        &mut path_map,
-        42,
-        vec![fake_ntfs_index_entry(43, "Liu Yang", true)],
-    );
-
-    assert_eq!(actions.len(), 1);
-    assert_eq!(
-        path_map.get(&43),
-        Some(&(Some(42), "Liu Yang".to_string(), true))
-    );
-
-    let deleted_records = HashSet::new();
-    update_mft_staging_paths_via_sqlite(
-        &conn,
-        ds_id,
-        4,
-        &path_map,
-        &deleted_records,
-        &AtomicBool::new(false),
-        None,
-    )
-    .unwrap();
-    let (path, parent_id): (String, Option<String>) = {
-        let entry = fixtures::file(&conn, "mft:4:43").unwrap().unwrap();
-        (entry.path, entry.parent_id)
-    };
-
-    assert_eq!(path, "Users/Liu Yang");
-    assert_eq!(parent_id.as_deref(), Some("mft:4:42"));
-}
-
-#[test]
-fn ntfs_directory_index_backfill_preserves_canonical_name_priority() {
-    let mut path_map = HashMap::new();
-    path_map.insert(5, (None, "/".to_string(), true));
-    path_map.insert(42, (Some(5), "PROGRA~1".to_string(), true));
-
-    let actions = mft_directory_index_backfill_actions(
-        &mut path_map,
-        5,
-        vec![
-            fake_ntfs_index_entry(42, "Program Files", true),
-            fake_ntfs_index_entry(42, "Program Files Hardlink", true),
-        ],
-    );
-
-    assert_eq!(actions[0].name, "Program Files");
-    assert_eq!(actions[1].name, "Program Files Hardlink");
-    assert_eq!(
-        path_map.get(&42),
-        Some(&(Some(5), "Program Files".to_string(), true))
-    );
-}
-
-#[test]
-fn ntfs_hardlink_representative_is_deterministic_across_parent_order() {
-    fn select(order: &[(u64, &str)]) -> HashMap<u64, (Option<u64>, String, bool)> {
-        let mut path_map = HashMap::from([
-            (5, (None, "/".to_string(), true)),
-            (10, (Some(5), "Alpha".to_string(), true)),
-            (20, (Some(5), "Beta".to_string(), true)),
-        ]);
-        let mut representatives = HashMap::new();
-        for (parent, name) in order {
-            mft_directory_index_backfill_actions_with_representatives(
-                &mut path_map,
-                &mut representatives,
-                *parent,
-                vec![fake_ntfs_index_entry(99, *name, false)],
-            );
-        }
-        path_map
-    }
-
-    let forward = select(&[(20, "zeta.txt"), (10, "alpha.txt")]);
-    let reverse = select(&[(10, "alpha.txt"), (20, "zeta.txt")]);
-
-    assert_eq!(forward.get(&99), reverse.get(&99));
-    assert_eq!(
-        forward.get(&99),
-        Some(&(Some(10), "alpha.txt".to_string(), false))
-    );
-}
-
-#[test]
-fn ntfs_directory_reference_sequence_rejects_reused_record() {
-    let sequences = HashMap::from([(42, 7)]);
-    let live = HashSet::new();
-
-    assert!(directory_reference_sequence_matches(
-        &sequences, &live, 42, 7
-    ));
-    assert!(!directory_reference_sequence_matches(
-        &sequences, &live, 42, 8
-    ));
-    assert!(directory_reference_sequence_matches(
-        &sequences, &live, 99, 1
-    ));
-    let deleted = HashSet::from([42]);
-    assert!(directory_reference_sequence_matches(
-        &sequences, &deleted, 42, 6
-    ));
-    assert!(!directory_reference_sequence_matches(
-        &sequences, &deleted, 42, 5
-    ));
-}
-
-#[test]
-fn ntfs_directory_index_backfill_updates_persisted_mft_name() {
-    let conn = fixtures::in_memory().unwrap();
-    let ds_id = "ds-index-name";
-    insert_staging_entry(&conn, "mft:4:5", ds_id);
-    insert_staging_entry(&conn, "mft:4:42", ds_id);
-    let mut path_map = HashMap::from([
-        (5, (None, "/".to_string(), true)),
-        (42, (Some(5), "PROGRA~1".to_string(), true)),
-    ]);
-
-    mft_directory_index_backfill_actions(
-        &mut path_map,
-        5,
-        vec![fake_ntfs_index_entry(42, "Program Files", true)],
-    );
-    update_mft_staging_paths_via_sqlite(
-        &conn,
-        ds_id,
-        4,
-        &path_map,
-        &HashSet::new(),
-        &AtomicBool::new(false),
-        None,
-    )
-    .unwrap();
-
-    let name: String = fixtures::file(&conn, "mft:4:42").unwrap().unwrap().name;
-    assert_eq!(name, "Program Files");
-}
-
-#[test]
-fn mft_large_record_count_uses_sqlite_resolver() {
-    let conn = fixtures::in_memory().unwrap();
-    let ds_id = "ds-mft-large";
-    insert_staging_entry(&conn, "mft:9:5", ds_id);
-    insert_staging_entry(&conn, "mft:9:42", ds_id);
-    insert_staging_entry(&conn, "mft:9:43", ds_id);
-    let mut path_map = HashMap::new();
-    path_map.insert(5, (None, "/".to_string(), true));
-    path_map.insert(42, (Some(5), "Windows".to_string(), true));
-    path_map.insert(43, (Some(42), "notepad.exe".to_string(), false));
-
-    let deleted_records = HashSet::new();
-    update_mft_staging_paths_via_sqlite(
-        &conn,
-        ds_id,
-        9,
-        &path_map,
-        &deleted_records,
-        &AtomicBool::new(false),
-        None,
-    )
-    .unwrap();
-
-    let (path, parent_id): (String, Option<String>) = {
-        let entry = fixtures::file(&conn, "mft:9:43").unwrap().unwrap();
-        (entry.path, entry.parent_id)
-    };
-    assert_eq!(path, "Windows/notepad.exe");
-    assert_eq!(parent_id.as_deref(), Some("mft:9:42"));
-}
-
-#[test]
-fn numeric_mft_key_does_not_conflate_zero_with_another_record() {
-    let conn = fixtures::in_memory().unwrap();
-    insert_staging_entry(&conn, "mft:8:0", "ds-mft");
-    insert_staging_entry(&conn, "mft:8:77", "ds-mft");
-
-    let mut path_map = HashMap::new();
-    path_map.insert(5, (None, "/".to_string(), true));
-    path_map.insert(77, (Some(5), "orphan.bin".to_string(), false));
-
-    let deleted_records = HashSet::new();
-    update_mft_staging_paths_via_sqlite(
-        &conn,
-        "ds-mft",
-        8,
-        &path_map,
-        &deleted_records,
-        &AtomicBool::new(false),
-        None,
-    )
-    .unwrap();
-
-    let bad: (String, Option<String>) = {
-        let entry = fixtures::file(&conn, "mft:8:77").unwrap().unwrap();
-        (entry.path, entry.parent_id)
-    };
-    let zero_path: String = fixtures::file(&conn, "mft:8:0").unwrap().unwrap().path;
-    assert_eq!(bad.0, "orphan.bin");
-    assert_eq!(bad.1.as_deref(), Some("mft:8:5"));
-    assert_eq!(zero_path, "");
-}
-
-#[test]
-fn ntfs_mft_deleted_orphan_uses_deleted_orphans_path() {
-    let conn = fixtures::in_memory().unwrap();
-    let ds_id = "ds-deleted-orphan";
-    let records = vec![
-        fake_mft_record(5, 5, ".", true),
-        fake_deleted_mft_record(77, 999, "old.txt", false),
-    ];
-    let mut catalog = stage_mft_records_for_test(&conn, &records, ds_id, 2);
-    catalog
-        .update_staging_paths(&conn, ds_id, 2, &AtomicBool::new(false), None)
-        .unwrap();
-
-    let (path, parent_id): (String, Option<String>) = {
-        let entry = fixtures::file(&conn, "mft:2:77").unwrap().unwrap();
-        (entry.path, entry.parent_id)
-    };
-    assert_eq!(path, "/$DeletedOrphans/77-old.txt");
-    assert_eq!(parent_id.as_deref(), Some("mft:2:5"));
-    let deleted: i64 = i64::from(fixtures::file(&conn, "mft:2:77").unwrap().unwrap().deleted);
-    assert_eq!(deleted, 1);
-}
-
-#[test]
-fn ntfs_mft_data_volume_without_windows_directories_is_accepted() {
-    let conn = fixtures::in_memory().unwrap();
-    let ds_id = "ds-flat-mft";
-    let records = [
-        fake_mft_record(5, 5, ".", true),
-        fake_mft_record(5662, 5, "Media", true),
-        fake_mft_record(109959, 5662, "video.mp4", false),
-    ];
-    let mut catalog = stage_mft_records_for_test(&conn, &records, ds_id, 3);
-    catalog
-        .update_staging_paths(&conn, ds_id, 3, &AtomicBool::new(false), None)
-        .unwrap();
-    validate_mft_staging_shape(&conn).unwrap();
-}
-
-#[test]
-fn ntfs_mft_rejects_a_numeric_projection_with_an_orphan() {
-    let conn = fixtures::in_memory().unwrap();
-    let records = [
-        fake_mft_record(5, 5, ".", true),
-        fake_mft_record(42, 5, "a.txt", false),
-    ];
-    stage_mft_records_for_test(&conn, &records, "ds-orphan", 4);
-    NtfsStagingRepo::write_paths(&conn, |paths| {
-        paths.insert(5, "", ".", None, 0)?;
-        paths.insert(42, "a.txt", "a.txt", Some(999), 1)?;
-        Ok::<(), persistence_sqlite::DbError>(())
-    })
-    .unwrap();
-
-    let error = validate_mft_staging_shape(&conn).unwrap_err();
-    assert!(error.to_string().contains("reachable=1"));
-    assert!(error.to_string().contains("orphans=1"));
-}
-
-#[test]
-fn ntfs_mft_rejects_generic_staging_even_with_a_well_formed_tree() {
-    let conn = fixtures::in_memory().unwrap();
-    let ds_id = "ds-string-mft";
-    let root =
-        fixtures::StagingFile::new("mft:4:5", ds_id, "\\", "\\", domain::EntryType::Directory);
-    fixtures::insert_file(&conn, &root).unwrap();
-    let mut child =
-        fixtures::StagingFile::new("mft:4:42", ds_id, "a.txt", "a.txt", domain::EntryType::File);
-    child.parent_id = Some(root.id);
-    fixtures::insert_file(&conn, &child).unwrap();
-
-    let error = validate_mft_staging_shape(&conn).unwrap_err();
-    assert!(error.to_string().contains("not using numeric staging"));
 }
 
 #[test]
@@ -906,52 +366,56 @@ fn real_liuyang_bitlocker_reader_uses_mft_catalog_path() {
     );
 
     let temp = tempfile::TempDir::new().unwrap();
-    let mut conn = staging::open_partition_staging(temp.path(), "source-liuyang", 5).unwrap();
-    let started = Instant::now();
-    let stats = enumerate_ntfs_reader_to_staging(
-        &mut conn,
-        plaintext,
+    let source =
+        crate::tests::staging_support::NativeSourceFixture::new(temp.path(), "source-liuyang");
+    let placeholder = crate::tests::staging_support::seed_placeholder(
+        &source.conn,
         "source-liuyang",
         5,
-        0,
-        &AtomicBool::new(false),
-        None,
-    )
-    .expect("enumerate Liu Yang NTFS catalog via plaintext reader");
+        "Encrypted volume",
+    );
+    let cancel = AtomicBool::new(false);
+    let started = Instant::now();
+    let prepared = from_reader(plaintext, 5, &cancel, None).unwrap();
+    let (files, directories, _, failures) = prepared.counts();
+    let mut catalog = staging::catalog_merge(&source.conn, "source-liuyang").unwrap();
+    let merged = prepared
+        .append(
+            &mut catalog,
+            "source-liuyang",
+            "Partition 5 (NTFS, unlocked)",
+            &cancel,
+            None,
+        )
+        .unwrap();
+    catalog.finish(&cancel).unwrap();
     let elapsed = started.elapsed();
-    let rows = stats.file_count + stats.dir_count;
+    let rows = files + directories;
     eprintln!(
         "Liu Yang BitLocker MFT catalog: rows={rows} files={} dirs={} directoryIndexFailures={} elapsedMs={} rowsPerSec={:.0}",
-        stats.file_count,
-        stats.dir_count,
-        stats.directory_index_failures,
+        files,
+        directories,
+        failures,
         elapsed.as_millis(),
         rows as f64 / elapsed.as_secs_f64().max(0.001),
     );
 
-    assert!(stats.file_count > 0, "catalog must contain files");
-    assert!(stats.dir_count > 0, "catalog must contain directories");
-    let shape = fixtures::tree_shape(&conn, "source-liuyang", 5, "mft:5:5").unwrap();
-    let root_count = shape.roots;
-    let root_child_count = shape.root_children;
-    let reachable_count = shape.reachable;
-    let orphan_count = shape.orphans;
-    eprintln!(
-        "Liu Yang BitLocker tree: rootChildren={root_child_count} reachable={reachable_count} orphans={orphan_count} total={rows}"
-    );
-    assert_eq!(root_count, 1, "catalog must contain one NTFS root");
-    assert_eq!(reachable_count, rows, "all catalog rows must be reachable");
-    assert_eq!(orphan_count, 0, "catalog must not contain orphan rows");
-    assert!(
-        root_child_count > 0,
-        "catalog must contain at least one reachable root child"
-    );
-
-    let (target, target_is_media) = fixtures::nonempty_media_target(&conn, "source-liuyang", 5)
-        .unwrap()
-        .expect("find a non-empty Liu Yang BitLocker file");
-    let target_id = target.id;
-    let target_path = target.path;
+    assert!(files > 0 && directories > 0);
+    assert_eq!(merged + 1, rows);
+    let entries = source.catalog_records();
+    let ids: HashSet<_> = entries.iter().map(|r| r.id.as_str()).collect();
+    assert!(entries
+        .iter()
+        .filter_map(|r| r.parent_id.as_deref())
+        .all(|id| ids.contains(id)));
+    let target = entries
+        .iter()
+        .filter(|r| !r.deleted && r.encrypted == Some(false) && r.size.is_some_and(|n| n > 0))
+        .filter(|r| !r.name.starts_with('$'))
+        .max_by_key(|r| r.size)
+        .unwrap();
+    let target_id = &target.id;
+    let target_path = &target.path;
     let target_size = target.size.unwrap();
     let target_inode = target_id
         .rsplit(':')
@@ -970,7 +434,7 @@ fn real_liuyang_bitlocker_reader_uses_mft_catalog_path() {
     .expect("open Liu Yang plaintext reader for range reads");
     let target_fs = NtfsReader::open(target_plaintext, 0).expect("open target NTFS reader");
     eprintln!(
-        "Liu Yang BitLocker range target: id={target_id} size={target_size} media={target_is_media} path={target_path}"
+        "Liu Yang BitLocker range target: id={target_id} size={target_size} path={target_path}"
     );
     for (label, offset) in [
         ("head", 0),
@@ -989,53 +453,7 @@ fn real_liuyang_bitlocker_reader_uses_mft_catalog_path() {
         assert!(!bytes.is_empty(), "{label} file range must return bytes");
     }
 
-    let source_conn = persistence_source::SourceWriteSession::open_or_create(
-        temp.path(),
-        &DataSourceId("source-liuyang".into()),
-    )
-    .unwrap();
-    let _source_storage = persistence_source::runtime::open_source_for_build(
-        &source_conn,
-        &DataSourceId("source-liuyang".into()),
-    )
-    .unwrap();
-    let placeholder = domain::FileEntry {
-        id: domain::FileEntryId("placeholder-5".into()),
-        parent_id: None,
-        data_source_id: DataSourceId("source-liuyang".into()),
-        path: "__partition_placeholder__/5/unlocked".into(),
-        name: "Encrypted volume".into(),
-        entry_type: domain::EntryType::Directory,
-        size: None,
-        ext: None,
-        deleted: false,
-        hidden: false,
-        system: false,
-        encrypted: false,
-        read_only: false,
-        archive: false,
-        unix_mode: None,
-        created_at: None,
-        modified_at: None,
-        accessed_at: None,
-        changed_at: None,
-        hash_sha256: None,
-    };
-    let source_files = persistence_source::repositories::FileRepo::new(&source_conn);
-    source_files.insert_batch(&[placeholder]).unwrap();
-    source_files
-        .set_partition_index_by_id(&domain::FileEntryId("placeholder-5".into()), 5)
-        .unwrap();
-    drop(conn);
-    let merge_conn = staging::open_partition_staging(temp.path(), "source-liuyang", 5).unwrap();
-    let cancel = AtomicBool::new(false);
-    let mut catalog =
-        persistence_source::staging::CatalogMerge::new(&source_conn, "source-liuyang")
-            .expect("open source catalog merge");
-    catalog
-        .append_partition(&merge_conn, 5, "Partition 5 (NTFS, unlocked)", &cancel)
-        .expect("fold Liu Yang staging catalog into the partition root");
-    catalog.finish(&cancel).unwrap();
+    let source_files = persistence_source::repositories::FileRepo::new(&source.conn);
     let merged_roots: Vec<(String, String)> = source_files
         .find_roots(&DataSourceId("source-liuyang".into()))
         .unwrap()
@@ -1043,14 +461,11 @@ fn real_liuyang_bitlocker_reader_uses_mft_catalog_path() {
         .map(|entry| (entry.id.0, entry.name))
         .collect();
     let merged_root_children = source_files
-        .count_children(&domain::FileEntryId("placeholder-5".into()))
+        .count_children(&domain::FileEntryId(placeholder.clone()))
         .unwrap();
     assert_eq!(
         merged_roots,
-        vec![(
-            "placeholder-5".to_string(),
-            "Partition 5 (NTFS, unlocked)".to_string()
-        )]
+        vec![(placeholder, "Partition 5 (NTFS, unlocked)".to_string())]
     );
     assert!(merged_root_children > 0, "merged root must expose children");
 }

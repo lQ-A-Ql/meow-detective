@@ -146,7 +146,6 @@ fn skew_pause_cancel_and_read_or_sink_failure_join_workers_and_return_window_byt
             &mut profile,
             256 * MIB,
             |batch, _| {
-                assert_eq!(batch.start_record, next);
                 next += batch.scanned_records;
                 if mode == 5 && next > 10_000 {
                     return Err(ParallelEnumError::Staging(

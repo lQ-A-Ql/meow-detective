@@ -79,7 +79,17 @@ pub(super) fn load_resume_candidates(
     if is_exclusively_bluestore_probe(&probe) {
         return Err(CatalogBuildError::ProbeChanged);
     }
-    repair_resumed_partition_metadata(ctx, data_source, &probe)?;
+    if ctx.initial_catalog {
+        super::super::mirror_partition_data_for_import(
+            ctx,
+            &data_source.id.0,
+            &probe.partitions,
+            probe.gpt_disk_guid.as_deref(),
+        )?;
+        seed_placeholder_roots(ctx.source_connection()?, data_source, &probe)?;
+    } else {
+        repair_resumed_partition_metadata(ctx, data_source, &probe)?;
+    }
     report_probe(ctx, data_source, "probe-resume", &probe, started.elapsed());
     *candidates = probe.candidates;
     Ok(())
@@ -270,6 +280,7 @@ fn seed_manifest_entries(
     candidates: &[datasource_service::ImageFilesystemCandidate],
 ) {
     let index_map = datasource_service::assign_effective_partition_indices(candidates);
+    manifest.ranges = candidates.iter().map(|c| (c.offset, c.length)).collect();
     manifest
         .partitions
         .extend(candidates.iter().enumerate().map(|(ordinal, candidate)| {
@@ -279,7 +290,7 @@ fn seed_manifest_entries(
                 index,
                 name: format_partition_root_name(candidate),
                 fs_kind: format!("{:?}", candidate.kind),
-                staging_db: format!("enum_partition_{index}.db"),
+                output: staging::PartitionOutput::Staged,
                 status: staging::PartitionStatus::Pending,
                 file_count: 0,
                 dir_count: 0,
@@ -291,13 +302,61 @@ fn seed_manifest_entries(
         }));
 }
 
+pub(super) fn classify_partitions(
+    kind: &domain::DataSourceKind,
+    manifest: &mut staging::StagingManifest,
+    candidates: &[datasource_service::ImageFilesystemCandidate],
+) -> Result<(), CatalogBuildError> {
+    let indices = datasource_service::assign_effective_partition_indices(candidates);
+    if manifest.partitions.len() != candidates.len()
+        || manifest
+            .ranges
+            .iter()
+            .copied()
+            .ne(candidates.iter().map(|c| (c.offset, c.length)))
+    {
+        return Err(CatalogBuildError::ProbeChanged);
+    }
+    for (ordinal, (partition, candidate)) in
+        manifest.partitions.iter_mut().zip(candidates).enumerate()
+    {
+        if datasource_service::effective_partition_index(candidate, ordinal, &indices)
+            != partition.index
+            || !partition
+                .fs_kind
+                .eq_ignore_ascii_case(&format!("{:?}", candidate.kind))
+        {
+            return Err(CatalogBuildError::ProbeChanged);
+        }
+        partition.file_count = 0;
+        partition.dir_count = 0;
+        partition.total_size = 0;
+        partition.status = staging::PartitionStatus::Pending;
+        partition.error = None;
+        partition.completed_at = None;
+        partition.output = if crate::parallel_enum::NtfsPartitionPlan::eligible(kind, candidate) {
+            staging::PartitionOutput::Direct {
+                merged_rows: 0,
+                directory_index_failures: 0,
+            }
+        } else {
+            staging::PartitionOutput::Staged
+        };
+    }
+    Ok(())
+}
+
 fn refresh_partition_status(
     case_root: &std::path::Path,
     data_source_id: &str,
     partition: &mut staging::PartitionEntry,
 ) -> Result<(), CatalogBuildError> {
+    if !matches!(partition.output, staging::PartitionOutput::Staged) {
+        return Ok(());
+    }
     let path = staging::staging_db_path(case_root, data_source_id, partition.index);
     if !path.try_exists()? {
+        partition.status = staging::PartitionStatus::Pending;
         return Ok(());
     }
     let connection = staging::open_partition_staging(case_root, data_source_id, partition.index)?;
@@ -310,7 +369,7 @@ fn refresh_partition_status(
             partition.error = None;
         }
         EnumerationCheckpoint::Failed => partition.status = staging::PartitionStatus::Failed,
-        EnumerationCheckpoint::Incomplete => {}
+        EnumerationCheckpoint::Incomplete => partition.status = staging::PartitionStatus::Pending,
     }
     Ok(())
 }

@@ -9,14 +9,27 @@ use persistence_sqlite::repositories::StorageOperationRecord;
 use persistence_sqlite::repositories::StorageOperationState;
 
 pub(crate) fn open_source(
-    ctx: &ImportJobContext<'_>,
+    ctx: &mut ImportJobContext<'_>,
     source: &domain::DataSource,
+    factory: Option<&dyn evidence_core::EvidenceReaderFactory>,
 ) -> Result<(persistence_source::SourceWriteSession, bool), CatalogBuildError> {
     let conn = measure_command(ctx.profiler.as_ref(), Phase::SourceDatabaseOpen, || {
         // Includes connection configuration, migrations and bulk-load recovery.
         persistence_source::SourceWriteSession::open_or_create(ctx.case_root, &source.id)
             .map_err(CatalogBuildError::from)
     })?;
+    let layout = persistence_source::store::SourceBuildLayout::for_case_source(
+        ctx.case_root,
+        &source.id.0,
+        &ctx.job_id.0,
+    )?;
+    if matches!(
+        source.kind,
+        domain::DataSourceKind::Raw | domain::DataSourceKind::E01
+    ) {
+        ctx.initial_catalog =
+            super::catalog_attempt::prepare(ctx, source, &conn, &layout, factory)?;
+    }
     let operation_id =
         register_source_import_operation(ctx.conn, ctx.case_id, &source.id, ctx.job_id)?;
     StorageControlRepo::new(ctx.conn).update_operation_state(
@@ -25,12 +38,7 @@ pub(crate) fn open_source(
         &Utc::now().to_rfc3339(),
         None,
     )?;
-    let layout = persistence_source::store::SourceBuildLayout::for_case_source(
-        ctx.case_root,
-        &source.id.0,
-        &ctx.job_id.0,
-    )?;
-    if !layout.published_path().is_dir() {
+    if !ctx.initial_catalog && !layout.published_path().is_dir() {
         persistence_source::control::bind_generation(
             &conn,
             &format!("source.fjall.build.{}", ctx.job_id.0),

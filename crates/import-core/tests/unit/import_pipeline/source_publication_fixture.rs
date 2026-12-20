@@ -63,6 +63,7 @@ impl CatalogInput {
             profiler: None,
             runtime: Some(runtime.clone()),
             generation_lease: None,
+            initial_catalog: false,
             resource_pool: source_kernel::resources::current_pool(),
         }
     }
@@ -224,9 +225,9 @@ pub(super) fn fixture() -> Fixture {
         logical_size: 0,
     };
     let mut counts = JobOutcomeCounts::default();
-    let context = publication.context(&mut connection, None, &runtime, &cancel, &mut counts);
+    let mut context = publication.context(&mut connection, None, &runtime, &cancel, &mut counts);
     let (mut source_connection, initialize) =
-        setup::open_source(&context, &publication.source).unwrap();
+        setup::open_source(&mut context, &publication.source, Some(factory.as_ref())).unwrap();
     drop(context);
     let mut context = publication.context(
         &mut connection,

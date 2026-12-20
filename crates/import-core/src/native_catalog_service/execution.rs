@@ -70,6 +70,7 @@ fn execute(request: NativeCatalogRequest<'_>) -> Result<CatalogBuildResult, Nati
         profiler: request.profiler.cloned(),
         runtime: None,
         generation_lease: None,
+        initial_catalog: false,
         resource_pool,
     };
     ctx.report_job_progress(0, "Attaching data source")?;
@@ -83,10 +84,11 @@ fn execute(request: NativeCatalogRequest<'_>) -> Result<CatalogBuildResult, Nati
         crate::import_pipeline::profile::phase_metrics(None, 0),
     )?;
     let mut input = input::prepare(&ctx, request.source, &request.input_policy)?;
-    let (mut source_connection, initialize) = match setup::open_source(&ctx, request.source) {
-        Ok(opened) => opened,
-        Err(error) => return finish(&mut ctx, request.source, Err(error)),
-    };
+    let (mut source_connection, initialize) =
+        match setup::open_source(&mut ctx, request.source, input.factory.as_deref()) {
+            Ok(opened) => opened,
+            Err(error) => return finish(&mut ctx, request.source, Err(error)),
+        };
     ctx.source_conn = Some(&mut source_connection);
     let outcome = execute_catalog(
         &mut ctx,
@@ -145,6 +147,7 @@ fn build_fenced(
             profiler: ctx.profiler.clone(),
             runtime: ctx.runtime.clone(),
             generation_lease: ctx.generation_lease.take(),
+            initial_catalog: ctx.initial_catalog,
             resource_pool: ctx.resource_pool.clone(),
         };
         let outcome = super::build_catalog(&mut child, source);

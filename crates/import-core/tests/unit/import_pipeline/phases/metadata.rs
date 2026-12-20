@@ -20,7 +20,7 @@ fn manifest_partition(index: usize, fs_kind: &str) -> PartitionEntry {
         index,
         name: format!("Partition {index}"),
         fs_kind: fs_kind.to_string(),
-        staging_db: format!("enum_partition_{index}.db"),
+        output: crate::staging::PartitionOutput::Staged,
         status: StagingPartitionStatus::Pending,
         file_count: 99,
         dir_count: 88,

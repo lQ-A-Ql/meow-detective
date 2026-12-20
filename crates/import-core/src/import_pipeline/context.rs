@@ -30,6 +30,7 @@ pub(crate) struct ImportJobContext<'a> {
     pub profiler: Option<super::ImportProfiler>,
     pub runtime: Option<std::sync::Arc<evidence_access::source_runtime::SourceRuntime>>,
     pub generation_lease: Option<domain::structure::RevisionReadLease>,
+    pub initial_catalog: bool,
     /// One immutable task owner, captured before factory metadata parsing.
     pub resource_pool: source_kernel::resources::ResourcePool,
 }

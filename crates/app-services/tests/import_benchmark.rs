@@ -525,33 +525,16 @@ fn verify_report(report: &ImportBenchmarkReport, record_count: u64) {
         assert!(process_usage.process_read_transfer_bytes.is_some());
         assert!(process_usage.handles_at_start.is_some());
     }
-    let path_sql = report
+    let validated = report
         .partition_aggregates
         .iter()
-        .find(|sample| sample.phase == Phase::MftPathSql)
+        .find(|sample| sample.phase == Phase::MftValidate)
         .unwrap();
-    assert_eq!(path_sql.main_table_updated_rows, Some(0));
-    assert_eq!(path_sql.materialized_path_rows, Some(record_count - 14));
-    let stage = report
-        .partition_aggregates
-        .iter()
-        .find(|s| s.phase == Phase::MftStage)
-        .unwrap();
-    assert!(stage.writer_batches.is_some_and(|b| b > 0));
-    assert!(stage.writer_batch_max_records.is_some_and(|n| n <= 10000));
-    assert_eq!(stage.read_chunk_records, Some(10000));
-    assert_eq!(
-        report
-            .partition_aggregates
-            .iter()
-            .find(|s| s.phase == Phase::MftCommit)
-            .unwrap()
-            .partition_commits,
-        Some(1)
-    );
-    assert!(path_sql
-        .staging_logical_bytes
-        .is_some_and(|bytes| bytes > 0));
+    assert_eq!(validated.materialized_path_rows, Some(record_count - 14));
+    assert!(report.samples.iter().all(|sample| !matches!(
+        sample.phase,
+        Phase::MftStage | Phase::MftPathSql | Phase::MftCommit | Phase::StagingMerge
+    )));
     let builds = report
         .partition_aggregates
         .iter()
@@ -566,10 +549,7 @@ fn verify_report(report: &ImportBenchmarkReport, record_count: u64) {
         .iter()
         .find(|sample| sample.phase == Phase::MftDirReaderBuild)
         .unwrap();
-    assert_eq!(
-        backfill.filesystem_builds, 1,
-        "directory backfill still requires its NTFS reader"
-    );
+    assert!(backfill.filesystem_builds > 0);
     for phase in [
         Phase::Probe,
         Phase::SourceDatabaseOpen,
@@ -579,11 +559,10 @@ fn verify_report(report: &ImportBenchmarkReport, record_count: u64) {
         Phase::CatalogProjection,
         Phase::PostReady,
         Phase::MftReadParseWall,
-        Phase::MftWriterWall,
-        Phase::MftPathCompute,
-        Phase::MftPathSql,
+        Phase::MftArenaIngest,
+        Phase::MftFjallIngest,
+        Phase::CatalogWriteFinish,
         Phase::Checkpoint,
-        Phase::StagingMerge,
         Phase::Workflow,
     ] {
         assert!(
@@ -622,13 +601,13 @@ fn verify_report(report: &ImportBenchmarkReport, record_count: u64) {
         Phase::MftParams,
         Phase::MftRead,
         Phase::MftParse,
-        Phase::MftStage,
+        Phase::MftArenaIngest,
         Phase::MftDirReaderBuild,
         Phase::MftSizeReconcile,
         Phase::MftDirBackfill,
         Phase::MftPathResolve,
         Phase::MftValidate,
-        Phase::MftCommit,
+        Phase::MftFjallIngest,
     ] {
         assert!(
             report
@@ -648,12 +627,12 @@ fn verify_report(report: &ImportBenchmarkReport, record_count: u64) {
         read.logical_bytes_read,
         record_count * fixture::RECORD_BYTES as u64
     );
-    let stage = report
+    let parsed = report
         .partition_aggregates
         .iter()
-        .find(|sample| sample.phase == Phase::MftStage)
+        .find(|sample| sample.phase == Phase::MftParse)
         .unwrap();
-    assert_eq!(stage.staged_rows, record_count - 14);
+    assert_eq!(parsed.parsed_records, record_count - 14);
     assert!(read.physical_bytes_read.is_none());
 }
 

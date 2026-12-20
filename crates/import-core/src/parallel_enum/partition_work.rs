@@ -6,9 +6,7 @@ use crate::import_pipeline::{profile::PhaseRecorder, ImportProfiler};
 use crate::staging;
 use domain::import::benchmark::{ImportBenchmarkPhase as Phase, ImportBenchmarkState as State};
 use evidence_core::SharedReaderFactory;
-use persistence_source::staging::{
-    EnumerationCheckpoint, EnumerationCounts, StagingRepo, StagingSession,
-};
+use persistence_source::staging::{EnumerationCounts, StagingRepo, StagingSession};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
@@ -27,13 +25,15 @@ pub struct PartitionWork {
 }
 
 /// Result from a single partition enumeration.
-#[derive(Debug)]
 pub struct PartitionResult {
     pub index: usize,
     pub file_count: u64,
     pub dir_count: u64,
     pub total_size: u64,
     pub error: Option<ParallelEnumError>,
+    pub(crate) direct: Option<Box<super::ntfs::PreparedPartition>>,
+    pub(crate) merged_rows: u64,
+    pub(crate) directory_index_failures: u64,
 }
 
 impl PartitionResult {
@@ -48,6 +48,9 @@ impl PartitionResult {
             dir_count: 0,
             total_size: 0,
             error: Some(error),
+            direct: None,
+            merged_rows: 0,
+            directory_index_failures: 0,
         }
     }
 
@@ -58,6 +61,9 @@ impl PartitionResult {
             dir_count: stats.dir_count,
             total_size: stats.total_size,
             error: None,
+            direct: None,
+            merged_rows: 0,
+            directory_index_failures: 0,
         }
     }
 }
@@ -86,21 +92,52 @@ pub(super) fn enumerate_single_partition(
         );
         return PartitionResult::failed(index, error);
     }
+    if let PartitionEnumStrategy::NtfsDeferred(plan) = &partition.strategy {
+        let started = profile.start();
+        let prepared = plan.validate(&partition).and_then(|_| {
+            super::ntfs::from_partition(
+                &partition,
+                cancel_token,
+                deadline_unix_ms,
+                progress_cb,
+                &mut profile,
+            )
+        });
+        return match prepared {
+            Ok(direct) => {
+                profile.record(Phase::Enumeration, started, State::Completed);
+                let (file_count, dir_count, total_size, directory_index_failures) = direct.counts();
+                PartitionResult {
+                    index,
+                    file_count,
+                    dir_count,
+                    total_size,
+                    directory_index_failures,
+                    direct: Some(Box::new(direct)),
+                    merged_rows: 0,
+                    error: None,
+                }
+            }
+            Err(error) => {
+                profile.record(Phase::Enumeration, started, State::Failed);
+                if cancel_token.load(std::sync::atomic::Ordering::Relaxed) {
+                    profile.cancel(Phase::Enumeration);
+                }
+                PartitionResult::failed(index, error)
+            }
+        };
+    }
     let mut conn = match staging::open_partition_staging(case_root, data_source_id, index) {
         Ok(conn) => conn,
         Err(error) => {
             return PartitionResult::failed(index, error.into());
         }
     };
-    match StagingRepo::enumeration_checkpoint(&conn) {
-        Ok(EnumerationCheckpoint::Done(counts)) => {
-            return PartitionResult::completed(index, counts)
-        }
-        Ok(EnumerationCheckpoint::Incomplete | EnumerationCheckpoint::Failed) => {}
-        Err(error) => return PartitionResult::failed(index, error.into()),
+    if let Err(error) = StagingRepo::reset_partition_staging(&mut conn)
+        .and_then(|_| staging::set_staging_meta(&conn, "status", "running"))
+    {
+        return PartitionResult::failed(index, error.into());
     }
-
-    let _ = staging::set_staging_meta(&conn, "status", "running");
     let started = profile.start();
     let result = enumerate_partition(
         &mut conn,

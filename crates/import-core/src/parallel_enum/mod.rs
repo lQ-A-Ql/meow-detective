@@ -1,16 +1,13 @@
 //! Parallel filesystem enumeration.
 //!
-//! Partition coordination, evidence reads, and staging writes remain separate
-//! so evidence-image I/O stays bounded and each source database keeps one
-//! writer per partition staging database.
+//! Workers prepare direct NTFS catalogs or generic partition checkpoints.
+//! The coordinator owns the source catalog writer.
 
 mod batch_sink;
 mod coordinator;
 mod error;
 mod ntfs;
-mod ntfs_entry;
 mod ntfs_plan;
-mod ntfs_sink;
 mod partition_enumeration;
 mod partition_queue;
 mod partition_work;
@@ -22,7 +19,7 @@ pub use error::ParallelEnumError;
 pub use ntfs_plan::{NtfsPartitionPlan, PartitionEnumStrategy};
 pub use partition_work::{PartitionResult, PartitionWork};
 
-pub use ntfs_entry::enumerate_ntfs_reader_to_staging;
+pub(crate) use ntfs::from_reader;
 
 #[cfg(test)]
 #[path = "../../tests/unit/parallel_enum/mod.rs"]

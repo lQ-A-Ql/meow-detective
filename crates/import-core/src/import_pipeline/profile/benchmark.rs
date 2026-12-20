@@ -285,6 +285,7 @@ impl Measurement {
                     | Phase::Enumeration
                     | Phase::Analysis
                     | Phase::MftReadParseWall
+                    | Phase::MftFjallIngest
                     | Phase::MftWriterWall
                     | Phase::MftPathResolve
             ),

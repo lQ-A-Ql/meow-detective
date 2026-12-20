@@ -1,11 +1,8 @@
 use super::super::*;
 use crate::parallel_enum::ntfs::{
-    mft_scan::prepare_mft_scan_from_reader, path_reconstruction::MftCatalog, writer::stage_batches,
+    arena::Scanned, mft_scan::prepare_mft_scan_from_reader, projection::Projection,
 };
 pub(super) use crate::parallel_enum::tests::ntfs_fixture as fixture;
-use persistence_source::staging::NtfsStagingRepo;
-use persistence_source::staging::StagingWriteAccess;
-use persistence_source::test_fixtures as fixtures;
 use sha2::{Digest, Sha256};
 
 fn run(bytes: &[u8], workers: usize, window: u64, batch: usize) -> (String, u64, u128, u64, u64) {
@@ -14,52 +11,48 @@ fn run(bytes: &[u8], workers: usize, window: u64, batch: usize) -> (String, u64,
     std::fs::write(&path, bytes).unwrap();
     let factory =
         evidence_access::source_runtime::open_factory(&path, &domain::DataSourceKind::Raw).unwrap();
-    let mut stage = fixtures::in_memory().unwrap();
-    NtfsStagingRepo::begin(&stage, "source", 1).unwrap();
     let profiler = crate::import_pipeline::ImportProfiler::default();
     let mut profile = PhaseRecorder::new(Some(profiler.clone()), Some(1));
     let mut scan =
         prepare_mft_scan_from_reader(factory.open_reader().unwrap(), 0, &mut profile).unwrap();
     let cancel = AtomicBool::new(false);
-    let mut catalog = MftCatalog::default();
+    let mut catalog = Scanned::default();
     let mut next = 0;
-    let start = stage
-        .with_deferred_tx(|transaction| -> Result<_, ParallelEnumError> {
-            let mut writer = transaction.mft_writer()?;
-            let start = std::time::Instant::now();
-            let result = collect_batches_with_budget(
-                &mut scan,
-                Some(factory.as_ref()),
-                workers,
-                &cancel,
-                None,
-                &mut profile,
-                window,
-                |chunk, _| {
-                    assert_eq!(chunk.start_record, next);
-                    next += chunk.scanned_records;
-                    stage_batches(
-                        &mut catalog,
-                        &mut writer,
-                        &chunk.records,
-                        batch,
-                        &cancel,
-                        None,
-                    )?;
-                    Ok(())
-                },
-            );
-            drop(writer);
-            scan.release_buffer();
-            result?;
-            catalog.update_staging_paths(transaction, "source", 1, &cancel, None)?;
-            Ok(start)
-        })
-        .unwrap();
+    let start = std::time::Instant::now();
+    collect_batches_with_budget(
+        &mut scan,
+        Some(factory.as_ref()),
+        workers,
+        &cancel,
+        None,
+        &mut profile,
+        window,
+        |chunk, _| {
+            next += chunk.scanned_records;
+            catalog.accept(chunk)
+        },
+    )
+    .unwrap();
+    let mut projection = Projection::prepare(
+        catalog.complete(scan.total_records()).unwrap(),
+        &cancel,
+        None,
+    )
+    .unwrap();
+    projection.validate(&cancel, None).unwrap();
     let mut hash = Sha256::new();
-    for file in fixtures::files(&stage).unwrap() {
-        hash.update(format!("{file:?}\n"));
+    let mut rows = 0;
+    while let Some((records, _hold)) = projection
+        .next_batch("source", 1, "root", &cancel, None, batch)
+        .unwrap()
+    {
+        assert!(records.len() <= batch);
+        rows += records.len();
+        for file in records {
+            hash.update(format!("{file:?}\n"));
+        }
     }
+    assert_eq!(rows, next as usize - 15);
     drop(profile);
     let report = profiler.report();
     let observed = report

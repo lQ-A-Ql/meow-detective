@@ -1,4 +1,4 @@
-use super::{NtfsStagingRepo, StagingReadAccess};
+use super::StagingReadAccess;
 use crate::detail::file_record;
 use crate::runtime::open_store_for_write;
 use crate::SourceWriteAccess;
@@ -18,6 +18,7 @@ pub struct CatalogMerge {
     source_id: String,
     session: Option<CatalogWriteSession>,
     reserve_input: Box<ReserveInput>,
+    initial: bool,
 }
 
 impl CatalogMerge {
@@ -36,6 +37,7 @@ impl CatalogMerge {
             source_id: source_id.to_owned(),
             session: None,
             reserve_input: Box::new(|_| Ok(None)),
+            initial: false,
         })
     }
 
@@ -45,6 +47,70 @@ impl CatalogMerge {
     ) -> Self {
         self.reserve_input = Box::new(reserve);
         self
+    }
+
+    pub fn initial_build(mut self) -> Self {
+        self.initial = true;
+        self
+    }
+
+    fn start(&mut self) -> DbResult<&mut CatalogWriteSession> {
+        match &mut self.session {
+            Some(session) => Ok(session),
+            slot @ None => {
+                let opened = if self.initial {
+                    self.catalog.begin_initial_catalog(&self.source_id)
+                } else {
+                    self.catalog.begin_write(&self.source_id)
+                };
+                Ok(slot.insert(opened.map_err(storage_error)?))
+            }
+        }
+    }
+
+    pub fn append_ntfs(
+        &mut self,
+        partition: u32,
+        name: &str,
+        cancel: &AtomicBool,
+        mut next: impl FnMut(&str) -> DbResult<Option<(Vec<FileEntryRecord>, InputHold)>>,
+    ) -> DbResult<u64> {
+        if cancel.load(Ordering::Acquire) {
+            return Err(DbError::ReadCancelled);
+        }
+        let root = partition_root(&self.catalog, &self.source_id, partition, name)?;
+        let root_id = root.id.clone();
+        let mut groups = std::collections::HashSet::new();
+        let mut merged = 0;
+        let mut error = None;
+        let session = self.start()?;
+        let result = session.append_partition(root, true, cancel, || {
+            let Some((mut records, hold)) = next(&root_id).map_err(|cause| {
+                error = Some(cause);
+                persistence_fjall::FjallStorageError::Cancelled
+            })?
+            else {
+                return Ok(None);
+            };
+            merged += records.len() as u64;
+            let mut extra = Vec::new();
+            for record in &mut records {
+                if let Some(group) = orphan_group(record, &root_id) {
+                    let source = &record.data_source_id;
+                    if groups.insert(group.key) {
+                        extra.push(group_record(source, partition, &root_id, group));
+                    }
+                    record.parent_id = Some(group_id(source, partition, group.key));
+                }
+            }
+            records.extend(extra);
+            Ok(Some((records, hold)))
+        });
+        if let Some(error) = error {
+            return Err(error);
+        }
+        result.map_err(storage_error)?;
+        Ok(merged)
     }
 
     pub fn append_partition(
@@ -57,7 +123,8 @@ impl CatalogMerge {
         if cancel.load(Ordering::Acquire) {
             return Err(DbError::ReadCancelled);
         }
-        let source_id = self.source_id.as_str();
+        let source = self.source_id.clone();
+        let source_id = source.as_str();
         let partition = u32::try_from(partition)
             .map_err(|_| DbError::System("partition index exceeds Fjall range".into()))?;
         validate_staging(staging, source_id, partition)?;
@@ -66,23 +133,17 @@ impl CatalogMerge {
         let transaction = staging.unchecked_transaction()?;
         let mut statement = transaction.prepare(include_str!("catalog_staging.sql"))?;
         let mut rows = statement.query([&root.id])?;
-        let mut root_record = Some(root.clone());
+        let root_id = root.id.clone();
         let mut emitted_groups = std::collections::HashSet::new();
         let mut merged = 0;
         let mut producer_error = None;
-        let session = match &mut self.session {
-            Some(session) => session,
-            slot @ None => slot.insert(self.catalog.begin_write(source_id).map_err(storage_error)?),
-        };
-        let outcome = session.append_with_input_holds(cancel, || {
+        self.start()?;
+        let session = self.session.as_mut().expect("catalog session started");
+        let outcome = session.append_partition(root, false, cancel, || {
             let result = (|| -> DbResult<_> {
                 let mut memory = InputReservation::new(self.reserve_input.as_ref());
                 memory.grow((PAGE_SIZE + 1) * 4 * std::mem::size_of::<FileEntryRecord>())?;
                 let mut batch = Vec::with_capacity(PAGE_SIZE + 1);
-                if let Some(root) = root_record.take() {
-                    memory.grow((root.name.len() + root.id.len() + source_id.len()) * 4)?;
-                    batch.push(root);
-                }
                 while batch.len() < PAGE_SIZE {
                     let Some(row) = rows.next()? else {
                         break;
@@ -100,9 +161,9 @@ impl CatalogMerge {
                     })?;
                     memory.grow(payload.saturating_mul(5))?;
                     let mut record = record(row, source_id, partition)?;
-                    if let Some(group) = orphan_group(&record, &root.id) {
+                    if let Some(group) = orphan_group(&record, &root_id) {
                         if emitted_groups.insert(group.key) {
-                            batch.push(group_record(source_id, partition, &root.id, group));
+                            batch.push(group_record(source_id, partition, &root_id, group));
                         }
                         record.parent_id = Some(group_id(source_id, partition, group.key));
                     }
@@ -123,7 +184,47 @@ impl CatalogMerge {
             return Err(error);
         }
         outcome.map_err(storage_error)?;
+        if self.initial {
+            self.check_directories(&transaction, cancel)?;
+        }
         Ok(merged)
+    }
+
+    fn check_directories(
+        &self,
+        transaction: &rusqlite::Transaction<'_>,
+        cancel: &AtomicBool,
+    ) -> DbResult<()> {
+        let session = self.session.as_ref().expect("catalog session started");
+        let mut dirs = transaction.prepare(
+            "SELECT id FROM file_entries WHERE entry_type='directory' AND parent_id IS NOT NULL",
+        )?;
+        let mut rows = dirs.query([])?;
+        let snapshot = self.catalog.read_snapshot();
+        let mut batch = Vec::new();
+        while let Some(row) = rows.next()? {
+            persistence_sqlite::ensure_active()?;
+            if cancel.load(Ordering::Acquire) {
+                return Err(DbError::ReadCancelled);
+            }
+            let id: String = row.get(0)?;
+            if let Some(dir) = self
+                .catalog
+                .get(&snapshot, &self.source_id, &id)
+                .map_err(storage_error)?
+            {
+                batch.push(dir);
+            }
+            if batch.len() == PAGE_SIZE {
+                session
+                    .check_directory_parents(&batch)
+                    .map_err(storage_error)?;
+                batch.clear();
+            }
+        }
+        session
+            .check_directory_parents(&batch)
+            .map_err(storage_error)
     }
 
     pub fn finish(self, cancel: &AtomicBool) -> DbResult<()> {
@@ -249,15 +350,6 @@ fn validate_staging(
     source: &str,
     partition: u32,
 ) -> DbResult<()> {
-    if NtfsStagingRepo::is_numeric(staging)? {
-        if NtfsStagingRepo::meta(staging, "source_id")?.as_deref() != Some(source)
-            || NtfsStagingRepo::meta(staging, "partition")?.as_deref()
-                != Some(partition.to_string().as_str())
-        {
-            return Err(DbError::System("numeric staging identity mismatch".into()));
-        }
-        NtfsStagingRepo::validate_paths(staging)?;
-    }
     let foreign: bool = super::session::read_conn(staging).query_row(
         "SELECT EXISTS(SELECT 1 FROM file_entries WHERE data_source_id <> ?1
          OR (partition_index IS NOT NULL AND partition_index <> ?2))",

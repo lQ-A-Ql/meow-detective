@@ -13,7 +13,8 @@ use crate::import_pipeline::profile::{
 pub(super) fn merge_enumeration_results(
     ctx: &mut ImportJobContext<'_>,
     data_source: &domain::DataSource,
-    manifest: &staging::StagingManifest,
+    manifest: &mut staging::StagingManifest,
+    catalog: persistence_source::staging::CatalogMerge,
 ) -> Result<file_service::EnumerationStats, CatalogBuildError> {
     crate::import_pipeline::emit::emit_job_progress(
         ctx.event_sink(),
@@ -30,13 +31,17 @@ pub(super) fn merge_enumeration_results(
         &data_source.id.0,
         &ctx.job_id.0,
     )?;
-    let target_root = if layout.published_path().is_dir() {
-        layout.published_path()
-    } else {
-        layout.build_path()
-    };
-    std::fs::create_dir_all(&target_root)?;
-    let fjall_source = persistence_source::runtime::open_source_read_write_at_path(&target_root)?;
+    let (_, target_root) = persistence_source::publication::active_generation_root(&layout);
+    let bound = ctx
+        .source_connection()?
+        .bound_generation_root(&data_source.id)?;
+    if bound.canonicalize()? != target_root.canonicalize()? {
+        return Err(CatalogBuildError::PublicationPathMismatch);
+    }
+    let fjall_source = persistence_source::runtime::open_source_for_build(
+        ctx.source_connection()?,
+        &data_source.id,
+    )?;
     let profiler = ctx.profiler.clone();
     let case_root = ctx.case_root;
     let event_sink = ctx.options.event_sink;
@@ -44,34 +49,45 @@ pub(super) fn merge_enumeration_results(
     let cancel = ctx.options.cancel_token;
     let deadline_unix_ms = ctx.options.deadline_unix_ms;
     let source_connection = ctx.source_connection_mut()?;
-    let merged = super::super::profile::measure_optional(
+    let merged = staging::finish_enumeration(
+        source_connection,
+        case_root,
+        &data_source.id.0,
+        manifest,
+        &fjall_source,
+        Some(&|completed, total| {
+            let percent = 62 + (completed as u32 * 8 / total as u32);
+            crate::import_pipeline::emit::emit_job_progress(
+                event_sink,
+                &job_id.0,
+                percent.min(70),
+                &format!("Merged {completed}/{total} partitions"),
+            );
+        }),
+        Some(cancel),
+        deadline_unix_ms,
+        catalog,
         profiler.as_ref(),
-        domain::import::benchmark::ImportBenchmarkPhase::StagingMerge,
-        || {
-            staging::merge_all_staging_to_main_with_catalog(
-                source_connection,
-                case_root,
-                &data_source.id.0,
-                manifest,
-                &fjall_source,
-                Some(&|completed, total| {
-                    let percent = 62 + (completed as u32 * 8 / total as u32);
-                    crate::import_pipeline::emit::emit_job_progress(
-                        event_sink,
-                        &job_id.0,
-                        percent.min(70),
-                        &format!("Merged {completed}/{total} partitions"),
-                    );
-                }),
-                Some(cancel),
-                deadline_unix_ms,
-            )
-        },
-    )
-    .map(|stats| stats.merged_rows)?;
+    )?
+    .merged_rows;
+    for partition in &mut manifest.partitions {
+        if partition.status == staging::PartitionStatus::Running {
+            partition.status = staging::PartitionStatus::Done;
+            partition.completed_at = Some(chrono::Utc::now().to_rfc3339());
+        }
+    }
+    manifest.phase = staging::ImportPhase::PostProcessing;
+    manifest.save(ctx.case_root)?;
     report_merge_complete(ctx, data_source, merged, started.elapsed());
 
-    Ok(file_service::EnumerationStats {
+    Ok(manifest_stats(ctx.case_root, manifest))
+}
+
+pub(super) fn manifest_stats(
+    case_root: &std::path::Path,
+    manifest: &staging::StagingManifest,
+) -> file_service::EnumerationStats {
+    file_service::EnumerationStats {
         file_count: manifest
             .partitions
             .iter()
@@ -87,9 +103,40 @@ pub(super) fn merge_enumeration_results(
             .iter()
             .map(|partition| partition.total_size)
             .sum(),
-        warnings: collect_partition_warnings(ctx.case_root, &data_source.id.0, manifest),
+        warnings: collect_partition_warnings(case_root, &manifest.data_source_id, manifest),
         diagnostics: Vec::new(),
-    })
+    }
+}
+
+pub(super) fn apply_partition_results(
+    manifest: &mut staging::StagingManifest,
+    results: &[crate::parallel_enum::PartitionResult],
+) {
+    for result in results {
+        let partition = manifest
+            .partitions
+            .iter_mut()
+            .find(|partition| partition.index == result.index)
+            .expect("result belongs to a dispatched partition");
+        if let Some(error) = &result.error {
+            partition.status = staging::PartitionStatus::Failed;
+            partition.error = Some(error.to_string());
+            continue;
+        }
+        if matches!(partition.output, staging::PartitionOutput::Direct { .. }) {
+            partition.output = staging::PartitionOutput::Direct {
+                merged_rows: result.merged_rows,
+                directory_index_failures: result.directory_index_failures,
+            };
+            partition.status = staging::PartitionStatus::Running;
+        } else {
+            partition.status = staging::PartitionStatus::Done;
+            partition.completed_at = Some(chrono::Utc::now().to_rfc3339());
+        }
+        partition.file_count = result.file_count;
+        partition.dir_count = result.dir_count;
+        partition.total_size = result.total_size;
+    }
 }
 
 fn persist_merging_phase(
@@ -149,6 +196,9 @@ fn partition_warnings(
 ) -> Vec<String> {
     if let Some(error) = &partition.error {
         return vec![format!("Partition {}: {error}", partition.index)];
+    }
+    if !matches!(partition.output, staging::PartitionOutput::Staged) {
+        return Vec::new();
     }
     let path = staging::staging_db_path(case_root, data_source_id, partition.index);
     if !path.exists() {

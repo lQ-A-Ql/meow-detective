@@ -18,5 +18,6 @@ pub(super) fn enumerate_partitions_parallel(
         deadline_unix_ms,
         None,
         progress_cb,
+        &mut |_| Ok(()),
     )
 }

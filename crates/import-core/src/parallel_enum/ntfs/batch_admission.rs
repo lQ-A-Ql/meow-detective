@@ -1,4 +1,4 @@
-use super::batch_pipeline::{MftBatchLease, OrderedMftWindow};
+use super::batch_pipeline::{MftBatchLease, MftWindow};
 use super::mft_scan::{MftScan, MFT_READ_CHUNK_RECORDS};
 use crate::parallel_enum::ParallelEnumError;
 use evidence_access::structure_access::MftRecord;
@@ -15,7 +15,7 @@ pub(super) const RECHECK: Duration = Duration::from_millis(10);
 pub(super) type Hold = Arc<dyn ReaderResourceHold>;
 
 pub(super) struct BatchAdmission<'a> {
-    pub(super) window: OrderedMftWindow,
+    pub(super) window: MftWindow,
     pub(super) stop: AtomicBool,
     pub(super) cancel: &'a AtomicBool,
     pub(super) deadline: Option<u64>,
@@ -62,7 +62,7 @@ impl<'a> BatchAdmission<'a> {
             .min(chunks as u64) as usize;
         Ok((
             Self {
-                window: OrderedMftWindow::new(capacity),
+                window: MftWindow::new(capacity),
                 stop: AtomicBool::new(false),
                 cancel,
                 deadline,

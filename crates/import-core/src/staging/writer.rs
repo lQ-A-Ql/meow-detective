@@ -4,14 +4,8 @@
 //! deliberately operate on a caller-owned session so they cannot create
 //! hidden competing writers.
 
-use persistence_source::staging::{
-    StagingReadAccess, StagingRepo, StagingSession, StagingWriteAccess,
-};
+use persistence_source::staging::{StagingReadAccess, StagingRepo, StagingWriteAccess};
 use persistence_sqlite::DbResult;
-
-pub fn reset_partition_staging(conn: &mut StagingSession) -> DbResult<()> {
-    StagingRepo::reset_partition_staging(conn)
-}
 
 pub fn get_staging_meta(conn: &impl StagingReadAccess, key: &str) -> DbResult<Option<String>> {
     StagingRepo::get_staging_meta(conn, key)

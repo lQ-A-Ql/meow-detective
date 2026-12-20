@@ -6,7 +6,7 @@ use evidence_core::{EvidenceReader, FileSystemReader};
 use persistence_source::repositories::FileRepo;
 use persistence_source::SourceReadAccess;
 use persistence_source::SourceWriteAccess;
-use std::{path::Path, sync::atomic::AtomicBool};
+use std::sync::atomic::AtomicBool;
 
 use super::{BitLockerCatalogError, BitLockerCatalogIdentity};
 
@@ -32,7 +32,6 @@ pub(super) fn partition_root(
 
 pub(super) fn enumerate(
     connection: &(impl SourceWriteAccess + ?Sized),
-    workspace: &Path,
     identity: &BitLockerCatalogIdentity,
     reader: Box<dyn EvidenceReader>,
     cancel: &AtomicBool,
@@ -62,7 +61,6 @@ pub(super) fn enumerate(
     let stats = if identity.filesystem == "NTFS" {
         super::ntfs::enumerate(
             connection,
-            workspace,
             &id,
             identity.partition_index,
             &partition.name,

@@ -1,4 +1,4 @@
-//! Bounded read/parse producers overlap the caller's only SQLite staging writer.
+//! Reader leases cover all in-flight batches through consumption.
 use super::batch_admission::{BatchAdmission, RECHECK};
 use super::batch_pipeline::MftBatch;
 use super::mft_scan::MftScan;
@@ -24,7 +24,7 @@ pub(super) fn collect_batches(
     cancel: &AtomicBool,
     deadline_unix_ms: Option<u64>,
     profile: &mut PhaseRecorder,
-    consume: impl FnMut(&MftBatch, &mut PhaseRecorder) -> Result<(), ParallelEnumError>,
+    consume: impl FnMut(&mut MftBatch, &mut PhaseRecorder) -> Result<(), ParallelEnumError>,
 ) -> Result<(), ParallelEnumError> {
     let scope = factory.and_then(EvidenceReaderFactory::reader_scope);
     let window_bytes = scope.map_or_else(
@@ -52,7 +52,7 @@ pub(super) fn collect_batches_with_budget(
     deadline_unix_ms: Option<u64>,
     profile: &mut PhaseRecorder,
     window_bytes: u64,
-    mut consume: impl FnMut(&MftBatch, &mut PhaseRecorder) -> Result<(), ParallelEnumError>,
+    mut consume: impl FnMut(&mut MftBatch, &mut PhaseRecorder) -> Result<(), ParallelEnumError>,
 ) -> Result<(), ParallelEnumError> {
     let total = scan.total_records();
     let (admission, desired) = BatchAdmission::new(
@@ -79,9 +79,7 @@ pub(super) fn collect_batches_with_budget(
     );
     let pool = source_kernel::resources::current_pool();
     std::thread::scope(|scope| {
-        // The same credit follows each batch from admission through send,
-        // reorder and consumption. Do not stall the producers at one ready
-        // batch while the consumer writes a transaction.
+        // The consumer retains each range by its physical start, regardless of arrival order.
         let (sender, receiver) = bounded(admission.window.capacity());
         let mut handles = Vec::with_capacity(workers);
         for reader in std::iter::once(scan).chain(extra.iter_mut()) {
@@ -181,18 +179,14 @@ fn consume_batches(
     receiver: &Receiver<BatchResult>,
     total: u64,
     profile: &mut PhaseRecorder,
-    consume: &mut impl FnMut(&MftBatch, &mut PhaseRecorder) -> Result<(), ParallelEnumError>,
+    consume: &mut impl FnMut(&mut MftBatch, &mut PhaseRecorder) -> Result<(), ParallelEnumError>,
 ) -> Result<(), ParallelEnumError> {
     let mut consumed = 0;
     while consumed < total {
         admission.check()?;
         match receiver.recv_timeout(RECHECK) {
             Ok(result) => {
-                let batch = result?;
-                admission
-                    .window
-                    .submit(batch)
-                    .map_err(|_| ParallelEnumError::MftParams("invalid MFT batch".into()))?;
+                let mut batch = result?;
                 profile.count(
                     Phase::MftReadParseWall,
                     Counters {
@@ -203,6 +197,8 @@ fn consume_batches(
                         ..Default::default()
                     },
                 );
+                consume(&mut batch, profile)?;
+                consumed += batch.scanned_records;
             }
             Err(crossbeam_channel::RecvTimeoutError::Timeout) => continue,
             Err(crossbeam_channel::RecvTimeoutError::Disconnected) => {
@@ -210,16 +206,6 @@ fn consume_batches(
                     "MFT producers stopped before the final batch".into(),
                 ))
             }
-        }
-        while let Some(batch) = admission.window.take_next() {
-            admission.check()?;
-            let started = profile.start();
-            let result = consume(&batch, profile);
-            profile.record(Phase::MftWriterWall, started, result_state(&result));
-            result?;
-            consumed += batch.scanned_records;
-            // Drop only after consume; its bytes and sequence credit are one lease.
-            drop(batch);
         }
     }
     admission.check()

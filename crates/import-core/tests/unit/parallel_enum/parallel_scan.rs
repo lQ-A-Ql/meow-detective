@@ -62,10 +62,12 @@ fn slow_reader_and_writer_are_visible_in_distinct_wall_windows() {
             &AtomicBool::new(false),
             None,
             &mut recorder,
-            |batch, _| {
-                assert_eq!(batch.scanned_records, 32);
-                std::thread::sleep(Duration::from_millis(10));
-                Ok(())
+            |batch, profile| {
+                profile.measure(Phase::MftArenaIngest, || {
+                    assert_eq!(batch.scanned_records, 32);
+                    std::thread::sleep(Duration::from_millis(10));
+                    Ok(())
+                })
             },
         )
         .unwrap();
@@ -79,7 +81,7 @@ fn slow_reader_and_writer_are_visible_in_distinct_wall_windows() {
     let writer = report
         .samples
         .iter()
-        .find(|s| s.phase == Phase::MftWriterWall)
+        .find(|s| s.phase == Phase::MftArenaIngest)
         .unwrap();
     assert!(wave.elapsed_ns.unwrap() >= 5_000_000);
     assert!(writer.elapsed_ns.unwrap() >= 10_000_000);

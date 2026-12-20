@@ -41,7 +41,7 @@ pub fn done_partition(index: usize, name: &str, file_count: u64) -> PartitionEnt
         index,
         name: name.to_string(),
         fs_kind: "Ntfs".to_string(),
-        staging_db: format!("enum_partition_{index}.db"),
+        output: crate::staging::PartitionOutput::Staged,
         status: PartitionStatus::Done,
         file_count,
         dir_count: 0,
@@ -50,6 +50,23 @@ pub fn done_partition(index: usize, name: &str, file_count: u64) -> PartitionEnt
         completed_at: None,
         error: None,
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn merge_all_staging_to_main_with_catalog(
+    main: &mut SourceWriteSession,
+    root: &std::path::Path,
+    id: &str,
+    manifest: &StagingManifest,
+    storage: &persistence_source::runtime::ReadWriteSourceStorageHandle,
+    progress: Option<&dyn Fn(usize, usize)>,
+    cancel: Option<&std::sync::atomic::AtomicBool>,
+    deadline: Option<u64>,
+) -> Result<crate::staging::StagingMergeStats, crate::staging::StagingError> {
+    let catalog = crate::staging::catalog_merge(main, id)?;
+    crate::staging::finish_enumeration(
+        main, root, id, manifest, storage, progress, cancel, deadline, catalog, None,
+    )
 }
 
 pub fn single_done_manifest(ds_id: &str, name: &str) -> StagingManifest {

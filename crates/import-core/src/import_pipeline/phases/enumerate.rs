@@ -61,7 +61,7 @@ fn enumerate_image_data_source_with_staging(
     ctx: &mut ImportJobContext<'_>,
     data_source: &domain::DataSource,
 ) -> Result<file_service::EnumerationStats, CatalogBuildError> {
-    let mut manifest = staging::StagingManifest::load(ctx.case_root, &data_source.id.0)
+    let mut manifest = staging::StagingManifest::load(ctx.case_root, &data_source.id.0)?
         .unwrap_or_else(|| {
             staging::StagingManifest::create(
                 &data_source.id.0,
@@ -69,6 +69,16 @@ fn enumerate_image_data_source_with_staging(
                 ctx.import_config.staging_kind().unwrap_or("Raw"),
             )
         });
+    if manifest.source_path != ctx.source_path
+        || manifest.source_kind != ctx.import_config.staging_kind().unwrap_or("Raw")
+    {
+        return Err(CatalogBuildError::SourceChanged);
+    }
+    manifest.generation = ctx.source_connection()?.generation_name()?;
+    if ctx.initial_catalog {
+        manifest.build_id = uuid::Uuid::new_v4().to_string();
+    }
+    manifest.attempt = ctx.job_id.0.clone();
     let mut candidates = Vec::new();
     let seed_outcome =
         probe::seed_manifest_if_needed(ctx, data_source, &mut manifest, &mut candidates)?;
@@ -100,7 +110,6 @@ fn enumerate_image_data_source_with_staging(
     if manifest.partitions.is_empty() {
         return Err(CatalogBuildError::NoSupportedPartitions);
     }
-    probe::refresh_partition_statuses(ctx.case_root, &data_source.id.0, &mut manifest)?;
     crate::import_pipeline::emit::emit_job_progress(
         ctx.event_sink(),
         &ctx.job_id.0,
@@ -108,16 +117,24 @@ fn enumerate_image_data_source_with_staging(
         "Building filesystem readers...",
     );
     probe::load_resume_candidates(ctx, data_source, &mut candidates)?;
+    probe::classify_partitions(&data_source.kind, &mut manifest, &candidates)?;
     metadata::complete_metadata_partitions(&mut manifest, &candidates);
-    manifest.save(ctx.case_root)?;
+    probe::refresh_partition_statuses(ctx.case_root, &data_source.id.0, &mut manifest)?;
 
     let (pending, failures) =
         build_pending_partition_work(ctx, data_source, &candidates, &mut manifest)?;
-    if pending.is_empty() {
+    if pending.is_empty() && !manifest.has_completed_staging() {
         return handle_no_pending_partitions(ctx, &manifest, failures);
     }
-    enumerate_pending_partitions(ctx, data_source, &mut manifest, pending)?;
-    merge::merge_enumeration_results(ctx, data_source, &manifest)
+    super::super::runtime::validate_current(ctx.conn, ctx.runtime.as_deref())?;
+    let mut catalog = staging::catalog_merge(ctx.source_connection()?, &data_source.id.0)?;
+    if ctx.initial_catalog {
+        catalog = catalog.initial_build();
+    }
+    if !pending.is_empty() {
+        enumerate_pending_partitions(ctx, data_source, &mut manifest, pending, &mut catalog)?;
+    }
+    merge::merge_enumeration_results(ctx, data_source, &mut manifest, catalog)
 }
 
 fn build_pending_partition_work(
@@ -219,7 +236,7 @@ fn handle_no_pending_partitions(
         persist_outcome_counts(ctx)?;
         return Err(CatalogBuildError::NoEnumerablePartitions);
     }
-    Ok(manifest_stats(manifest))
+    Ok(merge::manifest_stats(ctx.case_root, manifest))
 }
 
 fn enumerate_pending_partitions(
@@ -227,11 +244,13 @@ fn enumerate_pending_partitions(
     data_source: &domain::DataSource,
     manifest: &mut staging::StagingManifest,
     pending: PartitionWorkQueue,
+    catalog: &mut persistence_source::staging::CatalogMerge,
 ) -> Result<(), CatalogBuildError> {
     let max_workers = crate::parallel_enum::resolve_worker_count(ctx.options.max_import_workers);
     let active_workers = crate::parallel_enum::effective_worker_count(&pending, max_workers);
     let started = Instant::now();
-    let results = run_parallel_enumeration(ctx, data_source, manifest, pending, max_workers)?;
+    let results =
+        run_parallel_enumeration(ctx, data_source, manifest, pending, max_workers, catalog)?;
     for error in results.iter().filter_map(|result| result.error.as_ref()) {
         if let Some(error) = error.resource_or_control_error() {
             return Err(error);
@@ -247,10 +266,10 @@ fn enumerate_pending_partitions(
         active_workers,
         started.elapsed(),
     );
-    apply_partition_results(manifest, &results);
+    merge::apply_partition_results(manifest, &results);
     manifest.phase = staging::ImportPhase::Enumerating;
     manifest.save(ctx.case_root)?;
-    validate_successful_results(ctx, &results)
+    validate_successful_results(ctx, &results, manifest)
 }
 fn run_parallel_enumeration(
     ctx: &ImportJobContext<'_>,
@@ -258,6 +277,7 @@ fn run_parallel_enumeration(
     manifest: &staging::StagingManifest,
     pending: PartitionWorkQueue,
     max_workers: usize,
+    catalog: &mut persistence_source::staging::CatalogMerge,
 ) -> Result<Vec<crate::parallel_enum::PartitionResult>, CatalogBuildError> {
     let total_partitions = manifest.partitions.len() as u32;
     crate::parallel_enum::enumerate_partitions_profiled(
@@ -285,37 +305,39 @@ fn run_parallel_enumeration(
                 percent,
             );
         },
+        &mut |result| {
+            if let Some(prepared) = result.direct.take() {
+                let partition = manifest
+                    .partitions
+                    .iter()
+                    .find(|p| p.index == result.index)
+                    .ok_or(crate::parallel_enum::ParallelEnumError::InvalidPlan)?;
+                let mut recorder = crate::import_pipeline::profile::PhaseRecorder::new(
+                    ctx.profiler.clone(),
+                    Some(result.index),
+                );
+                result.merged_rows = recorder.measure(
+                    domain::import::benchmark::ImportBenchmarkPhase::MftFjallIngest,
+                    || {
+                        prepared.append(
+                            catalog,
+                            &data_source.id.0,
+                            &partition.name,
+                            ctx.options.cancel_token,
+                            ctx.options.deadline_unix_ms,
+                        )
+                    },
+                )?;
+            }
+            Ok(())
+        },
     )
     .map_err(CatalogBuildError::from)
 }
-fn apply_partition_results(
-    manifest: &mut staging::StagingManifest,
-    results: &[crate::parallel_enum::PartitionResult],
-) {
-    for result in results {
-        let Some(partition) = manifest
-            .partitions
-            .iter_mut()
-            .find(|partition| partition.index == result.index)
-        else {
-            continue;
-        };
-        if let Some(error) = &result.error {
-            partition.status = staging::PartitionStatus::Failed;
-            partition.error = Some(error.to_string());
-        } else {
-            partition.status = staging::PartitionStatus::Done;
-            partition.file_count = result.file_count;
-            partition.dir_count = result.dir_count;
-            partition.total_size = result.total_size;
-            partition.completed_at = Some(chrono::Utc::now().to_rfc3339());
-        }
-    }
-}
-
 fn validate_successful_results(
     ctx: &mut ImportJobContext<'_>,
     results: &[crate::parallel_enum::PartitionResult],
+    manifest: &staging::StagingManifest,
 ) -> Result<(), CatalogBuildError> {
     reject_cancelled_after_enumeration(ctx)?;
     let failed = results
@@ -323,7 +345,7 @@ fn validate_successful_results(
         .filter(|result| result.error.is_some())
         .count();
     ctx.counts.add_failed(failed as u32);
-    if results.len() > failed {
+    if results.len() > failed || manifest.has_completed_staging() {
         return Ok(());
     }
     ctx.counts.add_warnings(failed);
@@ -446,26 +468,4 @@ fn persist_outcome_counts(ctx: &ImportJobContext<'_>) -> Result<(), CatalogBuild
             ctx.counts.is_partial(),
         )
         .map_err(CatalogBuildError::from)
-}
-
-fn manifest_stats(manifest: &staging::StagingManifest) -> file_service::EnumerationStats {
-    file_service::EnumerationStats {
-        file_count: manifest
-            .partitions
-            .iter()
-            .map(|partition| partition.file_count)
-            .sum(),
-        dir_count: manifest
-            .partitions
-            .iter()
-            .map(|partition| partition.dir_count)
-            .sum(),
-        total_size: manifest
-            .partitions
-            .iter()
-            .map(|partition| partition.total_size)
-            .sum(),
-        warnings: Vec::new(),
-        diagnostics: Vec::new(),
-    }
 }

@@ -6,7 +6,6 @@ use persistence_source::store::SourceReadHandle;
 use persistence_source::SourceReadAccess;
 use persistence_source::SourceWriteSession;
 use persistence_sqlite::CaseReadAccess;
-use std::path::PathBuf;
 
 use super::{
     enumeration, publication, result::CatalogRecord, BitLockerCatalogError,
@@ -57,7 +56,6 @@ pub(super) fn execute(
     let build = CatalogBuild::create(&request, &control)?;
     let stats = enumeration::enumerate(
         &build.connection,
-        &build.workspace,
         request.identity,
         request.plaintext,
         request.cancel,
@@ -88,7 +86,6 @@ pub(super) fn execute(
 
 struct CatalogBuild {
     connection: SourceWriteSession,
-    workspace: PathBuf,
     parent_generation: String,
     parent_manifest: SourceGenerationManifest,
     generation: String,
@@ -105,18 +102,6 @@ impl CatalogBuild {
     ) -> Result<(), BitLockerCatalogError> {
         drop(self.connection);
         persistence_source::publication::discard_source_build_db(root, id, &self.attempt)?;
-        if self.workspace.exists() {
-            let path = persistence_source::control::safe_existing_case_path(root, &self.workspace)?;
-            let source_directory =
-                persistence_source::control::source_dir(root, id).canonicalize()?;
-            if path.parent() != Some(source_directory.as_path())
-                || path.file_name().and_then(|name| name.to_str())
-                    != Some(format!("bitlocker-catalog.{}", self.attempt).as_str())
-            {
-                return Err(BitLockerCatalogError::Publication);
-            }
-            std::fs::remove_dir_all(path)?;
-        }
         Ok(())
     }
 
@@ -156,10 +141,8 @@ impl CatalogBuild {
             &CaseId(request.identity.capture.source.case_id.clone()),
             request.source,
         )?;
-        let workspace = root.join(format!("bitlocker-catalog.{attempt}"));
         Ok(Self {
             connection,
-            workspace,
             parent_generation,
             parent_manifest,
             generation,

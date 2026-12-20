@@ -2,6 +2,7 @@
 
 mod cancellation;
 pub(crate) mod capability;
+mod catalog_attempt;
 mod ceph;
 mod ceph_metadata_audit;
 mod ceph_persistence;

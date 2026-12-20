@@ -14,21 +14,20 @@ fn staging_dir(case_root: &Path, data_source_id: &str) -> PathBuf {
     case_root.join(STAGING_DIR_NAME).join(data_source_id)
 }
 
-fn enum_staging_db_path(case_root: &Path, data_source_id: &str, partition_index: usize) -> PathBuf {
-    staging_dir(case_root, data_source_id).join(format!("enum_partition_{partition_index}.db"))
-}
-
 impl StagingRepo {
+    pub fn partition_path(case_root: &Path, source_id: &str, index: usize) -> PathBuf {
+        staging_dir(case_root, source_id).join(format!("filesystem_{index}.db"))
+    }
+
     pub(crate) fn open_partition(
         case_root: &Path,
         data_source_id: &str,
         partition_index: usize,
     ) -> DbResult<StagingSession> {
-        let path = enum_staging_db_path(case_root, data_source_id, partition_index);
+        let path = Self::partition_path(case_root, data_source_id, partition_index);
         let conn =
             open_staging_with_schema(&path, include_str!("../migrations/scripts/staging_001.sql"))?;
         let session = StagingSession::from_connection(conn);
-        crate::repositories::ntfs_staging_repo::NtfsStagingRepo::ensure_schema(&session)?;
         schema::validate_enum_staging(read_conn(&session))?;
         Ok(session)
     }
@@ -55,7 +54,6 @@ impl StagingRepo {
     pub fn reset_catalog(
         session: &(impl crate::staging::StagingWriteAccess + ?Sized),
     ) -> DbResult<()> {
-        crate::repositories::ntfs_staging_repo::NtfsStagingRepo::reset_layout(session)?;
         read_conn(session).execute_batch("DELETE FROM file_entries")?;
         Ok(())
     }

@@ -2,10 +2,7 @@ use super::error::StagingError;
 use super::partition_root::PartitionMergeStats;
 use super::schema::{open_partition_staging, staging_db_path, PartitionStatus, StagingManifest};
 use super::writer::get_staging_meta;
-use persistence_source::{
-    staging::{StagingReadAccess, StagingSession},
-    SourceWriteSession,
-};
+use persistence_source::{staging::StagingReadAccess, SourceWriteSession};
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
@@ -26,7 +23,7 @@ impl StagingMergeStats {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn merge_all_staging_to_main_with_catalog(
+pub(crate) fn finish_enumeration(
     main_conn: &mut SourceWriteSession,
     case_root: &Path,
     data_source_id: &str,
@@ -35,6 +32,8 @@ pub fn merge_all_staging_to_main_with_catalog(
     progress_cb: Option<&dyn Fn(usize, usize)>,
     cancel_token: Option<&AtomicBool>,
     deadline_unix_ms: Option<u64>,
+    mut catalog: persistence_source::staging::CatalogMerge,
+    profiler: Option<&crate::import_pipeline::ImportProfiler>,
 ) -> Result<StagingMergeStats, StagingError> {
     let token = AtomicBool::new(false);
     let cancel = cancel_token.unwrap_or(&token);
@@ -43,28 +42,44 @@ pub fn merge_all_staging_to_main_with_catalog(
     let mut merged_partitions = Vec::new();
     let total = manifest.partitions.len();
     main_conn.with_deferred_tx(|transaction| {
-        let mut catalog = catalog_merge(transaction, data_source_id)?;
-
         for (position, partition) in manifest.partitions.iter().enumerate() {
             check_active(cancel, deadline_unix_ms)?;
+            if let super::PartitionOutput::Direct { merged_rows, .. } = partition.output {
+                if partition.status == PartitionStatus::Running {
+                    stats.merged_rows += merged_rows;
+                }
+                report_progress(progress_cb, position + 1, total);
+                continue;
+            }
             if partition.status != PartitionStatus::Done
-                || !staging_db_path(case_root, data_source_id, partition.index).exists()
+                || !matches!(partition.output, super::PartitionOutput::Staged)
             {
                 report_progress(progress_cb, position + 1, total);
                 continue;
             }
+            if !staging_db_path(case_root, data_source_id, partition.index).try_exists()? {
+                return Err(StagingError::InvalidState(
+                    "missing completed partition".into(),
+                ));
+            }
 
             let started = Instant::now();
             let staging_conn = open_partition_staging(case_root, data_source_id, partition.index)?;
-            if partition_already_merged(&staging_conn, partition.index)? {
+            if partition_already_merged(&staging_conn, partition.index, &manifest.build_id)? {
                 report_progress(progress_cb, position + 1, total);
                 continue;
             }
-            let partition_stats = super::partition_root::merge_partition(
-                &mut catalog,
-                &staging_conn,
-                partition,
-                cancel,
+            let partition_stats = crate::import_pipeline::profile::measure_optional(
+                profiler,
+                domain::import::benchmark::ImportBenchmarkPhase::StagingMerge,
+                || {
+                    super::partition_root::merge_partition(
+                        &mut catalog,
+                        &staging_conn,
+                        partition,
+                        cancel,
+                    )
+                },
             )?;
             log_enum_merge(partition.index, partition_stats, started.elapsed());
             stats.add(partition_stats);
@@ -73,7 +88,11 @@ pub fn merge_all_staging_to_main_with_catalog(
         }
 
         check_active(cancel, deadline_unix_ms)?;
-        catalog.finish(cancel)?;
+        crate::import_pipeline::profile::measure_optional(
+            profiler,
+            domain::import::benchmark::ImportBenchmarkPhase::CatalogWriteFinish,
+            || catalog.finish(cancel),
+        )?;
         evidence_access::datasource_service::mirror_catalog_records_from_connection_with_control(
             transaction,
             source,
@@ -89,11 +108,8 @@ pub fn merge_all_staging_to_main_with_catalog(
 
     for partition_index in merged_partitions {
         check_active(cancel, deadline_unix_ms)?;
-        StagingSession::mark_partition_merged(case_root, data_source_id, partition_index).map_err(
-            |error| {
-                StagingError::Other(format!("Mark staging DB {partition_index} merged: {error}"))
-            },
-        )?;
+        let conn = open_partition_staging(case_root, data_source_id, partition_index)?;
+        super::set_staging_meta(&conn, "merged", &manifest.build_id)?;
     }
 
     Ok(stats)
@@ -135,9 +151,10 @@ fn check_active(cancel: &AtomicBool, deadline_unix_ms: Option<u64>) -> Result<()
 fn partition_already_merged(
     conn: &impl StagingReadAccess,
     partition_index: usize,
+    generation: &str,
 ) -> Result<bool, StagingError> {
     get_staging_meta(conn, "merged")
-        .map(|value| value.as_deref() == Some("true"))
+        .map(|value| value.as_deref() == Some(generation))
         .map_err(|error| {
             StagingError::Other(format!(
                 "Read staging merge state {partition_index}: {error}"

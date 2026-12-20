@@ -98,8 +98,6 @@ pub(super) fn enumerate_catalog_to_staging(
     })
 }
 
-pub(super) use super::ntfs_sink::{insert_ntfs_index_entry, stage_mft_record};
-
 #[cfg(test)]
 #[path = "../../tests/unit/parallel_enum/batch_sink.rs"]
 mod tests;

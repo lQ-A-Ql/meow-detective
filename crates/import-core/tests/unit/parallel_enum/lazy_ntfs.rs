@@ -77,7 +77,7 @@ fn lazy_eligibility_excludes_other_sources_and_non_direct_views() {
 }
 
 #[test]
-fn completed_staging_reuses_results_without_opening_a_missing_source() {
+fn direct_ntfs_rejects_reuse_of_stale_sqlite_counts() {
     let temp = tempfile::TempDir::new().unwrap();
     let mut conn = StagingSession::open_partition(temp.path(), "done-source", 1).unwrap();
     StagingRepo::complete_enum(
@@ -100,12 +100,13 @@ fn completed_staging_reuses_results_without_opening_a_missing_source() {
         None,
         Some(profiler.clone()),
     );
-    assert!(result.error.is_none());
-    assert_eq!(
-        (result.file_count, result.dir_count, result.total_size),
-        (7, 3, 8193)
-    );
-    assert!(profiler.report().samples.is_empty());
+    assert!(result.error.is_some());
+    assert_eq!(result.file_count, 0);
+    assert!(profiler
+        .report()
+        .samples
+        .iter()
+        .any(|s| s.phase == Phase::MftReaderOpen));
 }
 
 #[test]
@@ -162,7 +163,17 @@ fn invalid_mft_stream_preserves_unmodified_staging_and_reports_failure() {
     bytes[attr + 48..attr + 56].copy_from_slice(&0u64.to_le_bytes());
     fixture::write_e01(&path, &bytes).unwrap();
     let conn = StagingSession::open_partition(temp.path(), "invalid-source", 1).unwrap();
-    insert_staging_entry(&conn, "old-mft-row", "invalid-source");
+    fixtures::insert_file(
+        &conn,
+        &fixtures::StagingFile::new(
+            "old-mft-row",
+            "invalid-source",
+            "",
+            "old",
+            domain::EntryType::File,
+        ),
+    )
+    .unwrap();
     drop(conn);
     let profiler = ImportProfiler::default();
     let result = enumerate_single_partition(
@@ -219,13 +230,13 @@ fn cancelled_scan_reports_cancelled_enumeration() {
 }
 
 #[test]
-fn sqlite_stage_failure_restores_empty_staging() {
+fn direct_ntfs_reopens_the_same_root_without_creating_a_partition_database() {
     let temp = tempfile::TempDir::new().unwrap();
     let path = temp.path().join("stage-error.raw");
     std::fs::write(&path, fixture::image(96)).unwrap();
-    let conn = StagingSession::open_partition(temp.path(), "db-source", 1).unwrap();
-    fixtures::reject_fact_inserts(&conn).unwrap();
-    drop(conn);
+    let source = crate::tests::staging_support::NativeSourceFixture::new(temp.path(), "db-source");
+    let root =
+        crate::tests::staging_support::seed_placeholder(&source.conn, "db-source", 1, "NTFS");
     let work = deferred(&path, DataSourceKind::Raw);
     let result = enumerate_single_partition(
         temp.path(),
@@ -236,9 +247,25 @@ fn sqlite_stage_failure_restores_empty_staging() {
         None,
         None,
     );
-    let conn = StagingSession::open_partition(temp.path(), "db-source", 1).unwrap();
-    assert!(matches!(result.error, Some(ParallelEnumError::Staging(_))));
-    assert_eq!(StagingRepo::staging_db_row_count(&conn).unwrap(), 0);
+    assert!(result.error.is_none(), "{:?}", result.error);
+    let mut catalog = staging::catalog_merge(&source.conn, "db-source")
+        .unwrap()
+        .initial_build();
+    let cancel = AtomicBool::new(false);
+    let merged = result
+        .direct
+        .unwrap()
+        .append(&mut catalog, "db-source", "NTFS", &cancel, None)
+        .unwrap();
+    catalog.finish(&cancel).unwrap();
+    assert_eq!(merged, 81);
+    let rows = source.catalog_records();
+    assert_eq!(rows.len(), 82);
+    assert!(rows.iter().any(|r| r.id == root && r.path.is_empty()));
+    assert!(rows
+        .iter()
+        .any(|r| r.id == "mft:1:95" && r.parent_id.as_ref() == Some(&root)));
+    assert!(!staging::staging_db_path(temp.path(), "db-source", 1).exists());
 }
 
 #[test]
@@ -297,7 +324,7 @@ fn invalid_deferred_offset_is_rejected_before_reader_initialization() {
 }
 
 #[test]
-fn cancellation_after_a_parallel_batch_restores_empty_staging() {
+fn cancellation_after_a_parallel_batch_discards_the_direct_partition() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("parallel-cancel.raw");
     std::fs::write(&path, fixture::image(20_003)).unwrap();
@@ -319,12 +346,6 @@ fn cancellation_after_a_parallel_batch_restores_empty_staging() {
         None,
     );
     assert!(matches!(result.error, Some(ParallelEnumError::Cancelled)));
-    let conn = StagingSession::open_partition(temp.path(), "cancel-parallel", 1).unwrap();
-    assert_eq!(StagingRepo::staging_db_row_count(&conn).unwrap(), 0);
-    assert_ne!(
-        staging::get_staging_meta(&conn, "status")
-            .unwrap()
-            .as_deref(),
-        Some("done")
-    );
+    assert!(result.direct.is_none());
+    assert!(!staging::staging_db_path(temp.path(), "cancel-parallel", 1).exists());
 }

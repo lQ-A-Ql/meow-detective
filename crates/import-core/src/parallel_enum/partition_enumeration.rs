@@ -1,6 +1,5 @@
 use super::batch_sink::{enumerate_catalog_to_staging, enumerate_fs_to_staging, EnumerationStats};
 use super::error::ParallelEnumError;
-use super::ntfs::enumerate_ntfs_mft_to_staging;
 use super::{PartitionEnumStrategy, PartitionWork};
 use crate::import_pipeline::profile::PhaseRecorder;
 use evidence_access::file_service::FilesystemFactory;
@@ -15,7 +14,7 @@ pub(super) fn enumerate_partition(
     cancel_token: &AtomicBool,
     deadline_unix_ms: Option<u64>,
     progress_cb: Option<&dyn Fn(u64, u64)>,
-    profile: &mut PhaseRecorder,
+    _profile: &mut PhaseRecorder,
 ) -> Result<EnumerationStats, ParallelEnumError> {
     ParallelEnumError::check_active(cancel_token, deadline_unix_ms)?;
     let _cpu = if matches!(
@@ -37,18 +36,7 @@ pub(super) fn enumerate_partition(
         )
     };
     match &partition.strategy {
-        PartitionEnumStrategy::NtfsDeferred(plan) => {
-            plan.validate(partition)?;
-            enumerate_ntfs_mft_to_staging(
-                conn,
-                partition,
-                data_source_id,
-                cancel_token,
-                deadline_unix_ms,
-                progress_cb,
-                profile,
-            )
-        }
+        PartitionEnumStrategy::NtfsDeferred(_) => Err(ParallelEnumError::InvalidPlan),
         PartitionEnumStrategy::Generic(filesystem) => enumerate_fs_to_staging(
             conn,
             filesystem.as_ref(),

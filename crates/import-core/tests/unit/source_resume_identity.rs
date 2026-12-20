@@ -76,7 +76,7 @@ fn unbound_existing_staging_is_never_adopted_as_a_verified_snapshot() {
         b"{interrupted",
     )
     .unwrap();
-    assert!(crate::staging::StagingManifest::load(temp.path(), "source").is_none());
+    assert!(crate::staging::StagingManifest::load(temp.path(), "source").is_err());
     let factory = open_factory(&path, &DataSourceKind::Raw).unwrap();
     assert!(matches!(
         bind_source_view(

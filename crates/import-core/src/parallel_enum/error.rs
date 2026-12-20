@@ -37,6 +37,11 @@ impl ParallelEnumError {
     ) -> Option<crate::native_catalog_service::NativeCatalogError> {
         use crate::native_catalog_service::NativeCatalogError as CatalogBuildError;
         use domain::error::{ErrorCategory, ServiceErrorCategory};
+        if let Self::MftResourceLimit(reason) = self {
+            return Some(CatalogBuildError::ParallelEnumeration(
+                Self::MftResourceLimit(reason),
+            ));
+        }
         if let Some(error) = source_kernel::resources::ResourceError::find(self) {
             return Some(CatalogBuildError::Resource(*error));
         }

@@ -6,6 +6,15 @@ use evidence_access::datasource_service::{
 use persistence_source::staging::{EnumerationCounts, StagingRepo};
 
 #[test]
+fn a_missing_checkpoint_requeues_a_completed_generic_partition() {
+    let root = tempfile::tempdir().unwrap();
+    let mut manifest = crate::tests::staging_support::single_done_manifest("missing", "FAT");
+    super::refresh_partition_statuses(root.path(), "missing", &mut manifest).unwrap();
+    assert_eq!(manifest.partitions[0].status, PartitionStatus::Pending);
+    assert!(!crate::staging::staging_db_path(root.path(), "missing", 0).exists());
+}
+
+#[test]
 fn refresh_restores_all_partition_counters_before_saving_manifest() {
     let root = tempfile::tempdir().unwrap();
     let mut manifest = crate::staging::StagingManifest::create("resume-source", "test.raw", "raw");
@@ -13,7 +22,7 @@ fn refresh_restores_all_partition_counters_before_saving_manifest() {
         index: 1,
         name: "partition".into(),
         fs_kind: "ntfs".into(),
-        staging_db: "enum_partition_1.db".into(),
+        output: crate::staging::PartitionOutput::Staged,
         status: PartitionStatus::Pending,
         file_count: 0,
         dir_count: 0,
@@ -35,7 +44,9 @@ fn refresh_restores_all_partition_counters_before_saving_manifest() {
     .unwrap();
     drop(session);
     super::refresh_partition_statuses(root.path(), "resume-source", &mut manifest).unwrap();
-    let persisted = crate::staging::StagingManifest::load(root.path(), "resume-source").unwrap();
+    let persisted = crate::staging::StagingManifest::load(root.path(), "resume-source")
+        .unwrap()
+        .unwrap();
     let partition = &persisted.partitions[0];
     assert_eq!(partition.status, PartitionStatus::Done);
     assert_eq!(

@@ -63,25 +63,25 @@ pub(crate) fn record_source_failure(
     let Some(operation) = operation else {
         return Ok(());
     };
-    if operation.state == StorageOperationState::Published {
+    if matches!(
+        operation.state,
+        StorageOperationState::Published
+            | StorageOperationState::Cancelled
+            | StorageOperationState::Failed
+    ) {
         return Ok(());
     }
-    if !matches!(
-        operation.state,
-        StorageOperationState::Cancelled | StorageOperationState::Failed
-    ) {
-        let state = if error.category() == ErrorCategory::Cancelled {
-            StorageOperationState::Cancelled
-        } else {
-            StorageOperationState::Failed
-        };
-        StorageControlRepo::new(connection).update_operation_state(
-            &operation_id,
-            state,
-            &Utc::now().to_rfc3339(),
-            Some(error.persistence_code()),
-        )?;
-    }
+    let state = if error.category() == ErrorCategory::Cancelled {
+        StorageOperationState::Cancelled
+    } else {
+        StorageOperationState::Failed
+    };
+    StorageControlRepo::new(connection).update_operation_state(
+        &operation_id,
+        state,
+        &Utc::now().to_rfc3339(),
+        Some(error.persistence_code()),
+    )?;
     if !owns_source {
         return Ok(());
     }

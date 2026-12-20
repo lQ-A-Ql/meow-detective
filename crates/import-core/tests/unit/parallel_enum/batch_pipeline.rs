@@ -1,52 +1,37 @@
 use super::*;
-
-fn batch(start: u64, count: u64, lease: Option<MftBatchLease>) -> MftBatch {
-    MftBatch {
-        start_record: start,
-        scanned_records: count,
-        logical_bytes: count * 1024,
-        records: Vec::new(),
-        lease,
-    }
-}
+use crate::parallel_enum::ntfs::arena::Scanned;
 
 #[test]
-fn window_credits_cover_running_reorder_and_active_consumer() {
-    let window = OrderedMftWindow::new(2);
+fn active_ranges_return_their_credits_on_transfer_or_error() {
+    let window = MftWindow::new(2);
     let first = window.reserve(0).unwrap();
+    assert!(window.reserve(0).is_none());
     let second = window.reserve(10).unwrap();
     assert!(window.reserve(20).is_none());
-    window.submit(batch(10, 10, Some(second))).unwrap();
-    assert!(window.take_next().is_none());
-    window.submit(batch(0, 10, Some(first))).unwrap();
-    let consuming = window.take_next().unwrap();
-    assert_eq!(consuming.start_record, 0);
-    assert!(window.reserve(20).is_none(), "taking is not consuming");
-    drop(consuming);
+    drop(second);
     assert!(window.reserve(20).is_some());
-    assert_eq!(window.take_next().unwrap().start_record, 10);
+    drop(first);
+    assert_eq!(window.outstanding(), 0);
 }
 
 #[test]
-fn dropped_dispatch_returns_credit_and_duplicate_or_empty_batches_are_rejected() {
-    let window = OrderedMftWindow::new(1);
-    let lease = window.reserve(0).unwrap();
-    assert!(window.reserve(0).is_none());
-    drop(lease);
-    let lease = window.reserve(0).unwrap();
-    assert!(window.submit(batch(0, 0, Some(lease))).is_err());
-    let lease = window.reserve(0).unwrap();
-    window.submit(batch(0, 5, Some(lease))).unwrap();
-    assert!(window.submit(batch(0, 5, None)).is_err());
-    assert_eq!(window.take_next().unwrap().scanned_records, 5);
-    assert!(window.reserve(0).is_none());
-}
-
-#[test]
-fn credit_is_owned_by_its_window() {
-    let first = OrderedMftWindow::new(1);
-    let second = OrderedMftWindow::new(1);
-    let lease = first.reserve(0).unwrap();
-    assert!(second.submit(batch(0, 1, Some(lease))).is_err());
-    assert_eq!(first.outstanding(), 0);
+fn incomplete_overlapping_and_duplicate_scan_ranges_are_rejected() {
+    let batch = |start_record, scanned_records| MftBatch {
+        start_record,
+        scanned_records,
+        logical_bytes: scanned_records * 1024,
+        records: Vec::new(),
+        lease: None,
+    };
+    let mut scan = Scanned::default();
+    scan.accept(&mut batch(0, 10)).unwrap();
+    assert!(scan.accept(&mut batch(0, 10)).is_err());
+    for start in [9, 11] {
+        let mut scan = Scanned::default();
+        scan.accept(&mut batch(start, 10)).unwrap();
+        scan.accept(&mut batch(0, 10)).unwrap();
+        assert!(
+            matches!(scan.complete(start + 10), Err(crate::parallel_enum::ParallelEnumError::MftParams(message)) if message.contains("gap"))
+        );
+    }
 }

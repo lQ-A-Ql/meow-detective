@@ -27,7 +27,9 @@ fn staging_manifest_atomic_save_and_load_roundtrip() {
         .push(done_partition(0, "Partition 0", 42));
     manifest.save(tmp.path()).unwrap();
 
-    let loaded = StagingManifest::load(tmp.path(), "ds-save").unwrap();
+    let loaded = StagingManifest::load(tmp.path(), "ds-save")
+        .unwrap()
+        .unwrap();
     assert_eq!(loaded.partitions.len(), 1);
     assert_eq!(loaded.partitions[0].file_count, 42);
 }
