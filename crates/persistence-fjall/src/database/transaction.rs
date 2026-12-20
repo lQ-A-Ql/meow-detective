@@ -82,7 +82,7 @@ impl SourceDatabase {
 
 impl SourceWriteSession {
     pub(crate) fn write_transaction(
-        &mut self,
+        &self,
         mode: PersistMode,
         plan: impl FnOnce(&TransactionReadView) -> Result<Vec<WriteAction>>,
     ) -> Result<WriteBatchReceipt> {

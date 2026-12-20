@@ -6,7 +6,7 @@ pub(super) fn run<T: NativeWriteInput>(
     cancel: &AtomicBool,
     mut producer: impl FnMut() -> Result<Option<Vec<T>>>,
     route: impl Fn(&T) -> u64,
-    encode: impl Fn(&SourceReadHandle, Vec<T>) -> Result<Vec<WriteAction>> + Sync,
+    execute: impl Fn(usize, Receiver<Vec<T>>) -> Result<()> + Sync,
 ) -> Result<()> {
     let result = std::thread::scope(|scope| {
         let mut senders = Vec::new();
@@ -14,12 +14,12 @@ pub(super) fn run<T: NativeWriteInput>(
         for worker in 0..session.config.workers {
             let (sender, receiver) = bounded(1);
             senders.push(sender);
-            let encode = &encode;
+            let execute = &execute;
             workers.push(
                 std::thread::Builder::new()
                     .name(format!("fjall:application:{worker}"))
                     .spawn_scoped(scope, move || {
-                        let result = work(session, cancel, worker, receiver, encode);
+                        let result = execute(worker, receiver);
                         if result.is_err() {
                             session.fail();
                         }
@@ -98,7 +98,7 @@ fn produce<T: NativeWriteInput>(
     Ok(())
 }
 
-fn work<T: NativeWriteInput>(
+pub(super) fn work<T: NativeWriteInput>(
     session: &SourceWriteSession,
     cancel: &AtomicBool,
     worker: usize,
@@ -127,6 +127,45 @@ fn work<T: NativeWriteInput>(
     }
     if !buffered.is_empty() {
         session.ingest(worker, encode(&reader, buffered)?, cancel)?;
+    }
+    Ok(())
+}
+
+pub(super) fn encode_rows<T>(
+    session: &SourceWriteSession,
+    cancel: &AtomicBool,
+    worker: usize,
+    receiver: Receiver<Vec<T>>,
+    encode: &impl Fn(&T, &mut Vec<WriteAction>) -> Result<()>,
+) -> Result<()> {
+    let mut actions = Vec::new();
+    let mut row = Vec::new();
+    let mut bytes = 0;
+    let limit = session.config.batch_bytes;
+    for group in receiver {
+        for input in group {
+            session.ensure_active(cancel)?;
+            encode(&input, &mut row)?;
+            let weight = row
+                .iter()
+                .map(super::super::native_write::action_bytes)
+                .sum::<usize>();
+            if weight > limit {
+                return Err(FjallStorageError::WriteBatchLimit {
+                    bytes: weight,
+                    limit,
+                });
+            }
+            if bytes + weight > limit && !actions.is_empty() {
+                session.ingest(worker, std::mem::take(&mut actions), cancel)?;
+                bytes = 0;
+            }
+            actions.append(&mut row);
+            bytes += weight;
+        }
+    }
+    if !actions.is_empty() {
+        session.ingest(worker, actions, cancel)?;
     }
     Ok(())
 }

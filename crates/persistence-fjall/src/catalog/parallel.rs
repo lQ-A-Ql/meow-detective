@@ -15,14 +15,27 @@ pub struct CatalogWriteSession {
     catalog: CatalogRecordStore,
     source: String,
     session: SourceWriteSession,
+    fresh: Option<super::fresh::FreshCatalog>,
 }
 
-type AdmittedCatalogBatch = (Vec<FileEntryRecord>, Box<dyn Send + Sync>);
+pub(super) type AdmittedCatalogBatch = (Vec<FileEntryRecord>, Box<dyn Send + Sync>);
 
 impl CatalogRecordStore {
     pub fn begin_write(&self, source: &str) -> Result<CatalogWriteSession> {
+        self.begin_catalog_write(source, false)
+    }
+
+    pub fn begin_initial_catalog(&self, source: &str) -> Result<CatalogWriteSession> {
+        self.begin_catalog_write(source, true)
+    }
+
+    fn begin_catalog_write(&self, source: &str, initial: bool) -> Result<CatalogWriteSession> {
         let marker = super::browse_counts::marker(source)?;
-        let mut session = self.source_store.database().begin_catalog_session()?;
+        let (session, fresh) = self.source_store.database().begin_catalog_session(|| {
+            initial
+                .then(|| super::fresh::FreshCatalog::new(self, source))
+                .transpose()
+        })?;
         session.write_transaction(PersistMode::Buffer, |_| {
             Ok(vec![WriteAction::Delete {
                 keyspace: KeyspaceName::Meta,
@@ -33,6 +46,7 @@ impl CatalogRecordStore {
             catalog: self.clone(),
             source: source.to_owned(),
             session,
+            fresh,
         })
     }
 
@@ -48,7 +62,7 @@ impl CatalogRecordStore {
         session.finish(cancel)
     }
 
-    fn parallel_actions(
+    pub(super) fn parallel_actions(
         &self,
         snapshot: &SourceReadSnapshot,
         source: &str,
@@ -72,26 +86,33 @@ impl CatalogRecordStore {
                 }
                 self.index_deletes(&mut actions, &previous)?;
             }
-            actions.push(WriteAction::Put {
-                keyspace: KeyspaceName::CatalogRecords,
-                key: record_key(source, &id)?,
-                value: VersionedEnvelope::from_serializable(
-                    super::RECORD_KIND,
-                    super::SCHEMA_VERSION,
-                    &id,
-                    source,
-                    1,
-                    &record,
-                )?
-                .encode()?,
-            });
-            Self::index_writes(&mut actions, &record)?;
+            Self::put_record(&mut actions, &record)?;
             actions.push(WriteAction::Delete {
                 keyspace: KeyspaceName::Tombstones,
                 key: tombstone_key(source, &id)?,
             });
         }
         Ok(actions)
+    }
+
+    pub(super) fn put_record(
+        actions: &mut Vec<WriteAction>,
+        record: &FileEntryRecord,
+    ) -> Result<()> {
+        actions.push(WriteAction::Put {
+            keyspace: KeyspaceName::CatalogRecords,
+            key: record_key(&record.data_source_id, &record.id)?,
+            value: VersionedEnvelope::from_serializable(
+                super::RECORD_KIND,
+                super::SCHEMA_VERSION,
+                &record.id,
+                &record.data_source_id,
+                1,
+                record,
+            )?
+            .encode()?,
+        });
+        Self::index_writes(actions, record)
     }
 
     fn rebuild_parallel_metrics(
@@ -214,6 +235,9 @@ impl CatalogWriteSession {
         cancel: &AtomicBool,
         producer: impl FnMut() -> Result<Option<Vec<FileEntryRecord>>>,
     ) -> Result<()> {
+        if self.fresh.is_some() {
+            return Err(FjallStorageError::CatalogRecordIdentityMismatch);
+        }
         self.session.run(
             cancel,
             producer,
@@ -235,6 +259,9 @@ impl CatalogWriteSession {
         cancel: &AtomicBool,
         mut producer: impl FnMut() -> Result<Option<AdmittedCatalogBatch>>,
     ) -> Result<()> {
+        if self.fresh.is_some() {
+            return Err(FjallStorageError::CatalogRecordIdentityMismatch);
+        }
         self.session.run(
             cancel,
             || {
@@ -270,9 +297,39 @@ impl CatalogWriteSession {
         )
     }
 
+    pub fn append_partition(
+        &mut self,
+        root: FileEntryRecord,
+        ordered_mft: bool,
+        cancel: &AtomicBool,
+        mut producer: impl FnMut() -> Result<Option<AdmittedCatalogBatch>>,
+    ) -> Result<()> {
+        if let Some(fresh) = &mut self.fresh {
+            return fresh
+                .append(&self.session, root, ordered_mft, cancel, producer)
+                .inspect_err(|_| self.session.fail());
+        }
+        let mut first = Some(root);
+        self.append_with_input_holds(cancel, || match first.take() {
+            Some(root) => Ok(Some((vec![root], Box::new(())))),
+            None => producer(),
+        })
+    }
+
+    pub fn check_directory_parents(&self, directories: &[FileEntryRecord]) -> Result<()> {
+        if let Some(fresh) = &self.fresh {
+            fresh.check_parents(&self.session, directories)?;
+        }
+        Ok(())
+    }
+
     pub fn finish(mut self, cancel: &AtomicBool) -> Result<NativeWriteReport> {
-        self.catalog
-            .rebuild_parallel_metrics(&mut self.session, &self.source, cancel)?;
+        if let Some(fresh) = self.fresh {
+            fresh.finish(&self.session, cancel)?;
+        } else {
+            self.catalog
+                .rebuild_parallel_metrics(&mut self.session, &self.source, cancel)?;
+        }
         self.session.finish()
     }
 }

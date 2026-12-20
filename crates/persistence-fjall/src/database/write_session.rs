@@ -46,18 +46,23 @@ pub struct SourceWriteSession {
 
 impl SourceDatabase {
     pub fn begin_write_session(&self, config: WriteSessionConfig) -> Result<SourceWriteSession> {
-        self.start_session(config, false)
+        self.start_session(config, false, || Ok(()))
+            .map(|(writer, ())| writer)
     }
 
-    pub(crate) fn begin_catalog_session(&self) -> Result<SourceWriteSession> {
-        self.start_session(WriteSessionConfig::default(), true)
+    pub(crate) fn begin_catalog_session<T>(
+        &self,
+        validate: impl FnOnce() -> Result<T>,
+    ) -> Result<(SourceWriteSession, T)> {
+        self.start_session(WriteSessionConfig::default(), true, validate)
     }
 
-    fn start_session(
+    fn start_session<T>(
         &self,
         config: WriteSessionConfig,
         catalog: bool,
-    ) -> Result<SourceWriteSession> {
+        validate: impl FnOnce() -> Result<T>,
+    ) -> Result<(SourceWriteSession, T)> {
         config.validate()?;
         let _permit = self
             .inner
@@ -70,6 +75,7 @@ impl SourceDatabase {
                 "verified generation is immutable".into(),
             ));
         }
+        let validated = validate()?;
         let marker = self.path().join(NATIVE_WRITE_INCOMPLETE_FILE);
         let file = std::fs::OpenOptions::new()
             .write(true)
@@ -77,14 +83,15 @@ impl SourceDatabase {
             .open(marker)?;
         file.sync_all()?;
         self.inner.session_active.store(true, Ordering::Release);
-        Ok(SourceWriteSession {
+        let session = SourceWriteSession {
             database: self.clone(),
             config,
             metrics: NativeWriteMetrics::default(),
             started: Instant::now(),
             completed: false,
             dispatch_active: AtomicBool::new(false),
-        })
+        };
+        Ok((session, validated))
     }
 }
 
@@ -96,11 +103,30 @@ impl SourceWriteSession {
         route: impl Fn(&T) -> u64,
         encode: impl Fn(&SourceReadHandle, Vec<T>) -> Result<Vec<WriteAction>> + Sync,
     ) -> Result<()> {
+        let _dispatch = self.dispatch_permit()?;
+        dispatch::run(self, cancel, next_batch, route, |worker, receiver| {
+            dispatch::work(self, cancel, worker, receiver, &encode)
+        })
+    }
+
+    pub(crate) fn run_rows<T: NativeWriteInput>(
+        &self,
+        cancel: &AtomicBool,
+        next_batch: impl FnMut() -> Result<Option<Vec<T>>>,
+        route: impl Fn(&T) -> u64,
+        encode: impl Fn(&T, &mut Vec<WriteAction>) -> Result<()> + Sync,
+    ) -> Result<()> {
+        let _dispatch = self.dispatch_permit()?;
+        dispatch::run(self, cancel, next_batch, route, |worker, receiver| {
+            dispatch::encode_rows(self, cancel, worker, receiver, &encode)
+        })
+    }
+
+    fn dispatch_permit(&self) -> Result<DispatchPermit<'_>> {
         self.dispatch_active
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
             .map_err(|_| FjallStorageError::WriteSessionBusy)?;
-        let _dispatch = DispatchPermit(&self.dispatch_active);
-        dispatch::run(self, cancel, next_batch, route, encode)
+        Ok(DispatchPermit(&self.dispatch_active))
     }
 
     pub fn finish(mut self) -> Result<NativeWriteReport> {
@@ -136,7 +162,7 @@ impl SourceWriteSession {
         Ok(())
     }
 
-    pub(super) fn fail(&self) {
+    pub(crate) fn fail(&self) {
         self.database
             .inner
             .session_failed

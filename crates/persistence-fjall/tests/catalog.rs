@@ -164,6 +164,170 @@ fn cancelled_catalog_session_keeps_the_generation_unpublishable() {
 }
 
 #[test]
+fn initial_catalog_keeps_placeholder_identity_and_finishes_without_a_record_scan() {
+    use persistence_fjall::{CatalogBrowseQuery, CatalogSort};
+    let dir = tempfile::tempdir().unwrap();
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let old = "__partition_placeholder__/1/queued";
+    let mut root = record("s", "root", None, "volume", old);
+    root.entry_type = CatalogEntryType::Directory;
+    let mut children = Vec::new();
+    for index in 0..8 {
+        let id = format!("mft:1:{index}");
+        let mut item = record("s", &id, Some("root"), &id, &id);
+        if index < 4 {
+            item.entry_type = CatalogEntryType::Directory;
+        }
+        item.deleted = index & 2 != 0;
+        item.system = index & 1 != 0;
+        children.push(item);
+    }
+    let store = CatalogRecordStore::open(dir.path(), DatabaseConfig::default()).unwrap();
+    store.upsert(&root, PersistMode::SyncAll).unwrap();
+    root.path.clear();
+    let mut session = store.begin_initial_catalog("s").unwrap();
+    let mut batches = children.chunks(3);
+    session
+        .append_partition(root.clone(), true, &cancel, || {
+            Ok(batches
+                .next()
+                .map(|rows| (rows.to_vec(), Box::new(()) as _)))
+        })
+        .unwrap();
+    persistence_fjall::instrumentation::enable();
+    persistence_fjall::instrumentation::reset();
+    session.finish(&cancel).unwrap();
+    assert_eq!(
+        persistence_fjall::instrumentation::snapshot().scan_entries,
+        0
+    );
+    drop(store);
+    let store = CatalogRecordStore::open(dir.path(), DatabaseConfig::default()).unwrap();
+    let snapshot = store.read_snapshot();
+    assert_eq!(store.get(&snapshot, "s", "root").unwrap(), Some(root));
+    assert_eq!(store.count(&snapshot, None).unwrap(), 9);
+    assert_eq!(store.file_count(&snapshot, "s").unwrap(), 4);
+    assert!(store
+        .find_by_path(&snapshot, "s", old, None, ScanDirection::Forward, 2)
+        .unwrap()
+        .records
+        .is_empty());
+    for (directories_only, show_hidden, expected) in [
+        (true, true, 4),
+        (true, false, 2),
+        (false, true, 8),
+        (false, false, 4),
+    ] {
+        let query = CatalogBrowseQuery {
+            source: "s",
+            parent: Some("root"),
+            directories_only,
+            show_hidden,
+            sort: CatalogSort::Name,
+            descending: false,
+            offset: 0,
+            limit: 10,
+        };
+        let page = store.browse(&snapshot, &query).unwrap();
+        assert_eq!(page.total, expected);
+        assert_eq!(page.records.len() as u64, expected);
+    }
+}
+
+#[test]
+fn initial_catalog_rejects_duplicate_mft_across_batches_and_prevents_publication() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = CatalogRecordStore::open(dir.path(), DatabaseConfig::default()).unwrap();
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let mut session = store.begin_initial_catalog("s").unwrap();
+    let mut root = record("s", "root", None, "partition", "");
+    root.entry_type = CatalogEntryType::Directory;
+    let mut records = ["first", "second"].into_iter();
+    let result = session.append_partition(root, true, &cancel, || {
+        Ok(records.next().map(|name| {
+            let row = record("s", "mft:1:7", Some("root"), name, name);
+            (vec![row], Box::new(()) as _)
+        }))
+    });
+    assert!(matches!(
+        result,
+        Err(persistence_fjall::FjallStorageError::CatalogRecordIdentityMismatch)
+    ));
+    assert!(session.finish(&cancel).is_err());
+    assert!(dir.path().join("native-write-incomplete").exists());
+}
+
+#[test]
+fn interrupted_initial_counts_leave_the_build_unpublishable() {
+    use persistence_fjall::{instrumentation, FjallStorageError};
+    if let Some(path) = std::env::var_os("MEOW_CATALOG_COUNTS_TEST_ROOT") {
+        let store = CatalogRecordStore::open(path, DatabaseConfig::default()).unwrap();
+        let mut session = store.begin_initial_catalog("s").unwrap();
+        let mut root = record("s", "root", None, "volume", "");
+        root.entry_type = CatalogEntryType::Directory;
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let mut next = 0;
+        instrumentation::enable();
+        session
+            .append_partition(root, true, &cancel, || {
+                if next == 8192 {
+                    assert!(instrumentation::snapshot().write_batches > 0);
+                    std::process::exit(76);
+                }
+                if next == 0 {
+                    instrumentation::reset();
+                }
+                let mut rows = Vec::new();
+                for i in next..next + 1024 {
+                    let id = format!("mft:1:{i}");
+                    let parent = if i == 0 {
+                        "root".to_owned()
+                    } else {
+                        format!("mft:1:{}", i - 1)
+                    };
+                    let mut item = record("s", &id, Some(&parent), &id, &id);
+                    item.entry_type = CatalogEntryType::Directory;
+                    rows.push(item);
+                }
+                next += rows.len();
+                Ok(Some((rows, Box::new(()))))
+            })
+            .unwrap();
+        panic!("expected interruption after writing browse counts");
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "interrupted_initial_counts_leave_the_build_unpublishable",
+        ])
+        .env("MEOW_CATALOG_COUNTS_TEST_ROOT", dir.path())
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(76));
+    assert!(dir.path().join("native-write-incomplete").exists());
+    assert!(matches!(
+        CatalogRecordStore::open(dir.path(), DatabaseConfig::default()),
+        Err(FjallStorageError::WriteSessionFailed)
+    ));
+}
+
+#[test]
+fn existing_catalog_rejects_initial_mode_without_poisoning_the_generation() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = CatalogRecordStore::open(dir.path(), DatabaseConfig::default()).unwrap();
+    let file = record("s", "mft:1:0", Some("root"), "$MFT", "$MFT");
+    store.upsert(&file, PersistMode::SyncAll).unwrap();
+    assert!(store.begin_initial_catalog("s").is_err());
+    assert!(!dir.path().join("native-write-incomplete").exists());
+    assert!(store.delete("s", &file.id, PersistMode::SyncAll).unwrap());
+    assert!(store.begin_initial_catalog("s").is_err());
+    assert!(!dir.path().join("native-write-incomplete").exists());
+    store.upsert(&file, PersistMode::SyncAll).unwrap();
+    assert_eq!(store.count(&store.read_snapshot(), Some("s")).unwrap(), 1);
+}
+
+#[test]
 fn parallel_catalog_batches_account_for_encoded_records_and_all_indexes() {
     let root = tempfile::tempdir().unwrap();
     let store = CatalogRecordStore::open(root.path(), DatabaseConfig::default()).unwrap();

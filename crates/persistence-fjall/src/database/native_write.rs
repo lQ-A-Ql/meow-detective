@@ -110,7 +110,7 @@ fn action_keyspace(action: &WriteAction) -> KeyspaceName {
     }
 }
 
-fn action_bytes(action: &WriteAction) -> usize {
+pub(super) fn action_bytes(action: &WriteAction) -> usize {
     match action {
         WriteAction::Put { key, value, .. } => key.len() + value.len(),
         WriteAction::Delete { key, .. } => key.len(),

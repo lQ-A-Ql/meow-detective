@@ -20,6 +20,7 @@ mod catalog_keys;
 mod catalog_stream;
 mod fact_lookup;
 mod file_feed;
+mod fresh;
 mod id_feed;
 mod metrics;
 mod parallel;

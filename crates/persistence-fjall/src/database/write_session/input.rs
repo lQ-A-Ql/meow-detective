@@ -21,14 +21,18 @@ impl NativeWriteInput for TimelineRecord {
 
 impl NativeWriteInput for FileEntryRecord {
     fn budget_bytes(&self) -> Result<usize> {
-        Ok(std::mem::size_of::<Self>()
-            + crate::catalog::encoded_record_bytes(self)?
-            + self.id.capacity()
+        Ok(size_of::<Self>() + crate::catalog::encoded_record_bytes(self)? + self.heap_bytes())
+    }
+}
+
+impl FileEntryRecord {
+    pub(crate) fn heap_bytes(&self) -> usize {
+        self.id.capacity()
             + self.data_source_id.capacity()
             + self.parent_id.as_ref().map_or(0, String::capacity)
             + self.path.capacity()
             + self.name.capacity()
             + self.ext.as_ref().map_or(0, String::capacity)
-            + self.hash_sha256.as_ref().map_or(0, String::capacity))
+            + self.hash_sha256.as_ref().map_or(0, String::capacity)
     }
 }
