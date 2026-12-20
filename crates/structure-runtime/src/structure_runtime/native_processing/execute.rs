@@ -88,8 +88,8 @@ pub(super) fn execute(
 // Report the first failing stage before the runtime maps the error to a goal failure.
 // Do not format errors directly: their messages may contain evidence paths.
 fn report_failure(stage: &'static str, error: &(dyn std::error::Error + 'static)) {
+    use crate::runs::NativeProcessingError;
     use domain::error::ServiceErrorCategory;
-    use import_core::processing::NativeProcessingError;
 
     if std::env::var_os("MEOW_CI_NATIVE_FAILURE_DIAGNOSTICS").as_deref()
         != Some(std::ffi::OsStr::new("1"))
