@@ -367,4 +367,3 @@ Per the public-medium tier policy (`testdata/fixtures/public-medium/README.md`),
 - `testdata/fixtures/public-medium/README.md` — tier policy and naming conventions
 - `docs/parser-support-matrix.md` — per-parser support level and fixture status
 - `docs/parser-support-matrix.md` — per-parser support level, field-level commitments, and fixture status
-- `docs/v3-plan.md` — V3 roadmap for Linux artifact support

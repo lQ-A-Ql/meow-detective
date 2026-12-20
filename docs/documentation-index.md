@@ -119,3 +119,19 @@ pnpm --dir frontend typecheck
 
 这些命令覆盖 reader 的字节/seek 语义、物理块 provider、导入预检查、应用路由和前端
 入口；真实镜像只通过受控环境变量进入 ignored 回归，不提交到仓库。
+
+## 本地文档分类（未入库）
+
+以下目录仅保存在工作站本地：
+
+| 目录 | 内容 |
+|---|---|
+| docs/architecture | 架构模型、模块架构、前端边界与状态管理、Mermaid 图 |
+| docs/storage | 存储源 revision、存储结构核心设计、数据库/Fjall 设计与读写策略 |
+| docs/forensics-design | Android、BitLocker、Ceph/CephFS、Linux/PVE 集群、镜像挂载、关联分析等专题设计 |
+| docs/import-design | 嵌套证据导入优化设计与开发计划 |
+| docs/guides | 工程开发指南、插件作者指南、插件 ABI 设计 |
+| docs/real-sample-regression, benchmark-results, runbooks, walkthroughs | 运行记录与操作手册 |
+| docs/archive | 历史审计、计划、日志（非当前事实源） |
+
+2026-12-20 清理：已删除已完成阶段设计（V4/V5 计划、backend Stage3-6、Ceph Stage2-5）、一次性验收/评审、旧前端 v3 设计、release-drill、autopsy/compose/superpowers 过程文档。

@@ -410,8 +410,16 @@ cargo build --release
 | `crates/persistence-sqlite/` | 案件级 `app.db` / `case-graph.db` 的迁移、仓储与 `CaseReadSession` / `CaseWriteSession`；source 控制库由 `persistence-source` 独立管理。 |
 | `crates/persistence-fjall/` | 纯 Fjall KV/keyspace 运行时，仅由 `persistence-source` 消费。 |
 | `crates/artifact-storage/` | SHA-256 内容地址对象、摘要校验和安全对象读取。 |
+| `crates/case-operations/` | 协议适配层消费的案件级操作契约；具体实现位于 `app-services`。 |
+| `crates/structure-runtime/` | 存储结构分析请求的持久化、执行、作用域控制与证据查询。 |
+| `crates/evidence-block/`、`evidence-mount/`、`physical-mount/` | 只读块访问抽象；逻辑文件系统只读挂载原语（不含 OS 挂载后端）；物理磁盘整盘只读呈现（loopback iSCSI）。 |
+| `crates/memory-windows/` | 有界只读的 Windows x64 内存镜像原语：物理读取、页表转换与内核符号注册表。 |
+| `crates/volume-bitlocker/` | 只读 BitLocker 卷解密层，位于分区读取器与文件系统读取器之间。 |
+| `crates/image-inspection/` | 图像容器检查与有界统计分析（EXIF/结构/隐写）。 |
+| `crates/plugin-api/` | DLL 解析器插件 ABI 契约，是插件唯一允许依赖的 crate。 |
+| `crates/artifacts-core/`、`infrastructure/`、`domain/`、`testing/` | 制品共用常量与魔数、基础设施（时钟/配置/哈希/日志/分页）、领域模型、测试夹具构建器。 |
 | `crates/evidence-core/`、`image-e01/` | 统一证据 reader、RAW/dd/img、tar/gzip 逻辑包、ISO9660/Joliet、flat VMDK 适配、镜像探测、分区和 E01 读取。 |
-| `crates/fs-*/`、`fs-lvm/` | NTFS/FAT/exFAT/ext4/XFS/Btrfs 与 LVM 文件系统能力。 |
+| `crates/fs-*/`、`fs-lvm/` | NTFS/FAT/exFAT/ext4/XFS/Btrfs/F2FS/EROFS 与 LVM 文件系统能力；`evtx-patched/` 为 EVTX 本地补丁分支。 |
 | `crates/image-android/`、`artifacts-android/` | Android sparse 镜像读取，以及 build.prop、SettingsProvider、packages.xml/list 与 APK 标签/图标解析。 |
 | `crates/artifacts-windows/`、`artifacts-linux/` | Windows 和 Linux 取证制品解析。 |
 | `crates/artifacts-browser/` | 共用的浏览器格式读取、SQLite 查询与 WAL 快照。 |
@@ -419,7 +427,7 @@ cargo build --release
 | `crates/search/`、`timeline/`、`reports/` | 检索、时间线和报告能力。 |
 | `crates/ceph-wire/`、`rocksdb-wire/` | 只读 Ceph/BlueStore/RocksDB 低层解析原语。 |
 | `crates/evidence-emulation/`、`winpe-maintenance/` | COW 虚拟磁盘、VMDK/VMX/ISO9660 材料生成，以及维护引导 ISO 的 guest 侧工具。 |
-| `docs/` | 支持矩阵、测试基线、错误分类、安全和前后端协议。模块设计与开发文档仅保留在工作站。 |
+| `docs/` | 入库的是支持矩阵、测试基线、错误分类、安全、依赖决策和前后端协议；架构/存储/专题设计、指南与归档按 `architecture/`、`storage/`、`forensics-design/`、`import-design/`、`guides/`、`archive/` 分类，仅保留在工作站（见文档索引）。 |
 | `scripts/` | 架构边界、质量门禁、真实样本回归和基准脚本。 |
 | `crates/portable-updater/`、`scripts/portable-release.py` | 签名便携 EXE 的自更新校验、备份/替换/回滚，以及静态更新索引生成。 |
 

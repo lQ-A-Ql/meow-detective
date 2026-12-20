@@ -412,7 +412,7 @@ Assert-NoMatchesInRuntimeFiles `
 Assert-NoMatchesInRuntimeFiles `
   -Files $pageRuntimeFiles `
   -Pattern '<h[1-3][\s>]' `
-  -Message "Route shells must not render headings; workbench pages own no title (see docs/frontend-redesign-plan.md)"
+  -Message "Route shells must not render headings; workbench pages own no title"
 
 Assert-NoMatchesInRuntimeFiles `
   -Files $runtimeFiles `
