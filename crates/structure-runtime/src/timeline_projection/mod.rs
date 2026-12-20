@@ -82,7 +82,9 @@ pub fn materialize_file_activity_with_progress(
 ) -> Result<TimelineProjectionStats, TimelineProjectionError> {
     policy.validate()?;
     ensure_not_cancelled(cancel_token)?;
-    let identity = projection_fjall::identity(conn, platform, cancel_token, progress)?;
+    let identity = crate::postprocess_timing::measure("timelineIdentity", || {
+        projection_fjall::identity(conn, platform, cancel_token, progress)
+    })?;
     projection_fjall::materialize(conn, platform, cancel_token, &identity, policy, progress)
 }
 

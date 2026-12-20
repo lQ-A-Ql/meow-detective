@@ -43,25 +43,29 @@ impl ProjectionWork<'_> {
         let outcome = if self.file_done {
             None
         } else {
-            let outcome = stream_file_events(
-                &timeline,
-                CatalogRecordStore::from_source_store(store.clone()),
-                FileEventStream {
-                    source,
-                    platform,
-                    cancel,
-                    identity,
-                    timings: &mut *timings,
-                    progress,
-                },
-            )?;
+            let outcome = crate::postprocess_timing::measure("timelineEvents", || {
+                stream_file_events(
+                    &timeline,
+                    CatalogRecordStore::from_source_store(store.clone()),
+                    FileEventStream {
+                        source,
+                        platform,
+                        cancel,
+                        identity,
+                        timings: &mut *timings,
+                        progress,
+                    },
+                )
+            })?;
             meta.mark_done(FILE_PROJECTION_KEY, outcome.inserted_records, identity)?;
             Some(outcome)
         };
         let events_elapsed_ms = self.started.elapsed().as_millis();
         let graph_started = Instant::now();
         if !self.graph_done {
-            super::graph::project(transaction, &timeline, source, cancel, timings, progress)?;
+            crate::postprocess_timing::measure("timelineGraph", || {
+                super::graph::project(transaction, &timeline, source, cancel, timings, progress)
+            })?;
             meta.mark_done(GRAPH_PROJECTION_KEY, 0, identity)?;
         }
         let outcome = outcome.unwrap_or(SegmentedReplaceOutcome {

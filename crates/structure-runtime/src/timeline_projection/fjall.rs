@@ -103,7 +103,9 @@ pub(super) fn materialize(
         "Timeline projection parallel workspace planned"
     );
     drop(store);
-    let mut generation = super::progress::prepare_generation(conn, &source, cancel, progress)?;
+    let mut generation = crate::postprocess_timing::measure("timelineGeneration", || {
+        super::progress::prepare_generation(conn, &source, cancel, progress)
+    })?;
     let store = generation.source_store().clone();
     let mut timings = TimelineWriteTimings::default();
     let mut commit_started = None;

@@ -32,15 +32,17 @@ pub(super) fn prepare<P>(
     }
     let checkpoint =
         crate::structure_runtime::stored_output::prepare(connection, context.case_root, output)?;
-    let lineage = crate::structure_runtime::lineage_completion::prepare_output(
-        connection,
-        context.case_root,
-        context.owner,
-        &item.definition,
-        output,
-        &context.request.resource_policy,
-        cancel,
-    )?;
+    let lineage = crate::postprocess_timing::measure("lineagePrepare", || {
+        crate::structure_runtime::lineage_completion::prepare_output(
+            connection,
+            context.case_root,
+            context.owner,
+            &item.definition,
+            output,
+            &context.request.resource_policy,
+            cancel,
+        )
+    })?;
     Ok(PreparedCompletion {
         checkpoint,
         lineage,

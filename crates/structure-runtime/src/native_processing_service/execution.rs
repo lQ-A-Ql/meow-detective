@@ -36,7 +36,17 @@ pub fn execute_native_processing(
         persistence_source::runtime::open_source_read_only(request.case_root, &input.source_id.0)?;
     let before = native.verified_catalog_manifest(&input.source_id.0, &request.cancel)?;
     drop(native);
-    let output = execute_kind(&mut request, &mut input, baseline.as_ref());
+    let stage = match request.kind {
+        NativeProcessingKind::Graph => Some("fileGraph"),
+        NativeProcessingKind::Search => Some("search"),
+        NativeProcessingKind::Timeline => Some("timeline"),
+        _ => None,
+    };
+    let mut run = || execute_kind(&mut request, &mut input, baseline.as_ref());
+    let output = match stage {
+        Some(stage) => crate::postprocess_timing::measure(stage, run),
+        None => run(),
+    };
     admission::check_cancel(&request.cancel)?;
     let output = output?;
     if plugin_policy.as_ref().is_some_and(|expected| {
