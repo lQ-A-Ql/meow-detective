@@ -10,6 +10,8 @@ use super::{
     ProjectionExecutionAuthority, SnapshotExecutionEvidence,
 };
 
+const PROJECTION_HEAD_CHUNK: usize = 500;
+
 impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
     pub fn publish_projection_execution_in_transaction(
         &self,
@@ -170,7 +172,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
             let mut heads = BTreeMap::new();
             for (case_id, keys) in keys_by_case {
                 let keys = keys.into_iter().collect::<Vec<_>>();
-                for keys in keys.chunks(500) {
+                for keys in keys.chunks(PROJECTION_HEAD_CHUNK) {
                     head_queries += 1;
                     heads.extend(self.projection_heads(case_id, keys)?);
                 }
@@ -262,7 +264,17 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
              WHERE head.case_id=? AND head.logical_key IN ({})",
             vec!["?"; keys.len()].join(",")
         );
-        let mut statement = self.conn.prepare_cached(&sql)?;
+        // Cache only the stable full-chunk SQL. Arbitrary tail lengths would
+        // evict hotter publication statements from the same connection cache.
+        let mut full;
+        let mut tail;
+        let statement = if keys.len() == PROJECTION_HEAD_CHUNK {
+            full = self.conn.prepare_cached(&sql)?;
+            &mut *full
+        } else {
+            tail = self.conn.prepare(&sql)?;
+            &mut tail
+        };
         let mut rows = statement.query(rusqlite::params_from_iter(
             std::iter::once(case_id).chain(keys.iter().copied()),
         ))?;

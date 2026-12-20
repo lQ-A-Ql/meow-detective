@@ -1001,6 +1001,52 @@ fn scheduler_turn_commits_two_pages_then_yields_before_the_third() {
 }
 
 #[test]
+fn scheduler_turn_reuses_the_previous_batch_target_and_bounds_it() {
+    use super::super::projection::{drain_with_window, DrainWindow};
+    let pool = test_pool(4, 4, 64 * 1024 * 1024);
+    let _scope = pool.enter();
+    let policy = default_policy(4, 2, 1024 * 1024);
+    let mut scenario = build_scenario("adaptive-scheduler-turn", policy.clone(), 46, false);
+    let checkpoint = scenario
+        .recovered
+        .pages
+        .identity
+        .checkpoint(PROJECTION)
+        .unwrap();
+    let mut session = persistence_sqlite::repositories::ProjectionSession::new(
+        &scenario.conn,
+        &checkpoint.case_id,
+        policy.active_work_items as usize,
+        policy.page_bytes as usize,
+    )
+    .unwrap();
+    let cancel = AtomicBool::new(false);
+    let mut step = |window| {
+        drain_with_window(
+            &mut scenario.conn,
+            &mut scenario.recovered,
+            "scheduler-owner",
+            &policy,
+            &cancel,
+            DrainWindow::SchedulerTurn(window),
+            &mut session,
+        )
+        .unwrap()
+    };
+    let ample = std::time::Duration::from_secs(120);
+    assert_eq!(step(ample).completed_pages, 2);
+    // Unlike a local variable reset to two, the next turn can grow to the cap.
+    assert_eq!(step(ample).completed_pages, 18);
+    // Overrunning the time budget reduces the next turn to one full page.
+    assert_eq!(step(std::time::Duration::from_nanos(1)).completed_pages, 19);
+    assert_eq!(step(ample).completed_pages, 20);
+    let last = step(ample);
+    assert_eq!(last.completed_pages, 23);
+    assert!(last.complete);
+    assert_eq!(fact_count(&scenario.conn), 46);
+}
+
+#[test]
 fn cancelled_second_page_rolls_back_batch_and_reopens_at_prior_checkpoint() {
     let pool = test_pool(4, 4, 64 * 1024 * 1024);
     let _scope = pool.enter();

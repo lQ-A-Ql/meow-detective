@@ -71,6 +71,7 @@ impl PreparedLineage {
             snapshot,
             next,
             completed_pages: 0,
+            scheduler_batch_pages: None,
             claim: None,
             investigation: false,
             prefetch: None,
@@ -202,7 +203,11 @@ pub(super) fn drain_with_window(
         owner: projection_owner,
     };
     let mut published = 0u32;
-    let mut target_pages = 2;
+    let mut target_pages = if one_turn {
+        recovered.scheduler_batch_pages.unwrap_or(2)
+    } else {
+        2
+    };
     while let Some(cursor) = recovered.next.clone() {
         if page_budget.is_some_and(|limit| published >= limit) {
             break;
@@ -231,6 +236,9 @@ pub(super) fn drain_with_window(
             let per_page = (held / count).max(Duration::from_micros(1));
             target_pages = ((write_window.mul_f32(0.8).as_micros() / per_page.as_micros())
                 .clamp(1, u128::from(MAX_COMMIT_PAGES))) as u32;
+            if one_turn {
+                recovered.scheduler_batch_pages = Some(target_pages);
+            }
         }
         if one_turn {
             // A coordinator turn may advance multiple canonical pages, but

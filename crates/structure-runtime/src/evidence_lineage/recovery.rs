@@ -24,6 +24,7 @@ pub struct RecoveredLineage {
     pub(super) snapshot: Option<SnapshotProjectionEvidence>,
     pub(super) next: Option<LineagePageCursor>,
     pub(super) completed_pages: u64,
+    pub(super) scheduler_batch_pages: Option<u32>,
     pub(super) claim: Option<ProjectionClaim>,
     pub(super) investigation: bool,
 }
@@ -139,6 +140,7 @@ pub(super) fn recover_resolved(
         claim: None,
         investigation,
         prefetch: None,
+        scheduler_batch_pages: None,
     })
 }
 
