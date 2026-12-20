@@ -1,5 +1,5 @@
-//! Versioned, bounded diagnostic sidecar. Full v2 table hashes remain authoritative.
-use super::streaming::Normalizer;
+//! Versioned, bounded diagnostic sidecar. Full table fingerprints remain authoritative.
+use super::streaming::BenchmarkIdentityMap;
 use super::Value;
 use persistence_source::SourceReadAccess;
 use persistence_sqlite::CaseReadAccess;
@@ -7,7 +7,12 @@ use serde_json::{json, Value as Json};
 use sha2::{Digest, Sha256};
 use std::{collections::HashSet, path::Path};
 
-pub(super) fn catalog(conn: &(impl SourceReadAccess + ?Sized), normalizer: &Normalizer) -> Json {
+const SEMANTIC_ORACLE_VERSION: u32 = 3;
+
+pub(super) fn catalog(
+    conn: &(impl SourceReadAccess + ?Sized),
+    normalizer: &BenchmarkIdentityMap,
+) -> Json {
     catalog_from_rows(&super::native_catalog_snapshot(
         conn,
         &normalizer.replacements(),
@@ -97,7 +102,7 @@ pub(super) fn capture(
     root: &Path,
     case: &str,
     source: &str,
-    normalizer: &Normalizer,
+    normalizer: &BenchmarkIdentityMap,
 ) -> Json {
     let index_path = persistence_source::control::registered_source_index_dir(
         case_conn,
@@ -142,14 +147,14 @@ pub(super) fn capture(
         "Search coverage differs from Catalog ids"
     );
     let preview = preview(conn, case_conn, root, case, source, normalizer);
-    json!({"version": 2, "catalog": catalog(conn, normalizer), "search": results, "contentSearch": content_results, "previewExtraction": preview,
+    json!({"version": SEMANTIC_ORACLE_VERSION, "catalog": catalog(conn, normalizer), "search": results, "contentSearch": content_results, "previewExtraction": preview,
         "scope": "post-workflow; canonical local document ids; no Tantivy segment bytes; preview first three readable eligible files"})
 }
 
 pub(super) fn search_ids(
     index: &search::SearchIndex,
     query: &str,
-    normalizer: &Normalizer,
+    normalizer: &BenchmarkIdentityMap,
 ) -> Json {
     let options = search::FileSearchOptions {
         query: query.into(),
@@ -177,7 +182,7 @@ pub(super) fn search_ids(
         }
         for hit in page.hits {
             after = Some(hit.after_key());
-            let id = normalizer.normalize(hit.file_id());
+            let id = normalizer.normalize_identity(hit.file_id());
             ids.insert(&id).expect("duplicate Search document id");
             add_id(&mut coverage, &id);
             count += 1;
@@ -203,7 +208,7 @@ fn preview(
     root: &Path,
     case: &str,
     source: &str,
-    normalizer: &Normalizer,
+    normalizer: &BenchmarkIdentityMap,
 ) -> Vec<Json> {
     let mut rows = super::native_catalog_snapshot(conn, &normalizer.replacements())
         .into_iter()
@@ -252,10 +257,10 @@ fn preview(
             Ok(_) => {
                 let bytes = std::fs::read(&path).unwrap();
                 assert!(evidence_access::file_service::extract_file_to_destination_for_case(case_conn, root, &case, &reference, &path, false).is_err());
-                json!({"id": normalizer.normalize(&id), "bytes": bytes.len(), "sha256": hex::encode(Sha256::digest(&bytes)),
+                json!({"id": normalizer.normalize_identity(&id), "bytes": bytes.len(), "sha256": hex::encode(Sha256::digest(&bytes)),
                     "textPreview": preview.ok().map(|p| p.content)})
             }
-            Err(error) => json!({"id": normalizer.normalize(&id), "unreadable": true,
+            Err(error) => json!({"id": normalizer.normalize_identity(&id), "unreadable": true,
                 "category": domain::error::ServiceErrorCategory::category(&error)}),
         }
     }).collect()

@@ -12,7 +12,7 @@ $ErrorActionPreference = 'Stop'
 foreach ($name in @('Input','Process','Report','Protocol')) { Import-Module "$PSScriptRoot/lib/ImportBenchmark.$name.psm1" -Force }
 $repo = (Resolve-Path "$PSScriptRoot/..").Path
 if (-not $TempRoot) { $TempRoot=Join-Path $repo 'output/import-comparison-scratch' }
-$protocol = Read-ImportBenchmarkProtocol "$PSScriptRoot/baselines/import-optimization-protocol.json"
+$protocol = Read-ImportBenchmarkProtocol "$PSScriptRoot/baselines/import-optimization-standard-protocol-v3.json"
 Assert-ImportBenchmarkRunConfiguration $protocol $RunKind $Runs $WarmupRuns $true
 $definition = Get-Content -LiteralPath $DefinitionPath -Raw -Encoding UTF8 | ConvertFrom-Json
 if ($definition.schemaVersion -ne 1 -or -not $definition.versions.Count -or -not $definition.inputs.Count) { throw 'Invalid matrix definition' }
@@ -54,7 +54,7 @@ $report = [ordered]@{ schemaVersion = 1; status = 'running'; startedUtc = [DateT
 function Save-Report { [IO.File]::WriteAllText((Join-Path $directory 'report.json'), ($report | ConvertTo-Json -Depth 40), (New-Object Text.UTF8Encoding($false))) }
 Save-Report
 $trials = New-Object 'System.Collections.Generic.List[object]'
-$oracles = @{}; $sidecars = @{}; $random = New-Object Random($Seed); $sequence = 0
+$oracles = @{}; $random = New-Object Random($Seed); $sequence = 0
 try {
   for ($round=1; $round -le ($Runs+$WarmupRuns); $round++) {
     $order = @($conditions)
@@ -96,11 +96,6 @@ try {
       if ($actualMode -cne $c.mode) { throw 'Executable ignored requested analysis mode' }
       if ($payload.report.processPeakRssMb -gt $protocol.definition.gates.maxImportProcessPeakRssMiB) { throw 'Import RSS gate failed' }
       if ($oracles.ContainsKey($c.oracleGroup)) { Assert-ImportBenchmarkOracle $oracles[$c.oracleGroup] $payload } else { $oracles[$c.oracleGroup]=$payload }
-      if ($payload.PSObject.Properties['semanticOracle']) {
-        $sidecar = $payload.semanticOracle | ConvertTo-Json -Depth 20 -Compress
-        if ($sidecars.ContainsKey($c.oracleGroup) -and $sidecars[$c.oracleGroup] -cne $sidecar) { throw 'Semantic oracle differs within logical image/mode' }
-        $sidecars[$c.oracleGroup]=$sidecar
-      }
       $current.payload=$payload; $current.status='completed'; $report.trials=$trials.ToArray(); Save-Report
       Write-Host "$sequence/$($conditions.Count*($Runs+$WarmupRuns)) $($c.key) warmup=$($current.warmup)"
     }

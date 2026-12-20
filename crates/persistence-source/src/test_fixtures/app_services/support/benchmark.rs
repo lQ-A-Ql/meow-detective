@@ -23,6 +23,13 @@ pub enum GraphQuery {
 }
 
 impl GraphQuery {
+    pub const fn canonical_identity_columns(self) -> &'static [usize] {
+        match self {
+            Self::Nodes => &[0],
+            Self::Edges => &[0, 1, 2],
+        }
+    }
+
     fn sql(self) -> &'static str {
         match self {
             Self::Nodes => "SELECT id, node_type, label, summary, tags FROM graph_nodes",
@@ -90,9 +97,12 @@ pub fn graph_fingerprint(
                         BenchmarkValue::Null => serde_json::json!(["null"]),
                         BenchmarkValue::Integer(value) => serde_json::json!(["integer", value]),
                         BenchmarkValue::Real(value) => serde_json::json!(["real", value]),
-                        BenchmarkValue::Text(value) => {
+                        BenchmarkValue::Text(value)
+                            if query.canonical_identity_columns().contains(&index) =>
+                        {
                             serde_json::json!(["text", normalize(&value)])
                         }
+                        BenchmarkValue::Text(value) => serde_json::json!(["text", value]),
                         BenchmarkValue::Blob(value) => {
                             serde_json::json!(["blob", hex::encode(value)])
                         }

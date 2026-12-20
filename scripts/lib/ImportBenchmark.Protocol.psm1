@@ -8,7 +8,7 @@ function Read-ImportBenchmarkProtocol {
   $bytes = [IO.File]::ReadAllBytes($resolved)
   $utf8 = New-Object Text.UTF8Encoding($false, $true)
   $definition = $utf8.GetString($bytes).TrimStart([char]0xfeff) | ConvertFrom-Json
-  if ($definition.schemaVersion -ne 1 -or $definition.protocolId -notmatch '^[a-z0-9-]+$' -or
+  if ($definition.schemaVersion -ne 1 -or $definition.protocolId -cne 'import-optimization-standard-v3' -or
       $definition.baselineRevision -notmatch '^[0-9a-f]{40}$') { throw 'Unsupported import optimization protocol' }
   foreach ($value in @($definition.measurement.minimumFormalRuns, $definition.measurement.minimumWarmupRuns,
       $definition.measurement.pressureRuns, $definition.gates.maxImportProcessPeakRssMiB, $definition.gates.confirmationRuns)) {
@@ -29,9 +29,8 @@ function Read-ImportBenchmarkProtocol {
       $definition.gates.maximumOtherWorkflowRegressionPercent -gt 3 -or $definition.gates.maximumP95RegressionPercent -gt 5) {
     throw 'Protocol weakens the frozen performance decision requirements'
   }
-  if ($definition.oracle.payloadSchemaVersion -ne 2 -or $definition.oracle.oracleVersion -ne 2 -or
-      $definition.oracle.reportSchemaVersion -ne 1 -or
-      $definition.oracle.order -cne 'canonical-primary-id; graph-nodes-before-edges' -or
+  Assert-ImportBenchmarkOracleContract $definition.oracle.oracleVersion $definition.oracle.order
+  if ($definition.oracle.payloadSchemaVersion -ne 2 -or $definition.oracle.reportSchemaVersion -ne 1 -or
       $definition.measurement.analysisMode -cne 'metadataOnly' -or $definition.measurement.platform -cne 'windows') {
     throw 'Protocol does not match the supported benchmark oracle contract'
   }

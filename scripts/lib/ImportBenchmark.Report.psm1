@@ -1,11 +1,20 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+function Assert-ImportBenchmarkOracleContract {
+  param($Version, [string]$Order)
+  if ($Version -ne 3) { throw "Unsupported import benchmark oracle version '$Version'; expected V3. Rebuild and rerun both sides with V3." }
+  if ($Order -cne 'canonical-primary-id; graph-nodes-before-edges') { throw 'Unsupported import benchmark oracle order' }
+}
+
 function Assert-ImportBenchmarkPayload {
   param($Payload, [int]$Workers)
-  if ($Payload.schemaVersion -ne 2 -or $Payload.oracleVersion -ne 2 -or $Payload.report.schemaVersion -ne 1 -or
-      $Payload.oracleOrder -ne 'canonical-primary-id; graph-nodes-before-edges' -or
+  Assert-ImportBenchmarkOracleContract $Payload.oracleVersion $Payload.oracleOrder
+  if ($Payload.schemaVersion -ne 2 -or $Payload.report.schemaVersion -ne 1 -or
       $Payload.analysisMode -notin @('metadataOnly','fullContent') -or $Payload.platform -ne 'windows') { throw 'Incompatible benchmark contract' }
+  if (-not $Payload.PSObject.Properties['semanticOracle'] -or $Payload.semanticOracle.version -ne 3) {
+    throw 'Import benchmark requires semantic oracle V3'
+  }
   if ($Payload.workersRequested -ne $Workers -or $Payload.workersResolved -lt 1 -or $Payload.workersResolved -gt $Workers) {
     throw 'Worker budget does not match the requested condition'
   }
@@ -25,15 +34,15 @@ function Assert-ImportBenchmarkPayload {
 
 function Assert-ImportBenchmarkOracle {
   param($Expected, $Actual)
-  foreach ($key in @('oracleVersion', 'oracleOrder', 'analysisMode', 'platform',
+  Assert-ImportBenchmarkOracleContract $Expected.oracleVersion $Expected.oracleOrder
+  Assert-ImportBenchmarkOracleContract $Actual.oracleVersion $Actual.oracleOrder
+  foreach ($key in @('analysisMode', 'platform',
       'catalogRows', 'catalogSha256', 'graphRows', 'graphSha256', 'timelineRows', 'timelineSha256')) {
     if ($Expected.$key -cne $Actual.$key) { throw "Correctness oracle differs: $key" }
   }
-  if ($Expected.PSObject.Properties['semanticOracle'] -and $Actual.PSObject.Properties['semanticOracle']) {
-    $left = $Expected.semanticOracle | ConvertTo-Json -Depth 25 -Compress
-    $right = $Actual.semanticOracle | ConvertTo-Json -Depth 25 -Compress
-    if ($left -cne $right) { throw 'Versioned semantic oracle differs' }
-  }
+  $left = $Expected.semanticOracle | ConvertTo-Json -Depth 25 -Compress
+  $right = $Actual.semanticOracle | ConvertTo-Json -Depth 25 -Compress
+  if ($left -cne $right) { throw 'Versioned semantic oracle differs' }
 }
 
 function Get-ImportBenchmarkStatistics {
@@ -130,4 +139,4 @@ function Get-ImportBenchmarkProcessStatistics {
   }
 }
 
-Export-ModuleMember -Function Assert-ImportBenchmarkPayload, Assert-ImportBenchmarkOracle, Get-ImportBenchmarkStatistics, Get-ImportBenchmarkSummary
+Export-ModuleMember -Function Assert-ImportBenchmarkOracleContract, Assert-ImportBenchmarkPayload, Assert-ImportBenchmarkOracle, Get-ImportBenchmarkStatistics, Get-ImportBenchmarkSummary

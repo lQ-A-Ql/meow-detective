@@ -4,6 +4,56 @@ use evidence_access::bitlocker_runtime::BitLockerUnlockRegistry;
 use evidence_core::FileSystemReader;
 
 #[test]
+fn graph_oracle_normalizes_ids_but_preserves_uuid_evidence() {
+    fn graph(id: &str, label: &str, provenance: &str) -> [streaming::Fingerprint; 2] {
+        use domain::{EdgeType, GraphEdge, GraphNode, NodeType};
+        use persistence_source::repositories::GraphRepo;
+
+        let root = workspace();
+        let conn = SourceWriteSession::open_or_create(root.path(), &DataSourceId("source".into()))
+            .unwrap();
+        let repo = GraphRepo::new(&conn);
+        let node = |id: &str, label: &str| GraphNode {
+            id: id.into(),
+            case_id: "case".into(),
+            node_type: NodeType::File,
+            label: label.into(),
+            summary: String::new(),
+            tags: vec![],
+            created_at: "2026-01-01T00:00:00Z".into(),
+        };
+        repo.insert_nodes_batch(&[node(id, label), node("fixed", "fixed")])
+            .unwrap();
+        repo.insert_edges_batch(&[GraphEdge {
+            id: "edge".into(),
+            case_id: "case".into(),
+            source_id: id.into(),
+            target_id: "fixed".into(),
+            edge_type: EdgeType::Contains,
+            confidence: None,
+            provenance: Some(serde_json::json!({"literal": provenance}).to_string()),
+            created_at: "2026-01-01T00:00:00Z".into(),
+        }])
+        .unwrap();
+        let identities =
+            streaming::configure_graph_identity_map(&conn, vec![(id.into(), "__node__".into())]);
+        [queries::NODES, queries::EDGES]
+            .map(|query| streaming::fingerprint_graph(&conn, &[query], &identities))
+    }
+
+    let a = "00000000-0000-4000-8000-000000000001";
+    let b = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+    let baseline = graph(a, a, a);
+    assert_eq!(baseline, graph(b, a, a));
+    let changed_label = graph(b, b, a);
+    assert_ne!(baseline[0], changed_label[0]);
+    assert_eq!(baseline[1], changed_label[1]);
+    let changed_provenance = graph(b, a, b);
+    assert_eq!(baseline[0], changed_provenance[0]);
+    assert_ne!(baseline[1], changed_provenance[1]);
+}
+
+#[test]
 fn search_oracle_canonicalizes_generated_id_ties_without_changing_membership() {
     fn capture(reverse: bool) -> serde_json::Value {
         let temp = tempfile::tempdir().unwrap();
@@ -31,7 +81,7 @@ fn search_oracle_canonicalizes_generated_id_ties_without_changing_membership() {
             .collect();
         writer.add_documents(&documents).unwrap();
         writer.commit().unwrap();
-        let normalizer = streaming::configure(vec![
+        let normalizer = streaming::identity_map(vec![
             (raw[0].into(), "__file_A__".into()),
             (raw[1].into(), "__file_B__".into()),
         ]);
@@ -49,9 +99,9 @@ fn catalog_sidecar_localizes_each_business_field_mutation() {
     let path = temp.path().join("fixture.raw");
     std::fs::write(&path, fixture::image(32)).unwrap();
     with_import(&path, true, 1, |source, case, id, _| {
-        let replacements = canonical_replacements(source, case, id);
+        let replacements = canonical_identity_replacements(source, case, id);
         let original = native_catalog_snapshot(source, &replacements);
-        let normalizer = streaming::configure_graph(source, replacements);
+        let normalizer = streaming::configure_graph_identity_map(source, replacements);
         let before = semantics::catalog_from_rows(&original);
         let target = original
             .iter()
@@ -130,9 +180,19 @@ fn indexed_fragmented_scenario_is_reproducible_and_preserves_catalog_and_bytes()
     assert_eq!(first.catalog, second.catalog);
     assert_eq!(first.graph, second.graph);
     assert_eq!(first.timeline, second.timeline);
-    let a = streaming::profile(&raw, 1);
-    let b = streaming::profile(&e01, 4);
-    assert_eq!(a["semanticOracle"], b["semanticOracle"]);
+    let a = streaming::capture_import_profile(&raw, 1);
+    let b = streaming::capture_import_profile(&e01, 4);
+    assert_eq!(a["oracleVersion"], 3);
+    assert_eq!(a["semanticOracle"]["version"], 3);
+    for field in [
+        "oracleVersion",
+        "catalogSha256",
+        "graphSha256",
+        "timelineSha256",
+        "semanticOracle",
+    ] {
+        assert_eq!(a[field], b[field], "V3 parity: {field}");
+    }
     assert!(
         a["semanticOracle"]["catalog"]["directories"]
             .as_u64()
@@ -151,15 +211,17 @@ fn actual_import_search_preview_extraction_and_projection_retry_are_stable() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("full.raw");
     std::fs::write(&path, fixture::image(32)).unwrap();
-    let metadata = streaming::profile(&path, 1);
+    let metadata = streaming::capture_import_profile(&path, 1);
     with_import_context(
         &path,
         true,
         4,
         ImportAnalysisMode::FullContent,
         |conn, case_conn, root, case, source, _| {
-            let normalizer =
-                streaming::configure_graph(conn, canonical_replacements(conn, case, source));
+            let normalizer = streaming::configure_graph_identity_map(
+                conn,
+                canonical_identity_replacements(conn, case, source),
+            );
             let oracle = semantics::capture(conn, case_conn, root, case, source, &normalizer);
             assert_eq!(oracle["catalog"], metadata["semanticOracle"]["catalog"]);
             assert_eq!(
@@ -218,7 +280,7 @@ fn actual_import_search_preview_extraction_and_projection_retry_are_stable() {
             let mut before_rows = native_timeline_snapshot(conn, &normalizer.replacements());
             before_rows.extend(snapshot(conn, queries::NODES, &normalizer.replacements()));
             before_rows.extend(snapshot(conn, queries::EDGES, &normalizer.replacements()));
-            let before = streaming::fingerprint_rows(before_rows.clone(), &normalizer);
+            let before = streaming::fingerprint_canonical_rows(before_rows);
             let retry = timeline_service::materialize_file_activity(
                 &mut writable,
                 DataSourcePlatform::Windows,
@@ -236,7 +298,7 @@ fn actual_import_search_preview_extraction_and_projection_retry_are_stable() {
                 let mut after_rows = native_timeline_snapshot(conn, &normalizer.replacements());
                 after_rows.extend(snapshot(conn, queries::NODES, &normalizer.replacements()));
                 after_rows.extend(snapshot(conn, queries::EDGES, &normalizer.replacements()));
-                streaming::fingerprint_rows(after_rows, &normalizer)
+                streaming::fingerprint_canonical_rows(after_rows)
             });
             let fjall = persistence_source::runtime::open_source_read_write(root, source).unwrap();
             let invalidation_event = persistence_source::store::TimelineRecord {

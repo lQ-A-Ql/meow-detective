@@ -111,7 +111,7 @@ fn import_with_workers(path: &Path, profiling: bool, workers: usize) -> ImportRe
         profiling,
         workers,
         |source, case_id, source_id, report| {
-            let replacements = canonical_replacements(source, case_id, source_id);
+            let replacements = canonical_identity_replacements(source, case_id, source_id);
             let catalog = native_catalog_snapshot(source, &replacements);
             let mut graph = snapshot(source, queries::NODES, &replacements);
             graph.extend(snapshot(source, queries::EDGES, &replacements));
@@ -257,28 +257,17 @@ fn with_import_context<T>(
     }
 }
 
-fn canonical_replacements(
+fn canonical_identity_replacements(
     conn: &(impl SourceReadAccess + ?Sized),
     case_id: &str,
     source_id: &str,
 ) -> Vec<(String, String)> {
     let records = native_catalog_records(conn);
-    let mut roots = records
-        .iter()
-        .filter(|record| record.parent_id.is_none())
-        .map(|record| record.id.clone())
-        .collect::<Vec<_>>();
-    roots.sort();
     let mut replacements = vec![
         (source_id.into(), "__source__".into()),
         (case_id.into(), "__case__".into()),
     ];
-    replacements.extend(
-        roots
-            .into_iter()
-            .enumerate()
-            .map(|(i, id)| (id, format!("__root_{i}__"))),
-    );
+    replacements.extend(canonical_root_identity_replacements(records.iter()));
     let mut identities = std::collections::HashSet::new();
     let mut replacement_bytes = 0usize;
     for record in records.iter().filter(|record| record.parent_id.is_some()) {
@@ -300,6 +289,27 @@ fn canonical_replacements(
         }
     }
     replacements
+}
+
+fn canonical_root_identity_replacements<'a>(
+    records: impl Iterator<Item = &'a persistence_source::store::FileEntryRecord>,
+) -> Vec<(String, String)> {
+    let mut keys = std::collections::HashSet::new();
+    records
+        .filter(|record| record.parent_id.is_none())
+        .filter(|record| uuid::Uuid::parse_str(&record.id).is_ok())
+        .map(|record| {
+            let key = match record.partition_index {
+                Some(partition) => format!("__root_partition_{partition}__"),
+                None => "__root_source__".into(),
+            };
+            assert!(
+                keys.insert(key.clone()),
+                "ambiguous benchmark root identity"
+            );
+            (record.id.clone(), key)
+        })
+        .collect()
 }
 
 fn native_catalog_records(
@@ -393,7 +403,7 @@ fn native_catalog_snapshot(
             ]
         })
         .collect();
-    snapshot_rows(rows, replacements)
+    snapshot_rows(rows, replacements, &[0, 1])
 }
 
 fn native_timeline_snapshot(
@@ -451,7 +461,7 @@ fn native_timeline_snapshot(
             ]
         })
         .collect();
-    snapshot_rows(rows, replacements)
+    snapshot_rows(rows, replacements, &[0, 1])
 }
 
 fn native_edges_snapshot(
@@ -468,7 +478,7 @@ fn native_edges_snapshot(
             ])
         })
         .collect();
-    snapshot_rows(rows, replacements)
+    snapshot_rows(rows, replacements, &[0, 1])
 }
 
 fn snapshot(
@@ -477,31 +487,19 @@ fn snapshot(
     replacements: &[(String, String)],
 ) -> Vec<Vec<Value>> {
     let rows = persistence_source::test_fixtures::graph_rows(conn, query).unwrap();
-    snapshot_rows(rows, replacements)
+    snapshot_rows(rows, replacements, query.canonical_identity_columns())
 }
 
-fn snapshot_rows(mut rows: Vec<Vec<Value>>, replacements: &[(String, String)]) -> Vec<Vec<Value>> {
-    let identities: std::collections::HashMap<_, _> = replacements
-        .iter()
-        .map(|(id, stable)| (id.as_str(), stable.as_str()))
-        .collect();
-    let uuid =
-        regex::Regex::new(r"(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
-            .unwrap();
+fn snapshot_rows(
+    mut rows: Vec<Vec<Value>>,
+    replacements: &[(String, String)],
+    identity_columns: &[usize],
+) -> Vec<Vec<Value>> {
+    let normalizer = streaming::identity_map(replacements.to_vec());
     for row in &mut rows {
-        for value in row {
-            if let Value::Text(text) = value {
-                if let std::borrow::Cow::Owned(normalized) =
-                    uuid.replace_all(text, |capture: &regex::Captures<'_>| {
-                        identities
-                            .get(&capture[0])
-                            .copied()
-                            .unwrap_or(&capture[0])
-                            .to_owned()
-                    })
-                {
-                    *text = normalized;
-                }
+        for &column in identity_columns {
+            if let Value::Text(text) = &mut row[column] {
+                *text = normalizer.normalize_identity(text);
             }
         }
     }
@@ -685,7 +683,7 @@ fn emit_benchmark(result: &ImportResult) {
             "catalogRows": result.catalog.len(), "catalogSha256": digest(&result.catalog),
             "graphRows": result.graph.len(), "graphSha256": digest(&result.graph),
             "timelineRows": result.timeline.len(), "timelineSha256": digest(&result.timeline),
-            "oracleVersion": 1, "generatedIdsNormalized": true, "graphCreatedAtExcluded": true
+            "oracleVersion": streaming::TABLE_ORACLE_VERSION, "generatedIdsNormalized": true, "graphCreatedAtExcluded": true
         })
     );
 }
@@ -747,7 +745,7 @@ fn mft_profile_counts_invalid_records_and_the_short_final_chunk() {
 
 #[test]
 fn oracle_normalizes_generated_generic_ids_and_preserves_native_mft_ids() {
-    fn catalog() -> CatalogFixture {
+    fn catalog(reverse_roots: bool) -> CatalogFixture {
         let fixture_root = workspace();
         let source_id = DataSourceId("source".into());
         let conn =
@@ -766,7 +764,14 @@ fn oracle_normalizes_generated_generic_ids_and_preserves_native_mft_ids() {
                 },
             )
             .unwrap();
-        let root = uuid::Uuid::new_v4().to_string();
+        let low = "00000000-0000-4000-8000-000000000001";
+        let high = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+        let (root, other_root) = if reverse_roots {
+            (high, low)
+        } else {
+            (low, high)
+        };
+        let root = root.to_owned();
         let generated = uuid::Uuid::new_v4().to_string();
         let entries = [
             FileEntry {
@@ -836,7 +841,17 @@ fn oracle_normalizes_generated_generic_ids_and_preserves_native_mft_ids() {
                 hash_sha256: None,
             },
         ];
+        let mut second_root = entries[0].clone();
+        second_root.id = FileEntryId(other_root.into());
+        second_root.path = "[P2]".into();
+        second_root.name = "P2".into();
         FileRepo::new(&conn).insert_batch(&entries).unwrap();
+        FileRepo::new(&conn)
+            .insert_batch(std::slice::from_ref(&second_root))
+            .unwrap();
+        FileRepo::new(&conn)
+            .set_partition_index_by_id(&second_root.id, 2)
+            .unwrap();
         for id in [root.as_str(), generated.as_str(), "mft:1:25"] {
             FileRepo::new(&conn)
                 .set_partition_index_by_id(&FileEntryId(id.to_string()), 1)
@@ -847,10 +862,10 @@ fn oracle_normalizes_generated_generic_ids_and_preserves_native_mft_ids() {
             conn,
         }
     }
-    let first = catalog();
-    let second = catalog();
-    let a = canonical_replacements(&first.conn, "case", "source");
-    let b = canonical_replacements(&second.conn, "case", "source");
+    let first = catalog(false);
+    let second = catalog(true);
+    let a = canonical_identity_replacements(&first.conn, "case", "source");
+    let b = canonical_identity_replacements(&second.conn, "case", "source");
     assert_eq!(
         native_catalog_snapshot(&first.conn, &a),
         native_catalog_snapshot(&second.conn, &b)
@@ -1008,7 +1023,10 @@ fn matrix_import_profile() {
         .parse()
         .expect("valid worker count");
     assert!((1..=4).contains(&workers));
-    eprintln!("[import-benchmark] {}", streaming::profile(&path, workers));
+    eprintln!(
+        "[import-benchmark] {}",
+        streaming::capture_import_profile(&path, workers)
+    );
 }
 
 #[test]
@@ -1043,30 +1061,39 @@ fn prepare_import_benchmark_fixture() {
 
 #[test]
 fn streaming_oracle_is_order_independent_and_detects_changed_rows() {
-    let normalizer = streaming::configure(vec![]);
     let rows = vec![
         vec![Value::Text("mft:0:20".into()), Value::Integer(42)],
         vec![Value::Text("mft:0:1".into()), Value::Text("hello".into())],
     ];
-    let first = streaming::fingerprint_rows(rows.clone(), &normalizer);
+    let first = streaming::fingerprint_canonical_rows(rows.clone());
     let mut reversed = rows.clone();
     reversed.reverse();
-    assert_eq!(first, streaming::fingerprint_rows(reversed, &normalizer));
+    assert_eq!(first, streaming::fingerprint_canonical_rows(reversed));
     let mut changed = rows;
     changed[0][1] = Value::Text("42".into());
-    assert_ne!(first, streaming::fingerprint_rows(changed, &normalizer));
+    assert_ne!(first, streaming::fingerprint_canonical_rows(changed));
 }
 
 #[test]
 fn streaming_oracle_normalizes_generated_ids_in_rows_and_sort_keys() {
-    fn fingerprint() -> streaming::Fingerprint {
-        let id = uuid::Uuid::new_v4().to_string();
+    fn fingerprint(id: &str, evidence: &str, timestamp: &str) -> streaming::Fingerprint {
         let rows = vec![vec![
-            Value::Text(id.clone()),
+            Value::Text(id.into()),
             Value::Text(format!("parent:{id}")),
+            Value::Text(evidence.into()),
+            Value::Text(timestamp.into()),
         ]];
-        let normalizer = streaming::configure(vec![(id, "__root__".into())]);
-        streaming::fingerprint_rows(rows, &normalizer)
+        streaming::fingerprint_canonical_rows(snapshot_rows(
+            rows,
+            &[(id.into(), "__root__".into())],
+            &[0, 1],
+        ))
     }
-    assert_eq!(fingerprint(), fingerprint());
+    let a = "00000000-0000-4000-8000-000000000001";
+    let b = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+    let time = "2026-10-16T12:00:00Z";
+    let first = fingerprint(a, a, time);
+    assert_eq!(first, fingerprint(b, a, time));
+    assert_ne!(first, fingerprint(b, b, time));
+    assert_ne!(first, fingerprint(b, a, "2026-10-16T12:00:01Z"));
 }

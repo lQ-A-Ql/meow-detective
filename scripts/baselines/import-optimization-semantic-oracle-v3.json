@@ -1,17 +1,17 @@
 {
   "schemaVersion": 1,
-  "sidecarVersion": 2,
+  "sidecarVersion": 3,
   "previousSidecarContractRevision": "50ad00c4e72b4349c83345a6bd6ae3276aeef887",
-  "legacyOracleVersion": 2,
+  "tableOracleVersion": 3,
   "timingScope": "after workflow and import RSS capture",
   "analysisModes": ["metadataOnly", "fullContent"],
-  "normalization": "exactly the existing bounded generated identity map; native MFT ids and business fields unchanged",
+  "normalization": "V3 table identity map; native MFT IDs and non-identity evidence cells kept literal",
   "catalogDiagnostics": {
-    "fields": "all 20 legacy Catalog columns, SQLite type tagged",
+    "fields": "all 20 Catalog columns, SQLite type tagged",
     "columns": "SHA256 over canonical id, NUL, typed JSON cell, newline in canonical id order",
     "idHashBuckets": "64 buckets selected by first SHA256(canonical id) byte modulo 64; all cells remain in canonical id order",
     "summaries": ["files", "directories", "deleted", "partitionRoots", "missingParents"],
-    "localizationLimit": "field plus id-hash bucket, not a complete row-difference dump; full v2 hashes remain authoritative"
+    "localizationLimit": "field plus id-hash bucket, not a complete row-difference dump; full V3 table fingerprints remain authoritative"
   },
   "search": {
     "indexes": ["metadata", "content when present"],

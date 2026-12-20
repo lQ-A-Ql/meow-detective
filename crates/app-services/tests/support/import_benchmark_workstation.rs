@@ -11,7 +11,7 @@ pub(super) fn run() {
         .parse::<usize>()
         .expect("valid worker count");
     assert!([1, 2, 4, 8, 16].contains(&workers));
-    let payload = super::streaming::profile(&path, workers);
+    let payload = super::streaming::capture_import_profile(&path, workers);
     assert_eq!(
         process_resource_policy().profile,
         ResourceProfile::Workstation

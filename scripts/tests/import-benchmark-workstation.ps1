@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
 Import-Module (Join-Path $root 'scripts/lib/ImportBenchmark.Workstation.psm1') -Force
 Import-Module (Join-Path $root 'scripts/lib/ImportBenchmark.Protocol.psm1') -Force
-$protocolPath = Join-Path $root 'scripts/baselines/import-optimization-workstation-protocol-v2.json'
+$protocolPath = Join-Path $root 'scripts/baselines/import-optimization-workstation-protocol-v3.json'
 $protocol = Read-ImportWorkstationProtocol $protocolPath
 $checks = 0
 function Assert-True([bool]$Value, [string]$Message) {
@@ -17,10 +17,11 @@ function Assert-Throws([scriptblock]$Action, [string]$Message) {
 function New-Trial([int]$Round = 2) {
   [pscustomobject]@{ condition = 'raw-w8'; input = 0; warmup = $Round -eq 1; round = $Round; sequence = $Round
     payload = [pscustomobject]@{
-      schemaVersion = 2; oracleVersion = 2; oracleOrder = 'canonical-primary-id; graph-nodes-before-edges'
+      schemaVersion = 2; oracleVersion = 3; oracleOrder = 'canonical-primary-id; graph-nodes-before-edges'
       analysisMode = 'metadataOnly'; platform = 'windows'; workersRequested = 8; workersResolved = 8
       mftReadersMaxPartitionOpened = 4; actualWorkerScope = 'max-single-partition-opened-mft-readers'
       resourcePolicy = [pscustomobject]@{ schemaVersion = 1; profile = 'workstation'; rootBytes = 6442450944L; residentTargetBytes = 6442450944L; rootEffectiveBytes = 6442450944L; rootGrantedBytes = 4096L; observationScope = 'after-import-and-oracle' }
+      semanticOracle = [pscustomobject]@{ version = 3 }
       catalogRows = 9; graphRows = 60; timelineRows = 27
       catalogSha256 = ('a' * 64); graphSha256 = ('b' * 64); timelineSha256 = ('c' * 64)
       report = [pscustomobject]@{ schemaVersion = 1; processPeakRssMb = 6144
@@ -77,7 +78,7 @@ $null = New-Item -ItemType Directory -Path $directory
 $temporary = Join-Path $directory 'protocol.json'
 try {
   foreach ($mutation in @(
-      { param($p) $p.protocolId = 'import-optimization-20261016-v1' },
+      { param($p) $p.protocolId = 'import-optimization-standard-v3' },
       { param($p) $p.protocolId = 'import-optimization-workstation-20261219-v1' },
       { param($p) $p.baselineRevision = ('0' * 40) },
       { param($p) $p.resourceProfile.name = 'standard' },
@@ -87,7 +88,7 @@ try {
       { param($p) $p.gates.maxImportProcessPeakRssMiB = 6145 },
       { param($p) $p.measurement.workerBudgets = @(1, 2, 4) },
       { param($p) $p.measurement.minimumFormalRuns = 1 },
-      { param($p) $p.oracle.oracleVersion = 1 },
+      { param($p) $p.oracle.oracleVersion = 2 },
       { param($p) $p.PSObject.Properties.Remove('resourceProfile') })) {
     $copy = Get-Content -LiteralPath $protocolPath -Raw | ConvertFrom-Json
     & $mutation $copy
@@ -96,7 +97,7 @@ try {
   }
 } finally { Remove-Item -LiteralPath $temporary -ErrorAction SilentlyContinue; Remove-Item -LiteralPath $directory }
 Assert-Throws { Read-ImportBenchmarkProtocol $protocolPath } 'Frozen standard validator must reject workstation'
-Assert-Throws { Read-ImportWorkstationProtocol (Join-Path $root 'scripts/baselines/import-optimization-protocol.json') } 'Workstation cannot load standard'
+Assert-Throws { Read-ImportWorkstationProtocol (Join-Path $root 'scripts/baselines/import-optimization-standard-protocol-v3.json') } 'Workstation cannot load standard'
 $runner = Join-Path $root 'scripts/run-import-workstation-benchmark.ps1'
 Assert-Throws { & $runner -FixturePath '' } 'Empty explicit fixture'
 Assert-Throws { & $runner -Workers 12 } 'Unsupported workstation worker point'

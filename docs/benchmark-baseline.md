@@ -101,6 +101,10 @@ Backend CI 执行 small 的完整运行与结果验证自测。定时任务执�
 
 ## 导入与真实样本
 
+导入基准当前使用 **指纹 V3**。Catalog、Graph、Timeline 只规范化身份列；路径、文件名、标签、说明等证据字段保留原文，即使其中恰好含有 UUID。生成的根 ID 按数据源根或分区编号归一，不再依赖随机 UUID 的排序。标准与工作站协议统一命名为 `import-optimization-{standard,workstation}-protocol-v3.json`；语义报告同步为 V3，报告 JSON 结构版本不变。
+
+旧 V2 报告和已冻结可执行文件仍可留档，但不能与 V3 混比。做 A/B 前须用同一 V3 指纹实现重新构建两侧的测试可执行文件，并用同一输入和配置重跑；不能只改版本标签。历史 V2 约定保留在 `import-optimization-contracts.json`。
+
 诊断目录建成后的耗时时，设置 `FORENSICS_IMPORT_BENCH_PHASE_TRACE=1`，在导入基准原始日志中查找 `meow_import_postprocess`。记录包括搜索、文件关系图、时间线身份校验／代际准备／事件写入／关系图写入，以及谱系准备、逐页发布和提交。每条记录包含阶段耗时；Windows 额外记录该时间窗内的进程 CPU 和逻辑 I/O 增量。父子阶段、并行阶段以及逐页发布与提交的计数可能重叠，不能相加，也不能当作设备实读写量。普通基准不启用这些记录；阶段跟踪开关应在对照的两轮中保持一致。
 
 NTFS 导入使用 `scripts/run-import-profile.ps1`；固定可执行文件对比使用 `scripts/run-import-comparison.ps1`。比较定义明确声明输入、版本、analysis mode、worker 数和投影 workspace 估算值。投影 policy 报告 `workspaceKiB`、`reservationBytes` 与 `estimatedWorkspace` 类型。

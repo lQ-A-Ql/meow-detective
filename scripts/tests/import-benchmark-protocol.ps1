@@ -2,7 +2,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
 Import-Module (Join-Path $root 'scripts/lib/ImportBenchmark.Protocol.psm1') -Force
-$protocolPath = Join-Path $root 'scripts/baselines/import-optimization-protocol.json'
+$protocolPath = Join-Path $root 'scripts/baselines/import-optimization-standard-protocol-v3.json'
 $protocol = Read-ImportBenchmarkProtocol -Path $protocolPath
 $checks = 0
 function Assert-True([bool]$Value, [string]$Message) {
@@ -17,8 +17,9 @@ function New-Trial([bool]$Warmup = $false, [int]$Round = 0) {
   if ($Round -eq 0) { $Round = if ($Warmup) { 1 } else { 6 } }
   [pscustomobject]@{ condition = 'raw-w4'; input = 0; warmup = $Warmup; round = $Round; sequence = $Round
     payload = [pscustomobject]@{
-      schemaVersion = 2; oracleVersion = 2; oracleOrder = 'canonical-primary-id; graph-nodes-before-edges'
+      schemaVersion = 2; oracleVersion = 3; oracleOrder = 'canonical-primary-id; graph-nodes-before-edges'
       analysisMode = 'metadataOnly'; platform = 'windows'; workersRequested = 4; workersResolved = 4
+      semanticOracle = [pscustomobject]@{ version = 3 }
       catalogRows = 9; graphRows = 60; timelineRows = 27
       catalogSha256 = ('a' * 64); graphSha256 = ('b' * 64); timelineSha256 = ('c' * 64)
       report = [pscustomobject]@{ schemaVersion = 1; processPeakRssMb = 2048
@@ -79,7 +80,7 @@ try {
       { param($p) $p.measurement.minimumFormalRuns = 1 },
       { param($p) $p.measurement.minimumWarmupRuns = 0 },
       { param($p) $p.gates.maximumOtherWorkflowRegressionPercent = 10 },
-      { param($p) $p.oracle.oracleVersion = 1 }
+      { param($p) $p.oracle.oracleVersion = 2 }
     )) {
     $copy = Get-Content -LiteralPath $protocolPath -Raw -Encoding UTF8 | ConvertFrom-Json
     & $mutation $copy
@@ -105,5 +106,5 @@ Assert-Throws { & $runner -FixturePath $root } 'Directory fixture must fail befo
 Assert-Throws { & $runner -RunKind Formal -Runs 1 -WarmupRuns 0 -Release } 'Formal CLI must fail before build'
 Import-Module (Join-Path $root 'scripts/lib/ImportBenchmark.Input.psm1') -Force
 $code = Get-ImportBenchmarkCodeContext -RepoRoot $root
-Assert-True (@($code.files | Where-Object { $_.path -eq 'scripts/baselines/import-optimization-protocol.json' }).Count -eq 1) 'Protocol belongs to the versioned code-input hash'
+Assert-True (@($code.files | Where-Object { $_.path -eq 'scripts/baselines/import-optimization-standard-protocol-v3.json' }).Count -eq 1) 'Protocol belongs to the versioned code-input hash'
 Write-Host "Import benchmark protocol tests passed: $checks assertions"

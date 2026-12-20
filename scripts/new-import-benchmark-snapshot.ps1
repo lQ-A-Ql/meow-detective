@@ -17,7 +17,7 @@ foreach ($name in @('Input', 'Process', 'Protocol')) {
 $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 if (@($FixturePaths | Where-Object { [string]::IsNullOrWhiteSpace($_) }).Count) { throw 'Explicit input paths must not be empty' }
 foreach ($path in $FixturePaths) { $null = @(Get-ImportBenchmarkSegments -Path $path) }
-if (-not $ProtocolPath) { $ProtocolPath = Join-Path $PSScriptRoot 'baselines/import-optimization-protocol.json' }
+if (-not $ProtocolPath) { $ProtocolPath = Join-Path $PSScriptRoot 'baselines/import-optimization-standard-protocol-v3.json' }
 $protocol = Read-ImportBenchmarkProtocol -Path $ProtocolPath
 if (-not $OutputDir) { $OutputDir = Join-Path $repo 'artifacts/import-snapshots' }
 $directory = Join-Path ([IO.Path]::GetFullPath($OutputDir)) ('snapshot-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0, 8))

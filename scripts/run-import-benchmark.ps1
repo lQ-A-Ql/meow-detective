@@ -32,7 +32,7 @@ if ($Workers.Count -eq 0 -or $Formats.Count -eq 0) { throw 'Select at least one 
 if ($PSBoundParameters.ContainsKey('FixturePath') -and [string]::IsNullOrWhiteSpace($FixturePath)) {
   throw 'An explicit FixturePath must not be empty; a missing real input is not a synthetic trial'
 }
-if (-not $ProtocolPath) { $ProtocolPath = Join-Path $PSScriptRoot 'baselines/import-optimization-protocol.json' }
+if (-not $ProtocolPath) { $ProtocolPath = Join-Path $PSScriptRoot 'baselines/import-optimization-standard-protocol-v3.json' }
 $protocol = Read-ImportBenchmarkProtocol -Path $ProtocolPath
 Assert-ImportBenchmarkRunConfiguration $protocol $RunKind $Runs $WarmupRuns ([bool]$Release)
 Import-Module (Join-Path $PSScriptRoot 'lib/ImportBenchmark.Matrix.psm1') -Force

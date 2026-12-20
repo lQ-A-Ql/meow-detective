@@ -1,23 +1,18 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
-$contract = Get-Content (Join-Path $root 'scripts/baselines/import-optimization-contracts.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-if ($contract.schemaVersion -ne 1 -or $contract.oracleVersion -ne 2) { throw 'Unsupported frozen oracle contract' }
-$queries = Get-Content (Join-Path $root $contract.querySource) -Raw -Encoding UTF8
-foreach ($table in $contract.tables) {
-  $pattern = '\b' + [regex]::Escape($table.query) + ':\s*&str\s*=\s*"SELECT\s+([^"]+)\s+FROM\s+' + [regex]::Escape($table.table) + '"'
-  $match = [regex]::Match($queries, $pattern)
-  if (-not $match.Success) { throw "Frozen query not found: $($table.query)" }
-  $actual = @($match.Groups[1].Value.Split(',') | ForEach-Object { $_.Trim() })
-  if (($actual -join ',') -cne ($table.columns -join ',')) { throw "Oracle columns drifted: $($table.query)" }
+Import-Module (Join-Path $root 'scripts/lib/ImportBenchmark.Protocol.psm1') -Force
+Import-Module (Join-Path $root 'scripts/lib/ImportBenchmark.Workstation.psm1') -Force
+$baselines = Join-Path $root 'scripts/baselines'
+# The frozen V2 record describes its original checkout, not the V3 storage readers.
+$historical = Get-Content (Join-Path $baselines 'import-optimization-contracts.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+if ($historical.schemaVersion -ne 1 -or $historical.oracleVersion -ne 2) { throw 'Frozen V2 record changed version' }
+$standard = Read-ImportBenchmarkProtocol (Join-Path $baselines 'import-optimization-standard-protocol-v3.json')
+$workstation = Read-ImportWorkstationProtocol (Join-Path $baselines 'import-optimization-workstation-protocol-v3.json')
+$sidecar = Get-Content (Join-Path $baselines 'import-optimization-semantic-oracle-v3.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+foreach ($protocol in @($standard, $workstation)) {
+  if ($protocol.definition.oracle.oracleVersion -ne $sidecar.tableOracleVersion) { throw 'Table and semantic oracle contracts disagree' }
 }
-foreach ($invariant in $contract.invariants) {
-  foreach ($property in @('code', 'tests')) {
-    if (-not (Test-Path -LiteralPath (Join-Path $root $invariant.$property))) { throw "Missing $property for invariant $($invariant.id)" }
-  }
-}
-Write-Host "Frozen oracle contracts passed: $($contract.tables.Count) table queries, $($contract.invariants.Count) invariants"
-$sidecar=Get-Content (Join-Path $root 'scripts/baselines/import-optimization-semantic-oracle.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-if ($sidecar.schemaVersion -ne 1 -or $sidecar.sidecarVersion -ne 2 -or $sidecar.legacyOracleVersion -ne 2 -or
+if ($sidecar.schemaVersion -ne 1 -or $sidecar.sidecarVersion -ne 3 -or $sidecar.tableOracleVersion -ne 3 -or
     ($sidecar.analysisModes -join ',') -cne 'metadataOnly,fullContent' -or $sidecar.byteOracles.Count -ne 5) { throw 'Semantic sidecar contract drifted' }
-Write-Host 'Semantic sidecar contract passed: version 2, legacy oracle 2 preserved'
+Write-Host 'Import benchmark V3 contracts agree; frozen V2 record remains historical'

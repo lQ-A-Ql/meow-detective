@@ -16,8 +16,9 @@ function New-Payload {
   # A partition duration is intentionally larger than source wall time: adding
   # overlapping worker durations must never inflate the workflow statistic.
   [pscustomobject]@{
-    schemaVersion = 2; oracleVersion = 2; oracleOrder = 'canonical-primary-id; graph-nodes-before-edges'
+    schemaVersion = 2; oracleVersion = 3; oracleOrder = 'canonical-primary-id; graph-nodes-before-edges'
     analysisMode = 'metadataOnly'; platform = 'windows'; workersRequested = 4; workersResolved = 2
+    semanticOracle = [pscustomobject]@{ version = 3 }
     catalogRows = 9; graphRows = 60; timelineRows = 27
     catalogSha256 = ('a' * 64); graphSha256 = ('b' * 64); timelineSha256 = ('c' * 64)
     report = [pscustomobject]@{
@@ -45,8 +46,14 @@ $changed = New-Payload
 $changed.graphSha256 = 'd' * 64
 Assert-Throws { Assert-ImportBenchmarkOracle $payload $changed } 'Changed graph content'
 $changed = New-Payload
-$changed.oracleVersion = 1
-Assert-Throws { Assert-ImportBenchmarkPayload $changed 4 } 'Old oracle version'
+$changed.oracleVersion = 2
+Assert-Throws { Assert-ImportBenchmarkPayload $changed 4 } 'Old V2 payload'
+Assert-Throws { Assert-ImportBenchmarkOracle $payload $changed } 'Mixed V3/V2 fingerprints, even with identical hashes'
+$changed = New-Payload
+$changed.semanticOracle.version = 2
+Assert-Throws { Assert-ImportBenchmarkPayload $changed 4 } 'Old semantic oracle on a V3 payload'
+$changed.PSObject.Properties.Remove('semanticOracle')
+Assert-Throws { Assert-ImportBenchmarkPayload $changed 4 } 'Missing semantic oracle on a V3 payload'
 Assert-Throws { Assert-ImportBenchmarkPayload $payload 1 } 'Wrong worker condition'
 $changed = New-Payload
 $changed.report.samples[0].state = 'failed'

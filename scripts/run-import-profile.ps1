@@ -85,6 +85,7 @@ try {
     if ($machineLines.Count -ne 1) { throw "Expected exactly one benchmark report in $log" }
     $result = $machineLines[0].Substring('[import-benchmark] '.Length) | ConvertFrom-Json
     if ($result.schemaVersion -ne 1 -or $result.report.schemaVersion -ne 1) { throw 'Unsupported report version' }
+    if ($result.oracleVersion -ne 3) { throw 'Unsupported import benchmark oracle version; expected V3' }
     $workflow = @($result.report.samples | Where-Object { $_.phase -eq 'workflow' })
     if ($workflow.Count -ne 1 -or $workflow[0].state -ne 'completed' -or $null -eq $workflow[0].elapsedNs) {
       throw "Missing complete workflow duration in $log"

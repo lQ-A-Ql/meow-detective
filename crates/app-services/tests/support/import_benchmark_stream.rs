@@ -5,13 +5,16 @@ use persistence_source::SourceReadAccess;
 use sha2::{Digest, Sha256};
 use std::{collections::HashMap, path::Path, sync::Arc};
 
+pub(super) const TABLE_ORACLE_VERSION: u32 = 3;
+const TABLE_ORACLE_ORDER: &str = "canonical-primary-id; graph-nodes-before-edges";
+
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Fingerprint {
     pub rows: u64,
     pub sha256: String,
 }
 
-pub(super) fn profile(path: &Path, workers: usize) -> serde_json::Value {
+pub(super) fn capture_import_profile(path: &Path, workers: usize) -> serde_json::Value {
     // The runner fingerprints either one raw file or a complete E01 segment
     // set. Refuse virtual adapters whose backing files are outside that scope.
     if !path
@@ -38,21 +41,17 @@ pub(super) fn profile(path: &Path, workers: usize) -> serde_json::Value {
         workers,
         mode,
         |conn, case_conn, root, case, source, report| {
-            let replacements = super::canonical_replacements(conn, case, source);
-            let normalizer = configure_graph(conn, replacements.clone());
-            let catalog = fingerprint_rows(
-                super::native_catalog_snapshot(conn, &replacements),
-                &normalizer,
-            );
-            let graph = fingerprint(
+            let replacements = super::canonical_identity_replacements(conn, case, source);
+            let normalizer = configure_graph_identity_map(conn, replacements.clone());
+            let catalog =
+                fingerprint_canonical_rows(super::native_catalog_snapshot(conn, &replacements));
+            let graph = fingerprint_graph(
                 conn,
                 &[super::queries::NODES, super::queries::EDGES],
                 &normalizer,
             );
-            let timeline = fingerprint_rows(
-                super::native_timeline_snapshot(conn, &replacements),
-                &normalizer,
-            );
+            let timeline =
+                fingerprint_canonical_rows(super::native_timeline_snapshot(conn, &replacements));
             assert!(
                 report.partition_aggregates.iter().any(|sample| {
                     sample.phase == super::Phase::MftRead && sample.scanned_records > 0
@@ -60,9 +59,9 @@ pub(super) fn profile(path: &Path, workers: usize) -> serde_json::Value {
                 "benchmark requires at least one NTFS MFT scan"
             );
             let mut payload = serde_json::json!({
-                "schemaVersion": 2, "oracleVersion": 2,
+                "schemaVersion": 2, "oracleVersion": TABLE_ORACLE_VERSION,
                 "timelinePolicy": super::projection_policy::describe(),
-                "oracleOrder": "canonical-primary-id; graph-nodes-before-edges",
+                "oracleOrder": TABLE_ORACLE_ORDER,
                 "analysisMode": mode.as_str(), "platform": "windows",
                 "executionMode": mode.as_str(),
                 "workersRequested": workers,
@@ -80,13 +79,13 @@ pub(super) fn profile(path: &Path, workers: usize) -> serde_json::Value {
 }
 
 #[derive(Clone)]
-pub(super) struct Normalizer {
+pub(super) struct BenchmarkIdentityMap {
     identities: Arc<HashMap<String, String>>,
     regex: Arc<regex::Regex>,
 }
 
-impl Normalizer {
-    pub(super) fn normalize(&self, value: &str) -> String {
+impl BenchmarkIdentityMap {
+    pub(super) fn normalize_identity(&self, value: &str) -> String {
         self.regex
             .replace_all(value, |capture: &regex::Captures<'_>| {
                 self.identities
@@ -105,8 +104,8 @@ impl Normalizer {
     }
 }
 
-pub(super) fn configure(replacements: Vec<(String, String)>) -> Normalizer {
-    Normalizer {
+pub(super) fn identity_map(replacements: Vec<(String, String)>) -> BenchmarkIdentityMap {
+    BenchmarkIdentityMap {
         identities: Arc::new(replacements.into_iter().collect()),
         regex: Arc::new(
             regex::Regex::new(r"(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
@@ -115,46 +114,36 @@ pub(super) fn configure(replacements: Vec<(String, String)>) -> Normalizer {
     }
 }
 
-pub(super) fn configure_graph(
+pub(super) fn configure_graph_identity_map(
     conn: &(impl SourceReadAccess + ?Sized),
     replacements: Vec<(String, String)>,
-) -> Normalizer {
-    let normalizer = configure(replacements);
+) -> BenchmarkIdentityMap {
+    let normalizer = identity_map(replacements);
     let function = normalizer.clone();
     persistence_source::test_fixtures::configure_graph_normalizer(conn, move |value| {
-        function.normalize(value)
+        function.normalize_identity(value)
     })
     .unwrap();
     normalizer
 }
 
-pub(super) fn fingerprint(
+pub(super) fn fingerprint_graph(
     conn: &(impl SourceReadAccess + ?Sized),
     queries: &[super::GraphQuery],
-    normalizer: &Normalizer,
+    normalizer: &BenchmarkIdentityMap,
 ) -> Fingerprint {
     let (rows, sha256) =
         persistence_source::test_fixtures::graph_fingerprint(conn, queries, |value| {
-            normalizer.normalize(value)
+            normalizer.normalize_identity(value)
         })
         .unwrap();
     Fingerprint { rows, sha256 }
 }
 
-pub(super) fn fingerprint_rows(rows: Vec<Vec<Value>>, normalizer: &Normalizer) -> Fingerprint {
+/// ID columns have already been canonicalized; evidence cells must remain literal.
+pub(super) fn fingerprint_canonical_rows(mut rows: Vec<Vec<Value>>) -> Fingerprint {
     let mut hasher = Sha256::new();
     let mut count = 0;
-    let mut rows = rows
-        .into_iter()
-        .map(|mut row| {
-            for value in &mut row {
-                if let Value::Text(text) = value {
-                    *text = normalizer.normalize(text);
-                }
-            }
-            row
-        })
-        .collect::<Vec<_>>();
     rows.sort_by(|left, right| match (left.first(), right.first()) {
         (Some(Value::Text(left)), Some(Value::Text(right))) => left.cmp(right),
         _ => format!("{left:?}").cmp(&format!("{right:?}")),
@@ -166,9 +155,7 @@ pub(super) fn fingerprint_rows(rows: Vec<Vec<Value>>, normalizer: &Normalizer) -
                 Value::Null => serde_json::json!(["null"]),
                 Value::Integer(value) => serde_json::json!(["integer", value]),
                 Value::Real(value) => serde_json::json!(["real", value]),
-                Value::Text(value) => {
-                    serde_json::json!(["text", normalizer.normalize(&value)])
-                }
+                Value::Text(value) => serde_json::json!(["text", value]),
                 Value::Blob(value) => serde_json::json!(["blob", hex::encode(value)]),
             })
             .collect::<Vec<_>>();

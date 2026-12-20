@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "protocolId": "import-optimization-workstation-20261220-v2",
+  "protocolId": "import-optimization-workstation-v3",
   "baselineRevision": "fc0316f841ad2e134a4ac1998efb7324a9a9fd2a",
   "measurement": {
     "minimumFormalRuns": 5,
@@ -25,14 +25,14 @@
   },
   "oracle": {
     "payloadSchemaVersion": 2,
-    "oracleVersion": 2,
+    "oracleVersion": 3,
     "reportSchemaVersion": 1,
     "resourcePolicySchemaVersion": 1,
     "order": "canonical-primary-id; graph-nodes-before-edges",
     "requiredFullTables": ["catalog", "graph", "timeline"],
-    "normalization": "generated case/source/partition-root and bounded generic filesystem identity map only",
+    "normalization": "normalize identity columns only; generated roots keyed by source or partition; evidence text kept literal",
     "excludedRuntimeColumns": ["graph_nodes.created_at", "graph_edges.created_at"],
-    "additionalCoverage": "search-content-and-range-oracles-pending-S1.P3"
+    "additionalCoverage": "semantic-oracle-v3: catalog diagnostics, search coverage, and preview/extraction"
   },
   "coverage": {
     "scope": "selected-inputs-only-until-full-release-matrix",

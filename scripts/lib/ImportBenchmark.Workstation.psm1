@@ -7,7 +7,7 @@ function Read-ImportWorkstationProtocol {
   param([Parameter(Mandatory = $true)][string]$Path)
   $resolved = (Resolve-Path -LiteralPath $Path -ErrorAction Stop).Path
   $definition = [IO.File]::ReadAllText($resolved, (New-Object Text.UTF8Encoding($false, $true))) | ConvertFrom-Json
-  if ($definition.schemaVersion -ne 1 -or $definition.protocolId -cne 'import-optimization-workstation-20261220-v2' -or
+  if ($definition.schemaVersion -ne 1 -or $definition.protocolId -cne 'import-optimization-workstation-v3' -or
       $definition.baselineRevision -cne 'fc0316f841ad2e134a4ac1998efb7324a9a9fd2a') {
     throw 'Unsupported workstation protocol identity or baseline'
   }
@@ -36,9 +36,8 @@ function Read-ImportWorkstationProtocol {
     $value = $definition.gates.($gate.name)
     if ($value -isnot [ValueType] -or $value -is [bool] -or $value -ne $gate.value) { throw 'Unsupported workstation performance gate' }
   }
-  if ($definition.oracle.payloadSchemaVersion -ne 2 -or $definition.oracle.oracleVersion -ne 2 -or
-      $definition.oracle.reportSchemaVersion -ne 1 -or
-      $definition.oracle.order -cne 'canonical-primary-id; graph-nodes-before-edges' -or
+  Assert-ImportBenchmarkOracleContract $definition.oracle.oracleVersion $definition.oracle.order
+  if ($definition.oracle.payloadSchemaVersion -ne 2 -or $definition.oracle.reportSchemaVersion -ne 1 -or
       ($definition.oracle.requiredFullTables -join ',') -cne 'catalog,graph,timeline' -or
       $definition.measurement.analysisMode -cne 'metadataOnly' -or $definition.measurement.platform -cne 'windows') {
     throw 'Workstation protocol does not match the supported oracle contract'
