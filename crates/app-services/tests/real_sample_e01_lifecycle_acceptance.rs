@@ -183,7 +183,9 @@ fn write_report(path: &Path, value: &Value) {
 fn run_sample(variable: &str, platform: DataSourcePlatform) {
     if std::env::var_os("FORENSICS_PROFILE_TRACE").is_some() {
         tracing_subscriber::fmt()
-            .with_env_filter("error,import_core::import_pipeline::fjall_projection=info")
+            .with_env_filter(
+                "error,import_core::import_pipeline::fjall_projection=info,meow_import_postprocess=trace",
+            )
             .with_ansi(false)
             .with_writer(std::io::stderr)
             .init();
@@ -199,8 +201,10 @@ fn run_sample(variable: &str, platform: DataSourcePlatform) {
         &output.join("input.json"),
         &json!({"fixture":before, "identity":"metadata-only"}),
     );
+    let case_start = Instant::now();
     let active =
         case_service::create_case(&output.join("cases"), "real-sample-performance", None).unwrap();
+    let case_create_ms = case_start.elapsed().as_millis();
     write_report(
         &output.join("case-location.json"),
         &json!({"caseRoot":active.case_root, "caseId":active.meta.id.0}),
@@ -242,6 +246,7 @@ fn run_sample(variable: &str, platform: DataSourcePlatform) {
         "warningScope":"managed-artifact-candidate-warnings"
     });
     write_report(&output.join("analysis.json"), &analysis);
+    let timeline_status_start = Instant::now();
     let timeline_build = active
         .with_write(|connection| -> persistence_sqlite::DbResult<_> {
             app_services::analysis::get_timeline_projection_status(
@@ -258,6 +263,8 @@ fn run_sample(variable: &str, platform: DataSourcePlatform) {
     )
     .unwrap();
     write_report(&output.join("timeline-build.json"), &timeline_json);
+    let timeline_status_ms = timeline_status_start.elapsed().as_millis();
+    let query_start = Instant::now();
     let queries = active
         .with_write(|connection| -> persistence_sqlite::DbResult<_> {
             Ok(query_checks::run(
@@ -268,6 +275,7 @@ fn run_sample(variable: &str, platform: DataSourcePlatform) {
             ))
         })
         .unwrap();
+    let query_ms = query_start.elapsed().as_millis();
     let after = input_metadata(&fixture);
     let required_passed = summary["sourceCount"].as_u64().unwrap() > 0
         && summary["state"] == "ready"
@@ -293,6 +301,7 @@ fn run_sample(variable: &str, platform: DataSourcePlatform) {
         "platform":platform.as_storage_str(), "import":summary, "analysis":analysis,
         "queries":queries, "inputMetadataUnchanged":before == after,
         "timelineBuild":timeline_json,
+        "phaseElapsedMs":{"caseCreate":case_create_ms,"timelineStatus":timeline_status_ms,"query":query_ms},
         "observationLimits":["Input metadata equality does not replace a full evidence digest", "RSS is a sampled observation"]
     });
     let report_path = output.join("acceptance.json");

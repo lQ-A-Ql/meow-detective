@@ -101,6 +101,8 @@ Backend CI 执行 small 的完整运行与结果验证自测。定时任务执�
 
 ## 导入与真实样本
 
+诊断目录建成后的耗时时，设置 `FORENSICS_IMPORT_BENCH_PHASE_TRACE=1`，在导入基准原始日志中查找 `meow_import_postprocess`。记录包括搜索、文件关系图、时间线身份校验／代际准备／事件写入／关系图写入，以及谱系准备、逐页发布和提交。每条记录包含阶段耗时；Windows 额外记录该时间窗内的进程 CPU 和逻辑 I/O 增量。父子阶段、并行阶段以及逐页发布与提交的计数可能重叠，不能相加，也不能当作设备实读写量。普通基准不启用这些记录；阶段跟踪开关应在对照的两轮中保持一致。
+
 NTFS 导入使用 `scripts/run-import-profile.ps1`；固定可执行文件对比使用 `scripts/run-import-comparison.ps1`。比较定义明确声明输入、版本、analysis mode、worker 数和投影 workspace 估算值。投影 policy 报告 `workspaceKiB`、`reservationBytes` 与 `estimatedWorkspace` 类型。
 
 导入报告区分端到端耗时、各 phase 耗时与进程峰值。包含关系的 phase 不相加。实际输入的 SHA-256、源码/可执行文件摘要和语义 oracle 必须一致，取消后需验证资源释放和发布状态。

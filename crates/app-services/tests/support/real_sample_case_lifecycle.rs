@@ -17,22 +17,22 @@ pub fn run(active: ActiveCase, source: &DataSourceId, output: &Path, original: &
     let root = active.case_root.canonicalize().unwrap();
     assert!(root.starts_with(output.canonicalize().unwrap()));
     let case_id = active.meta.id.clone();
-    let extraction = evidence_export::run(&active, source, output);
-    let reports = report_export::run(&active, source, output);
-    close(active);
+    let (extraction, extraction_ms) = timed(|| evidence_export::run(&active, source, output));
+    let (reports, reports_ms) = timed(|| report_export::run(&active, source, output));
+    let (_, close_ms) = timed(|| close(active));
     eprintln!("REAL_SAMPLE_LIFECYCLE reopening");
-    let reopened = case_service::open_case(&root).unwrap();
+    let (reopened, reopen_ms) = timed(|| case_service::open_case(&root).unwrap());
     assert_eq!(reopened.meta.id, case_id);
-    let checks = {
+    let (checks, reopen_checks_ms) = timed(|| {
         let connection = reopened.write_session().unwrap();
         super::query_checks::run(&*connection, &root, &case_id, source)
-    };
+    });
     assert_eq!(checks["allRequiredPassed"], true);
     assert_eq!(
         checks["storageCountsAndRevisions"],
         original["storageCountsAndRevisions"]
     );
-    let ledger = {
+    let (ledger, history_ms) = timed(|| {
         let connection = reopened.write_session().unwrap();
         let history =
             app_services::investigation::get_report_history(&*connection, &case_id.0).unwrap();
@@ -40,13 +40,14 @@ pub fn run(active: ActiveCase, source: &DataSourceId, output: &Path, original: &
         LedgerRepo::new(&*connection)
             .verify(Some(&case_id.0))
             .unwrap()
-    };
+    });
     assert!(
         ledger.valid,
         "ledger verification failed: {:?}",
         ledger.first_error
     );
     eprintln!("REAL_SAMPLE_LIFECYCLE deleting_source");
+    let source_start = Instant::now();
     {
         let mut connection = reopened.write_session().unwrap();
         search_service::clear_case_file_search_cache(&case_id.0).unwrap();
@@ -60,17 +61,30 @@ pub fn run(active: ActiveCase, source: &DataSourceId, output: &Path, original: &
             .all(|entry| entry.id != *source));
         assert!(!root.join("sources").join(&source.0).exists());
     }
-    close(reopened);
+    let delete_source_ms = source_start.elapsed().as_millis();
+    let (_, final_close_ms) = timed(|| close(reopened));
     eprintln!("REAL_SAMPLE_LIFECYCLE deleting_case");
-    case_service::delete_case_in(&root).unwrap();
+    let (_, delete_case_ms) = timed(|| case_service::delete_case_in(&root).unwrap());
     assert!(!root.exists());
     assert!(case_service::open_case(&root).is_err());
     json!({
         "status":"passed", "caseId":case_id.0, "sourceId":source.0,
         "extraction":extraction, "reports":reports, "reopenedQueries":checks,
         "ledgerEntries":ledger.entry_count, "ledgerHead":ledger.head_hash,
-        "sourceDeleted":true, "caseDeleted":true, "elapsedMs":started.elapsed().as_millis()
+        "sourceDeleted":true, "caseDeleted":true, "elapsedMs":started.elapsed().as_millis(),
+        "phaseElapsedMs": {
+            "evidenceExport":extraction_ms, "reportExport":reports_ms,
+            "firstClose":close_ms, "reopen":reopen_ms, "reopenedQueries":reopen_checks_ms,
+            "reportHistoryAndLedger":history_ms, "deleteSource":delete_source_ms,
+            "finalClose":final_close_ms, "deleteScratchCase":delete_case_ms
+        }
     })
+}
+
+fn timed<T>(work: impl FnOnce() -> T) -> (T, u128) {
+    let start = Instant::now();
+    let value = work();
+    (value, start.elapsed().as_millis())
 }
 
 pub fn select_source(

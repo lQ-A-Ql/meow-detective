@@ -163,7 +163,13 @@ fn with_import_context<T>(
     LOGGING.call_once(|| {
         tracing::subscriber::set_global_default(
             tracing_subscriber::fmt()
-                .with_max_level(tracing::Level::WARN)
+                .with_env_filter(
+                    if std::env::var_os("FORENSICS_IMPORT_BENCH_PHASE_TRACE").is_some() {
+                        "warn,meow_import_postprocess=trace"
+                    } else {
+                        "warn"
+                    },
+                )
                 .with_test_writer()
                 .finish(),
         )
