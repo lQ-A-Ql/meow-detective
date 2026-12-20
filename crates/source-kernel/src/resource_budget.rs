@@ -15,7 +15,7 @@ mod scope;
 mod vector;
 pub use domain::structure::ResourceKind;
 pub(crate) use host::reclaim_idle;
-pub use host::{available_memory_bytes, host_memory_snapshot, HostMemorySnapshot};
+pub use host::{host_memory_snapshot, HostMemorySnapshot};
 pub use host::{register_reclaimer, PressureReclaimer};
 pub use memory_charge::MemoryCharge;
 pub use notification::ResourceChange;

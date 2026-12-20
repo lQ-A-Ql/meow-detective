@@ -34,6 +34,7 @@ pub fn open_image_candidate(
     )
 }
 
+#[cfg(test)]
 pub fn open_candidate_block_reader<F>(
     source_path: &Path,
     candidate: &super::viewer::PreviewPartitionCandidate,

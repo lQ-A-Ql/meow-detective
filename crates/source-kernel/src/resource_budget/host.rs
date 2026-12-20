@@ -3,7 +3,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use super::{process_resource_policy, ProcessResourcePolicy, ResourceProfile, MIB};
+use super::{ProcessResourcePolicy, ResourceProfile, MIB};
 
 mod ledger;
 pub(super) use ledger::{HostCharges, HostObservation, RecentGrant};
@@ -82,18 +82,6 @@ pub fn host_memory_snapshot() -> HostMemorySnapshot {
         *memory = capture();
     }
     *memory
-}
-
-/// Compatibility helper: host availability already excludes the physical reserve.
-pub fn available_memory_bytes() -> u64 {
-    let sample = host_memory_snapshot();
-    sample
-        .available_physical_bytes
-        .unwrap_or(0)
-        .saturating_sub(physical_reserve(
-            process_resource_policy().profile,
-            sample.total_physical_bytes.unwrap_or(0),
-        ))
 }
 
 #[cfg(target_os = "windows")]

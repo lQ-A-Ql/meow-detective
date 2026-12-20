@@ -80,6 +80,11 @@ impl PreviewReadContext for SourceReadContext<'_> {
         FileServiceError,
     > {
         self.validate_scope()?;
+        if descriptor.data_source_id != self.data_source_id.0 {
+            return Err(FileServiceError::security(
+                "Evidence descriptor does not belong to the bound data source",
+            ));
+        }
         bitlocker::open_candidate_block_reader(self, descriptor, candidate)
     }
 

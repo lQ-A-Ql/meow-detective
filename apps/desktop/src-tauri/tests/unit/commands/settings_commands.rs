@@ -33,7 +33,6 @@ fn persisted_app_settings_roundtrip() {
     let settings = AppSettings {
         case_root: case_root.display().to_string(),
         image_search_paths: vec![search_root.display().to_string()],
-        dev_event_trace: true,
         max_import_workers: Some(4),
         max_analysis_workers: Some(2),
         resource_profile: ResourceProfile::Standard,
@@ -58,7 +57,6 @@ fn persisted_app_settings_roundtrip() {
 
     assert_eq!(loaded.case_root, settings.case_root);
     assert_eq!(loaded.image_search_paths, settings.image_search_paths);
-    assert!(loaded.dev_event_trace);
     assert_eq!(loaded.max_import_workers, Some(4));
     assert_eq!(loaded.max_analysis_workers, Some(2));
     assert_eq!(
@@ -68,8 +66,8 @@ fn persisted_app_settings_roundtrip() {
 }
 
 #[test]
-fn wire_profile_defaults_and_requested_active_fields_are_not_conflated() {
-    assert_eq!(requested_profile(0).unwrap(), ResourceProfile::Standard);
+fn wire_profile_requires_explicit_value_and_keeps_request_separate_from_active() {
+    assert!(requested_profile(0).is_err());
     assert_eq!(requested_profile(1).unwrap(), ResourceProfile::Standard);
     assert_eq!(requested_profile(2).unwrap(), ResourceProfile::Workstation);
     assert!(requested_profile(99).is_err());

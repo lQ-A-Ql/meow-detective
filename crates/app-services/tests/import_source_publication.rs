@@ -2,7 +2,10 @@
 #[allow(dead_code)]
 mod fixture;
 use app_services::cases as case_service;
-use domain::import::{ImportPhaseProgress, IndexCacheStatus, JobCancellation, PartialResult};
+use domain::import::{
+    ImportPhase, ImportPhaseProgress, ImportPhaseState, IndexCacheStatus, JobCancellation,
+    PartialResult, PartialResultKind, ResultFreshness,
+};
 use domain::source_query::DataSourceSummary;
 use import_core::catalog::ImportEventSink;
 use import_core::pipeline as import_precheck;
@@ -11,7 +14,7 @@ use persistence_sqlite::repositories::JobRepo;
 use source_kernel::source_runtime;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
-    Arc,
+    Arc, Mutex,
 };
 use structure_runtime::intake::publish_import_outcome;
 use structure_runtime::intake::submit_structure_import;
@@ -24,6 +27,8 @@ struct RetireAt {
     point: RetirementPoint,
     retired: AtomicBool,
     ready: AtomicBool,
+    phases: Mutex<Vec<ImportPhaseProgress>>,
+    partial_results: Mutex<Vec<PartialResult>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -54,6 +59,7 @@ impl ImportEventSink for RetireAt {
         self.ready.store(true, Ordering::Release);
     }
     fn import_phase_progress(&self, progress: &ImportPhaseProgress) {
+        self.phases.lock().unwrap().push(progress.clone());
         if self.point == RetirementPoint::Publish
             && progress.phase == domain::import::ImportPhase::Finalize
             && progress.state == domain::import::ImportPhaseState::Completed
@@ -61,7 +67,9 @@ impl ImportEventSink for RetireAt {
             self.retire();
         }
     }
-    fn import_partial_result(&self, _: &PartialResult) {}
+    fn import_partial_result(&self, result: &PartialResult) {
+        self.partial_results.lock().unwrap().push(result.clone());
+    }
     fn cache_index_status(&self, _: &IndexCacheStatus) {}
     fn job_cancellation(&self, _: &JobCancellation) {}
 }
@@ -80,6 +88,8 @@ fn reject_stale_source(point: RetirementPoint, platform: domain::DataSourcePlatf
         point,
         retired: AtomicBool::new(false),
         ready: AtomicBool::new(false),
+        phases: Mutex::default(),
+        partial_results: Mutex::default(),
     });
     active
         .with_write::<_, persistence_sqlite::DbError>(|conn| {
@@ -136,6 +146,9 @@ fn reject_stale_source(point: RetirementPoint, platform: domain::DataSourcePlatf
             )
             .unwrap();
             let (id, state) = persistence_sqlite::test_fixtures::single_imported_source(conn)?;
+            if point != RetirementPoint::Merge {
+                assert_catalog_events(&sink, &job, &id);
+            }
             assert_eq!(state, "failed");
             let operation_state = persistence_sqlite::repositories::StorageControlRepo::new(conn)
                 .find_operation(&import_core::catalog::source_import_operation_id(&id, &job))?
@@ -152,6 +165,49 @@ fn reject_stale_source(point: RetirementPoint, platform: domain::DataSourcePlatf
             Ok(())
         })
         .unwrap();
+}
+
+fn assert_catalog_events(sink: &RetireAt, job: &domain::JobId, source: &domain::DataSourceId) {
+    let phases = sink.phases.lock().unwrap();
+    let enumeration = phases
+        .iter()
+        .find(|value| value.phase == ImportPhase::Enumerate)
+        .expect("native partition enumeration emits a phase event");
+    assert_eq!(enumeration.state, ImportPhaseState::Completed);
+    assert_eq!(enumeration.job_id, job.0);
+    assert_eq!(
+        enumeration.data_source_id.as_deref(),
+        Some(source.0.as_str())
+    );
+    assert!(enumeration.metrics.elapsed_ms.is_some());
+    assert!(enumeration.metrics.workers > 0);
+    assert!(enumeration.metrics.rows_processed > 0);
+    assert!(enumeration.metrics.rows_per_sec.is_some());
+    let merged = phases
+        .iter()
+        .find(|value| value.phase == ImportPhase::MergeEnumeration)
+        .expect("staging merge emits a phase event");
+    assert_eq!(merged.state, ImportPhaseState::Completed);
+    assert!(merged.metrics.rows_processed > 0);
+    assert_eq!(merged.partial_results.len(), 2);
+    let partial = sink.partial_results.lock().unwrap();
+    assert_eq!(partial.len(), 2);
+    for (index, (kind, key)) in [
+        (PartialResultKind::FileRows, "files:rows"),
+        (PartialResultKind::FileTree, "files:tree"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for result in [&merged.partial_results[index], &partial[index]] {
+            assert_eq!(result.kind, kind);
+            assert_eq!(result.scope_id, source.0);
+            assert_eq!(result.ready_count, merged.metrics.rows_processed);
+            assert_eq!(result.total_estimate, Some(merged.metrics.rows_processed));
+            assert_eq!(result.query_key, format!("{key}:{}", source.0));
+            assert_eq!(result.freshness, ResultFreshness::Ready);
+        }
+    }
 }
 
 #[test]

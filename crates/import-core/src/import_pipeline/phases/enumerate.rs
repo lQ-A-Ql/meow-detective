@@ -13,7 +13,7 @@ use crate::import_pipeline::cancellation::{
 use crate::import_pipeline::context::ImportJobContext;
 use crate::import_pipeline::partition::build_partition_work_profiled;
 use crate::import_pipeline::profile::{
-    bytes_to_mb, elapsed_ms, emit_phase_profile, mb_per_sec, rows_per_sec,
+    bytes_to_mb, elapsed_ms, emit_phase_profile, mb_per_sec, phase_metrics, rows_per_sec,
 };
 
 type PartitionWorkQueue = Vec<crate::parallel_enum::PartitionWork>;
@@ -338,20 +338,24 @@ fn report_reader_build(
     pending: usize,
     failures: usize,
 ) {
+    let elapsed_ms = elapsed_ms(started.elapsed());
+    let rss_mb = source_kernel::resources::current_rss_mb();
     emit_phase_profile(
-        ctx.event_sink(),
-        ctx.job_id,
-        ctx.case_id,
+        ctx,
         Some(&data_source.id),
         31,
         format!(
-            "Reader build complete: phase=reader-build elapsedMs={} pending={} failures={} rssMb={}",
-            elapsed_ms(started.elapsed()),
-            pending,
-            failures,
-            source_kernel::resources::current_rss_mb()
+            "Reader build complete: phase=reader-build elapsedMs={elapsed_ms} pending={pending} failures={failures} rssMb={rss_mb}"
         ),
-        ctx.cancel_requested(),
+        (
+            domain::import::ImportPhase::Probe,
+            domain::import::ImportPhaseState::Completed,
+        ),
+        domain::import::ImportPhaseMetrics {
+            failed: u32::try_from(failures).unwrap_or(u32::MAX),
+            ..phase_metrics(Some(elapsed_ms), rss_mb)
+        },
+        Vec::new(),
     );
 }
 
@@ -365,23 +369,32 @@ fn report_enumeration_complete(
     let files: u64 = results.iter().map(|result| result.file_count).sum();
     let dirs: u64 = results.iter().map(|result| result.dir_count).sum();
     let bytes: u64 = results.iter().map(|result| result.total_size).sum();
+    let rows = files + dirs;
+    let elapsed_ms = elapsed_ms(elapsed);
+    let rows_per_sec = rows_per_sec(rows, elapsed);
+    let mb_per_sec = mb_per_sec(bytes, elapsed);
+    let data_mb = bytes_to_mb(bytes);
+    let rss_mb = source_kernel::resources::current_rss_mb();
     emit_phase_profile(
-        ctx.event_sink(),
-        ctx.job_id,
-        ctx.case_id,
+        ctx,
         Some(&data_source.id),
         60,
         format!(
-            "Enumeration complete: phase=enumeration elapsedMs={} rows={} rowsPerSec={} dataMb={} mbPerSec={} workers={} rssMb={}",
-            elapsed_ms(elapsed),
-            files + dirs,
-            rows_per_sec(files + dirs, elapsed),
-            bytes_to_mb(bytes),
-            mb_per_sec(bytes, elapsed),
-            workers,
-            source_kernel::resources::current_rss_mb()
+            "Enumeration complete: phase=enumeration elapsedMs={elapsed_ms} rows={rows} rowsPerSec={rows_per_sec} dataMb={data_mb} mbPerSec={mb_per_sec} workers={workers} rssMb={rss_mb}"
         ),
-        ctx.cancel_requested(),
+        (
+            domain::import::ImportPhase::Enumerate,
+            domain::import::ImportPhaseState::Completed,
+        ),
+        domain::import::ImportPhaseMetrics {
+            workers: u32::try_from(workers).unwrap_or(u32::MAX),
+            rows_processed: rows,
+            rows_per_sec: Some(rows_per_sec as f64),
+            bytes_processed: bytes,
+            mb_per_sec: Some(mb_per_sec as f64),
+            ..phase_metrics(Some(elapsed_ms), rss_mb)
+        },
+        Vec::new(),
     );
 }
 

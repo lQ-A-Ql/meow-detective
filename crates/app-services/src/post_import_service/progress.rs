@@ -84,7 +84,7 @@ impl CapabilityProgress {
     }
 
     fn active(&self) {
-        let result = source_kernel::source_db::open_existing_case_db(
+        let result = source_kernel::source_db::open_existing_case_read_only(
             &source_kernel::source_db::case_db_path(&self.work.root),
         )
         .map_err(super::PostImportError::from)

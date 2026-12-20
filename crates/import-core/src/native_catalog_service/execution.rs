@@ -80,6 +80,7 @@ fn execute(request: NativeCatalogRequest<'_>) -> Result<CatalogBuildResult, Nati
         0,
         std::time::Duration::ZERO,
         "Attaching data source".into(),
+        crate::import_pipeline::profile::phase_metrics(None, 0),
     )?;
     let mut input = input::prepare(&ctx, request.source, &request.input_policy)?;
     let (mut source_connection, initialize) = match setup::open_source(&ctx, request.source) {

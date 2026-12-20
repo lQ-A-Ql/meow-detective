@@ -1250,10 +1250,6 @@
         "maxInlineMediaPreviewBytes": "Inline Media Preview Limit (bytes)",
         "maxInlineMediaPreviewBytesHint": "Media larger than this will not be inlined directly."
       },
-      "uiDebug": {
-        "title": "UI & Debug",
-        "devEventTrace": "Event Debug Log"
-      },
       "mcp": {
         "title": "AI Assistant (MCP)"
       },
@@ -1273,7 +1269,6 @@
       "storage": "Storage paths",
       "performance": "Import performance",
       "preview": "Preview",
-      "ui": "Interface and debugging",
       "mcp": "AI assistant (MCP)",
       "system": "System information"
     },

@@ -27,7 +27,7 @@ describe('local settings', () => {
   it('persists settings', () => {
     const saved = writeLocalSettings({
       ...defaultSettings,
-      devEventTrace: true,
+      maxImportWorkers: '3',
     });
 
     expect(readLocalSettings()).toEqual(saved);

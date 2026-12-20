@@ -62,7 +62,6 @@ vi.mock('@/lib/settings', () => ({
   readLocalSettings: vi.fn(() => ({
     caseRoot: 'C:\\Meow_Detective\\cases',
     imageSearchPaths: 'E:\\cases\\; D:\\images\\',
-    devEventTrace: false,
     maxImportWorkers: '',
     maxAnalysisWorkers: '',
     importAnalysisMode: 'metadataOnly',
@@ -134,7 +133,6 @@ describe('CaseHome page', () => {
       data: {
         caseRoot: 'D:\\ForensicsCases',
         imageSearchPaths: [],
-        devEventTrace: false,
         maxImportWorkers: undefined,
         maxAnalysisWorkers: undefined,
         importAnalysisMode: 'metadataOnly',

@@ -10,6 +10,7 @@ use persistence_sqlite::repositories::RunRecord;
 use persistence_sqlite::repositories::SourceRevisionRepo;
 use persistence_sqlite::repositories::StructureRunControlRepo;
 use persistence_sqlite::repositories::StructureRunRepo;
+use persistence_sqlite::CaseWriteSession;
 use source_kernel::task_runtime::{TaskPriority, TaskScope};
 use structure_runtime::runs::schedule_owned_run;
 use structure_runtime::runs::OwnedRunSchedule;
@@ -22,6 +23,7 @@ use super::{lifecycle, queue, ExecutableCapability, PostImportError, PostImportR
 
 pub(super) fn enqueue(
     runtime: &PostImportRuntime,
+    connection: &mut CaseWriteSession,
     root: &Path,
     run: RunRecord,
     priority: TaskPriority,
@@ -33,13 +35,10 @@ pub(super) fn enqueue(
     if run.state != RunState::Queued {
         return Err(PostImportError::AlreadyActive);
     }
-    let mut connection = source_kernel::source_db::open_existing_case_db(
-        &source_kernel::source_db::case_db_path(root),
-    )?;
     Ok(schedule_owned_run(
         &runtime.tasks,
         OwnedRunSchedule {
-            connection: &mut connection,
+            connection,
             case_root: root,
             owner: &work.owner,
             job: &work.job,

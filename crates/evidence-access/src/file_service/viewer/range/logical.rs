@@ -1,18 +1,9 @@
-use std::io::Read;
-
 use domain::FileEntry;
 
 use crate::file_service::{
-    viewer::{descriptor_file_entry, safe_relative_path, PreviewDescriptor, RangeContentReader},
+    viewer::{descriptor_file_entry, safe_relative_path, PreviewDescriptor},
     FileServiceError,
 };
-
-pub(super) fn open_descriptor_file(
-    descriptor: &PreviewDescriptor,
-) -> Result<RangeContentReader, FileServiceError> {
-    let entry = descriptor_file_entry(descriptor);
-    open_file_seekable(&descriptor.source_path, &entry).map(RangeContentReader::Seekable)
-}
 
 pub(super) fn open_descriptor_seekable(
     descriptor: &PreviewDescriptor,
@@ -20,17 +11,7 @@ pub(super) fn open_descriptor_seekable(
     open_file_seekable(&descriptor.source_path, &descriptor_file_entry(descriptor))
 }
 
-pub(super) fn open_file(
-    source_path: &str,
-    entry: &FileEntry,
-) -> Result<Box<dyn Read>, FileServiceError> {
-    Ok(Box::new(std::fs::File::open(resolve_path(
-        source_path,
-        entry,
-    )?)?))
-}
-
-pub(super) fn open_file_seekable(
+fn open_file_seekable(
     source_path: &str,
     entry: &FileEntry,
 ) -> Result<Box<dyn evidence_core::ReadSeek>, FileServiceError> {

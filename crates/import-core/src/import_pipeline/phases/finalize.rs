@@ -39,16 +39,18 @@ pub(crate) fn checkpoint_source_database(
         tracing::error!(data_source_id = %source.id.0, %error, "Source checkpoint failed");
         CatalogBuildError::from(error)
     })?;
+    let elapsed = started.elapsed();
+    let rss_mb = source_kernel::resources::current_rss_mb();
     super::super::profile::emit_timed_phase_profile(
         ctx,
         ImportPhase::Checkpoint,
         ImportPhaseState::Completed,
         95,
-        started.elapsed(),
+        elapsed,
         format!(
-            "Source checkpoint complete: phase=checkpoint elapsedMs={} rssMb={}",
-            elapsed_ms(started.elapsed()),
-            source_kernel::resources::current_rss_mb()
+            "Source checkpoint complete: phase=checkpoint elapsedMs={} rssMb={rss_mb}",
+            elapsed_ms(elapsed),
         ),
+        super::super::profile::phase_metrics(None, rss_mb),
     )
 }

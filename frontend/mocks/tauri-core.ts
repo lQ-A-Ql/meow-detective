@@ -51,7 +51,6 @@ const recentObjects = [
 const settings = {
   caseRoot: 'D:/mock-cases',
   imageSearchPaths: ['D:/mock-evidence'],
-  devEventTrace: false,
   maxImportWorkers: 4,
   maxAnalysisWorkers: 4,
   importAnalysisMode: 'budgetedContent' as const,

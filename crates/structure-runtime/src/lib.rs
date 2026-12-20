@@ -6,6 +6,7 @@ pub mod intake;
 mod linux_cluster;
 pub use linux_cluster::{get_linux_evidence_set_summary, list_linux_evidence_sets};
 mod native_processing_service;
+mod postprocess_timing;
 mod run_recovery;
 pub mod runs;
 mod structure_import_service;

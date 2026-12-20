@@ -54,7 +54,6 @@ export function useSettingsPageModel() {
       ...current,
       caseRoot: remote.caseRoot,
       imageSearchPaths: formatPathList(remote.imageSearchPaths),
-      devEventTrace: remote.devEventTrace,
       maxImportWorkers: remote.maxImportWorkers?.toString() ?? '',
       maxAnalysisWorkers: remote.maxAnalysisWorkers?.toString() ?? '',
       importAnalysisMode: remote.importAnalysisMode,
@@ -102,7 +101,6 @@ export function useSettingsPageModel() {
       const saved = await saveAppSettings.mutateAsync({
         caseRoot: settings.caseRoot,
         imageSearchPaths: parsePathList(settings.imageSearchPaths),
-        devEventTrace: settings.devEventTrace,
         maxImportWorkers,
         maxAnalysisWorkers,
         importAnalysisMode: settings.importAnalysisMode,
@@ -115,7 +113,6 @@ export function useSettingsPageModel() {
       const normalized = writeLocalSettings({
         caseRoot: saved.caseRoot,
         imageSearchPaths: formatPathList(saved.imageSearchPaths),
-        devEventTrace: saved.devEventTrace,
         maxImportWorkers: saved.maxImportWorkers?.toString() ?? '',
         maxAnalysisWorkers: saved.maxAnalysisWorkers?.toString() ?? '',
         importAnalysisMode: saved.importAnalysisMode,

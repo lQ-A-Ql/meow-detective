@@ -23,12 +23,15 @@ pub(super) fn wait(
         .ok_or(PostImportError::Interrupted)?;
     while runtime.tasks.is_running(task) {
         if cancel.load(Ordering::Acquire) {
-            super::cancellation::cancel_run(runtime, root, run)?;
+            let mut connection = source_kernel::source_db::open_existing_case_db(
+                &source_kernel::source_db::case_db_path(root),
+            )?;
+            super::cancellation::cancel_run(runtime, &mut connection, root, run)?;
             return Err(PostImportError::Cancelled);
         }
         let _ = runtime.tasks.wait_task(task, Duration::from_millis(250));
     }
-    let connection = source_kernel::source_db::open_existing_case_db(
+    let connection = source_kernel::source_db::open_existing_case_read_only(
         &source_kernel::source_db::case_db_path(root),
     )?;
     let attempt = StructureRunRepo::new(&connection)

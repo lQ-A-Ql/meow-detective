@@ -76,15 +76,16 @@ pub(super) fn drain_page(
     recovered: &mut crate::evidence_lineage::RecoveredLineage,
     session: &mut persistence_sqlite::repositories::ProjectionSession,
 ) -> Result<PageAdvance, RuntimeError> {
-    match recovered
-        .drain_scheduler_turn(
+    match crate::postprocess_timing::measure("lineagePublishTurn", || {
+        recovered.drain_scheduler_turn(
             &mut *start.connection,
             &start.owner.owner_id,
             &start.request.resource_policy,
             start.cancel,
             session,
         )
-        .map_err(classify)
+    })
+    .map_err(classify)
     {
         Ok(report) if report.complete => Ok(PageAdvance::Complete),
         Ok(_) => Ok(PageAdvance::Advanced),

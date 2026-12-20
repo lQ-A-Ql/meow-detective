@@ -1,6 +1,6 @@
 mod benchmark;
 mod journal;
-mod parsing;
+mod metrics;
 pub(crate) mod progress;
 mod recorder;
 pub(crate) mod results;
@@ -8,10 +8,8 @@ pub(crate) mod results;
 pub(crate) use benchmark::Counters;
 pub use benchmark::ImportProfiler;
 pub use journal::ImportProfileOutputError;
-pub(crate) use parsing::{bytes_to_mb, elapsed_ms, mb_per_sec, rows_per_sec};
-pub(crate) use progress::{
-    emit_import_profile_progress, emit_phase_profile, emit_timed_phase_profile,
-};
+pub(crate) use metrics::{bytes_to_mb, elapsed_ms, mb_per_sec, rows_per_sec};
+pub(crate) use progress::{emit_phase_profile, emit_timed_phase_profile, phase_metrics};
 pub(crate) use recorder::PhaseRecorder;
 
 pub(crate) fn measure_optional<T, E>(

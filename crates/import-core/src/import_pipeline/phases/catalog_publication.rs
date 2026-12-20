@@ -24,6 +24,9 @@ fn report_catalog_ready(
     stats: &file_service::EnumerationStats,
     elapsed: std::time::Duration,
 ) -> Result<(), CatalogBuildError> {
+    let rows = stats.file_count + stats.dir_count;
+    let warnings = stats.warnings.len();
+    let rss_mb = source_kernel::resources::current_rss_mb();
     emit_timed_phase_profile(
         ctx,
         domain::import::ImportPhase::BuildIndexes,
@@ -31,12 +34,14 @@ fn report_catalog_ready(
         70,
         elapsed,
         format!(
-            "File catalog indexes ready: phase=source-index rows={} files={} dirs={} warnings={} rssMb={}",
-            stats.file_count + stats.dir_count,
-            stats.file_count,
-            stats.dir_count,
-            stats.warnings.len(),
-            source_kernel::resources::current_rss_mb()
+            "File catalog indexes ready: phase=source-index rows={rows} files={} dirs={} warnings={warnings} rssMb={rss_mb}",
+            stats.file_count, stats.dir_count,
         ),
+        domain::import::ImportPhaseMetrics {
+            rows_processed: rows,
+            rows_total: Some(stats.file_count),
+            warnings: u32::try_from(warnings).unwrap_or(u32::MAX),
+            ..crate::import_pipeline::profile::phase_metrics(None, rss_mb)
+        },
     )
 }

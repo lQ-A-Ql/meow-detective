@@ -181,30 +181,31 @@ fn report_probe(
     probe: &datasource_service::ImageFilesystemProbe,
     elapsed: std::time::Duration,
 ) {
+    let elapsed_ms = elapsed_ms(elapsed);
+    let rss_mb = source_kernel::resources::current_rss_mb();
     let detail = if phase == "probe" {
         format!(
-            "Probe complete: phase={phase} elapsedMs={} partitions={} candidates={} rssMb={}",
-            elapsed_ms(elapsed),
+            "Probe complete: phase={phase} elapsedMs={elapsed_ms} partitions={} candidates={} rssMb={rss_mb}",
             probe.partitions.len(),
-            probe.candidates.len(),
-            source_kernel::resources::current_rss_mb()
+            probe.candidates.len()
         )
     } else {
         format!(
-            "Probe complete: phase={phase} elapsedMs={} candidates={} rssMb={}",
-            elapsed_ms(elapsed),
-            probe.candidates.len(),
-            source_kernel::resources::current_rss_mb()
+            "Probe complete: phase={phase} elapsedMs={elapsed_ms} candidates={} rssMb={rss_mb}",
+            probe.candidates.len()
         )
     };
     emit_phase_profile(
-        ctx.event_sink(),
-        ctx.job_id,
-        ctx.case_id,
+        ctx,
         Some(&data_source.id),
         if phase == "probe" { 28 } else { 30 },
         detail,
-        ctx.cancel_requested(),
+        (
+            domain::import::ImportPhase::Probe,
+            domain::import::ImportPhaseState::Completed,
+        ),
+        crate::import_pipeline::profile::phase_metrics(Some(elapsed_ms), rss_mb),
+        Vec::new(),
     );
 }
 

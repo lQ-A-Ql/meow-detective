@@ -15,8 +15,6 @@ pub struct AppSettings {
     pub case_root: ::prost::alloc::string::String,
     #[prost(string, repeated, tag = "2")]
     pub image_search_paths: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-    #[prost(bool, tag = "3")]
-    pub dev_event_trace: bool,
     #[prost(uint32, optional, tag = "4")]
     pub max_import_workers: ::core::option::Option<u32>,
     #[prost(uint32, optional, tag = "5")]

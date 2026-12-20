@@ -114,15 +114,6 @@ pub(crate) fn emit_import_partial_result(
     }
 }
 
-pub(crate) fn emit_cache_index_status(
-    sink: Option<&dyn ImportEventSink>,
-    status: &IndexCacheStatus,
-) {
-    if let Some(sink) = sink {
-        sink.cache_index_status(status);
-    }
-}
-
 pub(crate) fn emit_job_cancellation(
     sink: Option<&dyn ImportEventSink>,
     cancellation: &JobCancellation,

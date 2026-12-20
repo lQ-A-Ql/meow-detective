@@ -215,28 +215,6 @@ fn content_index(fixture: &Fixture) -> search::SearchIndex {
 }
 
 #[test]
-fn current_index_and_summary_phase_labels_ignore_percent_fallback() {
-    for (label, expected) in [
-        ("source-index", domain::import::ImportPhase::BuildIndexes),
-        (
-            "analysis-summary",
-            domain::import::ImportPhase::MergeAnalysis,
-        ),
-    ] {
-        let progress = crate::import_pipeline::import_phase_progress_from_profile(
-            &domain::JobId("phase-job".into()),
-            &CaseId("phase-case".into()),
-            None,
-            70,
-            &format!("phase={label} state=completed elapsedMs=12"),
-            false,
-        );
-        assert_eq!(progress.phase, expected);
-        assert_eq!(progress.metrics.elapsed_ms, Some(12));
-    }
-}
-
-#[test]
 fn metadata_only_native_search_indexes_the_actual_empty_catalog_root_without_content_work() {
     let mut fixture = Fixture::directory(DataSourcePlatform::Windows);
     fixture.publish();

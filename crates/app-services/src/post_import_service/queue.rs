@@ -4,6 +4,7 @@ use domain::{structure::RunState, CaseId};
 use persistence_sqlite::repositories::StructureRunRepo;
 use source_kernel::task_runtime::TaskPriority;
 
+use super::submission::{enqueue, prepare};
 use super::{ExecutableCapability, PostImportError, PostImportRuntime, RetryOutcome};
 
 pub(super) fn family(case: &str, source: &str, kind: ExecutableCapability) -> String {
@@ -79,7 +80,7 @@ pub(super) fn pending(
                     if latest.key() != run.key() || latest.state != RunState::Interrupted {
                         return Ok::<_, PostImportError>(None);
                     }
-                    super::submission::prepare(
+                    prepare(
                         transaction,
                         root,
                         case,
@@ -94,7 +95,13 @@ pub(super) fn pending(
                 };
                 run = retried;
             }
-            if super::submission::enqueue(runtime, root, run, TaskPriority::Background)? {
+            if enqueue(
+                runtime,
+                &mut connection,
+                root,
+                run,
+                TaskPriority::Background,
+            )? {
                 accepted += 1;
             }
         }
@@ -128,11 +135,17 @@ pub(super) fn retry(
         if runs.processing_queue_full(&case.0, 4)? {
             return Ok((RetryOutcome::Full, None));
         }
-        let run = super::submission::prepare(transaction, root, case, source, kind, previous)?;
+        let run = prepare(transaction, root, case, source, kind, previous)?;
         Ok((RetryOutcome::Accepted, Some(run)))
     })?;
     if let Some(run) = run {
-        super::submission::enqueue(runtime, root, run, TaskPriority::Interactive)?;
+        enqueue(
+            runtime,
+            &mut connection,
+            root,
+            run,
+            TaskPriority::Interactive,
+        )?;
     }
     Ok(outcome)
 }
@@ -165,11 +178,17 @@ pub(super) fn request(
             {
                 Ok(run)
             }
-            previous => super::submission::prepare(transaction, root, case, source, kind, previous),
+            previous => prepare(transaction, root, case, source, kind, previous),
         }
     })?;
     if run.state == RunState::Queued {
-        super::submission::enqueue(runtime, root, run.clone(), TaskPriority::Interactive)?;
+        enqueue(
+            runtime,
+            &mut connection,
+            root,
+            run.clone(),
+            TaskPriority::Interactive,
+        )?;
     }
     Ok(run)
 }

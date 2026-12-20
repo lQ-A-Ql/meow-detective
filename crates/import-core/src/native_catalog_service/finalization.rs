@@ -20,6 +20,7 @@ pub(super) fn prepare(
         95,
         Duration::ZERO,
         "Finalizing...".into(),
+        profile::phase_metrics(None, 0),
     )?;
     let started = Instant::now();
     let diagnostics = super::diagnostics::persist(ctx, source, stats)?;
@@ -31,6 +32,7 @@ pub(super) fn prepare(
         95,
         started.elapsed(),
         "Catalog finalization complete".into(),
+        profile::phase_metrics(None, 0),
     )?;
     ctx.check_active()?;
     Ok(diagnostics)

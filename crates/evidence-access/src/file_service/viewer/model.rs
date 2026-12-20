@@ -78,9 +78,6 @@ pub trait PreviewReadContext {
     fn validate_read_scope(&mut self) -> Result<(), crate::file_service::FileServiceError> {
         Ok(())
     }
-    fn requires_bound_reads(&self) -> bool {
-        false
-    }
     fn conn(&self) -> SourceReadView<'_>;
 
     fn case_id(&self) -> &str {
@@ -183,9 +180,6 @@ where
     }
     fn validate_read_scope(&mut self) -> Result<(), crate::file_service::FileServiceError> {
         (**self).validate_read_scope()
-    }
-    fn requires_bound_reads(&self) -> bool {
-        (**self).requires_bound_reads()
     }
     fn conn(&self) -> SourceReadView<'_> {
         (**self).conn()

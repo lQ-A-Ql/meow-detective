@@ -12,7 +12,6 @@ import { ImportPerformanceSection } from '@/features/settings/components/ImportP
 import { PreviewSection } from '@/features/settings/components/PreviewSection';
 import { StoragePathsSection } from '@/features/settings/components/StoragePathsSection';
 import { SystemInfoSection } from '@/features/settings/components/SystemInfoSection';
-import { UiDebugSection } from '@/features/settings/components/UiDebugSection';
 import type { useSettingsPageModel } from '@/features/settings/use-settings-page-model';
 import { BrandWatermark } from '@/components/brand';
 import { UpdateSection } from '@/features/app-update';
@@ -31,7 +30,6 @@ export function SettingsWorkspace({ model, update }: SettingsWorkspaceProps) {
     { id: 'settings-storage', label: t('settings.anchors.storage') },
     { id: 'settings-performance', label: t('settings.anchors.performance') },
     { id: 'settings-preview', label: t('settings.anchors.preview') },
-    { id: 'settings-ui', label: t('settings.anchors.ui') },
     { id: 'settings-mcp', label: t('settings.anchors.mcp') },
     { id: 'settings-system', label: t('settings.anchors.system') },
     { id: 'settings-updates', label: t('appUpdate.title') },
@@ -71,9 +69,6 @@ export function SettingsWorkspace({ model, update }: SettingsWorkspaceProps) {
               maxInlineMediaPreviewBytes={settings.maxInlineMediaPreviewBytes}
               setSettings={setSettings}
             />
-          </section>
-          <section id="settings-ui" className="scroll-mt-4">
-            <UiDebugSection devEventTrace={settings.devEventTrace} setSettings={setSettings} />
           </section>
           <section id="settings-mcp" className="scroll-mt-4">
             <McpSectionContainer />

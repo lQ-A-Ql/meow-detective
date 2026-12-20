@@ -24,9 +24,11 @@ message ActiveResourcePolicy {
 }
 
 message AppSettings {
+  reserved 3;
+  reserved "dev_event_trace";
+
   string case_root = 1;
   repeated string image_search_paths = 2;
-  bool dev_event_trace = 3;
   optional uint32 max_import_workers = 4;
   optional uint32 max_analysis_workers = 5;
   ImportAnalysisMode import_analysis_mode = 6;

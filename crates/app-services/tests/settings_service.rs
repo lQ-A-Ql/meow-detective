@@ -22,13 +22,34 @@ fn settings_initialize_their_case_directory_and_atomically_replace_the_configura
     settings.import_analysis_mode = ImportAnalysisMode::FullContent;
     let saved = save_app_settings(&path, settings.clone()).unwrap();
     assert_eq!(load_app_settings(&path).unwrap(), saved);
-    settings.dev_event_trace = true;
     save_app_settings(&path, settings.clone()).unwrap();
     assert_eq!(load_app_settings(&path).unwrap(), settings);
     assert_eq!(
         std::fs::read_dir(path.parent().unwrap()).unwrap().count(),
         2
     );
+}
+
+#[test]
+fn removing_the_retired_debug_preference_preserves_other_settings_and_strict_validation() {
+    let workspace = workspace();
+    let path = workspace.path().join("app-settings.json");
+    let settings = AppSettings::defaults(workspace.path()).unwrap();
+    let mut persisted = serde_json::to_value(&settings).unwrap();
+    persisted["devEventTrace"] = serde_json::json!(true);
+    std::fs::write(&path, serde_json::to_vec(&persisted).unwrap()).unwrap();
+    let loaded = load_app_settings(&path).unwrap();
+    assert_eq!(loaded, settings);
+
+    save_app_settings(&path, loaded).unwrap();
+    let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert!(saved.get("devEventTrace").is_none());
+    persisted["unexpectedSetting"] = serde_json::json!(true);
+    std::fs::write(&path, serde_json::to_vec(&persisted).unwrap()).unwrap();
+    assert!(matches!(
+        load_app_settings(&path),
+        Err(SettingsError::Json(_))
+    ));
 }
 
 #[test]

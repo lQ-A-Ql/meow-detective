@@ -6,7 +6,9 @@ use crate::staging;
 use evidence_access::file_service;
 
 use crate::import_pipeline::context::ImportJobContext;
-use crate::import_pipeline::profile::{elapsed_ms, emit_phase_profile, rows_per_sec};
+use crate::import_pipeline::profile::{
+    elapsed_ms, emit_phase_profile, phase_metrics, results::catalog_merge_results, rows_per_sec,
+};
 
 pub(super) fn merge_enumeration_results(
     ctx: &mut ImportJobContext<'_>,
@@ -105,20 +107,26 @@ fn report_merge_complete(
     merged: u64,
     elapsed: std::time::Duration,
 ) {
+    let elapsed_ms = elapsed_ms(elapsed);
+    let rows_per_sec = rows_per_sec(merged, elapsed);
+    let rss_mb = source_kernel::resources::current_rss_mb();
     emit_phase_profile(
-        ctx.event_sink(),
-        ctx.job_id,
-        ctx.case_id,
+        ctx,
         Some(&data_source.id),
         70,
         format!(
-            "Partition merge complete: phase=enum-merge elapsedMs={} rows={} rowsPerSec={} rssMb={}",
-            elapsed_ms(elapsed),
-            merged,
-            rows_per_sec(merged, elapsed),
-            source_kernel::resources::current_rss_mb()
+            "Partition merge complete: phase=enum-merge elapsedMs={elapsed_ms} rows={merged} rowsPerSec={rows_per_sec} rssMb={rss_mb}"
         ),
-        ctx.cancel_requested(),
+        (
+            domain::import::ImportPhase::MergeEnumeration,
+            domain::import::ImportPhaseState::Completed,
+        ),
+        domain::import::ImportPhaseMetrics {
+            rows_processed: merged,
+            rows_per_sec: Some(rows_per_sec as f64),
+            ..phase_metrics(Some(elapsed_ms), rss_mb)
+        },
+        catalog_merge_results(&data_source.id.0, merged),
     );
 }
 

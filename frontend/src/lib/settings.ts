@@ -7,7 +7,6 @@ export type ImportAnalysisMode = 'metadataOnly' | 'budgetedContent' | 'fullConte
 export interface LocalSettings {
   caseRoot: string;
   imageSearchPaths: string;
-  devEventTrace: boolean;
   maxImportWorkers: string;
   maxAnalysisWorkers: string;
   importAnalysisMode: ImportAnalysisMode;
@@ -22,7 +21,6 @@ const STORAGE_KEY = `${BRAND_CODE_NAME}.localSettings`;
 export const defaultSettings: LocalSettings = {
   caseRoot: `C:\\${BRAND_CODE_NAME}\\cases`,
   imageSearchPaths: 'E:\\cases\\; D:\\images\\',
-  devEventTrace: false,
   maxImportWorkers: '',
   maxAnalysisWorkers: '',
   importAnalysisMode: 'metadataOnly',
@@ -76,7 +74,6 @@ function normalizeSettings(value: unknown): LocalSettings {
     caseRoot: typeof candidate.caseRoot === 'string' ? candidate.caseRoot : defaultSettings.caseRoot,
     imageSearchPaths:
       typeof candidate.imageSearchPaths === 'string' ? candidate.imageSearchPaths : defaultSettings.imageSearchPaths,
-    devEventTrace: candidate.devEventTrace === true,
     maxImportWorkers:
       typeof candidate.maxImportWorkers === 'string' ? candidate.maxImportWorkers : defaultSettings.maxImportWorkers,
     maxAnalysisWorkers:

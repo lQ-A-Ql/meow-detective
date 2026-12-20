@@ -759,14 +759,15 @@ impl evidence_core::EvidenceReader for RejectingRangeEvidenceReader {
     }
 }
 
-struct CephRbdRangeContext<'a> {
+struct ImageRangeContext<'a> {
     conn: &'a SourceWriteSession,
+    source_kind: &'static str,
     image: Vec<u8>,
     rejected: Range<u64>,
     open_calls: usize,
 }
 
-impl PreviewReadContext for CephRbdRangeContext<'_> {
+impl PreviewReadContext for ImageRangeContext<'_> {
     fn conn(&self) -> persistence_source::SourceReadView<'_> {
         self.conn.read()
     }
@@ -779,7 +780,7 @@ impl PreviewReadContext for CephRbdRangeContext<'_> {
         &mut self,
         descriptor: &PreviewDescriptor,
     ) -> Result<Box<dyn evidence_core::EvidenceReader>, FileServiceError> {
-        assert_eq!(descriptor.source_kind, "ceph_rbd");
+        assert_eq!(descriptor.source_kind, self.source_kind);
         self.open_calls += 1;
         Ok(Box::new(RejectingRangeEvidenceReader::new(
             self.image.clone(),
@@ -791,6 +792,7 @@ impl PreviewReadContext for CephRbdRangeContext<'_> {
 struct BitLockerNtfsRangeContext<'a> {
     conn: &'a SourceWriteSession,
     source_path: std::path::PathBuf,
+    encrypted: bool,
     open_calls: usize,
 }
 
@@ -803,7 +805,7 @@ impl PreviewReadContext for BitLockerNtfsRangeContext<'_> {
         &self,
         _candidate: &PreviewPartitionCandidate,
     ) -> Result<bool, FileServiceError> {
-        Ok(true)
+        Ok(self.encrypted)
     }
 
     fn open_candidate_block_reader(
@@ -1527,11 +1529,9 @@ fn ntfs_descriptor_stream_enforces_the_declared_partition_window() {
         entry_modified_at: None,
         ceph_fs: None,
     };
+    let fixture = NativeSourceFixture::new("ntfs-source", "ntfs-partition-window");
     let open = |descriptor: &PreviewDescriptor| {
-        image_open::open_descriptor_image_file(descriptor, |path, _| {
-            evidence_core::RawImageReader::open(path)
-                .map(|reader| Box::new(reader) as Box<dyn evidence_core::EvidenceReader>)
-        })
+        image_open::open_descriptor_image_file_with_context(&mut &fixture.connection, descriptor)
     };
     let RangeContentReader::Seekable(mut reader) = open(&descriptor).unwrap() else {
         panic!("NTFS inode stream must provide a native cursor");
@@ -1560,6 +1560,7 @@ fn bitlocker_ntfs_range_uses_inode_without_materializing_large_file() {
     let mut context = BitLockerNtfsRangeContext {
         conn,
         source_path: raw_path.clone(),
+        encrypted: true,
         open_calls: 0,
     };
     let descriptor = PreviewDescriptor {
@@ -1595,6 +1596,61 @@ fn bitlocker_ntfs_range_uses_inode_without_materializing_large_file() {
 
     assert_eq!(bytes, marker);
     assert_eq!(context.open_calls, 1);
+}
+
+#[test]
+fn plain_image_range_uses_context_reader_for_the_exact_partition() {
+    let directory = tempfile::tempdir().unwrap();
+    let raw_path = directory.path().join("registered.raw");
+    let marker = b"REGISTERED-READER";
+    write_large_ntfs_raw_fixture(&raw_path, marker, 0).unwrap();
+    let fixture = NativeSourceFixture::new("preview-plain-route", "case-preview-plain-route");
+    let mut context = BitLockerNtfsRangeContext {
+        conn: &fixture.connection,
+        source_path: raw_path,
+        encrypted: false,
+        open_calls: 0,
+    };
+    let descriptor = PreviewDescriptor {
+        case_id: "case-preview-plain-route".into(),
+        file_id: "mft:5:6".into(),
+        source_kind: "raw".into(),
+        source_path: directory
+            .path()
+            .join("not-registered.raw")
+            .display()
+            .to_string(),
+        partition_index: Some(5),
+        filesystem_kind: Some("NTFS".into()),
+        path: "[P5]/large.bin".into(),
+        mime: None,
+        size: marker.len() as u64,
+        data_source_id: "preview-plain-route".into(),
+        partition_candidates: vec![PreviewPartitionCandidate {
+            partition_index: 5,
+            filesystem_kind: ImageFilesystemKind::Ntfs,
+            length: None,
+            offset: 0,
+            lvm_identity: None,
+        }],
+        entry_size: marker.len() as u64,
+        entry_modified_at: None,
+        ceph_fs: None,
+    };
+    let bytes =
+        read_file_bytes_for_descriptor_with_context(&mut context, &descriptor, 3, 6).unwrap();
+    assert_eq!(bytes, marker[3..9]);
+    assert_eq!(context.open_calls, 1);
+    let RangeContentReader::Seekable(mut reader) =
+        open_range_content_for_descriptor_with_context(&mut context, &descriptor).unwrap()
+    else {
+        panic!("registered NTFS reader must support seeking");
+    };
+    reader.seek(SeekFrom::Start(8)).unwrap();
+    let mut bytes = Vec::new();
+    reader.read_to_end(&mut bytes).unwrap();
+    assert_eq!(bytes, marker[8..]);
+    assert_eq!(context.open_calls, 2);
 }
 
 #[test]
@@ -1729,7 +1785,8 @@ fn ceph_rbd_xfs_mid_file_range_uses_context_reader_without_materialize() {
     let (image, offset, rejected) = build_ceph_xfs_bounded_range_fixture(marker);
     let fixture = NativeSourceFixture::new("preview-range", "case-preview-range");
     let conn = &fixture.connection;
-    let mut context = CephRbdRangeContext {
+    let mut context = ImageRangeContext {
+        source_kind: "ceph_rbd",
         conn,
         image,
         rejected,
@@ -1776,7 +1833,8 @@ fn ceph_rbd_preview_rejects_multiple_partition_candidates_before_reader_open() {
     let (image, offset, rejected) = build_ceph_xfs_bounded_range_fixture(marker);
     let fixture = NativeSourceFixture::new("preview-range", "case-preview-range");
     let conn = &fixture.connection;
-    let mut context = CephRbdRangeContext {
+    let mut context = ImageRangeContext {
+        source_kind: "ceph_rbd",
         conn,
         image,
         rejected,
@@ -2159,23 +2217,36 @@ fn e01_ntfs_lvm_record_uses_logical_volume_reader() {
         .unwrap();
     test_support::mark_source_projection_complete(&conn, &entry.data_source_id.0);
 
-    let open_reader_calls = AtomicUsize::new(0);
-    let result = image_open::open_e01_file_with_reader_factory(
-        &conn,
-        source_path.to_str().unwrap(),
-        &entry,
-        Some(4),
-        |path| {
-            open_reader_calls.fetch_add(1, Ordering::Relaxed);
-            Ok(
-                Box::new(VecEvidenceReader::new(path.to_path_buf(), disk.clone()))
-                    as Box<dyn evidence_core::EvidenceReader>,
-            )
-        },
-    );
-
+    let partition = crate::partition_query_service::PartitionQueryRepo::new(&conn)
+        .find_by_data_source_and_index(&entry.data_source_id.0, 4)
+        .unwrap()
+        .unwrap();
+    let descriptor = PreviewDescriptor {
+        case_id: "e01-lvm".into(),
+        file_id: entry.id.0,
+        source_kind: "e01".into(),
+        source_path: source_path.display().to_string(),
+        partition_index: Some(4),
+        filesystem_kind: Some("NTFS".into()),
+        path: entry.path,
+        mime: None,
+        size: 0,
+        entry_size: 0,
+        data_source_id: entry.data_source_id.0,
+        partition_candidates: vec![preview_partition_candidate_from_record(&partition).unwrap()],
+        entry_modified_at: None,
+        ceph_fs: None,
+    };
+    let mut context = ImageRangeContext {
+        conn: &conn,
+        source_kind: "e01",
+        image: disk,
+        rejected: 0..0,
+        open_calls: 0,
+    };
+    let result = image_open::open_descriptor_image_file_with_context(&mut context, &descriptor);
     assert!(result.is_err());
-    assert_eq!(open_reader_calls.load(Ordering::Relaxed), 1);
+    assert_eq!(context.open_calls, 1);
 }
 
 #[test]

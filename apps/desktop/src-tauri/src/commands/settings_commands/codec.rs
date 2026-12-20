@@ -22,7 +22,6 @@ pub(super) fn save_request(
     Ok(AppSettings {
         case_root: value.case_root,
         image_search_paths: value.image_search_paths,
-        dev_event_trace: value.dev_event_trace,
         max_import_workers: value.max_import_workers,
         max_analysis_workers: value.max_analysis_workers,
         resource_profile: requested_profile(value.resource_profile)?,
@@ -36,9 +35,7 @@ pub(super) fn save_request(
 
 fn requested_profile(value: i32) -> Result<ResourceProfile, CommandError> {
     match wire::ResourceProfile::try_from(value) {
-        Ok(wire::ResourceProfile::Unspecified | wire::ResourceProfile::Standard) => {
-            Ok(ResourceProfile::Standard)
-        }
+        Ok(wire::ResourceProfile::Standard) => Ok(ResourceProfile::Standard),
         Ok(wire::ResourceProfile::Workstation) => Ok(ResourceProfile::Workstation),
         _ => Err(CommandError::invalid_input("resource profile is invalid")),
     }
@@ -55,7 +52,6 @@ fn settings(value: AppSettings) -> wire::AppSettings {
     wire::AppSettings {
         case_root: value.case_root,
         image_search_paths: value.image_search_paths,
-        dev_event_trace: value.dev_event_trace,
         max_import_workers: value.max_import_workers,
         max_analysis_workers: value.max_analysis_workers,
         resource_profile: profile(value.resource_profile),

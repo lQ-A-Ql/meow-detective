@@ -51,13 +51,10 @@ pub(crate) use filesystem::{
 };
 pub(crate) use handle::{detect_preview_for_file, DetectedPreview};
 pub(crate) use image_open::{
-    open_descriptor_image_file, open_descriptor_image_file_with_context, open_e01_file,
-    open_lvm_volume_file, open_lvm_volume_file_seekable, open_mdraid_file,
+    open_descriptor_image_file_with_context, open_lvm_volume_file_seekable,
     open_mdraid_file_seekable, open_ntfs_descriptor_stream,
 };
-pub(crate) use io::{
-    open_first_image_path, open_first_image_path_seekable, read_bounded, read_seekable_range,
-};
+pub(crate) use io::{open_first_image_path_seekable, read_bounded, read_seekable_range};
 pub use model::open_host_evidence_reader;
 pub(crate) use model::{PreviewCephFsDescriptor, PreviewReadContext, FILE_HANDLE_PREFIX};
 pub use model::{PreviewDescriptor, PreviewPartitionCandidate, RangeContentReader};
@@ -68,11 +65,10 @@ pub(crate) use path::{descriptor_file_entry, descriptor_image_path_candidates};
 pub(crate) use range::file_id_from_handle;
 pub(crate) use range_fs::{
     open_filesystem_reader, try_read_bitlocker_ntfs_range_for_descriptor,
-    try_read_exfat_image_range_for_descriptor, try_read_exfat_image_range_for_entry,
-    try_read_fat_image_range_for_descriptor, try_read_fat_image_range_for_entry,
-    try_read_linux_image_range_for_descriptor, try_read_linux_image_range_for_entry,
-    try_read_ntfs_image_range_for_descriptor, try_read_ntfs_image_range_for_entry,
+    try_read_exfat_image_range_for_descriptor, try_read_fat_image_range_for_descriptor,
+    try_read_linux_image_range_for_descriptor, try_read_ntfs_image_range_for_descriptor,
 };
+#[cfg(test)]
 pub(crate) use source_kernel::resources::open_e01_reader_cached;
 pub(crate) use validation::{validate_file_encryption_status, validate_readable_file_entry};
 

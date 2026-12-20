@@ -121,12 +121,12 @@ pub fn execute(fixture: &mut Fixture, owner: &RunOwner) -> RunState {
     })
     .unwrap_or_else(|error| {
         let (in_use, peak) = source_kernel::resources::global_pool().snapshot();
-        let host_available = source_kernel::resources::available_memory_bytes();
+        let host = source_kernel::resources::host_memory_snapshot();
         let run = StructureRunRepo::new(&fixture.connection)
             .get(&owner.key)
             .map(|record| record.map(|record| record.state));
         panic!(
-            "topology run failed: {error:?}; state={run:?}, host_available_bytes={host_available}, \
+            "topology run failed: {error:?}; state={run:?}, host={host:?}, \
              global_in_use={in_use:?}, global_peak={peak:?}"
         );
     })

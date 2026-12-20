@@ -3,6 +3,9 @@ mod fixture;
 
 #[path = "structure_import_service/acceptance.rs"]
 mod acceptance;
+#[path = "support/import_ntfs_fixture.rs"]
+#[allow(dead_code)]
+mod image_fixture;
 #[path = "structure_import_service/transactions.rs"]
 mod transactions;
 
@@ -59,6 +62,15 @@ fn unified_import_auto_admits_flat_vmdk_and_preserves_all_iso_file_bytes() {
     let path = flat_vmdk_path();
     let logical_path = path.with_file_name("medium-flat.bin");
     verify_public_image_import(&path, &logical_path, 1);
+}
+
+#[test]
+fn unified_import_reads_generated_e01_through_both_public_entry_points() {
+    let directory = tempfile::tempdir().unwrap();
+    let logical_path = iso_path();
+    let image = directory.path().join("iso.E01");
+    image_fixture::write_e01(&image, &std::fs::read(&logical_path).unwrap()).unwrap();
+    verify_public_image_import(&image, &logical_path, 1);
 }
 
 fn verify_public_image_import(image: &Path, logical: &Path, workers: usize) {
@@ -307,6 +319,27 @@ fn verify_all_iso_file_bytes(
             logical[block * 2048..block * 2048 + length],
             "{path}"
         );
+        reader
+            .with_context(|context| {
+                use evidence_access::file_service::{
+                    open_file_content_by_id, read_file_bytes_for_case,
+                };
+                use std::io::Read;
+                let source = context.source_connection();
+                assert_eq!(
+                    read_file_bytes_for_case(&source, &entry.id, 5, 49)?,
+                    actual[5..54],
+                    "{path}: catalog-view range"
+                );
+                let mut all = Vec::new();
+                open_file_content_by_id(&source, &entry.id)?.read_to_end(&mut all)?;
+                assert_eq!(all, actual, "{path}: catalog-view stream");
+                let mut all = Vec::new();
+                open_file_content_by_id(context, &entry.id)?.read_to_end(&mut all)?;
+                assert_eq!(all, actual, "{path}: bound stream");
+                Ok(())
+            })
+            .unwrap();
         let eof = reader
             .with_context(|context| {
                 context.read_extraction_chunk_by_id(&entry.id, length as u64, 1)

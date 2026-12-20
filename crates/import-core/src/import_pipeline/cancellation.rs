@@ -69,14 +69,17 @@ pub(crate) fn reject_cancelled_before_analysis(
         false,
         "Cancellation acknowledged before post-import analysis",
     );
-    super::profile::emit_import_profile_progress(
-        ctx.event_sink(),
-        ctx.job_id,
-        ctx.case_id,
+    super::profile::emit_phase_profile(
+        ctx,
         Some(&data_source.id),
         70,
-        "Cancellation acknowledged: phase=enumeration",
-        true,
+        "Cancellation acknowledged: phase=enumeration".into(),
+        (
+            domain::import::ImportPhase::Enumerate,
+            domain::import::ImportPhaseState::Cancelling,
+        ),
+        super::profile::phase_metrics(None, 0),
+        Vec::new(),
     );
     Err(super::CatalogBuildError::Cancelled)
 }

@@ -16,8 +16,8 @@ export const resourceProfiles = {
   workstation: ResourceProfile.WORKSTATION,
 };
 
-function profile(value: ResourceProfile, legacy = false): AppSettings['resourceProfile'] {
-  if (value === ResourceProfile.STANDARD || (legacy && value === ResourceProfile.UNSPECIFIED)) return 'standard';
+function profile(value: ResourceProfile): AppSettings['resourceProfile'] {
+  if (value === ResourceProfile.STANDARD) return 'standard';
   if (value === ResourceProfile.WORKSTATION) return 'workstation';
   throw new Error('Resource profile is invalid');
 }
@@ -40,7 +40,7 @@ export function settingsValue(value: SettingsMessage): AppSettings {
   return {
     ...value,
     importAnalysisMode,
-    resourceProfile: profile(value.resourceProfile, true),
+    resourceProfile: profile(value.resourceProfile),
     activeResourcePolicy: value.activeResourcePolicy
       ? { ...value.activeResourcePolicy, profile: profile(value.activeResourcePolicy.profile) }
       : undefined,

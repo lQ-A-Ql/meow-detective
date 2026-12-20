@@ -7,6 +7,7 @@ use domain::{
 };
 use persistence_sqlite::repositories::RunRecord;
 use persistence_sqlite::repositories::StructureRunRepo;
+use persistence_sqlite::CaseWriteSession;
 use source_kernel::source_db::ActiveCase;
 use structure_runtime::runs::{StructureRunControlError, StructureRunControlService};
 
@@ -36,7 +37,7 @@ pub(super) fn cancel(
     source: &str,
     kind: ExecutableCapability,
 ) -> Result<bool, PostImportError> {
-    let connection = source_kernel::source_db::open_existing_case_db(
+    let mut connection = source_kernel::source_db::open_existing_case_db(
         &source_kernel::source_db::case_db_path(root),
     )?;
     let Some(run) = StructureRunRepo::new(&connection).find_processing_run(
@@ -48,18 +49,16 @@ pub(super) fn cancel(
     else {
         return Ok(false);
     };
-    cancel_run(runtime, root, &run)
+    cancel_run(runtime, &mut connection, root, &run)
 }
 
 pub(super) fn cancel_run(
     runtime: &PostImportRuntime,
+    connection: &mut CaseWriteSession,
     root: &Path,
     run: &RunRecord,
 ) -> Result<bool, PostImportError> {
-    let mut connection = source_kernel::source_db::open_existing_case_db(
-        &source_kernel::source_db::case_db_path(root),
-    )?;
-    let runs = StructureRunRepo::new(&connection);
+    let runs = StructureRunRepo::new(&*connection);
     let current = runs.get(run.key())?.ok_or(PostImportError::Interrupted)?;
     if current.registration.owner != run.registration.owner
         || !matches!(current.state, RunState::Queued | RunState::Running)
@@ -69,7 +68,7 @@ pub(super) fn cancel_run(
     let capabilities = lifecycle::capabilities(runtime, root, &current)?;
     Ok(structure_runtime::runs::cancel_owned_run(
         &runtime.tasks,
-        &mut connection,
+        connection,
         root,
         &current.registration.owner,
         capabilities.as_ref(),

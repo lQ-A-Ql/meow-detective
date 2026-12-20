@@ -30,6 +30,4 @@ pub use options::ImportJobOptions;
 pub use partition::{
     format_partition_progress_detail, format_partition_record_root_name, format_partition_root_name,
 };
-pub use profile::progress::import_phase_progress_from_profile;
-pub use profile::results::{cache_statuses_from_profile, partial_results_from_profile};
 pub use profile::{ImportProfileOutputError, ImportProfiler};

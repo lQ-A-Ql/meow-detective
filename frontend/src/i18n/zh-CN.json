@@ -1245,10 +1245,6 @@
         "maxInlineMediaPreviewBytes": "内联媒体预览上限（字节）",
         "maxInlineMediaPreviewBytesHint": "超过此大小的媒体将不直接内联显示。"
       },
-      "uiDebug": {
-        "title": "界面与调试",
-        "devEventTrace": "事件调试日志"
-      },
       "mcp": {
         "title": "AI 助手 (MCP)"
       },
@@ -1268,7 +1264,6 @@
       "storage": "存储路径",
       "performance": "导入性能",
       "preview": "预览",
-      "ui": "界面与调试",
       "mcp": "AI 助手（MCP）",
       "system": "系统信息"
     },

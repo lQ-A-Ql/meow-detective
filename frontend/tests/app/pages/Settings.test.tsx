@@ -38,7 +38,6 @@ describe('Settings page', () => {
       data: {
         caseRoot: 'D:\\Cases',
         imageSearchPaths: ['D:\\Images', 'E:\\Evidence'],
-        devEventTrace: true,
         maxImportWorkers: 1,
         maxAnalysisWorkers: 4,
         importAnalysisMode: 'budgetedContent',
@@ -66,7 +65,6 @@ describe('Settings page', () => {
 
     expect(await screen.findByDisplayValue('D:\\Cases')).toBeTruthy();
     expect((screen.getByLabelText('镜像搜索路径') as HTMLInputElement).value).toBe('D:\\Images; E:\\Evidence');
-    expect(screen.getByLabelText('事件调试日志').getAttribute('data-state')).toBe('checked');
   });
 
   it('saves settings through the API wrapper and mirrors lightweight UI state locally', async () => {
@@ -79,14 +77,12 @@ describe('Settings page', () => {
     fireEvent.change(screen.getByLabelText('镜像搜索路径'), {
       target: { value: 'D:\\Images; F:\\MoreImages' },
     });
-    fireEvent.click(screen.getByLabelText('事件调试日志'));
     fireEvent.click(screen.getByRole('button', { name: '保存设置' }));
 
     await waitFor(() => {
       expect(mocks.saveSettingsMutation.mutateAsync).toHaveBeenCalledWith({
         caseRoot: 'C:\\Meow_Detective\\cases',
         imageSearchPaths: ['D:\\Images', 'F:\\MoreImages'],
-        devEventTrace: false,
         maxImportWorkers: 1,
         maxAnalysisWorkers: 4,
         importAnalysisMode: 'budgetedContent',

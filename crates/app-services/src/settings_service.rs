@@ -13,7 +13,6 @@ pub use source_kernel::resources::{ProcessResourcePolicy, ResourceProfile};
 pub struct AppSettings {
     pub case_root: String,
     pub image_search_paths: Vec<String>,
-    pub dev_event_trace: bool,
     pub max_import_workers: Option<u32>,
     pub max_analysis_workers: Option<u32>,
     /// Requested next-start policy, never a live process switch.
@@ -56,7 +55,6 @@ impl AppSettings {
         Ok(Self {
             case_root: case_root.into(),
             image_search_paths: Vec::new(),
-            dev_event_trace: false,
             max_import_workers: None,
             max_analysis_workers: None,
             resource_profile: ResourceProfile::Standard,
@@ -131,7 +129,12 @@ fn read_settings(path: &Path) -> Result<AppSettings, SettingsError> {
         }
         Err(error) => return Err(error.into()),
     };
-    Ok(serde_json::from_slice(&bytes)?)
+    // Strip the retired write-only preference, then use the same strict settings schema.
+    let mut persisted: serde_json::Value = serde_json::from_slice(&bytes)?;
+    if let Some(fields) = persisted.as_object_mut() {
+        fields.remove("devEventTrace");
+    }
+    Ok(serde_json::from_value(persisted)?)
 }
 
 pub fn save(path: &Path, settings: AppSettings) -> Result<AppSettings, SettingsError> {

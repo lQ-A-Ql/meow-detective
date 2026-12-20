@@ -67,7 +67,7 @@ fn rebuild_sources(
     target: Option<&str>,
     cancel: &AtomicBool,
 ) -> Result<TimelineProjectionStatus, PostImportError> {
-    let conn = source_kernel::source_db::open_existing_case_db(
+    let conn = source_kernel::source_db::open_existing_case_read_only(
         &source_kernel::source_db::case_db_path(root),
     )?;
     let status = projection_status(&conn, root, case)?;

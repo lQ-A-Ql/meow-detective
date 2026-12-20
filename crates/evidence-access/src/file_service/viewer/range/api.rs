@@ -1,28 +1,22 @@
 use std::io::Read;
 
 use domain::evidence_io::{FileRange, FileRangeRequest};
-use domain::{FileEntry, FileEntryId};
-use persistence_source::repositories::FileRepo;
-use persistence_source::SourceReadAccess;
+use domain::FileEntryId;
 
 use crate::file_service::{
     viewer::{
         descriptor_for_file_with_cache, descriptor_image_path_candidates,
         exact_partition_candidate, format_image_range_error, mft_file_locator_from_entry_id,
         read_bounded, read_seekable_range, try_read_bitlocker_ntfs_range_for_descriptor,
-        try_read_exfat_image_range_for_descriptor, try_read_exfat_image_range_for_entry,
-        try_read_fat_image_range_for_descriptor, try_read_fat_image_range_for_entry,
-        try_read_linux_image_range_for_descriptor, try_read_linux_image_range_for_entry,
-        try_read_ntfs_image_range_for_descriptor, try_read_ntfs_image_range_for_entry,
-        validate_readable_file_entry, PreviewDescriptor, PreviewReadContext, RangeContentReader,
-        FILE_HANDLE_PREFIX,
+        try_read_exfat_image_range_for_descriptor, try_read_fat_image_range_for_descriptor,
+        try_read_linux_image_range_for_descriptor, try_read_ntfs_image_range_for_descriptor,
+        PreviewDescriptor, PreviewReadContext, RangeContentReader, FILE_HANDLE_PREFIX,
     },
     FileServiceError,
 };
 
 use super::content::{
-    open_file_content_for_descriptor_with_context, open_file_content_for_entry,
-    open_range_content_for_descriptor_with_context, open_range_content_for_entry,
+    open_file_content_for_descriptor_with_context, open_range_content_for_descriptor_with_context,
 };
 
 pub fn read_file_range_for_case<C>(
@@ -57,14 +51,6 @@ where
     C: PreviewReadContext,
 {
     context.validate_read_scope()?;
-    if context.case_id().is_empty() {
-        let connection = context.conn();
-        let repo = FileRepo::new(&connection);
-        let entry = repo
-            .find_by_id(file_id)?
-            .ok_or_else(|| FileServiceError::not_found("File not found"))?;
-        return open_file_content_for_entry(&context.conn(), &repo, &entry);
-    }
     let descriptor = descriptor_for_file_with_cache(&mut context, file_id)?;
     let reader = open_file_content_for_descriptor_with_context(&mut context, &descriptor)?;
     context.wrap_content_reader(reader)
@@ -97,17 +83,6 @@ fn read_file_bytes_inner<C>(
 where
     C: PreviewReadContext,
 {
-    if context.case_id().is_empty() {
-        let connection = context.conn();
-        let repo = FileRepo::new(&connection);
-        let entry = repo
-            .find_by_id(file_id)?
-            .ok_or_else(|| FileServiceError::not_found("File not found"))?;
-        if !catalog_size_allows_offset(&entry.id.0, offset, entry.size) {
-            return Err(FileServiceError::other("Read offset exceeds file size"));
-        }
-        return read_file_bytes_for_entry(&context.conn(), &repo, &entry, offset, length);
-    }
     let descriptor = descriptor_for_file_with_cache(&mut context, file_id)?;
     if !catalog_size_allows_offset(&descriptor.file_id, offset, Some(descriptor.size)) {
         return Err(FileServiceError::other("Read offset exceeds file size"));
@@ -124,34 +99,6 @@ pub(crate) fn catalog_size_allows_offset(
         || catalog_size.is_none_or(|size| offset <= size)
 }
 
-fn read_file_bytes_for_entry(
-    conn: &(impl SourceReadAccess + ?Sized),
-    repo: &FileRepo<'_, impl persistence_source::SourceAccessMode>,
-    entry: &FileEntry,
-    offset: u64,
-    length: u32,
-) -> Result<Vec<u8>, FileServiceError> {
-    validate_readable_file_entry(conn, entry)?;
-    let length = clamp_range_length(length);
-    if let Some(bytes) = try_read_ntfs_image_range_for_entry(conn, repo, entry, offset, length)? {
-        return Ok(bytes);
-    }
-    if let Some(bytes) = try_read_fat_image_range_for_entry(conn, repo, entry, offset, length)? {
-        return Ok(bytes);
-    }
-    if let Some(bytes) = try_read_exfat_image_range_for_entry(conn, repo, entry, offset, length)? {
-        return Ok(bytes);
-    }
-    if let Some(bytes) = try_read_linux_image_range_for_entry(conn, repo, entry, offset, length)? {
-        return Ok(bytes);
-    }
-    read_from_range_reader(
-        open_range_content_for_entry(conn, repo, entry)?,
-        offset,
-        length,
-    )
-}
-
 pub(crate) fn read_file_bytes_for_descriptor_with_context<C>(
     context: &mut C,
     descriptor: &PreviewDescriptor,
@@ -162,10 +109,6 @@ where
     C: PreviewReadContext,
 {
     let length = clamp_range_length(length);
-    if context.requires_bound_reads() {
-        return open_range_content_for_descriptor_with_context(context, descriptor)
-            .and_then(|reader| read_from_range_reader(reader, offset, length));
-    }
     if descriptor.source_kind == "ceph_fs" {
         return context
             .read_cephfs_range(descriptor, offset, length)?
@@ -199,23 +142,31 @@ where
     }
     let mut reasons = Vec::new();
     if let Some(bytes) =
-        try_read_ntfs_image_range_for_descriptor(descriptor, offset, length, &mut reasons)?
+        try_read_ntfs_image_range_for_descriptor(context, descriptor, offset, length, &mut reasons)?
     {
         return Ok(bytes);
     }
     if let Some(bytes) =
-        try_read_fat_image_range_for_descriptor(descriptor, offset, length, &mut reasons)?
+        try_read_fat_image_range_for_descriptor(context, descriptor, offset, length, &mut reasons)?
     {
         return Ok(bytes);
     }
-    if let Some(bytes) =
-        try_read_exfat_image_range_for_descriptor(descriptor, offset, length, &mut reasons)?
-    {
+    if let Some(bytes) = try_read_exfat_image_range_for_descriptor(
+        context,
+        descriptor,
+        offset,
+        length,
+        &mut reasons,
+    )? {
         return Ok(bytes);
     }
-    if let Some(bytes) =
-        try_read_linux_image_range_for_descriptor(descriptor, offset, length, &mut reasons)?
-    {
+    if let Some(bytes) = try_read_linux_image_range_for_descriptor(
+        context,
+        descriptor,
+        offset,
+        length,
+        &mut reasons,
+    )? {
         return Ok(bytes);
     }
     match open_range_content_for_descriptor_with_context(context, descriptor) {

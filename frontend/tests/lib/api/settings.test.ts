@@ -71,10 +71,9 @@ describe('settings Protobuf boundary', () => {
     );
     expect(value.resourceProfile).toBe('workstation');
     expect(value.activeResourcePolicy?.profile).toBe('standard');
-    expect(
-      settingsValue(create(AppSettingsSchema, { importAnalysisMode: ImportAnalysisMode.METADATA_ONLY }))
-        .resourceProfile,
-    ).toBe('standard');
+    expect(() =>
+      settingsValue(create(AppSettingsSchema, { importAnalysisMode: ImportAnalysisMode.METADATA_ONLY })),
+    ).toThrow('profile');
     expect(() =>
       settingsValue(
         create(AppSettingsSchema, {
