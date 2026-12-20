@@ -32,6 +32,8 @@ use persistence_sqlite::CaseWriteSession;
 mod cancellation;
 #[path = "support/native_catalog_control.rs"]
 mod control;
+#[path = "support/import_ntfs_fixture.rs"]
+mod ntfs_fixture;
 
 struct Fixture {
     root: tempfile::TempDir,

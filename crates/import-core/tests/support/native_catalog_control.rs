@@ -31,6 +31,21 @@ fn enumeration_admission_busy_leaves_the_source_retryable_until_capacity_is_rele
         &fixture_path("public-small/logical"),
         DataSourceKind::LogicalDirectory,
     );
+    check_busy(&mut fixture);
+}
+
+#[test]
+fn busy_direct_catalog_reuses_running_operation_and_releases_its_build() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("busy.raw");
+    std::fs::write(&path, super::ntfs_fixture::image(96)).unwrap();
+    let mut fixture = Fixture::new(&path, DataSourceKind::Raw);
+    let result = check_busy(&mut fixture);
+    let paths = namespace_paths(&fixture, &result);
+    assert!(paths.iter().any(|path| path.ends_with("file-95.txt")));
+}
+
+fn check_busy(fixture: &mut Fixture) -> CatalogBuildResult {
     let workspace = global_pool()
         .bounded_scope(
             Resources {
@@ -76,6 +91,7 @@ fn enumeration_admission_busy_leaves_the_source_retryable_until_capacity_is_rele
     assert!(!fixture.connection.in_transaction());
     drop(occupied);
     let result = build_native_catalog(fixture.request(fixture.observe())).unwrap();
-    assert_catalog_only(&fixture, &result);
+    assert_catalog_only(fixture, &result);
     assert_eq!(pool.snapshot().0.catalogs, 0);
+    result
 }
