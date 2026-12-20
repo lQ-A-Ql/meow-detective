@@ -18,8 +18,9 @@ pub use analysis_baseline::{
 pub use generation::{
     clone_catalog_generation_default, clone_catalog_generation_from_read_default,
     clone_verified_generation_default, clone_verified_generation_from_read_default,
-    has_generation_manifest, open_store_default, read_generation_seal_bytes,
-    read_generation_seal_bytes_from_read, replace_timeline_by_parser_prefix_parallel,
+    has_generation_manifest, has_generation_markers, open_store_default,
+    read_generation_seal_bytes, read_generation_seal_bytes_from_read,
+    replace_timeline_by_parser_prefix_parallel,
 };
 pub use meta::{
     ensure_projection_building, has_report_summary, is_catalog_projection_published,

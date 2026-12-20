@@ -21,6 +21,11 @@ pub fn has_generation_manifest(dir: impl AsRef<Path>) -> bool {
     dir.as_ref().join(SOURCE_GENERATION_MANIFEST_FILE).is_file()
 }
 
+pub fn has_generation_markers(dir: &Path) -> std::io::Result<bool> {
+    Ok(dir.join(SOURCE_GENERATION_MANIFEST_FILE).try_exists()?
+        || dir.join(SOURCE_GENERATION_SEAL_FILE).try_exists()?)
+}
+
 pub fn read_generation_seal_bytes(store: &SourceStore) -> std::io::Result<Option<Vec<u8>>> {
     read_generation_seal_at(store.database().path())
 }
