@@ -68,8 +68,6 @@ pub(crate) use range_fs::{
     try_read_exfat_image_range_for_descriptor, try_read_fat_image_range_for_descriptor,
     try_read_linux_image_range_for_descriptor, try_read_ntfs_image_range_for_descriptor,
 };
-#[cfg(test)]
-pub(crate) use source_kernel::resources::open_e01_reader_cached;
 pub(crate) use validation::{validate_file_encryption_status, validate_readable_file_entry};
 
 #[cfg(test)]

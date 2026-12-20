@@ -20,8 +20,8 @@ use persistence_source::SourceWriteSession;
 use source_kernel::partition_probe::{
     ImageFilesystemKind, LvmLogicalVolumeIdentity, LvmPhysicalVolumeSource,
 };
-use source_kernel::resources::E01_READER_CACHE;
 use source_kernel::resources::E01_READER_CACHE_PER_CASE_MAX_SIZE;
+use source_kernel::resources::{open_e01_reader_cached, E01_READER_CACHE};
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -1956,7 +1956,7 @@ fn linux_lvm_candidate_reopens_one_reader_per_physical_volume() {
     };
 
     let open_reader_calls = AtomicUsize::new(0);
-    let result = crate::file_service::open_candidate_block_reader(
+    let result = crate::file_service::open_candidate_block_reader_with_lvm_cache(
         &source_path,
         &candidate,
         &mut |path, _| {
@@ -1964,6 +1964,7 @@ fn linux_lvm_candidate_reopens_one_reader_per_physical_volume() {
             Ok(Box::new(ZeroEvidenceReader::new(path.to_path_buf()))
                 as Box<dyn evidence_core::EvidenceReader>)
         },
+        &mut crate::lvm::LvmPoolRequestCache::new(),
     );
 
     assert!(result.is_err());
@@ -1996,7 +1997,7 @@ fn lvm_candidate_rejects_a_member_without_its_source_kind() {
     };
 
     let open_reader_calls = AtomicUsize::new(0);
-    let result = crate::file_service::open_candidate_block_reader(
+    let result = crate::file_service::open_candidate_block_reader_with_lvm_cache(
         &source_path,
         &candidate,
         &mut |path, _| {
@@ -2004,6 +2005,7 @@ fn lvm_candidate_rejects_a_member_without_its_source_kind() {
             Ok(Box::new(ZeroEvidenceReader::new(path.to_path_buf()))
                 as Box<dyn evidence_core::EvidenceReader>)
         },
+        &mut crate::lvm::LvmPoolRequestCache::new(),
     );
 
     assert!(result.is_err());
@@ -2090,7 +2092,7 @@ fn linux_lvm_candidate_uses_pv_source_paths_when_present() {
     };
 
     let mut opened_paths = Vec::new();
-    let result = crate::file_service::open_candidate_block_reader(
+    let result = crate::file_service::open_candidate_block_reader_with_lvm_cache(
         &source_path,
         &candidate,
         &mut |path, _| {
@@ -2100,6 +2102,7 @@ fn linux_lvm_candidate_uses_pv_source_paths_when_present() {
                     as Box<dyn evidence_core::EvidenceReader>,
             )
         },
+        &mut crate::lvm::LvmPoolRequestCache::new(),
     );
 
     assert!(result.is_ok());
@@ -2134,7 +2137,7 @@ fn linux_lvm_candidate_rejects_pv_source_uuid_mismatch() {
         }),
     };
 
-    let result = crate::file_service::open_candidate_block_reader(
+    let result = crate::file_service::open_candidate_block_reader_with_lvm_cache(
         &source_path,
         &candidate,
         &mut |path, _| {
@@ -2143,6 +2146,7 @@ fn linux_lvm_candidate_rejects_pv_source_uuid_mismatch() {
                     as Box<dyn evidence_core::EvidenceReader>,
             )
         },
+        &mut crate::lvm::LvmPoolRequestCache::new(),
     );
 
     let error = match result {

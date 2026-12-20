@@ -34,24 +34,6 @@ pub fn open_image_candidate(
     )
 }
 
-#[cfg(test)]
-pub fn open_candidate_block_reader<F>(
-    source_path: &Path,
-    candidate: &super::viewer::PreviewPartitionCandidate,
-    open_reader: &mut F,
-) -> std::io::Result<(Box<dyn EvidenceReader>, u64)>
-where
-    F: FnMut(&Path, Option<&LvmPhysicalVolumeSource>) -> std::io::Result<Box<dyn EvidenceReader>>
-        + ?Sized,
-{
-    open_candidate_block_reader_with_lvm_cache(
-        source_path,
-        candidate,
-        open_reader,
-        &mut crate::lvm::LvmPoolRequestCache::new(),
-    )
-}
-
 pub fn open_candidate_block_reader_with_lvm_cache<F>(
     source_path: &Path,
     candidate: &super::viewer::PreviewPartitionCandidate,

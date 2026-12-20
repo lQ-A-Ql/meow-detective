@@ -144,11 +144,7 @@ pub(super) fn prepare_page_pipeline(
             && batch.range().end <= verified.page().facts.len()
     });
     let prefetched_end = usable_prefetched.as_ref().map(|batch| batch.range().end);
-    let available_for_plan = if prefetched_permit.is_some() {
-        None
-    } else {
-        Some(pool.available().bytes)
-    };
+    let available_for_plan = prefetched_permit.is_none().then(|| pool.available().bytes);
     let plan = plan_groups(
         verified,
         manifest,
@@ -156,25 +152,15 @@ pub(super) fn prepare_page_pipeline(
         available_for_plan,
         prefetched_end,
     )?;
-    let buffer_bytes = (plan.slot_bytes as u64)
-        .checked_mul(2)
-        .ok_or(LineagePublicationError::Binding)?;
     let mut usable_prefetched = usable_prefetched;
-    let buffer_permit = match prefetched_permit {
-        Some(permit) if buffer_bytes <= manifest.page_bytes => permit,
-        other => {
-            // Do not hold a speculative page allocation while waiting for the real one.
-            drop(usable_prefetched.take());
-            drop(other);
-            pool.allocation_unit(
-                Resources {
-                    bytes: buffer_bytes,
-                    ..Default::default()
-                },
-                cancel,
-            )?
-        }
-    };
+    let buffer_permit = reserve_pipeline_buffer(
+        &pool,
+        plan.slot_bytes,
+        manifest.page_bytes,
+        &mut usable_prefetched,
+        prefetched_permit,
+        cancel,
+    )?;
     let binding = manifest.binding.execution_binding();
     let max_len = plan.ranges.iter().map(Range::len).max().unwrap_or(1);
     let lanes = if max_len == 1 {
@@ -239,6 +225,35 @@ pub(super) fn prepare_page_pipeline(
         batches,
         _retained_permits: retained,
     })
+}
+
+fn reserve_pipeline_buffer(
+    pool: &source_kernel::resources::ResourcePool,
+    slot_bytes: usize,
+    page_bytes: u64,
+    usable_prefetched: &mut Option<PreparedProjectionBatch>,
+    prefetched_permit: Option<ResourcePermit>,
+    cancel: &AtomicBool,
+) -> LineagePublicationResult<ResourcePermit> {
+    let buffer_bytes = (slot_bytes as u64)
+        .checked_mul(2)
+        .ok_or(LineagePublicationError::Binding)?;
+    let permit = match prefetched_permit {
+        Some(permit) if buffer_bytes <= page_bytes => permit,
+        other => {
+            // Do not hold a speculative page allocation while waiting for the real one.
+            drop(usable_prefetched.take());
+            drop(other);
+            pool.allocation_unit(
+                Resources {
+                    bytes: buffer_bytes,
+                    ..Default::default()
+                },
+                cancel,
+            )?
+        }
+    };
+    Ok(permit)
 }
 
 impl PreparedPagePipeline {

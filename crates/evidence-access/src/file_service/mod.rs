@@ -4,8 +4,6 @@ mod block_filesystem;
 mod browse;
 pub(crate) mod btrfs_adapter;
 mod candidate_reader;
-#[cfg(test)]
-pub(crate) use candidate_reader::open_candidate_block_reader;
 pub use candidate_reader::{open_candidate_block_reader_with_lvm_cache, open_image_candidate};
 pub(crate) mod catalog_entry;
 pub(crate) mod catalog_walk;

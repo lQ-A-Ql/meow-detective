@@ -1,6 +1,6 @@
 use std::{
     sync::atomic::AtomicBool,
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use domain::structure::StructureResourcePolicy;
@@ -12,20 +12,20 @@ use persistence_sqlite::repositories::ProjectionSession;
 use persistence_sqlite::repositories::ProjectionState;
 use persistence_sqlite::repositories::VerifiedLineagePage;
 use persistence_sqlite::{CaseWriteSession, CaseWriteTx};
-use source_kernel::resources::{current_pool, ResourceError, Resources};
 
 use super::{
     manifest::{self, LineageCheckpoint},
     page_storage,
     pages::LineageManifest,
-    projection_pipeline,
     recovery::RecoveredLineage,
     LineagePublicationError, LineagePublicationResult, PreparedLineage,
 };
 
+mod canonical_batch;
+pub(super) use canonical_batch::drain_canonical_batch;
+
 pub(super) const LEASE_MS: u32 = 300_000;
 const MAX_COMMIT_PAGES: u32 = 16;
-const MAX_COMMIT_FACTS: usize = 5_000;
 const WRITE_WINDOW: Duration = Duration::from_millis(100);
 
 #[derive(Clone, Copy)]
@@ -247,167 +247,6 @@ pub(super) fn drain_with_window(
         }
     }
     Ok(report(recovered, checkpoint))
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(super) fn drain_canonical_batch(
-    connection: &mut CaseWriteSession,
-    recovered: &mut RecoveredLineage,
-    mut cursor: super::pages::LineagePageCursor,
-    lease: &ProjectionLease<'_>,
-    policy: &StructureResourcePolicy,
-    cancel: &AtomicBool,
-    session: &mut ProjectionSession,
-    limit: u32,
-    write_window: Duration,
-) -> LineagePublicationResult<(u32, Duration)> {
-    let start = Instant::now();
-    let deadline = policy.deadline_unix_ms;
-    let mut total_facts = 0usize;
-    let mut pages = Vec::with_capacity(limit as usize);
-    for offset in 0..limit {
-        evidence_core::reader::check_read_control(cancel, deadline)?;
-        let attempt = (|| -> LineagePublicationResult<_> {
-            let (page, first, mut permit) = if offset == 0 {
-                load_current_page(recovered, &cursor, cancel)?
-            } else {
-                let memory = current_pool().acquire(
-                    Resources {
-                        bytes: recovered.pages.manifest.page_bytes.saturating_mul(2),
-                        ..Resources::default()
-                    },
-                    None,
-                )?;
-                let page = page_storage::read_page(
-                    recovered.pages.native.store()?,
-                    &recovered.pages.manifest,
-                    &cursor,
-                    cancel,
-                )?;
-                (page, None, Some(memory))
-            };
-            let facts = page.page().facts.len();
-            if offset != 0 && total_facts.saturating_add(facts) > MAX_COMMIT_FACTS {
-                return Ok(None);
-            }
-            let next = page.page().previous.clone();
-            let progress = ProjectionProgress {
-                completed_items: recovered
-                    .completed_pages
-                    .checked_add(u64::from(offset) + 1)
-                    .ok_or(LineagePublicationError::Binding)?,
-                cursor: next.as_ref().map(serde_json::to_string).transpose()?,
-            };
-            let pipeline = projection_pipeline::prepare_page_pipeline(
-                &page,
-                &recovered.pages.manifest,
-                first,
-                if offset == 0 { permit.take() } else { None },
-                cancel,
-                deadline,
-            )?;
-            let membership = recovered
-                .snapshot
-                .as_ref()
-                .map(|snapshot| snapshot.prepare_page(&page))
-                .transpose()?;
-            Ok(Some((pipeline, membership, next, progress, facts, permit)))
-        })();
-        let page = match attempt {
-            Ok(Some(page)) => page,
-            Ok(None) | Err(LineagePublicationError::Resource(ResourceError::Busy))
-                if offset != 0 =>
-            {
-                break
-            }
-            Ok(None) => return Err(LineagePublicationError::Binding),
-            Err(error) => return Err(error),
-        };
-        total_facts = total_facts.saturating_add(page.4);
-        let next = page.2.clone();
-        pages.push(page);
-        match next {
-            Some(next) if total_facts < MAX_COMMIT_FACTS => cursor = next,
-            _ => break,
-        }
-    }
-    tracing::trace!(target: "meow_import_postprocess", stage = "lineagePagePreparation",
-        elapsed_ns = elapsed_ns(start.elapsed()), pages = pages.len(), facts = total_facts,
-        investigation = false, "lineage projection batch input and preparation");
-    if recovered.claim.is_none() && !claim(connection, recovered, lease.checkpoint, lease.owner)? {
-        return Err(LineagePublicationError::Binding);
-    }
-    let claim = recovered
-        .claim
-        .as_ref()
-        .ok_or(LineagePublicationError::Binding)?;
-    let mut snapshot = recovered
-        .snapshot
-        .as_mut()
-        .map(|snapshot| snapshot.begin_batch());
-    let mut written = 0;
-    let mut written_facts = 0usize;
-    let mut committed = None;
-    let mut entered = None;
-    measure_wall("lineageCommit", || {
-        session.commit(connection, |session, tx| -> LineagePublicationResult<_> {
-            let locked = Instant::now();
-            entered = Some(locked);
-            let mut authority = session.authority(tx, claim, now_ms()?)?;
-            for (pipeline, membership, next, progress, facts, _page_memory) in &mut pages {
-                evidence_core::reader::check_read_control(cancel, deadline)?;
-                recovered.pages.native.store()?;
-                let evidence = match (snapshot.as_mut(), membership) {
-                    (Some(batch), Some(page)) => Some(batch.activate(page)?),
-                    (None, None) => None,
-                    _ => return Err(LineagePublicationError::Binding),
-                };
-                pipeline.publish(tx, &mut authority, evidence, cancel, deadline)?;
-                written += 1;
-                written_facts += *facts;
-                committed = Some((next.take(), progress.clone()));
-                if locked.elapsed() >= write_window.mul_f32(0.8) {
-                    break;
-                }
-            }
-            evidence_core::reader::check_read_control(cancel, deadline)?;
-            recovered.pages.native.store()?;
-            let progress = &committed
-                .as_ref()
-                .ok_or(LineagePublicationError::Binding)?
-                .1;
-            let checkpoint = measure_wall(
-                "lineageCheckpointInTx",
-                || -> LineagePublicationResult<_> {
-                    Ok(ProjectionPageCommit::Canonical(Box::new(
-                        authority.complete_page(
-                            tx,
-                            claim,
-                            progress,
-                            recovered.pages.manifest.page_count,
-                            now_ms()?,
-                            LEASE_MS,
-                        )?,
-                    )))
-                },
-            )?;
-            evidence_core::reader::check_read_control(cancel, deadline)?;
-            Ok(checkpoint)
-        })
-    })?;
-    let held = entered
-        .expect("successful transaction entered its write scope")
-        .elapsed();
-    if let Some(snapshot) = snapshot {
-        snapshot.committed();
-    }
-    let (next, progress) = committed.expect("successful transaction committed at least one page");
-    recovered.next = next;
-    recovered.completed_pages = progress.completed_items;
-    tracing::trace!(target: "meow_import_postprocess", stage = "lineageCommitBatch",
-        pages = written, facts = written_facts, batches = 1_u32, elapsed_ns = elapsed_ns(held),
-        "lineage projection batch committed");
-    Ok((written, held))
 }
 
 type LoadedPage = (

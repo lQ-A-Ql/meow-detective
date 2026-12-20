@@ -160,26 +160,8 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         let mut head_time = std::time::Duration::ZERO;
         let mut publication_time = std::time::Duration::ZERO;
         let mut operation = || {
-            let mut keys_by_case = BTreeMap::<&str, BTreeSet<&str>>::new();
-            for item in batch.items() {
-                let identity = item.version.identity();
-                keys_by_case
-                    .entry(identity.case_id())
-                    .or_default()
-                    .insert(identity.logical_key());
-            }
-            let start_head = profile.then(std::time::Instant::now);
-            let mut heads = BTreeMap::new();
-            for (case_id, keys) in keys_by_case {
-                let keys = keys.into_iter().collect::<Vec<_>>();
-                for keys in keys.chunks(PROJECTION_HEAD_CHUNK) {
-                    head_queries += 1;
-                    heads.extend(self.projection_heads(case_id, keys)?);
-                }
-            }
-            if let Some(start) = start_head {
-                head_time += start.elapsed();
-            }
+            let mut heads =
+                self.prefetch_projection_heads(batch, profile, &mut head_queries, &mut head_time)?;
             let mut visited = BTreeSet::new();
             for item in batch.items() {
                 let identity = item.version.identity();
@@ -246,6 +228,36 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
             .validation
             .finish(transaction.total_changes(), result.is_ok());
         result
+    }
+
+    fn prefetch_projection_heads<'a>(
+        &self,
+        batch: &'a PreparedProjectionBatch,
+        profile: bool,
+        head_queries: &mut u64,
+        head_time: &mut std::time::Duration,
+    ) -> LineageRepoResult<BTreeMap<(&'a str, &'a str), AssertionHeadChange>> {
+        let mut keys_by_case = BTreeMap::<&str, BTreeSet<&str>>::new();
+        for item in batch.items() {
+            let identity = item.version.identity();
+            keys_by_case
+                .entry(identity.case_id())
+                .or_default()
+                .insert(identity.logical_key());
+        }
+        let start_head = profile.then(std::time::Instant::now);
+        let mut heads = BTreeMap::new();
+        for (case_id, keys) in keys_by_case {
+            let keys = keys.into_iter().collect::<Vec<_>>();
+            for keys in keys.chunks(PROJECTION_HEAD_CHUNK) {
+                *head_queries += 1;
+                heads.extend(self.projection_heads(case_id, keys)?);
+            }
+        }
+        if let Some(start) = start_head {
+            *head_time += start.elapsed();
+        }
+        Ok(heads)
     }
 
     fn projection_heads<'a>(
