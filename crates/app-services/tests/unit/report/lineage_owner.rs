@@ -134,6 +134,7 @@ fn materials(context: &ReportReadContext<'_>, id: &str) -> Materials {
     );
     Materials {
         binding: ReportSourceBinding {
+            archive: None,
             generation,
             receipt,
             source_id: selected.reference.source_id,

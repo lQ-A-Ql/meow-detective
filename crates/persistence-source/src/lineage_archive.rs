@@ -1,0 +1,141 @@
+//! Immutable native assertion records held for the lifetime of their case.
+mod merkle;
+mod reader;
+mod scan;
+mod writer;
+
+use persistence_fjall::{encode_key, KeyPart, SourceStore};
+use persistence_sqlite::repositories::{
+    lineage_archive::{self, Index, NativeRecord},
+    LineageRepoError as Error, LineageRepoResult as Result,
+};
+pub use reader::{inclusion_proof, InclusionProof};
+use std::{path::Path, sync::Arc};
+pub use writer::ArchiveWriter;
+
+pub fn install_reader() {
+    lineage_archive::install_reader(reader::open);
+}
+
+fn open_store(root: &Path, create: bool) -> Result<Arc<SourceStore>> {
+    let root = root
+        .canonicalize()
+        .map_err(|_| Error::NotFound("case directory"))?;
+    let dir = root.join("lineage.fjall");
+    if create
+        && !dir
+            .try_exists()
+            .map_err(|_| Error::Invalid("archive path"))?
+    {
+        std::fs::create_dir(&dir)
+            .or_else(|e| {
+                if e.kind() == std::io::ErrorKind::AlreadyExists {
+                    Ok(())
+                } else {
+                    Err(e)
+                }
+            })
+            .map_err(|_| Error::Invalid("create archive directory"))?;
+    }
+    let path = dir
+        .canonicalize()
+        .map_err(|_| Error::NotFound("case lineage archive"))?;
+    if path.parent() != Some(root.as_path())
+        || path != dir
+        || !path.is_dir()
+        || (!create && !path.join("version").is_file())
+    {
+        return Err(Error::Binding("case archive directory"));
+    }
+    crate::runtime::open_source_store_at_path(path).map_err(runtime_storage_error)
+}
+
+fn storage_error(error: persistence_fjall::FjallStorageError) -> Error {
+    tracing::error!(%error,"case lineage archive operation failed");
+    Error::Database(persistence_sqlite::DbError::System(
+        "case lineage archive operation failed".into(),
+    ))
+}
+
+fn runtime_storage_error(error: crate::runtime::StorageRuntimeError) -> Error {
+    tracing::error!(%error,"case lineage archive runtime operation failed");
+    Error::Database(persistence_sqlite::DbError::System(
+        "case lineage archive runtime operation failed".into(),
+    ))
+}
+
+fn record_key(scope: &str, ordinal: u64) -> Result<Vec<u8>> {
+    encode_key(
+        "lineage.record.v1",
+        &[KeyPart::Text(scope.into()), KeyPart::U64(ordinal)],
+    )
+    .map_err(storage_error)
+}
+
+fn node_key(scope: &str, level: u16, position: u64) -> Result<Vec<u8>> {
+    encode_key(
+        "lineage.merkle.v1",
+        &[
+            KeyPart::Text(scope.into()),
+            KeyPart::U16(level),
+            KeyPart::U64(position),
+        ],
+    )
+    .map_err(storage_error)
+}
+
+fn family(index: Index) -> &'static str {
+    match index {
+        Index::Version => "lineage.version.v1",
+        Index::Head => "lineage.head.v1",
+        Index::Reference => "lineage.reference.v1",
+        Index::Execution => "lineage.execution.v1",
+        Index::ByAssertion => "lineage.by-assertion.v1",
+        Index::ByInput => "lineage.by-input.v1",
+        Index::BySubject => "lineage.by-subject.v1",
+        Index::AnalysisObject => "lineage.analysis-object.v1",
+    }
+}
+
+fn index_key(scope: &str, index: Index, id: &str, ordinal: Option<u64>) -> Result<Vec<u8>> {
+    let mut parts = vec![KeyPart::Text(scope.into()), KeyPart::Text(id.into())];
+    if let Some(ordinal) = ordinal {
+        parts.push(KeyPart::U64(ordinal));
+    }
+    encode_key(family(index), &parts).map_err(storage_error)
+}
+
+fn indexes(record: &NativeRecord) -> Result<Vec<(Index, String)>> {
+    let identity = record.version.identity();
+    let def = record.version.definition();
+    let mut result = vec![
+        (Index::Version, identity.version_id().into()),
+        (Index::Head, identity.logical_key().into()),
+        (Index::Execution, record.execution.id().into()),
+        (
+            Index::ByAssertion,
+            record.execution.subject().canonical_id()?,
+        ),
+        (Index::BySubject, def.subject.canonical_id()?),
+    ];
+    for reference in record.references() {
+        result.push((Index::Reference, reference.canonical_id()?));
+    }
+    for input in &def.fixed_inputs {
+        result.push((Index::ByInput, input.canonical_id()?));
+    }
+    use domain::evidence_lineage::EvidenceKind;
+    if matches!(
+        def.subject.kind(),
+        EvidenceKind::Artifact | EvidenceKind::Timeline
+    ) {
+        result.push((
+            Index::AnalysisObject,
+            def.subject
+                .local_id()
+                .ok_or(Error::Binding("analysis object"))?
+                .into(),
+        ));
+    }
+    Ok(result)
+}

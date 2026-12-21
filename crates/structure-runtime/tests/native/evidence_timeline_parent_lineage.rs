@@ -68,6 +68,14 @@ fn verify_timeline_parents(cpu: u32) {
     )
     .unwrap();
     let submission = domain::structure::StructureSubmission::from_registered(&request).unwrap();
+    if cpu > 1 {
+        persistence_sqlite::test_fixtures::set_runtime_fault(
+            &case.connection,
+            persistence_sqlite::test_fixtures::RuntimeFault::InvestigationWrite,
+            true,
+        )
+        .unwrap();
+    }
     let execute = |connection: &mut persistence_sqlite::CaseWriteSession| {
         let seed = published_source_seed(
             &*connection,
@@ -103,8 +111,32 @@ fn verify_timeline_parents(cpu: u32) {
     if cpu > 1 {
         assert!(matches!(
             publication_states[0].1.as_str(),
-            "pending" | "running"
+            "pending" | "running" | "failed"
         ));
+        assert_eq!(
+            persistence_sqlite::test_fixtures::failed_investigation_count(
+                &case.connection,
+                "investigation_write_failed"
+            )
+            .unwrap(),
+            2
+        );
+        persistence_sqlite::test_fixtures::set_runtime_fault(
+            &case.connection,
+            persistence_sqlite::test_fixtures::RuntimeFault::InvestigationWrite,
+            false,
+        )
+        .unwrap();
+        let recovery = structure_runtime::evidence_lineage_service::recover_pending_for_run(
+            &mut case.connection,
+            case.root.path(),
+            &owner,
+            &request.resource_policy,
+            &case.cancel,
+        )
+        .unwrap();
+        assert_eq!(recovery.completed_intents, 2);
+        assert_eq!(recovery.failed_investigation_intents, 0);
     }
     let source_root = case
         .root
@@ -173,6 +205,7 @@ fn verify_timeline_parents(cpu: u32) {
                         domain::TimelineEventId(record.id.clone()),
                     )
                     .unwrap();
+                    assert!(repo.investigation_contains(&subject).unwrap());
                     let page = repo
                         .adjacent(&AdjacencyQuery {
                             subject: &subject,

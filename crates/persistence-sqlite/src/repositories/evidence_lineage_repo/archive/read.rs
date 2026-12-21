@@ -1,0 +1,252 @@
+use super::super::{
+    AssertionHeadChange, AssertionVersionRecord, EvidenceLineageRepo, LineageRepoError,
+    LineageRepoResult,
+};
+use super::{ArchiveRead, Index, NativeRecord, Registration};
+use domain::evidence_lineage::{EvidenceRef, ExecutionEvidenceLink};
+
+impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
+    pub fn investigation_contains(&self, subject: &EvidenceRef) -> LineageRepoResult<bool> {
+        use domain::evidence_lineage::EvidenceKind;
+        let kind = match subject.kind() {
+            EvidenceKind::Artifact => "artifact",
+            EvidenceKind::Timeline => "timeline_event",
+            _ => return Err(LineageRepoError::Binding("analysis subject")),
+        };
+        let source = subject
+            .source()
+            .ok_or(LineageRepoError::Binding("analysis source"))?;
+        let id = subject
+            .local_id()
+            .ok_or(LineageRepoError::Binding("analysis identity"))?;
+        let environment = format!("source:{}@{}", source.source_id, source.revision);
+        let exists: bool = self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM analysis_object_links
+            WHERE environment_object_id=?1 AND evidence_source_id=?2 AND analysis_object_id=?3
+            AND analysis_kind=?4 AND relation_kind='observed_on')",
+            rusqlite::params![environment, source.source_id, id, kind],
+            |row| row.get(0),
+        )?;
+        if exists {
+            return Ok(true);
+        }
+        for reg in self.archives(&source.case_id, i64::MAX as u64)? {
+            if reg.seal.kind != "native-processing"
+                || reg.seal.source_id != source.source_id
+                || reg.seal.revision != source.revision
+            {
+                continue;
+            }
+            let ready:bool=self.conn.query_row("SELECT EXISTS(SELECT 1 FROM lineage_investigation_archives a
+                JOIN lineage_projection_intents i ON i.case_id=a.case_id AND i.intent_id=a.intent_id
+                WHERE a.case_id=?1 AND a.canonical_intent=?2 AND a.environment_id=?3 AND i.state='completed')",
+                rusqlite::params![source.case_id,reg.intent,environment],|row|row.get(0))?;
+            if ready
+                && self
+                    .reader()?
+                    .scan(&reg, Index::AnalysisObject, id, 0, 2)?
+                    .iter()
+                    .any(|r| r.record.version.definition().subject == *subject)
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    pub fn has_processing_archive(&self, case: &str, intent: &str) -> LineageRepoResult<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM lineage_archives
+            WHERE case_id=?1 AND intent_id=?2 AND kind='native-processing')",
+            rusqlite::params![case, intent],
+            |row| row.get(0),
+        )?)
+    }
+
+    pub(in super::super) fn reader(&self) -> LineageRepoResult<&dyn ArchiveRead> {
+        if let Some(reader) = self.archive.get() {
+            return Ok(reader.as_ref());
+        }
+        self.archive
+            .set(super::open_reader(self.conn)?)
+            .map_err(|_| LineageRepoError::Conflict("archive reader"))?;
+        Ok(self
+            .archive
+            .get()
+            .expect("initialized archive reader")
+            .as_ref())
+    }
+
+    pub fn verify_archives(&self, case: &str) -> LineageRepoResult<u64> {
+        let expected: u64 = self.conn.query_row(
+            "SELECT count(*) FROM forensic_ledger WHERE case_id=?1 AND action='lineage.archive.publish'",
+            [case], |row| row.get(0))?;
+        let mut count = 0u64;
+        let mut cursor = 0u64;
+        let mut total = 0u64;
+        while total < expected {
+            let page = self.archive_registration_page(case, cursor, 100)?;
+            if page.is_empty() {
+                return Err(LineageRepoError::Conflict("missing archive registration"));
+            }
+            total += page.len() as u64;
+            for registration in page {
+                self.reader()?.verify(&registration)?;
+                count = count
+                    .checked_add(registration.seal.count)
+                    .ok_or(LineageRepoError::Limit("archive fact count"))?;
+                cursor = registration.sequence;
+            }
+        }
+        let actual: u64 = self.conn.query_row(
+            "SELECT coalesce(max(sequence),0) FROM forensic_ledger
+            WHERE case_id=?1 AND action='lineage.archive.publish'",
+            [case],
+            |row| row.get(0),
+        )?;
+        if expected != total || actual != cursor {
+            return Err(LineageRepoError::Conflict("archive registration cursor"));
+        }
+        Ok(count)
+    }
+
+    pub fn archive_lookup(
+        &self,
+        registrations: &[Registration],
+        index: Index,
+        id: &str,
+    ) -> LineageRepoResult<Option<(u64, NativeRecord)>> {
+        for entry in registrations.iter().rev() {
+            if let Some(hit) = self.reader()?.scan(entry, index, id, 0, 1)?.pop() {
+                return Ok(Some((entry.sequence, hit.record)));
+            }
+        }
+        Ok(None)
+    }
+
+    pub(in super::super) fn archive_version(
+        &self,
+        case: &str,
+        id: &str,
+    ) -> LineageRepoResult<Option<AssertionVersionRecord>> {
+        let registrations = self.archives(case, i64::MAX as u64)?;
+        for registration in &registrations {
+            if let Some(hit) = self
+                .reader()?
+                .scan(registration, Index::Version, id, 0, 1)?
+                .pop()
+            {
+                let r = hit.record;
+                if r.version.identity().version_id() != id || r.version.identity().case_id() != case
+                {
+                    return Err(LineageRepoError::Conflict("archive version identity"));
+                }
+                return Ok(Some(AssertionVersionRecord {
+                    version: r.version,
+                    relation: r.relation,
+                    ledger_sequence: registration.sequence,
+                }));
+            }
+        }
+        Ok(None)
+    }
+
+    pub(in super::super) fn archive_head(
+        &self,
+        case: &str,
+        key: &str,
+    ) -> LineageRepoResult<Option<AssertionHeadChange>> {
+        for registration in self.archives(case, i64::MAX as u64)?.iter().rev() {
+            if let Some(hit) = self
+                .reader()?
+                .scan(registration, Index::Head, key, 0, 1)?
+                .pop()
+            {
+                let r = hit.record;
+                if r.version.identity().logical_key() != key
+                    || r.version.identity().case_id() != case
+                {
+                    return Err(LineageRepoError::Conflict("archive head identity"));
+                }
+                if r.head_changed() {
+                    return Ok(Some(AssertionHeadChange {
+                        identity: r.version.identity().clone(),
+                        previous: r.previous,
+                        ledger_sequence: registration.sequence,
+                    }));
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    pub(in super::super) fn archive_reference(
+        &self,
+        case: &str,
+        id: &str,
+    ) -> LineageRepoResult<Option<EvidenceRef>> {
+        let registrations = self.archives(case, i64::MAX as u64)?;
+        let Some((_, record)) = self.archive_lookup(&registrations, Index::Reference, id)? else {
+            return Ok(None);
+        };
+        for reference in record.references() {
+            if reference.case_id() == case && reference.canonical_id()? == id {
+                return Ok(Some(reference.clone()));
+            }
+        }
+        Err(LineageRepoError::Conflict("archive reference identity"))
+    }
+
+    pub(in super::super) fn archive_execution(
+        &self,
+        case: &str,
+        id: &str,
+    ) -> LineageRepoResult<Option<ExecutionEvidenceLink>> {
+        let registrations = self.archives(case, i64::MAX as u64)?;
+        let Some((_, record)) = self.archive_lookup(&registrations, Index::Execution, id)? else {
+            return Ok(None);
+        };
+        if record.execution.id() != id || record.execution.subject().case_id() != case {
+            return Err(LineageRepoError::Conflict("archive execution identity"));
+        }
+        Ok(Some(record.execution))
+    }
+
+    pub(in super::super) fn archived_outputs(
+        &self,
+        reference: &EvidenceRef,
+        outputs: &mut Vec<EvidenceRef>,
+    ) -> LineageRepoResult<()> {
+        let id = reference.canonical_id()?;
+        for registration in self.archives(reference.case_id(), i64::MAX as u64)? {
+            if registration.seal.kind != "native-processing"
+                || reference.source().is_none_or(|s| {
+                    s.source_id != registration.seal.source_id
+                        || s.revision != registration.seal.revision
+                })
+            {
+                continue;
+            }
+            let mut after = 0;
+            loop {
+                let records =
+                    self.reader()?
+                        .scan(&registration, Index::BySubject, &id, after, 16)?;
+                let done = records.len() < 16;
+                for hit in records {
+                    after = hit.ordinal;
+                    if hit.record.relation.requires_input() && hit.record.first_publication {
+                        outputs.push(hit.record.execution.subject().clone());
+                        if outputs.len() > 4096 {
+                            return Err(LineageRepoError::Limit("availability references"));
+                        }
+                    }
+                }
+                if done {
+                    break;
+                }
+            }
+        }
+        Ok(())
+    }
+}

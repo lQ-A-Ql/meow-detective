@@ -24,7 +24,11 @@ pub fn set_runtime_fault(
 ) -> DbResult<()> {
     let conn = crate::session::write_conn(session);
     let (drop_sql, create_sql) = match fault {
-        RuntimeFault::InvestigationWrite => ("DROP TRIGGER IF EXISTS reject_investigation", "CREATE TRIGGER reject_investigation BEFORE INSERT ON analysis_object_links BEGIN SELECT RAISE(ABORT,'investigation unavailable'); END;"),
+        RuntimeFault::InvestigationWrite => (
+            "DROP TRIGGER IF EXISTS reject_investigation; DROP TRIGGER IF EXISTS reject_investigation_archive",
+            "CREATE TRIGGER reject_investigation BEFORE INSERT ON analysis_object_links BEGIN SELECT RAISE(ABORT,'investigation unavailable'); END;
+             CREATE TRIGGER reject_investigation_archive BEFORE INSERT ON lineage_investigation_archives BEGIN SELECT RAISE(ABORT,'investigation unavailable'); END;"
+        ),
         RuntimeFault::ProjectionPageWrite => ("DROP TRIGGER IF EXISTS temp.reject_projection_page", "CREATE TEMP TRIGGER reject_projection_page BEFORE INSERT ON execution_evidence_links BEGIN SELECT RAISE(ABORT,'projection page unavailable'); END;"),
         RuntimeFault::BindingProgressWrite => ("DROP TRIGGER IF EXISTS temp.reject_binding_progress", "CREATE TEMP TRIGGER reject_binding_progress BEFORE INSERT ON structure_run_binding_progress BEGIN SELECT RAISE(ABORT,'binding progress rejected'); END;"),
         RuntimeFault::SecondFactGroupWrite => ("DROP TRIGGER IF EXISTS temp.fail_second_group", "CREATE TEMP TRIGGER fail_second_group BEFORE INSERT ON provenance_assertion_versions WHEN (SELECT COUNT(*) FROM provenance_assertion_versions)>=20 BEGIN SELECT RAISE(ABORT,'injected group 1 write failure'); END;"),

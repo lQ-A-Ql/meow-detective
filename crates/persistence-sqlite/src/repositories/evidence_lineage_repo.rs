@@ -1,5 +1,6 @@
 mod adjacency;
 mod analysis_input;
+pub mod archive;
 mod audit;
 mod availability;
 mod availability_versions;
@@ -52,7 +53,7 @@ pub use records::{
     AdjacencyQuery, AssertionHeadChange, AssertionPublication, AssertionPublicationResult,
     AssertionVersionRecord, EvidenceSupportLink, HeadExpectation,
 };
-pub use report_publication::{ReportPublication, ReportSourceBinding};
+pub use report_publication::{ReportArchiveProof, ReportPublication, ReportSourceBinding};
 pub use sealed_pages::{
     SealedLineageCursor, SealedLineageFact, SealedLineagePage, SnapshotProjectionEvidence,
     SnapshotProjectionPage, VerifiedLineagePage,
@@ -111,6 +112,7 @@ impl From<serde_json::Error> for LineageRepoError {
 
 pub struct EvidenceLineageRepo<'a, M: crate::CaseAccessMode = crate::ReadOnly> {
     conn: &'a Connection,
+    archive: std::cell::OnceCell<Box<dyn archive::ArchiveRead>>,
     mode: std::marker::PhantomData<M>,
 }
 
@@ -122,6 +124,7 @@ impl<'a, M: crate::CaseAccessMode> EvidenceLineageRepo<'a, M> {
     pub(crate) fn from_conn(conn: &'a Connection) -> Self {
         Self {
             conn,
+            archive: std::cell::OnceCell::new(),
             mode: std::marker::PhantomData,
         }
     }

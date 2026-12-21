@@ -19,6 +19,7 @@ use super::{
 };
 
 pub struct RecoveredLineage {
+    pub(super) archive: Option<super::projection::ArchiveBuild>,
     pub(super) prefetch: Option<super::page_prefetch::PagePrefetch>,
     pub(super) pages: SealedPages<ReadOnlySourcePageStorage>,
     pub(super) snapshot: Option<SnapshotProjectionEvidence>,
@@ -128,6 +129,7 @@ pub(super) fn recover_resolved(
             .transpose()?
     };
     Ok(RecoveredLineage {
+        archive: None,
         pages: SealedPages {
             identity,
             native,

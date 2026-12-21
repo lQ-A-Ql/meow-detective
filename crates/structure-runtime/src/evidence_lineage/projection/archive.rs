@@ -1,0 +1,290 @@
+use std::sync::atomic::AtomicBool;
+
+use domain::structure::StructureResourcePolicy;
+use persistence_source::lineage_archive::ArchiveWriter;
+use persistence_sqlite::repositories::{
+    lineage_archive::{Index, NativeRecord, Registration},
+    EvidenceLineageRepo, PreparedProjectionBatch, ProjectionPageCommit, ProjectionProgress,
+    ProjectionSession, SnapshotExecutionEvidence, VerifiedLineagePage,
+};
+use persistence_sqlite::CaseWriteSession;
+use source_kernel::resources::{current_pool, ResourcePermit, Resources};
+
+use super::super::{
+    LineageManifest, LineageOrigin, LineagePublicationError as Error,
+    LineagePublicationResult as Result, RecoveredLineage,
+};
+use super::{claim, load_current_page, measure_wall, now_ms, ProjectionLease, LEASE_MS};
+
+pub(super) fn investigate(
+    connection: &mut CaseWriteSession,
+    recovered: &mut RecoveredLineage,
+    lease: &ProjectionLease<'_>,
+    policy: &StructureResourcePolicy,
+    cancel: &AtomicBool,
+    session: &mut ProjectionSession,
+) -> Result<bool> {
+    if recovered.completed_pages != 0
+        || kind(&recovered.pages.manifest) != Some("native-processing")
+    {
+        return Ok(false);
+    }
+    let checkpoint = recovered
+        .pages
+        .identity
+        .checkpoint(super::manifest::PROJECTION)?;
+    if !EvidenceLineageRepo::new(connection)
+        .has_processing_archive(&checkpoint.case_id, &checkpoint.intent_id)?
+    {
+        return Ok(false);
+    }
+    evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
+    if recovered.claim.is_none() && !claim(connection, recovered, lease.checkpoint, lease.owner)? {
+        return Err(Error::Binding);
+    }
+    let claim = recovered.claim.as_ref().ok_or(Error::Binding)?;
+    let manifest = &recovered.pages.manifest;
+    let source = manifest.binding.receipt.generation().source_revision();
+    let progress = ProjectionProgress {
+        completed_items: manifest.page_count,
+        cursor: None,
+    };
+    connection.with_durable_publication(|connection| {
+        session.commit(connection, |session, tx| -> Result<_> {
+            recovered.pages.native.store()?;
+            let mut page = session.begin_investigation(tx, claim, now_ms()?)?;
+            page.register_archive(&checkpoint.intent_id, source)
+                .map_err(super::page_error)?;
+            evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
+            Ok(session.complete_investigation(
+                page,
+                &progress,
+                manifest.page_count,
+                now_ms()?,
+                LEASE_MS,
+            )?)
+        })
+    })?;
+    recovered.next = None;
+    recovered.completed_pages = manifest.page_count;
+    Ok(true)
+}
+
+pub(in super::super) struct ArchiveBuild {
+    writer: ArchiveWriter,
+    previous: Vec<Registration>,
+    prior_sequence: u64,
+    _permit: ResourcePermit,
+}
+
+fn kind(manifest: &LineageManifest) -> Option<&'static str> {
+    match &manifest.origin {
+        LineageOrigin::Snapshot {
+            native_kind: Some(name),
+            ..
+        } if name == "namespace" && manifest.binding.parser_id == "native-namespace" => {
+            Some("namespace")
+        }
+        LineageOrigin::Snapshot {
+            analysis_profile: Some(name),
+            ..
+        } if name == "native-processing" && manifest.binding.parser_id == "native-processing" => {
+            Some("native-processing")
+        }
+        _ => None,
+    }
+}
+
+pub(super) fn eligible(
+    connection: &CaseWriteSession,
+    recovered: &RecoveredLineage,
+) -> Result<bool> {
+    let manifest = &recovered.pages.manifest;
+    if recovered.completed_pages != 0
+        || manifest.fact_count <= 1
+        || kind(manifest).is_none()
+        || connection.case_root()?.is_none()
+    {
+        return Ok(false);
+    }
+    let source = manifest.binding.receipt.generation().source_revision();
+    Ok(source_kernel::source_runtime::object_version_for_revision(connection, source)?.is_none())
+}
+
+impl ArchiveBuild {
+    fn start(
+        connection: &CaseWriteSession,
+        recovered: &RecoveredLineage,
+        cancel: &AtomicBool,
+    ) -> Result<Self> {
+        let manifest = &recovered.pages.manifest;
+        let kind = kind(manifest).ok_or(Error::Binding)?;
+        let source = manifest.binding.receipt.generation().source_revision();
+        let permit = current_pool().acquire(
+            Resources {
+                bytes: 24 * 1024 * 1024,
+                handles: 8,
+                ..Default::default()
+            },
+            Some(cancel),
+        )?;
+        let repo = EvidenceLineageRepo::new(connection);
+        let prior_sequence =
+            repo.archive_sequence(&source.case_id, &source.source_id, source.revision, kind)?;
+        let previous = repo
+            .archives(&source.case_id, prior_sequence)?
+            .into_iter()
+            .filter(|r| {
+                r.seal.kind == kind
+                    && r.seal.source_id == source.source_id
+                    && r.seal.revision == source.revision
+            })
+            .collect();
+        let root = connection.case_root()?.ok_or(Error::Binding)?;
+        let writer = ArchiveWriter::begin(&root, &recovered.pages.identity.publication_sha256)?;
+        Ok(Self {
+            writer,
+            previous,
+            prior_sequence,
+            _permit: permit,
+        })
+    }
+
+    fn append_page(
+        &mut self,
+        connection: &CaseWriteSession,
+        manifest: &LineageManifest,
+        verified: &VerifiedLineagePage,
+        evidence: &SnapshotExecutionEvidence,
+        cancel: &AtomicBool,
+        deadline: Option<u64>,
+    ) -> Result<()> {
+        let repo = EvidenceLineageRepo::new(connection);
+        let page = verified.page();
+        for (pos, fact) in page.facts.iter().enumerate().rev() {
+            evidence_core::reader::check_read_control(cancel, deadline)?;
+            // The single summary fact is the target/analysis receipt used by ordinary reports.
+            if page.index == 0 && pos == 0 {
+                continue;
+            }
+            let link = super::super::publication::execution_link(&manifest.binding, fact)?;
+            repo.validate_archive_record(fact, &link, evidence)?;
+            let identity = fact.version.identity();
+            let previous = repo
+                .archive_lookup(&self.previous, Index::Head, identity.logical_key())?
+                .map(|(_, record)| record.version.identity().clone());
+            let prior =
+                repo.archive_lookup(&self.previous, Index::Version, identity.version_id())?;
+            if prior.as_ref().is_some_and(|(_, record)| {
+                record.version != fact.version || record.relation != fact.relation
+            }) {
+                return Err(Error::Binding);
+            }
+            self.writer.append(&NativeRecord {
+                version: fact.version.clone(),
+                relation: fact.relation,
+                execution: link,
+                page: verified.cursor().page_sha256.clone(),
+                position: pos.try_into().map_err(|_| Error::Binding)?,
+                previous,
+                first_publication: prior.is_none(),
+            })?;
+        }
+        self.writer.complete_page(&verified.cursor().page_sha256)?;
+        Ok(())
+    }
+}
+
+pub(super) fn advance(
+    connection: &mut CaseWriteSession,
+    recovered: &mut RecoveredLineage,
+    lease: &ProjectionLease<'_>,
+    policy: &StructureResourcePolicy,
+    cancel: &AtomicBool,
+    session: &mut ProjectionSession,
+    limit: Option<u32>,
+) -> Result<()> {
+    if recovered.archive.is_none() {
+        recovered.archive = Some(ArchiveBuild::start(connection, recovered, cancel)?);
+    }
+    if recovered.claim.is_none() && !claim(connection, recovered, lease.checkpoint, lease.owner)? {
+        return Err(Error::Binding);
+    }
+    for _ in 0..limit.unwrap_or(u32::MAX) {
+        evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
+        let cursor = recovered.next.clone().ok_or(Error::Binding)?;
+        let (page, _, _permit) = load_current_page(recovered, &cursor, cancel)?;
+        let manifest = &recovered.pages.manifest;
+        let membership = recovered
+            .snapshot
+            .as_mut()
+            .ok_or(Error::Binding)?
+            .page(&page)?;
+        let build = recovered.archive.as_mut().ok_or(Error::Binding)?;
+        measure_wall("lineageArchivePage", || {
+            build.append_page(
+                connection,
+                manifest,
+                &page,
+                membership.evidence(),
+                cancel,
+                policy.deadline_unix_ms,
+            )
+        })?;
+        if page.page().previous.is_none() {
+            let build = recovered.archive.take().ok_or(Error::Binding)?;
+            let seal = build.writer.seal(
+                &manifest.binding.receipt,
+                kind(manifest).ok_or(Error::Binding)?,
+                build.prior_sequence,
+            )?;
+            let count = page.page().facts.len();
+            let summary = PreparedProjectionBatch::prepare_serial(
+                &page,
+                &manifest.binding.execution_binding(),
+                count - 1..count,
+                8 * 1024 * 1024,
+            )?;
+            let claim = recovered.claim.as_ref().ok_or(Error::Binding)?;
+            let progress = ProjectionProgress {
+                completed_items: manifest.page_count,
+                cursor: None,
+            };
+            let pages = &recovered.pages;
+            connection.with_durable_publication(|connection| {
+                session.commit(connection, |session, tx| -> Result<_> {
+                    evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
+                    pages.native.store()?;
+                    let mut authority = session.authority(tx, claim, now_ms()?)?;
+                    let repo = EvidenceLineageRepo::new(tx);
+                    repo.publish_prepared_projection_in_page(
+                        tx,
+                        &summary,
+                        "system",
+                        Some(membership.evidence()),
+                        &mut authority,
+                    )?;
+                    repo.register_archive(tx, &mut authority, &seal)?;
+                    evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
+                    Ok(ProjectionPageCommit::Canonical(Box::new(
+                        authority.complete_page(
+                            tx,
+                            claim,
+                            &progress,
+                            manifest.page_count,
+                            now_ms()?,
+                            LEASE_MS,
+                        )?,
+                    )))
+                })
+            })?;
+        }
+        membership.committed();
+        recovered.next = page.page().previous.clone();
+        recovered.completed_pages += 1;
+        if recovered.next.is_none() {
+            break;
+        }
+    }
+    Ok(())
+}

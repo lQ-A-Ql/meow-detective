@@ -5,7 +5,8 @@ use domain::structure::canonical_identity_digest;
 use rusqlite::{params, OptionalExtension, Transaction, TransactionBehavior};
 
 use super::{
-    audit, pages, storage, EvidenceLineageRepo, LineagePage, LineagePageRequest, LineageRepoError,
+    archive::{Index, Lookup},
+    audit, storage, EvidenceLineageRepo, LineagePage, LineagePageRequest, LineageRepoError,
     LineageRepoResult, ProjectionExecutionAuthority, SnapshotExecutionEvidence,
 };
 
@@ -108,7 +109,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                 owned_json.as_str()
             }
         };
-        if let Some(prior) = self.execution_link(link.subject().case_id(), link.id())? {
+        if let Some(prior) = self.row_execution_link(link.subject().case_id(), link.id())? {
             if prior != *link {
                 return Err(LineageRepoError::Conflict("execution evidence link"));
             }
@@ -167,6 +168,17 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         case_id: &str,
         link_id: &str,
     ) -> LineageRepoResult<Option<ExecutionEvidenceLink>> {
+        if let Some(link) = self.row_execution_link(case_id, link_id)? {
+            return Ok(Some(link));
+        }
+        self.archive_execution(case_id, link_id)
+    }
+
+    fn row_execution_link(
+        &self,
+        case_id: &str,
+        link_id: &str,
+    ) -> LineageRepoResult<Option<ExecutionEvidenceLink>> {
         storage::text(case_id)?;
         storage::text(link_id)?;
         self.conn
@@ -207,7 +219,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         )?;
         page.validate(&fingerprint, snapshot.high_water())?;
         let (after, after_id) = page.after();
-        pages::read(self.conn,
+        self.merged_page(Lookup{case:subject.case_id(),index:Index::ByAssertion,key:&subject.canonical_id()?,source:subject.source()},
             "SELECT ledger_sequence,link_id,length(CAST(link_json AS BLOB)),link_json
              FROM execution_evidence_links WHERE case_id=?1 AND subject_ref_id=?2 AND ledger_sequence<=?3
                 AND (ledger_sequence>?4 OR (ledger_sequence=?4 AND link_id>?5))
@@ -220,6 +232,9 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                     return Err(LineageRepoError::Conflict("execution subject"));
                 }
                 Ok(link)
+            }, |r,_| {
+                if r.execution.subject()!=subject {return Err(LineageRepoError::Conflict("archive execution subject"));}
+                Ok(vec![(r.execution.id().into(),storage::encode(&r.execution)?.len(),r.execution)])
             },
         )
     }

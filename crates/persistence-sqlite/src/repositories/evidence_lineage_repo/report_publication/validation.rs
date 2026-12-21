@@ -83,6 +83,9 @@ pub(super) fn require_page(
     let mut previous = source.last_artifact.clone();
     for witness in witnesses {
         let witness: ReportArtifactWitness = serde_json::from_value(witness.clone())?;
+        if let Some(proof) = &binding.archive {
+            proof.require_record(&witness)?;
+        }
         if previous.as_ref().is_some_and(|prior| {
             (prior.len(), prior.as_bytes())
                 >= (witness.artifact_id.len(), witness.artifact_id.as_bytes())

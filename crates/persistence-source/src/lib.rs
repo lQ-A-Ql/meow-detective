@@ -3,6 +3,7 @@ pub mod control;
 mod detail;
 pub(crate) mod directory_queue;
 mod error;
+pub mod lineage_archive;
 pub(crate) mod migrations;
 pub mod publication;
 pub mod recovery_spool;

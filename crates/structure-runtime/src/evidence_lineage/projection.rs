@@ -1,7 +1,4 @@
-use std::{
-    sync::atomic::AtomicBool,
-    time::{Duration, SystemTime, UNIX_EPOCH},
-};
+use std::{sync::atomic::AtomicBool, time::Duration};
 
 use domain::structure::StructureResourcePolicy;
 use persistence_sqlite::repositories::EvidenceLineageRepo;
@@ -22,6 +19,10 @@ use super::{
 };
 
 mod canonical_batch;
+mod lease;
+use lease::claim;
+mod archive;
+pub(super) use archive::ArchiveBuild;
 pub(super) use canonical_batch::drain_canonical_batch;
 
 pub(super) const LEASE_MS: u32 = 300_000;
@@ -62,6 +63,7 @@ impl PreparedLineage {
             .map(|evidence| evidence.seal_lineage_projection(binding, next.clone()))
             .transpose()?;
         Ok(RecoveredLineage {
+            archive: None,
             pages: super::page_writer::SealedPages {
                 identity: self.pages.identity,
                 native: self.pages.native,
@@ -202,6 +204,26 @@ pub(super) fn drain_with_window(
         checkpoint: &checkpoint,
         owner: projection_owner,
     };
+    if investigation
+        && recovered.next.is_some()
+        && archive::investigate(connection, recovered, &lease, policy, cancel, session)?
+    {
+        return Ok(report(recovered, checkpoint));
+    }
+    if !investigation
+        && recovered.next.is_some()
+        && (recovered.archive.is_some() || archive::eligible(connection, recovered)?)
+    {
+        let limit = if one_turn {
+            Some(MAX_COMMIT_PAGES)
+        } else {
+            page_budget
+        };
+        archive::advance(
+            connection, recovered, &lease, policy, cancel, session, limit,
+        )?;
+        return Ok(report(recovered, checkpoint));
+    }
     let mut published = 0u32;
     let mut target_pages = if one_turn {
         recovered.scheduler_batch_pages.unwrap_or(2)
@@ -419,62 +441,6 @@ fn page_error(
     }
 }
 
-fn claim(
-    connection: &mut CaseWriteSession,
-    recovered: &mut RecoveredLineage,
-    checkpoint: &LineageCheckpoint,
-    owner: &str,
-) -> LineagePublicationResult<bool> {
-    let claim = connection.with_immediate_tx(|tx| {
-        let repository = EvidenceLineageRepo::new(&tx);
-        let intent = repository
-            .projection_intent(&checkpoint.case_id, &checkpoint.intent_id)?
-            .ok_or(LineagePublicationError::Binding)?;
-        let cursor = recovered
-            .next
-            .as_ref()
-            .map(serde_json::to_string)
-            .transpose()?;
-        if intent.progress.completed_items != recovered.completed_pages
-            || (recovered.completed_pages != 0 && intent.progress.cursor != cursor)
-        {
-            return Err(LineagePublicationError::Binding);
-        }
-        if intent.state == ProjectionState::Completed {
-            if recovered.next.is_some()
-                || recovered.completed_pages != recovered.pages.manifest.page_count
-            {
-                return Err(LineagePublicationError::Binding);
-            }
-            return Ok(None);
-        }
-        if intent.state == ProjectionState::Running
-            && !repository.recover_expired_projection_for_run_in_transaction(
-                tx,
-                &recovered.pages.manifest.binding.owner.key,
-                &checkpoint.intent_id,
-                &intent.projection,
-                now_ms()?,
-            )?
-        {
-            return Err(
-                persistence_sqlite::repositories::LineageRepoError::LostProjectionOwner.into(),
-            );
-        }
-        let claim = repository.claim_projection_in_transaction(
-            tx,
-            &checkpoint.case_id,
-            &checkpoint.intent_id,
-            owner,
-            now_ms()?,
-            LEASE_MS,
-        )?;
-        Ok(Some(claim))
-    })?;
-    recovered.claim = claim;
-    Ok(recovered.claim.is_some())
-}
-
 fn report(recovered: &RecoveredLineage, checkpoint: LineageCheckpoint) -> LineageDrainReport {
     LineageDrainReport {
         checkpoint,
@@ -486,12 +452,4 @@ fn report(recovered: &RecoveredLineage, checkpoint: LineageCheckpoint) -> Lineag
     }
 }
 
-pub(crate) fn now_ms() -> LineagePublicationResult<u64> {
-    u64::try_from(
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(std::io::Error::other)?
-            .as_millis(),
-    )
-    .map_err(|_| LineagePublicationError::Binding)
-}
+pub(crate) use super::projection_now_ms as now_ms;

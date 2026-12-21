@@ -38,6 +38,9 @@ pub(super) fn validate<M: crate::CaseWriteMode>(
     super::super::storage::digest(&binding.manifest_sha256)?;
     super::super::storage::text(&binding.artifact_generation)?;
     super::super::reference_validation::require_current(repository.conn, source)?;
+    if let Some(proof) = &binding.archive {
+        proof.require_registration(repository, &binding.receipt)?;
+    }
     let receipt = StructureReceiptRepo::<M>::from_conn(repository.conn)
         .confirmed_snapshot(&request.case_id, binding.receipt.id())?
         .ok_or(LineageRepoError::Binding("confirmed report receipt"))?;

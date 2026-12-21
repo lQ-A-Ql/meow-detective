@@ -56,8 +56,12 @@ impl<'a, M: crate::CaseAccessMode> LedgerRepo<'a, M> {
         let mut expected_sequence = 1u64;
         let mut entry_count = 0u64;
         let mut head_hash = None;
+        let mut anchors = 0u64;
         for row in rows {
             let entry = row?;
+            if entry.action == "lineage.archive.publish" {
+                anchors += 1;
+            }
             let event = event_from_entry(&entry);
             if entry.sequence != expected_sequence {
                 return Ok(invalid_verification(
@@ -85,6 +89,16 @@ impl<'a, M: crate::CaseAccessMode> LedgerRepo<'a, M> {
             head_hash = Some(previous_hash.clone());
             entry_count += 1;
             expected_sequence = expected_sequence.saturating_add(1);
+        }
+        if let Some(case) = case_id.filter(|_| anchors > 0) {
+            let repo = super::EvidenceLineageRepo::<M>::from_conn(self.conn);
+            if let Err(error) = repo.verify_archives(case) {
+                return Ok(invalid_verification(
+                    entry_count,
+                    head_hash,
+                    error.to_string(),
+                ));
+            }
         }
         Ok(LedgerVerification {
             valid: true,

@@ -21,7 +21,16 @@ impl ReportInputProof {
         let mut references = BTreeSet::from([definition.subject.canonical_id()?]);
         for input in &definition.fixed_inputs {
             let identity = input.assertion_identity();
-            if identity != Some(&source.binding.analysis)
+            let verified_page_member = source.binding.archive.is_some()
+                && definition.predicate == "report-input-page"
+                && matches!(
+                    input.kind(),
+                    domain::evidence_lineage::EvidenceKind::File
+                        | domain::evidence_lineage::EvidenceKind::Artifact
+                )
+                && input.generation() == Some(&source.binding.generation);
+            if !verified_page_member
+                && identity != Some(&source.binding.analysis)
                 && !internal.iter().any(|expected| identity == Some(*expected))
             {
                 repository.require_reference(input)?;

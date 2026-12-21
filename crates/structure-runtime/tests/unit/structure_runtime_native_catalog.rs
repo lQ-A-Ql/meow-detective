@@ -1345,6 +1345,32 @@ fn actual_linux_artifact_runtime_records_retain_automatic_file_and_receipt_linea
         records + 1,
     );
     assert_eq!(analysis_projection.page_rows, 1);
+    let repo = persistence_sqlite::repositories::EvidenceLineageRepo::new(&fixture.connection);
+    let registrations = repo.archives(&owner.key.case_id, i64::MAX as u64).unwrap();
+    let archive = registrations
+        .iter()
+        .find(|entry| entry.seal.kind == "native-processing")
+        .unwrap();
+    assert_eq!(archive.seal.count, records);
+    assert!(registrations
+        .iter()
+        .any(|entry| entry.seal.kind == "namespace"));
+    let proof =
+        persistence_source::lineage_archive::inclusion_proof(fixture.root.path(), archive, 1)
+            .unwrap();
+    assert_eq!(
+        proof.record.execution.verification().receipt().id(),
+        analysis.receipt.id
+    );
+    let mut changed = proof;
+    changed.record.position += 1;
+    assert!(changed.verify(&archive.seal).is_err());
+    assert!(
+        persistence_sqlite::repositories::LedgerRepo::new(&fixture.connection)
+            .verify(Some(&owner.key.case_id))
+            .unwrap()
+            .valid
+    );
     let namespace_projection = lineage_completion::assert_completed_projection(
         &fixture.connection,
         &owner,
@@ -1480,6 +1506,36 @@ fn namespace_over_the_previous_total_page_boundary_keeps_every_record_and_real_e
     );
     assert_eq!(projection.page_rows, request.resource_policy.page_rows);
     assert!(projection.page_count > u64::from(request.resource_policy.page_rows));
+    let repo = persistence_sqlite::repositories::EvidenceLineageRepo::new(&fixture.connection);
+    let registrations = repo.archives(&owner.key.case_id, i64::MAX as u64).unwrap();
+    let registration = registrations
+        .iter()
+        .find(|entry| entry.seal.kind == "namespace")
+        .unwrap();
+    assert_eq!(registration.seal.count, object_count);
+    assert_eq!(
+        repo.verify_archives(&owner.key.case_id).unwrap(),
+        object_count
+    );
+    for ordinal in [1, object_count / 2, object_count] {
+        let proof = persistence_source::lineage_archive::inclusion_proof(
+            fixture.root.path(),
+            registration,
+            ordinal,
+        )
+        .unwrap();
+        assert_eq!(
+            proof.record.execution.verification().receipt().id(),
+            namespace_receipt
+        );
+        let identity = proof.record.version.identity();
+        let head = repo
+            .head(&owner.key.case_id, identity.logical_key())
+            .unwrap()
+            .unwrap();
+        assert_eq!(&head.identity, identity);
+        assert_eq!(head.ledger_sequence, registration.sequence);
+    }
     let mut changed = result.clone();
     changed.coverage.manifest.as_mut().unwrap().verified_objects += 1;
     assert!(changed

@@ -106,6 +106,7 @@ fn investigation_write_failure_preserves_canonical_facts_and_retries_without_rev
         )
         .unwrap();
     assert_eq!(records.records.len(), 2);
+    let mut subjects = Vec::new();
     for record in records.records {
         let subject =
             EvidenceRef::artifact(generation.clone(), domain::ArtifactId(record.id)).unwrap();
@@ -113,6 +114,10 @@ fn investigation_write_failure_preserves_canonical_facts_and_retries_without_rev
             .availability(&subject)
             .unwrap()
             .is_available());
+        assert!(!EvidenceLineageRepo::new(&case.connection)
+            .investigation_contains(&subject)
+            .unwrap());
+        subjects.push(subject);
     }
     persistence_sqlite::test_fixtures::set_runtime_fault(
         &case.connection,
@@ -131,9 +136,15 @@ fn investigation_write_failure_preserves_canonical_facts_and_retries_without_rev
     assert_eq!(recovered.completed_intents, 1);
     assert_eq!(recovered.failed_investigation_intents, 0);
     assert_eq!(versions(&case.connection), facts);
-    let links: u64 =
-        persistence_sqlite::test_fixtures::investigation_link_count(&case.connection).unwrap();
-    assert_eq!(links, 2);
+    for subject in &subjects {
+        assert!(EvidenceLineageRepo::new(&case.connection)
+            .investigation_contains(subject)
+            .unwrap());
+    }
+    assert_eq!(
+        persistence_sqlite::test_fixtures::investigation_link_count(&case.connection).unwrap(),
+        0
+    );
     assert_eq!(
         structure_runtime::evidence_lineage_service::recover_pending_for_run(
             &mut case.connection,
@@ -241,13 +252,36 @@ fn replaced_source_during_investigation_recovery_preserves_an_independent_projec
     )
     .unwrap();
     assert_eq!(failed, 1);
-    let linked_sources =
-        persistence_sqlite::test_fixtures::investigation_link_sources(&case.connection).unwrap();
-    assert_eq!(
-        linked_sources,
-        vec![inputs[1].capture.source.source_id.clone()]
-    );
     for result in report.analysis_results.values() {
+        let generation = ReceiptRef::from_snapshot(&result.receipt)
+            .unwrap()
+            .generation()
+            .clone();
+        let native = persistence_source::runtime::open_source_read_only(
+            case.root.path(),
+            &result.source_revision.source_id,
+        )
+        .unwrap();
+        let artifacts = native
+            .artifact_list_by_source_bounded(
+                &native.snapshot(),
+                &result.source_revision.source_id,
+                None,
+                8,
+                1024 * 1024,
+            )
+            .unwrap();
+        assert_eq!(artifacts.records.len(), 2);
+        for artifact in artifacts.records {
+            let subject =
+                EvidenceRef::artifact(generation.clone(), domain::ArtifactId(artifact.id)).unwrap();
+            assert_eq!(
+                EvidenceLineageRepo::new(&case.connection)
+                    .investigation_contains(&subject)
+                    .unwrap(),
+                result.source_revision == inputs[1].capture.source
+            );
+        }
         let stored = persistence_source::analysis_results::read_analysis_result(
             case.root.path(),
             &result.source_revision,

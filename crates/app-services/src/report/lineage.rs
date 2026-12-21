@@ -23,6 +23,7 @@ pub(super) struct ReportLineage {
 }
 
 struct SourceInputs {
+    archive: Option<persistence_sqlite::repositories::ReportArchiveProof>,
     generation: GenerationRef,
     receipt: ReceiptRef,
     analysis_assertion: EvidenceRef,
@@ -51,13 +52,18 @@ impl ReportLineage {
         scope: SourceReadScope,
         object: Option<StorageObjectVersion>,
         analysis: &SelectedAnalysis,
+        cancel: &std::sync::atomic::AtomicBool,
     ) -> Result<(), ReportError> {
         let analysis_assertion = EvidenceLineageRepo::new(connection)
             .analysis_output_assertion(&analysis.receipt)?
             .ok_or(ReportError::AnalysisUnavailable)?;
+        let receipt = ReceiptRef::from_snapshot(&analysis.receipt)?;
+        let archive =
+            EvidenceLineageRepo::new(connection).report_archive_proof(&receipt, cancel)?;
         self.sources.push(SourceInputs {
+            archive,
             generation: GenerationRef::new(scope.source().clone(), scope.generation_identity())?,
-            receipt: ReceiptRef::from_snapshot(&analysis.receipt)?,
+            receipt,
             analysis_assertion,
             result: analysis.reference.clone(),
             artifact_generation: analysis.processing.manifest.generation.clone(),
@@ -133,7 +139,7 @@ impl ReportLineage {
     ) -> Result<Vec<EvidenceRef>, ReportError> {
         let bindings = self
             .sources
-            .iter()
+            .iter_mut()
             .map(|source| {
                 let analysis = source
                     .analysis_assertion
@@ -141,6 +147,7 @@ impl ReportLineage {
                     .cloned()
                     .ok_or(ReportError::AnalysisUnavailable)?;
                 Ok(ReportSourceBinding {
+                    archive: source.archive.take(),
                     generation: source.generation.clone(),
                     receipt: source.receipt.clone(),
                     source_id: source.result.source_id.clone(),

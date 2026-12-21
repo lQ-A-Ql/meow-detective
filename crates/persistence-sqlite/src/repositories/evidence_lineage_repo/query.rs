@@ -7,7 +7,8 @@ use domain::structure::canonical_identity_digest;
 use rusqlite::{params, OptionalExtension};
 
 use super::{
-    pages, storage, AssertionHeadChange, AssertionVersionRecord, EvidenceLineageRepo, LineagePage,
+    archive::{Index, Lookup},
+    storage, AssertionHeadChange, AssertionVersionRecord, EvidenceLineageRepo, LineagePage,
     LineagePageRequest, LineageRepoError, LineageRepoResult,
 };
 
@@ -45,6 +46,17 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()?;
+        if row.is_none() {
+            return self
+                .archive_version(identity.case_id(), identity.version_id())?
+                .map(|record| {
+                    if record.version.identity() != identity {
+                        return Err(LineageRepoError::Conflict("archive assertion identity"));
+                    }
+                    Ok(record.version.definition().subject.clone())
+                })
+                .transpose();
+        }
         row.map(|(logical_key, json)| {
             if logical_key != identity.logical_key() {
                 return Err(LineageRepoError::Conflict("assertion logical key"));
@@ -66,6 +78,9 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
              WHERE case_id=?1 AND version_id=?2",
             params![case_id, version_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         ).optional()?;
+        if row.is_none() {
+            return self.archive_version(case_id, version_id);
+        }
         row.map(|(json, relation, ledger_sequence)| {
             let version: AssertionSemanticVersion = storage::decode(&json)?;
             if version.identity().case_id() != case_id
@@ -133,7 +148,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         )?;
         page.validate(&fingerprint, snapshot.high_water())?;
         let (after, after_id) = page.after();
-        pages::read(self.conn,
+        self.merged_page(Lookup{case:case_id,index:Index::Head,key:logical_key,source:None},
             "SELECT ledger_sequence,version_id,length(CAST(version_json AS BLOB)),version_json,relation_kind
              FROM provenance_assertion_versions WHERE case_id=?1 AND logical_key=?2 AND ledger_sequence<=?3
                 AND (ledger_sequence>?4 OR (ledger_sequence=?4 AND version_id>?5))
@@ -147,6 +162,12 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                     relation: storage::decode_tag(&relation)?,
                     ledger_sequence: row.get(0)?,
                 })
+            },|r,ledger_sequence| {
+                if !r.first_publication {return Ok(vec![]);}
+                let bytes=storage::encode(&r.version)?.len();
+                Ok(vec![(r.version.identity().version_id().into(),bytes,AssertionVersionRecord {
+                    version:r.version,relation:r.relation,ledger_sequence
+                })])
             },
         )
     }
@@ -178,7 +199,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         )?;
         page.validate(&fingerprint, snapshot.high_water())?;
         let (after, after_id) = page.after();
-        pages::read(self.conn,
+        self.merged_page(Lookup{case:case_id,index:Index::Head,key:logical_key,source:None},
             "SELECT ledger_sequence,version_id,
                 length(CAST(version_id AS BLOB))+COALESCE(length(CAST(previous_version_id AS BLOB)),0)+128,
                 previous_version_id
@@ -194,6 +215,13 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                     previous: previous.map(|id| AssertionIdentity::new(case_id,logical_key,id)).transpose()?,
                     ledger_sequence: row.get(0)?,
                 })
+            },|r,ledger_sequence| {
+                if !r.head_changed() {return Ok(vec![]);}
+                let id=r.version.identity().version_id();
+                let bytes=id.len()+r.previous.as_ref().map_or(0,|p| p.version_id().len())+128;
+                Ok(vec![(id.into(),bytes,AssertionHeadChange {
+                    identity:r.version.identity().clone(),previous:r.previous,ledger_sequence
+                })])
             },
         )
     }

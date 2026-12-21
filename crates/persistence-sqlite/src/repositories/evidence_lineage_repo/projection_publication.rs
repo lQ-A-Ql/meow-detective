@@ -51,7 +51,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                 transaction,
                 (
                     publication,
-                    self.head(
+                    self.row_head(
                         publication.version.identity().case_id(),
                         publication.version.identity().logical_key(),
                     )?,
@@ -173,7 +173,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                     // A version's ledger sequence is not the head-history sequence.
                     let start = profile.then(std::time::Instant::now);
                     head_queries += 1;
-                    let current = self.head(key.0, key.1);
+                    let current = self.row_head(key.0, key.1);
                     if let Some(start) = start {
                         head_time += start.elapsed();
                     }

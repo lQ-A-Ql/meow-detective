@@ -42,11 +42,10 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         {
             return Err(LineageRepoError::Binding("snapshot analysis subject"));
         }
-        let claim = link.verification();
         let subject = self.snapshot_subject(link, published)?;
         let Some(evidence) = evidence else {
-            return if claim.kind() == VerificationKind::MetadataAnalysis
-                && claim.scope() == &EvidenceScope::subject()
+            return if link.verification().kind() == VerificationKind::MetadataAnalysis
+                && link.verification().scope() == &EvidenceScope::subject()
                 && matches!(
                     subject.kind(),
                     EvidenceKind::SourceRevision
@@ -71,21 +70,32 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                 "snapshot lineage evidence receipt",
             ));
         }
+        self.require_snapshot_member(link, &subject, evidence, published)
+    }
+
+    pub(super) fn require_snapshot_member(
+        &self,
+        link: &ExecutionEvidenceLink,
+        subject: &EvidenceRef,
+        evidence: &SnapshotExecutionEvidence,
+        published: Option<&AssertionSemanticVersion>,
+    ) -> LineageRepoResult<()> {
+        let claim = link.verification();
         match claim.kind() {
             VerificationKind::NamespaceCoverage => {
-                require_namespace_claim(link, &subject, evidence)?;
+                require_namespace_claim(link, subject, evidence)?;
             }
             VerificationKind::NativeConsistency => {
-                self.require_native_consistency(link, &subject, evidence, published)?;
+                self.require_native_consistency(link, subject, evidence, published)?;
             }
             VerificationKind::MetadataAnalysis => {
                 if claim.scope() != &EvidenceScope::subject() {
                     return Err(LineageRepoError::Binding("metadata analysis scope"));
                 }
                 if subject.kind() == EvidenceKind::Artifact {
-                    self.require_artifact_claim(link, &subject, evidence, published)?;
+                    self.require_artifact_claim(link, subject, evidence, published)?;
                 } else if subject.kind() == EvidenceKind::Timeline {
-                    self.require_timeline_claim(link, &subject, evidence, published)?;
+                    self.require_timeline_claim(link, subject, evidence, published)?;
                 } else if !matches!(
                     subject.kind(),
                     EvidenceKind::SourceRevision

@@ -3,7 +3,8 @@ use domain::structure::canonical_identity_digest;
 use rusqlite::params;
 
 use super::{
-    pages, storage, AdjacencyQuery, EvidenceLineageRepo, EvidenceSupportLink, LineagePage,
+    archive::{Index, Lookup},
+    storage, AdjacencyQuery, EvidenceLineageRepo, EvidenceSupportLink, LineagePage,
     LineageRepoError, LineageRepoResult,
 };
 
@@ -57,8 +58,16 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                 AND (ledger_sequence>?5 OR (ledger_sequence=?5 AND link_id>?6))
              ORDER BY ledger_sequence,link_id LIMIT ?7",
         );
-        pages::read(
-            self.conn,
+        self.merged_page(
+            Lookup {
+                case: query.subject.case_id(),
+                source: query.subject.source(),
+                key: &subject_id,
+                index: match query.direction {
+                    LineageDirection::Forward => Index::ByInput,
+                    LineageDirection::Reverse => Index::BySubject,
+                },
+            },
             &sql,
             params![
                 query.subject.case_id(),
@@ -85,6 +94,25 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                     return Err(LineageRepoError::Conflict("stored support link"));
                 }
                 Ok(link)
+            },
+            |record, _| {
+                if !record.first_publication {
+                    return Ok(vec![]);
+                }
+                record
+                    .links()?
+                    .into_iter()
+                    .filter(|link| {
+                        let endpoint = match query.direction {
+                            LineageDirection::Forward => &link.input,
+                            LineageDirection::Reverse => &link.subject,
+                        };
+                        endpoint == query.subject
+                            && (query.relations.is_empty()
+                                || query.relations.contains(&link.relation))
+                    })
+                    .map(|link| Ok((link.id.clone(), storage::encode(&link)?.len(), link)))
+                    .collect()
             },
         )
     }

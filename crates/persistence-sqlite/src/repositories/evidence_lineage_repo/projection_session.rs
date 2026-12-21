@@ -46,6 +46,21 @@ pub struct InvestigationPage<'tx, 'connection> {
 }
 
 impl InvestigationPage<'_, '_> {
+    pub fn register_archive(
+        &mut self,
+        canonical_intent: &str,
+        source: &domain::structure::SourceRevisionRef,
+    ) -> LineageRepoResult<()> {
+        super::reference_validation::require_current(self.transaction, source)?;
+        let environment = format!("source:{}@{}", source.source_id, source.revision);
+        super::investigation_links::ensure_environment(self.transaction, source, &environment)?;
+        self.transaction.execute(
+            "INSERT INTO lineage_investigation_archives(case_id,intent_id,canonical_intent,environment_id,source_id)
+              VALUES(?1,?2,?3,?4,?5)",
+            rusqlite::params![self.claim.case_id,self.claim.intent_id,canonical_intent,environment,source.source_id])?;
+        Ok(())
+    }
+
     pub fn project_analysis(
         &mut self,
         subject: &domain::evidence_lineage::EvidenceRef,

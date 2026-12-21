@@ -300,7 +300,7 @@ pub fn close_case_source_stores(
     case_root: &Path,
 ) -> Result<Option<SourceStoreCloseGuard>, StorageRuntimeError> {
     let case_root = canonicalize_or_resolve(case_root)?;
-    close_source_directory(case_root.join("sources"), None)
+    close_source_directory(case_root, None)
 }
 
 fn canonicalize_or_resolve(path: &Path) -> Result<PathBuf, StorageRuntimeError> {

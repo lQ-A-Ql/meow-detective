@@ -155,7 +155,27 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
             ],
             |row| row.get::<_, String>(0),
         )?;
-        rows.map(|row| super::storage::decode(&row?)).collect()
+        let mut inputs = rows
+            .map(|row| super::storage::decode(&row?))
+            .collect::<LineageRepoResult<Vec<_>>>()?;
+        if inputs.is_empty()
+            && matches!(
+                subject.kind(),
+                EvidenceKind::Artifact | EvidenceKind::Timeline
+            )
+        {
+            if let Some(record) = self.archive_version(identity.case_id(), identity.version_id())? {
+                if record.version.identity() != identity
+                    || &record.version.definition().subject != subject
+                {
+                    return Err(LineageRepoError::Conflict("archive input identity"));
+                }
+                if record.relation.requires_input() {
+                    inputs.extend(record.version.definition().fixed_inputs.iter().cloned());
+                }
+            }
+        }
+        Ok(inputs)
     }
 
     pub(super) fn output_assertions(
@@ -174,15 +194,23 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
             params![reference.case_id(), reference.canonical_id()?],
             |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
         )?;
-        rows.map(|row| {
-            let (logical_key, version_id) = row?;
-            Ok(EvidenceRef::assertion(AssertionIdentity::new(
-                reference.case_id(),
-                logical_key,
-                version_id,
-            )?)?)
-        })
-        .collect()
+        let mut outputs = rows
+            .map(|row| {
+                let (logical_key, version_id) = row?;
+                Ok(EvidenceRef::assertion(AssertionIdentity::new(
+                    reference.case_id(),
+                    logical_key,
+                    version_id,
+                )?)?)
+            })
+            .collect::<LineageRepoResult<Vec<_>>>()?;
+        if matches!(
+            reference.kind(),
+            EvidenceKind::Artifact | EvidenceKind::Timeline
+        ) {
+            self.archived_outputs(reference, &mut outputs)?;
+        }
+        Ok(outputs)
     }
 
     pub(super) fn reference_gap(

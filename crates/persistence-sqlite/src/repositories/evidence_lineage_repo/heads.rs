@@ -12,6 +12,19 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         case_id: &str,
         logical_key: &str,
     ) -> LineageRepoResult<Option<AssertionHeadChange>> {
+        let row = self.row_head(case_id, logical_key)?;
+        let archived = self.archive_head(case_id, logical_key)?;
+        Ok(row
+            .into_iter()
+            .chain(archived)
+            .max_by_key(|h| h.ledger_sequence))
+    }
+
+    pub(super) fn row_head(
+        &self,
+        case_id: &str,
+        logical_key: &str,
+    ) -> LineageRepoResult<Option<AssertionHeadChange>> {
         storage::text(case_id)?;
         storage::text(logical_key)?;
         let row: Option<(String, Option<String>, u64)> = self
@@ -44,7 +57,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         identity: &AssertionIdentity,
         expected: HeadExpectation<'_>,
     ) -> LineageRepoResult<Option<AssertionHeadChange>> {
-        let current = self.head(identity.case_id(), identity.logical_key())?;
+        let current = self.row_head(identity.case_id(), identity.logical_key())?;
         Self::validate_head(identity, expected, current.as_ref())?;
         Ok(current)
     }

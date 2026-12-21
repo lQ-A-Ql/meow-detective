@@ -85,6 +85,7 @@ pub use environment_object_repo::{EnvironmentObjectRecord, EnvironmentObjectRepo
 pub use evidence_digest_repo::{
     CapturedEvidenceDigest, EvidenceDigestRecord, EvidenceDigestRepo, FileSha256Record,
 };
+pub use evidence_lineage_repo::archive as lineage_archive;
 pub use evidence_lineage_repo::{
     AdjacencyQuery, AnalysisRecordSetVerifier, AssertionHeadChange, AssertionPublication,
     AssertionPublicationResult, AssertionVersionRecord, EvidenceLineageRepo, EvidenceSupportLink,
@@ -92,10 +93,11 @@ pub use evidence_lineage_repo::{
     LineageRepoError, LineageRepoResult, PreparedProjectionBatch, PreparedProjectionItem,
     ProjectionClaim, ProjectionExecutionAuthority, ProjectionExecutionCache, ProjectionIntent,
     ProjectionPageCommit, ProjectionProgress, ProjectionRequest, ProjectionSession,
-    ProjectionState, ReportPublication, ReportSourceBinding, SealedLineageCursor,
-    SealedLineageFact, SealedLineagePage, SnapshotExecutionEvidence, SnapshotProjectionEvidence,
-    SnapshotProjectionPage, VerifiedLineagePage, MAX_LINEAGE_PAGE_BYTES, MAX_LINEAGE_PAGE_ROWS,
-    MAX_LINEAGE_RECORD_BYTES, NATIVE_EXECUTION_PROJECTION, NATIVE_INVESTIGATION_PROJECTION,
+    ProjectionState, ReportArchiveProof, ReportPublication, ReportSourceBinding,
+    SealedLineageCursor, SealedLineageFact, SealedLineagePage, SnapshotExecutionEvidence,
+    SnapshotProjectionEvidence, SnapshotProjectionPage, VerifiedLineagePage,
+    MAX_LINEAGE_PAGE_BYTES, MAX_LINEAGE_PAGE_ROWS, MAX_LINEAGE_RECORD_BYTES,
+    NATIVE_EXECUTION_PROJECTION, NATIVE_INVESTIGATION_PROJECTION,
 };
 pub use evidence_task_repo::{EvidenceTaskRecord, EvidenceTaskRepo};
 pub use fingerprint_repo::ForensicFingerprintRepo;

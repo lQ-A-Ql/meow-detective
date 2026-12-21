@@ -61,6 +61,7 @@ pub enum AuditAction {
     PluginExtractFailed,
     LineageAssertionPublish,
     LineageAssertionHead,
+    LineageArchivePublish,
     LineageExecutionRecord,
 }
 
@@ -104,6 +105,7 @@ impl AuditAction {
             Self::PluginExtractFailed => "plugin.extract_failed",
             Self::LineageAssertionPublish => "lineage.assertion.publish",
             Self::LineageAssertionHead => "lineage.assertion.head",
+            Self::LineageArchivePublish => "lineage.archive.publish",
             Self::LineageExecutionRecord => "lineage.execution.record",
         }
     }
@@ -139,6 +141,7 @@ impl AuditAction {
             Self::PluginLoad | Self::PluginReject | Self::PluginExtractFailed => "plugin",
             Self::LineageAssertionPublish
             | Self::LineageAssertionHead
+            | Self::LineageArchivePublish
             | Self::LineageExecutionRecord => "evidence_lineage",
         }
     }

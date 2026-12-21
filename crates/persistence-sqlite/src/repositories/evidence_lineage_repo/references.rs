@@ -11,15 +11,18 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
     ) -> LineageRepoResult<Option<EvidenceRef>> {
         storage::text(case_id)?;
         storage::text(reference_id)?;
-        self.reference_json(case_id, reference_id)?
-            .map(|json| {
-                let reference: EvidenceRef = storage::decode(&json)?;
-                if reference.case_id() != case_id || reference.canonical_id()? != reference_id {
-                    return Err(LineageRepoError::Conflict("reference identity"));
-                }
-                Ok(reference)
-            })
-            .transpose()
+        let row = self.reference_json(case_id, reference_id)?;
+        if row.is_none() {
+            return self.archive_reference(case_id, reference_id);
+        }
+        row.map(|json| {
+            let reference: EvidenceRef = storage::decode(&json)?;
+            if reference.case_id() != case_id || reference.canonical_id()? != reference_id {
+                return Err(LineageRepoError::Conflict("reference identity"));
+            }
+            Ok(reference)
+        })
+        .transpose()
     }
 
     pub(super) fn store_reference_body(&self, reference: &EvidenceRef) -> LineageRepoResult<String>

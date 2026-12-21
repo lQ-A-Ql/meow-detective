@@ -15,13 +15,16 @@ use super::{
     EvidenceLineageRepo, HeadExpectation, LineageRepoError, LineageRepoResult,
 };
 
+mod archive;
 mod binding;
+pub use archive::ReportArchiveProof;
 mod proof;
 mod validation;
 
 pub(super) use proof::ReportInputProof;
 
 pub struct ReportSourceBinding {
+    pub archive: Option<ReportArchiveProof>,
     pub generation: GenerationRef,
     pub receipt: ReceiptRef,
     pub source_id: String,

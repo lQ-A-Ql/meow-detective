@@ -87,6 +87,7 @@ fn read_source(
                 revision,
             )?,
             &analysis,
+            context.cancel,
         )?;
     }
     let summary = summarize(context, &handle, &scope, &analysis, lineage)?;
