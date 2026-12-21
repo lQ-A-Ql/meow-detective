@@ -19,10 +19,12 @@ pub fn get_graph_node_for_case_read_only(
             open_case_graph_if_current(case_conn, case_root, case_id)?.ok_or_else(|| {
                 GraphServiceError::NotFound("current case graph projection is unavailable".into())
             })?;
-        return validate_case_node(
+        let result = validate_case_node(
             GraphRepo::new(&overlay.connection).get_node(node_id)?,
             case_id,
-        );
+        )?;
+        overlay.validate_publication(case_conn, case_root, case_id)?;
+        return Ok(result);
     }
     let (source_id, local_id) =
         persistence_source::control::parse_source_scoped_id("Graph node id", node_id)

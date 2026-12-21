@@ -38,6 +38,7 @@ struct RunExecutionConfig {
 struct RunLifecycleConfig {
     application_events: Option<Arc<dyn ApplicationEventSink>>,
     processing_run: Option<Arc<crate::post_import_service::ProcessingRunLifecycle>>,
+    case_projections: Option<crate::cases::CaseProjectionRuntime>,
 }
 
 #[derive(Clone)]
@@ -106,6 +107,12 @@ impl StructureRunCapabilityPort {
         configured
     }
 
+    pub fn with_case_projections(&self, runtime: crate::cases::CaseProjectionRuntime) -> Self {
+        let mut configured = self.clone();
+        configured.lifecycle.case_projections = Some(runtime);
+        configured
+    }
+
     pub(crate) fn with_processing_run(
         &self,
         processing: Arc<crate::post_import_service::ProcessingRunLifecycle>,
@@ -130,6 +137,21 @@ impl RunLifecyclePort for StructureRunCapabilityPort {
     ) -> std::io::Result<()> {
         if let Some(processing) = &self.lifecycle.processing_run {
             return processing.finish(connection, completion);
+        }
+        if let Some(runtime) = &self.lifecycle.case_projections {
+            use domain::structure::RunState;
+            if matches!(completion.state, RunState::Succeeded | RunState::Partial) {
+                let case_id = &completion.owner.key.case_id;
+                if let Err(error) = crate::cases::recover_pending_case_projections(
+                    runtime,
+                    connection,
+                    case_id,
+                    completion.case_root,
+                ) {
+                    // The run is already committed. Its durable request remains recoverable.
+                    tracing::warn!(%error, "Could not schedule case projection after run");
+                }
+            }
         }
         self.run_task_event(completion.notification(connection.read()))
     }

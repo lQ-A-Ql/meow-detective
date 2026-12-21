@@ -54,10 +54,8 @@ pub fn recover_pending_case_projections(
     case_id: &str,
     root: &Path,
 ) -> Result<Option<String>, CaseProjectionScheduleError> {
-    let pending = persistence_sqlite::repositories::StructureLifecycleRepo::new(connection)
-        .list_pending_followups(case_id)?;
-    if pending.is_empty()
-        && super::followups::source_requests(connection, root, case_id)?.is_empty()
+    if super::publication::visibility(connection, root, case_id)?
+        != super::publication::Visibility::Pending
     {
         return Ok(None);
     }

@@ -531,9 +531,10 @@ fn assert_source_scoped_analysis_ids(
     assert_source_analysis_is_visible(case_conn, case_root, case_id, linux_ds, &linux);
     assert_platform_integrity_gate(case_conn, case_root, case_id, &windows, &linux);
 
-    let correlation =
-        app_services::analysis::get_correlation_snapshot_for_case(case_conn, case_root, case_id)
-            .expect("get correlation snapshot");
+    let correlation = app_services::analysis::get_correlation_snapshot_read_only_for_case(
+        case_conn, case_root, case_id,
+    )
+    .expect("get correlation snapshot");
     assert!(
         correlation
             .leads

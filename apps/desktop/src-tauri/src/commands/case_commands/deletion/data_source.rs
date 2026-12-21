@@ -1,6 +1,6 @@
 use tauri::{
     ipc::{Request, Response},
-    State,
+    AppHandle, State,
 };
 use transport::proto::meow::cases::v1 as wire;
 
@@ -10,6 +10,7 @@ use crate::state::AppState;
 #[tauri::command(async)]
 pub fn delete_data_source(
     state: State<'_, AppState>,
+    app: AppHandle,
     request: Request<'_>,
 ) -> impl std::future::Future<Output = Response> + Send + 'static {
     let input = super::super::super::protobuf::decode::<wire::DeleteDataSourceRequest>(&request)
@@ -22,7 +23,9 @@ pub fn delete_data_source(
     let state = state.inner().clone();
     async move {
         let result = match input {
-            Ok((expected, source)) => case_lifecycle::delete_source(state, source, expected).await,
+            Ok((expected, source)) => {
+                case_lifecycle::delete_source(state, app, source, expected).await
+            }
             Err(error) => Err(error),
         };
         Response::new(transport::cases::delete_source_response(result))

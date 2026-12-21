@@ -189,7 +189,7 @@ fn case_entity_lookup_requires_the_current_published_overlay() {
             .unwrap_err();
             assert!(matches!(missing, GraphServiceError::NotFound(_)));
             assert!(!case.active.case_root.join("indexes/case-graph.db").exists());
-            graph_service::rebuild_case_graph_for_case(
+            app_services::cases::rebuild_case_projections(
                 connection,
                 &case.active.case_root,
                 &case.active.meta.id.0,

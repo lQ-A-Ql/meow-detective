@@ -8,6 +8,7 @@ use crate::state::AppState;
 
 pub(crate) async fn execute(
     app_state: AppState,
+    app: tauri::AppHandle,
     data_source_id: String,
     expected: super::transition::ActiveCaseIdentity,
 ) -> Result<DataSourceDeleted, CommandError> {
@@ -76,6 +77,15 @@ pub(crate) async fn execute(
                     Err(error) => return Err(CommandError::from_typed_service_error(error)),
                 };
             _lifecycle.mark_source_deleted();
+            if let Err(error) = crate::case_projection_jobs::recover_pending(
+                worker_state.task_manager(),
+                &app,
+                &conn,
+                &case_id.0,
+                &case_root,
+            ) {
+                tracing::warn!(%error, "Could not schedule case projection after deleting source");
+            }
             Ok(DataSourceDeleted { cleanup_pending })
         })();
         if deletion.is_err() {

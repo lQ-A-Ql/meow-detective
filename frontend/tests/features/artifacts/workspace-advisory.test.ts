@@ -45,18 +45,18 @@ describe('selectCapabilityProgressRows', () => {
   });
 
   it('shows an active rebuild while retaining the previous ready result', () => {
-    expect(
-      selectCapabilityProgressRows(
-        create(CapabilityMatrixSchema, {
-          sources: [
-            row(CapabilityState.READY, {
-              activeAttempt: { runId: 'run', attemptId: 'attempt', state: CapabilityState.RUNNING },
-            }),
-          ],
-        }),
-        CapabilityKind.ARTIFACTS,
-      )[0].state,
-    ).toBe(CapabilityState.RUNNING);
+    const [visible] = selectCapabilityProgressRows(
+      create(CapabilityMatrixSchema, {
+        sources: [
+          row(CapabilityState.READY, {
+            activeAttempt: { runId: 'run', attemptId: 'attempt', state: CapabilityState.RUNNING },
+          }),
+        ],
+      }),
+      CapabilityKind.ARTIFACTS,
+    );
+    expect(visible.state).toBe(CapabilityState.READY);
+    expect(visible.activeAttempt?.state).toBe(CapabilityState.RUNNING);
   });
 
   it('sorts active work before partial and deferred work', () => {

@@ -1803,13 +1803,6 @@
     }
   },
   "analysis": {
-    "capability": {
-      "artifactsRunning": "Artifact extraction in progress; existing results remain visible.",
-      "artifactsRunningWithProgress": "Artifact extraction in progress {{progress}}; existing results remain visible.",
-      "artifactsPartial": "Only partial artifact results are shown; extraction continues in the background.",
-      "artifactsDeferred": "Artifact extraction was deferred",
-      "artifactsFailed": "Artifact extraction failed; refresh to retry"
-    },
     "registry": {
       "title": "Registry extraction",
       "context": "Windows registry",
@@ -2658,6 +2651,12 @@
     "title": "Data Source Extraction Progress"
   },
   "capabilityProgress": {
+    "results": {
+      "readable": "Previous result is readable",
+      "partial": "Previous result is partially available",
+      "stale": "Previous result is stale",
+      "unavailable": "No readable result"
+    },
     "derivedFrom": "Derived from {{parents}}",
     "labels": {
       "artifacts": "Artifacts processing progress",
@@ -2877,8 +2876,8 @@
   },
   "caseActions": {
     "deleteCaseFailed": "Failed to delete case: {{message}}",
-      "deleteDataSourceFailed": "Failed to delete data source: {{message}}",
-      "dataSourceCleanupPending": "The data source was deleted. Temporary files still need cleanup."
+    "deleteDataSourceFailed": "Failed to delete data source: {{message}}",
+    "dataSourceCleanupPending": "The data source was deleted. Temporary files still need cleanup."
   },
   "jobs": {
     "import": {

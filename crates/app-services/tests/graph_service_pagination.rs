@@ -240,7 +240,7 @@ fn scoped_graph_reads_reject_non_ready_sources() {
                 &edges,
             );
 
-            let query_error = graph_service::query_graph_for_case(
+            let query_error = graph_service::query_graph_for_case_read_only(
                 case_conn,
                 &active.case_root,
                 &active.meta.id.0,
@@ -254,7 +254,7 @@ fn scoped_graph_reads_reject_non_ready_sources() {
                 },
             )
             .expect_err("seeded query must reject importing source");
-            let neighborhood_error = graph_service::get_node_neighborhood_for_case(
+            let neighborhood_error = graph_service::get_node_neighborhood_for_case_read_only(
                 case_conn,
                 &active.case_root,
                 &active.meta.id.0,
@@ -262,7 +262,7 @@ fn scoped_graph_reads_reject_non_ready_sources() {
                 1,
             )
             .expect_err("neighborhood must reject importing source");
-            let provenance_error = graph_service::get_provenance_chain_for_case(
+            let provenance_error = graph_service::get_provenance_chain_for_case_read_only(
                 case_conn,
                 &active.case_root,
                 &active.meta.id.0,

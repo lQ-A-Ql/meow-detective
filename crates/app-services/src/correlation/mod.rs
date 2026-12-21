@@ -12,10 +12,10 @@ use domain::analysis_query::{CorrelationConfidence, CorrelationEdgeKind};
 pub use error::CorrelationError;
 
 pub use self::graph::{
-    get_correlation_snapshot, get_correlation_snapshot_for_case,
-    get_correlation_snapshot_read_only, get_correlation_snapshot_read_only_for_case,
-    invalidate_correlation_cache, rebuild_correlation_snapshot_for_case,
+    get_correlation_snapshot, get_correlation_snapshot_read_only,
+    get_correlation_snapshot_read_only_for_case, invalidate_correlation_cache,
 };
+pub(crate) use graph::rebuild_correlation_snapshot_for_case;
 
 pub(crate) use helpers::{
     artifact_family, confidence_rank, dedup_vec, edge_kind_token, first_string_attr, has_family,

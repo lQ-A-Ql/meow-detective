@@ -313,6 +313,10 @@ pub(super) const MIGRATIONS: &[(&str, &str)] = &[
         "0104_lineage_archives",
         include_str!("scripts/0104_lineage_archives.sql"),
     ),
+    (
+        "0105_case_projection_publication",
+        include_str!("scripts/0105_case_projection_publication.sql"),
+    ),
 ];
 
 pub use super::case_graph::latest_version as latest_case_graph_version;

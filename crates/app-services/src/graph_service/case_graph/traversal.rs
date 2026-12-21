@@ -15,24 +15,12 @@ use persistence_sqlite::CaseReadView;
 
 use source_kernel::source_db;
 
-use super::projection::ensure_case_graph;
 use crate::graph_service::GraphServiceError;
 
 const MAX_START_IDS: usize = 64;
 const MAX_DEPTH: u32 = 5;
 const MAX_NODE_LIMIT: u32 = 500;
 const MAX_EDGE_LIMIT: u32 = 2_000;
-
-pub(crate) fn query_case_graph(
-    case_conn: &(impl CaseReadAccess + ?Sized),
-    case_root: &Path,
-    case_id: &str,
-    query: GraphQuery,
-) -> Result<GraphQueryResult, GraphServiceError> {
-    let settings = QuerySettings::validate(query)?;
-    let overlay = ensure_case_graph(case_conn, case_root, case_id)?;
-    query_with_overlay(case_conn, case_root, case_id, settings, overlay)
-}
 
 pub(crate) fn query_case_graph_read_only(
     case_conn: &(impl CaseReadAccess + ?Sized),
@@ -44,6 +32,13 @@ pub(crate) fn query_case_graph_read_only(
     let Some(overlay) =
         super::projection::open_case_graph_if_current(case_conn, case_root, case_id)?
     else {
+        let case = domain::CaseId(case_id.into());
+        for id in &settings.start_ids {
+            if !id.starts_with("case:entity:") {
+                let (source, _) = parse_scoped_node_id(id)?;
+                source_db::resolve_ready_source_platform(case_conn, &case, &source)?;
+            }
+        }
         return Ok(GraphQueryResult {
             nodes: Vec::new(),
             edges: Vec::new(),
@@ -81,7 +76,9 @@ fn query_with_overlay(
         overlay: overlay.connection.read(),
         sources: source_connections,
     };
-    traverse(&reader, settings)
+    let result = traverse(&reader, settings)?;
+    overlay.validate_publication(case_conn, case_root, case_id)?;
+    Ok(result)
 }
 
 struct QuerySettings {
@@ -126,6 +123,11 @@ impl QuerySettings {
             )));
         }
         let mut start_ids = query.start_ids;
+        for id in &start_ids {
+            if !id.starts_with("case:entity:") {
+                parse_scoped_node_id(id)?;
+            }
+        }
         start_ids.sort();
         start_ids.dedup();
         Ok(Self {

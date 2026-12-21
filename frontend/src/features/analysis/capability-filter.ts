@@ -1,6 +1,6 @@
 import { isSourceCapabilityEligible } from '@/features/capability';
 import type { CapabilityMatrix, DataSourceSummary } from '@/types/models';
-import { CapabilityKind } from '@/types/models';
+import { CapabilityKind, CapabilityState } from '@/types/models';
 import type { AnalysisDataSource } from './hooks/types';
 
 const SUPPORTED_PLATFORMS = new Set(['windows', 'linux', 'android']);
@@ -28,7 +28,10 @@ export function selectAnalysisCandidates(
     .map((source) => ({
       ...source,
       result: matrix?.sources.find(
-        (row) => row.dataSourceId === source.id && row.capability === CapabilityKind.ARTIFACTS,
+        (row) =>
+          row.dataSourceId === source.id &&
+          row.capability === CapabilityKind.ARTIFACTS &&
+          (row.state === CapabilityState.READY || row.state === CapabilityState.PARTIAL),
       )?.resultReceipt,
     }));
 }

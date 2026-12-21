@@ -113,7 +113,8 @@ fn case_graph_single_node_lookup_rejects_unscoped_ids() {
     let conn = persistence_sqlite::CaseWriteSession::open_in_memory().unwrap();
     conn.run_migrations().unwrap();
 
-    let err = get_node_neighborhood_for_case(&conn, tmp.path(), "case-1", "n1", 1).unwrap_err();
+    let err =
+        get_node_neighborhood_for_case_read_only(&conn, tmp.path(), "case-1", "n1", 1).unwrap_err();
 
     assert!(matches!(err, GraphServiceError::InvalidInput(_)));
     assert!(err.to_string().contains("ds:<dataSourceId>:<localId>"));
@@ -125,7 +126,8 @@ fn case_graph_provenance_lookup_rejects_unscoped_ids() {
     let conn = persistence_sqlite::CaseWriteSession::open_in_memory().unwrap();
     conn.run_migrations().unwrap();
 
-    let err = get_provenance_chain_for_case(&conn, tmp.path(), "case-1", "e1").unwrap_err();
+    let err =
+        get_provenance_chain_for_case_read_only(&conn, tmp.path(), "case-1", "e1").unwrap_err();
 
     assert!(matches!(err, GraphServiceError::InvalidInput(_)));
     assert!(err.to_string().contains("ds:<dataSourceId>:<localId>"));

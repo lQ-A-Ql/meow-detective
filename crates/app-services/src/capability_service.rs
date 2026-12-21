@@ -101,7 +101,7 @@ pub fn derive_capability_matrix(
         );
         let timeline = timeline_service::read_source_status(case_root, &source.id)?;
         let mut confirmed = capabilities.remove(&source.id.0).unwrap_or_default();
-        let mut results = results::confirmed(conn, &confirmed)?;
+        let mut results = results::confirmed(conn, case_root, &source.id.0, &confirmed)?;
         let first_row = out.len();
         push_source_rows(
             &mut out,
@@ -111,16 +111,12 @@ pub fn derive_capability_matrix(
             &mut confirmed,
         )?;
         for row in &mut out[first_row..] {
-            if let Some((receipt, digest)) = results.remove(row.capability.as_str()) {
-                row.result_receipt = Some(receipt);
-                row.result_sha256 = Some(digest);
-            }
-            if row.capability == CapabilityKind::Search
-                && matches!(row.state, CapabilityState::Ready | CapabilityState::Partial)
-                && !crate::search_service::publication::is_current(conn, case_root, &source.id)?
-            {
-                row.state = CapabilityState::Stale;
-            }
+            let result = results.remove(row.capability.as_str());
+            let publication_current = row.capability != CapabilityKind::Search
+                || !matches!(row.state, CapabilityState::Ready | CapabilityState::Partial)
+                || matches!(result, Some(results::ResultStatus::Stale))
+                || crate::search_service::publication::is_current(conn, case_root, &source.id)?;
+            results::apply(row, result, publication_current);
             attempt::attach(conn, &case_id.0, row)?;
         }
     }

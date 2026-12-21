@@ -23,6 +23,10 @@ pub(super) fn capabilities(
             .structure_run_capabilities()
             .with_import_events(events.clone())
             .with_processing_progress(events.clone())
+            .with_case_projections(crate::case_projection_jobs::runtime(
+                state.task_manager(),
+                &app,
+            ))
             .with_application_events(events),
     ))
 }

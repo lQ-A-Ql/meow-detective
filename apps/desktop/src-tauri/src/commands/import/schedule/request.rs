@@ -23,6 +23,10 @@ pub async fn import_data_source(
                 .structure_run_capabilities()
                 .with_import_events(events.clone())
                 .with_processing_progress(events.clone())
+                .with_case_projections(crate::case_projection_jobs::runtime(
+                    app_state.task_manager(),
+                    &app,
+                ))
                 .with_application_events(events),
         );
         app_state.with_active_case(&expected, |active| {

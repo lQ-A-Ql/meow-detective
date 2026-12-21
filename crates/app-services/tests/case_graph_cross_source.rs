@@ -8,6 +8,11 @@ use domain::{
 use persistence_source::repositories::GraphRepo;
 use persistence_sqlite::repositories::DataSourceRepo;
 
+#[path = "support/evidence_case.rs"]
+mod fixture;
+#[path = "support/query_identity.rs"]
+mod query_identity;
+
 fn node(id: &str, case_id: &str, node_type: NodeType, label: &str, tags: &[&str]) -> GraphNode {
     GraphNode {
         id: id.to_string(),
@@ -42,11 +47,13 @@ fn register_source(
     nodes: &[GraphNode],
     edges: &[GraphEdge],
 ) {
+    let evidence = case_root.join(format!("evidence-{source_id}"));
+    std::fs::create_dir_all(&evidence).unwrap();
     let source = DataSource {
         id: DataSourceId(source_id.to_string()),
         name: source_id.to_string(),
-        kind: DataSourceKind::E01,
-        source_path: case_root.join(format!("{source_id}.E01")),
+        kind: DataSourceKind::LogicalDirectory,
+        source_path: evidence,
         imported_at: chrono::Utc::now(),
         provenance: DataSourceProvenance::unknown(),
     };
@@ -55,6 +62,7 @@ fn register_source(
     DataSourceRepo::new(case_conn)
         .insert_with_storage(case_id, &source, &storage)
         .unwrap();
+    query_identity::register(case_conn, case_id, &source.id).unwrap();
     let source_conn =
         persistence_source::SourceWriteSession::open_or_create(case_root, &source.id).unwrap();
     persistence_source::repositories::DataSourceRepo::new(&source_conn)
@@ -66,6 +74,7 @@ fn register_source(
     GraphRepo::new(&source_conn)
         .insert_edges_batch(edges)
         .unwrap();
+    fixture::publish_source(&source_conn, source_id);
 }
 
 fn graph_query(start_ids: Vec<String>, edge_limit: u32) -> GraphQuery {
@@ -140,15 +149,25 @@ fn exact_entities_bridge_windows_and_linux_source_graphs() {
                 )],
             );
 
-            let snapshot =
-                graph_service::get_graph_snapshot_for_case(case_conn, &active.case_root, case_id)
-                    .unwrap();
+            case_service::rebuild_case_projections(
+                case_conn,
+                &active.case_root,
+                case_id,
+                &std::sync::atomic::AtomicBool::new(false),
+            )
+            .unwrap();
+            let snapshot = graph_service::get_graph_snapshot_for_case_read_only(
+                case_conn,
+                &active.case_root,
+                case_id,
+            )
+            .unwrap();
             assert_eq!(snapshot.data_source_count, 2);
             assert_eq!(snapshot.cross_source_entity_count, 1);
             assert_eq!(snapshot.cross_source_edge_count, 2);
             assert_eq!(snapshot.seed_ids.len(), 1);
 
-            let result = graph_service::query_graph_for_case(
+            let result = graph_service::query_graph_for_case_read_only(
                 case_conn,
                 &active.case_root,
                 case_id,
@@ -218,7 +237,14 @@ fn mixed_source_seeds_are_supported_and_edge_budget_is_reported() {
                     &[],
                 );
             }
-            let result = graph_service::query_graph_for_case(
+            case_service::rebuild_case_projections(
+                case_conn,
+                &active.case_root,
+                case_id,
+                &std::sync::atomic::AtomicBool::new(false),
+            )
+            .unwrap();
+            let result = graph_service::query_graph_for_case_read_only(
                 case_conn,
                 &active.case_root,
                 case_id,
@@ -265,9 +291,19 @@ fn similar_but_non_identical_entities_are_not_connected() {
                     &[],
                 );
             }
-            let snapshot =
-                graph_service::get_graph_snapshot_for_case(case_conn, &active.case_root, case_id)
-                    .unwrap();
+            case_service::rebuild_case_projections(
+                case_conn,
+                &active.case_root,
+                case_id,
+                &std::sync::atomic::AtomicBool::new(false),
+            )
+            .unwrap();
+            let snapshot = graph_service::get_graph_snapshot_for_case_read_only(
+                case_conn,
+                &active.case_root,
+                case_id,
+            )
+            .unwrap();
             assert_eq!(snapshot.cross_source_entity_count, 0);
             assert_eq!(snapshot.cross_source_edge_count, 0);
             assert!(snapshot.seed_ids.is_empty());
@@ -307,9 +343,19 @@ fn source_graph_change_invalidates_case_projection() {
                 &[],
                 &[],
             );
-            let before =
-                graph_service::get_graph_snapshot_for_case(case_conn, &active.case_root, case_id)
-                    .unwrap();
+            case_service::rebuild_case_projections(
+                case_conn,
+                &active.case_root,
+                case_id,
+                &std::sync::atomic::AtomicBool::new(false),
+            )
+            .unwrap();
+            let before = graph_service::get_graph_snapshot_for_case_read_only(
+                case_conn,
+                &active.case_root,
+                case_id,
+            )
+            .unwrap();
             assert_eq!(before.cross_source_entity_count, 0);
 
             let source_conn = persistence_source::SourceWriteSession::open_registered(
@@ -328,9 +374,19 @@ fn source_graph_change_invalidates_case_projection() {
                 )])
                 .unwrap();
 
-            let after =
-                graph_service::get_graph_snapshot_for_case(case_conn, &active.case_root, case_id)
-                    .unwrap();
+            case_service::rebuild_case_projections(
+                case_conn,
+                &active.case_root,
+                case_id,
+                &std::sync::atomic::AtomicBool::new(false),
+            )
+            .unwrap();
+            let after = graph_service::get_graph_snapshot_for_case_read_only(
+                case_conn,
+                &active.case_root,
+                case_id,
+            )
+            .unwrap();
             assert_eq!(after.cross_source_entity_count, 1);
             assert_ne!(before.projection_built_at, after.projection_built_at);
             Ok(())
@@ -344,7 +400,7 @@ fn invalid_edge_type_is_rejected_instead_of_falling_back() {
     let active = case_service::create_case(temp.path(), "case-graph-filter", None).unwrap();
     active
         .with_write::<_, persistence_sqlite::DbError>(|case_conn| {
-            let error = graph_service::query_graph_for_case(
+            let error = graph_service::query_graph_for_case_read_only(
                 case_conn,
                 &active.case_root,
                 &active.meta.id.0,

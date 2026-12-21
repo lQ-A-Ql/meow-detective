@@ -41,6 +41,10 @@ fn publication_rejection_commits_the_original_task_and_job_failure() {
         bitlocker: fixture.state.bitlocker_runtime().clone(),
         preview: fixture.state.preview_runtime().clone(),
         capabilities: fixture.state.structure_run_capabilities().clone(),
+        projections: crate::case_projection_jobs::runtime(
+            fixture.state.task_manager(),
+            fixture.app.handle(),
+        ),
     };
     source_kernel::source_runtime::invalidate_source(
         &fixture.case.0,

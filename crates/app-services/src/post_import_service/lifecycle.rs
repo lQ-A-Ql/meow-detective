@@ -107,8 +107,10 @@ impl ProcessingRunLifecycle {
         connection: &CaseWriteSession,
         state: RunState,
     ) -> std::io::Result<()> {
-        if matches!(state, RunState::Succeeded | RunState::Partial) {
-            crate::case_projection_service::schedule_case_projection(
+        if self.work.kind != ExecutableCapability::Search
+            && matches!(state, RunState::Succeeded | RunState::Partial)
+        {
+            crate::case_projection_service::recover_pending_case_projections(
                 &crate::case_projection_service::CaseProjectionRuntime {
                     tasks: Arc::clone(&self.work.runtime.tasks),
                     events: self.work.runtime.events.clone(),

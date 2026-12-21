@@ -23,6 +23,7 @@ use super::{
     manifest::{collect_case_graph_manifest, CaseGraphManifest},
     CASE_GRAPH_PROJECTION_VERSION,
 };
+use crate::case_projection_service::publication::{visibility, Visibility};
 use crate::graph_service::GraphServiceError;
 
 const CASE_GRAPH_DB_RELATIVE_PATH: &str = "indexes/case-graph.db";
@@ -33,8 +34,21 @@ static CASE_GRAPH_BUILD_LOCK: Lazy<Mutex<()>> = Lazy::new(|| Mutex::new(()));
 pub(crate) struct CaseGraphHandle {
     pub connection: CaseReadSession,
     pub projection: CaseGraphProjection,
+    publication: Visibility,
 }
 
+impl CaseGraphHandle {
+    pub(crate) fn validate_publication(
+        &self,
+        case_conn: &(impl CaseReadAccess + ?Sized),
+        case_root: &Path,
+        case_id: &str,
+    ) -> Result<(), GraphServiceError> {
+        self.publication
+            .require_same(visibility(case_conn, case_root, case_id)?)?;
+        Ok(())
+    }
+}
 struct EntityMember {
     data_source_id: String,
     node: GraphNode,
@@ -47,11 +61,11 @@ struct ProjectedOverlay {
     hub_count: u64,
 }
 
-pub(crate) fn ensure_case_graph(
+pub(crate) fn build_case_graph(
     case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &str,
-) -> Result<CaseGraphHandle, GraphServiceError> {
+) -> Result<(), GraphServiceError> {
     let _guard = CASE_GRAPH_BUILD_LOCK
         .lock()
         .map_err(|_| GraphServiceError::Other("case graph build lock is poisoned".to_string()))?;
@@ -59,9 +73,8 @@ pub(crate) fn ensure_case_graph(
     for _ in 0..2 {
         let manifest = collect_case_graph_manifest(case_conn, case_root, case_id)?;
         let mut writer = CaseWriteSession::open_or_create_case_graph(&path)?;
-        if let Some(projection) = current_projection(&writer, case_id, &manifest.digest)? {
-            drop(writer);
-            return open_handle(&path, projection);
+        if current_projection(&writer, case_id, &manifest.digest)?.is_some() {
+            return Ok(());
         }
 
         let overlay = build_overlay(case_id, &manifest)?;
@@ -92,8 +105,7 @@ pub(crate) fn ensure_case_graph(
                 &overlay.edges,
             )
         })?;
-        drop(writer);
-        return open_handle(&path, projection);
+        return Ok(());
     }
     Err(GraphServiceError::Other(
         "source graph changed repeatedly while building the case graph; retry after analysis completes"
@@ -107,6 +119,10 @@ pub(crate) fn open_case_graph_if_current(
     case_root: &Path,
     case_id: &str,
 ) -> Result<Option<CaseGraphHandle>, GraphServiceError> {
+    let publication = visibility(case_conn, case_root, case_id)?;
+    if !matches!(publication, Visibility::Published(_)) {
+        return Ok(None);
+    }
     let path = case_graph_path(case_root);
     if !path.is_file() {
         return Ok(None);
@@ -119,6 +135,7 @@ pub(crate) fn open_case_graph_if_current(
     Ok(Some(CaseGraphHandle {
         connection,
         projection,
+        publication,
     }))
 }
 
@@ -142,16 +159,6 @@ fn current_projection(
                 && projection.projection_version == CASE_GRAPH_PROJECTION_VERSION
                 && projection.source_manifest == source_manifest
         }))
-}
-
-fn open_handle(
-    path: &Path,
-    projection: CaseGraphProjection,
-) -> Result<CaseGraphHandle, GraphServiceError> {
-    Ok(CaseGraphHandle {
-        connection: CaseReadSession::open_case_graph(path)?,
-        projection,
-    })
 }
 
 fn build_overlay(

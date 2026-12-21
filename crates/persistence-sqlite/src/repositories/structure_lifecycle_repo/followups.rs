@@ -6,6 +6,55 @@ use super::{FollowupProjection, StructureLifecycleRepo};
 use crate::DbResult;
 
 impl<M: crate::CaseAccessMode> StructureLifecycleRepo<'_, M> {
+    pub fn case_projection_publication(
+        &self,
+        case_id: &str,
+    ) -> DbResult<Option<(i64, String, bool)>> {
+        Ok(self.conn.query_row(
+            "SELECT generation,input_identity,published FROM case_projection_publications WHERE case_id=?1",
+            [case_id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        ).optional()?)
+    }
+
+    pub fn begin_case_projection(&self, case_id: &str, input_identity: &str) -> DbResult<i64>
+    where
+        M: crate::CaseWriteMode,
+    {
+        Ok(self.conn.query_row(
+            "INSERT INTO case_projection_publications(case_id,generation,input_identity,published)
+             VALUES(?1,1,?2,0)
+             ON CONFLICT(case_id) DO UPDATE SET generation=generation+1,
+                 input_identity=excluded.input_identity,published=0 RETURNING generation",
+            params![case_id, input_identity],
+            |row| row.get(0),
+        )?)
+    }
+
+    pub fn publish_case_projection(&self, case_id: &str, generation: i64) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
+        let changed = self.conn.execute(
+            "UPDATE case_projection_publications SET published=1
+             WHERE case_id=?1 AND generation=?2 AND published=0",
+            params![case_id, generation],
+        )?;
+        if changed != 1 {
+            return Err(crate::DbError::SourceRevisionChanged);
+        }
+        Ok(())
+    }
+
+    pub fn has_pending_case_projection(&self, case_id: &str) -> DbResult<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM structure_followup_projections
+              WHERE case_id=?1 AND status='pending' AND projection_kind='case-graph')",
+            [case_id],
+            |row| row.get(0),
+        )?)
+    }
+
     pub fn completed_source_projection(
         &self,
         case_id: &str,

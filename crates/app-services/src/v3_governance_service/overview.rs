@@ -32,12 +32,11 @@ pub fn get_case_overview_snapshot_for_case(
         )?;
     let artifact_family_counts = aggregate_artifact_family_counts(&source_counts);
     let platform_coverage = assess_source_artifact_counts(source_counts).coverage;
-    let correlation = crate::correlation::get_correlation_snapshot_for_case(
-        conn, case_root, &case_id,
-    )
-    .map_err(|error| {
-        V3GovernanceError::Other(format!("load overview correlation statistics: {error}"))
-    })?;
+    let correlation =
+        crate::correlation::get_correlation_snapshot_read_only_for_case(conn, case_root, &case_id)
+            .map_err(|error| {
+                V3GovernanceError::Other(format!("load overview correlation statistics: {error}"))
+            })?;
 
     Ok(CaseOverviewSnapshotDto {
         generated_at: Utc::now().to_rfc3339(),

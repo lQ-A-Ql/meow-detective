@@ -54,10 +54,10 @@ fn network_facts_keep_full_references_when_two_real_sources_share_a_local_file_i
             for source_id in ["source-a", "source-b"] {
                 add_source(&case, connection, source_id)?;
             }
-            infrastructure_graph_service::rebuild_infrastructure_graph_for_case(
+            app_services::cases::rebuild_case_projections(
                 connection,
                 &case.active.case_root,
-                &case.active.meta.id,
+                &case.active.meta.id.0,
                 &AtomicBool::new(false),
             )
             .unwrap();
@@ -111,10 +111,10 @@ fn refresh_graph(
     case: &fixture::EvidenceCase,
     connection: &mut persistence_sqlite::CaseWriteSession,
 ) -> domain::infrastructure_graph::InfrastructureGraph {
-    infrastructure_graph_service::rebuild_infrastructure_graph_for_case(
+    app_services::cases::rebuild_case_projections(
         connection,
         &case.active.case_root,
-        &case.active.meta.id,
+        &case.active.meta.id.0,
         &AtomicBool::new(false),
     )
     .unwrap();

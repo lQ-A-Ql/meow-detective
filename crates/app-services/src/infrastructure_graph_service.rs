@@ -5,7 +5,6 @@ use domain::infrastructure_graph::{
 use domain::CaseId;
 use persistence_sqlite::repositories::InfrastructureGraphRepo;
 use persistence_sqlite::CaseReadAccess;
-use persistence_sqlite::CaseWriteSession;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 mod kubernetes_network_facts;
@@ -35,15 +34,16 @@ impl domain::error::ServiceErrorCategory for InfrastructureProjectionError {
     }
 }
 
-pub fn rebuild_infrastructure_graph_for_case(
-    connection: &mut CaseWriteSession,
+pub(crate) fn prepare_infrastructure_graph(
+    connection: &(impl CaseReadAccess + ?Sized),
     case_root: &std::path::Path,
     case_id: &CaseId,
     cancel_token: &AtomicBool,
-) -> Result<(), InfrastructureProjectionError> {
+) -> Result<network_facts::PreparedNetworkFacts, InfrastructureProjectionError> {
     ensure_not_cancelled(cancel_token)?;
-    network_facts::refresh_network_facts(connection, case_root, case_id)?;
-    ensure_not_cancelled(cancel_token)
+    let facts = network_facts::prepare_network_facts(connection, case_root, case_id)?;
+    ensure_not_cancelled(cancel_token)?;
+    Ok(facts)
 }
 
 fn ensure_not_cancelled(cancel_token: &AtomicBool) -> Result<(), InfrastructureProjectionError> {
@@ -59,6 +59,8 @@ pub fn get_infrastructure_graph(
     case_root: &std::path::Path,
     case_id: &CaseId,
 ) -> Result<InfrastructureGraph, persistence_sqlite::DbError> {
+    use crate::case_projection_service::publication::visibility;
+    let publication = visibility(connection, case_root, &case_id.0)?.require_readable()?;
     let mut network_diagnostics = Vec::new();
     let repo = InfrastructureGraphRepo::new(connection);
     let mut nodes = repo
@@ -120,6 +122,7 @@ pub fn get_infrastructure_graph(
         &mut network_diagnostics,
     )?;
     provenance::normalize(&mut nodes, &mut edges)?;
+    publication.require_same(visibility(connection, case_root, &case_id.0)?)?;
     Ok(InfrastructureGraph {
         nodes,
         edges,

@@ -25,21 +25,13 @@ export function selectCapabilityProgressRows(
         row.capability === capability &&
         (row.activeAttempt || (row.state !== CapabilityState.READY && row.state !== CapabilityState.NOT_APPLICABLE)),
     )
-    .map((row) =>
-      row.activeAttempt
-        ? {
-            ...row,
-            state: row.activeAttempt.state,
-            progress: row.activeAttempt.progress,
-            detail: row.activeAttempt.detail,
-          }
-        : row,
-    )
     .sort((left, right) => {
       if (left.dataSourceId === selectedDataSourceId) return -1;
       if (right.dataSourceId === selectedDataSourceId) return 1;
       return (
-        statePriority[left.state] - statePriority[right.state] || left.dataSourceId.localeCompare(right.dataSourceId)
+        statePriority[left.activeAttempt?.state ?? left.state] -
+          statePriority[right.activeAttempt?.state ?? right.state] ||
+        left.dataSourceId.localeCompare(right.dataSourceId)
       );
     });
 }

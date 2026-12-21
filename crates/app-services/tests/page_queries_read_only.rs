@@ -504,6 +504,48 @@ fn projection_builder_publishes_ready_then_reports_stale_generation() {
 }
 
 #[test]
+fn interrupted_case_projection_withholds_all_results_until_recovery() {
+    let temp = workspace();
+    let active = case_service::create_case(temp.path(), "projection-recover", None).unwrap();
+    let path = active.db_path();
+    let root = &active.case_root;
+    let case = &active.meta.id;
+    let mut writer = persistence_sqlite::CaseWriteSession::open_existing(&path).unwrap();
+    let cancel = AtomicBool::new(false);
+    case_projection_service::rebuild_case_projections(&mut writer, root, &case.0, &cancel).unwrap();
+    persistence_sqlite::repositories::StructureLifecycleRepo::new(&writer)
+        .begin_case_projection(&case.0, &"0".repeat(64))
+        .unwrap();
+    drop(writer);
+
+    let reader = CaseReadSession::open(&path).unwrap();
+    let snapshot =
+        graph_service::get_graph_snapshot_for_case_read_only(&reader, root, &case.0).unwrap();
+    assert_eq!(snapshot.projection_status, "stale");
+    assert!(correlation::get_correlation_snapshot_read_only_for_case(&reader, root, case).is_err());
+    assert!(infrastructure_graph_service::get_infrastructure_graph(&reader, root, case).is_err());
+
+    let runtime = case_projection_service::CaseProjectionRuntime {
+        tasks: std::sync::Arc::new(source_kernel::task_runtime::TaskManager::new()),
+        events: None,
+    };
+    let writer = persistence_sqlite::CaseWriteSession::open_existing(&path).unwrap();
+    assert!(case_projection_service::recover_pending_case_projections(
+        &runtime, &writer, &case.0, root,
+    )
+    .unwrap()
+    .is_some());
+    for (_, result) in runtime.tasks.wait_all(std::time::Duration::from_secs(30)) {
+        result.unwrap();
+    }
+    let snapshot =
+        graph_service::get_graph_snapshot_for_case_read_only(&reader, root, &case.0).unwrap();
+    assert_eq!(snapshot.projection_status, "ready");
+    correlation::get_correlation_snapshot_read_only_for_case(&reader, root, case).unwrap();
+    infrastructure_graph_service::get_infrastructure_graph(&reader, root, case).unwrap();
+}
+
+#[test]
 fn projection_builder_honors_pre_cancelled_work() {
     let temp = workspace();
     let active = case_service::create_case(temp.path(), "projection-cancel", None).unwrap();

@@ -17,7 +17,7 @@ pub(crate) fn recover_pending(
         .map_err(CommandError::from_typed_service_error)
 }
 
-fn runtime(task_manager: &Arc<TaskManager>, app: &AppHandle) -> CaseProjectionRuntime {
+pub(crate) fn runtime(task_manager: &Arc<TaskManager>, app: &AppHandle) -> CaseProjectionRuntime {
     CaseProjectionRuntime {
         tasks: Arc::clone(task_manager),
         events: Some(crate::post_import_scheduler::event_sink(app)),

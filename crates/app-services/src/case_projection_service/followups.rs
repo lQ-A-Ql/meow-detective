@@ -4,11 +4,38 @@ use persistence_sqlite::CaseReadAccess;
 use persistence_sqlite::CaseWriteTx;
 use persistence_sqlite::DbResult;
 
-#[derive(PartialEq, Eq)]
+#[derive(serde::Serialize, PartialEq, Eq)]
 pub(super) struct SourceProjectionInput {
     pub(super) source: domain::DataSourceId,
     revision: domain::structure::SourceRevisionRef,
     pub(super) generation: Option<String>,
+    storage_generation: String,
+    catalog_revision: u64,
+    artifact_revision: u64,
+    timeline_revision: u64,
+}
+
+#[derive(serde::Serialize, PartialEq, Eq)]
+pub(super) struct ProjectionInputs {
+    pub(super) sources: Vec<SourceProjectionInput>,
+    hosts: Vec<(String, String)>,
+}
+
+pub(super) fn identity(inputs: &ProjectionInputs) -> DbResult<String> {
+    domain::structure::canonical_identity_digest("case-projection-inputs-v1", inputs)
+        .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))
+}
+
+pub(super) fn capture(
+    connection: &(impl CaseReadAccess + ?Sized),
+    root: &std::path::Path,
+    case_id: &str,
+) -> DbResult<ProjectionInputs> {
+    Ok(ProjectionInputs {
+        sources: source_inputs(connection, root, case_id)?,
+        hosts: persistence_sqlite::repositories::InfrastructureNetworkFactRepo::new(connection)
+            .list_host_sources(case_id)?,
+    })
 }
 
 pub(super) fn complete(
@@ -33,41 +60,41 @@ pub(super) fn complete(
     Ok(())
 }
 
-pub(super) fn source_requests(
-    connection: &(impl CaseReadAccess + ?Sized),
-    root: &std::path::Path,
-    case_id: &str,
-) -> DbResult<Vec<(domain::DataSourceId, String)>> {
-    pending_sources(
-        connection,
-        case_id,
-        &source_inputs(connection, root, case_id)?,
-    )
-}
-
-pub(super) fn source_inputs(
+fn source_inputs(
     connection: &(impl CaseReadAccess + ?Sized),
     root: &std::path::Path,
     case_id: &str,
 ) -> DbResult<Vec<SourceProjectionInput>> {
     let mut inputs = Vec::new();
-    let sources = persistence_sqlite::repositories::DataSourceRepo::new(connection);
     let revisions = persistence_sqlite::repositories::SourceRevisionRepo::new(connection);
-    for source in sources.find_by_case(&domain::CaseId(case_id.into()))? {
-        if !sources.find_storage(&source.id)?.is_some_and(|storage| {
-            matches!(storage.import_state.as_str(), "ready" | "ready_metadata")
-        }) {
-            continue;
-        }
-        let source_connection = persistence_source::control::open_registered_source_db_read_only(
-            connection, root, &source.id,
-        )?;
+    let sources = source_kernel::source_db::open_ready_source_connections_read_only(
+        connection,
+        root,
+        &domain::CaseId(case_id.into()),
+    )
+    .map_err(source_kernel::source_db::ReadySourceError::into_db_error)?;
+    for (source, source_connection) in sources {
+        let native = persistence_source::runtime::open_source_for_read(&source_connection)?;
+        let snapshot = native.snapshot();
+        let read_error = |error: persistence_source::runtime::StorageRuntimeError| {
+            persistence_sqlite::DbError::System(error.to_string())
+        };
         inputs.push(SourceProjectionInput {
-            revision: revisions.current(case_id, &source.id.0)?.0,
-            source: source.id,
+            revision: revisions.current(case_id, &source.0)?.0,
+            source,
             generation: persistence_source::publication::case_projection_requested(
                 &source_connection,
             )?,
+            storage_generation: crate::result_query::generation_name(native.source_root())?,
+            catalog_revision: native
+                .catalog_cursor_revision(&snapshot)
+                .map_err(read_error)?,
+            artifact_revision: native
+                .artifact_cursor_revision(&snapshot)
+                .map_err(read_error)?,
+            timeline_revision: native
+                .timeline_cursor_revision(&snapshot)
+                .map_err(read_error)?,
         });
     }
     inputs.sort_unstable_by(|a, b| a.source.0.cmp(&b.source.0));

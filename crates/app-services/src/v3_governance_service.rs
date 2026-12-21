@@ -56,7 +56,7 @@ pub fn get_v3_governance_snapshot_for_case_read_only(
     let mut v2 =
         crate::governance::get_v2_governance_snapshot_for_case_read_only(conn, case_root, case_id)?;
 
-    let graph_statistics = build_graph_stats_for_case_read_only(conn, case_root, case_id)?;
+    let graph_statistics = build_graph_stats_for_case(conn, case_root, case_id)?;
     let platform_assessment =
         build_platform_coverage_for_case(conn, case_root, &domain::CaseId(case_id.to_string()))?;
     apply_platform_integrity_gate(&mut v2, &platform_assessment);
@@ -74,23 +74,6 @@ pub fn get_v3_governance_snapshot_for_case_read_only(
 // ── Graph Statistics ───────────────────────────────────────────────────────
 
 fn build_graph_stats_for_case(
-    conn: &(impl CaseReadAccess + ?Sized),
-    case_root: &Path,
-    case_id: &str,
-) -> Result<GraphStatsDto, V3GovernanceError> {
-    let graph_snapshot =
-        crate::graph_service::get_graph_snapshot_for_case(conn, case_root, case_id)?;
-    Ok(GraphStatsDto {
-        node_count_by_type: graph_snapshot.node_count_by_type,
-        edge_count_by_type: graph_snapshot.edge_count_by_type,
-        total_nodes: graph_snapshot.total_nodes,
-        total_edges: graph_snapshot.total_edges,
-        density: graph_snapshot.density,
-        largest_component_size: graph_snapshot.largest_component_size,
-    })
-}
-
-fn build_graph_stats_for_case_read_only(
     conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &str,

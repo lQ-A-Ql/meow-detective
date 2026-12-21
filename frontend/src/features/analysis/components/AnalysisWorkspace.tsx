@@ -1,92 +1,14 @@
 import { errorMessage } from '@/lib/errors';
 import { useTranslation } from 'react-i18next';
-import { LoaderCircle, CircleAlert } from '@/components/icons';
 import { AnalysisEmptyState, AnalysisHeader } from '@/features/analysis/components/AnalysisPanels';
 import { AnalysisSourceSidebar } from '@/features/analysis/components/AnalysisSourceSidebar';
 import { AndroidAnalysisView } from '@/features/analysis/components/AndroidAnalysisView';
 import { LinuxAnalysisView } from '@/features/analysis/components/LinuxAnalysisView';
 import { WindowsAnalysisView } from '@/features/analysis/components/WindowsAnalysisView';
 import type { AnalysisWorkspaceModel } from '@/features/analysis/use-analysis-workspace-model';
-import { CapabilityState, type CapabilityProgress } from '@/types/models';
-import { Progress } from '@/app/components/ui/progress';
+import { CapabilityProgressPanel } from '@/features/capability';
 import { WorkspaceFrame } from '@/components/layout/WorkspaceFrame';
 import { WorkspaceCard } from '@/components/layout/WorkspaceCard';
-
-function formatArtifactProgress(progress?: CapabilityProgress): string | undefined {
-  if (!progress) return undefined;
-  const total = progress.total;
-  const done = progress.done;
-  const phase = progress.phase ? ` · ${progress.phase}` : '';
-  return total !== undefined ? `${done}/${total}${phase}` : `${done}${phase}`;
-}
-
-/** Lightweight advisory strip: extraction in progress / partial / deferred / failed never blocks viewing. */
-function AnalysisCapabilityHint({
-  artifactsState,
-  artifactsProgress,
-  artifactsDetail,
-}: {
-  artifactsState: CapabilityState;
-  artifactsProgress?: CapabilityProgress;
-  artifactsDetail?: string;
-}) {
-  const { t } = useTranslation();
-  const progressText = formatArtifactProgress(artifactsProgress);
-  if (artifactsState === CapabilityState.RUNNING || artifactsState === CapabilityState.QUEUED) {
-    const total = artifactsProgress?.total ?? 0n;
-    const done = artifactsProgress?.done ?? 0n;
-    const ratio = total > 0n ? (done * 100n + total / 2n) / total : 0n;
-    return (
-      <div className="border-b border-forensics-warning-border bg-forensics-warning-bg px-4 py-2 text-[11px] text-forensics-warning-text">
-        <div className="flex items-center gap-2">
-          <LoaderCircle size={12} className="shrink-0 animate-spin" />
-          <span className="min-w-0 flex-1">
-            {progressText
-              ? t('analysis.capability.artifactsRunningWithProgress', { progress: progressText })
-              : t('analysis.capability.artifactsRunning')}
-          </span>
-        </div>
-        <Progress
-          className="mt-2 h-1"
-          value={total > 0n ? Number(ratio > 100n ? 100n : ratio) : undefined}
-          indeterminate={total <= 0n}
-          aria-label={t('analysis.capability.artifactsRunning')}
-        />
-      </div>
-    );
-  }
-  if (artifactsState === CapabilityState.PARTIAL) {
-    return (
-      <div className="flex items-center gap-2 border-b border-forensics-border bg-forensics-panel px-4 py-2 text-[11px] text-forensics-muted">
-        <CircleAlert size={12} className="shrink-0" />
-        <span className="min-w-0 flex-1">{t('analysis.capability.artifactsPartial')}</span>
-      </div>
-    );
-  }
-  if (artifactsState === CapabilityState.DEFERRED) {
-    return (
-      <div className="flex items-center gap-2 border-b border-forensics-warning-border bg-forensics-warning-bg px-4 py-2 text-[11px] text-forensics-warning-text">
-        <CircleAlert size={12} className="shrink-0" />
-        <span className="min-w-0 flex-1">
-          {t('analysis.capability.artifactsDeferred')}
-          {artifactsDetail ? `: ${artifactsDetail}` : ''}
-        </span>
-      </div>
-    );
-  }
-  if (artifactsState === CapabilityState.FAILED) {
-    return (
-      <div className="flex items-center gap-2 border-b border-forensics-error-border bg-forensics-error-bg px-4 py-2 text-[11px] text-forensics-error-text">
-        <CircleAlert size={12} className="shrink-0" />
-        <span className="min-w-0 flex-1">
-          {t('analysis.capability.artifactsFailed')}
-          {artifactsDetail ? `: ${artifactsDetail}` : ''}
-        </span>
-      </div>
-    );
-  }
-  return null;
-}
 
 interface AnalysisWorkspaceProps {
   model: AnalysisWorkspaceModel;
@@ -127,12 +49,10 @@ export function AnalysisWorkspace({ model }: AnalysisWorkspaceProps) {
             onRefresh={model.refresh}
             selectedDataSourceId={model.selectedDataSourceId}
           />
-          {model.artifactsCapabilityState && model.selectedPlatform ? (
-            <AnalysisCapabilityHint
-              artifactsState={model.artifactsCapabilityState}
-              artifactsProgress={model.artifactsCapabilityProgress}
-              artifactsDetail={model.artifactsCapabilityDetail}
-            />
+          {model.artifactCapabilityRows.length > 0 && model.selectedPlatform ? (
+            <div className="px-4 py-2">
+              <CapabilityProgressPanel rows={model.artifactCapabilityRows} sources={model.readyDataSources} />
+            </div>
           ) : null}
 
           {!model.hasCase && model.currentCaseIsSuccess ? (

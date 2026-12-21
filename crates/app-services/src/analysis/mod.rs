@@ -122,9 +122,8 @@ pub use structure_runtime::runs::TimelineProjectionStats;
 pub use structure_runtime::runs::TimelineWriteTimings;
 
 pub use crate::correlation::{
-    get_correlation_snapshot, get_correlation_snapshot_for_case,
-    get_correlation_snapshot_read_only, get_correlation_snapshot_read_only_for_case,
-    invalidate_correlation_cache, rebuild_correlation_snapshot_for_case, CorrelationError,
+    get_correlation_snapshot, get_correlation_snapshot_read_only,
+    get_correlation_snapshot_read_only_for_case, invalidate_correlation_cache, CorrelationError,
 };
 
 pub use crate::entity_resolution::{

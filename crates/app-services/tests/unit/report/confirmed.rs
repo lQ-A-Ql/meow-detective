@@ -92,6 +92,49 @@ fn stage_unconfirmed_generation(
 }
 
 #[test]
+fn capability_source_revision_change_withdraws_an_old_receipt() {
+    let (_root, active) = imported_case();
+    let connection = active.write_session().unwrap();
+    let matrix = || {
+        crate::capability_service::derive_capability_matrix(
+            &*connection,
+            &active.case_root,
+            &active.meta.id,
+        )
+        .unwrap()
+    };
+    let before = matrix()
+        .sources
+        .into_iter()
+        .find(|row| row.capability == domain::capability::CapabilityKind::Artifacts)
+        .unwrap();
+    assert!(before.result_receipt.is_some(), "{before:?}");
+    let revisions = persistence_sqlite::repositories::SourceRevisionRepo::new(&*connection);
+    let (previous, mut content) = revisions
+        .current(&active.meta.id.0, &before.data_source_id)
+        .unwrap();
+    content.acquisition_id = domain::structure::AcquisitionId("next-acquisition".into());
+    assert_ne!(
+        revisions
+            .bind(&active.meta.id.0, &before.data_source_id, &content, true)
+            .unwrap(),
+        previous
+    );
+
+    let after = matrix()
+        .sources
+        .into_iter()
+        .find(|row| {
+            row.capability == before.capability && row.data_source_id == before.data_source_id
+        })
+        .unwrap();
+    assert_eq!(after.state, domain::capability::CapabilityState::Stale);
+    assert!(after.result_receipt.is_none());
+    assert!(after.result_sha256.is_none());
+    assert!(after.progress.is_none());
+}
+
+#[test]
 fn default_and_explicit_report_inputs_share_the_confirmed_receipt_and_generation() {
     let (_root, active) = imported_case();
     let connection = active.write_session().unwrap();

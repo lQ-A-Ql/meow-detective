@@ -24,7 +24,7 @@ import {
   isExtractionCategory,
 } from '@/features/analysis/types';
 import { useCurrentCase, useDataSources } from '@/lib/query/case-session';
-import { useCapabilityMatrix, useSourceCapability } from '@/features/capability';
+import { selectCapabilityProgressRows, useCapabilityMatrix } from '@/features/capability';
 import { CapabilityKind, ReportFormat } from '@/types/models';
 import { useExportReport, useSaveReport } from '@/features/reports';
 import { DEFAULT_REPORT_SCOPE } from '@/features/reports';
@@ -52,10 +52,13 @@ export function useAnalysisWorkspaceModel() {
     () => readyDataSources.find((source) => source.id === selectedDataSourceId),
     [readyDataSources, selectedDataSourceId],
   );
-  // Advisory only: artifacts/platformFacts rows never block entry; running/partial
-  // states surface "抽取中/部分" hints while existing results stay visible.
-  const artifactsCapability = useSourceCapability(selectedDataSource?.id, CapabilityKind.ARTIFACTS);
-  const platformFactsCapability = useSourceCapability(selectedDataSource?.id, CapabilityKind.PLATFORM_FACTS);
+  const artifactCapabilityRows = useMemo(
+    () =>
+      selectCapabilityProgressRows(capabilityMatrix, CapabilityKind.ARTIFACTS).filter(
+        (row) => row.dataSourceId === selectedDataSource?.id,
+      ),
+    [capabilityMatrix, selectedDataSource?.id],
+  );
   const selectedPlatform = selectedDataSource?.platform;
   const selectedSourceContextKey = analysisSourceContextKey(currentCase.data?.id, selectedDataSource);
   const sourceEpoch = useRef(new AnalysisSourceEpoch(selectedSourceContextKey)).current;
@@ -402,10 +405,7 @@ export function useAnalysisWorkspaceModel() {
     activeLinuxTab,
     activeAndroidTab,
     extractionRunning,
-    artifactsCapabilityState: artifactsCapability?.state,
-    artifactsCapabilityProgress: artifactsCapability?.progress,
-    artifactsCapabilityDetail: artifactsCapability?.detail,
-    platformFactsCapabilityState: platformFactsCapability?.state,
+    artifactCapabilityRows,
     windowsError,
     linuxError,
     androidError,

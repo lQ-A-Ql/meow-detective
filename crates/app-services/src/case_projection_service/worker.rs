@@ -67,6 +67,7 @@ fn build_latest(
     requests: &Mutex<Requests>,
     cancel: &AtomicBool,
 ) -> Result<CaseProjectionBuildReport, CaseProjectionError> {
+    let mut retried_changed_inputs = false;
     loop {
         if let Err(error) =
             runtime
@@ -103,20 +104,20 @@ fn build_latest(
         let mut state = requests
             .lock()
             .map_err(|error| std::io::Error::other(error.to_string()))?;
-        if matches!(result, Err(CaseProjectionError::InputsChanged)) {
-            if state.epoch != epoch {
-                continue;
-            }
-            if state.active_job.as_deref() == Some(&job.0) {
-                state.active_job = None;
-            }
+        let newer_request = state.epoch != epoch;
+        if newer_request
+            && (result.is_ok() || matches!(result, Err(CaseProjectionError::InputsChanged)))
+        {
+            retried_changed_inputs = false;
+            continue;
         }
-        let report = result?;
-        if state.epoch == epoch {
-            if state.active_job.as_deref() == Some(&job.0) {
-                state.active_job = None;
-            }
-            return Ok(report);
+        if matches!(result, Err(CaseProjectionError::InputsChanged)) && !retried_changed_inputs {
+            retried_changed_inputs = true;
+            continue;
         }
+        if state.active_job.as_deref() == Some(&job.0) {
+            state.active_job = None;
+        }
+        return result;
     }
 }

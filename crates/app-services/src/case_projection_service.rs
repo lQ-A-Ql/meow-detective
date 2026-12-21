@@ -4,6 +4,7 @@ use persistence_sqlite::{CaseWriteAccess, CaseWriteSession};
 use serde::{Deserialize, Serialize};
 
 mod followups;
+pub(crate) mod publication;
 mod scheduler;
 mod worker;
 pub use scheduler::{
@@ -40,7 +41,7 @@ pub enum CaseProjectionError {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CaseProjectionJobOutcome {
+enum CaseProjectionJobOutcome {
     Completed(String),
     Cancelled,
     Failed(String),
@@ -66,32 +67,52 @@ pub fn rebuild_case_projections(
     cancel_token: &AtomicBool,
 ) -> Result<CaseProjectionBuildReport, CaseProjectionError> {
     ensure_not_cancelled(cancel_token)?;
+    let _writer = publication::lock_writer(case_root)?;
+    let inputs = followups::capture(case_conn, case_root, case_id)?;
+    let identity = followups::identity(&inputs)?;
     let pending = persistence_sqlite::repositories::StructureLifecycleRepo::new(case_conn)
         .list_pending_followups(case_id)?;
-    let inputs = followups::source_inputs(case_conn, case_root, case_id)?;
-    let source_requests = followups::pending_sources(case_conn, case_id, &inputs)?;
+    let source_requests = followups::pending_sources(case_conn, case_id, &inputs.sources)?;
+    let generation = persistence_sqlite::repositories::StructureLifecycleRepo::new(case_conn)
+        .begin_case_projection(case_id, &identity)?;
+    let case = domain::CaseId(case_id.to_string());
+    let network = crate::infrastructure_graph_service::prepare_infrastructure_graph(
+        case_conn,
+        case_root,
+        &case,
+        cancel_token,
+    )
+    .map_err(map_infrastructure)?;
     crate::correlation::rebuild_correlation_snapshot_for_case(
         case_conn,
         case_root,
-        &domain::CaseId(case_id.to_string()),
+        &case,
         cancel_token,
-    )?;
+    )
+    .map_err(|error| match error {
+        crate::correlation::CorrelationError::Cancelled => CaseProjectionError::Cancelled,
+        error => error.into(),
+    })?;
     ensure_not_cancelled(cancel_token)?;
-    crate::infrastructure_graph_service::rebuild_infrastructure_graph_for_case(
-        case_conn,
-        case_root,
-        &domain::CaseId(case_id.to_string()),
-        cancel_token,
-    )?;
-    ensure_not_cancelled(cancel_token)?;
-    crate::graph_service::rebuild_case_graph_for_case(case_conn, case_root, case_id, cancel_token)?;
+    crate::graph_service::rebuild_case_graph_for_case(case_conn, case_root, case_id, cancel_token)
+        .map_err(|error| match error {
+            crate::graph_service::GraphServiceError::Cancelled => CaseProjectionError::Cancelled,
+            error => error.into(),
+        })?;
     ensure_not_cancelled(cancel_token)?;
     case_conn.with_immediate_tx(|transaction| {
         ensure_not_cancelled(cancel_token)?;
-        if followups::source_inputs(transaction, case_root, case_id)? != inputs {
+        if followups::capture(transaction, case_root, case_id)? != inputs {
             return Err(CaseProjectionError::InputsChanged);
         }
+        network.publish(transaction, &case)?;
         followups::complete(transaction, case_id, &pending, &source_requests)?;
+        let repo = persistence_sqlite::repositories::StructureLifecycleRepo::new(transaction);
+        if repo.has_pending_case_projection(case_id)? {
+            return Err(CaseProjectionError::InputsChanged);
+        }
+        ensure_not_cancelled(cancel_token)?;
+        repo.publish_case_projection(case_id, generation)?;
         Ok(())
     })?;
     Ok(CaseProjectionBuildReport {
@@ -102,20 +123,15 @@ pub fn rebuild_case_projections(
     })
 }
 
-pub fn run_case_projection_job(
-    connection: &mut CaseWriteSession,
-    case_root: &Path,
-    case_id: &str,
-    job_id: &domain::JobId,
-    cancel_token: &AtomicBool,
-) -> Result<CaseProjectionJobOutcome, crate::job_service::JobServiceError> {
-    let repo = persistence_sqlite::repositories::JobRepo::new(connection);
-    if !repo.start(job_id)? {
-        return Ok(CaseProjectionJobOutcome::Cancelled);
+fn map_infrastructure(
+    error: crate::infrastructure_graph_service::InfrastructureProjectionError,
+) -> CaseProjectionError {
+    match error {
+        crate::infrastructure_graph_service::InfrastructureProjectionError::Cancelled => {
+            CaseProjectionError::Cancelled
+        }
+        error => error.into(),
     }
-    repo.update_progress(job_id, 5, "Building case projections")?;
-    let result = rebuild_case_projections(connection, case_root, case_id, cancel_token);
-    finish_case_projection_job(connection, job_id, result)
 }
 
 fn finish_case_projection_job(

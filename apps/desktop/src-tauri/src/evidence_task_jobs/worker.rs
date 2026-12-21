@@ -25,6 +25,7 @@ pub(super) struct TaskContext {
     pub bitlocker: Arc<app_services::bitlocker_service::BitLockerUnlockRegistry>,
     pub preview: Arc<app_services::evidence::PreviewRuntimeRegistry>,
     pub capabilities: Arc<app_services::import::StructureRunCapabilityPort>,
+    pub projections: app_services::cases::CaseProjectionRuntime,
 }
 pub(super) fn run(
     ctx: Arc<TaskContext>,
@@ -36,6 +37,20 @@ pub(super) fn run(
     }))
     .unwrap_or_else(|_| Err(EvidenceTaskError::InvalidState("Evidence task failed")));
     let result = complete_result(&ctx, &mut conn, result).map_err(|error| error.to_string())?;
+    let projection_schedule = match &result {
+        Ok(EvidenceTaskResult::NestedImport(_)) => {
+            app_services::cases::recover_pending_case_projections(
+                &ctx.projections,
+                &conn,
+                &ctx.case.0,
+                &ctx.root,
+            )
+        }
+        _ => Ok(None),
+    };
+    if let Err(error) = projection_schedule {
+        tracing::warn!(%error, "Nested import completed but case projection scheduling failed");
+    }
     let success = result.is_ok();
     let cancelled = result
         .as_ref()

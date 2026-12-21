@@ -52,15 +52,16 @@ pub fn get_correlation_snapshot_read_only(
     compute_correlation_snapshot_read_only(conn)
 }
 
-pub fn get_correlation_snapshot_for_case(
+fn prepare_case_correlation(
     case_conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &domain::CaseId,
-) -> Result<CorrelationSnapshot, CorrelationError> {
-    let mut merged = empty_snapshot();
+    cancel_token: &AtomicBool,
+) -> Result<(), CorrelationError> {
     for (source_id, source_conn) in
         source_kernel::source_db::open_ready_source_connections(case_conn, case_root, case_id)?
     {
+        ensure_not_cancelled(cancel_token)?;
         let binding = super::read_binding::CorrelationReadBinding::capture(
             case_conn,
             case_id,
@@ -69,10 +70,8 @@ pub fn get_correlation_snapshot_for_case(
         )?;
         let mut snapshot = get_correlation_snapshot(&source_conn)?;
         binding.finish(case_conn, &source_conn, &mut snapshot)?;
-        merge_source_snapshot(&mut merged, snapshot, &source_id);
     }
-    finalize_snapshot_counts(&mut merged);
-    Ok(merged)
+    Ok(())
 }
 
 pub fn get_correlation_snapshot_read_only_for_case(
@@ -80,12 +79,14 @@ pub fn get_correlation_snapshot_read_only_for_case(
     case_root: &Path,
     case_id: &domain::CaseId,
 ) -> Result<CorrelationSnapshot, CorrelationError> {
+    use crate::case_projection_service::publication::visibility;
+    source_kernel::source_db::ready_data_sources(case_conn, case_id)?;
+    let publication = visibility(case_conn, case_root, &case_id.0)?.require_readable()?;
+    let sources = source_kernel::source_db::open_ready_source_connections_read_only(
+        case_conn, case_root, case_id,
+    )?;
     let mut merged = empty_snapshot();
-    for (source_id, source_conn) in
-        source_kernel::source_db::open_ready_source_connections_read_only(
-            case_conn, case_root, case_id,
-        )?
-    {
+    for (source_id, source_conn) in sources {
         let binding = super::read_binding::CorrelationReadBinding::capture(
             case_conn,
             case_id,
@@ -97,17 +98,18 @@ pub fn get_correlation_snapshot_read_only_for_case(
         merge_source_snapshot(&mut merged, snapshot, &source_id);
     }
     finalize_snapshot_counts(&mut merged);
+    publication.require_same(visibility(case_conn, case_root, &case_id.0)?)?;
     Ok(merged)
 }
 
-pub fn rebuild_correlation_snapshot_for_case(
+pub(crate) fn rebuild_correlation_snapshot_for_case(
     case_conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &domain::CaseId,
     cancel_token: &AtomicBool,
 ) -> Result<(), CorrelationError> {
     ensure_not_cancelled(cancel_token)?;
-    get_correlation_snapshot_for_case(case_conn, case_root, case_id)?;
+    prepare_case_correlation(case_conn, case_root, case_id, cancel_token)?;
     ensure_not_cancelled(cancel_token)
 }
 

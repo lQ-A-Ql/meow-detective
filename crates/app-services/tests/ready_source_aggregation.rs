@@ -81,7 +81,7 @@ fn case_aggregators_ignore_sources_until_import_is_ready() {
             .map_err(service_error)?;
             assert_eq!(timeline.total, 0);
 
-            let graph = graph_service::get_graph_snapshot_for_case(
+            let graph = graph_service::get_graph_snapshot_for_case_read_only(
                 case_conn,
                 &active.case_root,
                 &active.meta.id.0,
@@ -89,7 +89,7 @@ fn case_aggregators_ignore_sources_until_import_is_ready() {
             .map_err(service_error)?;
             assert_eq!(graph.total_nodes, 0);
 
-            let correlation = correlation::get_correlation_snapshot_for_case(
+            let correlation = correlation::get_correlation_snapshot_read_only_for_case(
                 case_conn,
                 &active.case_root,
                 &active.meta.id,

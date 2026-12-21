@@ -6,7 +6,7 @@ use persistence_source::repositories::InfrastructureNetworkFactRepo as SourceNet
 use persistence_sqlite::repositories::InfrastructureNetworkFactRecord as Fact;
 use persistence_sqlite::repositories::InfrastructureNetworkFactRepo;
 use persistence_sqlite::CaseReadAccess;
-use persistence_sqlite::CaseWriteSession;
+use persistence_sqlite::CaseWriteTx;
 use persistence_sqlite::DbResult;
 use sha2::{Digest, Sha256};
 
@@ -18,13 +18,13 @@ const PARSER_ID: &str = "linux.network.config.v1";
 const CNI_PARSER_ID: &str = "kubernetes.network.cni.v1";
 const MAX_CNI_BYTES: u32 = 512 * 1024;
 
-pub(super) fn refresh_network_facts(
-    case_conn: &mut CaseWriteSession,
+pub(crate) fn prepare_network_facts(
+    case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &std::path::Path,
     case_id: &CaseId,
-) -> DbResult<Vec<String>> {
+) -> DbResult<PreparedNetworkFacts> {
     let collected = collect_network_facts(case_conn, case_root, case_id)?;
-    let mut by_source = InfrastructureNetworkFactRepo::new(&case_conn.read())
+    let mut by_source = InfrastructureNetworkFactRepo::new(case_conn)
         .list_host_sources(&case_id.0)?
         .into_iter()
         .map(|(_, source)| (source, Vec::new()))
@@ -35,29 +35,39 @@ pub(super) fn refresh_network_facts(
             .or_default()
             .push(fact);
     }
-    for (source_id, facts) in by_source {
-        case_conn.with_immediate_tx(|transaction| {
-            if let Some(scope) = collected.inputs.get(&source_id) {
+    Ok(PreparedNetworkFacts {
+        by_source,
+        inputs: collected.inputs,
+    })
+}
+
+pub(crate) struct PreparedNetworkFacts {
+    by_source: std::collections::BTreeMap<String, Vec<Fact>>,
+    inputs: std::collections::BTreeMap<String, source_kernel::source_runtime::SourceReadScope>,
+}
+
+impl PreparedNetworkFacts {
+    pub(crate) fn publish(&self, transaction: &CaseWriteTx<'_>, case_id: &CaseId) -> DbResult<()> {
+        for (source_id, facts) in &self.by_source {
+            if let Some(scope) = self.inputs.get(source_id) {
                 scope
                     .validate_full()
                     .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
             }
             InfrastructureNetworkFactRepo::new(transaction)
-                .replace_for_source(&case_id.0, &source_id, &facts)?;
-            if let Some(scope) = collected.inputs.get(&source_id) {
+                .replace_for_source(&case_id.0, source_id, facts)?;
+            if let Some(scope) = self.inputs.get(source_id) {
                 scope
                     .validate_full()
                     .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
             }
-            Ok::<(), persistence_sqlite::DbError>(())
-        })?;
+        }
+        Ok(())
     }
-    Ok(collected.diagnostics)
 }
 
 struct CollectedNetworkFacts {
     facts: Vec<Fact>,
-    diagnostics: Vec<String>,
     inputs: std::collections::BTreeMap<String, source_kernel::source_runtime::SourceReadScope>,
 }
 
@@ -113,9 +123,11 @@ fn collect_network_facts(
         all_facts.extend(facts);
         inputs.insert(source_id, input.scope());
     }
+    if !diagnostics.is_empty() {
+        tracing::warn!(case_id = %case_id.0, count = diagnostics.len(), "Case network projection has unavailable inputs");
+    }
     Ok(CollectedNetworkFacts {
         facts: all_facts,
-        diagnostics,
         inputs,
     })
 }

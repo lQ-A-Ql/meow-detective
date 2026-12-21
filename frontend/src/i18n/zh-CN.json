@@ -1798,13 +1798,6 @@
     }
   },
   "analysis": {
-    "capability": {
-      "artifactsRunning": "制品抽取中，已有结果可查看。",
-      "artifactsRunningWithProgress": "制品抽取中 {{progress}}，已有结果可查看。",
-      "artifactsPartial": "仅显示部分制品结果，抽取仍在后台继续。",
-      "artifactsDeferred": "制品抽取已推迟",
-      "artifactsFailed": "制品抽取失败，可刷新重试"
-    },
     "registry": {
       "title": "注册表提取",
       "context": "Windows 注册表",
@@ -2653,6 +2646,12 @@
     "title": "数据源提取进度"
   },
   "capabilityProgress": {
+    "results": {
+      "readable": "上次结果可读",
+      "partial": "上次结果部分可读",
+      "stale": "上次结果已失效",
+      "unavailable": "暂无可读结果"
+    },
     "derivedFrom": "归属：{{parents}}",
     "labels": {
       "artifacts": "Artifacts 处理进度",
@@ -2872,8 +2871,8 @@
   },
   "caseActions": {
     "deleteCaseFailed": "删除案件失败: {{message}}",
-      "deleteDataSourceFailed": "删除数据源失败: {{message}}",
-      "dataSourceCleanupPending": "数据源已删除，暂存文件尚未清理。"
+    "deleteDataSourceFailed": "删除数据源失败: {{message}}",
+    "dataSourceCleanupPending": "数据源已删除，暂存文件尚未清理。"
   },
   "jobs": {
     "import": {

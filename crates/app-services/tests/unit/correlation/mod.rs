@@ -208,7 +208,8 @@ fn case_correlation_scopes_duplicate_local_ids_by_data_source() {
     insert_source_correlation_fixture(tmp.path(), "ds-a", "alpha");
     insert_source_correlation_fixture(tmp.path(), "ds-b", "beta");
 
-    let snapshot = get_correlation_snapshot_for_case(&case_conn, tmp.path(), &case_id).unwrap();
+    let snapshot =
+        get_correlation_snapshot_read_only_for_case(&case_conn, tmp.path(), &case_id).unwrap();
 
     assert_eq!(snapshot.lead_count, 2);
     assert!(snapshot

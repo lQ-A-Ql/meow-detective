@@ -34,15 +34,28 @@ export function CapabilityProgressPanel({
       {rows.map((row) => {
         const source = byId.get(row.dataSourceId);
         const parentLabel = source ? dataSourceParentLabel(source) : undefined;
-        const active = row.state === CapabilityState.RUNNING || row.state === CapabilityState.QUEUED;
-        const failed = row.state === CapabilityState.FAILED;
+        const attempt = row.activeAttempt;
+        const state = attempt?.state ?? row.state;
+        const progress = attempt ? attempt.progress : row.progress;
+        const detail = errors?.get(row.dataSourceId) ?? (attempt ? attempt.detail : (row.errorCode ?? row.detail));
+        const active = state === CapabilityState.RUNNING || state === CapabilityState.QUEUED;
+        const failed = state === CapabilityState.FAILED;
+        const resultStatus =
+          row.state === CapabilityState.READY
+            ? 'readable'
+            : row.state === CapabilityState.PARTIAL
+              ? 'partial'
+              : row.state === CapabilityState.STALE
+                ? 'stale'
+                : 'unavailable';
         const pending = pendingSourceId === row.dataSourceId;
-        const total = row.progress?.total ?? 0n;
-        const done = row.progress?.done ?? 0n;
+        const total = progress?.total ?? 0n;
+        const done = progress?.done ?? 0n;
         const determinate = total > 0n;
         const ratio = determinate ? (done * 100n + total / 2n) / total : 0n;
         const value = determinate ? Number(ratio > 100n ? 100n : ratio) : undefined;
-        const tone = failed ? 'error' : active || row.state === CapabilityState.DEFERRED ? 'warning' : 'neutral';
+        const showProgress = active || progress !== undefined;
+        const tone = failed ? 'error' : active || state === CapabilityState.DEFERRED ? 'warning' : 'neutral';
         return (
           <StatusNotice
             key={`${row.dataSourceId}:${row.capability}`}
@@ -62,12 +75,17 @@ export function CapabilityProgressPanel({
                     {source?.name ?? row.dataSourceId}
                   </span>
                   <span className="text-[10px] text-forensics-muted">
-                    {t(`capabilityProgress.states.${CAPABILITY_STATE_NAMES[row.state]}`)}
+                    {t(`capabilityProgress.states.${CAPABILITY_STATE_NAMES[state]}`)}
                   </span>
-                  {row.progress?.phase ? (
+                  {attempt ? (
+                    <span className="text-[10px] text-forensics-muted">
+                      {t(`capabilityProgress.results.${resultStatus}`)}
+                    </span>
+                  ) : null}
+                  {progress?.phase ? (
                     <span className="font-mono text-[10px] text-forensics-muted-light">
-                      {t(`capabilityProgress.phases.${row.progress.phase}`, {
-                        defaultValue: row.progress.phase,
+                      {t(`capabilityProgress.phases.${progress.phase}`, {
+                        defaultValue: progress.phase,
                       })}
                     </span>
                   ) : null}
@@ -77,22 +95,26 @@ export function CapabilityProgressPanel({
                     {t('capabilityProgress.derivedFrom', { parents: parentLabel })}
                   </div>
                 ) : null}
-                <Progress
-                  value={value}
-                  indeterminate={!determinate}
-                  aria-label={t(`capabilityProgress.labels.${CAPABILITY_NAMES[row.capability]}`)}
-                  aria-valuetext={
-                    determinate
-                      ? t('capabilityProgress.count', { done: done.toString(), total: total.toString() })
-                      : t('capabilityProgress.processed', { done: done.toString() })
-                  }
-                />
+                {showProgress ? (
+                  <Progress
+                    value={value}
+                    indeterminate={!determinate}
+                    aria-label={t(`capabilityProgress.labels.${CAPABILITY_NAMES[row.capability]}`)}
+                    aria-valuetext={
+                      determinate
+                        ? t('capabilityProgress.count', { done: done.toString(), total: total.toString() })
+                        : t('capabilityProgress.processed', { done: done.toString() })
+                    }
+                  />
+                ) : null}
                 <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 font-mono text-[10px]">
-                  <span>
-                    {determinate
-                      ? t('capabilityProgress.count', { done: done.toString(), total: total.toString() })
-                      : t('capabilityProgress.processed', { done: done.toString() })}
-                  </span>
+                  {showProgress ? (
+                    <span>
+                      {determinate
+                        ? t('capabilityProgress.count', { done: done.toString(), total: total.toString() })
+                        : t('capabilityProgress.processed', { done: done.toString() })}
+                    </span>
+                  ) : null}
                   {onAction && !active ? (
                     <Button
                       type="button"
@@ -107,11 +129,7 @@ export function CapabilityProgressPanel({
                     </Button>
                   ) : null}
                 </div>
-                {row.errorCode || row.detail || errors?.get(row.dataSourceId) ? (
-                  <div className="break-words text-[10px] text-forensics-muted">
-                    {errors?.get(row.dataSourceId) ?? row.errorCode ?? row.detail}
-                  </div>
-                ) : null}
+                {detail ? <div className="break-words text-[10px] text-forensics-muted">{detail}</div> : null}
               </div>
             </div>
           </StatusNotice>

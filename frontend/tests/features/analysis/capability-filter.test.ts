@@ -2,7 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { selectAnalysisCandidates } from '@/features/analysis/capability-filter';
 import type { CapabilityMatrix, DataSourceSummary } from '@/types/models';
 import { create } from '@bufbuild/protobuf';
-import { CapabilityKind, CapabilityState, CapabilityMatrixSchema } from '@/gen/proto/meow/capability/v1/capability_pb';
+import {
+  CapabilityKind,
+  CapabilityState,
+  CapabilityMatrixSchema,
+  SourceCapabilitySchema,
+} from '@/gen/proto/meow/capability/v1/capability_pb';
 
 function source(id: string, overrides: Partial<DataSourceSummary> = {}): DataSourceSummary {
   return {
@@ -34,6 +39,23 @@ function matrix(rows: Array<{ source: string; capability: 'catalog' | 'artifacts
 }
 
 describe('selectAnalysisCandidates', () => {
+  it('passes a readable prior receipt while rebuilding, but never passes a stale receipt', () => {
+    const data = [source('a')];
+    const m = matrix([{ source: 'a', capability: 'catalog', state: 'ready' }]);
+    const artifact = create(SourceCapabilitySchema, {
+      dataSourceId: 'a',
+      capability: CapabilityKind.ARTIFACTS,
+      state: CapabilityState.READY,
+      resultReceipt: { id: 'prior' },
+      activeAttempt: { runId: 'run', attemptId: 'attempt', state: CapabilityState.RUNNING },
+    });
+    m.sources.push(artifact);
+
+    expect(selectAnalysisCandidates(data, m)[0]?.result?.id).toBe('prior');
+    artifact.state = CapabilityState.STALE;
+    expect(selectAnalysisCandidates(data, m)[0]?.result).toBeUndefined();
+  });
+
   it('admits a catalog-ready source while artifacts are still running (existing results stay viewable)', () => {
     const data = [source('a', { importState: 'ready' })];
     const m = matrix([

@@ -1,9 +1,8 @@
-import { useMemo } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getSourceCapabilities, retrySourceCapability } from '@/lib/api/capability';
 import { useCurrentCase } from '@/lib/query/case-session';
 import { CAPABILITY_MATRIX_QUERY_KEY } from '@/lib/query/cache-invalidation';
-import { CapabilityKind, type SourceCapability } from '@/types/models';
+import { CapabilityKind } from '@/types/models';
 
 export { CAPABILITY_MATRIX_QUERY_KEY };
 
@@ -47,18 +46,4 @@ export function useCapabilityMatrix() {
   });
 
   return query;
-}
-
-/** Read one source's row for a capability kind; undefined when absent. */
-export function useSourceCapability(
-  dataSourceId: string | undefined,
-  capability: CapabilityKind,
-): SourceCapability | undefined {
-  const { data: matrix } = useCapabilityMatrix();
-  return useMemo(() => {
-    if (!dataSourceId) {
-      return undefined;
-    }
-    return matrix?.sources.find((row) => row.dataSourceId === dataSourceId && row.capability === capability);
-  }, [matrix, dataSourceId, capability]);
 }

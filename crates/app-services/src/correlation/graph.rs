@@ -10,10 +10,10 @@ mod scope;
 mod snapshot;
 mod timeline_context;
 
+pub(crate) use snapshot::rebuild_correlation_snapshot_for_case;
 pub use snapshot::{
-    get_correlation_snapshot, get_correlation_snapshot_for_case,
-    get_correlation_snapshot_read_only, get_correlation_snapshot_read_only_for_case,
-    rebuild_correlation_snapshot_for_case,
+    get_correlation_snapshot, get_correlation_snapshot_read_only,
+    get_correlation_snapshot_read_only_for_case,
 };
 
 pub use cache::invalidate_correlation_cache;

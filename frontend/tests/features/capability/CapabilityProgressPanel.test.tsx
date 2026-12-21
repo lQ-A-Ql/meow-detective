@@ -3,7 +3,12 @@ import { describe, expect, it, vi } from 'vitest';
 import { CapabilityProgressPanel } from '@/features/capability/components/CapabilityProgressPanel';
 import type { DataSourceSummary, SourceCapability } from '@/types/models';
 import { create } from '@bufbuild/protobuf';
-import { CapabilityKind, CapabilityState, SourceCapabilitySchema } from '@/gen/proto/meow/capability/v1/capability_pb';
+import {
+  CapabilityAttemptSchema,
+  CapabilityKind,
+  CapabilityState,
+  SourceCapabilitySchema,
+} from '@/gen/proto/meow/capability/v1/capability_pb';
 
 const sources: DataSourceSummary[] = [
   {
@@ -57,6 +62,23 @@ const rows: SourceCapability[] = [
 ];
 
 describe('CapabilityProgressPanel', () => {
+  it('reports stale publication separately from the active retry and hides prior progress', () => {
+    const stale = create(SourceCapabilitySchema, {
+      ...rows[0],
+      state: CapabilityState.STALE,
+      activeAttempt: create(CapabilityAttemptSchema, {
+        runId: 'run',
+        attemptId: 'try',
+        state: CapabilityState.QUEUED,
+      }),
+    });
+    render(<CapabilityProgressPanel rows={[stale]} sources={sources} onAction={vi.fn()} />);
+
+    expect(screen.getByText('上次结果已失效')).toBeInTheDocument();
+    expect(screen.queryByText('42 / 100')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+
   it('shows each derived source, indeterminate progress, and a source-specific retry', () => {
     const onAction = vi.fn();
     render(<CapabilityProgressPanel rows={rows} sources={sources} action="retry" onAction={onAction} />);
