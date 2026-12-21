@@ -13,7 +13,7 @@ use import_core::pipeline::publish_application_event;
 use import_core::pipeline::ApplicationEvent;
 use import_core::pipeline::JobChange;
 use persistence_sqlite::repositories::RunRecord;
-use persistence_sqlite::CaseWriteSession;
+use persistence_sqlite::{CaseReadAccess, CaseWriteSession};
 use structure_runtime::structure_runtime::{RunTaskCompletion, RunTaskEvent, RunTaskPhase};
 
 #[derive(Clone)]
@@ -84,24 +84,51 @@ pub(super) fn capabilities(
 }
 
 impl ProcessingRunLifecycle {
-    pub(crate) fn persist_terminal(
+    pub(crate) fn finish(
         &self,
         connection: &mut CaseWriteSession,
-        completion: &RunTaskCompletion<'_>,
+        completion: RunTaskCompletion<'_>,
     ) -> std::io::Result<()> {
         if completion.owner != &self.work.owner || completion.job != &self.work.job {
             return Err(std::io::Error::other(PostImportError::Interrupted));
         }
         super::result::persist_terminal(connection, &self.work, completion.state)
-            .map_err(std::io::Error::other)
+            .map_err(std::io::Error::other)?;
+        let state = completion.state;
+        let change = self
+            .change(completion.notification(connection.read()))
+            .map_err(std::io::Error::other)?;
+        self.schedule_followup(connection, state)?;
+        self.emit_job_change(change)
+    }
+
+    fn schedule_followup(
+        &self,
+        connection: &CaseWriteSession,
+        state: RunState,
+    ) -> std::io::Result<()> {
+        if matches!(state, RunState::Succeeded | RunState::Partial) {
+            crate::case_projection_service::schedule_case_projection(
+                &crate::case_projection_service::CaseProjectionRuntime {
+                    tasks: Arc::clone(&self.work.runtime.tasks),
+                    events: self.work.runtime.events.clone(),
+                },
+                connection,
+                &self.work.owner.key.case_id,
+                &self.work.root,
+            )
+            .map_err(std::io::Error::other)?;
+        }
+        Ok(())
     }
 
     pub(crate) fn notify(&self, event: RunTaskEvent<'_>) -> std::io::Result<()> {
-        self.progress.bind_cancellation(event.cancel);
-        self.notify_run(event).map_err(std::io::Error::other)
+        let change = self.change(event).map_err(std::io::Error::other)?;
+        self.emit_job_change(change)
     }
 
-    fn notify_run(&self, event: RunTaskEvent<'_>) -> Result<(), PostImportError> {
+    fn change(&self, event: RunTaskEvent<'_>) -> Result<JobChange, PostImportError> {
+        self.progress.bind_cancellation(event.cancel);
         if event.owner != &self.work.owner || event.job != &self.work.job {
             return Err(PostImportError::Interrupted);
         }
@@ -120,14 +147,6 @@ impl ProcessingRunLifecycle {
                     return Err(error.into());
                 }
                 if matches!(state, RunState::Succeeded | RunState::Partial) {
-                    crate::case_projection_service::schedule_case_projection(
-                        &crate::case_projection_service::CaseProjectionRuntime {
-                            tasks: Arc::clone(&self.work.runtime.tasks),
-                            events: self.work.runtime.events.clone(),
-                        },
-                        &self.work.owner.key.case_id,
-                        &self.work.root,
-                    )?;
                     JobChange::Completed("Source processing completed".into())
                 } else if state == RunState::Cancelled {
                     JobChange::Cancelled("Source processing cancelled".into())
@@ -136,6 +155,10 @@ impl ProcessingRunLifecycle {
                 }
             }
         };
+        Ok(change)
+    }
+
+    fn emit_job_change(&self, change: JobChange) -> std::io::Result<()> {
         publish_application_event(
             self.work.runtime.events.as_deref(),
             ApplicationEvent::Job {
@@ -143,8 +166,7 @@ impl ProcessingRunLifecycle {
                 job_id: self.work.job.0.clone(),
                 change,
             },
-        )?;
-        Ok(())
+        )
     }
 }
 

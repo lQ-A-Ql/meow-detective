@@ -1,5 +1,7 @@
 //! Case-scoped operations consumed by protocol adapters. Implementations belong to app-services.
+mod binding;
 mod files;
+pub use binding::{verify_case_binding, CaseBindingError};
 mod queries;
 mod tasks;
 use domain::error::{ErrorCategory, ServiceErrorCategory};

@@ -14,11 +14,14 @@ fn generated_and_dynamic_query_boundaries_reject_unknown_fields_before_source_lo
     let workspace = tempfile::tempdir_in(root).unwrap();
     let case = case_service::create_case(workspace.path(), "MCP fields", None).unwrap();
     let connection = case.write_session().unwrap();
-    let query = || McpHostQueryContext {
-        operations: &app_services::cases::CaseOperations,
-        connection: connection.read(),
-        case_root: &case.case_root,
-        case_meta: &case.meta,
+    let query = || {
+        McpHostQueryContext::new(
+            &app_services::cases::CaseOperations,
+            connection.read(),
+            &case.case_root,
+            &case.meta,
+        )
+        .unwrap()
     };
     for (name, arguments) in [
         (
@@ -95,11 +98,14 @@ fn timeline_queries_bind_the_active_case_and_preserve_the_offset_limit() {
     let workspace = tempfile::tempdir_in(root).unwrap();
     let case = case_service::create_case(workspace.path(), "MCP timeline", None).unwrap();
     let connection = case.write_session().unwrap();
-    let query = || McpHostQueryContext {
-        operations: &app_services::cases::CaseOperations,
-        connection: connection.read(),
-        case_root: &case.case_root,
-        case_meta: &case.meta,
+    let query = || {
+        McpHostQueryContext::new(
+            &app_services::cases::CaseOperations,
+            connection.read(),
+            &case.case_root,
+            &case.meta,
+        )
+        .unwrap()
     };
     let value = execute_tool(
         query(),

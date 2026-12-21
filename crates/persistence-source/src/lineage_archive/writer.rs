@@ -5,7 +5,7 @@ use super::{
     NativeRecord, Result,
 };
 use persistence_fjall::{KeyspaceName, PersistMode, SourceStore, WriteAction};
-use persistence_sqlite::repositories::lineage_archive::ArchiveSeal;
+use persistence_sqlite::repositories::ArchiveSeal;
 use std::{path::Path, sync::Arc};
 
 mod lookup;

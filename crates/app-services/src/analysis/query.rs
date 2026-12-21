@@ -4,90 +4,21 @@
 //! fencing, paging, and runtime resource ownership.
 use std::path::Path;
 
-use analysis_core::analysis_service::{self, AnalysisServiceError};
+use analysis_core::analysis_service;
 use domain::analysis_query::{
-    AnalysisSystemInfoDto, AndroidDeviceInfoDto, AndroidPackageSummaryDto,
-    EvidenceClassificationSummaryDto, KubernetesClusterSummaryDto, LinuxEvidenceEventDto,
-    LinuxEvidenceSetListItemDto, LinuxEvidenceSetSummaryDto,
+    KubernetesClusterSummaryDto, LinuxEvidenceEventDto, LinuxEvidenceSetListItemDto,
+    LinuxEvidenceSetSummaryDto,
 };
-use domain::evidence_lineage::ReceiptRef;
-use domain::file_classification::FileClassificationBoard;
 use domain::{CaseId, DataSourceId};
 use persistence_sqlite::CaseReadAccess;
 use source_reconstruction::cluster_service::{self, ClusterServiceError};
 
 pub use analysis_core::analysis_service::AnalysisSourceReadRuntime;
 
-pub fn get_file_classification_board(
-    connection: &(impl CaseReadAccess + ?Sized),
-    case_root: &Path,
-    case_id: &CaseId,
-    source_id: &DataSourceId,
-    magic_read_limit: u32,
-    runtime: &AnalysisSourceReadRuntime,
-) -> Result<FileClassificationBoard, AnalysisServiceError> {
-    analysis_service::get_file_classification_board(
-        connection,
-        case_root,
-        case_id,
-        source_id,
-        magic_read_limit,
-        runtime,
-    )
-}
-
-pub fn get_source_system_info(
-    connection: &(impl CaseReadAccess + ?Sized),
-    case_root: &Path,
-    case_id: &CaseId,
-    source_id: &DataSourceId,
-    receipt: &ReceiptRef,
-    runtime: &AnalysisSourceReadRuntime,
-) -> Result<AnalysisSystemInfoDto, AnalysisServiceError> {
-    analysis_service::get_source_system_info(
-        connection, case_root, case_id, source_id, receipt, runtime,
-    )
-}
-
-pub fn get_source_android_device_info(
-    connection: &(impl CaseReadAccess + ?Sized),
-    case_root: &Path,
-    case_id: &CaseId,
-    source_id: &DataSourceId,
-    receipt: &ReceiptRef,
-) -> Result<AndroidDeviceInfoDto, AnalysisServiceError> {
-    analysis_service::get_source_android_device_info(
-        connection, case_root, case_id, source_id, receipt,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-pub fn get_source_android_package_summary(
-    connection: &(impl CaseReadAccess + ?Sized),
-    case_root: &Path,
-    case_id: &CaseId,
-    source_id: &DataSourceId,
-    receipt: &ReceiptRef,
-    offset: u64,
-    limit: u32,
-    runtime: &AnalysisSourceReadRuntime,
-) -> Result<AndroidPackageSummaryDto, AnalysisServiceError> {
-    analysis_service::get_source_android_package_summary(
-        connection, case_root, case_id, source_id, receipt, offset, limit, runtime,
-    )
-}
-
-pub fn get_source_evidence_summary(
-    connection: &(impl CaseReadAccess + ?Sized),
-    case_root: &Path,
-    case_id: &CaseId,
-    source_id: &DataSourceId,
-    receipt: &ReceiptRef,
-) -> Result<EvidenceClassificationSummaryDto, AnalysisServiceError> {
-    analysis_service::get_source_evidence_summary(
-        connection, case_root, case_id, source_id, receipt,
-    )
-}
+pub use analysis_service::{
+    get_file_classification_board, get_source_android_device_info,
+    get_source_android_package_summary, get_source_evidence_summary, get_source_system_info,
+};
 
 pub fn get_source_kubernetes_cluster_summary(
     connection: &(impl CaseReadAccess + ?Sized),

@@ -584,13 +584,11 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
         .iter()
         .all(|hit| hit.data_source_id == logical.id.0));
 
-    timeline_service::rebuild_timeline_projection(
-        &*connection,
-        &case.case_root,
+    app_services::import::rebuild_timeline(
+        &timeline_runtime(),
         &case.meta.id,
+        &case.case_root,
         Some(&logical.id.0),
-        Default::default(),
-        &cancel,
     )
     .unwrap();
     let timeline = timeline_service::query_timeline_for_case(
@@ -838,4 +836,14 @@ fn scratch_root() -> PathBuf {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/test-workspaces");
     std::fs::create_dir_all(&root).unwrap();
     root
+}
+
+fn timeline_runtime() -> app_services::import::PostImportRuntime {
+    app_services::import::PostImportRuntime {
+        tasks: std::sync::Arc::new(source_kernel::task_runtime::TaskManager::new()),
+        capabilities: std::sync::Arc::new(
+            app_services::import::StructureRunCapabilityPort::ordinary(),
+        ),
+        events: None,
+    }
 }

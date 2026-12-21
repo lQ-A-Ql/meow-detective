@@ -7,15 +7,15 @@ mod writer;
 
 use persistence_fjall::{encode_key, KeyPart, SourceStore};
 use persistence_sqlite::repositories::{
-    lineage_archive::{self, Index, NativeRecord},
-    LineageRepoError as Error, LineageRepoResult as Result,
+    install_lineage_archive_reader, LineageArchiveIndex as Index,
+    LineageArchiveRecord as NativeRecord, LineageRepoError as Error, LineageRepoResult as Result,
 };
 pub use reader::{inclusion_proof, InclusionProof};
 use std::{path::Path, sync::Arc};
 pub use writer::ArchiveWriter;
 
 pub fn install_reader() {
-    lineage_archive::install_reader(reader::open);
+    install_lineage_archive_reader(reader::open);
 }
 
 fn open_store(root: &Path, create: bool) -> Result<Arc<SourceStore>> {

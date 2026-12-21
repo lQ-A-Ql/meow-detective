@@ -6,7 +6,6 @@ mod gate;
 mod pagination;
 mod projection_status;
 mod query;
-mod rebuild;
 
 pub use error::TimelineServiceError;
 pub use export::{
@@ -22,8 +21,5 @@ pub(crate) use projection_status::read_source_status;
 pub use query::{
     count_timeline_events_for_case, get_timeline_event_by_id_for_case, query_timeline,
     query_timeline_filtered, TimelineQuery,
-};
-pub use rebuild::{
-    acquire_rebuild_guard, rebuild_timeline_projection, rebuild_timeline_projection_with_progress,
 };
 pub use timeline::TimelineProjectionPolicy;

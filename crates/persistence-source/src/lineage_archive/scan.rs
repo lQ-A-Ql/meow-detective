@@ -1,6 +1,6 @@
 use super::{family, merkle, record_key, storage_error, Error, Index, NativeRecord, Result};
 use persistence_fjall::{encode_key, KeyPart, KeyspaceName, ScanDirection, SourceReadSnapshot};
-use persistence_sqlite::repositories::lineage_archive::ArchiveSeal;
+use persistence_sqlite::repositories::ArchiveSeal;
 use sha2::{Digest, Sha256};
 
 fn scan(

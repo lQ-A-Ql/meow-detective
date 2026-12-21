@@ -58,12 +58,13 @@ fn imported_e01_file_is_read_losslessly_through_mcp_in_bounded_chunks() {
     let mut offset = 0u64;
     let mut target = McpFileReadTarget::FileRef(metadata.evidence_ref.clone());
     let context = McpHostFileQueryContext {
-        query: McpHostQueryContext {
-            operations: &app_services::cases::CaseOperations,
-            connection: conn.read(),
-            case_root: &root,
-            case_meta: &meta,
-        },
+        query: McpHostQueryContext::new(
+            &app_services::cases::CaseOperations,
+            conn.read(),
+            &root,
+            &meta,
+        )
+        .unwrap(),
         preview_runtime: &registry,
         bitlocker_runtime: &bitlocker,
         registry_browser: &registry_browser,
@@ -152,12 +153,13 @@ fn imported_wof_file_matches_independent_plaintext_oracle() {
             .unwrap();
     let mut target = McpFileReadTarget::FileRef(metadata.evidence_ref);
     let context = McpHostFileQueryContext {
-        query: McpHostQueryContext {
-            operations: &app_services::cases::CaseOperations,
-            connection: conn.read(),
-            case_root: &root,
-            case_meta: &meta,
-        },
+        query: McpHostQueryContext::new(
+            &app_services::cases::CaseOperations,
+            conn.read(),
+            &root,
+            &meta,
+        )
+        .unwrap(),
         preview_runtime: &registry,
         bitlocker_runtime: &bitlocker,
         registry_browser: &registry_browser,

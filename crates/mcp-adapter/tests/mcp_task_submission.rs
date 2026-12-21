@@ -40,14 +40,15 @@ fn process_exit_before_binding_rolls_back_job_and_after_commit_reuses_it() {
         let reserve = |connection: &mut persistence_sqlite::CaseWriteSession| {
             task_submission::report(
                 &app_services::cases::CaseOperations,
-                TaskSubmission {
+                TaskSubmission::new(
                     connection,
-                    root: &active.case_root,
-                    case_id: &active.meta.id,
-                    session_id: &active.session_id,
-                    principal_id: "http",
-                    idempotency_key: Some("report-1"),
-                },
+                    &active.case_root,
+                    &active.meta.id,
+                    &active.session_id,
+                    "http",
+                    Some("report-1"),
+                )
+                .unwrap(),
                 input(),
             )
             .unwrap()
@@ -97,14 +98,15 @@ fn conflicting_report_parameters_do_not_allocate_another_job() {
     let reserve = |connection: &mut persistence_sqlite::CaseWriteSession, format: ReportFormat| {
         task_submission::report(
             &app_services::cases::CaseOperations,
-            TaskSubmission {
+            TaskSubmission::new(
                 connection,
-                root: &active.case_root,
-                case_id: &active.meta.id,
-                session_id: &active.session_id,
-                principal_id: "http",
-                idempotency_key: Some("report-1"),
-            },
+                &active.case_root,
+                &active.meta.id,
+                &active.session_id,
+                "http",
+                Some("report-1"),
+            )
+            .unwrap(),
             format,
         )
     };
@@ -130,14 +132,15 @@ fn content_binding_and_task_commit_together_and_reuse_the_original_dispatch() {
     let submit = |connection: &mut persistence_sqlite::CaseWriteSession| {
         task_submission::content(
             &app_services::cases::CaseOperations,
-            TaskSubmission {
+            TaskSubmission::new(
                 connection,
-                root: &case.active.case_root,
-                case_id: &case.active.meta.id,
-                session_id: &case.active.session_id,
-                principal_id: "http",
-                idempotency_key: Some("content-1"),
-            },
+                &case.active.case_root,
+                &case.active.meta.id,
+                &case.active.session_id,
+                "http",
+                Some("content-1"),
+            )
+            .unwrap(),
             "source",
         )
     };
@@ -204,14 +207,15 @@ fn cancelled_pending_content_is_terminal_after_restart_and_cannot_be_dispatched(
     let submit = |connection: &mut persistence_sqlite::CaseWriteSession| {
         task_submission::content(
             &app_services::cases::CaseOperations,
-            TaskSubmission {
+            TaskSubmission::new(
                 connection,
-                root: &case.active.case_root,
-                case_id: &case.active.meta.id,
-                session_id: &case.active.session_id,
-                principal_id: "http",
-                idempotency_key: Some("cancelled-content"),
-            },
+                &case.active.case_root,
+                &case.active.meta.id,
+                &case.active.session_id,
+                "http",
+                Some("cancelled-content"),
+            )
+            .unwrap(),
             "source",
         )
         .unwrap()
@@ -253,14 +257,15 @@ fn mcp_submission_process_worker() {
     }
     task_submission::report(
         &app_services::cases::CaseOperations,
-        TaskSubmission {
-            connection: &mut connection,
-            root: &root,
-            case_id: &active.meta.id,
-            session_id: &active.session_id,
-            principal_id: "http",
-            idempotency_key: Some("report-1"),
-        },
+        TaskSubmission::new(
+            &mut connection,
+            &root,
+            &active.meta.id,
+            &active.session_id,
+            "http",
+            Some("report-1"),
+        )
+        .unwrap(),
         input(),
     )
     .unwrap();

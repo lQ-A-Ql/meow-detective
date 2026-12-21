@@ -137,24 +137,26 @@ impl Fixture {
         request: &FileRowsRequest,
     ) -> Result<FileRowsPage, McpHostServiceError> {
         mcp_adapter::list_files(
-            &McpHostQueryContext {
-                operations: &app_services::cases::CaseOperations,
-                connection: connection.read(),
-                case_root: &self.case.active.case_root,
-                case_meta: &self.case.active.meta,
-            },
+            &McpHostQueryContext::new(
+                &app_services::cases::CaseOperations,
+                connection.read(),
+                &self.case.active.case_root,
+                &self.case.active.meta,
+            )
+            .unwrap(),
             source,
             request,
         )
     }
 
     pub fn context<'a>(&'a self, connection: &'a impl CaseReadAccess) -> McpHostQueryContext<'a> {
-        McpHostQueryContext {
-            operations: &app_services::cases::CaseOperations,
-            connection: connection.read(),
-            case_root: &self.case.active.case_root,
-            case_meta: &self.case.active.meta,
-        }
+        McpHostQueryContext::new(
+            &app_services::cases::CaseOperations,
+            connection.read(),
+            &self.case.active.case_root,
+            &self.case.active.meta,
+        )
+        .unwrap()
     }
 
     pub fn calculate_digest(&self) -> String {

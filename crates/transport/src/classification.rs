@@ -3,6 +3,25 @@ use prost::Message;
 
 use crate::{proto::meow::analysis::classification::v1 as wire, CommandError};
 
+pub fn request(
+    value: wire::GetFileClassificationBoardRequest,
+) -> Result<(String, domain::DataSourceId, u32), CommandError> {
+    if value.data_source_id.trim().is_empty()
+        || value
+            .sample_size
+            .is_some_and(|size| !(1..=5000).contains(&size))
+    {
+        return Err(CommandError::invalid_input(
+            "classification request is invalid",
+        ));
+    }
+    Ok((
+        value.case_id,
+        domain::DataSourceId(value.data_source_id),
+        value.sample_size.unwrap_or(300),
+    ))
+}
+
 pub fn board(
     value: model::FileClassificationBoard,
 ) -> Result<wire::FileClassificationBoard, CommandError> {

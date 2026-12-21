@@ -17,14 +17,15 @@ async fn reopening_dispatches_the_original_pending_report_and_reuses_its_binding
         let mut connection = active.write_session().unwrap();
         let admitted = mcp_adapter::task_submission::report(
             &app_services::cases::CaseOperations,
-            mcp_adapter::task_submission::TaskSubmission {
-                connection: &mut connection,
-                root: &case_root,
-                case_id: &active.meta.id,
-                session_id: &active.session_id,
-                principal_id: "http",
-                idempotency_key: input.idempotency_key.as_deref(),
-            },
+            mcp_adapter::task_submission::TaskSubmission::new(
+                &mut connection,
+                &case_root,
+                &active.meta.id,
+                &active.session_id,
+                "http",
+                input.idempotency_key.as_deref(),
+            )
+            .unwrap(),
             domain::report::ReportFormat::Json,
         )
         .unwrap();
@@ -184,14 +185,15 @@ async fn protocol_reports_failed_and_cancelled_jobs_with_their_persisted_outcome
         for key in ["failed", "cancelled"] {
             let admitted = mcp_adapter::task_submission::report(
                 &app_services::cases::CaseOperations,
-                mcp_adapter::task_submission::TaskSubmission {
-                    connection: &mut db,
-                    root: &active.case_root,
-                    case_id: &active.meta.id,
-                    session_id: &active.session_id,
-                    principal_id: "http",
-                    idempotency_key: Some(key),
-                },
+                mcp_adapter::task_submission::TaskSubmission::new(
+                    &mut db,
+                    &active.case_root,
+                    &active.meta.id,
+                    &active.session_id,
+                    "http",
+                    Some(key),
+                )
+                .unwrap(),
                 domain::report::ReportFormat::Json,
             )
             .unwrap();

@@ -37,11 +37,14 @@ fn current_case_sources_and_details_share_real_service_queries_with_no_host_path
     DataSourceRepo::new(&*conn)
         .insert_with_storage(&case.meta.id, &source, &storage)
         .unwrap();
-    let context = || McpHostQueryContext {
-        operations: &app_services::cases::CaseOperations,
-        connection: conn.read(),
-        case_root: &case.case_root,
-        case_meta: &case.meta,
+    let context = || {
+        McpHostQueryContext::new(
+            &app_services::cases::CaseOperations,
+            conn.read(),
+            &case.case_root,
+            &case.meta,
+        )
+        .unwrap()
     };
     let current = execute_tool(context(), "forensics.get_current_case", &json!({})).unwrap();
     assert_eq!(current["id"], case.meta.id.0);
@@ -224,11 +227,14 @@ fn unregistered_task_call_cannot_create_a_job() {
     assert!(app_services::tasks::get_jobs_from_db(&*connection)
         .unwrap()
         .is_empty());
-    let context = || McpHostQueryContext {
-        operations: &app_services::cases::CaseOperations,
-        connection: connection.read(),
-        case_root: &case.case_root,
-        case_meta: &case.meta,
+    let context = || {
+        McpHostQueryContext::new(
+            &app_services::cases::CaseOperations,
+            connection.read(),
+            &case.case_root,
+            &case.meta,
+        )
+        .unwrap()
     };
     let result = execute_tool(
         context(),
@@ -256,11 +262,14 @@ fn job_queries_read_exact_case_job_and_redact_host_detail() {
     JobRepo::new(&*conn)
         .update_progress(&job_id, 45, r"reading C:\private\evidence")
         .unwrap();
-    let context = || McpHostQueryContext {
-        operations: &app_services::cases::CaseOperations,
-        connection: conn.read(),
-        case_root: &case.case_root,
-        case_meta: &case.meta,
+    let context = || {
+        McpHostQueryContext::new(
+            &app_services::cases::CaseOperations,
+            conn.read(),
+            &case.case_root,
+            &case.meta,
+        )
+        .unwrap()
     };
 
     let list = execute_tool(context(), "forensics.list_jobs", &json!({})).unwrap();
@@ -301,11 +310,14 @@ fn timeline_search_and_empty_case_analysis_use_real_read_only_services() {
     let temporary = workspace();
     let case = case_service::create_case(temporary.path(), "MCP Read Models", None).unwrap();
     let conn = case.write_session().unwrap();
-    let context = || McpHostQueryContext {
-        operations: &app_services::cases::CaseOperations,
-        connection: conn.read(),
-        case_root: &case.case_root,
-        case_meta: &case.meta,
+    let context = || {
+        McpHostQueryContext::new(
+            &app_services::cases::CaseOperations,
+            conn.read(),
+            &case.case_root,
+            &case.meta,
+        )
+        .unwrap()
     };
 
     let timeline = execute_tool(
@@ -424,12 +436,13 @@ fn source_analysis_routes_share_validation_without_accepting_host_paths() {
     let conn = case.write_session().unwrap();
     let runtime = AnalysisSourceReadRuntime::default();
     let context = || McpHostAnalysisQueryContext {
-        query: McpHostQueryContext {
-            operations: &app_services::cases::CaseOperations,
-            connection: conn.read(),
-            case_root: &case.case_root,
-            case_meta: &case.meta,
-        },
+        query: McpHostQueryContext::new(
+            &app_services::cases::CaseOperations,
+            conn.read(),
+            &case.case_root,
+            &case.meta,
+        )
+        .unwrap(),
         runtime: &runtime,
     };
     let source_tools = [
@@ -511,4 +524,51 @@ fn mcp_registry_deleted_hive_error_contract_preserves_metadata() {
         "The selected registry hive is deleted."
     );
     assert_eq!(response["recoverable"], false);
+}
+
+#[test]
+fn case_contexts_reject_mismatched_roots_and_identities() {
+    let temp = tempfile::tempdir().unwrap();
+    let first = app_services::cases::create_case(temp.path(), "First", None).unwrap();
+    let second = app_services::cases::create_case(temp.path(), "Second", None).unwrap();
+    let mut connection = first.write_session().unwrap();
+    let operations = &app_services::cases::CaseOperations;
+
+    assert!(
+        McpHostQueryContext::new(operations, connection.read(), &first.case_root, &first.meta,)
+            .is_ok()
+    );
+    assert!(matches!(
+        McpHostQueryContext::new(
+            operations,
+            connection.read(),
+            &second.case_root,
+            &first.meta
+        ),
+        Err(case_operations::CaseBindingError::Mismatch)
+    ));
+    assert!(matches!(
+        McpHostQueryContext::new(
+            operations,
+            connection.read(),
+            &first.case_root,
+            &second.meta
+        ),
+        Err(case_operations::CaseBindingError::Mismatch)
+    ));
+    assert!(matches!(
+        case_operations::FileWriteCase::new(&*connection, &second.case_root, &first.meta.id),
+        Err(case_operations::CaseBindingError::Mismatch)
+    ));
+    assert!(matches!(
+        case_operations::TaskSubmission::new(
+            &mut connection,
+            &first.case_root,
+            &second.meta.id,
+            &second.session_id,
+            "test",
+            None,
+        ),
+        Err(case_operations::CaseBindingError::Mismatch)
+    ));
 }

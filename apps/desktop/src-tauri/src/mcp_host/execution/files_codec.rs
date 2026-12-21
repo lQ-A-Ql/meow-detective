@@ -168,7 +168,7 @@ fn read_file(
                     context.preview_runtime.clone(),
                     context.bitlocker_runtime.clone(),
                 ),
-                context.query.case_meta.id.clone(),
+                context.query.case_meta().id.clone(),
                 chunk.handle_id.clone(),
             )
             .map_err(|error| McpHostServiceError::Invalid(error.message))?;

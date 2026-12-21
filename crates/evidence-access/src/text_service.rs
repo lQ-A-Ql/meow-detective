@@ -124,14 +124,15 @@ impl TextService {
         let bytes_read = reader.read(&mut buffer)?;
         buffer.truncate(bytes_read);
 
-        let text_status = search::classify_text_bytes(&buffer, None);
+        let text_status = evidence_core::classify_text_bytes(&buffer, None);
         if matches!(
             text_status,
-            search::TextContentStatus::Binary | search::TextContentStatus::UnsupportedEncoding
+            evidence_core::TextContentStatus::Binary
+                | evidence_core::TextContentStatus::UnsupportedEncoding
         ) {
             return Ok(TextPreview {
                 content: String::new(),
-                encoding: if text_status == search::TextContentStatus::Binary {
+                encoding: if text_status == evidence_core::TextContentStatus::Binary {
                     "binary".to_string()
                 } else {
                     "unsupported_encoding".to_string()

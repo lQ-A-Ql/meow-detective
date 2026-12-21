@@ -1,4 +1,3 @@
-use app_services::analysis as timeline_service;
 use app_services::cases as case_service;
 use domain::report::{ExportReportRequest, ReportScope as ReportScopeDto};
 use evidence_access::file_service;
@@ -84,9 +83,10 @@ fn full_case_lifecycle() {
 
             // Timeline
             source_generation::seal(&source_conn, &ds_id);
-            let tl_count = timeline_service::materialize_file_activity_unknown(&mut source_conn)
-                .map(|projection| projection.inserted_count)
-                .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
+            let tl_count =
+                structure_runtime::runs::materialize_file_activity_unknown(&mut source_conn)
+                    .map(|projection| projection.inserted_count)
+                    .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
             assert!(tl_count > 0, "Expected timeline events");
 
             // Report

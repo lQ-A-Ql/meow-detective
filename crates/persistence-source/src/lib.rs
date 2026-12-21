@@ -3,7 +3,11 @@ pub mod control;
 mod detail;
 pub(crate) mod directory_queue;
 mod error;
-pub mod lineage_archive;
+mod lineage_archive;
+pub use lineage_archive::{
+    inclusion_proof as lineage_archive_inclusion_proof,
+    install_reader as install_lineage_archive_reader, ArchiveWriter, InclusionProof,
+};
 pub(crate) mod migrations;
 pub mod publication;
 pub mod recovery_spool;

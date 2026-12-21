@@ -387,7 +387,7 @@ fn an_actual_process_exit_rebuilds_an_archive_with_a_missing_prepared_leaf() {
 }
 
 fn assert_archive_recovery(damage: Option<&str>) {
-    use persistence_source::lineage_archive::inclusion_proof;
+    use persistence_source::lineage_archive_inclusion_proof as inclusion_proof;
     use persistence_sqlite::{repositories::EvidenceLineageRepo, test_fixtures};
 
     let mut fixture = catalog_fixture::Fixture::new();
@@ -416,7 +416,7 @@ fn assert_archive_recovery(damage: Option<&str>) {
     let before = repo.projection_intent(case, &intent).unwrap().unwrap();
     assert_eq!(before.progress.completed_items, 0);
     let prepared = read_prepared_seal(&scenario.root, &prepared_key);
-    let registration = persistence_sqlite::repositories::lineage_archive::Registration {
+    let registration = persistence_sqlite::repositories::LineageArchiveRegistration {
         seal: prepared.clone(),
         intent: intent.clone(),
         sequence: 0,
@@ -455,7 +455,7 @@ fn assert_archive_recovery(damage: Option<&str>) {
     test_fixtures::set_projection_lease(&fixture.connection, case, &intent, 1).unwrap();
     assert!(repo.version(case, identity.version_id()).unwrap().is_none());
     assert!(child(&path, "none").success());
-    persistence_source::lineage_archive::install_reader();
+    persistence_source::install_lineage_archive_reader();
     let archives = repo.archives(case, i64::MAX as u64).unwrap();
     let [registered] = archives.as_slice() else {
         panic!("expected one registered namespace archive");
@@ -521,14 +521,17 @@ fn assert_archive_recovery(damage: Option<&str>) {
 fn assert_archive_version_chain(
     root: &Path,
     repo: &persistence_sqlite::repositories::EvidenceLineageRepo<'_, persistence_sqlite::ReadWrite>,
-    prior: &persistence_sqlite::repositories::lineage_archive::Registration,
-    original: &persistence_sqlite::repositories::lineage_archive::NativeRecord,
+    prior: &persistence_sqlite::repositories::LineageArchiveRegistration,
+    original: &persistence_sqlite::repositories::LineageArchiveRecord,
 ) {
     use domain::evidence_lineage::{
         AssertionSemanticVersion, EvidenceRef, ExecutionEvidenceLink, LineageRelationKind,
     };
-    use persistence_source::lineage_archive::{inclusion_proof, ArchiveWriter};
-    use persistence_sqlite::repositories::lineage_archive::{Index, NativeRecord, Registration};
+    use persistence_source::{lineage_archive_inclusion_proof as inclusion_proof, ArchiveWriter};
+    use persistence_sqlite::repositories::{
+        LineageArchiveIndex as Index, LineageArchiveRecord as NativeRecord,
+        LineageArchiveRegistration as Registration,
+    };
 
     let receipt = original.execution.verification().receipt();
     let manifest = "01".repeat(32);
@@ -661,11 +664,11 @@ fn assert_archive_version_chain(
 
 fn assert_noncanonical_archive_proof(
     root: &Path,
-    prior: &persistence_sqlite::repositories::lineage_archive::Registration,
-    original: &persistence_sqlite::repositories::lineage_archive::NativeRecord,
+    prior: &persistence_sqlite::repositories::LineageArchiveRegistration,
+    original: &persistence_sqlite::repositories::LineageArchiveRecord,
 ) {
     use fjall_fixtures::{KeyspaceName, WriteAction};
-    use persistence_source::lineage_archive::inclusion_proof;
+    use persistence_source::lineage_archive_inclusion_proof as inclusion_proof;
     use sha2::{Digest, Sha256};
 
     let mut entry = prior.clone();
@@ -694,7 +697,7 @@ fn assert_noncanonical_archive_proof(
     }
     let proof = inclusion_proof(root, &entry, 1).unwrap();
     assert_eq!(&proof.record, original);
-    let mut proof: persistence_source::lineage_archive::InclusionProof =
+    let mut proof: persistence_source::InclusionProof =
         serde_json::from_slice(&serde_json::to_vec(&proof).unwrap()).unwrap();
     proof.verify(&entry.seal).unwrap();
     proof.record.position += 1;
@@ -710,10 +713,7 @@ fn archive_record_key(scope: &str, ordinal: u64) -> Vec<u8> {
     .unwrap()
 }
 
-fn read_prepared_seal(
-    root: &Path,
-    scope: &str,
-) -> persistence_sqlite::repositories::lineage_archive::ArchiveSeal {
+fn read_prepared_seal(root: &Path, scope: &str) -> persistence_sqlite::repositories::ArchiveSeal {
     let store =
         persistence_source::runtime::open_source_store_at_path(root.join("lineage.fjall")).unwrap();
     let bytes = store
@@ -729,7 +729,7 @@ fn read_prepared_seal(
 }
 
 fn delete_archive_leaf(
-    seal: &persistence_sqlite::repositories::lineage_archive::ArchiveSeal,
+    seal: &persistence_sqlite::repositories::ArchiveSeal,
     ordinal: u64,
 ) -> fjall_fixtures::WriteAction {
     fjall_fixtures::WriteAction::Delete {

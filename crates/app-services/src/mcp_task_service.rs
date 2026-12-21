@@ -66,27 +66,28 @@ pub fn submit_content_index(
 ) -> Result<EvidenceTaskPlan, McpTaskError> {
     let hash = sha256_bytes(source_id.as_bytes());
     let identity = TaskIdentity {
-        case_id: context.case_id,
-        session_id: context.session_id,
-        principal_id: context.principal_id,
-        idempotency_key: context.idempotency_key,
+        case_id: context.case_id(),
+        session_id: context.session_id(),
+        principal_id: context.principal_id(),
+        idempotency_key: context.idempotency_key(),
     };
-    context.connection.with_immediate_tx(|transaction| {
+    let root = context.root();
+    context.into_connection().with_immediate_tx(|transaction| {
         if let Some(id) = find(transaction, &identity, "start_content_index", &hash)? {
             return Ok(evidence_tasks::plan_relaunch(
                 transaction,
-                context.root,
-                context.case_id,
+                root,
+                identity.case_id,
                 &id,
             )?);
         }
         let mut plan = evidence_tasks::plan_in_transaction(
             transaction,
-            context.root,
-            context.case_id,
+            root,
+            identity.case_id,
             EvidenceTaskRequest::ContentIndex(ContentIndexRequest {
                 source_revision: SourceRevisionRepo::new(transaction)
-                    .current(&context.case_id.0, source_id)?
+                    .current(&identity.case_id.0, source_id)?
                     .0,
             }),
             None,
@@ -113,12 +114,12 @@ pub fn submit_report_export(
         "templateId": "report-summary", "format": format,
     }))?);
     let identity = TaskIdentity {
-        case_id: context.case_id,
-        session_id: context.session_id,
-        principal_id: context.principal_id,
-        idempotency_key: context.idempotency_key,
+        case_id: context.case_id(),
+        session_id: context.session_id(),
+        principal_id: context.principal_id(),
+        idempotency_key: context.idempotency_key(),
     };
-    context.connection.with_immediate_tx(|transaction| {
+    context.into_connection().with_immediate_tx(|transaction| {
         if let Some(id) = find(transaction, &identity, "start_report_export", &hash)? {
             let repository = McpTaskBindingRepo::new(transaction);
             let request = serde_json::from_str(&repository.dispatch_request(&id)?)?;
@@ -130,13 +131,13 @@ pub fn submit_report_export(
             });
         }
         let request = ExportReportRequest {
-            case_id: context.case_id.0.clone(),
+            case_id: identity.case_id.0.clone(),
             format,
             scope: Default::default(),
             data_source_id: None,
             analysis_receipts: Vec::new(),
         };
-        let job_id = JobRepo::new(transaction).create(&context.case_id.0, "Report export")?;
+        let job_id = JobRepo::new(transaction).create(&identity.case_id.0, "Report export")?;
         bind(
             transaction,
             &identity,

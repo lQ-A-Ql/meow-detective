@@ -366,12 +366,13 @@ fn with_context<Output>(
     let bitlocker = Arc::new(BitLockerUnlockRegistry::default());
     let registry_browser = RegistryBrowserRegistry::default();
     operation(&McpHostFileQueryContext {
-        query: McpHostQueryContext {
-            operations: &app_services::cases::CaseOperations,
-            connection: connection.read(),
-            case_root: &fixture.case.case_root,
-            case_meta: &fixture.case.meta,
-        },
+        query: McpHostQueryContext::new(
+            &app_services::cases::CaseOperations,
+            connection.read(),
+            &fixture.case.case_root,
+            &fixture.case.meta,
+        )
+        .unwrap(),
         preview_runtime: registry,
         bitlocker_runtime: &bitlocker,
         registry_browser: &registry_browser,

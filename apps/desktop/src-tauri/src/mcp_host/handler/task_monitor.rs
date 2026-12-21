@@ -153,11 +153,21 @@ fn read_background_task(
     if active.case_id != case.case_id || active.session_id != case.session_id {
         return Err(observation_error(task));
     }
-    let connection = app_services::cases::open_existing_case_db(&active.db_path())
-        .map_err(|_| observation_error(task))?;
+    state
+        .with_case_read_session(&active, |connection| {
+            Ok(read_observation(connection, &active, task))
+        })
+        .map_err(|_| observation_error(task))?
+}
+
+fn read_observation(
+    connection: &app_services::cases::CaseReadSession,
+    active: &crate::state::ActiveCaseSnapshot,
+    task: &BackgroundTask,
+) -> Result<Observation, TaskExit> {
     match task {
         BackgroundTask::Report(job_id) => {
-            let snapshot = app_services::tasks::get_job_from_db(&connection, job_id)
+            let snapshot = app_services::tasks::get_job_from_db(connection, job_id)
                 .map_err(|_| observation_error(task))?;
             match snapshot.status {
                 JobStatus::Pending => Ok(Observation::Pending),
@@ -172,7 +182,7 @@ fn read_background_task(
             }
         }
         BackgroundTask::Evidence(task_id) => {
-            let snapshot = app_services::tasks::get(&connection, &active.meta.id, task_id)
+            let snapshot = app_services::tasks::get(connection, &active.meta.id, task_id)
                 .map_err(|_| observation_error(task))?;
             match snapshot.state {
                 EvidenceTaskState::Queued => Ok(Observation::Pending),

@@ -1,6 +1,6 @@
 use super::{encode_key, record_key, scan, storage_error, Error, KeyPart, Result, SourceStore};
 use persistence_fjall::{KeyspaceName, SourceReadSnapshot};
-use persistence_sqlite::repositories::lineage_archive::ArchiveSeal;
+use persistence_sqlite::repositories::ArchiveSeal;
 
 pub(super) struct Prepared {
     pub seal: ArchiveSeal,

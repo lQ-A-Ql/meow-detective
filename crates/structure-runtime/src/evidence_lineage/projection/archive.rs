@@ -1,11 +1,11 @@
 use std::sync::atomic::AtomicBool;
 
 use domain::structure::StructureResourcePolicy;
-use persistence_source::lineage_archive::ArchiveWriter;
+use persistence_source::ArchiveWriter;
 use persistence_sqlite::repositories::{
-    lineage_archive::{NativeRecord, Registration},
-    EvidenceLineageRepo, PreparedProjectionBatch, ProjectionPageCommit, ProjectionProgress,
-    ProjectionSession, SnapshotExecutionEvidence, VerifiedLineagePage,
+    EvidenceLineageRepo, LineageArchiveRecord as NativeRecord,
+    LineageArchiveRegistration as Registration, PreparedProjectionBatch, ProjectionPageCommit,
+    ProjectionProgress, ProjectionSession, SnapshotExecutionEvidence, VerifiedLineagePage,
 };
 use persistence_sqlite::CaseWriteSession;
 use source_kernel::resources::{current_pool, ResourcePermit, Resources};

@@ -9,12 +9,52 @@ use persistence_sqlite::{CaseReadView, CaseWriteSession};
 use std::path::Path;
 
 pub struct TaskSubmission<'a> {
-    pub connection: &'a mut CaseWriteSession,
-    pub root: &'a Path,
-    pub case_id: &'a CaseId,
-    pub session_id: &'a str,
-    pub principal_id: &'a str,
-    pub idempotency_key: Option<&'a str>,
+    connection: &'a mut CaseWriteSession,
+    root: &'a Path,
+    case_id: &'a CaseId,
+    session_id: &'a str,
+    principal_id: &'a str,
+    idempotency_key: Option<&'a str>,
+}
+
+impl<'a> TaskSubmission<'a> {
+    pub fn new(
+        connection: &'a mut CaseWriteSession,
+        root: &'a Path,
+        case_id: &'a CaseId,
+        session_id: &'a str,
+        principal_id: &'a str,
+        idempotency_key: Option<&'a str>,
+    ) -> Result<Self, crate::CaseBindingError> {
+        crate::verify_case_binding(connection, root, case_id)?;
+        Ok(Self {
+            connection,
+            root,
+            case_id,
+            session_id,
+            principal_id,
+            idempotency_key,
+        })
+    }
+
+    pub fn root(&self) -> &'a Path {
+        self.root
+    }
+    pub fn case_id(&self) -> &'a CaseId {
+        self.case_id
+    }
+    pub fn session_id(&self) -> &'a str {
+        self.session_id
+    }
+    pub fn principal_id(&self) -> &'a str {
+        self.principal_id
+    }
+    pub fn idempotency_key(&self) -> Option<&'a str> {
+        self.idempotency_key
+    }
+    pub fn into_connection(self) -> &'a mut CaseWriteSession {
+        self.connection
+    }
 }
 
 pub struct ReportTaskAdmission {

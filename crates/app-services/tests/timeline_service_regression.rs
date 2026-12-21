@@ -1,6 +1,5 @@
 use app_services::analysis::get_timeline_event_by_id_for_case;
 use app_services::analysis::get_timeline_facets_for_case;
-use app_services::analysis::materialize_file_activity_unknown;
 use app_services::analysis::query_timeline;
 use app_services::analysis::query_timeline_aggregated;
 use app_services::analysis::query_timeline_filtered_for_case;
@@ -18,6 +17,7 @@ use domain::{
 use persistence_source::repositories::FileRepo;
 use persistence_source::repositories::TimelineRepo;
 use persistence_sqlite::repositories::DataSourceRepo;
+use structure_runtime::runs::materialize_file_activity_unknown;
 #[path = "support/query_identity.rs"]
 mod query_identity;
 #[path = "support/source_generation.rs"]

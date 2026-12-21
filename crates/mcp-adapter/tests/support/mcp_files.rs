@@ -167,12 +167,13 @@ impl Fixture {
         let sessions = self.registry.stats().unwrap().session_count;
         let conn = self.case.write_session().unwrap();
         let context = McpHostFileQueryContext {
-            query: McpHostQueryContext {
-                operations: &app_services::cases::CaseOperations,
-                connection: conn.read(),
-                case_root: &self.case.case_root,
-                case_meta: &self.case.meta,
-            },
+            query: McpHostQueryContext::new(
+                &app_services::cases::CaseOperations,
+                conn.read(),
+                &self.case.case_root,
+                &self.case.meta,
+            )
+            .unwrap(),
             preview_runtime: &self.registry,
             bitlocker_runtime: &self.bitlocker,
             registry_browser: &self.registry_browser,
@@ -230,16 +231,17 @@ impl Fixture {
                     overwrite: request.overwrite,
                 };
                 let result = mcp_adapter::extract_file(
-                    context.query.operations,
+                    &app_services::cases::CaseOperations,
                     case_operations::FileRuntime {
                         preview: context.preview_runtime,
                         bitlocker: context.bitlocker_runtime,
                     },
                     &case_operations::FileWriteCase::new(
                         &*conn,
-                        context.query.case_root,
-                        &context.query.case_meta.id,
-                    ),
+                        &self.case.case_root,
+                        &self.case.meta.id,
+                    )
+                    .unwrap(),
                     false,
                     &request,
                 )?;
@@ -271,12 +273,13 @@ impl Fixture {
         let conn = self.case.write_session().unwrap();
         read_file(
             &McpHostFileQueryContext {
-                query: McpHostQueryContext {
-                    operations: &app_services::cases::CaseOperations,
-                    connection: conn.read(),
-                    case_root: &self.case.case_root,
-                    case_meta: &self.case.meta,
-                },
+                query: McpHostQueryContext::new(
+                    &app_services::cases::CaseOperations,
+                    conn.read(),
+                    &self.case.case_root,
+                    &self.case.meta,
+                )
+                .unwrap(),
                 preview_runtime: &self.registry,
                 bitlocker_runtime: &self.bitlocker,
                 registry_browser: &self.registry_browser,
@@ -295,12 +298,13 @@ impl Fixture {
         let conn = self.case.write_session().unwrap();
         close_file(
             &McpHostFileQueryContext {
-                query: McpHostQueryContext {
-                    operations: &app_services::cases::CaseOperations,
-                    connection: conn.read(),
-                    case_root: &self.case.case_root,
-                    case_meta: &self.case.meta,
-                },
+                query: McpHostQueryContext::new(
+                    &app_services::cases::CaseOperations,
+                    conn.read(),
+                    &self.case.case_root,
+                    &self.case.meta,
+                )
+                .unwrap(),
                 preview_runtime: &self.registry,
                 bitlocker_runtime: &self.bitlocker,
                 registry_browser: &self.registry_browser,

@@ -129,7 +129,7 @@ impl RunLifecyclePort for StructureRunCapabilityPort {
         completion: RunTaskCompletion<'_>,
     ) -> std::io::Result<()> {
         if let Some(processing) = &self.lifecycle.processing_run {
-            processing.persist_terminal(connection, &completion)?;
+            return processing.finish(connection, completion);
         }
         self.run_task_event(completion.notification(connection.read()))
     }

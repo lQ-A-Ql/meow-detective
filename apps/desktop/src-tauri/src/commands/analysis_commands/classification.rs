@@ -1,5 +1,4 @@
 use app_services::analysis as analysis_service;
-use domain::DataSourceId;
 use tauri::{
     ipc::{Request, Response},
     State,
@@ -17,17 +16,13 @@ pub fn get_file_classification_board(
 ) -> impl std::future::Future<Output = Response> + Send + 'static {
     let request =
         crate::commands::protobuf::decode::<wire::GetFileClassificationBoardRequest>(&request)
-            .and_then(|request| {
-                if request.data_source_id.is_empty()
-                    || request
-                        .sample_size
-                        .is_some_and(|value| !(1..=5000).contains(&value))
-                {
-                    return Err(CommandError::invalid_input(
-                        "classification request is invalid",
-                    ));
-                }
-                Ok((require_case(state.inner(), &request.case_id)?, request))
+            .and_then(transport::classification::request)
+            .and_then(|(case_id, source_id, sample_size)| {
+                Ok((
+                    require_case(state.inner(), &case_id)?,
+                    source_id,
+                    sample_size,
+                ))
             });
     let app_state = state.inner().clone();
     let source_runtime = analysis_service::AnalysisSourceReadRuntime::with_bitlocker_runtime(
@@ -35,9 +30,7 @@ pub fn get_file_classification_board(
     );
     async move {
         let result = match request {
-            Ok((active, request)) => {
-                let data_source_id = DataSourceId(request.data_source_id);
-                let magic_read_limit = request.sample_size.unwrap_or(300);
+            Ok((active, data_source_id, magic_read_limit)) => {
                 run_bound_case_read_command(app_state, active, move |case_conn, active| {
                     analysis_service::get_file_classification_board(
                         case_conn,

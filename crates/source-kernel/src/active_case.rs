@@ -14,7 +14,7 @@ pub struct ActiveCase {
 
 impl ActiveCase {
     pub fn new(meta: CaseMeta, case_root: PathBuf, session: CaseWriteSession) -> Self {
-        persistence_source::lineage_archive::install_reader();
+        persistence_source::install_lineage_archive_reader();
         Self {
             meta,
             case_root,

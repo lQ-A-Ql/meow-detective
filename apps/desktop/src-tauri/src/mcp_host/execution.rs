@@ -282,12 +282,13 @@ fn query_active_case(
     let _interrupt = invocation.interrupt_sql(&conn);
     let result = dispatch_tool(
         state,
-        McpHostQueryContext {
-            operations: &app_services::cases::CaseOperations,
-            connection: conn.read(),
-            case_root: &active.case_root,
-            case_meta: &active.meta,
-        },
+        McpHostQueryContext::new(
+            &app_services::cases::CaseOperations,
+            conn.read(),
+            &active.case_root,
+            &active.meta,
+        )
+        .map_err(CommandError::from_typed_service_error)?,
         request,
         invocation,
     );
@@ -313,7 +314,8 @@ fn dispatch_extract_file(
             preview: state.preview_runtime(),
             bitlocker: state.bitlocker_runtime(),
         },
-        &mcp_adapter::FileWriteCase::new(&conn, &active.case_root, &active.meta.id),
+        &mcp_adapter::FileWriteCase::new(&conn, &active.case_root, &active.meta.id)
+            .map_err(CommandError::from_typed_service_error)?,
         invocation.http,
         &file_request,
     );

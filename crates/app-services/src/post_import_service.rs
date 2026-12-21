@@ -95,6 +95,8 @@ pub enum PostImportError {
     #[error(transparent)]
     CaseProjection(#[from] crate::case_projection_service::CaseProjectionScheduleError),
     #[error(transparent)]
+    Timeline(#[from] crate::timeline_service::TimelineServiceError),
+    #[error(transparent)]
     Search(#[from] crate::search_service::SearchError),
     #[error("source processing cancelled")]
     Cancelled,
@@ -109,9 +111,17 @@ pub enum PostImportError {
 }
 
 impl domain::error::ServiceErrorCategory for PostImportError {
+    fn code(&self) -> Option<&'static str> {
+        match self {
+            Self::Timeline(error) => error.code(),
+            _ => None,
+        }
+    }
+
     fn category(&self) -> domain::error::ErrorCategory {
         match self {
             Self::RunControl(error) => error.category(),
+            Self::Timeline(error) => error.category(),
             Self::Cancelled => domain::error::ErrorCategory::Cancelled,
             Self::AlreadyActive | Self::QueueFull => domain::error::ErrorCategory::Validation,
             Self::Database(_) | Self::Storage(_) | Self::Event(_) => {

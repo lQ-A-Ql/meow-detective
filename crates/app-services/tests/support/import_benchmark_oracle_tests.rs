@@ -281,7 +281,7 @@ fn actual_import_search_preview_extraction_and_projection_retry_are_stable() {
             before_rows.extend(snapshot(conn, queries::NODES, &normalizer.replacements()));
             before_rows.extend(snapshot(conn, queries::EDGES, &normalizer.replacements()));
             let before = streaming::fingerprint_canonical_rows(before_rows);
-            let retry = timeline_service::materialize_file_activity(
+            let retry = structure_runtime::runs::materialize_file_activity(
                 &mut writable,
                 DataSourcePlatform::Windows,
                 &AtomicBool::new(false),

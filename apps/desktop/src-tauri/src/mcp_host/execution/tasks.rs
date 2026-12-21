@@ -123,14 +123,15 @@ pub(super) fn start_content_index(
         .map_err(CommandError::from_typed_service_error)?;
     let plan = task_submission::content(
         &app_services::cases::CaseOperations,
-        TaskSubmission {
-            connection: &mut connection,
-            root: &active.case_root,
-            case_id: &active.meta.id,
-            session_id: &active.session_id,
-            principal_id: &invocation.actor,
-            idempotency_key: input.idempotency_key.as_deref(),
-        },
+        TaskSubmission::new(
+            &mut connection,
+            &active.case_root,
+            &active.meta.id,
+            &active.session_id,
+            &invocation.actor,
+            input.idempotency_key.as_deref(),
+        )
+        .map_err(CommandError::from_typed_service_error)?,
         &input.data_source_id,
     )?;
     if let Some(binding) = binding {
@@ -187,14 +188,15 @@ pub(super) fn start_report_export(
         .map_err(CommandError::from_typed_service_error)?;
     let admitted = task_submission::report(
         &app_services::cases::CaseOperations,
-        TaskSubmission {
-            connection: &mut connection,
-            root: &active.case_root,
-            case_id: &active.meta.id,
-            session_id: &active.session_id,
-            principal_id: &invocation.actor,
-            idempotency_key: input.idempotency_key.as_deref(),
-        },
+        TaskSubmission::new(
+            &mut connection,
+            &active.case_root,
+            &active.meta.id,
+            &active.session_id,
+            &invocation.actor,
+            input.idempotency_key.as_deref(),
+        )
+        .map_err(CommandError::from_typed_service_error)?,
         format,
     )?;
     if let Some(binding) = binding {

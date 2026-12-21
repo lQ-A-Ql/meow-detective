@@ -14,14 +14,15 @@ async fn cancellation_after_admission_uses_the_bound_job_even_when_submission_re
         let mut connection = active.write_session().unwrap();
         mcp_adapter::task_submission::report(
             &app_services::cases::CaseOperations,
-            mcp_adapter::task_submission::TaskSubmission {
-                connection: &mut connection,
-                root: &active.case_root,
-                case_id: &active.meta.id,
-                session_id: &active.session_id,
-                principal_id: "http",
-                idempotency_key: None,
-            },
+            mcp_adapter::task_submission::TaskSubmission::new(
+                &mut connection,
+                &active.case_root,
+                &active.meta.id,
+                &active.session_id,
+                "http",
+                None,
+            )
+            .unwrap(),
             domain::report::ReportFormat::Json,
         )
         .unwrap()

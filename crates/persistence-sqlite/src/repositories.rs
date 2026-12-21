@@ -85,7 +85,11 @@ pub use environment_object_repo::{EnvironmentObjectRecord, EnvironmentObjectRepo
 pub use evidence_digest_repo::{
     CapturedEvidenceDigest, EvidenceDigestRecord, EvidenceDigestRepo, FileSha256Record,
 };
-pub use evidence_lineage_repo::archive as lineage_archive;
+pub use evidence_lineage_repo::archive::{
+    install_reader as install_lineage_archive_reader, ArchiveRead, ArchiveSeal,
+    Index as LineageArchiveIndex, IndexedRecord as LineageArchiveIndexedRecord,
+    NativeRecord as LineageArchiveRecord, Registration as LineageArchiveRegistration,
+};
 pub use evidence_lineage_repo::{
     AdjacencyQuery, AnalysisRecordSetVerifier, AssertionHeadChange, AssertionPublication,
     AssertionPublicationResult, AssertionVersionRecord, EvidenceLineageRepo, EvidenceSupportLink,

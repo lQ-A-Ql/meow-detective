@@ -61,20 +61,10 @@ pub fn recover_pending_case_projections(
     {
         return Ok(None);
     }
-    schedule_on(runtime, connection, case_id, root)
+    schedule_case_projection(runtime, connection, case_id, root)
 }
 
 pub fn schedule_case_projection(
-    runtime: &CaseProjectionRuntime,
-    case_id: &str,
-    root: &Path,
-) -> Result<Option<String>, CaseProjectionScheduleError> {
-    let connection =
-        CaseWriteSession::open_existing(&source_kernel::source_db::case_db_path(root))?;
-    schedule_on(runtime, &connection, case_id, root)
-}
-
-fn schedule_on(
     runtime: &CaseProjectionRuntime,
     connection: &CaseWriteSession,
     case_id: &str,

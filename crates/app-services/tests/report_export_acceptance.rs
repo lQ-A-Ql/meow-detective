@@ -266,13 +266,11 @@ fn fresh_large_logical_reports_use_structured_summaries() {
     let evidence = create_logical_evidence(&root);
     let (active, source) = import_source(&root, &evidence);
     let connection = active.write_session().unwrap();
-    timeline_service::rebuild_timeline_projection(
-        &*connection,
-        &active.case_root,
+    app_services::import::rebuild_timeline(
+        &timeline_runtime(),
         &active.meta.id,
+        &active.case_root,
         Some(&source.0),
-        Default::default(),
-        &AtomicBool::new(false),
     )
     .unwrap();
     let timeline = timeline_service::query_timeline_for_case(
@@ -322,4 +320,14 @@ fn fresh_e01_reports_use_structured_summaries() {
         serde_json::to_vec_pretty(&results).unwrap(),
     )
     .unwrap();
+}
+
+fn timeline_runtime() -> app_services::import::PostImportRuntime {
+    app_services::import::PostImportRuntime {
+        tasks: std::sync::Arc::new(source_kernel::task_runtime::TaskManager::new()),
+        capabilities: std::sync::Arc::new(
+            app_services::import::StructureRunCapabilityPort::ordinary(),
+        ),
+        events: None,
+    }
 }

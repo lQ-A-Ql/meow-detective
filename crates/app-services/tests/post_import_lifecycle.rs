@@ -1,6 +1,4 @@
 use app_services::analysis::get_timeline_projection_status;
-use app_services::analysis::rebuild_timeline_projection;
-use app_services::analysis::TimelineProjectionPolicy;
 use app_services::cases as capability_service;
 use app_services::cases as case_service;
 use app_services::import as post_import_service;
@@ -729,6 +727,7 @@ fn case_projection_requests_coalesce_until_source_work_finishes() {
     };
     assert!(schedule_case_projection(
         &projections,
+        &fixture.case.write_session().unwrap(),
         &fixture.case.meta.id.0,
         &fixture.case.case_root
     )
@@ -736,6 +735,7 @@ fn case_projection_requests_coalesce_until_source_work_finishes() {
     .is_some());
     assert!(schedule_case_projection(
         &projections,
+        &fixture.case.write_session().unwrap(),
         &fixture.case.meta.id.0,
         &fixture.case.case_root
     )
@@ -819,6 +819,7 @@ fn rejected_case_projection_registration_leaves_a_terminal_job() {
     };
     assert!(app_services::cases::schedule_case_projection(
         &projections,
+        &fixture.case.write_session().unwrap(),
         &fixture.case.meta.id.0,
         &fixture.case.case_root,
     )
@@ -1391,7 +1392,6 @@ fn search_publication_faults_allow_open_and_rebuild_from_the_catalog() {
 #[test]
 fn graph_write_failure_keeps_the_published_generation_and_retry_completes() {
     let fixture = import_directory();
-    let conn = fixture.case.write_session().unwrap();
     let source = persistence_source::SourceWriteSession::open_or_create(
         &fixture.case.case_root,
         &fixture.source,
@@ -1400,15 +1400,19 @@ fn graph_write_failure_keeps_the_published_generation_and_retry_completes() {
     let before =
         persistence_source::control::bound_source_generation_root(&source, &fixture.source)
             .unwrap();
+    let published_before = timeline_state::read(&fixture);
+    let conn = case_service::open_existing_case_read_only(&fixture.case.db_path()).unwrap();
+    let status_before =
+        get_timeline_projection_status(&conn, &fixture.case.case_root, &fixture.case.meta.id)
+            .unwrap()
+            .state;
+    assert_eq!(status_before, TimelineProjectionState::Complete);
     persistence_source::test_fixtures::set_timeline_graph_insert_failure(&source, true).unwrap();
-    let cancel = AtomicBool::new(false);
-    assert!(rebuild_timeline_projection(
-        &*conn,
-        &fixture.case.case_root,
+    assert!(app_services::import::rebuild_timeline(
+        &runtime(),
         &fixture.case.meta.id,
-        Some(&fixture.source.0),
-        TimelineProjectionPolicy::default(),
-        &cancel
+        &fixture.case.case_root,
+        Some(&fixture.source.0)
     )
     .is_err());
     assert_eq!(
@@ -1416,20 +1420,23 @@ fn graph_write_failure_keeps_the_published_generation_and_retry_completes() {
             .unwrap(),
         before
     );
+    // Failure belongs to the new attempt, not the published generation.
     assert_eq!(
-        get_timeline_projection_status(&*conn, &fixture.case.case_root, &fixture.case.meta.id)
+        get_timeline_projection_status(&conn, &fixture.case.case_root, &fixture.case.meta.id)
             .unwrap()
             .state,
-        TimelineProjectionState::Deferred
+        status_before
     );
+    let published_after = timeline_state::read(&fixture);
+    assert_eq!(published_after.count, published_before.count);
+    assert_eq!(published_after.sha256, published_before.sha256);
+    drop(conn);
     persistence_source::test_fixtures::set_timeline_graph_insert_failure(&source, false).unwrap();
-    let status = rebuild_timeline_projection(
-        &*conn,
-        &fixture.case.case_root,
+    let status = app_services::import::rebuild_timeline(
+        &runtime(),
         &fixture.case.meta.id,
+        &fixture.case.case_root,
         Some(&fixture.source.0),
-        TimelineProjectionPolicy::default(),
-        &cancel,
     )
     .unwrap();
     assert_eq!(status.state, TimelineProjectionState::Complete);

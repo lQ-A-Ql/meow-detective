@@ -28,7 +28,6 @@ persistence-sqlite.workspace = true
 persistence-source.workspace = true
 source-kernel.workspace = true
 ceph-reconstruction.workspace = true
-search.workspace = true
 evidence-core.workspace = true
 image-e01.workspace = true
 image-android.workspace = true

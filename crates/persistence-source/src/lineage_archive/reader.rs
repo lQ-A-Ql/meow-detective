@@ -3,8 +3,9 @@ use super::{
     NativeRecord, Result,
 };
 use persistence_fjall::{KeyspaceName, ScanDirection, SourceReadSnapshot, SourceStore};
-use persistence_sqlite::repositories::lineage_archive::{
-    ArchiveRead, ArchiveSeal, IndexedRecord, Registration,
+use persistence_sqlite::repositories::{
+    ArchiveRead, ArchiveSeal, LineageArchiveIndexedRecord as IndexedRecord,
+    LineageArchiveRegistration as Registration,
 };
 use std::{cell::RefCell, path::Path, sync::Arc};
 

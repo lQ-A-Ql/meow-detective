@@ -3,15 +3,12 @@
 //! Fixture sources register through the case DB and use the sealed-generation
 //! layout. Published projection state controls every read.
 
-use app_services::analysis::acquire_rebuild_guard;
 use app_services::analysis::count_timeline_events_for_case;
 use app_services::analysis::get_timeline_event_by_id_for_case;
 use app_services::analysis::get_timeline_facets_for_case;
 use app_services::analysis::get_timeline_projection_status;
 use app_services::analysis::query_timeline_aggregated;
 use app_services::analysis::query_timeline_filtered_for_case;
-use app_services::analysis::rebuild_timeline_projection;
-use app_services::analysis::TimelineProjectionPolicy;
 use app_services::analysis::TimelineQuery;
 use app_services::analysis::TimelineServiceError;
 use app_services::cases as case_service;
@@ -431,49 +428,7 @@ fn status_lists_skipped_sources_and_takes_worst_state() {
 }
 
 #[test]
-fn rebuild_second_concurrent_call_is_rejected_in_flight() {
-    let temporary = tempfile::tempdir().unwrap();
-    let case = case_service::create_case(temporary.path(), "single flight", None).unwrap();
-    let when = Utc.with_ymd_and_hms(2026, 11, 18, 0, 0, 0).unwrap();
-    publish_source(
-        &case,
-        "building",
-        &[event_record("building", "b1", when)],
-        Some((TimelineProjectionState::Building, None)),
-    );
-
-    let _guard = acquire_rebuild_guard(&case.meta.id, Some(&DataSourceId("building".to_owned())));
-    let cancel = AtomicBool::new(false);
-    let connection = case.write_session().expect("case connection");
-    let result = rebuild_timeline_projection(
-        &*connection,
-        &case.case_root,
-        &case.meta.id,
-        Some("building"),
-        TimelineProjectionPolicy::default(),
-        &cancel,
-    );
-    let Err(TimelineServiceError::RebuildInProgress { source_id }) = result else {
-        panic!("expected RebuildInProgress while the guard is held");
-    };
-    assert_eq!(source_id.as_deref(), Some("building"));
-    drop(_guard);
-}
-
-#[test]
-fn case_wide_and_single_source_rebuild_guards_conflict_in_both_directions() {
-    let case = domain::CaseId("guard-overlap".into());
-    let source = DataSourceId("guard-source".into());
-    let whole_case = acquire_rebuild_guard(&case, None).unwrap();
-    assert!(acquire_rebuild_guard(&case, Some(&source)).is_err());
-    drop(whole_case);
-    let single_source = acquire_rebuild_guard(&case, Some(&source)).unwrap();
-    assert!(acquire_rebuild_guard(&case, None).is_err());
-    drop(single_source);
-}
-
-#[test]
-fn rebuild_moves_fixture_source_back_to_complete() {
+fn rebuild_rejects_a_read_fixture_without_a_registered_capture() {
     let temporary = tempfile::tempdir().unwrap();
     let case = case_service::create_case(temporary.path(), "rebuild complete", None).unwrap();
     let when = Utc.with_ymd_and_hms(2026, 11, 18, 0, 0, 0).unwrap();
@@ -484,17 +439,19 @@ fn rebuild_moves_fixture_source_back_to_complete() {
         Some((TimelineProjectionState::Building, None)),
     );
 
-    let cancel = AtomicBool::new(false);
-    let connection = case.write_session().expect("case connection");
-    let status = rebuild_timeline_projection(
-        &*connection,
-        &case.case_root,
+    let result = app_services::import::rebuild_timeline(
+        &timeline_runtime(),
         &case.meta.id,
+        &case.case_root,
         Some("building"),
-        TimelineProjectionPolicy::default(),
-        &cancel,
-    )
-    .expect("timeline rebuild must complete");
+    );
+    assert!(matches!(
+        result,
+        Err(app_services::import::PostImportError::Interrupted)
+    ));
+    let status = run_with_conn(&case, |connection| {
+        get_timeline_projection_status(connection, &case.case_root, &case.meta.id)
+    });
     let row = status
         .sources
         .iter()
@@ -502,6 +459,16 @@ fn rebuild_moves_fixture_source_back_to_complete() {
         .expect("rebuild status must list the target source");
     assert_eq!(
         row.state,
-        domain::timeline::query::TimelineProjectionState::Complete
+        domain::timeline::query::TimelineProjectionState::Building
     );
+}
+
+fn timeline_runtime() -> app_services::import::PostImportRuntime {
+    app_services::import::PostImportRuntime {
+        tasks: std::sync::Arc::new(source_kernel::task_runtime::TaskManager::new()),
+        capabilities: std::sync::Arc::new(
+            app_services::import::StructureRunCapabilityPort::ordinary(),
+        ),
+        events: None,
+    }
 }

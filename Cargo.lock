@@ -2173,7 +2173,6 @@ dependencies = [
  "rayon",
  "riff",
  "ruzstd",
- "search",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -6289,6 +6288,7 @@ dependencies = [
 name = "search"
 version = "0.1.1"
 dependencies = [
+ "evidence-core",
  "serde",
  "serde_json",
  "tantivy",

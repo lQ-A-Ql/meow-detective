@@ -36,9 +36,9 @@ fn create_test_files(dir: &std::path::Path) {
 fn project_catalog(
     connection: &mut persistence_source::SourceWriteSession,
     source: &domain::DataSourceId,
-) -> Result<u64, timeline_service::TimelineProjectionError> {
+) -> Result<u64, structure_runtime::runs::TimelineProjectionError> {
     source_generation::seal(connection, source);
-    timeline_service::materialize_file_activity_unknown(connection)
+    structure_runtime::runs::materialize_file_activity_unknown(connection)
         .map(|projection| projection.inserted_count)
 }
 

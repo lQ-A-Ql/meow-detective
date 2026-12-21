@@ -30,12 +30,17 @@ pub struct FileWriteCase<'a> {
 }
 
 impl<'a> FileWriteCase<'a> {
-    pub fn new(connection: &'a dyn CaseWriteAccess, root: &'a Path, id: &'a CaseId) -> Self {
-        Self {
+    pub fn new(
+        connection: &'a dyn CaseWriteAccess,
+        root: &'a Path,
+        id: &'a CaseId,
+    ) -> Result<Self, crate::CaseBindingError> {
+        crate::verify_case_binding(&connection.read(), root, id)?;
+        Ok(Self {
             connection,
             root,
             id,
-        }
+        })
     }
 
     pub fn read(&self) -> FileCase<'_> {

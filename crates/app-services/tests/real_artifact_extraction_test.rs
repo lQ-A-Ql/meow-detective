@@ -1,6 +1,5 @@
 use analysis_core::analysis_service::extract_windows_candidate;
 use app_services::analysis as correlation;
-use app_services::analysis as timeline_service;
 use app_services::cases as case_service;
 use evidence_access::datasource_service;
 use evidence_core::FileSystemReader;
@@ -185,7 +184,7 @@ fn real_e01_lnk_browser_prefetch_artifact_extraction() {
                 );
             }
 
-            timeline_service::materialize_file_activity_unknown(conn).ok();
+            structure_runtime::runs::materialize_file_activity_unknown(conn).ok();
 
             // ── Run correlation and assert per-family leads ─────────────
             let corr_start = Instant::now();

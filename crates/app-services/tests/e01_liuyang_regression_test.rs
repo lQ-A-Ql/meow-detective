@@ -702,7 +702,7 @@ fn liuyang_e01_correlation_snapshot_and_governance() {
             let tl_start = Instant::now();
             source_generation::seal(conn, &data_source_id);
             let projected =
-                timeline_service::materialize_file_activity_unknown(conn)
+                structure_runtime::runs::materialize_file_activity_unknown(conn)
                     .map(|projection| projection.inserted_count)
                     .map_err(|error| {
                         persistence_sqlite::DbError::System(error.to_string())
@@ -883,7 +883,7 @@ fn liuyang_e01_artifact_extraction_and_correlation_rules() {
 
             // Step 4: Build timeline from MACB
             source_generation::seal(conn, &data_source_id);
-            timeline_service::materialize_file_activity_unknown(conn).unwrap();
+            structure_runtime::runs::materialize_file_activity_unknown(conn).unwrap();
             let tl_items = timeline_service::query_timeline(conn, 0, 100)
                 .map(|r| r.items.len())
                 .unwrap_or(0);
@@ -1062,7 +1062,7 @@ fn liuyang_e01_lnk_extraction_and_correlation() {
 
             // Step 5: Build timeline
             source_generation::seal(conn, &data_source_id);
-            timeline_service::materialize_file_activity_unknown(conn).unwrap();
+            structure_runtime::runs::materialize_file_activity_unknown(conn).unwrap();
 
             // Step 6: Run correlation
             let corr_start = Instant::now();
@@ -1300,7 +1300,7 @@ fn liuyang_e01_browser_history_extraction() {
 
             // Step 5: Build timeline
             source_generation::seal(conn, &data_source_id);
-            timeline_service::materialize_file_activity_unknown(conn).unwrap();
+            structure_runtime::runs::materialize_file_activity_unknown(conn).unwrap();
 
             // Step 6: Run correlation
             let corr_start = Instant::now();
@@ -1485,7 +1485,7 @@ fn liuyang_e01_prefetch_extraction() {
 
             // Step 5: Build timeline
             source_generation::seal(conn, &data_source_id);
-            timeline_service::materialize_file_activity_unknown(conn).unwrap();
+            structure_runtime::runs::materialize_file_activity_unknown(conn).unwrap();
 
             // Step 6: Run correlation
             let corr_start = Instant::now();
@@ -1677,7 +1677,7 @@ fn liuyang_e01_recycle_bin_extraction() {
 
             // Step 5: Build timeline
             source_generation::seal(conn, &data_source_id);
-            timeline_service::materialize_file_activity_unknown(conn).unwrap();
+            structure_runtime::runs::materialize_file_activity_unknown(conn).unwrap();
 
             // Step 6: Run correlation
             let corr_start = Instant::now();

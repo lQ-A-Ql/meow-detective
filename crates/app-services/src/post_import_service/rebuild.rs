@@ -1,13 +1,51 @@
 use super::{ExecutableCapability, PostImportError, PostImportRuntime};
+use crate::timeline_service::TimelineServiceError;
 use domain::timeline::query::{TimelineProjectionState, TimelineProjectionStatus};
-use domain::CaseId;
+use domain::{CaseId, DataSourceId};
+use std::collections::HashSet;
 use std::collections::VecDeque;
 use std::path::Path;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     mpsc, Arc,
 };
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
+
+type ActiveRebuildSet = Mutex<HashSet<(String, Option<String>)>>;
+
+static ACTIVE_REBUILDS: OnceLock<ActiveRebuildSet> = OnceLock::new();
+
+struct RebuildGuard {
+    key: (String, Option<String>),
+}
+
+impl Drop for RebuildGuard {
+    fn drop(&mut self) {
+        if let Some(set) = ACTIVE_REBUILDS.get() {
+            let mut locked = set.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            locked.remove(&self.key);
+        }
+    }
+}
+
+/// Acquire the per-(case, source) rebuild single-flight lease without running a
+/// rebuild. The returned guard releases the lease on drop.
+fn acquire_rebuild_guard(
+    case_id: &CaseId,
+    source_id: Option<&DataSourceId>,
+) -> Result<RebuildGuard, TimelineServiceError> {
+    let key = (case_id.0.clone(), source_id.map(|id| id.0.clone()));
+    let set = ACTIVE_REBUILDS.get_or_init(|| Mutex::new(HashSet::new()));
+    let mut locked = set.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if locked.iter().any(|(case, source)| {
+        case == &key.0 && (source.is_none() || key.1.is_none() || source == &key.1)
+    }) {
+        return Err(TimelineServiceError::RebuildInProgress { source_id: key.1 });
+    }
+    locked.insert(key.clone());
+    Ok(RebuildGuard { key })
+}
 
 pub fn rebuild_timeline(
     runtime: &PostImportRuntime,
@@ -15,6 +53,8 @@ pub fn rebuild_timeline(
     root: &Path,
     target: Option<&str>,
 ) -> Result<TimelineProjectionStatus, PostImportError> {
+    let target_id = target.map(|source| DataSourceId(source.to_owned()));
+    let _guard = acquire_rebuild_guard(case, target_id.as_ref())?;
     let worker_runtime = runtime.clone();
     let worker_case = case.clone();
     let worker_root = root.to_owned();
@@ -113,3 +153,7 @@ fn projection_status(
     crate::timeline_service::get_timeline_projection_status(conn, root, case)
         .map_err(|error| persistence_sqlite::DbError::System(error.to_string()).into())
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/timeline_rebuild_guard.rs"]
+mod tests;

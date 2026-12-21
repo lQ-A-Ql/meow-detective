@@ -5,10 +5,31 @@ use serde_json::Value;
 use std::path::Path;
 
 pub struct McpHostQueryContext<'a> {
-    pub operations: &'a dyn case_operations::Operations,
-    pub connection: CaseReadView<'a>,
-    pub case_root: &'a Path,
-    pub case_meta: &'a CaseMeta,
+    pub(crate) operations: &'a dyn case_operations::Operations,
+    pub(crate) connection: CaseReadView<'a>,
+    pub(crate) case_root: &'a Path,
+    pub(crate) case_meta: &'a CaseMeta,
+}
+
+impl<'a> McpHostQueryContext<'a> {
+    pub fn case_meta(&self) -> &'a CaseMeta {
+        self.case_meta
+    }
+
+    pub fn new(
+        operations: &'a dyn case_operations::Operations,
+        connection: CaseReadView<'a>,
+        case_root: &'a Path,
+        case_meta: &'a CaseMeta,
+    ) -> Result<Self, case_operations::CaseBindingError> {
+        case_operations::verify_case_binding(&connection, case_root, &case_meta.id)?;
+        Ok(Self {
+            operations,
+            connection,
+            case_root,
+            case_meta,
+        })
+    }
 }
 
 pub fn execute_tool(

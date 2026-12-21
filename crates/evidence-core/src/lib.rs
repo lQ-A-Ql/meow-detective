@@ -19,3 +19,6 @@ pub use reader::{
     EvidenceReader, EvidenceReaderFactory, PartitionWindowReader, ReaderCapabilities, ReaderInfo,
     SharedReaderFactory, MAGIC_HEADER_LIMIT,
 };
+
+mod text_content;
+pub use text_content::{classify_text_bytes, TextContentStatus, CONTENT_SNIFF_BYTES};

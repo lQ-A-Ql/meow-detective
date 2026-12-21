@@ -100,7 +100,6 @@ pub use crate::artifact_service::{
     get_artifact_rows_page_with_cursor_for_case, ArtifactServiceError,
 };
 
-pub use crate::timeline_service::acquire_rebuild_guard;
 pub use crate::timeline_service::count_timeline_events_for_case;
 pub use crate::timeline_service::get_timeline_event_by_id_for_case;
 pub use crate::timeline_service::get_timeline_facets_for_case;
@@ -114,19 +113,10 @@ pub use crate::timeline_service::query_timeline_filtered_instrumented;
 pub use crate::timeline_service::query_timeline_for_case;
 pub use crate::timeline_service::query_timeline_for_case_instrumented;
 pub use crate::timeline_service::query_timeline_instrumented;
-pub use crate::timeline_service::rebuild_timeline_projection;
-pub use crate::timeline_service::rebuild_timeline_projection_with_progress;
 pub use crate::timeline_service::InstrumentedPage;
 pub use crate::timeline_service::TimelineProjectionPolicy;
 pub use crate::timeline_service::TimelineQuery;
 pub use crate::timeline_service::TimelineServiceError;
-pub use structure_runtime::runs::materialize_file_activity;
-pub use structure_runtime::runs::materialize_file_activity_unknown;
-pub use structure_runtime::runs::materialize_file_activity_unknown_with_cancel;
-pub use structure_runtime::runs::materialize_file_activity_unknown_with_cancel_and_identity;
-pub use structure_runtime::runs::materialize_file_activity_with_identity;
-pub use structure_runtime::runs::materialize_file_activity_with_identity_and_policy;
-pub use structure_runtime::runs::materialize_file_activity_with_policy;
 pub use structure_runtime::runs::TimelineProjectionError;
 pub use structure_runtime::runs::TimelineProjectionStats;
 pub use structure_runtime::runs::TimelineWriteTimings;

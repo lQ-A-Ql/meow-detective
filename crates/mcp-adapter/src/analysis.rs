@@ -1,6 +1,5 @@
 use serde_json::Value;
 use transport::analysis::mcp as requests;
-use transport::receipt_reference;
 
 use super::arguments::validate_arguments;
 use super::{McpHostQueryContext, McpHostServiceError};
@@ -55,12 +54,11 @@ fn execute_source_tool(
     if name == "forensics.get_file_classification_board" {
         return classification_board(context, arguments);
     }
-    let arguments = with_analysis_receipt(context, arguments)?;
     match name {
         "forensics.get_analysis_system_info"
         | "forensics.get_evidence_classification_summary"
         | "forensics.get_registry_structured_summary" => {
-            execute_summary_tool(context, name, &arguments)
+            execute_summary_tool(context, name, arguments)
         }
         "forensics.get_registry_summary"
         | "forensics.get_browser_history_summary"
@@ -69,46 +67,31 @@ fn execute_source_tool(
         | "forensics.get_linux_artifact_summary"
         | "forensics.list_linux_services"
         | "forensics.list_docker_containers"
-        | "forensics.list_docker_images" => execute_paged_tool(context, name, &arguments),
+        | "forensics.list_docker_images" => execute_paged_tool(context, name, arguments),
         "forensics.get_android_device_info"
         | "forensics.get_android_package_summary"
         | "forensics.get_plugin_family_entries" => {
-            execute_source_detail_tool(context, name, &arguments)
+            execute_source_detail_tool(context, name, arguments)
         }
         _ => Err(McpHostServiceError::InvalidInput),
     }
 }
 
-fn with_analysis_receipt(
+fn current_receipt(
     context: &McpHostAnalysisQueryContext<'_>,
     arguments: &Value,
-) -> Result<Value, McpHostServiceError> {
+) -> Result<Option<domain::evidence_lineage::ReceiptRef>, McpHostServiceError> {
     if arguments.get("result").is_some() {
-        return Ok(arguments.clone());
+        return Ok(None);
     }
-    let source_id = arguments
-        .get("dataSourceId")
-        .and_then(Value::as_str)
-        .ok_or(McpHostServiceError::InvalidInput)?;
-    let receipt = analysis_core::analysis_service::current_artifacts_receipt(
+    let source_id = super::arguments::required_string(arguments, "dataSourceId")?;
+    analysis_core::analysis_service::current_artifacts_receipt(
         &context.query.connection,
         &context.query.case_meta.id,
-        &domain::DataSourceId(source_id.into()),
+        &domain::DataSourceId(source_id.to_owned()),
     )
-    .map_err(analysis_error)?;
-    let mut arguments = arguments.clone();
-    arguments
-        .as_object_mut()
-        .ok_or(McpHostServiceError::InvalidInput)?
-        .insert(
-            "result".into(),
-            transport::proto_json::to_value(
-                "meow.evidence.v1.ReceiptRef",
-                &receipt_reference::to_proto(&receipt),
-            )
-            .map_err(McpHostServiceError::from)?,
-        );
-    Ok(arguments)
+    .map(Some)
+    .map_err(analysis_error)
 }
 
 fn classification_board(
@@ -119,19 +102,14 @@ fn classification_board(
         transport::proto_json::from_value(
             "meow.analysis.classification.v1.GetFileClassificationBoardRequest", arguments.clone(),
         ).map_err(|error| McpHostServiceError::Invalid(error.to_string()))?;
-    if request.data_source_id.trim().is_empty()
-        || request
-            .sample_size
-            .is_some_and(|size| !(1..=5000).contains(&size))
-    {
-        return Err(McpHostServiceError::InvalidInput);
-    }
+    let (_, source_id, sample_size) = transport::classification::request(request)
+        .map_err(|_| McpHostServiceError::InvalidInput)?;
     let board = analysis_core::analysis_service::get_file_classification_board(
         &context.query.connection,
         context.query.case_root,
         &context.query.case_meta.id,
-        &domain::DataSourceId(request.data_source_id),
-        request.sample_size.unwrap_or(300),
+        &source_id,
+        sample_size,
         context.runtime,
     )
     .map_err(analysis_error)?;
@@ -165,8 +143,9 @@ fn source_system_info(
     context: &McpHostAnalysisQueryContext<'_>,
     arguments: &Value,
 ) -> Result<Value, McpHostServiceError> {
-    let request =
-        requests::source(&context.query.case_meta.id.0, arguments).map_err(request_error)?;
+    let current = current_receipt(context, arguments)?;
+    let request = requests::source(&context.query.case_meta.id.0, arguments, current.as_ref())
+        .map_err(request_error)?;
     to_value(analysis_core::analysis_service::get_source_system_info(
         &context.query.connection,
         context.query.case_root,
@@ -181,8 +160,9 @@ fn source_evidence_summary(
     context: &McpHostAnalysisQueryContext<'_>,
     arguments: &Value,
 ) -> Result<Value, McpHostServiceError> {
-    let request =
-        requests::source(&context.query.case_meta.id.0, arguments).map_err(request_error)?;
+    let current = current_receipt(context, arguments)?;
+    let request = requests::source(&context.query.case_meta.id.0, arguments, current.as_ref())
+        .map_err(request_error)?;
     to_value(
         analysis_core::analysis_service::get_source_evidence_summary(
             &context.query.connection,
@@ -198,8 +178,9 @@ fn registry_structured_summary(
     context: &McpHostAnalysisQueryContext<'_>,
     arguments: &Value,
 ) -> Result<Value, McpHostServiceError> {
-    let request =
-        requests::source(&context.query.case_meta.id.0, arguments).map_err(request_error)?;
+    let current = current_receipt(context, arguments)?;
+    let request = requests::source(&context.query.case_meta.id.0, arguments, current.as_ref())
+        .map_err(request_error)?;
     to_value(
         analysis_core::analysis_service::get_source_registry_structured_summary(
             &context.query.connection,
@@ -233,8 +214,9 @@ fn registry_summary(
     context: &McpHostAnalysisQueryContext<'_>,
     arguments: &Value,
 ) -> Result<Value, McpHostServiceError> {
-    let request =
-        requests::page(&context.query.case_meta.id.0, arguments).map_err(request_error)?;
+    let current = current_receipt(context, arguments)?;
+    let request = requests::page(&context.query.case_meta.id.0, arguments, current.as_ref())
+        .map_err(request_error)?;
     to_value(
         analysis_core::analysis_service::get_source_registry_summary(
             &context.query.connection,
@@ -252,8 +234,9 @@ fn browser_summary(
     context: &McpHostAnalysisQueryContext<'_>,
     arguments: &Value,
 ) -> Result<Value, McpHostServiceError> {
-    let request =
-        requests::page(&context.query.case_meta.id.0, arguments).map_err(request_error)?;
+    let current = current_receipt(context, arguments)?;
+    let request = requests::page(&context.query.case_meta.id.0, arguments, current.as_ref())
+        .map_err(request_error)?;
     to_value(analysis_core::analysis_service::get_source_browser_summary(
         &context.query.connection,
         context.query.case_root,
@@ -269,8 +252,9 @@ fn email_summary(
     context: &McpHostAnalysisQueryContext<'_>,
     arguments: &Value,
 ) -> Result<Value, McpHostServiceError> {
-    let request =
-        requests::page(&context.query.case_meta.id.0, arguments).map_err(request_error)?;
+    let current = current_receipt(context, arguments)?;
+    let request = requests::page(&context.query.case_meta.id.0, arguments, current.as_ref())
+        .map_err(request_error)?;
     to_value(analysis_core::analysis_service::get_source_email_summary(
         &context.query.connection,
         context.query.case_root,
@@ -286,8 +270,9 @@ fn event_log_events(
     context: &McpHostAnalysisQueryContext<'_>,
     arguments: &Value,
 ) -> Result<Value, McpHostServiceError> {
-    let request =
-        requests::evtx(&context.query.case_meta.id.0, arguments).map_err(request_error)?;
+    let current = current_receipt(context, arguments)?;
+    let request = requests::evtx(&context.query.case_meta.id.0, arguments, current.as_ref())
+        .map_err(request_error)?;
     to_value(analysis_core::analysis_service::get_source_evtx_summary(
         &context.query.connection,
         context.query.case_root,
@@ -304,8 +289,9 @@ fn linux_summary(
     context: &McpHostAnalysisQueryContext<'_>,
     arguments: &Value,
 ) -> Result<Value, McpHostServiceError> {
-    let request =
-        requests::page(&context.query.case_meta.id.0, arguments).map_err(request_error)?;
+    let current = current_receipt(context, arguments)?;
+    let request = requests::page(&context.query.case_meta.id.0, arguments, current.as_ref())
+        .map_err(request_error)?;
     to_value(analysis_core::analysis_service::get_source_linux_summary(
         &context.query.connection,
         context.query.case_root,
@@ -322,8 +308,9 @@ fn linux_system_config(
     name: &str,
     arguments: &Value,
 ) -> Result<Value, McpHostServiceError> {
-    let request =
-        requests::page(&context.query.case_meta.id.0, arguments).map_err(request_error)?;
+    let current = current_receipt(context, arguments)?;
+    let request = requests::page(&context.query.case_meta.id.0, arguments, current.as_ref())
+        .map_err(request_error)?;
     let config_kind = match name {
         "forensics.list_linux_services" => "systemdServiceUnit",
         "forensics.list_docker_containers" => "dockerContainer",
@@ -361,8 +348,9 @@ fn android_device_info(
     context: &McpHostAnalysisQueryContext<'_>,
     arguments: &Value,
 ) -> Result<Value, McpHostServiceError> {
-    let request =
-        requests::source(&context.query.case_meta.id.0, arguments).map_err(request_error)?;
+    let current = current_receipt(context, arguments)?;
+    let request = requests::source(&context.query.case_meta.id.0, arguments, current.as_ref())
+        .map_err(request_error)?;
     to_value(
         analysis_core::analysis_service::get_source_android_device_info(
             &context.query.connection,
@@ -378,8 +366,9 @@ fn android_package_summary(
     context: &McpHostAnalysisQueryContext<'_>,
     arguments: &Value,
 ) -> Result<Value, McpHostServiceError> {
-    let request =
-        requests::page(&context.query.case_meta.id.0, arguments).map_err(request_error)?;
+    let current = current_receipt(context, arguments)?;
+    let request = requests::page(&context.query.case_meta.id.0, arguments, current.as_ref())
+        .map_err(request_error)?;
     to_value(
         analysis_core::analysis_service::get_source_android_package_summary(
             &context.query.connection,
@@ -398,8 +387,9 @@ fn plugin_family_entries(
     context: &McpHostAnalysisQueryContext<'_>,
     arguments: &Value,
 ) -> Result<Value, McpHostServiceError> {
-    let request =
-        requests::plugin(&context.query.case_meta.id.0, arguments).map_err(request_error)?;
+    let current = current_receipt(context, arguments)?;
+    let request = requests::plugin(&context.query.case_meta.id.0, arguments, current.as_ref())
+        .map_err(request_error)?;
     to_value(
         analysis_core::analysis_service::get_source_plugin_family_entries(
             &context.query.connection,

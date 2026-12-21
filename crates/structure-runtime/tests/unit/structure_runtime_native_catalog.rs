@@ -1356,7 +1356,7 @@ fn actual_linux_artifact_runtime_records_retain_automatic_file_and_receipt_linea
         .iter()
         .any(|entry| entry.seal.kind == "namespace"));
     let proof =
-        persistence_source::lineage_archive::inclusion_proof(fixture.root.path(), archive, 1)
+        persistence_source::lineage_archive_inclusion_proof(fixture.root.path(), archive, 1)
             .unwrap();
     assert_eq!(
         proof.record.execution.verification().receipt().id(),
@@ -1518,7 +1518,7 @@ fn namespace_over_the_previous_total_page_boundary_keeps_every_record_and_real_e
         object_count
     );
     for ordinal in [1, object_count / 2, object_count] {
-        let proof = persistence_source::lineage_archive::inclusion_proof(
+        let proof = persistence_source::lineage_archive_inclusion_proof(
             fixture.root.path(),
             registration,
             ordinal,
