@@ -13,6 +13,6 @@ $sidecar = Get-Content (Join-Path $baselines 'import-benchmark-semantic-checks.j
 foreach ($protocol in @($standard, $workstation)) {
   if ($protocol.definition.oracle.oracleVersion -ne $sidecar.tableOracleVersion) { throw 'Table and semantic oracle contracts disagree' }
 }
-if ($sidecar.schemaVersion -ne 1 -or $sidecar.sidecarVersion -ne 3 -or $sidecar.tableOracleVersion -ne 3 -or
+if ($sidecar.schemaVersion -ne 1 -or $sidecar.sidecarVersion -ne 4 -or $sidecar.tableOracleVersion -ne 3 -or
     ($sidecar.analysisModes -join ',') -cne 'metadataOnly,fullContent' -or $sidecar.byteOracles.Count -ne 5) { throw 'Semantic sidecar contract drifted' }
 Write-Host 'Import benchmark fingerprint and semantic contracts agree; frozen record remains historical'

@@ -261,13 +261,14 @@ fn search_content_mode_reads_actual_source_bytes_into_the_content_index() {
         &fixture.source().id,
     )
     .unwrap();
-    let index = search::SearchIndex::open(&persistence_source::control::source_content_index_dir(
-        &metadata,
-    ))
-    .unwrap();
+    let index = search::SearchIndex::open(&metadata).unwrap();
     let hits = index.search("contentoracleopensearch", 10).unwrap();
     assert!(hits.total_count > 0);
     assert_eq!(result.details["content"]["indexedCount"], 1);
+    assert_eq!(
+        result.details["content"]["generation"],
+        result.details["generation"]
+    );
     fixture.assert_no_phase_records();
 }
 

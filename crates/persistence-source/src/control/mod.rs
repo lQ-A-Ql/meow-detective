@@ -34,8 +34,8 @@ pub use path_safety::{
     safe_case_managed_destination, safe_case_relative_path, safe_existing_case_path,
 };
 pub use paths::{
-    canonical_source_db_rel_path, source_content_index_dir, source_db_path, source_dir,
-    source_index_dir, source_staging_dir, SourceDbLocator,
+    canonical_source_db_rel_path, source_db_path, source_dir, source_index_dir, source_staging_dir,
+    SourceDbLocator,
 };
 
 /// Source registration defaults are built by the owner of the source schema registry.

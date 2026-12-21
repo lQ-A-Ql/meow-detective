@@ -7,7 +7,7 @@ use serde_json::{json, Value as Json};
 use sha2::{Digest, Sha256};
 use std::{collections::HashSet, path::Path};
 
-const SEMANTIC_ORACLE_VERSION: u32 = 3;
+const SEMANTIC_ORACLE_VERSION: u32 = 4;
 
 pub(super) fn catalog(
     conn: &(impl SourceReadAccess + ?Sized),
@@ -111,25 +111,11 @@ pub(super) fn capture(
     )
     .unwrap();
     let index = search::SearchIndex::open(&index_path).unwrap();
-    let content_path = persistence_source::control::source_content_index_dir(&index_path);
-    let content = content_path
-        .join("meta.json")
-        .is_file()
-        .then(|| search::SearchIndex::open(&content_path).unwrap());
     let queries = ["", "file-16", "hello", "__oracle_absent_20261016__"];
     let results: Vec<_> = queries
         .into_iter()
         .map(|query| search_ids(&index, query, normalizer))
         .collect();
-    let content_results: Vec<_> = content
-        .as_ref()
-        .map(|index| {
-            queries
-                .into_iter()
-                .map(|query| search_ids(index, query, normalizer))
-                .collect()
-        })
-        .unwrap_or_default();
     let mut expected = [0u8; 32];
     let rows = super::native_catalog_snapshot(conn, &normalizer.replacements());
     let mut count = 0u64;
@@ -147,7 +133,7 @@ pub(super) fn capture(
         "Search coverage differs from Catalog ids"
     );
     let preview = preview(conn, case_conn, root, case, source, normalizer);
-    json!({"version": SEMANTIC_ORACLE_VERSION, "catalog": catalog(conn, normalizer), "search": results, "contentSearch": content_results, "previewExtraction": preview,
+    json!({"version": SEMANTIC_ORACLE_VERSION, "catalog": catalog(conn, normalizer), "search": results, "previewExtraction": preview,
         "scope": "post-workflow; canonical local document ids; no Tantivy segment bytes; preview first three readable eligible files"})
 }
 

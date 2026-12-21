@@ -19,7 +19,7 @@ function New-Trial([bool]$Warmup = $false, [int]$Round = 0) {
     payload = [pscustomobject]@{
       schemaVersion = 2; oracleVersion = 3; oracleOrder = 'canonical-primary-id; graph-nodes-before-edges'
       analysisMode = 'metadataOnly'; platform = 'windows'; workersRequested = 4; workersResolved = 4
-      semanticOracle = [pscustomobject]@{ version = 3 }
+      semanticOracle = [pscustomobject]@{ version = 4 }
       catalogRows = 9; graphRows = 60; timelineRows = 27
       catalogSha256 = ('a' * 64); graphSha256 = ('b' * 64); timelineSha256 = ('c' * 64)
       report = [pscustomobject]@{ schemaVersion = 1; processPeakRssMb = 2048

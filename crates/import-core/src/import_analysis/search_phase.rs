@@ -5,17 +5,25 @@ use std::{
 };
 
 use crate::search_metadata_projection::{
-    input_revision as search_input_revision, MetadataProjection,
+    input_revision as search_input_revision, publish_generation, MetadataProjection,
+    SearchProjectionMarker,
 };
-use persistence_source::store::{CatalogEntryType, ScanDirection};
+use persistence_source::store::ScanDirection;
 use search::{SearchIndex, SearchMetadataWriter};
 
 use super::{
     options::{SearchIndexPhaseOptions, SearchIndexPhaseStats},
-    ImportAnalysisError,
+    search_content::ContentSampler,
+    ImportAnalysisError, ImportAnalysisMode, SampledSearchContent, SearchIndexBuildLock,
 };
 
 const SEARCH_METADATA_PAGE_SIZE: u64 = 1_000;
+
+pub struct SearchIndexPublication {
+    pub stats: SearchIndexPhaseStats,
+    pub marker: SearchProjectionMarker,
+    pub sampled: Option<SampledSearchContent>,
+}
 
 pub fn run_search_index_phase(
     options: SearchIndexPhaseOptions,
@@ -27,15 +35,38 @@ fn run_search_index_phase_with_page_size(
     options: SearchIndexPhaseOptions,
     page_size: u64,
 ) -> Result<SearchIndexPhaseStats, ImportAnalysisError> {
+    run_index(options, page_size, ImportAnalysisMode::MetadataOnly).map(|result| result.stats)
+}
+
+pub fn run_search_index_phase_for_mode(
+    options: SearchIndexPhaseOptions,
+    mode: ImportAnalysisMode,
+) -> Result<SearchIndexPublication, ImportAnalysisError> {
+    run_index(options, SEARCH_METADATA_PAGE_SIZE, mode)
+}
+
+fn run_index(
+    options: SearchIndexPhaseOptions,
+    page_size: u64,
+    mode: ImportAnalysisMode,
+) -> Result<SearchIndexPublication, ImportAnalysisError> {
     if !(1..=4000).contains(&page_size) {
         return Err(ImportAnalysisError::Other(
             "Invalid metadata page size".into(),
         ));
     }
+    ensure_not_cancelled(&options)?;
+    let _publication = SearchIndexBuildLock::acquire(&options.index_dir)?;
     let _budget = source_kernel::resources::pool_for(options.publication_lease.as_ref())
         .wait_for(
             source_kernel::resources::Resources {
-                bytes: 128 * source_kernel::resources::MIB,
+                bytes: 128 * source_kernel::resources::MIB
+                    + if mode.allows_content() {
+                        2 * infrastructure::constants::IMPORT_TEXT_INDEX_FILE_LIMIT_BYTES
+                    } else {
+                        0
+                    },
+                workers: u64::from(mode.allows_content()),
                 ..Default::default()
             },
             &options.cancel_token,
@@ -56,18 +87,16 @@ fn run_search_index_phase_with_page_size(
     let mut writer = index
         .metadata_writer_for_new_generation()
         .map_err(|error| ImportAnalysisError::Other(format!("Open search writer: {error}")))?;
-    let mut stats = SearchIndexPhaseStats::default();
-    let source = persistence_source::runtime::open_source_read_only(
-        &options.case_root,
-        &options.data_source_id.0,
-    )?;
-    let _ = index_fjall_metadata_rows(
-        &source,
+    let mut sampler = mode
+        .allows_content()
+        .then(|| ContentSampler::open(&options, mode))
+        .transpose()?;
+    let mut stats = index_catalog_rows(
         &options,
         &projection,
         page_size,
         &mut writer,
-        &mut stats,
+        sampler.as_mut(),
     )?;
     writer
         .commit()
@@ -75,6 +104,14 @@ fn run_search_index_phase_with_page_size(
     stats.skipped_count = stats
         .eligible_count
         .saturating_sub(stats.indexed_count.saturating_add(stats.failed_count));
+    let committed = index.document_count().map_err(|error| {
+        ImportAnalysisError::Other(format!("Count committed search documents: {error}"))
+    })?;
+    if committed != stats.eligible_count {
+        return Err(ImportAnalysisError::Other(
+            "Committed search generation does not cover the catalog".into(),
+        ));
+    }
     let generation = index.generation().to_owned();
     let schema_version = index.schema_version();
     drop(index);
@@ -91,36 +128,35 @@ fn run_search_index_phase_with_page_size(
     ensure_not_cancelled(&options)?;
     replace_index_generation(&next_index_dir, &options.index_dir)?;
     build.mark_published();
-    write_search_marker(&options, projection.revision(), &generation, schema_version)?;
-    Ok(stats)
-}
-
-fn write_search_marker(
-    options: &SearchIndexPhaseOptions,
-    input_revision: &str,
-    generation: &str,
-    schema_version: u32,
-) -> Result<(), ImportAnalysisError> {
-    let connection = persistence_source::control::open_source_database_read_only(&options.db_path)?;
-    crate::search_metadata_projection::publish_generation(
+    let marker = publish_generation(
         &connection,
         &options.scope,
         &options.index_dir,
-        input_revision,
-        generation,
+        projection.revision(),
+        &generation,
         schema_version,
-    )
+    )?;
+    Ok(SearchIndexPublication {
+        stats,
+        marker,
+        sampled: sampler.map(ContentSampler::finish),
+    })
 }
 
-fn index_fjall_metadata_rows(
-    source: &persistence_source::runtime::ReadOnlySourceStorageHandle,
+fn index_catalog_rows(
     options: &SearchIndexPhaseOptions,
     projection: &MetadataProjection,
     page_size: u64,
     writer: &mut SearchMetadataWriter,
-    stats: &mut SearchIndexPhaseStats,
-) -> Result<u64, ImportAnalysisError> {
+    mut sampler: Option<&mut ContentSampler>,
+) -> Result<SearchIndexPhaseStats, ImportAnalysisError> {
+    let source = persistence_source::runtime::open_source_read_only(
+        &options.case_root,
+        &options.data_source_id.0,
+    )?;
     let snapshot = source.snapshot();
+    let expected = source.catalog_count(&snapshot, &options.data_source_id.0)?;
+    let mut stats = SearchIndexPhaseStats::default();
     let mut cursor = None;
     loop {
         ensure_not_cancelled(options)?;
@@ -141,36 +177,26 @@ fn index_fjall_metadata_rows(
             .saturating_add(page.records.len() as u64);
         let mut documents = Vec::with_capacity(page.records.len());
         for record in page.records {
-            let entry = domain::FileEntry {
-                id: domain::FileEntryId(record.id),
-                parent_id: record.parent_id.map(domain::FileEntryId),
-                data_source_id: domain::DataSourceId(record.data_source_id),
-                path: record.path,
-                name: record.name,
-                entry_type: match record.entry_type {
-                    CatalogEntryType::File => domain::EntryType::File,
-                    CatalogEntryType::Directory => domain::EntryType::Directory,
-                },
-                size: record.size,
-                ext: record.ext,
-                deleted: record.deleted,
-                hidden: record.hidden,
-                system: record.system,
-                encrypted: record.encrypted.unwrap_or(true),
-                read_only: record.read_only,
-                archive: record.archive,
-                unix_mode: record.unix_mode,
-                created_at: record.created,
-                modified_at: record.modified,
-                accessed_at: record.accessed,
-                changed_at: record.changed,
-                hash_sha256: record.hash_sha256,
+            let entry = persistence_source::repositories::file_entry(record);
+            let document = projection
+                .entry(&entry)
+                .map_err(|error| ImportAnalysisError::Other(error.to_string()))?;
+            let text = if let Some(sampler) = sampler.as_deref_mut() {
+                ensure_not_cancelled(options)?;
+                sampler.sample(&entry)?
+            } else {
+                None
             };
-            documents.push(
-                projection
-                    .entry(&entry)
-                    .map_err(|error| ImportAnalysisError::Other(error.to_string()))?,
-            );
+            if let Some(text) = text {
+                writer
+                    .add_content_document(&document, &text, "")
+                    .map_err(|error| {
+                        ImportAnalysisError::Other(format!("Write sampled search content: {error}"))
+                    })?;
+                stats.indexed_count += 1;
+            } else {
+                documents.push(document);
+            }
         }
         stats.indexed_count =
             stats
@@ -183,7 +209,12 @@ fn index_fjall_metadata_rows(
             break;
         }
     }
-    Ok(stats.indexed_count)
+    if stats.eligible_count != expected {
+        return Err(ImportAnalysisError::Other(
+            "Search input traversal did not cover the catalog snapshot".into(),
+        ));
+    }
+    Ok(stats)
 }
 
 struct IndexBuildGuard {

@@ -194,6 +194,49 @@ fn input(
 }
 
 #[test]
+fn automatic_search_writer_excludes_a_concurrent_manual_build() {
+    let case = setup();
+    case.active
+        .with_write::<_, persistence_sqlite::DbError>(|connection| {
+            let root = &case.active.case_root;
+            let case_id = &case.active.meta.id;
+            let prepared = input(connection, root, case_id);
+            let path = persistence_source::control::registered_source_index_dir(
+                connection,
+                root,
+                &domain::DataSourceId("source".into()),
+            )?;
+            let writer = import_core::processing::SearchIndexBuildLock::acquire(&path).unwrap();
+            let result = content_index_service::build(
+                connection,
+                root,
+                case_id,
+                &prepared,
+                &AtomicBool::new(false),
+                &|_, _| {},
+            );
+            assert!(matches!(
+                result,
+                Err(content_index_service::ContentIndexError::Io(error))
+                    if error.kind() == std::io::ErrorKind::WouldBlock
+            ));
+            drop(writer);
+            let summary = content_index_service::build(
+                connection,
+                root,
+                case_id,
+                &prepared,
+                &AtomicBool::new(false),
+                &|_, _| {},
+            )
+            .unwrap();
+            assert!(summary.complete);
+            Ok(())
+        })
+        .unwrap();
+}
+
+#[test]
 fn complete_generation_reports_every_skip_reason_and_truthful_field_matches() {
     let case = setup();
     case.active

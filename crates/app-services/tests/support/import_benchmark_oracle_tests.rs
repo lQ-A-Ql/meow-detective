@@ -229,7 +229,7 @@ fn actual_import_search_preview_extraction_and_projection_retry_are_stable() {
                 metadata["semanticOracle"]["previewExtraction"]
             );
             assert!(
-                oracle["contentSearch"][2]["documents"].as_u64().unwrap() > 0,
+                oracle["search"][2]["documents"].as_u64().unwrap() > 0,
                 "full-content hello query"
             );
             assert_eq!(metadata["semanticOracle"]["search"][2]["documents"], 0);

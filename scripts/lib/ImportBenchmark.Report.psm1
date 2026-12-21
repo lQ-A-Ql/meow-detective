@@ -12,7 +12,7 @@ function Assert-ImportBenchmarkPayload {
   Assert-ImportBenchmarkOracleContract $Payload.oracleVersion $Payload.oracleOrder
   if ($Payload.schemaVersion -ne 2 -or $Payload.report.schemaVersion -ne 1 -or
       $Payload.analysisMode -notin @('metadataOnly','fullContent') -or $Payload.platform -ne 'windows') { throw 'Incompatible benchmark contract' }
-  if (-not $Payload.PSObject.Properties['semanticOracle'] -or $Payload.semanticOracle.version -ne 3) {
+  if (-not $Payload.PSObject.Properties['semanticOracle'] -or $Payload.semanticOracle.version -ne 4) {
     throw 'Import benchmark requires canonical semantic checks'
   }
   if ($Payload.workersRequested -ne $Workers -or $Payload.workersResolved -lt 1 -or $Payload.workersResolved -gt $Workers) {

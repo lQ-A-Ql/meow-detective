@@ -12,7 +12,6 @@ use domain::DataSourcePlatform;
 use fixture_builder::build_prefetch_v30;
 use import_core::pipeline as import_precheck;
 use import_core::processing::ImportAnalysisMode;
-use persistence_source::control as source_db;
 use persistence_source::repositories::ArtifactRepo;
 use persistence_source::repositories::TimelineRepo;
 use persistence_sqlite::repositories::JobRepo;
@@ -38,12 +37,20 @@ struct PipelineOutcome {
 
 #[test]
 fn post_import_registry_is_platform_specific_and_shared_analysis_remains_enabled() {
-    let windows = run_logical_import(DataSourcePlatform::Windows, "windows-post-import");
+    let windows = run_logical_import(
+        DataSourcePlatform::Windows,
+        "windows-post-import",
+        ImportAnalysisMode::FullContent,
+    );
     assert!(windows.artifact_count > 0);
     assert!(windows.timeline_count > 0);
     assert_eq!(windows.indexed_marker_count, 1);
 
-    let linux = run_logical_import(DataSourcePlatform::Linux, "linux-post-import");
+    let linux = run_logical_import(
+        DataSourcePlatform::Linux,
+        "linux-post-import",
+        ImportAnalysisMode::BudgetedContent,
+    );
     assert_eq!(linux.artifact_count, 0);
     assert!(linux.timeline_count > 0);
     assert_eq!(linux.indexed_marker_count, 1);
@@ -87,7 +94,11 @@ fn write_chrome_history(evidence_dir: &std::path::Path) {
     .expect("seed browser history database");
 }
 
-fn run_logical_import(platform: DataSourcePlatform, case_name: &str) -> PipelineOutcome {
+fn run_logical_import(
+    platform: DataSourcePlatform,
+    case_name: &str,
+    mode: ImportAnalysisMode,
+) -> PipelineOutcome {
     let tmp = workspace();
     let evidence_dir = tmp.path().join("evidence");
     std::fs::create_dir_all(&evidence_dir).expect("create evidence directory");
@@ -121,7 +132,7 @@ fn run_logical_import(platform: DataSourcePlatform, case_name: &str) -> Pipeline
                     cancel: &cancel,
                     max_import_workers: Some(1),
                     max_analysis_workers: Some(1),
-                    analysis_mode: ImportAnalysisMode::BudgetedContent,
+                    analysis_mode: mode,
                     capabilities: &StructureRunCapabilityPort::ordinary(),
                 },
             )?;
@@ -135,23 +146,39 @@ fn run_logical_import(platform: DataSourcePlatform, case_name: &str) -> Pipeline
             )?;
             let artifact_count = ArtifactRepo::new(&source_conn).count()? as i64;
             let timeline_count = TimelineRepo::new(&source_conn).count()? as i64;
-            let metadata_index = source_db::source_index_dir(&active.case_root, &data_source_id);
-            let index =
-                search::SearchIndex::open(&source_db::source_content_index_dir(&metadata_index))
-                    .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-            let session = index
-                .file_query_session(&search::FileSearchOptions {
+            let search_result = app_services::search::search_files_for_case(
+                conn,
+                &active.case_root,
+                &active.meta.id,
+                &domain::file_search::SearchFilesRequest {
                     query: marker.to_string(),
-                    ..Default::default()
-                })
-                .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-            let search_result = session
-                .rank_after(None, 10)
-                .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
+                    match_path: true,
+                    entry_type: Default::default(),
+                    extensions: vec![],
+                    data_source_ids: vec![data_source_id.0.clone()],
+                    sort_key: Default::default(),
+                    sort_direction: Default::default(),
+                    offset: 0,
+                    limit: 10,
+                    cursor: None,
+                },
+            )
+            .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
+            let coverage = app_services::search::current_content_index_coverage(
+                conn,
+                &active.case_root,
+                &active.meta.id,
+                &data_source_id.0,
+            )
+            .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
+            assert!(
+                !coverage.summary.complete,
+                "sampling is not a complete manual rebuild"
+            );
             Ok(PipelineOutcome {
                 artifact_count,
                 timeline_count,
-                indexed_marker_count: search_result.total_count,
+                indexed_marker_count: search_result.items.len() as u64,
             })
         })
         .expect("run platform-specific import")

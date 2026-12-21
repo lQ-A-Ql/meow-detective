@@ -14,7 +14,7 @@ pub fn publish_generation(
     input_revision: &str,
     index_generation: &str,
     schema_version: u32,
-) -> Result<(), crate::import_analysis::ImportAnalysisError> {
+) -> Result<SearchProjectionMarker, crate::import_analysis::ImportAnalysisError> {
     let database = connection.database_path().ok_or_else(|| {
         crate::import_analysis::ImportAnalysisError::Persistence(
             persistence_sqlite::DbError::System("search source database path is missing".into()),
@@ -38,7 +38,7 @@ fn publish_with_writer(
     input_revision: &str,
     index_generation: &str,
     schema_version: u32,
-) -> Result<(), crate::import_analysis::ImportAnalysisError> {
+) -> Result<SearchProjectionMarker, crate::import_analysis::ImportAnalysisError> {
     connection.with_immediate_tx(|transaction| {
         scope.validate_full()?;
         let source_id = DataSourceId(scope.source().source_id.clone());
@@ -61,7 +61,7 @@ fn publish_with_writer(
                 crate::import_analysis::ImportAnalysisError::Other(error.to_string())
             })?;
         scope.validate_full()?;
-        Ok(())
+        Ok(marker)
     })
 }
 

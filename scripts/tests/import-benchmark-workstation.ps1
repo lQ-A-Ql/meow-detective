@@ -21,7 +21,7 @@ function New-Trial([int]$Round = 2) {
       analysisMode = 'metadataOnly'; platform = 'windows'; workersRequested = 8; workersResolved = 8
       mftReadersMaxPartitionOpened = 4; actualWorkerScope = 'max-single-partition-opened-mft-readers'
       resourcePolicy = [pscustomobject]@{ schemaVersion = 1; profile = 'workstation'; rootBytes = 6442450944L; residentTargetBytes = 6442450944L; rootEffectiveBytes = 6442450944L; rootGrantedBytes = 4096L; observationScope = 'after-import-and-oracle' }
-      semanticOracle = [pscustomobject]@{ version = 3 }
+      semanticOracle = [pscustomobject]@{ version = 4 }
       catalogRows = 9; graphRows = 60; timelineRows = 27
       catalogSha256 = ('a' * 64); graphSha256 = ('b' * 64); timelineSha256 = ('c' * 64)
       report = [pscustomobject]@{ schemaVersion = 1; processPeakRssMb = 6144

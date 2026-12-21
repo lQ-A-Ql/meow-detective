@@ -101,6 +101,8 @@ Backend CI 执行 small 的完整运行与结果验证自测。定时任务执�
 
 ## 导入与真实样本
 
+搜索语义检查直接查询数据源的正式索引。MetadataOnly 只索引元数据；FullContent 在同一代索引中加入限额提取的正文，正文命中不代表手动正文索引已完成。旧的双索引语义报告不能与当前单索引报告作 A/B 对比。
+
 导入基准使用 **规范化身份指纹**。Catalog、Graph、Timeline 只规范化身份列；路径、文件名、标签、说明等证据字段保留原文，即使其中恰好含有 UUID。生成的根 ID 按数据源根或分区编号归一，不再依赖随机 UUID 的排序。标准与工作站协议统一命名为 `standard-import-benchmark-protocol.json` 和 `workstation-import-benchmark-protocol.json`；语义检查口径见 `import-benchmark-semantic-checks.json`。报告内的数字版本只用于校验兼容性，不用于命名。
 
 旧口径的报告和已冻结可执行文件仍可留档，但不能与当前口径混比。做 A/B 前须用同一份指纹实现重新构建两侧的测试可执行文件，并用同一输入和配置重跑；不能只改版本字段。历史约定保留在 `import-optimization-contracts.json`。

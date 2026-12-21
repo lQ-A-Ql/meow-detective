@@ -48,6 +48,8 @@ pub fn build(
     let scope = input.scope();
     let current =
         persistence_source::control::registered_source_index_dir(connection, root, &source_id)?;
+    let _publication = import_core::processing::SearchIndexBuildLock::acquire(&current)?;
+    ensure_active(cancel)?;
     let expected = FileRepo::new(&source.connection).count_by_data_source(&source_id)?;
     let key = manifest::fingerprint(&source_id.0, revision);
     let next = current.with_extension(format!("content-{}", &key[..32]));

@@ -15,9 +15,6 @@ mod publication;
 mod record_sets;
 mod result;
 pub(crate) mod search;
-mod search_content;
-mod search_content_budget;
-mod search_content_workspace;
 pub(crate) mod timeline;
 
 use std::{path::Path, sync::atomic::AtomicBool, sync::Arc};

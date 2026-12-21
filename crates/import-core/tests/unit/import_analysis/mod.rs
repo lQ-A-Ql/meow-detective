@@ -208,10 +208,7 @@ fn content_index(fixture: &Fixture) -> search::SearchIndex {
         &fixture.source.id,
     )
     .unwrap();
-    search::SearchIndex::open(&persistence_source::control::source_content_index_dir(
-        &metadata,
-    ))
-    .unwrap()
+    search::SearchIndex::open(&metadata).unwrap()
 }
 
 #[test]

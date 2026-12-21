@@ -654,11 +654,7 @@ fn logical_import_post_pipeline_indexes_marker_and_completes_platform_artifacts(
                     .find_by_data_source(&data_source_id)?
                     .len() as u64
             );
-            let content_index = search::SearchIndex::open(
-                &persistence_source::control::source_content_index_dir(&index_dir),
-            )
-            .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-            let session = content_index
+            let session = index
                 .file_query_session(&search::FileSearchOptions {
                     query: marker.into(),
                     ..Default::default()

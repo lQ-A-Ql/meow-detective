@@ -18,7 +18,7 @@ function New-Payload {
   [pscustomobject]@{
     schemaVersion = 2; oracleVersion = 3; oracleOrder = 'canonical-primary-id; graph-nodes-before-edges'
     analysisMode = 'metadataOnly'; platform = 'windows'; workersRequested = 4; workersResolved = 2
-    semanticOracle = [pscustomobject]@{ version = 3 }
+    semanticOracle = [pscustomobject]@{ version = 4 }
     catalogRows = 9; graphRows = 60; timelineRows = 27
     catalogSha256 = ('a' * 64); graphSha256 = ('b' * 64); timelineSha256 = ('c' * 64)
     report = [pscustomobject]@{
@@ -50,7 +50,7 @@ $changed.oracleVersion = 2
 Assert-Throws { Assert-ImportBenchmarkPayload $changed 4 } 'Historical fingerprint payload'
 Assert-Throws { Assert-ImportBenchmarkOracle $payload $changed } 'Mismatched fingerprint contracts, even with identical hashes'
 $changed = New-Payload
-$changed.semanticOracle.version = 2
+$changed.semanticOracle.version = 3
 Assert-Throws { Assert-ImportBenchmarkPayload $changed 4 } 'Incompatible semantic checks'
 $changed.PSObject.Properties.Remove('semanticOracle')
 Assert-Throws { Assert-ImportBenchmarkPayload $changed 4 } 'Missing semantic checks'
