@@ -1,7 +1,9 @@
 //! Case-side registration and read capability for sealed native records.
+mod cache;
 mod merge;
 mod read;
 mod register;
+pub(super) use cache::RegistrationCache;
 pub(super) use merge::Lookup;
 
 use domain::evidence_lineage::{
@@ -35,7 +37,7 @@ pub struct Registration {
     pub seal: ArchiveSeal,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NativeRecord {
     pub version: AssertionSemanticVersion,
@@ -70,7 +72,7 @@ impl NativeRecord {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Index {
     Version,
     Head,
@@ -88,6 +90,13 @@ pub struct IndexedRecord {
 }
 
 pub trait ArchiveRead {
+    fn latest_head(
+        &self,
+        registration: &Registration,
+        key: &str,
+        changes_only: bool,
+    ) -> LineageRepoResult<Option<IndexedRecord>>;
+
     fn scan(
         &self,
         registration: &Registration,

@@ -1,10 +1,14 @@
+use self::lookup::PendingLookups;
+use super::preparation::Prepared;
 use super::{
-    index_key, indexes, merkle, node_key, open_store, record_key, storage_error, Error,
+    index_key, indexes, merkle, node_key, open_store, record_key, storage_error, Error, Index,
     NativeRecord, Result,
 };
 use persistence_fjall::{KeyspaceName, PersistMode, SourceStore, WriteAction};
 use persistence_sqlite::repositories::lineage_archive::ArchiveSeal;
 use std::{path::Path, sync::Arc};
+
+mod lookup;
 
 const MAX_BUFFER: usize = 8 * 1024 * 1024;
 const MAX_ACTIONS: usize = 4096;
@@ -15,7 +19,8 @@ pub struct ArchiveWriter {
     scope: String,
     manifest: String,
     prior_sequence: u64,
-    prepared: Option<ArchiveSeal>,
+    prepared: Option<Prepared>,
+    lookups: PendingLookups,
     tree: merkle::Frontier,
     buffer: Buffer,
 }
@@ -74,16 +79,21 @@ impl Buffer {
 }
 
 impl ArchiveWriter {
-    pub fn begin(root: &Path, manifest: &str, prior_sequence: u64) -> Result<Self> {
+    pub fn begin(
+        root: &Path,
+        manifest: &str,
+        prior_sequence: u64,
+        receipt: &domain::evidence_lineage::ReceiptRef,
+        kind: &str,
+        count: u64,
+    ) -> Result<Self> {
         super::install_reader();
         let store = open_store(root, true)?;
-        let prepared = super::preparation::find(&store, manifest, prior_sequence)?;
+        let prepared =
+            super::preparation::find(&store, manifest, prior_sequence, receipt, kind, count)?;
         let scope = match &prepared {
-            Some(seal) => seal.storage_key.clone(),
-            None => domain::structure::canonical_identity_digest(
-                "lineage-archive-attempt-v1",
-                &(manifest, uuid::Uuid::new_v4().to_string()),
-            )?,
+            Some(prepared) => prepared.seal.storage_key.clone(),
+            None => fresh_scope(manifest)?,
         };
         Ok(Self {
             store,
@@ -91,26 +101,57 @@ impl ArchiveWriter {
             manifest: manifest.into(),
             prior_sequence,
             prepared,
+            lookups: PendingLookups::default(),
             tree: merkle::Frontier::default(),
             buffer: Buffer::default(),
         })
     }
 
-    pub fn append(&mut self, record: &NativeRecord) -> Result<()> {
+    pub fn append(
+        &mut self,
+        mut record: NativeRecord,
+        mut history: impl FnMut(Index, &str) -> Result<Option<NativeRecord>>,
+    ) -> Result<()> {
+        let identity = record.version.identity();
+        record.previous = self
+            .lookup_or_history(Index::Head, identity.logical_key(), &mut history)?
+            .map(|record| record.version.identity().clone());
+        let prior = self.lookup_or_history(Index::Version, identity.version_id(), &mut history)?;
+        if prior
+            .as_ref()
+            .is_some_and(|r| r.version != record.version || r.relation != record.relation)
+        {
+            return Err(Error::Conflict("archive version content or relation"));
+        }
+        record.first_publication = prior.is_none();
+
         let ordinal = self
             .tree
             .count
             .checked_add(1)
             .ok_or(Error::Limit("archive record count"))?;
-        let bytes = serde_json::to_vec(record)?;
-        let hash = merkle::leaf(&self.manifest, ordinal, &bytes);
-        if self.prepared.is_some() {
-            return self.tree.append(hash, |_, _, _| Ok(()));
+        let bytes = serde_json::to_vec(&record)?;
+        if let Some(prepared) = &self.prepared {
+            let expected = prepared
+                .snapshot
+                .get(KeyspaceName::Meta, &record_key(&self.scope, ordinal)?)
+                .map_err(storage_error)?;
+            if expected.as_ref() == Some(&bytes) {
+                self.tree.count = ordinal;
+                return Ok(());
+            }
+            self.rebuild_verified_prefix()?;
         }
+        self.write_record(&record, ordinal, bytes)
+    }
+
+    fn write_record(&mut self, record: &NativeRecord, ordinal: u64, bytes: Vec<u8>) -> Result<()> {
+        let hash = merkle::leaf(&self.manifest, ordinal, &bytes);
         let buffer = &mut self.buffer;
         let store = &self.store;
         let scope = &self.scope;
         buffer.put(store, record_key(scope, ordinal)?, bytes)?;
+        let slot = (buffer.batches, buffer.actions.len() - 1);
         for (index, id) in indexes(record)? {
             let key = index_key(scope, index, &id, Some(ordinal))?;
             let value = ordinal.to_be_bytes().to_vec();
@@ -119,6 +160,26 @@ impl ArchiveWriter {
         self.tree.append(hash, |level, position, value| {
             buffer.put(store, node_key(scope, level, position)?, value.to_vec())
         })?;
+        self.lookups.record(record, ordinal, slot, buffer.batches);
+        Ok(())
+    }
+
+    fn rebuild_verified_prefix(&mut self) -> Result<()> {
+        let prepared = self.prepared.take().expect("replaying a prepared archive");
+        let verified = std::mem::take(&mut self.tree).count;
+        self.scope = fresh_scope(&self.manifest)?;
+        for ordinal in 1..=verified {
+            let bytes = prepared
+                .snapshot
+                .get(
+                    KeyspaceName::Meta,
+                    &record_key(&prepared.seal.storage_key, ordinal)?,
+                )
+                .map_err(storage_error)?
+                .ok_or(Error::NotFound("verified prepared record"))?;
+            let record = serde_json::from_slice(&bytes)?;
+            self.write_record(&record, ordinal, bytes)?;
+        }
         Ok(())
     }
 
@@ -146,21 +207,12 @@ impl ArchiveWriter {
         kind: &str,
     ) -> Result<ArchiveSeal> {
         let source = receipt.generation().source_revision();
-        if let Some(seal) = self.prepared.take() {
-            let root = self.tree.finish(|_, _, _| Ok(()))?;
-            if seal.count != self.tree.count
-                || seal.root != hex::encode(root)
-                || seal.receipt_id != receipt.id()
-                || seal.source_id != source.source_id
-                || seal.revision != source.revision
-                || seal.kind != kind
-            {
-                return Err(Error::Conflict(
-                    "prepared archive does not match verified records",
-                ));
+        if let Some(prepared) = self.prepared.take() {
+            if prepared.seal.count != self.tree.count {
+                return Err(Error::Binding("archive replay count"));
             }
-            super::preparation::verify(&self.store, &seal)?;
-            return Ok(seal);
+            self.buffer.sync(&self.store)?;
+            return Ok(prepared.seal);
         }
         let root = self.tree.finish(|level, position, value| {
             self.buffer.put(
@@ -201,4 +253,11 @@ impl ArchiveWriter {
             "sealed native records");
         Ok(seal)
     }
+}
+
+fn fresh_scope(manifest: &str) -> Result<String> {
+    Ok(domain::structure::canonical_identity_digest(
+        "lineage-archive-attempt-v1",
+        &(manifest, uuid::Uuid::new_v4().to_string()),
+    )?)
 }

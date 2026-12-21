@@ -3,7 +3,7 @@ use std::sync::atomic::AtomicBool;
 use domain::structure::StructureResourcePolicy;
 use persistence_source::lineage_archive::ArchiveWriter;
 use persistence_sqlite::repositories::{
-    lineage_archive::{Index, NativeRecord, Registration},
+    lineage_archive::{NativeRecord, Registration},
     EvidenceLineageRepo, PreparedProjectionBatch, ProjectionPageCommit, ProjectionProgress,
     ProjectionSession, SnapshotExecutionEvidence, VerifiedLineagePage,
 };
@@ -121,7 +121,7 @@ impl ArchiveBuild {
         let source = manifest.binding.receipt.generation().source_revision();
         let permit = current_pool().acquire(
             Resources {
-                bytes: 24 * 1024 * 1024,
+                bytes: 40 * 1024 * 1024,
                 handles: 8,
                 ..Default::default()
             },
@@ -144,6 +144,9 @@ impl ArchiveBuild {
             &root,
             &recovered.pages.identity.publication_sha256,
             prior_sequence,
+            &manifest.binding.receipt,
+            kind,
+            manifest.fact_count - 1,
         )?;
         Ok(Self {
             writer,
@@ -171,26 +174,22 @@ impl ArchiveBuild {
             }
             let link = super::super::publication::execution_link(&manifest.binding, fact)?;
             repo.validate_archive_record(fact, &link, evidence)?;
-            let identity = fact.version.identity();
-            let previous = repo
-                .archive_lookup(&self.previous, Index::Head, identity.logical_key())?
-                .map(|(_, record)| record.version.identity().clone());
-            let prior =
-                repo.archive_lookup(&self.previous, Index::Version, identity.version_id())?;
-            if prior.as_ref().is_some_and(|(_, record)| {
-                record.version != fact.version || record.relation != fact.relation
-            }) {
-                return Err(Error::Binding);
-            }
-            self.writer.append(&NativeRecord {
-                version: fact.version.clone(),
-                relation: fact.relation,
-                execution: link,
-                page: verified.cursor().page_sha256.clone(),
-                position: pos.try_into().map_err(|_| Error::Binding)?,
-                previous,
-                first_publication: prior.is_none(),
-            })?;
+            self.writer.append(
+                NativeRecord {
+                    version: fact.version.clone(),
+                    relation: fact.relation,
+                    execution: link,
+                    page: verified.cursor().page_sha256.clone(),
+                    position: pos.try_into().map_err(|_| Error::Binding)?,
+                    previous: None,
+                    first_publication: false,
+                },
+                |index, key| {
+                    Ok(repo
+                        .archive_lookup(&self.previous, index, key)?
+                        .map(|(_, record)| record))
+                },
+            )?;
         }
         self.writer.complete_page(&verified.cursor().page_sha256)?;
         Ok(())
@@ -206,11 +205,11 @@ pub(super) fn advance(
     session: &mut ProjectionSession,
     limit: Option<u32>,
 ) -> Result<()> {
-    if recovered.archive.is_none() {
-        recovered.archive = Some(ArchiveBuild::start(connection, recovered, cancel)?);
-    }
     if recovered.claim.is_none() && !claim(connection, recovered, lease.checkpoint, lease.owner)? {
         return Err(Error::Binding);
+    }
+    if recovered.archive.is_none() {
+        recovered.archive = Some(ArchiveBuild::start(connection, recovered, cancel)?);
     }
     for _ in 0..limit.unwrap_or(u32::MAX) {
         evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;

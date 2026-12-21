@@ -113,7 +113,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         let mut rows = statement.query(params)?;
         let mut row = rows.next()?;
         let mut more = false;
-        'archives: for reg in self.archives(lookup.case, high_water)? {
+        'archives: for reg in self.cached_archives(lookup.case, high_water)?.iter() {
             if reg.sequence < after
                 || lookup.source.is_some_and(|s| {
                     s.source_id != reg.seal.source_id || s.revision != reg.seal.revision
@@ -148,7 +148,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                 let limit = (usize::from(request.limit) + 1 - page.rows.len()).min(16);
                 let records = self
                     .reader()?
-                    .scan(&reg, lookup.index, lookup.key, offset, limit)?;
+                    .scan(reg, lookup.index, lookup.key, offset, limit)?;
                 let done = records.len() < limit;
                 for hit in records {
                     if hit.ordinal <= offset {

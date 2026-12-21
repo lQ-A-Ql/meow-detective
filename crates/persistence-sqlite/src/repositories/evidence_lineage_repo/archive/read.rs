@@ -30,7 +30,10 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         if exists {
             return Ok(true);
         }
-        for reg in self.archives(&source.case_id, i64::MAX as u64)? {
+        for reg in self
+            .cached_archives(&source.case_id, i64::MAX as u64)?
+            .iter()
+        {
             if reg.seal.kind != "native-processing"
                 || reg.seal.source_id != source.source_id
                 || reg.seal.revision != source.revision
@@ -44,7 +47,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
             if ready
                 && self
                     .reader()?
-                    .scan(&reg, Index::AnalysisObject, id, 0, 2)?
+                    .scan(reg, Index::AnalysisObject, id, 0, 2)?
                     .iter()
                     .any(|r| r.record.version.definition().subject == *subject)
             {
@@ -117,7 +120,12 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         id: &str,
     ) -> LineageRepoResult<Option<(u64, NativeRecord)>> {
         for entry in registrations.iter().rev() {
-            if let Some(hit) = self.reader()?.scan(entry, index, id, 0, 1)?.pop() {
+            let reader = self.reader()?;
+            let hit = match index {
+                Index::Head => reader.latest_head(entry, id, false)?,
+                _ => reader.scan(entry, index, id, 0, 1)?.pop(),
+            };
+            if let Some(hit) = hit {
                 return Ok(Some((entry.sequence, hit.record)));
             }
         }
@@ -129,8 +137,8 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         case: &str,
         id: &str,
     ) -> LineageRepoResult<Option<AssertionVersionRecord>> {
-        let registrations = self.archives(case, i64::MAX as u64)?;
-        for registration in &registrations {
+        let registrations = self.cached_archives(case, i64::MAX as u64)?;
+        for registration in registrations.iter() {
             if let Some(hit) = self
                 .reader()?
                 .scan(registration, Index::Version, id, 0, 1)?
@@ -156,25 +164,19 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         case: &str,
         key: &str,
     ) -> LineageRepoResult<Option<AssertionHeadChange>> {
-        for registration in self.archives(case, i64::MAX as u64)?.iter().rev() {
-            if let Some(hit) = self
-                .reader()?
-                .scan(registration, Index::Head, key, 0, 1)?
-                .pop()
-            {
+        let registrations = self.cached_archives(case, i64::MAX as u64)?;
+        for registration in registrations.iter().rev() {
+            if let Some(hit) = self.reader()?.latest_head(registration, key, true)? {
                 let r = hit.record;
-                if r.version.identity().logical_key() != key
-                    || r.version.identity().case_id() != case
-                {
+                let identity = r.version.identity();
+                if identity.logical_key() != key || identity.case_id() != case {
                     return Err(LineageRepoError::Conflict("archive head identity"));
                 }
-                if r.head_changed() {
-                    return Ok(Some(AssertionHeadChange {
-                        identity: r.version.identity().clone(),
-                        previous: r.previous,
-                        ledger_sequence: registration.sequence,
-                    }));
-                }
+                return Ok(Some(AssertionHeadChange {
+                    identity: identity.clone(),
+                    previous: r.previous,
+                    ledger_sequence: registration.sequence,
+                }));
             }
         }
         Ok(None)
@@ -185,7 +187,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         case: &str,
         id: &str,
     ) -> LineageRepoResult<Option<EvidenceRef>> {
-        let registrations = self.archives(case, i64::MAX as u64)?;
+        let registrations = self.cached_archives(case, i64::MAX as u64)?;
         let Some((_, record)) = self.archive_lookup(&registrations, Index::Reference, id)? else {
             return Ok(None);
         };
@@ -202,7 +204,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         case: &str,
         id: &str,
     ) -> LineageRepoResult<Option<ExecutionEvidenceLink>> {
-        let registrations = self.archives(case, i64::MAX as u64)?;
+        let registrations = self.cached_archives(case, i64::MAX as u64)?;
         let Some((_, record)) = self.archive_lookup(&registrations, Index::Execution, id)? else {
             return Ok(None);
         };
@@ -218,7 +220,10 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         outputs: &mut Vec<EvidenceRef>,
     ) -> LineageRepoResult<()> {
         let id = reference.canonical_id()?;
-        for registration in self.archives(reference.case_id(), i64::MAX as u64)? {
+        for registration in self
+            .cached_archives(reference.case_id(), i64::MAX as u64)?
+            .iter()
+        {
             if registration.seal.kind != "native-processing"
                 || reference.source().is_none_or(|s| {
                     s.source_id != registration.seal.source_id
@@ -231,7 +236,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
             loop {
                 let records =
                     self.reader()?
-                        .scan(&registration, Index::BySubject, &id, after, 16)?;
+                        .scan(registration, Index::BySubject, &id, after, 16)?;
                 let done = records.len() < 16;
                 for hit in records {
                     after = hit.ordinal;

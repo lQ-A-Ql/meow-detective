@@ -6,19 +6,58 @@ use persistence_fjall::{KeyspaceName, ScanDirection, SourceReadSnapshot, SourceS
 use persistence_sqlite::repositories::lineage_archive::{
     ArchiveRead, ArchiveSeal, IndexedRecord, Registration,
 };
-use std::{path::Path, sync::Arc};
+use std::{cell::RefCell, path::Path, sync::Arc};
 
-struct Reader(Arc<SourceStore>);
+struct Reader {
+    store: Arc<SourceStore>,
+    view: RefCell<ReadView>,
+}
+
+struct ReadView {
+    sequence: u64,
+    snapshot: SourceReadSnapshot,
+    seals: Vec<ArchiveSeal>,
+}
+
+impl ReadView {
+    fn new(store: &SourceStore) -> Self {
+        Self {
+            sequence: store.database().visible_sequence(),
+            snapshot: store.database().read_snapshot(),
+            seals: Vec::new(),
+        }
+    }
+
+    fn checked_snapshot(
+        &mut self,
+        store: &SourceStore,
+        seal: &ArchiveSeal,
+    ) -> Result<&SourceReadSnapshot> {
+        if self.sequence != store.database().visible_sequence() {
+            *self = Self::new(store);
+        }
+        if !self.seals.contains(seal) {
+            validate_seal(&self.snapshot, seal)?;
+            if self.seals.len() == 32 {
+                self.seals.remove(0);
+            }
+            self.seals.push(seal.clone());
+        }
+        Ok(&self.snapshot)
+    }
+}
 
 pub(super) fn open(root: &Path) -> Result<Box<dyn ArchiveRead>> {
-    Ok(Box::new(Reader(open_store(root, false)?)))
+    let store = open_store(root, false)?;
+    let view = RefCell::new(ReadView::new(&store));
+    Ok(Box::new(Reader { store, view }))
 }
 
 fn required(snapshot: &SourceReadSnapshot, key: &[u8]) -> Result<Vec<u8>> {
     snapshot
         .get(KeyspaceName::Meta, key)
         .map_err(storage_error)?
-        .ok_or(Error::NotFound("archive entry"))
+        .ok_or(Error::Conflict("missing archive entry"))
 }
 
 fn validate_seal(snapshot: &SourceReadSnapshot, seal: &ArchiveSeal) -> Result<()> {
@@ -34,37 +73,50 @@ pub struct InclusionProof {
     pub ordinal: u64,
     pub record: NativeRecord,
     pub siblings: Vec<[u8; 32]>,
+    encoded: String,
 }
 
 impl InclusionProof {
     pub fn verify(&self, seal: &ArchiveSeal) -> Result<()> {
-        if self.ordinal == 0 || self.ordinal > seal.count {
-            return Err(Error::Invalid("proof position"));
-        }
-        let bytes = serde_json::to_vec(&self.record)?;
-        let mut hash = merkle::leaf(&seal.manifest, self.ordinal, &bytes);
-        let mut pos = self.ordinal - 1;
-        let mut width = seal.count;
-        let mut siblings = self.siblings.iter();
-        while width > 1 {
-            if (pos ^ 1) < width {
-                let sibling = siblings
-                    .next()
-                    .ok_or(Error::Invalid("missing proof node"))?;
-                hash = if pos % 2 == 0 {
-                    merkle::parent(&hash, sibling)
-                } else {
-                    merkle::parent(sibling, &hash)
-                };
-            }
-            pos /= 2;
-            width = width.div_ceil(2);
-        }
-        if siblings.next().is_some() || hex::encode(hash) != seal.root {
-            return Err(Error::Conflict("archive inclusion proof"));
+        verify_bytes(seal, self.ordinal, self.encoded.as_bytes(), &self.siblings)?;
+        if serde_json::from_str::<NativeRecord>(&self.encoded)? != self.record {
+            return Err(Error::Conflict("archive proof record"));
         }
         Ok(())
     }
+}
+
+fn verify_bytes(
+    seal: &ArchiveSeal,
+    ordinal: u64,
+    bytes: &[u8],
+    siblings: &[merkle::Hash],
+) -> Result<()> {
+    if ordinal == 0 || ordinal > seal.count {
+        return Err(Error::Invalid("proof position"));
+    }
+    let mut hash = merkle::leaf(&seal.manifest, ordinal, bytes);
+    let mut pos = ordinal - 1;
+    let mut width = seal.count;
+    let mut siblings = siblings.iter();
+    while width > 1 {
+        if (pos ^ 1) < width {
+            let sibling = siblings
+                .next()
+                .ok_or(Error::Invalid("missing proof node"))?;
+            hash = if pos % 2 == 0 {
+                merkle::parent(&hash, sibling)
+            } else {
+                merkle::parent(sibling, &hash)
+            };
+        }
+        pos /= 2;
+        width = width.div_ceil(2);
+    }
+    if siblings.next().is_some() || hex::encode(hash) != seal.root {
+        return Err(Error::Conflict("archive inclusion proof"));
+    }
+    Ok(())
 }
 
 pub fn inclusion_proof(
@@ -75,19 +127,26 @@ pub fn inclusion_proof(
     let store = open_store(root, false)?;
     let snapshot = store.database().read_snapshot();
     validate_seal(&snapshot, &registration.seal)?;
-    proof(&snapshot, &registration.seal, ordinal)
+    let (bytes, siblings) = verified_record(&snapshot, &registration.seal, ordinal)?;
+    let encoded =
+        String::from_utf8(bytes).map_err(|_| Error::Invalid("archive record encoding"))?;
+    Ok(InclusionProof {
+        ordinal,
+        record: serde_json::from_str(&encoded)?,
+        encoded,
+        siblings,
+    })
 }
 
-fn proof(
+fn verified_record(
     snapshot: &SourceReadSnapshot,
     seal: &ArchiveSeal,
     ordinal: u64,
-) -> Result<InclusionProof> {
+) -> Result<(Vec<u8>, Vec<merkle::Hash>)> {
     if ordinal == 0 || ordinal > seal.count {
         return Err(Error::Invalid("archive ordinal"));
     }
     let bytes = required(snapshot, &record_key(&seal.storage_key, ordinal)?)?;
-    let record = serde_json::from_slice(&bytes)?;
     let mut siblings = Vec::new();
     let mut pos = ordinal - 1;
     let mut level = 0;
@@ -105,36 +164,31 @@ fn proof(
         pos /= 2;
         width = width.div_ceil(2);
     }
-    let proof = InclusionProof {
-        ordinal,
-        record,
-        siblings,
-    };
-    proof.verify(seal)?;
-    Ok(proof)
+    verify_bytes(seal, ordinal, &bytes, &siblings)?;
+    Ok((bytes, siblings))
 }
 
-impl ArchiveRead for Reader {
-    fn scan(
-        &self,
-        registration: &Registration,
+impl Reader {
+    fn scan_index(
+        snapshot: &SourceReadSnapshot,
+        seal: &ArchiveSeal,
         index: Index,
         id: &str,
-        after: u64,
+        cursor: Option<u64>,
+        direction: ScanDirection,
         limit: usize,
     ) -> Result<Vec<IndexedRecord>> {
-        let snapshot = self.0.database().read_snapshot();
-        let seal = &registration.seal;
-        validate_seal(&snapshot, seal)?;
         let scope = &seal.storage_key;
         let prefix = index_key(scope, index, id, None)?;
-        let cursor = index_key(scope, index, id, Some(after))?;
+        let cursor = cursor
+            .map(|n| index_key(scope, index, id, Some(n)))
+            .transpose()?;
         let entries = snapshot
             .keyset(
                 KeyspaceName::Meta,
                 &prefix,
-                Some(&cursor),
-                ScanDirection::Forward,
+                cursor.as_deref(),
+                direction,
                 limit,
             )
             .map_err(storage_error)?;
@@ -149,7 +203,8 @@ impl ArchiveRead for Reader {
             if entry.key != index_key(scope, index, id, Some(ordinal))? {
                 return Err(Error::Conflict("archive index position"));
             }
-            let record = proof(&snapshot, seal, ordinal)?.record;
+            let (bytes, _) = verified_record(snapshot, seal, ordinal)?;
+            let record = serde_json::from_slice(&bytes)?;
             if !indexes(&record)?
                 .iter()
                 .any(|(stored, key)| *stored == index && key == id)
@@ -160,9 +215,62 @@ impl ArchiveRead for Reader {
         }
         Ok(result)
     }
+}
+
+impl ArchiveRead for Reader {
+    fn latest_head(
+        &self,
+        registration: &Registration,
+        id: &str,
+        changes_only: bool,
+    ) -> Result<Option<IndexedRecord>> {
+        let mut view = self.view.borrow_mut();
+        let seal = &registration.seal;
+        let snapshot = view.checked_snapshot(&self.store, seal)?;
+        let mut before = None;
+        while let Some(hit) = Self::scan_index(
+            snapshot,
+            seal,
+            Index::Head,
+            id,
+            before,
+            ScanDirection::Reverse,
+            1,
+        )?
+        .pop()
+        {
+            if !changes_only || hit.record.head_changed() {
+                return Ok(Some(hit));
+            }
+            before = Some(hit.ordinal);
+        }
+        Ok(None)
+    }
+
+    fn scan(
+        &self,
+        registration: &Registration,
+        index: Index,
+        id: &str,
+        after: u64,
+        limit: usize,
+    ) -> Result<Vec<IndexedRecord>> {
+        let mut view = self.view.borrow_mut();
+        let seal = &registration.seal;
+        let snapshot = view.checked_snapshot(&self.store, seal)?;
+        Self::scan_index(
+            snapshot,
+            seal,
+            index,
+            id,
+            Some(after),
+            ScanDirection::Forward,
+            limit,
+        )
+    }
 
     fn verify(&self, registration: &Registration) -> Result<()> {
-        let snapshot = self.0.database().read_snapshot();
+        let snapshot = self.store.database().read_snapshot();
         let seal = &registration.seal;
         validate_seal(&snapshot, seal)?;
         super::scan::records(&snapshot, seal, None)?;
@@ -177,7 +285,7 @@ impl ArchiveRead for Reader {
         registration: &Registration,
         visit: &mut dyn FnMut(&NativeRecord) -> Result<()>,
     ) -> Result<()> {
-        let snapshot = self.0.database().read_snapshot();
+        let snapshot = self.store.database().read_snapshot();
         validate_seal(&snapshot, &registration.seal)?;
         super::scan::records(&snapshot, &registration.seal, Some(visit))?;
         if super::scan::index_digest(&snapshot, &registration.seal.storage_key)?

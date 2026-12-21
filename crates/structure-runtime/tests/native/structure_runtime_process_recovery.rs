@@ -11,6 +11,7 @@ use domain::structure::{
     canonical_identity, ActivityState, ConflictReason, RunOwner, StructureRequest,
     StructureSubmission, TargetFailure, TargetResult, TargetStatus,
 };
+use persistence_source::{store::PersistMode, test_fixtures as fjall_fixtures};
 use persistence_sqlite::repositories::RunActivity;
 use persistence_sqlite::repositories::RunPageRequest;
 use persistence_sqlite::repositories::SourceRevisionRepo;
@@ -372,6 +373,21 @@ fn assert_running_read_recovery(change_definition: bool) {
 
 #[test]
 fn an_actual_process_exit_reuses_the_synchronized_archive_without_publishing_it_twice() {
+    assert_archive_recovery(None);
+}
+
+#[test]
+fn an_actual_process_exit_rebuilds_an_archive_with_a_corrupt_preparation_marker() {
+    assert_archive_recovery(Some("marker"));
+}
+
+#[test]
+fn an_actual_process_exit_rebuilds_an_archive_with_a_missing_prepared_leaf() {
+    assert_archive_recovery(Some("leaf"));
+}
+
+fn assert_archive_recovery(damage: Option<&str>) {
+    use persistence_source::lineage_archive::inclusion_proof;
     use persistence_sqlite::{repositories::EvidenceLineageRepo, test_fixtures};
 
     let mut fixture = catalog_fixture::Fixture::new();
@@ -399,9 +415,45 @@ fn an_actual_process_exit_reuses_the_synchronized_archive_without_publishing_it_
     let intent = test_fixtures::running_projection_id(&fixture.connection).unwrap();
     let before = repo.projection_intent(case, &intent).unwrap().unwrap();
     assert_eq!(before.progress.completed_items, 0);
+    let prepared = read_prepared_seal(&scenario.root, &prepared_key);
+    let registration = persistence_sqlite::repositories::lineage_archive::Registration {
+        seal: prepared.clone(),
+        intent: intent.clone(),
+        sequence: 0,
+    };
+    let original = inclusion_proof(&scenario.root, &registration, 1)
+        .unwrap()
+        .record;
+    let identity = original.version.identity();
+    if let Some(damage) = damage {
+        let action = if damage == "marker" {
+            use fjall_fixtures::{encode_key, KeyPart, KeyspaceName, WriteAction};
+            WriteAction::Put {
+                keyspace: KeyspaceName::Meta,
+                key: encode_key(
+                    "lineage.prepared.v1",
+                    &[
+                        KeyPart::Text(prepared.manifest.clone()),
+                        KeyPart::U64(prepared.prior_sequence),
+                    ],
+                )
+                .unwrap(),
+                value: b"{".to_vec(),
+            }
+        } else {
+            delete_archive_leaf(&prepared, 1)
+        };
+        change_archive(&scenario.root, action);
+    }
+    assert!(persistence_source::runtime::close_source_store_at_path(
+        &scenario.root.join("lineage.fjall"),
+    )
+    .unwrap()
+    .is_some());
 
     // Advance the saved deadline without waiting five minutes for the crashed worker.
     test_fixtures::set_projection_lease(&fixture.connection, case, &intent, 1).unwrap();
+    assert!(repo.version(case, identity.version_id()).unwrap().is_none());
     assert!(child(&path, "none").success());
     persistence_source::lineage_archive::install_reader();
     let archives = repo.archives(case, i64::MAX as u64).unwrap();
@@ -409,9 +461,36 @@ fn an_actual_process_exit_reuses_the_synchronized_archive_without_publishing_it_
         panic!("expected one registered namespace archive");
     };
     assert_eq!(registered.intent, intent);
-    assert_eq!(registered.seal.storage_key, prepared_key);
+    assert_eq!(
+        registered.seal.storage_key == prepared_key,
+        damage.is_none()
+    );
     assert!(registered.seal.count >= 2);
     assert_eq!(repo.verify_archives(case).unwrap(), registered.seal.count);
+    use persistence_source::instrumentation;
+    if damage.is_none() {
+        instrumentation::enable();
+        instrumentation::reset();
+    }
+    assert_eq!(
+        repo.version(case, identity.version_id())
+            .unwrap()
+            .unwrap()
+            .version,
+        original.version
+    );
+    if damage.is_none() {
+        let first_read = instrumentation::snapshot().point_reads;
+        instrumentation::reset();
+        assert!(repo.version(case, identity.version_id()).unwrap().is_some());
+        let repeated_read = instrumentation::snapshot().point_reads;
+        instrumentation::disable();
+        assert_eq!(
+            first_read,
+            repeated_read + 1,
+            "reuse the validated archive seal"
+        );
+    }
     let after = repo.projection_intent(case, &intent).unwrap().unwrap();
     assert_eq!(
         after.state,
@@ -422,6 +501,250 @@ fn an_actual_process_exit_reuses_the_synchronized_archive_without_publishing_it_
         before.claim.unwrap().attempt_number + 1
     );
     assert!(after.lease_until_ms.is_none());
+    if damage.is_none() {
+        assert_archive_version_chain(&scenario.root, &repo, registered, &original);
+        assert_noncanonical_archive_proof(&scenario.root, registered, &original);
+    } else if damage == Some("leaf") {
+        change_archive(&scenario.root, delete_archive_leaf(&registered.seal, 1));
+        use persistence_sqlite::repositories::LineageRepoError;
+        assert!(matches!(
+            repo.version(case, identity.version_id()),
+            Err(LineageRepoError::Conflict(_))
+        ));
+        assert!(matches!(
+            repo.verify_archives(case),
+            Err(LineageRepoError::Conflict(_))
+        ));
+    }
+}
+
+fn assert_archive_version_chain(
+    root: &Path,
+    repo: &persistence_sqlite::repositories::EvidenceLineageRepo<'_, persistence_sqlite::ReadWrite>,
+    prior: &persistence_sqlite::repositories::lineage_archive::Registration,
+    original: &persistence_sqlite::repositories::lineage_archive::NativeRecord,
+) {
+    use domain::evidence_lineage::{
+        AssertionSemanticVersion, EvidenceRef, ExecutionEvidenceLink, LineageRelationKind,
+    };
+    use persistence_source::lineage_archive::{inclusion_proof, ArchiveWriter};
+    use persistence_sqlite::repositories::lineage_archive::{Index, NativeRecord, Registration};
+
+    let receipt = original.execution.verification().receipt();
+    let manifest = "01".repeat(32);
+    let count = 513;
+    let begin = || {
+        ArchiveWriter::begin(
+            root,
+            &manifest,
+            prior.sequence,
+            receipt,
+            &prior.seal.kind,
+            count,
+        )
+        .unwrap()
+    };
+    let history = |index, key: &str| {
+        repo.archive_lookup(std::slice::from_ref(prior), index, key)
+            .map(|hit| hit.map(|(_, r)| r))
+    };
+    let build = |version: AssertionSemanticVersion, position, page: &str| {
+        let execution = ExecutionEvidenceLink::new(
+            EvidenceRef::assertion(version.identity().clone()).unwrap(),
+            original.execution.run_id(),
+            original.execution.work_key(),
+            original.execution.attempt().clone(),
+            original.execution.verification().clone(),
+        )
+        .unwrap();
+        NativeRecord {
+            version,
+            relation: original.relation,
+            execution,
+            page: page.to_owned(),
+            position,
+            previous: None,
+            first_publication: false,
+        }
+    };
+    let changed = |observation: &str| {
+        let mut definition = original.version.definition().clone();
+        definition.payload = serde_json::json!({"observation":observation});
+        AssertionSemanticVersion::new(definition).unwrap()
+    };
+    let v2 = changed("second observation");
+    let v3 = changed("third observation");
+    let replacement = changed("replacement observation");
+    let filler = inclusion_proof(root, prior, 2).unwrap().record;
+    assert_ne!(
+        original.version.identity().logical_key(),
+        filler.version.identity().logical_key()
+    );
+    let write = |writer: &mut ArchiveWriter, last: &AssertionSemanticVersion| {
+        writer
+            .append(build(v2.clone(), 0, "page-one"), history)
+            .unwrap();
+        for ordinal in 2..count - 1 {
+            writer
+                .append(
+                    NativeRecord {
+                        version: filler.version.clone(),
+                        relation: filler.relation,
+                        execution: filler.execution.clone(),
+                        page: "page-one".to_owned(),
+                        position: ordinal as u32,
+                        previous: None,
+                        first_publication: false,
+                    },
+                    history,
+                )
+                .unwrap();
+        }
+        writer.complete_page("page-one").unwrap();
+        writer
+            .append(build(last.clone(), 0, "page-two"), history)
+            .unwrap();
+        let mut conflicting = build(v2.clone(), 1, "page-two");
+        conflicting.relation = if original.relation == LineageRelationKind::Conflict {
+            LineageRelationKind::Observation
+        } else {
+            LineageRelationKind::Conflict
+        };
+        assert!(matches!(
+            writer.append(conflicting, history),
+            Err(persistence_sqlite::repositories::LineageRepoError::Conflict(_))
+        ));
+        writer
+            .append(build(last.clone(), 1, "page-two"), history)
+            .unwrap();
+    };
+
+    let mut writer = begin();
+    write(&mut writer, &v3);
+    let first = Registration {
+        seal: writer.seal(receipt, &prior.seal.kind).unwrap(),
+        sequence: prior.sequence + 1,
+        intent: "version-chain".into(),
+    };
+    let at = |entry, ordinal| inclusion_proof(root, entry, ordinal).unwrap().record;
+    assert_eq!(
+        at(&first, 1).previous.as_ref(),
+        Some(original.version.identity())
+    );
+    assert!(at(&first, 1).first_publication);
+    assert!(!at(&first, count - 2).first_publication);
+    let key = original.version.identity().logical_key();
+    let (_, head) = repo
+        .archive_lookup(&[prior.clone(), first.clone()], Index::Head, key)
+        .unwrap()
+        .unwrap();
+    assert_eq!(head.version, v3);
+    assert_eq!(head.position, 1);
+    assert_eq!(at(&first, count - 1).previous.as_ref(), Some(v2.identity()));
+    assert_ne!(head.execution.id(), at(&first, 1).execution.id());
+    let duplicate = at(&first, count);
+    assert_eq!(duplicate.version, v3);
+    assert!(!duplicate.first_publication);
+    assert!(!duplicate.head_changed());
+
+    let mut replay = begin();
+    write(&mut replay, &replacement);
+    let rebuilt = Registration {
+        seal: replay.seal(receipt, &prior.seal.kind).unwrap(),
+        ..first.clone()
+    };
+    assert_ne!(rebuilt.seal.storage_key, first.seal.storage_key);
+    assert_eq!(at(&rebuilt, 1), at(&first, 1));
+    assert_eq!(at(&rebuilt, count).version, replacement);
+    assert_eq!(at(&first, count).version, v3);
+}
+
+fn assert_noncanonical_archive_proof(
+    root: &Path,
+    prior: &persistence_sqlite::repositories::lineage_archive::Registration,
+    original: &persistence_sqlite::repositories::lineage_archive::NativeRecord,
+) {
+    use fjall_fixtures::{KeyspaceName, WriteAction};
+    use persistence_source::lineage_archive::inclusion_proof;
+    use sha2::{Digest, Sha256};
+
+    let mut entry = prior.clone();
+    entry.seal.count = 1;
+    entry.seal.storage_key = "ab".repeat(32);
+    let encoded = serde_json::to_vec_pretty(original).unwrap();
+    // One leaf is the complete tree, including the exact whitespace of its stored JSON.
+    entry.seal.root = hex::encode(
+        Sha256::new()
+            .chain_update(b"meow.lineage.leaf.v1\0")
+            .chain_update(entry.seal.manifest.as_bytes())
+            .chain_update(1u64.to_be_bytes())
+            .chain_update((encoded.len() as u64).to_be_bytes())
+            .chain_update(&encoded)
+            .finalize(),
+    );
+    for (ordinal, value) in [(0, serde_json::to_vec(&entry.seal).unwrap()), (1, encoded)] {
+        change_archive(
+            root,
+            WriteAction::Put {
+                keyspace: KeyspaceName::Meta,
+                key: archive_record_key(&entry.seal.storage_key, ordinal),
+                value,
+            },
+        );
+    }
+    let proof = inclusion_proof(root, &entry, 1).unwrap();
+    assert_eq!(&proof.record, original);
+    let mut proof: persistence_source::lineage_archive::InclusionProof =
+        serde_json::from_slice(&serde_json::to_vec(&proof).unwrap()).unwrap();
+    proof.verify(&entry.seal).unwrap();
+    proof.record.position += 1;
+    assert!(proof.verify(&entry.seal).is_err());
+}
+
+fn archive_record_key(scope: &str, ordinal: u64) -> Vec<u8> {
+    use fjall_fixtures::{encode_key, KeyPart};
+    encode_key(
+        "lineage.record.v1",
+        &[KeyPart::Text(scope.to_owned()), KeyPart::U64(ordinal)],
+    )
+    .unwrap()
+}
+
+fn read_prepared_seal(
+    root: &Path,
+    scope: &str,
+) -> persistence_sqlite::repositories::lineage_archive::ArchiveSeal {
+    let store =
+        persistence_source::runtime::open_source_store_at_path(root.join("lineage.fjall")).unwrap();
+    let bytes = store
+        .database()
+        .read_snapshot()
+        .get(
+            fjall_fixtures::KeyspaceName::Meta,
+            &archive_record_key(scope, 0),
+        )
+        .unwrap()
+        .unwrap();
+    serde_json::from_slice(&bytes).unwrap()
+}
+
+fn delete_archive_leaf(
+    seal: &persistence_sqlite::repositories::lineage_archive::ArchiveSeal,
+    ordinal: u64,
+) -> fjall_fixtures::WriteAction {
+    fjall_fixtures::WriteAction::Delete {
+        keyspace: fjall_fixtures::KeyspaceName::Meta,
+        key: archive_record_key(&seal.storage_key, ordinal),
+    }
+}
+
+fn change_archive(root: &Path, action: fjall_fixtures::WriteAction) {
+    let store =
+        persistence_source::runtime::open_source_store_at_path(root.join("lineage.fjall")).unwrap();
+    store
+        .database()
+        .write_batch(&[action], PersistMode::SyncAll)
+        .unwrap();
 }
 
 #[test]

@@ -148,7 +148,8 @@ impl SourceDatabase {
         self.inner.immutable_epoch.load(Ordering::Acquire)
     }
 
-    pub(crate) fn visible_sequence(&self) -> u64 {
+    /// Identifies changes visible to new snapshots of this database instance.
+    pub fn visible_sequence(&self) -> u64 {
         self.inner.engine.inner().visible_seqno()
     }
 
