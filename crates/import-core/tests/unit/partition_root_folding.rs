@@ -14,6 +14,7 @@
 //! (and never a raw filesystem root) is the regression guard for the bug recorded
 //! in docs/archive/status/2026-06/pause-status-2026-06-11-file-tree-sorting.md.
 
+use super::staging_support::merge_all_staging_to_main_with_catalog;
 use crate::staging;
 use domain::{DataSourceId, EntryType, FileEntry, FileEntryId};
 use evidence_access::file_service;
@@ -334,7 +335,7 @@ fn full_merge_yields_only_partition_roots_no_bare_fs_roots() {
         .push(make_done_partition(1, "Partition 1 (FAT)", 1));
 
     // (B) Run the real merge.
-    staging::merge_all_staging_to_main_with_catalog(
+    merge_all_staging_to_main_with_catalog(
         &mut main_conn,
         case_root,
         DS_ID,
@@ -483,7 +484,7 @@ fn repeated_merge_is_idempotent_and_stays_folded() {
         .partitions
         .push(make_done_partition(1, "Partition 1 (FAT)", 1));
 
-    staging::merge_all_staging_to_main_with_catalog(
+    merge_all_staging_to_main_with_catalog(
         &mut main_conn,
         case_root,
         DS_ID,
@@ -496,7 +497,7 @@ fn repeated_merge_is_idempotent_and_stays_folded() {
     .unwrap();
     publish_source_projection(&main_conn);
     // Second pass: staging DBs are now marked merged, so this is a no-op merge.
-    staging::merge_all_staging_to_main_with_catalog(
+    merge_all_staging_to_main_with_catalog(
         &mut main_conn,
         case_root,
         DS_ID,

@@ -1,7 +1,8 @@
-use super::staging_support::{attached_db_names, done_partition, NativeSourceFixture};
+use super::staging_support::{
+    attached_db_names, done_partition, merge_all_staging_to_main_with_catalog, NativeSourceFixture,
+};
 use crate::staging::{
-    get_staging_meta, merge_all_staging_to_main_with_catalog, open_partition_staging,
-    set_staging_meta, StagingError, StagingManifest,
+    get_staging_meta, open_partition_staging, set_staging_meta, StagingError, StagingManifest,
 };
 use domain::EntryType;
 use persistence_source::test_fixtures;

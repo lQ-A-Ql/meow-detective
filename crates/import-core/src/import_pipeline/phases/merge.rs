@@ -49,7 +49,7 @@ pub(super) fn merge_enumeration_results(
     let cancel = ctx.options.cancel_token;
     let deadline_unix_ms = ctx.options.deadline_unix_ms;
     let source_connection = ctx.source_connection_mut()?;
-    let merged = staging::finish_enumeration(
+    let staging::StagingMergeStats { merged_rows, .. } = staging::finish_enumeration(
         source_connection,
         case_root,
         &data_source.id.0,
@@ -68,8 +68,7 @@ pub(super) fn merge_enumeration_results(
         deadline_unix_ms,
         catalog,
         profiler.as_ref(),
-    )?
-    .merged_rows;
+    )?;
     for partition in &mut manifest.partitions {
         if partition.status == staging::PartitionStatus::Running {
             partition.status = staging::PartitionStatus::Done;
@@ -78,7 +77,7 @@ pub(super) fn merge_enumeration_results(
     }
     manifest.phase = staging::ImportPhase::PostProcessing;
     manifest.save(ctx.case_root)?;
-    report_merge_complete(ctx, data_source, merged, started.elapsed());
+    report_merge_complete(ctx, data_source, merged_rows, started.elapsed());
 
     Ok(manifest_stats(ctx.case_root, manifest))
 }
