@@ -16,6 +16,20 @@ pub(crate) struct PreparedPartition {
 }
 
 impl PreparedPartition {
+    pub(crate) fn replace_placeholder(
+        mut self,
+        catalog: CatalogMerge,
+        source: &str,
+        name: &str,
+        cancel: &AtomicBool,
+        deadline: Option<u64>,
+    ) -> persistence_sqlite::DbResult<()> {
+        catalog.replace_ntfs_placeholder(self.index, name, cancel, |root| {
+            self.projection
+                .next_batch(source, self.index, root, cancel, deadline, 4096)
+        })
+    }
+
     pub(crate) fn counts(&self) -> (u64, u64, u64, u64) {
         let stats = self.projection.arena.stats;
         (

@@ -5,7 +5,7 @@ use domain::import::benchmark::ImportBenchmarkPhase as Phase;
 use evidence_access::structure_access::{MftRecord, NtfsDirectoryEntry, NtfsReader};
 use evidence_core::{EvidenceReader, EvidenceReaderFactory};
 use source_kernel::resources::{current_pool, ResourceError, Resources};
-use std::collections::{HashSet, VecDeque};
+use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::sync::atomic::AtomicBool;
 
 pub(super) struct ReadPlan<'a> {
@@ -23,7 +23,18 @@ impl ReadPlan<'_> {
         reader: Box<dyn EvidenceReader>,
         profile: &mut PhaseRecorder,
     ) -> Result<(), Error> {
-        let mut readers = profile.measure(Phase::MftDirReaderBuild, || self.readers(reader))?;
+        let candidates = arena
+            .facts
+            .iter()
+            .filter(|f| f.record.has_attribute_list && !f.record.is_dir)
+            .map(|f| f.record.record_number)
+            .collect::<VecDeque<_>>();
+        let directories = usize::try_from(arena.stats.dir_count)
+            .map_err(|_| Error::MftResourceLimit("directory count"))?;
+        let useful_readers = directories.max(candidates.len()).div_ceil(8).max(1);
+        let mut readers = profile.measure(Phase::MftDirReaderBuild, || {
+            self.readers(reader, useful_readers)
+        })?;
         profile.count(
             Phase::MftDirReaderBuild,
             Counters {
@@ -32,12 +43,6 @@ impl ReadPlan<'_> {
             },
         );
         profile.measure(Phase::MftSizeReconcile, || {
-            let candidates = arena
-                .facts
-                .iter()
-                .filter(|f| f.record.has_attribute_list && !f.record.is_dir)
-                .map(|f| f.record.record_number)
-                .collect::<VecDeque<_>>();
             self.visit(
                 &mut readers,
                 candidates,
@@ -94,14 +99,18 @@ impl ReadPlan<'_> {
         Ok(())
     }
 
-    fn readers(&self, primary: Box<dyn EvidenceReader>) -> Result<Vec<NtfsReader>, Error> {
+    fn readers(
+        &self,
+        primary: Box<dyn EvidenceReader>,
+        useful: usize,
+    ) -> Result<Vec<NtfsReader>, Error> {
         let mut readers = vec![NtfsReader::open(primary, self.offset)?];
         let Some(factory) = self.factory else {
             return Ok(readers);
         };
         let caps = factory.capabilities();
         if caps.independent_cursor && caps.stable_snapshot {
-            for _ in 1..self.workers.min(caps.max_concurrent_readers) {
+            for _ in 1..useful.min(self.workers).min(caps.max_concurrent_readers) {
                 Error::check_active(self.cancel, self.deadline)?;
                 match factory.try_open_reader_with_cancel(self.cancel) {
                     Ok(reader) => readers.push(NtfsReader::open(reader, self.offset)?),
@@ -126,37 +135,59 @@ impl ReadPlan<'_> {
         let pool = current_pool();
         let cancel = self.cancel;
         let deadline = self.deadline;
+        if readers.len() == 1 {
+            while let Some(id) = pending.pop_front() {
+                consume(
+                    id,
+                    read_entry(&readers[0], id, cancel, deadline, read)?,
+                    &mut pending,
+                )?;
+            }
+            return Ok(());
+        }
         std::thread::scope(|scope| {
-            let mut lanes = Vec::new();
+            let window = readers.len() * 2;
+            let (jobs, requests) = crossbeam_channel::bounded::<(u64, u64)>(window);
+            let (results, replies) = crossbeam_channel::bounded(window);
             for reader in readers {
-                let (jobs, requests) = crossbeam_channel::bounded(1);
-                let (results, replies) = crossbeam_channel::bounded(1);
+                let requests = requests.clone();
+                let results = results.clone();
                 let pool = pool.clone();
                 std::thread::Builder::new()
                     .name("ntfs-directory".into())
                     .spawn_scoped(scope, move || {
                         let _scope = pool.enter();
-                        for id in requests {
+                        for (position, id) in requests {
                             let result = read_entry(reader, id, cancel, deadline, read);
-                            if results.send((id, result)).is_err() {
+                            if results.send((position, id, result)).is_err() {
                                 break;
                             }
                         }
                     })?;
-                lanes.push((jobs, replies));
             }
-            while !pending.is_empty() {
+            drop(requests);
+            drop(results);
+            let mut done = BTreeMap::new();
+            let mut issued = 0;
+            let mut next = 0;
+            // Each issued job reserves a result slot until consumed in traversal order.
+            while !pending.is_empty() || issued != next {
                 Error::check_active(cancel, deadline)?;
-                let count = pending.len().min(lanes.len());
-                for ((jobs, _), id) in lanes.iter().zip(pending.drain(..count)) {
-                    jobs.send(id)
+                while issued - next < window as u64 {
+                    let Some(id) = pending.pop_front() else {
+                        break;
+                    };
+                    jobs.send((issued, id))
                         .map_err(|_| Error::Filesystem("NTFS reader stopped".into()))?;
+                    issued += 1;
                 }
-                for (_, replies) in &lanes[..count] {
-                    let (id, result) = replies
-                        .recv()
-                        .map_err(|_| Error::Filesystem("NTFS reader stopped".into()))?;
-                    consume(id, result?, &mut pending)?;
+                let (position, id, result) = replies
+                    .recv()
+                    .map_err(|_| Error::Filesystem("NTFS reader stopped".into()))?;
+                done.insert(position, (id, result?));
+                while let Some((id, result)) = done.remove(&next) {
+                    consume(id, result, &mut pending)?;
+                    next += 1;
                 }
             }
             Ok(())

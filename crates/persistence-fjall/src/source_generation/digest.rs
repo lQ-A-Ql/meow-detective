@@ -20,6 +20,7 @@ pub(super) fn immutable_database_digest(
     progress: &mut impl FnMut(u64, u64),
 ) -> Result<String> {
     let snapshot = source.read_snapshot();
+    let started = std::time::Instant::now();
     let mut hasher = Sha256::new();
     let mut records = 0u64;
     let mut bytes = 0u64;
@@ -45,7 +46,10 @@ pub(super) fn immutable_database_digest(
             cursor = page.last().map(|entry| entry.key.clone());
         }
     }
-    Ok(hex::encode(hasher.finalize()))
+    let digest = hex::encode(hasher.finalize());
+    tracing::trace!(target:"meow_import_postprocess",stage="catalogDigest",
+        elapsed_ns=started.elapsed().as_nanos() as u64,records,bytes,"catalog data digest computed");
+    Ok(digest)
 }
 
 pub(super) fn hash_entry(

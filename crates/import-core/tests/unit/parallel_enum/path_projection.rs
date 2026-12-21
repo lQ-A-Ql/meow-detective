@@ -57,6 +57,48 @@ fn entry(id: u64, name: &str, is_dir: bool) -> NtfsDirectoryEntry {
 }
 
 #[test]
+fn projecting_a_ready_partition_waits_for_the_shared_cpu_permit() {
+    let limits = Resources {
+        cpu: 1,
+        bytes: 64 * 1024 * 1024,
+        metadata: 64 * 1024 * 1024,
+        ..Default::default()
+    };
+    let root = source_kernel::resources::ResourcePool::new(limits);
+    let workspace = root.bounded_scope(limits, None).unwrap();
+    let pool = workspace.pool();
+    let _scope = pool.enter();
+    let data = arena();
+    let held = pool
+        .acquire(
+            Resources {
+                cpu: 1,
+                ..Default::default()
+            },
+            None,
+        )
+        .unwrap();
+    std::thread::scope(|threads| {
+        let worker = threads.spawn(|| {
+            let _scope = pool.enter();
+            output(data)
+        });
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        let initial = pool.snapshot().0.bytes;
+        while pool.snapshot().0.bytes <= initial
+            && !worker.is_finished()
+            && std::time::Instant::now() < deadline
+        {
+            std::thread::yield_now();
+        }
+        drop(held);
+        let rows = worker.join().unwrap();
+        assert!(rows.iter().any(|row| row.id == "mft:4:16"));
+    });
+    assert_eq!(pool.snapshot().0, Resources::default());
+}
+
+#[test]
 fn ntfs_hardlink_representative_and_sequence_filter_preserve_mft_facts() {
     for parents in [[100, 101], [101, 100]] {
         let mut data = arena();
@@ -135,6 +177,29 @@ fn size_reconciliation_preserves_unknown_and_unavailable_distinctions() {
         let row = rows.iter().find(|r| r.id == format!("mft:4:{id}")).unwrap();
         assert_eq!(row.size, size);
     }
+}
+
+#[test]
+fn repeated_unknown_size_and_recovery_adjust_the_total_once() {
+    let mut data = arena();
+    let original = data.stats.total_size;
+    data.reconcile_size(16, None).unwrap();
+    data.reconcile_size(16, None).unwrap();
+    data.reconcile_size(16, Some(None)).unwrap();
+    assert_eq!(data.stats.total_size, original - 12);
+    data.reconcile_size(16, Some(Some(0))).unwrap();
+    data.reconcile_size(17, None).unwrap();
+    data.reconcile_size(17, Some(Some(44))).unwrap();
+    assert_eq!(data.stats.total_size, original - 24 + 44);
+    let rows = output(data);
+    assert_eq!(
+        rows.iter().find(|r| r.id == "mft:4:16").unwrap().size,
+        Some(0)
+    );
+    assert_eq!(
+        rows.iter().find(|r| r.id == "mft:4:17").unwrap().size,
+        Some(44)
+    );
 }
 
 #[test]

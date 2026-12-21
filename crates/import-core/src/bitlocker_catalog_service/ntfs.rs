@@ -18,10 +18,8 @@ pub(super) fn enumerate(
     let prepared = crate::parallel_enum::from_reader(reader, partition, cancel, deadline_unix_ms)?;
     let (file_count, dir_count, total_size, directory_index_failures) = prepared.counts();
     super::active(cancel, deadline_unix_ms)?;
-    let mut catalog = crate::staging::catalog_merge(connection, &id.0)?;
-    prepared.append(&mut catalog, &id.0, name, cancel, deadline_unix_ms)?;
-    super::active(cancel, deadline_unix_ms)?;
-    catalog.finish(cancel)?;
+    let catalog = crate::staging::catalog_merge(connection, &id.0)?;
+    prepared.replace_placeholder(catalog, &id.0, name, cancel, deadline_unix_ms)?;
     super::active(cancel, deadline_unix_ms)?;
     let diagnostics = if directory_index_failures == 0 {
         vec![]

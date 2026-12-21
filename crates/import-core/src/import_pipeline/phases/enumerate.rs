@@ -319,13 +319,21 @@ fn run_parallel_enumeration(
                 result.merged_rows = recorder.measure(
                     domain::import::benchmark::ImportBenchmarkPhase::MftFjallIngest,
                     || {
-                        prepared.append(
-                            catalog,
-                            &data_source.id.0,
-                            &partition.name,
-                            ctx.options.cancel_token,
-                            ctx.options.deadline_unix_ms,
-                        )
+                        prepared
+                            .append(
+                                catalog,
+                                &data_source.id.0,
+                                &partition.name,
+                                ctx.options.cancel_token,
+                                ctx.options.deadline_unix_ms,
+                            )
+                            .inspect_err(|error| {
+                                tracing::error!(
+                                    partition = result.index,
+                                    ?error,
+                                    "NTFS catalog write failed"
+                                )
+                            })
                     },
                 )?;
             }

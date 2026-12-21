@@ -149,15 +149,25 @@ impl Arena {
         size: Option<Option<u64>>,
     ) -> Result<(), ParallelEnumError> {
         let fact = &mut self.facts[self.index[&id]];
-        if let Some(Some(value)) = size {
-            self.stats.total_size = (self.stats.total_size - fact.record.size)
-                .checked_add(value)
-                .ok_or(ParallelEnumError::MftResourceLimit("external file size"))?;
-            fact.record.size = value;
-        } else if size.is_none() {
-            fact.unknown_size = true;
-            self.stats.total_size -= fact.record.size;
-        }
+        let next = match size {
+            Some(None) => return Ok(()),
+            Some(Some(bytes)) => Some(bytes),
+            None => None,
+        };
+        let previous = if fact.unknown_size {
+            0
+        } else {
+            fact.record.size
+        };
+        let bytes = next.unwrap_or_default();
+        self.stats.total_size = self
+            .stats
+            .total_size
+            .checked_sub(previous)
+            .and_then(|total| total.checked_add(bytes))
+            .ok_or(ParallelEnumError::MftResourceLimit("external file size"))?;
+        fact.record.size = bytes;
+        fact.unknown_size = next.is_none();
         Ok(())
     }
 

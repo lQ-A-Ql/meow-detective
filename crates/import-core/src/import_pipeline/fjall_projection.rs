@@ -43,6 +43,7 @@ pub(crate) fn mirror_source_records(
     std::fs::create_dir_all(&target_root)?;
     let cancel = ctx.options.cancel_token;
     let deadline_unix_ms = ctx.options.deadline_unix_ms;
+    let projection_start = Instant::now();
     let result = mirror_source_records_into_root(
         ctx.source_connection_mut()?,
         source_id,
@@ -51,8 +52,11 @@ pub(crate) fn mirror_source_records(
         deadline_unix_ms,
     );
     let projection_digest = result?;
+    tracing::trace!(target:"meow_import_postprocess",stage="catalogProjectionRecords",
+        elapsed_ns=projection_start.elapsed().as_nanos() as u64,existing_generation,"catalog records ready");
     ctx.check_generation_current()?;
     super::runtime::validate_current(ctx.conn, ctx.runtime.as_deref())?;
+    let generation_start = Instant::now();
     publish_source_generation(
         GenerationPublication {
             layout: &layout,
@@ -74,6 +78,8 @@ pub(crate) fn mirror_source_records(
             super::emit::emit_job_progress(ctx.event_sink(), &ctx.job_id.0, 96, &detail);
         },
     )?;
+    tracing::trace!(target:"meow_import_postprocess",stage="catalogProjectionGeneration",
+        elapsed_ns=generation_start.elapsed().as_nanos() as u64,"catalog generation published");
     ctx.check_active()?;
     persistence_source::control::bind_generation(ctx.source_connection()?, "source.fjall")?;
     ctx.report_job_progress(97, "Queryable record projection completed")?;
@@ -121,6 +127,7 @@ fn mirror_source_records_into_root(
     let source = persistence_source::runtime::open_source_read_write_at_path(source_root)?;
     let catalog_published = catalog_projection_is_published(&source, source_id)?;
     ensure_projection_building(&source, source_id, "projection")?;
+    let copy_start=Instant::now();
     if !catalog_published {
         ::evidence_access::datasource_service::mirror_catalog_records_from_connection_with_control(
             &*transaction,
@@ -131,11 +138,19 @@ fn mirror_source_records_into_root(
         )?;
     }
     generation::check_active(cancel, deadline_unix_ms)?;
+    tracing::trace!(target:"meow_import_postprocess",stage="catalogMirror",
+        elapsed_ns=copy_start.elapsed().as_nanos() as u64,catalog_published,"catalog mirror completed");
+    let metadata_start=Instant::now();
     mirror_namespace_locators(&*transaction, &source, source_id, cancel, deadline_unix_ms)?;
     generation::check_active(cancel, deadline_unix_ms)?;
     source.partition_projection_publish(source_id)?;
     generation::check_active(cancel, deadline_unix_ms)?;
+    tracing::trace!(target:"meow_import_postprocess",stage="catalogMetadata",
+        elapsed_ns=metadata_start.elapsed().as_nanos() as u64,"namespace and partition metadata published");
+    let sync_start=Instant::now();
     source.persist(PersistMode::SyncAll)?;
+    tracing::trace!(target:"meow_import_postprocess",stage="catalogSync",
+        elapsed_ns=sync_start.elapsed().as_nanos() as u64,"catalog synchronized");
     let digest = publish_projection_marker(&source, source_id)?;
     generation::check_active(cancel, deadline_unix_ms)?;
         Ok::<_, CatalogBuildError>(digest)

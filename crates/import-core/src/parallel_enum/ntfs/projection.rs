@@ -151,10 +151,32 @@ impl Projection {
             )
             .map_err(ResourceError::into_io)?;
         let indices = &self.order[start..self.next];
-        let lanes = indices
-            .len()
-            .div_ceil(512)
-            .min(pool.available().cpu.max(1) as usize);
+        // Other partitions may be scanning the MFT while this partition is already
+        // being written. A transient lack of CPU slots cannot abort an open writer.
+        let _first = pool
+            .wait_for(
+                Resources {
+                    cpu: 1,
+                    ..Default::default()
+                },
+                cancel,
+            )
+            .map_err(ResourceError::into_io)?;
+        let mut extra = Vec::new();
+        for _ in 1..indices.len().div_ceil(512) {
+            match pool.acquire(
+                Resources {
+                    cpu: 1,
+                    ..Default::default()
+                },
+                None,
+            ) {
+                Ok(slot) => extra.push(slot),
+                Err(ResourceError::Busy) => break,
+                Err(error) => return Err(ResourceError::into_io(error).into()),
+            }
+        }
+        let lanes = extra.len() + 1;
         let facts = &self.arena.facts;
         let paths = &self.paths;
         let render = |&i: &usize| {
@@ -162,15 +184,6 @@ impl Projection {
             let resolved = path(fact, fact.parent.map(|p| paths[&p].as_str()));
             project(fact, source, partition, root, resolved)
         };
-        let _cpu = pool
-            .acquire(
-                Resources {
-                    cpu: lanes as u64,
-                    ..Default::default()
-                },
-                Some(cancel),
-            )
-            .map_err(ResourceError::into_io)?;
         let records = if lanes > 1 {
             indices
                 .par_iter()

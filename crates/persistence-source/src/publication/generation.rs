@@ -90,6 +90,7 @@ pub fn publish_generation(
         guard = close_source_store_at_path(root)?.ok_or(GenerationPublicationError::InUse)?;
         std::sync::Arc::new(guard.open_exclusive(DatabaseConfig::default())?)
     };
+    let seal_start = std::time::Instant::now();
     if existing && !initial_seal {
         persistence_fjall::replace_source_generation_with_control(
             &source,
@@ -109,7 +110,10 @@ pub fn publish_generation(
             verification_progress,
         )
     }?;
+    tracing::trace!(target:"meow_import_postprocess",stage="catalogSeal",
+        elapsed_ns=seal_start.elapsed().as_nanos() as u64,existing,initial_seal,"catalog seal written");
     check_active(cancel, deadline_unix_ms)?;
+    let switch_start = std::time::Instant::now();
     source.database().persist(PersistMode::SyncAll)?;
     drop(source);
     progress(GenerationProgress::Verified);
@@ -117,6 +121,8 @@ pub fn publish_generation(
     if !existing {
         persistence_fjall::publish_source_generation(root, layout.published_path())?;
     }
+    tracing::trace!(target:"meow_import_postprocess",stage="catalogSwitch",
+        elapsed_ns=switch_start.elapsed().as_nanos() as u64,"catalog synchronized and published");
     Ok(())
 }
 

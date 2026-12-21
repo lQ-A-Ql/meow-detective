@@ -9,6 +9,8 @@ use persistence_sqlite::{DbError, DbResult};
 use rusqlite::Row;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+mod partition_replace;
+
 const PAGE_SIZE: usize = 512;
 type InputHold = Box<dyn Send + Sync>;
 type ReserveInput = dyn Fn(usize) -> std::io::Result<Option<InputHold>> + 'static;
@@ -93,17 +95,7 @@ impl CatalogMerge {
                 return Ok(None);
             };
             merged += records.len() as u64;
-            let mut extra = Vec::new();
-            for record in &mut records {
-                if let Some(group) = orphan_group(record, &root_id) {
-                    let source = &record.data_source_id;
-                    if groups.insert(group.key) {
-                        extra.push(group_record(source, partition, &root_id, group));
-                    }
-                    record.parent_id = Some(group_id(source, partition, group.key));
-                }
-            }
-            records.extend(extra);
+            group_orphans(&mut records, partition, &root_id, &mut groups);
             Ok(Some((records, hold)))
         });
         if let Some(error) = error {
@@ -294,6 +286,25 @@ const UNRESOLVED: OrphanGroup = OrphanGroup {
     name: "$Unresolved",
     path: "/$Unresolved",
 };
+
+fn group_orphans(
+    records: &mut Vec<FileEntryRecord>,
+    partition: u32,
+    root_id: &str,
+    groups: &mut std::collections::HashSet<&'static str>,
+) {
+    let mut extra = Vec::new();
+    for record in records.iter_mut() {
+        if let Some(group) = orphan_group(record, root_id) {
+            let source = &record.data_source_id;
+            if groups.insert(group.key) {
+                extra.push(group_record(source, partition, root_id, group));
+            }
+            record.parent_id = Some(group_id(source, partition, group.key));
+        }
+    }
+    records.extend(extra);
+}
 
 fn orphan_group(record: &FileEntryRecord, root_id: &str) -> Option<OrphanGroup> {
     if record.parent_id.as_deref() != Some(root_id) {
