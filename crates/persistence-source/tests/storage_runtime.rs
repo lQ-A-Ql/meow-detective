@@ -76,6 +76,35 @@ fn scoped_reads_pin_the_requested_store_and_release_it_when_the_request_ends() {
 }
 
 #[test]
+fn scoped_reads_reuse_alternating_sources_and_evict_the_least_recently_used() {
+    use persistence_fjall::instrumentation;
+
+    let root = tempdir().unwrap();
+    let sources: Vec<_> = (0..9).map(|n| root.path().join(n.to_string())).collect();
+    for source in &sources {
+        drop(ReadWriteStorageRuntime::open(source).unwrap());
+    }
+    persistence_source::runtime::with_read_request(|| {
+        instrumentation::reset();
+        instrumentation::enable();
+        for index in [0, 1, 0] {
+            drop(ReadOnlyStorageRuntime::open(&sources[index]).unwrap());
+        }
+        let opens = instrumentation::snapshot().source_session_opens;
+        instrumentation::disable();
+        assert_eq!(opens, 2);
+        for source in &sources[2..] {
+            drop(ReadOnlyStorageRuntime::open(source).unwrap());
+        }
+        assert!(close_source_store_at_path(&sources[0]).unwrap().is_none());
+        assert!(close_source_store_at_path(&sources[1]).unwrap().is_some());
+    });
+    for source in sources.iter().filter(|source| **source != sources[1]) {
+        assert!(close_source_store_at_path(source).unwrap().is_some());
+    }
+}
+
+#[test]
 fn detail_store_handle_prevents_path_close() {
     let root = tempdir().unwrap();
     let id = domain::DataSourceId("source-detail-close".into());

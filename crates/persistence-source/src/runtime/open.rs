@@ -13,23 +13,22 @@ pub(super) struct OpenParts {
     pub(super) artifact_store: Arc<ArtifactStore>,
 }
 
+const MAX_REQUEST_SOURCES: usize = 8;
+
 thread_local! {
-    static REQUEST: std::cell::RefCell<Option<OpenParts>> = const { std::cell::RefCell::new(None) };
-    static ACTIVE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static REQUEST: std::cell::RefCell<Option<Vec<OpenParts>>> = const { std::cell::RefCell::new(None) };
 }
 
 /// Share the already opened read capability during a synchronous request.
 /// Source routing and generation checks still run at every acquisition.
 pub fn with_read_request<T>(read: impl FnOnce() -> T) -> T {
-    struct Guard(Option<OpenParts>, bool);
+    struct Guard(Option<Vec<OpenParts>>);
     impl Drop for Guard {
         fn drop(&mut self) {
-            let release = REQUEST.replace(self.0.take());
-            ACTIVE.set(self.1);
-            drop(release);
+            drop(REQUEST.replace(self.0.take()));
         }
     }
-    let _guard = Guard(REQUEST.take(), ACTIVE.replace(true));
+    let _guard = Guard(REQUEST.replace(Some(Vec::new())));
     read()
 }
 
@@ -54,15 +53,14 @@ pub(super) fn open_parts(
             .map_err(|error| StorageRuntimeError::Source(FjallStorageError::Io(error)))?;
     }
     let source_store = registry::open_store(source_root, config)?;
-    let reuse = read_only && ACTIVE.get();
-    if reuse {
-        if let Some(parts) = REQUEST.with_borrow(|slot| {
-            slot.as_ref()
-                .filter(|parts| {
-                    parts.source_root == source_root
-                        && Arc::ptr_eq(&parts.source_store, &source_store)
-                })
-                .cloned()
+    if read_only {
+        if let Some(parts) = REQUEST.with_borrow_mut(|slot| {
+            let entries = slot.as_mut()?;
+            let index = entries.iter().position(|parts| {
+                parts.source_root == source_root && Arc::ptr_eq(&parts.source_store, &source_store)
+            })?;
+            entries[index..].rotate_left(1);
+            entries.last().cloned()
         }) {
             return Ok(parts);
         }
@@ -85,8 +83,15 @@ pub(super) fn open_parts(
         source_store,
         artifact_store,
     };
-    if reuse {
-        REQUEST.set(Some(parts.clone()));
+    if read_only {
+        REQUEST.with_borrow_mut(|slot| {
+            if let Some(entries) = slot {
+                if entries.len() == MAX_REQUEST_SOURCES {
+                    entries.remove(0);
+                }
+                entries.push(parts.clone());
+            }
+        });
     }
     Ok(parts)
 }
