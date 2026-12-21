@@ -16,15 +16,27 @@ fn projection_recovery_skips_completed_cases_and_propagates_storage_errors() {
         tasks: Arc::new(TaskManager::new()),
         events: None,
     };
-    assert!(
-        recover_pending_case_projections(&runtime, &case.meta.id.0, &case.case_root)
-            .unwrap()
-            .is_none()
-    );
+    assert!(recover_pending_case_projections(
+        &runtime,
+        &app_services::cases::CaseWriteSession::open_existing(&(&case.case_root).join("app.db"))
+            .unwrap(),
+        &case.meta.id.0,
+        &case.case_root
+    )
+    .unwrap()
+    .is_none());
     persistence_sqlite::test_fixtures::drop_followup_projections(&*case.write_session().unwrap())
         .unwrap();
     assert!(matches!(
-        recover_pending_case_projections(&runtime, &case.meta.id.0, &case.case_root),
+        recover_pending_case_projections(
+            &runtime,
+            &app_services::cases::CaseWriteSession::open_existing(
+                &(&case.case_root).join("app.db")
+            )
+            .unwrap(),
+            &case.meta.id.0,
+            &case.case_root
+        ),
         Err(CaseProjectionScheduleError::Database(_))
     ));
 }
@@ -73,6 +85,10 @@ fn source_publication_requests_survive_reopen_and_preserve_newer_generations() {
     };
     assert!(recover_pending_case_projections(
         &runtime,
+        &app_services::cases::CaseWriteSession::open_existing(
+            &(&case.active.case_root).join("app.db")
+        )
+        .unwrap(),
         &case.active.meta.id.0,
         &case.active.case_root
     )
@@ -90,6 +106,10 @@ fn source_publication_requests_survive_reopen_and_preserve_newer_generations() {
     );
     assert!(recover_pending_case_projections(
         &runtime,
+        &app_services::cases::CaseWriteSession::open_existing(
+            &(&case.active.case_root).join("app.db")
+        )
+        .unwrap(),
         &case.active.meta.id.0,
         &case.active.case_root
     )

@@ -3,7 +3,7 @@ mod files;
 mod queries;
 mod tasks;
 use domain::error::{ErrorCategory, ServiceErrorCategory};
-pub use files::{FileCase, FileOperations, FileRuntime};
+pub use files::{FileCase, FileOperations, FileRuntime, FileWriteCase};
 pub use queries::QueryOperations;
 pub use tasks::{
     ReportTaskAdmission, SubmissionError, SubmissionOperations, TaskOperations, TaskSubmission,

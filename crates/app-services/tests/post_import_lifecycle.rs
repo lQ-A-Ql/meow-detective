@@ -347,6 +347,10 @@ fn explicit_artifacts_and_timeline_retries_use_the_shared_runtime() {
         assert!(matches!(
             post_import_service::retry_capability(
                 &runtime,
+                &mut app_services::cases::CaseWriteSession::open_existing(
+                    &(&fixture.case.case_root).join("app.db")
+                )
+                .unwrap(),
                 &fixture.case.meta.id,
                 &fixture.case.case_root,
                 &fixture.source.0,
@@ -536,6 +540,10 @@ fn published_artifacts_are_queryable_before_timeline_starts() {
     );
     assert!(post_import_service::cancel_capability(
         &runtime,
+        &mut app_services::cases::CaseWriteSession::open_existing(
+            &(&fixture.case.case_root).join("app.db")
+        )
+        .unwrap(),
         &fixture.case.meta.id,
         &fixture.case.case_root,
         &fixture.source.0,
@@ -544,6 +552,10 @@ fn published_artifacts_are_queryable_before_timeline_starts() {
     .unwrap());
     post_import_service::retry_capability(
         &runtime,
+        &mut app_services::cases::CaseWriteSession::open_existing(
+            &(&fixture.case.case_root).join("app.db"),
+        )
+        .unwrap(),
         &fixture.case.meta.id,
         &fixture.case.case_root,
         &fixture.source.0,
@@ -627,6 +639,10 @@ fn completed_capabilities_refresh_the_case_graph_publication() {
     );
     post_import_service::enqueue_case_pending(
         &runtime,
+        &mut app_services::cases::CaseWriteSession::open_existing(
+            &(&fixture.case.case_root).join("app.db"),
+        )
+        .unwrap(),
         &fixture.case.meta.id,
         &fixture.case.case_root,
     )
@@ -863,6 +879,10 @@ fn rejected_registration_cannot_leave_a_retry_queued() {
     );
     post_import_service::cancel_capability(
         &runtime,
+        &mut app_services::cases::CaseWriteSession::open_existing(
+            &(&fixture.case.case_root).join("app.db"),
+        )
+        .unwrap(),
         &fixture.case.meta.id,
         &fixture.case.case_root,
         &fixture.source.0,
@@ -874,6 +894,10 @@ fn rejected_registration_cannot_leave_a_retry_queued() {
         .retire_case_and_drain(&fixture.case.meta.id.0, Duration::from_secs(1));
     assert!(post_import_service::retry_capability(
         &runtime,
+        &mut app_services::cases::CaseWriteSession::open_existing(
+            &(&fixture.case.case_root).join("app.db")
+        )
+        .unwrap(),
         &fixture.case.meta.id,
         &fixture.case.case_root,
         &fixture.source.0,
@@ -908,6 +932,10 @@ fn explicit_artifact_retry_executes_a_new_canonical_attempt() {
     );
     assert!(post_import_service::cancel_capability(
         &runtime,
+        &mut app_services::cases::CaseWriteSession::open_existing(
+            &(&fixture.case.case_root).join("app.db")
+        )
+        .unwrap(),
         &fixture.case.meta.id,
         &fixture.case.case_root,
         &fixture.source.0,
@@ -949,6 +977,10 @@ fn explicit_artifact_retry_executes_a_new_canonical_attempt() {
                 threads.spawn(|| {
                     post_import_service::retry_capability(
                         &runtime,
+                        &mut app_services::cases::CaseWriteSession::open_existing(
+                            &(&root).join("app.db"),
+                        )
+                        .unwrap(),
                         &case,
                         &root,
                         &source.0,
@@ -1015,6 +1047,10 @@ fn android_partial_extraction_publishes_available_facts_and_a_partial_capability
     );
     post_import_service::enqueue_case_pending(
         &runtime,
+        &mut app_services::cases::CaseWriteSession::open_existing(
+            &(&fixture.case.case_root).join("app.db"),
+        )
+        .unwrap(),
         &fixture.case.meta.id,
         &fixture.case.case_root,
     )
@@ -1078,6 +1114,10 @@ fn case_open_resumes_original_queued_attempt_after_job_recovery() {
     assert_eq!(
         post_import_service::enqueue_case_pending(
             &runtime,
+            &mut app_services::cases::CaseWriteSession::open_existing(
+                &(&fixture.case.case_root).join("app.db")
+            )
+            .unwrap(),
             &fixture.case.meta.id,
             &fixture.case.case_root,
         )
@@ -1397,4 +1437,71 @@ fn graph_write_failure_keeps_the_published_generation_and_retry_completes() {
         .sources
         .iter()
         .any(|row| row.data_source_id == fixture.source.0 && row.inserted_events > 0));
+}
+
+#[test]
+fn recovery_publishes_interrupted_attempt_before_enqueuing_its_replacement() {
+    for automatic in [false, true] {
+        let fixture = import_directory();
+        let runtime = runtime();
+        let run = prepare_processing(
+            &fixture,
+            structure_runtime::intake::NativeProcessingSelection::Artifacts,
+        );
+        let owner = &run.registration.owner;
+        let mut connection = fixture.case.write_session().unwrap();
+        let runs = StructureRunRepo::new(&*connection);
+        runs.transition(owner, RunState::Queued, RunState::Running)
+            .unwrap();
+        if !automatic {
+            runs.transition(owner, RunState::Running, RunState::Interrupted)
+                .unwrap();
+        }
+        assert!(
+            persistence_sqlite::repositories::StructureLifecycleRepo::new(&*connection)
+                .get_publication(owner)
+                .unwrap()
+                .is_none()
+        );
+        if automatic {
+            assert_eq!(
+                post_import_service::enqueue_case_pending(
+                    &runtime,
+                    &mut connection,
+                    &fixture.case.meta.id,
+                    &fixture.case.case_root,
+                )
+                .unwrap(),
+                1
+            );
+        } else {
+            assert!(matches!(
+                post_import_service::retry_capability(
+                    &runtime,
+                    &mut connection,
+                    &fixture.case.meta.id,
+                    &fixture.case.case_root,
+                    &fixture.source.0,
+                    post_import_service::ExecutableCapability::Artifacts,
+                )
+                .unwrap(),
+                post_import_service::RetryOutcome::Accepted
+            ));
+        }
+        let receipt = persistence_sqlite::repositories::StructureLifecycleRepo::new(&*connection)
+            .get_publication(owner)
+            .unwrap()
+            .unwrap();
+        assert_eq!(receipt.status, "published");
+        drop(connection);
+        for (_, result) in runtime.tasks.wait_all(Duration::from_secs(20)) {
+            result.unwrap();
+        }
+        let recovered = processing_run(
+            &fixture,
+            post_import_service::ExecutableCapability::Artifacts,
+        );
+        assert_eq!(recovered.attempt_number, run.attempt_number + 1);
+        assert_eq!(recovered.state, RunState::Succeeded);
+    }
 }

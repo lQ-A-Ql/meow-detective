@@ -11,7 +11,6 @@ mod content_index;
 mod current_case;
 mod data_sources;
 mod error;
-mod export_destination;
 mod file_read_types;
 mod files;
 mod list_files;
@@ -24,9 +23,9 @@ pub mod task_submission;
 mod timeline;
 
 pub use analysis::{execute_analysis_tool, read_analysis_report, McpHostAnalysisQueryContext};
+pub use case_operations::{FileOperations, FileRuntime, FileWriteCase};
 pub use catalog::{is_known_tool, tool_catalog, validate_settings};
 pub use error::McpHostServiceError;
-pub use export_destination::resolve_export_destination;
 pub use file_read_types::{
     McpFileChunk, McpFileContent, McpFileExtractionRequest, McpFileReadEncoding,
     McpFileReadRequest, McpFileReadTarget, MCP_FILE_READ_MAX_BYTES,

@@ -124,28 +124,31 @@ impl domain::error::ServiceErrorCategory for PostImportError {
 
 pub fn enqueue_case_pending(
     runtime: &PostImportRuntime,
+    connection: &mut persistence_sqlite::CaseWriteSession,
     case: &CaseId,
     root: &Path,
 ) -> Result<usize, PostImportError> {
-    queue::pending(runtime, case, root)
+    queue::pending(runtime, connection, case, root)
 }
 
 pub fn retry_capability(
     runtime: &PostImportRuntime,
+    connection: &mut persistence_sqlite::CaseWriteSession,
     case: &CaseId,
     root: &Path,
     source: &str,
     kind: ExecutableCapability,
 ) -> Result<RetryOutcome, PostImportError> {
-    queue::retry(runtime, case, root, source, kind)
+    queue::retry(runtime, connection, case, root, source, kind)
 }
 
 pub fn cancel_capability(
     runtime: &PostImportRuntime,
+    connection: &mut persistence_sqlite::CaseWriteSession,
     case: &CaseId,
     root: &Path,
     source: &str,
     kind: ExecutableCapability,
 ) -> Result<bool, PostImportError> {
-    cancellation::cancel(runtime, case, root, source, kind)
+    cancellation::cancel(runtime, connection, case, root, source, kind)
 }

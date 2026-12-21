@@ -111,35 +111,34 @@ describe('files hooks', () => {
       const fakeTree = [{ id: 'root', name: 'Partition 0', isDirectory: true, children: [] }];
       mocks.getFileTree.mockResolvedValue(fakeTree);
 
-      const { result } = renderHook(() => useFileTree(), {
+      const { result } = renderHook(() => useFileTree(undefined, 'case-a'), {
         wrapper: createWrapper(),
       });
 
       await waitFor(() => expect(result.current.isSuccess).toBe(true));
       expect(result.current.data).toEqual(fakeTree);
-      expect(mocks.getFileTree).toHaveBeenCalledWith(false);
+      expect(mocks.getFileTree).toHaveBeenCalledWith('case-a', false);
     });
 
     it('passes showHidden=true when set', async () => {
       mocks.getFileTree.mockResolvedValue([]);
 
-      const { result } = renderHook(() => useFileTree(true), {
+      const { result } = renderHook(() => useFileTree(true, 'case-a'), {
         wrapper: createWrapper(),
       });
 
       await waitFor(() => expect(result.current.isSuccess).toBe(true));
-      expect(mocks.getFileTree).toHaveBeenCalledWith(true);
+      expect(mocks.getFileTree).toHaveBeenCalledWith('case-a', true);
     });
 
-    it('uses staleTime Infinity to avoid refetching', async () => {
+    it('keeps a freshly loaded tree within its stale time', async () => {
       mocks.getFileTree.mockResolvedValue([]);
 
-      const { result } = renderHook(() => useFileTree(), {
+      const { result } = renderHook(() => useFileTree(undefined, 'case-a'), {
         wrapper: createWrapper(),
       });
 
       await waitFor(() => expect(result.current.isSuccess).toBe(true));
-      // staleTime Infinity means the data never becomes stale
       expect(result.current.isStale).toBe(false);
     });
 

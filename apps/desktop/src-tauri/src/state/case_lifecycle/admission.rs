@@ -1,4 +1,11 @@
-use std::{path::Path, sync::Arc, time::Duration};
+use std::{
+    path::Path,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+    time::Duration,
+};
 
 use tokio::sync::{OwnedMutexGuard, OwnedRwLockWriteGuard};
 use transport::CommandError;
@@ -23,6 +30,13 @@ struct TransitionOwnership {
     state: AppState,
     previous: Option<ActiveCaseIdentity>,
     source: Option<String>,
+    source_deleted: AtomicBool,
+}
+
+impl CaseLifecycleAccess {
+    pub(super) fn mark_source_deleted(&self) {
+        self._owner.source_deleted.store(true, Ordering::Release);
+    }
 }
 
 impl std::fmt::Debug for CaseLifecycleAccess {
@@ -47,9 +61,11 @@ impl Drop for TransitionOwnership {
         };
         if identity.as_ref() == Some(previous) {
             if let Some(source) = &self.source {
-                self.state
-                    .task_manager
-                    .reactivate_source(&previous.case_id, source);
+                if !self.source_deleted.load(Ordering::Acquire) {
+                    self.state
+                        .task_manager
+                        .reactivate_source(&previous.case_id, source);
+                }
             } else {
                 self.state.task_manager.reactivate_case(&previous.case_id);
             }
@@ -110,6 +126,7 @@ async fn begin_owned(
         state: state.clone(),
         previous: retired,
         source,
+        source_deleted: AtomicBool::new(false),
     });
     let worker_owner = ownership.clone();
     let drain = tauri::async_runtime::spawn_blocking(move || {

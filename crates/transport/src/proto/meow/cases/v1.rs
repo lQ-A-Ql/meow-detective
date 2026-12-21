@@ -181,6 +181,11 @@ pub struct DeleteDataSourceRequest {
     #[prost(string, tag = "2")]
     pub case_id: ::prost::alloc::string::String,
 }
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct DataSourceDeleted {
+    #[prost(bool, tag = "1")]
+    pub cleanup_pending: bool,
+}
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct DeleteDataSourceResponse {
     #[prost(oneof = "delete_data_source_response::Result", tags = "1, 2")]
@@ -191,7 +196,7 @@ pub mod delete_data_source_response {
     #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Result {
         #[prost(message, tag = "1")]
-        Value(super::OperationCompleted),
+        Value(super::DataSourceDeleted),
         #[prost(message, tag = "2")]
         Error(super::super::super::common::v1::RpcError),
     }

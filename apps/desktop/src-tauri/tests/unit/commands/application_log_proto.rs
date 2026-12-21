@@ -1,4 +1,4 @@
-use app_services::cases::ApplicationLogService;
+use app_services::ApplicationLogService;
 use infrastructure::logging::{LogConfig, LogRuntime};
 use prost::Message;
 use tauri::ipc::InvokeBody;

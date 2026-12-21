@@ -142,12 +142,12 @@ export async function removeCaseFromList(caseRoot: string): Promise<void> {
   protobufValue(response.result);
 }
 
-export async function deleteDataSource(caseId: string, dataSourceId: string): Promise<void> {
+export async function deleteDataSource(caseId: string, dataSourceId: string) {
   const response = await apiClient.requestProto(
     COMMANDS.case.DELETE_DATA_SOURCE,
     DeleteDataSourceRequestSchema,
     { caseId, dataSourceId },
     DeleteDataSourceResponseSchema,
   );
-  protobufValue(response.result);
+  return protobufValue(response.result);
 }

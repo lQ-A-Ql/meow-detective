@@ -18,7 +18,7 @@ mod platform_compatibility;
 
 pub use close_drain::{close_case_drain, mark_open_capabilities_cancelled, DrainResult};
 pub use create_case::create_case;
-pub use data_source_deletion::{delete_data_source, delete_data_source_in};
+pub use data_source_deletion::delete_data_source_in;
 pub use delete_case::{delete_case, delete_case_in};
 pub use metrics::get_case_metrics_for_case;
 pub use opening::open_case;

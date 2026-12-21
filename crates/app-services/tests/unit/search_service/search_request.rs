@@ -1,6 +1,5 @@
 use super::*;
 crate::native_source_test_support!();
-use crate::search_service::record_search_step;
 use test_support::mark_source_projection_complete;
 
 use chrono::Utc;
@@ -175,7 +174,7 @@ fn recorded_search_params(case_root: &std::path::Path) -> Vec<String> {
 }
 
 #[test]
-fn search_request_reports_performance_and_records_step_for_first_page() {
+fn search_request_reports_performance_without_writing_a_step() {
     let tmp = TempDir::new().unwrap();
     let fixture = setup_indexed_case(&tmp);
     let mut reported = 0u32;
@@ -197,22 +196,7 @@ fn search_request_reports_performance_and_records_step_for_first_page() {
 
     assert_eq!(page.total, 2);
     assert_eq!(reported, 1);
-    record_search_step(
-        &fixture.case_root,
-        &fixture.case_id,
-        &request("report", 0, 20),
-        page.total,
-        page.took_ms as u32,
-    );
-
-    let params = recorded_search_params(&fixture.case_root);
-    assert_eq!(params.len(), 1);
-    let params: serde_json::Value = serde_json::from_str(&params[0]).expect("parse step params");
-    assert_eq!(params["query"], "report");
-    assert_eq!(params["offset"], 0);
-    assert_eq!(params["limit"], 20);
-    assert_eq!(params["cursorContinuation"], false);
-    assert_eq!(params["totalHits"], 2);
+    assert!(recorded_search_params(&fixture.case_root).is_empty());
 }
 
 #[test]
@@ -233,45 +217,5 @@ fn search_request_uses_offset_path_for_later_pages() {
     assert_eq!(page.total, 2);
     assert_eq!(page.items.len(), 1);
     assert_eq!(reported, 1);
-    record_search_step(
-        &fixture.case_root,
-        &fixture.case_id,
-        &request("report", 1, 20),
-        page.total,
-        page.took_ms as u32,
-    );
-
-    let params = recorded_search_params(&fixture.case_root);
-    assert_eq!(params.len(), 1);
-    let params: serde_json::Value = serde_json::from_str(&params[0]).expect("parse step params");
-    assert_eq!(params["offset"], 1);
-    assert_eq!(params["cursorContinuation"], false);
-    assert_eq!(params["totalHits"], 2);
-}
-
-#[test]
-fn search_result_survives_a_best_effort_audit_open_failure() {
-    let tmp = TempDir::new().unwrap();
-    let fixture = setup_indexed_case(&tmp);
-    let page = search_files_request_for_case(
-        &fixture.case_conn,
-        &fixture.case_root,
-        &fixture.case_id,
-        &request("report", 0, 20),
-        |_report| {},
-    )
-    .expect("search must complete before the optional audit runs");
-    let missing_case_root = tmp.path().join("missing-audit-case");
-
-    record_search_step(
-        &missing_case_root,
-        &fixture.case_id,
-        &request("report", 0, 20),
-        page.total,
-        page.took_ms as u32,
-    );
-
-    assert_eq!(page.total, 2);
-    assert_eq!(page.items.len(), 2);
-    assert!(!missing_case_root.join("app.db").exists());
+    assert!(recorded_search_params(&fixture.case_root).is_empty());
 }

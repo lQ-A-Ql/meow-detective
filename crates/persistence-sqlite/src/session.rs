@@ -128,13 +128,6 @@ pub struct CaseReadView<'a> {
     conn: &'a Connection,
 }
 
-impl CaseReadView<'_> {
-    /// Check that a write capability belongs to the very same case connection.
-    pub fn shares_connection(&self, writer: &dyn CaseWriteAccess) -> bool {
-        std::ptr::eq(self.conn, read_conn(writer))
-    }
-}
-
 /// Cancellation handle that does not expose a SQLite connection.
 pub struct CaseInterruptHandle(rusqlite::InterruptHandle);
 

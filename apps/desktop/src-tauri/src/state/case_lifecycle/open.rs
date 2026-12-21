@@ -63,20 +63,26 @@ impl OpenRecovery {
         dispatches: &mut crate::mcp_host::recovery::PendingDispatches,
     ) -> Result<(), CommandError> {
         match self {
-            Self::Projection => crate::case_projection_jobs::recover_pending(
-                &state.task_manager,
-                app,
-                &case.case_id,
-                &case.case_root,
-            )
-            .map(|_| ()),
-            Self::PostImport => crate::post_import_scheduler::enqueue_case_pending(
-                state,
-                Some(app),
-                &case.case_id,
-                &case.case_root,
-            )
-            .map(|_| ()),
+            Self::Projection => state.with_case_write_session(case, |connection| {
+                crate::case_projection_jobs::recover_pending(
+                    &state.task_manager,
+                    app,
+                    connection,
+                    &case.case_id,
+                    &case.case_root,
+                )
+                .map(|_| ())
+            }),
+            Self::PostImport => state.with_case_write_session(case, |connection| {
+                crate::post_import_scheduler::enqueue_case_pending(
+                    state,
+                    Some(app),
+                    connection,
+                    &case.case_id,
+                    &case.case_root,
+                )
+                .map(|_| ())
+            }),
             Self::Search => app_services::import::rebuild_invalid_search_indexes(
                 &crate::post_import_scheduler::runtime(state, Some(app)),
                 &case.case_root,

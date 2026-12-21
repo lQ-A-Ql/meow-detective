@@ -100,6 +100,10 @@ fn cancelling_a_source_queued_run_publishes_the_bound_attempt_and_terminal_job()
     assert_eq!(
         post_import_service::enqueue_case_pending(
             &runtime,
+            &mut app_services::cases::CaseWriteSession::open_existing(
+                &(&fixture.case.case_root).join("app.db")
+            )
+            .unwrap(),
             &fixture.case.meta.id,
             &fixture.case.case_root,
         )
@@ -116,6 +120,10 @@ fn cancelling_a_source_queued_run_publishes_the_bound_attempt_and_terminal_job()
     assert!(runtime.tasks.is_running(&job.0));
     assert!(post_import_service::cancel_capability(
         &runtime,
+        &mut app_services::cases::CaseWriteSession::open_existing(
+            &(&fixture.case.case_root).join("app.db")
+        )
+        .unwrap(),
         &fixture.case.meta.id,
         &fixture.case.case_root,
         &fixture.source.0,
@@ -188,6 +196,10 @@ fn rejected_source_registration_publishes_failure_for_the_original_attempt() {
         .retire_case_and_drain(&fixture.case.meta.id.0, Duration::from_secs(1));
     assert!(post_import_service::enqueue_case_pending(
         &runtime,
+        &mut app_services::cases::CaseWriteSession::open_existing(
+            &(&fixture.case.case_root).join("app.db")
+        )
+        .unwrap(),
         &fixture.case.meta.id,
         &fixture.case.case_root,
     )

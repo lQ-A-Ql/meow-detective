@@ -61,13 +61,25 @@ fn managed_linux_artifact_task_publishes_evidence_facts_after_catalog_import() {
         events: None,
     };
     assert_eq!(
-        post_import_service::enqueue_case_pending(&runtime, &active.meta.id, &active.case_root,)
+        post_import_service::enqueue_case_pending(
+            &runtime,
+            &mut app_services::cases::CaseWriteSession::open_existing(
+                &(&active.case_root).join("app.db")
+            )
             .unwrap(),
+            &active.meta.id,
+            &active.case_root,
+        )
+        .unwrap(),
         0
     );
     assert!(matches!(
         post_import_service::retry_capability(
             &runtime,
+            &mut app_services::cases::CaseWriteSession::open_existing(
+                &(&active.case_root).join("app.db")
+            )
+            .unwrap(),
             &active.meta.id,
             &active.case_root,
             &source_id.0,

@@ -50,7 +50,7 @@ describe('search hooks', () => {
     });
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(mocks.searchFiles).toHaveBeenCalledWith('evidence');
+    expect(mocks.searchFiles).toHaveBeenCalledWith('case-a', 'evidence');
     expect(result.current.data?.items).toEqual([]);
   });
 
@@ -60,7 +60,7 @@ describe('search hooks', () => {
     });
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(mocks.searchFiles).toHaveBeenCalledWith('malware ransomware');
+    expect(mocks.searchFiles).toHaveBeenCalledWith('case-a', 'malware ransomware');
   });
 
   it('returns empty results when query matches nothing', async () => {
@@ -137,6 +137,7 @@ describe('search hooks', () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(mocks.searchFiles).toHaveBeenNthCalledWith(
       1,
+      'case-a',
       'evidence',
       0,
       2,
@@ -151,6 +152,7 @@ describe('search hooks', () => {
 
     expect(mocks.searchFiles).toHaveBeenNthCalledWith(
       2,
+      'case-a',
       'evidence',
       0,
       10,
@@ -218,7 +220,7 @@ describe('search hooks', () => {
     expect(mocks.searchFiles).not.toHaveBeenCalled();
     rerender({ caseId: 'case-a' });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(mocks.searchFiles).toHaveBeenCalledWith('', 0, 100, undefined, expect.any(Object));
+    expect(mocks.searchFiles).toHaveBeenCalledWith('case-a', '', 0, 100, undefined, expect.any(Object));
   });
 
   it('keeps identical text in different cases in separate caches', async () => {
@@ -248,7 +250,7 @@ describe('search hooks', () => {
   });
 
   it('bounds loaded rows without changing the actual total or over-fetching the final page', async () => {
-    mocks.searchFiles.mockImplementation(async (_query, _offset, limit, cursor) => {
+    mocks.searchFiles.mockImplementation(async (_case, _query, _offset, limit, cursor) => {
       const start = cursor ? Number(cursor) : 0;
       return {
         total: 8_000,
@@ -273,6 +275,6 @@ describe('search hooks', () => {
     expect(result.current.data?.pages.flatMap((page) => page.items)).toHaveLength(5_000);
     expect(result.current.data?.pages[0]?.total).toBe(8_000);
     expect(result.current.hasNextPage).toBe(false);
-    expect(mocks.searchFiles).toHaveBeenLastCalledWith('', 0, 400, '4600', expect.any(Object));
+    expect(mocks.searchFiles).toHaveBeenLastCalledWith('case-a', '', 0, 400, '4600', expect.any(Object));
   });
 });

@@ -2,24 +2,11 @@ use super::{delete_case::remove_dir_all_with_retry, CaseServiceError, Result};
 use domain::DataSourceId;
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::DataSourceStorage;
-use persistence_sqlite::{CaseAccessMode, CaseReadAccess, CaseWriteSession};
+use persistence_sqlite::{CaseAccessMode, CaseWriteSession};
 use std::{
     fs,
     path::{Path, PathBuf},
 };
-
-pub fn delete_data_source(
-    conn: &(impl CaseReadAccess + ?Sized),
-    data_source_id: &str,
-) -> Result<()> {
-    let ds_id = DataSourceId(data_source_id.to_string());
-    if DataSourceRepo::new(conn).find_storage(&ds_id)?.is_none() {
-        return Err(not_registered(data_source_id));
-    }
-    Err(CaseServiceError::InvalidCaseDir(
-        "Data source deletion requires the case root".to_string(),
-    ))
-}
 
 pub fn delete_data_source_in(
     conn: &mut CaseWriteSession,

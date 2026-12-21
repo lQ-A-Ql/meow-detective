@@ -73,8 +73,8 @@ async function finished(caseId: string, runId: string) {
   throw new Error('Production run did not settle: ' + runId);
 }
 
-async function findFixtureFile(fileName: string) {
-  const roots = await getFileTree();
+async function findFixtureFile(caseId: string, fileName: string) {
+  const roots = await getFileTree(caseId);
   const pending = [...roots];
   const seen = new Set<string>();
   while (pending.length && seen.size < 32) {
@@ -203,7 +203,7 @@ export async function accept(fixture: Fixture) {
     checkpoints.push(stage);
 
     stage = 'catalog and preview';
-    const hit = await findFixtureFile(fixture.fileName);
+    const hit = await findFixtureFile(caseId, fixture.fileName);
     check((await getFileMetadata(hit.evidenceRef)).name === fixture.fileName, 'Metadata differs from catalog');
     const opened = await openFileHandle(hit.evidenceRef);
     handleId = opened.handleId;
@@ -377,7 +377,10 @@ export async function accept(fixture: Fixture) {
       (await getStructureRun({ caseId, runId: imported.runId })).attemptId === imported.attemptId,
       'Reopen changed the accepted import attempt',
     );
-    check((await findFixtureFile(fixture.fileName)).name === fixture.fileName, 'Reopen lost published evidence');
+    check(
+      (await findFixtureFile(caseId, fixture.fileName)).name === fixture.fileName,
+      'Reopen lost published evidence',
+    );
     await closeCase(caseId);
     for (let tries = 0; tries < 20 && !topics.every((topic) => events.get(active.id)?.has(topic)); tries++)
       await sleep(100);

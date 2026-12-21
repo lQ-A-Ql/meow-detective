@@ -92,11 +92,11 @@ pub fn delete_response(result: Result<(), CommandError>) -> Vec<u8> {
     .encode_to_vec()
 }
 
-pub fn delete_source_response(result: Result<(), CommandError>) -> Vec<u8> {
+pub fn delete_source_response(result: Result<wire::DataSourceDeleted, CommandError>) -> Vec<u8> {
     use wire::delete_data_source_response::Result;
     wire::DeleteDataSourceResponse {
         result: Some(match result {
-            Ok(()) => Result::Value(wire::OperationCompleted {}),
+            Ok(value) => Result::Value(value),
             Err(error) => Result::Error(crate::rpc::error(error)),
         }),
     }

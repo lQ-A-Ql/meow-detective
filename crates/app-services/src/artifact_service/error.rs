@@ -95,6 +95,7 @@ impl From<FileServiceError> for ArtifactServiceError {
             FileServiceError::Io(error) => Self::Io(error),
             FileServiceError::NotFound(message) => Self::NotFound(message),
             FileServiceError::InvalidInput(message) => Self::InvalidInput(message),
+            FileServiceError::DestinationExists => Self::InvalidInput(error.to_string()),
             FileServiceError::Unsupported(message) => Self::Unsupported(message),
             FileServiceError::Integrity(message) => Self::Extractor(message),
             FileServiceError::Cancelled => Self::Cancelled,

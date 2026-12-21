@@ -23,6 +23,48 @@ pub struct FileCase<'a> {
     pub id: &'a CaseId,
 }
 
+pub struct FileWriteCase<'a> {
+    connection: &'a dyn CaseWriteAccess,
+    root: &'a Path,
+    id: &'a CaseId,
+}
+
+impl<'a> FileWriteCase<'a> {
+    pub fn new(connection: &'a dyn CaseWriteAccess, root: &'a Path, id: &'a CaseId) -> Self {
+        Self {
+            connection,
+            root,
+            id,
+        }
+    }
+
+    pub fn read(&self) -> FileCase<'_> {
+        FileCase {
+            connection: self.connection.read(),
+            root: self.root,
+            id: self.id,
+        }
+    }
+
+    pub fn extraction<'b>(
+        &'b self,
+        file_ref: &'b EvidenceRef,
+        destination_path: &'b Path,
+        overwrite: bool,
+        destination_scope: evidence_access::file_service::FileExtractionDestinationScope,
+    ) -> CaseFileExtractionRequest<'b, dyn CaseWriteAccess + 'b> {
+        CaseFileExtractionRequest {
+            case_conn: self.connection,
+            case_root: self.root,
+            case_id: self.id,
+            file_ref,
+            destination_path,
+            overwrite,
+            destination_scope,
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct FileRuntime<'a> {
     pub preview: &'a Arc<PreviewRuntimeRegistry>,

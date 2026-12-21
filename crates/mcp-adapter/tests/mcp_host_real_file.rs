@@ -67,7 +67,6 @@ fn imported_e01_file_is_read_losslessly_through_mcp_in_bounded_chunks() {
         preview_runtime: &registry,
         bitlocker_runtime: &bitlocker,
         registry_browser: &registry_browser,
-        managed_destination: None,
     };
     loop {
         let chunk = read_file(
@@ -162,7 +161,6 @@ fn imported_wof_file_matches_independent_plaintext_oracle() {
         preview_runtime: &registry,
         bitlocker_runtime: &bitlocker,
         registry_browser: &registry_browser,
-        managed_destination: None,
     };
     loop {
         let result = read_file(

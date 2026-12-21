@@ -32,15 +32,13 @@ impl PostImportRuntime {
 
 pub(super) fn cancel(
     runtime: &PostImportRuntime,
+    connection: &mut CaseWriteSession,
     case: &CaseId,
     root: &Path,
     source: &str,
     kind: ExecutableCapability,
 ) -> Result<bool, PostImportError> {
-    let mut connection = source_kernel::source_db::open_existing_case_db(
-        &source_kernel::source_db::case_db_path(root),
-    )?;
-    let Some(run) = StructureRunRepo::new(&connection).find_processing_run(
+    let Some(run) = StructureRunRepo::new(&*connection).find_processing_run(
         &case.0,
         source,
         kind.selection().profile_id(),
@@ -49,7 +47,7 @@ pub(super) fn cancel(
     else {
         return Ok(false);
     };
-    cancel_run(runtime, &mut connection, root, &run)
+    cancel_run(runtime, connection, root, &run)
 }
 
 pub(super) fn cancel_run(

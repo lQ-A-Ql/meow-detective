@@ -259,7 +259,9 @@ fn extract_file_writes_only_to_an_external_absolute_path_and_audits_the_result()
             }),
         )
         .unwrap_err();
-    assert!(error.to_string().contains("already exists"));
+    let error = transport::CommandError::from_typed_service_error(error);
+    assert_eq!(error.code, "EXPORT_DESTINATION_EXISTS");
+    assert!(error.message.contains("already exists"));
     fixture
         .call(
             "forensics.extract_file",

@@ -375,7 +375,6 @@ fn with_context<Output>(
         preview_runtime: registry,
         bitlocker_runtime: &bitlocker,
         registry_browser: &registry_browser,
-        managed_destination: None,
     })
 }
 

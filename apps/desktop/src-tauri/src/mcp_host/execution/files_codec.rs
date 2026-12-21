@@ -99,11 +99,13 @@ pub(super) fn extraction_request(
 }
 
 pub(super) fn extract_file(
-    context: McpHostFileQueryContext<'_>,
-    writer: &app_services::cases::CaseWriteSession,
+    operations: &dyn mcp_adapter::FileOperations,
+    runtime: mcp_adapter::FileRuntime<'_>,
+    case: &mcp_adapter::FileWriteCase<'_>,
+    managed: bool,
     request: &mcp_adapter::McpFileExtractionRequest,
 ) -> Result<Value, McpHostServiceError> {
-    let result = mcp_adapter::extract_file(&context, writer, request)?;
+    let result = mcp_adapter::extract_file(operations, runtime, case, managed, request)?;
     let extraction = transport::catalog::extraction(result)
         .map_err(|error| McpHostServiceError::Invalid(error.message))?;
     Ok(transport::proto_json::to_value(

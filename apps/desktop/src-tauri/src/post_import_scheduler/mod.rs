@@ -1,6 +1,7 @@
 //! Desktop event adapter for application-owned post-import processing.
 
 use crate::state::AppState;
+use app_services::cases::CaseWriteSession;
 use app_services::import as post_import_service;
 use app_services::import::ApplicationEvent;
 use app_services::import::ApplicationEventSink;
@@ -37,16 +38,23 @@ pub(crate) fn event_sink(app: &AppHandle) -> Arc<dyn ApplicationEventSink> {
 pub(crate) fn enqueue_case_pending(
     state: &AppState,
     app: Option<&AppHandle>,
+    connection: &mut CaseWriteSession,
     case: &str,
     root: &Path,
 ) -> Result<usize, CommandError> {
-    post_import_service::enqueue_case_pending(&runtime(state, app), &CaseId(case.into()), root)
-        .map_err(CommandError::from_typed_service_error)
+    post_import_service::enqueue_case_pending(
+        &runtime(state, app),
+        connection,
+        &CaseId(case.into()),
+        root,
+    )
+    .map_err(CommandError::from_typed_service_error)
 }
 
 pub(crate) fn retry_admission(
     state: &AppState,
     app: Option<&AppHandle>,
+    connection: &mut CaseWriteSession,
     case: &str,
     root: &Path,
     source: &str,
@@ -54,6 +62,7 @@ pub(crate) fn retry_admission(
 ) -> Result<Admission, CommandError> {
     post_import_service::retry_capability(
         &runtime(state, app),
+        connection,
         &CaseId(case.into()),
         root,
         source,
@@ -65,6 +74,7 @@ pub(crate) fn retry_admission(
 pub(crate) fn cancel_source(
     state: &AppState,
     app: Option<&AppHandle>,
+    connection: &mut CaseWriteSession,
     case: &str,
     root: &Path,
     source: &str,
@@ -72,6 +82,7 @@ pub(crate) fn cancel_source(
 ) -> Result<bool, CommandError> {
     post_import_service::cancel_capability(
         &runtime(state, app),
+        connection,
         &CaseId(case.into()),
         root,
         source,

@@ -1,4 +1,5 @@
 import { createElement } from 'react';
+import { toast } from 'sonner';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -28,7 +29,7 @@ vi.mock('@/lib/api/case', () => ({
 }));
 
 vi.mock('sonner', () => ({
-  toast: { error: vi.fn(), success: vi.fn() },
+  toast: { error: vi.fn(), success: vi.fn(), warning: vi.fn() },
 }));
 
 import {
@@ -183,8 +184,8 @@ describe('case hooks', () => {
     );
   });
 
-  it('invalidates all analysis projections after a data source is deleted', async () => {
-    mocks.deleteDataSource.mockResolvedValue(undefined);
+  it.each([false, true])('refreshes deleted source views (cleanup pending: %s)', async (cleanupPending) => {
+    mocks.deleteDataSource.mockResolvedValue({ cleanupPending });
     const queryClient = createQueryClient();
     queryClient.setQueryData(['case', 'current'], { id: 'case-1', name: 'Case 1' });
     mocks.getCurrentCase.mockResolvedValue({ id: 'case-1', name: 'Case 1' });
@@ -196,7 +197,11 @@ describe('case hooks', () => {
     await result.current.mutateAsync('ds-1');
 
     expect(mocks.deleteDataSource).toHaveBeenCalledWith('case-1', 'ds-1');
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['analysis'] });
+    for (const queryKey of [['analysis'], ['files'], ['graph'], ['capability', 'matrix'], ['emulation']]) {
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey });
+    }
+    expect(toast.warning).toHaveBeenCalledTimes(cleanupPending ? 1 : 0);
+    expect(toast.error).not.toHaveBeenCalled();
     for (const queryKey of [
       'structure-run',
       'structure-targets',

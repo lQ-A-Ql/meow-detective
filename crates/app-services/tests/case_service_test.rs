@@ -920,49 +920,6 @@ fn data_source_delete_recovery_errors_expose_safe_recoverable_ipc_metadata() {
 }
 
 #[test]
-fn delete_data_source_without_case_root_never_partially_deletes_registered_source() {
-    let tmp = TempDir::new().unwrap();
-    let active =
-        case_service::create_case(&tmp.path().join("cases"), "registration-only-delete", None)
-            .unwrap();
-    let source = test_data_source(
-        "ds-registration-only",
-        "registration-only",
-        tmp.path().join("original-evidence"),
-    );
-
-    active
-        .with_write::<_, persistence_sqlite::DbError>(|conn| {
-            assert!(case_service::delete_data_source(conn, "missing-source").is_err());
-            assert_eq!(
-                AuditRepo::new(conn).count_by_action("datasource.delete")?,
-                0
-            );
-
-            std::fs::create_dir_all(&source.source_path)?;
-            let evidence_marker = source.source_path.join("evidence.marker");
-            std::fs::write(&evidence_marker, b"do not delete")?;
-            DataSourceRepo::new(conn).insert_with_storage(
-                &active.meta.id,
-                &source,
-                &persistence_source::control::source_storage(&source.id.0, Some("windows"), None),
-            )?;
-
-            assert!(case_service::delete_data_source(conn, &source.id.0).is_err());
-            assert!(DataSourceRepo::new(conn)
-                .find_storage(&source.id)?
-                .is_some());
-            assert_eq!(std::fs::read(evidence_marker)?, b"do not delete");
-            assert_eq!(
-                AuditRepo::new(conn).count_by_action("datasource.delete")?,
-                0
-            );
-            Ok(())
-        })
-        .unwrap();
-}
-
-#[test]
 fn delete_data_source_in_rejects_invalid_managed_path_without_mutation() {
     let tmp = TempDir::new().unwrap();
     let active =

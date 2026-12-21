@@ -27,6 +27,13 @@ pub struct SearchFilesRequest {
     pub cursor: ::core::option::Option<::prost::alloc::string::String>,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct CaseSearchFilesRequest {
+    #[prost(string, tag = "1")]
+    pub case_id: ::prost::alloc::string::String,
+    #[prost(message, optional, tag = "2")]
+    pub search: ::core::option::Option<SearchFilesRequest>,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SearchFileHit {
     #[prost(string, tag = "2")]
     pub data_source_id: ::prost::alloc::string::String,

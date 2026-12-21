@@ -7,29 +7,32 @@ use tauri::{
 };
 use transport::{proto::meow::evidence::v1 as wire, CommandError};
 
-use super::super::support::run_optional_read_case_command;
-use crate::{commands::protobuf, state::AppState};
+use crate::{
+    commands::{command_support::run_bound_case_read_command, protobuf},
+    state::{require_case, AppState},
+};
 
 #[tauri::command(async)]
 pub fn get_file_tree_request(
     state: State<'_, AppState>,
     request: Request<'_>,
 ) -> impl std::future::Future<Output = Response> + Send + 'static {
-    let decoded = protobuf::decode::<wire::GetFileTreeRequest>(&request);
+    let decoded = protobuf::decode::<wire::GetFileTreeRequest>(&request).and_then(|input| {
+        let active = require_case(state.inner(), &input.case_id)?;
+        Ok((active, input.show_hidden))
+    });
     let app_state = state.inner().clone();
     async move {
         let result = match decoded {
-            Ok(request) => {
-                run_optional_read_case_command(app_state, Vec::new(), move |connection, active| {
+            Ok((active, show_hidden)) => {
+                run_bound_case_read_command(app_state, active, move |connection, active| {
                     tree(
                         &EvidenceContext {
                             connection: connection.read(),
                             case_root: &active.case_root,
                             case_id: &active.meta.id,
                         },
-                        &FileTreeRequest {
-                            show_hidden: request.show_hidden,
-                        },
+                        &FileTreeRequest { show_hidden },
                     )
                     .map_err(CommandError::from_typed_service_error)
                 })

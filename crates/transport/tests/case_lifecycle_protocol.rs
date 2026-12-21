@@ -68,6 +68,16 @@ fn lifecycle_control_responses_preserve_completion_and_errors() {
         deleted.result,
         Some(wire::delete_case_response::Result::Value(_))
     ));
+    let pending = wire::DeleteDataSourceResponse::decode(
+        cases::delete_source_response(Ok(wire::DataSourceDeleted {
+            cleanup_pending: true,
+        }))
+        .as_slice(),
+    )
+    .unwrap();
+    assert!(
+        matches!(pending.result, Some(wire::delete_data_source_response::Result::Value(value)) if value.cleanup_pending)
+    );
     let source = wire::DeleteDataSourceResponse::decode(
         cases::delete_source_response(Err(CommandError::timeout("source still in use"))).as_slice(),
     )

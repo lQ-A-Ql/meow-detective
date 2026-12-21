@@ -7,6 +7,8 @@
 //! case database schema through `persistence-sqlite`.
 
 pub mod analysis;
+mod application;
+pub use application::*;
 pub(crate) mod application_log_service;
 pub(crate) mod artifact_service;
 pub mod bitlocker_service;

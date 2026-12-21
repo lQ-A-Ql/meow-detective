@@ -107,9 +107,13 @@ message DeleteDataSourceRequest {
   string case_id = 2;
 }
 
+message DataSourceDeleted {
+  bool cleanup_pending = 1;
+}
+
 message DeleteDataSourceResponse {
   oneof result {
-    OperationCompleted value = 1;
+    DataSourceDeleted value = 1;
     meow.common.v1.RpcError error = 2;
   }
 }

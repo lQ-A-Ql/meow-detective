@@ -2,7 +2,7 @@ import { COMMANDS } from './commands';
 import { apiClient } from './client';
 import type { SearchFileResultPage, SearchRequestOptions } from '@/types/models';
 import {
-  SearchFilesRequestSchema,
+  CaseSearchFilesRequestSchema,
   SearchFilesResponseSchema,
   SearchEntryType,
   SearchSortKey,
@@ -17,6 +17,7 @@ function pageCount(value: bigint): number {
 }
 
 export async function searchFiles(
+  caseId: string,
   query: string,
   offset: number = 0,
   limit: number = 50,
@@ -25,27 +26,30 @@ export async function searchFiles(
 ): Promise<SearchFileResultPage> {
   const response = await apiClient.requestProto(
     COMMANDS.search.SEARCH_FILES_REQUEST,
-    SearchFilesRequestSchema,
+    CaseSearchFilesRequestSchema,
     {
-      query,
-      offset: BigInt(offset),
-      limit,
-      cursor,
-      matchPath: options?.matchPath ?? false,
-      entryType: {
-        any: SearchEntryType.ANY,
-        file: SearchEntryType.FILE,
-        directory: SearchEntryType.DIRECTORY,
-      }[options?.entryType ?? 'any'],
-      extensions: options?.extensions ?? [],
-      dataSourceIds: options?.dataSourceIds ?? [],
-      sortKey: {
-        name: SearchSortKey.NAME,
-        path: SearchSortKey.PATH,
-        size: SearchSortKey.SIZE,
-        modifiedAt: SearchSortKey.MODIFIED_AT,
-      }[options?.sortKey ?? 'name'],
-      sortDirection: options?.sortDirection === 'desc' ? FileSortDirection.DESC : FileSortDirection.ASC,
+      caseId,
+      search: {
+        query,
+        offset: BigInt(offset),
+        limit,
+        cursor,
+        matchPath: options?.matchPath ?? false,
+        entryType: {
+          any: SearchEntryType.ANY,
+          file: SearchEntryType.FILE,
+          directory: SearchEntryType.DIRECTORY,
+        }[options?.entryType ?? 'any'],
+        extensions: options?.extensions ?? [],
+        dataSourceIds: options?.dataSourceIds ?? [],
+        sortKey: {
+          name: SearchSortKey.NAME,
+          path: SearchSortKey.PATH,
+          size: SearchSortKey.SIZE,
+          modifiedAt: SearchSortKey.MODIFIED_AT,
+        }[options?.sortKey ?? 'name'],
+        sortDirection: options?.sortDirection === 'desc' ? FileSortDirection.DESC : FileSortDirection.ASC,
+      },
     },
     SearchFilesResponseSchema,
   );

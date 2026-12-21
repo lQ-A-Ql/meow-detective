@@ -1,6 +1,5 @@
 use super::get_case_read_connection;
 use crate::state::require_active_case;
-use crate::state::snapshot_active_case;
 use crate::state::ActiveCaseSnapshot;
 use crate::state::AppState;
 use app_services::cases::CaseReadSession;
@@ -38,27 +37,6 @@ where
         + 'static,
 {
     tauri::async_runtime::spawn_blocking(move || {
-        app_state.with_case_read_session(&active, |session| operation(session, &active))
-    })
-    .await
-    .map_err(CommandError::from_join_error)?
-}
-
-pub(crate) async fn run_optional_case_read_command<T, F>(
-    app_state: AppState,
-    empty: T,
-    operation: F,
-) -> Result<T, CommandError>
-where
-    T: Send + 'static,
-    F: FnOnce(&mut CaseReadSession, &ActiveCaseSnapshot) -> Result<T, CommandError>
-        + Send
-        + 'static,
-{
-    tauri::async_runtime::spawn_blocking(move || {
-        let Some(active) = snapshot_active_case(&app_state)? else {
-            return Ok(empty);
-        };
         app_state.with_case_read_session(&active, |session| operation(session, &active))
     })
     .await

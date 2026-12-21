@@ -1,4 +1,4 @@
-use app_services::cases::{
+use app_services::{
     active_resource_policy, AppResourceRuntime, AppSettings, ResourceProfile, SettingsError,
 };
 
@@ -11,16 +11,16 @@ fn requested_profile_is_loaded_before_activation_and_cannot_switch_a_live_proces
     let mut legacy = serde_json::to_value(&standard).unwrap();
     legacy.as_object_mut().unwrap().remove("resourceProfile");
     std::fs::write(&path, serde_json::to_vec(&legacy).unwrap()).unwrap();
-    let loaded = app_services::cases::load_app_settings(&path).unwrap();
+    let loaded = app_services::load_app_settings(&path).unwrap();
     assert_eq!(loaded.resource_profile, ResourceProfile::Standard);
     let mut loaded = loaded;
     let removable = tempfile::tempdir().unwrap();
     loaded.image_search_paths = vec![removable.path().to_str().unwrap().to_owned()];
-    app_services::cases::save_app_settings(&path, loaded.clone()).unwrap();
+    app_services::save_app_settings(&path, loaded.clone()).unwrap();
     removable.close().unwrap();
     assert!(loaded.validate().is_err());
     assert_eq!(
-        app_services::cases::load_app_settings(&path).unwrap(),
+        app_services::load_app_settings(&path).unwrap(),
         loaded
     );
     assert!(active_resource_policy().is_none());
@@ -32,7 +32,7 @@ fn requested_profile_is_loaded_before_activation_and_cannot_switch_a_live_proces
     requested.resource_profile = ResourceProfile::Workstation;
     std::fs::write(&path, serde_json::to_vec(&requested).unwrap()).unwrap();
     assert_eq!(
-        app_services::cases::load_app_settings(&path)
+        app_services::load_app_settings(&path)
             .unwrap()
             .resource_profile,
         ResourceProfile::Workstation

@@ -1,7 +1,7 @@
 use app_services::analysis as artifact_service;
 use app_services::analysis as correlation;
 use app_services::analysis as timeline_service;
-use app_services::cases as v3_governance_service;
+use app_services::analysis as governance_snapshot;
 use app_services::graph as graph_service;
 use app_services::investigation::ReportError;
 use app_services::search as search_service;
@@ -359,13 +359,14 @@ fn ready_source_errors_keep_public_service_categories() {
                 ErrorCategory::Unsupported
             ));
 
-            let governance_error = v3_governance_service::V3GovernanceError::from(graph_error);
+            let governance_error =
+                governance_snapshot::CaseGovernanceSnapshotError::from(graph_error);
             assert!(matches!(
                 governance_error.category(),
                 ErrorCategory::Unsupported
             ));
 
-            let governance_error = v3_governance_service::get_v3_governance_snapshot_for_case(
+            let governance_error = governance_snapshot::get_case_governance_snapshot(
                 case_conn,
                 &active.case_root,
                 &active.meta.id.0,
@@ -464,7 +465,7 @@ fn case_overview_aggregates_ready_source_facts_without_v2_or_graph_payloads() {
             )?;
             publish_source(&source_conn, &source_id);
 
-            let overview = v3_governance_service::get_case_overview_snapshot_for_case(
+            let overview = governance_snapshot::get_case_overview_snapshot_for_case(
                 case_conn,
                 &active.case_root,
                 &active.meta.id.0,

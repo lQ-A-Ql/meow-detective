@@ -145,6 +145,17 @@ impl AppState {
         operation(&mut session)
     }
 
+    pub(crate) fn with_case_write_session<T>(
+        &self,
+        expected: &super::case_access::ActiveCaseSnapshot,
+        operation: impl FnOnce(&mut CaseWriteSession) -> Result<T, CommandError>,
+    ) -> Result<T, CommandError> {
+        self.with_active_case(expected, |_| Ok(()))?;
+        let mut session = CaseWriteSession::open_existing(&expected.db_path())
+            .map_err(CommandError::from_typed_service_error)?;
+        operation(&mut session)
+    }
+
     fn read_pool_for(
         &self,
         db_path: &std::path::Path,

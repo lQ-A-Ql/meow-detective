@@ -46,6 +46,8 @@ pub enum FileServiceError {
     NotFound(String),
     #[error("invalid input: {0}")]
     InvalidInput(String),
+    #[error("destinationPath already exists; set overwrite=true to replace it")]
+    DestinationExists,
     #[error("security error: {0}")]
     Security(String),
     #[error("integrity error: {0}")]
@@ -178,7 +180,7 @@ impl domain::error::ServiceErrorCategory for FileServiceError {
             }
             Self::Db(_) | Self::Io(_) => domain::error::ErrorCategory::Io,
             Self::NotFound(_) => domain::error::ErrorCategory::Validation,
-            Self::InvalidInput(_) | Self::PathTraversal(_) => {
+            Self::InvalidInput(_) | Self::PathTraversal(_) | Self::DestinationExists => {
                 domain::error::ErrorCategory::Validation
             }
             Self::Unsupported(_) => domain::error::ErrorCategory::Unsupported,
@@ -196,6 +198,7 @@ impl domain::error::ServiceErrorCategory for FileServiceError {
         match self {
             Self::Session(error) => error.code(),
             Self::Binding(error) => error.code(),
+            Self::DestinationExists => Some("EXPORT_DESTINATION_EXISTS"),
             Self::Io(error)
                 if error.get_ref().is_some_and(|cause| {
                     cause.is::<source_kernel::source_runtime::SourceInvalidated>()
@@ -228,11 +231,15 @@ impl domain::error::ServiceErrorCategory for FileServiceError {
                     | "PREVIEW_PREPARED_UNAVAILABLE"
                     | "PREVIEW_READ_FAILED"
                     | "EVIDENCE_BINDING_CHANGED"
+                    | "EXPORT_DESTINATION_EXISTS"
             )
         })
     }
 
     fn user_message(&self) -> Option<&'static str> {
+        if matches!(self, Self::DestinationExists) {
+            return Some("destinationPath already exists; set overwrite=true to replace it");
+        }
         if let Self::Db(error) = self {
             return error.user_message();
         }

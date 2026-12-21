@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { skipToken, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { searchFiles } from '@/lib/api/search';
 import type { SearchRequestOptions } from '@/types/models';
 
@@ -17,11 +17,13 @@ export const MAX_LOADED_SEARCH_RESULTS = 5_000;
 export function useSearchResults(caseId: string | undefined, query: string) {
   return useQuery({
     queryKey: ['search', caseId, query],
-    queryFn: async ({ signal }) => {
-      const result = await searchFiles(query);
-      signal.throwIfAborted();
-      return result;
-    },
+    queryFn: caseId
+      ? async ({ signal }) => {
+          const result = await searchFiles(caseId, query);
+          signal.throwIfAborted();
+          return result;
+        }
+      : skipToken,
     enabled: Boolean(caseId) && query.trim().length > 0,
   });
 }
@@ -38,11 +40,13 @@ export function useInfiniteSearchResults(
       cursor: undefined as string | undefined,
       limit: Math.max(1, Math.min(pageSize, MAX_CONTINUATION_PAGE_SIZE)),
     },
-    queryFn: async ({ pageParam, signal }) => {
-      const result = await searchFiles(query, 0, pageParam.limit, pageParam.cursor, options);
-      signal.throwIfAborted();
-      return result;
-    },
+    queryFn: caseId
+      ? async ({ pageParam, signal }) => {
+          const result = await searchFiles(caseId, query, 0, pageParam.limit, pageParam.cursor, options);
+          signal.throwIfAborted();
+          return result;
+        }
+      : skipToken,
     getNextPageParam: (lastPage, pages) => {
       const loaded = pages.reduce((count, page) => count + page.items.length, 0);
       if (!lastPage.nextCursor || lastPage.items.length === 0 || loaded >= MAX_LOADED_SEARCH_RESULTS) return undefined;

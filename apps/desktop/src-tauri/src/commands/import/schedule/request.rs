@@ -15,7 +15,7 @@ pub async fn import_data_source(
     expected: crate::state::ActiveCaseSnapshot,
 ) -> Result<domain::import::ImportAcceptance, CommandError> {
     tauri::async_runtime::spawn_blocking(move || {
-        let settings = app_services::cases::load_app_settings(app_state.app_settings_path())
+        let settings = app_services::load_app_settings(app_state.app_settings_path())
             .map_err(CommandError::from_typed_service_error)?;
         let events = Arc::new(TauriImportEventSink::new(&app, &expected.case_id));
         let capabilities: Arc<dyn RuntimeCapabilityPort> = Arc::new(

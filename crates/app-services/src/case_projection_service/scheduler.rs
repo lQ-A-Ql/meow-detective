@@ -2,7 +2,7 @@ use import_core::pipeline::publish_application_event;
 use import_core::pipeline::ApplicationEvent;
 use import_core::pipeline::ApplicationEventSink;
 use import_core::pipeline::JobChange;
-use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::{repositories::JobRepo, CaseWriteSession};
 use source_kernel::task_runtime::{TaskManager, TaskRegistrationError, TaskScope};
 use std::{
     collections::HashMap,
@@ -50,18 +50,18 @@ type RequestMap = Mutex<HashMap<(String, PathBuf), Weak<Mutex<Requests>>>>;
 
 pub fn recover_pending_case_projections(
     runtime: &CaseProjectionRuntime,
+    connection: &CaseWriteSession,
     case_id: &str,
     root: &Path,
 ) -> Result<Option<String>, CaseProjectionScheduleError> {
-    let connection = source_kernel::source_db::open_existing_case_read_only(&root.join("app.db"))?;
-    let pending = persistence_sqlite::repositories::StructureLifecycleRepo::new(&connection)
+    let pending = persistence_sqlite::repositories::StructureLifecycleRepo::new(connection)
         .list_pending_followups(case_id)?;
     if pending.is_empty()
-        && super::followups::source_requests(&connection, root, case_id)?.is_empty()
+        && super::followups::source_requests(connection, root, case_id)?.is_empty()
     {
         return Ok(None);
     }
-    schedule_case_projection(runtime, case_id, root)
+    schedule_on(runtime, connection, case_id, root)
 }
 
 pub fn schedule_case_projection(
@@ -69,9 +69,19 @@ pub fn schedule_case_projection(
     case_id: &str,
     root: &Path,
 ) -> Result<Option<String>, CaseProjectionScheduleError> {
+    let connection =
+        CaseWriteSession::open_existing(&source_kernel::source_db::case_db_path(root))?;
+    schedule_on(runtime, &connection, case_id, root)
+}
+
+fn schedule_on(
+    runtime: &CaseProjectionRuntime,
+    connection: &CaseWriteSession,
+    case_id: &str,
+    root: &Path,
+) -> Result<Option<String>, CaseProjectionScheduleError> {
     let requests = requests_for(case_id, root)?;
-    let conn = source_kernel::source_db::open_existing_case_db(&root.join("app.db"))?;
-    let repo = JobRepo::new(&conn);
+    let repo = JobRepo::new(connection);
     let job = {
         let mut state = requests
             .lock()

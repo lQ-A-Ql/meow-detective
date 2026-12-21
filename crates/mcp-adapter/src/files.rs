@@ -1,7 +1,4 @@
-use std::{
-    path::{Path, PathBuf},
-    sync::Arc,
-};
+use std::sync::Arc;
 
 use serde_json::Value;
 use transport::{proto::meow::registry::browser::v1 as registry_wire, registry_browser as codec};
@@ -16,7 +13,6 @@ pub struct McpHostFileQueryContext<'a> {
     pub preview_runtime: &'a Arc<PreviewRuntimeRegistry>,
     pub bitlocker_runtime: &'a Arc<BitLockerUnlockRegistry>,
     pub registry_browser: &'a RegistryBrowserRegistry,
-    pub managed_destination: Option<&'a Path>,
 }
 
 impl McpHostQueryContext<'_> {
@@ -214,43 +210,42 @@ fn case_request<T>(
 }
 
 pub fn extract_file(
-    context: &McpHostFileQueryContext<'_>,
-    writer: &dyn persistence_sqlite::CaseWriteAccess,
+    operations: &dyn case_operations::FileOperations,
+    runtime: case_operations::FileRuntime<'_>,
+    case: &case_operations::FileWriteCase<'_>,
+    managed: bool,
     request: &McpFileExtractionRequest,
 ) -> Result<domain::file_catalog::FileExtractionResult, McpHostServiceError> {
-    if !context.query.connection.shares_connection(writer) {
-        return Err(McpHostServiceError::InvalidInput);
-    }
-    let (destination, destination_scope) = match context.managed_destination {
-        Some(destination) => (
-            destination.to_path_buf(),
-            file_service::FileExtractionDestinationScope::CaseManaged,
-        ),
-        None => {
-            let destination = request
-                .destination_path
-                .as_deref()
-                .ok_or_else(|| McpHostServiceError::Invalid("缺少导出目标路径".into()))?;
-            (
-                PathBuf::from(destination),
-                file_service::FileExtractionDestinationScope::External,
-            )
+    use file_service::FileExtractionDestinationScope;
+
+    let managed_path;
+    let (destination, scope) = if managed {
+        if request.destination_path.is_some() {
+            return Err(McpHostServiceError::InvalidInput);
         }
-    };
-    context
-        .query
-        .operations
-        .extract_file(
-            context.runtime(),
-            file_service::CaseFileExtractionRequest {
-                case_conn: writer,
-                case_root: context.query.case_root,
-                case_id: &context.query.case_meta.id,
-                file_ref: &request.file_ref,
-                destination_path: &destination,
-                overwrite: request.overwrite,
-                destination_scope,
-            },
+        managed_path = operations
+            .resolve_managed_export(
+                case.read(),
+                &request.file_ref,
+                "mcp",
+                request.relative_path.as_deref(),
+            )
+            .map_err(McpHostServiceError::File)?;
+        (
+            managed_path.as_path(),
+            FileExtractionDestinationScope::CaseManaged,
         )
-        .map_err(|error| McpHostServiceError::Extraction(error.to_string()))
+    } else {
+        let destination = request
+            .destination_path
+            .as_deref()
+            .ok_or_else(|| McpHostServiceError::Invalid("缺少导出目标路径".into()))?;
+        (destination, FileExtractionDestinationScope::External)
+    };
+    operations
+        .extract_file(
+            runtime,
+            case.extraction(&request.file_ref, destination, request.overwrite, scope),
+        )
+        .map_err(McpHostServiceError::File)
 }

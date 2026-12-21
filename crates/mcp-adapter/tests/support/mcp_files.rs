@@ -176,7 +176,6 @@ impl Fixture {
             preview_runtime: &self.registry,
             bitlocker_runtime: &self.bitlocker,
             registry_browser: &self.registry_browser,
-            managed_destination: None,
         };
         let result = match name {
             "forensics.list_files" => {
@@ -230,7 +229,20 @@ impl Fixture {
                     relative_path: request.relative_path,
                     overwrite: request.overwrite,
                 };
-                let result = mcp_adapter::extract_file(&context, &*conn, &request)?;
+                let result = mcp_adapter::extract_file(
+                    context.query.operations,
+                    case_operations::FileRuntime {
+                        preview: context.preview_runtime,
+                        bitlocker: context.bitlocker_runtime,
+                    },
+                    &case_operations::FileWriteCase::new(
+                        &*conn,
+                        context.query.case_root,
+                        &context.query.case_meta.id,
+                    ),
+                    false,
+                    &request,
+                )?;
                 let extraction = transport::catalog::extraction(result)
                     .map_err(|error| McpHostServiceError::Invalid(error.message))?;
                 transport::proto_json::to_value(
@@ -268,7 +280,6 @@ impl Fixture {
                 preview_runtime: &self.registry,
                 bitlocker_runtime: &self.bitlocker,
                 registry_browser: &self.registry_browser,
-                managed_destination: None,
             },
             McpFileReadRequest {
                 target,
@@ -293,7 +304,6 @@ impl Fixture {
                 preview_runtime: &self.registry,
                 bitlocker_runtime: &self.bitlocker,
                 registry_browser: &self.registry_browser,
-                managed_destination: None,
             },
             handle_id,
         )

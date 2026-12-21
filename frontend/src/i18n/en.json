@@ -2877,7 +2877,8 @@
   },
   "caseActions": {
     "deleteCaseFailed": "Failed to delete case: {{message}}",
-    "deleteDataSourceFailed": "Failed to delete data source: {{message}}"
+      "deleteDataSourceFailed": "Failed to delete data source: {{message}}",
+      "dataSourceCleanupPending": "The data source was deleted. Temporary files still need cleanup."
   },
   "jobs": {
     "import": {

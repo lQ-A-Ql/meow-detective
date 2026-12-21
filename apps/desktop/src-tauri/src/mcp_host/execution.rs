@@ -289,7 +289,6 @@ fn query_active_case(
             case_meta: &active.meta,
         },
         request,
-        None,
         invocation,
     );
     invocation.check()?;
@@ -308,34 +307,14 @@ fn dispatch_extract_file(
         .map_err(CommandError::from_typed_service_error)?;
     let conn = app_services::cases::open_existing_case_db(&active.db_path())
         .map_err(CommandError::from_typed_service_error)?;
-    let destination = if invocation.http {
-        Some(
-            mcp_adapter::resolve_export_destination(
-                &app_services::cases::CaseOperations,
-                &conn,
-                &active.case_root,
-                &active.meta.id,
-                &file_request,
-            )
-            .map_err(CommandError::from_typed_service_error)?,
-        )
-    } else {
-        None
-    };
     let result = files_codec::extract_file(
-        McpHostFileQueryContext {
-            query: McpHostQueryContext {
-                operations: &app_services::cases::CaseOperations,
-                connection: conn.read(),
-                case_root: &active.case_root,
-                case_meta: &active.meta,
-            },
-            preview_runtime: state.preview_runtime(),
-            bitlocker_runtime: state.bitlocker_runtime(),
-            registry_browser: state.registry_browser(),
-            managed_destination: destination.as_deref(),
+        &app_services::cases::CaseOperations,
+        mcp_adapter::FileRuntime {
+            preview: state.preview_runtime(),
+            bitlocker: state.bitlocker_runtime(),
         },
-        &conn,
+        &mcp_adapter::FileWriteCase::new(&conn, &active.case_root, &active.meta.id),
+        invocation.http,
         &file_request,
     );
     invocation.check()?;
@@ -381,7 +360,6 @@ fn dispatch_tool(
     state: &AppState,
     context: McpHostQueryContext<'_>,
     request: &ToolCallRequest,
-    managed_destination: Option<&std::path::Path>,
     invocation: &Invocation,
 ) -> Result<serde_json::Value, mcp_adapter::McpHostServiceError> {
     if request.name == "forensics.get_analysis_report" {
@@ -409,7 +387,6 @@ fn dispatch_tool(
                 preview_runtime: state.preview_runtime(),
                 bitlocker_runtime: state.bitlocker_runtime(),
                 registry_browser: state.registry_browser(),
-                managed_destination,
             },
             &request.name,
             &request.arguments,
@@ -431,7 +408,6 @@ fn dispatch_tool(
                 preview_runtime: state.preview_runtime(),
                 bitlocker_runtime: state.bitlocker_runtime(),
                 registry_browser: state.registry_browser(),
-                managed_destination,
             },
             &request.name,
             &request.arguments,

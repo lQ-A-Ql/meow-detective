@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   SearchEntryType,
-  SearchFilesRequestSchema,
+  CaseSearchFilesRequestSchema,
   SearchFilesResponseSchema,
   SearchSortKey,
 } from '@/gen/proto/meow/search/v1/search_pb';
@@ -12,25 +12,29 @@ import { requireFileReference } from '@/lib/evidence-reference';
 describe('search binary messages', () => {
   it('preserves filters, pagination and explicit sort enums', () => {
     const request = decodeProto(
-      SearchFilesRequestSchema,
-      encodeProto(SearchFilesRequestSchema, {
-        query: 'report',
-        matchPath: true,
-        entryType: SearchEntryType.FILE,
-        extensions: ['txt', 'log'],
-        dataSourceIds: ['source'],
-        sortKey: SearchSortKey.MODIFIED_AT,
-        sortDirection: FileSortDirection.DESC,
-        offset: 9_007_199_254_740_993n,
-        limit: 25,
-        cursor: 'v1.payload.digest',
+      CaseSearchFilesRequestSchema,
+      encodeProto(CaseSearchFilesRequestSchema, {
+        caseId: 'case-a',
+        search: {
+          query: 'report',
+          matchPath: true,
+          entryType: SearchEntryType.FILE,
+          extensions: ['txt', 'log'],
+          dataSourceIds: ['source'],
+          sortKey: SearchSortKey.MODIFIED_AT,
+          sortDirection: FileSortDirection.DESC,
+          offset: 9_007_199_254_740_993n,
+          limit: 25,
+          cursor: 'v1.payload.digest',
+        },
       }),
     );
-    expect(request.offset).toBe(9_007_199_254_740_993n);
-    expect(request.cursor).toBe('v1.payload.digest');
-    expect(request.extensions).toEqual(['txt', 'log']);
-    expect(request.entryType).toBe(SearchEntryType.FILE);
-    expect(request.sortDirection).toBe(FileSortDirection.DESC);
+    expect(request.caseId).toBe('case-a');
+    expect(request.search?.offset).toBe(9_007_199_254_740_993n);
+    expect(request.search?.cursor).toBe('v1.payload.digest');
+    expect(request.search?.extensions).toEqual(['txt', 'log']);
+    expect(request.search?.entryType).toBe(SearchEntryType.FILE);
+    expect(request.search?.sortDirection).toBe(FileSortDirection.DESC);
   });
 
   it('preserves the search hit source revision and catalog generation', () => {

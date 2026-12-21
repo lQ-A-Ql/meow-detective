@@ -2872,7 +2872,8 @@
   },
   "caseActions": {
     "deleteCaseFailed": "删除案件失败: {{message}}",
-    "deleteDataSourceFailed": "删除数据源失败: {{message}}"
+      "deleteDataSourceFailed": "删除数据源失败: {{message}}",
+      "dataSourceCleanupPending": "数据源已删除，暂存文件尚未清理。"
   },
   "jobs": {
     "import": {

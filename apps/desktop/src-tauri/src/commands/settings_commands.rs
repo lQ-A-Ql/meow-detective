@@ -18,7 +18,7 @@ pub fn get_app_settings(
     async move {
         let result = tauri::async_runtime::spawn_blocking(move || {
             request?;
-            app_services::cases::load_app_settings(&path)
+            app_services::load_app_settings(&path)
                 .map_err(CommandError::from_typed_service_error)
         })
         .await
@@ -38,7 +38,7 @@ pub fn save_app_settings(
     let path = state.app_settings_path().clone();
     async move {
         let result = tauri::async_runtime::spawn_blocking(move || {
-            app_services::cases::save_app_settings(&path, settings?)
+            app_services::save_app_settings(&path, settings?)
                 .map_err(CommandError::from_typed_service_error)
         })
         .await

@@ -235,8 +235,8 @@ fn run_fresh(build_timeline: bool) {
     .unwrap();
     verify_pages(&case_root, &output.join("pages.json"), &receipt);
     logs.flush().unwrap();
-    let snapshot = app_services::cases::ApplicationLogService::new(logs)
-        .read(app_services::cases::ApplicationLogRequest {
+    let snapshot = app_services::ApplicationLogService::new(logs)
+        .read(app_services::ApplicationLogRequest {
             direction: infrastructure::logging::LogDirection::Latest,
             cursors: Vec::new(),
             filter: Default::default(),

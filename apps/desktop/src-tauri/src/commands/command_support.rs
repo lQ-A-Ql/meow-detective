@@ -5,9 +5,7 @@ use crate::state::AppState;
 
 mod query;
 mod write;
-pub(crate) use query::{
-    run_bound_case_read_command, run_case_read_command, run_optional_case_read_command,
-};
+pub(crate) use query::{run_bound_case_read_command, run_case_read_command};
 pub(crate) use write::{run_active_case_command, run_bound_case_write_command};
 
 #[derive(Clone, Copy, Debug)]

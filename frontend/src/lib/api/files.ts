@@ -69,11 +69,11 @@ import { COMMANDS } from './commands';
 import * as previewCodec from './preview-codec';
 import { protobufValue } from './protobuf';
 
-export async function getFileTree(showHidden = false) {
+export async function getFileTree(caseId: string, showHidden = false) {
   const response = await apiClient.requestProto(
     COMMANDS.files.GET_FILE_TREE_REQUEST,
     GetFileTreeRequestSchema,
-    { showHidden },
+    { caseId, showHidden },
     GetFileTreeResponseSchema,
   );
   return protobufValue(response.result).nodes.map(catalogNode);

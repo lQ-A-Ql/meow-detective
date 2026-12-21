@@ -41,12 +41,7 @@ where
         + 'static,
 {
     tauri::async_runtime::spawn_blocking(move || {
-        let active = require_active_case(&state)?;
-        if active.case_id != expected.case_id || active.session_id != expected.session_id {
-            return Err(CommandError::conflict("Case context changed"));
-        }
-        let mut connection = get_case_connection(&state)?;
-        operation(connection.session_mut(), &expected)
+        state.with_case_write_session(&expected, |session| operation(session, &expected))
     })
     .await
     .map_err(CommandError::from_join_error)?

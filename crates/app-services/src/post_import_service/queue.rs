@@ -1,7 +1,10 @@
 use std::path::Path;
 
 use domain::{structure::RunState, CaseId};
-use persistence_sqlite::repositories::StructureRunRepo;
+use persistence_sqlite::{
+    repositories::{JobRepo, RunRecord, StructureRunRepo},
+    CaseWriteSession,
+};
 use source_kernel::task_runtime::TaskPriority;
 
 use super::submission::{enqueue, prepare};
@@ -17,16 +20,14 @@ pub(super) fn family(case: &str, source: &str, kind: ExecutableCapability) -> St
 
 pub(super) fn pending(
     runtime: &PostImportRuntime,
+    connection: &mut CaseWriteSession,
     case: &CaseId,
     root: &Path,
 ) -> Result<usize, PostImportError> {
-    let mut connection = source_kernel::source_db::open_existing_case_db(
-        &source_kernel::source_db::case_db_path(root),
-    )?;
     let mut accepted = 0;
     let mut after = None;
     loop {
-        let page = StructureRunRepo::new(&connection).list_recoverable_processing_runs(
+        let page = StructureRunRepo::new(&*connection).list_recoverable_processing_runs(
             &case.0,
             after.as_deref(),
             128,
@@ -36,37 +37,40 @@ pub(super) fn pending(
         }
         for mut run in page {
             after = Some(run.key().run_id.clone());
-            let job = run
-                .registration
-                .job_id
-                .as_ref()
-                .ok_or(PostImportError::Interrupted)?;
-            if runtime.tasks.is_running(job) {
+            let job = job_of(&run)?;
+            if runtime.tasks.is_running(&job.0) {
                 continue;
             }
-            let job_interrupted = persistence_sqlite::repositories::JobRepo::new(&connection)
-                .find_by_id(&domain::JobId(job.clone()))?
+            let job_interrupted = JobRepo::new(&*connection)
+                .find_by_id(&job)?
                 .ok_or(PostImportError::Interrupted)?
                 .status
                 == "failed";
             if run.state == RunState::Running || run.state == RunState::Queued && job_interrupted {
-                StructureRunRepo::new(&connection).transition(
-                    &run.registration.owner,
-                    run.state,
-                    RunState::Interrupted,
-                )?;
-                structure_runtime::runs::publish_job_outcome(
-                    &mut connection,
-                    root,
-                    &run.registration.owner,
-                    &domain::JobId(job.clone()),
-                    RunState::Interrupted,
-                )?;
-                run = StructureRunRepo::new(&connection)
+                connection.with_immediate_tx(|transaction| {
+                    let runs = StructureRunRepo::new(transaction);
+                    runs.transition_in_transaction(
+                        &run.registration.owner,
+                        run.state,
+                        RunState::Interrupted,
+                    )?;
+                    let failed = runs.failed_target_count(&run.registration.owner)?;
+                    JobRepo::new(transaction).publish_run_outcome(
+                        &job,
+                        RunState::Interrupted,
+                        "Structure run interrupted",
+                        0,
+                        0,
+                        failed,
+                    )?;
+                    Ok::<_, PostImportError>(())
+                })?;
+                run = StructureRunRepo::new(&*connection)
                     .get(run.key())?
                     .ok_or(PostImportError::Interrupted)?;
             }
             if run.state == RunState::Interrupted {
+                publish_interrupted(connection, root, &run, &job)?;
                 let work = super::lifecycle::Work::new(runtime, root, &run)?;
                 let retried = connection.with_immediate_tx(|transaction| {
                     let latest = StructureRunRepo::new(transaction)
@@ -77,7 +81,9 @@ pub(super) fn pending(
                             false,
                         )?
                         .ok_or(PostImportError::Interrupted)?;
-                    if latest.key() != run.key() || latest.state != RunState::Interrupted {
+                    if latest.registration.owner != run.registration.owner
+                        || latest.state != RunState::Interrupted
+                    {
                         return Ok::<_, PostImportError>(None);
                     }
                     prepare(
@@ -95,13 +101,7 @@ pub(super) fn pending(
                 };
                 run = retried;
             }
-            if enqueue(
-                runtime,
-                &mut connection,
-                root,
-                run,
-                TaskPriority::Background,
-            )? {
+            if enqueue(runtime, connection, root, run, TaskPriority::Background)? {
                 accepted += 1;
             }
         }
@@ -110,14 +110,13 @@ pub(super) fn pending(
 
 pub(super) fn retry(
     runtime: &PostImportRuntime,
+    connection: &mut CaseWriteSession,
     case: &CaseId,
     root: &Path,
     source: &str,
     kind: ExecutableCapability,
 ) -> Result<RetryOutcome, PostImportError> {
-    let mut connection = source_kernel::source_db::open_existing_case_db(
-        &source_kernel::source_db::case_db_path(root),
-    )?;
+    settle_previous_interruption(runtime, connection, case, root, source, kind)?;
     let (outcome, run) = connection.with_immediate_tx(|transaction| {
         let runs = StructureRunRepo::new(transaction);
         let previous =
@@ -139,27 +138,20 @@ pub(super) fn retry(
         Ok((RetryOutcome::Accepted, Some(run)))
     })?;
     if let Some(run) = run {
-        enqueue(
-            runtime,
-            &mut connection,
-            root,
-            run,
-            TaskPriority::Interactive,
-        )?;
+        enqueue(runtime, connection, root, run, TaskPriority::Interactive)?;
     }
     Ok(outcome)
 }
 
 pub(super) fn request(
     runtime: &PostImportRuntime,
+    connection: &mut CaseWriteSession,
     case: &CaseId,
     root: &Path,
     source: &str,
     kind: ExecutableCapability,
 ) -> Result<persistence_sqlite::repositories::RunRecord, PostImportError> {
-    let mut connection = source_kernel::source_db::open_existing_case_db(
-        &source_kernel::source_db::case_db_path(root),
-    )?;
+    settle_previous_interruption(runtime, connection, case, root, source, kind)?;
     let run = connection.with_immediate_tx(|transaction| {
         let previous = StructureRunRepo::new(transaction).find_processing_run(
             &case.0,
@@ -184,11 +176,58 @@ pub(super) fn request(
     if run.state == RunState::Queued {
         enqueue(
             runtime,
-            &mut connection,
+            connection,
             root,
             run.clone(),
             TaskPriority::Interactive,
         )?;
     }
     Ok(run)
+}
+
+fn job_of(run: &RunRecord) -> Result<domain::JobId, PostImportError> {
+    run.registration
+        .job_id
+        .clone()
+        .map(domain::JobId)
+        .ok_or(PostImportError::Interrupted)
+}
+
+fn settle_previous_interruption(
+    runtime: &PostImportRuntime,
+    connection: &mut CaseWriteSession,
+    case: &CaseId,
+    root: &Path,
+    source: &str,
+    kind: ExecutableCapability,
+) -> Result<(), PostImportError> {
+    let previous = StructureRunRepo::new(connection).find_processing_run(
+        &case.0,
+        source,
+        kind.selection().profile_id(),
+        false,
+    )?;
+    if let Some(run) = previous.filter(|run| run.state == RunState::Interrupted) {
+        let job = job_of(&run)?;
+        if !runtime.tasks.is_running(&job.0) {
+            publish_interrupted(connection, root, &run, &job)?;
+        }
+    }
+    Ok(())
+}
+
+fn publish_interrupted(
+    connection: &mut CaseWriteSession,
+    root: &Path,
+    run: &RunRecord,
+    job: &domain::JobId,
+) -> Result<(), PostImportError> {
+    structure_runtime::runs::publish_job_outcome(
+        connection,
+        root,
+        &run.registration.owner,
+        job,
+        RunState::Interrupted,
+    )?;
+    Ok(())
 }

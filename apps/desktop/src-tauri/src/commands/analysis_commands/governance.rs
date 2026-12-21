@@ -18,7 +18,7 @@ pub fn get_v3_governance_snapshot(
         let result = match request {
             Ok(active) => {
                 run_bound_read(state, active, |connection, active| {
-                    app_services::cases::get_v3_governance_snapshot_for_case_read_only(
+                    app_services::analysis::get_case_governance_snapshot_read_only(
                         connection,
                         &active.case_root,
                         &active.case_id,
@@ -44,7 +44,7 @@ pub fn get_case_overview_snapshot(
         let result = match request {
             Ok(active) => {
                 run_bound_read(state, active, |connection, active| {
-                    app_services::cases::get_case_overview_snapshot_for_case_read_only(
+                    app_services::analysis::get_case_overview_snapshot_for_case_read_only(
                         connection,
                         &active.case_root,
                         &active.case_id,

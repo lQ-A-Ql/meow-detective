@@ -1,4 +1,4 @@
-use app_services::cases::{load_app_settings, save_app_settings, AppSettings, SettingsError};
+use app_services::{load_app_settings, save_app_settings, AppSettings, SettingsError};
 use import_core::processing::ImportAnalysisMode;
 
 fn workspace() -> tempfile::TempDir {

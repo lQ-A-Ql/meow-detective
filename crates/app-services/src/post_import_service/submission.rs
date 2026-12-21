@@ -65,6 +65,13 @@ pub(super) fn prepare(
     previous: Option<RunRecord>,
 ) -> Result<RunRecord, PostImportError> {
     if let Some(run) = previous {
+        if run.state == RunState::Interrupted
+            && !persistence_sqlite::repositories::StructureLifecycleRepo::new(connection)
+                .get_publication(&run.registration.owner)?
+                .is_some_and(|receipt| receipt.status == "published")
+        {
+            return Err(PostImportError::Interrupted);
+        }
         if run.state.allows_retry() {
             let submission: StructureSubmission =
                 serde_json::from_value(run.registration.request.payload.clone())?;

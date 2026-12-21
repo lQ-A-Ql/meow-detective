@@ -1,8 +1,8 @@
 use analysis_core::analysis_service;
 use app_services::analysis as correlation;
 use app_services::analysis as timeline_service;
+use app_services::analysis as governance;
 use app_services::cases as case_service;
-use app_services::cases as governance;
 use domain::file_catalog::FileRowsRequest;
 use evidence_access::datasource_service;
 use evidence_access::file_service;
@@ -750,7 +750,7 @@ fn liuyang_e01_correlation_snapshot_and_governance() {
 
             // Run governance snapshot
             let gov_start = Instant::now();
-            let governance = governance::get_v2_governance_snapshot_for_case_read_only(case_connection, &active.case_root, &case_id.0)
+            let governance = governance::get_case_governance_baseline_read_only(case_connection, &active.case_root, &case_id.0)
                 .unwrap();
             let gov_elapsed = gov_start.elapsed();
             eprintln!(
@@ -933,7 +933,7 @@ fn liuyang_e01_artifact_extraction_and_correlation_rules() {
 
             // Step 7: Run governance snapshot
             let governance =
-                governance::get_v2_governance_snapshot_for_case_read_only(case_connection, &active.case_root, &case_id.0).unwrap();
+                governance::get_case_governance_baseline_read_only(case_connection, &active.case_root, &case_id.0).unwrap();
             eprintln!(
                 "governance: score={}/100 grade={} gates={}/{} correlation_leads={} correlation_families={}/{}",
                 governance.release_scorecard.total_score,

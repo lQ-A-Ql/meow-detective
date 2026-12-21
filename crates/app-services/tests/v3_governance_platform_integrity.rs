@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
+use app_services::analysis as governance_snapshot;
 use app_services::cases as case_service;
-use app_services::cases as v3_governance_service;
 use domain::analysis_query::{ReleaseGateEntryDto, ReleaseGateStatusDto, V3GovernanceSnapshotDto};
 use domain::{
     Artifact, ArtifactId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
@@ -151,7 +151,7 @@ fn governance_snapshot(
         register_source(&active, &*case_conn, source_id, platform, families);
     }
 
-    v3_governance_service::get_v3_governance_snapshot_for_case(
+    governance_snapshot::get_case_governance_snapshot(
         &*case_conn,
         &active.case_root,
         &active.meta.id.0,

@@ -93,6 +93,7 @@ message FileJumpContext {
 
 message GetFileTreeRequest {
   bool show_hidden = 1;
+  string case_id = 2;
 }
 
 message GetFileMetadataRequest {

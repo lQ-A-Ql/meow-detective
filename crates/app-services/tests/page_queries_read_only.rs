@@ -2,10 +2,10 @@
 use analysis_core::analysis_service as analysis;
 use app_services::analysis as correlation;
 use app_services::analysis as timeline_service;
+use app_services::analysis as governance;
+use app_services::analysis as governance_snapshot;
 use app_services::cases as case_projection_service;
 use app_services::cases as case_service;
-use app_services::cases as governance;
-use app_services::cases as v3_governance_service;
 use app_services::graph as graph_service;
 use app_services::graph as infrastructure_graph_service;
 use domain::{
@@ -415,19 +415,19 @@ fn dashboard_graph_correlation_and_infrastructure_queries_do_not_build_or_replac
             "ds:dashboard:edge-missing",
         )
         .unwrap_err();
-        governance::get_v2_governance_snapshot_for_case_read_only(
+        governance::get_case_governance_baseline_read_only(
             &case,
             &active.case_root,
             &active.meta.id.0,
         )
         .unwrap();
-        v3_governance_service::get_v3_governance_snapshot_for_case_read_only(
+        governance_snapshot::get_case_governance_snapshot_read_only(
             &case,
             &active.case_root,
             &active.meta.id.0,
         )
         .unwrap();
-        v3_governance_service::get_case_overview_snapshot_for_case_read_only(
+        governance_snapshot::get_case_overview_snapshot_for_case_read_only(
             &case,
             &active.case_root,
             &active.meta.id.0,

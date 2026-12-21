@@ -67,7 +67,7 @@ fn rebuild_sources(
     target: Option<&str>,
     cancel: &AtomicBool,
 ) -> Result<TimelineProjectionStatus, PostImportError> {
-    let conn = source_kernel::source_db::open_existing_case_read_only(
+    let mut conn = source_kernel::source_db::open_existing_case_db(
         &source_kernel::source_db::case_db_path(root),
     )?;
     let status = projection_status(&conn, root, case)?;
@@ -88,10 +88,11 @@ fn rebuild_sources(
         }
         if pending.len() == capacity {
             let run = pending.pop_front().expect("timeline batch is at capacity");
-            super::waiting::wait(runtime, root, &run, cancel)?;
+            super::waiting::wait(runtime, &mut conn, root, &run, cancel)?;
         }
         pending.push_back(super::queue::request(
             runtime,
+            &mut conn,
             case,
             root,
             &source,
@@ -99,7 +100,7 @@ fn rebuild_sources(
         )?);
     }
     for run in pending {
-        super::waiting::wait(runtime, root, &run, cancel)?;
+        super::waiting::wait(runtime, &mut conn, root, &run, cancel)?;
     }
     projection_status(&conn, root, case)
 }

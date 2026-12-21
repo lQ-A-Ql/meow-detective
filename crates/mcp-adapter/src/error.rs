@@ -56,8 +56,6 @@ pub enum McpHostServiceError {
     ProtoJson(#[from] transport::proto_json::ProtoJsonError),
     #[error("工具结果超过 1 MiB，请使用分页参数缩小结果")]
     ResultTooLarge,
-    #[error("文件提取失败：{0}")]
-    Extraction(String),
 }
 
 impl domain::error::ServiceErrorCategory for McpHostServiceError {
@@ -69,7 +67,6 @@ impl domain::error::ServiceErrorCategory for McpHostServiceError {
             | Self::NotFoundDetail(_)
             | Self::InvalidUtf8
             | Self::ResultTooLarge => domain::error::ErrorCategory::Validation,
-            Self::Extraction(_) => domain::error::ErrorCategory::Io,
             Self::File(error) => error.category(),
             Self::Analysis(error) => error.category(),
             Self::Report(error) => error.category(),
@@ -100,6 +97,7 @@ impl domain::error::ServiceErrorCategory for McpHostServiceError {
 
     fn user_message(&self) -> Option<&'static str> {
         match self {
+            Self::File(error) => error.user_message(),
             Self::Registry(error) => error.user_message(),
             Self::EvidenceTask(error) => error.user_message(),
             _ => None,

@@ -34,6 +34,11 @@ message SearchFilesRequest {
   optional string cursor = 10;
 }
 
+message CaseSearchFilesRequest {
+  string case_id = 1;
+  SearchFilesRequest search = 2;
+}
+
 message SearchFileHit {
   reserved 1;
   reserved "file_id";

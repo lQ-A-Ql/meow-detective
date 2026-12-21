@@ -709,7 +709,7 @@ fn assert_platform_integrity_gate(
     linux: &SourceAnalysisBaseline,
 ) {
     let snapshot =
-        app_services::cases::get_v3_governance_snapshot_for_case(case_conn, case_root, &case_id.0)
+        app_services::analysis::get_case_governance_snapshot(case_conn, case_root, &case_id.0)
             .expect("build source-aware V3 governance snapshot");
     let gate = snapshot
         .v2

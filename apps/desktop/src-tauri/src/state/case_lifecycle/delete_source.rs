@@ -1,5 +1,6 @@
 use app_services::cases as case_service;
 use std::time::Instant;
+use transport::proto::meow::cases::v1::DataSourceDeleted;
 use transport::CommandError;
 
 use super::drain::{drain_source_tasks, preview_drain_timeout, ACTIVE_CASE_DRAIN_TIMEOUT};
@@ -9,7 +10,7 @@ pub(crate) async fn execute(
     app_state: AppState,
     data_source_id: String,
     expected: super::transition::ActiveCaseIdentity,
-) -> Result<(), CommandError> {
+) -> Result<DataSourceDeleted, CommandError> {
     let _lifecycle = super::admission::begin(
         &app_state,
         super::admission::Retirement::Source(&expected, &data_source_id),
@@ -39,53 +40,48 @@ pub(crate) async fn execute(
         drain_source_tasks(&worker_state, &case_id.0, &data_source_id, timeout)?;
         let mut conn = app_services::cases::open_existing_case_db(&db_path)
             .map_err(CommandError::from_typed_service_error)?;
-        if let Err(error) = app_services::import::cancel_source_runs(
+        app_services::import::cancel_source_runs(
             &mut conn,
             &case_root,
             &case_id.0,
             &data_source_id,
-        ) {
-            worker_state
-                .task_manager
-                .reactivate_source(&case_id.0, &data_source_id);
-            return Err(CommandError::from_typed_service_error(error));
-        }
-        let drained = worker_state.retire_preview_source(
-            &case_id.0,
-            &data_source_id,
-            timeout.saturating_sub(drain_started.elapsed()),
-        )?;
-        if !drained {
-            worker_state
-                .task_manager
-                .reactivate_source(&case_id.0, &data_source_id);
-            let _ = worker_state.reactivate_preview_source(&case_id.0, &data_source_id);
-            return Err(preview_drain_timeout(
+        )
+        .map_err(CommandError::from_typed_service_error)?;
+        let deletion = (|| {
+            if !worker_state.retire_preview_source(
                 &case_id.0,
                 &data_source_id,
-                timeout,
-                drain_started.elapsed(),
-            ));
-        }
-        if let Err(error) = worker_state.cleanup_mounts_for_source(&case_id.0, &data_source_id) {
-            worker_state
-                .task_manager
-                .reactivate_source(&case_id.0, &data_source_id);
+                timeout.saturating_sub(drain_started.elapsed()),
+            )? {
+                return Err(preview_drain_timeout(
+                    &case_id.0,
+                    &data_source_id,
+                    timeout,
+                    drain_started.elapsed(),
+                ));
+            }
+            worker_state.cleanup_mounts_for_source(&case_id.0, &data_source_id)?;
+            app_services::evidence::clear_e01_reader_cache_for_case(&case_id.0);
+            let cleanup_pending =
+                match case_service::delete_data_source_in(&mut conn, &case_root, &data_source_id) {
+                    Ok(()) => false,
+                    Err(
+                        error @ case_service::CaseServiceError::DataSourceDeleteCleanupPending {
+                            ..
+                        },
+                    ) => {
+                        tracing::warn!(%error, "Data source deleted; storage cleanup pending");
+                        true
+                    }
+                    Err(error) => return Err(CommandError::from_typed_service_error(error)),
+                };
+            _lifecycle.mark_source_deleted();
+            Ok(DataSourceDeleted { cleanup_pending })
+        })();
+        if deletion.is_err() {
             let _ = worker_state.reactivate_preview_source(&case_id.0, &data_source_id);
-            return Err(error);
         }
-        app_services::evidence::clear_e01_reader_cache_for_case(&case_id.0);
-        if let Err(error) =
-            case_service::delete_data_source_in(&mut conn, &case_root, &data_source_id)
-                .map_err(CommandError::from_typed_service_error)
-        {
-            worker_state
-                .task_manager
-                .reactivate_source(&case_id.0, &data_source_id);
-            let _ = worker_state.reactivate_preview_source(&case_id.0, &data_source_id);
-            return Err(error);
-        }
-        Ok(())
+        deletion
     })
     .await
     .map_err(CommandError::from_join_error)?

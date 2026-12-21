@@ -1,4 +1,4 @@
-import { useQueries, useQuery } from '@tanstack/react-query';
+import { skipToken, useQueries, useQuery } from '@tanstack/react-query';
 import { getFileChildren, getFileChildrenPage, getFileRows, getFileRowsPage, getFileTree } from '@/lib/api/files';
 import type { FileSortKey, FileSortDirection } from '@/lib/file-sort';
 import { fileReferenceKey } from '@/lib/evidence-reference';
@@ -8,7 +8,7 @@ import type { EvidenceRef } from '@/gen/proto/meow/evidence/v1/reference_pb';
 export function useFileTree(showHidden = false, caseId?: string) {
   return useQuery({
     queryKey: ['files', 'tree', caseId ?? null, showHidden],
-    queryFn: () => getFileTree(showHidden),
+    queryFn: caseId ? () => getFileTree(caseId, showHidden) : skipToken,
     staleTime: 10_000, // reduced from Infinity to pick up post-import tree updates
     placeholderData: (previous, query) => (query?.queryKey[2] === (caseId ?? null) ? previous : undefined),
   });

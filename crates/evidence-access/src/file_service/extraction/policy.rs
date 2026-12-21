@@ -88,9 +88,7 @@ fn reject_existing_target(path: &Path, overwrite: bool) -> Result<(), FileServic
         ));
     }
     if !overwrite {
-        return Err(FileServiceError::invalid_input(
-            "destinationPath already exists; set overwrite=true to replace it",
-        ));
+        return Err(FileServiceError::DestinationExists);
     }
     Ok(())
 }

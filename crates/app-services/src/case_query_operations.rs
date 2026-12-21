@@ -19,7 +19,7 @@ impl QueryOperations for crate::CaseOperations {
         case_root: &Path,
         case_id: &CaseId,
     ) -> Result<CaseOverviewSnapshotDto, OperationError> {
-        crate::cases::get_case_overview_snapshot_for_case_read_only(
+        crate::analysis::get_case_overview_snapshot_for_case_read_only(
             &connection,
             case_root,
             &case_id.0,

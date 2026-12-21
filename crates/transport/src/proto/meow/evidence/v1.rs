@@ -294,10 +294,12 @@ pub struct FileJumpContext {
     #[prost(bool, tag = "7")]
     pub requires_show_hidden: bool,
 }
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct GetFileTreeRequest {
     #[prost(bool, tag = "1")]
     pub show_hidden: bool,
+    #[prost(string, tag = "2")]
+    pub case_id: ::prost::alloc::string::String,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct GetFileMetadataRequest {

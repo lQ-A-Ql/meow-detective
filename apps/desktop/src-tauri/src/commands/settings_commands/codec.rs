@@ -1,4 +1,4 @@
-use app_services::cases::{active_resource_policy, AppSettings, ResourceProfile};
+use app_services::{active_resource_policy, AppSettings, ResourceProfile};
 use app_services::import::ImportAnalysisMode;
 use prost::Message;
 use transport::{proto::meow::application::settings::v1 as wire, rpc, CommandError};

@@ -1,5 +1,5 @@
-use app_services::cases::ApplicationLogRequest;
-use app_services::cases::ApplicationLogService;
+use app_services::ApplicationLogRequest;
+use app_services::ApplicationLogService;
 use infrastructure::logging::{LogConfig, LogDirection, LogFilter, LogLevel, LogRuntime};
 use tracing_subscriber::prelude::*;
 
