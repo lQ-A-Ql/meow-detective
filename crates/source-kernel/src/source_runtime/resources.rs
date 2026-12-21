@@ -24,6 +24,7 @@ pub struct ResourceRoute(Arc<Mutex<RouteState>>);
 struct RouteState {
     reader_scope: Option<Arc<dyn ReaderAllocationScope>>,
     allocation_pool: Option<ResourcePool>,
+    collection_root: Option<ResourcePool>,
 }
 impl ResourceRoute {
     /// Capture an explicit allocation owner for parsing and all future reader
@@ -32,6 +33,22 @@ impl ResourceRoute {
         Self(Arc::new(Mutex::new(RouteState {
             reader_scope: Some(Arc::new(WorkspaceAdmission(pool.clone()))),
             allocation_pool: Some(pool),
+            collection_root: None,
+        })))
+    }
+    /// Keep plan metadata charged to its producer. Readers of a frozen
+    /// collection may be opened by another activity in the same budget tree.
+    pub fn for_collection(pool: ResourcePool) -> Self {
+        Self(Arc::new(Mutex::new(RouteState {
+            collection_root: Some(pool.root_pool()),
+            allocation_pool: Some(pool),
+            reader_scope: None,
+        })))
+    }
+    fn for_reader_scope(scope: Option<Arc<dyn ReaderAllocationScope>>) -> Self {
+        Self(Arc::new(Mutex::new(RouteState {
+            reader_scope: scope,
+            ..Default::default()
         })))
     }
     pub fn allocation_pool(&self) -> Option<ResourcePool> {
@@ -48,11 +65,16 @@ impl ResourceRoute {
             .reader_scope = Some(scope);
     }
     pub fn scope(&self) -> Option<Arc<dyn ReaderAllocationScope>> {
-        self.0
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .reader_scope
-            .clone()
+        let state = self.0.lock().unwrap_or_else(|p| p.into_inner());
+        state.reader_scope.clone().or_else(|| {
+            let root = state.collection_root.as_ref()?;
+            // Without a matching consumer, retain the original ownership;
+            // a retired producer rejects the open rather than using the root.
+            let pool = root
+                .scoped_consumer()
+                .or_else(|| state.allocation_pool.clone())?;
+            Some(Arc::new(WorkspaceAdmission(pool)) as Arc<dyn ReaderAllocationScope>)
+        })
     }
 }
 pub struct WorkspaceAdmission(pub crate::resource_budget::ResourcePool);
@@ -116,6 +138,19 @@ pub struct ReaderBudget {
     pub bytes: u64,
     pub handles: u64,
     pub route: ResourceRoute,
+}
+impl ReaderBudget {
+    pub fn for_reader(
+        bytes: u64,
+        handles: u64,
+        scope: Option<Arc<dyn ReaderAllocationScope>>,
+    ) -> Self {
+        Self {
+            bytes,
+            handles,
+            route: ResourceRoute::for_reader_scope(scope),
+        }
+    }
 }
 impl ReaderAdmission for ReaderBudget {
     fn reserve_work(&self, bytes: u64) -> io::Result<Option<Arc<dyn ReaderResourceHold>>> {

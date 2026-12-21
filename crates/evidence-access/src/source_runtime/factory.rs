@@ -5,6 +5,7 @@ use std::sync::{
     Arc,
 };
 
+use super::resources::{ReaderBudget, ResourceRoute};
 use domain::DataSourceKind;
 use evidence_core::{
     reader::ReaderAllocationScope, EvidenceReader, EvidenceReaderFactory, ReaderCapabilities,
@@ -28,10 +29,7 @@ struct OpenFactory<F> {
     capabilities: ReaderCapabilities,
     route: super::resources::ResourceRoute,
     reader_bytes: u64,
-    resources: Option<(
-        super::resources::ReaderBudget,
-        Arc<dyn evidence_core::reader::ReaderResourceHold>,
-    )>,
+    resources: Option<(u64, Arc<dyn evidence_core::reader::ReaderResourceHold>)>,
 }
 
 impl<F, R> OpenFactory<F>
@@ -41,20 +39,22 @@ where
 {
     fn try_open_reader(&self, cancel: &AtomicBool) -> io::Result<Box<dyn EvidenceReader>> {
         check_cancel(cancel)?;
-        let hold = self
-            .resources
+        let scope = self.route.scope();
+        let budget = self.resources.as_ref().map(|(handles, _)| {
+            ReaderBudget::for_reader(self.reader_bytes, *handles, scope.clone())
+        });
+        let hold = budget
             .as_ref()
-            .map(|(budget, _)| evidence_core::reader::ReaderAdmission::acquire(budget))
+            .map(evidence_core::reader::ReaderAdmission::acquire)
             .transpose()?;
-        let reader =
-            Box::new((self.opener)(cancel, self.route.scope())?) as Box<dyn EvidenceReader>;
+        let reader = Box::new((self.opener)(cancel, scope)?) as Box<dyn EvidenceReader>;
         check_cancel(cancel)?;
-        if let (Some(hold), Some((budget, metadata))) = (hold, &self.resources) {
+        if let (Some(hold), Some(budget), Some((_, metadata))) = (hold, budget, &self.resources) {
             Ok(Box::new(super::resources::BudgetedReader {
                 reader,
                 _hold: hold,
                 _metadata: metadata.clone(),
-                budget: budget.clone(),
+                budget,
             }))
         } else {
             Ok(reader)
@@ -123,8 +123,10 @@ pub fn open_factory_in_pool(
     pool: ResourcePool,
 ) -> io::Result<SharedReaderFactory> {
     match kind {
-        DataSourceKind::E01 => e01_factory(path, cancel, case, pool),
-        DataSourceKind::Raw => raw_factory(path, cancel, pool),
+        DataSourceKind::E01 => e01_factory(path, cancel, case, ResourceRoute::for_pool(pool)),
+        DataSourceKind::Raw => {
+            raw_factory(path, cancel, &pool, ResourceRoute::for_pool(pool.clone()))
+        }
         DataSourceKind::AndroidSparse => sparse::factory(path, cancel, pool),
         DataSourceKind::LocalDisk => device_factory(path, cancel, pool),
         DataSourceKind::MdRaid => mdraid_factory(path, cancel),
@@ -222,6 +224,24 @@ pub fn open_factory_for_case(
     open_factory_in_pool(path, kind, cancel, Some(case), current_pool())
 }
 
+pub(crate) fn open_collection_factory_for_case(
+    path: &Path,
+    kind: &DataSourceKind,
+    cancel: &AtomicBool,
+    case: &str,
+) -> io::Result<SharedReaderFactory> {
+    let pool = current_pool();
+    let route = ResourceRoute::for_collection(pool.clone());
+    match kind {
+        DataSourceKind::E01 => e01_factory(path, cancel, Some(case), route),
+        DataSourceKind::Raw => raw_factory(path, cancel, &pool, route),
+        _ => Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "physical collection input requires a RAW or E01 image",
+        )),
+    }
+}
+
 pub fn open_reader_for_case(
     path: &Path,
     kind: &DataSourceKind,
@@ -238,12 +258,12 @@ fn e01_factory(
     path: &Path,
     cancel: &std::sync::atomic::AtomicBool,
     case: Option<&str>,
-    pool: ResourcePool,
+    route: ResourceRoute,
 ) -> io::Result<SharedReaderFactory> {
     let path = path.canonicalize()?;
-    let route = super::resources::ResourceRoute::for_pool(pool);
     let plan = super::resources::open_e01_plan(&path, Some(cancel), None, route.clone())?;
     let reader_bytes = plan.reader_memory_bound();
+    let reader_handles = plan.segment_count() as u64;
     let snapshot = super::snapshot::SourceSnapshot::capture(&plan.segment_paths())?;
     let metadata_identity = Some(snapshot.metadata_identity());
     let size = plan.logical_size();
@@ -253,7 +273,15 @@ fn e01_factory(
     }
     let opener_plan = Arc::clone(&plan);
     Ok(Arc::new(OpenFactory {
-        opener: move |_: &AtomicBool, _| image_e01::E01Reader::from_open_plan(&opener_plan.plan),
+        opener: move |_: &AtomicBool, scope| {
+            opener_plan
+                .plan
+                .open_reader_with_admission(Arc::new(ReaderBudget::for_reader(
+                    reader_bytes,
+                    reader_handles,
+                    scope,
+                )))
+        },
         validator: Box::new(move || {
             snapshot.validate()?;
             plan.plan.validate_snapshot()
@@ -275,10 +303,11 @@ fn e01_factory(
 fn raw_factory(
     path: &Path,
     cancel: &std::sync::atomic::AtomicBool,
-    pool: ResourcePool,
+    pool: &ResourcePool,
+    route: ResourceRoute,
 ) -> io::Result<SharedReaderFactory> {
     let path = path.canonicalize()?;
-    let (template, snapshot, metadata) = raw::open(&path, cancel, &pool)?;
+    let (template, snapshot, metadata) = raw::open(&path, cancel, pool)?;
     let size = template.info().size;
     let handles = template.backing_paths().len() as u64;
     let mapping_bound = template
@@ -305,7 +334,6 @@ fn raw_factory(
     let template = Arc::new(template);
     let metadata = Arc::new((Arc::clone(&template), metadata));
     let metadata_identity = Some(snapshot.metadata_identity());
-    let route = super::resources::ResourceRoute::for_pool(pool);
     let opener_snapshot = snapshot.clone();
     Ok(Arc::new(OpenFactory {
         opener: move |_: &AtomicBool, _| {
@@ -322,16 +350,9 @@ fn raw_factory(
             max_concurrent_readers: readers,
             ..ReaderCapabilities::default()
         },
-        route: route.clone(),
+        route,
         reader_bytes,
-        resources: Some((
-            super::resources::ReaderBudget {
-                bytes: reader_bytes,
-                handles,
-                route,
-            },
-            metadata,
-        )),
+        resources: Some((handles, metadata)),
     }))
 }
 
@@ -375,16 +396,9 @@ fn device_factory(
             max_concurrent_readers: 1,
             stable_snapshot: false,
         },
-        route: route.clone(),
+        route,
         reader_bytes: 1024 * 1024,
-        resources: Some((
-            super::resources::ReaderBudget {
-                route,
-                bytes: 1024 * 1024,
-                handles: 1,
-            },
-            metadata,
-        )),
+        resources: Some((1, metadata)),
     }))
 }
 

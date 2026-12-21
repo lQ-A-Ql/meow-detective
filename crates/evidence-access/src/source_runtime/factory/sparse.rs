@@ -8,11 +8,7 @@ use evidence_core::{ReaderCapabilities, SharedReaderFactory};
 use image_android::AndroidSparseReader;
 use source_kernel::resources::ResourcePool;
 
-use super::super::{
-    resources::{ReaderBudget, ResourceRoute},
-    snapshot::SourceSnapshot,
-    SourceInvalidated,
-};
+use super::super::{resources::ResourceRoute, snapshot::SourceSnapshot, SourceInvalidated};
 use super::OpenFactory;
 
 pub(super) fn factory(
@@ -77,16 +73,9 @@ pub(super) fn factory(
             max_concurrent_readers: usize::MAX,
             stable_snapshot: true,
         },
-        route: route.clone(),
+        route,
         reader_bytes,
-        resources: Some((
-            ReaderBudget {
-                bytes: reader_bytes,
-                handles: 1,
-                route,
-            },
-            metadata,
-        )),
+        resources: Some((1, metadata)),
     }))
 }
 

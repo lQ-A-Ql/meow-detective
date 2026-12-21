@@ -68,11 +68,19 @@ impl E01OpenPlan {
         Ok(())
     }
     pub fn open_reader(&self) -> io::Result<E01Reader> {
-        let resource_reader = self
-            .resource_admission
-            .as_ref()
-            .map(|a| a.acquire())
-            .transpose()?;
+        self.open_with_admission(self.resource_admission.clone())
+    }
+    pub fn open_reader_with_admission(
+        &self,
+        admission: Arc<dyn evidence_core::reader::ReaderAdmission>,
+    ) -> io::Result<E01Reader> {
+        self.open_with_admission(Some(admission))
+    }
+    fn open_with_admission(
+        &self,
+        admission: Option<Arc<dyn evidence_core::reader::ReaderAdmission>>,
+    ) -> io::Result<E01Reader> {
+        let resource_reader = admission.as_ref().map(|a| a.acquire()).transpose()?;
         let mut files = Vec::with_capacity(self.segments.len());
         for (index, expected) in self.segments.iter().enumerate() {
             let file = std::fs::File::open(build_segment_path(&self.info.path, index as u32 + 1))?;
@@ -108,7 +116,7 @@ impl E01OpenPlan {
             metrics: Default::default(),
             decoder: flate2::Decompress::new(true),
             resource_metadata: self.resource_metadata.clone(),
-            resource_admission: self.resource_admission.clone(),
+            resource_admission: admission,
             _resource_reader: resource_reader,
         })
     }

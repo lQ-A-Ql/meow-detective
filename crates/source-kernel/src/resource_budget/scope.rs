@@ -20,7 +20,7 @@ pub struct ResourceScope {
 }
 
 impl ResourcePool {
-    pub fn enter(&self) -> ResourceScope {
+    pub(crate) fn root_pool(&self) -> Self {
         let mut root = self.clone();
         loop {
             let parent = root.0.parent.as_ref().map(|parent| {
@@ -32,11 +32,14 @@ impl ResourcePool {
             });
             match parent {
                 Some(parent) => root = parent,
-                None => break,
+                None => return root,
             }
         }
+    }
+
+    pub fn enter(&self) -> ResourceScope {
         let previous = ACTIVE_POOL.replace(Some(ActivePool {
-            root,
+            root: self.root_pool(),
             pool: self.clone(),
         }));
         ResourceScope {
@@ -53,6 +56,16 @@ impl ResourcePool {
                 .filter(|active| {
                     Arc::ptr_eq(&self.0, &active.root.0) && !Arc::ptr_eq(&self.0, &active.pool.0)
                 })
+                .map(|active| active.pool.clone())
+        })
+    }
+
+    pub(crate) fn scoped_consumer(&self) -> Option<Self> {
+        ACTIVE_POOL.with(|active| {
+            active
+                .borrow()
+                .as_ref()
+                .filter(|active| Arc::ptr_eq(&self.0, &active.root.0))
                 .map(|active| active.pool.clone())
         })
     }

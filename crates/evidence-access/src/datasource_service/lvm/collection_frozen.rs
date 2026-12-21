@@ -135,7 +135,7 @@ impl FrozenCollectionSource {
         {
             return Err(CollectionPlanError::MemberMismatch);
         }
-        let factory = crate::source_runtime::open_factory_for_case(
+        let factory = crate::source_runtime::factory::open_collection_factory_for_case(
             Path::new(&path),
             &kind,
             cancel,

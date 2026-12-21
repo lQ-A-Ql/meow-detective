@@ -22,6 +22,82 @@ use source_kernel::source_runtime::global_leaf_cache;
 use support::{demand, Fixture};
 
 #[test]
+fn frozen_e01_reopens_in_the_consumer_after_the_probe_workspace_retires() {
+    use domain::structure::SourceCaptureRef;
+    use evidence_access::datasource_service::{FrozenCollectionSource, ImageCollectionPlan};
+    use persistence_sqlite::repositories::SourceRevisionRepo;
+
+    if isolated_process::run_in_child(
+        "frozen_e01_reopens_in_the_consumer_after_the_probe_workspace_retires",
+        &[],
+    ) {
+        return;
+    }
+    let fixture = Fixture::new();
+    let (source, expected, path) = fixture.segmented_e01_source("collection-segments");
+    let (_, revision) = SourceRevisionRepo::new(&fixture.conn)
+        .current(&source.case_id, &source.source_id)
+        .unwrap();
+    let capture = SourceCaptureRef::new(source, revision.acquisition_id).unwrap();
+    let cancel = AtomicBool::new(false);
+    let root = global_pool();
+    let frozen = {
+        let probe = root.bounded_scope(root.limits(), None).unwrap();
+        let _routing = probe.pool().enter();
+        let frozen = FrozenCollectionSource::registered(
+            &fixture.conn,
+            fixture.root.path(),
+            &capture,
+            &cancel,
+        )
+        .unwrap();
+        ImageCollectionPlan::probe_frozen(frozen.clone(), &cancel).unwrap();
+        frozen
+    };
+    let binding = root.bounded_scope(root.limits(), None).unwrap();
+    let pool = binding.pool();
+    let routing = pool.enter();
+    let plan = ImageCollectionPlan::from_frozen(vec![frozen], &cancel).unwrap();
+    let factory = plan
+        .source_factory(&path, &domain::DataSourceKind::E01, &cancel)
+        .unwrap();
+    let mut reader = factory.open_reader_with_cancel(&cancel).unwrap();
+    assert_eq!(pool.snapshot().0.readers, 1);
+    assert_eq!(pool.snapshot().0.handles, 4);
+    let mut bytes = [0; 4096];
+    reader.read_exact(&mut bytes).unwrap();
+    assert_eq!(bytes, expected[..bytes.len()]);
+    drop(routing);
+    let before_scratch = pool.snapshot().0.bytes;
+    let scratch = reader.reserve_work(4096).unwrap().unwrap();
+    assert_eq!(pool.snapshot().0.bytes, before_scratch + 4096);
+    drop(scratch);
+    drop(reader);
+    assert_eq!(pool.snapshot().0.readers, 0);
+    assert_eq!(pool.snapshot().0.handles, 0);
+    assert_eq!(
+        factory
+            .try_open_reader_with_cancel(&cancel)
+            .err()
+            .unwrap()
+            .kind(),
+        std::io::ErrorKind::Interrupted
+    );
+    let _routing = pool.enter();
+    cancel.store(true, std::sync::atomic::Ordering::Release);
+    assert_eq!(
+        factory
+            .try_open_reader_with_cancel(&cancel)
+            .err()
+            .unwrap()
+            .kind(),
+        std::io::ErrorKind::Interrupted
+    );
+    assert_eq!(pool.snapshot().0.readers, 0);
+    source_kernel::clear_e01_reader_cache_for_case(&fixture.case_id.0);
+}
+
+#[test]
 fn frozen_e01_supplies_analysis_readers_after_discovery_under_the_same_budget() {
     use domain::structure::SourceCaptureRef;
     use evidence_access::datasource_service::FrozenCollectionSource;
