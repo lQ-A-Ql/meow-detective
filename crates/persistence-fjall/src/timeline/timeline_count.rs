@@ -9,11 +9,14 @@ use crate::{
 use chrono::{DateTime, Utc};
 use std::collections::HashMap;
 
+mod histogram;
 mod rebuild;
 mod timeline_count_ranges;
 
 const COUNT_FAMILY: &str = "timeline.count";
-const COUNT_SCHEMA_VALUE: &[u8] = b"v1";
+const COUNT_SCHEMA_VALUE: &[u8] = b"v3";
+const HOURLY_COUNTS: &[u8] = b"v2";
+const LEGACY_COUNTS: &[u8] = b"v1";
 
 impl<S: crate::read_capability::SourceRecordRead> TimelineRecordStore<S> {
     /// Counts at most 180 exact inclusive timestamp windows against one snapshot.
@@ -31,6 +34,10 @@ impl<S: crate::read_capability::SourceRecordRead> TimelineRecordStore<S> {
             ));
         }
         let total = self.count_by_time_and_type(snapshot, source_id, event_type, None, None)?;
+        let schema = count_schema(snapshot, source_id)?;
+        if total > 0 && schema > 0 && histogram::ordered_whole_seconds(windows) {
+            return histogram::count(snapshot, source_id, event_type, windows, schema);
+        }
         windows
             .iter()
             .map(|window| {
@@ -167,12 +174,29 @@ pub(super) fn counts_ready(snapshot: &SourceReadSnapshot, source_id: &str) -> Re
     let Some(value) = snapshot.get(KeyspaceName::Meta, &key)? else {
         return Ok(false);
     };
-    if value == COUNT_SCHEMA_VALUE {
+    if value == COUNT_SCHEMA_VALUE || value == HOURLY_COUNTS || value == LEGACY_COUNTS {
         Ok(true)
     } else {
         Err(FjallStorageError::InvalidEnvelope(
             "timeline count schema marker is malformed".to_owned(),
         ))
+    }
+}
+pub(super) fn has_hourly_counts(snapshot: &SourceReadSnapshot, source_id: &str) -> Result<bool> {
+    Ok(count_schema(snapshot, source_id)? >= 2)
+}
+fn count_schema(snapshot: &SourceReadSnapshot, source_id: &str) -> Result<u8> {
+    match snapshot
+        .get(KeyspaceName::Meta, &count_schema_marker_key(source_id)?)?
+        .as_deref()
+    {
+        Some(b"v1") => Ok(1),
+        Some(b"v2") => Ok(2),
+        Some(b"v3") => Ok(3),
+        None => Ok(0),
+        Some(_) => Err(FjallStorageError::InvalidEnvelope(
+            "timeline count schema marker is malformed".into(),
+        )),
     }
 }
 pub(super) fn count_schema_marker_action(source_id: &str) -> Result<WriteAction> {
@@ -207,9 +231,36 @@ pub(super) fn append_count_actions(
     actions: &mut Vec<WriteAction>,
     deltas: HashMap<Vec<u8>, i64>,
 ) -> Result<()> {
+    let mut schemas = HashMap::<String, u8>::new();
     for (key, delta) in deltas {
         if delta == 0 {
             continue;
+        }
+        let (_, parts) = crate::decode_key(&key)?;
+        if let [KeyPart::Bytes(source), KeyPart::Bytes(scope), _, KeyPart::Bytes(period)] =
+            parts.as_slice()
+        {
+            if scope == b"types" || period.starts_with(b"hour:") || period.starts_with(b"minute:") {
+                let source = std::str::from_utf8(source)
+                    .map_err(|_| FjallStorageError::TimelineIndexCorrupt)?;
+                let version = if let Some(version) = schemas.get(source) {
+                    *version
+                } else {
+                    let version = match count_schema(snapshot, source)? {
+                        // The first write installs the new marker in this same transaction.
+                        0 => 3,
+                        existing => existing,
+                    };
+                    schemas.insert(source.to_owned(), version);
+                    version
+                };
+                if (scope == b"types" && version < 2)
+                    || (period.starts_with(b"hour:") && version < 2)
+                    || (period.starts_with(b"minute:") && version < 3)
+                {
+                    continue;
+                }
+            }
         }
         let current = match snapshot.get(KeyspaceName::TimelineIndexes, &key)? {
             Some(value) if value.len() == 8 => {
@@ -241,10 +292,12 @@ pub(super) fn append_count_actions(
     }
     Ok(())
 }
-fn count_keys(record: &TimelineRecord) -> Result<[Vec<u8>; 8]> {
+fn count_keys(record: &TimelineRecord) -> Result<[Vec<u8>; 13]> {
     let year = format!("year:{}", record.timestamp.format("%Y"));
     let month = format!("month:{}", record.timestamp.format("%Y-%m"));
     let day = format!("day:{}", record.timestamp.format("%Y-%m-%d"));
+    let hour = format!("hour:{}", record.timestamp.format("%Y-%m-%dT%H"));
+    let minute = format!("minute:{}", record.timestamp.format("%Y-%m-%dT%H:%M"));
     Ok([
         counter_key(&record.data_source_id, "all", "", "total")?,
         counter_key(&record.data_source_id, "type", &record.event_type, "total")?,
@@ -254,6 +307,11 @@ fn count_keys(record: &TimelineRecord) -> Result<[Vec<u8>; 8]> {
         counter_key(&record.data_source_id, "type", &record.event_type, &month)?,
         counter_key(&record.data_source_id, "all", "", &day)?,
         counter_key(&record.data_source_id, "type", &record.event_type, &day)?,
+        counter_key(&record.data_source_id, "types", &record.event_type, "total")?,
+        counter_key(&record.data_source_id, "all", "", &hour)?,
+        counter_key(&record.data_source_id, "type", &record.event_type, &hour)?,
+        counter_key(&record.data_source_id, "all", "", &minute)?,
+        counter_key(&record.data_source_id, "type", &record.event_type, &minute)?,
     ])
 }
 pub(super) fn counter_key(

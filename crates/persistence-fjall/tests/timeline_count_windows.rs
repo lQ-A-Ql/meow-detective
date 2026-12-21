@@ -32,6 +32,46 @@ fn record(id: usize, timestamp: DateTime<Utc>) -> TimelineRecord {
 }
 
 #[test]
+fn first_write_counts_cross_hour_and_empty_windows_in_their_original_positions() {
+    let (_root, store) = fixture();
+    let base = Utc.with_ymd_and_hms(2024, 2, 29, 23, 58, 0).unwrap();
+    let records = [0, 1, 60, 119, 120, 121, 3600, 4000]
+        .into_iter()
+        .enumerate()
+        .map(|(i, seconds)| record(i, base + Duration::seconds(seconds)))
+        .collect::<Vec<_>>();
+    store.upsert_batch(&records, PersistMode::SyncAll).unwrap();
+    let windows = [
+        (10, 0),
+        (0, 59),
+        (60, 119),
+        (120, 179),
+        (180, 3599),
+        (3600, 7199),
+    ]
+    .map(|(a, b)| {
+        (base + Duration::seconds(a))..=(base + Duration::seconds(b + 1) - Duration::nanoseconds(1))
+    });
+    for kind in [None, Some("a"), Some("b")] {
+        let counts = store
+            .count_windows(&store.read_snapshot(), "source", kind, &windows)
+            .unwrap();
+        let expected = windows
+            .iter()
+            .map(|window| {
+                records
+                    .iter()
+                    .filter(|r| {
+                        kind.is_none_or(|k| r.event_type == k) && window.contains(&r.timestamp)
+                    })
+                    .count() as u64
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(counts, expected);
+    }
+}
+
+#[test]
 fn batch_counts_preserve_nanosecond_edges_before_and_after_epoch() {
     let (_root, store) = fixture();
     let base = Utc.with_ymd_and_hms(1969, 12, 31, 23, 59, 59).unwrap();

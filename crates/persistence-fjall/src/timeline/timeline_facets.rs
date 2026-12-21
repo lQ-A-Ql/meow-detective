@@ -19,7 +19,6 @@ use chrono::{DateTime, Utc};
 use std::collections::BTreeMap;
 
 const COUNT_FAMILY: &str = "timeline.count";
-const TYPE_SCOPE: &[u8] = b"type";
 const TOTAL_PERIOD: &[u8] = b"total";
 
 /// Time-window and type aggregation for one source.
@@ -171,7 +170,18 @@ fn count_type_totals(
     snapshot: &SourceReadSnapshot,
     source_id: &str,
 ) -> Result<BTreeMap<String, u64>> {
-    let prefix = encode_key(COUNT_FAMILY, &[KeyPart::Text(source_id.to_owned())])?;
+    let scope = if super::timeline_count::has_hourly_counts(snapshot, source_id)? {
+        "types"
+    } else {
+        "type"
+    };
+    let prefix = encode_key(
+        COUNT_FAMILY,
+        &[
+            KeyPart::Text(source_id.to_owned()),
+            KeyPart::Text(scope.to_owned()),
+        ],
+    )?;
     let mut totals = BTreeMap::new();
     let mut cursor = None;
     loop {
@@ -187,8 +197,8 @@ fn count_type_totals(
             if family != COUNT_FAMILY {
                 return Err(FjallStorageError::TimelineIndexCorrupt);
             }
-            let (scope, kind, period) = counter_parts(&parts)?;
-            if scope != TYPE_SCOPE || period != TOTAL_PERIOD {
+            let (stored_scope, kind, period) = counter_parts(&parts)?;
+            if stored_scope != scope.as_bytes() || period != TOTAL_PERIOD {
                 continue;
             }
             let kind = std::str::from_utf8(kind)

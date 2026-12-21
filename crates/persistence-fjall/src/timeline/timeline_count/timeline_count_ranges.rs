@@ -151,7 +151,7 @@ fn count_full_days(
     Ok(count)
 }
 
-fn count_index_range(
+pub(super) fn count_index_range(
     snapshot: &SourceReadSnapshot,
     source_id: &str,
     event_type: Option<&str>,
