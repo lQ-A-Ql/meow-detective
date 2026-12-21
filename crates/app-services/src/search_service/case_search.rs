@@ -33,7 +33,9 @@ pub(super) fn search_files_for_case(
     case_id: &domain::CaseId,
     request: &SearchFilesRequest,
 ) -> Result<SearchFileResultPage, SearchError> {
-    offset::query(case_conn, case_root, case_id, request)
+    persistence_source::runtime::with_read_request(|| {
+        offset::query(case_conn, case_root, case_id, request)
+    })
 }
 
 pub(super) fn search_files_for_case_cursor(
@@ -42,7 +44,9 @@ pub(super) fn search_files_for_case_cursor(
     case_id: &domain::CaseId,
     request: &SearchFilesRequest,
 ) -> Result<SearchFileResultPage, SearchError> {
-    cursor::search_files_for_case_cursor(case_conn, case_root, case_id, request)
+    persistence_source::runtime::with_read_request(|| {
+        cursor::search_files_for_case_cursor(case_conn, case_root, case_id, request)
+    })
 }
 
 pub(super) struct SearchSource {

@@ -40,23 +40,25 @@ impl EvidenceService {
         file_ref: &domain::evidence_lineage::EvidenceRef,
         expected: Option<&domain::structure::SourceBinding>,
     ) -> Result<OpenedFile, FileServiceError> {
-        let info = open_preview_session_for_case_with_bitlocker(
-            &self.bitlocker,
-            &self.preview,
-            connection,
-            case_root,
-            case_id,
-            file_ref,
-        )?;
-        let binding =
-            match preview_session_binding(&self.preview, case_id, &info.handle_id, expected) {
-                Ok(binding) => binding,
-                Err(error) => {
-                    let _ = self.close(case_id, &info.handle_id);
-                    return Err(error);
-                }
-            };
-        Ok(OpenedFile { info, binding })
+        persistence_source::runtime::with_read_request(|| {
+            let info = open_preview_session_for_case_with_bitlocker(
+                &self.bitlocker,
+                &self.preview,
+                connection,
+                case_root,
+                case_id,
+                file_ref,
+            )?;
+            let binding =
+                match preview_session_binding(&self.preview, case_id, &info.handle_id, expected) {
+                    Ok(binding) => binding,
+                    Err(error) => {
+                        let _ = self.close(case_id, &info.handle_id);
+                        return Err(error);
+                    }
+                };
+            Ok(OpenedFile { info, binding })
+        })
     }
 
     pub fn read(

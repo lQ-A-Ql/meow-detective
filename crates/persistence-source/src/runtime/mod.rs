@@ -12,6 +12,7 @@ mod connection;
 mod extensions;
 mod generation;
 mod open;
+pub use open::with_read_request;
 mod partition_marker;
 pub use partition_marker::partition_projection_marker;
 mod read_fences;

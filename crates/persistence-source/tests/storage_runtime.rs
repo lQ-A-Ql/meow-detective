@@ -52,6 +52,30 @@ fn read_write_runtime_exposes_case_and_source_handles() {
 }
 
 #[test]
+fn scoped_reads_pin_the_requested_store_and_release_it_when_the_request_ends() {
+    let root = tempdir().unwrap();
+    let first = root.path().join("first");
+    let second = root.path().join("second");
+    drop(ReadWriteStorageRuntime::open(&first).unwrap());
+    drop(ReadWriteStorageRuntime::open(&second).unwrap());
+    persistence_source::runtime::with_read_request(|| {
+        drop(ReadOnlyStorageRuntime::open(&first).unwrap());
+        assert!(close_source_store_at_path(&first).unwrap().is_none());
+        persistence_source::runtime::with_read_request(|| {
+            let nested = ReadOnlyStorageRuntime::open(&second).unwrap();
+            assert_eq!(nested.source_root(), second);
+            assert!(close_source_store_at_path(&first).unwrap().is_none());
+        });
+        assert!(close_source_store_at_path(&second).unwrap().is_some());
+        assert_eq!(
+            ReadOnlyStorageRuntime::open(&first).unwrap().source_root(),
+            first
+        );
+    });
+    assert!(close_source_store_at_path(&first).unwrap().is_some());
+}
+
+#[test]
 fn detail_store_handle_prevents_path_close() {
     let root = tempdir().unwrap();
     let id = domain::DataSourceId("source-detail-close".into());
