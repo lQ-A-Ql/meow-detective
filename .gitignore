@@ -62,6 +62,7 @@ Thumbs.db
 /crates/app-services/output/
 /output/
 /development-reports/
+/.codegraph/
 AGENTS.md
 *.log
 /*.md
