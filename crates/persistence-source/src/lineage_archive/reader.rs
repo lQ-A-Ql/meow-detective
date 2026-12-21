@@ -105,7 +105,7 @@ fn verify_bytes(
             let sibling = siblings
                 .next()
                 .ok_or(Error::Invalid("missing proof node"))?;
-            hash = if pos % 2 == 0 {
+            hash = if pos.is_multiple_of(2) {
                 merkle::parent(&hash, sibling)
             } else {
                 merkle::parent(sibling, &hash)

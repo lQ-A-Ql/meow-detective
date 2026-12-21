@@ -64,7 +64,7 @@ fn managed_linux_artifact_task_publishes_evidence_facts_after_catalog_import() {
         post_import_service::enqueue_case_pending(
             &runtime,
             &mut app_services::cases::CaseWriteSession::open_existing(
-                &(&active.case_root).join("app.db")
+                &active.case_root.join("app.db")
             )
             .unwrap(),
             &active.meta.id,
@@ -77,7 +77,7 @@ fn managed_linux_artifact_task_publishes_evidence_facts_after_catalog_import() {
         post_import_service::retry_capability(
             &runtime,
             &mut app_services::cases::CaseWriteSession::open_existing(
-                &(&active.case_root).join("app.db")
+                &active.case_root.join("app.db")
             )
             .unwrap(),
             &active.meta.id,

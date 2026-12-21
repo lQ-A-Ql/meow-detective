@@ -60,10 +60,12 @@ pub(super) fn index_digest(snapshot: &SourceReadSnapshot, scope: &str) -> Result
     Ok(hex::encode(digest.finalize()))
 }
 
+type RecordVisitor<'a> = dyn FnMut(&NativeRecord) -> Result<()> + 'a;
+
 pub(super) fn records(
     snapshot: &SourceReadSnapshot,
     seal: &ArchiveSeal,
-    mut visit: Option<&mut dyn FnMut(&NativeRecord) -> Result<()>>,
+    mut visit: Option<&mut RecordVisitor<'_>>,
 ) -> Result<()> {
     let scope = &seal.storage_key;
     let mut tree = merkle::Frontier::default();

@@ -5,7 +5,7 @@ use std::{sync::mpsc, time::Duration};
 fn native_finalization_retains_exclusive_session_until_durable_finish() {
     let directory = tempfile::tempdir().unwrap();
     let database = SourceDatabase::open(directory.path(), DatabaseConfig::default()).unwrap();
-    let mut session = database
+    let session = database
         .begin_write_session(WriteSessionConfig::default())
         .unwrap();
     session

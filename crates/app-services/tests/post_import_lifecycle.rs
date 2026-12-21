@@ -383,7 +383,7 @@ fn explicit_artifacts_and_timeline_retries_use_the_shared_runtime() {
             post_import_service::retry_capability(
                 &runtime,
                 &mut app_services::cases::CaseWriteSession::open_existing(
-                    &(&fixture.case.case_root).join("app.db")
+                    &fixture.case.case_root.join("app.db")
                 )
                 .unwrap(),
                 &fixture.case.meta.id,
@@ -576,7 +576,7 @@ fn published_artifacts_are_queryable_before_timeline_starts() {
     assert!(post_import_service::cancel_capability(
         &runtime,
         &mut app_services::cases::CaseWriteSession::open_existing(
-            &(&fixture.case.case_root).join("app.db")
+            &fixture.case.case_root.join("app.db")
         )
         .unwrap(),
         &fixture.case.meta.id,
@@ -588,7 +588,7 @@ fn published_artifacts_are_queryable_before_timeline_starts() {
     post_import_service::retry_capability(
         &runtime,
         &mut app_services::cases::CaseWriteSession::open_existing(
-            &(&fixture.case.case_root).join("app.db"),
+            &fixture.case.case_root.join("app.db"),
         )
         .unwrap(),
         &fixture.case.meta.id,
@@ -675,7 +675,7 @@ fn completed_capabilities_refresh_the_case_graph_publication() {
     post_import_service::enqueue_case_pending(
         &runtime,
         &mut app_services::cases::CaseWriteSession::open_existing(
-            &(&fixture.case.case_root).join("app.db"),
+            &fixture.case.case_root.join("app.db"),
         )
         .unwrap(),
         &fixture.case.meta.id,
@@ -918,7 +918,7 @@ fn rejected_registration_cannot_leave_a_retry_queued() {
     post_import_service::cancel_capability(
         &runtime,
         &mut app_services::cases::CaseWriteSession::open_existing(
-            &(&fixture.case.case_root).join("app.db"),
+            &fixture.case.case_root.join("app.db"),
         )
         .unwrap(),
         &fixture.case.meta.id,
@@ -933,7 +933,7 @@ fn rejected_registration_cannot_leave_a_retry_queued() {
     assert!(post_import_service::retry_capability(
         &runtime,
         &mut app_services::cases::CaseWriteSession::open_existing(
-            &(&fixture.case.case_root).join("app.db")
+            &fixture.case.case_root.join("app.db")
         )
         .unwrap(),
         &fixture.case.meta.id,
@@ -971,7 +971,7 @@ fn explicit_artifact_retry_executes_a_new_canonical_attempt() {
     assert!(post_import_service::cancel_capability(
         &runtime,
         &mut app_services::cases::CaseWriteSession::open_existing(
-            &(&fixture.case.case_root).join("app.db")
+            &fixture.case.case_root.join("app.db")
         )
         .unwrap(),
         &fixture.case.meta.id,
@@ -1016,7 +1016,7 @@ fn explicit_artifact_retry_executes_a_new_canonical_attempt() {
                     post_import_service::retry_capability(
                         &runtime,
                         &mut app_services::cases::CaseWriteSession::open_existing(
-                            &(&root).join("app.db"),
+                            &root.join("app.db"),
                         )
                         .unwrap(),
                         &case,
@@ -1086,7 +1086,7 @@ fn android_partial_extraction_publishes_available_facts_and_a_partial_capability
     post_import_service::enqueue_case_pending(
         &runtime,
         &mut app_services::cases::CaseWriteSession::open_existing(
-            &(&fixture.case.case_root).join("app.db"),
+            &fixture.case.case_root.join("app.db"),
         )
         .unwrap(),
         &fixture.case.meta.id,
@@ -1153,7 +1153,7 @@ fn case_open_resumes_original_queued_attempt_after_job_recovery() {
         post_import_service::enqueue_case_pending(
             &runtime,
             &mut app_services::cases::CaseWriteSession::open_existing(
-                &(&fixture.case.case_root).join("app.db")
+                &fixture.case.case_root.join("app.db")
             )
             .unwrap(),
             &fixture.case.meta.id,

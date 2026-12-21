@@ -9,7 +9,9 @@ fn records() -> MftBatch {
     let image = ntfs_fixture::image(32);
     let mut parser = MftRecordParser::new(1024, 512);
     let records = image[ntfs_fixture::MFT_OFFSET..]
-        .chunks_exact(1024)
+        .as_chunks::<1024>()
+        .0
+        .iter()
         .enumerate()
         .filter_map(|(i, record)| parser.parse(record, i as u64))
         .collect();

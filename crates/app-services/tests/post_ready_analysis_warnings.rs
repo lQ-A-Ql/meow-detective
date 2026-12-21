@@ -133,7 +133,7 @@ fn managed_analysis_preserves_corrupt_input_warnings_and_reuses_diagnostic_check
         post_import_service::enqueue_case_pending(
             &runtime,
             &mut app_services::cases::CaseWriteSession::open_existing(
-                &(&active.case_root).join("app.db")
+                &active.case_root.join("app.db")
             )
             .unwrap(),
             &active.meta.id,
@@ -146,7 +146,7 @@ fn managed_analysis_preserves_corrupt_input_warnings_and_reuses_diagnostic_check
         post_import_service::retry_capability(
             &runtime,
             &mut app_services::cases::CaseWriteSession::open_existing(
-                &(&active.case_root).join("app.db")
+                &active.case_root.join("app.db")
             )
             .unwrap(),
             &active.meta.id,
