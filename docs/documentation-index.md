@@ -78,7 +78,7 @@ powershell -ExecutionPolicy Bypass -File scripts/check-layer-fanout-guard.ps1
 |---|---:|
 | Rust workspace crate | 55 |
 | Tauri commands | 160 |
-| app-services source modules | 31 |
+| app-services source modules | 32 |
 | SQLite repositories | 79 logical repositories |
 | SQLite migration scripts | 105 |
 | frontend test files | 205 |
