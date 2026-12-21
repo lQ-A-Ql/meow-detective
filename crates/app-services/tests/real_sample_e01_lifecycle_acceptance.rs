@@ -411,7 +411,7 @@ fn run_import(
             "sourceCount":sources.len(), "state":storage.import_state, "platform":storage.platform,
             "sourceOwner":owner, "sourceDatabase":source_path, "warningCount":counts.warning_count,
             "skippedCount":counts.skipped_count, "failedCount":counts.failed_count,
-            "workersRequested":2, "analysisMode":"metadataOnly", "deferLinuxArtifacts":false,
+            "workersRequested":workers, "analysisMode":"metadataOnly", "deferLinuxArtifacts":false,
             "completion":completion
         })))
     })
