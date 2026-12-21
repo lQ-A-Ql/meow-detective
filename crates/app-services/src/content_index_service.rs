@@ -86,18 +86,23 @@ fn build_prepared(
     cancel: &AtomicBool,
     progress: &(dyn Fn(u64, u64) + Sync),
 ) -> Result<ContentIndexSummary, ContentIndexError> {
-    if let workspace::Prepared::Published { index, summary } = prepared {
-        publication.finish(connection, &index)?;
-        return Ok(summary);
-    }
-    let workspace::Prepared::Build {
-        index,
-        mut summary,
-        mut after,
-        build_id,
-    } = prepared
-    else {
-        unreachable!()
+    let (index, mut summary, mut after, build_id) = match prepared {
+        workspace::Prepared::Current { index, summary } => {
+            ensure_active(cancel)?;
+            publication.finish(connection, &index)?;
+            return Ok(summary);
+        }
+        workspace::Prepared::Sealed { summary } => {
+            ensure_active(cancel)?;
+            publication.replace(connection)?;
+            return Ok(summary);
+        }
+        workspace::Prepared::Build {
+            index,
+            summary,
+            after,
+            build_id,
+        } => (index, summary, after, build_id),
     };
     let projection = import_core::projections::MetadataProjection::new(
         publication.scope,
@@ -138,7 +143,8 @@ fn build_prepared(
         },
     )?;
     drop(index);
-    publication.replace(connection, publication.next)?;
+    ensure_active(cancel)?;
+    publication.replace(connection)?;
     Ok(summary)
 }
 
@@ -156,13 +162,10 @@ struct Publication<'a> {
 }
 
 impl Publication<'_> {
-    fn replace(
-        &self,
-        connection: &mut CaseWriteSession,
-        next: &Path,
-    ) -> Result<(), ContentIndexError> {
+    fn replace(&self, connection: &mut CaseWriteSession) -> Result<(), ContentIndexError> {
+        drop(self.validate_input()?);
         crate::search_service::clear_source_file_search_cache(self.root, &self.source.0)?;
-        import_core::processing::replace_index_generation(next, self.current)?;
+        import_core::processing::replace_index_generation(self.next, self.current)?;
         let index = SearchIndex::open(self.current).map_err(index_error)?;
         self.finish(connection, &index)
     }
@@ -172,6 +175,25 @@ impl Publication<'_> {
         connection: &mut CaseWriteSession,
         index: &SearchIndex,
     ) -> Result<(), ContentIndexError> {
+        let control = self.validate_input()?;
+        import_core::projections::publish_generation(
+            &control,
+            self.scope,
+            self.current,
+            &self.search_revision,
+            index.generation(),
+            index.schema_version(),
+        )?;
+        self.scope.with_case_fence(connection, |connection| {
+            connection.with_immediate_tx(|transaction| {
+                CaseContentIndexRepo::new(transaction).publish(self.key)?;
+                Ok(())
+            })
+        })
+    }
+
+    fn validate_input(&self) -> Result<persistence_source::SourceReadSession, ContentIndexError> {
+        self.scope.validate_full()?;
         let request = EvidenceTaskRequest::ContentIndex(ContentIndexRequest {
             source_revision: self.scope.source().clone(),
         });
@@ -189,20 +211,10 @@ impl Publication<'_> {
             self.root,
             self.source,
         )?;
-        import_core::projections::publish_generation(
-            &control,
-            self.scope,
-            self.current,
-            &self.search_revision,
-            index.generation(),
-            index.schema_version(),
-        )?;
-        self.scope.with_case_fence(connection, |connection| {
-            connection.with_immediate_tx(|transaction| {
-                CaseContentIndexRepo::new(transaction).publish(self.key)?;
-                Ok(())
-            })
-        })
+        if import_core::projections::input_revision(&control)? != self.search_revision {
+            return Err(ContentIndexError::InputChanged);
+        }
+        Ok(control)
     }
 }
 

@@ -33,6 +33,8 @@ pub enum CaseProjectionError {
     Infrastructure(#[from] crate::infrastructure_graph_service::InfrastructureProjectionError),
     #[error("case projection build cancelled")]
     Cancelled,
+    #[error("case projection inputs changed during rebuild")]
+    InputsChanged,
     #[error("case projection runtime failed: {0}")]
     Runtime(#[from] std::io::Error),
 }
@@ -51,6 +53,7 @@ impl domain::error::ServiceErrorCategory for CaseProjectionError {
             Self::Correlation(error) => error.category(),
             Self::Infrastructure(error) => error.category(),
             Self::Cancelled => domain::error::ErrorCategory::Cancelled,
+            Self::InputsChanged => domain::error::ErrorCategory::Validation,
             Self::Runtime(_) | Self::Database(_) => domain::error::ErrorCategory::Io,
         }
     }
@@ -65,7 +68,8 @@ pub fn rebuild_case_projections(
     ensure_not_cancelled(cancel_token)?;
     let pending = persistence_sqlite::repositories::StructureLifecycleRepo::new(case_conn)
         .list_pending_followups(case_id)?;
-    let source_requests = followups::source_requests(case_conn, case_root, case_id)?;
+    let inputs = followups::source_inputs(case_conn, case_root, case_id)?;
+    let source_requests = followups::pending_sources(case_conn, case_id, &inputs)?;
     crate::correlation::rebuild_correlation_snapshot_for_case(
         case_conn,
         case_root,
@@ -82,8 +86,14 @@ pub fn rebuild_case_projections(
     ensure_not_cancelled(cancel_token)?;
     crate::graph_service::rebuild_case_graph_for_case(case_conn, case_root, case_id, cancel_token)?;
     ensure_not_cancelled(cancel_token)?;
-    followups::complete(case_conn, case_id, &pending)?;
-    followups::complete_sources(case_conn, case_id, &source_requests)?;
+    case_conn.with_immediate_tx(|transaction| {
+        ensure_not_cancelled(cancel_token)?;
+        if followups::source_inputs(transaction, case_root, case_id)? != inputs {
+            return Err(CaseProjectionError::InputsChanged);
+        }
+        followups::complete(transaction, case_id, &pending, &source_requests)?;
+        Ok(())
+    })?;
     Ok(CaseProjectionBuildReport {
         graph_rebuilt: true,
         correlation_rebuilt: true,

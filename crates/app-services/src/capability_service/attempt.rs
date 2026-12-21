@@ -11,19 +11,18 @@ pub(super) fn attach(
     case_id: &str,
     row: &mut SourceCapability,
 ) -> Result<(), CapabilityServiceError> {
-    let profile = match row.capability {
-        CapabilityKind::Artifacts => "native-artifacts",
-        CapabilityKind::Timeline => "native-timeline",
-        CapabilityKind::Search => "native-search",
+    let runs = StructureRunRepo::new(connection);
+    let run = match row.capability {
+        CapabilityKind::Artifacts => runs.find_active_artifact_run(case_id, &row.data_source_id),
+        CapabilityKind::Timeline => {
+            runs.find_processing_run(case_id, &row.data_source_id, "native-timeline", true)
+        }
+        CapabilityKind::Search => {
+            runs.find_processing_run(case_id, &row.data_source_id, "native-search", true)
+        }
         _ => return Ok(()),
-    };
-    let Some(run) = StructureRunRepo::new(connection).find_processing_run(
-        case_id,
-        &row.data_source_id,
-        profile,
-        true,
-    )?
-    else {
+    }?;
+    let Some(run) = run else {
         return Ok(());
     };
     let job_id =

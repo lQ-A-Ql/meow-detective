@@ -10,8 +10,9 @@ const PROCESSING_REQUEST: &str = "json_type(run.request_json,'$.importOptions') 
      AND json_array_length(run.request_json,'$.targets')=0
      AND json_array_length(run.request_json,'$.goals')=1
      AND json_extract(run.request_json,'$.goals[0]')='analyze'
-     AND json_array_length(run.request_json,'$.analysisProfiles')=1
-     AND json_extract(run.request_json,'$.analysisProfiles[0]')
+     AND json_array_length(run.request_json,'$.analysisProfiles')=1";
+
+const MANAGED_PROFILE: &str = "json_extract(run.request_json,'$.analysisProfiles[0]')
         IN ('native-artifacts','native-timeline','native-search')";
 
 impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
@@ -59,7 +60,7 @@ impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
             &format!(
                 "SELECT EXISTS (
                 SELECT 1 FROM structure_runs AS run
-                WHERE run.case_id=?1 AND run.run_id=?2 AND {PROCESSING_REQUEST}
+                WHERE run.case_id=?1 AND run.run_id=?2 AND {PROCESSING_REQUEST} AND {MANAGED_PROFILE}
             )"
             ),
             params![key.case_id, key.run_id],
@@ -72,6 +73,33 @@ impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
         case_id: &str,
         source_id: &str,
         profile_id: &str,
+        active_only: bool,
+    ) -> RunRepoResult<Option<RunRecord>> {
+        self.find_processing_run_by_profiles(case_id, source_id, profile_id, None, active_only)
+    }
+
+    /// Artifact extraction and the plugin-only run both publish artifact results.
+    /// The plugin run is visible here, but remains outside the managed retry queue.
+    pub fn find_active_artifact_run(
+        &self,
+        case_id: &str,
+        source_id: &str,
+    ) -> RunRepoResult<Option<RunRecord>> {
+        self.find_processing_run_by_profiles(
+            case_id,
+            source_id,
+            "native-artifacts",
+            Some("native-plugins"),
+            true,
+        )
+    }
+
+    fn find_processing_run_by_profiles(
+        &self,
+        case_id: &str,
+        source_id: &str,
+        profile_id: &str,
+        alternate: Option<&str>,
         active_only: bool,
     ) -> RunRepoResult<Option<RunRecord>> {
         storage::label(case_id)?;
@@ -88,11 +116,14 @@ impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
                         AND attempt.owner_id=run.owner_id AND attempt.state=run.state
                      WHERE run.case_id=?1 AND {PROCESSING_REQUEST}
                         AND json_extract(run.request_json,'$.inputs[0].capture.source.sourceId')=?2
-                        AND json_extract(run.request_json,'$.analysisProfiles[0]')=?3
-                        AND (?4=0 OR run.state IN ('queued','running'))
-                     ORDER BY (run.state IN ('queued','running')) DESC,run.rowid DESC LIMIT 1"
+                        AND (({MANAGED_PROFILE}
+                              AND json_extract(run.request_json,'$.analysisProfiles[0]')=?3)
+                             OR json_extract(run.request_json,'$.analysisProfiles[0]')=?4)
+                        AND (?5=0 OR run.state IN ('queued','running'))
+                     ORDER BY (?4 IS NOT NULL AND run.state='running') DESC,
+                              (run.state IN ('queued','running')) DESC,run.rowid DESC LIMIT 1"
                 ),
-                params![case_id, source_id, profile_id, active_only],
+                params![case_id, source_id, profile_id, alternate, active_only],
                 |row| {
                     Ok(RunKey {
                         case_id: case_id.into(),
@@ -124,7 +155,7 @@ impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
                 "SELECT run.run_id FROM structure_runs AS run
                  WHERE run.case_id=?1 AND (?2 IS NULL OR run.run_id>?2)
                     AND run.state IN ('queued','running','interrupted')
-                    AND {PROCESSING_REQUEST}
+                    AND {PROCESSING_REQUEST} AND {MANAGED_PROFILE}
                  ORDER BY run.run_id LIMIT ?3"
             ))?
             .query_map(params![case_id, after_run_id, limit], |row| {
@@ -148,7 +179,8 @@ impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
             &format!(
                 "SELECT COUNT(*) FROM (
                     SELECT 1 FROM structure_runs AS run
-                    WHERE run.case_id=?1 AND run.state='queued' AND {PROCESSING_REQUEST}
+                    WHERE run.case_id=?1 AND run.state='queued'
+                      AND {PROCESSING_REQUEST} AND {MANAGED_PROFILE}
                     LIMIT ?2
                  )"
             ),

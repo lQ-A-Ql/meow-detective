@@ -6,8 +6,11 @@ use persistence_sqlite::repositories::ContentIndexRepo;
 use std::{io::Write, path::Path};
 
 pub(super) enum Prepared {
-    Published {
+    Current {
         index: SearchIndex,
+        summary: ContentIndexSummary,
+    },
+    Sealed {
         summary: ContentIndexSummary,
     },
     Build {
@@ -86,26 +89,16 @@ fn recover(
     if summary.expected != expected {
         return Ok(None);
     }
-    if stored.sealed && current.is_dir() {
-        if let Some(marker) = manifest::read(current)? {
-            let index = SearchIndex::open(current).map_err(index_error)?;
-            if marker.build_id == build_id
-                && marker.source_revision == revision
-                && marker.summary.complete
-                && marker.index_generation == index.generation()
-                && marker.index_opstamp == stored.index_opstamp
-                && encode(&marker.summary)? == stored.summary_json
-                && identity_matches(stored, &index)?
-                && index.document_count().map_err(index_error)? == expected
-            {
-                return Ok(Some(Prepared::Published {
-                    index,
-                    summary: marker.summary,
-                }));
-            }
+    if stored.sealed {
+        if let Some(index) = recover_sealed(stored, current, revision, build_id, &summary)? {
+            return Ok(Some(Prepared::Current { index, summary }));
         }
+        if recover_sealed(stored, next, revision, build_id, &summary)?.is_some() {
+            return Ok(Some(Prepared::Sealed { summary }));
+        }
+        return Ok(None);
     }
-    if stored.sealed || !next.is_dir() {
+    if !next.is_dir() {
         return Ok(None);
     }
     if std::fs::read_to_string(next.join("content-index-build.json"))? != build_id {
@@ -123,6 +116,32 @@ fn recover(
         after: stored.after_id.clone(),
         build_id: build_id.into(),
     }))
+}
+
+fn recover_sealed(
+    stored: &ContentIndexCheckpoint,
+    path: &Path,
+    revision: &str,
+    build_id: &str,
+    summary: &ContentIndexSummary,
+) -> Result<Option<SearchIndex>, ContentIndexError> {
+    let Some(marker) = manifest::read(path)? else {
+        return Ok(None);
+    };
+    if marker.build_id != build_id
+        || marker.source_revision != revision
+        || !summary.complete
+        || encode(&marker.summary)? != stored.summary_json
+        || marker.index_opstamp != stored.index_opstamp
+        || stored.index_generation.as_deref() != Some(marker.index_generation.as_str())
+        || projection::processed(summary) != summary.expected
+    {
+        return Ok(None);
+    }
+    let index = SearchIndex::open(path).map_err(index_error)?;
+    Ok((identity_matches(stored, &index)?
+        && index.document_count().map_err(index_error)? == summary.expected)
+        .then_some(index))
 }
 
 fn identity_matches(

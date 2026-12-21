@@ -437,6 +437,15 @@ fn directory_switch_without_completion_never_skips_the_remaining_files() {
 
 #[test]
 fn committed_directory_recovers_after_process_exit_without_reading_evidence_again() {
+    sealed_content_index_recovers_after_process_exit(false);
+}
+
+#[test]
+fn sealed_staging_directory_recovers_without_reading_evidence_again() {
+    sealed_content_index_recovers_after_process_exit(true);
+}
+
+fn sealed_content_index_recovers_after_process_exit(restore_staging: bool) {
     let case = setup();
     drop(
         persistence_source::runtime::close_source_store(&case.active.case_root, "source").unwrap(),
@@ -466,6 +475,28 @@ fn committed_directory_recovers_after_process_exit_without_reading_evidence_agai
             let summary = {
                 let prepared_input =
                     input(connection, &case.active.case_root, &case.active.meta.id);
+                if restore_staging {
+                    use domain::evidence_task::TaskInputIdentity;
+                    use sha2::{Digest, Sha256};
+                    let TaskInputIdentity::Source {
+                        input_fingerprint, ..
+                    } = prepared_input.identity()
+                    else {
+                        panic!("content index should be bound to a source");
+                    };
+                    let key = hex::encode(Sha256::digest(
+                        format!("content-v6:source:{input_fingerprint}").as_bytes(),
+                    ));
+                    let current = persistence_source::control::registered_source_index_dir(
+                        connection,
+                        &case.active.case_root,
+                        &domain::DataSourceId("source".into()),
+                    )
+                    .unwrap();
+                    // Emulate exit after sealing, before the directory switch.
+                    let staging = current.with_extension(format!("content-{}", &key[..32]));
+                    std::fs::rename(&current, staging).unwrap();
+                }
                 content_index_service::build(
                     connection,
                     &case.active.case_root,

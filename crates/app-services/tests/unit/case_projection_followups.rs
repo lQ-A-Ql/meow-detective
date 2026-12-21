@@ -5,6 +5,15 @@ use structure_runtime::runs::submit_structure_run;
 #[path = "../../../structure-runtime/tests/support/structure_runtime_fixture.rs"]
 mod fixture;
 
+fn complete_captured(
+    connection: &mut persistence_sqlite::CaseWriteSession,
+    case_id: &str,
+    pending: &[FollowupProjection],
+    sources: &[(domain::DataSourceId, String)],
+) -> DbResult<()> {
+    connection.with_immediate_tx(|tx| complete(tx, case_id, pending, sources))
+}
+
 fn owner(fixture: &fixture::Fixture) -> RunOwner {
     let source = fixture.source("projection-source", b"projection evidence");
     let submission = StructureSubmission::from_registered(&fixture.request(vec![source])).unwrap();
@@ -59,7 +68,7 @@ fn completion_confirms_all_captured_requests_and_preserves_new_versions() {
             .unwrap();
         (pending, updated)
     };
-    complete(&mut fixture.connection, &fixture.case_id.0, &pending).unwrap();
+    complete_captured(&mut fixture.connection, &fixture.case_id.0, &pending, &[]).unwrap();
     let remaining = StructureLifecycleRepo::new(&fixture.connection)
         .list_pending_followups(&fixture.case_id.0)
         .unwrap();
@@ -88,11 +97,45 @@ fn failed_completion_keeps_every_captured_request_pending() {
             .unwrap();
         pending
     };
-    assert!(complete(&mut fixture.connection, &fixture.case_id.0, &pending).is_err());
+    assert!(complete_captured(&mut fixture.connection, &fixture.case_id.0, &pending, &[]).is_err());
     assert_eq!(
         StructureLifecycleRepo::new(&fixture.connection)
             .list_pending_followups(&fixture.case_id.0)
             .unwrap(),
         pending
     );
+}
+
+#[test]
+fn failed_source_receipt_rolls_back_structure_and_source_confirmations() {
+    let mut fixture = fixture::Fixture::new();
+    let owner = owner(&fixture);
+    let case_id = &fixture.case_id.0;
+    let repository = StructureLifecycleRepo::new(&fixture.connection);
+    repository
+        .enqueue_followup(&owner, "case-graph", 1)
+        .unwrap();
+    let pending = repository.list_pending_followups(case_id).unwrap();
+    let sources = [
+        (
+            domain::DataSourceId("projection-source".into()),
+            "first".into(),
+        ),
+        (
+            domain::DataSourceId("missing-source".into()),
+            "second".into(),
+        ),
+    ];
+
+    assert!(complete_captured(&mut fixture.connection, case_id, &pending, &sources).is_err());
+
+    let repository = StructureLifecycleRepo::new(&fixture.connection);
+    assert_eq!(repository.list_pending_followups(case_id).unwrap(), pending);
+    assert_eq!(
+        repository
+            .completed_source_projection(case_id, &sources[0].0 .0)
+            .unwrap(),
+        None
+    );
+    complete_captured(&mut fixture.connection, case_id, &pending, &sources[..1]).unwrap();
 }

@@ -99,10 +99,19 @@ fn build_latest(
                     CaseProjectionError::Runtime(error.into_io())
                 }
             })?;
-        let report = super::rebuild_case_projections(conn, root, case_id, cancel)?;
+        let result = super::rebuild_case_projections(conn, root, case_id, cancel);
         let mut state = requests
             .lock()
             .map_err(|error| std::io::Error::other(error.to_string()))?;
+        if matches!(result, Err(CaseProjectionError::InputsChanged)) {
+            if state.epoch != epoch {
+                continue;
+            }
+            if state.active_job.as_deref() == Some(&job.0) {
+                state.active_job = None;
+            }
+        }
+        let report = result?;
         if state.epoch == epoch {
             if state.active_job.as_deref() == Some(&job.0) {
                 state.active_job = None;

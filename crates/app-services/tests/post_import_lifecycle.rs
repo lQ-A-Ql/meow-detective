@@ -183,6 +183,43 @@ fn prepare_processing(
     .run
 }
 
+#[test]
+fn plugin_attempt_is_visible_without_replacing_the_published_artifact_state() {
+    let fixture = import_directory();
+    let before = state(&fixture, CapabilityKindDto::Artifacts);
+    let plugin = prepare_processing(
+        &fixture,
+        structure_runtime::intake::NativeProcessingSelection::Plugins,
+    );
+    let connection = fixture.case.write_session().unwrap();
+    let repository = StructureRunRepo::new(&*connection);
+    assert!(!repository.is_source_processing_run(plugin.key()).unwrap());
+    assert!(repository
+        .find_processing_run(
+            &fixture.case.meta.id.0,
+            &fixture.source.0,
+            "native-artifacts",
+            true
+        )
+        .unwrap()
+        .is_none());
+    let row = capability_service::derive_capability_matrix(
+        &*connection,
+        &fixture.case.case_root,
+        &fixture.case.meta.id,
+    )
+    .unwrap()
+    .sources
+    .into_iter()
+    .find(|row| row.capability == CapabilityKindDto::Artifacts)
+    .unwrap();
+    assert_eq!(row.state, before);
+    let attempt = row.active_attempt.unwrap();
+    assert_eq!(attempt.run_id, plugin.key().run_id);
+    assert_eq!(attempt.attempt_id, plugin.registration.owner.attempt_id);
+    assert_eq!(attempt.state, CapabilityStateDto::Queued);
+}
+
 fn persisted_timeline_result(fixture: &ImportedCase, run: &RunRecord) -> NativeProcessingResult {
     let conn = fixture.case.write_session().unwrap();
     let owner = &run.registration.owner;
