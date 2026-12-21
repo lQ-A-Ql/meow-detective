@@ -88,6 +88,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         })
     }
 
+    #[cfg(feature = "test-fixtures")]
     pub fn checkpoint_projection_in_transaction(
         &self,
         tx: &crate::CaseWriteTx<'_>,

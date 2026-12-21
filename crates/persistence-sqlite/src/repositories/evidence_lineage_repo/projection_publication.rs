@@ -13,6 +13,7 @@ use super::{
 const PROJECTION_HEAD_CHUNK: usize = 500;
 
 impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
+    #[cfg(feature = "test-fixtures")]
     pub fn publish_projection_execution_in_transaction(
         &self,
         transaction: &crate::CaseWriteTx<'_>,
@@ -33,7 +34,8 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         )
     }
 
-    pub(crate) fn publish_projection_execution_in_transaction_raw(
+    #[cfg(feature = "test-fixtures")]
+    fn publish_projection_execution_in_transaction_raw(
         &self,
         transaction: &Transaction<'_>,
         publication: &AssertionPublication<'_>,
@@ -68,6 +70,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         result
     }
 
+    #[cfg(feature = "test-fixtures")]
     pub fn publish_prepared_projection_batch_in_transaction(
         &self,
         transaction: &crate::CaseWriteTx<'_>,
@@ -88,7 +91,8 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         )
     }
 
-    pub(crate) fn publish_prepared_projection_batch_in_transaction_raw(
+    #[cfg(feature = "test-fixtures")]
+    fn publish_prepared_projection_batch_in_transaction_raw(
         &self,
         transaction: &Transaction<'_>,
         batch: &PreparedProjectionBatch,

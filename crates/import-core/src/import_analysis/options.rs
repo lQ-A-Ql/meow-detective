@@ -19,10 +19,6 @@ impl JobOutcomeCounts {
         self.warning_count = self.warning_count.saturating_add(count as u32);
     }
 
-    pub fn add_skipped(&mut self, count: u32) {
-        self.skipped_count = self.skipped_count.saturating_add(count);
-    }
-
     pub fn add_failed(&mut self, count: u32) {
         self.failed_count = self.failed_count.saturating_add(count);
     }

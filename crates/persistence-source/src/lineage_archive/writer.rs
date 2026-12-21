@@ -183,19 +183,8 @@ impl ArchiveWriter {
         Ok(())
     }
 
-    pub fn complete_page(&mut self, page: &str) -> Result<()> {
+    pub fn complete_page(&mut self) -> Result<()> {
         if self.buffer.unsynced + self.buffer.bytes >= SYNC_BYTES {
-            let root = self.tree.finish(|_, _, _| Ok(()))?;
-            let marker = serde_json::to_vec(&(page, self.tree.count, root))?;
-            let key = super::encode_key(
-                "lineage.sync.v1",
-                &[
-                    super::KeyPart::Text(self.scope.clone()),
-                    super::KeyPart::U64(self.tree.count),
-                ],
-            )
-            .map_err(storage_error)?;
-            self.buffer.put(&self.store, key, marker)?;
             self.buffer.sync(&self.store)?;
         }
         Ok(())

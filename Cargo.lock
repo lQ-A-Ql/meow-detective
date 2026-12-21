@@ -5043,6 +5043,7 @@ dependencies = [
  "fjall",
  "hex",
  "memcomparable",
+ "persistence-fjall",
  "postcard",
  "serde",
  "serde_bytes",

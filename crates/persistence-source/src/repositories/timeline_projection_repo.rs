@@ -1,4 +1,4 @@
-use persistence_sqlite::{DbError, DbResult};
+use persistence_sqlite::DbResult;
 use rusqlite::{params, Connection, OptionalExtension};
 use std::marker::PhantomData;
 
@@ -140,14 +140,5 @@ impl<M: SourceAccessMode> TimelineProjectionRepo<'_, M> {
             )
             .optional()?;
         Ok(row)
-    }
-}
-
-impl<M: SourceWriteMode> TimelineProjectionRepo<'_, M> {
-    pub fn clear_file_activity_projection(&self, graph_tables_present: bool) -> DbResult<()> {
-        let _ = graph_tables_present;
-        Err(DbError::System(
-            "timeline detail projection is owned by Fjall".into(),
-        ))
     }
 }

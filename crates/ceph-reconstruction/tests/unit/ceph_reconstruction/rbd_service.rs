@@ -250,8 +250,8 @@ fn rbd_header_lookup_prefers_bounded_fjall_parser_projection() {
         "data_pool_id": 8
     });
     source
-        .parser_upsert(
-            &ParserRecord {
+        .parser_upsert_batch(
+            &[ParserRecord {
                 id: "table:ceph_bluestore_rbd_headers:1".to_owned(),
                 data_source_id: source_id.0.clone(),
                 family: "ceph".to_owned(),
@@ -261,7 +261,7 @@ fn rbd_header_lookup_prefers_bounded_fjall_parser_projection() {
                     payload.to_string().as_bytes(),
                 ),
                 payload,
-            },
+            }],
             PersistMode::SyncAll,
         )
         .expect("persist parser projection");

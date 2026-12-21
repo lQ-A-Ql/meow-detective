@@ -235,23 +235,6 @@ impl<'a, M: crate::CaseAccessMode> StructureLifecycleRepo<'a, M> {
         rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
     }
 
-    pub fn mark_source_catalog_handoff_failed(
-        &self,
-        data_source_id: &str,
-        message: &str,
-    ) -> DbResult<()>
-    where
-        M: crate::CaseWriteMode,
-    {
-        self.conn.execute(
-            "UPDATE structure_source_catalog_handoffs
-             SET status='failed',error_message=?2,updated_at=datetime('now')
-             WHERE data_source_id=?1",
-            params![data_source_id, message],
-        )?;
-        Ok(())
-    }
-
     pub fn get_outcome(&self, owner: &RunOwner) -> DbResult<Option<AttemptOutcome>> {
         self.conn
             .query_row(
@@ -363,27 +346,6 @@ impl<'a, M: crate::CaseAccessMode> StructureLifecycleRepo<'a, M> {
             ],
         )?;
         Ok(())
-    }
-
-    pub fn find_evidence_task(&self, owner: &RunOwner) -> DbResult<Option<EvidenceTaskBinding>> {
-        self.conn
-            .query_row(
-                "SELECT task_id FROM structure_run_evidence_tasks
-                 WHERE case_id=?1 AND run_id=?2 AND attempt_id=?3 AND owner_id=?4",
-                params![
-                    owner.key.case_id,
-                    owner.key.run_id,
-                    owner.attempt_id,
-                    owner.owner_id
-                ],
-                |row| {
-                    Ok(EvidenceTaskBinding {
-                        task_id: row.get(0)?,
-                    })
-                },
-            )
-            .optional()
-            .map_err(Into::into)
     }
 
     pub fn find_evidence_task_for_run(

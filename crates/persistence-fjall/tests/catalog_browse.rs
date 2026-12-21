@@ -201,11 +201,12 @@ fn parallel_replacement_moves_and_deletes_keep_parent_counts_consistent() {
         .collect::<Vec<_>>();
     for _ in 0..2 {
         let mut chunks = entries.chunks(128);
-        store
-            .upsert_parallel("source", &std::sync::atomic::AtomicBool::new(false), || {
-                Ok(chunks.next().map(|batch| batch.to_vec()))
-            })
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let session = store.begin_write("source").unwrap();
+        session
+            .append(&cancel, || Ok(chunks.next().map(|batch| batch.to_vec())))
             .unwrap();
+        session.finish(&cancel).unwrap();
         assert_eq!(
             store
                 .browse(&store.read_snapshot(), &query())

@@ -154,17 +154,6 @@ impl<'a, M: SourceAccessMode> DataSourceRepo<'a, M> {
         )? == 1)
     }
 
-    pub fn case_id_optional(&self, id: &DataSourceId) -> DbResult<Option<CaseId>> {
-        self.conn
-            .query_row(
-                "SELECT case_id FROM data_sources WHERE id=?1",
-                [&id.0],
-                |row| Ok(CaseId(row.get(0)?)),
-            )
-            .optional()
-            .map_err(Into::into)
-    }
-
     pub fn list_source_ids(&self) -> DbResult<Vec<DataSourceId>> {
         let mut statement = self
             .conn

@@ -333,8 +333,10 @@ fn parallel_catalog_batches_account_for_encoded_records_and_all_indexes() {
     let store = CatalogRecordStore::open(root.path(), DatabaseConfig::default()).unwrap();
     let mut next = 0usize;
     let parent = "catalog-directory/".repeat(12);
-    let report = store
-        .upsert_parallel("source", &std::sync::atomic::AtomicBool::new(false), || {
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let session = store.begin_write("source").unwrap();
+    session
+        .append(&cancel, || {
             if next == 40_960 {
                 return Ok(None);
             }
@@ -349,6 +351,7 @@ fn parallel_catalog_batches_account_for_encoded_records_and_all_indexes() {
             Ok(Some(records))
         })
         .unwrap();
+    let report = session.finish(&cancel).unwrap();
     assert_eq!(report.workers_used, 8);
     let snapshot = store.read_snapshot();
     assert_eq!(store.count(&snapshot, Some("source")).unwrap(), 40_960);

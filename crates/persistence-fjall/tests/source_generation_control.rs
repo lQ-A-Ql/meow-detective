@@ -119,7 +119,7 @@ fn cancelled_replacement_preserves_the_original_seal_and_rejects_parallel_ingest
     );
     cancel.store(false, Ordering::Release);
     let catalog = persistence_fjall::CatalogRecordStore::from_source_store(source.clone());
-    let result = catalog.upsert_parallel("source", &cancel, || panic!("sealed input was consumed"));
+    let result = catalog.begin_write("source");
     assert!(matches!(result, Err(FjallStorageError::InvalidEnvelope(_))));
     assert!(matches!(
         source.write_raw(

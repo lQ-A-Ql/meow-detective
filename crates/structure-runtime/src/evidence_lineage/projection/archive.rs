@@ -191,7 +191,7 @@ impl ArchiveBuild {
                 },
             )?;
         }
-        self.writer.complete_page(&verified.cursor().page_sha256)?;
+        self.writer.complete_page()?;
         Ok(())
     }
 }

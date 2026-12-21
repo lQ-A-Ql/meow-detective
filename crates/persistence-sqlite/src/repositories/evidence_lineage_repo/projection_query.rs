@@ -34,6 +34,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         raw.map(parse).transpose()
     }
 
+    #[cfg(feature = "test-fixtures")]
     pub fn recoverable_projections(
         &self,
         case_id: &str,

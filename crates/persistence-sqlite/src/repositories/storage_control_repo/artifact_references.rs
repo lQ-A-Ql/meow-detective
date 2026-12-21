@@ -61,32 +61,6 @@ impl<M: crate::CaseAccessMode> StorageControlRepo<'_, M> {
         )?;
         Ok(changed == 1)
     }
-
-    pub fn release_artifact_owner_references(
-        &self,
-        case_id: &str,
-        source_id: &str,
-        owner_kind: &str,
-        role: &str,
-        owner_ids: &[String],
-    ) -> DbResult<usize>
-    where
-        M: crate::CaseWriteMode,
-    {
-        let mut statement = self.connection.prepare_cached(
-            "UPDATE artifact_references
-             SET released_at = datetime('now')
-             WHERE case_id = ?1 AND source_id = ?2 AND owner_kind = ?3
-               AND role = ?4 AND owner_id = ?5 AND released_at IS NULL",
-        )?;
-        let mut released = 0usize;
-        for owner_id in owner_ids {
-            released = released.saturating_add(
-                statement.execute(params![case_id, source_id, owner_kind, role, owner_id])?,
-            );
-        }
-        Ok(released)
-    }
 }
 
 fn map_artifact_reference(row: &rusqlite::Row<'_>) -> rusqlite::Result<ArtifactReferenceRecord> {

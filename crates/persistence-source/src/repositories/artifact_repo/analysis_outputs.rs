@@ -35,38 +35,6 @@ impl<M: crate::session::SourceAccessMode> ArtifactRepo<'_, M> {
         ))
     }
 
-    pub fn delete_analysis_outputs_by_extractor_in_transaction(
-        &self,
-        source_object_id: &str,
-        extractor_id: &str,
-    ) -> DbResult<usize>
-    where
-        M: crate::session::SourceWriteMode,
-    {
-        if let Some(store) = crate::detail::open_store_for_write_raw(self.conn)? {
-            let source_id = crate::detail::source_id_raw(self.conn)?.ok_or_else(|| {
-                persistence_sqlite::DbError::System("source identity is missing".into())
-            })?;
-            return persistence_fjall::ArtifactRecordStore::from_source_store((*store).clone())
-                .delete_by_source_object_where(
-                    &source_id,
-                    source_object_id,
-                    persistence_fjall::PersistMode::SyncAll,
-                    |record| {
-                        record
-                            .attrs
-                            .get("extractorId")
-                            .and_then(serde_json::Value::as_str)
-                            == Some(extractor_id)
-                    },
-                )
-                .map_err(|error| persistence_sqlite::DbError::System(error.to_string()));
-        }
-        Err(persistence_sqlite::DbError::System(
-            "source detail storage is missing".into(),
-        ))
-    }
-
     pub fn list_analysis_outputs(
         &self,
         source_object_id: &str,

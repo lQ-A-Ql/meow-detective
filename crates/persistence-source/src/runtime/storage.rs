@@ -1,4 +1,6 @@
-use artifact_storage::{ArtifactStorageError, ArtifactStore, ObjectAddress};
+#[cfg(feature = "test-support")]
+use artifact_storage::ObjectAddress;
+use artifact_storage::{ArtifactStorageError, ArtifactStore};
 use persistence_fjall::{
     CatalogPage, CatalogRecordStore, DatabaseConfig, FileEntryRecord, FjallStorageError,
     KeyspaceName, PersistMode, ScanDirection, SourceReadSnapshot, SourceStore, TimelinePage,
@@ -129,19 +131,6 @@ impl StorageRuntime<ReadWrite> {
         })
     }
 
-    pub fn open_with_config(
-        source_root: impl AsRef<Path>,
-        config: DatabaseConfig,
-    ) -> Result<Self, StorageRuntimeError> {
-        let parts = open_parts(source_root.as_ref(), false, config)?;
-        Ok(Self {
-            source_root: parts.source_root,
-            source_store: parts.source_store,
-            artifact_store: parts.artifact_store,
-            _mode: PhantomData,
-        })
-    }
-
     pub fn case(&self) -> ReadWriteCaseStorageHandle {
         CaseStorageHandle::new(&self.source_root, Arc::clone(&self.artifact_store))
     }
@@ -235,6 +224,7 @@ impl<Mode> SourceStorageHandle<Mode> {
             .map_err(StorageRuntimeError::Source)
     }
 
+    #[cfg(feature = "test-support")]
     pub fn read_artifact(&self, address: &ObjectAddress) -> Result<Vec<u8>, StorageRuntimeError> {
         self.artifact_store
             .read(address)
@@ -266,19 +256,6 @@ impl<Mode> SourceStorageHandle<Mode> {
             .map_err(StorageRuntimeError::Source)
     }
 
-    pub fn catalog_list_root_directories(
-        &self,
-        snapshot: &SourceReadSnapshot,
-        source_id: &str,
-        cursor: Option<&[u8]>,
-        direction: ScanDirection,
-        limit: usize,
-    ) -> Result<CatalogPage, StorageRuntimeError> {
-        CatalogRecordStore::from_source_store((*self.source_store).clone())
-            .list_root_directories(snapshot, source_id, cursor, direction, limit)
-            .map_err(StorageRuntimeError::Source)
-    }
-
     pub fn catalog_list_all(
         &self,
         snapshot: &SourceReadSnapshot,
@@ -303,20 +280,6 @@ impl<Mode> SourceStorageHandle<Mode> {
     ) -> Result<CatalogPage, StorageRuntimeError> {
         CatalogRecordStore::from_source_store((*self.source_store).clone())
             .find_by_path(snapshot, source_id, path, cursor, direction, limit)
-            .map_err(StorageRuntimeError::Source)
-    }
-
-    pub fn catalog_find_by_hash(
-        &self,
-        snapshot: &SourceReadSnapshot,
-        source_id: &str,
-        hash_sha256: &str,
-        cursor: Option<&[u8]>,
-        direction: ScanDirection,
-        limit: usize,
-    ) -> Result<CatalogPage, StorageRuntimeError> {
-        CatalogRecordStore::from_source_store((*self.source_store).clone())
-            .find_by_hash(snapshot, source_id, hash_sha256, cursor, direction, limit)
             .map_err(StorageRuntimeError::Source)
     }
 
@@ -358,27 +321,6 @@ impl<Mode> SourceStorageHandle<Mode> {
             .map_err(StorageRuntimeError::Source)
     }
 
-    pub fn timeline_list_by_source_object(
-        &self,
-        snapshot: &SourceReadSnapshot,
-        source_id: &str,
-        source_object_id: &str,
-        cursor: Option<&[u8]>,
-        direction: ScanDirection,
-        limit: usize,
-    ) -> Result<TimelinePage, StorageRuntimeError> {
-        TimelineRecordStore::from_source_store((*self.source_store).clone())
-            .list_by_source_object(
-                snapshot,
-                source_id,
-                source_object_id,
-                cursor,
-                direction,
-                limit,
-            )
-            .map_err(StorageRuntimeError::Source)
-    }
-
     pub fn timeline_cursor_revision(
         &self,
         snapshot: &SourceReadSnapshot,
@@ -415,6 +357,7 @@ impl SourceStorageHandle<ReadWrite> {
             .map_err(StorageRuntimeError::Source)
     }
 
+    #[cfg(feature = "test-support")]
     pub fn catalog_upsert(
         &self,
         record: &FileEntryRecord,
@@ -425,17 +368,7 @@ impl SourceStorageHandle<ReadWrite> {
             .map_err(StorageRuntimeError::Source)
     }
 
-    pub fn catalog_delete(
-        &self,
-        source_id: &str,
-        record_id: &str,
-        mode: PersistMode,
-    ) -> Result<bool, StorageRuntimeError> {
-        CatalogRecordStore::from_source_store((*self.source_store).clone())
-            .delete(source_id, record_id, mode)
-            .map_err(StorageRuntimeError::Source)
-    }
-
+    #[cfg(feature = "test-support")]
     pub fn timeline_upsert(
         &self,
         record: &TimelineRecord,
@@ -446,6 +379,7 @@ impl SourceStorageHandle<ReadWrite> {
             .map_err(StorageRuntimeError::Source)
     }
 
+    #[cfg(feature = "test-support")]
     pub fn timeline_delete(
         &self,
         source_id: &str,

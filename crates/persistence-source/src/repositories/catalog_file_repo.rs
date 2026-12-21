@@ -79,15 +79,4 @@ impl<'a, M: crate::session::SourceAccessMode> CatalogFileRepo<'a, M> {
         }
         Err(DbError::System("source detail storage is missing".into()))
     }
-
-    pub fn update_root_in_transaction(&self, entry: &FileEntry) -> DbResult<()>
-    where
-        M: crate::session::SourceWriteMode,
-    {
-        if crate::detail::open_store_raw(self.conn)?.is_some() {
-            return FileRepo::<crate::session::ReadWrite>::new_raw(self.conn)
-                .update_root_metadata(entry);
-        }
-        Err(DbError::System("source detail storage is missing".into()))
-    }
 }

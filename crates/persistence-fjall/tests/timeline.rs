@@ -100,23 +100,25 @@ fn replacement_commits_records_counts_indexes_and_revision_together() {
     replacement.parser_id = Some("timeline.file_modified".into());
     let mut invalid = replacement.clone();
     invalid.id.clear();
+    let mut invalid_batch = Some(vec![replacement.clone(), invalid]);
     assert!(store
-        .replace_by_parser_prefix(
+        .replace_by_parser_prefix_streamed::<persistence_fjall::FjallStorageError, _>(
             "source",
             "timeline.file_",
-            &[replacement.clone(), invalid],
-            PersistMode::SyncAll
+            PersistMode::SyncAll,
+            || Ok(invalid_batch.take()),
         )
         .is_err());
     let failed = store.read_snapshot();
     assert_eq!(store.get(&failed, "source", "old").unwrap(), Some(original));
     assert_eq!(store.cursor_revision(&failed).unwrap(), revision);
+    let mut batch = Some(vec![replacement]);
     store
-        .replace_by_parser_prefix(
+        .replace_by_parser_prefix_streamed::<persistence_fjall::FjallStorageError, _>(
             "source",
             "timeline.file_",
-            &[replacement],
             PersistMode::SyncAll,
+            || Ok(batch.take()),
         )
         .unwrap();
     let after = store.read_snapshot();

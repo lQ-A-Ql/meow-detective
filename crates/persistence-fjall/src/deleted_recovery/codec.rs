@@ -20,6 +20,7 @@ pub(super) const SOURCE_FAMILY: &str = "recovery.source";
 pub(super) const HASH_FAMILY: &str = "recovery.hash";
 pub(super) const RANGE_FAMILY: &str = "recovery.range";
 pub(super) const ISSUE_FAMILY: &str = "recovery.issue";
+#[cfg(feature = "test-fixtures")]
 pub(super) const TOMBSTONE_FAMILY: &str = "recovery.tombstone";
 
 impl DeletedRecoveryHashAlgorithm {
@@ -177,6 +178,7 @@ pub(super) fn recovery_key(source_id: &str, recovery_id: &str) -> Result<Vec<u8>
     )
 }
 
+#[cfg(feature = "test-fixtures")]
 pub(super) fn tombstone_key(source_id: &str, scan_id: &str) -> Result<Vec<u8>> {
     encode_key(
         TOMBSTONE_FAMILY,

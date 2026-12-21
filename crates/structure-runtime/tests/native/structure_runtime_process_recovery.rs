@@ -600,7 +600,7 @@ fn assert_archive_version_chain(
                 )
                 .unwrap();
         }
-        writer.complete_page("page-one").unwrap();
+        writer.complete_page().unwrap();
         writer
             .append(build(last.clone(), 0, "page-two"), history)
             .unwrap();

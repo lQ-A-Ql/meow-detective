@@ -3,17 +3,21 @@
 //! Summaries require the published `timeline.count` index and use bounded
 //! index probes. Empty sources return an empty summary.
 
-use super::facet_index::{
-    edge_bounds, index_edge_timestamp, index_family_and_parts, whole_second_end, whole_second_start,
-};
+#[cfg(feature = "test-fixtures")]
+use super::facet_index::{edge_bounds, index_family_and_parts};
+use super::facet_index::{index_edge_timestamp, whole_second_end, whole_second_start};
 use super::timeline_count::counts_ready;
-use super::{decode_record, TimelinePage, TimelineRecordStore, RECORD_FAMILY};
+#[cfg(feature = "test-fixtures")]
+use super::{decode_record, TimelinePage};
+use super::{TimelineRecordStore, RECORD_FAMILY};
+#[cfg(feature = "test-fixtures")]
+use crate::{codec::VersionedEnvelope, scan::ScanBounds};
 use crate::{
-    codec::{decode_key, encode_key, KeyPart, VersionedEnvelope},
+    codec::{decode_key, encode_key, KeyPart},
     database::SourceReadSnapshot,
     errors::{FjallStorageError, Result},
     keyspaces::KeyspaceName,
-    scan::{ScanBounds, ScanDirection},
+    scan::ScanDirection,
 };
 use chrono::{DateTime, Utc};
 use std::collections::BTreeMap;
@@ -120,6 +124,7 @@ impl<S: crate::read_capability::SourceRecordRead> TimelineRecordStore<S> {
         })
     }
 
+    #[cfg(feature = "test-fixtures")]
     pub fn list_in_time_window(
         &self,
         snapshot: &SourceReadSnapshot,

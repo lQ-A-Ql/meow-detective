@@ -118,24 +118,4 @@ impl<M: crate::CaseAccessMode> StructureLifecycleRepo<'_, M> {
         )?;
         Ok(())
     }
-
-    pub fn mark_followup_failed(
-        &self,
-        case_id: &str,
-        run_id: &str,
-        attempt_id: &str,
-        projection_kind: &str,
-        message: &str,
-    ) -> DbResult<()>
-    where
-        M: crate::CaseWriteMode,
-    {
-        self.conn.execute(
-            "UPDATE structure_followup_projections
-             SET status='failed',last_error=?5,updated_at=datetime('now')
-             WHERE case_id=?1 AND run_id=?2 AND attempt_id=?3 AND projection_kind=?4",
-            params![case_id, run_id, attempt_id, projection_kind, message],
-        )?;
-        Ok(())
-    }
 }

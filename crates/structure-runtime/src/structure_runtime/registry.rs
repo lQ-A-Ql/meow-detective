@@ -53,21 +53,6 @@ pub(crate) struct SourceBindingQueries<'a> {
 }
 
 impl BindingContext<'_> {
-    pub fn matching_capabilities(
-        &self,
-        prerequisite: &BindingPrerequisite,
-    ) -> Result<Vec<&CapabilityEntry>, super::FrontierError> {
-        self.capabilities.matching(prerequisite)
-    }
-
-    pub fn match_analysis_inputs(
-        &self,
-        scope_id: &str,
-        requirements: &[super::AnalysisInputRequirement],
-    ) -> Result<super::AnalysisInputMatch, super::AnalysisInputError> {
-        super::match_inputs(scope_id, requirements, self.capabilities)
-    }
-
     pub(in crate::structure_runtime) fn target_selected(
         &self,
         target: &domain::structure::TargetSelector,

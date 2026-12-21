@@ -6,6 +6,7 @@ use super::{ArchiveRead, Index, NativeRecord, Registration};
 use domain::evidence_lineage::{EvidenceRef, ExecutionEvidenceLink};
 
 impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
+    #[cfg(feature = "test-fixtures")]
     pub fn investigation_contains(&self, subject: &EvidenceRef) -> LineageRepoResult<bool> {
         use domain::evidence_lineage::EvidenceKind;
         let kind = match subject.kind() {

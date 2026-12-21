@@ -103,6 +103,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
     }
 
     /// A caller-supplied clock allows the recovery scheduler to use one timestamp per batch.
+    #[cfg(feature = "test-fixtures")]
     pub fn recover_expired_projections_in_transaction(
         &self,
         tx: &crate::CaseWriteTx<'_>,
@@ -121,7 +122,8 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         )
     }
 
-    pub(crate) fn recover_expired_projections_in_transaction_raw(
+    #[cfg(feature = "test-fixtures")]
+    fn recover_expired_projections_in_transaction_raw(
         &self,
         tx: &Transaction<'_>,
         case_id: &str,

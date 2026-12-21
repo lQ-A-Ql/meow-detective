@@ -1,9 +1,7 @@
 use domain::TimelineEvent;
-use persistence_sqlite::DbError;
 use persistence_sqlite::DbResult;
 use rusqlite::Connection;
 
-mod analysis_outputs;
 mod native;
 mod persistence;
 mod visit_sources;
@@ -230,41 +228,6 @@ impl<'a, M: crate::session::SourceAccessMode> TimelineRepo<'a, M> {
         ))
     }
 
-    pub fn query_filtered_for_case(
-        &self,
-        offset: u64,
-        limit: u32,
-        case_id: Option<&str>,
-        time_start: Option<&str>,
-        time_end: Option<&str>,
-        event_type: Option<&str>,
-    ) -> DbResult<Vec<TimelineEvent>> {
-        let events = native::filtered(
-            &self.access,
-            offset,
-            limit,
-            time_start,
-            time_end,
-            event_type,
-        )?
-        .ok_or_else(|| {
-            persistence_sqlite::DbError::System("source detail storage is missing".into())
-        })?;
-        if let Some(case_id) = case_id {
-            let owner: String =
-                self.conn
-                    .query_row("SELECT case_id FROM data_sources LIMIT 1", [], |row| {
-                        row.get(0)
-                    })?;
-            if owner != case_id {
-                return Err(DbError::System(
-                    "timeline source case owner mismatch".into(),
-                ));
-            }
-        }
-        Ok(events)
-    }
-
     /// Count timeline events with optional filtering.
     pub fn count_filtered(
         &self,
@@ -275,32 +238,6 @@ impl<'a, M: crate::session::SourceAccessMode> TimelineRepo<'a, M> {
         native::count_filtered(&self.access, time_start, time_end, event_type)?.ok_or_else(|| {
             persistence_sqlite::DbError::System("source detail storage is missing".into())
         })
-    }
-
-    pub fn count_filtered_for_case(
-        &self,
-        case_id: Option<&str>,
-        time_start: Option<&str>,
-        time_end: Option<&str>,
-        event_type: Option<&str>,
-    ) -> DbResult<u64> {
-        let count = native::count_filtered(&self.access, time_start, time_end, event_type)?
-            .ok_or_else(|| {
-                persistence_sqlite::DbError::System("source detail storage is missing".into())
-            })?;
-        if let Some(case_id) = case_id {
-            let owner: String =
-                self.conn
-                    .query_row("SELECT case_id FROM data_sources LIMIT 1", [], |row| {
-                        row.get(0)
-                    })?;
-            if owner != case_id {
-                return Err(DbError::System(
-                    "timeline source case owner mismatch".into(),
-                ));
-            }
-        }
-        Ok(count)
     }
 
     pub fn find_by_id(&self, event_id: &str) -> DbResult<Option<TimelineEvent>> {

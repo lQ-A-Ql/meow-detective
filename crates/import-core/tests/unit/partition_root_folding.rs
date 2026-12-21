@@ -221,7 +221,7 @@ fn catalog_records(
 /// NTFS-style staging DB: a synthetic `\` root (MFT record 5) with children
 /// pointing at it, plus a nested file. This is the shape the MFT enumerator
 /// writes — the `\` root must be folded into the partition placeholder.
-fn seed_ntfs_staging(case_root: &std::path::Path) {
+fn seed_ntfs_catalog(case_root: &std::path::Path) {
     let conn = staging::open_partition_staging(case_root, DS_ID, 0).unwrap();
     for (id, parent, path, name, entry_type, size) in [
         ("mft:0:5", None, "", "\\", EntryType::Directory, None),
@@ -323,7 +323,7 @@ fn full_merge_yields_only_partition_roots_no_bare_fs_roots() {
     .unwrap();
 
     // Build per-partition staging DBs.
-    seed_ntfs_staging(case_root);
+    seed_ntfs_catalog(case_root);
     seed_fat_staging(case_root);
 
     let mut manifest = staging::StagingManifest::create(DS_ID, "/disk.E01", "E01");
@@ -473,7 +473,7 @@ fn repeated_merge_is_idempotent_and_stays_folded() {
     )
     .unwrap();
 
-    seed_ntfs_staging(case_root);
+    seed_ntfs_catalog(case_root);
     seed_fat_staging(case_root);
 
     let mut manifest = staging::StagingManifest::create(DS_ID, "/disk.E01", "E01");

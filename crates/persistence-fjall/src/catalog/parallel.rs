@@ -50,18 +50,6 @@ impl CatalogRecordStore {
         })
     }
 
-    pub fn upsert_parallel(
-        &self,
-        source: &str,
-        cancel: &AtomicBool,
-        producer: impl FnMut() -> Result<Option<Vec<FileEntryRecord>>>,
-    ) -> Result<NativeWriteReport> {
-        crate::source_store::ensure_not_cancelled(cancel)?;
-        let session = self.begin_write(source)?;
-        session.append(cancel, producer)?;
-        session.finish(cancel)
-    }
-
     pub(super) fn parallel_actions(
         &self,
         snapshot: &SourceReadSnapshot,

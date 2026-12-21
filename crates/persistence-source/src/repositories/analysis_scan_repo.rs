@@ -66,10 +66,6 @@ impl<'a, M: SourceAccessMode> AnalysisScanRepo<'a, M> {
         }
     }
 
-    pub fn storage_available(&self) -> DbResult<bool> {
-        self.source_meta_available()
-    }
-
     pub fn is_clean(
         &self,
         source_object_id: &str,

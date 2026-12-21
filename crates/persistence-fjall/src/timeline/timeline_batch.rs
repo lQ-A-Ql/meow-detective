@@ -121,27 +121,6 @@ impl TimelineRecordStore {
         Ok(deleted)
     }
 
-    pub fn replace_by_parser_prefix(
-        &self,
-        source_id: &str,
-        prefix: &str,
-        records: &[TimelineRecord],
-        mode: PersistMode,
-    ) -> Result<()> {
-        let mut records = Some(records.to_vec());
-        self.replace_by_parser_prefix_streamed(
-            source_id,
-            prefix,
-            mode,
-            move || -> Result<Option<Vec<TimelineRecord>>> { Ok(records.take()) },
-        )
-        .map(|_| ())
-        .map_err(|error| match error {
-            crate::TimelineStreamError::Storage(error) => error,
-            crate::TimelineStreamError::Producer(error) => error,
-        })
-    }
-
     pub fn replace_by_parser_prefix_streamed<E, F>(
         &self,
         source_id: &str,

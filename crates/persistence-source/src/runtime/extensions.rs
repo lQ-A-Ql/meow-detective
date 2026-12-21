@@ -1,24 +1,15 @@
 use super::partition_marker::partition_projection_marker;
 use super::search_marker::{SearchProjectionMarker, SEARCH_PROJECTION_MARKER_SCHEMA_VERSION};
 use super::{ReadOnlySourceStorageHandle, ReadWriteSourceStorageHandle, StorageRuntimeError};
+#[cfg(feature = "test-support")]
+use persistence_fjall::ArtifactRecord;
 use persistence_fjall::{
-    ArtifactPage, ArtifactRecord, ArtifactRecordStore, CatalogPage, CatalogRecordStore,
-    FileEntryRecord, ParserFieldQuery, ParserPage, ParserRecord, ParserRecordStore, PartitionPage,
-    PartitionRecord, PartitionRecordStore, PersistMode, ScanDirection, SourceReadSnapshot,
+    ArtifactPage, ArtifactRecordStore, CatalogPage, CatalogRecordStore, FileEntryRecord,
+    ParserFieldQuery, ParserPage, ParserRecord, ParserRecordStore, PartitionPage, PartitionRecord,
+    PartitionRecordStore, PersistMode, ScanDirection, SourceReadSnapshot,
 };
 
 impl ReadOnlySourceStorageHandle {
-    pub fn artifact_contains(
-        &self,
-        snapshot: &SourceReadSnapshot,
-        source_id: &str,
-        record_id: &str,
-    ) -> Result<bool, StorageRuntimeError> {
-        ArtifactRecordStore::from_source_store(self.store().clone())
-            .contains(snapshot, source_id, record_id)
-            .map_err(StorageRuntimeError::Source)
-    }
-
     pub fn partition_projection_complete(
         &self,
         snapshot: &SourceReadSnapshot,
@@ -142,28 +133,6 @@ impl ReadOnlySourceStorageHandle {
             .list_directories_by_parent(snapshot, source_id, parent_id, cursor, direction, limit)
             .map_err(StorageRuntimeError::Source)
     }
-    pub fn catalog_list_orphan_directories(
-        &self,
-        snapshot: &SourceReadSnapshot,
-        source_id: &str,
-        cursor: Option<&[u8]>,
-        direction: ScanDirection,
-        limit: usize,
-    ) -> Result<CatalogPage, StorageRuntimeError> {
-        CatalogRecordStore::from_source_store(self.store().clone())
-            .list_orphan_directories(snapshot, source_id, cursor, direction, limit)
-            .map_err(StorageRuntimeError::Source)
-    }
-    pub fn parser_get(
-        &self,
-        snapshot: &SourceReadSnapshot,
-        source_id: &str,
-        record_id: &str,
-    ) -> Result<Option<ParserRecord>, StorageRuntimeError> {
-        ParserRecordStore::from_source_store(self.store().clone())
-            .get(snapshot, source_id, record_id)
-            .map_err(StorageRuntimeError::Source)
-    }
     pub fn search_projection_marker(
         &self,
         snapshot: &SourceReadSnapshot,
@@ -196,16 +165,6 @@ impl ReadOnlySourceStorageHandle {
         Ok(Some(marker))
     }
 
-    pub fn search_projection_present(
-        &self,
-        snapshot: &SourceReadSnapshot,
-        source_id: &str,
-    ) -> Result<bool, StorageRuntimeError> {
-        Ok(self
-            .search_projection_marker(snapshot, source_id)?
-            .is_some())
-    }
-
     pub fn artifact_list_by_source(
         &self,
         snapshot: &SourceReadSnapshot,
@@ -216,16 +175,6 @@ impl ReadOnlySourceStorageHandle {
     ) -> Result<ArtifactPage, StorageRuntimeError> {
         ArtifactRecordStore::from_source_store(self.store().clone())
             .list_by_source(snapshot, source_id, cursor, direction, limit)
-            .map_err(StorageRuntimeError::Source)
-    }
-    pub fn artifact_get(
-        &self,
-        snapshot: &SourceReadSnapshot,
-        source_id: &str,
-        artifact_id: &str,
-    ) -> Result<Option<ArtifactRecord>, StorageRuntimeError> {
-        ArtifactRecordStore::from_source_store(self.store().clone())
-            .get(snapshot, source_id, artifact_id)
             .map_err(StorageRuntimeError::Source)
     }
     pub fn batch_receipt_state(
@@ -273,39 +222,6 @@ impl ReadOnlySourceStorageHandle {
     ) -> Result<ParserPage, StorageRuntimeError> {
         ParserRecordStore::from_source_store(self.store().clone())
             .list_by_field(snapshot, query, cursor, direction, limit)
-            .map_err(StorageRuntimeError::Source)
-    }
-    pub fn artifact_list_by_type(
-        &self,
-        snapshot: &SourceReadSnapshot,
-        source_id: &str,
-        artifact_type: &str,
-        cursor: Option<&[u8]>,
-        direction: ScanDirection,
-        limit: usize,
-    ) -> Result<ArtifactPage, StorageRuntimeError> {
-        ArtifactRecordStore::from_source_store(self.store().clone())
-            .list_by_type(snapshot, source_id, artifact_type, cursor, direction, limit)
-            .map_err(StorageRuntimeError::Source)
-    }
-    pub fn artifact_list_by_source_object(
-        &self,
-        snapshot: &SourceReadSnapshot,
-        source_id: &str,
-        source_object_id: &str,
-        cursor: Option<&[u8]>,
-        direction: ScanDirection,
-        limit: usize,
-    ) -> Result<ArtifactPage, StorageRuntimeError> {
-        ArtifactRecordStore::from_source_store(self.store().clone())
-            .list_by_source_object(
-                snapshot,
-                source_id,
-                source_object_id,
-                cursor,
-                direction,
-                limit,
-            )
             .map_err(StorageRuntimeError::Source)
     }
 }
@@ -375,15 +291,7 @@ impl ReadWriteSourceStorageHandle {
             .upsert_batch(records, mode)
             .map_err(StorageRuntimeError::Source)
     }
-    pub fn parser_upsert_batch_without_field_indexes(
-        &self,
-        records: &[ParserRecord],
-        mode: PersistMode,
-    ) -> Result<(), StorageRuntimeError> {
-        ParserRecordStore::from_source_store(self.source_store().clone())
-            .upsert_batch_without_field_indexes(records, mode)
-            .map_err(StorageRuntimeError::Source)
-    }
+    #[cfg(feature = "test-support")]
     pub fn artifact_upsert_batch(
         &self,
         records: &[ArtifactRecord],
@@ -394,16 +302,6 @@ impl ReadWriteSourceStorageHandle {
             .map_err(StorageRuntimeError::Source)
     }
 
-    pub fn artifact_delete_batch(
-        &self,
-        source_id: &str,
-        ids: &[String],
-        mode: PersistMode,
-    ) -> Result<usize, StorageRuntimeError> {
-        ArtifactRecordStore::from_source_store(self.source_store().clone())
-            .delete_batch(source_id, ids, mode)
-            .map_err(StorageRuntimeError::Source)
-    }
     pub fn catalog_upsert_batch(
         &self,
         records: &[FileEntryRecord],
@@ -411,24 +309,6 @@ impl ReadWriteSourceStorageHandle {
     ) -> Result<(), StorageRuntimeError> {
         CatalogRecordStore::from_source_store(self.source_store().clone())
             .upsert_batch(records, mode)
-            .map_err(StorageRuntimeError::Source)
-    }
-    pub fn parser_upsert(
-        &self,
-        record: &ParserRecord,
-        mode: PersistMode,
-    ) -> Result<(), StorageRuntimeError> {
-        ParserRecordStore::from_source_store(self.source_store().clone())
-            .upsert(record, mode)
-            .map_err(StorageRuntimeError::Source)
-    }
-    pub fn artifact_upsert(
-        &self,
-        record: &ArtifactRecord,
-        mode: PersistMode,
-    ) -> Result<(), StorageRuntimeError> {
-        ArtifactRecordStore::from_source_store(self.source_store().clone())
-            .upsert(record, mode)
             .map_err(StorageRuntimeError::Source)
     }
 }

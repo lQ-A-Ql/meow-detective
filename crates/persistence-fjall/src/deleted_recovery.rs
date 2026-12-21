@@ -1,25 +1,31 @@
+#[cfg(feature = "test-fixtures")]
+use crate::deleted_recovery_types::DeletedRecoveryHashAlgorithm;
 use crate::deleted_recovery_types::{
-    DeletedRecoveryAggregate, DeletedRecoveryHashAlgorithm, DeletedRecoveryPage,
-    DeletedRecoveryRecord, RecoveryIssueRecord, RecoveryScanRecord,
+    DeletedRecoveryAggregate, DeletedRecoveryPage, DeletedRecoveryRecord, RecoveryIssueRecord,
+    RecoveryScanRecord,
 };
 use crate::{
     codec::{encode_key, KeyPart},
-    database::{DatabaseConfig, PersistMode, SourceReadSnapshot, WriteAction},
-    errors::{FjallStorageError, Result},
+    database::{DatabaseConfig, PersistMode, SourceReadSnapshot},
+    errors::Result,
     keyspaces::KeyspaceName,
     scan::ScanDirection,
     source_store::SourceStore,
     SnapshotEntry,
 };
+#[cfg(feature = "test-fixtures")]
+use crate::{database::WriteAction, errors::FjallStorageError};
 use std::path::Path;
 
 mod codec;
 mod write;
 
 use codec::{
-    decode_recovery, decode_scan, recovery_key, scan_key, tombstone_key, validate_aggregate,
-    HASH_FAMILY, ISSUE_FAMILY, PARTITION_FAMILY, RANGE_FAMILY, SOURCE_FAMILY,
+    decode_recovery, decode_scan, recovery_key, scan_key, validate_aggregate, ISSUE_FAMILY,
+    PARTITION_FAMILY, RANGE_FAMILY, SOURCE_FAMILY,
 };
+#[cfg(feature = "test-fixtures")]
+use codec::{tombstone_key, HASH_FAMILY};
 
 #[derive(Clone)]
 pub struct DeletedRecoveryRecordStore<S = SourceStore> {
@@ -75,6 +81,7 @@ impl DeletedRecoveryRecordStore {
         self.replace_scan(aggregate, mode)
     }
 
+    #[cfg(feature = "test-fixtures")]
     pub fn delete_scan(
         &self,
         source_id: &str,
@@ -206,6 +213,7 @@ impl<S: crate::read_capability::SourceRecordRead> DeletedRecoveryRecordStore<S> 
     }
 
     #[allow(clippy::too_many_arguments)]
+    #[cfg(feature = "test-fixtures")]
     pub fn list_by_hash(
         &self,
         snapshot: &SourceReadSnapshot,

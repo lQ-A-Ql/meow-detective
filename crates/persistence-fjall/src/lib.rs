@@ -50,10 +50,12 @@ pub use recovery::{
     scan_recovery_consistency, RecoveryConsistencyReport, RecoveryScan, RecoveryState,
 };
 pub use scan::{BoundedScanPage, ScanBounds, ScanDirection, SnapshotEntry};
+#[cfg(feature = "test-fixtures")]
+pub use source_build::SourceBuild;
 pub use source_build::{
-    publish_build, seal_build, verify_sealed, PublishReceipt, SourceBuild, SourceBuildLayout,
-    BUILD_PREFIX, MANIFEST_FILE, PUBLISHED_PREFIX, SEAL_FILE, SOURCES_DIRECTORY,
-    SOURCE_BUILD_DIRECTORY_PREFIX, SOURCE_PUBLISHED_DIRECTORY_NAME,
+    publish_build, seal_build, verify_sealed, PublishReceipt, SourceBuildLayout, BUILD_PREFIX,
+    MANIFEST_FILE, PUBLISHED_PREFIX, SEAL_FILE, SOURCES_DIRECTORY, SOURCE_BUILD_DIRECTORY_PREFIX,
+    SOURCE_PUBLISHED_DIRECTORY_NAME,
 };
 pub use source_generation::{
     clone_catalog_generation_from_read_with_control, clone_catalog_generation_with_control,

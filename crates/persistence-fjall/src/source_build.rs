@@ -1,12 +1,13 @@
-use crate::{
-    database::{DatabaseConfig, PersistMode, SourceDatabase},
-    errors::{FjallStorageError, Result},
-};
+#[cfg(feature = "test-fixtures")]
+use crate::database::{DatabaseConfig, PersistMode, SourceDatabase};
+use crate::errors::{FjallStorageError, Result};
 use sha2::{Digest, Sha256};
+#[cfg(feature = "test-fixtures")]
+use std::{fs::OpenOptions, path::Component};
 use std::{
-    fs::{self, File, OpenOptions},
+    fs::{self, File},
     io::{self, Read, Write},
-    path::{Component, Path, PathBuf},
+    path::{Path, PathBuf},
 };
 
 pub const BUILD_PREFIX: &str = "source.fjall.build.";
@@ -72,11 +73,13 @@ impl SourceBuildLayout {
     }
 }
 
+#[cfg(feature = "test-fixtures")]
 pub struct SourceBuild {
     layout: SourceBuildLayout,
     database: Option<SourceDatabase>,
 }
 
+#[cfg(feature = "test-fixtures")]
 impl SourceBuild {
     pub fn create(layout: SourceBuildLayout) -> Result<Self> {
         fs::create_dir_all(layout.build_path())?;
@@ -283,6 +286,7 @@ fn write_metadata(root: &Path, name: &str, value: &str) -> Result<()> {
     Ok(())
 }
 
+#[cfg(feature = "test-fixtures")]
 fn safe_child(root: &Path, relative: &Path) -> Result<PathBuf> {
     let rendered = relative.to_string_lossy();
     if relative.as_os_str().is_empty()
