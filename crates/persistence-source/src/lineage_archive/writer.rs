@@ -95,13 +95,18 @@ impl ArchiveWriter {
             Some(prepared) => prepared.seal.storage_key.clone(),
             None => fresh_scope(manifest)?,
         };
+        let lookups = if prepared.is_some() {
+            PendingLookups::default()
+        } else {
+            PendingLookups::for_records(count)
+        };
         Ok(Self {
             store,
             scope,
             manifest: manifest.into(),
             prior_sequence,
             prepared,
-            lookups: PendingLookups::default(),
+            lookups,
             tree: merkle::Frontier::default(),
             buffer: Buffer::default(),
         })
@@ -168,6 +173,7 @@ impl ArchiveWriter {
         let prepared = self.prepared.take().expect("replaying a prepared archive");
         let verified = std::mem::take(&mut self.tree).count;
         self.scope = fresh_scope(&self.manifest)?;
+        self.lookups = PendingLookups::for_records(prepared.seal.count);
         for ordinal in 1..=verified {
             let bytes = prepared
                 .snapshot

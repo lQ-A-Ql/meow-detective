@@ -8,7 +8,7 @@ use crate::lineage_archive::{
     index_key, record_key, storage_error, Error, Index, NativeRecord, Result,
 };
 
-const MAX_FINGERPRINTS: usize = 512 * 1024;
+const MAX_FINGERPRINTS: usize = 1024 * 1024;
 
 // Buffered entries are limited by the writer's action budget. Fingerprints only
 // rule out misses; all matches are checked against the actual key and record.
@@ -18,11 +18,18 @@ pub(super) struct PendingLookups {
     heads: HashMap<String, u64>,
     versions: HashMap<String, u64>,
     slots: HashMap<u64, usize>,
-    fingerprints: HashSet<u64>,
+    fingerprints: Fingerprints,
     hasher: RandomState,
 }
 
 impl PendingLookups {
+    pub(super) fn for_records(count: u64) -> Self {
+        Self {
+            fingerprints: Fingerprints::for_records(count),
+            ..Self::default()
+        }
+    }
+
     pub(super) fn record(
         &mut self,
         record: &NativeRecord,
@@ -46,13 +53,44 @@ impl PendingLookups {
                 _ => &mut self.versions,
             }
             .insert(key.to_owned(), ordinal);
-            if self.fingerprints.len() < MAX_FINGERPRINTS {
-                self.fingerprints.insert(self.hasher.hash_one((index, key)));
-            }
+            self.fingerprints
+                .remember(self.hasher.hash_one((index, key)));
         }
         if record_batch == batch {
             self.slots.insert(ordinal, slot);
         }
+    }
+}
+
+#[derive(Default)]
+struct Fingerprints {
+    entries: HashSet<u64>,
+    overflowed: bool,
+}
+
+impl Fingerprints {
+    fn for_records(count: u64) -> Self {
+        let capacity = count.saturating_mul(2).min(MAX_FINGERPRINTS as u64) as usize;
+        Self {
+            entries: HashSet::with_capacity(capacity),
+            overflowed: false,
+        }
+    }
+
+    fn remember(&mut self, fingerprint: u64) {
+        if self.overflowed {
+            return;
+        }
+        if self.entries.len() < MAX_FINGERPRINTS {
+            self.entries.insert(fingerprint);
+        } else if !self.entries.contains(&fingerprint) {
+            // Once a fingerprint is omitted, only the actual index can prove absence.
+            self.overflowed = true;
+        }
+    }
+
+    fn excludes(&self, fingerprint: u64) -> bool {
+        !self.overflowed && !self.entries.contains(&fingerprint)
     }
 }
 
@@ -77,10 +115,9 @@ impl ArchiveWriter {
             return self.lookup_stored(&prepared.snapshot, index, key);
         }
         let state = &self.lookups;
-        if state.fingerprints.len() < MAX_FINGERPRINTS
-            && !state
-                .fingerprints
-                .contains(&state.hasher.hash_one((index, key)))
+        if state
+            .fingerprints
+            .excludes(state.hasher.hash_one((index, key)))
         {
             return Ok(None);
         }
@@ -167,3 +204,7 @@ impl ArchiveWriter {
         Ok(record)
     }
 }
+
+#[cfg(test)]
+#[path = "../../../tests/unit/lineage_archive_fingerprints.rs"]
+mod tests;
