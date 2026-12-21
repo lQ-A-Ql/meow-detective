@@ -14,6 +14,8 @@ pub struct ArchiveWriter {
     store: Arc<SourceStore>,
     scope: String,
     manifest: String,
+    prior_sequence: u64,
+    prepared: Option<ArchiveSeal>,
     tree: merkle::Frontier,
     buffer: Buffer,
 }
@@ -72,16 +74,23 @@ impl Buffer {
 }
 
 impl ArchiveWriter {
-    pub fn begin(root: &Path, manifest: &str) -> Result<Self> {
+    pub fn begin(root: &Path, manifest: &str, prior_sequence: u64) -> Result<Self> {
         super::install_reader();
-        let scope = domain::structure::canonical_identity_digest(
-            "lineage-archive-attempt-v1",
-            &(manifest, uuid::Uuid::new_v4().to_string()),
-        )?;
+        let store = open_store(root, true)?;
+        let prepared = super::preparation::find(&store, manifest, prior_sequence)?;
+        let scope = match &prepared {
+            Some(seal) => seal.storage_key.clone(),
+            None => domain::structure::canonical_identity_digest(
+                "lineage-archive-attempt-v1",
+                &(manifest, uuid::Uuid::new_v4().to_string()),
+            )?,
+        };
         Ok(Self {
-            store: open_store(root, true)?,
+            store,
             scope,
             manifest: manifest.into(),
+            prior_sequence,
+            prepared,
             tree: merkle::Frontier::default(),
             buffer: Buffer::default(),
         })
@@ -95,6 +104,9 @@ impl ArchiveWriter {
             .ok_or(Error::Limit("archive record count"))?;
         let bytes = serde_json::to_vec(record)?;
         let hash = merkle::leaf(&self.manifest, ordinal, &bytes);
+        if self.prepared.is_some() {
+            return self.tree.append(hash, |_, _, _| Ok(()));
+        }
         let buffer = &mut self.buffer;
         let store = &self.store;
         let scope = &self.scope;
@@ -132,9 +144,24 @@ impl ArchiveWriter {
         mut self,
         receipt: &domain::evidence_lineage::ReceiptRef,
         kind: &str,
-        prior_sequence: u64,
     ) -> Result<ArchiveSeal> {
         let source = receipt.generation().source_revision();
+        if let Some(seal) = self.prepared.take() {
+            let root = self.tree.finish(|_, _, _| Ok(()))?;
+            if seal.count != self.tree.count
+                || seal.root != hex::encode(root)
+                || seal.receipt_id != receipt.id()
+                || seal.source_id != source.source_id
+                || seal.revision != source.revision
+                || seal.kind != kind
+            {
+                return Err(Error::Conflict(
+                    "prepared archive does not match verified records",
+                ));
+            }
+            super::preparation::verify(&self.store, &seal)?;
+            return Ok(seal);
+        }
         let root = self.tree.finish(|level, position, value| {
             self.buffer.put(
                 &self.store,
@@ -154,13 +181,19 @@ impl ArchiveWriter {
             source_id: source.source_id.clone(),
             revision: source.revision,
             kind: kind.into(),
-            prior_sequence,
+            prior_sequence: self.prior_sequence,
             storage_key: self.scope,
         };
+        let encoded = serde_json::to_vec(&seal)?;
         self.buffer.put(
             &self.store,
             record_key(&seal.storage_key, 0)?,
-            serde_json::to_vec(&seal)?,
+            encoded.clone(),
+        )?;
+        self.buffer.put(
+            &self.store,
+            super::preparation::key(&seal.manifest, seal.prior_sequence)?,
+            encoded,
         )?;
         self.buffer.sync(&self.store)?;
         tracing::trace!(target:"meow_import_postprocess",stage="lineageArchiveSeal",

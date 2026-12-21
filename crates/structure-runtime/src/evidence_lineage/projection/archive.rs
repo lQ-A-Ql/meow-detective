@@ -73,7 +73,6 @@ pub(super) fn investigate(
 pub(in super::super) struct ArchiveBuild {
     writer: ArchiveWriter,
     previous: Vec<Registration>,
-    prior_sequence: u64,
     _permit: ResourcePermit,
 }
 
@@ -141,11 +140,14 @@ impl ArchiveBuild {
             })
             .collect();
         let root = connection.case_root()?.ok_or(Error::Binding)?;
-        let writer = ArchiveWriter::begin(&root, &recovered.pages.identity.publication_sha256)?;
+        let writer = ArchiveWriter::begin(
+            &root,
+            &recovered.pages.identity.publication_sha256,
+            prior_sequence,
+        )?;
         Ok(Self {
             writer,
             previous,
-            prior_sequence,
             _permit: permit,
         })
     }
@@ -236,7 +238,6 @@ pub(super) fn advance(
             let seal = build.writer.seal(
                 &manifest.binding.receipt,
                 kind(manifest).ok_or(Error::Binding)?,
-                build.prior_sequence,
             )?;
             let count = page.page().facts.len();
             let summary = PreparedProjectionBatch::prepare_serial(

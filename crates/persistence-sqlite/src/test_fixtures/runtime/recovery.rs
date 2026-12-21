@@ -50,6 +50,28 @@ pub fn exit_before_projection_completion(session: &CaseWriteSession, code: i32) 
     Ok(())
 }
 
+pub fn before_archive_registration(
+    session: &CaseWriteSession,
+    callback: impl Fn(String) + Send + 'static,
+) -> DbResult<()> {
+    let conn = crate::session::write_conn(session);
+    conn.create_scalar_function(
+        "fixture_before_archive_registration",
+        1,
+        FunctionFlags::SQLITE_UTF8,
+        move |row| {
+            callback(row.get(0)?);
+            Ok(0i64)
+        },
+    )?;
+    conn.execute_batch(
+        "CREATE TEMP TRIGGER fixture_before_archive_registration BEFORE INSERT ON lineage_archives
+         BEGIN SELECT fixture_before_archive_registration((SELECT json_extract(details, '$.storageKey')
+             FROM forensic_ledger WHERE case_id=NEW.case_id AND sequence=NEW.ledger_sequence)); END;",
+    )?;
+    Ok(())
+}
+
 pub fn exit_on_window_success(session: &CaseWriteSession, ordinal: u64, code: i32) -> DbResult<()> {
     let conn = crate::session::write_conn(session);
     conn.create_scalar_function(

@@ -22,7 +22,7 @@ pub use observations::{
     timeline_projection_states, CanonicalLineageSnapshot, RuntimeRows,
 };
 pub use recovery::{
-    attempt_activity_target_size_change, conflict_storage_object, exit_after_parent_commit,
-    exit_before_projection_completion, exit_on_window_success, remove_activity_checkpoint,
-    remove_run_capability, with_active_case_transaction,
+    attempt_activity_target_size_change, before_archive_registration, conflict_storage_object,
+    exit_after_parent_commit, exit_before_projection_completion, exit_on_window_success,
+    remove_activity_checkpoint, remove_run_capability, with_active_case_transaction,
 };

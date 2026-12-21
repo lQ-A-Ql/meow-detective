@@ -1,5 +1,6 @@
 //! Immutable native assertion records held for the lifetime of their case.
 mod merkle;
+mod preparation;
 mod reader;
 mod scan;
 mod writer;

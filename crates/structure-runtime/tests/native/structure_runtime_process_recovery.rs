@@ -371,6 +371,60 @@ fn assert_running_read_recovery(change_definition: bool) {
 }
 
 #[test]
+fn an_actual_process_exit_reuses_the_synchronized_archive_without_publishing_it_twice() {
+    use persistence_sqlite::{repositories::EvidenceLineageRepo, test_fixtures};
+
+    let mut fixture = catalog_fixture::Fixture::new();
+    let input = fixture.observed_directory_with_files(
+        "archive-publication",
+        &[("one.txt", b"first file"), ("two.txt", b"second file")],
+    );
+    let mut request = fixture.request(vec![input.capture]);
+    request.resource_policy.page_rows = 1;
+    let owner = fixture.running(&request, "archive-publication");
+    let scenario = Scenario {
+        root: fixture.root.path().to_owned(),
+        owner,
+        request,
+        interrupted_view: String::new(),
+        namespace: true,
+    };
+    let path = scenario.root.join("archive-recovery-scenario.json");
+    std::fs::write(&path, serde_json::to_vec(&scenario).unwrap()).unwrap();
+    assert_eq!(child(&path, "archive-registration").code(), Some(73));
+    let prepared_key = std::fs::read_to_string(scenario.root.join("prepared-archive-key")).unwrap();
+    let repo = EvidenceLineageRepo::new(&fixture.connection);
+    let case = &scenario.owner.key.case_id;
+    assert!(repo.archives(case, i64::MAX as u64).unwrap().is_empty());
+    let intent = test_fixtures::running_projection_id(&fixture.connection).unwrap();
+    let before = repo.projection_intent(case, &intent).unwrap().unwrap();
+    assert_eq!(before.progress.completed_items, 0);
+
+    // Advance the saved deadline without waiting five minutes for the crashed worker.
+    test_fixtures::set_projection_lease(&fixture.connection, case, &intent, 1).unwrap();
+    assert!(child(&path, "none").success());
+    persistence_source::lineage_archive::install_reader();
+    let archives = repo.archives(case, i64::MAX as u64).unwrap();
+    let [registered] = archives.as_slice() else {
+        panic!("expected one registered namespace archive");
+    };
+    assert_eq!(registered.intent, intent);
+    assert_eq!(registered.seal.storage_key, prepared_key);
+    assert!(registered.seal.count >= 2);
+    assert_eq!(repo.verify_archives(case).unwrap(), registered.seal.count);
+    let after = repo.projection_intent(case, &intent).unwrap().unwrap();
+    assert_eq!(
+        after.state,
+        persistence_sqlite::repositories::ProjectionState::Completed
+    );
+    assert_eq!(
+        after.claim.unwrap().attempt_number,
+        before.claim.unwrap().attempt_number + 1
+    );
+    assert!(after.lease_until_ms.is_none());
+}
+
+#[test]
 fn an_actual_process_exit_resumes_namespace_pages_from_the_original_previous_receipt() {
     let mut fixture = catalog_fixture::Fixture::new();
     let names = (0..257)
@@ -489,6 +543,13 @@ fn run_persisted_runtime_in_a_separate_process() {
             &scenario.interrupted_view,
             73,
         )
+        .unwrap();
+    } else if interruption == "archive-registration" {
+        let path = scenario.root.join("prepared-archive-key");
+        persistence_sqlite::test_fixtures::before_archive_registration(&connection, move |key| {
+            std::fs::write(&path, key).unwrap();
+            std::process::exit(73);
+        })
         .unwrap();
     } else if interruption == "projection" {
         persistence_sqlite::test_fixtures::exit_before_projection_completion(&connection, 73)
