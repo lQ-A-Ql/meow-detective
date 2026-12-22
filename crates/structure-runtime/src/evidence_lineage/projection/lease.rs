@@ -1,7 +1,87 @@
+use persistence_sqlite::repositories::LineageRepoError;
+
 use super::{
-    now_ms, CaseWriteSession, EvidenceLineageRepo, LineageCheckpoint, LineagePublicationError,
-    LineagePublicationResult, ProjectionState, RecoveredLineage, LEASE_MS,
+    now_ms, CaseWriteSession, CaseWriteTx, EvidenceLineageRepo, LineageCheckpoint, LineageManifest,
+    LineagePublicationError, LineagePublicationResult, ProjectionClaim, ProjectionLease,
+    ProjectionProgress, ProjectionState, RecoveredLineage, LEASE_MS,
 };
+
+pub(super) fn claim_for_page(
+    connection: &mut CaseWriteSession,
+    recovered: &mut RecoveredLineage,
+    lease: &ProjectionLease<'_>,
+) -> LineagePublicationResult<ProjectionClaim> {
+    if recovered.claim.is_none() {
+        claim(connection, recovered, lease.checkpoint, lease.owner)?;
+    }
+    recovered
+        .claim
+        .clone()
+        .ok_or(LineagePublicationError::Binding)
+}
+
+/// A scheduler turn may wait longer than the lease. Reacquire only the expired
+/// attempt at the exact durable checkpoint, inside the same write transaction.
+pub(super) fn with_authority<T>(
+    tx: &CaseWriteTx<'_>,
+    manifest: &LineageManifest,
+    lease: &ProjectionLease<'_>,
+    claim: &mut ProjectionClaim,
+    completed_pages: u64,
+    next: Option<&super::super::pages::LineagePageCursor>,
+    mut open: impl FnMut(&ProjectionClaim, u64) -> Result<T, LineageRepoError>,
+) -> LineagePublicationResult<T> {
+    let now = now_ms()?;
+    match open(claim, now) {
+        Err(LineageRepoError::LostProjectionOwner) => {}
+        result => return result.map_err(Into::into),
+    }
+    let checkpoint = lease.checkpoint;
+    let repo = EvidenceLineageRepo::new(tx);
+    let intent = repo
+        .projection_intent(&checkpoint.case_id, &checkpoint.intent_id)?
+        .ok_or(LineageRepoError::LostProjectionOwner)?;
+    let expected = ProjectionProgress {
+        completed_items: completed_pages,
+        cursor: if completed_pages == 0 {
+            None
+        } else {
+            next.map(serde_json::to_string).transpose()?
+        },
+    };
+    if intent.state != ProjectionState::Running
+        || intent.claim.as_ref() != Some(claim)
+        || claim.owner_id != lease.owner
+        || intent.assertion_version_id != checkpoint.assertion_version_id
+        || intent.progress != expected
+        || !repo.recover_expired_projection_for_run_in_transaction(
+            tx,
+            &manifest.binding.owner.key,
+            &checkpoint.intent_id,
+            &intent.projection,
+            now,
+        )?
+    {
+        tracing::warn!(target: "meow_import_postprocess", intent_id = %checkpoint.intent_id, attempt = claim.attempt_number,
+            completed_pages, lease_until_ms = ?intent.lease_until_ms, now_ms = now,
+            "lineage projection owner could not be resumed");
+        return Err(LineageRepoError::LostProjectionOwner.into());
+    }
+    let renewed = repo.claim_projection_in_transaction(
+        tx,
+        &checkpoint.case_id,
+        &checkpoint.intent_id,
+        lease.owner,
+        now,
+        LEASE_MS,
+    )?;
+    let authority = open(&renewed, now)?;
+    tracing::trace!(target: "meow_import_postprocess", intent_id = %checkpoint.intent_id,
+        previous_attempt = claim.attempt_number, attempt = renewed.attempt_number,
+        completed_pages, "expired lineage projection reclaimed inside publication transaction");
+    *claim = renewed;
+    Ok(authority)
+}
 
 pub(super) fn claim(
     connection: &mut CaseWriteSession,

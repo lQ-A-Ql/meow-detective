@@ -3,7 +3,6 @@ use std::{sync::atomic::AtomicBool, time::Duration};
 use domain::structure::StructureResourcePolicy;
 use persistence_sqlite::repositories::EvidenceLineageRepo;
 use persistence_sqlite::repositories::ProjectionClaim;
-use persistence_sqlite::repositories::ProjectionPageCommit;
 use persistence_sqlite::repositories::ProjectionProgress;
 use persistence_sqlite::repositories::ProjectionSession;
 use persistence_sqlite::repositories::ProjectionState;
@@ -47,11 +46,6 @@ pub struct LineageDrainReport {
 pub(super) struct ProjectionLease<'a> {
     pub(super) checkpoint: &'a LineageCheckpoint,
     pub(super) owner: &'a str,
-}
-
-struct PageProjection<'a> {
-    manifest: &'a LineageManifest,
-    claim: &'a ProjectionClaim,
 }
 
 impl PreparedLineage {
@@ -376,9 +370,7 @@ fn drain_investigation_page(
         .flatten();
     // Resource admission can defer this page. Keep a new intent recoverable
     // until the page has enough resources to reach the publication boundary.
-    if recovered.claim.is_none() && !claim(connection, recovered, lease.checkpoint, lease.owner)? {
-        return Err(LineagePublicationError::Binding);
-    }
+    let mut claim = lease::claim_for_page(connection, recovered, lease)?;
     if let Some(load) = load_elapsed {
         tracing::trace!(
             target: "meow_import_postprocess",
@@ -393,53 +385,43 @@ fn drain_investigation_page(
     measure_wall("lineageCommit", || {
         session.commit(connection, |session, tx| -> LineagePublicationResult<_> {
             recovered.pages.native.store()?;
-            let committed = publish_investigation_page(
+            let mut writer = lease::with_authority(
                 tx,
-                PageProjection {
-                    manifest: &recovered.pages.manifest,
-                    claim: recovered
-                        .claim
-                        .as_ref()
-                        .ok_or(LineagePublicationError::Binding)?,
+                &recovered.pages.manifest,
+                lease,
+                &mut claim,
+                recovered.completed_pages,
+                recovered.next.as_ref(),
+                |claim, now| session.begin_investigation(tx, claim, now),
+            )?;
+            for fact in verified.page().facts.iter().rev() {
+                super::topology_projection::project(tx, fact)?;
+                writer
+                    .project_analysis(&fact.version.definition().subject)
+                    .map_err(page_error)?;
+            }
+            let committed = measure_wall(
+                "lineageCheckpointInTx",
+                || -> LineagePublicationResult<_> {
+                    Ok(session.complete_investigation(
+                        writer,
+                        &progress,
+                        recovered.pages.manifest.page_count,
+                        now_ms()?,
+                        LEASE_MS,
+                    )?)
                 },
-                &verified,
-                session,
-                &progress,
             )?;
             evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
             recovered.pages.native.store()?;
             Ok(committed)
         })
     })?;
+    recovered.claim = Some(claim);
     recovered.prefetch = next_page;
     recovered.next = next;
     recovered.completed_pages = completed;
     Ok(())
-}
-
-fn publish_investigation_page<'connection>(
-    tx: &CaseWriteTx<'connection>,
-    projection: PageProjection<'_>,
-    verified: &VerifiedLineagePage,
-    session: &mut ProjectionSession,
-    progress: &ProjectionProgress,
-) -> LineagePublicationResult<ProjectionPageCommit> {
-    let mut writer = session.begin_investigation(tx, projection.claim, now_ms()?)?;
-    for fact in verified.page().facts.iter().rev() {
-        super::topology_projection::project(tx, fact)?;
-        writer
-            .project_analysis(&fact.version.definition().subject)
-            .map_err(page_error)?;
-    }
-    measure_wall("lineageCheckpointInTx", || {
-        Ok(session.complete_investigation(
-            writer,
-            progress,
-            projection.manifest.page_count,
-            now_ms()?,
-            LEASE_MS,
-        )?)
-    })
 }
 
 fn elapsed_ns(duration: std::time::Duration) -> u64 {

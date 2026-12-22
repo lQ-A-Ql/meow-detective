@@ -409,6 +409,17 @@ fn build_scenario_with_snapshot(
                 .save_checkpoint_in_transaction(&owner, &work_key, checkpoint)
                 .unwrap();
         }
+        let checkpoint = prepared.pages.identity.checkpoint(PROJECTION)?;
+        StructureRunRepo::new(&tx)
+            .save_checkpoint_in_transaction(
+                &owner,
+                &work_key,
+                &persistence_sqlite::repositories::RunCheckpoint {
+                    checkpoint_id: format!("lineage:{}", checkpoint.intent_id),
+                    payload: serde_json::to_value(checkpoint)?,
+                },
+            )
+            .unwrap();
         StructureRunRepo::new(&tx)
             .transition_activity_in_transaction(
                 &owner,
@@ -1016,6 +1027,178 @@ fn scheduler_turn_commits_two_pages_then_yields_before_the_third() {
     assert_eq!(second.completed_pages, 3);
     assert!(second.complete);
     assert_eq!(fact_count(&scenario.conn), 6);
+}
+
+#[test]
+fn scheduler_turn_resumes_expired_projection_from_committed_page() {
+    let pool = test_pool(4, 4, 64 * 1024 * 1024);
+    let _scope = pool.enter();
+    let policy = default_policy(4, 2, 1024 * 1024);
+    let mut scenario = build_scenario("expired-scheduler-turn", policy.clone(), 6, false);
+    let cancel = Arc::new(AtomicBool::new(false));
+    let first = drain(
+        &mut scenario.conn,
+        &mut scenario.recovered,
+        "scheduler-owner",
+        &policy,
+        &cancel,
+        Some(1),
+    )
+    .unwrap();
+    assert_eq!(first.completed_pages, 1);
+    assert_eq!(fact_count(&scenario.conn), 2);
+    let old_claim = scenario.recovered.claim.clone().unwrap();
+    let checkpoint = &first.checkpoint;
+    assert_eq!(
+        persistence_sqlite::test_fixtures::set_projection_lease(
+            &scenario.conn,
+            &checkpoint.case_id,
+            &checkpoint.intent_id,
+            1,
+        )
+        .unwrap(),
+        1
+    );
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let injected = Arc::clone(&cancelled);
+    let cancel_on_write = Arc::clone(&cancel);
+    persistence_sqlite::test_fixtures::observe_assertion_inserts(&mut scenario.conn, move || {
+        if !injected.swap(true, Ordering::AcqRel) {
+            cancel_on_write.store(true, Ordering::Release);
+        }
+    })
+    .unwrap();
+    assert!(test_two_page_batch(
+        &mut scenario.conn,
+        &mut scenario.recovered,
+        "scheduler-owner",
+        &policy,
+        &cancel,
+    )
+    .is_err());
+    assert_eq!(scenario.recovered.claim.as_ref(), Some(&old_claim));
+    assert_eq!(scenario.recovered.completed_pages, 1);
+    assert_eq!(fact_count(&scenario.conn), 2);
+    let rolled_back = EvidenceLineageRepo::new(&scenario.conn)
+        .projection_intent(&checkpoint.case_id, &checkpoint.intent_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(rolled_back.claim.as_ref(), Some(&old_claim));
+    assert_eq!(rolled_back.lease_until_ms, Some(1));
+    assert_eq!(rolled_back.progress.completed_items, 1);
+    cancel.store(false, Ordering::Release);
+    let mut session = persistence_sqlite::repositories::ProjectionSession::new(
+        &scenario.conn,
+        &checkpoint.case_id,
+        policy.active_work_items as usize,
+        policy.page_bytes as usize,
+    )
+    .unwrap();
+    let mut step = || {
+        await_scheduler_turn(|| {
+            scenario.recovered.drain_scheduler_turn(
+                &mut scenario.conn,
+                "scheduler-owner",
+                &policy,
+                &cancel,
+                &mut session,
+            )
+        })
+    };
+    let resumed = step();
+    assert!(resumed.completed_pages > first.completed_pages);
+    assert!(resumed.complete || step().complete);
+    assert!(
+        cancelled.load(Ordering::Acquire),
+        "fixture never reached a write"
+    );
+    let intent = EvidenceLineageRepo::new(&scenario.conn)
+        .projection_intent(&checkpoint.case_id, &checkpoint.intent_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        intent.claim.unwrap().attempt_number,
+        old_claim.attempt_number + 1
+    );
+    assert_eq!(intent.progress.completed_items, 3);
+    assert_eq!(fact_count(&scenario.conn), 6);
+    assert!(
+        LedgerRepo::new(&scenario.conn)
+            .verify(Some("case-a"))
+            .unwrap()
+            .valid
+    );
+}
+
+#[test]
+fn expired_cached_claim_cannot_take_over_a_newer_attempt() {
+    use persistence_sqlite::repositories::LineageRepoError;
+    let pool = test_pool(4, 4, 64 * 1024 * 1024);
+    let _scope = pool.enter();
+    let policy = default_policy(4, 2, 1024 * 1024);
+    let mut scenario = build_scenario("replaced-scheduler-owner", policy.clone(), 6, false);
+    let cancel = AtomicBool::new(false);
+    let first = drain(
+        &mut scenario.conn,
+        &mut scenario.recovered,
+        "scheduler-owner",
+        &policy,
+        &cancel,
+        Some(1),
+    )
+    .unwrap();
+    let checkpoint = &first.checkpoint;
+    let run = &scenario.recovered.binding().owner.key;
+    let replacement = scenario
+        .conn
+        .with_immediate_tx(|tx| {
+            let repo = EvidenceLineageRepo::new(tx);
+            persistence_sqlite::test_fixtures::set_projection_lease(
+                tx,
+                &checkpoint.case_id,
+                &checkpoint.intent_id,
+                1,
+            )?;
+            assert!(repo.recover_expired_projection_for_run_in_transaction(
+                tx,
+                run,
+                &checkpoint.intent_id,
+                PROJECTION,
+                2,
+            )?);
+            // Even the same worker ID cannot reuse the old attempt number.
+            repo.claim_projection_in_transaction(
+                tx,
+                &checkpoint.case_id,
+                &checkpoint.intent_id,
+                "scheduler-owner",
+                2,
+                1,
+            )
+        })
+        .unwrap();
+    let before = snapshot_db(&scenario.conn);
+    assert!(matches!(
+        drain(
+            &mut scenario.conn,
+            &mut scenario.recovered,
+            "scheduler-owner",
+            &policy,
+            &cancel,
+            Some(1),
+        ),
+        Err(LineagePublicationError::Repository(
+            LineageRepoError::LostProjectionOwner
+        ))
+    ));
+    let intent = EvidenceLineageRepo::new(&scenario.conn)
+        .projection_intent(&checkpoint.case_id, &checkpoint.intent_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(intent.claim, Some(replacement));
+    assert_eq!(intent.progress.completed_items, 1);
+    assert_eq!(scenario.recovered.completed_pages, 1);
+    assert_eq!(snapshot_db(&scenario.conn), before);
 }
 
 #[test]

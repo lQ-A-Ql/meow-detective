@@ -4,8 +4,8 @@ use domain::structure::StructureResourcePolicy;
 use persistence_source::ArchiveWriter;
 use persistence_sqlite::repositories::{
     EvidenceLineageRepo, LineageArchiveRecord as NativeRecord,
-    LineageArchiveRegistration as Registration, PreparedProjectionBatch, ProjectionPageCommit,
-    ProjectionProgress, ProjectionSession, SnapshotExecutionEvidence, VerifiedLineagePage,
+    LineageArchiveRegistration as Registration, PreparedProjectionBatch, ProjectionProgress,
+    ProjectionSession, SnapshotExecutionEvidence, VerifiedLineagePage,
 };
 use persistence_sqlite::CaseWriteSession;
 use source_kernel::resources::{current_pool, ResourcePermit, Resources};
@@ -39,10 +39,7 @@ pub(super) fn investigate(
         return Ok(false);
     }
     evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
-    if recovered.claim.is_none() && !claim(connection, recovered, lease.checkpoint, lease.owner)? {
-        return Err(Error::Binding);
-    }
-    let claim = recovered.claim.as_ref().ok_or(Error::Binding)?;
+    let mut claim = super::lease::claim_for_page(connection, recovered, lease)?;
     let manifest = &recovered.pages.manifest;
     let source = manifest.binding.receipt.generation().source_revision();
     let progress = ProjectionProgress {
@@ -52,7 +49,15 @@ pub(super) fn investigate(
     connection.with_durable_publication(|connection| {
         session.commit(connection, |session, tx| -> Result<_> {
             recovered.pages.native.store()?;
-            let mut page = session.begin_investigation(tx, claim, now_ms()?)?;
+            let mut page = super::lease::with_authority(
+                tx,
+                manifest,
+                lease,
+                &mut claim,
+                0,
+                None,
+                |claim, now| session.begin_investigation(tx, claim, now),
+            )?;
             page.register_archive(&checkpoint.intent_id, source)
                 .map_err(super::page_error)?;
             evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
@@ -65,6 +70,7 @@ pub(super) fn investigate(
             )?)
         })
     })?;
+    recovered.claim = Some(claim);
     recovered.next = None;
     recovered.completed_pages = manifest.page_count;
     Ok(true)
@@ -245,7 +251,7 @@ pub(super) fn advance(
                 count - 1..count,
                 8 * 1024 * 1024,
             )?;
-            let claim = recovered.claim.as_ref().ok_or(Error::Binding)?;
+            let mut claim = recovered.claim.clone().ok_or(Error::Binding)?;
             let progress = ProjectionProgress {
                 completed_items: manifest.page_count,
                 cursor: None,
@@ -255,7 +261,16 @@ pub(super) fn advance(
                 session.commit(connection, |session, tx| -> Result<_> {
                     evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
                     pages.native.store()?;
-                    let mut authority = session.authority(tx, claim, now_ms()?)?;
+                    // Archive pages are private until the final registration commits.
+                    let mut authority = super::lease::with_authority(
+                        tx,
+                        manifest,
+                        lease,
+                        &mut claim,
+                        0,
+                        None,
+                        |claim, now| session.authority(tx, claim, now),
+                    )?;
                     let repo = EvidenceLineageRepo::new(tx);
                     repo.publish_prepared_projection_in_page(
                         tx,
@@ -266,18 +281,16 @@ pub(super) fn advance(
                     )?;
                     repo.register_archive(tx, &mut authority, &seal)?;
                     evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
-                    Ok(ProjectionPageCommit::Canonical(Box::new(
-                        authority.complete_page(
-                            tx,
-                            claim,
-                            &progress,
-                            manifest.page_count,
-                            now_ms()?,
-                            LEASE_MS,
-                        )?,
-                    )))
+                    super::canonical_batch::complete_canonical_page(
+                        tx,
+                        authority,
+                        &claim,
+                        &progress,
+                        manifest.page_count,
+                    )
                 })
             })?;
+            recovered.claim = Some(claim);
         }
         membership.committed();
         recovered.next = page.page().previous.clone();

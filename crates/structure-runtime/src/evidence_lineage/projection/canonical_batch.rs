@@ -6,9 +6,10 @@ use std::{
 use domain::structure::StructureResourcePolicy;
 use persistence_sqlite::{
     repositories::{
-        ProjectionPageCommit, ProjectionProgress, ProjectionSession, VerifiedLineagePage,
+        ProjectionClaim, ProjectionExecutionAuthority, ProjectionPageCommit, ProjectionProgress,
+        ProjectionSession, VerifiedLineagePage,
     },
-    CaseWriteSession,
+    CaseWriteSession, CaseWriteTx,
 };
 use source_kernel::resources::{current_pool, ResourceError, ResourcePermit, Resources};
 
@@ -16,9 +17,7 @@ use super::super::{
     page_storage, pages::LineagePageCursor, projection_pipeline, recovery::RecoveredLineage,
     LineagePublicationError, LineagePublicationResult,
 };
-use super::{
-    claim, elapsed_ns, load_current_page, measure_wall, now_ms, ProjectionLease, LEASE_MS,
-};
+use super::{elapsed_ns, load_current_page, measure_wall, now_ms, ProjectionLease, LEASE_MS};
 
 const MAX_COMMIT_FACTS: usize = 5_000;
 
@@ -49,13 +48,7 @@ pub(in super::super) fn drain_canonical_batch(
                 .transpose()?)
         },
     )?;
-    if recovered.claim.is_none() && !claim(connection, recovered, lease.checkpoint, lease.owner)? {
-        return Err(LineagePublicationError::Binding);
-    }
-    let claim = recovered
-        .claim
-        .as_ref()
-        .ok_or(LineagePublicationError::Binding)?;
+    let mut claim = super::lease::claim_for_page(connection, recovered, lease)?;
     let mut snapshot = recovered
         .snapshot
         .as_mut()
@@ -68,7 +61,15 @@ pub(in super::super) fn drain_canonical_batch(
         session.commit(connection, |session, tx| -> LineagePublicationResult<_> {
             let locked = Instant::now();
             entered = Some(locked);
-            let mut authority = session.authority(tx, claim, now_ms()?)?;
+            let mut authority = super::lease::with_authority(
+                tx,
+                &recovered.pages.manifest,
+                lease,
+                &mut claim,
+                recovered.completed_pages,
+                recovered.next.as_ref(),
+                |claim, now| session.authority(tx, claim, now),
+            )?;
             for (pipeline, membership, next, progress, facts, _page_memory) in &mut pages {
                 evidence_core::reader::check_read_control(cancel, deadline)?;
                 recovered.pages.native.store()?;
@@ -91,20 +92,12 @@ pub(in super::super) fn drain_canonical_batch(
                 .as_ref()
                 .ok_or(LineagePublicationError::Binding)?
                 .1;
-            let checkpoint = measure_wall(
-                "lineageCheckpointInTx",
-                || -> LineagePublicationResult<_> {
-                    Ok(ProjectionPageCommit::Canonical(Box::new(
-                        authority.complete_page(
-                            tx,
-                            claim,
-                            progress,
-                            recovered.pages.manifest.page_count,
-                            now_ms()?,
-                            LEASE_MS,
-                        )?,
-                    )))
-                },
+            let checkpoint = complete_canonical_page(
+                tx,
+                authority,
+                &claim,
+                progress,
+                recovered.pages.manifest.page_count,
             )?;
             evidence_core::reader::check_read_control(cancel, deadline)?;
             Ok(checkpoint)
@@ -117,10 +110,25 @@ pub(in super::super) fn drain_canonical_batch(
         snapshot.committed();
     }
     let (next, progress) = committed.expect("successful transaction committed at least one page");
+    recovered.claim = Some(claim);
     recovered.next = next;
     recovered.completed_pages = progress.completed_items;
     trace_batch_commit(written, written_facts, held);
     Ok((written, held))
+}
+
+pub(super) fn complete_canonical_page(
+    tx: &CaseWriteTx<'_>,
+    authority: ProjectionExecutionAuthority<'_, '_>,
+    claim: &ProjectionClaim,
+    progress: &ProjectionProgress,
+    page_count: u64,
+) -> LineagePublicationResult<ProjectionPageCommit> {
+    measure_wall("lineageCheckpointInTx", || {
+        Ok(ProjectionPageCommit::Canonical(Box::new(
+            authority.complete_page(tx, claim, progress, page_count, now_ms()?, LEASE_MS)?,
+        )))
+    })
 }
 
 fn trace_batch_commit(written: u32, written_facts: usize, held: Duration) {
