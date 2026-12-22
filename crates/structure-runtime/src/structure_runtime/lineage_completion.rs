@@ -67,6 +67,7 @@ pub(super) fn save_checkpoint(
 
 pub(super) enum PageAdvance {
     Busy,
+    PrefetchPending,
     Advanced,
     Complete,
 }
@@ -76,22 +77,38 @@ pub(super) fn drain_page(
     recovered: &mut crate::evidence_lineage::RecoveredLineage,
     session: &mut persistence_sqlite::repositories::ProjectionSession,
 ) -> Result<PageAdvance, RuntimeError> {
-    match crate::postprocess_timing::measure("lineagePublishTurn", || {
-        recovered.drain_scheduler_turn(
-            &mut *start.connection,
-            &start.owner.owner_id,
-            &start.request.resource_policy,
-            start.cancel,
-            session,
-        )
-    })
-    .map_err(classify)
-    {
-        Ok(report) if report.complete => Ok(PageAdvance::Complete),
-        Ok(_) => Ok(PageAdvance::Advanced),
-        Err(error) if super::proof_state::is_admission_busy(&error) => Ok(PageAdvance::Busy),
-        Err(error) => Err(error),
-    }
+    crate::postprocess_timing::measure_with_outcome(
+        "lineagePublishTurn",
+        || {
+            let outcome = recovered.drain_scheduler_turn(
+                &mut *start.connection,
+                &start.owner.owner_id,
+                &start.request.resource_policy,
+                start.cancel,
+                session,
+            );
+            match outcome {
+                Ok(report) if report.complete => Ok(PageAdvance::Complete),
+                Ok(_) => Ok(PageAdvance::Advanced),
+                Err(LineagePublicationError::PrefetchPending) => Ok(PageAdvance::PrefetchPending),
+                Err(error) => {
+                    let error = classify(error);
+                    if super::proof_state::is_admission_busy(&error) {
+                        Ok(PageAdvance::Busy)
+                    } else {
+                        Err(error)
+                    }
+                }
+            }
+        },
+        |result| match result {
+            Ok(PageAdvance::Advanced) => "advanced",
+            Ok(PageAdvance::Complete) => "complete",
+            Ok(PageAdvance::Busy) => "deferred_resource",
+            Ok(PageAdvance::PrefetchPending) => "deferred_prefetch",
+            Err(_) => "error",
+        },
+    )
 }
 
 pub(super) fn classify(error: LineagePublicationError) -> RuntimeError {

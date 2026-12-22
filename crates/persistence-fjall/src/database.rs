@@ -149,6 +149,7 @@ impl SourceDatabase {
             || path
                 .join(crate::source_generation::SOURCE_GENERATION_SEAL_FILE)
                 .try_exists()?;
+        let close = DatabaseCloseGuard::opened(config.worker_threads, sealed, catalog.is_some());
         Ok(Self {
             inner: Arc::new(DatabaseState {
                 engine: inner,
@@ -162,7 +163,7 @@ impl SourceDatabase {
                 session_failed: AtomicBool::new(false),
                 catalog,
                 verified_catalog: Mutex::new(None),
-                close: DatabaseCloseGuard::default(),
+                close,
             }),
         })
     }

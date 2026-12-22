@@ -294,7 +294,7 @@ fn queue_canonical_page(
         .as_ref()
         .is_some_and(|pending| !pending.is_ready())
     {
-        return Err(source_kernel::resources::ResourceError::Busy.into());
+        return Err(LineagePublicationError::PrefetchPending);
     }
     Ok(())
 }

@@ -54,7 +54,10 @@ impl PublicationQueues {
                     PageAdvance::Complete => Ok(true),
                     step => {
                         self.investigations.push_back(task);
-                        Ok(!matches!(step, PageAdvance::Busy))
+                        Ok(!matches!(
+                            step,
+                            PageAdvance::Busy | PageAdvance::PrefetchPending
+                        ))
                     }
                 };
             }

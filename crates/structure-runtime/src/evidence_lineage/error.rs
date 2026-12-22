@@ -30,4 +30,6 @@ pub enum LineagePublicationError {
     Binding,
     #[error("lineage page prefetch worker panicked")]
     PrefetchPanicked,
+    #[error("lineage page prefetch has not completed")]
+    PrefetchPending,
 }

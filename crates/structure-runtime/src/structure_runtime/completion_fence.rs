@@ -137,7 +137,7 @@ impl<'case> Coordinator<'case> {
         let _scope = publication.permit.pool().enter();
         if let Some(lineage) = &mut publication.lineage {
             match drain_page(&mut self.start, lineage, &mut self.projection) {
-                Ok(PageAdvance::Busy) => return Ok((false, None)),
+                Ok(PageAdvance::Busy | PageAdvance::PrefetchPending) => return Ok((false, None)),
                 Ok(PageAdvance::Advanced) => return Ok((true, None)),
                 Ok(PageAdvance::Complete) => {}
                 Err(RuntimeError::Target(failure)) => {

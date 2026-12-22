@@ -195,7 +195,7 @@ impl Coordinator<'_> {
             let _scope = permit.pool().enter();
             use lineage_completion::PageAdvance;
             match lineage_completion::drain_page(&mut self.start, lineage, &mut self.projection)? {
-                PageAdvance::Busy => return Ok(false),
+                PageAdvance::Busy | PageAdvance::PrefetchPending => return Ok(false),
                 PageAdvance::Advanced => return Ok(true),
                 PageAdvance::Complete => {}
             }

@@ -969,9 +969,12 @@ fn await_scheduler_turn(
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
     loop {
         match step() {
-            Err(super::super::LineagePublicationError::Resource(
-                source_kernel::resources::ResourceError::Busy,
-            )) if std::time::Instant::now() < deadline => {
+            Err(
+                super::super::LineagePublicationError::Resource(
+                    source_kernel::resources::ResourceError::Busy,
+                )
+                | super::super::LineagePublicationError::PrefetchPending,
+            ) if std::time::Instant::now() < deadline => {
                 std::thread::sleep(std::time::Duration::from_millis(1));
             }
             result => return result.expect("scheduler turn did not settle"),

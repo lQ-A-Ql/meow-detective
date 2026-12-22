@@ -7,6 +7,20 @@ pub(crate) fn measure<T, E>(
     stage: &'static str,
     operation: impl FnOnce() -> Result<T, E>,
 ) -> Result<T, E> {
+    measure_with_outcome(stage, operation, |result| {
+        if result.is_ok() {
+            "complete"
+        } else {
+            "error"
+        }
+    })
+}
+
+pub(crate) fn measure_with_outcome<T, E>(
+    stage: &'static str,
+    operation: impl FnOnce() -> Result<T, E>,
+    classify: impl FnOnce(&Result<T, E>) -> &'static str,
+) -> Result<T, E> {
     if !tracing::enabled!(target: "meow_import_postprocess", tracing::Level::TRACE) {
         return operation();
     }
@@ -18,6 +32,7 @@ pub(crate) fn measure<T, E>(
         target: "meow_import_postprocess",
         stage,
         succeeded = result.is_ok(),
+        outcome = classify(&result),
         elapsed_ns = usage.wall_time_ns,
         user_cpu_ns = ?usage.user_cpu_ns,
         kernel_cpu_ns = ?usage.kernel_cpu_ns,

@@ -1,5 +1,7 @@
 use crate::migrations::runner::{run_migrations, MIGRATIONS};
 
+#[path = "lineage_reference_migration.rs"]
+mod lineage_reference_migration;
 #[path = "structure_run_capacity_migration.rs"]
 mod request_capacity;
 
