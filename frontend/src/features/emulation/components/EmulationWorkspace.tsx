@@ -12,7 +12,9 @@ import type { EmulationSessionView, EmulationWorkspaceModel } from '@/features/e
 import { formatBytes } from '@/lib/format-bytes';
 import { EmulationState } from '@/types/models';
 import { EMULATION_STATE_NAMES, EMULATION_GUEST_PHASE_NAMES } from '@/design/emulation';
+import { ContextBar } from '@/components/layout/ContextBar';
 import { WorkspaceCard } from '@/components/layout/WorkspaceCard';
+import { WorkspaceFrame } from '@/components/layout/WorkspaceFrame';
 import { BrandEmptyState, BrandWatermark } from '@/components/brand';
 import { EmptyState } from '@/components/data-display';
 
@@ -102,24 +104,13 @@ export function EmulationWorkspace({
           {t('emulationPage.loading')}
         </div>
       ) : (
-        <ScrollArea
-          className="min-h-0 flex-1"
-          viewportClassName="workspace-scroll-viewport h-full min-h-0 overflow-y-auto scrollbar-none workspace-frame"
-        >
-          <WorkspaceCard className="workspace-content relative isolate flex h-full min-h-full flex-1 flex-col">
-            <div className="mb-5 flex items-start justify-between gap-4">
-              <div>
-                <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-forensics-ink-3">
-                  {t('emulationPage.statusTitle')}
-                </div>
-                <h1 className="mt-1 text-xl font-semibold text-forensics-ink">
-                  {model.caseName ?? t('emulationPage.title')}
-                </h1>
-                <div className="mt-1 text-[11px] text-forensics-muted">
-                  {t('emulationPage.activeSummary', { count: model.metrics.activeCount })}
-                </div>
+        <WorkspaceFrame>
+          <WorkspaceCard className="relative isolate flex min-h-0 flex-1 flex-col">
+            <ContextBar className="border-b border-forensics-divider">
+              <div className="min-w-0 truncate text-[11px] text-forensics-muted">
+                {t('emulationPage.activeSummary', { count: model.metrics.activeCount })}
               </div>
-              <div className="flex items-center gap-1">
+              <div className="flex shrink-0 items-center gap-1">
                 <Tooltip content={t('emulationPage.actions.settings')}>
                   <Button
                     type="button"
@@ -145,36 +136,38 @@ export function EmulationWorkspace({
                   </Button>
                 </Tooltip>
               </div>
-            </div>
-            {model.sessions.filter((session) => session.active).length === 0 ? (
-              <EmptyState className="flex min-h-24 items-center justify-center rounded-ctl bg-forensics-panel-strong px-4 py-8 text-[12px] text-forensics-muted">
-                {t('emulationPage.sessions.empty')}
-              </EmptyState>
-            ) : (
-              <div className="space-y-2">
-                {model.sessions
-                  .filter((session) => session.active)
-                  .map((session) => (
-                    <div key={session.sessionId} className="border-b border-forensics-line last:border-b-0">
-                      <SessionRow
-                        session={session}
-                        releasing={model.releasingSessionId === session.sessionId}
-                        onRelease={model.release}
-                      />
-                    </div>
-                  ))}
-              </div>
-            )}
-            {model.metrics.activeCount === 0 ? (
-              <>
-                <div className="emulation-artwork-space">
-                  <BrandWatermark motif="moon-cat" className="ornament-emulation" />
+            </ContextBar>
+            <ScrollArea className="min-h-0 flex-1" viewportClassName="workspace-content flex min-h-full flex-col">
+              {model.sessions.filter((session) => session.active).length === 0 ? (
+                <EmptyState className="flex min-h-24 items-center justify-center rounded-ctl bg-forensics-panel-strong px-4 py-8 text-[12px] text-forensics-muted">
+                  {t('emulationPage.sessions.empty')}
+                </EmptyState>
+              ) : (
+                <div className="space-y-2">
+                  {model.sessions
+                    .filter((session) => session.active)
+                    .map((session) => (
+                      <div key={session.sessionId} className="border-b border-forensics-line last:border-b-0">
+                        <SessionRow
+                          session={session}
+                          releasing={model.releasingSessionId === session.sessionId}
+                          onRelease={model.release}
+                        />
+                      </div>
+                    ))}
                 </div>
-                <BrandWatermark motif="emulation" className="watermark-emulation" />
-              </>
-            ) : null}
+              )}
+              {model.metrics.activeCount === 0 ? (
+                <>
+                  <div className="emulation-artwork-space">
+                    <BrandWatermark motif="moon-cat" className="ornament-emulation" />
+                  </div>
+                  <BrandWatermark motif="emulation" className="watermark-emulation" />
+                </>
+              ) : null}
+            </ScrollArea>
           </WorkspaceCard>
-        </ScrollArea>
+        </WorkspaceFrame>
       )}
       <EmulationSettingsDialog
         model={model}

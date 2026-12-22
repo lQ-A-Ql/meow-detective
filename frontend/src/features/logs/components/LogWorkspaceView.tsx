@@ -5,6 +5,7 @@ import { Input } from '@/app/components/ui/input';
 import { ResizableGroup, ResizablePanel, ResizableHandle } from '@/app/components/ui/resizable';
 import { StatusNotice } from '@/app/components/ui/status-notice';
 import { ActionIcon } from '@/components/controls/ActionIcon';
+import { ContextBar } from '@/components/layout/ContextBar';
 import { WorkspaceCard } from '@/components/layout/WorkspaceCard';
 import { WorkspaceFrame } from '@/components/layout/WorkspaceFrame';
 import { LogDetailsView } from './LogDetailsView';
@@ -23,8 +24,7 @@ export function LogWorkspaceView({
   return (
     <WorkspaceFrame>
       <WorkspaceCard className="log-workspace" aria-label={t('logs.title')}>
-        <header className="log-toolbar">
-          <h1>{t('logs.title')}</h1>
+        <ContextBar className="log-toolbar h-auto min-h-9 flex-wrap py-1.5">
           <div className="log-filters">
             {fields.map((field) => (
               <Input
@@ -49,7 +49,7 @@ export function LogWorkspaceView({
             <ActionIcon name="history" />
             {t('logs.history')}
           </Button>
-        </header>
+        </ContextBar>
         {model.error ? (
           <StatusNotice tone="error" role="alert" className="log-failure border-0">
             {model.error}

@@ -14,6 +14,7 @@ import { PlatformCoverageSection } from '@/features/dashboard/components/Platfor
 import { TimelineOverviewSection } from '@/features/dashboard/components/TimelineOverviewSection';
 import { errorMessage } from '@/lib/errors';
 import type { V3DashboardModel } from '@/features/dashboard/use-v3-dashboard-model';
+import { ContextBar } from '@/components/layout/ContextBar';
 import { WorkspaceFrame } from '@/components/layout/WorkspaceFrame';
 import { WorkspaceCard } from '@/components/layout/WorkspaceCard';
 
@@ -27,13 +28,7 @@ export function V3DashboardWorkspace({ model, graphVisualization }: V3DashboardW
   return (
     <WorkspaceFrame>
       <WorkspaceCard className="flex flex-1 flex-col">
-        <header className="flex shrink-0 items-center justify-between bg-forensics-paper px-5 py-4">
-          <div>
-            <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-forensics-ink-3">
-              {t('navigation.links.v3.label')}
-            </div>
-            <h1 className="mt-1 text-xl font-semibold text-forensics-ink">{t('navigation.links.v3.context')}</h1>
-          </div>
+        <ContextBar align="end">
           <Tooltip content={t('dashboard.refresh')}>
             <Button
               aria-label={t('dashboard.refresh')}
@@ -46,7 +41,7 @@ export function V3DashboardWorkspace({ model, graphVisualization }: V3DashboardW
               <ActionIcon name="refresh" />
             </Button>
           </Tooltip>
-        </header>
+        </ContextBar>
         {!model.hasCase && model.currentCaseIsSuccess ? (
           <AnalysisEmptyState />
         ) : model.loading ? (

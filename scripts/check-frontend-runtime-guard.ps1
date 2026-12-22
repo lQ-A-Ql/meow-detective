@@ -1,4 +1,4 @@
-# Requires -Version 7
+﻿# Requires -Version 7
 param()
 
 Set-StrictMode -Version Latest
@@ -413,6 +413,15 @@ Assert-NoMatchesInRuntimeFiles `
   -Files $pageRuntimeFiles `
   -Pattern '<h[1-3][\s>]' `
   -Message "Route shells must not render headings; workbench pages own no title"
+
+Assert-NoMatchesInRuntimeFiles `
+  -Files $runtimeFiles `
+  -Pattern '<h1[\s>]' `
+  -AllowedRelativePaths @(
+    'frontend/src/features/case/components/CaseHomeWorkspace.tsx',
+    'frontend/src/components/typography/ArtisticTitle.tsx'
+  ) `
+  -Message "Only the Case Home overview and welcome wordmark may render an <h1> page hero"
 
 Assert-NoMatchesInRuntimeFiles `
   -Files $runtimeFiles `

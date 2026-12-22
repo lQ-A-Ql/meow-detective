@@ -25,19 +25,6 @@ export function RegistryExtractionPanelView({
   const columns = createRegistryColumns(t);
   return (
     <div className="registry-extraction-workspace">
-      <header className="registry-analysis-header">
-        <div className="registry-analysis-heading">
-          <span className="registry-analysis-kicker">{t('analysis.registry.context')}</span>
-          {activeTab !== 'raw' && activeTab !== 'hardware' ? <h2>{t('analysis.registry.title')}</h2> : null}
-          <p>{t('analysis.registry.description')}</p>
-        </div>
-        <div className="registry-analysis-meta">
-          <span className="registry-analysis-status">
-            {t(`analysis.registry.status.${info.status}`, { defaultValue: info.status })}
-          </span>
-          <span>{t('analysisPanels.generatedAt', { value: info.generatedAt || '-' })}</span>
-        </div>
-      </header>
       <div className="registry-analysis-panels">
         <PanelTabs
           className="registry-analysis-panel-tabs"

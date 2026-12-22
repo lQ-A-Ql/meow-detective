@@ -11,53 +11,6 @@
   gap: 0;
   background: var(--forensics-panel);
 }
-.registry-analysis-header {
-  display: flex;
-  flex-shrink: 0;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 16px;
-  padding: 18px 24px 14px;
-  border-bottom: 1px solid var(--forensics-divider);
-}
-.registry-analysis-heading {
-  min-width: 0;
-}
-.registry-analysis-kicker {
-  display: block;
-  margin-bottom: 4px;
-  color: var(--forensics-ink-3);
-  font-size: 10px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-}
-.registry-analysis-heading h2 {
-  margin: 0;
-  color: var(--forensics-ink);
-  font-size: 17px;
-  font-weight: 400;
-  letter-spacing: -0.2px;
-}
-.registry-analysis-heading p {
-  margin: 5px 0 0;
-  color: var(--forensics-ink-3);
-  font-size: 11px;
-  line-height: 1.5;
-}
-.registry-analysis-meta {
-  display: flex;
-  flex-shrink: 0;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 6px 12px;
-  padding-top: 3px;
-  color: var(--forensics-ink-3);
-  font-size: 10px;
-}
-.registry-analysis-status {
-  color: var(--forensics-ink-2);
-  font-family: var(--font-mono);
-}
 .registry-analysis-panels {
   display: flex;
   min-height: 0;
@@ -101,22 +54,6 @@
   color: var(--forensics-ink);
   background: var(--forensics-panel);
   overflow: hidden;
-}
-.registry-browser-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 20px 24px 12px;
-}
-.registry-browser-header h1 {
-  font-size: 19px;
-  font-weight: 400;
-  letter-spacing: -0.4px;
-}
-.registry-browser-header p {
-  margin-top: 4px;
-  color: var(--forensics-ink-3);
-  font-size: 11px;
 }
 .registry-browser-badges {
   display: flex;
@@ -300,12 +237,6 @@
   border: 1px solid var(--forensics-divider);
   background: var(--forensics-surface);
 }
-.registry-subview .registry-browser-header {
-  padding: 14px 18px 10px;
-}
-.registry-subview .registry-browser-header h1 {
-  font-size: 15px;
-}
 .registry-subview .registry-browser-source {
   padding: 7px 18px;
   background: var(--forensics-surface-muted);
@@ -359,19 +290,12 @@
   overflow-wrap: anywhere;
 }
 @media (max-width: 800px) {
-  .registry-analysis-header {
-    padding-inline: 14px;
-  }
-  .registry-analysis-meta {
-    justify-content: flex-start;
-  }
   .registry-analysis-panel-tabs > [data-slot='tabs-list'] {
     padding-inline: 14px;
   }
   .registry-analysis-panel-tabs > [data-slot='tabs-content'] {
     padding-inline: 14px;
   }
-  .registry-browser-header,
   .registry-browser-source,
   .registry-browser-address {
     padding-left: 12px;

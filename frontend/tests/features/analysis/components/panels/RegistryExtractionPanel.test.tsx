@@ -7,7 +7,7 @@ import type { RegistryStructuredSummary } from '@/types/models';
 describe('RegistryExtractionPanel', () => {
   it('renders with sub-tabs', () => {
     render(createElement(RegistryExtractionPanel, {}));
-    expect(screen.getByText('注册表提取')).toBeDefined();
+    expect(screen.queryByRole('heading', { name: '注册表提取' })).not.toBeInTheDocument();
     expect(screen.getByText('用户账户')).toBeDefined();
     expect(screen.getByText('系统硬件')).toBeDefined();
     expect(screen.getByText('用户活动')).toBeDefined();

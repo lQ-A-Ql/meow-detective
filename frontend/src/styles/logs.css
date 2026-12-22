@@ -11,12 +11,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 0.75rem;
-  padding: 1rem 1.25rem;
   border-bottom: 1px solid var(--color-forensics-line);
-}
-.log-toolbar h1 {
-  font-size: 1rem;
-  font-weight: 500;
 }
 .log-filters {
   display: flex;

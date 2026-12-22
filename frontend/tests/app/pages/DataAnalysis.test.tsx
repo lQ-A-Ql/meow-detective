@@ -950,9 +950,9 @@ describe('DataAnalysis page', () => {
     renderPage();
 
     fireEvent.click(screen.getByLabelText('Windows Evidence / 注册表'));
-    await waitFor(() => expect(screen.getAllByText('注册表提取').length).toBeGreaterThan(0));
-    // registry panel renders sub-tabs for structured views
-    expect(screen.getByText('用户账户')).toBeDefined();
+    await waitFor(() => expect(screen.getByText('用户账户')).toBeDefined());
+    // registry panel renders sub-tabs for structured views without a hero heading
+    expect(screen.queryByRole('heading', { name: '注册表提取' })).toBeNull();
     expect(screen.getByText('原始键值')).toBeDefined();
 
     fireEvent.click(screen.getByLabelText('Windows Evidence / 浏览器记录'));

@@ -7,6 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { StatusNotice } from '@/app/components/ui/status-notice';
 import { EmptyState } from '@/components/data-display';
 import { StatusBadge } from '@/components/status/StatusBadge';
+import { ContextBar } from '@/components/layout/ContextBar';
 import { WorkspaceFrame } from '@/components/layout/WorkspaceFrame';
 import { WorkspaceCard } from '@/components/layout/WorkspaceCard';
 import { GitBranch, Network, ZoomIn, ZoomOut } from '@/components/icons';
@@ -29,14 +30,10 @@ export function ClusterWorkspace({
   return (
     <WorkspaceFrame>
       <WorkspaceCard className="flex min-h-0 flex-1 flex-col">
-        <header className="flex shrink-0 flex-wrap items-center gap-3 border-b border-forensics-divider px-4 py-3">
-          <div className="min-w-0 flex-1">
-            <h1 className="text-[15px] font-light text-forensics-text">{t('clusterWorkspace.title')}</h1>
-            <div className="mt-1 text-[10px] text-forensics-muted">{model.caseName}</div>
-          </div>
+        <ContextBar align="end" className="h-auto min-h-9 flex-wrap border-b border-forensics-divider py-1.5">
           {model.sets.length ? (
             <Select value={model.selectedSetId} onValueChange={model.selectSet}>
-              <SelectTrigger className="w-56" aria-label={t('clusterWorkspace.evidenceSet')}>
+              <SelectTrigger className="mr-auto w-56" aria-label={t('clusterWorkspace.evidenceSet')}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -60,7 +57,7 @@ export function ClusterWorkspace({
             <ActionIcon name="history" />
             {t('clusterWorkspace.timeline')}
           </Button>
-        </header>
+        </ContextBar>
         {model.error ? (
           <StatusNotice tone="error" role="alert" className="py-2 text-xs">
             {model.error}
