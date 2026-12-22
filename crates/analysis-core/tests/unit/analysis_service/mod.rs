@@ -1078,6 +1078,7 @@ fn run_analysis_extraction_extracts_registry_browser_email_and_persists() {
 fn run_analysis_extraction_extracts_eventlogs_and_persists() {
     let (mut conn, _tmp, ds_id) = setup_case_db();
     let evtx_bytes = std::fs::read(fixtures::tiny_system_evtx()).unwrap();
+    let evtx_len = evtx_bytes.len() as u64;
     let mut contents: HashMap<String, Vec<u8>> = HashMap::new();
     contents.insert("system-evtx".to_string(), evtx_bytes);
     insert_files(
@@ -1086,7 +1087,7 @@ fn run_analysis_extraction_extracts_eventlogs_and_persists() {
             "system-evtx",
             &ds_id,
             "Windows/System32/winevt/Logs/System.evtx",
-            1024,
+            evtx_len,
         )],
     );
 

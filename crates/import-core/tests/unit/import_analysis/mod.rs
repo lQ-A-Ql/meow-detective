@@ -30,7 +30,7 @@ fn setup_source_db(root: &TempDir) -> (PathBuf, DataSourceId) {
     case.run_migrations().unwrap();
     persistence_sqlite::test_fixtures::insert_case(&case, "case-1", "Native metadata").unwrap();
     let source = DataSource {
-        id: DataSourceId("ds-1".into()),
+        id: DataSourceId(format!("ds-{}", uuid::Uuid::new_v4())),
         name: "Native metadata".into(),
         kind: DataSourceKind::LogicalDirectory,
         source_path: root.path().join("evidence"),
@@ -55,7 +55,9 @@ fn setup_source_db(root: &TempDir) -> (PathBuf, DataSourceId) {
             false,
         )
         .unwrap();
-    let path = root.path().join("sources/ds-1/source.db");
+    let path = root
+        .path()
+        .join(format!("sources/{}/source.db", source.id.0));
     let control = persistence_source::control::open_source_database(&path, &source.id.0).unwrap();
     persistence_source::repositories::DataSourceRepo::new(&control)
         .upsert_source_local_metadata(&CaseId("case-1".into()), &source)
@@ -411,7 +413,7 @@ fn content_search_preserves_catalog_metadata_and_publishes_its_exact_index() {
     assert_eq!(marker.generation, index.generation());
     assert_eq!(result.details["generation"], index.generation());
     let content = content_index(&fixture);
-    assert_ne!(content.generation(), index.generation());
+    assert_eq!(content.generation(), index.generation());
     assert_eq!(
         result.details["content"]["generation"],
         content.generation()

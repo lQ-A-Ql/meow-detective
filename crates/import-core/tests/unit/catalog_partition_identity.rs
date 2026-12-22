@@ -20,6 +20,8 @@ fn candidate_without_preseeded_placeholder_materializes_partition_subtree() {
     };
     let mut connection =
         persistence_source::control::open_source_db(workspace.path(), &source.id).unwrap();
+    persistence_source::control::bind_generation(&connection, "source.fjall.build.candidate")
+        .unwrap();
     connection
         .with_immediate_tx(|transaction| {
             DataSourceRepo::new(transaction)
