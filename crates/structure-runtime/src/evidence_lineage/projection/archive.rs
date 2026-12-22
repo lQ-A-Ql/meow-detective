@@ -113,7 +113,11 @@ pub(super) fn eligible(
         return Ok(false);
     }
     let source = manifest.binding.receipt.generation().source_revision();
-    Ok(source_kernel::source_runtime::object_version_for_revision(connection, source)?.is_none())
+    let object_version =
+        source_kernel::source_runtime::object_version_for_revision(connection, source)?;
+    // File observations bind to the exact receipt source revision.
+    // Object mappings remain separate canonical assertions.
+    Ok(object_version.is_none() || kind(manifest) == Some("namespace"))
 }
 
 impl ArchiveBuild {

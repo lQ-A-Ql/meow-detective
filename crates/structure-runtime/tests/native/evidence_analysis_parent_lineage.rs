@@ -151,12 +151,53 @@ fn real_artifacts_reverse_through_md_lvm_versions_to_both_original_pvs() {
     assert!(count >= 3);
     assert!(command);
     assert_eq!(versions.len(), 1);
+    assert_derived_namespace_archive(&case, &result.receipt.source_revision);
     assert_member_facts(&mut case, &result.receipt.source_revision);
     eprintln!(
         "stage-e native artifacts={count} object_versions={} complete_ms={}",
         versions.len(),
         started.elapsed().as_millis()
     );
+}
+
+fn assert_derived_namespace_archive(
+    case: &fixture::Fixture,
+    source: &domain::structure::SourceRevisionRef,
+) {
+    use persistence_sqlite::{repositories::EvidenceLineageRepo, CaseReadSession};
+
+    let reopened = CaseReadSession::open(&case.root.path().join("app.db")).unwrap();
+    let repo = EvidenceLineageRepo::new(&reopened);
+    let archives = repo.archives(&source.case_id, i64::MAX as u64).unwrap();
+    let matching = || {
+        archives.iter().filter(|entry| {
+            entry.seal.source_id == source.source_id && entry.seal.revision == source.revision
+        })
+    };
+    let namespace = matching()
+        .find(|entry| entry.seal.kind == "namespace")
+        .expect("derived namespace archive registration");
+    assert!(
+        !matching().any(|entry| entry.seal.kind == "native-processing"),
+        "derived processing must remain canonical"
+    );
+    assert!(repo.verify_archives(&source.case_id).unwrap() >= namespace.seal.count);
+    let proof =
+        persistence_source::lineage_archive_inclusion_proof(case.root.path(), namespace, 1)
+            .unwrap();
+    let definition = proof.record.version.definition();
+    assert_eq!(definition.predicate, "native-namespace-record");
+    assert_eq!(
+        definition.fixed_inputs,
+        [EvidenceRef::source_revision(source.clone()).unwrap()]
+    );
+    let identity = proof.record.version.identity();
+    let stored = repo
+        .version(&source.case_id, identity.version_id())
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.ledger_sequence, namespace.sequence);
+    assert_eq!(stored.version.identity(), identity);
 }
 
 fn assert_member_facts(case: &mut fixture::Fixture, source: &domain::structure::SourceRevisionRef) {
