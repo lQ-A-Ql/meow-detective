@@ -75,12 +75,7 @@ export function ClusterObjectInspector({ model }: { model: ClusterWorkspaceModel
                     {evidence.parser} · {evidence.assertionKind}
                   </div>
                   {evidence.evidenceRef ? (
-                    <Button
-                      shape="pill"
-                      size="xs"
-                      variant="forensicsOutline"
-                      onClick={() => model.openEvidence(evidence)}
-                    >
+                    <Button shape="pill" size="xs" variant="solid" onClick={() => model.openEvidence(evidence)}>
                       <ActionIcon name="share" />
                       {t('infrastructure.actions.openFiles')}
                     </Button>

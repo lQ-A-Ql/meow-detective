@@ -77,7 +77,7 @@ export function DrawerIssueCard({ issue }: { issue: DrawerIssue }) {
         </ScrollArea>
       ) : null}
       {issue.jobId ? (
-        <Button shape="pill" variant="forensicsGhost" size="sm" asChild>
+        <Button shape="pill" variant="solid" size="sm" asChild>
           <Link to={`/logs?jobId=${encodeURIComponent(issue.jobId)}`}>{t('logs.title')}</Link>
         </Button>
       ) : null}

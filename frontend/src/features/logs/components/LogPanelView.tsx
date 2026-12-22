@@ -28,7 +28,7 @@ export function LogPanelView({ level, rows, status, selected, onSelect, scroll }
           {t('logs.count', { count: rows.length, total: (status?.emitted ?? 0n).toString() })}
         </span>
         {!scroll.following ? (
-          <Button shape="pill" variant="forensicsGhost" size="sm" onClick={scroll.returnToLatest}>
+          <Button shape="pill" variant="solid" size="sm" onClick={scroll.returnToLatest}>
             {t('logs.latest')}
           </Button>
         ) : null}

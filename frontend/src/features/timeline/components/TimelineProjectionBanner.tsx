@@ -65,7 +65,7 @@ export function TimelineProjectionBanner({
           </div>
         </div>
         {state === 'building' ? (
-          <Button type="button" shape="pill" variant="forensicsOutline" size="xs" disabled>
+          <Button type="button" shape="pill" variant="solid" size="xs" disabled>
             <LoaderCircle size={12} className="animate-spin" />
             {t('timeline.projection.buildingAction')}
           </Button>
@@ -73,7 +73,7 @@ export function TimelineProjectionBanner({
           <Button
             type="button"
             shape="pill"
-            variant="forensicsOutline"
+            variant="solid"
             size="xs"
             disabled={rebuilding}
             onClick={() => onRebuild(undefined)}

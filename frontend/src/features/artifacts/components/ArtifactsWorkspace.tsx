@@ -64,21 +64,18 @@ export function ArtifactsWorkspace({ model }: ArtifactsWorkspaceProps) {
                 key={family}
                 type="button"
                 shape="pill"
-                variant="forensicsOutline"
+                variant="solid"
                 size="xs"
                 aria-pressed={model.selectedArtifactFamily === family}
                 onClick={() => model.selectArtifactFamily(family)}
-                className="shrink-0 whitespace-nowrap font-mono"
+                className={
+                  model.selectedArtifactFamily === family
+                    ? 'shrink-0 whitespace-nowrap font-mono'
+                    : 'shrink-0 whitespace-nowrap font-mono opacity-55 hover:opacity-90'
+                }
               >
                 <ActionIcon name="list" />
-                {family}{' '}
-                <span
-                  className={
-                    model.selectedArtifactFamily === family ? 'text-forensics-paper/75' : 'text-forensics-muted-lighter'
-                  }
-                >
-                  {count}
-                </span>
+                {family} <span className="text-forensics-paper/75">{count}</span>
               </Button>
             ))}
           </div>

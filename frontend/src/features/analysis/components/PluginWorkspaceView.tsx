@@ -22,7 +22,7 @@ export function PluginWorkspaceView({ running, error, onRun, children }: PluginW
           <Button
             type="button"
             shape="pill"
-            variant="forensicsOutline"
+            variant="solid"
             size="xs"
             disabled={running}
             onClick={onRun}

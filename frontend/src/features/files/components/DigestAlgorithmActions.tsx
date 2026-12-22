@@ -39,7 +39,7 @@ export function DigestAlgorithmActions({
             key={value}
             shape="pill"
             aria-label={t('fileBrowser.inspector.hash.run', { algorithm: label })}
-            variant="forensicsOutline"
+            variant="solid"
             size="xs"
             disabled={!available || loading}
             onClick={() => onCalculate(value)}

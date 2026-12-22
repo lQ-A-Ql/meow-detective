@@ -43,11 +43,11 @@ export function LinuxBypassOutcomePanelView({
           </dl>
         ) : null}
         <div className="flex flex-wrap gap-2">
-          <Button type="button" shape="pill" variant="outline" disabled={busy} onClick={onLaunch}>
+          <Button type="button" shape="pill" variant="solid" disabled={busy} onClick={onLaunch}>
             <ActionIcon name="play" />
             {presentation.launchLabel}
           </Button>
-          <Button type="button" shape="pill" variant="forensicsDangerGhost" disabled={busy} onClick={onRelease}>
+          <Button type="button" shape="pill" variant="solid" disabled={busy} onClick={onRelease}>
             <ActionIcon name="close" />
             {presentation.releaseLabel}
           </Button>

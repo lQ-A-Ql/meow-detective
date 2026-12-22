@@ -119,7 +119,7 @@ export function CapabilityProgressPanel({
                     <Button
                       type="button"
                       shape="pill"
-                      variant="forensicsOutline"
+                      variant="solid"
                       size="xs"
                       disabled={actionsDisabled || pending}
                       onClick={() => onAction(row.dataSourceId)}

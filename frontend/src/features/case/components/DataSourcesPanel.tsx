@@ -203,7 +203,7 @@ export function DataSourcesPanel({
                               key={value}
                               type="button"
                               shape="pill"
-                              variant="forensicsOutline"
+                              variant="solid"
                               size="xs"
                               disabled={logicalDiskDigestLoading}
                               onClick={() => onCalculateLogicalDiskDigest?.(source.id, value)}

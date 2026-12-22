@@ -49,23 +49,23 @@ export function StructureRunStatusView({ model, expanded, onExpandedChange }: Pr
         </StatusNotice>
       ) : null}
       {model.errorText ? (
-        <Button shape="pill" variant="ghost" onClick={model.reloadResults}>
+        <Button shape="pill" variant="solid" onClick={model.reloadResults}>
           {t('structureRun.reloadResults')}
         </Button>
       ) : null}
       <div className="flex gap-2">
         {summary?.canCancel ? (
-          <Button shape="pill" variant="ghost" disabled={model.actions.pending} onClick={model.actions.cancel}>
+          <Button shape="pill" variant="solid" disabled={model.actions.pending} onClick={model.actions.cancel}>
             {t('common.cancel')}
           </Button>
         ) : null}
         {canRetry ? (
-          <Button shape="pill" variant="ghost" disabled={model.actions.pending} onClick={model.actions.retry}>
+          <Button shape="pill" variant="solid" disabled={model.actions.pending} onClick={model.actions.retry}>
             {canRetryPublication ? t('structureRun.retryPublication') : t('common.retry')}
           </Button>
         ) : null}
         {summary?.canRegenerate ? (
-          <Button shape="pill" variant="ghost" disabled={model.actions.pending} onClick={model.actions.regenerate}>
+          <Button shape="pill" variant="solid" disabled={model.actions.pending} onClick={model.actions.regenerate}>
             {t('structureRun.regenerateResults')}
           </Button>
         ) : null}
@@ -86,7 +86,7 @@ export function StructureRunStatusView({ model, expanded, onExpandedChange }: Pr
                 {!active && target.status !== 'verified' && summary?.state !== 'succeeded' ? (
                   <Button
                     shape="pill"
-                    variant="ghost"
+                    variant="solid"
                     disabled={model.actions.pending}
                     onClick={() => model.actions.retryTarget(target.targetId)}
                   >
@@ -107,7 +107,7 @@ export function StructureRunStatusView({ model, expanded, onExpandedChange }: Pr
             </div>
           ))}
           {model.moreTargets ? (
-            <Button shape="pill" variant="ghost" onClick={model.loadTargets} disabled={model.loadingTargets}>
+            <Button shape="pill" variant="solid" onClick={model.loadTargets} disabled={model.loadingTargets}>
               {t('structureRun.moreTargets')}
             </Button>
           ) : null}
@@ -119,7 +119,7 @@ export function StructureRunStatusView({ model, expanded, onExpandedChange }: Pr
             </div>
           ))}
           {model.moreActivities ? (
-            <Button shape="pill" variant="ghost" onClick={model.loadActivities} disabled={model.loadingActivities}>
+            <Button shape="pill" variant="solid" onClick={model.loadActivities} disabled={model.loadingActivities}>
               {t('structureRun.moreActivities')}
             </Button>
           ) : null}

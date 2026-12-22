@@ -83,7 +83,7 @@ export function BottomDrawerView({
           {!model.drawerOpen && additionalJobs > 0 ? (
             <Button
               shape="pill"
-              variant="forensicsGhost"
+              variant="solid"
               size="sm"
               onClick={model.toggleDrawer}
               aria-label={t('taskProgress.additionalJobs', { count: additionalJobs })}

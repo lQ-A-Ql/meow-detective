@@ -32,7 +32,7 @@ export function RegistrySearchPanel({
         <Button
           shape="pill"
           type="submit"
-          variant="forensicsOutline"
+          variant="solid"
           size="xs"
           disabled={!enabled || model.loading || !model.query.trim()}
         >

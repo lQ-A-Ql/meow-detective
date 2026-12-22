@@ -40,7 +40,7 @@ export function LogDetailsView({ model }: { model: LogWorkspaceModel }) {
             {record.truncated ? <p>{t('logs.truncated')}</p> : null}
           </ScrollArea>
         ) : null}
-        <Button shape="pill" variant="forensicsSurface" onClick={model.copySelected}>
+        <Button shape="pill" variant="solid" onClick={model.copySelected}>
           <ActionIcon name="copy" />
           {model.copyStatus ?? t('logs.copy')}
         </Button>

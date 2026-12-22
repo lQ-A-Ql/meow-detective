@@ -13,7 +13,7 @@ export function StructureLineageView({ state }: { state: ReturnType<typeof useSt
           <Button
             key={reference.index}
             shape="pill"
-            variant="ghost"
+            variant="solid"
             disabled={model.referenceIndex === reference.index}
             onClick={() => state.selectReference(reference.index)}
           >
@@ -22,7 +22,7 @@ export function StructureLineageView({ state }: { state: ReturnType<typeof useSt
         ))}
         <Button
           shape="pill"
-          variant="ghost"
+          variant="solid"
           disabled={model.direction === 'reverse'}
           onClick={() => state.setDirection('reverse')}
         >
@@ -30,13 +30,13 @@ export function StructureLineageView({ state }: { state: ReturnType<typeof useSt
         </Button>
         <Button
           shape="pill"
-          variant="ghost"
+          variant="solid"
           disabled={model.direction === 'forward'}
           onClick={() => state.setDirection('forward')}
         >
           {model.labels.forward}
         </Button>
-        <Button shape="pill" variant="ghost" onClick={state.toggleExecution}>
+        <Button shape="pill" variant="solid" onClick={state.toggleExecution}>
           {model.includeExecution ? model.labels.hideExecution : model.labels.includeExecution}
         </Button>
       </div>
@@ -83,17 +83,17 @@ export function StructureLineageView({ state }: { state: ReturnType<typeof useSt
       ))}
       <div className="flex flex-wrap gap-2">
         {state.hasPrevious ? (
-          <Button shape="pill" variant="ghost" disabled={state.loading} onClick={state.previous}>
+          <Button shape="pill" variant="solid" disabled={state.loading} onClick={state.previous}>
             {model.labels.previous}
           </Button>
         ) : null}
         {state.hasNext ? (
-          <Button shape="pill" variant="ghost" disabled={state.loading} onClick={state.next}>
+          <Button shape="pill" variant="solid" disabled={state.loading} onClick={state.next}>
             {model.labels.next}
           </Button>
         ) : null}
         {model.errorText ? (
-          <Button shape="pill" variant="ghost" onClick={state.reload}>
+          <Button shape="pill" variant="solid" onClick={state.reload}>
             {model.labels.reload}
           </Button>
         ) : null}

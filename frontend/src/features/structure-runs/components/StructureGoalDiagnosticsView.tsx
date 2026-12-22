@@ -42,7 +42,7 @@ export function StructureGoalDiagnosticsView({ state }: { state: ReturnType<type
                   {state.support.hasPrevious ? (
                     <Button
                       shape="pill"
-                      variant="ghost"
+                      variant="solid"
                       disabled={state.support.loading}
                       onClick={state.support.previous}
                     >
@@ -50,7 +50,7 @@ export function StructureGoalDiagnosticsView({ state }: { state: ReturnType<type
                     </Button>
                   ) : null}
                   {state.support.hasNext ? (
-                    <Button shape="pill" variant="ghost" disabled={state.support.loading} onClick={state.support.next}>
+                    <Button shape="pill" variant="solid" disabled={state.support.loading} onClick={state.support.next}>
                       {model.labels.moreSupport}
                     </Button>
                   ) : null}
@@ -62,12 +62,12 @@ export function StructureGoalDiagnosticsView({ state }: { state: ReturnType<type
       ))}
       <div className="flex flex-wrap gap-2">
         {state.moreGoals ? (
-          <Button shape="pill" variant="ghost" onClick={state.loadMore}>
+          <Button shape="pill" variant="solid" onClick={state.loadMore}>
             {model.labels.moreGoals}
           </Button>
         ) : null}
         {model.errorText || model.supportErrorText ? (
-          <Button shape="pill" variant="ghost" onClick={state.reload}>
+          <Button shape="pill" variant="solid" onClick={state.reload}>
             {model.labels.refresh}
           </Button>
         ) : null}

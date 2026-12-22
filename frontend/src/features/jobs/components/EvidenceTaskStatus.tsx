@@ -41,18 +41,12 @@ export function EvidenceTaskStatus({ model }: { model: ReturnType<typeof useEvid
       ) : null}
       <div className="flex gap-2">
         {model.loading ? (
-          <Button
-            shape="pill"
-            variant="forensicsOutline"
-            size="xs"
-            disabled={model.cancelPending}
-            onClick={model.cancel}
-          >
+          <Button shape="pill" variant="solid" size="xs" disabled={model.cancelPending} onClick={model.cancel}>
             {t('common.cancel')}
           </Button>
         ) : null}
         {task?.state === 'failed' || task?.state === 'cancelled' || model.errorText ? (
-          <Button shape="pill" variant="forensicsOutline" size="xs" onClick={model.retry}>
+          <Button shape="pill" variant="solid" size="xs" onClick={model.retry}>
             {t('common.retry')}
           </Button>
         ) : null}

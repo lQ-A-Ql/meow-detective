@@ -62,34 +62,7 @@ const buttonVariants = cva(
         viewerIcon: 'size-6',
       },
     },
-    compoundVariants: [
-      { shape: 'circle', variant: ['default', 'solid', 'forensicsPrimary'], className: 'size-8' },
-      {
-        shape: 'pill',
-        variant: ['outline', 'forensicsOutline', 'forensicsSurface'],
-        className:
-          'border border-forensics-line-2 bg-forensics-paper text-forensics-ink hover:bg-forensics-hover aria-pressed:border-forensics-ink aria-pressed:bg-forensics-ink aria-pressed:text-forensics-paper',
-      },
-      {
-        shape: 'pill',
-        variant: ['ghost', 'forensicsGhost'],
-        className:
-          'border border-forensics-line bg-forensics-soft/70 text-forensics-ink-2 hover:bg-forensics-hover hover:text-forensics-ink aria-pressed:border-forensics-ink aria-pressed:bg-forensics-ink aria-pressed:text-forensics-paper',
-      },
-      {
-        shape: 'pill',
-        variant: ['destructive', 'forensicsDangerGhost'],
-        className:
-          'border border-forensics-error-border bg-forensics-paper text-forensics-error-text hover:bg-forensics-error-bg',
-      },
-      {
-        shape: 'pill',
-        variant: 'secondary',
-        className: 'border border-forensics-line bg-forensics-soft text-forensics-ink hover:bg-forensics-hover',
-      },
-      { shape: 'pill', size: 'xs', className: 'min-h-6 gap-1.5 px-2.5 py-0.5 text-[11px] leading-4' },
-      { shape: 'pill', size: ['sm', 'compact'], className: 'min-h-7 gap-1.5 px-3 py-1 text-[11px] leading-4' },
-    ],
+    compoundVariants: [{ shape: 'circle', variant: ['default', 'solid', 'forensicsPrimary'], className: 'size-8' }],
     defaultVariants: {
       shape: 'circle',
       variant: 'default',

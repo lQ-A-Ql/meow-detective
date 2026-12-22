@@ -25,15 +25,10 @@ export function HexSearchToolbar({ model }: { model: HexSearchToolbarModel }) {
             key={value}
             type="button"
             shape="pill"
-            variant="forensicsOutline"
+            variant="solid"
             aria-pressed={mode === value}
             onClick={() => setMode(value)}
-            className={cn(
-              'h-5 min-h-0 w-auto gap-0 rounded-none border px-1.5 py-0 font-mono text-[10px] leading-none uppercase',
-              mode === value
-                ? 'border-forensics-border bg-forensics-panel-strong text-forensics-ink'
-                : 'border-transparent text-forensics-muted hover:bg-forensics-hover',
-            )}
+            className={cn('font-mono uppercase', mode === value ? undefined : 'opacity-55 hover:opacity-90')}
           >
             {value === 'hex' ? t('preview.hex.search.hexMode') : t('preview.hex.search.asciiMode')}
           </Button>

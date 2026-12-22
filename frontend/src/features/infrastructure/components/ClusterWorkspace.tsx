@@ -45,15 +45,15 @@ export function ClusterWorkspace({
               </SelectContent>
             </Select>
           ) : null}
-          <Button shape="pill" size="xs" variant="forensicsOutline" onClick={onImport}>
+          <Button shape="pill" size="xs" variant="solid" onClick={onImport}>
             <ActionIcon name="upload" />
             {t('importDataSource.openButton')}
           </Button>
-          <Button shape="pill" size="xs" variant="forensicsOutline" onClick={model.refresh}>
+          <Button shape="pill" size="xs" variant="solid" onClick={model.refresh}>
             <ActionIcon name="refresh" />
             {t('common.refresh')}
           </Button>
-          <Button shape="pill" size="xs" variant="forensicsGhost" onClick={model.openTimeline}>
+          <Button shape="pill" size="xs" variant="solid" onClick={model.openTimeline}>
             <ActionIcon name="history" />
             {t('clusterWorkspace.timeline')}
           </Button>
@@ -107,8 +107,9 @@ export function ClusterWorkspace({
               <Button
                 size="xs"
                 shape="pill"
-                variant="forensicsOutline"
+                variant="solid"
                 aria-pressed={model.view === 'structure'}
+                className={model.view === 'structure' ? undefined : 'opacity-55 hover:opacity-90'}
                 onClick={() => model.setView('structure')}
               >
                 <GitBranch size={12} />
@@ -117,8 +118,9 @@ export function ClusterWorkspace({
               <Button
                 size="xs"
                 shape="pill"
-                variant="forensicsOutline"
+                variant="solid"
                 aria-pressed={model.view === 'network'}
+                className={model.view === 'network' ? undefined : 'opacity-55 hover:opacity-90'}
                 onClick={() => model.setView('network')}
               >
                 <Network size={12} />
@@ -154,7 +156,7 @@ export function ClusterWorkspace({
               >
                 <ZoomOut size={12} />
               </Button>
-              <Button shape="pill" size="xs" variant="forensicsGhost" onClick={model.resetZoom}>
+              <Button shape="pill" size="xs" variant="solid" onClick={model.resetZoom}>
                 {Math.round(model.zoom * 100)}%
               </Button>
               <Button
@@ -175,7 +177,7 @@ export function ClusterWorkspace({
                 <EmptyState
                   title={t('clusterWorkspace.empty')}
                   action={
-                    <Button shape="pill" onClick={onImport}>
+                    <Button shape="pill" variant="solid" onClick={onImport}>
                       {t('importDataSource.openButton')}
                     </Button>
                   }

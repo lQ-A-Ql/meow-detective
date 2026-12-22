@@ -37,15 +37,15 @@ export function LogWorkspaceView({
               />
             ))}
           </div>
-          <Button shape="pill" variant="forensicsSurface" onClick={() => model.setPaused(!model.paused)}>
+          <Button shape="pill" variant="solid" onClick={() => model.setPaused(!model.paused)}>
             <ActionIcon name={model.paused ? 'play' : 'pause'} />
             {t(model.paused ? 'logs.resume' : 'logs.pause')}
           </Button>
-          <Button shape="pill" variant="forensicsGhost" onClick={model.clearDisplay}>
+          <Button shape="pill" variant="solid" onClick={model.clearDisplay}>
             <ActionIcon name="erase" />
             {t('logs.clear')}
           </Button>
-          <Button shape="pill" variant="forensicsGhost" disabled={model.busy} onClick={model.loadHistory}>
+          <Button shape="pill" variant="solid" disabled={model.busy} onClick={model.loadHistory}>
             <ActionIcon name="history" />
             {t('logs.history')}
           </Button>
@@ -60,7 +60,7 @@ export function LogWorkspaceView({
             <span>
               {t('logs.writerFailed')} {model.buffer.latest.writer.failure}
             </span>
-            <Button shape="pill" variant="forensicsSurface" disabled={model.busy} onClick={model.reopenWriter}>
+            <Button shape="pill" variant="solid" disabled={model.busy} onClick={model.reopenWriter}>
               {t('logs.retry')}
             </Button>
           </StatusNotice>
