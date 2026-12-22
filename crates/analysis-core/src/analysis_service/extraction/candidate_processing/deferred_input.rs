@@ -125,6 +125,9 @@ pub(super) fn parse(
     let (primary, companions) = match loaded {
         Ok(loaded) => loaded,
         Err(CandidateExtractionError::Cancelled) => return CandidateCompletionKind::Cancelled,
+        Err(CandidateExtractionError::Resource(resource)) => {
+            return CandidateCompletionKind::Failed(AnalysisServiceError::Io(resource.into_io()))
+        }
         Err(CandidateExtractionError::CorruptInput(reason)) => {
             return CandidateCompletionKind::corrupt_input(reason)
         }
@@ -152,6 +155,9 @@ fn read(
     cancel: &AtomicBool,
 ) -> Result<Vec<u8>, CandidateExtractionError> {
     let source = open().map_err(|error| {
+        if let Some(resource) = CandidateExtractionError::resource(&error) {
+            return resource;
+        }
         if super::super::reader::corrupt_read(&error) {
             CandidateExtractionError::CorruptInput(error.to_string())
         } else {

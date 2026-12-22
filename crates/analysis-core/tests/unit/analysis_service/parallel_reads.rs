@@ -11,6 +11,21 @@ use sha2::{Digest, Sha256};
 #[path = "parallel_reads_profile.rs"]
 mod profile;
 
+#[test]
+fn prepared_lvm_open_keeps_admission_failure_typed() {
+    use source_kernel::resources::ResourceError;
+
+    let error = prepared_lvm_error(LvmPlanError::Io(ResourceError::Busy.into_io()));
+    assert!(matches!(
+        ResourceError::find(&error),
+        Some(ResourceError::Busy)
+    ));
+    assert!(matches!(
+        prepared_lvm_error(LvmPlanError::Cancelled),
+        AnalysisServiceError::Cancelled
+    ));
+}
+
 struct Fixture {
     root: tempfile::TempDir,
     conn: CaseWriteSession,

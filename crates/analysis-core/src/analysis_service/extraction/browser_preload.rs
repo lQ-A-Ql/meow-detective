@@ -365,6 +365,9 @@ pub(super) fn read_locator(
         read_candidate_bytes_with_progress(locator, limit, cancel_token, file_reader, |_| {})
             .map_err(|error| match error {
                 CandidateExtractionError::Cancelled => AnalysisServiceError::Cancelled,
+                CandidateExtractionError::Resource(resource) => {
+                    AnalysisServiceError::Io(resource.into_io())
+                }
                 CandidateExtractionError::Warning(warning) => AnalysisServiceError::Read(warning),
                 CandidateExtractionError::CorruptInput(reason) => {
                     AnalysisServiceError::CorruptInput(reason)

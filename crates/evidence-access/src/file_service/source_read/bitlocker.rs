@@ -44,11 +44,32 @@ pub(super) fn open_candidate_block_reader(
                             "LVM member has no source kind",
                         )
                     })?;
-                    context.open_source_path(path, kind)
+                    if *kind == domain::DataSourceKind::CephRbd {
+                        if descriptor.source_kind != "ceph_rbd" {
+                            return Err(std::io::Error::new(
+                                std::io::ErrorKind::InvalidData,
+                                "RBD LVM member does not refer to the bound image",
+                            ));
+                        }
+                        let runtime = context.derived_runtime().map_err(std::io::Error::other)?;
+                        let locator = format!("ceph-rbd://{}", runtime.descriptor().metadata.id);
+                        if member.source_path != locator {
+                            return Err(std::io::Error::new(
+                                std::io::ErrorKind::InvalidData,
+                                "RBD LVM member does not refer to the bound image",
+                            ));
+                        }
+                        context.open_evidence_reader(descriptor)
+                    } else {
+                        context.open_source_path(path, kind)
+                    }
                 }
                 None => context.open_evidence_reader(descriptor),
             }
-            .map_err(|error| std::io::Error::other(error.to_string()))
+            .map_err(|error| match error {
+                FileServiceError::Io(error) => error,
+                error => std::io::Error::other(error),
+            })
         };
     let (reader, filesystem_offset) =
         crate::file_service::open_candidate_block_reader_with_lvm_cache(

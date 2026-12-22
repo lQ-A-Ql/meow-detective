@@ -14,6 +14,9 @@ where
         {
             Ok(source) => source,
             Err(error) => {
+                if let Some(resource) = source_kernel::resources::ResourceError::find(&error) {
+                    return Err(AnalysisServiceError::Io(resource.into_io()));
+                }
                 return Ok(super::source_preparation::ready_deferred(
                     candidate,
                     capability,
@@ -53,6 +56,9 @@ where
         ) => CandidateCompletionKind::corrupt_input(error),
         Err(AnalysisServiceError::Unsupported(error)) => {
             CandidateCompletionKind::capability_limit(error)
+        }
+        Err(error) if source_kernel::resources::ResourceError::find(&error).is_some() => {
+            return Err(error);
         }
         Err(error @ (AnalysisServiceError::Io(_) | AnalysisServiceError::Read(_))) => {
             CandidateCompletionKind::Deferred(error.to_string())

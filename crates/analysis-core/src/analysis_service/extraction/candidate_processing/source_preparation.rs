@@ -376,6 +376,9 @@ where
         Err(CandidateExtractionError::Cancelled) => {
             return Err(AnalysisServiceError::Cancelled);
         }
+        Err(CandidateExtractionError::Resource(resource)) => {
+            return Err(AnalysisServiceError::Io(resource.into_io()));
+        }
     };
     // A bounded input buffer does not require a file-wide output Vec. Reuse
     // the same event visitor and staged page publication as a seekable file.
@@ -398,6 +401,9 @@ where
     F: FnMut(&EvidenceCandidate, usize) -> CandidateReadResult,
 {
     let source = (coordinator.file_reader)(candidate, read_limit).map_err(|error| {
+        if let Some(resource) = CandidateExtractionError::resource(&error) {
+            return resource;
+        }
         if super::super::reader::corrupt_read(&error) {
             CandidateExtractionError::CorruptInput(error.to_string())
         } else {

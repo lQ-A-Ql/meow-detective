@@ -34,6 +34,11 @@ pub(super) fn parse(
                 Err(CandidateExtractionError::Cancelled) => {
                     return CandidateCompletionKind::Cancelled
                 }
+                Err(CandidateExtractionError::Resource(resource)) => {
+                    return CandidateCompletionKind::Failed(AnalysisServiceError::Io(
+                        resource.into_io(),
+                    ))
+                }
                 Err(CandidateExtractionError::CorruptInput(reason)) => {
                     return CandidateCompletionKind::corrupt_input(reason)
                 }

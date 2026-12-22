@@ -296,6 +296,9 @@ pub(super) fn ready_read_error(
             Ok(ready_corrupt_input(candidate, capability, reason))
         }
         super::CandidateExtractionError::Cancelled => Err(AnalysisServiceError::Cancelled),
+        super::CandidateExtractionError::Resource(resource) => {
+            Err(AnalysisServiceError::Io(resource.into_io()))
+        }
     }
 }
 

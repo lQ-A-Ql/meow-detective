@@ -6,6 +6,7 @@ use crate::analysis_service::{
 };
 use domain::{DataSourceId, DataSourceKind};
 use evidence_access::file_service::{FileServiceError, RangeContentReader, SourceReadSession};
+use evidence_access::storage_pools::LvmPlanError;
 use persistence_sqlite::repositories::DataSourceRepo;
 use source_kernel::resources::ResourcePermit;
 use source_kernel::resources::Resources;
@@ -67,7 +68,7 @@ impl ParallelArtifactReads {
                     &cancel,
                 )
                 .map(Arc::new)
-                .map_err(|error| AnalysisServiceError::Other(error.to_string()))
+                .map_err(prepared_lvm_error)
             })
             .transpose()?;
         let prepared_rbd = (kind == DataSourceKind::CephRbd)
@@ -281,6 +282,14 @@ impl ParallelArtifactReads {
                 Ok(session)
             }
         }
+    }
+}
+
+fn prepared_lvm_error(error: LvmPlanError) -> AnalysisServiceError {
+    match error {
+        LvmPlanError::Io(error) => AnalysisServiceError::Io(error),
+        LvmPlanError::Cancelled => AnalysisServiceError::Cancelled,
+        error => AnalysisServiceError::Other(error.to_string()),
     }
 }
 

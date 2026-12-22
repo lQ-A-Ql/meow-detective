@@ -128,6 +128,33 @@ fn native_unit_read_failure_does_not_become_a_successful_parser_diagnostic() {
 }
 
 #[test]
+fn systemd_open_busy_keeps_the_resource_error_in_both_reader_modes() {
+    use evidence_access::file_service::FileServiceError;
+    use source_kernel::resources::ResourceError;
+    let record = row(0, 1);
+    let rows = BTreeMap::from([(record.path.clone(), record)]);
+    for deferred in [false, true] {
+        let busy = || FileServiceError::Io(ResourceError::Busy.into_io());
+        let mut read = |_: &EvidenceCandidate, _: usize| {
+            if deferred {
+                Ok(CandidateSource::Deferred(Box::new(move || Err(busy()))))
+            } else {
+                Err(busy())
+            }
+        };
+        match prepare(&rows, &AtomicBool::new(false), &mut read, Some(1)) {
+            Err(AnalysisServiceError::Io(error)) => {
+                assert!(matches!(
+                    ResourceError::find(&error),
+                    Some(ResourceError::Busy)
+                ));
+            }
+            _ => panic!("systemd open did not preserve resource admission failure"),
+        }
+    }
+}
+
+#[test]
 fn input_result_counts_real_vec_and_string_capacities() {
     use super::super::super::scheduler::RetainedResult;
     let mut bytes = Vec::with_capacity(2 * 1024 * 1024);

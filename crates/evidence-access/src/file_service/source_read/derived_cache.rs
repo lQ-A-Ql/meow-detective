@@ -138,19 +138,19 @@ impl DerivedSourceReadCache {
             if let Some(filesystem) = self.filesystems.get(&resolved.filesystem_key) {
                 match filesystem.read_file_range(&resolved.path, offset, length) {
                     Ok(bytes) => return Ok(bytes),
-                    Err(error) => tracing::debug!(
+                    Err(error) if path_miss(&error) => tracing::debug!(
                         file_id = %descriptor.file_id,
                         path = %resolved.path,
                         error = %error,
                         "Cached derived-source path failed; resolving again"
                     ),
+                    Err(error) => return Err(error.into()),
                 }
             }
             self.resolved_paths.remove(&descriptor.file_id);
         }
 
         let paths = descriptor_image_path_candidates(descriptor);
-        let mut failures = Vec::new();
         let candidate = exact_partition_candidate(descriptor)?;
         let key = filesystem_key(candidate)?;
         if !self.filesystems.contains_key(&key) {
@@ -177,12 +177,7 @@ impl DerivedSourceReadCache {
                     self.filesystem_open_operations =
                         self.filesystem_open_operations.saturating_add(1);
                 }
-                Err(error) => {
-                    failures.push(format!(
-                        "{} partition {} open failed: {error}",
-                        candidate.filesystem_kind, candidate.partition_index
-                    ));
-                }
+                Err(error) => return Err(error),
             }
         }
         if let Some(filesystem) = self.filesystems.get(&key) {
@@ -198,18 +193,15 @@ impl DerivedSourceReadCache {
                         );
                         return Ok(bytes);
                     }
-                    Err(error) => failures.push(format!(
-                        "{} partition {} path '{path}': {error}",
-                        candidate.filesystem_kind, candidate.partition_index
-                    )),
+                    Err(error) if path_miss(&error) => {}
+                    Err(error) => return Err(error.into()),
                 }
             }
         }
 
-        Err(FileServiceError::other(format!(
-            "Ceph RBD file '{}' could not be read from the prepared source: {}",
-            descriptor.path,
-            failures.join("; ")
+        Err(FileServiceError::not_found(format!(
+            "Ceph RBD file '{}' could not be resolved in the prepared source",
+            descriptor.path
         )))
     }
 
@@ -268,6 +260,15 @@ impl DerivedSourceReadCache {
     fn cache_resolved_path(&mut self, file_id: String, resolved: ResolvedFilePath) {
         self.resolved_paths.insert(file_id, resolved);
     }
+}
+
+fn path_miss(error: &std::io::Error) -> bool {
+    matches!(
+        error.kind(),
+        std::io::ErrorKind::NotFound
+            | std::io::ErrorKind::NotADirectory
+            | std::io::ErrorKind::IsADirectory
+    )
 }
 
 fn filesystem_key(candidate: &PreviewPartitionCandidate) -> Result<String, FileServiceError> {

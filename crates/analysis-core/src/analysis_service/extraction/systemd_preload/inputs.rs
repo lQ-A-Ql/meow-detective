@@ -22,6 +22,11 @@ struct InputResult {
     lease: Option<super::super::scheduler::PayloadLease>,
 }
 
+fn open_error(error: evidence_access::file_service::FileServiceError) -> CandidateExtractionError {
+    CandidateExtractionError::resource(&error)
+        .unwrap_or_else(|| CandidateExtractionError::Warning(error.to_string()))
+}
+
 impl super::super::scheduler::RetainedResult for InputResult {
     fn retain_lease(
         &mut self,
@@ -40,7 +45,9 @@ impl super::super::scheduler::RetainedResult for InputResult {
                     CandidateExtractionError::Warning(reason)
                     | CandidateExtractionError::CorruptInput(reason),
                 ) => reason.capacity(),
-                Err(CandidateExtractionError::Cancelled) => 0,
+                Err(
+                    CandidateExtractionError::Cancelled | CandidateExtractionError::Resource(_),
+                ) => 0,
             }
     }
 }
@@ -102,7 +109,13 @@ pub(super) fn prepare(
             }
             let source = match read(&candidate, UNIT_BYTES + 1) {
                 Ok(source) => source,
-                Err(error) => return Err(AnalysisServiceError::Read(format!("{path}: {error}"))),
+                Err(error) => {
+                    return Ok(PreparedWork::Ready(InputResult {
+                        lease: None,
+                        path: path.clone(),
+                        result: Err(open_error(error)),
+                    }))
+                }
             };
             if let CandidateSource::Deferred(open) = source {
                 return Ok(PreparedWork::Parallel {
@@ -122,7 +135,7 @@ pub(super) fn prepare(
             Err(error) => InputResult {
                 lease: None,
                 path,
-                result: Err(CandidateExtractionError::Warning(error.to_string())),
+                result: Err(open_error(error)),
             },
         },
         |(inputs, _), mut input| {
@@ -141,6 +154,9 @@ pub(super) fn prepare(
                 }
                 Err(CandidateExtractionError::Cancelled) => {
                     return Err(AnalysisServiceError::Cancelled)
+                }
+                Err(CandidateExtractionError::Resource(resource)) => {
+                    return Err(AnalysisServiceError::Io(resource.into_io()))
                 }
                 Err(
                     CandidateExtractionError::Warning(reason)

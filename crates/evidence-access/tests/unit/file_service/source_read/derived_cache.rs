@@ -18,6 +18,16 @@ use crate::file_service::source_read::cache_limits::MAX_RESOLVED_PATH_CACHE_ENTR
 const CATALOG_FINGERPRINT: &str =
     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
+#[test]
+fn derived_path_resolution_does_not_retry_resource_contention_or_read_errors() {
+    let busy = source_kernel::resources::ResourceError::Busy.into_io();
+    assert!(!path_miss(&busy));
+    assert!(!path_miss(&io::ErrorKind::UnexpectedEof.into()));
+    assert!(!path_miss(&io::ErrorKind::PermissionDenied.into()));
+    assert!(path_miss(&io::ErrorKind::NotFound.into()));
+    assert!(path_miss(&io::ErrorKind::NotADirectory.into()));
+}
+
 struct MutableLocatorFilesystem {
     directory_locators: Arc<Mutex<Vec<FileSystemDirectoryLocator>>>,
     file_locators: Arc<Mutex<Vec<FileSystemFileLocator>>>,

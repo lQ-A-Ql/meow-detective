@@ -32,10 +32,15 @@ pub(super) fn parse(
     let source = match open() {
         Ok(source) => source,
         Err(error) => {
+            if let Some(resource) = source_kernel::resources::ResourceError::find(&error) {
+                return CandidateCompletionKind::Failed(AnalysisServiceError::Io(
+                    resource.into_io(),
+                ));
+            }
             return CandidateCompletionKind::Deferred(format!(
                 "{} read failed: {error}",
                 candidate.path
-            ))
+            ));
         }
     };
     if capability.read_policy == CandidateReadPolicy::ImageStructure {
@@ -83,6 +88,9 @@ pub(super) fn parse(
         Err(AnalysisServiceError::Unsupported(error)) => {
             CandidateCompletionKind::capability_limit(error)
         }
+        Err(error) if source_kernel::resources::ResourceError::find(&error).is_some() => {
+            CandidateCompletionKind::Failed(error)
+        }
         Err(error @ (AnalysisServiceError::Io(_) | AnalysisServiceError::Read(_))) => {
             CandidateCompletionKind::Deferred(error.to_string())
         }
@@ -113,6 +121,9 @@ fn parse_bytes(
             Vec::new(),
         ),
         Err(CandidateExtractionError::Cancelled) => CandidateCompletionKind::Cancelled,
+        Err(CandidateExtractionError::Resource(resource)) => {
+            CandidateCompletionKind::Failed(AnalysisServiceError::Io(resource.into_io()))
+        }
         Err(CandidateExtractionError::CorruptInput(error)) => {
             CandidateCompletionKind::corrupt_input(error)
         }

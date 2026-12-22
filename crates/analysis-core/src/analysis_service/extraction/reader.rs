@@ -1,6 +1,7 @@
 use crate::analysis_service::cancellation::ensure_not_cancelled;
 use crate::analysis_service::candidates::EvidenceCandidate;
 use evidence_access::file_service::FileServiceError;
+use source_kernel::resources::ResourceError;
 use std::io::Read;
 use std::sync::atomic::AtomicBool;
 
@@ -18,7 +19,14 @@ pub(crate) fn encrypted_candidate_warning(candidate: &EvidenceCandidate) -> Opti
 pub(super) enum CandidateExtractionError {
     Warning(String),
     CorruptInput(String),
+    Resource(ResourceError),
     Cancelled,
+}
+
+impl CandidateExtractionError {
+    pub(super) fn resource(error: &(dyn std::error::Error + 'static)) -> Option<Self> {
+        ResourceError::find(error).copied().map(Self::Resource)
+    }
 }
 
 pub(crate) enum CandidateSource {
@@ -50,6 +58,9 @@ pub(super) fn read_candidate_bytes_with_progress(
         return Err(CandidateExtractionError::Warning(warning));
     }
     let source = file_reader(candidate, read_limit).map_err(|error| {
+        if let Some(resource) = CandidateExtractionError::resource(&error) {
+            return resource;
+        }
         let reason = format!("{} read failed: {error}", candidate.path);
         if corrupt_read(&error) {
             CandidateExtractionError::CorruptInput(reason)
@@ -73,7 +84,12 @@ pub(super) fn read_candidate_source_with_progress(
     }
     let source = match source {
         CandidateSource::Deferred(open) => open().map_err(|error| {
-            CandidateExtractionError::Warning(format!("{} read failed: {error}", candidate.path))
+            CandidateExtractionError::resource(&error).unwrap_or_else(|| {
+                CandidateExtractionError::Warning(format!(
+                    "{} read failed: {error}",
+                    candidate.path
+                ))
+            })
         })?,
         source => source,
     };
@@ -93,6 +109,9 @@ pub(super) fn read_candidate_source_with_progress(
     loop {
         check_candidate_cancelled(cancel_token)?;
         let read = limited.read(&mut buffer).map_err(|error| {
+            if let Some(resource) = CandidateExtractionError::resource(&error) {
+                return resource;
+            }
             let reason = format!("{} read failed: {error}", candidate.path);
             if matches!(
                 error.kind(),
@@ -185,6 +204,9 @@ fn exact_read(
             Ok(read) => return Ok(read),
             Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
             Err(error) => {
+                if let Some(resource) = CandidateExtractionError::resource(&error) {
+                    return Err(resource);
+                }
                 let reason = format!("{} read failed: {error}", candidate.path);
                 return Err(match error.kind() {
                     std::io::ErrorKind::InvalidData | std::io::ErrorKind::UnexpectedEof => {

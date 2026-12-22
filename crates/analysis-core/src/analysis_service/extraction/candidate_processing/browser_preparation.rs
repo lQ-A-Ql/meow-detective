@@ -53,6 +53,9 @@ where
             ))
         }
         Err(CandidateExtractionError::Cancelled) => return Err(AnalysisServiceError::Cancelled),
+        Err(CandidateExtractionError::Resource(resource)) => {
+            return Err(AnalysisServiceError::Io(resource.into_io()));
+        }
     };
     let weight_bytes = bytes.len().saturating_add(
         companions
