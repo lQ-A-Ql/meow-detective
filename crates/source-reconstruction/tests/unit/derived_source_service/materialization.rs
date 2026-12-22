@@ -311,15 +311,31 @@ fn setup_recoverable_catalog(
     drop(fjall_source);
     let catalog_fingerprint =
         super::super::catalog_manifest::catalog_fingerprint_for_source(&fingerprint);
-    let publication_digest = persistence_source::publication::seal_catalog_generation(
+    let mut catalog = super::super::catalog_manifest::CatalogAccumulator::default();
+    let publication_digest = persistence_source::publication::seal_catalog_generation_with_records(
         &source_connection,
         &source.id,
         attempt_id,
         &catalog_fingerprint,
         persistence_source::publication::CatalogProjection::Partition,
         &std::sync::atomic::AtomicBool::new(false),
+        |record| {
+            catalog.push(record);
+            Ok(())
+        },
     )
     .expect("seal fixture generation");
+    let sealed_summary = catalog.into_summary(source.clone());
+    assert_eq!(
+        sealed_summary.catalog_digest,
+        persisted_summary.catalog_digest
+    );
+    assert_eq!(sealed_summary.file_count, persisted_summary.file_count);
+    assert_eq!(
+        sealed_summary.directory_count,
+        persisted_summary.directory_count
+    );
+    assert_eq!(sealed_summary.total_size, persisted_summary.total_size);
     persistence_source::publication::finalize_source_build_db(&source_connection)
         .expect("finalize fixture source database");
     drop(source_connection);

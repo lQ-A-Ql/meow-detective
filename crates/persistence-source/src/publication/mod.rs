@@ -16,8 +16,9 @@ pub use catalog_phase::CatalogPhaseAttempt;
 pub use catalog_publication::{
     discard_unpublished_catalog_build, ensure_not_cancelled, publish_build,
     recover_prepared_publication, restore_prepared_build, seal_catalog, seal_catalog_generation,
-    verify_publication, verify_registered_catalog, CatalogProjection, StructureBuildRequest,
-    StructurePublicationAttempt, StructurePublicationError, StructurePublicationValidator,
+    seal_catalog_generation_with_records, verify_publication, verify_registered_catalog,
+    CatalogProjection, StructureBuildRequest, StructurePublicationAttempt,
+    StructurePublicationError, StructurePublicationValidator,
 };
 pub use generation::{
     active_generation_root, publish_generation, GenerationProgress, GenerationPublication,

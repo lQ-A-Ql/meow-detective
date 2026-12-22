@@ -1,7 +1,7 @@
 use super::SEALED_KEYSPACES;
 use crate::{
     source_store::{ensure_not_cancelled, read_bounded_page},
-    Result, SnapshotEntry, SourceStore,
+    FileEntryRecord, KeyspaceName, Result, SnapshotEntry, SourceStore, VersionedEnvelope,
 };
 use sha2::{Digest, Sha256};
 use std::sync::atomic::AtomicBool;
@@ -18,6 +18,17 @@ pub(super) fn immutable_database_digest(
     source: &crate::SourceDatabase,
     cancel: &AtomicBool,
     progress: &mut impl FnMut(u64, u64),
+) -> Result<String> {
+    digest_with_catalog(source, cancel, progress, None)
+}
+
+pub(super) type CatalogVisitor<'a> = dyn FnMut(FileEntryRecord) -> Result<()> + 'a;
+
+pub(super) fn digest_with_catalog(
+    source: &crate::SourceDatabase,
+    cancel: &AtomicBool,
+    progress: &mut impl FnMut(u64, u64),
+    mut catalog: Option<&mut CatalogVisitor<'_>>,
 ) -> Result<String> {
     let snapshot = source.read_snapshot();
     let started = std::time::Instant::now();
@@ -38,6 +49,20 @@ pub(super) fn immutable_database_digest(
             }
             for entry in &page {
                 hash_entry(&mut hasher, entry, cancel)?;
+            }
+            if keyspace == KeyspaceName::CatalogRecords {
+                if let Some(visit) = catalog.as_deref_mut() {
+                    for entry in &page {
+                        ensure_not_cancelled(cancel)?;
+                        let record = crate::catalog::decode_record(VersionedEnvelope::decode(
+                            &entry.value,
+                        )?)?;
+                        if record.record_cursor()? != entry.key {
+                            return Err(crate::FjallStorageError::CatalogRecordIdentityMismatch);
+                        }
+                        visit(record)?;
+                    }
+                }
             }
             records += page.len() as u64;
             bytes += page_bytes;

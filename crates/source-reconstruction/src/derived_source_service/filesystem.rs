@@ -20,8 +20,7 @@ use evidence_access::{
 };
 
 use super::catalog_build::RbdCatalogBuildContext;
-use super::catalog_manifest::summarize_source_connection;
-use super::{DerivedSourceError, DerivedSourceResult, MaterializedRbdSource};
+use super::{DerivedSourceError, DerivedSourceResult};
 use ceph_reconstruction::ceph_reconstruction::{
     open_rbd_head_image, RbdEvidenceReader, RbdImageDescriptor, SharedRadosObjectProvider,
     SourceDbRadosObjectProvider,
@@ -53,7 +52,7 @@ struct RbdCandidateContext<'a> {
 
 pub(super) fn build_catalog_on_connection(
     context: RbdCatalogBuildContext<'_>,
-) -> DerivedSourceResult<MaterializedRbdSource> {
+) -> DerivedSourceResult<()> {
     DataSourceRepo::new(context.source_conn)
         .upsert_source_local_metadata(context.case_id, context.data_source)?;
     let catalog_fingerprint =
@@ -117,8 +116,7 @@ pub(super) fn build_catalog_on_connection(
         cancel_token: context.cancel_token,
         deadline_unix_ms: context.deadline_unix_ms,
     })?;
-    ensure_not_cancelled(context.cancel_token)?;
-    summarize_source_connection(context.source_conn, context.data_source.clone())
+    ensure_not_cancelled(context.cancel_token)
 }
 
 fn store_rbd_partitions(

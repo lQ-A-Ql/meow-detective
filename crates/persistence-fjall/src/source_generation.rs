@@ -69,6 +69,27 @@ pub fn seal_source_generation_with_control(
         cancel,
         false,
         &mut progress,
+        None,
+    )
+}
+
+pub fn seal_source_generation_with_catalog(
+    source: &SourceStore,
+    source_id: &str,
+    attempt_id: &str,
+    projection_batch_digest: &str,
+    cancel: &AtomicBool,
+    mut visit: impl FnMut(crate::FileEntryRecord) -> Result<()>,
+) -> Result<String> {
+    write_source_generation_markers(
+        source,
+        source_id,
+        attempt_id,
+        projection_batch_digest,
+        cancel,
+        false,
+        &mut |_, _| {},
+        Some(&mut visit),
     )
 }
 
@@ -104,9 +125,11 @@ pub fn replace_source_generation_with_control(
         cancel,
         true,
         &mut progress,
+        None,
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn write_source_generation_markers(
     source: &SourceStore,
     source_id: &str,
@@ -115,6 +138,7 @@ fn write_source_generation_markers(
     cancel: &AtomicBool,
     replace: bool,
     progress: &mut impl FnMut(u64, u64),
+    catalog: Option<&mut digest::CatalogVisitor<'_>>,
 ) -> Result<String> {
     ensure_not_cancelled(cancel)?;
     validate_identity(source_id)?;
@@ -127,7 +151,12 @@ fn write_source_generation_markers(
             version: SOURCE_GENERATION_VERSION,
             source_id: source_id.to_owned(),
             attempt_id: attempt_id.to_owned(),
-            immutable_data_digest: immutable_data_digest(source, cancel, progress)?,
+            immutable_data_digest: digest::digest_with_catalog(
+                source.database(),
+                cancel,
+                progress,
+                catalog,
+            )?,
             projection_batch_digest: projection_batch_digest.to_owned(),
         };
         ensure_not_cancelled(cancel)?;

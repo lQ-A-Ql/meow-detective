@@ -1,5 +1,6 @@
 use domain::DataSource;
 use persistence_source::repositories::DataSourceRepo;
+use persistence_source::store::{CatalogEntryType, FileEntryRecord};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -64,26 +65,6 @@ impl StoredCatalogManifest {
     }
 }
 
-struct CatalogRow {
-    id: String,
-    parent_id: Option<String>,
-    path: String,
-    name: String,
-    entry_type: String,
-    size: Option<u64>,
-    deleted: i64,
-    hidden: i64,
-    system: i64,
-    created_at: Option<String>,
-    modified_at: Option<String>,
-    accessed_at: Option<String>,
-    changed_at: Option<String>,
-    parent_state: i64,
-    parent_path: Option<String>,
-    parent_name: Option<String>,
-    parent_entry_type: Option<String>,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct PartitionSummary {
     record_count: u64,
@@ -91,7 +72,7 @@ struct PartitionSummary {
 }
 
 #[derive(Default)]
-struct CatalogAccumulator {
+pub(super) struct CatalogAccumulator {
     hasher: Sha256,
     record_count: u64,
     directory_count: u64,
@@ -103,43 +84,38 @@ struct CatalogAccumulator {
 }
 
 impl CatalogAccumulator {
-    fn push(&mut self, row: CatalogRow) {
+    pub(super) fn push(&mut self, row: FileEntryRecord) {
         self.record_count += 1;
-        if row.entry_type == "directory" {
+        let entry_type = if row.entry_type == CatalogEntryType::Directory {
             self.directory_count += 1;
+            "directory"
         } else {
             self.total_size = self.total_size.saturating_add(row.size.unwrap_or(0));
-        }
-        self.created_count += u64::from(row.created_at.is_some());
-        self.modified_count += u64::from(row.modified_at.is_some());
-        self.accessed_count += u64::from(row.accessed_at.is_some());
-        self.changed_count += u64::from(row.changed_at.is_some());
+            "file"
+        };
+        self.created_count += u64::from(row.created.is_some());
+        self.modified_count += u64::from(row.modified.is_some());
+        self.accessed_count += u64::from(row.accessed.is_some());
+        self.changed_count += u64::from(row.changed.is_some());
 
         update_field(&mut self.hasher, row.id.as_bytes());
         update_optional_text(&mut self.hasher, row.parent_id.as_deref());
         update_field(&mut self.hasher, row.path.as_bytes());
         update_field(&mut self.hasher, row.name.as_bytes());
-        update_field(&mut self.hasher, row.entry_type.as_bytes());
+        update_field(&mut self.hasher, entry_type.as_bytes());
         update_optional_u64(&mut self.hasher, row.size);
-        update_i64(&mut self.hasher, row.deleted);
-        update_i64(&mut self.hasher, row.hidden);
-        update_i64(&mut self.hasher, row.system);
-        update_optional_text(&mut self.hasher, row.created_at.as_deref());
-        update_optional_text(&mut self.hasher, row.modified_at.as_deref());
-        update_optional_text(&mut self.hasher, row.accessed_at.as_deref());
-        update_optional_text(&mut self.hasher, row.changed_at.as_deref());
-        // partition_index is a derived routing hint. Keep the historical null
-        // marker in the semantic digest so materializing the hint cannot make
-        // an otherwise identical evidence catalog stale.
-        update_optional_u64(&mut self.hasher, None);
-        update_i64(&mut self.hasher, row.parent_state);
-        update_optional_text(&mut self.hasher, row.parent_path.as_deref());
-        update_optional_text(&mut self.hasher, row.parent_name.as_deref());
-        update_optional_text(&mut self.hasher, row.parent_entry_type.as_deref());
-        update_optional_u64(&mut self.hasher, None);
+        update_i64(&mut self.hasher, i64::from(row.deleted));
+        update_i64(&mut self.hasher, i64::from(row.hidden));
+        update_i64(&mut self.hasher, i64::from(row.system));
+        for timestamp in [row.created, row.modified, row.accessed, row.changed] {
+            update_optional_text(
+                &mut self.hasher,
+                timestamp.map(|time| time.to_rfc3339()).as_deref(),
+            );
+        }
     }
 
-    fn into_summary(self, data_source: DataSource) -> MaterializedRbdSource {
+    pub(super) fn into_summary(self, data_source: DataSource) -> MaterializedRbdSource {
         MaterializedRbdSource {
             data_source,
             file_count: self.record_count,

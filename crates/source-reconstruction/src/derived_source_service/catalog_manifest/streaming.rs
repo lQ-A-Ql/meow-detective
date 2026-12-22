@@ -1,7 +1,7 @@
 use domain::DataSource;
-use persistence_source::store::{CatalogEntryType, CatalogRecordStore, FileEntryRecord};
+use persistence_source::store::CatalogRecordStore;
 
-use super::{CatalogAccumulator, CatalogRow};
+use super::CatalogAccumulator;
 use crate::derived_source_service::{
     DerivedSourceError, DerivedSourceResult, MaterializedRbdSource,
 };
@@ -43,54 +43,11 @@ pub(super) fn summarize(
                 ));
             }
             after = Some(entry.id.clone());
-            let parent = entry
-                .parent_id
-                .as_deref()
-                .map(|parent| catalog.get(&snapshot, &data_source.id.0, parent))
-                .transpose()
-                .map_err(storage_error)?
-                .flatten();
-            accumulator.push(row(entry, parent));
+            accumulator.push(entry);
         }
         if page.next_cursor.is_none() {
             return Ok(accumulator.into_summary(data_source));
         }
-    }
-}
-
-fn row(entry: FileEntryRecord, parent: Option<FileEntryRecord>) -> CatalogRow {
-    let parent_state = if entry.parent_id.is_none() {
-        0
-    } else if parent.is_some() {
-        1
-    } else {
-        2
-    };
-    CatalogRow {
-        id: entry.id,
-        parent_id: entry.parent_id,
-        path: entry.path,
-        name: entry.name,
-        entry_type: entry_kind(entry.entry_type).into(),
-        size: entry.size,
-        deleted: i64::from(entry.deleted),
-        hidden: i64::from(entry.hidden),
-        system: i64::from(entry.system),
-        created_at: entry.created.map(|value| value.to_rfc3339()),
-        modified_at: entry.modified.map(|value| value.to_rfc3339()),
-        accessed_at: entry.accessed.map(|value| value.to_rfc3339()),
-        changed_at: entry.changed.map(|value| value.to_rfc3339()),
-        parent_state,
-        parent_path: parent.as_ref().map(|value| value.path.clone()),
-        parent_name: parent.as_ref().map(|value| value.name.clone()),
-        parent_entry_type: parent.map(|value| entry_kind(value.entry_type).into()),
-    }
-}
-
-fn entry_kind(kind: CatalogEntryType) -> &'static str {
-    match kind {
-        CatalogEntryType::File => "file",
-        CatalogEntryType::Directory => "directory",
     }
 }
 

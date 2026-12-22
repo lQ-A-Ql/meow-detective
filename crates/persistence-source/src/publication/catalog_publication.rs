@@ -148,6 +148,49 @@ pub fn seal_catalog_generation(
     projection: CatalogProjection,
     cancel: &AtomicBool,
 ) -> Result<String, StructurePublicationError> {
+    seal_catalog_store(
+        source_conn,
+        source_id,
+        attempt_id,
+        fingerprint,
+        projection,
+        cancel,
+        None,
+    )
+}
+
+pub fn seal_catalog_generation_with_records(
+    source_conn: &(impl SourceWriteAccess + ?Sized),
+    source_id: &DataSourceId,
+    attempt_id: &str,
+    fingerprint: &str,
+    projection: CatalogProjection,
+    cancel: &AtomicBool,
+    mut visit: impl FnMut(persistence_fjall::FileEntryRecord) -> persistence_fjall::Result<()>,
+) -> Result<String, StructurePublicationError> {
+    seal_catalog_store(
+        source_conn,
+        source_id,
+        attempt_id,
+        fingerprint,
+        projection,
+        cancel,
+        Some(&mut visit),
+    )
+}
+
+type VisitCatalogRecord<'a> =
+    dyn FnMut(persistence_fjall::FileEntryRecord) -> persistence_fjall::Result<()> + 'a;
+
+fn seal_catalog_store(
+    source_conn: &(impl SourceWriteAccess + ?Sized),
+    source_id: &DataSourceId,
+    attempt_id: &str,
+    fingerprint: &str,
+    projection: CatalogProjection,
+    cancel: &AtomicBool,
+    visit: Option<&mut VisitCatalogRecord<'_>>,
+) -> Result<String, StructurePublicationError> {
     ensure_not_cancelled(cancel)?;
     let store = crate::runtime::open_store_for_write_raw(crate::session::write_conn(source_conn))?
         .ok_or(StructurePublicationError::InvalidPublication)?;
@@ -166,14 +209,24 @@ pub fn seal_catalog_generation(
         store.write_envelope(keyspace, key, &marker, PersistMode::Buffer)?;
     }
     write_source_projection_complete(&store, &source_id.0)?;
-    persistence_fjall::seal_source_generation_with_control(
-        &store,
-        &source_id.0,
-        attempt_id,
-        fingerprint,
-        cancel,
-        |_, _| {},
-    )?;
+    match visit {
+        Some(visit) => persistence_fjall::seal_source_generation_with_catalog(
+            &store,
+            &source_id.0,
+            attempt_id,
+            fingerprint,
+            cancel,
+            visit,
+        )?,
+        None => persistence_fjall::seal_source_generation_with_control(
+            &store,
+            &source_id.0,
+            attempt_id,
+            fingerprint,
+            cancel,
+            |_, _| {},
+        )?,
+    };
     let manifest = persistence_fjall::pin_verified_immutable_catalog(&store, &source_id.0, cancel)?;
     Ok(manifest.immutable_data_digest)
 }

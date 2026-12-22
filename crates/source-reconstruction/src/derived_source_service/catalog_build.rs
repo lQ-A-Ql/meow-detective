@@ -7,7 +7,7 @@ use persistence_source::publication::CatalogProjection;
 
 use persistence_source::publication as source_db;
 
-use super::catalog_manifest::persist_current_source_manifest;
+use super::catalog_manifest::{persist_current_source_manifest, CatalogAccumulator};
 use super::filesystem::build_catalog_on_connection;
 use super::{DerivedSourceError, DerivedSourceResult, MaterializedRbdSource};
 use crate::source_processing::ProcessingPhaseAttempt;
@@ -54,7 +54,7 @@ pub(super) fn build_and_enumerate_source(
         attempt_id,
     )?;
     let fjall_source = prepare_fjall_source(&request, &source_conn)?;
-    let summary = match build_catalog_on_connection(RbdCatalogBuildContext {
+    if let Err(error) = build_catalog_on_connection(RbdCatalogBuildContext {
         source_conn: &mut source_conn,
         fjall_source: &fjall_source,
         case_id: request.case_id,
@@ -66,22 +66,19 @@ pub(super) fn build_and_enumerate_source(
         cancel_token: request.cancel_token,
         deadline_unix_ms: request.deadline_unix_ms,
     }) {
-        Ok(summary) => summary,
-        Err(error) => {
-            drop(fjall_source);
-            drop(source_conn);
-            discard_failed_source_build(
-                request.case_conn,
-                request.case_root,
-                &request.data_source.id,
-                attempt_id,
-                &error,
-            );
-            return Err(error);
-        }
-    };
-    let publication_digest =
-        match finalize_source_generation(source_conn, fjall_source, &request, &summary) {
+        drop(fjall_source);
+        drop(source_conn);
+        discard_failed_source_build(
+            request.case_conn,
+            request.case_root,
+            &request.data_source.id,
+            attempt_id,
+            &error,
+        );
+        return Err(error);
+    }
+    let (summary, publication_digest) =
+        match finalize_source_generation(source_conn, fjall_source, &request) {
             Ok(digest) => digest,
             Err(error) => {
                 discard_failed_source_build(
@@ -106,28 +103,36 @@ fn finalize_source_generation(
     source_conn: persistence_source::SourceWriteSession,
     fjall_source: persistence_source::runtime::ReadWriteSourceStorageHandle,
     request: &CatalogBuildRequest<'_>,
-    summary: &MaterializedRbdSource,
-) -> DerivedSourceResult<String> {
+) -> DerivedSourceResult<(MaterializedRbdSource, String)> {
     fjall_source
         .persist(persistence_source::store::PersistMode::SyncAll)
         .map_err(|error| DerivedSourceError::Reconstruction(error.to_string()))?;
-    persist_current_source_manifest(
-        &source_conn,
-        &fjall_source,
-        request.lineage_fingerprint,
-        summary,
-    )?;
     super::ensure_not_cancelled(request.cancel_token)?;
-    let publication_digest = persistence_source::publication::seal_catalog_generation(
+    let mut catalog = CatalogAccumulator::default();
+    let publication_digest = persistence_source::publication::seal_catalog_generation_with_records(
         &source_conn,
         &request.data_source.id,
         request.catalog_attempt.attempt_id(),
         &super::catalog_manifest::catalog_fingerprint_for_source(request.lineage_fingerprint),
         CatalogProjection::Partition,
         request.cancel_token,
+        |record| {
+            if record.data_source_id != request.data_source.id.0 {
+                return Err(persistence_source::store::StorageError::CatalogRecordIdentityMismatch);
+            }
+            catalog.push(record);
+            Ok(())
+        },
+    )?;
+    let summary = catalog.into_summary(request.data_source.clone());
+    persist_current_source_manifest(
+        &source_conn,
+        &fjall_source,
+        request.lineage_fingerprint,
+        &summary,
     )?;
     source_db::finalize_source_build_db(&source_conn)?;
-    Ok(publication_digest)
+    Ok((summary, publication_digest))
 }
 
 fn prepare_fjall_source(
