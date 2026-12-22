@@ -30,8 +30,12 @@ pub(super) fn digest_with_catalog(
     progress: &mut impl FnMut(u64, u64),
     mut catalog: Option<&mut CatalogVisitor<'_>>,
 ) -> Result<String> {
+    let profile = tracing::enabled!(target: "meow_import_postprocess", tracing::Level::TRACE);
+    let started = profile.then(std::time::Instant::now);
     let snapshot = source.read_snapshot();
-    let started = std::time::Instant::now();
+    let mut page_read = std::time::Duration::ZERO;
+    let mut hash = std::time::Duration::ZERO;
+    let mut catalog_visit = std::time::Duration::ZERO;
     let mut hasher = Sha256::new();
     let mut records = 0u64;
     let mut bytes = 0u64;
@@ -42,16 +46,25 @@ pub(super) fn digest_with_catalog(
         hasher.update(name);
         let mut cursor = None;
         loop {
+            let page_started = profile.then(std::time::Instant::now);
             let (page, page_bytes) =
                 read_bounded_page(&snapshot, keyspace, cursor.as_deref(), cancel)?;
+            if let Some(start) = page_started {
+                page_read += start.elapsed();
+            }
             if page.is_empty() {
                 break;
             }
+            let hash_started = profile.then(std::time::Instant::now);
             for entry in &page {
                 hash_entry(&mut hasher, entry, cancel)?;
             }
+            if let Some(start) = hash_started {
+                hash += start.elapsed();
+            }
             if keyspace == KeyspaceName::CatalogRecords {
                 if let Some(visit) = catalog.as_deref_mut() {
+                    let visit_started = profile.then(std::time::Instant::now);
                     for entry in &page {
                         ensure_not_cancelled(cancel)?;
                         let record = crate::catalog::decode_record(VersionedEnvelope::decode(
@@ -61,6 +74,9 @@ pub(super) fn digest_with_catalog(
                             return Err(crate::FjallStorageError::CatalogRecordIdentityMismatch);
                         }
                         visit(record)?;
+                    }
+                    if let Some(start) = visit_started {
+                        catalog_visit += start.elapsed();
                     }
                 }
             }
@@ -72,8 +88,22 @@ pub(super) fn digest_with_catalog(
         }
     }
     let digest = hex::encode(hasher.finalize());
-    tracing::trace!(target:"meow_import_postprocess",stage="catalogDigest",
-        elapsed_ns=started.elapsed().as_nanos() as u64,records,bytes,"catalog data digest computed");
+    if let Some(start) = started {
+        let ns = |elapsed: std::time::Duration| {
+            u64::try_from(elapsed.as_nanos()).unwrap_or(u64::MAX)
+        };
+        tracing::trace!(
+            target: "meow_import_postprocess",
+            stage = "catalogDigest",
+            elapsed_ns = ns(start.elapsed()),
+            page_read_ns = ns(page_read),
+            hash_entries_ns = ns(hash),
+            catalog_decode_visit_ns = ns(catalog_visit),
+            records,
+            bytes,
+            "catalog data digest computed"
+        );
+    }
     Ok(digest)
 }
 
