@@ -28,4 +28,6 @@ pub enum LineagePublicationError {
     Trace(#[from] crate::structure_runtime::native_read_trace::NativeTraceError),
     #[error("lineage output does not match its successful native activity")]
     Binding,
+    #[error("lineage page prefetch worker panicked")]
+    PrefetchPanicked,
 }

@@ -612,10 +612,10 @@ fn assert_page_replay(
     .unwrap();
     assert_eq!(first.completed_pages, 1);
     assert!(!first.complete);
-    assert_cancelled_prefetch(connection, scenario, checkpoint, recovered, cancel, before);
+    assert_cancelled_replay(connection, scenario, checkpoint, recovered, cancel, before);
 }
 
-fn assert_cancelled_prefetch(
+fn assert_cancelled_replay(
     connection: &mut persistence_sqlite::CaseWriteSession,
     scenario: &Scenario,
     checkpoint: &LineageCheckpoint,
@@ -625,7 +625,8 @@ fn assert_cancelled_prefetch(
 ) {
     let pool = source_kernel::resources::current_pool();
     let page_memory = scenario.request.resource_policy.page_bytes * 2;
-    assert_eq!(pool.snapshot().0.bytes, before.bytes + page_memory);
+    // The synchronous canonical drain does not queue the next page.
+    assert_eq!(pool.snapshot().0, before);
     cancel.store(true, std::sync::atomic::Ordering::Release);
     assert!(evidence_lineage::drain(
         connection,

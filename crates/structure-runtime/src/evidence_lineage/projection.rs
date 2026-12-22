@@ -258,9 +258,7 @@ pub(super) fn drain_with_window(
             published += count;
             // Leave room for checkpoint, validation and COMMIT. A single sealed
             // page remains the irreducible unit when one page exceeds the target.
-            let per_page = (held / count).max(Duration::from_micros(1));
-            target_pages = ((write_window.mul_f32(0.8).as_micros() / per_page.as_micros())
-                .clamp(1, u128::from(MAX_COMMIT_PAGES))) as u32;
+            target_pages = next_batch_page_limit(held, count, write_window);
             if one_turn {
                 recovered.scheduler_batch_pages = Some(target_pages);
             }
@@ -272,6 +270,12 @@ pub(super) fn drain_with_window(
         }
     }
     Ok(report(recovered, checkpoint))
+}
+
+fn next_batch_page_limit(held: Duration, count: u32, write_window: Duration) -> u32 {
+    let per_page = (held / count).max(Duration::from_micros(1));
+    (write_window.mul_f32(0.8).as_micros() / per_page.as_micros())
+        .clamp(1, u128::from(MAX_COMMIT_PAGES)) as u32
 }
 
 fn queue_canonical_page(

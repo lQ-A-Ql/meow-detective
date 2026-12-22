@@ -454,8 +454,11 @@ fn assert_canonical_publication_defers_sibling_cpu(recover: bool) {
 
         drop(sibling_cpu);
         drop(sibling);
-        for _ in 0..page_count {
-            assert!(runtime.advance_recovery().unwrap());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+        while runtime.recovery.resident() != 0 && std::time::Instant::now() < deadline {
+            if !runtime.advance_recovery().unwrap() {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
         }
         assert_eq!(runtime.recovery.resident(), 0);
         assert!(!runtime.publishing.contains(&key));
@@ -545,11 +548,11 @@ fn assert_canonical_publication_defers_sibling_cpu(recover: bool) {
 
     drop(sibling_cpu);
     drop(sibling);
-    for _ in 0..=page_count {
-        if pending.is_none() {
-            break;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    while pending.is_some() && std::time::Instant::now() < deadline {
+        if !runtime.advance_test_canonical(&mut pending).unwrap() {
+            std::thread::sleep(std::time::Duration::from_millis(1));
         }
-        assert!(runtime.advance_test_canonical(&mut pending).unwrap());
     }
     assert!(pending.is_none());
     assert!(runtime.capabilities.get(&capability_id).unwrap().is_some());

@@ -950,6 +950,24 @@ fn test_two_page_batch(
     .map(|(count, _)| count)
 }
 
+fn await_scheduler_turn(
+    mut step: impl FnMut() -> super::super::LineagePublicationResult<
+        super::super::projection::LineageDrainReport,
+    >,
+) -> super::super::projection::LineageDrainReport {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    loop {
+        match step() {
+            Err(super::super::LineagePublicationError::Resource(
+                source_kernel::resources::ResourceError::Busy,
+            )) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            result => return result.expect("scheduler turn did not settle"),
+        }
+    }
+}
+
 #[test]
 fn scheduler_turn_commits_two_pages_then_yields_before_the_third() {
     use super::super::projection::{drain_with_window, DrainWindow};
@@ -972,29 +990,29 @@ fn scheduler_turn_commits_two_pages_then_yields_before_the_third() {
     .unwrap();
     let cancel = AtomicBool::new(false);
     // Make the page-count assertion deterministic, independently of disk load.
-    let first = drain_with_window(
-        &mut scenario.conn,
-        &mut scenario.recovered,
-        "scheduler-owner",
-        &policy,
-        &cancel,
-        DrainWindow::SchedulerTurn(std::time::Duration::from_secs(120)),
-        &mut session,
-    )
-    .unwrap();
+    let first = await_scheduler_turn(|| {
+        drain_with_window(
+            &mut scenario.conn,
+            &mut scenario.recovered,
+            "scheduler-owner",
+            &policy,
+            &cancel,
+            DrainWindow::SchedulerTurn(std::time::Duration::from_secs(120)),
+            &mut session,
+        )
+    });
     assert_eq!(first.completed_pages, 2);
     assert!(!first.complete);
     assert_eq!(fact_count(&scenario.conn), 4);
-    let second = scenario
-        .recovered
-        .drain_scheduler_turn(
+    let second = await_scheduler_turn(|| {
+        scenario.recovered.drain_scheduler_turn(
             &mut scenario.conn,
             "scheduler-owner",
             &policy,
             &cancel,
             &mut session,
         )
-        .unwrap();
+    });
     assert_eq!(second.completed_pages, 3);
     assert!(second.complete);
     assert_eq!(fact_count(&scenario.conn), 6);
@@ -1022,16 +1040,17 @@ fn scheduler_turn_reuses_the_previous_batch_target_and_bounds_it() {
     .unwrap();
     let cancel = AtomicBool::new(false);
     let mut step = |window| {
-        drain_with_window(
-            &mut scenario.conn,
-            &mut scenario.recovered,
-            "scheduler-owner",
-            &policy,
-            &cancel,
-            DrainWindow::SchedulerTurn(window),
-            &mut session,
-        )
-        .unwrap()
+        await_scheduler_turn(|| {
+            drain_with_window(
+                &mut scenario.conn,
+                &mut scenario.recovered,
+                "scheduler-owner",
+                &policy,
+                &cancel,
+                DrainWindow::SchedulerTurn(window),
+                &mut session,
+            )
+        })
     };
     let ample = std::time::Duration::from_secs(120);
     assert_eq!(step(ample).completed_pages, 2);

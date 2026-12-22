@@ -41,22 +41,28 @@ impl PagePrefetch {
             return Ok(None);
         }
         let pool = current_pool();
-        let permit = match pool.try_acquire(Resources {
-            bytes: manifest
-                .page_bytes
-                .checked_mul(2)
-                .ok_or(LineagePublicationError::Binding)?,
-            ..Default::default()
-        }) {
+        let permit = match pool.acquire(
+            Resources {
+                bytes: manifest
+                    .page_bytes
+                    .checked_mul(2)
+                    .ok_or(LineagePublicationError::Binding)?,
+                ..Default::default()
+            },
+            Some(cancel),
+        ) {
             Ok(permit) => permit,
             Err(ResourceError::Busy) => return Ok(None),
             Err(error) => return Err(error.into()),
         };
-        let execution = match pool.try_acquire(Resources {
-            cpu: 1,
-            workers: 1,
-            ..Default::default()
-        }) {
+        let execution = match pool.acquire(
+            Resources {
+                cpu: 1,
+                workers: 1,
+                ..Default::default()
+            },
+            Some(cancel),
+        ) {
             Ok(permit) => permit,
             Err(ResourceError::Busy) => return Ok(None),
             Err(error) => return Err(error.into()),
@@ -124,9 +130,9 @@ impl PagePrefetch {
         }
         self.worker
             .take()
-            .expect("pending page worker")
+            .ok_or(LineagePublicationError::Binding)?
             .join()
-            .expect("lineage page worker panicked")
+            .map_err(|_| LineagePublicationError::PrefetchPanicked)?
     }
 }
 
@@ -134,7 +140,11 @@ impl Drop for PagePrefetch {
     fn drop(&mut self) {
         self.cancel.store(true, Ordering::Release);
         if let Some(worker) = self.worker.take() {
-            let _completed = worker.join().expect("lineage page worker panicked");
+            let _ = worker.join();
         }
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/lineage_page_prefetch.rs"]
+mod tests;

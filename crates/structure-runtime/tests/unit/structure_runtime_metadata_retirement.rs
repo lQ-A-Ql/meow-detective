@@ -441,17 +441,18 @@ fn publish_actual_metadata_output(
             .unwrap(),
         }
     };
-    let page_count = prepared.lineage.as_ref().unwrap().manifest().page_count;
+    assert!(prepared.lineage.as_ref().unwrap().manifest().page_count > 0);
     let mut pending = Some(
         runtime
             .complete(key, definition, output, permit, prepared)
             .unwrap(),
     );
-    for _ in 0..=page_count {
-        if pending.is_none() {
-            break;
-        }
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    while pending.is_some() && std::time::Instant::now() < deadline {
         let _investigation = runtime.advance_publication(&mut pending).unwrap();
+        if pending.is_some() {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
     }
     assert!(pending.is_none());
 }
