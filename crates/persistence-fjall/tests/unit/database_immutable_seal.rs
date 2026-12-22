@@ -52,3 +52,6 @@ fn sealing_and_concurrent_immutable_write_share_one_exclusive_boundary() {
         .unwrap()
         .is_none());
 }
+
+#[path = "database_cache_and_stream.rs"]
+mod cache_and_stream;

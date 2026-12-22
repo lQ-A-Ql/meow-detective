@@ -120,10 +120,20 @@ impl SourceDatabase {
             return Err(FjallStorageError::WriteSessionFailed);
         }
         let builder = fjall::OptimisticTxDatabase::builder(&path)
-            .cache_size(config.cache_size_bytes)
             .worker_threads(config.worker_threads)
             .max_journaling_size(config.max_journaling_size_bytes)
             .manual_journal_persist(config.manual_journal_persist);
+        static DEFAULT_BLOCK_CACHE: LazyLock<Arc<fjall::Cache>> = LazyLock::new(|| {
+            Arc::new(fjall::Cache::with_capacity_bytes(
+                DatabaseConfig::default().cache_size_bytes,
+            ))
+        });
+        let builder = if config.cache_size_bytes == DatabaseConfig::default().cache_size_bytes {
+            // lsm-tree assigns process-wide tree IDs on each open, including recovery.
+            builder.shared_cache(DEFAULT_BLOCK_CACHE.clone())
+        } else {
+            builder.cache_size(config.cache_size_bytes)
+        };
         let inner = builder.open().map_err(|error| match error {
             fjall::Error::Locked => FjallStorageError::StorageLocked { path: path.clone() },
             other => FjallStorageError::Engine(other),
@@ -316,17 +326,26 @@ fn hash_action(hasher: &mut Sha256, action: &WriteAction) {
             key,
             value,
         } => {
-            hasher.update([0u8, *keyspace as u8]);
-            hasher.update((key.len() as u64).to_be_bytes());
-            hasher.update(key);
-            hasher.update((value.len() as u64).to_be_bytes());
-            hasher.update(value);
+            hash_action_bytes(hasher, *keyspace, key, Some(value));
         }
         WriteAction::Delete { keyspace, key } => {
-            hasher.update([1u8, *keyspace as u8]);
-            hasher.update((key.len() as u64).to_be_bytes());
-            hasher.update(key);
+            hash_action_bytes(hasher, *keyspace, key, None);
         }
+    }
+}
+
+fn hash_action_bytes(
+    hasher: &mut Sha256,
+    keyspace: KeyspaceName,
+    key: &[u8],
+    value: Option<&[u8]>,
+) {
+    hasher.update([u8::from(value.is_none()), keyspace as u8]);
+    hasher.update((key.len() as u64).to_be_bytes());
+    hasher.update(key);
+    if let Some(value) = value {
+        hasher.update((value.len() as u64).to_be_bytes());
+        hasher.update(value);
     }
 }
 

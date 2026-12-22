@@ -75,15 +75,13 @@ impl<'a> WriteStream<'a> {
         self.immutable_changed |= immutable_keyspace(keyspace);
         self.analysis_changed |= analysis_keyspace(keyspace);
         self.action_bytes += key.len() + value.len();
-        hash_action(
+        hash_action_bytes(
             self.hasher
                 .as_mut()
                 .expect("streamed write digest is available"),
-            &WriteAction::Put {
-                keyspace,
-                key: key.clone(),
-                value: value.clone(),
-            },
+            keyspace,
+            &key,
+            Some(&value),
         );
         let keyspace = self
             .keyspaces
@@ -104,14 +102,13 @@ impl<'a> WriteStream<'a> {
         self.immutable_changed |= immutable_keyspace(keyspace);
         self.analysis_changed |= analysis_keyspace(keyspace);
         self.action_bytes += key.len();
-        hash_action(
+        hash_action_bytes(
             self.hasher
                 .as_mut()
                 .expect("streamed write digest is available"),
-            &WriteAction::Delete {
-                keyspace,
-                key: key.clone(),
-            },
+            keyspace,
+            &key,
+            None,
         );
         let keyspace = self
             .keyspaces

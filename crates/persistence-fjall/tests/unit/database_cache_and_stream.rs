@@ -1,0 +1,77 @@
+use super::*;
+
+fn flush_value(db: &SourceDatabase, value: u8) {
+    let space = KeyspaceName::CatalogIndexes;
+    db.write_batch(
+        &[WriteAction::Put {
+            keyspace: space,
+            key: b"same-key".to_vec(),
+            value: vec![value; 8192],
+        }],
+        PersistMode::SyncAll,
+    )
+    .unwrap();
+    db.inner.keyspaces[&space]
+        .rotate_memtable_and_wait()
+        .unwrap();
+    assert_value(db, value);
+}
+
+fn assert_value(db: &SourceDatabase, value: u8) {
+    assert_eq!(
+        db.read_snapshot()
+            .get(KeyspaceName::CatalogIndexes, b"same-key")
+            .unwrap(),
+        Some(vec![value; 8192])
+    );
+}
+
+#[test]
+fn shared_cache_keeps_identical_keys_isolated_across_databases_and_reopen() {
+    let tmp = tempfile::tempdir().unwrap();
+    let open =
+        |name| SourceDatabase::open(tmp.path().join(name), DatabaseConfig::default()).unwrap();
+    let a = open("a");
+    let b = open("b");
+    flush_value(&a, 1);
+    flush_value(&b, 2);
+    assert!(a.inner.engine.inner().cache_size() > 0);
+    assert_eq!(
+        a.inner.engine.inner().cache_size(),
+        b.inner.engine.inner().cache_size()
+    );
+    assert_value(&a, 1);
+    assert_value(&b, 2);
+    drop(a);
+    std::fs::rename(tmp.path().join("a"), tmp.path().join("closed-a")).unwrap();
+    let a = open("a");
+    flush_value(&a, 3);
+    assert_value(&a, 3);
+    assert_value(&b, 2);
+    assert_value(&open("closed-a"), 1);
+}
+
+#[test]
+fn streamed_batch_digest_preserves_existing_put_delete_wire_bytes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let db = SourceDatabase::open(tmp.path(), DatabaseConfig::default()).unwrap();
+    let space = KeyspaceName::CatalogIndexes;
+    let (_, receipt) = db
+        .write_streamed(PersistMode::SyncAll, |_, stream| {
+            stream.put(space, b"key".to_vec(), b"value".to_vec())?;
+            stream.delete(space, b"key".to_vec())?;
+            Ok::<_, FjallStorageError>(())
+        })
+        .unwrap();
+    let mut bytes = vec![0, space as u8];
+    bytes.extend(3_u64.to_be_bytes());
+    bytes.extend(b"key");
+    bytes.extend(5_u64.to_be_bytes());
+    bytes.extend(b"value");
+    bytes.extend([1, space as u8]);
+    bytes.extend(3_u64.to_be_bytes());
+    bytes.extend(b"key");
+    let expected: [u8; 32] = Sha256::digest(bytes).into();
+    assert_eq!(receipt.operation_count, 2);
+    assert_eq!(receipt.batch_digest, expected);
+}

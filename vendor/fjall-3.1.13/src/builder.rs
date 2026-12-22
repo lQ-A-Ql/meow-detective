@@ -50,6 +50,13 @@ impl<O: Openable> Builder<O> {
         self
     }
 
+    /// Use a caller-owned block cache across database instances.
+    #[must_use]
+    pub fn shared_cache(mut self, cache: Arc<Cache>) -> Self {
+        self.inner.cache = cache;
+        self
+    }
+
     /// Sets the compression type to use for large values that are written into the journal file.
     #[must_use]
     pub fn journal_compression(mut self, comp: CompressionType) -> Self {
