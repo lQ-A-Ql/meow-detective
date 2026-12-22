@@ -55,7 +55,7 @@ export function GraphStatsSection({
         ) : null}
       </StatGrid>
       {data && data.projectionStatus !== 'ready' && data.projectionStatus !== 'source' ? (
-        <StatusNotice tone="warning" className="mt-3 border px-3 py-2">
+        <StatusNotice tone="warning" className="mt-3 px-3.5 py-2">
           {t(`dashboard.graph.projection.${data.projectionStatus ?? 'missing'}`)}
         </StatusNotice>
       ) : null}

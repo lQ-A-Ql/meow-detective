@@ -22,7 +22,7 @@ export function PngCarvingPanel({
     <CollapsibleSection
       title={t(format === 'zip' ? 'carving.zipTitle' : 'carving.title')}
       defaultOpen={false}
-      className="border border-forensics-border p-3"
+      className="rounded-shell bg-forensics-soft p-3"
       contentClassName="space-y-2 pt-2"
     >
       <p className="text-[11px] text-forensics-muted">{t(format === 'zip' ? 'carving.zipScope' : 'carving.scope')}</p>

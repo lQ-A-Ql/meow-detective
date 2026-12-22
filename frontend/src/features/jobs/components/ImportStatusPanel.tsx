@@ -32,7 +32,7 @@ export function ImportStatusPanel({ importSignals, evidenceHashStatus }: ImportS
   if (!visible) return null;
 
   return (
-    <div className="border border-forensics-350 bg-forensics-surface p-3 text-[11px]">
+    <div className="rounded-shell bg-forensics-soft p-3 text-[11px]">
       <div className="flex items-start justify-between gap-3">
         <div>
           <div className="text-[10px] font-light uppercase tracking-wider text-forensics-muted">
@@ -130,7 +130,7 @@ export function ImportStatusPanel({ importSignals, evidenceHashStatus }: ImportS
         ) : null}
       </div>
       {evidenceHashStatus && evidenceHashStatus !== 'ready' ? (
-        <div className="mt-2 border border-forensics-warning-border bg-forensics-warning-bg px-2 py-1.5 text-forensics-warning-text">
+        <div className="mt-2 rounded-shell bg-forensics-warning-bg px-2.5 py-1.5 text-forensics-warning-text">
           {getEvidenceHashCaveatText(evidenceHashStatus)}
         </div>
       ) : null}

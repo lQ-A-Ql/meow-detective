@@ -30,9 +30,7 @@ export function BottomDrawerIssues({ errorIssues, warningIssues }: BottomDrawerI
           <DrawerIssueCard key={issue.id} issue={issue} />
         ))}
         {errorIssues.length === 0 && warningIssues.length === 0 ? (
-          <div className="border border-forensics-border-light bg-forensics-surface p-3 text-[11px] text-forensics-muted">
-            {t('bottomDrawer.issues.empty')}
-          </div>
+          <div className="py-2 text-[11px] text-forensics-muted">{t('bottomDrawer.issues.empty')}</div>
         ) : null}
       </div>
     </ScrollArea>

@@ -40,7 +40,7 @@ export function BitLockerVolumePanel({ partition, model, panel }: BitLockerVolum
     : t('fileBrowser.inspector.bitlocker.stateLocked');
 
   return (
-    <section className="overflow-hidden border border-forensics-border bg-forensics-surface">
+    <section className="overflow-hidden rounded-shell bg-forensics-soft">
       <div className="flex items-start justify-between gap-2 border-b border-forensics-border bg-forensics-panel-strong px-3 py-2.5">
         <div className="min-w-0">
           <div className="flex items-center gap-1.5 text-[11px] text-forensics-text">
@@ -70,7 +70,7 @@ export function BitLockerVolumePanel({ partition, model, panel }: BitLockerVolum
         ) : null}
 
         {status ? (
-          <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 border border-forensics-border-light bg-forensics-panel px-2.5 py-2 font-mono text-[10px]">
+          <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 rounded-shell bg-forensics-paper px-3 py-2.5 font-mono text-[10px]">
             <dt className="text-forensics-muted-light">{t('fileBrowser.inspector.bitlocker.statusLabel')}</dt>
             <dd className={status.unlocked ? 'text-forensics-success' : 'text-forensics-warning-text'}>
               {statusLabel}
@@ -104,7 +104,7 @@ export function BitLockerVolumePanel({ partition, model, panel }: BitLockerVolum
                   <ActionIcon name="key" className="size-[13px]" />
                   {t('fileBrowser.inspector.bitlocker.reconstructionRecovered')}
                 </div>
-                <div className="flex items-center gap-1.5 border border-forensics-success-border bg-forensics-success-bg px-2 py-1.5">
+                <div className="flex items-center gap-1.5 rounded-shell bg-forensics-success-bg px-3 py-2">
                   <code className="min-w-0 flex-1 select-all break-all font-mono text-[10px] leading-4 text-forensics-text">
                     {reconstruction.password}
                   </code>
@@ -139,7 +139,7 @@ export function BitLockerVolumePanel({ partition, model, panel }: BitLockerVolum
               {t('fileBrowser.inspector.bitlocker.protectorList')}
             </div>
             <ScrollArea
-              className="max-h-24 border border-forensics-border-light bg-forensics-panel px-2"
+              className="max-h-24 rounded-shell bg-forensics-paper px-3"
               viewportClassName="space-y-1.5 py-1.5"
             >
               {status.protectors.map((protector) => (

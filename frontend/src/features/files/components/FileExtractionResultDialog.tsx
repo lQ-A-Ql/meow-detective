@@ -12,6 +12,7 @@ import {
   DialogTitle,
 } from '@/app/components/ui/dialog';
 import { KeyValueField } from '@/components/data-display/KeyValueField';
+import { StatusNotice } from '@/app/components/ui/status-notice';
 import type { FileExtractionModel } from '@/features/files/hooks/use-file-extraction';
 import { formatBytes } from '@/lib/format-bytes';
 
@@ -62,13 +63,10 @@ export function FileExtractionResultDialog({ model }: FileExtractionResultDialog
               mono
             />
             {model.result.warning ? (
-              <div
-                role="alert"
-                className="flex gap-2 border border-forensics-warning-border bg-forensics-warning-bg p-3 text-forensics-warning-text sm:col-span-2"
-              >
+              <StatusNotice tone="warning" role="alert" className="flex gap-2 sm:col-span-2">
                 <AlertTriangle className="mt-0.5 size-4 shrink-0" />
                 <span>{model.result.warning}</span>
-              </div>
+              </StatusNotice>
             ) : null}
           </div>
         ) : null}

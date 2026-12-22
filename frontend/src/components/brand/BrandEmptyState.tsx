@@ -16,7 +16,7 @@ export function BrandEmptyState({
   return (
     <div
       className={cn(
-        'relative isolate overflow-hidden rounded-none border border-dashed border-forensics-border-strong bg-transparent p-6 text-center transition-colors',
+        'relative isolate overflow-hidden rounded-shell border-0 bg-forensics-soft p-6 text-center transition-colors',
         className,
       )}
     >

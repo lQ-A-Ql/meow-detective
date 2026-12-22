@@ -160,7 +160,7 @@ export function ImageMetadataDetails({ metadata, fileSize, metadataOnly = false 
   return (
     <div className="space-y-2">
       {metadataOnly ? (
-        <StatusNotice tone="warning" className="space-y-0.5 border px-2 py-1 text-[10px]">
+        <StatusNotice tone="warning" className="space-y-0.5 px-3 py-2 text-[10px]">
           <div className="font-light">{t('fileBrowser.preview.imageMetadata.metadataOnlyTitle')}</div>
           <div>{t('fileBrowser.preview.imageMetadata.metadataOnlyDetail')}</div>
         </StatusNotice>

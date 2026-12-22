@@ -20,7 +20,7 @@ export function MdRaidEvidencePanel({
 }) {
   if (arrays.length === 0) {
     return (
-      <PanelFrame className="bg-forensics-surface p-5">
+      <PanelFrame className="p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="text-sm text-forensics-text">{t('infrastructure.workspace.mdraid.empty')}</div>
@@ -40,7 +40,7 @@ export function MdRaidEvidencePanel({
         <ImportButton t={t} onImport={onImport} />
       </div>
       {arrays.map((array) => (
-        <PanelFrame key={array.arrayUuid} className="bg-forensics-surface p-5">
+        <PanelFrame key={array.arrayUuid} className="p-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <div className="flex items-center gap-2 text-sm text-forensics-text">
@@ -79,7 +79,7 @@ export function MdRaidEvidencePanel({
             {array.members.map((member) => (
               <div
                 key={member.devNumber}
-                className="grid gap-1 border border-forensics-border p-3 text-xs sm:grid-cols-[80px_1fr_1fr_1fr]"
+                className="grid gap-1 rounded-shell bg-forensics-paper p-3 text-xs sm:grid-cols-[80px_1fr_1fr_1fr]"
               >
                 <span className="text-forensics-muted">
                   {t('infrastructure.workspace.mdraid.device')} {member.devNumber}
@@ -133,7 +133,7 @@ function ImportButton({ t, onImport }: { t: TFunction; onImport?: () => void }) 
 
 function Metric({ label, value }: { label: string; value: string }) {
   return (
-    <div className="border border-forensics-border p-2">
+    <div className="rounded-shell bg-forensics-paper p-2.5">
       <div className="text-[10px] text-forensics-muted">{label}</div>
       <div className="mt-1 text-forensics-text">{value}</div>
     </div>

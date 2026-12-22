@@ -64,7 +64,7 @@ export function ClusterObjectInspector({ model }: { model: ClusterWorkspaceModel
               {model.evidence.map((evidence, index) => (
                 <div
                   key={`${evidence.dataSourceId}:${fileReferenceKey(evidence.evidenceRef)}:${evidence.lineNumber}:${index}`}
-                  className="space-y-1 border border-forensics-border p-2"
+                  className="space-y-1 rounded-shell bg-forensics-soft p-3"
                 >
                   <div className="text-forensics-text">{evidence.sourceName}</div>
                   <div className="break-all font-mono text-[10px] text-forensics-muted">{evidence.sourcePath}</div>

@@ -235,7 +235,9 @@
   border-top: 1px solid var(--forensics-divider);
 }
 .registry-subview {
-  border: 1px solid var(--forensics-divider);
+  border: 0;
+  border-radius: var(--forensics-r-shell);
+  overflow: hidden;
   background: var(--forensics-surface);
 }
 .registry-subview .registry-browser-source {

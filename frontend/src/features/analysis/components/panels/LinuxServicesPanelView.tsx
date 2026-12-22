@@ -61,11 +61,11 @@ export function LinuxServicesPanelView({ model }: { model: LinuxServicesPanelMod
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-2 gap-2 md:grid-cols-3">
-        <div className="rounded-none border border-forensics-border bg-forensics-surface p-3">
+        <div className="rounded-shell bg-forensics-soft p-3">
           <div className="text-[10px] text-forensics-muted">{t('linuxArtifacts.services.configured')}</div>
           <div className="mt-1 font-mono text-lg">{model.configured}</div>
         </div>
-        <div className="rounded-none border border-forensics-border bg-forensics-surface p-3">
+        <div className="rounded-shell bg-forensics-soft p-3">
           <div className="text-[10px] text-forensics-muted">{t('linuxArtifacts.services.enabledCount')}</div>
           <div className="mt-1 font-mono text-lg">{model.enabled}</div>
         </div>
@@ -100,7 +100,7 @@ export function LinuxServicesPanelView({ model }: { model: LinuxServicesPanelMod
             </DialogTitle>
             <DialogDescription className="font-mono">{model.selected?.sourcePath ?? ''}</DialogDescription>
           </DialogHeader>
-          <pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap rounded-none border border-forensics-border bg-forensics-ink p-4 font-mono text-[11px] text-forensics-paper">
+          <pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap rounded-shell bg-forensics-ink p-4 font-mono text-[11px] text-forensics-paper">
             {model.previewLoading
               ? t('linuxArtifacts.services.loading')
               : model.previewFailed

@@ -30,7 +30,7 @@ export function InspectorPane({
             {kind ? (
               <Badge
                 variant="outline"
-                className="border border-forensics-border-strong px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-forensics-muted"
+                className="px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-forensics-muted"
               >
                 {kind}
               </Badge>

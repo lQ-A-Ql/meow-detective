@@ -3,6 +3,7 @@ import { ActionIcon } from '@/components/controls/ActionIcon';
 import { Tooltip } from '@/app/components/ui/tooltip';
 import { AlertCircle } from '@/components/icons';
 import { Button } from '@/app/components/ui/button';
+import { StatusNotice } from '@/app/components/ui/status-notice';
 import { useTranslation } from 'react-i18next';
 import type { ApiErrorDto } from '@/types/models';
 
@@ -35,9 +36,9 @@ export const ViewerError = memo(function ViewerError({ error, onRetry }: ViewerE
         <p className="mb-4 text-[13px] leading-relaxed text-forensics-muted">{error.message}</p>
 
         {error.suggestion && (
-          <div className="mb-4 rounded-none border border-forensics-warning-border bg-forensics-warning-bg px-4 py-3 text-left">
+          <StatusNotice tone="warning" className="mb-4 text-left">
             <p className="text-[12px] leading-relaxed text-forensics-warning-text">💡 {error.suggestion}</p>
-          </div>
+          </StatusNotice>
         )}
 
         <div className="flex items-center justify-center gap-2">

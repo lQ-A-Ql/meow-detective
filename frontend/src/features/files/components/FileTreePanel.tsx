@@ -175,7 +175,7 @@ export function FileTreePanel({
           </div>
         ) : null}
         {activeChildrenPage?.truncated ? (
-          <div className="mx-2 mb-1 rounded-none border border-forensics-warning-border bg-forensics-warning-bg px-2 py-1 text-[10px] leading-4 text-forensics-warning-text">
+          <div className="mx-2 mb-1 rounded-shell bg-forensics-warning-bg px-3 py-1.5 text-[10px] leading-4 text-forensics-warning-text">
             {t('fileBrowser.tree.childrenTruncated', {
               limit: activeChildrenPage.limit ?? FILE_BROWSER_PAGE_LIMIT,
             })}
@@ -195,7 +195,7 @@ export function FileTreePanel({
         ) : null}
         {canLoadMoreTreeChildren ? (
           <div className="px-2 py-2">
-            <div className="flex items-center justify-between rounded-none border border-forensics-border bg-forensics-surface px-2 py-1.5 text-[10px] text-forensics-muted">
+            <div className="flex items-center justify-between rounded-shell bg-forensics-soft px-3 py-1.5 text-[10px] text-forensics-muted">
               <span>
                 {t('fileBrowser.tree.childrenLoaded', {
                   loaded: activeTreeChildrenLoaded,

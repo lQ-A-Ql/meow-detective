@@ -47,7 +47,7 @@ class ErrorBoundaryBase extends Component<Props, State> {
 
       return (
         <div className="min-h-screen flex items-center justify-center bg-forensics-surface">
-          <div className="w-full max-w-lg border border-forensics-border bg-forensics-panel p-8 text-center">
+          <div className="w-full max-w-lg rounded-shell bg-forensics-soft p-8 text-center">
             <div className="font-serif text-2xl text-forensics-text mb-3">{t('errorBoundary.title')}</div>
             <div className="text-[13px] text-forensics-muted leading-6 mb-4 font-mono break-all">
               {this.state.error?.message ?? t('errorBoundary.unknownError')}

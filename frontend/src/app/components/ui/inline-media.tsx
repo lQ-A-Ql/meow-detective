@@ -20,7 +20,7 @@ export function InlineMedia({ media, alt = '', className, mediaClassName, ...pro
   const [failed, setFailed] = useState(false);
   const source = `data:${media.mimeType};base64,${media.dataBase64}`;
   const sharedClassName = cn(
-    'block max-w-full border border-forensics-border bg-forensics-panel object-contain',
+    'block max-w-full rounded-shell border-0 bg-forensics-soft object-contain',
     mediaClassName,
   );
   const unsupported =
@@ -35,7 +35,7 @@ export function InlineMedia({ media, alt = '', className, mediaClassName, ...pro
           aria-label={alt || media.mimeType}
           title={media.mimeType}
           className={cn(
-            'flex min-h-20 items-center justify-center gap-2 border border-dashed border-forensics-border-strong bg-forensics-panel px-3 py-4 text-[10px] text-forensics-muted',
+            'flex min-h-20 items-center justify-center gap-2 rounded-shell border-0 bg-forensics-soft px-3 py-4 text-[10px] text-forensics-muted',
             mediaClassName,
           )}
         >

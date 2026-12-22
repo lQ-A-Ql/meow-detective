@@ -88,11 +88,11 @@ export function LinuxDockerPanel({
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-2 md:grid-cols-3">
-        <div className="rounded-none border border-forensics-border bg-forensics-surface p-3">
+        <div className="rounded-shell bg-forensics-soft p-3">
           <div className="text-[10px] text-forensics-muted">{t('linuxArtifacts.docker.containers')}</div>
           <div className="mt-1 font-mono text-lg">{containers.length}</div>
         </div>
-        <div className="rounded-none border border-forensics-border bg-forensics-surface p-3">
+        <div className="rounded-shell bg-forensics-soft p-3">
           <div className="text-[10px] text-forensics-muted">{t('linuxArtifacts.docker.images')}</div>
           <div className="mt-1 font-mono text-lg">{images.length}</div>
         </div>

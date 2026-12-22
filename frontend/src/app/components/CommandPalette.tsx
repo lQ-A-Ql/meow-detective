@@ -22,7 +22,7 @@ export function CommandPalette({ commands }: { commands: CommandPaletteItem[] })
         hideClose
         aria-describedby={undefined}
         aria-label={t('commandPalette.label')}
-        className="top-24 max-w-lg translate-y-0 gap-0 overflow-hidden rounded-ctl border border-forensics-border-strong bg-forensics-surface p-0 sm:max-w-lg"
+        className="top-24 max-w-lg translate-y-0 gap-0 overflow-hidden bg-forensics-surface p-0 sm:max-w-lg"
       >
         <DialogTitle className="sr-only">{t('commandPalette.label')}</DialogTitle>
         <Input

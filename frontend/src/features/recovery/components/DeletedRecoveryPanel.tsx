@@ -81,7 +81,7 @@ function CandidateDetail({ model }: { model: DeletedRecoveryViewModel }) {
         ) : null}
 
         {recovery.warnings.length > 0 ? (
-          <div className="border border-forensics-warning-border bg-forensics-warning-bg p-2 text-[11px] text-forensics-warning-text">
+          <div className="rounded-shell bg-forensics-warning-bg px-3 py-2 text-[11px] text-forensics-warning-text">
             {recovery.warnings.slice(0, 3).map((warning) => (
               <div key={warning}>{warning}</div>
             ))}
@@ -126,7 +126,7 @@ function CandidateDetail({ model }: { model: DeletedRecoveryViewModel }) {
         )}
 
         {model.preview ? (
-          <div className="h-64 min-h-64 overflow-hidden border border-forensics-border">
+          <div className="h-64 min-h-64 overflow-hidden rounded-shell bg-forensics-soft">
             <HexViewer
               rawBytes={model.preview.bytes}
               baseOffset={model.preview.offset}
@@ -155,7 +155,7 @@ function CandidateDetail({ model }: { model: DeletedRecoveryViewModel }) {
         </Tooltip>
 
         {model.lastExport ? (
-          <div className="space-y-1 border border-forensics-success-border bg-forensics-success-bg p-2 text-[10px] text-forensics-success-text">
+          <div className="space-y-1 rounded-shell bg-forensics-success-bg px-3 py-2 text-[10px] text-forensics-success-text">
             <div>{t('recovery.exported', { bytes: formatBytes(model.lastExport.bytesWritten) })}</div>
             <div className="break-all font-mono">SHA-256: {model.lastExport.sha256}</div>
           </div>
@@ -325,7 +325,7 @@ export function DeletedRecoveryPanel({ model }: { model: DeletedRecoveryViewMode
       ) : null}
 
       {model.error ? (
-        <div className="border border-forensics-error-border bg-forensics-error-bg p-3 text-[11px] text-forensics-error-text">
+        <div className="rounded-shell bg-forensics-error-bg p-3 text-[11px] text-forensics-error-text">
           {model.error}
         </div>
       ) : null}
@@ -333,7 +333,7 @@ export function DeletedRecoveryPanel({ model }: { model: DeletedRecoveryViewMode
       {model.failures.map((failure) => (
         <div
           key={`${failure.partitionIndex}:${failure.code}`}
-          className="border border-forensics-warning-border bg-forensics-warning-bg p-3 text-[11px] text-forensics-warning-text"
+          className="rounded-shell bg-forensics-warning-bg p-3 text-[11px] text-forensics-warning-text"
         >
           P{failure.partitionIndex} {failure.filesystemType}: {failure.message}
         </div>
@@ -347,7 +347,7 @@ export function DeletedRecoveryPanel({ model }: { model: DeletedRecoveryViewMode
       ) : model.state === 'unscanned' ? (
         <EmptyState className="flex-1">{t('recovery.unscanned')}</EmptyState>
       ) : model.state === 'ready' ? (
-        <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_22rem] overflow-hidden border border-forensics-border">
+        <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_22rem] overflow-hidden rounded-shell bg-forensics-soft">
           <div className="flex min-h-0 min-w-0 flex-col border-r border-forensics-border">
             <DenseDataTableFrame layout="fill" variant="plain">
               <DenseDataTable

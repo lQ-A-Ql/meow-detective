@@ -86,7 +86,7 @@ export function PlatformCoverageSection({
                       {data.crossPlatformFamilies.map((f) => (
                         <span
                           key={f}
-                          className="rounded-badge border border-forensics-line-2 px-2 py-0.5 font-mono text-[10px] text-forensics-info-text"
+                          className="rounded-badge bg-forensics-soft px-2 py-0.5 font-mono text-[10px] text-forensics-info-text"
                         >
                           {f}
                         </span>

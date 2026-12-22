@@ -37,7 +37,7 @@ export function HexPreviewContentView({ model }: { model: ReturnType<typeof useH
         />
       </div>
       {viewer.error ? <div className="mt-2 shrink-0 text-[10px] text-forensics-error-text">{viewer.error}</div> : null}
-      <div className="mt-2 shrink-0 border border-forensics-border bg-forensics-panel">
+      <div className="mt-2 shrink-0 overflow-hidden rounded-shell bg-forensics-soft">
         <Button
           type="button"
           variant="forensicsGhost"

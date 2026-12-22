@@ -81,7 +81,7 @@ export function FileExtractionDialog({ model }: FileExtractionDialogProps) {
           </Field>
 
           {model.isExtracting || model.progress ? (
-            <div className="space-y-2 border border-forensics-border bg-forensics-panel p-3">
+            <div className="space-y-2 rounded-shell bg-forensics-soft p-3">
               <div className="flex items-center justify-between gap-3 text-[11px] text-forensics-muted">
                 <span>{progressText}</span>
                 <span className="shrink-0 font-mono">

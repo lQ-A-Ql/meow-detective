@@ -93,7 +93,7 @@ export function ImportDataSourceDialogView({ model }: { model: ImportWizardModel
                       key={card.value}
                       value={card.value}
                       aria-label={card.value === 'windows' ? 'Windows' : card.value === 'linux' ? 'Linux' : 'Android'}
-                      className="h-28 flex-col items-start justify-start gap-2 border border-forensics-line bg-forensics-paper px-4 py-4 text-left transition-colors data-[state=on]:border-forensics-red data-[state=on]:bg-forensics-red-tint"
+                      className="h-28 flex-col items-start justify-start gap-2 rounded-shell border-0 bg-forensics-soft px-4 py-4 text-left transition-colors data-[state=on]:bg-forensics-red-tint"
                     >
                       <span className="flex items-center gap-2 text-[13px] font-medium text-forensics-ink">
                         <Icon size={16} />
@@ -122,7 +122,7 @@ export function ImportDataSourceDialogView({ model }: { model: ImportWizardModel
                       key={option}
                       value={option}
                       aria-label={t(`importDataSource.modes.${option === 'auto' ? 'single' : option}`)}
-                      className="h-auto flex-col items-start justify-start gap-1.5 border border-forensics-line bg-forensics-paper px-4 py-3 text-left transition-colors data-[state=on]:border-forensics-red data-[state=on]:bg-forensics-red-tint"
+                      className="h-auto flex-col items-start justify-start gap-1.5 rounded-shell border-0 bg-forensics-soft px-4 py-3 text-left transition-colors data-[state=on]:bg-forensics-red-tint"
                     >
                       <span className="text-[12px] text-forensics-ink">
                         {t(`importDataSource.modes.${option === 'auto' ? 'single' : option}`)}

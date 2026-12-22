@@ -8,7 +8,7 @@ function Avatar({ className, ...props }: React.ComponentProps<typeof AvatarPrimi
     <AvatarPrimitive.Root
       data-slot="avatar"
       className={cn(
-        'relative flex size-8 shrink-0 overflow-hidden border border-forensics-border bg-forensics-panel-strong',
+        'relative flex size-8 shrink-0 overflow-hidden rounded-shell border-0 bg-forensics-panel-strong',
         className,
       )}
       {...props}

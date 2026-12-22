@@ -128,9 +128,9 @@ function cardClass(tone: JobStatusCardProps['tone']) {
     case 'completed':
       return 'border-b border-forensics-border-light pb-2 text-[11px] text-forensics-text-tertiary';
     case 'failed':
-      return 'border border-forensics-error-border bg-forensics-error-bg p-3 text-[11px] text-forensics-error-text';
+      return 'rounded-shell bg-forensics-error-bg p-3 text-[11px] text-forensics-error-text';
     case 'warning':
-      return 'border border-forensics-warning-border bg-forensics-warning-bg p-3 text-[11px] text-forensics-warning-text';
+      return 'rounded-shell bg-forensics-warning-bg p-3 text-[11px] text-forensics-warning-text';
     case 'cancelling':
       return 'bg-transparent p-3 text-[11px] text-forensics-text-tertiary';
     case 'cancelled':

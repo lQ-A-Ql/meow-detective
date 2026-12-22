@@ -177,7 +177,7 @@ export function AnalysisErrorBanner({ message, onRetry }: { message: string; onR
     <StatusNotice
       tone="error"
       role="alert"
-      className="mb-4 flex items-center justify-between gap-3 rounded-none border p-3 text-[12px]"
+      className="mb-4 flex items-center justify-between gap-3 px-3.5 py-2.5 text-[12px]"
     >
       <span>{message}</span>
       <Tooltip content={t('viewer.error.retry')}>

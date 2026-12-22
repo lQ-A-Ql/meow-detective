@@ -3,9 +3,11 @@ import { PencilLine, Trash2 } from '@/components/icons';
 import { ActionIcon } from '@/components/controls/ActionIcon';
 import { Tooltip } from '@/app/components/ui/tooltip';
 import { useTranslation } from 'react-i18next';
+import { Badge } from '@/app/components/ui/badge';
 import { Button } from '@/app/components/ui/button';
 import { Input } from '@/app/components/ui/input';
 import { ScrollArea } from '@/app/components/ui/scroll-area';
+import { StatusNotice } from '@/app/components/ui/status-notice';
 import { formatPartitionDisplayName, partitionDisplayLabel } from '@/lib/partition-display';
 import { DIGEST_ALGORITHMS } from '@/lib/digest-algorithms';
 import type { DataSourceSummary, DataSourcePartition } from '@/types/models';
@@ -148,8 +150,9 @@ export function DataSourcesPanel({
                     </div>
                     <div className="mt-1 text-[11px] text-forensics-muted font-mono break-all">{source.sourcePath}</div>
                     {source.derivation ? (
-                      <div
-                        className="mt-2 border border-forensics-border bg-forensics-panel px-2.5 py-2"
+                      <StatusNotice
+                        tone="neutral"
+                        className="mt-2 px-3.5 py-2.5"
                         data-testid={`data-source-derivation-${source.id}`}
                       >
                         <div className="text-[10px] uppercase tracking-wider text-forensics-muted">
@@ -157,13 +160,12 @@ export function DataSourcesPanel({
                         </div>
                         <div className="mt-1 flex flex-wrap gap-1.5">
                           {source.derivation.parents.map((parent) => (
-                            <span
+                            <Badge
                               key={parent.dataSourceId}
-                              className="border border-forensics-border px-1.5 py-0.5 text-[10px] text-forensics-text-secondary"
                               title={`${parent.kind} · ${parent.dataSourceId} · r${parent.revision}`}
                             >
                               {parent.name}
-                            </span>
+                            </Badge>
                           ))}
                         </div>
                         <div className="mt-1 text-[10px] text-forensics-muted">
@@ -177,7 +179,7 @@ export function DataSourcesPanel({
                             {source.derivation.locator.length.toString()}
                           </div>
                         ) : null}
-                      </div>
+                      </StatusNotice>
                     ) : null}
                     {source.gptDiskGuid ? (
                       <div className="mt-1 font-mono text-[10px] break-all text-forensics-muted-light">
@@ -186,8 +188,9 @@ export function DataSourcesPanel({
                     ) : null}
                     <LinuxRootMounts model={createLinuxRootMountViewModel(source, t)} />
                     {['e01', 'raw', 'local_disk'].includes(source.kind) ? (
-                      <div
-                        className="mt-2 border border-forensics-warning-border bg-forensics-warning-bg px-2.5 py-2"
+                      <StatusNotice
+                        tone="warning"
+                        className="mt-2 px-3.5 py-3"
                         data-testid={`physical-disk-hash-${source.id}`}
                       >
                         <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-forensics-warning-text">
@@ -239,7 +242,7 @@ export function DataSourcesPanel({
                             </div>
                           </div>
                         ) : null}
-                      </div>
+                      </StatusNotice>
                     ) : null}
                     {source.structureRun && renderStructureRun ? renderStructureRun(source.structureRun.runId) : null}
                     {partitionCount > 0 ? (

@@ -70,7 +70,7 @@ export function TimelineWorkspace({ model, rangeSelector }: TimelineWorkspacePro
               <div className="h-4 border-l border-forensics-border" />
               <div className="flex items-center gap-2 text-[11px] text-forensics-muted-light">
                 {t('timeline.granularity')}:{' '}
-                <span className="border border-forensics-border-strong bg-forensics-surface px-1.5 py-0.5 text-forensics-text">
+                <span className="rounded-badge bg-forensics-soft px-1.5 py-0.5 text-forensics-text">
                   {t('timeline.adaptive')}
                 </span>
               </div>

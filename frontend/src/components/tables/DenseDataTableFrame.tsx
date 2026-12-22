@@ -60,7 +60,7 @@ export function DenseDataTableFrame({
         'flex min-h-0 flex-col overflow-hidden bg-forensics-surface',
         layout === 'fill' && 'flex-1',
         layout === 'embedded' && 'shrink-0',
-        variant === 'bordered' && 'border border-forensics-border',
+        variant === 'bordered' && 'rounded-shell bg-forensics-soft',
         className,
       )}
       style={initialHeight ? { height: initialHeight } : undefined}

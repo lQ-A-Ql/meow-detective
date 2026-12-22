@@ -22,7 +22,7 @@ export function RouteErrorBoundary() {
 
   return (
     <div className="flex min-h-[50vh] items-center justify-center bg-forensics-surface p-6">
-      <div className="w-full max-w-lg border border-forensics-border bg-forensics-panel p-8 text-center">
+      <div className="w-full max-w-lg rounded-shell bg-forensics-soft p-8 text-center">
         <div className="mb-3 font-serif text-2xl text-forensics-text">{t('errorBoundary.title')}</div>
         <div className="mb-4 font-mono text-[13px] leading-6 break-all text-forensics-muted">{message}</div>
         <Tooltip content={t('errorBoundary.reload')}>

@@ -55,7 +55,7 @@ export function WeChatContactsView({
       )
     : contacts;
   return (
-    <div className="flex h-[min(68vh,680px)] min-h-[520px] flex-col border border-forensics-border">
+    <div className="flex h-[min(68vh,680px)] min-h-[520px] flex-col overflow-hidden rounded-shell bg-forensics-soft">
       <div className="flex h-10 shrink-0 items-center gap-2 border-b border-forensics-divider bg-forensics-panel px-3">
         <Search className="size-4 text-forensics-muted" />
         <Input
@@ -106,7 +106,7 @@ export function WeChatContactsView({
 export function WeChatMomentsView({ moments, loadState }: { moments: WeChatMoment[]; loadState: WeChatLoadState }) {
   const { t, i18n } = useTranslation();
   return (
-    <div className="flex h-[min(68vh,680px)] min-h-[520px] flex-col border border-forensics-border">
+    <div className="flex h-[min(68vh,680px)] min-h-[520px] flex-col overflow-hidden rounded-shell bg-forensics-soft">
       <ScrollArea className="min-h-0 flex-1 bg-forensics-surface">
         <div className="mx-auto max-w-3xl">
           {moments.map((moment) => (
@@ -245,7 +245,7 @@ export function WeChatSupplementalView({
   emptyText: string;
 }) {
   return (
-    <div className="flex h-[min(68vh,680px)] min-h-[520px] flex-col border border-forensics-border">
+    <div className="flex h-[min(68vh,680px)] min-h-[520px] flex-col overflow-hidden rounded-shell bg-forensics-soft">
       <ScrollArea className="min-h-0 flex-1 bg-forensics-surface">
         <div className="grid grid-cols-1 gap-px bg-forensics-border-light md:grid-cols-2 xl:grid-cols-3">
           {records.map((record) => {
@@ -290,7 +290,7 @@ export function WeChatFavoritesView({
 }) {
   const { t, i18n } = useTranslation();
   return (
-    <div className="flex h-[min(68vh,680px)] min-h-[520px] flex-col border border-forensics-border">
+    <div className="flex h-[min(68vh,680px)] min-h-[520px] flex-col overflow-hidden rounded-shell bg-forensics-soft">
       <ScrollArea className="min-h-0 flex-1 bg-forensics-surface">
         {favorites.map((favorite) => (
           <article

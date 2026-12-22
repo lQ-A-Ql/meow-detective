@@ -6,7 +6,7 @@ export function EmulationMediaPlanPanel({ plan }: { plan?: EmulationMediaPlan })
   const { t } = useTranslation();
   if (!plan) return null;
   return (
-    <section className="space-y-2 border border-forensics-border p-3 text-[11px]">
+    <section className="space-y-2 rounded-shell bg-forensics-soft p-3 text-[11px]">
       <div className="font-medium">{t('emulationMedia.title')}</div>
       {plan.media.map((medium) => (
         <div key={medium.dataSourceId} className="flex flex-wrap items-center justify-between gap-2">

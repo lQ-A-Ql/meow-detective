@@ -139,12 +139,12 @@ export function AnalysisExtractionProgress({ progress }: { progress?: AnalysisEx
         : 0;
   const tone =
     progress.status === 'failed'
-      ? 'border-forensics-error-border bg-forensics-error-bg text-forensics-error-text'
+      ? 'bg-forensics-error-bg text-forensics-error-text'
       : progress.status === 'partial'
-        ? 'border-forensics-warning-border bg-forensics-warning-bg text-forensics-warning-text'
-        : 'border-forensics-border bg-forensics-surface text-forensics-text-tertiary';
+        ? 'bg-forensics-warning-bg text-forensics-warning-text'
+        : 'bg-forensics-soft text-forensics-text-tertiary';
   return (
-    <div className={`min-w-0 max-w-full overflow-hidden rounded-none border px-3 py-2 ${tone}`}>
+    <div className={`min-w-0 max-w-full overflow-hidden rounded-shell px-3.5 py-2.5 ${tone}`}>
       <div className="mb-2 flex min-w-0 items-center justify-between gap-3 text-[11px]">
         <span className="min-w-0 truncate font-light text-forensics-text" title={progress.label}>
           {progress.label}
@@ -401,7 +401,7 @@ export function StatusPill({ status }: { status: string }) {
 
 export function WarningList({ warnings }: { warnings: string[] }) {
   return (
-    <StatusNotice tone="warning" className="rounded-none border px-3 py-2 text-[11px] leading-5">
+    <StatusNotice tone="warning" className="px-3.5 py-2.5 text-[11px] leading-5">
       {warnings.map((warning) => (
         <div key={warning}>{warning}</div>
       ))}

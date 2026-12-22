@@ -36,10 +36,7 @@ export function ExternalMediaPreview({
 }: ExternalMediaPreviewProps) {
   const [failed, setFailed] = useState(false);
   const url = allowedSourceUrl(sourceUrl);
-  const mediaClass = cn(
-    'block max-w-full border border-forensics-border bg-forensics-panel object-contain',
-    mediaClassName,
-  );
+  const mediaClass = cn('block max-w-full rounded-shell border-0 bg-forensics-soft object-contain', mediaClassName);
 
   return (
     <div className={cn('min-w-0', className)}>
@@ -52,7 +49,7 @@ export function ExternalMediaPreview({
           role="img"
           aria-label={alt || blockedLabel}
           className={cn(
-            'flex min-h-20 items-center justify-center gap-2 border border-dashed border-forensics-border-strong bg-forensics-panel px-3 py-4 text-[10px] text-forensics-muted',
+            'flex min-h-20 items-center justify-center gap-2 rounded-shell border-0 bg-forensics-soft px-3 py-4 text-[10px] text-forensics-muted',
             mediaClassName,
           )}
         >
@@ -64,7 +61,7 @@ export function ExternalMediaPreview({
           role="img"
           aria-label={alt || unavailableLabel}
           className={cn(
-            'flex min-h-20 items-center justify-center gap-2 border border-dashed border-forensics-border-strong bg-forensics-panel px-3 py-4 text-[10px] text-forensics-muted',
+            'flex min-h-20 items-center justify-center gap-2 rounded-shell border-0 bg-forensics-soft px-3 py-4 text-[10px] text-forensics-muted',
             mediaClassName,
           )}
         >

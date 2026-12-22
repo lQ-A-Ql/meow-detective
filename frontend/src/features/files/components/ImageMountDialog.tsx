@@ -80,7 +80,7 @@ export function ImageMountDialog({ model }: ImageMountDialogProps) {
             </Tabs>
 
             <div className="grid gap-4 md:grid-cols-[minmax(0,1.4fr)_minmax(220px,1fr)]">
-              <section className="space-y-4 border border-forensics-border bg-forensics-surface p-4">
+              <section className="space-y-4 rounded-shell bg-forensics-soft p-4">
                 <div className="flex items-center justify-between gap-3 border-b border-forensics-divider pb-3">
                   <div className="flex items-center gap-2 text-[12px] text-forensics-text">
                     <HardDrive className="size-4 text-forensics-muted" />
@@ -135,17 +135,17 @@ export function ImageMountDialog({ model }: ImageMountDialogProps) {
                     <FieldHint>{t('fileBrowser.mount.partitionHint')}</FieldHint>
                   </Field>
                 ) : model.mountMode === 'physicalDisk' ? (
-                  <div className="border border-forensics-border bg-forensics-panel p-3 text-[11px] leading-5 text-forensics-muted">
+                  <div className="rounded-shell bg-forensics-paper p-3 text-[11px] leading-5 text-forensics-muted">
                     {t('fileBrowser.mount.physicalDescription')}
                   </div>
                 ) : (
-                  <div className="border border-forensics-border bg-forensics-panel p-3 text-[11px] leading-5 text-forensics-muted">
+                  <div className="rounded-shell bg-forensics-paper p-3 text-[11px] leading-5 text-forensics-muted">
                     {t('fileBrowser.mount.emulationSourceHint')}
                   </div>
                 )}
               </section>
 
-              <section className="space-y-4 border border-forensics-border bg-forensics-panel p-4">
+              <section className="space-y-4 rounded-shell bg-forensics-soft p-4">
                 <div className="flex items-center gap-2 border-b border-forensics-divider pb-3 text-[12px] text-forensics-text">
                   <HardDrive className="size-4 text-forensics-muted" />
                   {t('fileBrowser.mount.optionsSection')}
@@ -170,7 +170,7 @@ export function ImageMountDialog({ model }: ImageMountDialogProps) {
                     <FieldHint>{t('fileBrowser.mount.mountPointHint')}</FieldHint>
                   </Field>
                 ) : model.mountMode === 'physicalDisk' ? (
-                  <div className="space-y-1 border border-forensics-border bg-forensics-surface p-3">
+                  <div className="space-y-1 rounded-shell bg-forensics-paper p-3">
                     <div className="text-[11px] text-forensics-text">{t('fileBrowser.mount.physicalTargetTitle')}</div>
                     <p className="text-[11px] leading-5 text-forensics-muted">
                       {t('fileBrowser.mount.physicalTargetHint')}
@@ -202,7 +202,7 @@ export function ImageMountDialog({ model }: ImageMountDialogProps) {
                   </Field>
                 )}
 
-                <div className="space-y-2 border border-forensics-sakura-300 bg-forensics-sakura-100/25 p-3">
+                <div className="space-y-2 rounded-shell bg-forensics-red-tint p-3">
                   <div className="flex items-center gap-2 text-[11px] text-forensics-text">
                     <ShieldCheck className="size-4 text-forensics-primary-blue" />
                     {isEmulation ? t('fileBrowser.mount.cowTitle') : t('fileBrowser.mount.readOnlyTitle')}
@@ -215,7 +215,7 @@ export function ImageMountDialog({ model }: ImageMountDialogProps) {
             </div>
 
             {selectedMount ? (
-              <div className="flex flex-wrap items-center justify-between gap-3 border border-forensics-primary-blue/40 bg-forensics-sakura-100/20 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-shell bg-forensics-red-tint p-3">
                 <div className="flex min-w-0 items-center gap-2 text-[11px]">
                   <CircleCheck className="size-4 shrink-0 text-forensics-success-text" />
                   <span className="truncate text-forensics-text">
@@ -241,7 +241,7 @@ export function ImageMountDialog({ model }: ImageMountDialogProps) {
             ) : null}
 
             {selectedEmulation ? (
-              <div className="flex flex-wrap items-center justify-between gap-3 border border-forensics-primary-blue/40 bg-forensics-sakura-100/20 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-shell bg-forensics-red-tint p-3">
                 <div className="flex min-w-0 items-center gap-2 text-[11px]">
                   <Disc3 className="size-4 shrink-0 text-forensics-primary-blue" />
                   <span className="truncate text-forensics-text">
@@ -266,16 +266,13 @@ export function ImageMountDialog({ model }: ImageMountDialogProps) {
             ) : null}
 
             {model.dataSources.length === 0 ? (
-              <div className="border border-forensics-border bg-forensics-panel p-3 text-[11px] text-forensics-muted">
+              <div className="rounded-shell bg-forensics-soft p-3 text-[11px] text-forensics-muted">
                 {t('fileBrowser.mount.noSources')}
               </div>
             ) : null}
 
             {model.error ? (
-              <FieldError
-                role="alert"
-                className="flex items-start gap-2 border border-forensics-error-border bg-forensics-error-bg p-3"
-              >
+              <FieldError role="alert" className="flex items-start gap-2 rounded-shell bg-forensics-error-bg p-3">
                 <TriangleAlert className="mt-0.5 size-4 shrink-0" />
                 <span>{model.error}</span>
               </FieldError>

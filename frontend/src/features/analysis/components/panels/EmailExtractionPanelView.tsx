@@ -135,7 +135,7 @@ function EmailAccountsSection({ accounts }: { accounts: EmailAccount[] }) {
       <div className="text-[12px] font-light text-forensics-text">{t('analysisPanels.email.accountsTitle')}</div>
       <div className="grid gap-3 md:grid-cols-2">
         {accounts.map((account) => (
-          <div key={account.artifactId} className="border border-forensics-divider p-3">
+          <div key={account.artifactId} className="rounded-shell bg-forensics-soft p-3">
             <div className="mb-2 text-[12px] text-forensics-text">
               {account.account ?? account.email ?? t('analysisPanels.email.unknownAccount')}
             </div>

@@ -23,7 +23,7 @@ export function BitLockerCatalogImportOverlay({
       aria-label={phaseLabel}
       data-testid="bitlocker-catalog-import-overlay"
     >
-      <Card className="w-full max-w-md border-forensics-border-strong bg-forensics-panel">
+      <Card className="w-full max-w-md bg-forensics-soft">
         <CardHeader className="gap-2 px-5 pt-5">
           <CardTitle className="flex items-center gap-2 text-sm font-medium text-forensics-text">
             <LoaderCircle size={16} className="animate-spin text-forensics-primary-blue" aria-hidden="true" />

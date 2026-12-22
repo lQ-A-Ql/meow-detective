@@ -11,10 +11,8 @@ export function DrawerIssueCard({ issue }: { issue: DrawerIssue }) {
 
   return (
     <div
-      className={`border p-3 text-[11px] ${
-        isError
-          ? 'border-forensics-error-border bg-forensics-error-bg text-forensics-error-text'
-          : 'border-forensics-warning-border bg-forensics-surface text-forensics-text'
+      className={`rounded-shell p-3 text-[11px] ${
+        isError ? 'bg-forensics-error-bg text-forensics-error-text' : 'bg-forensics-soft text-forensics-text'
       }`}
     >
       <div className="flex items-start gap-2">
@@ -38,11 +36,7 @@ export function DrawerIssueCard({ issue }: { issue: DrawerIssue }) {
           {issue.meta.map((item) => (
             <div
               key={`${item.label}-${item.value}`}
-              className={`border px-1.5 py-1 ${
-                isError
-                  ? 'border-forensics-error-border bg-forensics-surface/60'
-                  : 'border-forensics-border-light bg-forensics-panel'
-              }`}
+              className={`rounded-shell px-2 py-1 ${isError ? 'bg-forensics-surface/60' : 'bg-forensics-paper'}`}
             >
               <span className={isError ? 'text-forensics-error-text/80' : 'text-forensics-muted-light'}>
                 {item.label}:{' '}
@@ -54,11 +48,7 @@ export function DrawerIssueCard({ issue }: { issue: DrawerIssue }) {
       ) : null}
       {issue.suggestion ? (
         <div
-          className={`mt-2 border px-2 py-1.5 ${
-            isError
-              ? 'border-forensics-error-border bg-forensics-surface/60'
-              : 'border-forensics-border-light bg-forensics-panel'
-          }`}
+          className={`mt-2 rounded-shell px-2.5 py-1.5 ${isError ? 'bg-forensics-surface/60' : 'bg-forensics-paper'}`}
         >
           <span className="font-light">{t('bottomDrawer.issues.suggestion')}: </span>
           <span className="break-words">{issue.suggestion}</span>
@@ -66,10 +56,10 @@ export function DrawerIssueCard({ issue }: { issue: DrawerIssue }) {
       ) : null}
       {issue.details ? (
         <ScrollArea
-          className={`mt-2 max-h-28 border ${
+          className={`mt-2 max-h-28 rounded-shell ${
             isError
-              ? 'border-forensics-error-border bg-forensics-surface/70 text-forensics-error-text'
-              : 'border-forensics-border-light bg-forensics-panel text-forensics-text-tertiary'
+              ? 'bg-forensics-surface/70 text-forensics-error-text'
+              : 'bg-forensics-paper text-forensics-text-tertiary'
           }`}
           showHorizontalScrollbar
         >
