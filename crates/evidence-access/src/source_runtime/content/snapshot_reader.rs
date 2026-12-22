@@ -1,10 +1,10 @@
 use std::{
     io::{self, Read, Seek, SeekFrom},
-    sync::Arc,
+    sync::{atomic::AtomicBool, Arc},
 };
 
 use evidence_core::{
-    reader::{EvidenceReadMetrics, ReaderResourceHold},
+    reader::{EvidenceReadMetrics, ReaderAllocationScope, ReaderResourceHold},
     EvidenceReader, ReaderInfo,
 };
 
@@ -14,16 +14,24 @@ pub(crate) struct SnapshotReader {
     source: Box<dyn EvidenceReader>,
     identity: Arc<SourceContent>,
     #[cfg(windows)]
-    read_window: Option<super::super::snapshot::read_window::ReadWindow>,
+    read_window: super::super::snapshot::read_window::ReadWindow,
 }
 
 impl SnapshotReader {
     pub(crate) fn open(
-        source: Box<dyn EvidenceReader>,
         identity: Arc<SourceContent>,
-        _hold_read_window: bool,
+        cancel: &AtomicBool,
+        _scope: Option<&dyn ReaderAllocationScope>,
+        open_source: impl FnOnce() -> io::Result<Box<dyn EvidenceReader>>,
     ) -> io::Result<Self> {
+        evidence_core::reader::check_read_control(cancel, None)?;
         identity.validate().map_err(io::Error::other)?;
+        #[cfg(windows)]
+        super::super::snapshot::read_window::ReadWindow::require_capacity(
+            &identity.snapshot,
+            _scope,
+        )?;
+        let source = open_source()?;
         if source.info().size != identity.logical_size {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
@@ -33,18 +41,19 @@ impl SnapshotReader {
         let reader = Self {
             source,
             #[cfg(windows)]
-            read_window: _hold_read_window
-                .then(|| super::super::snapshot::read_window::ReadWindow::open(&identity.snapshot))
-                .transpose()?,
+            read_window: super::super::snapshot::read_window::ReadWindow::open(
+                &identity.snapshot,
+                cancel,
+                _scope,
+            )?,
             identity,
         };
         // ReadWindow::open already checked every member on its held handle.
         #[cfg(windows)]
-        if reader.read_window.is_some() {
-            reader.source.validate_read_scope()?;
-            return Ok(reader);
-        }
+        reader.source.validate_read_scope()?;
+        #[cfg(not(windows))]
         reader.validate_read_scope()?;
+        evidence_core::reader::check_read_control(cancel, None)?;
         Ok(reader)
     }
 }
@@ -57,10 +66,7 @@ impl Read for SnapshotReader {
 
 impl Seek for SnapshotReader {
     fn seek(&mut self, target: SeekFrom) -> io::Result<u64> {
-        #[cfg(windows)]
-        if self.read_window.is_some() {
-            return self.source.seek(target);
-        }
+        #[cfg(not(windows))]
         self.validate_read_scope()?;
         self.source.seek(target)
     }
@@ -72,10 +78,8 @@ impl EvidenceReader for SnapshotReader {
     }
     fn validate_read_scope(&self) -> io::Result<()> {
         #[cfg(windows)]
-        if let Some(window) = &self.read_window {
-            window.validate(&self.identity.snapshot)?;
-            return self.source.validate_read_scope();
-        }
+        self.read_window.validate(&self.identity.snapshot)?;
+        #[cfg(not(windows))]
         self.identity.snapshot.validate()?;
         self.source.validate_read_scope()
     }
@@ -85,11 +89,10 @@ impl EvidenceReader for SnapshotReader {
         cancel: &std::sync::atomic::AtomicBool,
         deadline: Option<u64>,
     ) -> io::Result<usize> {
+        #[cfg(windows)]
+        let result = self.source.read_with_control(output, cancel, deadline);
+        #[cfg(not(windows))]
         let result = (|| {
-            #[cfg(windows)]
-            if self.read_window.is_some() {
-                return self.source.read_with_control(output, cancel, deadline);
-            }
             self.validate_read_scope()?;
             let count = self.source.read_with_control(output, cancel, deadline)?;
             self.validate_read_scope()?;

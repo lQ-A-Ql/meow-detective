@@ -13,5 +13,7 @@ pub trait ReaderAllocationScope: Send + Sync {
     fn available_work_bytes(&self) -> u64;
     fn require_reader_capacity(&self, readers: u64, handles: u64) -> io::Result<()>;
     fn acquire(&self, bytes: u64, handles: u64) -> io::Result<Arc<dyn ReaderResourceHold>>;
+    /// Charge backing handles without charging another logical reader.
+    fn acquire_window(&self, bytes: u64, handles: u64) -> io::Result<Arc<dyn ReaderResourceHold>>;
     fn acquire_work(&self, bytes: u64, workers: u64) -> io::Result<Arc<dyn ReaderResourceHold>>;
 }

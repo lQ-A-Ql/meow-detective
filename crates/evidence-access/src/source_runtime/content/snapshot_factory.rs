@@ -12,48 +12,31 @@ use super::{SnapshotReader, SourceContent};
 pub struct SnapshotFactory {
     inner: SharedReaderFactory,
     identity: Arc<SourceContent>,
-    hold_read_window: bool,
 }
 
 impl SnapshotFactory {
     pub fn wrap(inner: SharedReaderFactory, identity: Arc<SourceContent>) -> SharedReaderFactory {
-        Arc::new(Self {
-            inner,
-            identity,
-            hold_read_window: false,
-        })
-    }
-
-    pub(crate) fn for_lvm(
-        inner: SharedReaderFactory,
-        identity: Arc<SourceContent>,
-    ) -> SharedReaderFactory {
-        Arc::new(Self {
-            inner,
-            identity,
-            hold_read_window: true,
-        })
-    }
-
-    fn wrap_reader(&self, reader: Box<dyn EvidenceReader>) -> io::Result<Box<dyn EvidenceReader>> {
-        Ok(Box::new(SnapshotReader::open(
-            reader,
-            self.identity.clone(),
-            self.hold_read_window,
-        )?))
+        Arc::new(Self { inner, identity })
     }
 }
 
 impl EvidenceReaderFactory for SnapshotFactory {
     fn open_reader(&self) -> io::Result<Box<dyn EvidenceReader>> {
-        self.validate_snapshot()?;
-        self.wrap_reader(self.inner.open_reader()?)
+        self.try_open_reader_with_cancel(&AtomicBool::new(false))
     }
-    fn open_reader_with_cancel(&self, cancel: &AtomicBool) -> io::Result<Box<dyn EvidenceReader>> {
-        self.identity
-            .validate_snapshot(cancel)
-            .map_err(io::Error::other)?;
-        self.wrap_reader(self.inner.open_reader_with_cancel(cancel)?)
+    fn try_open_reader_with_cancel(
+        &self,
+        cancel: &AtomicBool,
+    ) -> io::Result<Box<dyn EvidenceReader>> {
+        evidence_core::reader::check_read_control(cancel, None)?;
+        self.validate_snapshot()?;
+        let scope = self.inner.reader_scope();
+        Ok(Box::new(SnapshotReader::open(
+            self.identity.clone(),
+            cancel,
+            scope.as_deref(),
+            || self.inner.try_open_reader_with_cancel(cancel),
+        )?))
     }
     fn validate_snapshot(&self) -> io::Result<()> {
         self.identity.snapshot.validate()?;
@@ -72,7 +55,12 @@ impl EvidenceReaderFactory for SnapshotFactory {
         self.inner.metadata_identity()
     }
     fn reader_memory_bound(&self) -> u64 {
-        self.inner.reader_memory_bound()
+        let bytes = self.inner.reader_memory_bound();
+        #[cfg(windows)]
+        let bytes = bytes.saturating_add(
+            super::super::snapshot::read_window::ReadWindow::buffer_bytes(&self.identity.snapshot),
+        );
+        bytes
     }
     fn reader_scope(&self) -> Option<Arc<dyn evidence_core::reader::ReaderAllocationScope>> {
         self.inner.reader_scope()

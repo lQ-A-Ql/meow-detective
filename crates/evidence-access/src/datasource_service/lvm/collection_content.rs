@@ -152,7 +152,6 @@ impl CollectionContent {
         path: &Path,
         kind: &domain::DataSourceKind,
         cancel: &AtomicBool,
-        lvm: bool,
     ) -> Result<evidence_core::SharedReaderFactory, CollectionPlanError> {
         let identity = self.get(path, kind)?;
         super::collection::check_cancel(cancel)?;
@@ -163,9 +162,6 @@ impl CollectionContent {
             .ok_or(CollectionPlanError::MemberMismatch)?;
         let inner = self.factories[index].clone();
         match identity.as_ref() {
-            CollectionInput::PhysicalManifest(content) if lvm => Ok(
-                content::SnapshotFactory::for_lvm(inner, Arc::new(content.clone())),
-            ),
             CollectionInput::PhysicalManifest(content) => Ok(content::SnapshotFactory::wrap(
                 inner,
                 Arc::new(content.clone()),

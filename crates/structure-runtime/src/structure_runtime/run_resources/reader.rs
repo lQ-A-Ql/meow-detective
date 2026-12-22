@@ -60,6 +60,14 @@ impl ReaderAllocationScope for RunReaderScope {
         })
     }
 
+    fn acquire_window(&self, bytes: u64, handles: u64) -> io::Result<Arc<dyn ReaderResourceHold>> {
+        self.acquire_resources(Resources {
+            bytes,
+            handles,
+            ..Default::default()
+        })
+    }
+
     fn acquire_work(&self, bytes: u64, workers: u64) -> io::Result<Arc<dyn ReaderResourceHold>> {
         self.acquire_resources(Resources {
             bytes,

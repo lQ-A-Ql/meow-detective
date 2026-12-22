@@ -383,7 +383,7 @@ fn open_inputs(
                 match verified_opener {
                     Some(open) => open(content, scope.clone())?,
                     None => content
-                        .open_lvm_member(cancel, scope.clone())
+                        .open_verified(cancel, scope.clone())
                         .map_err(|error| match error {
                             crate::source_runtime::content::ContentError::Io(error) => error,
                             crate::source_runtime::content::ContentError::Cancelled => {

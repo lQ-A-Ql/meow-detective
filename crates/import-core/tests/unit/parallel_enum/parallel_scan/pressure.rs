@@ -26,6 +26,10 @@ impl ReaderAllocationScope for Scope {
     fn acquire(&self, _: u64, _: u64) -> io::Result<Arc<dyn ReaderResourceHold>> {
         Ok(Arc::new(()))
     }
+    fn acquire_window(&self, bytes: u64, handles: u64) -> io::Result<Arc<dyn ReaderResourceHold>> {
+        source_kernel::source_runtime::WorkspaceAdmission(self.0.clone())
+            .acquire_window(bytes, handles)
+    }
     fn acquire_work(&self, bytes: u64, workers: u64) -> io::Result<Arc<dyn ReaderResourceHold>> {
         self.0
             .try_acquire(

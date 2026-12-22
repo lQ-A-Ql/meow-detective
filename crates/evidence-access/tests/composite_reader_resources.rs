@@ -131,8 +131,8 @@ fn assert_limit(error: &std::io::Error, resource: ResourceKind, required: u64, l
     );
 }
 
-fn reject_small_budget(fixture: &Fixture, factory: &SharedReaderFactory, lvm: bool) {
-    let (handle_limit, required_handles) = if cfg!(windows) && lvm { (4, 5) } else { (2, 3) };
+fn reject_small_budget(fixture: &Fixture, factory: &SharedReaderFactory) {
+    let (handle_limit, required_handles) = if cfg!(windows) { (4, 5) } else { (2, 3) };
     for (readers, handles, resource, required, limit) in [
         (1, 64, ResourceKind::Readers, 2, 1),
         (
@@ -237,11 +237,11 @@ fn md_members_reject_impossible_reader_and_handle_limits_and_return_all_permits(
     assert!(expected[oracle.len()..].iter().all(|byte| *byte == 0));
     assert_eq!(expected.len() as u64, baseline.info().size);
     drop(baseline);
-    reject_small_budget(&fixture, &factory, false);
+    reject_small_budget(&fixture, &factory);
     read_complete(
         factory,
         64,
-        2,
+        if cfg!(windows) { 4 } else { 2 },
         expected.len() as u64,
         &hex::encode(Sha256::digest(&expected)),
     );
@@ -252,7 +252,7 @@ fn lvm_members_reject_impossible_reader_and_handle_limits_and_preserve_kernel_di
     let fixture = Fixture::new(false);
     let factory = fixture.factory();
     let expected_handles = if cfg!(windows) { 4 } else { 2 };
-    reject_small_budget(&fixture, &factory, true);
+    reject_small_budget(&fixture, &factory);
     read_complete(
         factory,
         64,
@@ -263,7 +263,7 @@ fn lvm_members_reject_impossible_reader_and_handle_limits_and_preserve_kernel_di
 }
 
 #[test]
-fn prepared_lvm_factories_reuse_metadata_with_exactly_two_reader_handles() {
+fn prepared_lvm_factories_reuse_metadata_with_exact_combined_handle_budget() {
     let fixture = Fixture::new(false);
     let candidate = fixture.collection.logical_volume_candidates()[0].clone();
     let factory = fixture
