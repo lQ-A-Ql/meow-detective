@@ -284,6 +284,7 @@ describe('CaseHome page', () => {
 
     expect(screen.getByRole('heading', { name: 'Test Case' })).toBeDefined();
     expect(screen.getByRole('region', { name: '已有数据源' })).toBeDefined();
+    expect(screen.queryByRole('button', { name: '导入 RAID 镜像' })).toBeNull();
     expect(screen.queryByText('已索引文件')).toBeNull();
     expect(screen.queryByText('时间线事件')).toBeNull();
     expect(screen.queryByText('提取痕迹')).toBeNull();

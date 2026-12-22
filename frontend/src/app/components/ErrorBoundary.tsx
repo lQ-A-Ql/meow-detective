@@ -68,7 +68,7 @@ class ErrorBoundaryBase extends Component<Props, State> {
                 <Button
                   aria-label={t('errorBoundary.recover')}
                   type="button"
-                  variant="forensicsLink"
+                  variant="forensicsOutline"
                   size="sm"
                   onClick={this.handleReset}
                 >

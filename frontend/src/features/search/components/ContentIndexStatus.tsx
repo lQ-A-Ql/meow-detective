@@ -36,8 +36,9 @@ export function ContentIndexStatus({
           </SelectContent>
         </Select>
         <Button
-          shape="row"
+          shape="pill"
           variant="forensicsOutline"
+          size="xs"
           disabled={!model.available || model.loading}
           onClick={model.build}
         >

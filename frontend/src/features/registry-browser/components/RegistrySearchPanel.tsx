@@ -30,9 +30,10 @@ export function RegistrySearchPanel({
           disabled={!enabled || model.loading}
         />
         <Button
-          shape="row"
+          shape="pill"
           type="submit"
           variant="forensicsOutline"
+          size="xs"
           disabled={!enabled || model.loading || !model.query.trim()}
         >
           {t('registryBrowser.search.run')}

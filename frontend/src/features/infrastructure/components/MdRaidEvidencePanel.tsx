@@ -114,14 +114,7 @@ export function MdRaidEvidencePanel({
 function BrowseButton({ t, onOpenFiles }: { t: TFunction; onOpenFiles?: () => void }) {
   if (!onOpenFiles) return null;
   return (
-    <Button
-      type="button"
-      shape="row"
-      className="h-8 w-auto justify-center rounded-ctl px-3"
-      variant="forensicsOutline"
-      size="sm"
-      onClick={onOpenFiles}
-    >
+    <Button type="button" shape="pill" variant="forensicsOutline" size="sm" onClick={onOpenFiles}>
       <ActionIcon name="folder-open" />
       <span>{t('infrastructure.workspace.mdraid.openFiles')}</span>
     </Button>
@@ -131,14 +124,7 @@ function BrowseButton({ t, onOpenFiles }: { t: TFunction; onOpenFiles?: () => vo
 function ImportButton({ t, onImport }: { t: TFunction; onImport?: () => void }) {
   if (!onImport) return null;
   return (
-    <Button
-      type="button"
-      shape="row"
-      className="h-8 w-auto justify-center rounded-ctl px-3"
-      variant="forensicsOutline"
-      size="sm"
-      onClick={onImport}
-    >
+    <Button type="button" shape="pill" variant="forensicsOutline" size="sm" onClick={onImport}>
       <ActionIcon name="upload" />
       <span>{t('infrastructure.workspace.mdraid.import')}</span>
     </Button>

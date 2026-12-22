@@ -67,29 +67,15 @@ export function CaseHomeContainer() {
       model={model}
       confirmation={confirmation}
       importDialogs={
-        <>
-          <ImportDataSourceDialog
-            open={model.importDialogOpen}
-            onOpenChange={model.setImportDialogOpen}
-            onImport={model.importDataSource}
-            importPending={model.importPending}
-            pickSourcePath={model.pickImportSourcePath}
-            pickDirectoryPath={model.pickImportDirectoryPath}
-            listLocalDisks={model.listLocalDisks}
-          />
-          <ImportDataSourceDialog
-            open={model.raidImportOpen}
-            onOpenChange={model.setRaidImportOpen}
-            onImport={model.importDataSource}
-            importPending={model.importPending}
-            pickSourcePath={model.pickImportSourcePath}
-            pickDirectoryPath={model.pickImportDirectoryPath}
-            listLocalDisks={model.listLocalDisks}
-            initialPlatform="linux"
-            initialSourceKind="linuxEvidenceSet"
-            initialStep="config"
-          />
-        </>
+        <ImportDataSourceDialog
+          open={model.importDialogOpen}
+          onOpenChange={model.setImportDialogOpen}
+          onImport={model.importDataSource}
+          importPending={model.importPending}
+          pickSourcePath={model.pickImportSourcePath}
+          pickDirectoryPath={model.pickImportDirectoryPath}
+          listLocalDisks={model.listLocalDisks}
+        />
       }
       renderStructureRun={(runId) => <StructureRunStatusContainer key={runId} runId={runId} />}
     />

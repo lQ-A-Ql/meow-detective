@@ -33,18 +33,19 @@ export function DigestAlgorithmActions({
           {t('fileBrowser.inspector.hash.forceRecompute')}
         </Label>
       ) : null}
-      <div className="grid grid-cols-2 gap-1">
+      <div className="flex flex-wrap gap-1.5">
         {DIGEST_ALGORITHMS.map(({ value, label }) => (
           <Button
             key={value}
-            shape="row"
+            shape="pill"
             aria-label={t('fileBrowser.inspector.hash.run', { algorithm: label })}
             variant="forensicsOutline"
+            size="xs"
             disabled={!available || loading}
             onClick={() => onCalculate(value)}
           >
-            <ActionIcon name="play" />
-            <span className="min-w-0 truncate font-mono text-[11px] text-forensics-ink">{label}</span>
+            <ActionIcon name="play" className="size-3" />
+            <span className="min-w-0 truncate font-mono text-[11px]">{label}</span>
           </Button>
         ))}
       </div>

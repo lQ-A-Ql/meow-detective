@@ -196,18 +196,19 @@ export function DataSourcesPanel({
                         <div className="mt-1 text-[10px] text-forensics-muted">
                           {t('caseHome.dataSources.physicalDiskHashHint')}
                         </div>
-                        <div className="mt-2 grid grid-cols-2 gap-1">
+                        <div className="mt-2 flex flex-wrap gap-1.5">
                           {DIGEST_ALGORITHMS.map(({ value, label }) => (
                             <Button
                               aria-label={label}
                               key={value}
                               type="button"
-                              shape="row"
+                              shape="pill"
                               variant="forensicsOutline"
+                              size="xs"
                               disabled={logicalDiskDigestLoading}
                               onClick={() => onCalculateLogicalDiskDigest?.(source.id, value)}
                             >
-                              <ActionIcon name="play" />
+                              <ActionIcon name="play" className="size-3" />
                               <span className="min-w-0 truncate font-mono text-[10px]">{label}</span>
                             </Button>
                           ))}

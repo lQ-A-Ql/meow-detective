@@ -63,16 +63,6 @@ export function CaseHomeWorkspace({ model, confirmation, importDialogs, renderSt
                     <ActionIcon name="upload" />
                   </Button>
                 </Tooltip>
-                <Button
-                  type="button"
-                  shape="row"
-                  className="h-8 w-auto justify-center rounded-ctl px-3"
-                  variant="forensicsOutline"
-                  onClick={() => model.setRaidImportOpen(true)}
-                >
-                  <ActionIcon name="hard-drive" />
-                  <span>{t('importDataSource.raidEntry')}</span>
-                </Button>
                 <Tooltip content={t('caseHome.actions.deleteCase')}>
                   <Button
                     type="button"

@@ -25,14 +25,12 @@ const buttonVariants = cva(
         outline: 'text-forensics-ink hover:bg-forensics-hover',
         secondary: 'bg-forensics-soft text-forensics-ink hover:bg-forensics-hover',
         ghost: 'text-forensics-muted hover:bg-forensics-hover hover:text-forensics-text',
-        link: 'text-primary underline-offset-4 hover:underline',
         forensicsPrimary: 'bg-forensics-ink text-forensics-paper hover:bg-forensics-ink-2',
         forensicsOutline: 'text-forensics-ink hover:bg-forensics-hover',
         forensicsSurface: 'text-forensics-ink hover:bg-forensics-hover',
         forensicsGhost: 'text-forensics-muted hover:bg-forensics-hover hover:text-forensics-text',
         forensicsDangerGhost:
           'text-forensics-muted-lighter hover:bg-forensics-error-bg hover:text-forensics-error-text',
-        forensicsLink: 'text-forensics-muted underline hover:text-forensics-text hover:no-underline',
         viewerControl: 'text-forensics-muted hover:bg-forensics-hover hover:text-forensics-text',
         mediaControl: 'text-forensics-150 hover:bg-forensics-surface/10 hover:text-white',
         mediaPrimaryControl: 'text-forensics-150 hover:bg-forensics-surface/10',
@@ -64,7 +62,34 @@ const buttonVariants = cva(
         viewerIcon: 'size-6',
       },
     },
-    compoundVariants: [{ shape: 'circle', variant: ['default', 'solid', 'forensicsPrimary'], className: 'size-8' }],
+    compoundVariants: [
+      { shape: 'circle', variant: ['default', 'solid', 'forensicsPrimary'], className: 'size-8' },
+      {
+        shape: 'pill',
+        variant: ['outline', 'forensicsOutline', 'forensicsSurface'],
+        className:
+          'border border-forensics-line-2 bg-forensics-paper text-forensics-ink hover:bg-forensics-hover aria-pressed:border-forensics-ink aria-pressed:bg-forensics-ink aria-pressed:text-forensics-paper',
+      },
+      {
+        shape: 'pill',
+        variant: ['ghost', 'forensicsGhost'],
+        className:
+          'border border-forensics-line bg-forensics-soft/70 text-forensics-ink-2 hover:bg-forensics-hover hover:text-forensics-ink aria-pressed:border-forensics-ink aria-pressed:bg-forensics-ink aria-pressed:text-forensics-paper',
+      },
+      {
+        shape: 'pill',
+        variant: ['destructive', 'forensicsDangerGhost'],
+        className:
+          'border border-forensics-error-border bg-forensics-paper text-forensics-error-text hover:bg-forensics-error-bg',
+      },
+      {
+        shape: 'pill',
+        variant: 'secondary',
+        className: 'border border-forensics-line bg-forensics-soft text-forensics-ink hover:bg-forensics-hover',
+      },
+      { shape: 'pill', size: 'xs', className: 'min-h-6 gap-1.5 px-2.5 py-0.5 text-[11px] leading-4' },
+      { shape: 'pill', size: ['sm', 'compact'], className: 'min-h-7 gap-1.5 px-3 py-1 text-[11px] leading-4' },
+    ],
     defaultVariants: {
       shape: 'circle',
       variant: 'default',

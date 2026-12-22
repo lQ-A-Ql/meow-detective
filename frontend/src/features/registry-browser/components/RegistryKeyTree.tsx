@@ -31,7 +31,7 @@ export function RegistryKeyTree({ model }: { model: RegistryBrowserModel }) {
         {model.hivesError ? (
           <div className="registry-browser-message" role="alert">
             {model.hivesError}
-            <Button shape="row" onClick={() => void model.hives.refetch()}>
+            <Button shape="pill" variant="forensicsOutline" size="xs" onClick={() => void model.hives.refetch()}>
               {t('registryBrowser.retry')}
             </Button>
           </div>
@@ -62,7 +62,9 @@ export function RegistryKeyTree({ model }: { model: RegistryBrowserModel }) {
         </Tree>
         {model.hives.hasNextPage ? (
           <Button
-            shape="row"
+            shape="pill"
+            variant="forensicsOutline"
+            size="xs"
             disabled={model.hives.isFetchingNextPage}
             onClick={() => void model.hives.fetchNextPage()}
           >
@@ -111,13 +113,13 @@ function RegistryTreeNodeView({ node, model }: { node: RegistryTreeNode; model: 
       {node.error ? (
         <div className="registry-browser-tree-note" role="alert">
           {t(`registryBrowser.errors.${node.error}`)}
-          <Button shape="row" onClick={() => model.loadChildren(node)}>
+          <Button shape="pill" variant="forensicsOutline" size="xs" onClick={() => model.loadChildren(node)}>
             {t('registryBrowser.retry')}
           </Button>
         </div>
       ) : null}
       {node.nextCursor ? (
-        <Button shape="row" onClick={() => model.loadChildren(node)}>
+        <Button shape="pill" variant="forensicsOutline" size="xs" onClick={() => model.loadChildren(node)}>
           {t('registryBrowser.loadMore')}
         </Button>
       ) : null}

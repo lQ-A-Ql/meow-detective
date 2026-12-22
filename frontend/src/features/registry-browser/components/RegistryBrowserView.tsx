@@ -83,7 +83,7 @@ export function RegistryBrowserView({ model }: { model: RegistryBrowserModel }) 
       {model.hiveError ? (
         <StatusNotice tone="error" role="alert" className="registry-browser-error border-0">
           {model.hiveError}
-          <Button shape="row" onClick={() => void model.retryHive()}>
+          <Button shape="pill" variant="forensicsOutline" size="xs" onClick={() => void model.retryHive()}>
             {t('registryBrowser.retry')}
           </Button>
         </StatusNotice>

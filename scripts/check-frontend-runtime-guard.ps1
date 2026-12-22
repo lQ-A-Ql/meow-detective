@@ -552,6 +552,10 @@ Assert-NoRuntimeImportsMatching `
 Assert-NoRawControlsOutsideAllowedCases -Files $runtimeFiles
 Assert-NoRawButtonsOutsideAllowedCases -Files $runtimeFiles
 Assert-NoTextInsideActionButtons -Files $runtimeFiles
+Assert-NoMatchesInRuntimeFiles `
+  -Files $runtimeFiles `
+  -Pattern 'variant=(?:"(?:link|forensicsLink)"|''(?:link|forensicsLink)'')' `
+  -Message "Borderless text/link button variants are removed; use bordered/styled shape='pill' buttons for labeled actions"
 Assert-DenseDataTableViewportFrames -Files $runtimeFiles
 
 Assert-NoMatchesInRuntimeFiles `

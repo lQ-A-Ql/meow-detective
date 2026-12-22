@@ -64,14 +64,21 @@ export function ArtifactsWorkspace({ model }: ArtifactsWorkspaceProps) {
                 key={family}
                 type="button"
                 shape="pill"
-                variant="forensicsLink"
+                variant="forensicsOutline"
                 size="xs"
                 aria-pressed={model.selectedArtifactFamily === family}
                 onClick={() => model.selectArtifactFamily(family)}
                 className="shrink-0 whitespace-nowrap font-mono"
               >
                 <ActionIcon name="list" />
-                {family} <span className="text-forensics-muted-lighter">{count}</span>
+                {family}{' '}
+                <span
+                  className={
+                    model.selectedArtifactFamily === family ? 'text-forensics-paper/75' : 'text-forensics-muted-lighter'
+                  }
+                >
+                  {count}
+                </span>
               </Button>
             ))}
           </div>
@@ -189,7 +196,7 @@ export function ArtifactsWorkspace({ model }: ArtifactsWorkspaceProps) {
                     <Button
                       aria-label={t('artifacts.actions.openTimeline')}
                       type="button"
-                      variant="forensicsLink"
+                      variant="forensicsSurface"
                       size="xs"
                       onClick={() => model.openArtifactTimeline(model.selectedArtifact)}
                       disabled={!model.selectedArtifact?.sourceRef}
