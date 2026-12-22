@@ -99,6 +99,7 @@ fn records(set: &str, source: u32, count: usize) -> Vec<TimelineRecord> {
             id: format!("event-{index:05}"),
             data_source_id: format!("{set}-{source}"),
             source_object_id: format!("object-{index}"),
+            parent_kind: persistence_source::store::TimelineParentKind::File,
             event_type: "FILE_CREATED".into(),
             timestamp: start - Duration::microseconds(index as i64 * 2 + i64::from(source)),
             title: format!("event {index}"),

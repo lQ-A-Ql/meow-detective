@@ -3,6 +3,7 @@ use super::*;
 #[test]
 fn timeline_graph_preserves_the_persisted_parser_identity() {
     let event = TimelineRecord {
+        parent_kind: persistence_source::store::TimelineParentKind::File,
         id: "event".into(),
         data_source_id: "source".into(),
         source_object_id: "file".into(),

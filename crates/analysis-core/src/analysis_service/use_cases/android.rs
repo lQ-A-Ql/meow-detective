@@ -22,7 +22,7 @@ pub fn run_bound_android_analysis(
     super::super::cancellation::ensure_not_cancelled(cancel_token)?;
     input.validate()?;
     validate_analysis_categories(input.platform(), &["AndroidDevice", "AndroidPackages"])?;
-    let _budget = input.admit_extraction(cancel_token)?;
+    let _budget = input.admit_extraction(96, cancel_token)?;
     let mut session = SourceReadSession::open_bound(input.case_root(), input.scope().clone())
         .and_then(|session| session.configured(|context| Ok(runtime.bind(context))))
         .map_err(|error| AnalysisServiceError::Read(error.to_string()))?;

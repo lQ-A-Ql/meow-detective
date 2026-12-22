@@ -160,6 +160,7 @@ impl<'case> AnalysisInput<'case> {
 
     pub(crate) fn admit_extraction(
         &self,
+        buffer_mib: u64,
         cancel: &std::sync::atomic::AtomicBool,
     ) -> Result<ExtractionAdmission, AnalysisServiceError> {
         super::cancellation::ensure_not_cancelled(cancel)?;
@@ -177,9 +178,9 @@ impl<'case> AnalysisInput<'case> {
         let buffers = self
             .publication
             .resource_pool()
-            .wait_for(
+            .acquire_blocking(
                 source_kernel::resources::Resources {
-                    bytes: 384 * source_kernel::resources::MIB,
+                    bytes: buffer_mib * source_kernel::resources::MIB,
                     ..Default::default()
                 },
                 cancel,

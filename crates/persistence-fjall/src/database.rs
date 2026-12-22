@@ -12,7 +12,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
-        Arc, Mutex, RwLock,
+        Arc, LazyLock, Mutex, RwLock,
     },
 };
 mod close;
@@ -61,8 +61,20 @@ impl From<PersistMode> for fjall::PersistMode {
 
 impl Default for DatabaseConfig {
     fn default() -> Self {
+        const MIB: u64 = 1024 * 1024;
+        static CACHE_BYTES: LazyLock<u64> = LazyLock::new(|| {
+            let Ok(mut system) = sysinfo::System::new() else {
+                return 32 * MIB;
+            };
+            system.refresh_memory();
+            if system.total_memory() >= 30 * 1024 * MIB {
+                128 * MIB
+            } else {
+                32 * MIB
+            }
+        });
         Self {
-            cache_size_bytes: 32 * 1024 * 1024,
+            cache_size_bytes: *CACHE_BYTES,
             worker_threads: 4,
             max_journaling_size_bytes: 512 * 1024 * 1024,
             manual_journal_persist: true,

@@ -19,29 +19,9 @@ pub(super) fn prepare(
     let source = &result.source_revision;
     let native = open_source_read_only(root, &source.source_id)?;
     let snapshot = native.snapshot();
-    let _workspace = source_kernel::resources::current_pool().acquire(
-        source_kernel::resources::Resources {
-            bytes: prepared
-                .page_bytes()
-                .checked_mul(4)
-                .and_then(|bytes| bytes.checked_add(8 * 1024 * 1024))
-                .ok_or(LineagePublicationError::Binding)?,
-            handles: 12,
-            workers: 1,
-            ..Default::default()
-        },
-        Some(cancel),
-    )?;
-    let mut parents = native.timeline_parent_membership(
-        &snapshot,
-        &source.source_id,
-        prepared.page_rows(),
-        prepared.page_bytes(),
-        cancel,
-        prepared.deadline_unix_ms(),
-    )?;
     let generation = prepared.receipt.generation().clone();
     let mut cursor = None;
+    let mut previous_parent = None;
     loop {
         evidence_core::reader::check_read_control(cancel, prepared.deadline_unix_ms())?;
         let page = native.timeline_scan_by_source_bounded(
@@ -53,7 +33,13 @@ pub(super) fn prepare(
         )?;
         let mut inputs = Vec::with_capacity(page.records.len());
         for record in page.records {
-            let parent = match parents.require(&record)? {
+            if !previous_parent.as_ref().is_some_and(|(id, kind)| {
+                id == &record.source_object_id && *kind == record.parent_kind
+            }) {
+                native.require_timeline_parent(&snapshot, &record)?;
+                previous_parent = Some((record.source_object_id.clone(), record.parent_kind));
+            }
+            let parent = match record.parent_kind {
                 TimelineParentKind::File => EvidenceRef::file(
                     generation.clone(),
                     domain::FileEntryId(record.source_object_id.clone()),
@@ -89,6 +75,5 @@ pub(super) fn prepare(
             break;
         }
     }
-    parents.finish()?;
     Ok(())
 }

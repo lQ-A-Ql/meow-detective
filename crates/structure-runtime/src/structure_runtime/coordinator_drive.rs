@@ -181,7 +181,12 @@ impl Coordinator<'_> {
         retained: &mut VecDeque<Box<super::workers::ActivityCompletion<Workspace>>>,
     ) -> Result<(), RuntimeError> {
         for _ in 0..retained.len() {
-            let completion = *retained.pop_front().expect("retained completion exists");
+            let completion = retained.pop_front().expect("retained completion exists");
+            if self.readiness.waiting_on_backoff(&completion.key) {
+                retained.push_back(completion);
+                continue;
+            }
+            let completion = *completion;
             let definition = self
                 .dag
                 .get(&completion.key)
@@ -256,7 +261,7 @@ impl Coordinator<'_> {
                 self.fail_operation(&key, super::proof_state::classify(error))?;
                 continue;
             }
-            if self.awaiting_publication(&key)? {
+            if self.readiness.waiting_on_backoff(&key) || self.awaiting_publication(&key)? {
                 deferred.push(key);
                 waiting = true;
                 continue;

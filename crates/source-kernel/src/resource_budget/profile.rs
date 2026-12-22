@@ -107,10 +107,19 @@ pub fn configure_process_profile(
 pub fn process_resource_policy() -> ProcessResourcePolicy {
     let mut selection = SELECTION.lock().unwrap_or_else(|p| p.into_inner());
     selection.0.unwrap_or_else(|| {
+        let profile = default_resource_profile();
         selection
-            .select(ResourceProfile::Standard, true)
-            .expect("standard profile is supported")
+            .select(profile, profile == ResourceProfile::Workstation)
+            .expect("host default profile is supported")
     })
+}
+
+pub fn default_resource_profile() -> ResourceProfile {
+    if workstation_host() {
+        ResourceProfile::Workstation
+    } else {
+        ResourceProfile::Standard
+    }
 }
 
 #[cfg(test)]
@@ -135,7 +144,7 @@ fn meets_workstation_memory_minimum(total_physical_bytes: Option<u64>) -> bool {
     total_physical_bytes.is_some_and(|n| n >= WORKSTATION_MIN_PHYSICAL_GIB * 1024 * MIB)
 }
 
-/// Inspect an already captured profile without selecting the standard default.
+/// Inspect an already captured profile without selecting the host default.
 pub fn configured_process_resource_policy() -> Option<ProcessResourcePolicy> {
     SELECTION.lock().unwrap_or_else(|p| p.into_inner()).0
 }

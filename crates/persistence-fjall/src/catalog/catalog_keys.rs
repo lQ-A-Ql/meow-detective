@@ -34,13 +34,14 @@ pub(crate) fn decode_record(envelope: VersionedEnvelope) -> Result<FileEntryReco
 }
 
 pub(crate) fn record_key(source_id: &str, record_id: &str) -> Result<Vec<u8>> {
-    encode_key(
-        super::RECORD_FAMILY,
-        &[
-            KeyPart::Text(source_id.to_owned()),
-            KeyPart::Text(record_id.to_owned()),
-        ],
-    )
+    if record_id.contains('\0') {
+        return Err(FjallStorageError::InvalidEnvelope(
+            "catalog id contains NUL".into(),
+        ));
+    }
+    let mut key = encode_key(super::RECORD_FAMILY, &[KeyPart::Text(source_id.into())])?;
+    key.extend_from_slice(record_id.as_bytes());
+    Ok(key)
 }
 
 pub(crate) fn parent_key(record: &FileEntryRecord) -> Result<Vec<u8>> {

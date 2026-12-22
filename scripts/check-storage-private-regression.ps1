@@ -58,7 +58,8 @@ $cargo = (Get-Command cargo -CommandType Application | Select-Object -First 1).S
 $start = [Diagnostics.ProcessStartInfo]::new()
 $start.FileName = $env:ComSpec
 $start.WorkingDirectory = $repository
-$start.Arguments = '/d /c call "{0}" >nul && "{1}" build --release -p containers-bolt --bin meow-bolt-worker -j 2 && "{1}" test --release -p forensics-desktop --lib --no-run --message-format=json -j 2' -f $vcvars, $cargo
+$profile = if ($Sample -eq 'Pve') { 'bench-debug' } else { 'release' }
+$start.Arguments = '/d /c call "{0}" >nul && "{1}" build --release -p containers-bolt --bin meow-bolt-worker -j 2 && "{1}" test --profile {2} -p forensics-desktop --lib --no-run --message-format=json -j 2' -f $vcvars, $cargo, $profile
 $start.Environment['TEMP'] = $scratch
 $start.Environment['TMP'] = $scratch
 Write-Host "STORAGE_SAMPLE_BUILD sample=$Sample run=$runRoot"
@@ -94,12 +95,7 @@ $targetRoot = if ([string]::IsNullOrWhiteSpace($env:CARGO_TARGET_DIR)) {
     Join-Path $repository 'target'
 } else { [IO.Path]::GetFullPath($env:CARGO_TARGET_DIR, $repository) }
 $test.Environment['FORENSICS_BOLT_READER_EXE'] = Join-Path $targetRoot 'release/meow-bolt-worker.exe'
-foreach ($name in @(
-    'FORENSICS_TEST_CPU_CAPACITY', 'FORENSICS_TEST_MEMORY_CAPACITY_MB',
-    'FORENSICS_TEST_CLUSTER_MEMBER_CAP', 'FORENSICS_TEST_MEMBER_WORKER_CAP'
-)) {
-    [void]$test.Environment.Remove($name)
-}
+[void]$test.Environment.Remove('FORENSICS_TEST_CPU_CAPACITY')
 $testName = if ($Mode -eq 'PreparedRbd') {
     $test.Environment['FORENSICS_PVE_RBD_CASE_ROOT'] = $ExistingCaseRoot
     'commands::import::tests::rbd_prepared_private::retained_rbd_read_sessions_reuse_runtime_and_preserve_complete_file_bytes'

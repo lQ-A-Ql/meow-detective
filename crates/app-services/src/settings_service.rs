@@ -5,7 +5,7 @@ use std::{io::Write, path::Path};
 
 use import_core::processing::ImportAnalysisMode;
 use serde::{Deserialize, Serialize};
-use source_kernel::resources::validate_process_profile;
+use source_kernel::resources::{default_resource_profile, validate_process_profile};
 pub use source_kernel::resources::{ProcessResourcePolicy, ResourceProfile};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -16,7 +16,7 @@ pub struct AppSettings {
     pub max_import_workers: Option<u32>,
     pub max_analysis_workers: Option<u32>,
     /// Requested next-start policy, never a live process switch.
-    #[serde(default)]
+    #[serde(default = "default_resource_profile")]
     pub resource_profile: ResourceProfile,
     pub import_analysis_mode: ImportAnalysisMode,
     pub hex_chunk_bytes: u32,
@@ -57,7 +57,7 @@ impl AppSettings {
             image_search_paths: Vec::new(),
             max_import_workers: None,
             max_analysis_workers: None,
-            resource_profile: ResourceProfile::Standard,
+            resource_profile: default_resource_profile(),
             import_analysis_mode: ImportAnalysisMode::MetadataOnly,
             hex_chunk_bytes: 64 * 1024,
             max_viewer_range_length: 1024 * 1024,

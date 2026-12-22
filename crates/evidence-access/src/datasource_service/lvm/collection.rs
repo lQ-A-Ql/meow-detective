@@ -247,7 +247,17 @@ impl ImageCollectionPlan {
         cancel: &AtomicBool,
     ) -> Result<evidence_core::SharedReaderFactory, CollectionPlanError> {
         self.validate_snapshot()?;
-        self.content.factory(path, kind, cancel)
+        self.content.factory(path, kind, cancel, false)
+    }
+
+    pub(super) fn lvm_source_factory(
+        &self,
+        path: &Path,
+        kind: &domain::DataSourceKind,
+        cancel: &AtomicBool,
+    ) -> Result<evidence_core::SharedReaderFactory, CollectionPlanError> {
+        self.validate_snapshot()?;
+        self.content.factory(path, kind, cancel, true)
     }
 
     pub(crate) fn md_members(&self) -> &[crate::mdraid::MdRaidMemberPlan] {
@@ -348,7 +358,7 @@ pub(super) fn inspect_sources(
     for source in canonical {
         let mut uuids = HashSet::new();
         check_cancel(cancel)?;
-        let factory = content.factory(&source.source_path, &source.source_kind, cancel)?;
+        let factory = content.factory(&source.source_path, &source.source_kind, cancel, false)?;
         let mut reader = factory.open_reader_with_cancel(cancel)?;
         let probe = datasource_service::detect_image_filesystem(&mut reader)?;
         for (_, candidate) in expansion::collect_lvm_candidates(&probe) {

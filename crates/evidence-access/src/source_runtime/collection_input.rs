@@ -135,6 +135,23 @@ impl CollectionInput {
         cancel: &AtomicBool,
         scope: Option<Arc<dyn evidence_core::reader::ReaderAllocationScope>>,
     ) -> Result<Box<dyn EvidenceReader>, ContentError> {
+        self.open_member(cancel, scope, false)
+    }
+
+    pub(crate) fn open_lvm_member(
+        &self,
+        cancel: &AtomicBool,
+        scope: Option<Arc<dyn evidence_core::reader::ReaderAllocationScope>>,
+    ) -> Result<Box<dyn EvidenceReader>, ContentError> {
+        self.open_member(cancel, scope, true)
+    }
+
+    fn open_member(
+        &self,
+        cancel: &AtomicBool,
+        scope: Option<Arc<dyn evidence_core::reader::ReaderAllocationScope>>,
+        lvm: bool,
+    ) -> Result<Box<dyn EvidenceReader>, ContentError> {
         self.validate()?;
         match self {
             Self::PhysicalManifest(content) => {
@@ -146,9 +163,10 @@ impl CollectionInput {
                 if let Some(scope) = scope {
                     factory.bind_reader_scope(scope);
                 }
-                Ok(Box::new(SnapshotReader::new(
+                Ok(Box::new(SnapshotReader::open(
                     factory.try_open_reader_with_cancel(cancel)?,
                     Arc::new(content.clone()),
+                    lvm,
                 )?))
             }
             Self::MappedVersion(input) => input.open_verified(cancel, scope),

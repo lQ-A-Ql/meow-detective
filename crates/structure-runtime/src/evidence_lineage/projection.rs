@@ -240,6 +240,9 @@ pub(super) fn drain_with_window(
             )?;
             published += 1;
         } else {
+            if one_turn {
+                queue_canonical_page(recovered, &cursor, cancel, policy.deadline_unix_ms)?;
+            }
             let limit = page_budget.map_or(target_pages, |n| target_pages.min(n - published));
             let (count, held) = drain_canonical_batch(
                 connection,
@@ -269,6 +272,33 @@ pub(super) fn drain_with_window(
         }
     }
     Ok(report(recovered, checkpoint))
+}
+
+fn queue_canonical_page(
+    recovered: &mut RecoveredLineage,
+    cursor: &super::pages::LineagePageCursor,
+    cancel: &AtomicBool,
+    deadline: Option<u64>,
+) -> LineagePublicationResult<()> {
+    evidence_core::reader::check_read_control(cancel, deadline)?;
+    if recovered.prefetch.is_none() {
+        recovered.prefetch = super::page_prefetch::PagePrefetch::start(
+            recovered.pages.native.store()?,
+            &recovered.pages.manifest,
+            cursor,
+            true,
+            cancel,
+            deadline,
+        )?;
+    }
+    if recovered
+        .prefetch
+        .as_ref()
+        .is_some_and(|pending| !pending.is_ready())
+    {
+        return Err(source_kernel::resources::ResourceError::Busy.into());
+    }
+    Ok(())
 }
 
 type LoadedPage = (

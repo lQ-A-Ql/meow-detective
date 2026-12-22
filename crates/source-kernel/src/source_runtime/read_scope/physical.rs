@@ -9,6 +9,8 @@ use domain::structure::canonical_identity_digest;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
+pub(super) use windows::held_file_observation;
+#[cfg(windows)]
 use windows::PhysicalFile;
 #[cfg(unix)]
 struct PhysicalFile(std::fs::File);

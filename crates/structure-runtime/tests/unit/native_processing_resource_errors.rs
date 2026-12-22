@@ -40,3 +40,16 @@ fn exhausted_processing_resources_retain_admission_semantics_through_analysis_er
         ));
     }
 }
+
+#[test]
+fn wrapped_runtime_admission_error_remains_retryable() {
+    use crate::structure_runtime::{
+        proof_state::is_admission_busy, run_resources::RunResourceError, RuntimeError,
+    };
+    let admission = RuntimeError::from(RunResourceError::from(ResourceError::Busy));
+    let wrapped = RuntimeError::from(std::io::Error::other(std::io::Error::other(admission)));
+    assert!(is_admission_busy(&wrapped));
+    assert!(!is_admission_busy(&RuntimeError::from(
+        std::io::Error::from(std::io::ErrorKind::WouldBlock)
+    )));
+}

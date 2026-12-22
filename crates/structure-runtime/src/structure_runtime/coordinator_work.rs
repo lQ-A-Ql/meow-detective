@@ -100,8 +100,11 @@ impl<'case> Coordinator<'case> {
                 self.fail_operation(&key, super::proof_state::classify(error))?;
                 return Ok(CompletionStatus::Finished);
             }
-            self.readiness.defer_ready(key);
-            return Ok(CompletionStatus::Waiting);
+            if self.readiness.back_off_admission(&key) {
+                self.readiness.defer_ready(key);
+                return Ok(CompletionStatus::Waiting);
+            }
+            Err(RuntimeError::Target(TargetFailure::IoUnavailable))
         } else {
             match result {
                 Ok(output) => {
@@ -111,13 +114,19 @@ impl<'case> Coordinator<'case> {
                         .expect("completed activity is absent")
                         .clone();
                     match preparation.ok_or(RuntimeError::InvalidOutput)? {
-                        Err(error) if super::proof_state::is_admission_busy(&error) => {
+                        Err(error)
+                            if super::proof_state::is_admission_busy(&error)
+                                && self.readiness.back_off_admission(&key) =>
+                        {
                             return Ok(CompletionStatus::Retry(Box::new(ActivityCompletion {
                                 key,
                                 result: Ok(output),
                                 permit,
                                 preparation: None,
                             })));
+                        }
+                        Err(error) if super::proof_state::is_admission_busy(&error) => {
+                            Err(RuntimeError::Target(TargetFailure::IoUnavailable))
                         }
                         Err(error) => Err(error),
                         Ok(prepared) => {

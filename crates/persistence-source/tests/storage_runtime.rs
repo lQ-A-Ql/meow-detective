@@ -487,6 +487,7 @@ fn source_facade_reads_and_writes_timeline_records() {
     prepare_source(root.path(), "source-timeline");
     let source = open_source_read_write(root.path(), "source-timeline").unwrap();
     let event = TimelineRecord {
+        parent_kind: persistence_source::store::TimelineParentKind::File,
         id: "event-1".to_owned(),
         data_source_id: "source-timeline".to_owned(),
         source_object_id: "file-1".to_owned(),

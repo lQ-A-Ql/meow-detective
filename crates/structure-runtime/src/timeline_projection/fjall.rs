@@ -306,6 +306,7 @@ pub(super) fn file_events_for_record(
                 id: event.id.0,
                 data_source_id: source.into(),
                 source_object_id: event.source_object_id,
+                parent_kind: persistence_source::store::TimelineParentKind::File,
                 event_type: event.event_type,
                 timestamp: event.timestamp,
                 title: event.title,

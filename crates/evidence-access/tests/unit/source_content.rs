@@ -158,7 +158,7 @@ fn snapshot_reads_only_requested_bytes_and_rejects_changed_source_metadata() {
             .unwrap(),
         bytes: bytes.clone(),
     };
-    let mut reader = SnapshotReader::new(Box::new(reader), Arc::new(content)).unwrap();
+    let mut reader = SnapshotReader::open(Box::new(reader), Arc::new(content), false).unwrap();
     for offset in [0, 1024 * 1024, 0] {
         reader.seek(SeekFrom::Start(offset as u64)).unwrap();
         let mut actual = [0; 4096];
@@ -176,6 +176,35 @@ fn snapshot_reads_only_requested_bytes_and_rejects_changed_source_metadata() {
     assert!(reader.read_exact(&mut output).is_err());
     assert_eq!(output, [0; 32]);
     eprintln!("metadata read audit: requested_bytes=12288 source_bytes=12288");
+}
+
+#[cfg(windows)]
+#[test]
+fn lvm_read_window_holds_the_backing_file_read_only() {
+    let workspace = tempfile::tempdir().unwrap();
+    let path = workspace.path().join("lvm-member.raw");
+    let expected = [0x5a; 512];
+    std::fs::write(&path, expected).unwrap();
+    let cancel = AtomicBool::new(false);
+    let identity = capture(&path, &DataSourceKind::Raw, &cancel).unwrap();
+    let source = super::super::open_factory(&path, &DataSourceKind::Raw).unwrap();
+    let factory = SnapshotFactory::for_lvm(source, Arc::new(identity));
+    let mut reader = factory.try_open_reader_with_cancel(&cancel).unwrap();
+    assert_eq!(
+        OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .unwrap_err()
+            .raw_os_error(),
+        Some(32)
+    );
+    reader.validate_read_scope().unwrap();
+    reader.seek(SeekFrom::Start(32)).unwrap();
+    let mut actual = [0; 128];
+    reader.read_exact(&mut actual).unwrap();
+    assert_eq!(actual, expected[32..160]);
+    drop(reader);
+    OpenOptions::new().write(true).open(&path).unwrap();
 }
 
 #[test]

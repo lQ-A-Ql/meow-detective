@@ -59,6 +59,7 @@ fn artifact(id: &str) -> ArtifactRecord {
 
 fn event(id: &str) -> TimelineRecord {
     TimelineRecord {
+        parent_kind: persistence_fjall::TimelineParentKind::File,
         id: id.into(),
         data_source_id: "source".into(),
         source_object_id: "file".into(),

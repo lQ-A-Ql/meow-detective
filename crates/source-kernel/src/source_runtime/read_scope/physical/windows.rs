@@ -33,12 +33,25 @@ fn file_observation_with(
         .share_mode(FILE_SHARE_READ)
         .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
         .open(path)?;
-    let identity = match filesystem(&file)?.as_str() {
-        "NTFS" | "ReFS" => change_identity(&file, read_usn)?.bytes,
-        "exFAT" | "FAT" | "FAT32" => locked_identity(&file)?,
+    observe_open_file(&file, read_usn)
+}
+
+fn observe_open_file(
+    file: &File,
+    read_usn: impl FnOnce(&File, &FILE_ID_INFO) -> io::Result<Option<i64>>,
+) -> io::Result<(std::fs::Metadata, Vec<u8>)> {
+    let identity = match filesystem(file)?.as_str() {
+        "NTFS" | "ReFS" => change_identity(file, read_usn)?.bytes,
+        "exFAT" | "FAT" | "FAT32" => locked_identity(file)?,
         _ => return Err(unsupported_filesystem()),
     };
     Ok((file.metadata()?, identity))
+}
+
+pub(in crate::source_runtime) fn held_file_observation(
+    file: &File,
+) -> io::Result<(std::fs::Metadata, Vec<u8>)> {
+    observe_open_file(file, usn::read)
 }
 
 pub(super) enum PhysicalFile {

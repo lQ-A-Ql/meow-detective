@@ -3,7 +3,7 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 pub const KEY_FORMAT_VERSION: u8 = 1;
-pub const ENVELOPE_FORMAT_VERSION: u16 = 1;
+pub const ENVELOPE_FORMAT_VERSION: u16 = 2;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum KeyPart {
@@ -102,7 +102,6 @@ pub struct VersionedEnvelope {
     pub revision: u64,
     #[serde(with = "serde_bytes")]
     pub payload: Vec<u8>,
-    pub payload_digest: [u8; 32],
 }
 
 impl VersionedEnvelope {
@@ -114,7 +113,6 @@ impl VersionedEnvelope {
         revision: u64,
         payload: Vec<u8>,
     ) -> Self {
-        let payload_digest = digest(&payload);
         Self {
             format_version: ENVELOPE_FORMAT_VERSION,
             record_kind: record_kind.into(),
@@ -123,7 +121,6 @@ impl VersionedEnvelope {
             source_id: source_id.into(),
             revision,
             payload,
-            payload_digest,
         }
     }
 
@@ -175,9 +172,6 @@ impl VersionedEnvelope {
             return Err(FjallStorageError::InvalidEnvelope(
                 "identity fields are empty".to_owned(),
             ));
-        }
-        if digest(&self.payload) != self.payload_digest {
-            return Err(FjallStorageError::EnvelopeDigestMismatch);
         }
         Ok(())
     }

@@ -10,6 +10,7 @@ fn record(index: usize) -> TimelineRecord {
         id: format!("event-{index:04}"),
         data_source_id: "source".to_owned(),
         source_object_id: format!("file-{index}"),
+        parent_kind: persistence_fjall::TimelineParentKind::File,
         event_type: if index.is_multiple_of(2) {
             "CREATE"
         } else {

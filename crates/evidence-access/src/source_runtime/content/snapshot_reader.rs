@@ -13,23 +13,33 @@ use super::SourceContent;
 pub(crate) struct SnapshotReader {
     source: Box<dyn EvidenceReader>,
     identity: Arc<SourceContent>,
+    #[cfg(windows)]
+    read_window: Option<super::super::snapshot::read_window::ReadWindow>,
 }
 
 impl SnapshotReader {
-    pub(crate) fn new(
+    pub(crate) fn open(
         source: Box<dyn EvidenceReader>,
         identity: Arc<SourceContent>,
+        _hold_read_window: bool,
     ) -> io::Result<Self> {
         identity.validate().map_err(io::Error::other)?;
-        identity.snapshot.validate()?;
-        source.validate_read_scope()?;
         if source.info().size != identity.logical_size {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "source length changed",
             ));
         }
-        Ok(Self { source, identity })
+        let reader = Self {
+            source,
+            #[cfg(windows)]
+            read_window: _hold_read_window
+                .then(|| super::super::snapshot::read_window::ReadWindow::open(&identity.snapshot))
+                .transpose()?,
+            identity,
+        };
+        reader.validate_read_scope()?;
+        Ok(reader)
     }
 }
 
@@ -41,6 +51,10 @@ impl Read for SnapshotReader {
 
 impl Seek for SnapshotReader {
     fn seek(&mut self, target: SeekFrom) -> io::Result<u64> {
+        #[cfg(windows)]
+        if self.read_window.is_some() {
+            return self.source.seek(target);
+        }
         self.validate_read_scope()?;
         self.source.seek(target)
     }
@@ -51,6 +65,11 @@ impl EvidenceReader for SnapshotReader {
         self.source.info()
     }
     fn validate_read_scope(&self) -> io::Result<()> {
+        #[cfg(windows)]
+        if let Some(window) = &self.read_window {
+            window.validate(&self.identity.snapshot)?;
+            return self.source.validate_read_scope();
+        }
         self.identity.snapshot.validate()?;
         self.source.validate_read_scope()
     }
@@ -61,6 +80,10 @@ impl EvidenceReader for SnapshotReader {
         deadline: Option<u64>,
     ) -> io::Result<usize> {
         let result = (|| {
+            #[cfg(windows)]
+            if self.read_window.is_some() {
+                return self.source.read_with_control(output, cancel, deadline);
+            }
             self.validate_read_scope()?;
             let count = self.source.read_with_control(output, cancel, deadline)?;
             self.validate_read_scope()?;

@@ -23,6 +23,7 @@ fn event(id: &str, timestamp: chrono::DateTime<Utc>) -> TimelineRecord {
         id: id.to_owned(),
         data_source_id: "fjall-source".to_owned(),
         source_object_id: format!("file-{id}"),
+        parent_kind: persistence_source::store::TimelineParentKind::File,
         event_type: "FILE_CREATED".to_owned(),
         timestamp,
         title: id.to_owned(),

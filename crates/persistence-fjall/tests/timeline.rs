@@ -21,6 +21,7 @@ fn record(
         id: id.to_owned(),
         data_source_id: source.to_owned(),
         source_object_id: object_id.to_owned(),
+        parent_kind: persistence_fjall::TimelineParentKind::File,
         event_type: event_type.to_owned(),
         timestamp: timestamp(seconds),
         title: format!("title-{id}"),
@@ -31,6 +32,43 @@ fn record(
         source_attribution: Some("fixture".to_owned()),
         attrs: BTreeMap::from([(String::from("key"), json!(id))]),
     }
+}
+
+#[test]
+fn typed_timeline_parent_belongs_to_the_captured_source_snapshot() {
+    use persistence_fjall::{ArtifactRecord, ArtifactRecordStore, SourceStore, TimelineParentKind};
+    let root = tempfile::tempdir().unwrap();
+    let source_store = SourceStore::open(root.path(), DatabaseConfig::default()).unwrap();
+    let artifacts = ArtifactRecordStore::from_source_store(source_store.clone());
+    let timeline = TimelineRecordStore::from_source_store(source_store);
+    let before = timeline.read_snapshot();
+    artifacts
+        .upsert(
+            &ArtifactRecord {
+                id: "parent".into(),
+                data_source_id: "source".into(),
+                artifact_type: "Native".into(),
+                source_object_id: None,
+                content_sha256: None,
+                attrs: json!({}),
+            },
+            PersistMode::SyncAll,
+        )
+        .unwrap();
+    let mut event = record("source", "event", "activity", "parent", 0);
+    event.parent_kind = TimelineParentKind::Artifact;
+    timeline.upsert(&event, PersistMode::SyncAll).unwrap();
+    assert!(timeline.require_parent(&before, &event).is_err());
+    let after = timeline.read_snapshot();
+    let persisted = timeline.get(&after, "source", "event").unwrap().unwrap();
+    assert_eq!(persisted, event);
+    timeline.require_parent(&after, &persisted).unwrap();
+    event.parent_kind = TimelineParentKind::File;
+    assert!(timeline.require_parent(&after, &event).is_err());
+    event.parent_kind = TimelineParentKind::SourceRevision;
+    assert!(timeline.require_parent(&after, &event).is_err());
+    event.source_object_id = "source".into();
+    timeline.require_parent(&after, &event).unwrap();
 }
 
 #[test]

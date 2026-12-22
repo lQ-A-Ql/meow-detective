@@ -32,6 +32,7 @@ fn cache_refreshes_when_catalog_or_timeline_changes() {
                 id: "timeline-1".into(),
                 data_source_id: "ds-1".into(),
                 source_object_id: "file-1".into(),
+                parent_kind: persistence_source::store::TimelineParentKind::File,
                 event_type: "FILE_MODIFIED".into(),
                 timestamp: Utc::now(),
                 title: "opened".into(),

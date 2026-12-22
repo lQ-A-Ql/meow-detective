@@ -3,8 +3,7 @@ use super::*;
 #[test]
 fn load_app_settings_returns_default_when_file_is_missing() {
     let temp = tempfile::tempdir().unwrap();
-    let settings =
-        app_services::load_app_settings(&temp.path().join("missing.json")).unwrap();
+    let settings = app_services::load_app_settings(&temp.path().join("missing.json")).unwrap();
 
     settings.validate().unwrap();
     assert_eq!(
@@ -88,7 +87,10 @@ fn wire_profile_requires_explicit_value_and_keeps_request_separate_from_active()
 #[test]
 fn a_response_only_active_policy_does_not_override_the_next_start_request() {
     let root = tempfile::tempdir().unwrap();
-    let requested = AppSettings::defaults(root.path()).unwrap();
+    let requested = AppSettings {
+        resource_profile: ResourceProfile::Standard,
+        ..AppSettings::defaults(root.path()).unwrap()
+    };
     let mut value = settings(requested);
     value.active_resource_policy = Some(wire::ActiveResourcePolicy {
         profile: wire::ResourceProfile::Workstation as i32,

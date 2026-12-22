@@ -13,6 +13,9 @@ use std::{io, path::PathBuf, time::SystemTime};
 
 type SnapshotMember = (PathBuf, u64, SystemTime, Option<SystemTime>, Vec<u8>);
 
+#[cfg(windows)]
+pub(crate) mod read_window;
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SourceSnapshot(Vec<SnapshotMember>);
 impl SourceSnapshot {
@@ -138,18 +141,9 @@ impl SourceSnapshot {
             .map(Self)
     }
     pub fn validate(&self) -> io::Result<()> {
-        for (path, length, modified, created, identity) in &self.0 {
-            let (metadata, current_identity) = physical_file_observation(path)?;
-            if metadata.len() != *length
-                || metadata.modified()? != *modified
-                || metadata.created().ok() != *created
-                || current_identity != *identity
-            {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "source member changed since planning",
-                ));
-            }
+        for member in &self.0 {
+            let observed = physical_file_observation(&member.0)?;
+            validate_member(member, observed)?;
         }
         Ok(())
     }
@@ -157,6 +151,23 @@ impl SourceSnapshot {
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
+}
+
+fn validate_member(
+    (_, length, modified, created, identity): &SnapshotMember,
+    (metadata, current_identity): (std::fs::Metadata, Vec<u8>),
+) -> io::Result<()> {
+    if metadata.len() != *length
+        || metadata.modified()? != *modified
+        || metadata.created().ok() != *created
+        || current_identity != *identity
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "source member changed since planning",
+        ));
+    }
+    Ok(())
 }
 
 fn hash_time(digest: &mut Sha256, time: SystemTime) {

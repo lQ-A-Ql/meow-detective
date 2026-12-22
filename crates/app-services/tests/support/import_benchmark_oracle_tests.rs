@@ -305,6 +305,7 @@ fn actual_import_search_preview_extraction_and_projection_retry_are_stable() {
                 id: "__cursor-invalidation__".into(),
                 data_source_id: source.into(),
                 source_object_id: "__probe__".into(),
+                parent_kind: persistence_source::store::TimelineParentKind::File,
                 event_type: "Fixture".into(),
                 timestamp: chrono::Utc::now(),
                 title: "cursor invalidation".into(),

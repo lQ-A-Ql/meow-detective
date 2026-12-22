@@ -267,6 +267,34 @@ import-core = { path = "crates/import-core" }
 source-reconstruction = { path = "crates/source-reconstruction" }
 structure-runtime = { path = "crates/structure-runtime" }
 
+[profile.dev.package.xxhash-rust]
+opt-level = 3
+
+[profile.dev.package.sha2]
+opt-level = 3
+
+[profile.dev.package.lsm-tree]
+opt-level = 3
+
+[profile.dev.package.fjall]
+opt-level = 3
+
+[profile.dev.package.postcard]
+opt-level = 3
+
+[profile.dev.package.serde_json]
+opt-level = 3
+
+[profile.dev.package.flate2]
+opt-level = 3
+
+[profile.dev.package.zstd]
+opt-level = 3
+
+[profile.bench-debug]
+inherits = "release"
+debug = true
+
 [patch.crates-io]
 # Admit GNU/PAX and sparse-entry working memory before allocation.
 tar = { path = "vendor/tar-0.4.46" }

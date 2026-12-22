@@ -73,6 +73,7 @@ fn register_source(case: &source_kernel::source_db::ActiveCase) {
                 id: format!("event-{index:05}"),
                 data_source_id: SOURCE.to_owned(),
                 source_object_id: format!("file-{index}"),
+                parent_kind: persistence_source::store::TimelineParentKind::File,
                 event_type: "FILE_CREATED".to_owned(),
                 timestamp: base + Duration::seconds(index as i64),
                 title: format!("event-{index:05}"),

@@ -1,35 +1,16 @@
 use super::{ReadOnlySourceStorageHandle, StorageRuntimeError};
 use persistence_fjall::{
-    FjallStorageError, SegmentLimits, SourceReadSnapshot, TimelinePage, TimelineParentMembership,
-    TimelineRecordStore,
+    FjallStorageError, SourceReadSnapshot, TimelinePage, TimelineRecord, TimelineRecordStore,
 };
 
 impl ReadOnlySourceStorageHandle {
-    pub fn timeline_parent_membership(
+    pub fn require_timeline_parent(
         &self,
         snapshot: &SourceReadSnapshot,
-        source: &str,
-        rows: usize,
-        bytes: u64,
-        cancel: &std::sync::atomic::AtomicBool,
-        deadline_unix_ms: Option<u64>,
-    ) -> Result<TimelineParentMembership, StorageRuntimeError> {
-        let directory = self
-            .source_root()
-            .parent()
-            .ok_or_else(|| StorageRuntimeError::InvalidRoot(self.source_root().into()))?;
+        record: &TimelineRecord,
+    ) -> Result<(), StorageRuntimeError> {
         TimelineRecordStore::from_source_store(self.store().clone())
-            .prepare_parent_membership(
-                snapshot,
-                source,
-                directory,
-                SegmentLimits {
-                    max_records: rows,
-                    max_bytes: bytes,
-                },
-                cancel,
-                deadline_unix_ms,
-            )
+            .require_parent(snapshot, record)
             .map_err(Into::into)
     }
 

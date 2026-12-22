@@ -35,6 +35,7 @@ fn workers_write_independent_artifacts_and_timeline_before_one_metric_rebuild() 
                         id: format!("event-{worker}-{item}"),
                         data_source_id: "source".into(),
                         source_object_id: format!("file-{worker}-{item}"),
+                        parent_kind: persistence_fjall::TimelineParentKind::File,
                         event_type: "ConcurrentEvent".into(),
                         timestamp: Utc::now() - Duration::seconds(item),
                         title: format!("event {worker}/{item}"),

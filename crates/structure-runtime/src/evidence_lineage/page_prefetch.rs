@@ -41,28 +41,22 @@ impl PagePrefetch {
             return Ok(None);
         }
         let pool = current_pool();
-        let permit = match pool.acquire(
-            Resources {
-                bytes: manifest
-                    .page_bytes
-                    .checked_mul(2)
-                    .ok_or(LineagePublicationError::Binding)?,
-                ..Default::default()
-            },
-            None,
-        ) {
+        let permit = match pool.try_acquire(Resources {
+            bytes: manifest
+                .page_bytes
+                .checked_mul(2)
+                .ok_or(LineagePublicationError::Binding)?,
+            ..Default::default()
+        }) {
             Ok(permit) => permit,
             Err(ResourceError::Busy) => return Ok(None),
             Err(error) => return Err(error.into()),
         };
-        let execution = match pool.acquire(
-            Resources {
-                cpu: 1,
-                workers: 1,
-                ..Default::default()
-            },
-            None,
-        ) {
+        let execution = match pool.try_acquire(Resources {
+            cpu: 1,
+            workers: 1,
+            ..Default::default()
+        }) {
             Ok(permit) => permit,
             Err(ResourceError::Busy) => return Ok(None),
             Err(error) => return Err(error.into()),
@@ -106,6 +100,13 @@ impl PagePrefetch {
             cancel: worker_cancel,
             worker: Some(worker),
         }))
+    }
+
+    pub fn is_ready(&self) -> bool {
+        self.worker
+            .as_ref()
+            .expect("pending page worker")
+            .is_finished()
     }
 
     pub fn finish(

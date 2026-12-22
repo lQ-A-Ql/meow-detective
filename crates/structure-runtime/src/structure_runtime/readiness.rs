@@ -1,4 +1,7 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    time::{Duration, Instant},
+};
 
 use domain::structure::ActivityState;
 
@@ -10,6 +13,7 @@ pub(crate) struct Readiness {
     dependents: BTreeMap<String, BTreeSet<String>>,
     ready: BTreeSet<String>,
     blocked: BTreeSet<String>,
+    admission_retries: BTreeMap<String, (u32, Instant)>,
 }
 
 impl Readiness {
@@ -64,6 +68,7 @@ impl Readiness {
         self.ready.remove(key);
         self.blocked.remove(key);
         self.outstanding.remove(key);
+        self.admission_retries.remove(key);
         self.dependents.retain(|_, dependents| {
             dependents.remove(key);
             !dependents.is_empty()
@@ -97,6 +102,24 @@ impl Readiness {
 
     pub(in crate::structure_runtime) fn defer_ready(&mut self, key: String) {
         self.ready.insert(key);
+    }
+
+    pub(super) fn back_off_admission(&mut self, key: &str) -> bool {
+        const MAX_RETRIES: u32 = 8;
+        let now = Instant::now();
+        let (attempts, ready_at) = self.admission_retries.entry(key.into()).or_insert((0, now));
+        if *attempts == MAX_RETRIES {
+            return false;
+        }
+        *ready_at = now + Duration::from_millis(100 << (*attempts).min(5));
+        *attempts += 1;
+        true
+    }
+
+    pub(super) fn waiting_on_backoff(&self, key: &str) -> bool {
+        self.admission_retries
+            .get(key)
+            .is_some_and(|(_, ready_at)| Instant::now() < *ready_at)
     }
 
     pub fn pop_blocked(&mut self) -> Option<String> {

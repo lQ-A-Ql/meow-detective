@@ -83,6 +83,11 @@ pub fn timeline_record(event: &TimelineEvent, source_id: &str) -> TimelineRecord
         id: event.id.0.clone(),
         data_source_id: source_id.to_owned(),
         source_object_id: event.source_object_id.clone(),
+        parent_kind: if event.source_object_id == source_id {
+            persistence_fjall::TimelineParentKind::SourceRevision
+        } else {
+            persistence_fjall::TimelineParentKind::File
+        },
         event_type: event.event_type.clone(),
         timestamp: event.timestamp,
         title: event.title.clone(),

@@ -12,17 +12,34 @@ use super::{SnapshotReader, SourceContent};
 pub struct SnapshotFactory {
     inner: SharedReaderFactory,
     identity: Arc<SourceContent>,
+    hold_read_window: bool,
 }
 
 impl SnapshotFactory {
     pub fn wrap(inner: SharedReaderFactory, identity: Arc<SourceContent>) -> SharedReaderFactory {
-        Arc::new(Self { inner, identity })
+        Arc::new(Self {
+            inner,
+            identity,
+            hold_read_window: false,
+        })
+    }
+
+    pub(crate) fn for_lvm(
+        inner: SharedReaderFactory,
+        identity: Arc<SourceContent>,
+    ) -> SharedReaderFactory {
+        Arc::new(Self {
+            inner,
+            identity,
+            hold_read_window: true,
+        })
     }
 
     fn wrap_reader(&self, reader: Box<dyn EvidenceReader>) -> io::Result<Box<dyn EvidenceReader>> {
-        Ok(Box::new(SnapshotReader::new(
+        Ok(Box::new(SnapshotReader::open(
             reader,
             self.identity.clone(),
+            self.hold_read_window,
         )?))
     }
 }

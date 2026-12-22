@@ -14,7 +14,6 @@ use std::path::Path;
 
 mod facet_index;
 mod parent_membership;
-mod parent_workspace;
 pub mod projection_state;
 mod record_scan;
 mod staging;
@@ -22,14 +21,12 @@ mod storage_cost;
 mod timeline_batch;
 mod timeline_count;
 mod timeline_facets;
-use parent_membership::object_index_key;
-
-pub use parent_workspace::{TimelineParentKind, TimelineParentMembership};
+pub use parent_membership::TimelineParentKind;
 pub use storage_cost::TimelineRecordStorageCost;
 pub use timeline_facets::FacetSummary;
 
 const RECORD_KIND: &str = "timeline_event";
-const SCHEMA_VERSION: u16 = 1;
+const SCHEMA_VERSION: u16 = 2;
 const TIME_FAMILY: &str = "timeline.time";
 const RECORD_FAMILY: &str = "timeline.record";
 const SOURCE_FAMILY: &str = "timeline.source";
@@ -44,6 +41,7 @@ pub struct TimelineRecord {
     pub id: String,
     pub data_source_id: String,
     pub source_object_id: String,
+    pub parent_kind: TimelineParentKind,
     pub event_type: String,
     pub timestamp: DateTime<Utc>,
     pub title: String,
@@ -390,9 +388,11 @@ fn validate_record(record: &TimelineRecord) -> Result<()> {
         || record.data_source_id.is_empty()
         || record.event_type.is_empty()
         || record.source_object_id.is_empty()
+        || (record.parent_kind == TimelineParentKind::SourceRevision
+            && record.source_object_id != record.data_source_id)
     {
         return Err(FjallStorageError::InvalidEnvelope(
-            "timeline identity fields are empty".to_owned(),
+            "timeline record identity is invalid".to_owned(),
         ));
     }
     Ok(())
@@ -456,7 +456,15 @@ fn index_keys(record: &TimelineRecord) -> Result<[Vec<u8>; 5]> {
                 KeyPart::Text(record.id.clone()),
             ],
         )?,
-        object_index_key(record)?,
+        encode_key(
+            OBJECT_FAMILY,
+            &[
+                KeyPart::Text(record.data_source_id.clone()),
+                KeyPart::Text(record.source_object_id.clone()),
+                KeyPart::InverseU64(timestamp_sort_value(record.timestamp)),
+                KeyPart::Text(record.id.clone()),
+            ],
+        )?,
         encode_key(
             CLUSTER_FAMILY,
             &[

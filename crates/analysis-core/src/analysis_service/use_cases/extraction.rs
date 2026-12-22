@@ -55,7 +55,7 @@ fn execute(
         &input.case_id().0,
     )?;
     let _source_owner = source_gate.acquire(&request.cancel, |_| {})?;
-    let _budget = input.admit_extraction(&request.cancel)?;
+    let _budget = input.admit_extraction(192, &request.cancel)?;
     let admission_ms = u64::try_from(admission.elapsed().as_millis()).unwrap_or(u64::MAX);
     let parallel = super::parallel_reads::ParallelArtifactReads::new(
         input.case_connection(),

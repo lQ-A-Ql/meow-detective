@@ -45,6 +45,7 @@ fn timeline_record(source: &str, id: &str, event_type: &str, seconds: i64) -> Ti
         id: id.to_owned(),
         data_source_id: source.to_owned(),
         source_object_id: format!("file-{id}"),
+        parent_kind: persistence_fjall::TimelineParentKind::File,
         event_type: event_type.to_owned(),
         timestamp: Utc.timestamp_opt(seconds, 0).single().unwrap(),
         title: format!("title-{id}"),

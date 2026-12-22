@@ -25,6 +25,7 @@ fn record(
         id: id.to_owned(),
         data_source_id: source.to_owned(),
         source_object_id: object_id.to_owned(),
+        parent_kind: persistence_fjall::TimelineParentKind::File,
         event_type: event_type.to_owned(),
         timestamp: timestamp(seconds),
         title: format!("title-{id}"),

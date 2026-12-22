@@ -38,6 +38,11 @@ pub fn physical_file_observation(path: &Path) -> io::Result<(std::fs::Metadata, 
     physical::file_observation(path)
 }
 
+#[cfg(windows)]
+pub fn held_file_observation(file: &std::fs::File) -> io::Result<(std::fs::Metadata, Vec<u8>)> {
+    physical::held_file_observation(file)
+}
+
 #[derive(Clone)]
 pub struct SourceReadScope(Arc<Scope>);
 

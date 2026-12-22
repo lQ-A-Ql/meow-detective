@@ -48,6 +48,8 @@ pub use native_proof::{
 pub use object_version::for_revision as object_version_for_revision;
 pub use publication_guard::SourcePublicationGuard;
 pub use range_view::{check_active, RangeReadError, VerifiedView};
+#[cfg(windows)]
+pub use read_scope::held_file_observation;
 pub use read_scope::{
     binding_for_scope, catalog_generation, physical_file_identity, physical_file_observation,
     require_generation, require_match, BindingError, ScopedEvidenceReader, SourceReadScope,

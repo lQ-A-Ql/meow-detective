@@ -33,7 +33,7 @@ pub(crate) fn require_inputs<'a>(
 ) -> io::Result<()> {
     let mut physical = Vec::new();
     for input in inputs {
-        collect_input(input, prepared, &mut physical)?;
+        collect_input(input, prepared, true, &mut physical)?;
     }
     require_capacity(&physical, scope)
 }
@@ -80,6 +80,7 @@ fn require_capacity(
 fn collect_input<'a>(
     input: &'a CollectionInput,
     prepared: Option<&PreparedHandleCount<'_>>,
+    lvm: bool,
     physical: &mut Vec<PhysicalInput<'a>>,
 ) -> io::Result<()> {
     match input {
@@ -94,6 +95,13 @@ fn collect_input<'a>(
                     u64::try_from(snapshot.paths().count()).map_err(invalid)?
                 }
             };
+            let handles = if cfg!(windows) && lvm {
+                handles
+                    .checked_mul(2)
+                    .ok_or_else(|| invalid("LVM reader handle count overflows"))?
+            } else {
+                handles
+            };
             physical.push((
                 &content.source_path,
                 &content.source_kind,
@@ -106,7 +114,7 @@ fn collect_input<'a>(
             NativeCollectionMapping::Md(plan) => mdraid_inputs(plan, physical),
             NativeCollectionMapping::Lvm(plan) => {
                 for source in &plan.sources {
-                    collect_input(&source.content, None, physical)?;
+                    collect_input(&source.content, None, true, physical)?;
                 }
                 Ok(())
             }
@@ -124,14 +132,24 @@ fn mdraid_inputs<'a>(
                 source_path,
                 source_kind,
                 ..
-            } => collect_input(find_input(plan, source_path, source_kind)?, None, physical)?,
+            } => collect_input(
+                find_input(plan, source_path, source_kind)?,
+                None,
+                false,
+                physical,
+            )?,
             MdRaidMemberOrigin::Lvm { identity, .. } => {
                 for source in &identity.pv_sources {
                     let kind = source
                         .source_kind
                         .as_ref()
                         .ok_or_else(|| invalid("LVM member source kind is missing"))?;
-                    collect_input(find_input(plan, &source.source_path, kind)?, None, physical)?;
+                    collect_input(
+                        find_input(plan, &source.source_path, kind)?,
+                        None,
+                        true,
+                        physical,
+                    )?;
                 }
             }
         }

@@ -16,6 +16,7 @@ fn fixture() -> (tempfile::TempDir, TimelineRecordStore) {
 
 fn record(id: usize, timestamp: DateTime<Utc>) -> TimelineRecord {
     TimelineRecord {
+        parent_kind: persistence_fjall::TimelineParentKind::File,
         id: format!("record-{id}"),
         data_source_id: "source".into(),
         source_object_id: "file".into(),

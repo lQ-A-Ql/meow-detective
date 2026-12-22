@@ -27,6 +27,7 @@ pub(super) fn seed_timeline(fixture: &NativeFixture, count: usize) {
                 id: format!("benchmark-event-{index:09}"),
                 data_source_id: fixture.sources[0].0.clone(),
                 source_object_id: format!("benchmark-file-{index:09}"),
+                parent_kind: persistence_source::store::TimelineParentKind::File,
                 event_type: TIMELINE_TYPE.to_owned(),
                 timestamp: base + chrono::Duration::seconds(index as i64 * 60),
                 title: format!("event {index}"),

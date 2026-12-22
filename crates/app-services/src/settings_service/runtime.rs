@@ -23,7 +23,7 @@ impl AppResourceRuntime {
     }
 }
 
-/// Inspection must not capture standard before requested settings are loaded.
+/// Inspection leaves profile selection to application startup.
 pub fn active_resource_policy() -> Option<ProcessResourcePolicy> {
     configured_process_resource_policy()
 }

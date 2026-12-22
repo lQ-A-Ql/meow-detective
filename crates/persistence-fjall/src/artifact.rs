@@ -453,7 +453,7 @@ fn decode(envelope: VersionedEnvelope) -> Result<ArtifactRecord> {
     validate(&record)?;
     Ok(record)
 }
-fn record_key(source_id: &str, id: &str) -> Result<Vec<u8>> {
+pub(crate) fn record_key(source_id: &str, id: &str) -> Result<Vec<u8>> {
     encode_key(
         RECORD_FAMILY,
         &[

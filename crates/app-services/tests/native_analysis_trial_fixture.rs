@@ -132,6 +132,7 @@ fn seed_outputs(source: &persistence_source::SourceWriteSession) {
     TimelineRecordStore::from_source_store((*store).clone())
         .upsert(
             &TimelineRecord {
+                parent_kind: persistence_source::store::TimelineParentKind::File,
                 id: "event".into(),
                 data_source_id: "trial".into(),
                 source_object_id: "file".into(),

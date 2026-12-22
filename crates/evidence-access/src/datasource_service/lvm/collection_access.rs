@@ -97,7 +97,7 @@ fn open_volume(
         |content: &crate::source_runtime::collection_input::CollectionInput,
          scope: Option<Arc<dyn evidence_core::reader::ReaderAllocationScope>>| {
             let factory = plan
-                .source_factory(
+                .lvm_source_factory(
                     Path::new(content.source_path()),
                     content.source_kind(),
                     cancel,

@@ -18,11 +18,11 @@ pub enum LineagePublicationError {
     AnalysisStorage(#[from] persistence_source::analysis_results::AnalysisResultError),
     #[error(transparent)]
     Json(#[from] serde_json::Error),
-    #[error(transparent)]
+    #[error("{0}")]
     Io(#[from] std::io::Error),
     #[error(transparent)]
     Fjall(#[from] persistence_source::store::StorageError),
-    #[error(transparent)]
+    #[error("{0}")]
     Resource(#[from] source_kernel::resources::ResourceError),
     #[error(transparent)]
     Trace(#[from] crate::structure_runtime::native_read_trace::NativeTraceError),

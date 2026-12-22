@@ -52,9 +52,9 @@ pub use persistence_fjall::{
     PartitionRecordStore, PersistMode, PublishReceipt, ScanDirection, SegmentedReplaceOutcome,
     SourceBuildLayout, SourceCloneProgress, SourceGenerationManifest, SourceGenerationReceipt,
     SourceReadHandle, SourceReadSnapshot, SourceStore, TimelinePage, TimelineParentKind,
-    TimelineParentMembership, TimelineProjectionState, TimelineProjectionStatePayload,
-    TimelineRecord, TimelineRecordStorageCost, TimelineRecordStore, TimelineStreamError,
-    TimelineTypeAfterQuery, VerifiedGenerationClone, WriteBatchReceipt,
+    TimelineProjectionState, TimelineProjectionStatePayload, TimelineRecord,
+    TimelineRecordStorageCost, TimelineRecordStore, TimelineStreamError, TimelineTypeAfterQuery,
+    VerifiedGenerationClone, WriteBatchReceipt,
 };
 pub use persistence_fjall::{
     ReadArtifactRecordStore, ReadCatalogRecordStore, ReadDeletedRecoveryRecordStore,

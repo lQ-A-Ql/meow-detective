@@ -46,6 +46,7 @@ fn record(source: &str, id: &str, event_type: &str, when: DateTime<Utc>) -> Time
         id: id.to_owned(),
         data_source_id: source.to_owned(),
         source_object_id: format!("file-{id}"),
+        parent_kind: persistence_source::store::TimelineParentKind::File,
         event_type: event_type.to_owned(),
         timestamp: when,
         title: format!("title-{id}"),

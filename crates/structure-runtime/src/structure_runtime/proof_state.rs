@@ -127,10 +127,8 @@ pub(super) fn classify(error: io::Error) -> super::RuntimeError {
 
 pub(super) fn is_admission_busy(error: &super::RuntimeError) -> bool {
     matches!(
-        error,
-        super::RuntimeError::Resources(super::run_resources::RunResourceError::Admission(
-            source_kernel::resources::ResourceError::Busy
-        ))
+        source_kernel::resources::ResourceError::find(error),
+        Some(source_kernel::resources::ResourceError::Busy)
     )
 }
 

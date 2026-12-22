@@ -35,7 +35,7 @@ fn key_codec_preserves_length_prefixed_parts_and_order() {
 }
 
 #[test]
-fn envelope_round_trips_payload_and_rejects_tampering() {
+fn envelope_round_trips_payload_and_rejects_the_previous_format() {
     let payload = Payload {
         value: "evidence".to_owned(),
     };
@@ -44,28 +44,23 @@ fn envelope_round_trips_payload_and_rejects_tampering() {
     let bytes = envelope.encode().unwrap();
     let decoded = VersionedEnvelope::decode(&bytes).unwrap();
     assert_eq!(decoded.decode_payload::<Payload>().unwrap(), payload);
-    let mut tampered = bytes;
-    *tampered.last_mut().unwrap() ^= 1;
+    let mut previous_format = bytes;
+    previous_format[0] = 1;
+    previous_format.extend_from_slice(&persistence_fjall::digest(&envelope.payload));
     assert!(matches!(
-        VersionedEnvelope::decode(&tampered),
-        Err(FjallStorageError::EnvelopeDigestMismatch | FjallStorageError::Deserialization(_))
+        VersionedEnvelope::decode(&previous_format),
+        Err(FjallStorageError::UnsupportedEnvelopeVersion(1))
     ));
 }
 
 #[test]
-fn envelope_binary_payload_preserves_its_exact_bytes_and_digest() {
+fn envelope_binary_payload_preserves_its_exact_bytes() {
     let payload = vec![0, 127, 128, 255];
     let envelope = VersionedEnvelope::new("k", 1, "r", "s", 7, payload.clone());
-    let mut expected = vec![1, 1, b'k', 1, 1, b'r', 1, b's', 7, 4];
+    let mut expected = vec![2, 1, b'k', 1, 1, b'r', 1, b's', 7, 4];
     expected.extend_from_slice(&payload);
-    expected.extend_from_slice(&persistence_fjall::digest(&payload));
     assert_eq!(envelope.encode().unwrap(), expected);
     assert_eq!(VersionedEnvelope::decode(&expected).unwrap(), envelope);
-    expected[12] ^= 1;
-    assert!(matches!(
-        VersionedEnvelope::decode(&expected),
-        Err(FjallStorageError::EnvelopeDigestMismatch)
-    ));
 }
 
 #[test]

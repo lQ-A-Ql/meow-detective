@@ -51,6 +51,7 @@ fn record(source_id: &str, id: &str, when: chrono::DateTime<Utc>) -> TimelineRec
         id: id.to_owned(),
         data_source_id: source_id.to_owned(),
         source_object_id: format!("file-{id}"),
+        parent_kind: persistence_source::store::TimelineParentKind::File,
         event_type: "FILE_CREATED".to_owned(),
         timestamp: when,
         title: id.to_owned(),

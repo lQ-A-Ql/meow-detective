@@ -92,7 +92,7 @@ pub fn source_scope_id(request: &StructureRequest) -> Result<String, RuntimeErro
 pub enum RuntimeError {
     #[error("processing capability publication failed: {0}")]
     ProcessingPublication(#[from] import_core::processing::ProcessingPublicationError),
-    #[error(transparent)]
+    #[error("{0}")]
     Lineage(#[from] crate::evidence_lineage::LineagePublicationError),
     #[error(transparent)]
     AnalysisProfile(#[from] super::goal_requirements::AnalysisProfileError),
@@ -108,7 +108,7 @@ pub enum RuntimeError {
     RunStorage(#[from] persistence_sqlite::repositories::RunRepoError),
     #[error(transparent)]
     ReceiptStorage(#[from] persistence_sqlite::repositories::StructureReceiptError),
-    #[error(transparent)]
+    #[error("{0}")]
     Resources(#[from] super::run_resources::RunResourceError),
     #[error(transparent)]
     AnalysisStorage(#[from] persistence_source::analysis_results::AnalysisResultError),
@@ -134,7 +134,7 @@ pub enum RuntimeError {
     InvalidOutput,
     #[error("runtime execution failed")]
     Target(TargetFailure),
-    #[error(transparent)]
+    #[error("{0}")]
     Io(#[from] std::io::Error),
 }
 

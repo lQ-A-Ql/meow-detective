@@ -575,6 +575,7 @@ fn case_metrics_and_search_coverage_use_published_fjall_counts() {
 
 fn timeline_record(id: &str) -> TimelineRecord {
     TimelineRecord {
+        parent_kind: persistence_source::store::TimelineParentKind::File,
         id: id.to_string(),
         data_source_id: "ready".to_string(),
         source_object_id: "file-1".to_string(),

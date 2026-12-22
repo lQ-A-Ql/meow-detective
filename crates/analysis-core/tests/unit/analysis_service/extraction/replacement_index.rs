@@ -14,6 +14,7 @@ fn replacement(
 ) -> AnalysisOutputReplacement {
     AnalysisOutputReplacement {
         source_object_id: source_object_id.to_string(),
+        parent_kind: persistence_source::store::TimelineParentKind::File,
         producer,
     }
 }

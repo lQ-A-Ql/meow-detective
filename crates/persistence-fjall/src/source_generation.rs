@@ -29,7 +29,7 @@ pub use verified_clone::{
 
 pub const SOURCE_GENERATION_MANIFEST_FILE: &str = "source-generation.manifest.json";
 pub const SOURCE_GENERATION_SEAL_FILE: &str = "source-generation.seal";
-const SOURCE_GENERATION_VERSION: u32 = 1;
+const SOURCE_GENERATION_VERSION: u32 = 2;
 const SEALED_KEYSPACES: [KeyspaceName; 4] = [
     KeyspaceName::CatalogRecords,
     KeyspaceName::CatalogIndexes,

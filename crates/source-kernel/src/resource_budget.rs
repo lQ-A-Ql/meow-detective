@@ -20,8 +20,9 @@ pub use host::{register_reclaimer, PressureReclaimer};
 pub use memory_charge::MemoryCharge;
 pub use notification::ResourceChange;
 pub use profile::{
-    configure_process_profile, configured_process_resource_policy, process_resource_policy,
-    validate_process_profile, ProcessResourcePolicy, ProfileError, ResourceProfile,
+    configure_process_profile, configured_process_resource_policy, default_resource_profile,
+    process_resource_policy, validate_process_profile, ProcessResourcePolicy, ProfileError,
+    ResourceProfile,
 };
 pub use scope::{current_pool, ResourceScope};
 pub use vector::Resources;
@@ -272,6 +273,19 @@ impl ResourcePool {
         let state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
         (state.current, state.peak)
     }
+    pub fn try_acquire(&self, request: Resources) -> Result<ResourcePermit, ResourceError> {
+        self.admit(request, None, false, false)
+    }
+
+    /// Acquire the complete budget at a boundary before holding resources needed by this work.
+    pub fn acquire_blocking(
+        &self,
+        request: Resources,
+        cancel: &AtomicBool,
+    ) -> Result<ResourcePermit, ResourceError> {
+        self.admit(request, Some(cancel), true, false)
+    }
+
     /// None is a nonblocking request, used while holding preview/cache locks.
     #[track_caller]
     pub fn acquire(
@@ -300,7 +314,7 @@ impl ResourcePool {
         request: Resources,
         cancel: &AtomicBool,
     ) -> Result<ResourcePermit, ResourceError> {
-        self.admit(request, Some(cancel), true, false)
+        self.acquire_blocking(request, cancel)
     }
 
     #[track_caller]

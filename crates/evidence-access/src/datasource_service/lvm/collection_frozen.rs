@@ -333,7 +333,8 @@ impl ImageCollectionPlan {
         let mut devices = Vec::new();
         for candidate in &probe.candidates {
             if candidate.kind == crate::datasource_service::ImageFilesystemKind::Btrfs {
-                let factory = content.factory(&source.source_path, &source.source_kind, cancel)?;
+                let factory =
+                    content.factory(&source.source_path, &source.source_kind, cancel, false)?;
                 devices.push((
                     candidate.offset,
                     fs_btrfs::inspect_device(

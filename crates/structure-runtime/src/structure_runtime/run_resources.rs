@@ -20,7 +20,7 @@ use source_kernel::resources::Workspace;
 pub enum RunResourceError {
     #[error("structure run resource policy is invalid")]
     InvalidPolicy,
-    #[error(transparent)]
+    #[error("{0}")]
     Admission(#[from] ResourceError),
 }
 

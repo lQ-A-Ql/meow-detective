@@ -4,6 +4,7 @@ use chrono::{TimeZone, Utc};
 
 fn record() -> TimelineRecord {
     TimelineRecord {
+        parent_kind: crate::TimelineParentKind::File,
         id: "event".into(),
         data_source_id: "source".into(),
         source_object_id: "file".into(),

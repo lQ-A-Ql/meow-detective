@@ -8,10 +8,11 @@ publication belong to the shared runner.
 
 An extraction owner is keyed by `(case_id, source_id)`. `run_bound_analysis`
 acquires it before the extraction memory reservation and retains it through
-completion. Independent sources can execute concurrently. Each source has its
-own SQLite connections, bound read scope, staged Fjall generation and parser
-inputs. The source generation compare-and-set and receipt publication continue
-to validate the selected input.
+completion. Windows and Linux extraction reserve 192 MiB for shared buffers.
+Android metadata analysis reserves 96 MiB for shared buffers. Independent sources
+can execute concurrently. Each source has its own SQLite connections, bound read
+scope, staged Fjall generation and parser inputs. The source generation
+compare-and-set and receipt publication continue to validate the selected input.
 
 Checkpoint reuse requires the selected generation to match the artifact
 generation recorded by the confirmed result. A later unconfirmed generation
@@ -31,9 +32,9 @@ does not clear pending grants. Existing workspace reservations still cover
 child allocations without a second charge. An invalid sample pauses new byte
 growth without revoking existing grants. Resident and private bytes are
 process-wide estimates, not per-allocation measurements or OS memory limits.
-Workstation requires at least 30 GiB visible to Windows, allowing for
-hardware-reserved memory on 32 GiB systems. Its 6 GiB target and live host
-reserves are unchanged.
+Windows selects Workstation automatically when it reports at least 30 GiB of
+physical memory, allowing for hardware-reserved memory on 32 GiB systems.
+An explicit application setting selects the process profile at startup.
 When host pressure blocks a request, the existing monitor can reclaim idle
 caches even if some headroom remains; borrowed allocations retain their grants.
 Reader capabilities and physical-device admission control actual I/O concurrency.

@@ -160,10 +160,6 @@ impl CatalogRecordStore {
     fn index_writes(actions: &mut Vec<WriteAction>, record: &FileEntryRecord) -> Result<()> {
         browse_keys::write_indexes(actions, record, false)?;
         let record_key = record_key(&record.data_source_id, &record.id)?;
-        actions.push(index_write(
-            id_feed::key(&record.data_source_id, &record.id)?,
-            record_key.clone(),
-        ));
         actions.push(index_write(parent_key(record)?, record_key.clone()));
         if record.entry_type == CatalogEntryType::Directory {
             actions.push(index_write(directory_key(record)?, record_key.clone()));
@@ -195,10 +191,6 @@ impl CatalogRecordStore {
         record: &FileEntryRecord,
     ) -> Result<()> {
         browse_keys::write_indexes(actions, record, true)?;
-        actions.push(WriteAction::Delete {
-            keyspace: KeyspaceName::CatalogIndexes,
-            key: id_feed::key(&record.data_source_id, &record.id)?,
-        });
         actions.push(WriteAction::Delete {
             keyspace: KeyspaceName::CatalogIndexes,
             key: parent_key(record)?,

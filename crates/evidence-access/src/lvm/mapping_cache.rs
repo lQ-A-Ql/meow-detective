@@ -85,6 +85,7 @@ impl Mapping {
         Ok(Arc::new(SharedLvmPool {
             pool,
             mapping: self.clone(),
+            member_read_scopes: cfg!(windows) || verified_opener.is_some(),
             _permit: permit,
         }))
     }
@@ -93,6 +94,7 @@ impl Mapping {
 pub struct SharedLvmPool {
     pool: fs_lvm::LvmPool,
     mapping: Arc<Mapping>,
+    member_read_scopes: bool,
     _permit: source_kernel::resources::ResourcePermit,
 }
 impl Deref for SharedLvmPool {
@@ -120,6 +122,7 @@ impl SharedLvmPool {
         Ok(Arc::new(Self {
             pool,
             mapping,
+            member_read_scopes: false,
             _permit: reserve(reader_bytes, None)?,
         }))
     }
@@ -380,7 +383,7 @@ fn open_inputs(
                 match verified_opener {
                     Some(open) => open(content, scope.clone())?,
                     None => content
-                        .open_verified(cancel, scope.clone())
+                        .open_lvm_member(cancel, scope.clone())
                         .map_err(|error| match error {
                             crate::source_runtime::content::ContentError::Io(error) => error,
                             crate::source_runtime::content::ContentError::Cancelled => {
@@ -421,6 +424,9 @@ struct HeldVolume {
 impl Read for HeldVolume {
     fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
         let result = (|| {
+            if self.pool.member_read_scopes {
+                return self.inner.read(bytes);
+            }
             self.pool.mapping.snapshot.validate()?;
             let count = self.inner.read(bytes)?;
             self.pool.mapping.snapshot.validate()?;
@@ -434,6 +440,9 @@ impl Read for HeldVolume {
 }
 impl Seek for HeldVolume {
     fn seek(&mut self, target: io::SeekFrom) -> io::Result<u64> {
+        if self.pool.member_read_scopes {
+            return self.inner.seek(target);
+        }
         self.validate_read_scope()?;
         let position = self.inner.seek(target)?;
         self.validate_read_scope()?;
@@ -446,7 +455,9 @@ impl EvidenceReader for HeldVolume {
     }
 
     fn validate_read_scope(&self) -> io::Result<()> {
-        self.pool.mapping.snapshot.validate()?;
+        if !self.pool.member_read_scopes {
+            self.pool.mapping.snapshot.validate()?;
+        }
         self.inner.validate_read_scope()
     }
 
