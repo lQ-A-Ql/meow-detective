@@ -129,15 +129,27 @@ export function AnalysisHeader({
   hasCase,
   onRefresh,
   selectedDataSourceId,
+  sourceName,
+  platformLabel,
 }: {
   loading: boolean;
   hasCase: boolean;
   onRefresh: () => void;
   selectedDataSourceId?: string;
+  sourceName?: string;
+  platformLabel?: string;
 }) {
   const { t } = useTranslation();
   return (
-    <ContextBar align="end">
+    <ContextBar align={sourceName ? 'between' : 'end'}>
+      {sourceName ? (
+        <div className="flex min-w-0 items-center gap-2 text-[11px] text-forensics-muted">
+          <span className="truncate font-mono text-forensics-ink" title={sourceName}>
+            {sourceName}
+          </span>
+          {platformLabel ? <Badge variant="default">{platformLabel}</Badge> : null}
+        </div>
+      ) : null}
       <div className="flex flex-wrap items-center justify-end gap-x-6 gap-y-2">
         <div className="flex flex-wrap items-center gap-2">
           <Tooltip content={t('analysis.header.refresh')}>

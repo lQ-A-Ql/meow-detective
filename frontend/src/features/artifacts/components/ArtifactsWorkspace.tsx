@@ -157,18 +157,43 @@ export function ArtifactsWorkspace({ model }: ArtifactsWorkspaceProps) {
               </InspectorSection>
               <InspectorSection title={t('artifacts.inspector.attributes')}>
                 <div className="space-y-2 font-mono text-[10px]">
-                  <KeyValueField
-                    label={t('artifacts.fields.driveType')}
-                    value={String(model.selectedArtifact?.attrs.driveType ?? '-')}
-                  />
-                  <KeyValueField
-                    label={t('artifacts.fields.volumeSerial')}
-                    value={String(model.selectedArtifact?.attrs.volumeSerial ?? '-')}
-                  />
-                  <KeyValueField
-                    label={t('artifacts.fields.machineId')}
-                    value={String(model.selectedArtifact?.attrs.machineId ?? '-')}
-                  />
+                  {(() => {
+                    const knownLabels: Record<string, string> = {
+                      driveType: t('artifacts.fields.driveType'),
+                      volumeSerial: t('artifacts.fields.volumeSerial'),
+                      machineId: t('artifacts.fields.machineId'),
+                    };
+                    const entries = model.selectedArtifact
+                      ? Object.entries(model.selectedArtifact.attrs).filter(
+                          ([key, value]) =>
+                            key !== 'targetPath' &&
+                            value !== undefined &&
+                            value !== null &&
+                            String(value).trim() !== '',
+                        )
+                      : [];
+                    if (entries.length > 0) {
+                      return entries.map(([key, value]) => (
+                        <KeyValueField key={key} label={knownLabels[key] ?? key} value={String(value)} />
+                      ));
+                    }
+                    return (
+                      <>
+                        <KeyValueField
+                          label={knownLabels.driveType}
+                          value={String(model.selectedArtifact?.attrs.driveType ?? '-')}
+                        />
+                        <KeyValueField
+                          label={knownLabels.volumeSerial}
+                          value={String(model.selectedArtifact?.attrs.volumeSerial ?? '-')}
+                        />
+                        <KeyValueField
+                          label={knownLabels.machineId}
+                          value={String(model.selectedArtifact?.attrs.machineId ?? '-')}
+                        />
+                      </>
+                    );
+                  })()}
                 </div>
               </InspectorSection>
               <InspectorSection title={t('artifacts.inspector.context')}>

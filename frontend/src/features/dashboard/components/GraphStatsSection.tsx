@@ -65,9 +65,9 @@ export function GraphStatsSection({
             <div className="mb-1.5 font-mono text-[10px] uppercase tracking-wider text-forensics-muted-light">
               {t('dashboard.graph.byNodeType')}
             </div>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-1.5">
               {Object.entries(data.nodeCountByType ?? {}).map(([type, count]) => (
-                <div key={type} className="rounded-none bg-transparent px-2 py-1 text-[11px]">
+                <div key={type} className="rounded-badge bg-forensics-soft px-2 py-0.5 text-[11px]">
                   <span className="font-mono text-forensics-text">{type}</span>
                   <span className="ml-1.5 font-mono text-forensics-muted-light">{count.toString()}</span>
                 </div>
@@ -78,9 +78,9 @@ export function GraphStatsSection({
             <div className="mb-1.5 font-mono text-[10px] uppercase tracking-wider text-forensics-muted-light">
               {t('dashboard.graph.byEdgeType')}
             </div>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-1.5">
               {Object.entries(data.edgeCountByType ?? {}).map(([type, count]) => (
-                <div key={type} className="rounded-none bg-transparent px-2 py-1 text-[11px]">
+                <div key={type} className="rounded-badge bg-forensics-soft px-2 py-0.5 text-[11px]">
                   <span className="font-mono text-forensics-text">{type}</span>
                   <span className="ml-1.5 font-mono text-forensics-muted-light">{count.toString()}</span>
                 </div>

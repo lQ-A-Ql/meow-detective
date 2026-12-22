@@ -37,9 +37,12 @@ export function ArtifactStatsSection({
             <div className="mb-2 font-mono text-[11px] uppercase tracking-wider text-forensics-muted-light">
               {t('dashboard.artifacts.details')}
             </div>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-1.5">
               {data.map((a) => (
-                <div key={a.family} className="flex items-center gap-1.5 rounded-none bg-transparent px-2 py-1 text-xs">
+                <div
+                  key={a.family}
+                  className="flex items-center gap-1.5 rounded-badge bg-forensics-soft px-2 py-0.5 text-[11px]"
+                >
                   <span className="font-mono text-forensics-text">{a.family}</span>
                   <span className="font-mono text-forensics-muted-light">{a.count.toString()}</span>
                 </div>

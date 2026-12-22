@@ -163,7 +163,7 @@ export function FileListPanel({
 
   return (
     <div className="flex-1 flex flex-col border-b border-forensics-divider bg-forensics-surface min-h-0">
-      <div className="shrink-0 flex items-center gap-2 border-b border-forensics-divider bg-forensics-panel px-3 py-1.5">
+      <div className="flex h-9 shrink-0 items-center gap-2 border-b border-forensics-divider bg-forensics-panel px-3">
         <Tooltip content={t('fileBrowser.parentDirectory')}>
           <Button
             aria-label={t('fileBrowser.parentDirectory')}

@@ -43,7 +43,7 @@ export function SettingsWorkspace({ model, update, mcpSection }: SettingsWorkspa
         <BrandWatermark motif="ink-botanicals" className="ornament-settings" />
       </WorkspaceCard>
       <WorkspaceCard className="relative isolate flex min-h-0 flex-1 flex-col">
-        <ScrollArea className="min-h-0 flex-1" viewportClassName="workspace-content space-y-8">
+        <ScrollArea className="min-h-0 flex-1" viewportClassName="workspace-content space-y-6">
           <section id="settings-storage" className="scroll-mt-4">
             <StoragePathsSection
               caseRoot={settings.caseRoot}
@@ -51,7 +51,7 @@ export function SettingsWorkspace({ model, update, mcpSection }: SettingsWorkspa
               setSettings={setSettings}
             />
           </section>
-          <section id="settings-performance" className="scroll-mt-4">
+          <section id="settings-performance" className="scroll-mt-4 border-t border-forensics-divider pt-6">
             <ImportPerformanceSection
               maxImportWorkers={settings.maxImportWorkers}
               maxAnalysisWorkers={settings.maxAnalysisWorkers}
@@ -62,7 +62,7 @@ export function SettingsWorkspace({ model, update, mcpSection }: SettingsWorkspa
               setSettings={setSettings}
             />
           </section>
-          <section id="settings-preview" className="scroll-mt-4">
+          <section id="settings-preview" className="scroll-mt-4 border-t border-forensics-divider pt-6">
             <PreviewSection
               hexChunkBytes={settings.hexChunkBytes}
               maxViewerRangeLength={settings.maxViewerRangeLength}
@@ -71,13 +71,13 @@ export function SettingsWorkspace({ model, update, mcpSection }: SettingsWorkspa
               setSettings={setSettings}
             />
           </section>
-          <section id="settings-mcp" className="scroll-mt-4">
+          <section id="settings-mcp" className="scroll-mt-4 border-t border-forensics-divider pt-6">
             {mcpSection}
           </section>
-          <section id="settings-system" className="scroll-mt-4">
+          <section id="settings-system" className="scroll-mt-4 border-t border-forensics-divider pt-6">
             <SystemInfoSection version={update.info?.currentVersion} platformLabel={model.platformLabel} />
           </section>
-          <section id="settings-updates" className="scroll-mt-4">
+          <section id="settings-updates" className="scroll-mt-4 border-t border-forensics-divider pt-6">
             <UpdateSection model={update} />
           </section>
         </ScrollArea>

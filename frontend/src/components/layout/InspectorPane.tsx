@@ -24,8 +24,8 @@ export function InspectorPane({
 }: InspectorPaneProps) {
   return (
     <aside className={`${widthClassName} shrink-0 bg-transparent flex flex-col ${className ?? ''}`}>
-      {title || subtitle ? (
-        <div className="workspace-content shrink-0 bg-transparent">
+      {title || subtitle || kind ? (
+        <div className="min-h-9 shrink-0 border-b border-forensics-divider bg-transparent px-3 py-1.5">
           <div className="flex items-center gap-2">
             {kind ? (
               <Badge
@@ -35,10 +35,14 @@ export function InspectorPane({
                 {kind}
               </Badge>
             ) : null}
-            <div className="font-serif text-[11px] font-light tracking-wide text-forensics-text-tertiary">{title}</div>
+            {title ? (
+              <div className="font-serif text-[11px] font-light tracking-wide text-forensics-text-tertiary">
+                {title}
+              </div>
+            ) : null}
           </div>
           {subtitle ? (
-            <div className="mt-1 text-[10px] font-mono text-forensics-muted-light truncate">{subtitle}</div>
+            <div className="mt-1 truncate font-mono text-[10px] text-forensics-muted-light">{subtitle}</div>
           ) : null}
         </div>
       ) : null}

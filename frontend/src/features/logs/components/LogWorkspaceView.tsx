@@ -33,6 +33,7 @@ export function LogWorkspaceView({
                 aria-label={t(`logs.filters.${field}`)}
                 placeholder={t(`logs.filters.${field}`)}
                 maxLength={256}
+                className="h-8"
                 onChange={(event) => model.setFilter((current) => ({ ...current, [field]: event.target.value }))}
               />
             ))}

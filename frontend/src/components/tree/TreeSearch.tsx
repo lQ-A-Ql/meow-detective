@@ -43,8 +43,8 @@ export function TreeSearch({ onFilter, placeholder, debounceMs = 150 }: TreeSear
   }, [onFilter]);
 
   return (
-    <div className="border-b border-forensics-divider px-2 py-1.5">
-      <div className="relative">
+    <div className="flex h-9 shrink-0 items-center border-b border-forensics-divider px-2">
+      <div className="relative w-full">
         <Search size={12} className="absolute left-2 top-1/2 -translate-y-1/2 text-forensics-muted-lighter" />
         <Input
           type="text"

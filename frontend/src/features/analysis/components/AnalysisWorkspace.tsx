@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { errorMessage } from '@/lib/errors';
+import { dataSourcePlatformLabel, dataSourceQualifiedName } from '@/lib/data-source-utils';
 import { useTranslation } from 'react-i18next';
 import { AnalysisEmptyState, AnalysisHeader } from '@/features/analysis/components/AnalysisPanels';
 import { AndroidAnalysisView } from '@/features/analysis/components/AndroidAnalysisView';
@@ -38,6 +39,7 @@ export function AnalysisWorkspace({
   linuxPluginPanel,
 }: AnalysisWorkspaceProps) {
   const { t } = useTranslation();
+  const selectedSource = model.readyDataSources.find((source) => source.id === model.selectedDataSourceId);
   return (
     <WorkspaceFrame>
       {model.hasCase ? (
@@ -55,6 +57,8 @@ export function AnalysisWorkspace({
             hasCase={model.hasCase}
             onRefresh={model.refresh}
             selectedDataSourceId={model.selectedDataSourceId}
+            sourceName={selectedSource ? dataSourceQualifiedName(selectedSource) : undefined}
+            platformLabel={selectedSource ? dataSourcePlatformLabel(selectedSource) : undefined}
           />
           {model.artifactCapabilityRows.length > 0 && model.selectedPlatform ? (
             <div className="px-4 py-2">
