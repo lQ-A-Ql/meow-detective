@@ -166,11 +166,17 @@ impl Coordinator<'_> {
                 !retained.contains(&entry.capability.id)
                     && !self.frontier.is_queued(&entry.capability.id)
                     && !(entry.capability.kind == CapabilityKind::MemberMetadata
-                        && self
+                        && (self
                             .target_control
                             .window
                             .seed_views
-                            .contains(&entry.capability.view_id))
+                            .contains(&entry.capability.view_id)
+                            // Ceph binds cumulatively as authorized OSDs finish.
+                            // A retired producer must remain available to that
+                            // binding and supply its verified input proof.
+                            || entry
+                                .native_roles
+                                .contains(super::native_ceph::NATIVE_CEPH_SOURCE_ROLE)))
             })
             .map(|entry| entry.capability.id.clone())
             .collect::<Vec<_>>();
