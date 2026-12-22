@@ -160,7 +160,7 @@
         ]
       },
       {
-        "id": "registry.image-readers", "code": {"path": "crates/evidence-access/src/source_runtime/factory.rs", "anchor": "pub fn open_factory_with_cancel("}, "symbol": "open_factory_with_cancel",
+        "id": "registry.image-readers", "code": {"path": "crates/evidence-access/src/source_runtime/factory.rs", "anchor": "pub fn open_factory_in_pool("}, "symbol": "open_factory_in_pool",
         "members": [
           {"key": "E01", "producer_ids": ["image_e01::E01Reader"]},
           {"key": "Raw", "producer_ids": ["evidence_core::RawImageReader"]},
@@ -513,7 +513,7 @@
       "trigger": "prepare_import_source_config_from_path_with_kind / open_evidence_reader with explicit DataSourceKind::Raw",
       "code": [
         {"path": "crates/evidence-access/src/import_precheck/prepare.rs", "anchor": "prepare_import_source_config_from_path_with_kind"},
-        {"path": "crates/evidence-access/src/source_runtime/factory.rs", "anchor": "DataSourceKind::Raw => raw_factory(path, cancel)"}
+        {"path": "crates/evidence-access/src/source_runtime/factory.rs", "anchor": "raw_factory(path, cancel, &pool, ResourceRoute::for_pool(pool.clone()))"}
       ],
       "boundaries": ["Internal typed source entrance; desktop request has no explicit Raw variant", "Adapter support alone does not establish Auto path recognition"]
     },
@@ -1234,7 +1234,7 @@
       "format": "UTF-8 monolithicFlat VMDK", "features": ["Auto extension admission through the existing Raw composition", "One zero-offset FLAT extent", "Descriptor and extent backing identity; sector_count * 512 logical size"],
       "fields": ["descriptor backing path", "extent backing path", "logical size", "read bytes"],
       "boundaries": ["Reject sparse, streamOptimized, multi-extent, snapshot/parent, nonzero extent offset and path escape", "Desktop Auto admission covers the retained monolithicFlat boundary only"],
-      "retained_code": [{"path": "crates/evidence-core/src/image/raw_reader/open.rs", "anchor": "fn parse_vmdk_descriptor("}],
+      "retained_code": [{"path": "crates/evidence-core/src/image/raw_reader/open/vmdk.rs", "anchor": "fn parse_vmdk_descriptor("}],
       "planned_capabilities": ["container_metadata", "block_range"], "test_ids": ["test.flat-vmdk", "test.import-auto-flat-vmdk", "test.block"], "fixture_ids": ["fixture.iso-vmdk"], "gaps": ["Tauri IPC and the complete desktop-process import remain unexecuted"]
     },
     {
@@ -1324,7 +1324,7 @@
       "format": "NTFS file catalog and logical streams", "features": ["MFT inode identity, directory paths, hidden/system/deleted flags", "Initialized-data zero tail preserves logical EOF", "ADS, native compression and WOF use their existing stream boundaries"],
       "fields": ["FileEntryId", "MFT record/sequence", "partition index", "name/path", "size", "timestamps", "flags", "stream bytes"],
       "boundaries": ["Reject invalid initialized size, missing mapped data and unreadable record", "EFS marked encrypted; no plaintext promise from metadata"],
-      "retained_code": [{"path": "crates/fs-ntfs/src/lib.rs", "anchor": "NtfsReader"}, {"path": "crates/import-core/src/parallel_enum/ntfs/enumerate.rs", "anchor": "fn enumerate_ntfs_mft_to_staging("}],
+      "retained_code": [{"path": "crates/fs-ntfs/src/lib.rs", "anchor": "NtfsReader"}, {"path": "crates/import-core/src/parallel_enum/ntfs/parallel_scan.rs", "anchor": "fn collect_batches_with_budget("}],
       "planned_capabilities": ["namespace", "file_range"], "test_ids": ["test.ntfs", "test.preview"], "fixture_ids": ["fixture.partition-ntfs"], "gaps": ["Complex acquired corruption and full producer-preservation acceptance pending"]
     },
     {
@@ -2562,7 +2562,7 @@
       "format": "Catalog/artifact metadata and admitted file-content index", "features": ["MetadataOnly/BudgetedContent/FullContent, actual bounded content reads and coverage"],
       "fields": ["indexed field/text", "source/file identity", "skip reason", "generation", "coverage"],
       "boundaries": ["Unavailable/encrypted/unsupported content stays excluded with reason", "Current unknown Guest may defer derived-source Search"],
-      "retained_code": [{"path": "crates/structure-runtime/src/native_processing_service/search.rs", "anchor": "fn project("}, {"path": "crates/app-services/src/content_index_service.rs", "anchor": "pub fn build("}],
+      "retained_code": [{"path": "crates/structure-runtime/src/native_processing_service/search.rs", "anchor": "fn execute("}, {"path": "crates/app-services/src/content_index_service.rs", "anchor": "pub fn build("}],
       "planned_capabilities": ["resource_records"], "test_ids": ["test.search"], "fixture_ids": ["fixture.downstream"], "gaps": ["Capability-driven metadata/namespace search scheduling and unified lifecycle pending"]
     },
     {

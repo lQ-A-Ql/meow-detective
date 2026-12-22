@@ -238,7 +238,10 @@ pub(super) fn reader_constructors(file: &syn::File) -> BTreeSet<String> {
                     .map(|segment| segment.ident.to_string())
                     .collect::<Vec<_>>();
                 if segments.len() >= 2
-                    && matches!(segments.last().unwrap().as_str(), "open" | "from_reader")
+                    && matches!(
+                        segments.last().unwrap().as_str(),
+                        "open" | "from_reader" | "from_reader_metered"
+                    )
                     && segments[segments.len() - 2].ends_with("Reader")
                 {
                     self.0.insert(segments[..segments.len() - 1].join("::"));
