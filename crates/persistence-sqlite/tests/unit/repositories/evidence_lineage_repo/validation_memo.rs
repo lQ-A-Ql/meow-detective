@@ -13,6 +13,8 @@ fn receipt_prefixes_do_not_revalidate_older_inputs_after_capacity_eviction() {
     assert!(!memo.contains("prefix-0"));
     assert!(memo.contains("prefix-24"));
     assert_eq!(memo.completed.len(), 4);
+    assert_eq!(memo.take_capacity_evictions(), 45);
+    assert_eq!(memo.take_capacity_evictions(), 0);
     memo.clear();
     assert!(!memo.contains("prefix-24"));
     memo.remember("prefix-24".into());
@@ -45,6 +47,7 @@ fn changed_subject_invalidates_every_transitive_consumer_and_preserves_unrelated
     }
     assert!(memo.contains(&key("independent")));
     assert_eq!(memo.entries.len(), 1);
+    assert_eq!(memo.take_capacity_evictions(), 0);
     assert_eq!(memo.relations, 0);
 }
 
@@ -59,6 +62,8 @@ fn entry_eviction_removes_consumers_before_their_dependency_tracking_is_released
     assert!(!memo.contains(&key("second")));
     assert!(memo.contains(&key("new")));
     assert!(memo.entries.len() <= 3);
+    assert_eq!(memo.take_capacity_evictions(), 1);
+    assert_eq!(memo.take_capacity_evictions(), 0);
     assert_eq!(memo.relations, 0);
 }
 

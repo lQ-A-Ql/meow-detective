@@ -8,6 +8,7 @@ pub(super) struct ReceiptInputMemo {
     completed: BTreeSet<String>,
     order: VecDeque<String>,
     limit: usize,
+    capacity_evictions: usize,
 }
 
 impl ReceiptInputMemo {
@@ -16,6 +17,7 @@ impl ReceiptInputMemo {
             completed: BTreeSet::new(),
             order: VecDeque::new(),
             limit,
+            capacity_evictions: 0,
         }
     }
 
@@ -31,8 +33,13 @@ impl ReceiptInputMemo {
         if self.completed.len() > self.limit {
             if let Some(expired) = self.order.pop_front() {
                 self.completed.remove(&expired);
+                self.capacity_evictions += 1;
             }
         }
+    }
+
+    pub(super) fn take_capacity_evictions(&mut self) -> usize {
+        std::mem::take(&mut self.capacity_evictions)
     }
 
     pub(super) fn clear(&mut self) {
@@ -55,6 +62,7 @@ pub(super) struct ValidationMemo {
     ordinal: u64,
     max_entries: usize,
     max_relations: usize,
+    capacity_evictions: usize,
 }
 
 impl ValidationMemo {
@@ -66,11 +74,16 @@ impl ValidationMemo {
             ordinal: 0,
             max_entries,
             max_relations,
+            capacity_evictions: 0,
         }
     }
 
     pub(super) fn contains(&self, key: &ValidationKey) -> bool {
         self.entries.get(key).is_some_and(|entry| entry.complete)
+    }
+
+    pub(super) fn take_capacity_evictions(&mut self) -> usize {
+        std::mem::take(&mut self.capacity_evictions)
     }
 
     pub(super) fn clear(&mut self) {
@@ -121,6 +134,7 @@ impl ValidationMemo {
                 return None;
             };
             self.invalidate(&expired);
+            self.capacity_evictions += 1;
         }
         for reference in required {
             if !self.entries.contains_key(&reference) {

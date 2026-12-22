@@ -338,12 +338,14 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         if let Some(evidence) = evidence {
             evidence.require_complete()?;
         }
+        let version_start = authority.validation.timing_clock();
         let published = self.publish_body(
             transaction,
             publication,
             PublicationValidation::Projection(&mut authority.validation, head),
             prepared,
         )?;
+        authority.validation.record_version_write(version_start);
         if published.created
             && publication.relation.requires_input()
             && matches!(
@@ -360,12 +362,14 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
             if authority.effects.outputs.len() < 4096 {
                 authority.effects.outputs.insert(id);
             } else {
+                authority.validation.record_output_limit_hit();
                 authority.effects.reset = true;
             }
         }
         authority
             .validation
             .require_published(self, publication.version)?;
+        let execution_start = authority.validation.timing_clock();
         self.record_execution_body(
             transaction,
             link,
@@ -375,6 +379,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
             Some(publication.version),
             prepared.map(|item| (item.link_json.as_str(), item.assertion_ref_id.as_str())),
         )?;
+        authority.validation.record_execution_write(execution_start);
         Ok(published)
     }
 }

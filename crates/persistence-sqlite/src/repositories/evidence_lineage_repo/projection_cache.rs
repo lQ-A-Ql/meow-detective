@@ -107,6 +107,7 @@ impl ProjectionExecutionAuthority<'_, '_> {
         }
         let data_version = connection.pragma_query_value(None, "data_version", |row| row.get(0))?;
         self.validation.finish(connection.total_changes(), true);
+        self.validation.finish_timing();
         Ok(ProjectionExecutionCache {
             owner_identity: self.owner_identity,
             binding: self.binding,

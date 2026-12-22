@@ -11,6 +11,7 @@ use super::{
     storage, EvidenceLineageRepo, LineageRepoError, LineageRepoResult, SnapshotExecutionEvidence,
 };
 mod memo;
+mod timing;
 use memo::{ReceiptInputMemo, ValidationMemo};
 
 const MAX_VALIDATED_REFERENCES: usize = 4096;
@@ -51,6 +52,7 @@ pub(super) struct ProjectionValidation {
     receipt_inputs: ReceiptInputMemo,
     snapshot_checkpoint: Option<(Option<String>, Option<String>)>,
     changes: u64,
+    timing: Option<timing::ValidationTiming>,
 }
 
 impl ProjectionValidation {
@@ -62,12 +64,54 @@ impl ProjectionValidation {
             receipt_inputs: ReceiptInputMemo::new(MAX_VALIDATED_REFERENCES),
             snapshot_checkpoint: None,
             changes,
+            timing: None,
+        }
+    }
+
+    pub(super) fn start_timing(&mut self) {
+        self.timing = tracing::enabled!(target: "meow_import_postprocess", tracing::Level::TRACE)
+            .then(timing::ValidationTiming::default);
+        self.memo.take_capacity_evictions();
+        self.receipt_inputs.take_capacity_evictions();
+    }
+
+    pub(super) fn finish_timing(&mut self) {
+        if let Some(timing) = self.timing.take() {
+            timing.emit(
+                self.memo.take_capacity_evictions(),
+                self.receipt_inputs.take_capacity_evictions(),
+            );
+        }
+    }
+
+    pub(super) fn record_output_limit_hit(&mut self) {
+        if let Some(timing) = &mut self.timing {
+            timing.output_limit_hits += 1;
+        }
+    }
+
+    pub(super) fn timing_clock(&self) -> Option<std::time::Instant> {
+        self.timing.as_ref().map(|_| std::time::Instant::now())
+    }
+
+    pub(super) fn record_version_write(&mut self, start: Option<std::time::Instant>) {
+        if let Some((timing, start)) = self.timing.as_mut().zip(start) {
+            timing.version_write_elapsed += start.elapsed();
+        }
+    }
+
+    pub(super) fn record_execution_write(&mut self, start: Option<std::time::Instant>) {
+        if let Some((timing, start)) = self.timing.as_mut().zip(start) {
+            timing.execution_write_elapsed += start.elapsed();
         }
     }
 
     pub(super) fn refresh(&mut self, changes: u64) -> bool {
         if self.changes == changes {
             return false;
+        }
+        if let Some(timing) = &mut self.timing {
+            timing.refresh_resets += 1;
         }
         self.clear();
         true
@@ -157,6 +201,21 @@ impl ProjectionValidation {
         requirement: Requirement,
         published: Option<&AssertionSemanticVersion>,
     ) -> LineageRepoResult<()> {
+        let start = self.timing_clock();
+        let result = self.walk_requirements(repository, reference, requirement, published);
+        if let Some((timing, start)) = self.timing.as_mut().zip(start) {
+            timing.record_check(requirement, start.elapsed());
+        }
+        result
+    }
+
+    fn walk_requirements<M: crate::CaseWriteMode>(
+        &mut self,
+        repository: &EvidenceLineageRepo<'_, M>,
+        reference: &EvidenceRef,
+        requirement: Requirement,
+        published: Option<&AssertionSemanticVersion>,
+    ) -> LineageRepoResult<()> {
         let mut pending = vec![Visit::Enter(reference.clone())];
         let mut active = BTreeSet::new();
         while let Some(visit) = pending.pop() {
@@ -179,6 +238,9 @@ impl ProjectionValidation {
                 Requirement::ReceiptInputs => self.receipt_inputs.contains(&id),
                 _ => self.memo.contains(&key),
             };
+            if let Some(timing) = &mut self.timing {
+                timing.record_visit(requirement, cached);
+            }
             if cached || !active.insert(key.clone()) {
                 continue;
             }
@@ -203,6 +265,7 @@ impl ProjectionValidation {
                         published,
                         generation,
                         &self.registered,
+                        self.timing.as_mut(),
                     )?
                 }
                 Requirement::ReceiptInputs => repository.projection_receipt_inputs(
@@ -259,6 +322,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         published: Option<&AssertionSemanticVersion>,
         generation: Option<&GenerationRef>,
         registered: &super::projection_registration::RegisteredReferences,
+        timing: Option<&mut timing::ValidationTiming>,
     ) -> LineageRepoResult<Vec<EvidenceRef>>
     where
         M: crate::CaseWriteMode,
@@ -305,7 +369,12 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                 | EvidenceKind::Report
                 | EvidenceKind::Finding
         ) {
-            inputs.extend(self.output_assertions(reference)?);
+            let start = timing.as_ref().map(|_| std::time::Instant::now());
+            let outputs = self.output_assertions(reference)?;
+            if let Some((timing, start)) = timing.zip(start) {
+                timing.record_output_query(outputs.len(), start.elapsed());
+            }
+            inputs.extend(outputs);
         }
         Ok(inputs)
     }

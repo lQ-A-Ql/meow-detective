@@ -123,6 +123,14 @@ impl ProjectionSession {
         }
         let version = transaction.pragma_query_value(None, "data_version", |row| row.get(0))?;
         if self.changes != transaction.total_changes() || self.data_version != version {
+            tracing::trace!(
+                target: "meow_import_postprocess",
+                stage = "lineageProjectionSessionInvalidated",
+                same_connection_changes = self.changes != transaction.total_changes(),
+                other_connection_changes = self.data_version != version,
+                invalidated_projections = self.caches.len(),
+                "lineage projection session discarded stale proofs"
+            );
             self.caches.clear();
             self.registered.clear();
         }
@@ -162,6 +170,7 @@ impl ProjectionSession {
             cache,
         )?;
         authority.validation.registered = self.registered.take();
+        authority.validation.start_timing();
         authority.session = Some(page);
         Ok(authority)
     }
