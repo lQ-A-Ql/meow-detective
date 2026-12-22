@@ -177,6 +177,15 @@ impl<'scope, P: Send + 'scope> ActivityWorkerPool<'scope, P> {
                 if !self.outstanding.remove(&completion.key) {
                     return Err(self.channel_failure());
                 }
+                if let Some(ready) = completion.ready_to_send_at {
+                    tracing::trace!(
+                        target: "meow_import_postprocess",
+                        stage = "workerCompletionHandoff",
+                        wait_ns = u64::try_from(ready.elapsed().as_nanos()).unwrap_or(u64::MAX),
+                        outstanding = self.outstanding.len(),
+                        "structure worker completion accepted by coordinator"
+                    );
+                }
                 Ok(Some(completion))
             }
             Err(crossbeam_channel::RecvTimeoutError::Timeout) => Ok(None),

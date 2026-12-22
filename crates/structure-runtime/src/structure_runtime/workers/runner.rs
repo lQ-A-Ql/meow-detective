@@ -72,6 +72,8 @@ pub(super) fn run<P: Send>(
             key: item.key,
             result,
             permit: item.permit,
+            ready_to_send_at: tracing::enabled!(target: "meow_import_postprocess", tracing::Level::TRACE)
+                .then(std::time::Instant::now),
             preparation,
         };
         if completed.send(completion).is_err() {

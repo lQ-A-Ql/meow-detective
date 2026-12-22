@@ -110,6 +110,7 @@ pub struct ActivityCompletion<P = ()> {
     pub key: String,
     pub result: Result<ActivityOutput, RuntimeError>,
     pub permit: P,
+    pub(in crate::structure_runtime) ready_to_send_at: Option<std::time::Instant>,
     pub(in crate::structure_runtime) preparation: Option<Result<PreparedCompletion, RuntimeError>>,
 }
 

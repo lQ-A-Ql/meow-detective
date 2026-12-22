@@ -70,6 +70,7 @@ impl<'case> Coordinator<'case> {
             result,
             permit,
             preparation,
+            ready_to_send_at: _,
         } = completion;
         let result = match result {
             Err(error)
@@ -123,6 +124,7 @@ impl<'case> Coordinator<'case> {
                                 result: Ok(output),
                                 permit,
                                 preparation: None,
+                                ready_to_send_at: None,
                             })));
                         }
                         Err(error) if super::proof_state::is_admission_busy(&error) => {
