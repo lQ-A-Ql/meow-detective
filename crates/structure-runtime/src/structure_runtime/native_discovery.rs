@@ -3,6 +3,7 @@ mod catalog_input;
 mod collection;
 pub(in crate::structure_runtime) mod collection_scope;
 mod inputs;
+mod lvm_publications;
 mod materialization;
 mod materialization_capabilities;
 mod payload;
@@ -80,7 +81,10 @@ pub fn register_native_discovery(registry: &mut ExecutableRegistry) -> Result<()
     registry.register(Box::new(collection::CollectionOperation {
         state: state.clone(),
     }))?;
-    registry.register(Box::new(materialization::MaterializeOperation { state }))?;
+    registry.register(Box::new(materialization::MaterializeOperation {
+        state,
+        lvm_publications: lvm_publications::LvmPublications::default(),
+    }))?;
     Ok(())
 }
 

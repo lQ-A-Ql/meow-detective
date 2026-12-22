@@ -121,6 +121,9 @@ pub(super) fn md_error(error: pools::MdRaidPlanError) -> RuntimeError {
 pub(super) fn lvm_error(error: pools::LvmPlanError) -> RuntimeError {
     use evidence_access::storage_pools::LvmPlanError;
     match error {
+        LvmPlanError::Busy => super::super::proof_state::classify(
+            source_kernel::resources::ResourceError::Busy.into_io(),
+        ),
         LvmPlanError::Io(error) => super::super::proof_state::classify(error),
         LvmPlanError::Database(error) => {
             super::super::native_catalog::catalog_database_error(error)

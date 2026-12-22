@@ -23,6 +23,7 @@ use super::{DerivedPublicationResult, NativePlanReference, NativeState, NativeSt
 
 pub(super) struct MaterializeOperation {
     pub state: Arc<Mutex<NativeState>>,
+    pub lvm_publications: super::lvm_publications::LvmPublications,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -107,11 +108,17 @@ impl StructureOperation for MaterializeOperation {
                     .ok_or(RuntimeError::InvalidDefinition)
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let source = source_kernel::source_runtime::SourcePublicationFence::with_case_guards(
-            &mut writer,
-            guards,
-            |writer| materialize(writer, &plan, activity, context),
-        )?;
+        let source = {
+            // Different valid proofs can describe the same registered LVM volume.
+            // Let each activity validate its proofs, but admit only one catalog
+            // builder. A later activity verifies the already-published catalog.
+            let _publication = self.lvm_publications.try_admit(&plan)?;
+            source_kernel::source_runtime::SourcePublicationFence::with_case_guards(
+                &mut writer,
+                guards,
+                |writer| materialize(writer, &plan, activity, context),
+            )?
+        };
         context.require_running_activity(&writer, activity)?;
         let result = published_result(&writer, context, &source, plan)?;
         let capture = &result.capture;
