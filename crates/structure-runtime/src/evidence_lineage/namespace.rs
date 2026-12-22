@@ -19,6 +19,10 @@ use super::{
 use crate::structure_runtime::native_catalog::NativeNamespaceResult;
 use crate::structure_runtime::{RunResourceError, RuntimeError};
 
+pub(super) fn fact_working_set_bytes(page_bytes: u64) -> Option<u64> {
+    page_bytes.checked_mul(4)
+}
+
 pub(super) fn prepare(
     root: &Path,
     result: &NativeNamespaceResult,
@@ -60,9 +64,7 @@ pub(super) fn prepare(
         evidence_core::reader::check_read_control(cancel, prepared.deadline_unix_ms())?;
         let _page_memory = current_pool().try_acquire(
             Resources {
-                bytes: prepared
-                    .page_bytes()
-                    .checked_mul(4)
+                bytes: fact_working_set_bytes(prepared.page_bytes())
                     .ok_or(LineagePublicationError::Binding)?,
                 ..Default::default()
             },

@@ -1,6 +1,6 @@
 use super::{ActivityWorkItem, PreparedCompletion, WorkerContext};
 use crate::structure_runtime::{ActivityOutput, RuntimeError};
-use source_kernel::resources::{current_pool, Resources};
+use source_kernel::resources::current_pool;
 
 pub(super) fn prepare<P>(
     context: &WorkerContext<'_>,
@@ -15,25 +15,22 @@ pub(super) fn prepare<P>(
     );
     output.validate_binding(&item.definition)?;
     let cancel = item.cancel.as_ref().unwrap_or(context.cancel);
-    let preparation = if output.analysis.is_some() {
-        let page_bytes = context.request.resource_policy.page_bytes;
-        let bytes = page_bytes.checked_mul(6).ok_or(RuntimeError::Capacity)?;
-        Some(
-            current_pool()
-                .workspace_for(
-                    Resources {
-                        bytes,
-                        cpu: 1,
-                        workers: 1,
-                        ..Default::default()
-                    },
-                    cancel,
-                )
-                .map_err(|error| super::super::proof_state::classify(error.into_io()))?,
-        )
-    } else {
-        None
-    };
+    let preparation = crate::evidence_lineage::worker_resources(
+        output,
+        context.request.resource_policy.page_bytes,
+    )?
+    .map(|resources| {
+        let pool = current_pool();
+        // Native completions already pin their output page. Return Busy before
+        // paging rather than tying up a worker waiting on other completions.
+        if output.native.is_some() {
+            pool.try_workspace(resources, cancel)
+        } else {
+            pool.workspace_for(resources, cancel)
+        }
+        .map_err(|error| super::super::proof_state::classify(error.into_io()))
+    })
+    .transpose()?;
     let _preparation_scope = preparation
         .as_ref()
         .map(|workspace| workspace.pool().enter());

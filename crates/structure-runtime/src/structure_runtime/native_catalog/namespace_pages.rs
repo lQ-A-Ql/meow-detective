@@ -62,16 +62,17 @@ pub(super) struct NamespaceSeal {
 }
 
 impl<'a> NativeNamespacePages<'a> {
+    pub(crate) fn working_set_bytes(page_bytes: u64) -> Option<u64> {
+        page_bytes.checked_mul(3)
+    }
+
     pub(super) fn new(
         result: &'a NativeNamespaceResult,
         root: &'a Path,
         cancel: &'a AtomicBool,
         deadline_unix_ms: Option<u64>,
     ) -> Result<Self, RuntimeError> {
-        let bytes = result
-            .page_bytes
-            .checked_mul(3)
-            .ok_or(RuntimeError::Capacity)?;
+        let bytes = Self::working_set_bytes(result.page_bytes).ok_or(RuntimeError::Capacity)?;
         let permit = current_pool()
             .try_acquire(
                 Resources {

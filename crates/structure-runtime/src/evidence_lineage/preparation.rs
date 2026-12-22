@@ -5,7 +5,11 @@ use domain::structure::{RunOwner, StructureResourcePolicy};
 use persistence_source::analysis_results::SourcePageStorage;
 use persistence_sqlite::repositories::SnapshotExecutionEvidence;
 
-use crate::structure_runtime::{ActivityDefinition, ActivityOutput, ActivityProof};
+use crate::structure_runtime::{
+    native_catalog::NativeNamespacePages, ActivityDefinition, ActivityOutput, ActivityProof,
+    NativeActivityResult, RuntimeError,
+};
+use source_kernel::{resources::Resources, source_runtime::FileNamespaceSnapshot};
 
 use super::{
     encoded_fact::EncodedLineageFact,
@@ -33,6 +37,47 @@ impl Deref for LineagePreparation<'_> {
     fn deref(&self) -> &Self::Target {
         &self.binding
     }
+}
+
+pub(crate) fn worker_resources(
+    output: &ActivityOutput,
+    page_bytes: u64,
+) -> Result<Option<Resources>, RuntimeError> {
+    let (bytes, cpu, workers) = match output.native.as_ref() {
+        Some(NativeActivityResult::Namespace(namespace)) => (
+            namespace_preparation_bytes(page_bytes, namespace.page_bytes)
+                .ok_or(RuntimeError::Capacity)?,
+            1,
+            0,
+        ),
+        Some(_) => (
+            PageWriter::working_set_bytes(page_bytes).ok_or(RuntimeError::Capacity)?,
+            0,
+            0,
+        ),
+        None if output.analysis.is_some() => (
+            page_bytes.checked_mul(6).ok_or(RuntimeError::Capacity)?,
+            1,
+            1,
+        ),
+        None => return Ok(None),
+    };
+    Ok(Some(Resources {
+        bytes,
+        cpu,
+        workers,
+        ..Default::default()
+    }))
+}
+
+fn namespace_preparation_bytes(lineage_page: u64, namespace_page: u64) -> Option<u64> {
+    // Validation drops the snapshot before reopening the stored result pages.
+    // Lineage construction keeps its writer, input page and encoded facts together.
+    let validation = FileNamespaceSnapshot::working_set_bytes(namespace_page)?;
+    let lineage = NativeNamespacePages::working_set_bytes(namespace_page)?
+        .checked_add(PageWriter::working_set_bytes(lineage_page)?)?
+        .checked_add(super::namespace::fact_working_set_bytes(lineage_page)?)?;
+    Some(validation.max(lineage))
 }
 
 pub fn prepare(
@@ -178,3 +223,7 @@ impl PreparedLineage {
         &self.pages.manifest
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/lineage_preparation_budget.rs"]
+mod tests;

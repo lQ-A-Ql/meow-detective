@@ -41,6 +41,7 @@ pub use pages::{
 };
 pub(crate) use pending::RecoveryCursor;
 pub use pending::{recover_pending_for_run, RunLineageRecoveryReport};
+pub(crate) use preparation::worker_resources;
 pub use preparation::{prepare, PreparedLineage};
 pub(crate) use projection::drain_in_session;
 pub use projection::{drain, LineageDrainReport};

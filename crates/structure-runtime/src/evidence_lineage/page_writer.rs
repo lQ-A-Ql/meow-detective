@@ -29,6 +29,10 @@ pub(super) struct PageWriter {
 }
 
 impl PageWriter {
+    pub(super) fn working_set_bytes(page_bytes: u64) -> Option<u64> {
+        page_bytes.checked_mul(2)
+    }
+
     pub(super) fn new(
         binding: LineageBinding,
         origin: LineageOrigin,
@@ -41,9 +45,7 @@ impl PageWriter {
             .map_err(|_| LineagePublicationError::Binding)?;
         let permit = current_pool().try_acquire(
             Resources {
-                bytes: policy
-                    .page_bytes
-                    .checked_mul(2)
+                bytes: Self::working_set_bytes(policy.page_bytes)
                     .ok_or(LineagePublicationError::Binding)?,
                 ..Default::default()
             },

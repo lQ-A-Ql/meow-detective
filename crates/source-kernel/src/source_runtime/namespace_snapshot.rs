@@ -58,6 +58,11 @@ pub struct FileNamespaceSnapshot {
 }
 
 impl FileNamespaceSnapshot {
+    /// Memory retained while a namespace snapshot and its page buffers are open.
+    pub fn working_set_bytes(page_bytes: u64) -> Option<u64> {
+        page_bytes.checked_mul(6)?.checked_add(64 * 1024)
+    }
+
     pub fn open(
         case_root: &Path,
         source: SourceRevisionRef,
@@ -350,7 +355,8 @@ fn open_inputs(
     }
     let reservation = crate::resource_budget::global_pool().try_acquire(
         crate::resource_budget::Resources {
-            bytes: page_bytes * 6 + 64 * 1024,
+            bytes: FileNamespaceSnapshot::working_set_bytes(page_bytes)
+                .ok_or(NamespaceSnapshotError::InvalidQuery)?,
             ..Default::default()
         },
         None,
