@@ -266,7 +266,16 @@ impl Coordinator<'_> {
                 self.fail_operation(&key, super::proof_state::classify(error))?;
                 continue;
             }
-            if self.readiness.waiting_on_backoff(&key) || self.awaiting_publication(&key)? {
+            use super::readiness::DispatchDeferral;
+            let deferral = if self.readiness.waiting_on_backoff(&key) {
+                Some(DispatchDeferral::Backoff)
+            } else if self.awaiting_publication(&key)? {
+                Some(DispatchDeferral::Publication)
+            } else {
+                None
+            };
+            if let Some(reason) = deferral {
+                self.readiness.note_dispatch_deferral(&key, reason);
                 deferred.push(key);
                 waiting = true;
                 continue;
@@ -274,6 +283,8 @@ impl Coordinator<'_> {
             let permit = match self.resources.try_activity(&cancel) {
                 Ok(permit) => permit,
                 Err(ResourceError::Busy) => {
+                    self.readiness
+                        .note_dispatch_deferral(&key, DispatchDeferral::Resources);
                     deferred.push(key);
                     waiting = true;
                     break;
@@ -290,7 +301,15 @@ impl Coordinator<'_> {
                 .with_cancel(cancel)
                 .with_consumers(self.target_control.consumers(&key)?)?;
             match workers.try_submit(item) {
-                Ok(()) => {}
+                Ok(()) => self.readiness.finish_dispatch_wait(
+                    &key,
+                    &self
+                        .dag
+                        .get(&key)
+                        .expect("dispatched activity exists")
+                        .work
+                        .operation_id,
+                ),
                 Err(SubmitError::Stopped(item)) if self.start.cancel.load(Ordering::Acquire) => {
                     let _item = item;
                     self.fail(

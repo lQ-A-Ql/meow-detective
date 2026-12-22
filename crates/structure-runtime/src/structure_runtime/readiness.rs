@@ -13,7 +13,22 @@ pub(crate) struct Readiness {
     dependents: BTreeMap<String, BTreeSet<String>>,
     ready: BTreeSet<String>,
     blocked: BTreeSet<String>,
+    dispatch_wait: BTreeMap<String, DispatchWait>,
     admission_retries: BTreeMap<String, (u32, Instant)>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum DispatchDeferral {
+    Backoff,
+    Publication,
+    Resources,
+}
+
+struct DispatchWait {
+    queued_at: Instant,
+    backoff: bool,
+    publication: bool,
+    resources: bool,
 }
 
 impl Readiness {
@@ -53,7 +68,7 @@ impl Readiness {
             if failed {
                 self.blocked.insert(key.clone());
             } else if outstanding == 0 {
-                self.ready.insert(key.clone());
+                self.defer_ready(key.clone());
             }
             self.outstanding.insert(key.clone(), outstanding);
         }
@@ -66,6 +81,7 @@ impl Readiness {
             "dependency completion requires a terminal state"
         );
         self.ready.remove(key);
+        self.dispatch_wait.remove(key);
         self.blocked.remove(key);
         self.outstanding.remove(key);
         self.admission_retries.remove(key);
@@ -83,10 +99,11 @@ impl Readiness {
                     .checked_sub(1)
                     .expect("activity dependency count underflow");
                 if *count == 0 && !self.blocked.contains(&dependent) {
-                    self.ready.insert(dependent);
+                    self.defer_ready(dependent);
                 }
             } else {
                 self.ready.remove(&dependent);
+                self.dispatch_wait.remove(&dependent);
                 self.blocked.insert(dependent);
             }
         }
@@ -101,7 +118,49 @@ impl Readiness {
     }
 
     pub(in crate::structure_runtime) fn defer_ready(&mut self, key: String) {
+        if tracing::enabled!(target: "meow_import_postprocess", tracing::Level::TRACE) {
+            self.begin_dispatch_wait(&key, Instant::now());
+        }
         self.ready.insert(key);
+    }
+
+    fn begin_dispatch_wait(&mut self, key: &str, queued_at: Instant) {
+        if !self.dispatch_wait.contains_key(key) {
+            self.dispatch_wait.insert(
+                key.to_owned(),
+                DispatchWait {
+                    queued_at,
+                    backoff: false,
+                    publication: false,
+                    resources: false,
+                },
+            );
+        }
+    }
+
+    pub(super) fn note_dispatch_deferral(&mut self, key: &str, reason: DispatchDeferral) {
+        if let Some(wait) = self.dispatch_wait.get_mut(key) {
+            match reason {
+                DispatchDeferral::Backoff => wait.backoff = true,
+                DispatchDeferral::Publication => wait.publication = true,
+                DispatchDeferral::Resources => wait.resources = true,
+            }
+        }
+    }
+
+    pub(super) fn finish_dispatch_wait(&mut self, key: &str, operation: &str) {
+        if let Some(wait) = self.dispatch_wait.remove(key) {
+            tracing::trace!(
+                target: "meow_import_postprocess",
+                stage = "activityDispatchWait",
+                operation,
+                wait_ns = u64::try_from(wait.queued_at.elapsed().as_nanos()).unwrap_or(u64::MAX),
+                saw_backoff = wait.backoff,
+                saw_publication = wait.publication,
+                saw_resource_busy = wait.resources,
+                "activity dispatched after entering the ready queue"
+            );
+        }
     }
 
     pub(super) fn back_off_admission(&mut self, key: &str) -> bool {

@@ -78,6 +78,34 @@ fn terminal_successors_release_subscriptions_to_a_running_parent_across_windows(
     assert!(readiness.pop_ready().is_none());
     assert!(readiness.pop_blocked().is_none());
 }
+#[test]
+fn dispatch_deferral_preserves_first_queue_time_and_releases_tracking() {
+    use super::DispatchDeferral;
+    use std::time::{Duration, Instant};
+
+    let mut readiness = Readiness::default();
+    let key = "queued".to_owned();
+    let first = Instant::now() - Duration::from_millis(10);
+    readiness.begin_dispatch_wait(&key, first);
+    readiness.defer_ready(key.clone());
+    assert_eq!(readiness.pop_ready(), Some(key.clone()));
+    readiness.note_dispatch_deferral(&key, DispatchDeferral::Publication);
+    readiness.note_dispatch_deferral(&key, DispatchDeferral::Resources);
+    readiness.begin_dispatch_wait(&key, Instant::now());
+    readiness.defer_ready(key.clone());
+    let wait = &readiness.dispatch_wait[&key];
+    assert_eq!(wait.queued_at, first);
+    assert!(wait.publication && wait.resources && !wait.backoff);
+    assert_eq!(readiness.pop_ready(), Some(key.clone()));
+    readiness.finish_dispatch_wait(&key, "operation");
+    assert!(readiness.dispatch_wait.is_empty());
+
+    readiness.begin_dispatch_wait(&key, first);
+    readiness.defer_ready(key.clone());
+    readiness.completed(&key, ActivityState::Cancelled);
+    assert!(readiness.dispatch_wait.is_empty());
+}
+
 impl super::Readiness {
     pub(crate) fn register(
         &mut self,
