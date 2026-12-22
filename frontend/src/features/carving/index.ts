@@ -1,2 +1,2 @@
-export { PngCarvingPanel } from './PngCarvingPanel';
+export { PngCarvingPanel } from './components/PngCarvingPanel';
 export { usePngCarvingModel, useZipCarvingModel } from './hooks';

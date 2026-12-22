@@ -2,6 +2,7 @@ import { Label } from '@/app/components/ui/label';
 import { Button } from '@/app/components/ui/button';
 import { Input } from '@/app/components/ui/input';
 import { ResizableGroup, ResizableHandle, ResizablePanel } from '@/app/components/ui/resizable';
+import { StatusNotice } from '@/app/components/ui/status-notice';
 import { ActionIcon } from '@/components/controls/ActionIcon';
 import { IconButton } from '@/components/controls/IconButton';
 import { REGISTRY_BROWSER_LAYOUT as layout } from '@/design/registry-browser';
@@ -79,17 +80,17 @@ export function RegistryBrowserView({ model }: { model: RegistryBrowserModel }) 
         </IconButton>
       </form>
       {model.pathError ? (
-        <p className="registry-browser-error" role="alert">
+        <StatusNotice tone="error" role="alert" className="registry-browser-error border-0">
           {model.pathError}
-        </p>
+        </StatusNotice>
       ) : null}
       {model.hiveError ? (
-        <div className="registry-browser-error" role="alert">
+        <StatusNotice tone="error" role="alert" className="registry-browser-error border-0">
           {model.hiveError}
           <Button shape="row" onClick={() => void model.retryHive()}>
             {t('registryBrowser.retry')}
           </Button>
-        </div>
+        </StatusNotice>
       ) : null}
       <ResizableGroup direction="horizontal">
         <ResizablePanel

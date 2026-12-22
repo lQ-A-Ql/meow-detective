@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { fromJson, type JsonValue } from '@bufbuild/protobuf';
 import { RegistryStructuredSummarySchema } from '@/gen/proto/meow/analysis/v1/registry_pb';
 import { analysisProjection } from '@/lib/api/analysis-projection';
-import { RegistryExtractionPanel } from '@/features/analysis/components/panels/RegistryExtractionPanel';
+import { RegistryExtractionPanelContainer as RegistryExtractionPanel } from '@/features/analysis/containers/RegistryExtractionPanelContainer';
 import { FileListPanel } from '@/features/files/components/FileListPanel';
 import { VirtualFileTree } from '@/features/files/components/VirtualFileTree';
 import type { FileChildrenPage, FileRowsPage, FileTreeNode, RegistryStructuredSummary } from '@/types/models';

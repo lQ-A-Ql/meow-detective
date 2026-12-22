@@ -4,6 +4,7 @@ import { Button } from '@/app/components/ui/button';
 import type { BitLockerPanelState } from '../hooks/use-bitlocker-panel-state';
 import { useTranslation } from 'react-i18next';
 import { Input } from '@/app/components/ui/input';
+import { Label } from '@/app/components/ui/label';
 import { ScrollArea } from '@/app/components/ui/scroll-area';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/app/components/ui/select';
 import { Checkbox } from '@/app/components/ui/checkbox';
@@ -214,7 +215,7 @@ export function BitLockerVolumePanel({ partition, model, panel }: BitLockerVolum
             <div className="text-[10px] font-medium text-forensics-muted">
               {t('fileBrowser.inspector.bitlocker.dictionarySection')}
             </div>
-            <label className="flex items-center gap-2 text-[10px] text-forensics-text">
+            <Label className="flex items-center gap-2 text-[10px] text-forensics-text">
               <Checkbox
                 checked={dictionaryBackend === 'gpu'}
                 disabled={model.dictionaryAttacking}
@@ -222,7 +223,7 @@ export function BitLockerVolumePanel({ partition, model, panel }: BitLockerVolum
                 variant="forensics"
               />
               {t('fileBrowser.inspector.bitlocker.gpuAcceleration')}
-            </label>
+            </Label>
             {dictionaryBackend === 'gpu' ? (
               <p className="text-[10px] text-forensics-muted-light">
                 {t('fileBrowser.inspector.bitlocker.gpuRequirements')}

@@ -8,6 +8,7 @@ import { ConfirmationDialog } from '@/app/components/ui/confirmation-dialog';
 import { Checkbox } from '@/app/components/ui/checkbox';
 import { Field, FieldHint, FieldLabel } from '@/app/components/ui/field';
 import { Input } from '@/app/components/ui/input';
+import { Label } from '@/app/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/app/components/ui/select';
 import { Slider } from '@/app/components/ui/slider';
 import type { EmulationWorkspaceModel } from '@/features/emulation/use-emulation-workspace-model';
@@ -198,14 +199,14 @@ export function OptionsFieldset({ model }: LaunchPanelProps) {
             ['timeSync', 'emulationPage.launch.optionTimeSync'],
           ] as const
         ).map(([key, labelKey]) => (
-          <label key={key} className="flex items-center gap-2 text-[12px] text-forensics-text-secondary">
+          <Label key={key} className="flex items-center gap-2 text-[12px] text-forensics-text-secondary">
             <Checkbox
               checked={model.options[key]}
               onCheckedChange={() => model.toggleOption(key)}
               aria-label={t(labelKey)}
             />
             {t(labelKey)}
-          </label>
+          </Label>
         ))}
       </div>
     </fieldset>

@@ -1,4 +1,5 @@
 import { PropsWithChildren, ReactNode } from 'react';
+import { Badge } from '@/app/components/ui/badge';
 import { ScrollArea } from '@/app/components/ui/scroll-area';
 
 interface InspectorPaneProps extends PropsWithChildren {
@@ -27,9 +28,12 @@ export function InspectorPane({
         <div className="workspace-content shrink-0 bg-transparent">
           <div className="flex items-center gap-2">
             {kind ? (
-              <span className="border border-forensics-border-strong px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-forensics-muted">
+              <Badge
+                variant="outline"
+                className="border border-forensics-border-strong px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-forensics-muted"
+              >
                 {kind}
-              </span>
+              </Badge>
             ) : null}
             <div className="font-serif text-[11px] font-light tracking-wide text-forensics-text-tertiary">{title}</div>
           </div>

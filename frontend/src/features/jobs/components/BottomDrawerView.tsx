@@ -14,11 +14,13 @@ import { activeJobProgress } from '@/features/jobs/model/job-progress';
 export interface BottomDrawerProps {
   model: BottomDrawerModel;
   analysisProgress?: ReactNode;
+  renderStructureRun?: (runId: string) => ReactNode;
 }
 
 export function BottomDrawerView({
   model,
   analysisProgress,
+  renderStructureRun,
   resize,
 }: BottomDrawerProps & { resize: ReturnType<typeof useResizableHeight> }) {
   const { t } = useTranslation();
@@ -124,7 +126,11 @@ export function BottomDrawerView({
             data-testid="bottom-drawer-panels"
             className="grid min-h-0 min-w-0 flex-1 grid-cols-3 overflow-hidden border-t border-forensics-line"
           >
-            <BottomDrawerJobs model={model} analysisProgress={analysisProgress} />
+            <BottomDrawerJobs
+              model={model}
+              analysisProgress={analysisProgress}
+              renderStructureRun={renderStructureRun}
+            />
             <BottomDrawerIssues errorIssues={model.errorIssues} warningIssues={model.warningIssues} />
             <BottomDrawerTrace trace={model.trace} />
           </div>

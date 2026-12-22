@@ -5,12 +5,22 @@ export function Disclosure({
   summary,
   children,
   className,
+  summaryClassName,
+  contentClassName,
   ...props
-}: ComponentProps<'details'> & { summary: ReactNode }) {
+}: ComponentProps<'details'> & {
+  summary: ReactNode;
+  summaryClassName?: string;
+  contentClassName?: string;
+}) {
   return (
     <details className={cn('mt-2 text-forensics-muted', className)} {...props}>
-      <summary className="cursor-pointer focus-visible:outline focus-visible:outline-forensics-text">{summary}</summary>
-      <div className="mt-1 break-words whitespace-pre-wrap">{children}</div>
+      <summary
+        className={cn('cursor-pointer focus-visible:outline focus-visible:outline-forensics-text', summaryClassName)}
+      >
+        {summary}
+      </summary>
+      <div className={cn('mt-1 break-words whitespace-pre-wrap', contentClassName)}>{children}</div>
     </details>
   );
 }

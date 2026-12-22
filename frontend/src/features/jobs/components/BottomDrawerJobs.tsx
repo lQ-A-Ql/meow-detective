@@ -8,9 +8,10 @@ import type { BottomDrawerModel } from '@/features/jobs/model/bottom-drawer-mode
 interface BottomDrawerJobsProps {
   model: BottomDrawerModel;
   analysisProgress?: ReactNode;
+  renderStructureRun?: (runId: string) => ReactNode;
 }
 
-export function BottomDrawerJobs({ model, analysisProgress }: BottomDrawerJobsProps) {
+export function BottomDrawerJobs({ model, analysisProgress, renderStructureRun }: BottomDrawerJobsProps) {
   const { t } = useTranslation();
   return (
     <ScrollArea
@@ -35,25 +36,31 @@ export function BottomDrawerJobs({ model, analysisProgress }: BottomDrawerJobsPr
         {analysisProgress}
         <ImportStatusPanel importSignals={model.importSignals} evidenceHashStatus={model.evidenceHashStatus} />
         {model.runningJobs.map((job) => (
-          <JobStatusCard key={job.id} job={job} tone="running" phase={model.importSignals.phasesByJob[job.id]} />
+          <JobStatusCard
+            key={job.id}
+            job={job}
+            tone="running"
+            phase={model.importSignals.phasesByJob[job.id]}
+            renderStructureRun={renderStructureRun}
+          />
         ))}
         {model.pendingJobs.map((job) => (
-          <JobStatusCard key={job.id} job={job} tone="pending" />
+          <JobStatusCard key={job.id} job={job} tone="pending" renderStructureRun={renderStructureRun} />
         ))}
         {model.completedJobs.map((job) => (
-          <JobStatusCard key={job.id} job={job} tone="completed" />
+          <JobStatusCard key={job.id} job={job} tone="completed" renderStructureRun={renderStructureRun} />
         ))}
         {model.failedJobs.map((job) => (
-          <JobStatusCard key={job.id} job={job} tone="failed" />
+          <JobStatusCard key={job.id} job={job} tone="failed" renderStructureRun={renderStructureRun} />
         ))}
         {model.warningJobs.map((job) => (
-          <JobStatusCard key={job.id} job={job} tone="warning" />
+          <JobStatusCard key={job.id} job={job} tone="warning" renderStructureRun={renderStructureRun} />
         ))}
         {model.cancellingJobs.map((job) => (
-          <JobStatusCard key={job.id} job={job} tone="cancelling" />
+          <JobStatusCard key={job.id} job={job} tone="cancelling" renderStructureRun={renderStructureRun} />
         ))}
         {model.cancelledJobs.map((job) => (
-          <JobStatusCard key={job.id} job={job} tone="cancelled" />
+          <JobStatusCard key={job.id} job={job} tone="cancelled" renderStructureRun={renderStructureRun} />
         ))}
       </div>
     </ScrollArea>

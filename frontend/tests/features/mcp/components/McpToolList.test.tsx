@@ -15,7 +15,7 @@ vi.mock('@tanstack/react-virtual', () => ({
   }),
 }));
 
-import { McpToolList } from '@/features/mcp/components/McpToolList';
+import { McpToolListController as McpToolList } from '@/features/mcp/containers/McpToolListController';
 
 describe('McpToolList', () => {
   it('filters tools and sends edited JSON arguments', async () => {

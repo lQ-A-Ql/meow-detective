@@ -1,7 +1,13 @@
 import { useTranslation } from 'react-i18next';
 import { BRAND_DISPLAY_NAME } from '@/lib/branding';
 
-export function SystemInfoSection({ version }: { version?: string }) {
+export function SystemInfoSection({
+  version,
+  platformLabel = 'Windows',
+}: {
+  version?: string;
+  platformLabel?: string;
+}) {
   const { t } = useTranslation();
 
   return (
@@ -18,7 +24,7 @@ export function SystemInfoSection({ version }: { version?: string }) {
         </div>
         <div className="flex justify-between border-b border-forensics-border-light pb-1">
           <span>{t('settings.sections.systemInfo.platform')}</span>
-          <span>{navigator.platform || 'Windows'}</span>
+          <span>{platformLabel}</span>
         </div>
         <div className="flex justify-between border-b border-forensics-border-light pb-1">
           <span>{t('settings.sections.systemInfo.database')}</span>

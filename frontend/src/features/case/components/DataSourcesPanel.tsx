@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { PencilLine, Trash2 } from '@/components/icons';
 import { ActionIcon } from '@/components/controls/ActionIcon';
 import { Tooltip } from '@/app/components/ui/tooltip';
@@ -14,7 +14,7 @@ import { orderDataSourcesByLineage } from '../data-source-lineage-model';
 import { LinuxRootMounts } from './LinuxRootMounts';
 import { createLinuxRootMountViewModel } from '../linux-root-mount-view-model';
 import { sourceKindLabel } from '@/lib/data-source-utils';
-import { StructureRunStatusContainer } from '@/features/structure-runs';
+import { partitionLengthLabel } from '@/features/case/partition-length';
 import type { useEvidenceTask } from '@/features/jobs';
 import { EvidenceTaskStatus } from '@/features/jobs';
 
@@ -33,6 +33,7 @@ export interface DataSourcesPanelProps {
   logicalDiskDigestError?: string;
   onCalculateLogicalDiskDigest?: (dataSourceId: string, algorithm: DigestAlgorithm) => void;
   showHeader?: boolean;
+  renderStructureRun?: (runId: string) => ReactNode;
 }
 
 export function DataSourcesPanel({
@@ -50,6 +51,7 @@ export function DataSourcesPanel({
   logicalDiskDigestError,
   onCalculateLogicalDiskDigest,
   showHeader = true,
+  renderStructureRun,
 }: DataSourcesPanelProps) {
   const { t } = useTranslation();
   const orderedSources = useMemo(() => orderDataSourcesByLineage(dataSources ?? []), [dataSources]);
@@ -238,9 +240,7 @@ export function DataSourcesPanel({
                         ) : null}
                       </div>
                     ) : null}
-                    {source.structureRun ? (
-                      <StructureRunStatusContainer key={source.structureRun.runId} runId={source.structureRun.runId} />
-                    ) : null}
+                    {source.structureRun && renderStructureRun ? renderStructureRun(source.structureRun.runId) : null}
                     {partitionCount > 0 ? (
                       <div className="mt-3 space-y-2">
                         <div className="flex items-center justify-between text-[10px] uppercase tracking-wider text-forensics-muted">
@@ -334,4 +334,3 @@ export function DataSourcesPanel({
     </>
   );
 }
-import { partitionLengthLabel } from '@/features/case/partition-length';

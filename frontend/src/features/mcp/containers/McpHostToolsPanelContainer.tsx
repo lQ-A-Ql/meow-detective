@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { useMcpHostModel } from '../use-mcp-host-model';
 import { useMcpClipboard } from '../use-mcp-clipboard';
-import { McpToolList } from '../components/McpToolList';
+import { McpToolListController as McpToolList } from './McpToolListController';
 import { McpHostToolsPanelView } from '../components/McpHostToolsPanelView';
 import { McpHostActivityContainer } from './McpHostActivityContainer';
 import { toggleQueryTools } from '../model/mcp-tool-policy';

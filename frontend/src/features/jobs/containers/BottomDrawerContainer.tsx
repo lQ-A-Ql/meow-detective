@@ -1,8 +1,15 @@
 import type { ReactNode } from 'react';
-import { BottomDrawer } from '@/features/jobs/components/BottomDrawer';
+import { BottomDrawerController } from '@/features/jobs/containers/BottomDrawerController';
 import { useBottomDrawerModel } from '@/features/jobs/use-bottom-drawer-model';
+import { StructureRunStatusContainer } from '@/features/structure-runs';
 
 export function BottomDrawerContainer({ analysisProgress }: { analysisProgress?: ReactNode }) {
   const model = useBottomDrawerModel();
-  return <BottomDrawer model={model} analysisProgress={analysisProgress} />;
+  return (
+    <BottomDrawerController
+      model={model}
+      analysisProgress={analysisProgress}
+      renderStructureRun={(runId) => <StructureRunStatusContainer runId={runId} />}
+    />
+  );
 }

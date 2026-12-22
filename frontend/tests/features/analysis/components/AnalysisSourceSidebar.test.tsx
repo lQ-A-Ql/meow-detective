@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { AnalysisSourceSidebar } from '@/features/analysis/components/AnalysisSourceSidebar';
+import { AnalysisSourceSidebar } from '@/features/analysis/containers/AnalysisSourceSidebarContainer';
 import type { DataSourceSummary, PluginModule } from '@/types/models';
 import {
   ANALYSIS_EXTRACTION_CATEGORIES,

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/app/components/ui/dialog';
 import { ScrollArea } from '@/app/components/ui/scroll-area';
@@ -12,9 +13,10 @@ interface Props {
   model: EmulationWorkspaceModel;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  linuxBypassOutcomePanel?: ReactNode;
 }
 
-export function EmulationSettingsDialog({ model, open, onOpenChange }: Props) {
+export function EmulationSettingsDialog({ model, open, onOpenChange, linuxBypassOutcomePanel }: Props) {
   const { t } = useTranslation();
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -27,7 +29,7 @@ export function EmulationSettingsDialog({ model, open, onOpenChange }: Props) {
         </DialogHeader>
         <ScrollArea className="min-h-0 flex-1 overflow-hidden" viewportClassName="pr-2">
           {model.selectedSource?.platform === 'LINUX' ? (
-            <LinuxLaunchPanel model={model} />
+            <LinuxLaunchPanel model={model} bypassOutcomePanel={linuxBypassOutcomePanel} />
           ) : (
             <WindowsLaunchPanel model={model} />
           )}

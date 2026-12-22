@@ -12,7 +12,8 @@ vi.mock('@/features/analysis/hooks', () => ({
   useRunPluginExtraction: mocks.useRunPluginExtraction,
 }));
 
-import { PluginModulePanel, deriveDynamicAttrKeys } from '@/features/analysis/containers/PluginModulePanel';
+import { deriveDynamicAttrKeys } from '@/features/analysis/components/panels/PluginFamilyTableView';
+import { PluginModulePanelContainer as PluginModulePanel } from '@/features/analysis/containers/PluginModulePanelContainer';
 import { PluginWorkspaceContainer } from '@/features/analysis/containers/PluginWorkspaceContainer';
 import type { PluginArtifactEntry, PluginModule } from '@/types/models';
 

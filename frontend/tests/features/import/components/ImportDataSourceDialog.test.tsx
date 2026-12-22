@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { ImportDataSourceDialog } from '@/features/import/components/ImportDataSourceDialog';
+import { ImportDataSourceDialogContainer as ImportDataSourceDialog } from '@/features/import/containers/ImportDataSourceDialogContainer';
 
 const mocks = vi.hoisted(() => ({
   pickSourcePath: vi.fn(),

@@ -1,15 +1,15 @@
+import type { ReactNode, RefObject } from 'react';
 import { RefreshCw, CircleDot } from '@/components/icons';
 import { ActionIcon } from '@/components/controls/ActionIcon';
 import { Tooltip } from '@/app/components/ui/tooltip';
 import { useTranslation } from 'react-i18next';
-import type { RefObject } from 'react';
 import { Button } from '@/app/components/ui/button';
 import { Checkbox } from '@/app/components/ui/checkbox';
+import { Label } from '@/app/components/ui/label';
 import { ScrollArea } from '@/app/components/ui/scroll-area';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/app/components/ui/select';
 
 import { ColorSwatch } from '@/components/data-display';
-import { ForceGraph } from '@/features/graph/containers/ForceGraphInteractionContainer';
 import { GraphEdgeDetails } from '@/features/graph/components/GraphEdgeDetails';
 import { GraphNodeDetails } from '@/features/graph/components/GraphNodeDetails';
 import { ALL_EDGE_TYPES, edgeTypeColor, EDGE_TYPE_KEYS } from '@/features/graph/logic/graph-utils';
@@ -18,11 +18,11 @@ import type { GraphVisualizationModel } from '@/features/graph/use-graph-visuali
 export function GraphVisualizationSectionView({
   model,
   canvasRef,
-  canvasSize,
+  graphCanvas,
 }: {
   model: GraphVisualizationModel;
   canvasRef: RefObject<HTMLDivElement>;
-  canvasSize: { width: number; height: number };
+  graphCanvas?: ReactNode;
 }) {
   const { t } = useTranslation();
   return (
@@ -84,7 +84,7 @@ export function GraphVisualizationSectionView({
           </Button>
         </Tooltip>
         {ALL_EDGE_TYPES.map((type) => (
-          <label
+          <Label
             key={type}
             className="flex cursor-pointer items-center gap-1 rounded-none bg-transparent px-2 py-1 text-[10px] hover:bg-forensics-panel-strong"
           >
@@ -96,7 +96,7 @@ export function GraphVisualizationSectionView({
             />
             <ColorSwatch color={edgeTypeColor(type)} />
             <span>{t(EDGE_TYPE_KEYS[type])}</span>
-          </label>
+          </Label>
         ))}
       </div>
 
@@ -108,19 +108,7 @@ export function GraphVisualizationSectionView({
               <div className="mt-1">{t('graph.empty.description')}</div>
             </div>
           ) : (
-            <ForceGraph
-              nodes={model.graphData.nodes}
-              edges={model.graphData.edges}
-              selectedNodeId={model.selectedNodeId}
-              selectedEdgeId={model.selectedEdgeId}
-              onNodeClick={(node) => model.selectNode(node.id)}
-              onNodeDoubleClick={(node) => model.expandNode(node.id, 1)}
-              onEdgeClick={(edge) => model.selectEdge(edge.id)}
-              onBackgroundClick={model.clearSelection}
-              width={canvasSize.width}
-              height={canvasSize.height}
-              running={model.running}
-            />
+            graphCanvas
           )}
           {model.isLoadingGraph ? (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-forensics-surface/60">

@@ -1,6 +1,6 @@
 import { Badge } from '@/app/components/ui/badge';
 import { Disclosure } from '@/app/components/ui/disclosure';
-import type { StructureCoverageModel } from './coverage-summary';
+import type { StructureCoverageModel } from '../coverage-summary';
 
 export function StructureCoverageView({ model }: { model: StructureCoverageModel }) {
   return (

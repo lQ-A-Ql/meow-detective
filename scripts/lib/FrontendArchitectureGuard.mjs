@@ -8,7 +8,7 @@ import {
   inspectSvgAsset,
 } from './frontend-source-policy.mjs';
 
-const nativePattern = /<(button|input|select|textarea|dialog)\b/g;
+const nativePattern = /<(button|input|select|textarea|dialog|details|summary|label)\b/g;
 const componentTextPattern = /[\u3400-\u9fff]/;
 const sourcePattern = /\.(?:tsx|ts|svg)$/;
 
@@ -37,11 +37,19 @@ function scan(root) {
   if (fs.existsSync(featuresRoot)) {
     for (const entry of fs.readdirSync(featuresRoot, { withFileTypes: true })) {
       if (entry.isDirectory()) {
+        const featureDir = path.join(featuresRoot, entry.name);
         const hasIndex =
-          fs.existsSync(path.join(featuresRoot, entry.name, 'index.ts')) ||
-          fs.existsSync(path.join(featuresRoot, entry.name, 'index.tsx'));
+          fs.existsSync(path.join(featureDir, 'index.ts')) ||
+          fs.existsSync(path.join(featureDir, 'index.tsx'));
         if (!hasIndex) {
           violations.push(`frontend/src/features/${entry.name}: feature module must expose an index.ts public barrel`);
+        }
+        for (const child of fs.readdirSync(featureDir, { withFileTypes: true })) {
+          if (child.isFile() && child.name.endsWith('.tsx')) {
+            violations.push(
+              `frontend/src/features/${entry.name}/${child.name}: loose TSX files are not allowed at feature root; move to components/ or containers/`,
+            );
+          }
         }
       } else if (/\.(?:tsx|ts)$/.test(entry.name)) {
         violations.push(
@@ -92,6 +100,10 @@ function scan(root) {
 function selfTest() {
   if (!nativePattern.test('<select />')) throw new Error('native control pattern self-test failed');
   nativePattern.lastIndex = 0;
+  if (!nativePattern.test('<details />')) throw new Error('native details pattern self-test failed');
+  nativePattern.lastIndex = 0;
+  if (!nativePattern.test('<label />')) throw new Error('native label pattern self-test failed');
+  nativePattern.lastIndex = 0;
   if (!componentTextPattern.test('按钮')) throw new Error('copy pattern self-test failed');
   const view = 'frontend/src/features/case/components/View.tsx';
   const probes = [
@@ -100,6 +112,9 @@ function selfTest() {
     `<section className="rounded-ctl border bg-forensics-paper" />`,
     `import type { ReceiptRef } from '@/gen/proto/meow/evidence/v1/reference_pb';`,
     `import { Foo } from '@/features/jobs/components/Foo';`,
+    `import { BarContainer } from '../containers/BarContainer';`,
+    `import { BazContainer } from '@/features/jobs';`,
+    `export const x = navigator.platform;`,
     '// line\n'.repeat(501),
   ];
   for (const probe of probes) if (!inspectFrontendSource(view, probe).length) throw new Error('architecture violation escaped the self-test');

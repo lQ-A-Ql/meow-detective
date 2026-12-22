@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { EmptyState } from '@/components/data-display';
 import { registryBrowserClient } from '@/lib/api/registry-browser';
 import { useNativeRegistryContext } from '../hooks/use-native-registry-context';
 import { RegistryBrowserContainer } from './RegistryBrowserContainer';
@@ -9,6 +10,6 @@ export function NativeRegistryBrowserContainer({ dataSourceId }: { dataSourceId?
   return context ? (
     <RegistryBrowserContainer client={registryBrowserClient} context={context} />
   ) : (
-    <p className="registry-browser-message">{t('registryBrowser.errors.sourceUnavailable')}</p>
+    <EmptyState className="registry-browser-message">{t('registryBrowser.errors.sourceUnavailable')}</EmptyState>
   );
 }

@@ -1,13 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Puzzle } from '@/components/icons';
 import { DenseColumn, DenseDataTable } from '@/components/tables/DenseDataTable';
 import { DenseDataTableFrame } from '@/components/tables/DenseDataTableFrame';
-import { usePluginFamilyEntries } from '@/features/analysis/hooks';
-import type { PluginArtifactEntry, PluginModule } from '@/types/models';
-import { EmptyLine, WarningList } from '../components/panels/helpers';
-import { WeChatWorkspaceContainer } from '@/features/analysis/containers/WeChatWorkspaceContainer';
-import type { ReceiptRef } from '@/gen/proto/meow/evidence/v1/reference_pb';
+import type { PluginArtifactEntry } from '@/types/models';
 
 const DYNAMIC_ATTR_COLUMN_CAP = 6;
 
@@ -40,7 +35,7 @@ export function deriveDynamicAttrKeys(rows: readonly PluginArtifactEntry[]): str
     .map(([key]) => key);
 }
 
-function PluginFamilyAttrsDetail({ entry }: { entry: PluginArtifactEntry }) {
+export function PluginFamilyAttrsDetail({ entry }: { entry: PluginArtifactEntry }) {
   const { t } = useTranslation();
   const attrs = Object.entries(entry.attrs);
   return (
@@ -69,25 +64,40 @@ function PluginFamilyAttrsDetail({ entry }: { entry: PluginArtifactEntry }) {
   );
 }
 
-function PluginFamilyTable({
-  dataSourceId,
-  result,
-  pluginId,
-  family,
-  expectedCount,
-  loadContextKey,
-}: {
-  dataSourceId: string;
-  result?: ReceiptRef;
-  pluginId: string;
-  family: string;
-  expectedCount: bigint;
+export interface PluginFamilyTableViewProps {
+  rows: PluginArtifactEntry[];
+  totalCount: bigint;
+  truncated: boolean;
+  isLoading: boolean;
+  isError: boolean;
+  hasMore: boolean;
+  loadingMore: boolean;
+  loadMoreFailed: boolean;
   loadContextKey: string;
-}) {
+  loadStateKey: number;
+  selectedRowKey?: string;
+  onRowClick: (row: PluginArtifactEntry) => void;
+  onReachEnd: () => void;
+  onRetry: () => void;
+}
+
+export function PluginFamilyTableView({
+  rows,
+  totalCount,
+  truncated,
+  isLoading,
+  isError,
+  hasMore,
+  loadingMore,
+  loadMoreFailed,
+  loadContextKey,
+  loadStateKey,
+  selectedRowKey,
+  onRowClick,
+  onReachEnd,
+  onRetry,
+}: PluginFamilyTableViewProps) {
   const { t } = useTranslation();
-  const query = usePluginFamilyEntries({ dataSourceId, result, pluginId, family });
-  const rows = useMemo(() => query.data?.entries ?? [], [query.data]);
-  const [selectedRowKey, setSelectedRowKey] = useState<string>();
   const dynamicKeys = useMemo(() => deriveDynamicAttrKeys(rows), [rows]);
 
   const columns = useMemo<DenseColumn<PluginArtifactEntry>[]>(() => {
@@ -133,16 +143,12 @@ function PluginFamilyTable({
     return [...fixed, ...dynamic];
   }, [dynamicKeys, t]);
 
-  const totalCount = query.data?.totalCount ?? expectedCount;
-  const truncated = query.data?.truncated ?? false;
   const selectedEntry = selectedRowKey ? rows.find((row) => row.artifactId === selectedRowKey) : undefined;
 
   return (
     <div className="space-y-1">
-      {query.isLoading ? (
-        <div className="px-1 text-[11px] text-forensics-muted">{t('pluginModule.loading')}</div>
-      ) : null}
-      {!query.isLoading && (rows.length < totalCount || truncated) ? (
+      {isLoading ? <div className="px-1 text-[11px] text-forensics-muted">{t('pluginModule.loading')}</div> : null}
+      {!isLoading && (rows.length < totalCount || truncated) ? (
         <div className="flex flex-wrap items-center gap-2 px-1 text-[11px]">
           <span className="font-mono text-forensics-muted">
             {t('pluginModule.loadProgress', { loaded: rows.length, total: totalCount })}
@@ -158,87 +164,26 @@ function PluginFamilyTable({
           columns={columns}
           getRowKey={(row) => row.artifactId}
           selectedRowKey={selectedRowKey}
-          onRowClick={(row) => {
-            setSelectedRowKey((current) => (current === row.artifactId ? undefined : row.artifactId));
-          }}
+          onRowClick={onRowClick}
           emptyTitle={t('pluginModule.empty.title')}
           emptyDescription={t('pluginModule.empty.description')}
           filterable
           horizontalScroll
           loadContextKey={loadContextKey}
-          loadStateKey={query.dataUpdatedAt}
-          hasMore={Boolean(query.hasNextPage)}
-          loadingMore={query.isFetchingNextPage}
-          loadMoreFailed={query.isFetchNextPageError}
+          loadStateKey={loadStateKey}
+          hasMore={hasMore}
+          loadingMore={loadingMore}
+          loadMoreFailed={loadMoreFailed}
           loadMoreErrorText={t('pluginModule.loadError')}
-          onReachEnd={() => {
-            void query.fetchNextPage();
-          }}
-          onRetryLoadMore={() => query.refetch()}
-          initialLoadFailed={query.isError}
+          onReachEnd={onReachEnd}
+          onRetryLoadMore={onRetry}
+          initialLoadFailed={isError}
           initialLoadErrorText={t('pluginModule.loadError')}
           retryInitialLoadLabel={t('pluginModule.retry')}
-          onRetryInitialLoad={() => {
-            void query.refetch();
-          }}
+          onRetryInitialLoad={onRetry}
         />
       </DenseDataTableFrame>
       {selectedEntry ? <PluginFamilyAttrsDetail entry={selectedEntry} /> : null}
-    </div>
-  );
-}
-
-export interface PluginModulePanelProps {
-  dataSourceId: string;
-  result?: ReceiptRef;
-  module: PluginModule;
-  /** Source-context key; combined with pluginId/family to reset table state. */
-  loadContextKey?: string;
-}
-
-/** Generic plugin module panel: one dense table per declared family. */
-export function PluginModulePanel({ dataSourceId, result, module, loadContextKey }: PluginModulePanelProps) {
-  const { t } = useTranslation();
-  return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h3 className="flex flex-wrap items-center gap-2 text-[14px] font-light text-forensics-text">
-            <Puzzle size={16} />
-            <span>{module.displayName}</span>
-          </h3>
-          <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-forensics-muted">
-            <span className="rounded-none bg-forensics-panel-strong px-2 py-0.5 font-mono text-[10px] text-forensics-text-tertiary">
-              v{module.pluginVersion}
-            </span>
-            <span>
-              {t('pluginModule.totalCount')}: {module.totalCount.toString()}
-            </span>
-          </div>
-        </div>
-      </div>
-      {module.warnings.length > 0 ? <WarningList warnings={module.warnings} /> : null}
-      {module.pluginId === 'meow.plugin.wechat' ? (
-        <WeChatWorkspaceContainer dataSourceId={dataSourceId} result={result} />
-      ) : module.families.length === 0 ? (
-        <EmptyLine text={t('pluginModule.empty.description')} />
-      ) : (
-        module.families.map((family) => (
-          <section key={family.family}>
-            <div className="mb-2 text-[12px] font-light text-forensics-text">
-              {family.family} ({family.count.toString()})
-            </div>
-            <PluginFamilyTable
-              dataSourceId={dataSourceId}
-              result={result}
-              pluginId={module.pluginId}
-              family={family.family}
-              expectedCount={family.count}
-              loadContextKey={`${loadContextKey ?? ''}:${module.pluginId}:${family.family}`}
-            />
-          </section>
-        ))
-      )}
     </div>
   );
 }

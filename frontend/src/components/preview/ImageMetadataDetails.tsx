@@ -2,7 +2,10 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ActionIcon } from '@/components/controls/ActionIcon';
 import { Button } from '@/app/components/ui/button';
+import { Disclosure } from '@/app/components/ui/disclosure';
+import { StatusNotice } from '@/app/components/ui/status-notice';
 import { Tooltip } from '@/app/components/ui/tooltip';
+import { useCopyText } from '@/hooks/use-copy-text';
 import { formatBytes as formatByteSize } from '@/lib/format-bytes';
 import type { ImageIssueSeverity, ImageMetadata, ImageMetadataWarning, ImageStructureFinding } from '@/types/viewer';
 
@@ -106,11 +109,7 @@ function FindingList({ findings }: { findings?: ImageStructureFinding[] }) {
 function HashRow({ label, value }: { label: string; value: string }) {
   const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
-  const copy = async () => {
-    if (!navigator.clipboard?.writeText) return;
-    await navigator.clipboard.writeText(value);
-    setCopied(true);
-  };
+  const copy = useCopyText(value, { onSuccess: () => setCopied(true) });
   return (
     <div className="space-y-0.5">
       <div className="text-[10px] text-forensics-muted-light">{label}</div>
@@ -128,9 +127,7 @@ function HashRow({ label, value }: { label: string; value: string }) {
             type="button"
             size="xs"
             variant="forensicsOutline"
-            onClick={() => {
-              void copy();
-            }}
+            onClick={copy}
           >
             <ActionIcon name="copy" />
           </Button>
@@ -163,10 +160,10 @@ export function ImageMetadataDetails({ metadata, fileSize, metadataOnly = false 
   return (
     <div className="space-y-2">
       {metadataOnly ? (
-        <div className="space-y-0.5 border border-forensics-warning-border bg-forensics-warning-bg px-2 py-1 text-[10px] text-forensics-warning-text">
+        <StatusNotice tone="warning" className="space-y-0.5 border px-2 py-1 text-[10px]">
           <div className="font-light">{t('fileBrowser.preview.imageMetadata.metadataOnlyTitle')}</div>
           <div>{t('fileBrowser.preview.imageMetadata.metadataOnlyDetail')}</div>
-        </div>
+        </StatusNotice>
       ) : null}
 
       <div className="grid grid-cols-[92px_1fr] gap-1 font-mono text-[10px]">
@@ -201,32 +198,33 @@ export function ImageMetadataDetails({ metadata, fileSize, metadataOnly = false 
             </div>
           ))}
           {exifBlocks.map((block, index) => (
-            <details key={`${block.source}-${block.offset}-${index}`} className="font-mono text-[10px]">
-              <summary className="cursor-pointer text-forensics-text-secondary">
-                {block.source} · {formatOffset(block.offset)} · {block.length.toString()} B
-              </summary>
-              <div className="mt-1 space-y-1 border-l border-forensics-border pl-2">
-                <div className="grid grid-cols-[92px_1fr] gap-2">
-                  <span className="text-forensics-muted-light">
-                    {t('fileBrowser.preview.imageMetadata.fields.offset')}
-                  </span>
-                  <span>{formatOffset(block.offset) ?? '-'}</span>
-                  <span className="text-forensics-muted-light">
-                    {t('fileBrowser.preview.imageMetadata.fields.length')}
-                  </span>
-                  <span>{block.length.toString()}</span>
-                  <span className="text-forensics-muted-light">
-                    {t('fileBrowser.preview.imageMetadata.fields.decoded')}
-                  </span>
-                  <span>{block.decoded ? 'true' : 'false'}</span>
-                  <span className="text-forensics-muted-light">
-                    {t('fileBrowser.preview.imageMetadata.fields.fieldCount')}
-                  </span>
-                  <span>{block.fieldCount}</span>
-                </div>
-                <WarningList warnings={block.warnings} />
+            <Disclosure
+              key={`${block.source}-${block.offset}-${index}`}
+              className="mt-0 font-mono text-[10px] text-forensics-text-secondary"
+              summaryClassName="text-forensics-text-secondary"
+              contentClassName="space-y-1 border-l border-forensics-border pl-2"
+              summary={`${block.source} · ${formatOffset(block.offset)} · ${block.length.toString()} B`}
+            >
+              <div className="grid grid-cols-[92px_1fr] gap-2">
+                <span className="text-forensics-muted-light">
+                  {t('fileBrowser.preview.imageMetadata.fields.offset')}
+                </span>
+                <span>{formatOffset(block.offset) ?? '-'}</span>
+                <span className="text-forensics-muted-light">
+                  {t('fileBrowser.preview.imageMetadata.fields.length')}
+                </span>
+                <span>{block.length.toString()}</span>
+                <span className="text-forensics-muted-light">
+                  {t('fileBrowser.preview.imageMetadata.fields.decoded')}
+                </span>
+                <span>{block.decoded ? 'true' : 'false'}</span>
+                <span className="text-forensics-muted-light">
+                  {t('fileBrowser.preview.imageMetadata.fields.fieldCount')}
+                </span>
+                <span>{block.fieldCount}</span>
               </div>
-            </details>
+              <WarningList warnings={block.warnings} />
+            </Disclosure>
           ))}
         </div>
       ) : null}

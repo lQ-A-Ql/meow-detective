@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Clock, ZoomIn, ZoomOut } from '@/components/icons';
 import { ActionIcon } from '@/components/controls/ActionIcon';
 import { Tooltip } from '@/app/components/ui/tooltip';
@@ -6,6 +7,7 @@ import { Button } from '@/app/components/ui/button';
 import { Badge } from '@/app/components/ui/badge';
 import { evidenceReferenceKey } from '@/lib/evidence-reference';
 import { Input } from '@/app/components/ui/input';
+import { Label } from '@/app/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/app/components/ui/select';
 import { InspectorPane, InspectorSection, InspectorValue } from '@/components/layout/InspectorPane';
 import { ContextBar } from '@/components/layout/ContextBar';
@@ -13,7 +15,6 @@ import { DenseColumn, DenseDataTable } from '@/components/tables/DenseDataTable'
 import { DenseDataTableFrame } from '@/components/tables/DenseDataTableFrame';
 import { TimelineHistogram } from '@/features/timeline/components/TimelineHistogram';
 import { TimelineProjectionBanner } from '@/features/timeline/components/TimelineProjectionBanner';
-import { TimelineRangeSelector } from '@/features/timeline/components/TimelineRangeSelector';
 import { CapabilityProgressPanel } from '@/features/capability';
 import type { TimelineWorkspaceModel } from '@/features/timeline/use-timeline-workspace-model';
 import type { TimelineEvent } from '@/types/models';
@@ -22,10 +23,11 @@ import { WorkspaceCard } from '@/components/layout/WorkspaceCard';
 
 interface TimelineWorkspaceProps {
   model: TimelineWorkspaceModel;
+  rangeSelector?: ReactNode;
 }
 
 /** Pure timeline presentation surface. Query and selection behavior belong to the workspace model. */
-export function TimelineWorkspace({ model }: TimelineWorkspaceProps) {
+export function TimelineWorkspace({ model, rangeSelector }: TimelineWorkspaceProps) {
   const { t } = useTranslation();
   const columns: DenseColumn<TimelineEvent>[] = [
     {
@@ -73,7 +75,7 @@ export function TimelineWorkspace({ model }: TimelineWorkspaceProps) {
                 </span>
               </div>
               <div className="h-4 border-l border-forensics-border" />
-              <label className="flex items-center gap-1.5 text-[11px] text-forensics-muted-light">
+              <Label className="flex items-center gap-1.5 text-[11px] text-forensics-muted-light">
                 {t('timeline.start')}
                 <Input
                   type="datetime-local"
@@ -84,8 +86,8 @@ export function TimelineWorkspace({ model }: TimelineWorkspaceProps) {
                   inputSize="inline"
                   className={model.draftDatesValid ? '' : 'border-forensics-error-border'}
                 />
-              </label>
-              <label className="flex items-center gap-1.5 text-[11px] text-forensics-muted-light">
+              </Label>
+              <Label className="flex items-center gap-1.5 text-[11px] text-forensics-muted-light">
                 {t('timeline.end')}
                 <Input
                   type="datetime-local"
@@ -96,7 +98,7 @@ export function TimelineWorkspace({ model }: TimelineWorkspaceProps) {
                   inputSize="inline"
                   className={model.draftDatesValid ? '' : 'border-forensics-error-border'}
                 />
-              </label>
+              </Label>
               {!model.draftDatesValid ? (
                 <span className="text-[11px] text-forensics-error-text">{t('timeline.invalidDate')}</span>
               ) : null}
@@ -112,7 +114,7 @@ export function TimelineWorkspace({ model }: TimelineWorkspaceProps) {
                   <ActionIcon name="history" />
                 </Button>
               </Tooltip>
-              <label className="flex items-center gap-1.5 text-[11px] text-forensics-muted-light">
+              <Label className="flex items-center gap-1.5 text-[11px] text-forensics-muted-light">
                 {t('timeline.type')}
                 <Select value={model.eventType} onValueChange={model.selectEventType}>
                   <SelectTrigger variant="forensics" size="xs" className="w-28">
@@ -127,7 +129,7 @@ export function TimelineWorkspace({ model }: TimelineWorkspaceProps) {
                     ))}
                   </SelectContent>
                 </Select>
-              </label>
+              </Label>
               <Tooltip content={t('timeline.clear')}>
                 <Button
                   aria-label={t('timeline.clear')}
@@ -167,16 +169,7 @@ export function TimelineWorkspace({ model }: TimelineWorkspaceProps) {
 
         <div className="flex h-32 shrink-0 flex-col p-4">
           <TimelineHistogram bars={model.bars} onSelectRange={model.selectTimeBucket} />
-          <TimelineRangeSelector
-            domainStart={model.timelineStartTs}
-            domainEnd={model.timelineEndTs}
-            selectedStart={model.selectedTimeStart}
-            selectedEnd={model.selectedTimeEnd}
-            onChange={model.selectTimeRange}
-            startLabel={t('timeline.rangeSelector.start')}
-            endLabel={t('timeline.rangeSelector.end')}
-            rangeLabel={t('timeline.rangeSelector.label')}
-          />
+          {rangeSelector}
         </div>
 
         <div className="flex min-h-0 flex-1 overflow-hidden">

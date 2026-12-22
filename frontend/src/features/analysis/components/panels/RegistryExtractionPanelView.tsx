@@ -1,21 +1,25 @@
+import type { ReactNode } from 'react';
 import type { RegistryPanelModel } from '../../hooks/use-registry-panel-model';
 import type { DenseColumn } from '@/components/tables/DenseDataTable';
 import { PanelTabs, TabsContent } from '@/components/tabs/PanelTabs';
 import { DenseDataTable } from '@/components/tables/DenseDataTable';
 import { DenseDataTableFrame } from '@/components/tables/DenseDataTableFrame';
+import { EmptyState } from '@/components/data-display';
 import { ExtractionTableSection } from './helpers';
-import { NativeRegistryBrowserContainer } from '@/features/registry-browser';
-import { RegistryHardwareContainer } from '@/features/registry-hardware';
 import { createRegistryColumns } from './registry-columns';
 
 const TABLE_CONTENT_CLASS = 'm-0 flex-col overflow-hidden data-[state=active]:flex data-[state=inactive]:hidden';
 
 export function RegistryExtractionPanelView({
   model,
-  dataSourceId,
+  hardwarePanel,
+  rawBrowserPanel,
+  hasDataSource = false,
 }: {
   model: RegistryPanelModel;
-  dataSourceId?: string;
+  hardwarePanel?: ReactNode;
+  rawBrowserPanel?: ReactNode;
+  hasDataSource?: boolean;
 }) {
   const { t, activeTab, setActiveTab, info, data, tabs, stats, empty } = model;
   const columns = createRegistryColumns(t);
@@ -70,9 +74,7 @@ export function RegistryExtractionPanelView({
             />
           </TabsContent>
           <TabsContent value="hardware" className={TABLE_CONTENT_CLASS}>
-            {activeTab === 'hardware' ? (
-              <RegistryHardwareContainer devices={data?.hardwareDevices ?? []} warnings={data?.warnings ?? []} />
-            ) : null}
+            {hardwarePanel}
           </TabsContent>
           <TabsContent value="network" className={TABLE_CONTENT_CLASS}>
             <div className="space-y-3">
@@ -110,10 +112,12 @@ export function RegistryExtractionPanelView({
           </TabsContent>
           <TabsContent value="raw" data-registry-raw className={`${TABLE_CONTENT_CLASS} min-h-0 flex-1`}>
             {activeTab === 'raw' ? (
-              dataSourceId ? (
-                <NativeRegistryBrowserContainer dataSourceId={dataSourceId} />
+              hasDataSource ? (
+                rawBrowserPanel
               ) : (
-                <p className="registry-browser-message">{t('registryBrowser.errors.sourceUnavailable')}</p>
+                <EmptyState className="registry-browser-message">
+                  {t('registryBrowser.errors.sourceUnavailable')}
+                </EmptyState>
               )
             ) : null}
           </TabsContent>

@@ -1,11 +1,12 @@
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { LinuxArtifactSummary } from '@/types/models';
+import type { LinuxServicesPanelProps } from '@/features/analysis/use-linux-services-panel-model';
 import { DenseColumn, DenseDataTable } from '@/components/tables/DenseDataTable';
 import { DenseDataTableFrame } from '@/components/tables/DenseDataTableFrame';
 import { ExtractionTableSection } from './helpers';
 import { useLinuxColumns } from './linuxColumns';
 import { LinuxOverviewSection } from './LinuxOverviewSection';
-import { LinuxServicesPanel } from './LinuxServicesPanel';
 import { LinuxDockerPanel } from './LinuxDockerPanel';
 
 export type LinuxArtifactTabKey =
@@ -70,6 +71,7 @@ export function LinuxArtifactsPanel({
   onRetryLoadMore,
   loadContextKey,
   loadStateKey,
+  renderServicesPanel,
 }: {
   summary: LinuxArtifactSummary;
   activeTab?: LinuxArtifactTabKey;
@@ -81,6 +83,7 @@ export function LinuxArtifactsPanel({
   onRetryLoadMore?: () => unknown;
   loadContextKey?: string;
   loadStateKey?: string | number;
+  renderServicesPanel?: (props: LinuxServicesPanelProps) => ReactNode;
 }) {
   const { t } = useTranslation();
 
@@ -244,19 +247,19 @@ export function LinuxArtifactsPanel({
         )}
       </div>
     ),
-    services: (
-      <LinuxServicesPanel
-        rows={info.systemConfigs}
-        total={families.systemConfig.total}
-        hasMore={hasMore && families.systemConfig.loaded < families.systemConfig.total}
-        loadingMore={loadingMore}
-        loadMoreFailed={loadMoreFailed}
-        onLoadMore={onLoadMore}
-        onRetryLoadMore={onRetryLoadMore}
-        loadContextKey={tableLoadContextKey}
-        loadStateKey={loadStateKey}
-      />
-    ),
+    services: renderServicesPanel
+      ? renderServicesPanel({
+          rows: info.systemConfigs,
+          total: families.systemConfig.total,
+          hasMore: hasMore && families.systemConfig.loaded < families.systemConfig.total,
+          loadingMore,
+          loadMoreFailed,
+          onLoadMore,
+          onRetryLoadMore,
+          loadContextKey: tableLoadContextKey,
+          loadStateKey,
+        })
+      : null,
     docker: (
       <LinuxDockerPanel
         rows={info.systemConfigs}

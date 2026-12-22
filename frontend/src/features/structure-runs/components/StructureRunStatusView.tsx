@@ -3,8 +3,9 @@ import { Badge } from '@/app/components/ui/badge';
 import { Button } from '@/app/components/ui/button';
 import { Disclosure } from '@/app/components/ui/disclosure';
 import { Progress } from '@/app/components/ui/progress';
-import type { useStructureRunStatus } from './hooks/use-structure-run-status';
-import { coverageSummaryModel } from './coverage-summary';
+import { StatusNotice } from '@/app/components/ui/status-notice';
+import type { useStructureRunStatus } from '../hooks/use-structure-run-status';
+import { coverageSummaryModel } from '../coverage-summary';
 import { StructureCoverageView } from './StructureCoverageView';
 import { StructureGoalDiagnosticsView } from './StructureGoalDiagnosticsView';
 import { StructureLineageView } from './StructureLineageView';
@@ -37,8 +38,16 @@ export function StructureRunStatusView({ model, expanded, onExpandedChange }: Pr
         </>
       ) : null}
       {active || model.loading ? <Progress value={null} indeterminate aria-label={t('structureRun.loading')} /> : null}
-      {recovery ? <div role="alert">{recovery.message}</div> : null}
-      {model.errorText ? <div role="alert">{model.errorText}</div> : null}
+      {recovery ? (
+        <StatusNotice tone="error" role="alert" className="border-0 bg-transparent p-0">
+          {recovery.message}
+        </StatusNotice>
+      ) : null}
+      {model.errorText ? (
+        <StatusNotice tone="error" role="alert" className="border-0 bg-transparent p-0">
+          {model.errorText}
+        </StatusNotice>
+      ) : null}
       {model.errorText ? (
         <Button shape="pill" variant="ghost" onClick={model.reloadResults}>
           {t('structureRun.reloadResults')}

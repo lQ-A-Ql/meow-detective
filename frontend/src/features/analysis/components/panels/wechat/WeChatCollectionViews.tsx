@@ -1,6 +1,7 @@
 import { Bookmark, Image, Search, UserRoundCheck, UserRoundX } from '@/components/icons';
 import { useTranslation } from 'react-i18next';
 import { Badge } from '@/app/components/ui/badge';
+import { Disclosure } from '@/app/components/ui/disclosure';
 import { Input } from '@/app/components/ui/input';
 import { InlineMedia } from '@/app/components/ui/inline-media';
 import { ExternalMediaPreview } from '@/app/components/ui/external-media-preview';
@@ -175,12 +176,15 @@ export function WeChatMomentsView({ moments, loadState }: { moments: WeChatMomen
                             />
                           )}
                           {media.url || media.thumbUrl || media.urlLocator || media.thumbLocator ? (
-                            <details className="mt-1 text-[9px] opacity-70">
-                              <summary>{t('wechatWorkspace.mediaReference')}</summary>
-                              <code className="mt-1 block max-h-16 overflow-auto scrollbar-none break-all">
+                            <Disclosure
+                              className="mt-1 text-[9px] text-current opacity-70"
+                              contentClassName="mt-1"
+                              summary={t('wechatWorkspace.mediaReference')}
+                            >
+                              <code className="block max-h-16 overflow-auto scrollbar-none break-all">
                                 {media.url ?? media.thumbUrl ?? media.urlLocator ?? media.thumbLocator}
                               </code>
-                            </details>
+                            </Disclosure>
                           ) : null}
                         </div>
                       ))

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ActionIcon } from '@/components/controls/ActionIcon';
 import { Button } from '@/app/components/ui/button';
@@ -7,7 +8,6 @@ import { WorkspaceCard } from '@/components/layout/WorkspaceCard';
 import { WorkspaceFrame } from '@/components/layout/WorkspaceFrame';
 import { ActionBar } from '@/components/layout/ActionBar';
 import { AnchorNav } from '@/components/layout/AnchorNav';
-import { McpSectionContainer } from '@/features/mcp';
 import { ImportPerformanceSection } from '@/features/settings/components/ImportPerformanceSection';
 import { PreviewSection } from '@/features/settings/components/PreviewSection';
 import { StoragePathsSection } from '@/features/settings/components/StoragePathsSection';
@@ -20,10 +20,11 @@ import type { useUpdateModel } from '@/features/app-update';
 interface SettingsWorkspaceProps {
   model: ReturnType<typeof useSettingsPageModel>;
   update: ReturnType<typeof useUpdateModel>;
+  mcpSection?: ReactNode;
 }
 
 /** Pure settings presentation surface. Settings persistence belongs to the page model. */
-export function SettingsWorkspace({ model, update }: SettingsWorkspaceProps) {
+export function SettingsWorkspace({ model, update, mcpSection }: SettingsWorkspaceProps) {
   const { t } = useTranslation();
   const { settings, setSettings, settingsMessage, savingSettings, saveSettings } = model;
   const anchors = [
@@ -71,10 +72,10 @@ export function SettingsWorkspace({ model, update }: SettingsWorkspaceProps) {
             />
           </section>
           <section id="settings-mcp" className="scroll-mt-4">
-            <McpSectionContainer />
+            {mcpSection}
           </section>
           <section id="settings-system" className="scroll-mt-4">
-            <SystemInfoSection version={update.info?.currentVersion} />
+            <SystemInfoSection version={update.info?.currentVersion} platformLabel={model.platformLabel} />
           </section>
           <section id="settings-updates" className="scroll-mt-4">
             <UpdateSection model={update} />

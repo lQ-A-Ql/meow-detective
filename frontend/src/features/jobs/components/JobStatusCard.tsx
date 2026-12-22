@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Progress } from '@/app/components/ui/progress';
 import { Disclosure } from '@/app/components/ui/disclosure';
@@ -5,16 +6,16 @@ import { getImportPhaseLabel, getImportPhaseStateLabel } from '@/features/jobs/i
 import { ImportProgressMetrics } from '@/features/jobs/components/ImportProgressMetrics';
 import { JobOutcomeBadges } from '@/features/jobs/components/JobOutcomeBadges';
 import { activeJobProgress } from '@/features/jobs/model/job-progress';
-import { StructureRunStatusContainer } from '@/features/structure-runs';
 import type { ImportPhaseProgress, JobSnapshot } from '@/types/models';
 
 interface JobStatusCardProps {
   job: JobSnapshot;
   phase?: ImportPhaseProgress;
   tone: 'pending' | 'running' | 'completed' | 'failed' | 'warning' | 'cancelling' | 'cancelled';
+  renderStructureRun?: (runId: string) => ReactNode;
 }
 
-export function JobStatusCard({ job, tone, phase }: JobStatusCardProps) {
+export function JobStatusCard({ job, tone, phase, renderStructureRun }: JobStatusCardProps) {
   const { t } = useTranslation();
   const className = cardClass(tone);
   const currentPhase = phase?.jobId === job.id ? phase : undefined;
@@ -31,7 +32,7 @@ export function JobStatusCard({ job, tone, phase }: JobStatusCardProps) {
     return (
       <div className={`${className} min-w-0 max-w-full overflow-hidden`}>
         <div>{job.name}</div>
-        <StructureRunStatusContainer runId={job.structureRun.runId} />
+        {renderStructureRun ? renderStructureRun(job.structureRun.runId) : null}
         <JobOutcomeBadges job={job} />
       </div>
     );

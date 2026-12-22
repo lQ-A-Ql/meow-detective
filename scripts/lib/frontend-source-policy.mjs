@@ -152,14 +152,46 @@ export function inspectFrontendSource(relativePath, text) {
     return resolvedPath;
   }
 
+  function checkContainerBoundary(node, modulePath, bindings) {
+    if (!isFeatureView) return;
+    if (/(?:^|\/)containers(?:\/|$)/.test(modulePath)) {
+      report(node, 'feature views must not import or re-export containers; inject via container slots');
+      return;
+    }
+    if (bindings && ts.isNamedImports(bindings)) {
+      for (const item of bindings.elements) {
+        if (item.isTypeOnly) continue;
+        const importedName = item.propertyName?.text ?? item.name.text;
+        if (/^.+?(?:Container|Controller)$/.test(importedName)) {
+          report(item, 'feature views must not import containers or controllers; inject via container slots');
+        }
+      }
+    }
+    if (bindings && ts.isNamedExports(bindings)) {
+      for (const item of bindings.elements) {
+        if (item.isTypeOnly) continue;
+        const exportedName = item.propertyName?.text ?? item.name.text;
+        if (/^.+?(?:Container|Controller)$/.test(exportedName)) {
+          report(item, 'feature views must not re-export containers or controllers');
+        }
+      }
+    }
+  }
+
   function visit(node) {
     if (ts.isExportDeclaration(node) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
       checkModuleBoundary(node, node.moduleSpecifier.text);
+      if (!node.isTypeOnly) {
+        checkContainerBoundary(node, node.moduleSpecifier.text, node.exportClause);
+      }
     }
     if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
       const modulePath = node.moduleSpecifier.text;
       const clause = node.importClause;
       const resolvedPath = checkModuleBoundary(node, modulePath) ?? modulePath;
+      if (clause && !clause.isTypeOnly) {
+        checkContainerBoundary(node, modulePath, clause.namedBindings);
+      }
       // UI-only translation/column factories and virtualizer libraries belong to rendering;
       // project state/IO hooks are resolved by path as well as imported symbol (including aliases).
       const projectHook =
@@ -206,6 +238,26 @@ export function inspectFrontendSource(relativePath, text) {
     ) {
       if (/#(?:[0-9a-f]{3,8})\b|(?:^|[^a-z0-9]|_)(?:rgb|hsl)a?\s*\(/i.test(node.text))
         report(node, 'literal colors, including Tailwind shadows, belong in theme tokens');
+    }
+    if (
+      isFeatureView &&
+      ts.isIdentifier(node) &&
+      ['window', 'document', 'navigator', 'localStorage', 'sessionStorage'].includes(node.text)
+    ) {
+      const parent = node.parent;
+      const isPropertyKey =
+        (ts.isPropertyAccessExpression(parent) && parent.name === node) ||
+        (ts.isPropertyAssignment(parent) && parent.name === node) ||
+        ts.isTypeReferenceNode(parent) ||
+        ts.isTypeQueryNode(parent) ||
+        ts.isParameter(parent) ||
+        ts.isVariableDeclaration(parent) ||
+        ts.isBindingElement(parent) ||
+        ts.isImportSpecifier(parent) ||
+        ts.isExportSpecifier(parent);
+      if (!isPropertyKey) {
+        report(node, 'feature views must not access browser globals directly; move to a model/hook');
+      }
     }
     if (isFeatureView && !isPrimitive && ts.isJsxAttribute(node) && node.name.getText(source) === 'className') {
       const content = node.initializer?.getText(source) ?? '';

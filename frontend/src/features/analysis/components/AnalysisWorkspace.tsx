@@ -1,9 +1,12 @@
+import type { ReactNode } from 'react';
 import { errorMessage } from '@/lib/errors';
 import { useTranslation } from 'react-i18next';
 import { AnalysisEmptyState, AnalysisHeader } from '@/features/analysis/components/AnalysisPanels';
-import { AnalysisSourceSidebar } from '@/features/analysis/components/AnalysisSourceSidebar';
 import { AndroidAnalysisView } from '@/features/analysis/components/AndroidAnalysisView';
-import { LinuxAnalysisView } from '@/features/analysis/components/LinuxAnalysisView';
+import {
+  LinuxAnalysisView,
+  type LinuxServicesPanelRenderProps,
+} from '@/features/analysis/components/LinuxAnalysisView';
 import { WindowsAnalysisView } from '@/features/analysis/components/WindowsAnalysisView';
 import type { AnalysisWorkspaceModel } from '@/features/analysis/use-analysis-workspace-model';
 import { CapabilityProgressPanel } from '@/features/capability';
@@ -12,33 +15,34 @@ import { WorkspaceCard } from '@/components/layout/WorkspaceCard';
 
 interface AnalysisWorkspaceProps {
   model: AnalysisWorkspaceModel;
+  sidebar?: ReactNode;
+  windowsRegistryPanel?: ReactNode;
+  windowsEmailPanel?: ReactNode;
+  windowsEventLogPanel?: ReactNode;
+  windowsFileClassificationPanel?: ReactNode;
+  windowsPluginPanel?: ReactNode;
+  renderLinuxServicesPanel?: (props: LinuxServicesPanelRenderProps) => ReactNode;
+  linuxPluginPanel?: ReactNode;
 }
 
 /** Pure analysis presentation surface. Runtime orchestration belongs to the feature model. */
-export function AnalysisWorkspace({ model }: AnalysisWorkspaceProps) {
+export function AnalysisWorkspace({
+  model,
+  sidebar,
+  windowsRegistryPanel,
+  windowsEmailPanel,
+  windowsEventLogPanel,
+  windowsFileClassificationPanel,
+  windowsPluginPanel,
+  renderLinuxServicesPanel,
+  linuxPluginPanel,
+}: AnalysisWorkspaceProps) {
   const { t } = useTranslation();
   return (
     <WorkspaceFrame>
       {model.hasCase ? (
         <WorkspaceCard className="flex w-52 shrink-0" aria-label={t('analysis.sidebar.treeLabel')}>
-          <AnalysisSourceSidebar
-            dataSources={model.readyDataSources}
-            selectedDataSourceId={model.selectedDataSourceId}
-            disabled={model.analysisMutationPending}
-            progress={model.labeledExtractionProgress}
-            windowsNodeCounts={model.windowsNodeCounts}
-            linuxNodeCounts={model.linuxNodeCounts}
-            activeWindowsTab={model.activeTab}
-            activeLinuxTab={model.activeLinuxTab}
-            activeAndroidTab={model.activeAndroidTab}
-            onSelectDataSource={model.selectDataSource}
-            onWindowsTabChange={model.setActiveTab}
-            onLinuxTabChange={model.setActiveLinuxTab}
-            onAndroidTabChange={model.setActiveAndroidTab}
-            pluginModules={model.pluginModules}
-            activePluginId={model.activePluginId}
-            onSelectPluginModule={model.selectPluginModule}
-          />
+          {sidebar}
         </WorkspaceCard>
       ) : null}
       <WorkspaceCard className="flex flex-1 flex-col" aria-label={t('analysis.sidebar.treeLabel')}>
@@ -82,6 +86,11 @@ export function AnalysisWorkspace({ model }: AnalysisWorkspaceProps) {
               activePluginId={model.activePluginId}
               dataSourceId={model.selectedDataSourceId}
               result={model.selectedSourceResult}
+              registryPanel={windowsRegistryPanel}
+              emailPanel={windowsEmailPanel}
+              eventLogPanel={windowsEventLogPanel}
+              fileClassificationPanel={windowsFileClassificationPanel}
+              pluginPanel={windowsPluginPanel}
             />
           ) : model.selectedPlatform === 'linux' ? (
             <LinuxAnalysisView
@@ -105,6 +114,8 @@ export function AnalysisWorkspace({ model }: AnalysisWorkspaceProps) {
               activePluginId={model.activePluginId}
               dataSourceId={model.selectedDataSourceId}
               result={model.selectedSourceResult}
+              renderServicesPanel={renderLinuxServicesPanel}
+              pluginPanel={linuxPluginPanel}
             />
           ) : model.selectedPlatform === 'android' ? (
             <AndroidAnalysisView

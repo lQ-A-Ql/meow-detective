@@ -1,8 +1,10 @@
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/app/components/ui/button';
 import { Input } from '@/app/components/ui/input';
 import { ScrollArea } from '@/app/components/ui/scroll-area';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/app/components/ui/select';
+import { StatusNotice } from '@/app/components/ui/status-notice';
 import { EmptyState } from '@/components/data-display';
 import { StatusBadge } from '@/components/status/StatusBadge';
 import { WorkspaceFrame } from '@/components/layout/WorkspaceFrame';
@@ -10,11 +12,18 @@ import { WorkspaceCard } from '@/components/layout/WorkspaceCard';
 import { GitBranch, Network, ZoomIn, ZoomOut } from '@/components/icons';
 import { ActionIcon } from '@/components/controls/ActionIcon';
 import type { ClusterWorkspaceModel } from '../model/use-cluster-workspace-model';
-import { NetworkTopologyCanvas } from './NetworkTopologyCanvas';
 import { ClusterObjectInspector } from './ClusterObjectInspector';
 import { stateLabel } from '../logic/labels';
 
-export function ClusterWorkspace({ model, onImport }: { model: ClusterWorkspaceModel; onImport: () => void }) {
+export function ClusterWorkspace({
+  model,
+  onImport,
+  topologyCanvas,
+}: {
+  model: ClusterWorkspaceModel;
+  onImport: () => void;
+  topologyCanvas?: ReactNode;
+}) {
   const { t } = useTranslation();
   if (!model.hasCase) return <EmptyState>{t('infrastructure.noCase')}</EmptyState>;
   return (
@@ -53,12 +62,9 @@ export function ClusterWorkspace({ model, onImport }: { model: ClusterWorkspaceM
           </Button>
         </header>
         {model.error ? (
-          <div
-            role="alert"
-            className="border-b border-forensics-error-border px-4 py-2 text-xs text-forensics-error-text"
-          >
+          <StatusNotice tone="error" role="alert" className="py-2 text-xs">
             {model.error}
-          </div>
+          </StatusNotice>
         ) : null}
         <div className="flex min-h-0 flex-1">
           <aside className="flex w-56 shrink-0 flex-col border-r border-forensics-divider">
@@ -167,15 +173,7 @@ export function ClusterWorkspace({ model, onImport }: { model: ClusterWorkspaceM
               {model.loading ? (
                 <EmptyState>{t('common.loading')}</EmptyState>
               ) : model.nodes.length ? (
-                <NetworkTopologyCanvas
-                  nodes={model.nodes}
-                  edges={model.edges}
-                  selectedId={model.selectedId}
-                  onSelect={model.setSelectedId}
-                  t={t}
-                  view={model.view}
-                  zoom={model.zoom}
-                />
+                topologyCanvas
               ) : (
                 <EmptyState
                   title={t('clusterWorkspace.empty')}

@@ -2,6 +2,7 @@ import { Image, Link, MessageSquare, Mic, Search, Smile, Video } from '@/compone
 import { ListRow } from '@/components/lists/ListRow';
 import { useTranslation } from 'react-i18next';
 
+import { Disclosure } from '@/app/components/ui/disclosure';
 import { Input } from '@/app/components/ui/input';
 import { InlineMedia } from '@/app/components/ui/inline-media';
 import { ExternalMediaPreview } from '@/app/components/ui/external-media-preview';
@@ -137,10 +138,13 @@ function MessageBody({ message }: { message: WeChatMessage }) {
         ))}
         {reference ? <div className="mt-1 break-all font-mono text-[9px] opacity-70">{reference}</div> : null}
         {opaqueLocator ? (
-          <details className="mt-1 text-[9px] opacity-70">
-            <summary>{t('wechatWorkspace.opaqueLocator')}</summary>
-            <code className="mt-1 block max-h-16 overflow-auto scrollbar-none break-all">{opaqueLocator}</code>
-          </details>
+          <Disclosure
+            className="mt-1 text-[9px] text-current opacity-70"
+            contentClassName="mt-1"
+            summary={t('wechatWorkspace.opaqueLocator')}
+          >
+            <code className="block max-h-16 overflow-auto scrollbar-none break-all">{opaqueLocator}</code>
+          </Disclosure>
         ) : null}
       </div>
     );

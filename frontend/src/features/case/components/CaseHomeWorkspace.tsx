@@ -1,75 +1,27 @@
+import type { ReactNode } from 'react';
 import { WorkspaceFrame } from '@/components/layout/WorkspaceFrame';
 import { WorkspaceCard } from '@/components/layout/WorkspaceCard';
 import { Progress } from '@/app/components/ui/progress';
 import { ActionIcon } from '@/components/controls/ActionIcon';
 import { Tooltip } from '@/app/components/ui/tooltip';
 import { Button } from '@/app/components/ui/button';
-import { ConfirmationDialog } from '@/app/components/ui/confirmation-dialog';
 import { useTranslation } from 'react-i18next';
-import { CaseWelcomeContainer } from '@/features/case/containers/CaseWelcomeContainer';
 import { DataSourcesPanel } from '@/features/case/components/CaseOverview';
 import type { CaseHomeModel } from '@/features/case/use-case-home-model';
-import { ImportDataSourceDialog } from '@/features/import';
 import { BrandWatermark } from '@/components/brand';
 import { RecentCasesDialog } from './RecentCasesDialog';
 
 interface CaseHomeWorkspaceProps {
   model: CaseHomeModel;
+  confirmation?: ReactNode;
+  importDialogs?: ReactNode;
+  renderStructureRun?: (runId: string) => ReactNode;
 }
 
-export function CaseHomeWorkspace({ model }: CaseHomeWorkspaceProps) {
+export function CaseHomeWorkspace({ model, confirmation, importDialogs, renderStructureRun }: CaseHomeWorkspaceProps) {
   const { t } = useTranslation();
-  const deleteTarget = model.deleteTarget;
-  const confirmation = (
-    <ConfirmationDialog
-      open={Boolean(deleteTarget)}
-      onOpenChange={(open) => {
-        if (!open) model.setDeleteTarget(undefined);
-      }}
-      title={
-        deleteTarget?.kind === 'case'
-          ? t('caseHome.confirm.deleteCaseTitle')
-          : t('caseHome.confirm.deleteDataSourceTitle')
-      }
-      description={
-        deleteTarget?.kind === 'case' ? (
-          <>
-            {t('caseHome.confirm.deleteCaseDescription', { name: deleteTarget.value.name })}
-            <span className="mt-2 block break-all font-mono">{deleteTarget.value.caseRoot}</span>
-          </>
-        ) : (
-          t('caseHome.confirm.deleteDataSourceDescription', { name: deleteTarget?.value.name ?? '' })
-        )
-      }
-      cancelLabel={t('caseHome.actions.cancel')}
-      confirmLabel={t('caseHome.actions.delete')}
-      onConfirm={model.confirmDelete}
-      destructive
-    />
-  );
-
   if (!model.currentCase) {
-    return (
-      <>
-        {confirmation}
-        <CaseWelcomeContainer
-          caseRoot={model.caseRoot}
-          setCaseRoot={model.updateCaseRoot}
-          caseName={model.caseName}
-          setCaseName={model.setCaseName}
-          onCreateCase={model.createCase}
-          createPending={model.createCasePending}
-          createError={model.createCaseError}
-          openCasePath={model.openCasePath}
-          setOpenCasePath={model.setOpenCasePath}
-          onOpenCase={model.openCase}
-          openPending={model.openCasePending}
-          openError={model.openCaseError}
-          recentCases={model.recentCases}
-          onRequestDeleteCase={model.requestDeleteCase}
-        />
-      </>
-    );
+    return confirmation ?? null;
   }
 
   return (
@@ -136,27 +88,7 @@ export function CaseHomeWorkspace({ model }: CaseHomeWorkspaceProps) {
             </div>
           </section>
 
-          <ImportDataSourceDialog
-            open={model.importDialogOpen}
-            onOpenChange={model.setImportDialogOpen}
-            onImport={model.importDataSource}
-            importPending={model.importPending}
-            pickSourcePath={model.pickImportSourcePath}
-            pickDirectoryPath={model.pickImportDirectoryPath}
-            listLocalDisks={model.listLocalDisks}
-          />
-          <ImportDataSourceDialog
-            open={model.raidImportOpen}
-            onOpenChange={model.setRaidImportOpen}
-            onImport={model.importDataSource}
-            importPending={model.importPending}
-            pickSourcePath={model.pickImportSourcePath}
-            pickDirectoryPath={model.pickImportDirectoryPath}
-            listLocalDisks={model.listLocalDisks}
-            initialPlatform="linux"
-            initialSourceKind="linuxEvidenceSet"
-            initialStep="config"
-          />
+          {importDialogs}
           <RecentCasesDialog
             open={model.deleteCaseDialogOpen}
             onOpenChange={model.setDeleteCaseDialogOpen}
@@ -187,6 +119,7 @@ export function CaseHomeWorkspace({ model }: CaseHomeWorkspaceProps) {
                   logicalDiskDigestLoading={model.logicalDiskDigestLoading}
                   logicalDiskDigestError={model.logicalDiskDigestErrorText}
                   onCalculateLogicalDiskDigest={model.calculateLogicalDiskDigest}
+                  renderStructureRun={renderStructureRun}
                 />
               </div>
             </div>

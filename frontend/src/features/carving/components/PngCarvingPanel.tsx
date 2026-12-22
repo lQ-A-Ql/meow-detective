@@ -4,7 +4,7 @@ import { ActionIcon } from '@/components/controls/ActionIcon';
 import { Input } from '@/app/components/ui/input';
 import { Badge } from '@/app/components/ui/badge';
 import { HexViewer } from '@/components/viewers/HexViewer';
-import type { PngCarvingModel, ZipCarvingModel } from './hooks';
+import type { PngCarvingModel, ZipCarvingModel } from '../hooks';
 import { useTranslation } from 'react-i18next';
 import { CollapsibleSection } from '@/components/layout/CollapsibleSection';
 import { ScrollArea } from '@/app/components/ui/scroll-area';

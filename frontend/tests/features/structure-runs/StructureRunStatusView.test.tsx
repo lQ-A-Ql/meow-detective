@@ -7,7 +7,7 @@ import i18n from '@/i18n';
 import { RunState } from '@/gen/proto/meow/structure/v1/run_pb';
 import { RunSummarySchema } from '@/gen/proto/meow/structure/query/v1/query_pb';
 import { summary as projectSummary } from '@/lib/api/structure-codec';
-import { StructureRunStatusView } from '@/features/structure-runs/StructureRunStatusView';
+import { StructureRunStatusView } from '@/features/structure-runs/components/StructureRunStatusView';
 import { useStructureRunActions } from '@/features/structure-runs/hooks/use-structure-run-actions';
 import type { StructureRunSummary } from '@/types/structureRun';
 
@@ -16,10 +16,10 @@ vi.mock('@/lib/api/structureRuns', () => ({
   retryStructureRun: requests.retry,
   cancelStructureRun: requests.cancel,
 }));
-vi.mock('@/features/structure-runs/StructureGoalDiagnosticsView', () => ({
+vi.mock('@/features/structure-runs/components/StructureGoalDiagnosticsView', () => ({
   StructureGoalDiagnosticsView: () => null,
 }));
-vi.mock('@/features/structure-runs/StructureLineageView', () => ({ StructureLineageView: () => null }));
+vi.mock('@/features/structure-runs/components/StructureLineageView', () => ({ StructureLineageView: () => null }));
 
 type Model = ComponentProps<typeof StructureRunStatusView>['model'];
 

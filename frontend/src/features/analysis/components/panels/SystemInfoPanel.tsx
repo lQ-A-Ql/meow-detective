@@ -3,7 +3,9 @@ import { ActionIcon } from '@/components/controls/ActionIcon';
 import { Tooltip } from '@/app/components/ui/tooltip';
 import { ContextBar } from '@/components/layout/ContextBar';
 import { useTranslation } from 'react-i18next';
+import { Badge } from '@/app/components/ui/badge';
 import { Button } from '@/app/components/ui/button';
+import { StatusNotice } from '@/app/components/ui/status-notice';
 import { BrandEmptyState } from '@/components/brand';
 import type { AnalysisSystemInfo } from '@/types/models';
 import {
@@ -93,13 +95,19 @@ export function SystemInfoPanel({ systemInfo }: { systemInfo?: AnalysisSystemInf
               <div key={`${boot.timestamp}-${boot.source}`} className="rounded-none bg-transparent p-3 text-[12px]">
                 <div className="flex flex-wrap items-center gap-3">
                   <span className="font-mono text-forensics-muted">{boot.timestamp}</span>
-                  <span className="rounded-none bg-forensics-panel-strong px-2 py-0.5 text-[10px]">
+                  <Badge
+                    variant="secondary"
+                    className="rounded-none bg-forensics-panel-strong px-2 py-0.5 text-[10px] font-normal"
+                  >
                     {boot.bootType}
-                  </span>
+                  </Badge>
                   {boot.eventId ? (
-                    <span className="rounded-none bg-forensics-panel-strong px-2 py-0.5 font-mono text-[10px]">
+                    <Badge
+                      variant="secondary"
+                      className="rounded-none bg-forensics-panel-strong px-2 py-0.5 font-mono text-[10px] font-normal"
+                    >
                       EventID {boot.eventId}
-                    </span>
+                    </Badge>
                   ) : null}
                   <span className="text-forensics-muted-lighter">{boot.source}</span>
                 </div>
@@ -166,7 +174,11 @@ export function AnalysisEmptyState() {
 export function AnalysisErrorBanner({ message, onRetry }: { message: string; onRetry: () => void }) {
   const { t } = useTranslation();
   return (
-    <div className="mb-4 flex items-center justify-between gap-3 rounded-none border border-forensics-error-border bg-forensics-error-bg p-3 text-[12px] text-forensics-error-text">
+    <StatusNotice
+      tone="error"
+      role="alert"
+      className="mb-4 flex items-center justify-between gap-3 rounded-none border p-3 text-[12px]"
+    >
       <span>{message}</span>
       <Tooltip content={t('viewer.error.retry')}>
         <Button
@@ -179,7 +191,7 @@ export function AnalysisErrorBanner({ message, onRetry }: { message: string; onR
           <ActionIcon name="refresh" />
         </Button>
       </Tooltip>
-    </div>
+    </StatusNotice>
   );
 }
 

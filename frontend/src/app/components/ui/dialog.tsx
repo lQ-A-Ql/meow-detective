@@ -36,7 +36,12 @@ const DialogOverlay = React.forwardRef<
   );
 });
 
-function DialogContent({ className, children, ...props }: React.ComponentProps<typeof DialogPrimitive.Content>) {
+function DialogContent({
+  className,
+  children,
+  hideClose = false,
+  ...props
+}: React.ComponentProps<typeof DialogPrimitive.Content> & { hideClose?: boolean }) {
   const { t } = useTranslation();
   return (
     <DialogPortal data-slot="dialog-portal">
@@ -50,11 +55,13 @@ function DialogContent({ className, children, ...props }: React.ComponentProps<t
         {...props}
       >
         {children}
-        <DialogPrimitive.Close asChild>
-          <IconButton label={t('common.close')} className="absolute top-4 right-4">
-            <ActionIcon name="close" />
-          </IconButton>
-        </DialogPrimitive.Close>
+        {hideClose ? null : (
+          <DialogPrimitive.Close asChild>
+            <IconButton label={t('common.close')} className="absolute top-4 right-4">
+              <ActionIcon name="close" />
+            </IconButton>
+          </DialogPrimitive.Close>
+        )}
       </DialogPrimitive.Content>
     </DialogPortal>
   );

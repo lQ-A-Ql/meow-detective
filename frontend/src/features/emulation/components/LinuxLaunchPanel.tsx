@@ -1,16 +1,18 @@
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Badge } from '@/app/components/ui/badge';
 import { Checkbox } from '@/app/components/ui/checkbox';
 import { Field, FieldLabel } from '@/app/components/ui/field';
+import { Label } from '@/app/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/app/components/ui/select';
 import type { EmulationWorkspaceModel } from '@/features/emulation/use-emulation-workspace-model';
 import { LaunchPanelShell } from './launch-shared';
-import { LinuxBypassOutcomePanel } from './LinuxBypassOutcomePanel';
 import { EmulationMediaPlanPanel } from './EmulationMediaPlanPanel';
 import { EmulationInstallPlatform } from '@/types/models';
 
 interface LinuxLaunchPanelProps {
   model: EmulationWorkspaceModel;
+  bypassOutcomePanel?: ReactNode;
 }
 
 function LinuxBypassFieldset({ model }: LinuxLaunchPanelProps) {
@@ -179,14 +181,14 @@ function EfiFallbackRow({ model }: LinuxLaunchPanelProps) {
   if (!model.needsEfiFallback) return null;
   return (
     <div className="space-y-2">
-      <label className="flex items-center gap-2 text-[12px] text-forensics-text-secondary">
+      <Label className="flex items-center gap-2 text-[12px] text-forensics-text-secondary">
         <Checkbox
           checked={model.installEfiFallback}
           onCheckedChange={model.toggleInstallEfiFallback}
           aria-label={t('emulationPage.launch.installEfiFallback')}
         />
         {t('emulationPage.launch.installEfiFallback')}
-      </label>
+      </Label>
       <div className="mt-1 pl-6 text-[10px] leading-4 text-forensics-muted">
         {t('emulationPage.launch.installEfiFallbackHint')}
       </div>
@@ -199,14 +201,14 @@ function FsRepairRow({ model }: LinuxLaunchPanelProps) {
   if (!model.needsFsRepair) return null;
   return (
     <div className="space-y-2">
-      <label className="flex items-center gap-2 text-[12px] text-forensics-text-secondary">
+      <Label className="flex items-center gap-2 text-[12px] text-forensics-text-secondary">
         <Checkbox
           checked={model.repairFilesystems}
           onCheckedChange={model.toggleRepairFilesystems}
           aria-label={t('emulationPage.launch.repairFilesystems')}
         />
         {t('emulationPage.launch.repairFilesystems')}
-      </label>
+      </Label>
       <div className="mt-1 pl-6 text-[10px] leading-4 text-forensics-muted">
         {t('emulationPage.launch.repairFilesystemsHint')}
       </div>
@@ -214,7 +216,7 @@ function FsRepairRow({ model }: LinuxLaunchPanelProps) {
   );
 }
 
-export function LinuxLaunchPanel({ model }: LinuxLaunchPanelProps) {
+export function LinuxLaunchPanel({ model, bypassOutcomePanel }: LinuxLaunchPanelProps) {
   return (
     <LaunchPanelShell
       model={model}
@@ -226,7 +228,7 @@ export function LinuxLaunchPanel({ model }: LinuxLaunchPanelProps) {
       }
       maintenance={
         <>
-          <LinuxBypassOutcomePanel model={model} />
+          {bypassOutcomePanel}
           <LinuxBypassFieldset model={model} />
           <FsRepairRow model={model} />
           <EfiFallbackRow model={model} />

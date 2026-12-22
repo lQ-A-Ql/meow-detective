@@ -5,8 +5,6 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   SystemInfoPanel,
   BrowserHistoryPanel,
-  EmailExtractionPanel,
-  RegistryExtractionPanel,
   EvidenceClassificationPanel,
   FileClassificationBoard,
   AnalysisReportPanel,
@@ -16,6 +14,8 @@ import {
   AnalysisLoadingPanel,
   AnalysisHeader,
 } from '@/features/analysis/components/panels';
+import { EmailExtractionPanel } from '@/features/analysis/containers/EmailExtractionPanelContainer';
+import { RegistryExtractionPanelContainer as RegistryExtractionPanel } from '@/features/analysis/containers/RegistryExtractionPanelContainer';
 import { FileClassificationBoardSchema } from '@/gen/proto/meow/analysis/classification/v1/classification_pb';
 import { ParseStatus } from '@/gen/proto/meow/analysis/v1/common_pb';
 import { EvidenceClassificationSummarySchema } from '@/gen/proto/meow/analysis/v1/system_pb';

@@ -2,6 +2,7 @@ import { ActionIcon } from '@/components/controls/ActionIcon';
 import { IconButton } from '@/components/controls/IconButton';
 import { StatusBadge } from '@/components/status/StatusBadge';
 import { Checkbox } from '@/app/components/ui/checkbox';
+import { Label } from '@/app/components/ui/label';
 import type { McpHostStatus } from '@/types/models';
 import type { TFunction } from 'i18next';
 import type { ReactNode } from 'react';
@@ -35,7 +36,7 @@ export function McpHostToolsPanelView({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <label className="flex items-center gap-2 text-[12px] text-forensics-ink">
+        <Label className="flex items-center gap-2 text-[12px] text-forensics-ink">
           <Checkbox
             aria-label={t('mcpUi.host.enable')}
             checked={settings?.enabled ?? false}
@@ -43,7 +44,7 @@ export function McpHostToolsPanelView({
             onCheckedChange={(checked) => onEnable(checked === true)}
           />
           {t('mcpUi.host.enable')}
-        </label>
+        </Label>
         <span role="status">
           <StatusBadge
             label={t(

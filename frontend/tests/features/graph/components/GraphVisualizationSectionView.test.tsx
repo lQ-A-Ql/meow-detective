@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { RefObject } from 'react';
 import { GraphVisualizationSectionView } from '@/features/graph/components/GraphVisualizationSectionView';
+import { ForceGraph } from '@/features/graph/visualization/ForceGraph';
 import { ALL_EDGE_TYPES } from '@/features/graph/logic/graph-utils';
 import type { GraphVisualizationModel } from '@/features/graph/use-graph-visualization-model';
 import type { GraphEdge, GraphNode, GraphSnapshot } from '@/types/models';
@@ -62,8 +63,28 @@ function makeModel(overrides: Partial<GraphVisualizationModel> = {}): GraphVisua
 const canvasRef: RefObject<HTMLDivElement> = { current: null };
 const canvasSize = { width: 640, height: 480 };
 
+function renderGraphCanvas(model: GraphVisualizationModel) {
+  return (
+    <ForceGraph
+      nodes={model.graphData.nodes}
+      edges={model.graphData.edges}
+      selectedNodeId={model.selectedNodeId}
+      selectedEdgeId={model.selectedEdgeId}
+      onNodeClick={(node) => model.selectNode(node.id)}
+      onNodeDoubleClick={(node) => model.expandNode(node.id, 1)}
+      onEdgeClick={(edge) => model.selectEdge(edge.id)}
+      onBackgroundClick={model.clearSelection}
+      width={canvasSize.width}
+      height={canvasSize.height}
+      running={model.running}
+    />
+  );
+}
+
 function renderView(model: GraphVisualizationModel) {
-  return render(<GraphVisualizationSectionView model={model} canvasRef={canvasRef} canvasSize={canvasSize} />);
+  return render(
+    <GraphVisualizationSectionView model={model} canvasRef={canvasRef} graphCanvas={renderGraphCanvas(model)} />,
+  );
 }
 
 describe('GraphVisualizationSectionView', () => {
@@ -133,7 +154,13 @@ describe('GraphVisualizationSectionView', () => {
     expect(model.selectAllEdgeTypes).toHaveBeenCalledWith(true);
 
     const allSelected = makeModel({ hasNodes: true, selectedEdgeTypes: [...ALL_EDGE_TYPES] });
-    rerender(<GraphVisualizationSectionView model={allSelected} canvasRef={canvasRef} canvasSize={canvasSize} />);
+    rerender(
+      <GraphVisualizationSectionView
+        model={allSelected}
+        canvasRef={canvasRef}
+        graphCanvas={renderGraphCanvas(allSelected)}
+      />,
+    );
     fireEvent.click(screen.getByRole('button', { name: '全选 / 清空' }));
     expect(allSelected.selectAllEdgeTypes).toHaveBeenCalledWith(false);
   });

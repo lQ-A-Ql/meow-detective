@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { RegistryExtractionPanel } from '@/features/analysis/components/panels/RegistryExtractionPanel';
+import { RegistryExtractionPanelContainer as RegistryExtractionPanel } from '@/features/analysis/containers/RegistryExtractionPanelContainer';
 import type { RegistryStructuredSummary } from '@/types/models';
 
 describe('RegistryExtractionPanel', () => {

@@ -13,7 +13,9 @@ import {
   Play,
   Shield,
 } from '@/components/icons';
+import { Badge } from '@/app/components/ui/badge';
 import { Progress } from '@/app/components/ui/progress';
+import { StatusNotice } from '@/app/components/ui/status-notice';
 import { EmptyState, MetricCard, StatGrid } from '@/components/data-display';
 import { DenseColumn, DenseDataTable } from '@/components/tables/DenseDataTable';
 import { DenseDataTableFrame } from '@/components/tables/DenseDataTableFrame';
@@ -388,19 +390,22 @@ export function Metric({ label, value }: { label: string; value: string }) {
 
 export function StatusPill({ status }: { status: string }) {
   return (
-    <span className="rounded-none bg-forensics-panel-strong px-2 py-0.5 font-mono text-[10px] text-forensics-text-tertiary">
+    <Badge
+      variant="secondary"
+      className="rounded-none bg-forensics-panel-strong px-2 py-0.5 font-mono text-[10px] font-normal text-forensics-text-tertiary"
+    >
       {statusLabel(status)}
-    </span>
+    </Badge>
   );
 }
 
 export function WarningList({ warnings }: { warnings: string[] }) {
   return (
-    <div className="rounded-none border border-forensics-warning-border bg-forensics-warning-bg px-3 py-2 text-[11px] leading-5 text-forensics-warning-text">
+    <StatusNotice tone="warning" className="rounded-none border px-3 py-2 text-[11px] leading-5">
       {warnings.map((warning) => (
         <div key={warning}>{warning}</div>
       ))}
-    </div>
+    </StatusNotice>
   );
 }
 

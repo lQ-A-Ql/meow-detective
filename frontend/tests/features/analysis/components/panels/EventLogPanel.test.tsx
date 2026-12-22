@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { EventLogPanel } from '@/features/analysis/components/panels/EventLogPanel';
+import { EventLogPanel } from '@/features/analysis/containers/EventLogPanelContainer';
 import type { EvtxEventSummary } from '@/types/models';
 
 describe('EventLogPanel', () => {

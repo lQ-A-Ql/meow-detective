@@ -1,13 +1,11 @@
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Download, History } from '@/components/icons';
 import { IconButton } from '@/components/controls/IconButton';
 
 import { InspectorPane, InspectorSection, InspectorValue } from '@/components/layout/InspectorPane';
 import type { FileEntryRow, FileTreeNode } from '@/types/models';
-import type { DataSourcePartition } from '@/types/models';
-import { BitLockerVolumePanelController } from '@/features/files/containers/BitLockerVolumePanelController';
 import { formatUnixMode } from '@/features/files/components/FileListPanel';
-import type { BitLockerVolumeModel } from '@/features/files/hooks/use-bitlocker-volume';
 import type { ApiErrorDto, ImageMetadata } from '@/types/models';
 import { ImageMetadataInspector } from '@/features/files/components/ImageMetadataInspector';
 import { ImageStegInspector } from '@/features/files/components/ImageStegInspector';
@@ -26,9 +24,7 @@ interface FileBrowserInspectorProps {
   onExtractFile: (file: FileEntryRow) => void;
   extractionPending: boolean;
   onViewTimeline: () => void;
-  bitLockerPartition?: DataSourcePartition;
-  bitLockerTargetKey?: string;
-  bitLocker?: BitLockerVolumeModel;
+  bitLockerPanel?: ReactNode;
   imageMetadata?: ImageMetadata | null;
   imageMetadataOnly?: boolean;
   imageMetadataLoading?: boolean;
@@ -56,9 +52,7 @@ export function FileBrowserInspector({
   onExtractFile,
   extractionPending,
   onViewTimeline,
-  bitLockerPartition,
-  bitLockerTargetKey,
-  bitLocker,
+  bitLockerPanel,
   imageMetadata,
   imageMetadataOnly,
   imageMetadataLoading,
@@ -80,9 +74,7 @@ export function FileBrowserInspector({
   return (
     <InspectorPane className="hidden lg:flex" kind={t('inspectorKind.file')} widthClassName="w-80">
       <div className="space-y-5">
-        {bitLockerPartition && bitLocker ? (
-          <BitLockerVolumePanelController key={bitLockerTargetKey} partition={bitLockerPartition} model={bitLocker} />
-        ) : null}
+        {bitLockerPanel}
         <InspectorSection title={t('fileBrowser.inspector.sections.identity')}>
           <InspectorValue value={selectedFile?.name ?? '-'} mono strong />
         </InspectorSection>

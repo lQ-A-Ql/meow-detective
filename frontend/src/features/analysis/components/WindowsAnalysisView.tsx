@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Tabs, TabsContent } from '@/app/components/ui/tabs';
 import { ScrollArea } from '@/app/components/ui/scroll-area';
@@ -6,14 +7,9 @@ import {
   AnalysisLoadingPanel,
   AnalysisReportPanel,
   BrowserHistoryPanel,
-  EmailExtractionPanel,
-  EventLogPanel,
   EvidenceClassificationPanel,
-  RegistryExtractionPanel,
   SystemInfoPanel,
 } from '@/features/analysis/components/AnalysisPanels';
-import { FileClassificationBoardContainer } from '@/features/analysis/containers/FileClassificationBoardContainer';
-import { PluginWorkspaceContainer } from '@/features/analysis/containers/PluginWorkspaceContainer';
 import type {
   FileClassificationBoard as FileClassificationBoardData,
   AnalysisSystemInfo,
@@ -69,6 +65,11 @@ export interface WindowsAnalysisViewProps {
   activePluginId?: string;
   dataSourceId?: string;
   result?: ReceiptRef;
+  registryPanel?: ReactNode;
+  emailPanel?: ReactNode;
+  eventLogPanel?: ReactNode;
+  fileClassificationPanel?: ReactNode;
+  pluginPanel?: ReactNode;
 }
 
 export function WindowsAnalysisView({
@@ -79,26 +80,20 @@ export function WindowsAnalysisView({
   loading,
   systemInfo,
   evidenceSummary,
-  registrySummary,
-  registryStructured,
   browserSummary,
   emailSummary,
   eventLogSummary,
-  eventLogView,
-  eventLogLoadContextKey,
-  onEventLogViewChange,
   classificationBoard,
   summaryPending,
   onDownloadSummary,
   recoveryModel,
-  pluginModules,
-  activePluginId,
-  dataSourceId,
-  result,
+  registryPanel,
+  emailPanel,
+  eventLogPanel,
+  fileClassificationPanel,
+  pluginPanel,
 }: WindowsAnalysisViewProps) {
   const { t } = useTranslation();
-  const activePluginModule =
-    activeTab === 'plugin' ? pluginModules?.find((module) => module.pluginId === activePluginId) : undefined;
 
   return (
     <Tabs
@@ -110,11 +105,7 @@ export function WindowsAnalysisView({
         value="registry"
         className="registry-analysis-content m-0 min-h-0 flex-1 data-[state=active]:flex data-[state=inactive]:hidden"
       >
-        <RegistryExtractionPanel
-          summary={registrySummary.data}
-          structured={registryStructured}
-          dataSourceId={dataSourceId}
-        />
+        {registryPanel}
       </TabsContent>
       <ScrollArea className={activeTab === 'registry' ? 'hidden' : 'min-h-0 flex-1'} viewportClassName="p-6">
         {error ? <AnalysisErrorBanner message={error} onRetry={onRetry} /> : null}
@@ -147,33 +138,14 @@ export function WindowsAnalysisView({
             </TabsContent>
 
             <TabsContent value="email" className="m-0 data-[state=inactive]:hidden">
-              {emailSummary.isLoading ? (
-                <AnalysisLoadingPanel text={t('analysis.loading.email')} />
-              ) : (
-                <EmailExtractionPanel summary={emailSummary.data} />
-              )}
+              {emailSummary.isLoading ? <AnalysisLoadingPanel text={t('analysis.loading.email')} /> : emailPanel}
             </TabsContent>
 
             <TabsContent value="eventlogs" className="m-0 data-[state=inactive]:hidden">
               {eventLogSummary.isLoading ? (
                 <AnalysisLoadingPanel text={t('analysis.loading.eventLogs')} />
               ) : (
-                <EventLogPanel
-                  summary={eventLogSummary.data}
-                  activeView={eventLogView}
-                  onActiveViewChange={onEventLogViewChange}
-                  loadContextKey={eventLogLoadContextKey}
-                  loadStateKey={eventLogSummary.dataUpdatedAt}
-                  hasMore={Boolean(eventLogSummary.hasNextPage)}
-                  loadingMore={eventLogSummary.isFetchingNextPage}
-                  loadMoreFailed={eventLogSummary.isFetchNextPageError}
-                  onLoadMore={() => {
-                    void eventLogSummary.fetchNextPage();
-                  }}
-                  onRetryLoadMore={() => {
-                    return eventLogSummary.refetch();
-                  }}
-                />
+                eventLogPanel
               )}
             </TabsContent>
 
@@ -181,7 +153,7 @@ export function WindowsAnalysisView({
               {classificationBoard.isLoading ? (
                 <AnalysisLoadingPanel text={t('analysis.loading.files')} />
               ) : (
-                <FileClassificationBoardContainer board={classificationBoard.data} />
+                fileClassificationPanel
               )}
             </TabsContent>
 
@@ -194,14 +166,7 @@ export function WindowsAnalysisView({
             </TabsContent>
 
             <TabsContent value="plugin" className="m-0 data-[state=inactive]:hidden">
-              {dataSourceId ? (
-                <PluginWorkspaceContainer
-                  dataSourceId={dataSourceId}
-                  result={result}
-                  module={activePluginModule}
-                  loadContextKey={dataSourceId}
-                />
-              ) : null}
+              {pluginPanel}
             </TabsContent>
           </>
         )}

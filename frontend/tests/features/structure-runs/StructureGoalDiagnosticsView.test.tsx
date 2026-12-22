@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import i18n from '@/i18n';
-import { StructureGoalDiagnosticsView } from '@/features/structure-runs/StructureGoalDiagnosticsView';
+import { StructureGoalDiagnosticsView } from '@/features/structure-runs/components/StructureGoalDiagnosticsView';
 import { goalDiagnosticRows } from '@/features/structure-runs/goal-diagnostics-model';
 import type { useStructureGoalDiagnostics } from '@/features/structure-runs/hooks/use-structure-goal-diagnostics';
 import {

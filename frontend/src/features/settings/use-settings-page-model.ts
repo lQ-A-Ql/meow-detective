@@ -134,6 +134,7 @@ export function useSettingsPageModel() {
     resourceProfile,
     setResourceProfile,
     activeResourcePolicy: appSettings.data?.activeResourcePolicy,
+    platformLabel: typeof navigator !== 'undefined' && navigator.platform ? navigator.platform : 'Windows',
     setSettings,
     settingsMessage,
     savingSettings: saveAppSettings.isPending,

@@ -1,10 +1,10 @@
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { BrandEmptyState } from '@/components/brand';
 import { InteractionLock } from '@/components/layout/InteractionLock';
-import { BitLockerCatalogImportOverlayController } from '@/features/files/containers/BitLockerCatalogImportOverlayController';
 import { FileBrowserInspector } from '@/features/files/components/FileBrowserInspector';
 import { FileExtractionDialogs } from '@/features/files/components/FileExtractionDialogs';
 import { FileListPanel } from '@/features/files/components/FileListPanel';
-import { FilePreviewPanel } from '@/features/files/components/FilePreviewPanel';
 import { FileTreePanel } from '@/features/files/components/FileTreePanel';
 import { FileVisibilityToggle } from '@/features/files/components/FileVisibilityToggle';
 import { ImageMountControl } from '@/features/files/components/ImageMountControl';
@@ -16,19 +16,29 @@ import { NestedEvidenceStatus } from './NestedEvidenceStatus';
 interface FileBrowserWorkspaceProps {
   model: ReturnType<typeof useFileBrowserModel>;
   mountModel: ImageMountModel;
+  previewPanel?: ReactNode;
+  bitLockerPanel?: ReactNode;
+  bitLockerOverlay?: ReactNode;
 }
 
 /** Pure file-browser presentation surface. All evidence routing remains in the feature model. */
-export function FileBrowserWorkspace({ model, mountModel }: FileBrowserWorkspaceProps) {
+export function FileBrowserWorkspace({
+  model,
+  mountModel,
+  previewPanel,
+  bitLockerPanel,
+  bitLockerOverlay,
+}: FileBrowserWorkspaceProps) {
   const { t } = useTranslation();
 
   if (!model.currentCase) {
     return (
-      <div className="flex flex-1 items-center justify-center bg-forensics-surface">
-        <div className="w-full max-w-xl border border-forensics-border bg-forensics-panel p-8 text-center">
-          <div className="mb-3 font-serif text-2xl text-forensics-text">{t('fileBrowser.empty.title')}</div>
-          <div className="text-[13px] leading-6 text-forensics-muted">{t('fileBrowser.empty.description')}</div>
-        </div>
+      <div className="flex flex-1 items-center justify-center bg-forensics-surface p-8">
+        <BrandEmptyState
+          title={t('fileBrowser.empty.title')}
+          description={t('fileBrowser.empty.description')}
+          className="max-w-xl"
+        />
       </div>
     );
   }
@@ -91,26 +101,7 @@ export function FileBrowserWorkspace({ model, mountModel }: FileBrowserWorkspace
               }
               mountControl={<ImageMountControl model={mountModel} />}
             />
-            <FilePreviewPanel
-              viewerTab={model.viewerTab}
-              setViewerTab={model.setViewerTab}
-              viewer={model.hexPreviewEnabled ? model.viewer : undefined}
-              fileHandle={model.fileHandle}
-              previewKind={model.previewKind}
-              imagePreviewOversized={model.imagePreviewOversized}
-              onHexJumpInputChange={model.setJumpOffsetInput}
-              onHexJump={model.jumpToOffset}
-              onLoadNextHexRange={model.loadNextRange}
-              onLoadPreviousHexRange={model.loadPreviousRange}
-              textPreview={model.textPreview}
-              imagePreview={model.imagePreview}
-              imageMetadata={model.imageMetadata}
-              mediaUrl={model.mediaUrl}
-              documentPreview={model.documentPreview}
-              selectedFile={model.selectedFile}
-              previewError={model.previewError}
-              onRetryPreview={model.onRetryPreview}
-            />
+            {previewPanel}
           </div>
         </WorkspaceCard>
         <WorkspaceCard className="flex w-80 shrink-0" aria-label={t('inspectorKind.file')}>
@@ -121,9 +112,7 @@ export function FileBrowserWorkspace({ model, mountModel }: FileBrowserWorkspace
             onExtractFile={model.fileExtraction.openForFile}
             extractionPending={model.fileExtraction.isExtracting}
             onViewTimeline={model.onViewTimeline}
-            bitLockerPartition={model.bitLockerPartition}
-            bitLockerTargetKey={model.bitLockerTargetKey}
-            bitLocker={model.bitLocker}
+            bitLockerPanel={bitLockerPanel}
             imageMetadata={model.imageMetadata}
             imageMetadataOnly={model.imageMetadataOnly}
             imageMetadataLoading={model.imageMetadataLoading}
@@ -142,9 +131,7 @@ export function FileBrowserWorkspace({ model, mountModel }: FileBrowserWorkspace
           />
         </WorkspaceCard>
       </InteractionLock>
-      {model.bitLocker.catalogImport ? (
-        <BitLockerCatalogImportOverlayController lifecycle={model.bitLocker.catalogImport} />
-      ) : null}
+      {bitLockerOverlay}
       <NestedEvidenceStatus model={model.nestedEvidence} onOpenResult={model.openNestedResult} />
       <FileExtractionDialogs model={model.fileExtraction} />
     </div>

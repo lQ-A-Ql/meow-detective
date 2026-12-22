@@ -1,4 +1,4 @@
-import { GraphVisualizationSection } from '@/features/graph/components/GraphVisualizationSection';
+import { GraphVisualizationSection } from '@/features/graph/containers/GraphVisualizationSectionContainer';
 import { useGraphVisualizationModel } from '@/features/graph/use-graph-visualization-model';
 
 export function GraphVisualizationContainer() {

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { ActionIcon } from '@/components/controls/ActionIcon';
 import { Tooltip } from '@/app/components/ui/tooltip';
 import { useTranslation } from 'react-i18next';
@@ -18,9 +19,10 @@ import { WorkspaceCard } from '@/components/layout/WorkspaceCard';
 
 interface V3DashboardWorkspaceProps {
   model: V3DashboardModel;
+  graphVisualization?: ReactNode;
 }
 
-export function V3DashboardWorkspace({ model }: V3DashboardWorkspaceProps) {
+export function V3DashboardWorkspace({ model, graphVisualization }: V3DashboardWorkspaceProps) {
   const { t } = useTranslation();
   return (
     <WorkspaceFrame>
@@ -52,7 +54,7 @@ export function V3DashboardWorkspace({ model }: V3DashboardWorkspaceProps) {
         ) : (
           <ScrollArea className="min-h-0 flex-1" viewportClassName="workspace-scroll-viewport min-h-full space-y-3 p-3">
             {model.error ? <AnalysisErrorBanner message={errorMessage(model.error)} onRetry={model.refresh} /> : null}
-            <GraphStatsSection data={model.graph.data} />
+            <GraphStatsSection data={model.graph.data} graphVisualization={graphVisualization} />
             <div className="grid gap-3 xl:grid-cols-2">
               <DataSourceCoverageSection
                 dataSources={model.overview.data?.dataSources}

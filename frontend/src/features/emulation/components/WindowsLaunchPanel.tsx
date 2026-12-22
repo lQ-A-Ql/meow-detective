@@ -3,6 +3,7 @@ import { EmulationBypassAction } from '@/types/models';
 import { Badge } from '@/app/components/ui/badge';
 import { Checkbox } from '@/app/components/ui/checkbox';
 import { Field, FieldLabel } from '@/app/components/ui/field';
+import { Label } from '@/app/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/app/components/ui/select';
 import type { EmulationWorkspaceModel } from '@/features/emulation/use-emulation-workspace-model';
 import { LaunchPanelShell } from './launch-shared';
@@ -127,7 +128,7 @@ function WindowsPreflightList({ model }: WindowsLaunchPanelProps) {
             {t('emulationPage.preflight.osdataNonEmptyHint')}
           </div>
         ) : (
-          <label className="flex items-center gap-2 pt-1 text-[12px] text-forensics-text-secondary">
+          <Label className="flex items-center gap-2 pt-1 text-[12px] text-forensics-text-secondary">
             <Checkbox
               checked={model.cleanupOsdata}
               onCheckedChange={model.toggleCleanupOsdata}
@@ -137,7 +138,7 @@ function WindowsPreflightList({ model }: WindowsLaunchPanelProps) {
             <span className="font-mono text-[10px] text-forensics-muted">
               {model.osdataCleanupPartitions.map((partition) => `[P${partition}]`).join(' ')}
             </span>
-          </label>
+          </Label>
         )
       ) : null}
     </div>

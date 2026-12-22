@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { LoaderCircle, Power } from '@/components/icons';
 import { ActionIcon } from '@/components/controls/ActionIcon';
 import { SidebarIcon } from '@/components/navigation/SidebarIcon';
@@ -12,12 +13,14 @@ import { formatBytes } from '@/lib/format-bytes';
 import { EmulationState } from '@/types/models';
 import { EMULATION_STATE_NAMES, EMULATION_GUEST_PHASE_NAMES } from '@/design/emulation';
 import { WorkspaceCard } from '@/components/layout/WorkspaceCard';
-import { BrandWatermark } from '@/components/brand';
+import { BrandEmptyState, BrandWatermark } from '@/components/brand';
+import { EmptyState } from '@/components/data-display';
 
 interface EmulationWorkspaceProps {
   model: EmulationWorkspaceModel;
   settingsOpen: boolean;
   onSettingsOpenChange: (open: boolean) => void;
+  linuxBypassOutcomePanel?: ReactNode;
 }
 
 function stateVariant(state: EmulationState): 'default' | 'secondary' | 'destructive' | 'outline' {
@@ -80,13 +83,18 @@ function SessionRow({
   );
 }
 
-export function EmulationWorkspace({ model, settingsOpen, onSettingsOpenChange }: EmulationWorkspaceProps) {
+export function EmulationWorkspace({
+  model,
+  settingsOpen,
+  onSettingsOpenChange,
+  linuxBypassOutcomePanel,
+}: EmulationWorkspaceProps) {
   const { t } = useTranslation();
   return (
     <div className="flex h-full w-full flex-1 flex-col overflow-hidden bg-forensics-base">
       {!model.hasCase && model.caseLoaded ? (
-        <div className="flex flex-1 items-center justify-center p-6 text-[12px] text-forensics-muted">
-          {t('emulationPage.emptyCase')}
+        <div className="flex flex-1 items-center justify-center p-6">
+          <BrandEmptyState title={t('emulationPage.emptyCase')} className="max-w-md" />
         </div>
       ) : model.loading ? (
         <div className="flex flex-1 items-center justify-center gap-2 text-[12px] text-forensics-muted">
@@ -139,9 +147,9 @@ export function EmulationWorkspace({ model, settingsOpen, onSettingsOpenChange }
               </div>
             </div>
             {model.sessions.filter((session) => session.active).length === 0 ? (
-              <div className="flex min-h-24 items-center justify-center rounded-ctl bg-forensics-panel-strong px-4 py-8 text-[12px] text-forensics-muted">
+              <EmptyState className="flex min-h-24 items-center justify-center rounded-ctl bg-forensics-panel-strong px-4 py-8 text-[12px] text-forensics-muted">
                 {t('emulationPage.sessions.empty')}
-              </div>
+              </EmptyState>
             ) : (
               <div className="space-y-2">
                 {model.sessions
@@ -168,7 +176,12 @@ export function EmulationWorkspace({ model, settingsOpen, onSettingsOpenChange }
           </WorkspaceCard>
         </ScrollArea>
       )}
-      <EmulationSettingsDialog model={model} open={settingsOpen} onOpenChange={onSettingsOpenChange} />
+      <EmulationSettingsDialog
+        model={model}
+        open={settingsOpen}
+        onOpenChange={onSettingsOpenChange}
+        linuxBypassOutcomePanel={linuxBypassOutcomePanel}
+      />
     </div>
   );
 }

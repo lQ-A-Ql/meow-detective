@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import i18n from '@/i18n';
 import { coverageSummaryModel } from '@/features/structure-runs/coverage-summary';
-import { StructureCoverageView } from '@/features/structure-runs/StructureCoverageView';
+import { StructureCoverageView } from '@/features/structure-runs/components/StructureCoverageView';
 import { coverageSummaries } from '../../fixtures/structure-coverage';
 afterEach(cleanup);
 

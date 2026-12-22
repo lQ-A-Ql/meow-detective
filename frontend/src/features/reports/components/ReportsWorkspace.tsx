@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/app/components/ui/button';
 import { Checkbox } from '@/app/components/ui/checkbox';
+import { Label } from '@/app/components/ui/label';
 import { Progress } from '@/app/components/ui/progress';
 import { ScrollArea } from '@/app/components/ui/scroll-area';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/app/components/ui/select';
@@ -22,14 +23,14 @@ export function ReportsWorkspace({ model }: { model: ReportsWorkspaceModel }) {
           <div className="text-[13px] text-forensics-text">{t('reports.summaryTitle')}</div>
           <div className="space-y-3">
             {REPORT_SECTIONS.map((section) => (
-              <label key={section} className="flex items-center gap-2 text-[12px] text-forensics-text-secondary">
+              <Label key={section} className="flex items-center gap-2 text-[12px] text-forensics-text-secondary">
                 <Checkbox
                   variant="forensics"
                   checked={model.exportScope[section]}
                   onCheckedChange={(checked) => model.setScopeOption(section, checked === true)}
                 />
                 {t(`reports.sections.${section}`)}
-              </label>
+              </Label>
             ))}
           </div>
           <Select value={model.selectedFormat.toString()} onValueChange={model.selectFormat}>

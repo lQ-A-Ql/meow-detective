@@ -1,10 +1,17 @@
+import type { ReactNode } from 'react';
 import { Activity, BarChart3, GitBranch, Layers, Shield } from '@/components/icons';
 import { useTranslation } from 'react-i18next';
-import { GraphVisualizationContainer } from '@/features/graph';
+import { StatusNotice } from '@/app/components/ui/status-notice';
 import { MetricCard, StatGrid } from '@/components/data-display';
 import type { GraphSnapshot } from '@/types/models';
 
-export function GraphStatsSection({ data }: { data: GraphSnapshot | undefined }) {
+export function GraphStatsSection({
+  data,
+  graphVisualization,
+}: {
+  data: GraphSnapshot | undefined;
+  graphVisualization?: ReactNode;
+}) {
   const { t } = useTranslation();
   return (
     <section>
@@ -48,12 +55,9 @@ export function GraphStatsSection({ data }: { data: GraphSnapshot | undefined })
         ) : null}
       </StatGrid>
       {data && data.projectionStatus !== 'ready' && data.projectionStatus !== 'source' ? (
-        <div
-          role="status"
-          className="mt-3 border border-forensics-warning-border bg-forensics-warning-bg px-3 py-2 text-[11px] text-forensics-warning-text"
-        >
+        <StatusNotice tone="warning" className="mt-3 border px-3 py-2">
           {t(`dashboard.graph.projection.${data.projectionStatus ?? 'missing'}`)}
-        </div>
+        </StatusNotice>
       ) : null}
       {data ? (
         <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -86,9 +90,7 @@ export function GraphStatsSection({ data }: { data: GraphSnapshot | undefined })
         </div>
       ) : null}
 
-      <div className="mt-3">
-        <GraphVisualizationContainer />
-      </div>
+      <div className="mt-3">{graphVisualization}</div>
     </section>
   );
 }

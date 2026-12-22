@@ -3,6 +3,7 @@ import { cleanup, render as renderComponent, screen, within } from '@testing-lib
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DataSourcesPanel } from '@/features/case/components/CaseOverview';
+import { StructureRunStatusContainer } from '@/features/structure-runs';
 import type { DataSourceSummary } from '@/types/models';
 import { structureRunStatus } from '../../../fixtures/structure-run-status';
 
@@ -59,6 +60,7 @@ describe('DataSourcesPanel', () => {
         setEditingDataSourceName={vi.fn()}
         onRename={vi.fn()}
         onRequestDelete={vi.fn()}
+        renderStructureRun={(runId) => <StructureRunStatusContainer key={runId} runId={runId} />}
       />,
     );
 
@@ -103,6 +105,7 @@ describe('DataSourcesPanel', () => {
         setEditingDataSourceName={vi.fn()}
         onRename={vi.fn()}
         onRequestDelete={vi.fn()}
+        renderStructureRun={(runId) => <StructureRunStatusContainer key={runId} runId={runId} />}
       />,
     );
 
