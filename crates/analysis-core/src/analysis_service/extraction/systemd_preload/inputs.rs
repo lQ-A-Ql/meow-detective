@@ -138,45 +138,49 @@ pub(super) fn prepare(
                 result: Err(open_error(error)),
             },
         },
-        |(inputs, _), mut input| {
-            if let Some(lease) = input.lease.take() {
-                inputs.leases.push(lease);
-            }
-            match input.result {
-                Ok(bytes) => {
-                    inputs.total = inputs.total.checked_add(bytes.capacity()).ok_or_else(|| {
-                        AnalysisServiceError::Unsupported("systemd input size overflow".into())
-                    })?;
-                    if inputs.total > UNIT_SET_BYTES {
-                        return Err(unit_set_limit());
-                    }
-                    inputs.bytes.insert(input.path, bytes);
-                }
-                Err(CandidateExtractionError::Cancelled) => {
-                    return Err(AnalysisServiceError::Cancelled)
-                }
-                Err(CandidateExtractionError::Resource(resource)) => {
-                    return Err(AnalysisServiceError::Io(resource.into_io()))
-                }
-                Err(
-                    CandidateExtractionError::Warning(reason)
-                    | CandidateExtractionError::CorruptInput(reason),
-                ) => {
-                    if !rows.get(&input.path).is_some_and(|row| !readable(row)) {
-                        return Err(AnalysisServiceError::Read(format!(
-                            "{}: {reason}",
-                            input.path
-                        )));
-                    }
-                    inputs.errors.insert(input.path, reason);
-                }
-            }
-            Ok(())
-        },
+        |(inputs, _), input| collect_input(inputs, rows, input),
         |_, reason| Some(AnalysisServiceError::Extraction(reason)),
         |_| {},
     )?;
     Ok(inputs)
+}
+
+fn collect_input(
+    inputs: &mut UnitInputs,
+    rows: &BTreeMap<String, SystemdCatalogRow>,
+    mut input: InputResult,
+) -> Result<(), AnalysisServiceError> {
+    if let Some(lease) = input.lease.take() {
+        inputs.leases.push(lease);
+    }
+    match input.result {
+        Ok(bytes) => {
+            inputs.total = inputs.total.checked_add(bytes.capacity()).ok_or_else(|| {
+                AnalysisServiceError::Unsupported("systemd input size overflow".into())
+            })?;
+            if inputs.total > UNIT_SET_BYTES {
+                return Err(unit_set_limit());
+            }
+            inputs.bytes.insert(input.path, bytes);
+        }
+        Err(CandidateExtractionError::Cancelled) => return Err(AnalysisServiceError::Cancelled),
+        Err(CandidateExtractionError::Resource(resource)) => {
+            return Err(AnalysisServiceError::Io(resource.into_io()))
+        }
+        Err(
+            CandidateExtractionError::Warning(reason)
+            | CandidateExtractionError::CorruptInput(reason),
+        ) => {
+            if !rows.get(&input.path).is_some_and(|row| !readable(row)) {
+                return Err(AnalysisServiceError::Read(format!(
+                    "{}: {reason}",
+                    input.path
+                )));
+            }
+            inputs.errors.insert(input.path, reason);
+        }
+    }
+    Ok(())
 }
 
 fn readable(row: &SystemdCatalogRow) -> bool {

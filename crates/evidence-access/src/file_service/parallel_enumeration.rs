@@ -111,35 +111,13 @@ pub(super) fn enumerate_partition(
         reader,
         |walker| {
             if unpublished {
-                let source = &root.data_source_id.0;
-                let map_error = |error| {
-                    catalog_walk::stream_error(
-                        persistence_source::store::CatalogStreamError::Storage(error),
-                    )
-                };
-                repository
-                    .append_unpublished_page(
-                        source,
-                        partition,
-                        std::slice::from_mut(&mut root_record),
-                        walker.write_admission(),
-                    )
-                    .map_err(map_error)?;
-                let mut inserted = 0u64;
-                while let Some(batch) = walker.next_batch()? {
-                    let mut batch = batch.project();
-                    let records = batch.as_mut();
-                    repository
-                        .append_unpublished_page(
-                            source,
-                            partition,
-                            records,
-                            walker.write_admission(),
-                        )
-                        .map_err(map_error)?;
-                    inserted = inserted.saturating_add(records.len() as u64);
-                }
-                return Ok(inserted);
+                return append_unpublished_partition(
+                    walker,
+                    &repository,
+                    &root.data_source_id.0,
+                    partition,
+                    &mut root_record,
+                );
             }
             repository
                 .replace_subtree_streamed(
@@ -161,4 +139,36 @@ pub(super) fn enumerate_partition(
         progress(100)
     }
     Ok(stats)
+}
+
+fn append_unpublished_partition(
+    walker: &mut catalog_walk::CatalogWalker<'_>,
+    repository: &persistence_source::store::CatalogRecordStore,
+    source: &str,
+    partition: u32,
+    root_record: &mut persistence_source::store::FileEntryRecord,
+) -> DbResult<u64> {
+    let map_error = |error| {
+        catalog_walk::stream_error(persistence_source::store::CatalogStreamError::Storage(
+            error,
+        ))
+    };
+    repository
+        .append_unpublished_page(
+            source,
+            partition,
+            std::slice::from_mut(root_record),
+            walker.write_admission(),
+        )
+        .map_err(map_error)?;
+    let mut inserted = 0u64;
+    while let Some(batch) = walker.next_batch()? {
+        let mut batch = batch.project();
+        let records = batch.as_mut();
+        repository
+            .append_unpublished_page(source, partition, records, walker.write_admission())
+            .map_err(map_error)?;
+        inserted = inserted.saturating_add(records.len() as u64);
+    }
+    Ok(inserted)
 }

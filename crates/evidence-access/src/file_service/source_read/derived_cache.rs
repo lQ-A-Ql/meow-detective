@@ -154,31 +154,25 @@ impl DerivedSourceReadCache {
         let candidate = exact_partition_candidate(descriptor)?;
         let key = filesystem_key(candidate)?;
         if !self.filesystems.contains_key(&key) {
-            match open_derived_filesystem(runtime, candidate) {
-                Ok(filesystem) => {
-                    let catalog_fingerprint =
-                        source_kernel::storage::catalog_fingerprint(runtime.lineage_fingerprint());
-                    let locator_scope =
-                        derived_filesystem_locator_scope(&catalog_fingerprint, candidate)?;
-                    let persisted_counts = restore_filesystem_locators(
-                        source_conn,
-                        data_source_id,
-                        candidate,
-                        &locator_scope,
-                        filesystem.as_ref(),
-                    );
-                    self.persisted_locator_counts
-                        .insert(key.clone(), persisted_counts);
-                    self.filesystem_candidates
-                        .insert(key.clone(), candidate.clone());
-                    self.filesystem_locator_scopes
-                        .insert(key.clone(), locator_scope);
-                    self.filesystems.insert(key.clone(), filesystem);
-                    self.filesystem_open_operations =
-                        self.filesystem_open_operations.saturating_add(1);
-                }
-                Err(error) => return Err(error),
-            }
+            let filesystem = open_derived_filesystem(runtime, candidate)?;
+            let catalog_fingerprint =
+                source_kernel::storage::catalog_fingerprint(runtime.lineage_fingerprint());
+            let locator_scope = derived_filesystem_locator_scope(&catalog_fingerprint, candidate)?;
+            let persisted_counts = restore_filesystem_locators(
+                source_conn,
+                data_source_id,
+                candidate,
+                &locator_scope,
+                filesystem.as_ref(),
+            );
+            self.persisted_locator_counts
+                .insert(key.clone(), persisted_counts);
+            self.filesystem_candidates
+                .insert(key.clone(), candidate.clone());
+            self.filesystem_locator_scopes
+                .insert(key.clone(), locator_scope);
+            self.filesystems.insert(key.clone(), filesystem);
+            self.filesystem_open_operations = self.filesystem_open_operations.saturating_add(1);
         }
         if let Some(filesystem) = self.filesystems.get(&key) {
             for path in &paths {

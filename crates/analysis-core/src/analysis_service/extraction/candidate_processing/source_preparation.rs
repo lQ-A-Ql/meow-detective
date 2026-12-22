@@ -345,6 +345,19 @@ where
         }
         source => source,
     };
+    prepare_buffered_evtx(coordinator, candidate, capability, read_limit, source)
+}
+
+fn prepare_buffered_evtx<F>(
+    coordinator: &mut CandidateCoordinator<'_, '_, '_, F>,
+    candidate: EvidenceCandidate,
+    capability: AnalysisCapability,
+    read_limit: usize,
+    source: CandidateSource,
+) -> Result<PreparedWork<PreparedCandidate, CandidateCompletion>, AnalysisServiceError>
+where
+    F: FnMut(&EvidenceCandidate, usize) -> CandidateReadResult,
+{
     if candidate.size > read_limit as u64 {
         let warning = format!(
             "{} exceeds the {} byte buffered EVTX limit and the evidence reader is not seekable",
