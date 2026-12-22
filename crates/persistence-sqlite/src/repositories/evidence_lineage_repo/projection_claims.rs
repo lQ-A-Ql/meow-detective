@@ -88,6 +88,46 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         })
     }
 
+    /// Give a matching, still-valid attempt time to finish a publication batch.
+    /// A renewal is part of the caller's write transaction, not a new claim.
+    pub fn renew_projection_lease_if_due_in_transaction(
+        &self,
+        tx: &crate::CaseWriteTx<'_>,
+        claim: &ProjectionClaim,
+        progress: &ProjectionProgress,
+        now_ms: u64,
+        lease_ms: u32,
+    ) -> LineageRepoResult<bool>
+    where
+        M: crate::CaseWriteMode,
+    {
+        self.require_transaction(tx.transaction())?;
+        claim.validate()?;
+        progress.validate()?;
+        let (now, deadline) = projection_lease_window(now_ms, lease_ms)?;
+        let due = storage::number(now_ms + u64::from(lease_ms / 2))?;
+        let changed = self
+            .conn
+            .prepare_cached(
+                "UPDATE lineage_projection_intents SET lease_until_ms=?7
+             WHERE case_id=?1 AND intent_id=?2 AND owner_id=?3 AND attempt_number=?4
+                AND state='running' AND completed_items=?5 AND cursor IS ?6
+                AND lease_until_ms>?8 AND lease_until_ms<=?9",
+            )?
+            .execute(params![
+                claim.case_id,
+                claim.intent_id,
+                claim.owner_id,
+                claim.attempt_number,
+                progress.completed_items,
+                progress.cursor,
+                deadline,
+                now,
+                due,
+            ])?;
+        Ok(changed == 1)
+    }
+
     #[cfg(feature = "test-fixtures")]
     pub fn checkpoint_projection_in_transaction(
         &self,
@@ -124,13 +164,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         claim.validate()?;
         progress.validate()?;
         self.require_projection_progress(claim, progress, false, None)?;
-        if !(1..=300_000).contains(&lease_ms) {
-            return Err(LineageRepoError::Invalid("projection lease"));
-        }
-        let deadline = now_ms
-            .checked_add(u64::from(lease_ms))
-            .ok_or(LineageRepoError::Limit("projection lease deadline"))?;
-        storage::number(deadline)?;
+        let (now, deadline) = projection_lease_window(now_ms, lease_ms)?;
         let changed = self.conn.execute(
             "UPDATE lineage_projection_intents SET completed_items=?5,cursor=?6,lease_until_ms=?7
              WHERE case_id=?1 AND intent_id=?2 AND owner_id=?3 AND attempt_number=?4
@@ -143,7 +177,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                 progress.completed_items,
                 progress.cursor,
                 deadline,
-                storage::number(now_ms)?
+                now
             ],
         )?;
         require_changed(changed)
@@ -263,6 +297,16 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         }
         Ok(false)
     }
+}
+
+fn projection_lease_window(now_ms: u64, lease_ms: u32) -> LineageRepoResult<(i64, i64)> {
+    if !(1..=300_000).contains(&lease_ms) {
+        return Err(LineageRepoError::Invalid("projection lease"));
+    }
+    let deadline = now_ms
+        .checked_add(u64::from(lease_ms))
+        .ok_or(LineageRepoError::Limit("projection lease deadline"))?;
+    Ok((storage::number(now_ms)?, storage::number(deadline)?))
 }
 
 fn require_changed(changed: usize) -> LineageRepoResult<()> {

@@ -32,15 +32,7 @@ pub(super) fn with_authority<T>(
     mut open: impl FnMut(&ProjectionClaim, u64) -> Result<T, LineageRepoError>,
 ) -> LineagePublicationResult<T> {
     let now = now_ms()?;
-    match open(claim, now) {
-        Err(LineageRepoError::LostProjectionOwner) => {}
-        result => return result.map_err(Into::into),
-    }
-    let checkpoint = lease.checkpoint;
     let repo = EvidenceLineageRepo::new(tx);
-    let intent = repo
-        .projection_intent(&checkpoint.case_id, &checkpoint.intent_id)?
-        .ok_or(LineageRepoError::LostProjectionOwner)?;
     let expected = ProjectionProgress {
         completed_items: completed_pages,
         cursor: if completed_pages == 0 {
@@ -49,6 +41,18 @@ pub(super) fn with_authority<T>(
             next.map(serde_json::to_string).transpose()?
         },
     };
+    match open(claim, now) {
+        Ok(authority) => {
+            repo.renew_projection_lease_if_due_in_transaction(tx, claim, &expected, now, LEASE_MS)?;
+            return Ok(authority);
+        }
+        Err(LineageRepoError::LostProjectionOwner) => {}
+        Err(error) => return Err(error.into()),
+    }
+    let checkpoint = lease.checkpoint;
+    let intent = repo
+        .projection_intent(&checkpoint.case_id, &checkpoint.intent_id)?
+        .ok_or(LineageRepoError::LostProjectionOwner)?;
     if intent.state != ProjectionState::Running
         || intent.claim.as_ref() != Some(claim)
         || claim.owner_id != lease.owner

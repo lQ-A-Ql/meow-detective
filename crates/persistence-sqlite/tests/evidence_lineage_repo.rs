@@ -1194,6 +1194,87 @@ fn projection_failure_keeps_facts_and_recovers_from_checkpoint_with_a_new_owner(
 }
 
 #[test]
+fn live_due_projection_lease_renews_at_exact_progress_before_slow_checkpoint() {
+    let mut fixture = Fixture::new();
+    let version = fixture
+        .facts
+        .fact("projection-batch-lease", Confidence::Candidate);
+    let mut request = publication(
+        &version,
+        LineageRelationKind::ContentDependency,
+        HeadExpectation::Absent,
+    );
+    let projections = [ProjectionRequest {
+        projection: "search-v1".into(),
+    }];
+    request.projections = &projections;
+    let result = fixture.repo().publish(&request).unwrap();
+    let id = &result.projection_intent_ids[0];
+    let progress = ProjectionProgress {
+        completed_items: 4,
+        cursor: Some("page-4".into()),
+    };
+    let next = ProjectionProgress {
+        completed_items: 5,
+        cursor: Some("page-5".into()),
+    };
+    let claim = fixture
+        .connection
+        .with_immediate_tx::<_, LineageRepoError>(|tx| {
+            let repo = EvidenceLineageRepo::new(tx);
+            let claim =
+                repo.claim_projection_in_transaction(tx, "case-a", id, "worker-a", 100, 100)?;
+            repo.checkpoint_projection_in_transaction(tx, &claim, &progress, 110, 100)?;
+            Ok(claim)
+        })
+        .unwrap();
+    let rejected = fixture
+        .connection
+        .with_immediate_tx::<_, LineageRepoError>(|tx| {
+            let repo = EvidenceLineageRepo::new(tx);
+            assert!(!repo
+                .renew_projection_lease_if_due_in_transaction(tx, &claim, &progress, 159, 100)?);
+            let mut old = claim.clone();
+            old.attempt_number += 1;
+            assert!(!repo
+                .renew_projection_lease_if_due_in_transaction(tx, &old, &progress, 202, 100)?);
+            assert!(
+                !repo.renew_projection_lease_if_due_in_transaction(tx, &claim, &next, 202, 100)?
+            );
+            assert!(!repo
+                .renew_projection_lease_if_due_in_transaction(tx, &claim, &progress, 210, 100)?);
+            repo.checkpoint_projection_in_transaction(tx, &claim, &next, 211, 100)
+        });
+    assert!(matches!(
+        rejected,
+        Err(LineageRepoError::LostProjectionOwner)
+    ));
+    fixture
+        .connection
+        .with_immediate_tx::<_, LineageRepoError>(|tx| {
+            let repo = EvidenceLineageRepo::new(tx);
+            assert!(
+                repo.renew_projection_lease_if_due_in_transaction(tx, &claim, &progress, 202, 100)?
+            );
+            let renewed = repo.projection_intent("case-a", id)?.unwrap();
+            assert_eq!(renewed.claim.as_ref(), Some(&claim));
+            assert_eq!(renewed.progress, progress);
+            assert_eq!(renewed.lease_until_ms, Some(302));
+            repo.checkpoint_projection_in_transaction(tx, &claim, &next, 211, 100)
+        })
+        .unwrap();
+    assert_eq!(
+        fixture
+            .repo()
+            .projection_intent("case-a", id)
+            .unwrap()
+            .unwrap()
+            .progress,
+        next
+    );
+}
+
+#[test]
 fn expired_projection_leases_recover_without_losing_progress_or_allowing_old_owner() {
     let mut fixture = Fixture::new();
     let version = fixture
