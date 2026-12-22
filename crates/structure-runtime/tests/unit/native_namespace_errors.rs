@@ -4,6 +4,22 @@ use source_kernel::source_runtime::NamespaceSnapshotError;
 use super::{namespace_error, snapshot_error, NamespaceRunError, RuntimeError};
 
 #[test]
+fn namespace_snapshot_busy_uses_scheduler_backpressure() {
+    use source_kernel::resources::ResourceError;
+
+    let error = namespace_error(NamespaceRunError::Namespace(
+        NamespaceSnapshotError::Resource(ResourceError::Busy),
+    ));
+    assert!(super::super::super::proof_state::is_admission_busy(&error));
+    assert!(matches!(
+        snapshot_error(NamespaceSnapshotError::Resource(
+            ResourceError::DeadlineExceeded,
+        )),
+        RuntimeError::Target(TargetFailure::DeadlineExceeded)
+    ));
+}
+
+#[test]
 fn namespace_page_limits_preserve_the_requested_amount_as_target_resource_failures() {
     let required = u64::MAX;
     let limit = 9_007_199_254_740_993;

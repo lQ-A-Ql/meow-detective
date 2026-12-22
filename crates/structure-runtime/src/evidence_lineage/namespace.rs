@@ -17,6 +17,7 @@ use super::{
     LineagePublicationError, LineagePublicationResult,
 };
 use crate::structure_runtime::native_catalog::NativeNamespaceResult;
+use crate::structure_runtime::{RunResourceError, RuntimeError};
 
 pub(super) fn prepare(
     root: &Path,
@@ -54,8 +55,8 @@ pub(super) fn prepare(
             record: None,
         },
     )?;
-    let mut pages = result.pages(root, cancel).map_err(std::io::Error::other)?;
-    while let Some(stored) = pages.next_page().map_err(std::io::Error::other)? {
+    let mut pages = result.pages(root, cancel).map_err(namespace_page_error)?;
+    while let Some(stored) = pages.next_page().map_err(namespace_page_error)? {
         evidence_core::reader::check_read_control(cancel, prepared.deadline_unix_ms())?;
         let _page_memory = current_pool().acquire(
             Resources {
@@ -102,6 +103,18 @@ pub(super) fn prepare(
             prepared.push_fact(fact)?;
         }
     }
-    pages.finish().map_err(std::io::Error::other)?;
+    pages.finish().map_err(namespace_page_error)?;
     Ok(())
 }
+
+fn namespace_page_error(error: RuntimeError) -> LineagePublicationError {
+    match error {
+        RuntimeError::Resources(RunResourceError::Admission(error)) => error.into(),
+        RuntimeError::Io(error) => error.into(),
+        error => std::io::Error::other(error).into(),
+    }
+}
+
+#[cfg(test)]
+#[path = "../../tests/unit/lineage_namespace_errors.rs"]
+mod tests;

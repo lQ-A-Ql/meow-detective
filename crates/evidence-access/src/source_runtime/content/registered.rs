@@ -76,7 +76,7 @@ pub(crate) fn prepare_registered_content(
             },
             None,
         )
-        .map_err(error)?;
+        .map_err(|error| persistence_sqlite::DbError::Io(error.into_io()))?;
     let control = persistence_source::control::open_registered_source_db_read_only(
         conn,
         root,

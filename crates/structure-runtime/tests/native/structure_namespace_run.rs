@@ -70,12 +70,25 @@ fn namespace_pages_commit_resume_and_finish_without_duplicate_objects() {
     let original = report.last_output.unwrap();
     drop(run);
     let resumed_request = request(&fixture, source.source.clone());
-    let mut resumed = NamespaceRun::open(
-        &mut fixture.connection,
-        fixture.root.path(),
-        resumed_request,
-    )
-    .unwrap();
+    let root = source_kernel::resources::global_pool();
+    let mut capacity = root.limits();
+    // Leave room for source-scope metadata, but not a second page reservation.
+    let page_reservation = resumed_request.policy.page_bytes * 6;
+    capacity.bytes = page_reservation + 1024 * 1024;
+    assert!(capacity.bytes < 2 * page_reservation);
+    let workspace = root.bounded_scope(capacity, None).unwrap();
+    let pool = workspace.pool();
+    let mut resumed = {
+        let _routing = pool.enter();
+        let resumed = NamespaceRun::open(
+            &mut fixture.connection,
+            fixture.root.path(),
+            resumed_request,
+        )
+        .unwrap();
+        assert!(pool.snapshot().0.bytes >= page_reservation);
+        resumed
+    };
     while resumed
         .advance(&mut fixture.connection, fixture.root.path(), &cancel)
         .unwrap()

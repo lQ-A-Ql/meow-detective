@@ -105,20 +105,19 @@ impl NamespaceRun {
         if checkpoint.attempt_id != initial.attempt_id || checkpoint.owner_id != initial.owner_id {
             return Err(NamespaceRunError::LostOwner);
         }
-        let mut result = Self {
+        Self {
             request,
             namespace,
             checkpoint,
             last_output: None,
             pages: None,
-        };
-        result.restore(root)?;
-        Ok(result)
+        }
+        .restore(root)
     }
 
-    fn restore(&mut self, root: &Path) -> Result<(), NamespaceRunError> {
+    fn restore(mut self, root: &Path) -> Result<Self, NamespaceRunError> {
         let Some(receipt) = self.checkpoint.output_receipt.clone() else {
-            return Ok(());
+            return Ok(self);
         };
         let stored = self
             .page_storage(root)?
@@ -155,7 +154,7 @@ impl NamespaceRun {
             return Err(NamespaceRunError::InvalidCheckpoint);
         }
         if self.checkpoint.eof {
-            return Ok(());
+            return Ok(self);
         }
         let resume: NamespaceCheckpoint = serde_json::from_value(stored.output["resume"].clone())?;
         if Some(&resume.cursor) != self.checkpoint.next_cursor.as_ref()
@@ -163,15 +162,8 @@ impl NamespaceRun {
         {
             return Err(NamespaceRunError::InvalidCheckpoint);
         }
-        self.namespace = FileNamespaceSnapshot::resume_from_checkpoint(
-            root,
-            self.request.source.clone(),
-            self.request.query.clone(),
-            self.request.root_id.as_deref(),
-            self.request.policy.page_bytes,
-            &resume,
-        )?;
-        Ok(())
+        self.namespace = self.namespace.with_checkpoint(&resume)?;
+        Ok(self)
     }
 
     fn page_storage(&mut self, root: &Path) -> Result<&SourcePageStorage, NamespaceRunError> {

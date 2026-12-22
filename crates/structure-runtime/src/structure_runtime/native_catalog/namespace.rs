@@ -42,6 +42,9 @@ pub(super) fn snapshot_error(
             super::super::proof_state::classify(error)
         }
         NamespaceSnapshotError::Database(error) => RuntimeError::Database(error),
+        NamespaceSnapshotError::Resource(error) => {
+            super::super::proof_state::classify(error.into_io())
+        }
         NamespaceSnapshotError::SourceInvalidated => {
             RuntimeError::conflicted(domain::structure::ConflictReason::InputChanged)
         }

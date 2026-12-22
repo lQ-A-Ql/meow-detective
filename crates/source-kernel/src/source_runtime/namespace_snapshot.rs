@@ -202,10 +202,17 @@ impl FileNamespaceSnapshot {
         page_bytes: u64,
         checkpoint: &NamespaceCheckpoint,
     ) -> Result<Self, NamespaceSnapshotError> {
-        let mut result = Self::open(case_root, source, query, root_id, page_bytes)?;
-        checkpoint::restore(&mut result, checkpoint)?;
-        result.validate()?;
-        Ok(result)
+        Self::open(case_root, source, query, root_id, page_bytes)?.with_checkpoint(checkpoint)
+    }
+
+    /// Resume on the already validated snapshot without taking a second page reservation.
+    pub fn with_checkpoint(
+        mut self,
+        checkpoint: &NamespaceCheckpoint,
+    ) -> Result<Self, NamespaceSnapshotError> {
+        checkpoint::restore(&mut self, checkpoint)?;
+        self.validate()?;
+        Ok(self)
     }
 
     pub fn checkpoint(

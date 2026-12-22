@@ -36,11 +36,13 @@ pub(super) fn execute(
         return Err(RuntimeError::InvalidDefinition);
     }
     advance(&mut run, &mut writer, activity, context)?;
+    let checkpoint = run.report().checkpoint;
+    drop(run);
     let mut result = NativeNamespaceResult {
         capture: parameters.capture,
         target: target.clone(),
         coverage: coverage.clone(),
-        checkpoint: run.report().checkpoint,
+        checkpoint,
         verify_content: activity
             .required_capabilities
             .contains(&domain::structure::CapabilityKind::FileRange),
