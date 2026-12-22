@@ -101,7 +101,7 @@ fn logical_directory_import_executes_observation_with_the_actual_run_job_and_ori
         serde_json::from_value(run.run.registration.request.payload.clone()).unwrap();
     assert_eq!(
         submission.resource_policy.bytes,
-        1536 * source_kernel::resources::MIB
+        source_kernel::resources::process_resource_policy().root_bytes
     );
     assert_eq!(submission.resource_policy.readers, u32::MAX);
     assert_eq!(submission.resource_policy.handles, u32::MAX);

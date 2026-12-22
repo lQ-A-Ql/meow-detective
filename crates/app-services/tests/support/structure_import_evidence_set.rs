@@ -150,7 +150,7 @@ impl ImportedSet {
         assert_eq!(submission.inputs.len(), 2);
         assert_eq!(
             submission.resource_policy.bytes,
-            1536 * source_kernel::resources::MIB
+            source_kernel::resources::process_resource_policy().root_bytes
         );
         assert_eq!(
             submission.resource_policy.cpu as usize,

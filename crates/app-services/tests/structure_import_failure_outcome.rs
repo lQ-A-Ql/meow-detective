@@ -301,7 +301,7 @@ fn assert_missing_catalog_goal(fixture: &Fixture, run: &RunCreation, source: &Da
 }
 
 #[test]
-fn truncated_e01_bootstrap_closes_the_registered_source_without_a_capture() {
+fn truncated_e01_bootstrap_settles_the_job_without_registering_a_source() {
     let mut fixture = Fixture::new();
     let original = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../testdata/fixtures/public-small/e01/tiny.E01");
@@ -335,14 +335,10 @@ fn truncated_e01_bootstrap_closes_the_registered_source_without_a_capture() {
     );
     assert!(stored.result.capture().is_none());
     let id = DataSourceId(intake.source_id.clone());
-    assert_eq!(
-        DataSourceRepo::new(&fixture.connection)
-            .find_storage(&id)
-            .unwrap()
-            .unwrap()
-            .import_state,
-        "freezing"
-    );
+    assert!(DataSourceRepo::new(&fixture.connection)
+        .find_storage(&id)
+        .unwrap()
+        .is_none());
     publish_import_outcome(
         &mut fixture.connection,
         fixture.root.path(),
@@ -350,19 +346,15 @@ fn truncated_e01_bootstrap_closes_the_registered_source_without_a_capture() {
         RunState::Failed,
     )
     .unwrap();
-    assert_source_terminal(&fixture, &id, &job, "failed", StorageOperationState::Failed);
-    let storage = DataSourceRepo::new(&fixture.connection)
+    assert!(DataSourceRepo::new(&fixture.connection)
         .find_storage(&id)
         .unwrap()
-        .unwrap();
-    assert_eq!(
-        storage.last_error.as_deref(),
-        Some(
-            import_core::catalog::NativeCatalogError::TargetFailure(failure.clone())
-                .to_string()
-                .as_str()
-        )
-    );
+        .is_none());
+    assert!(!persistence_source::control::source_db_path(fixture.root.path(), &id).exists());
+    assert!(StorageControlRepo::new(&fixture.connection)
+        .find_operation(&source_import_operation_id(&id, &job))
+        .unwrap()
+        .is_none());
     let revisions: u64 =
         persistence_sqlite::test_fixtures::run_source_revision_count(&fixture.connection, &id.0)
             .unwrap();

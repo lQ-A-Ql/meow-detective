@@ -121,6 +121,7 @@ fn report_process_worker() {
         _ => panic!("unknown phase"),
     };
     fixtures::exit_during_publication(&connection, exit_phase, 73).unwrap();
+    persistence_source::install_lineage_archive_reader();
     let selected = request(&scenario.case, ReportFormatDto::Json);
     export_report_for_case(ReportExportContext {
         connection: &mut connection,

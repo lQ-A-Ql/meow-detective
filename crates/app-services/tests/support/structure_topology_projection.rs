@@ -1,6 +1,4 @@
-use persistence_sqlite::test_fixtures as fixture_queries;
-use std::collections::BTreeSet;
-
+use domain::evidence_lineage::{EvidenceRef, ReceiptRef};
 use domain::structure::RunOwner;
 use persistence_source::{
     analysis_results::AnalysisResult, runtime::open_source_read_only, store::ScanDirection::Forward,
@@ -13,11 +11,13 @@ use persistence_sqlite::repositories::LinuxTopologyScopeRepo;
 use persistence_sqlite::repositories::RunActivity;
 use persistence_sqlite::repositories::StoredStructureReceipt;
 use persistence_sqlite::repositories::StructureReceiptRepo;
+use persistence_sqlite::repositories::{RunPageRequest, StructureRunRepo};
+use persistence_sqlite::test_fixtures as fixture_queries;
 use source_reconstruction::cluster_service::SourceTopologyFacts;
 
 use crate::fixture::Fixture;
 
-pub fn assert_timeline_links(fixture: &Fixture, facts: &SourceTopologyFacts) {
+pub fn assert_timeline_links(fixture: &Fixture, owner: &RunOwner, facts: &SourceTopologyFacts) {
     let source = &facts.capture.source;
     let id = &source.source_id;
     let native = open_source_read_only(fixture.root.path(), id).unwrap();
@@ -25,9 +25,56 @@ pub fn assert_timeline_links(fixture: &Fixture, facts: &SourceTopologyFacts) {
         .timeline_list_by_time(&native.snapshot(), id, None, Forward, 128)
         .unwrap();
     assert!(page.next_cursor.is_none());
-    let expected: BTreeSet<_> = page.records.into_iter().map(|record| record.id).collect();
-    let linked = fixture_queries::timeline_links(&fixture.connection, source).unwrap();
-    assert_eq!(linked, expected);
+    assert!(!page.records.is_empty());
+    let generation = timeline_generation(fixture, owner, source);
+    persistence_source::install_lineage_archive_reader();
+    let repo = EvidenceLineageRepo::new(&fixture.connection);
+    for record in page.records {
+        let subject =
+            EvidenceRef::timeline(generation.clone(), domain::TimelineEventId(record.id)).unwrap();
+        assert!(
+            repo.investigation_contains(&subject).unwrap(),
+            "{subject:?}"
+        );
+    }
+}
+
+fn timeline_generation(
+    fixture: &Fixture,
+    owner: &RunOwner,
+    source: &domain::structure::SourceRevisionRef,
+) -> domain::evidence_lineage::GenerationRef {
+    let activities = StructureRunRepo::new(&fixture.connection)
+        .list_activities(&owner.key, &owner.attempt_id, RunPageRequest::default())
+        .unwrap();
+    assert!(activities.next_cursor.is_none());
+    for row in activities.entries {
+        if row
+            .registration
+            .definition
+            .pointer("/work/operationId")
+            .and_then(serde_json::Value::as_str)
+            != Some("process-timeline")
+        {
+            continue;
+        }
+        let Some(id) = row.registration.activity.output_receipt else {
+            continue;
+        };
+        if let Some(StoredStructureReceipt::Snapshot(receipt)) =
+            StructureReceiptRepo::new(&fixture.connection)
+                .get_for_run(owner, &id)
+                .unwrap()
+        {
+            if &receipt.source_revision == source {
+                return ReceiptRef::from_snapshot(&receipt)
+                    .unwrap()
+                    .generation()
+                    .clone();
+            }
+        }
+    }
+    panic!("missing timeline publication receipt for {source:?}");
 }
 
 pub fn publication_counts(fixture: &Fixture) -> fixture_queries::PublicationCounts {

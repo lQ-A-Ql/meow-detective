@@ -35,7 +35,7 @@ fn directory_import_publishes_queryable_topology_versions_and_preserves_every_fi
     );
     projection::assert_read_models(&fixture, facts);
     projection::assert_lineage(&fixture, &run.owner, activity, output, facts);
-    projection::assert_timeline_links(&fixture, facts);
+    projection::assert_timeline_links(&fixture, &run.owner, facts);
     import::assert_catalog_bytes(&fixture, &facts.capture);
     assert!(
         LedgerRepo::new(&fixture.connection)

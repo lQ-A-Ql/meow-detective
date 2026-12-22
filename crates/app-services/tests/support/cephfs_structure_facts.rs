@@ -86,6 +86,13 @@ fn published_cephfs_version_binds_observed_pvc_and_rejects_receipt_changes() {
         .any(|node| node.details["entityKind"] == "pod"
             && graph.edges.iter().any(|edge| edge.from == node.id
                 && edge.kind == StructureRelationKind::ContentDependency)));
+    app_services::cases::rebuild_case_projections(
+        &mut fixture.case_conn,
+        fixture.root.path(),
+        &fixture.case_id.0,
+        &AtomicBool::new(false),
+    )
+    .unwrap();
     let query_connection =
         persistence_sqlite::CaseReadSession::open(&fixture.root.path().join("app.db")).unwrap();
     let read_only = app_services::graph::get_infrastructure_graph(
