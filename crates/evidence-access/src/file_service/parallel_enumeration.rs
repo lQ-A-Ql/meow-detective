@@ -22,9 +22,31 @@ pub fn enumerate_partition_parallel_with_readers(
         progress,
         cancel,
         deadline_unix_ms,
+        false,
     )
 }
 
+pub(crate) fn enumerate_unpublished_partition(
+    conn: &persistence_source::SourceWriteSession,
+    placeholder_id: &FileEntryId,
+    readers: Vec<Box<dyn evidence_core::FileSystemReader + Send>>,
+    root_name: &str,
+    cancel: &AtomicBool,
+    deadline_unix_ms: Option<u64>,
+) -> DbResult<super::EnumerationStats> {
+    enumerate_partition(
+        conn,
+        placeholder_id,
+        WalkReader::Prepared { readers },
+        Some(root_name),
+        None,
+        Some(cancel),
+        deadline_unix_ms,
+        true,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
 pub(super) fn enumerate_partition(
     conn: &(impl SourceWriteAccess + ?Sized),
     placeholder_id: &FileEntryId,
@@ -33,6 +55,7 @@ pub(super) fn enumerate_partition(
     progress: Option<&dyn Fn(u32)>,
     cancel: Option<&AtomicBool>,
     deadline_unix_ms: Option<u64>,
+    unpublished: bool,
 ) -> DbResult<super::EnumerationStats> {
     let token = AtomicBool::new(false);
     let cancel = cancel.unwrap_or(&token);
@@ -67,7 +90,9 @@ pub(super) fn enumerate_partition(
         .ok_or_else(|| DbError::System("Source detail storage is missing".into()))?;
     let repository =
         persistence_source::store::CatalogRecordStore::from_source_store((*store).clone());
-    let root_record = persistence_source::repositories::file_record(&root);
+    let mut root_record = persistence_source::repositories::file_record(&root);
+    let partition = u32::try_from(partition)
+        .map_err(|_| DbError::System("Partition identity exceeds range".into()))?;
     let callback = |entries, _| {
         if let Some(progress) = progress {
             progress(catalog_walk::progress_percent(entries))
@@ -85,12 +110,42 @@ pub(super) fn enumerate_partition(
         },
         reader,
         |walker| {
+            if unpublished {
+                let source = &root.data_source_id.0;
+                let map_error = |error| {
+                    catalog_walk::stream_error(
+                        persistence_source::store::CatalogStreamError::Storage(error),
+                    )
+                };
+                repository
+                    .append_unpublished_page(
+                        source,
+                        partition,
+                        std::slice::from_mut(&mut root_record),
+                        walker.write_admission(),
+                    )
+                    .map_err(map_error)?;
+                let mut inserted = 0u64;
+                while let Some(batch) = walker.next_batch()? {
+                    let mut batch = batch.project();
+                    let records = batch.as_mut();
+                    repository
+                        .append_unpublished_page(
+                            source,
+                            partition,
+                            records,
+                            walker.write_admission(),
+                        )
+                        .map_err(map_error)?;
+                    inserted = inserted.saturating_add(records.len() as u64);
+                }
+                return Ok(inserted);
+            }
             repository
                 .replace_subtree_streamed(
                     &root.data_source_id.0,
                     &root_record,
-                    u32::try_from(partition)
-                        .map_err(|_| DbError::System("Partition identity exceeds range".into()))?,
+                    partition,
                     persistence_source::store::PersistMode::SyncAll,
                     walker.write_admission(),
                     || {

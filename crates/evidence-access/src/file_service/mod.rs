@@ -84,6 +84,7 @@ pub use metadata::source_routing::{
 };
 pub use native_filesystem::open_source_filesystem;
 pub use parallel_enumeration::enumerate_partition_parallel_with_readers;
+pub(crate) use parallel_enumeration::enumerate_unpublished_partition;
 pub use partition_roots::partition_placeholder_status;
 pub use partition_roots::{
     insert_partition_placeholder_root, remove_partition_placeholder_root,

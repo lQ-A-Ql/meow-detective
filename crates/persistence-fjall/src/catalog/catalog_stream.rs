@@ -18,6 +18,43 @@ pub enum CatalogStreamError<E> {
 }
 
 impl CatalogRecordStore {
+    /// Append one bounded page to a private catalog which will be sealed and
+    /// published as a whole. This is not a subtree replacement API.
+    pub fn append_unpublished_page(
+        &self,
+        source_id: &str,
+        partition_index: u32,
+        records: &mut [FileEntryRecord],
+        reserve: impl FnMut(usize) -> std::io::Result<()> + 'static,
+    ) -> Result<()> {
+        let database = self.source_store.database();
+        if !database
+            .path()
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.starts_with("source.fjall.build."))
+        {
+            return Err(FjallStorageError::InvalidEnvelope(
+                "catalog page append requires an unpublished source build".into(),
+            ));
+        }
+        database.write_streamed(PersistMode::Buffer, |snapshot, writer| {
+            writer.set_admission(reserve);
+            let mut metrics = record_metrics::CountDeltas::new();
+            for record in records {
+                if record.data_source_id != source_id {
+                    return Err(FjallStorageError::InvalidEnvelope(
+                        "catalog page crossed source ownership".into(),
+                    ));
+                }
+                record.partition_index = Some(partition_index);
+                self.stream_upsert(writer, record, &mut metrics)?;
+            }
+            self.finish_stream_page(snapshot, writer, source_id, metrics)
+        })?;
+        Ok(())
+    }
+
     pub fn replace_subtree_streamed<E, F, B>(
         &self,
         source_id: &str,
@@ -95,17 +132,28 @@ impl CatalogRecordStore {
                         }
                         inserted = inserted.saturating_add(records.len() as u64);
                     }
-                    let mut actions = Vec::new();
-                    record_metrics::append(snapshot, &mut actions, metrics)?;
-                    record_metrics::advance(snapshot, &mut actions, "catalog")?;
-                    super::browse_counts::mark(&mut actions, source_id)?;
-                    super::path_lookup::mark(&mut actions, source_id)?;
-                    for action in actions {
-                        writer.apply(action)?;
-                    }
+                    self.finish_stream_page(snapshot, writer, source_id, metrics)?;
                     Ok::<_, CatalogStreamError<E>>(inserted)
                 })?;
         Ok(inserted)
+    }
+
+    fn finish_stream_page(
+        &self,
+        snapshot: &SourceReadSnapshot,
+        writer: &mut WriteStream<'_>,
+        source_id: &str,
+        metrics: record_metrics::CountDeltas,
+    ) -> Result<()> {
+        let mut actions = Vec::new();
+        record_metrics::append(snapshot, &mut actions, metrics)?;
+        record_metrics::advance(snapshot, &mut actions, "catalog")?;
+        super::browse_counts::mark(&mut actions, source_id)?;
+        super::path_lookup::mark(&mut actions, source_id)?;
+        for action in actions {
+            writer.apply(action)?;
+        }
+        Ok(())
     }
 
     #[allow(clippy::too_many_arguments)]

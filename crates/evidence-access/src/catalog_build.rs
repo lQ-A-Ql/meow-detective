@@ -99,13 +99,12 @@ pub fn enumerate_partition(
     let root = file_service::insert_partition_placeholder_root(
         connection, &source.id, index, name, "pending",
     )?;
-    let stats = file_service::enumerate_partition_parallel_with_readers(
+    let stats = file_service::enumerate_unpublished_partition(
         connection,
         &root,
         std::mem::take(&mut admitted.readers),
         name,
-        None,
-        Some(cancel),
+        cancel,
         deadline_unix_ms,
     )?;
     if stats.incomplete_catalog_diagnostic_count() != 0 {

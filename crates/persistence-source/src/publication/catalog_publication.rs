@@ -201,12 +201,32 @@ pub fn verify_publication(
     projection: CatalogProjection,
     validator: &dyn StructurePublicationValidator,
 ) -> Result<(), StructurePublicationError> {
+    let native = crate::runtime::open_source_read_only(case_root, &source.id.0)?;
+    verify_open_publication(
+        conn,
+        &native,
+        source,
+        fingerprint,
+        case_id,
+        projection,
+        validator,
+    )
+}
+
+fn verify_open_publication(
+    conn: &(impl CaseReadAccess + ?Sized),
+    native: &crate::runtime::ReadOnlySourceStorageHandle,
+    source: &DataSource,
+    fingerprint: &str,
+    case_id: &CaseId,
+    projection: CatalogProjection,
+    validator: &dyn StructurePublicationValidator,
+) -> Result<(), StructurePublicationError> {
     validator.validate(conn.read(), case_id, source, fingerprint)?;
     let publications = CatalogPublicationRepo::new(conn);
     let stored = publications
         .find(&source.id)?
         .ok_or(StructurePublicationError::InvalidPublication)?;
-    let native = crate::runtime::open_source_read_only(case_root, &source.id.0)?;
     let manifest = native.generation_manifest(&source.id.0)?;
     let snapshot = native.snapshot();
     native.require_projection_complete(&snapshot, &source.id.0)?;

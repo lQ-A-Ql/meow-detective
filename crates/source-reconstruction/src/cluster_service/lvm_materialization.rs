@@ -188,16 +188,18 @@ fn persist_catalog_failure(
     error: LvmPlanError,
 ) -> Result<(), LvmPlanError> {
     use persistence_source::publication::StructurePublicationAttempt;
+    use source_kernel::resources::ResourceError;
     let message = error.to_string();
     let cancelled = cancel.load(Ordering::Acquire) || matches!(error, LvmPlanError::Cancelled);
+    let deferred = cancelled || matches!(ResourceError::find(&error), Some(ResourceError::Busy));
     conn.with_immediate_tx(|transaction| {
         DataSourceRepo::new(transaction).update_import_state(
             source_id,
-            if cancelled { "pending" } else { "failed" },
+            if deferred { "pending" } else { "failed" },
             Some(&message),
         )?;
         attempt
-            .finish_failed(transaction, source_id, fingerprint, &message, cancelled)
+            .finish_failed(transaction, source_id, fingerprint, &message, deferred)
             .map_err(map_publication_error)?;
 
         Ok::<_, LvmPlanError>(())

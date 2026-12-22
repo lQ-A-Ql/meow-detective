@@ -46,6 +46,64 @@ fn query() -> CatalogBrowseQuery<'static> {
 }
 
 #[test]
+fn unpublished_catalog_pages_bound_pending_writes_and_preserve_indexes() {
+    let directory = tempfile::tempdir().unwrap();
+    let build = CatalogRecordStore::open(
+        directory.path().join("source.fjall.build.test"),
+        DatabaseConfig::default(),
+    )
+    .unwrap();
+    let mut parent = record(0, "parent");
+    parent.id = "parent".into();
+    parent.parent_id = None;
+    let cap = 16 * 1024;
+    let reserve = || {
+        let mut used = 0;
+        move |bytes| {
+            used += bytes;
+            if used > cap {
+                return Err(std::io::Error::other("page admission cap"));
+            }
+            Ok(())
+        }
+    };
+    build
+        .append_unpublished_page("source", 7, &mut [parent], reserve())
+        .unwrap();
+    for i in 1..=32 {
+        build
+            .append_unpublished_page("source", 7, &mut [record(i, &i.to_string())], reserve())
+            .unwrap();
+    }
+    let mut wrong_source = record(34, "wrong");
+    wrong_source.data_source_id = "foreign".into();
+    assert!(build
+        .append_unpublished_page(
+            "source",
+            7,
+            &mut [record(33, "rolled-back"), wrong_source],
+            reserve(),
+        )
+        .is_err());
+    let snapshot = build.read_snapshot();
+    assert_eq!(build.count(&snapshot, Some("source")).unwrap(), 33);
+    let listed = build.browse(&snapshot, &query()).unwrap();
+    assert_eq!(listed.records.len(), 20);
+    assert!(listed
+        .records
+        .iter()
+        .all(|record| record.partition_index == Some(7)));
+    let published = CatalogRecordStore::open(
+        directory.path().join("source.fjall"),
+        DatabaseConfig::default(),
+    )
+    .unwrap();
+    assert!(published
+        .append_unpublished_page("source", 7, &mut [record(1, "rejected")], reserve())
+        .is_err());
+}
+
+#[test]
 fn native_browse_preserves_natural_order_and_descending_value_ties() {
     let root = tempfile::tempdir().unwrap();
     let store = CatalogRecordStore::open(root.path(), DatabaseConfig::default()).unwrap();

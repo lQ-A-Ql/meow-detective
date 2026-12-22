@@ -92,6 +92,7 @@ pub fn replace_placeholder_root_with_real_and_cancel(
         progress_fn,
         cancel_token,
         deadline_unix_ms,
+        false,
     )
 }
 

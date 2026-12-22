@@ -2,11 +2,12 @@ use persistence_sqlite::{CaseReadAccess, CaseWriteTx};
 
 use super::{
     bind_view_attempt, ensure_not_cancelled, publish_source_build_db, seal_for, source_db_path,
-    verify_finalized_source_db, verify_publication, CatalogProjection, CatalogPublication,
+    verify_finalized_source_db, verify_open_publication, CatalogProjection, CatalogPublication,
     CatalogPublicationRepo, DataSourceRepo, PublicationContext, StructureBuildRequest,
     StructurePublicationError, StructureViewAttemptRepo, STRUCTURE_VIEW_GENERATION,
 };
 use crate::control::paths::canonical_source_db_rel_path;
+use crate::runtime::ReadOnlySourceStorageHandle;
 
 pub fn publish_build(
     request: &mut StructureBuildRequest<'_>,
@@ -32,6 +33,10 @@ pub fn publish_build(
         &context.source.id,
         context.attempt.attempt_id(),
     )?;
+    // Opening a just-published Fjall generation can replay journals and
+    // recover indexes. Keep the handle pinned, but do that I/O before taking
+    // the case writer lock; receipt and source checks still run at commit.
+    let native = crate::runtime::open_source_read_only(context.case_root, &context.source.id.0)?;
     request.case_conn.with_immediate_tx(|transaction| {
         context.fence(transaction)?;
         bind_attempt(transaction, context, digest)?;
@@ -40,7 +45,7 @@ pub fn publish_build(
             &publication.attempt_id,
             &publication.seal,
         )?;
-        finish_ready(transaction, context)
+        finish_ready(transaction, context, &native)
     })
 }
 
@@ -73,7 +78,8 @@ pub fn recover_prepared_publication(
         )?;
     }
     verify_finalized_source_db(&path, &context.source.id)?;
-    verify_native_generation(context, &publication)?;
+    let native = crate::runtime::open_source_read_only(context.case_root, &context.source.id.0)?;
+    verify_native_generation(context, &publication, &native)?;
     request.case_conn.with_immediate_tx(|transaction| {
         context.fence(transaction)?;
         if CatalogPublicationRepo::new(transaction).find(&context.source.id)?
@@ -88,7 +94,7 @@ pub fn recover_prepared_publication(
                 &publication.seal,
             )?;
         }
-        finish_ready(transaction, context)?;
+        finish_ready(transaction, context, &native)?;
         Ok(true)
     })
 }
@@ -112,10 +118,11 @@ fn bind_attempt(
 fn finish_ready(
     transaction: &CaseWriteTx<'_>,
     context: PublicationContext<'_>,
+    native: &ReadOnlySourceStorageHandle,
 ) -> Result<(), StructurePublicationError> {
-    verify_publication(
+    verify_open_publication(
         transaction,
-        context.case_root,
+        native,
         context.source,
         context.fingerprint,
         context.case_id,
@@ -132,8 +139,8 @@ fn finish_ready(
 fn verify_native_generation(
     context: PublicationContext<'_>,
     publication: &CatalogPublication,
+    native: &ReadOnlySourceStorageHandle,
 ) -> Result<(), StructurePublicationError> {
-    let native = crate::runtime::open_source_read_only(context.case_root, &context.source.id.0)?;
     let manifest = native.generation_manifest(&context.source.id.0)?;
     let snapshot = native.snapshot();
     if !native.source_projection_complete(&snapshot, &context.source.id.0)?
