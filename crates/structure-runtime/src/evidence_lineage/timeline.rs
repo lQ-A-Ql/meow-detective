@@ -21,7 +21,6 @@ pub(super) fn prepare(
     let snapshot = native.snapshot();
     let generation = prepared.receipt.generation().clone();
     let mut cursor = None;
-    let mut previous_parent = None;
     loop {
         evidence_core::reader::check_read_control(cancel, prepared.deadline_unix_ms())?;
         let page = native.timeline_scan_by_source_bounded(
@@ -31,14 +30,10 @@ pub(super) fn prepare(
             prepared.page_rows(),
             prepared.page_bytes(),
         )?;
+        native.require_timeline_page_parents(&snapshot, &source.source_id, &page.records)?;
+        evidence_core::reader::check_read_control(cancel, prepared.deadline_unix_ms())?;
         let mut inputs = Vec::with_capacity(page.records.len());
         for record in page.records {
-            if !previous_parent.as_ref().is_some_and(|(id, kind)| {
-                id == &record.source_object_id && *kind == record.parent_kind
-            }) {
-                native.require_timeline_parent(&snapshot, &record)?;
-                previous_parent = Some((record.source_object_id.clone(), record.parent_kind));
-            }
             let parent = match record.parent_kind {
                 TimelineParentKind::File => EvidenceRef::file(
                     generation.clone(),

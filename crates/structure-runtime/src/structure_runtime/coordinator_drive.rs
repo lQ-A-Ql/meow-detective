@@ -111,7 +111,7 @@ impl Coordinator<'_> {
                     retained.clear();
                     publications.cancel(self);
                 } else {
-                    self.retry_preparations(&mut workers, &mut retained)?;
+                    waiting_for_resources = self.retry_preparations(&mut workers, &mut retained)?;
                     self.admit_recovery(
                         &mut publications.investigations,
                         workers.snapshot().outstanding
@@ -130,7 +130,7 @@ impl Coordinator<'_> {
                                 TargetFailure::RequiredDependencyFailed,
                             )?;
                         }
-                        waiting_for_resources = self.submit_ready(
+                        waiting_for_resources |= self.submit_ready(
                             &mut workers,
                             publications.len() + self.recovery.resident() + retained.len(),
                         )?;
@@ -179,10 +179,12 @@ impl Coordinator<'_> {
         &mut self,
         workers: &mut ActivityWorkerPool<'_, Workspace>,
         retained: &mut VecDeque<Box<super::workers::ActivityCompletion<Workspace>>>,
-    ) -> Result<(), RuntimeError> {
+    ) -> Result<bool, RuntimeError> {
+        let mut waiting = false;
         for _ in 0..retained.len() {
             let completion = retained.pop_front().expect("retained completion exists");
             if self.readiness.waiting_on_backoff(&completion.key) {
+                waiting = true;
                 retained.push_back(completion);
                 continue;
             }
@@ -210,7 +212,7 @@ impl Coordinator<'_> {
                 _ => RuntimeError::InvalidOutput,
             })?;
         }
-        Ok(())
+        Ok(waiting)
     }
 
     pub(super) fn discover_frontier(&mut self) -> Result<(), RuntimeError> {

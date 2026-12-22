@@ -386,3 +386,64 @@ fn streamed_replacement_counts_commit_and_rollback_with_catalog_records() {
     assert_eq!(page.total, 1);
     assert_eq!(page.records[0].name, "fourth");
 }
+
+#[test]
+fn timeline_page_parent_merge_handles_order_duplicates_sparse_gaps_and_snapshot_isolation() {
+    use persistence_fjall::{
+        FjallStorageError, SourceStore, TimelineParentKind, TimelineRecord, TimelineRecordStore,
+    };
+    let root = tempfile::tempdir().unwrap();
+    let source = SourceStore::open(root.path(), DatabaseConfig::default()).unwrap();
+    let catalog = CatalogRecordStore::from_source_store(source.clone());
+    let timeline = TimelineRecordStore::from_source_store(source);
+    let before = timeline.read_snapshot();
+    let mut entries: Vec<_> = (0..130)
+        .map(|i| {
+            let mut entry = record(i, "entry");
+            entry.id = format!("file-{i:03}");
+            entry
+        })
+        .collect();
+    entries[50].data_source_id = "foreign".into();
+    catalog
+        .upsert_batch(&entries, PersistMode::SyncAll)
+        .unwrap();
+    let event = |id: &str| TimelineRecord {
+        id: format!("event-{id}"),
+        data_source_id: "source".into(),
+        source_object_id: id.into(),
+        parent_kind: TimelineParentKind::File,
+        event_type: "FILE_CREATED".into(),
+        timestamp: chrono::DateTime::UNIX_EPOCH,
+        title: String::new(),
+        description: String::new(),
+        parser_id: None,
+        parser_version: None,
+        confidence: None,
+        source_attribution: None,
+        attrs: Default::default(),
+    };
+    let events = [
+        event("file-129"),
+        event("file-000"),
+        event("file-000"),
+        event("file-001"),
+    ];
+    assert!(matches!(
+        timeline.require_page_parents(&before, "source", &events),
+        Err(FjallStorageError::InvalidEnvelope(message))
+            if message == "read snapshot catalog changed after capture"
+    ));
+    let after = timeline.read_snapshot();
+    timeline
+        .require_page_parents(&after, "source", &events)
+        .unwrap();
+    assert!(matches!(
+        timeline.require_page_parents(&after, "source", &[event("file-050")]),
+        Err(FjallStorageError::TimelineIndexCorrupt)
+    ));
+    assert!(matches!(
+        timeline.require_page_parents(&after, "foreign", &events),
+        Err(FjallStorageError::TimelineRecordIdentityMismatch)
+    ));
+}

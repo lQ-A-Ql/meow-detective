@@ -4,13 +4,14 @@ use persistence_fjall::{
 };
 
 impl ReadOnlySourceStorageHandle {
-    pub fn require_timeline_parent(
+    pub fn require_timeline_page_parents(
         &self,
         snapshot: &SourceReadSnapshot,
-        record: &TimelineRecord,
+        source: &str,
+        records: &[TimelineRecord],
     ) -> Result<(), StorageRuntimeError> {
         TimelineRecordStore::from_source_store(self.store().clone())
-            .require_parent(snapshot, record)
+            .require_page_parents(snapshot, source, records)
             .map_err(Into::into)
     }
 

@@ -14,7 +14,6 @@ fn replacement(
 ) -> AnalysisOutputReplacement {
     AnalysisOutputReplacement {
         source_object_id: source_object_id.to_string(),
-        parent_kind: persistence_source::store::TimelineParentKind::File,
         producer,
     }
 }
@@ -43,6 +42,7 @@ fn timeline_record(
         id: "event".to_string(),
         data_source_id: data_source_id.to_string(),
         source_object_id: source_object_id.to_string(),
+        parent_kind: persistence_source::store::TimelineParentKind::File,
         event_type: "FILE_MODIFIED".to_string(),
         timestamp: DateTime::from_timestamp(0, 0).expect("valid timestamp"),
         title: "event".to_string(),
