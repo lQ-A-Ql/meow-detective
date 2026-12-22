@@ -405,6 +405,11 @@ fn timeline_page_parent_merge_handles_order_duplicates_sparse_gaps_and_snapshot_
         })
         .collect();
     entries[50].data_source_id = "foreign".into();
+    for (index, id) in [(130, "file-2"), (131, "file-10"), (132, "file-猫")] {
+        let mut entry = record(index, id);
+        entry.id = id.into();
+        entries.push(entry);
+    }
     catalog
         .upsert_batch(&entries, PersistMode::SyncAll)
         .unwrap();
@@ -437,6 +442,15 @@ fn timeline_page_parent_merge_handles_order_duplicates_sparse_gaps_and_snapshot_
     let after = timeline.read_snapshot();
     timeline
         .require_page_parents(&after, "source", &events)
+        .unwrap();
+    let mixed = [
+        event("file-10"),
+        event("file-2"),
+        event("file-猫"),
+        event("file-10"),
+    ];
+    timeline
+        .require_page_parents(&after, "source", &mixed)
         .unwrap();
     assert!(matches!(
         timeline.require_page_parents(&after, "source", &[event("file-050")]),

@@ -30,6 +30,7 @@ impl TimelineRecordStore {
                 self.require_parent(snapshot, record)?;
             }
         }
+        // Catalog record keys share the encoded source prefix followed by raw ID bytes.
         file_ids.sort_unstable();
         file_ids.dedup();
         let mut cursor = None;
