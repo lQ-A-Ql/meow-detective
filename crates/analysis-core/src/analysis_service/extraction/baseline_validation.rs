@@ -55,7 +55,7 @@ fn verify_records(
         ));
     }
     let _memory = source_kernel::resources::current_pool()
-        .acquire(
+        .try_acquire(
             source_kernel::resources::Resources {
                 bytes: PAGE_BYTES * 3,
                 ..Default::default()

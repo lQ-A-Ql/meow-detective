@@ -73,7 +73,7 @@ impl<'a> NativeNamespacePages<'a> {
             .checked_mul(3)
             .ok_or(RuntimeError::Capacity)?;
         let permit = current_pool()
-            .acquire(
+            .try_acquire(
                 Resources {
                     bytes,
                     ..Default::default()

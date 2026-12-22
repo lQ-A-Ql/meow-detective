@@ -119,7 +119,7 @@ where
     // Charge bounded channel storage and ordering nodes before channel
     // allocation; payload leases cover only their owned buffers afterwards.
     let _bookkeeping = run_budget
-        .acquire(
+        .try_acquire(
             source_kernel::resources::Resources {
                 bytes: bookkeeping_bytes::<T, R>(policy) as u64,
                 ..source_kernel::resources::Resources::default()

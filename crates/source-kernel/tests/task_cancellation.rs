@@ -189,7 +189,7 @@ fn consumer_cancellation_interrupts_actual_resource_wait_without_releasing_the_r
         ..Default::default()
     });
     let held = pool
-        .acquire(
+        .try_acquire(
             Resources {
                 readers: 1,
                 ..Default::default()
@@ -209,7 +209,7 @@ fn consumer_cancellation_interrupts_actual_resource_wait_without_releasing_the_r
                     .register_child("input", &targets(&["target"]))
                     .unwrap();
                 entered.send(()).unwrap();
-                let result = pool.wait_for(
+                let result = pool.acquire_blocking(
                     Resources {
                         readers: 1,
                         ..Default::default()

@@ -25,7 +25,7 @@ pub(super) fn enumerate_partition(
     } else {
         Some(
             source_kernel::resources::current_pool()
-                .wait_for(
+                .acquire_blocking(
                     source_kernel::resources::Resources {
                         cpu: 1,
                         ..Default::default()

@@ -65,7 +65,7 @@ where
         {
             return Ok(CandidateSource::Bytes(bytes));
         }
-        let permit = match global_pool().acquire(
+        let permit = match global_pool().try_acquire(
             Resources {
                 bytes: bytes.capacity() as u64,
                 ..Default::default()

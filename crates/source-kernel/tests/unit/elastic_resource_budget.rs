@@ -15,7 +15,7 @@ fn workspace_borrows_idle_memory_and_releases_the_expanded_reservation() {
         .unwrap();
     let working = first
         .pool()
-        .acquire(
+        .try_acquire(
             Resources {
                 bytes: 2 * WORKSPACE_BYTES,
                 workers: 32,
@@ -27,7 +27,7 @@ fn workspace_borrows_idle_memory_and_releases_the_expanded_reservation() {
     assert_eq!(root.snapshot().0.bytes, 3 * WORKSPACE_BYTES);
     assert_eq!(root.snapshot().0.workers, 32);
     assert!(matches!(
-        second.pool().acquire(
+        second.pool().try_acquire(
             Resources {
                 bytes: 3 * WORKSPACE_BYTES,
                 ..Default::default()
@@ -58,7 +58,7 @@ fn multiple_workspaces_share_memory_without_a_storage_worker_cap() {
         .collect::<Vec<_>>();
     assert_eq!(root.snapshot().0.bytes, 3 * WORKSPACE_BYTES);
     assert!(matches!(
-        root.acquire(
+        root.try_acquire(
             Resources {
                 bytes: 1,
                 ..Default::default()
@@ -82,7 +82,7 @@ fn finished_phase_returns_borrowed_memory_while_the_workspace_remains_active() {
         .unwrap();
     let allocation = workspace
         .pool()
-        .acquire(
+        .try_acquire(
             Resources {
                 bytes: 3 * WORKSPACE_BYTES,
                 ..Default::default()
@@ -114,7 +114,7 @@ fn reduced_capacity_preserves_existing_grants_and_rejects_growth_in_each_limited
         .unwrap();
     let existing = workspace
         .pool()
-        .acquire(
+        .try_acquire(
             Resources {
                 metadata: 128 * MIB,
                 ..Default::default()
@@ -176,7 +176,7 @@ fn reduced_capacity_preserves_existing_grants_and_rejects_growth_in_each_limited
     ] {
         assert!(!granted.plus(dimension).fits_growth(granted, reduced));
     }
-    let permit = workspace.pool().acquire(additional, None).unwrap();
+    let permit = workspace.pool().try_acquire(additional, None).unwrap();
     assert_eq!(root.snapshot().0, granted.plus(additional));
     drop(permit);
     assert_eq!(root.snapshot().0, granted);
@@ -207,7 +207,7 @@ fn nested_catalog_admission_reuses_its_workspace_floor_without_new_memory_capaci
         .unwrap();
     let catalog = preparation
         .pool()
-        .acquire(
+        .try_acquire(
             Resources {
                 bytes: TEST_CATALOG_DEMAND,
                 catalogs: 1,
@@ -222,7 +222,7 @@ fn nested_catalog_admission_reuses_its_workspace_floor_without_new_memory_capaci
     assert_eq!(granted.catalogs, 1);
     assert_eq!(granted.handles, 2);
     assert!(matches!(
-        root.acquire(
+        root.try_acquire(
             Resources {
                 bytes: 1,
                 ..Default::default()
@@ -232,7 +232,7 @@ fn nested_catalog_admission_reuses_its_workspace_floor_without_new_memory_capaci
         Err(ResourceError::Busy),
     ));
     assert!(matches!(
-        preparation.pool().acquire(
+        preparation.pool().try_acquire(
             Resources {
                 catalogs: 1,
                 ..Default::default()

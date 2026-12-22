@@ -142,7 +142,7 @@ impl Projection {
         }
         let pool = current_pool();
         let hold = pool
-            .acquire(
+            .try_acquire(
                 Resources {
                     bytes: (bytes * 2 + 2048) as u64,
                     ..Default::default()
@@ -154,7 +154,7 @@ impl Projection {
         // Other partitions may be scanning the MFT while this partition is already
         // being written. A transient lack of CPU slots cannot abort an open writer.
         let _first = pool
-            .wait_for(
+            .acquire_blocking(
                 Resources {
                     cpu: 1,
                     ..Default::default()
@@ -164,7 +164,7 @@ impl Projection {
             .map_err(ResourceError::into_io)?;
         let mut extra = Vec::new();
         for _ in 1..indices.len().div_ceil(512) {
-            match pool.acquire(
+            match pool.try_acquire(
                 Resources {
                     cpu: 1,
                     ..Default::default()

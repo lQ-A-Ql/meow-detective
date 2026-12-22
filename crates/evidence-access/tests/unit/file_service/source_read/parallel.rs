@@ -52,7 +52,7 @@ fn parallel_unit_covers_all_chunks_and_refuses_partial_joint_admission() {
         ..Default::default()
     });
     let blocker = root
-        .acquire(
+        .try_acquire(
             Resources {
                 handles: 1,
                 ..Default::default()
@@ -109,7 +109,7 @@ fn admitted_parallel_reader_buffers_live_until_last_reader_without_holding_cpu_i
     assert_eq!(bytes, [0x5a; 8]);
     assert_eq!(root.snapshot().0.cpu, 0);
     let cpu = root
-        .acquire(
+        .try_acquire(
             Resources {
                 cpu: 1,
                 ..Default::default()

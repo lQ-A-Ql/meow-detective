@@ -84,7 +84,7 @@ impl WorkspaceAdmission {
             return Err(ResourceError::Cancelled.into_io());
         }
         self.0
-            .acquire(resources, None)
+            .try_acquire(resources, None)
             .map(|permit| Arc::new(permit) as Arc<dyn ReaderResourceHold>)
             .map_err(|error| {
                 if matches!(error, ResourceError::Busy) && !self.active() {
@@ -161,7 +161,7 @@ impl ReaderAdmission for ReaderBudget {
             return scope.acquire_work(bytes, 0).map(Some);
         }
         global_pool()
-            .acquire(
+            .try_acquire(
                 Resources {
                     bytes,
                     ..Default::default()
@@ -189,7 +189,7 @@ impl ReaderAdmission for ReaderBudget {
         // Preview has no import cancellation token; its cache supplies a
         // case-scoped cancellation token through CaseReaderAdmission instead.
         global_pool()
-            .acquire(
+            .try_acquire(
                 Resources {
                     bytes: self.bytes,
                     readers: 1,
@@ -258,7 +258,8 @@ pub fn open_e01_plan(
             if cancel.is_some_and(|token| token.load(std::sync::atomic::Ordering::Acquire)) {
                 return Err(ResourceError::Cancelled.into_io());
             }
-            pool.acquire(request, None).map_err(ResourceError::into_io)
+            pool.try_acquire(request, None)
+                .map_err(ResourceError::into_io)
         },
     )?;
     let bytes = plan.metadata_bytes();

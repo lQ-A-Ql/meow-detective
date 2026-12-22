@@ -43,11 +43,11 @@ fn phase_owned_two_e01_tasks_overlap_enumeration_without_a_whole_job_floor() {
     assert_eq!(root.snapshot().0.bytes, metadata);
     let first_stage = first
         .pool()
-        .allocation_unit(enumeration_request(), &AtomicBool::new(false))
+        .try_acquire(enumeration_request(), None)
         .unwrap();
     let second_stage = second
         .pool()
-        .allocation_unit(enumeration_request(), &AtomicBool::new(false))
+        .try_acquire(enumeration_request(), None)
         .unwrap();
     let mut first_reader = first_plan.open_reader().unwrap();
     let mut second_reader = second_plan.open_reader().unwrap();
@@ -88,7 +88,7 @@ fn phase_owned_task_keeps_stage_backpressure_and_retries_after_real_release() {
     let outside_bytes =
         root.static_limits().bytes - root.snapshot().0.bytes - TEST_CATALOG_DEMAND * 3 / 2;
     let outside = root
-        .acquire(
+        .try_acquire(
             Resources {
                 bytes: outside_bytes,
                 ..Default::default()
@@ -98,12 +98,10 @@ fn phase_owned_task_keeps_stage_backpressure_and_retries_after_real_release() {
         .unwrap();
     let first_stage = first
         .pool()
-        .allocation_unit(enumeration_request(), &AtomicBool::new(false))
+        .try_acquire(enumeration_request(), None)
         .unwrap();
     assert!(matches!(
-        second
-            .pool()
-            .allocation_unit(enumeration_request(), &AtomicBool::new(false)),
+        second.pool().try_acquire(enumeration_request(), None),
         Err(ResourceError::Busy)
     ));
     assert_eq!(
@@ -113,7 +111,7 @@ fn phase_owned_task_keeps_stage_backpressure_and_retries_after_real_release() {
     drop(first_stage);
     let second_stage = second
         .pool()
-        .allocation_unit(enumeration_request(), &AtomicBool::new(false))
+        .try_acquire(enumeration_request(), None)
         .unwrap();
     assert_eq!(root.snapshot().0.catalogs, 1);
     drop((

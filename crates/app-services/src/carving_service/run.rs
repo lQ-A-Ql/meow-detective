@@ -50,13 +50,13 @@ pub(crate) fn execute(
     } = input;
     read_scope.validate_full()?;
     let (factory, scope) = super::access::prepare(conn, case, range, input_fingerprint)?;
-    let _permit = source_kernel::resources::global_pool().acquire(
+    let _permit = source_kernel::resources::global_pool().acquire_blocking(
         source_kernel::resources::Resources {
             bytes: 16 * source_kernel::resources::MIB,
             workers: 1,
             ..Default::default()
         },
-        Some(cancel),
+        cancel,
     )?;
     let mut source = source_kernel::source_db::open_ready_source_by_id(
         conn,

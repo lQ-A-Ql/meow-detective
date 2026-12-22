@@ -85,7 +85,7 @@ impl DirectoryQueue {
         if self.memory_permit.is_none() {
             // Do not wait while the walker owns a writer transaction. A full
             // or narrower pool selects the existing disk queue instead.
-            match self.pool.acquire(
+            match self.pool.try_acquire(
                 Resources {
                     bytes: MEMORY_BYTES as u64,
                     ..Default::default()

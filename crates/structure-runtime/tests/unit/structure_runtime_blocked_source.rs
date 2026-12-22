@@ -420,7 +420,7 @@ fn assert_canonical_publication_defers_sibling_cpu(recover: bool) {
         let sibling = runtime.resources.try_activity(&cancel).unwrap();
         let sibling_cpu = sibling
             .pool()
-            .acquire(
+            .try_acquire(
                 Resources {
                     cpu: 1,
                     ..Default::default()
@@ -487,7 +487,7 @@ fn assert_canonical_publication_defers_sibling_cpu(recover: bool) {
     let sibling = runtime.resources.try_activity(&cancel).unwrap();
     let sibling_cpu = sibling
         .pool()
-        .acquire(
+        .try_acquire(
             Resources {
                 cpu: 1,
                 ..Default::default()

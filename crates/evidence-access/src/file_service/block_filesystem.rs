@@ -39,7 +39,7 @@ pub fn open_block_filesystem(
             fs_xfs::XfsReader::open(reader, 0)
                 .map(|filesystem| {
                     filesystem.with_catalog_reservation(move |bytes| {
-                        pool.acquire(
+                        pool.try_acquire(
                             Resources {
                                 bytes: bytes as u64,
                                 ..Resources::default()
@@ -69,7 +69,7 @@ pub fn open_block_filesystem(
                 &mut CatalogMemory::new(
                     &mut |bytes| index.grow(&pool, bytes).map_err(ResourceError::into_io),
                     &mut |bytes| {
-                        pool.acquire(
+                        pool.try_acquire(
                             Resources {
                                 bytes: bytes as u64,
                                 ..Resources::default()

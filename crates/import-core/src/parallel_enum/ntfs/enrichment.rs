@@ -205,7 +205,7 @@ fn read_entry<T>(
     use std::io::ErrorKind;
     Error::check_active(cancel, deadline)?;
     let _cpu = current_pool()
-        .wait_for(
+        .acquire_blocking(
             Resources {
                 cpu: 1,
                 ..Default::default()

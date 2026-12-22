@@ -35,7 +35,7 @@ pub(super) fn read_directory(
                     .map_err(ResourceError::into_io)
             },
             &mut |bytes| {
-                pool.acquire(
+                pool.try_acquire(
                     Resources {
                         bytes: bytes as u64,
                         ..Resources::default()
@@ -134,7 +134,7 @@ fn directory_cpu(
         if stop.load(Ordering::Acquire) {
             return Err(DbError::ReadCancelled);
         }
-        match pool.acquire(
+        match pool.try_acquire(
             Resources {
                 cpu: 1,
                 ..Default::default()

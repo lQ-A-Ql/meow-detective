@@ -158,7 +158,7 @@ fn prepare_pages<S>(
             let (page, first, mut permit) = if offset == 0 {
                 load_current_page(recovered, &cursor, cancel)?
             } else {
-                let memory = current_pool().acquire(
+                let memory = current_pool().try_acquire(
                     Resources {
                         bytes: recovered.pages.manifest.page_bytes.saturating_mul(2),
                         ..Resources::default()

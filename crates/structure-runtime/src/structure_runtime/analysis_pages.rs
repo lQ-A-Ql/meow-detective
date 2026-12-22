@@ -70,7 +70,7 @@ impl<'a, 'context> PageWriter<'a, 'context> {
         label: &'static str,
     ) -> Result<Self, RuntimeError> {
         let permit = current_pool()
-            .acquire(
+            .try_acquire(
                 Resources {
                     bytes: context.request.resource_policy.page_bytes * 2,
                     ..Default::default()

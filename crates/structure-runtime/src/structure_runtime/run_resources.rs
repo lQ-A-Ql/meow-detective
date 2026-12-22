@@ -75,7 +75,7 @@ impl RunResources {
             return Ok(None);
         }
         self.pool()
-            .acquire(
+            .try_acquire(
                 Resources {
                     bytes: self.page_bytes,
                     ..Default::default()

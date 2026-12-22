@@ -122,8 +122,8 @@ impl SearchCache {
             readers: 1,
             ..Default::default()
         };
-        let local = self.resources.acquire(request, None)?;
-        let process = self.process.acquire(request, None)?;
+        let local = self.resources.try_acquire(request, None)?;
+        let process = self.process.try_acquire(request, None)?;
         Ok(SearchReservation {
             _local: local,
             _process: process,

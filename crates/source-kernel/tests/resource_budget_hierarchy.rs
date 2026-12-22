@@ -60,7 +60,7 @@ fn nested_workspace_accounts_every_dimension_and_keeps_borrowed_permits_until_re
         catalogs: 1,
         io_domains: 1,
     };
-    let permit = pool.acquire(request, None).unwrap();
+    let permit = pool.try_acquire(request, None).unwrap();
     let charged = Resources {
         bytes: WORKSPACE_BYTES,
         ..request
@@ -74,7 +74,7 @@ fn nested_workspace_accounts_every_dimension_and_keeps_borrowed_permits_until_re
     drop(run);
     assert!(!pool.active());
     assert!(matches!(
-        pool.acquire(Resources::default(), None),
+        pool.try_acquire(Resources::default(), None),
         Err(ResourceError::Busy)
     ));
     drop(permit);
@@ -104,7 +104,7 @@ fn activity_floor_reuses_parser_capacity_and_survives_until_completion_release()
         assert_eq!(pool.snapshot().0, Resources::default());
         let routing = pool.enter();
         let parser = root
-            .acquire(
+            .try_acquire(
                 Resources {
                     bytes: parser_bytes,
                     ..Default::default()
@@ -117,7 +117,7 @@ fn activity_floor_reuses_parser_capacity_and_survives_until_completion_release()
         drop(parser);
         assert_eq!(root.snapshot().0, floor);
         let retained = pool
-            .acquire(
+            .try_acquire(
                 Resources {
                     bytes: 4096,
                     ..Default::default()
@@ -145,7 +145,7 @@ fn busy_activity_workspace_releases_its_floor_before_parser_readmission() {
     };
     let activity = run.pool().try_workspace(floor, &cancel).unwrap();
     let held = root
-        .acquire(
+        .try_acquire(
             Resources {
                 bytes: GLOBAL_BYTES - WORKSPACE_BYTES,
                 ..Default::default()
@@ -155,7 +155,7 @@ fn busy_activity_workspace_releases_its_floor_before_parser_readmission() {
         .unwrap();
     let retained = activity
         .pool()
-        .acquire(
+        .try_acquire(
             Resources {
                 bytes: MIB,
                 ..Default::default()
@@ -207,7 +207,7 @@ fn preparation_admission_reuses_its_floor_and_rejects_retained_self_contention()
         .unwrap();
     let parser = preparation
         .pool()
-        .acquire(
+        .try_acquire(
             Resources {
                 bytes: 4096,
                 ..Default::default()
@@ -220,7 +220,7 @@ fn preparation_admission_reuses_its_floor_and_rejects_retained_self_contention()
     drop(preparation);
     let retained = run
         .pool()
-        .acquire(
+        .try_acquire(
             Resources {
                 bytes: 1024,
                 ..Default::default()
@@ -253,7 +253,7 @@ fn sibling_run_admission_obeys_the_shared_parent_in_all_dimensions() {
     let root = ResourcePool::new(limits());
     let first = root.bounded_scope(limits(), None).unwrap();
     let second = root.bounded_scope(limits(), None).unwrap();
-    let held = first.pool().acquire(limits(), None).unwrap();
+    let held = first.pool().try_acquire(limits(), None).unwrap();
     let pool = second.pool();
     for request in [
         Resources {
@@ -290,13 +290,13 @@ fn sibling_run_admission_obeys_the_shared_parent_in_all_dimensions() {
         },
     ] {
         assert!(matches!(
-            pool.acquire(request, None),
+            pool.try_acquire(request, None),
             Err(ResourceError::Busy)
         ));
         assert_eq!(pool.snapshot().0, Resources::default());
     }
     drop(held);
-    let permit = pool.acquire(limits(), None).unwrap();
+    let permit = pool.try_acquire(limits(), None).unwrap();
     assert_eq!(root.snapshot().0, limits());
     drop(permit);
     assert_eq!(root.snapshot().0, Resources::default());
@@ -326,7 +326,7 @@ fn thread_scope_routes_existing_root_admission_and_restores_nested_scope() {
         .unwrap();
     let outer = run.pool().enter();
     let first = root
-        .acquire(
+        .try_acquire(
             Resources {
                 bytes: MIB,
                 ..Default::default()
@@ -341,7 +341,7 @@ fn thread_scope_routes_existing_root_admission_and_restores_nested_scope() {
     );
     let inner = child.pool().enter();
     let second = root
-        .acquire(
+        .try_acquire(
             Resources {
                 bytes: MIB,
                 ..Default::default()
@@ -370,7 +370,7 @@ fn waiting_child_cancels_without_leaking_and_can_resume_after_sibling_release() 
         cpu: 2,
         ..Default::default()
     };
-    let held = first.pool().acquire(request, None).unwrap();
+    let held = first.pool().try_acquire(request, None).unwrap();
     let cancel = Arc::new(AtomicBool::new(false));
     let (started, waiting) = mpsc::sync_channel(1);
     std::thread::scope(|scope| {
@@ -378,11 +378,11 @@ fn waiting_child_cancels_without_leaking_and_can_resume_after_sibling_release() 
         let token = Arc::clone(&cancel);
         let worker = scope.spawn(move || {
             assert!(matches!(
-                pool.acquire(request, None),
+                pool.try_acquire(request, None),
                 Err(ResourceError::Busy)
             ));
             started.send(()).unwrap();
-            pool.wait_for(request, &token)
+            pool.acquire_blocking(request, &token)
         });
         waiting.recv_timeout(Duration::from_secs(5)).unwrap();
         cancel.store(true, Ordering::Release);
@@ -395,7 +395,7 @@ fn waiting_child_cancels_without_leaking_and_can_resume_after_sibling_release() 
     drop(held);
     let next = second
         .pool()
-        .wait_for(request, &AtomicBool::new(false))
+        .acquire_blocking(request, &AtomicBool::new(false))
         .unwrap();
     assert_eq!(root.snapshot().0.cpu, 2);
     drop(next);
@@ -481,7 +481,7 @@ fn configured_and_process_memory_caps_are_explicit_upper_bounds() {
         )
         .unwrap();
     assert!(matches!(
-        run.pool().acquire(
+        run.pool().try_acquire(
             Resources {
                 bytes: MIB + 1,
                 ..Default::default()
@@ -494,11 +494,12 @@ fn configured_and_process_memory_caps_are_explicit_upper_bounds() {
             limit: MIB,
         }) if required == MIB + 1
     ));
-    assert!(global_pool().limits().bytes <= GLOBAL_BYTES);
+    let process_limit = global_pool().static_limits().bytes;
+    assert!(global_pool().limits().bytes <= process_limit);
     assert!(matches!(
-        global_pool().acquire(
+        global_pool().try_acquire(
             Resources {
-                bytes: GLOBAL_BYTES + 1,
+                bytes: process_limit + 1,
                 ..Default::default()
             },
             None
@@ -506,8 +507,8 @@ fn configured_and_process_memory_caps_are_explicit_upper_bounds() {
         Err(ResourceError::Limit {
             resource: ResourceKind::Bytes,
             required,
-            limit: GLOBAL_BYTES,
-        }) if required == GLOBAL_BYTES + 1
+            limit,
+        }) if required == process_limit + 1 && limit == process_limit
     ));
 }
 
@@ -581,7 +582,7 @@ fn every_dimension_reports_the_actual_request_and_limit_through_io() {
             2,
         ),
     ] {
-        let error = match run.pool().acquire(request, None) {
+        let error = match run.pool().try_acquire(request, None) {
             Err(error) => error.into_io(),
             Ok(_) => panic!("the actual dimension exceeds the run budget"),
         };
@@ -619,7 +620,7 @@ fn every_dimension_reports_the_actual_request_and_limit_through_io() {
             bytes: limit,
             ..Default::default()
         });
-        let error = match pool.acquire(
+        let error = match pool.try_acquire(
             Resources {
                 bytes: required,
                 ..Default::default()
@@ -665,7 +666,7 @@ fn routed_cpu_wait_inherits_run_deadline_and_never_changes_cancellation() {
         cpu: 2,
         ..Default::default()
     };
-    let held = root.acquire(request, None).unwrap();
+    let held = root.try_acquire(request, None).unwrap();
     let deadline = deadline_after(Duration::from_millis(150));
     let run = root.bounded_scope(limits(), Some(deadline)).unwrap();
     let child = run
@@ -676,7 +677,7 @@ fn routed_cpu_wait_inherits_run_deadline_and_never_changes_cancellation() {
     let cancel = AtomicBool::new(false);
     let started = Instant::now();
     assert!(matches!(
-        root.wait_for(request, &cancel),
+        root.acquire_blocking(request, &cancel),
         Err(ResourceError::DeadlineExceeded)
     ));
     assert!(started.elapsed() < Duration::from_secs(2));
@@ -686,11 +687,11 @@ fn routed_cpu_wait_inherits_run_deadline_and_never_changes_cancellation() {
     assert_eq!(root.snapshot().0, request);
     drop(held);
     assert!(matches!(
-        root.wait_for(request, &cancel),
+        root.acquire_blocking(request, &cancel),
         Err(ResourceError::DeadlineExceeded)
     ));
     drop(routing);
-    let permit = root.wait_for(request, &cancel).unwrap();
+    let permit = root.acquire_blocking(request, &cancel).unwrap();
     drop(permit);
     assert_eq!(root.snapshot().0, Resources::default());
     let timeout = ResourceError::DeadlineExceeded.into_io();
@@ -743,7 +744,7 @@ fn earlier_child_deadline_is_inherited_without_expiring_the_parent() {
         cpu: 2,
         ..Default::default()
     };
-    let held = root.acquire(request, None).unwrap();
+    let held = root.try_acquire(request, None).unwrap();
     let run = root
         .bounded_scope(limits(), Some(deadline_after(Duration::from_secs(10))))
         .unwrap();
@@ -754,7 +755,7 @@ fn earlier_child_deadline_is_inherited_without_expiring_the_parent() {
     let descendant = child.pool().bounded_scope(limits(), None).unwrap();
     let cancel = AtomicBool::new(false);
     assert!(matches!(
-        descendant.pool().wait_for(request, &cancel),
+        descendant.pool().acquire_blocking(request, &cancel),
         Err(ResourceError::DeadlineExceeded)
     ));
     assert!(!cancel.load(Ordering::Acquire));
@@ -762,7 +763,7 @@ fn earlier_child_deadline_is_inherited_without_expiring_the_parent() {
     assert_eq!(child.pool().snapshot().0, Resources::default());
     assert_eq!(run.pool().snapshot().0, Resources::default());
     drop(held);
-    let permit = run.pool().wait_for(request, &cancel).unwrap();
+    let permit = run.pool().acquire_blocking(request, &cancel).unwrap();
     assert_eq!(root.snapshot().0, request);
     drop(permit);
     assert_eq!(root.snapshot().0, Resources::default());
@@ -775,7 +776,7 @@ fn waiting_child_with_deadline_resumes_when_the_real_resource_is_released() {
         cpu: 2,
         ..Default::default()
     };
-    let held = root.acquire(request, None).unwrap();
+    let held = root.try_acquire(request, None).unwrap();
     let run = root
         .bounded_scope(limits(), Some(deadline_after(Duration::from_secs(10))))
         .unwrap();
@@ -787,7 +788,9 @@ fn waiting_child_with_deadline_resumes_when_the_real_resource_is_released() {
         let token = Arc::clone(&cancel);
         let worker = scope.spawn(move || {
             started.send(()).unwrap();
-            finished.send(pool.wait_for(request, &token)).unwrap();
+            finished
+                .send(pool.acquire_blocking(request, &token))
+                .unwrap();
         });
         waiting.recv_timeout(Duration::from_secs(5)).unwrap();
         assert!(matches!(

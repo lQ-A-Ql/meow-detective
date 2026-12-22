@@ -412,7 +412,7 @@ fn admit_open(
     check_cancel(cancel)?;
     // A parser already holds earlier allocations. Waiting at the root could
     // make it wait for its own handles or buffers to be released.
-    pool.acquire(
+    pool.try_acquire(
         Resources {
             bytes,
             metadata,

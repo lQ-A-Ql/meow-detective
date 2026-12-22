@@ -28,7 +28,7 @@ pub fn visit_analysis_pages(
     let mut remaining = manifest.page_count;
     let mut records = 0u64;
     let _permit = current_pool()
-        .acquire(
+        .try_acquire(
             Resources {
                 bytes: manifest.page_bytes * 2,
                 ..Default::default()

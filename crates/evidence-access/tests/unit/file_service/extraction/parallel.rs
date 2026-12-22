@@ -45,7 +45,7 @@ fn parallel_chunk_cpu_is_shared_released_and_cancellable() {
         [2, 3]
     );
     assert_eq!(pool.snapshot().0.cpu, 0);
-    let held = pool.acquire(request, None).unwrap();
+    let held = pool.try_acquire(request, None).unwrap();
     std::thread::scope(|scope| {
         let (began, entering) = bounded(1);
         let pool = &pool;

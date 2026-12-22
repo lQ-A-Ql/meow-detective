@@ -206,7 +206,7 @@ fn serial_and_pipelined_reads_seal_identical_real_bytes_and_release_resources() 
         let held = workers_busy.then(|| {
             resources
                 .pool()
-                .acquire(
+                .try_acquire(
                     source_kernel::resources::Resources {
                         workers: cpu as u64,
                         ..Default::default()

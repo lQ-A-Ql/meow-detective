@@ -96,7 +96,7 @@ fn capture(
         .ok_or_else(|| io::Error::other(super::SourceInvalidated))?
         .acquisition_id;
     let reservation = crate::resource_budget::global_pool()
-        .acquire(
+        .try_acquire(
             crate::resource_budget::Resources {
                 bytes: 64 * 1024 + dependencies.len() as u64 * 4096,
                 ..Default::default()

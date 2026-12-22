@@ -338,7 +338,7 @@ fn reserve(
     cancel: Option<&AtomicBool>,
 ) -> io::Result<source_kernel::resources::ResourcePermit> {
     source_kernel::resources::global_pool()
-        .acquire(
+        .try_acquire(
             source_kernel::resources::Resources {
                 bytes,
                 ..Default::default()

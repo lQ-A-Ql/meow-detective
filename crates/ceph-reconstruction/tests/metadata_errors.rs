@@ -16,7 +16,7 @@ fn sst_source(error: impl std::error::Error + Send + Sync + 'static) -> CephMeta
 fn real_resource_admission_errors_keep_limits_and_codes_through_source_reads() {
     let pool = ResourcePool::new(Resources::default());
     let failure = pool
-        .acquire(
+        .try_acquire(
             Resources {
                 bytes: 1,
                 ..Default::default()

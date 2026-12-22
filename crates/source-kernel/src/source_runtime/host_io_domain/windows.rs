@@ -11,7 +11,7 @@ use crate::{
 
 pub(super) fn identify(file: &File) -> io::Result<HostIoDomainId> {
     let _permit = global_pool()
-        .acquire(
+        .try_acquire(
             Resources {
                 bytes: 256 * 1024,
                 metadata: 256 * 1024,

@@ -120,7 +120,7 @@ fn directory_cpu_wait_observes_cancel_or_consumer_stop_without_running_reads() {
         let pool = pool();
         let _scope = pool.enter();
         let held = pool
-            .acquire(
+            .try_acquire(
                 Resources {
                     cpu: 1,
                     ..Default::default()

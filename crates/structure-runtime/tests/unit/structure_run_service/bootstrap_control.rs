@@ -20,7 +20,7 @@ fn bootstrap_keeps_no_lifetime_floor_and_charges_two_phases_independently() {
     assert_eq!(root.snapshot().0, Resources::default());
     let first_phase = first
         .pool()
-        .acquire(
+        .try_acquire(
             Resources {
                 bytes: 8 * MIB,
                 catalogs: 1,
@@ -31,7 +31,7 @@ fn bootstrap_keeps_no_lifetime_floor_and_charges_two_phases_independently() {
         .unwrap();
     let second_phase = second
         .pool()
-        .acquire(
+        .try_acquire(
             Resources {
                 bytes: 28 * MIB,
                 catalogs: 1,

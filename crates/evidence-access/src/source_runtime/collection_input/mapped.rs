@@ -211,7 +211,7 @@ impl MappedCollectionInput {
             .ok_or(ContentError::InvalidIdentity)?;
         let identity = Arc::new(
             source_kernel::resources::global_pool()
-                .acquire(
+                .try_acquire(
                     source_kernel::resources::Resources {
                         bytes,
                         metadata: bytes,

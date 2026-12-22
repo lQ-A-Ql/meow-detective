@@ -135,12 +135,12 @@ fn summarize(
         .require_projection_complete(&snapshot, source)
         .map_err(std::io::Error::other)?;
     let _memory = source_kernel::resources::current_pool()
-        .acquire(
+        .acquire_blocking(
             source_kernel::resources::Resources {
                 bytes: 12 * 1024 * 1024,
                 ..Default::default()
             },
-            Some(context.cancel),
+            context.cancel,
         )
         .map_err(source_kernel::resources::ResourceError::into_io)?;
     let mut accumulator = ReportSummaryAccumulator::default();

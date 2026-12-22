@@ -182,7 +182,7 @@ fn admission(count: usize) -> ResourcePool {
 }
 
 fn permit(pool: &ResourcePool) -> ResourcePermit {
-    pool.acquire(
+    pool.try_acquire(
         Resources {
             handles: 1,
             ..Default::default()
@@ -195,7 +195,7 @@ fn permit(pool: &ResourcePool) -> ResourcePermit {
 fn occupy_cpu() -> ResourcePermit {
     let global = source_kernel::resources::global_pool();
     global
-        .acquire(
+        .try_acquire(
             Resources {
                 cpu: global.limits().cpu,
                 ..Default::default()
@@ -453,9 +453,6 @@ fn backpressure_duplicate_rejection_and_completion_preserve_resource_ownership()
 
 #[test]
 fn busy_real_parser_releases_the_activity_workspace_and_reuses_the_original_work() {
-    use source_kernel::resources::GLOBAL_BYTES;
-    use source_kernel::resources::MIB;
-
     let fixture = Fixture::new();
     let prepared = prepare(&fixture, 1, 4096);
     let batch = batch();
@@ -463,9 +460,10 @@ fn busy_real_parser_releases_the_activity_workspace_and_reuses_the_original_work
     let held = prepared
         .resources
         .pool()
-        .acquire(
+        .try_acquire(
             Resources {
-                bytes: GLOBAL_BYTES - 384 * MIB,
+                bytes: prepared.resources.pool().static_limits().bytes
+                    - prepared.request.resource_policy.page_bytes,
                 ..Default::default()
             },
             None,
@@ -490,10 +488,14 @@ fn busy_real_parser_releases_the_activity_workspace_and_reuses_the_original_work
         .unwrap();
         let completion = receive(&mut pool, 1).pop().unwrap();
         assert_eq!(completion.key, prepared.definitions[0].key().unwrap());
-        assert!(completion
-            .result
-            .as_ref()
-            .is_err_and(crate::structure_runtime::proof_state::is_admission_busy));
+        assert!(
+            completion
+                .result
+                .as_ref()
+                .is_err_and(crate::structure_runtime::proof_state::is_admission_busy,),
+            "real parser did not return Busy: {:?}",
+            completion.result.as_ref().err()
+        );
         assert!(!cancel.load(Ordering::Acquire));
         assert_eq!(batch.stats().unwrap().verified_bytes, 0);
         assert!(activity_pool.active());

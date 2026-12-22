@@ -321,7 +321,7 @@ fn timeline_batch_uses_only_available_cpu_and_worker_capacity() {
     let pool = pool(4);
     let _scope = pool.enter();
     let retained = pool
-        .acquire(
+        .try_acquire(
             Resources {
                 cpu: 3,
                 workers: 3,

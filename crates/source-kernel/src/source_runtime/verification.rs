@@ -235,7 +235,7 @@ impl VerificationBatch {
         }
         let failed = self.failure_window(&scope)?;
         let reservation = crate::resource_budget::global_pool()
-            .acquire(
+            .try_acquire(
                 crate::resource_budget::Resources {
                     bytes: 4096 + scope.dependencies().len() as u64 * 256,
                     ..Default::default()

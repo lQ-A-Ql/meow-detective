@@ -123,7 +123,7 @@ fn frozen_e01_supplies_analysis_readers_after_discovery_under_the_same_budget() 
         .unwrap();
     let reservation = evidence_access::file_service::source_read_session_reservation();
     let _buffers = pool
-        .acquire(
+        .try_acquire(
             Resources {
                 bytes: 384 * MIB + 2 * reservation.bytes,
                 handles: 2 * reservation.handles,

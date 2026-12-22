@@ -80,7 +80,7 @@ impl VerificationBatch {
         scope.validate_full()?;
         check_active(cancel, request.demand.deadline_unix_ms)?;
         let reservation = crate::resource_budget::global_pool()
-            .acquire(
+            .try_acquire(
                 crate::resource_budget::Resources {
                     bytes: 4096 + scope.dependencies().len() as u64 * 256,
                     ..Default::default()
@@ -169,7 +169,7 @@ fn read_reservation(
         Some(reservation) => Ok(reservation),
         None => Ok(Arc::new(
             crate::resource_budget::global_pool()
-                .acquire(
+                .try_acquire(
                     crate::resource_budget::Resources {
                         bytes,
                         ..Default::default()

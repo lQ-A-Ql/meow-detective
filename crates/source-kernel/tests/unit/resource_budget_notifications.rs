@@ -29,7 +29,7 @@ fn shrink_drop_and_retirement_notify_shared_tree_version_after_accounting() {
     let changes = root.changes();
     let before = changes.version();
     let permit = child
-        .acquire(
+        .try_acquire(
             Resources {
                 bytes: 60,
                 ..Default::default()
@@ -81,7 +81,7 @@ fn nested_scope_recovers_capacity_and_preserves_explicit_static_limit() {
         .unwrap();
     let first = nested
         .pool()
-        .acquire(
+        .try_acquire(
             Resources {
                 bytes: 30,
                 ..Default::default()
@@ -91,7 +91,7 @@ fn nested_scope_recovers_capacity_and_preserves_explicit_static_limit() {
         .unwrap();
     capacity.store(10, Ordering::Release);
     assert!(matches!(
-        nested.pool().acquire(
+        nested.pool().try_acquire(
             Resources {
                 bytes: 1,
                 ..Default::default()
@@ -104,7 +104,7 @@ fn nested_scope_recovers_capacity_and_preserves_explicit_static_limit() {
     capacity.store(100, Ordering::Release);
     let second = nested
         .pool()
-        .acquire(
+        .try_acquire(
             Resources {
                 bytes: 40,
                 ..Default::default()
@@ -114,7 +114,7 @@ fn nested_scope_recovers_capacity_and_preserves_explicit_static_limit() {
         .unwrap();
     assert_eq!(root.snapshot().0.bytes, 70);
     assert!(matches!(
-        nested.pool().acquire(
+        nested.pool().try_acquire(
             Resources {
                 bytes: 1,
                 ..Default::default()
@@ -144,7 +144,7 @@ fn sibling_competition_serializes_shared_ancestor_accounting() {
             let barrier = barrier.clone();
             std::thread::spawn(move || {
                 barrier.wait();
-                pool.acquire(
+                pool.try_acquire(
                     Resources {
                         bytes: 60,
                         ..Default::default()
@@ -185,7 +185,7 @@ fn top_level_pressure_wait_without_owned_progress_resources_resumes_on_recovery(
     let worker = std::thread::spawn(move || {
         ready.send(()).unwrap();
         thread_root
-            .wait_for(
+            .acquire_blocking(
                 Resources {
                     bytes: 60,
                     ..Default::default()
@@ -214,7 +214,7 @@ fn simultaneous_same_sample_acquires_share_one_incremental_allowance() {
             let barrier = barrier.clone();
             std::thread::spawn(move || {
                 barrier.wait();
-                root.acquire(
+                root.try_acquire(
                     Resources {
                         bytes: 60,
                         ..Default::default()
@@ -239,7 +239,7 @@ fn invalid_telemetry_keeps_grants_allows_cpu_and_release_then_recovers() {
     let capacity = Arc::new(AtomicU64::new(100));
     let root = dynamic_pool(capacity.clone());
     let permit = root
-        .acquire(
+        .try_acquire(
             Resources {
                 bytes: 60,
                 ..Default::default()
@@ -249,7 +249,7 @@ fn invalid_telemetry_keeps_grants_allows_cpu_and_release_then_recovers() {
         .unwrap();
     capacity.store(0, Ordering::Release);
     assert!(matches!(
-        root.acquire(
+        root.try_acquire(
             Resources {
                 bytes: 1,
                 ..Default::default()
@@ -259,7 +259,7 @@ fn invalid_telemetry_keeps_grants_allows_cpu_and_release_then_recovers() {
         Err(ResourceError::Busy)
     ));
     let cpu = root
-        .acquire(
+        .try_acquire(
             Resources {
                 cpu: 1,
                 ..Default::default()
@@ -272,7 +272,7 @@ fn invalid_telemetry_keeps_grants_allows_cpu_and_release_then_recovers() {
     assert_eq!(root.snapshot().0, Resources::default());
     capacity.store(100, Ordering::Release);
     let permit = root
-        .acquire(
+        .try_acquire(
             Resources {
                 bytes: 100,
                 ..Default::default()

@@ -14,7 +14,7 @@ impl ResourcePool {
         if let Some(pool) = self.routed() {
             return pool.bounded_scope(limits, deadline_unix_ms);
         }
-        let parent = self.try_acquire(Resources::default())?;
+        let parent = self.try_acquire(Resources::default(), None)?;
         Ok(self.child(
             limits.minimum(self.0.limits),
             Resources::default(),
@@ -34,7 +34,7 @@ impl ResourcePool {
         if cancel.load(Ordering::Acquire) {
             return Err(ResourceError::Cancelled);
         }
-        let parent = self.try_acquire(reservation_floor)?;
+        let parent = self.try_acquire(reservation_floor, Some(cancel))?;
         Ok(self.child(
             self.0.limits,
             reservation_floor,

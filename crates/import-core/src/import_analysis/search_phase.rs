@@ -58,7 +58,7 @@ fn run_index(
     ensure_not_cancelled(&options)?;
     let _publication = SearchIndexBuildLock::acquire(&options.index_dir)?;
     let _budget = source_kernel::resources::pool_for(options.publication_lease.as_ref())
-        .wait_for(
+        .acquire_blocking(
             source_kernel::resources::Resources {
                 bytes: 128 * source_kernel::resources::MIB
                     + if mode.allows_content() {

@@ -58,7 +58,7 @@ fn check_busy(fixture: &mut Fixture) -> CatalogBuildResult {
     let pool = workspace.pool();
     let _scope = pool.enter();
     let occupied = pool
-        .acquire(
+        .try_acquire(
             Resources {
                 catalogs: 1,
                 ..Default::default()

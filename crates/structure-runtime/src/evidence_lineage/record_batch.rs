@@ -22,7 +22,7 @@ impl ComputeLanes {
         cancel: &AtomicBool,
     ) -> LineagePublicationResult<Self> {
         let pool = current_pool();
-        let base = pool.acquire(
+        let base = pool.try_acquire(
             Resources {
                 cpu: 1,
                 ..Default::default()
@@ -39,7 +39,7 @@ impl ComputeLanes {
 
     pub(super) fn acquire_single(cancel: &AtomicBool) -> LineagePublicationResult<Self> {
         let pool = current_pool();
-        let base = pool.acquire(
+        let base = pool.try_acquire(
             Resources {
                 cpu: 1,
                 ..Default::default()
@@ -65,7 +65,7 @@ impl ComputeLanes {
         if available.cpu <= reserve_cpus || available.workers <= reserve_cpus {
             return Ok(None);
         }
-        let base = match pool.acquire(
+        let base = match pool.try_acquire(
             Resources {
                 cpu: 1,
                 workers: 1,
@@ -172,7 +172,7 @@ fn acquire_extra(
     let desired = max_extra.min(budget);
     let mut permits = Vec::with_capacity(desired);
     for _ in 0..desired {
-        match pool.acquire(
+        match pool.try_acquire(
             Resources {
                 cpu: 1,
                 workers: 1,

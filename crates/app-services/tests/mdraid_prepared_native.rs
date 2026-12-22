@@ -50,7 +50,7 @@ fn prepared_native_md_filesystems_share_readers_with_only_64_mib_available() {
     let pool = source_kernel::resources::global_pool();
     let occupied = pool.snapshot().0.bytes;
     let permit = pool
-        .acquire(
+        .try_acquire(
             source_kernel::resources::Resources {
                 bytes: pool.limits().bytes - occupied - 64 * source_kernel::resources::MIB,
                 ..Default::default()

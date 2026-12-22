@@ -129,7 +129,7 @@ fn cancelled_high_priority_waiter_does_not_block_followers_on_external_release()
     let admission = WorkAdmission::new(pool.clone());
     // This owner is not a WorkPermit: its release must still notify the admission.
     let occupied = pool
-        .acquire(
+        .try_acquire(
             Resources {
                 cpu: 1,
                 ..Default::default()

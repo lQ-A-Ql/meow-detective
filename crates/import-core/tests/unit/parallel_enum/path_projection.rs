@@ -72,7 +72,7 @@ fn projecting_a_ready_partition_waits_for_the_shared_cpu_permit() {
     let _scope = pool.enter();
     let data = arena();
     let held = pool
-        .acquire(
+        .try_acquire(
             Resources {
                 cpu: 1,
                 ..Default::default()

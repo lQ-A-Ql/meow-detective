@@ -57,7 +57,7 @@ impl PayloadBudget {
         lease.grow(bytes)?;
         // Sequence credit bounds channel/reorder bookkeeping separately from
         // payload bytes. Its finite envelope is also charged to the same root.
-        lease.permits.push(self.pool.acquire(
+        lease.permits.push(self.pool.try_acquire(
             Resources {
                 bytes: SEQUENCE_BYTES,
                 ..Resources::default()
@@ -103,7 +103,7 @@ impl PayloadLease {
         if required > self.budget.limit {
             return Err(PayloadAdmissionError::WindowFull);
         }
-        self.permits.push(self.budget.pool.acquire(
+        self.permits.push(self.budget.pool.try_acquire(
             Resources {
                 bytes: delta as u64,
                 ..Resources::default()

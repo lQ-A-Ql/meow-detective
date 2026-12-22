@@ -58,7 +58,7 @@ pub(super) fn prepare(
     let mut pages = result.pages(root, cancel).map_err(namespace_page_error)?;
     while let Some(stored) = pages.next_page().map_err(namespace_page_error)? {
         evidence_core::reader::check_read_control(cancel, prepared.deadline_unix_ms())?;
-        let _page_memory = current_pool().acquire(
+        let _page_memory = current_pool().try_acquire(
             Resources {
                 bytes: prepared
                     .page_bytes()

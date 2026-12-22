@@ -84,7 +84,7 @@ fn reserve_buffers(
         ..Default::default()
     };
     current_pool()
-        .acquire(resources, None)
+        .try_acquire(resources, None)
         .map(|permit| Arc::new(permit) as Arc<dyn ReaderResourceHold>)
         .map_err(ResourceError::into_io)
 }

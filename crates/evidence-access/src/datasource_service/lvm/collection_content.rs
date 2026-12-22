@@ -104,7 +104,7 @@ impl CollectionContent {
             super::collection::check_cancel(cancel)?;
             let bytes = SourceContent::estimated_bytes();
             let permit = global_pool()
-                .acquire(
+                .try_acquire(
                     Resources {
                         bytes,
                         metadata: bytes,

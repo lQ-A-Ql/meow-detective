@@ -302,7 +302,7 @@ fn assert_first_page_busy(
     use source_kernel::resources::{current_pool, ResourceError, Resources};
 
     let held = current_pool()
-        .acquire(
+        .try_acquire(
             Resources {
                 cpu: 1,
                 ..Default::default()

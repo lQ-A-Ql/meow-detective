@@ -291,7 +291,7 @@ pub(super) fn receipt_binding(
 
 pub(super) fn reserve(bytes: u64) -> Result<ResourcePermit> {
     let bytes = bytes.checked_mul(2).ok_or(NativeTraceError::Binding)?;
-    Ok(current_pool().acquire(
+    Ok(current_pool().try_acquire(
         Resources {
             bytes,
             metadata: bytes,

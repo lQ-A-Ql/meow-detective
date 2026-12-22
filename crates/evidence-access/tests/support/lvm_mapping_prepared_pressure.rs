@@ -42,7 +42,7 @@ fn warmed_native_lvm_mapping_keeps_exact_plan_under_occupied_memory_budget() {
     let pool = workspace.pool();
     let routing = pool.enter();
     let occupied = pool
-        .acquire(
+        .try_acquire(
             Resources {
                 bytes: 192 * MIB,
                 ..Default::default()
@@ -115,7 +115,7 @@ fn warmed_native_lvm_mapping_under_pressure_rejects_changed_physical_snapshot() 
     let pool = workspace.pool();
     let _routing = pool.enter();
     let _occupied = pool
-        .acquire(
+        .try_acquire(
             Resources {
                 bytes: 192 * MIB,
                 ..Default::default()

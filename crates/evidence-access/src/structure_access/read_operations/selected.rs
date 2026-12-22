@@ -176,7 +176,7 @@ fn retained(
         .and_then(|bytes| bytes.checked_add(4096))
         .ok_or(RegisteredMappingError::Overflow)? as u64;
     let metadata = source_kernel::resources::current_pool()
-        .acquire(
+        .try_acquire(
             source_kernel::resources::Resources {
                 bytes,
                 metadata: bytes,

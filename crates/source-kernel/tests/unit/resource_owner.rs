@@ -18,7 +18,7 @@ fn explicit_reader_route_keeps_one_owner_across_threads_and_retirement() {
     let owner = root.bounded_scope(root.static_limits(), None).unwrap();
     let pool = owner.pool();
     let metadata = Arc::new(
-        pool.acquire(
+        pool.try_acquire(
             Resources {
                 bytes: 64,
                 metadata: 64,
@@ -74,7 +74,7 @@ fn explicit_e01_plan_owner_does_not_depend_on_reader_thread_tls() {
 }
 
 #[test]
-fn complete_allocation_unit_never_waits_while_its_owner_retains_resources() {
+fn nonblocking_admission_preserves_the_existing_owner_reservation() {
     let root = ResourcePool::new(Resources {
         bytes: 100,
         ..Default::default()
@@ -82,33 +82,33 @@ fn complete_allocation_unit_never_waits_while_its_owner_retains_resources() {
     let owner = root.bounded_scope(root.static_limits(), None).unwrap();
     let pool = owner.pool();
     let held = pool
-        .allocation_unit(
+        .try_acquire(
             Resources {
                 bytes: 60,
                 ..Default::default()
             },
-            &AtomicBool::new(false),
+            None,
         )
         .unwrap();
     assert!(matches!(
-        pool.allocation_unit(
+        pool.try_acquire(
             Resources {
                 bytes: 60,
                 ..Default::default()
             },
-            &AtomicBool::new(false)
+            None
         ),
         Err(ResourceError::Busy)
     ));
     assert_eq!(root.snapshot().0.bytes, 60);
     drop(held);
     let next = pool
-        .allocation_unit(
+        .try_acquire(
             Resources {
                 bytes: 100,
                 ..Default::default()
             },
-            &AtomicBool::new(false),
+            None,
         )
         .unwrap();
     drop(next);
@@ -116,7 +116,7 @@ fn complete_allocation_unit_never_waits_while_its_owner_retains_resources() {
 }
 
 #[test]
-fn empty_owner_allocation_unit_can_queue_for_sibling_release() {
+fn blocking_admission_waits_for_sibling_release() {
     let root = ResourcePool::new(Resources {
         bytes: 100,
         ..Default::default()
@@ -125,7 +125,7 @@ fn empty_owner_allocation_unit_can_queue_for_sibling_release() {
     let second = root.bounded_scope(root.static_limits(), None).unwrap();
     let held = first
         .pool()
-        .acquire(
+        .try_acquire(
             Resources {
                 bytes: 100,
                 ..Default::default()
@@ -135,7 +135,7 @@ fn empty_owner_allocation_unit_can_queue_for_sibling_release() {
         .unwrap();
     let pool = second.pool();
     let worker = std::thread::spawn(move || {
-        pool.allocation_unit(
+        pool.acquire_blocking(
             Resources {
                 bytes: 100,
                 ..Default::default()
@@ -165,7 +165,7 @@ fn reserved_owner_does_not_wait_for_growth_while_its_floor_pins_the_parent() {
         )
         .unwrap();
     let sibling = root
-        .acquire(
+        .try_acquire(
             Resources {
                 bytes: 4,
                 ..Default::default()
@@ -175,12 +175,12 @@ fn reserved_owner_does_not_wait_for_growth_while_its_floor_pins_the_parent() {
         .unwrap();
     assert_eq!(owner.pool().snapshot().0.bytes, 0);
     assert!(matches!(
-        owner.pool().allocation_unit(
+        owner.pool().try_acquire(
             Resources {
                 bytes: 1024,
                 ..Default::default()
             },
-            &AtomicBool::new(false)
+            None
         ),
         Err(ResourceError::Busy)
     ));
@@ -188,12 +188,12 @@ fn reserved_owner_does_not_wait_for_growth_while_its_floor_pins_the_parent() {
     drop(sibling);
     let parse = owner
         .pool()
-        .allocation_unit(
+        .try_acquire(
             Resources {
                 bytes: 1024,
                 ..Default::default()
             },
-            &AtomicBool::new(false),
+            None,
         )
         .unwrap();
     assert_eq!(root.snapshot().0.bytes, 1024);
@@ -212,7 +212,7 @@ fn standard_cached_metadata_plus_e01_prepare_uses_one_floor_and_returns_to_zero(
         ..limits()
     });
     let cached = pool
-        .acquire(
+        .try_acquire(
             Resources {
                 bytes: 512 * MIB,
                 metadata: 512 * MIB,
@@ -253,7 +253,7 @@ fn e01_prepare_releases_its_scope_when_the_inventory_cannot_fit() {
         ..Default::default()
     });
     let cached = root
-        .acquire(
+        .try_acquire(
             Resources {
                 bytes: 1520 * MIB,
                 metadata: 1520 * MIB,
@@ -289,7 +289,7 @@ fn e01_open_plan_fits_small_headroom_and_retains_only_reusable_metadata() {
         ..limits()
     });
     let occupied = root
-        .acquire(
+        .try_acquire(
             Resources {
                 bytes: 32 * MIB,
                 ..Default::default()

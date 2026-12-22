@@ -470,7 +470,7 @@ fn published_catalog_snapshot_scope_reports_busy_and_reuses_generation_after_rel
     assert_eq!(expected, published);
     let occupied = resources
         .pool()
-        .acquire(
+        .try_acquire(
             Resources {
                 bytes: request.resource_policy.bytes - 32 * 1024,
                 ..Default::default()

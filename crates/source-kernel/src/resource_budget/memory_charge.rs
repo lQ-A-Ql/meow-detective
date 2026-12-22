@@ -33,7 +33,7 @@ impl MemoryCharge {
                 usize::try_from(limit.saturating_sub(self.admitted as u64)).unwrap_or(usize::MAX),
             );
             let acquire = |bytes| {
-                pool.acquire(
+                pool.try_acquire(
                     Resources {
                         bytes: bytes as u64,
                         ..Resources::default()

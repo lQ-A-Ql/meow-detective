@@ -207,7 +207,7 @@ fn concurrent_overlapping_receipts_share_one_running_load_and_cancel_only_one_co
         let admission_before = global_leaf_admission().snapshot();
         let pool = source_kernel::resources::global_pool();
         let held = pool
-            .acquire(
+            .try_acquire(
                 source_kernel::resources::Resources {
                     cpu: pool.limits().cpu,
                     ..Default::default()

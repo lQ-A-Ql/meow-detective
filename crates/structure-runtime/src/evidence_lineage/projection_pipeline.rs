@@ -210,7 +210,7 @@ pub(super) fn prepare_page_pipeline(
         let covered = page_credit.min(bytes);
         page_credit -= covered;
         if covered != bytes {
-            retained.push(pool.acquire(
+            retained.push(pool.try_acquire(
                 Resources {
                     bytes: bytes - covered,
                     ..Default::default()
@@ -244,12 +244,12 @@ fn reserve_pipeline_buffer(
             // Do not hold a speculative page allocation while waiting for the real one.
             drop(usable_prefetched.take());
             drop(other);
-            pool.allocation_unit(
+            pool.try_acquire(
                 Resources {
                     bytes: buffer_bytes,
                     ..Default::default()
                 },
-                cancel,
+                Some(cancel),
             )?
         }
     };

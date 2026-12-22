@@ -31,7 +31,7 @@ impl PreparedMdRaidFilesystem {
             crate::source_runtime::snapshot::SourceSnapshot::capture(&[path.to_path_buf()])?;
         let plan = super::read_mdraid_descriptor(path)?;
         let permit = source_kernel::resources::global_pool()
-            .acquire(
+            .try_acquire(
                 source_kernel::resources::Resources {
                     bytes: super::mdraid_reader_content_bytes(&plan),
                     ..Default::default()

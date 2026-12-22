@@ -32,7 +32,7 @@ fn dropping_prefetch_cancels_and_releases_worker_budget() {
         ..Default::default()
     };
     let pool = ResourcePool::new(request);
-    let permit = pool.acquire(request, None).unwrap();
+    let permit = pool.try_acquire(request, None).unwrap();
     let cancel = Arc::new(AtomicBool::new(false));
     let thread_cancel = cancel.clone();
     let worker = std::thread::spawn(move || {

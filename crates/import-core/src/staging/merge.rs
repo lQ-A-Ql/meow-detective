@@ -124,7 +124,7 @@ pub(crate) fn catalog_merge(
     Ok(
         persistence_source::staging::CatalogMerge::new(source, source_id)?.with_input_reservation(
             move |bytes| {
-                pool.acquire(
+                pool.try_acquire(
                     Resources {
                         bytes: bytes as u64,
                         ..Default::default()

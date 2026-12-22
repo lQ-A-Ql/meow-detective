@@ -88,7 +88,7 @@ fn reader_open_returns_busy_when_bound_memory_is_occupied() {
         source_kernel::source_runtime::WorkspaceAdmission(pool.clone()),
     ));
     let occupied = pool
-        .acquire(
+        .try_acquire(
             Resources {
                 bytes: pool.limits().bytes,
                 ..Default::default()

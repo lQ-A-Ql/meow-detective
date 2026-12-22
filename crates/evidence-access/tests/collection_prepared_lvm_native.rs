@@ -45,7 +45,7 @@ fn native_collection_lvm_reuses_prepared_sources_under_import_memory_pressure() 
     assert!(!expected.is_empty());
     let occupied = global_pool().snapshot().0.bytes;
     let reservation = global_pool()
-        .acquire(
+        .try_acquire(
             Resources {
                 bytes: global_pool().limits().bytes - occupied - 64 * MIB,
                 ..Default::default()

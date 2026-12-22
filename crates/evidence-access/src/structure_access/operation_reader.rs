@@ -93,7 +93,7 @@ impl OperationReader {
         self.page_permit = None;
         self.page_trace = None;
         let permit = source_kernel::resources::global_pool()
-            .acquire(
+            .try_acquire(
                 source_kernel::resources::Resources {
                     bytes: 64 * 1024 * 1024,
                     ..Default::default()

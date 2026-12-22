@@ -158,7 +158,7 @@ pub fn open_partition_staging(
         |bytes| {
             use source_kernel::resources::{current_pool, ResourceError, Resources};
             current_pool()
-                .acquire(
+                .try_acquire(
                     Resources {
                         bytes,
                         ..Default::default()

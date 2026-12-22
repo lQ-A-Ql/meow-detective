@@ -10,7 +10,7 @@ fn exhausted_processing_resources_retain_admission_semantics_through_analysis_er
         ..Default::default()
     });
     let _permit = pool
-        .acquire(
+        .try_acquire(
             Resources {
                 bytes: 1,
                 ..Default::default()
@@ -19,7 +19,7 @@ fn exhausted_processing_resources_retain_admission_semantics_through_analysis_er
         )
         .unwrap();
     let busy = pool
-        .acquire(
+        .try_acquire(
             Resources {
                 bytes: 1,
                 ..Default::default()

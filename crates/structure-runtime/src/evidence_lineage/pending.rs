@@ -100,7 +100,7 @@ impl RecoveryCursor {
         let Some(request) = self.request.as_mut() else {
             return Ok(false);
         };
-        let permit = current_pool().acquire(
+        let permit = current_pool().try_acquire(
             Resources {
                 bytes: u64::from(request.max_bytes),
                 ..Default::default()

@@ -34,7 +34,7 @@ impl NativeVersionResolver {
             }
         }
         let bytes = serde_json::to_vec(&versions)?.len() as u64 * 2;
-        let reservation = source_kernel::resources::current_pool().acquire(
+        let reservation = source_kernel::resources::current_pool().try_acquire(
             source_kernel::resources::Resources {
                 bytes,
                 metadata: bytes,

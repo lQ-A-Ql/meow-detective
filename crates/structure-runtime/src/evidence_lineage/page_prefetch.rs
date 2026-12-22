@@ -41,7 +41,7 @@ impl PagePrefetch {
             return Ok(None);
         }
         let pool = current_pool();
-        let permit = match pool.acquire(
+        let permit = match pool.try_acquire(
             Resources {
                 bytes: manifest
                     .page_bytes
@@ -55,7 +55,7 @@ impl PagePrefetch {
             Err(ResourceError::Busy) => return Ok(None),
             Err(error) => return Err(error.into()),
         };
-        let execution = match pool.acquire(
+        let execution = match pool.try_acquire(
             Resources {
                 cpu: 1,
                 workers: 1,

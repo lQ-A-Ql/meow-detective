@@ -150,7 +150,7 @@ fn reserve(
     policy: &StructureResourcePolicy,
     cancel: &AtomicBool,
 ) -> LineagePublicationResult<ResourcePermit> {
-    Ok(current_pool().acquire(
+    Ok(current_pool().try_acquire(
         Resources {
             bytes: policy
                 .page_bytes

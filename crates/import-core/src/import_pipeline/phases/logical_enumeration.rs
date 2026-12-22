@@ -29,7 +29,7 @@ pub(super) fn enumerate_logical_source(
                     .map_err(ResourceError::into_io)
             },
             &mut |bytes| {
-                pool.acquire(
+                pool.try_acquire(
                     Resources {
                         bytes: bytes as u64,
                         ..Resources::default()

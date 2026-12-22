@@ -180,7 +180,7 @@ fn read_complete(
         pool.clone(),
     )));
     let occupied = pool
-        .acquire(
+        .try_acquire(
             Resources {
                 readers: 1,
                 ..Default::default()

@@ -191,7 +191,7 @@ fn read_chunk_with_cpu(
     stop: &AtomicBool,
 ) -> std::io::Result<Vec<u8>> {
     let _permit = cpu
-        .wait_for(
+        .acquire_blocking(
             Resources {
                 cpu: 1,
                 ..Resources::default()

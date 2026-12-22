@@ -98,7 +98,7 @@ fn cancel_waiting_target(
     });
     let before = pool.snapshot().0;
     let hold = pool
-        .acquire(
+        .try_acquire(
             Resources {
                 cpu: pool.limits().cpu,
                 ..Default::default()

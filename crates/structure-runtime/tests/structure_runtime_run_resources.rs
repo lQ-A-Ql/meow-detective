@@ -457,7 +457,7 @@ fn one_cpu_activity_performs_actual_leaf_read_then_digest_with_no_nested_cpu_res
     assert_eq!(run.pool().snapshot().0.cpu, 0);
     let cpu = run
         .pool()
-        .wait_for(
+        .acquire_blocking(
             Resources {
                 cpu: 1,
                 ..Default::default()
@@ -488,7 +488,7 @@ fn actual_raw_handle_limit_waits_and_resumes_after_the_last_borrowed_reader_rele
     let first = factory.open_reader().unwrap();
     let remaining_handles = u64::from(policy.handles) - pool.snapshot().0.handles;
     let handles = pool
-        .acquire(
+        .try_acquire(
             Resources {
                 handles: remaining_handles,
                 ..Default::default()

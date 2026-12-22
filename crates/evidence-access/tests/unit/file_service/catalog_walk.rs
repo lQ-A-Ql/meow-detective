@@ -97,7 +97,7 @@ fn memory_contention_spills_in_order_without_waiting_for_the_held_permit() {
     let root = tempfile::tempdir().unwrap();
     let pool = queue_pool(4 * MIB);
     let held = pool
-        .acquire(
+        .try_acquire(
             Resources {
                 bytes: 4 * MIB,
                 ..Default::default()

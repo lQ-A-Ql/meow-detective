@@ -119,7 +119,7 @@ impl ArchiveBuild {
         let manifest = &recovered.pages.manifest;
         let kind = kind(manifest).ok_or(Error::Binding)?;
         let source = manifest.binding.receipt.generation().source_revision();
-        let permit = current_pool().acquire(
+        let permit = current_pool().try_acquire(
             Resources {
                 bytes: 40 * 1024 * 1024,
                 handles: 8,

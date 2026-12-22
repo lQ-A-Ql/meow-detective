@@ -19,7 +19,7 @@ impl Budget {
             let bytes =
                 needed.max((4 * 1024 * 1024).min(available.bytes.min(available.metadata) as usize));
             let hold = pool
-                .acquire(
+                .try_acquire(
                     Resources {
                         bytes: bytes as u64,
                         metadata: bytes as u64,

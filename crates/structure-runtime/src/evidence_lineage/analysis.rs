@@ -113,7 +113,7 @@ fn artifacts(
     let mut cursor = None;
     loop {
         evidence_core::reader::check_read_control(cancel, prepared.deadline_unix_ms())?;
-        let _page_memory = source_kernel::resources::current_pool().acquire(
+        let _page_memory = source_kernel::resources::current_pool().try_acquire(
             source_kernel::resources::Resources {
                 bytes: prepared
                     .page_bytes()

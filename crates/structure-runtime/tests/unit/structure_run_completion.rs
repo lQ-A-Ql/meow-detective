@@ -127,7 +127,7 @@ fn expired_resource_deadline_does_not_block_publication_of_completed_real_reads(
         .unwrap();
     let _resource_scope = expired.pool().enter();
     assert!(matches!(
-        global_pool().acquire(
+        global_pool().try_acquire(
             Resources {
                 bytes: 1,
                 ..Default::default()

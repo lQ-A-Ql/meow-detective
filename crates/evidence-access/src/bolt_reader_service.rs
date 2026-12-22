@@ -55,7 +55,7 @@ pub fn decode(
         handles: 16,
         ..Resources::default()
     };
-    let permit = source_kernel::resources::global_pool().acquire(resources, None)?;
+    let permit = source_kernel::resources::global_pool().try_acquire(resources, None)?;
     std::fs::create_dir_all(workspace)?;
     let mut copy = tempfile::NamedTempFile::new_in(workspace)?;
     copy.write_all(bytes)?;

@@ -155,7 +155,7 @@ impl<'a> Spool<'a> {
             .page_bytes
             .checked_mul(12)
             .ok_or(LineagePublicationError::Binding)?;
-        let permit = source_kernel::resources::current_pool().acquire(
+        let permit = source_kernel::resources::current_pool().try_acquire(
             source_kernel::resources::Resources {
                 bytes,
                 ..Default::default()
@@ -350,7 +350,7 @@ impl<'a> Spool<'a> {
     }
 
     pub fn reserve(&self) -> LineagePublicationResult<source_kernel::resources::ResourcePermit> {
-        Ok(source_kernel::resources::current_pool().acquire(
+        Ok(source_kernel::resources::current_pool().try_acquire(
             source_kernel::resources::Resources {
                 bytes: self
                     .page_bytes

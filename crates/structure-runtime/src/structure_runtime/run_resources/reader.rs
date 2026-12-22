@@ -22,7 +22,7 @@ impl RunReaderScope {
             return Err(ResourceError::Cancelled.into_io());
         }
         self.pool
-            .acquire(resources, None)
+            .try_acquire(resources, None)
             .map(|permit| Arc::new(permit) as Arc<dyn ReaderResourceHold>)
             .map_err(|error| {
                 if matches!(error, ResourceError::Busy) && !self.active() {

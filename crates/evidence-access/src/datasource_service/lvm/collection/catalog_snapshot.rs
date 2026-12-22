@@ -81,14 +81,14 @@ impl ImageCollectionPlan {
             return Err(CollectionPlanError::MemberMismatch);
         }
         let reservation = source_kernel::resources::global_pool()
-            .acquire(
+            .acquire_blocking(
                 source_kernel::resources::Resources {
                     bytes: collection_memory::PREPARATION_BYTES,
                     metadata: collection_memory::RETAINED_BYTES,
                     catalogs: 1,
                     ..Default::default()
                 },
-                Some(cancel),
+                cancel,
             )
             .map_err(source_kernel::resources::ResourceError::into_io)?;
         let memory = collection_memory::retain(

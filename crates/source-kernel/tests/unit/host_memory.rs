@@ -106,13 +106,13 @@ fn workstation_admits_2000_mib_after_3000_mib_becomes_resident() {
     Arc::get_mut(&mut root.0).unwrap().host_headroom = Some(Arc::new(move || {
         source.lock().unwrap().observation(policy, now)
     }));
-    let _existing = root.acquire(bytes(3000), None).unwrap();
+    let _existing = root.try_acquire(bytes(3000), None).unwrap();
     let mut measured = sample(now);
     measured.resident_bytes = Some(3200 * MIB);
     measured.private_bytes = Some(3250 * MIB);
     *live.lock().unwrap() = measured;
     assert_eq!(root.available().bytes, 2688 * MIB);
-    assert!(root.acquire(bytes(2000), None).is_ok());
+    assert!(root.try_acquire(bytes(2000), None).is_ok());
 }
 
 #[test]
@@ -134,7 +134,7 @@ fn refresh_without_usage_growth_keeps_lazy_grants_and_commit_is_independent() {
         Some(Arc::new(move || *source.lock().unwrap()));
     let workspace = root.bounded_scope(bytes(300), None).unwrap();
     let pool = workspace.pool();
-    let existing = pool.acquire(bytes(80), None).unwrap();
+    let existing = pool.try_acquire(bytes(80), None).unwrap();
     let advance = |millis, growth, usage| {
         *live.lock().unwrap() = Some(HostObservation {
             at: now + Duration::from_millis(millis),
@@ -148,18 +148,18 @@ fn refresh_without_usage_growth_keeps_lazy_grants_and_commit_is_independent() {
     // Physical visibility is not proof that system commit has been charged.
     assert_eq!(pool.available().bytes, 20);
     assert!(matches!(
-        pool.acquire(bytes(21), None),
+        pool.try_acquire(bytes(21), None),
         Err(ResourceError::Busy)
     ));
     advance(300, [120, 60], [100, 100]);
     assert_eq!(root.available().bytes, 60);
-    let temporary = pool.acquire(bytes(40), None).unwrap();
+    let temporary = pool.try_acquire(bytes(40), None).unwrap();
     assert_eq!(root.available().bytes, 20);
     advance(400, [120, 60], [100, 100]);
     assert_eq!(root.available().bytes, 20);
     drop(temporary);
     assert_eq!(root.available().bytes, 60);
-    let remaining = root.acquire(bytes(40), None).unwrap();
+    let remaining = root.try_acquire(bytes(40), None).unwrap();
     advance(500, [80, 20], [140, 140]);
     assert_eq!(root.available().bytes, 20);
     // The nested parent's previously observed bytes disappear when it closes.
@@ -170,7 +170,7 @@ fn refresh_without_usage_growth_keeps_lazy_grants_and_commit_is_independent() {
     *live.lock().unwrap() = None;
     assert_eq!(root.available().bytes, 0);
     assert!(matches!(
-        root.acquire(bytes(1), None),
+        root.try_acquire(bytes(1), None),
         Err(ResourceError::Busy)
     ));
     drop(remaining);
@@ -198,13 +198,13 @@ fn standard_profile_resident_grants_leave_room_under_its_static_limit() {
     Arc::get_mut(&mut root.0).unwrap().host_headroom = Some(Arc::new(move || {
         source.lock().unwrap().observation(policy, now)
     }));
-    let _held = root.acquire(bytes(900), None).unwrap();
+    let _held = root.try_acquire(bytes(900), None).unwrap();
     let mut measured = sample(now);
     measured.resident_bytes = Some(950 * MIB);
     measured.private_bytes = Some(1000 * MIB);
     *live.lock().unwrap() = measured;
     assert_eq!(root.available().bytes, policy.root_bytes - 900 * MIB);
-    assert!(root.acquire(bytes(600), None).is_ok());
+    assert!(root.try_acquire(bytes(600), None).is_ok());
 }
 
 trait IncrementalPolicy {
@@ -251,7 +251,7 @@ fn root_growth_is_shared_and_live_grants_survive_resampling() {
             let barrier = &barrier;
             scope.spawn(move || {
                 barrier.wait();
-                pool.acquire(bytes(48), None)
+                pool.try_acquire(bytes(48), None)
             })
         };
         let a = spawn(first.pool());
@@ -264,13 +264,13 @@ fn root_growth_is_shared_and_live_grants_survive_resampling() {
     assert_eq!(first.pool().available().bytes, 24);
     assert_eq!(second.pool().available().bytes, 24);
     assert!(matches!(
-        root.acquire(bytes(25), None),
+        root.try_acquire(bytes(25), None),
         Err(ResourceError::Busy)
     ));
-    let extra = root.acquire(bytes(24), None).unwrap();
+    let extra = root.try_acquire(bytes(24), None).unwrap();
     observed.store(0, Ordering::Release);
     assert!(matches!(
-        root.acquire(bytes(1), None),
+        root.try_acquire(bytes(1), None),
         Err(ResourceError::Busy)
     ));
     assert_eq!(root.snapshot().0.bytes, 72);
@@ -278,7 +278,7 @@ fn root_growth_is_shared_and_live_grants_survive_resampling() {
     drop(grants);
     assert_eq!(root.snapshot().0.bytes, 0);
     observed.store(64, Ordering::Release);
-    assert!(root.acquire(bytes(64), None).is_ok());
+    assert!(root.try_acquire(bytes(64), None).is_ok());
 }
 
 #[test]
@@ -309,10 +309,10 @@ fn floor_operations_and_new_workspaces_share_the_same_dynamic_headroom() {
     ));
     assert_eq!(root.available().bytes, 0);
     assert_eq!(floor.pool().available().bytes, 64);
-    let covered = floor.pool().allocation_unit(bytes(64), &cancel).unwrap();
+    let covered = floor.pool().try_acquire(bytes(64), Some(&cancel)).unwrap();
     assert_eq!(root.snapshot().0.bytes, 64);
     assert!(matches!(
-        floor.pool().allocation_unit(bytes(1), &cancel),
+        floor.pool().try_acquire(bytes(1), Some(&cancel)),
         Err(ResourceError::Busy)
     ));
     drop(floor);
@@ -341,7 +341,7 @@ fn ordinary_and_workspace_admission_do_not_add_rss_back_to_host_headroom() {
     assert_eq!(root.available().bytes, 128 * MIB);
     assert!(!root.take_reclaim_request());
     assert!(matches!(
-        root.acquire(bytes(129 * MIB), None),
+        root.try_acquire(bytes(129 * MIB), None),
         Err(ResourceError::Busy)
     ));
     assert!(root.take_reclaim_request());
@@ -350,14 +350,14 @@ fn ordinary_and_workspace_admission_do_not_add_rss_back_to_host_headroom() {
         root.try_workspace(bytes(129 * MIB), &AtomicBool::new(false)),
         Err(ResourceError::Busy)
     ));
-    let first = root.acquire(bytes(64 * MIB), None).unwrap();
+    let first = root.try_acquire(bytes(64 * MIB), None).unwrap();
     let second = root
         .workspace_for(bytes(64 * MIB), &AtomicBool::new(false))
         .unwrap();
     assert_eq!(root.available().bytes, 0);
     let nested = root.bounded_scope(root.static_limits(), None).unwrap();
     assert!(matches!(
-        nested.pool().acquire(bytes(1), None),
+        nested.pool().try_acquire(bytes(1), None),
         Err(ResourceError::Busy)
     ));
     assert!(root.take_reclaim_request());

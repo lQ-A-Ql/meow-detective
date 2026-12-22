@@ -73,7 +73,7 @@ impl WorkAdmission {
                 .lock()
                 .map_err(|_| io::Error::other("work admission lock poisoned"))?;
             if !waiting[..rank].iter().any(|count| *count > 0) {
-                match self.0.pool.acquire(
+                match self.0.pool.try_acquire(
                     Resources {
                         cpu: 1,
                         ..Default::default()

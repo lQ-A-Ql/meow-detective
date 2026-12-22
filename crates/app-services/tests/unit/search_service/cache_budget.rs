@@ -55,7 +55,7 @@ fn failed_process_admission_rolls_back_local_cache_permit() {
     let root = process_pool(1024);
     let cache = SearchCache::with_process_pool(root.clone());
     let blocker = root
-        .acquire(
+        .try_acquire(
             Resources {
                 bytes: 1024,
                 ..Default::default()

@@ -41,7 +41,7 @@ pub(super) fn read_digest(
     if !pipelined(demand) {
         return serial(view, demand, cancel, counter);
     }
-    let worker_permit = match pool.acquire(
+    let worker_permit = match pool.try_acquire(
         crate::resource_budget::Resources {
             workers: 1,
             ..Default::default()

@@ -68,7 +68,7 @@ pub(crate) fn prepare_registered_content(
         SourceRevisionRepo::new(conn).current(&source.case_id, &source.source_id)?;
     let bytes = SourceContent::estimated_bytes();
     let permit = source_kernel::resources::global_pool()
-        .acquire(
+        .try_acquire(
             source_kernel::resources::Resources {
                 bytes,
                 metadata: bytes,

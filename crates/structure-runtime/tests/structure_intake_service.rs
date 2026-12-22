@@ -81,7 +81,7 @@ fn authorization_reports_busy_without_registering_or_reading_the_input() {
     let submission = fixture.submission(std::slice::from_ref(&input));
     let pool = source_kernel::resources::global_pool();
     let held = pool
-        .acquire(
+        .try_acquire(
             source_kernel::resources::Resources {
                 bytes: pool.available().bytes,
                 ..Default::default()

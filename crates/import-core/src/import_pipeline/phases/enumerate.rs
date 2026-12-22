@@ -26,7 +26,7 @@ pub(crate) fn run_enumeration_phase(
     let _budget = source_kernel::resources::pool_for(
         ctx.runtime.as_ref().map(|r| r.publication_lease()).as_ref(),
     )
-    .acquire(
+    .try_acquire(
         source_kernel::resources::Resources {
             catalogs: 1,
             ..Default::default()

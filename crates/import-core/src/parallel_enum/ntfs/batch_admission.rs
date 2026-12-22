@@ -86,7 +86,7 @@ impl<'a> BatchAdmission<'a> {
             scope.acquire_work(bytes, workers)
         } else {
             self.pool
-                .acquire(
+                .try_acquire(
                     Resources {
                         bytes,
                         workers,
@@ -140,7 +140,7 @@ impl<'a> BatchAdmission<'a> {
         let bytes = self.acquire(self.bytes, 0)?;
         match self
             .pool
-            .acquire(
+            .try_acquire(
                 Resources {
                     cpu: 1,
                     ..Default::default()

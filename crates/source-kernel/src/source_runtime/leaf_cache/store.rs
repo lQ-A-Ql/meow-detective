@@ -206,8 +206,8 @@ impl Inner {
                 bytes,
                 ..Default::default()
             };
-            match self.resident.acquire(request, None) {
-                Ok(resident) => match self.process.acquire(request, None) {
+            match self.resident.try_acquire(request, None) {
+                Ok(resident) => match self.process.try_acquire(request, None) {
                     Ok(process) => {
                         return Ok(MemoryHold {
                             _resident: resident,

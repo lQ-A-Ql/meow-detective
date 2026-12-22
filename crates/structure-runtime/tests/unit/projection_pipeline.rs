@@ -494,7 +494,7 @@ fn pipeline_determinism_across_cpu_1_2_8_resource_occupancy_and_cross_page() {
         let mut scenario = build_scenario("determinism", policy.clone(), 216, false);
         assert_eq!(scenario.recovered.pages.manifest.page_count, 3);
         let held = (hold_bytes > 0).then(|| {
-            pool.acquire(
+            pool.try_acquire(
                 Resources {
                     bytes: hold_bytes,
                     ..Default::default()
@@ -564,7 +564,7 @@ fn prepare_stage_failure_keeps_cursor_and_releases_resources() {
     let mut scenario = build_scenario("prep-fail", policy.clone(), 48, false);
     // Hold remaining bytes inside child workspace so joint 2-group admission returns Busy.
     let held = pool
-        .acquire(
+        .try_acquire(
             Resources {
                 bytes: pool.available().bytes,
                 ..Default::default()

@@ -348,7 +348,7 @@ fn open_inputs(
     if !matches!(storage.import_state.as_str(), "ready" | "ready_metadata") {
         return Err(NamespaceSnapshotError::Unavailable);
     }
-    let reservation = crate::resource_budget::global_pool().acquire(
+    let reservation = crate::resource_budget::global_pool().try_acquire(
         crate::resource_budget::Resources {
             bytes: page_bytes * 6 + 64 * 1024,
             ..Default::default()

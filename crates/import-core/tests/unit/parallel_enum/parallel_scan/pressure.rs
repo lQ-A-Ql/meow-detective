@@ -28,7 +28,7 @@ impl ReaderAllocationScope for Scope {
     }
     fn acquire_work(&self, bytes: u64, workers: u64) -> io::Result<Arc<dyn ReaderResourceHold>> {
         self.0
-            .acquire(
+            .try_acquire(
                 Resources {
                     bytes,
                     workers,

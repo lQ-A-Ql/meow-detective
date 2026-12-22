@@ -38,14 +38,14 @@ impl ImageCollectionPlan {
     ) -> Result<Self, CollectionPlanError> {
         let mut phase_started = std::time::Instant::now();
         let preparation = source_kernel::resources::global_pool()
-            .acquire(
+            .acquire_blocking(
                 source_kernel::resources::Resources {
                     bytes: super::collection_memory::PREPARATION_BYTES,
                     metadata: super::collection_memory::RETAINED_BYTES,
                     catalogs: 1,
                     ..Default::default()
                 },
-                Some(cancel),
+                cancel,
             )
             .map_err(source_kernel::resources::ResourceError::into_io)?;
         let mut unique = HashSet::new();

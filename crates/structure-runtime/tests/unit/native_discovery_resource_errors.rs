@@ -9,7 +9,7 @@ fn collection_lvm_contention_returns_to_runtime_admission() {
         ..Default::default()
     });
     let occupied = pool
-        .acquire(
+        .try_acquire(
             Resources {
                 bytes: 4096,
                 ..Default::default()
@@ -18,7 +18,7 @@ fn collection_lvm_contention_returns_to_runtime_admission() {
         )
         .unwrap();
     let error = pool
-        .acquire(
+        .try_acquire(
             Resources {
                 bytes: 1,
                 ..Default::default()

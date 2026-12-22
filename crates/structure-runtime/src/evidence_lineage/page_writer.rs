@@ -39,7 +39,7 @@ impl PageWriter {
         policy
             .validate()
             .map_err(|_| LineagePublicationError::Binding)?;
-        let permit = current_pool().acquire(
+        let permit = current_pool().try_acquire(
             Resources {
                 bytes: policy
                     .page_bytes

@@ -17,7 +17,7 @@ fn incremental_memory_charge_uses_exact_headroom_and_releases_on_drop() {
         ..Default::default()
     };
     let pool = ResourcePool::new(request(64 * 1024));
-    let occupied = pool.acquire(request(60 * 1024), None).unwrap();
+    let occupied = pool.try_acquire(request(60 * 1024), None).unwrap();
     let mut charge = MemoryCharge::default();
     charge.grow(&pool, 1024).unwrap();
     assert_eq!(charge.used(), 1024);
@@ -86,9 +86,9 @@ fn vector_admission_never_overcommits_and_drop_releases_every_dimension() {
         catalogs: 1,
         io_domains: 1,
     };
-    let permit = pool.acquire(request, None).unwrap();
+    let permit = pool.try_acquire(request, None).unwrap();
     assert!(matches!(
-        pool.acquire(request, None),
+        pool.try_acquire(request, None),
         Err(ResourceError::Busy)
     ));
     assert_eq!(pool.snapshot().0, request);
@@ -104,7 +104,7 @@ fn parse_reservation_transfers_to_shared_metadata_without_waiting() {
         ..Default::default()
     });
     let parse = pool
-        .acquire(
+        .try_acquire(
             Resources {
                 bytes: 100,
                 metadata: 50,
@@ -135,7 +135,7 @@ fn waiting_for_resources_is_cancelled_and_does_not_leak_a_reservation() {
         ..Default::default()
     });
     let permit = pool
-        .acquire(
+        .try_acquire(
             Resources {
                 bytes: 1,
                 ..Default::default()
@@ -148,12 +148,12 @@ fn waiting_for_resources_is_cancelled_and_does_not_leak_a_reservation() {
         let thread_cancel = cancel.clone();
         let thread_pool = pool.clone();
         let worker = scope.spawn(move || {
-            thread_pool.acquire(
+            thread_pool.acquire_blocking(
                 Resources {
                     bytes: 1,
                     ..Default::default()
                 },
-                Some(&thread_cancel),
+                &thread_cancel,
             )
         });
         std::thread::sleep(Duration::from_millis(20));
@@ -179,7 +179,7 @@ fn retired_workspace_keeps_only_borrowed_bytes_charged_until_last_drop() {
         .unwrap();
     let child = job.pool();
     let borrowed = child
-        .acquire(
+        .try_acquire(
             Resources {
                 bytes: 17 * MIB,
                 ..Default::default()
@@ -193,7 +193,7 @@ fn retired_workspace_keeps_only_borrowed_bytes_charged_until_last_drop() {
     assert_eq!(root.snapshot().0.bytes, 17 * MIB);
     assert_eq!(root.snapshot().0.workers, 0);
     assert!(matches!(
-        child.acquire(Resources::default(), None),
+        child.try_acquire(Resources::default(), None),
         Err(ResourceError::Busy)
     ));
     drop(borrowed);
@@ -211,7 +211,7 @@ fn nested_phase_cannot_wait_on_resources_it_already_holds() {
         .unwrap();
     let child = job.pool();
     let phase = child
-        .acquire(
+        .try_acquire(
             Resources {
                 bytes: 800 * MIB,
                 ..Default::default()
@@ -220,7 +220,7 @@ fn nested_phase_cannot_wait_on_resources_it_already_holds() {
         )
         .unwrap();
     assert!(matches!(
-        child.acquire(
+        child.try_acquire(
             Resources {
                 bytes: 300 * MIB,
                 ..Default::default()
@@ -247,8 +247,8 @@ fn two_maximum_e01_metadata_owners_leave_capacity_for_one_workspace() {
         metadata: 258 * MIB,
         ..Default::default()
     };
-    let first = root.acquire(request, None).unwrap();
-    let second = root.acquire(request, None).unwrap();
+    let first = root.try_acquire(request, None).unwrap();
+    let second = root.try_acquire(request, None).unwrap();
     let workspace = root
         .workspace_for(fixture_workspace_request(), &AtomicBool::new(false))
         .unwrap();
@@ -268,7 +268,7 @@ fn collection_metadata_and_one_heavy_workspace_share_the_process_budget() {
         ..Default::default()
     });
     let plan = root
-        .acquire(
+        .try_acquire(
             Resources {
                 bytes: 4 * MIB,
                 metadata: 4 * MIB,
@@ -281,7 +281,7 @@ fn collection_metadata_and_one_heavy_workspace_share_the_process_budget() {
         .workspace_for(fixture_workspace_request(), &AtomicBool::new(false))
         .unwrap();
     assert!(matches!(
-        root.acquire(
+        root.try_acquire(
             Resources {
                 bytes: WORKSPACE_BYTES,
                 ..Default::default()
@@ -292,7 +292,7 @@ fn collection_metadata_and_one_heavy_workspace_share_the_process_budget() {
     ));
     let verification = workspace
         .pool()
-        .acquire(
+        .try_acquire(
             Resources {
                 bytes: 256 * MIB,
                 ..Default::default()
@@ -302,7 +302,7 @@ fn collection_metadata_and_one_heavy_workspace_share_the_process_budget() {
         .unwrap();
     let enumeration = workspace
         .pool()
-        .acquire(
+        .try_acquire(
             Resources {
                 bytes: TEST_CATALOG_DEMAND,
                 ..Default::default()

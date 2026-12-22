@@ -273,8 +273,13 @@ impl ResourcePool {
         let state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
         (state.current, state.peak)
     }
-    pub fn try_acquire(&self, request: Resources) -> Result<ResourcePermit, ResourceError> {
-        self.admit(request, None, false, false)
+    #[track_caller]
+    pub fn try_acquire(
+        &self,
+        request: Resources,
+        cancel: Option<&AtomicBool>,
+    ) -> Result<ResourcePermit, ResourceError> {
+        self.admit(request, cancel, false)
     }
 
     /// Acquire the complete budget at a boundary before holding resources needed by this work.
@@ -283,38 +288,7 @@ impl ResourcePool {
         request: Resources,
         cancel: &AtomicBool,
     ) -> Result<ResourcePermit, ResourceError> {
-        self.admit(request, Some(cancel), true, false)
-    }
-
-    /// None is a nonblocking request, used while holding preview/cache locks.
-    #[track_caller]
-    pub fn acquire(
-        &self,
-        request: Resources,
-        cancel: Option<&AtomicBool>,
-    ) -> Result<ResourcePermit, ResourceError> {
-        self.admit(request, cancel, false, false)
-    }
-
-    /// Reserve a complete allocation unit before dispatch. An empty task owner
-    /// may queue; an owner already retaining allocation bytes must not wait for
-    /// those same bytes to disappear. In that case Busy is an explicit boundary
-    /// failure, so the caller can unwind/reduce the unit instead of self-deadlocking.
-    pub fn allocation_unit(
-        &self,
-        request: Resources,
-        cancel: &AtomicBool,
-    ) -> Result<ResourcePermit, ResourceError> {
-        self.admit(request, Some(cancel), true, true)
-    }
-
-    /// For admission boundaries that hold no resources needed by the requested work.
-    pub fn wait_for(
-        &self,
-        request: Resources,
-        cancel: &AtomicBool,
-    ) -> Result<ResourcePermit, ResourceError> {
-        self.acquire_blocking(request, cancel)
+        self.admit(request, Some(cancel), true)
     }
 
     #[track_caller]
@@ -322,11 +296,10 @@ impl ResourcePool {
         &self,
         request: Resources,
         cancel: Option<&AtomicBool>,
-        wait_child: bool,
-        allocation_unit: bool,
+        blocking: bool,
     ) -> Result<ResourcePermit, ResourceError> {
         if let Some(pool) = self.routed() {
-            return pool.admit(request, cancel, wait_child, allocation_unit);
+            return pool.admit(request, cancel, blocking);
         }
         if let Some(error) = request.limit_violation(self.0.limits) {
             return Err(error);
@@ -366,13 +339,7 @@ impl ResourcePool {
                     recent,
                 });
             }
-            if cancel.is_none()
-                || (self.0.parent.is_some() && !wait_child)
-                || (allocation_unit
-                    && self.0.parent.is_some()
-                    && (state.current != Resources::default()
-                        || self.0.reservation_floor != Resources::default()))
-            {
+            if !blocking {
                 tracing::debug!(
                     request = ?request,
                     current = ?state.current,

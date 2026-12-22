@@ -16,7 +16,7 @@ impl ReadWindow {
     pub(crate) fn open(snapshot: &SourceSnapshot) -> io::Result<Self> {
         let handles = snapshot.0.len() as u64;
         let permit = current_pool()
-            .acquire(
+            .try_acquire(
                 Resources {
                     handles,
                     bytes: handles * 4096,

@@ -111,7 +111,7 @@ impl Trace {
         }
         self._reservation = Some(
             source_kernel::resources::current_pool()
-                .acquire(
+                .try_acquire(
                     source_kernel::resources::Resources {
                         bytes: 1024 * 1024,
                         metadata: 1024 * 1024,

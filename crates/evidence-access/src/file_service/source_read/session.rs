@@ -27,7 +27,7 @@ impl SourceReadSession {
         read_scope.validate_cached()?;
         let source_id = DataSourceId(read_scope.source().source_id.clone());
         let reservation = source_kernel::resources::global_pool()
-            .acquire(cache_limits::reservation(), None)
+            .try_acquire(cache_limits::reservation(), None)
             .map_err(|error| FileServiceError::Io(error.into_io()))?;
         let case = persistence_sqlite::CaseReadSession::open(&root.join("app.db"))?;
         persistence_sqlite::repositories::SourceRevisionRepo::new(&case)

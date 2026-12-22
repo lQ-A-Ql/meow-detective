@@ -313,7 +313,7 @@ fn cancelling_one_waiter_keeps_the_other_identical_leaf_subscription() {
 fn resource_busy_refunds_then_admits_after_actual_pool_release() {
     let fixture = Fixture::new();
     let pool = pool(1);
-    let held = pool.acquire(resources(), None).unwrap();
+    let held = pool.try_acquire(resources(), None).unwrap();
     let admission = admission(pool.clone(), 1);
     let (sender, receiver) = mpsc::channel();
     thread::scope(|scope| {
@@ -341,7 +341,7 @@ fn resource_busy_refunds_then_admits_after_actual_pool_release() {
 fn resource_wait_rechecks_consumer_control_without_holding_the_scheduler_lock() {
     let fixture = Fixture::new();
     let pool = pool(1);
-    let held = pool.acquire(resources(), None).unwrap();
+    let held = pool.try_acquire(resources(), None).unwrap();
     let admission = admission(pool.clone(), 1);
     let consumer_cancel = AtomicBool::new(false);
     let shared_cancel = AtomicBool::new(false);
@@ -404,7 +404,7 @@ fn deadlines_remove_queued_and_resource_waiting_consumers_without_leaking_ticket
     ));
     assert_eq!(admission.snapshot().callers, 1);
     drop(blocker);
-    let held = pool.acquire(resources(), None).unwrap();
+    let held = pool.try_acquire(resources(), None).unwrap();
     assert!(matches!(
         admission.acquire(
             fixture.key.clone(),

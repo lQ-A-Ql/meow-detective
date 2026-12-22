@@ -90,7 +90,7 @@ impl NativeTraceWriter {
             .page_bytes
             .checked_mul(3)
             .ok_or(NativeTraceError::Binding)?;
-        let reservation = current_pool().acquire(
+        let reservation = current_pool().try_acquire(
             Resources {
                 bytes,
                 metadata: bytes,

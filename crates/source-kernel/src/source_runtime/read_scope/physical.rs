@@ -70,7 +70,7 @@ impl PhysicalScope {
         report_missing_usn: impl FnOnce(),
     ) -> io::Result<Self> {
         let permit = crate::resource_budget::global_pool()
-            .acquire(
+            .try_acquire(
                 crate::resource_budget::Resources {
                     handles: paths.len() as u64,
                     bytes: paths.len() as u64 * 4096,

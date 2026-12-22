@@ -88,7 +88,7 @@ impl LeafAdmission {
         loop {
             let ticket = self.await_selection(id, cancel, deadline, &check)?;
             // No admission state lock is held while acquiring the real pool.
-            match pool.acquire(ticket.resources, None) {
+            match pool.try_acquire(ticket.resources, Some(cancel)) {
                 Ok(resource) => {
                     let permit = self.activate(id, ticket, resource, cancel, deadline)?;
                     registration.armed = false;

@@ -63,7 +63,7 @@ fn prepare(
         .and_then(|bytes| bytes.checked_add(plan.raid_disks as usize * 32 + 4096))
         .ok_or(fs_lvm::mdraid::MdRaidError::SizeOverflow)? as u64;
     let permit = source_kernel::resources::current_pool()
-        .acquire(
+        .try_acquire(
             source_kernel::resources::Resources {
                 bytes,
                 metadata: bytes,

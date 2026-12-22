@@ -249,7 +249,7 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
         let pool = source_kernel::resources::global_pool();
         let available = pool.limits().bytes - pool.snapshot().0.bytes;
         let _occupied = pool
-            .acquire(
+            .try_acquire(
                 source_kernel::resources::Resources {
                     bytes: available - 64 * 1024 * 1024,
                     ..Default::default()

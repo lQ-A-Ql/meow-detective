@@ -84,14 +84,14 @@ fn build_latest(
             .map_err(|error| std::io::Error::other(error.to_string()))?
             .epoch;
         let _budget = source_kernel::resources::global_pool()
-            .acquire(
+            .acquire_blocking(
                 source_kernel::resources::Resources {
                     bytes: 384 * source_kernel::resources::MIB,
                     workers: 1,
                     cpu: 1,
                     ..Default::default()
                 },
-                Some(cancel),
+                cancel,
             )
             .map_err(|error| {
                 if matches!(error, source_kernel::resources::ResourceError::Cancelled) {

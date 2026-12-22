@@ -169,14 +169,14 @@ impl ParallelArtifactReads {
         let pool = self.publication.resource_pool();
         let _routing = pool.enter();
         let permit = pool
-            .acquire(
+            .acquire_blocking(
                 Resources {
                     bytes: 2 * MIB,
                     readers: 1,
                     workers: 1,
                     ..Default::default()
                 },
-                Some(&self.cancel),
+                &self.cancel,
             )
             .map_err(|error| FileServiceError::Io(error.into_io()))?;
         let started = Instant::now();

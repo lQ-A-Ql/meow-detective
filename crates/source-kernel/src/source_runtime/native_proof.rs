@@ -20,7 +20,7 @@ use crate::resource_budget::{current_pool, Resources};
 
 pub fn observation_log() -> io::Result<NativeReadLog> {
     let reservation = current_pool()
-        .acquire(
+        .try_acquire(
             Resources {
                 bytes: 1024 * 1024,
                 metadata: 1024 * 1024,
@@ -132,7 +132,7 @@ impl NativeProofReader {
             .len() as u64
             * 2;
         let memory = current_pool()
-            .acquire(
+            .try_acquire(
                 Resources {
                     bytes,
                     metadata: bytes,
