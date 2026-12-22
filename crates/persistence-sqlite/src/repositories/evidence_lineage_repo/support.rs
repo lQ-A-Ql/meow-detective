@@ -224,7 +224,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
             if visited.len() > 4096 {
                 return Err(LineageRepoError::Limit("dependency validation nodes"));
             }
-            let mut statement = self.conn.prepare(
+            let mut statement = self.conn.prepare_cached(
                 "SELECT DISTINCT input_ref_id FROM evidence_support_links
                     INDEXED BY idx_evidence_support_links_required_subject
                  WHERE case_id=?1 AND subject_ref_id=?2 AND required=1 LIMIT 16385",
