@@ -425,8 +425,8 @@ fn extraction_buffers_and_actual_log_reader_account_for_one_native_worker() {
         domain::DataSourcePlatform::Linux,
     )
     .unwrap();
-    let buffers = input.admit_extraction(&cancel).unwrap();
-    assert!(pool.snapshot().0.bytes >= 384 * MIB);
+    let buffers = input.admit_extraction(192, &cancel).unwrap();
+    assert!(pool.snapshot().0.bytes >= 192 * MIB);
     assert_eq!(pool.snapshot().0.workers, 0);
     assert_eq!(pool.snapshot().0.cpu, 0);
     let reads = ParallelArtifactReads::new(
@@ -466,7 +466,7 @@ fn extraction_buffers_and_actual_log_reader_account_for_one_native_worker() {
         pool.snapshot().0.handles,
         evidence_access::file_service::source_read_session_reservation().handles
     );
-    assert!(pool.snapshot().0.bytes >= 384 * MIB);
+    assert!(pool.snapshot().0.bytes >= 192 * MIB);
     drop(reads);
     drop(buffers);
     drop(input);

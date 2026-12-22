@@ -217,7 +217,7 @@ fn progress_cancellation_observes_the_callers_live_token() {
     .unwrap();
     let cancelled = Arc::new(std::sync::atomic::AtomicBool::new(true));
     assert!(matches!(
-        input.admit_extraction(&cancelled),
+        input.admit_extraction(96, &cancelled),
         Err(AnalysisServiceError::Cancelled)
     ));
     let runtime = crate::analysis_service::AnalysisSourceReadRuntime::default();
