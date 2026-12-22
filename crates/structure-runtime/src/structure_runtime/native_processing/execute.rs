@@ -102,10 +102,31 @@ fn report_failure(stage: &'static str, error: &(dyn std::error::Error + 'static)
     let mut artifact_read_failures = None;
     let mut io_kind = None;
     let mut os_code = None;
+    let mut detail = None;
     for _ in 0..16 {
         let Some(error) = cause else { break };
         if let Some(error) = error.downcast_ref::<NativeProcessingError>() {
+            use analysis_core::analysis_service::AnalysisServiceError;
             category = Some(error.category());
+            detail = Some(match error {
+                NativeProcessingError::Analysis(AnalysisServiceError::Read(message)) => {
+                    if message.contains("Evidence resources are busy") {
+                        "analysis-read-resource-busy"
+                    } else if message.contains("input length changed or was truncated") {
+                        "analysis-read-input-length"
+                    } else {
+                        "analysis-read"
+                    }
+                }
+                NativeProcessingError::Analysis(AnalysisServiceError::Scope(_)) => "analysis-scope",
+                NativeProcessingError::Analysis(AnalysisServiceError::Db(_)) => "analysis-database",
+                NativeProcessingError::Analysis(_) => "analysis",
+                NativeProcessingError::Storage(_) => "storage",
+                NativeProcessingError::Evidence(_) => "evidence",
+                NativeProcessingError::Database(_) => "database",
+                NativeProcessingError::ArtifactReadFailures { .. } => "artifact-read-failures",
+                _ => "other",
+            });
             if let NativeProcessingError::ArtifactReadFailures { count, .. } = error {
                 artifact_read_failures = Some(*count);
             }
@@ -125,6 +146,6 @@ fn report_failure(stage: &'static str, error: &(dyn std::error::Error + 'static)
     use std::io::Write;
     let _ = writeln!(
         std::io::stderr().lock(),
-        "meow-native-failure stage={stage} category={category:?} io_kind={io_kind:?} os_code={os_code:?} artifact_read_failures={artifact_read_failures:?}"
+        "meow-native-failure stage={stage} category={category:?} io_kind={io_kind:?} os_code={os_code:?} artifact_read_failures={artifact_read_failures:?} detail={detail:?}"
     );
 }
