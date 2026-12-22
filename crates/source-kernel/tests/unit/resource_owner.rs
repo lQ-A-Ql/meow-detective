@@ -234,7 +234,7 @@ fn standard_cached_metadata_plus_e01_prepare_uses_one_floor_and_returns_to_zero(
         crate::source_runtime::ResourceRoute::for_pool(task_pool.clone()),
     )
     .unwrap();
-    assert_eq!(pool.snapshot().1.bytes, 1536 * MIB);
+    assert_eq!(pool.snapshot().1.bytes, 512 * MIB + WORKSPACE_BYTES);
     assert_eq!(pool.snapshot().0.bytes, 512 * MIB + WORKSPACE_BYTES);
     let reader = plan.open_reader().unwrap();
     assert_eq!(pool.snapshot().0.bytes, 512 * MIB + WORKSPACE_BYTES);
@@ -245,7 +245,7 @@ fn standard_cached_metadata_plus_e01_prepare_uses_one_floor_and_returns_to_zero(
 }
 
 #[test]
-fn e01_prepare_above_standard_cached_peak_fails_without_pinning_its_own_floor() {
+fn e01_prepare_releases_its_scope_when_the_inventory_cannot_fit() {
     let root = ResourcePool::new(Resources {
         bytes: 1536 * MIB,
         metadata: 1536 * MIB,
@@ -255,16 +255,14 @@ fn e01_prepare_above_standard_cached_peak_fails_without_pinning_its_own_floor() 
     let cached = root
         .acquire(
             Resources {
-                bytes: 513 * MIB,
-                metadata: 513 * MIB,
+                bytes: 1520 * MIB,
+                metadata: 1520 * MIB,
                 ..Default::default()
             },
             None,
         )
         .unwrap();
-    let task = root
-        .workspace_for(fixture_workspace_request(), &AtomicBool::new(false))
-        .unwrap();
+    let task = root.bounded_scope(root.static_limits(), None).unwrap();
     let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../testdata/fixtures/public-small/e01/tiny.E01");
     let error = crate::source_runtime::open_e01_plan(
@@ -278,7 +276,39 @@ fn e01_prepare_above_standard_cached_peak_fails_without_pinning_its_own_floor() 
     assert_eq!(error.kind(), std::io::ErrorKind::WouldBlock);
     assert_eq!(task.pool().snapshot().0, Resources::default());
     drop(task);
-    assert_eq!(root.snapshot().0.bytes, 513 * MIB);
+    assert_eq!(root.snapshot().0.bytes, 1520 * MIB);
     drop(cached);
+    assert_eq!(root.snapshot().0, Resources::default());
+}
+
+#[test]
+fn e01_open_plan_fits_small_headroom_and_retains_only_reusable_metadata() {
+    let root = ResourcePool::new(Resources {
+        bytes: 64 * MIB,
+        metadata: 64 * MIB,
+        ..limits()
+    });
+    let occupied = root
+        .acquire(
+            Resources {
+                bytes: 32 * MIB,
+                ..Default::default()
+            },
+            None,
+        )
+        .unwrap();
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../testdata/fixtures/public-small/e01/tiny.E01");
+    let plan = crate::source_runtime::open_e01_plan(
+        &path,
+        None,
+        None,
+        crate::source_runtime::ResourceRoute::for_pool(root.clone()),
+    )
+    .unwrap();
+    assert_eq!(root.snapshot().0.bytes, 32 * MIB + plan.metadata_bytes());
+    assert_eq!(root.snapshot().0.metadata, plan.metadata_bytes());
+    assert_eq!(root.snapshot().0.handles, 0);
+    drop((plan, occupied));
     assert_eq!(root.snapshot().0, Resources::default());
 }

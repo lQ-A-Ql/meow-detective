@@ -4,6 +4,7 @@ mod checksum;
 mod chunk;
 mod geometry;
 mod open;
+pub use open::OpenReservation;
 mod open_limits;
 mod paged_index;
 mod reader;

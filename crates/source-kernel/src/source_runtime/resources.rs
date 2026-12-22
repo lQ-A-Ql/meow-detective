@@ -239,30 +239,28 @@ pub fn open_e01_plan(
     route: ResourceRoute,
 ) -> io::Result<image_e01::E01OpenPlan> {
     let segment_paths = image_e01::existing_segment_paths(path, 512)?;
-    let handles = segment_paths.len() as u64;
-    // Cache entries without borrowed owners must not pin the capacity needed
-    // to parse a new plan. Borrowed readers keep their metadata reservation.
-    if global_pool().snapshot().0.metadata
-        > global_pool().limits().metadata.saturating_sub(258 * MIB)
-        || global_pool().available().bytes < 1024 * MIB
-    {
-        crate::e01_reader_cache::clear_e01_reader_cache();
-    }
-    let request = Resources {
-        bytes: 1024 * MIB,
-        metadata: 258 * MIB,
-        handles,
-        ..Default::default()
-    };
-    let parse = match (route.allocation_pool(), cancel) {
-        (Some(pool), Some(cancel)) => pool.allocation_unit(request, cancel),
-        (Some(pool), None) => pool.acquire(request, None),
-        (None, cancel) => global_pool().acquire(request, cancel),
-    }
-    .map_err(ResourceError::into_io)?;
-    let plan =
-        image_e01::E01Reader::open_with_segment_limit_cancellable(path, handles as u32, cancel)?
-            .open_plan()?;
+    let pool = route
+        .allocation_pool()
+        .unwrap_or_else(|| global_pool().clone());
+    let (plan, parse) = image_e01::E01Reader::open_admitted_plan(
+        path,
+        segment_paths.len() as u32,
+        cancel,
+        |charge| {
+            let request = Resources {
+                bytes: charge.bytes,
+                metadata: charge.metadata,
+                handles: charge.handles,
+                ..Default::default()
+            };
+            // Never wait for phase growth while holding the inventory permit.
+            // Busy unwinds the open, letting the owning scheduler retry later.
+            if cancel.is_some_and(|token| token.load(std::sync::atomic::Ordering::Acquire)) {
+                return Err(ResourceError::Cancelled.into_io());
+            }
+            pool.acquire(request, None).map_err(ResourceError::into_io)
+        },
+    )?;
     let bytes = plan.metadata_bytes();
     let budget = ReaderBudget {
         bytes: plan.reader_memory_bound(),

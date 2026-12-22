@@ -9,6 +9,13 @@ use crate::{
 use evidence_core::ReaderInfo;
 use std::{fs::File, io, path::Path, sync::atomic::AtomicBool};
 
+/// Memory and handles held by one phase of opening an E01, before publication.
+pub struct OpenReservation {
+    pub bytes: u64,
+    pub metadata: u64,
+    pub handles: u64,
+}
+
 impl E01Reader {
     pub fn open(path: &Path) -> io::Result<Self> {
         Self::open_with_segment_limit(path, MAX_SEGMENTS)
@@ -23,12 +30,52 @@ impl E01Reader {
         max_segments: u32,
         cancel: Option<&AtomicBool>,
     ) -> io::Result<Self> {
+        Self::open_reserved(path, max_segments, cancel, |_| Ok(())).map(|(reader, (), ())| reader)
+    }
+
+    /// Acquire each phase before allocating. Return the index reservation with
+    /// the plan so its owner can retain only the final metadata charge.
+    pub fn open_admitted_plan<T>(
+        path: &Path,
+        max_segments: u32,
+        cancel: Option<&AtomicBool>,
+        reserve: impl FnMut(OpenReservation) -> io::Result<T>,
+    ) -> io::Result<(crate::E01OpenPlan, T)> {
+        let (reader, index, _inventory) = Self::open_reserved(path, max_segments, cancel, reserve)?;
+        Ok((reader.open_plan()?, index))
+    }
+
+    fn open_reserved<T>(
+        path: &Path,
+        max_segments: u32,
+        cancel: Option<&AtomicBool>,
+        mut reserve: impl FnMut(OpenReservation) -> io::Result<T>,
+    ) -> io::Result<(Self, T, T)> {
         sections::cancelled(cancel)?;
-        let mut files = open_segment_files(path, max_segments.min(MAX_SEGMENTS))?;
+        let max_segments = max_segments.min(MAX_SEGMENTS);
+        // SectionSpan storage, amortized Vec capacity and short section names
+        // are bounded by the inventory's validated descriptor count.
+        let inventory_reservation = reserve(OpenReservation {
+            bytes: (crate::open_limits::MAX_SECTIONS
+                * (3 * std::mem::size_of::<sections::SectionSpan>() + 96)
+                + 1024 * 1024) as u64,
+            metadata: 0,
+            handles: u64::from(max_segments),
+        })?;
+        let mut files = open_segment_files(path, max_segments)?;
         let inventory = sections::inventory(&mut files, cancel)?;
-        let geometry = geometry(&mut files, &inventory)?;
+        let geometry = {
+            let bytes = geometry_bytes(&inventory)?;
+            let _geometry_reservation = reserve(OpenReservation {
+                bytes,
+                metadata: 0,
+                handles: 0,
+            })?;
+            geometry(&mut files, &inventory)?
+        };
         let total_bytes = geometry.total_bytes()?;
         let expected = total_bytes.div_ceil(geometry.chunk_bytes()?);
+        let index_reservation = reserve(index_reservation(path, &inventory))?;
         let index = paged_index(&mut files, &inventory, expected, cancel)?;
         for (file, segment) in files.iter().zip(&inventory) {
             let metadata = file.metadata()?;
@@ -36,18 +83,71 @@ impl E01Reader {
                 return Err(sections::invalid("E01 segment changed while planning"));
             }
         }
-        Ok(Self::from_parts(
-            ReaderInfo {
-                path: path.to_path_buf(),
-                size: total_bytes,
-                kind: "e01".into(),
-            },
-            total_bytes,
-            geometry.sectors_per_chunk,
-            geometry.bytes_per_sector,
-            index,
-            files,
+        Ok((
+            Self::from_parts(
+                ReaderInfo {
+                    path: path.to_path_buf(),
+                    size: total_bytes,
+                    kind: "e01".into(),
+                },
+                total_bytes,
+                geometry.sectors_per_chunk,
+                geometry.bytes_per_sector,
+                index,
+                files,
+            ),
+            index_reservation,
+            inventory_reservation,
         ))
+    }
+}
+
+fn geometry_bytes(segments: &[SegmentSections]) -> io::Result<u64> {
+    let mut budget = OpenBudget::default();
+    let mut sections = 0;
+    for segment in segments {
+        for section in segment
+            .sections
+            .iter()
+            .filter(|s| s.kind == "volume" || s.kind.starts_with("disk"))
+        {
+            let (_, size) = section.content_range(segment.file_len)?;
+            budget.content(usize::try_from(size).map_err(|_| crate::open_limits::limit())?)?;
+            sections += 1;
+        }
+    }
+    Ok((budget.content + sections * (3 * std::mem::size_of::<(String, Vec<u8>)>() + 96)) as u64)
+}
+
+fn index_reservation(path: &Path, segments: &[SegmentSections]) -> OpenReservation {
+    use crate::paged_index::{TableSpan, CACHE_BYTES, PAGE_BYTES, PAGE_ENTRIES};
+    let mut pages = 0u64;
+    let mut tables = 0u64;
+    for segment in segments {
+        for section in segment
+            .sections
+            .iter()
+            .filter(|s| matches!(s.kind.as_str(), "table" | "table2"))
+        {
+            // A rejected descriptor cannot allocate. Count both table series
+            // because validation may try the mirror after the primary fails.
+            if let Ok((_, bytes)) = section.content_range(segment.file_len) {
+                let entries = (bytes.saturating_sub(28) / 4).min(u64::from(u32::MAX));
+                pages += entries.div_ceil(PAGE_ENTRIES);
+                tables += 1;
+            }
+        }
+    }
+    let cache_pages = pages.min((CACHE_BYTES / PAGE_BYTES) as u64);
+    let cache = cache_pages * (PAGE_BYTES as u64 + 128);
+    let checksums = (3 * pages + 4 * tables) * 32;
+    let table_vecs = 6 * tables * std::mem::size_of::<TableSpan>() as u64;
+    let overhead =
+        (2 * segments.len() as u64 + 4) * (2 * path.as_os_str().len() as u64 + 256) + 1024 * 1024;
+    OpenReservation {
+        bytes: cache + checksums + table_vecs + overhead,
+        metadata: cache + checksums + table_vecs + overhead,
+        handles: 0,
     }
 }
 
