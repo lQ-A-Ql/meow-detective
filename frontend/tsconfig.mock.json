@@ -1,4 +1,4 @@
 {
   "extends": "./tsconfig.json",
-  "include": ["src", "mocks/registry-browser"]
+  "include": ["src", "mocks"]
 }
