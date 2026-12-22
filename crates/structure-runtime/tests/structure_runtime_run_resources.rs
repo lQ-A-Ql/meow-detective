@@ -566,8 +566,9 @@ fn a_waiting_actual_raw_reader_expires_without_changing_cancel_or_retaining_reso
 #[test]
 fn an_activity_larger_than_the_process_limit_fails_without_waiting() {
     let _gate = GATE.lock().unwrap();
+    let process_limit = source_kernel::resources::process_resource_policy().root_bytes;
     let mut policy = policy();
-    policy.bytes = GLOBAL_BYTES + 1;
+    policy.bytes = process_limit + 1;
     policy.page_bytes = policy.bytes;
     let run = RunResources::new(&policy).unwrap();
     let error = run.try_activity(&AtomicBool::new(false)).err().unwrap();
@@ -577,7 +578,7 @@ fn an_activity_larger_than_the_process_limit_fails_without_waiting() {
             resource: ResourceKind::Bytes,
             required,
             limit,
-        } if required == policy.page_bytes && limit == GLOBAL_BYTES
+        } if required == policy.page_bytes && limit == process_limit
     ));
     assert_eq!(run.pool().snapshot().0, Resources::default());
 }

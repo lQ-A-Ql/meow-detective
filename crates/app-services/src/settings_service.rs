@@ -119,13 +119,17 @@ pub fn load(path: &Path) -> Result<AppSettings, SettingsError> {
 }
 
 fn read_settings(path: &Path) -> Result<AppSettings, SettingsError> {
+    read_settings_with_profile_selection(path).map(|(settings, _)| settings)
+}
+
+fn read_settings_with_profile_selection(path: &Path) -> Result<(AppSettings, bool), SettingsError> {
     let root = parent(path)?;
     let bytes = match std::fs::read(path) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             let cases = root.join("cases");
             std::fs::create_dir_all(&cases)?;
-            return AppSettings::defaults(&cases);
+            return Ok((AppSettings::defaults(&cases)?, false));
         }
         Err(error) => return Err(error.into()),
     };
@@ -134,7 +138,8 @@ fn read_settings(path: &Path) -> Result<AppSettings, SettingsError> {
     if let Some(fields) = persisted.as_object_mut() {
         fields.remove("devEventTrace");
     }
-    Ok(serde_json::from_value(persisted)?)
+    let explicit_profile = persisted.get("resourceProfile").is_some();
+    Ok((serde_json::from_value(persisted)?, explicit_profile))
 }
 
 pub fn save(path: &Path, settings: AppSettings) -> Result<AppSettings, SettingsError> {

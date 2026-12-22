@@ -1,6 +1,50 @@
 use super::*;
 
 #[test]
+fn adaptive_default_policy_scales_with_physical_memory_and_bounds_caps() {
+    let gib = 1024 * MIB;
+    let unknown = adaptive_default_policy(None, true);
+    assert_eq!(unknown.profile, ResourceProfile::Standard);
+    assert_eq!(unknown.root_bytes, GLOBAL_BYTES);
+    assert_eq!(unknown.resident_target_bytes, 2048 * MIB);
+
+    let small = adaptive_default_policy(Some(8 * gib), true);
+    assert_eq!(small.profile, ResourceProfile::Standard);
+    assert_eq!(small.root_bytes, GLOBAL_BYTES);
+    assert_eq!(small.resident_target_bytes, 2048 * MIB);
+
+    let medium = adaptive_default_policy(Some(16 * gib), true);
+    assert_eq!(medium.profile, ResourceProfile::Standard);
+    assert_eq!(medium.root_bytes, 4096 * MIB);
+    assert_eq!(medium.resident_target_bytes, 4096 * MIB);
+
+    let larger_standard = adaptive_default_policy(Some(24 * gib), true);
+    assert_eq!(larger_standard.profile, ResourceProfile::Standard);
+    assert_eq!(larger_standard.root_bytes, 6144 * MIB);
+    assert_eq!(larger_standard.resident_target_bytes, 6144 * MIB);
+
+    let non_windows_30 = adaptive_default_policy(Some(30 * gib), false);
+    assert_eq!(non_windows_30.profile, ResourceProfile::Standard);
+    assert_eq!(non_windows_30.root_bytes, 6144 * MIB);
+    assert_eq!(non_windows_30.resident_target_bytes, 6144 * MIB);
+
+    let windows_30 = adaptive_default_policy(Some(30 * gib), true);
+    assert_eq!(windows_30.profile, ResourceProfile::Workstation);
+    assert_eq!(windows_30.root_bytes, 7680 * MIB);
+    assert_eq!(windows_30.resident_target_bytes, 7680 * MIB);
+
+    let windows_32 = adaptive_default_policy(Some(32 * gib), true);
+    assert_eq!(windows_32.profile, ResourceProfile::Workstation);
+    assert_eq!(windows_32.root_bytes, 8192 * MIB);
+    assert_eq!(windows_32.resident_target_bytes, 8192 * MIB);
+
+    let windows_64 = adaptive_default_policy(Some(64 * gib), true);
+    assert_eq!(windows_64.profile, ResourceProfile::Workstation);
+    assert_eq!(windows_64.root_bytes, 8192 * MIB);
+    assert_eq!(windows_64.resident_target_bytes, 8192 * MIB);
+}
+
+#[test]
 fn workstation_requires_30_gib_of_system_visible_memory() {
     let minimum = 30 * 1024 * MIB;
     assert!(!meets_workstation_memory_minimum(None));

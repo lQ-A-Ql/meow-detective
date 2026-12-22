@@ -37,8 +37,8 @@ pub fn run() {
         return;
     }
     let settings_path = state::AppState::config_dir().join("app-settings.json");
-    let _resources = app_services::AppResourceRuntime::start(&settings_path)
-        .unwrap_or_else(|error| {
+    let _resources =
+        app_services::AppResourceRuntime::start(&settings_path).unwrap_or_else(|error| {
             tracing::error!(%error, "Resource profile activation failed");
             let _ = logs.shutdown();
             application_logging::show_failure(&format!(
@@ -47,9 +47,7 @@ pub fn run() {
             std::process::exit(1);
         });
     let app = desktop_runtime::builder()
-        .manage(app_services::ApplicationLogService::new(
-            logs.clone(),
-        ))
+        .manage(app_services::ApplicationLogService::new(logs.clone()))
         .invoke_handler(desktop_command_handler!())
         .build(tauri::generate_context!())
         .unwrap_or_else(|error| {

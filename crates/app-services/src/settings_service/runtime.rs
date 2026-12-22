@@ -2,11 +2,11 @@
 use std::path::Path;
 
 use source_kernel::resources::{
-    configure_process_profile, configured_process_resource_policy, start_resource_pressure_monitor,
-    ProcessResourcePolicy, ResourcePressureMonitor,
+    configure_process_profile, configured_process_resource_policy, process_resource_policy,
+    start_resource_pressure_monitor, ProcessResourcePolicy, ResourcePressureMonitor,
 };
 
-use super::{read_settings, SettingsError};
+use super::{read_settings_with_profile_selection, SettingsError};
 
 pub struct AppResourceRuntime {
     _pressure: ResourcePressureMonitor,
@@ -15,8 +15,12 @@ pub struct AppResourceRuntime {
 impl AppResourceRuntime {
     pub fn start(settings_path: &Path) -> Result<Self, SettingsError> {
         // Startup must not probe paths that are only needed by individual workflows.
-        let requested = read_settings(settings_path)?.resource_profile;
-        configure_process_profile(requested)?;
+        let (settings, explicit_profile) = read_settings_with_profile_selection(settings_path)?;
+        if explicit_profile {
+            configure_process_profile(settings.resource_profile)?;
+        } else {
+            process_resource_policy();
+        }
         Ok(Self {
             _pressure: start_resource_pressure_monitor()?,
         })

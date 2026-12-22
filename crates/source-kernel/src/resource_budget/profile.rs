@@ -107,11 +107,48 @@ pub fn configure_process_profile(
 pub fn process_resource_policy() -> ProcessResourcePolicy {
     let mut selection = SELECTION.lock().unwrap_or_else(|p| p.into_inner());
     selection.0.unwrap_or_else(|| {
-        let profile = default_resource_profile();
-        selection
-            .select(profile, profile == ResourceProfile::Workstation)
-            .expect("host default profile is supported")
+        let policy = adaptive_default_policy(
+            host_memory_snapshot().total_physical_bytes,
+            cfg!(target_os = "windows"),
+        );
+        selection.0 = Some(policy);
+        policy
     })
+}
+
+fn adaptive_default_policy(
+    total_physical_bytes: Option<u64>,
+    is_windows: bool,
+) -> ProcessResourcePolicy {
+    const STEP: u64 = 256 * MIB;
+    let Some(total) = total_physical_bytes else {
+        return ProcessResourcePolicy {
+            profile: ResourceProfile::Standard,
+            root_bytes: GLOBAL_BYTES,
+            resident_target_bytes: 2048 * MIB,
+        };
+    };
+    if is_windows && meets_workstation_memory_minimum(Some(total)) {
+        let bytes = ((total / 4) / STEP * STEP).clamp(6144 * MIB, 8192 * MIB);
+        ProcessResourcePolicy {
+            profile: ResourceProfile::Workstation,
+            root_bytes: bytes,
+            resident_target_bytes: bytes,
+        }
+    } else if total >= 12 * 1024 * MIB {
+        let bytes = ((total / 4) / STEP * STEP).clamp(GLOBAL_BYTES, 6144 * MIB);
+        ProcessResourcePolicy {
+            profile: ResourceProfile::Standard,
+            root_bytes: bytes,
+            resident_target_bytes: bytes.max(2048 * MIB),
+        }
+    } else {
+        ProcessResourcePolicy {
+            profile: ResourceProfile::Standard,
+            root_bytes: GLOBAL_BYTES,
+            resident_target_bytes: 2048 * MIB,
+        }
+    }
 }
 
 pub fn default_resource_profile() -> ResourceProfile {

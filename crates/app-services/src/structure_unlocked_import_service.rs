@@ -234,7 +234,7 @@ pub fn finish_unlocked_catalog(
 
 fn policy() -> StructureResourcePolicy {
     StructureResourcePolicy {
-        bytes: source_kernel::resources::GLOBAL_BYTES,
+        bytes: source_kernel::resources::process_resource_policy().root_bytes,
         readers: 12,
         handles: 256,
         cpu: source_kernel::resources::default_cpu_budget() as u32,
