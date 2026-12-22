@@ -314,7 +314,7 @@ export function DenseDataTable<T>({
               >
                 <div className="flex min-w-0 items-center gap-1">
                   <span
-                    className="min-w-0 flex-1 truncate"
+                    className="min-w-0 truncate"
                     title={typeof column.title === 'string' ? column.title : undefined}
                   >
                     {column.title}

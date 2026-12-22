@@ -36,7 +36,9 @@ export function AnalysisSourceRow({ row, model, onSelectOrToggle }: Props) {
         label={sourceName}
         meta={
           source.fileCount !== undefined ? (
-            <span className="font-mono text-[9px] text-forensics-ink-3">{source.fileCount.toLocaleString()}</span>
+            <span className="shrink-0 font-mono text-[9px] tabular-nums text-forensics-ink-3">
+              {source.fileCount.toLocaleString()}
+            </span>
           ) : null
         }
         className="h-7 text-[11px]"
@@ -66,7 +68,11 @@ export function AnalysisSourceRow({ row, model, onSelectOrToggle }: Props) {
           connector={<TreeConnector depth={1} isLast={row.isLast} />}
           icon={<Puzzle size={11} className="shrink-0" />}
           label={module.displayName}
-          meta={<span className="font-mono text-[10px] text-forensics-ink-3">({module.totalCount.toString()})</span>}
+          meta={
+            <span className="shrink-0 font-mono text-[10px] tabular-nums text-forensics-ink-3">
+              ({module.totalCount.toString()})
+            </span>
+          }
           onActivate={() => {
             if (!selected) model.onSelectDataSource(source.id);
             model.onSelectPluginModule?.(module.pluginId);

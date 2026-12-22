@@ -60,7 +60,7 @@ function searchFileColumns(t: ReturnType<typeof useTranslation>['t']): DenseColu
       title: t('search.columns.path'),
       sortable: true,
       sortKey: 'path',
-      className: 'w-[38%] text-forensics-text-secondary',
+      className: 'w-[34%] text-forensics-text-secondary',
       render: (row) => (
         <div>
           <span className="block truncate">{row.path}</span>
@@ -91,7 +91,7 @@ function searchFileColumns(t: ReturnType<typeof useTranslation>['t']): DenseColu
     {
       key: 'source',
       title: t('search.columns.source'),
-      className: 'w-36 text-forensics-muted',
+      className: 'w-48 text-forensics-muted',
       render: (row) => (
         <span className="block truncate" title={row.dataSourceName}>
           {(row.matchedSources?.length ? row.matchedSources : [row.matchSource ?? 'metadata'])
@@ -155,7 +155,7 @@ export function SearchWorkspace({ model }: SearchWorkspaceProps) {
                 aria-pressed={model.options.matchPath}
                 onClick={() => model.setOption('matchPath', !model.options.matchPath)}
               >
-                <ActionIcon name="chevron-down" />
+                <ActionIcon name="folder-open" />
               </Button>
             </Tooltip>
             <Select

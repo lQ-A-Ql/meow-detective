@@ -46,7 +46,7 @@ export function LogPanelView({ level, rows, status, selected, onSelect, scroll }
             {
               key: 'timestamp',
               title: t('logs.time'),
-              className: 'w-24',
+              className: 'w-[76px]',
               render: (record) => (
                 <span className="tabular-nums">{new Date(record.timestamp).toLocaleTimeString()}</span>
               ),
@@ -55,9 +55,9 @@ export function LogPanelView({ level, rows, status, selected, onSelect, scroll }
               key: 'message',
               title: t('logs.message'),
               render: (record) => (
-                <div className="min-w-0" title={record.message}>
-                  <div className="truncate">{record.message}</div>
-                  <div className="truncate text-forensics-muted-light">{record.target}</div>
+                <div className="flex min-w-0 items-baseline gap-2" title={`${record.message} (${record.target})`}>
+                  <span className="text-forensics-text">{record.message}</span>
+                  <span className="shrink-0 text-[10px] text-forensics-muted-light">{record.target}</span>
                 </div>
               ),
             },

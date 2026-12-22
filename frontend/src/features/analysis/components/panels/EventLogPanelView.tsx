@@ -59,7 +59,7 @@ export function EventLogPanelView({ model }: { model: ReturnType<typeof useEvent
       {
         key: 'provider',
         title: t('eventLog.columns.provider'),
-        className: 'w-[120px]',
+        className: 'w-[180px]',
         render: (row) => row.provider ?? '-',
       },
       {
@@ -71,7 +71,7 @@ export function EventLogPanelView({ model }: { model: ReturnType<typeof useEvent
       {
         key: 'sourcePath',
         title: t('eventLog.columns.sourcePath'),
-        className: 'min-w-[200px]',
+        className: 'min-w-[220px]',
         render: (row) => row.sourcePath,
       },
     ],

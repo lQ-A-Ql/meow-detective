@@ -41,7 +41,10 @@ export function AnalysisWorkspace({
   return (
     <WorkspaceFrame>
       {model.hasCase ? (
-        <WorkspaceCard className="flex w-52 shrink-0" aria-label={t('analysis.sidebar.treeLabel')}>
+        <WorkspaceCard
+          className="flex w-60 min-w-0 shrink-0 overflow-hidden"
+          aria-label={t('analysis.sidebar.treeLabel')}
+        >
           {sidebar}
         </WorkspaceCard>
       ) : null}

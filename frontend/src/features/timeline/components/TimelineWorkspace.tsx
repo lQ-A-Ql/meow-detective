@@ -39,13 +39,13 @@ export function TimelineWorkspace({ model, rangeSelector }: TimelineWorkspacePro
     {
       key: 'source',
       title: t('timeline.columns.source'),
-      className: 'w-28 text-forensics-muted-light',
+      className: 'w-32 text-forensics-muted-light',
       render: (row) => row.dataSourceId ?? '-',
     },
     {
       key: 'eventType',
       title: t('timeline.columns.type'),
-      className: 'w-28 text-forensics-muted',
+      className: 'w-36 text-forensics-muted',
       render: (row) => row.eventType,
     },
     {
@@ -111,7 +111,7 @@ export function TimelineWorkspace({ model, rangeSelector }: TimelineWorkspacePro
                   onClick={model.applyDateRange}
                   disabled={!model.draftDatesValid}
                 >
-                  <ActionIcon name="history" />
+                  <ActionIcon name="check" />
                 </Button>
               </Tooltip>
               <Label className="flex items-center gap-1.5 text-[11px] text-forensics-muted-light">
@@ -138,7 +138,7 @@ export function TimelineWorkspace({ model, rangeSelector }: TimelineWorkspacePro
                   size="compact"
                   onClick={model.clearFilters}
                 >
-                  <ActionIcon name="history" />
+                  <ActionIcon name="erase" />
                 </Button>
               </Tooltip>
             </div>
@@ -212,7 +212,7 @@ export function TimelineWorkspace({ model, rangeSelector }: TimelineWorkspacePro
                       size="sm"
                       onClick={model.clearFilters}
                     >
-                      <ActionIcon name="history" />
+                      <ActionIcon name="erase" />
                     </Button>
                   </Tooltip>
                 }

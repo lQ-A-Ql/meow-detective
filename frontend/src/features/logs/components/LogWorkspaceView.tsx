@@ -72,11 +72,11 @@ export function LogWorkspaceView({
         ) : null}
         <div className="log-panels">
           <ResizableGroup direction="horizontal" autoSaveId="application-log-columns">
-            <ResizablePanel defaultSize={64} minSize={30}>
+            <ResizablePanel defaultSize={56} minSize={30}>
               {renderPanel('info')}
             </ResizablePanel>
             <ResizableHandle aria-label={t('logs.resizeColumns')} />
-            <ResizablePanel defaultSize={36} minSize={25}>
+            <ResizablePanel defaultSize={44} minSize={25}>
               <ResizableGroup direction="vertical" autoSaveId="application-log-rows">
                 <ResizablePanel defaultSize={50} minSize={20}>
                   {renderPanel('warning')}

@@ -8,7 +8,7 @@ export function AnalysisSourceSidebarView({ model }: { model: ReturnType<typeof 
   const { t } = useTranslation();
   return (
     <aside
-      className="flex min-h-0 w-64 shrink-0 flex-col border-r border-forensics-divider bg-forensics-panel"
+      className="flex min-h-0 w-full min-w-0 flex-1 flex-col border-r border-forensics-divider bg-forensics-panel"
       aria-label={t('analysis.sidebar.treeLabel')}
     >
       <VirtualList
@@ -16,7 +16,7 @@ export function AnalysisSourceSidebarView({ model }: { model: ReturnType<typeof 
         getItemKey={getRowKey}
         estimateSize={26}
         className="flex-1"
-        viewportClassName="p-1"
+        viewportClassName="overflow-x-hidden p-1"
         ariaLabel={t('analysis.sidebar.treeLabel')}
         renderItem={(row) => (
           <AnalysisSourceRow row={row} model={model.props} onSelectOrToggle={model.selectOrToggle} />
