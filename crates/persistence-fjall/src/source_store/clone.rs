@@ -37,9 +37,24 @@ pub(crate) fn read_bounded_page(
     cursor: Option<&[u8]>,
     cancel: &AtomicBool,
 ) -> Result<(Vec<SnapshotEntry>, u64)> {
+    read_bounded_page_with(snapshot, keyspace, cursor, cancel, |(key, value)| {
+        SnapshotEntry {
+            key: key.to_vec(),
+            value: value.to_vec(),
+        }
+    })
+}
+
+pub(crate) fn read_bounded_page_with<T>(
+    snapshot: &SourceReadSnapshot,
+    keyspace: KeyspaceName,
+    cursor: Option<&[u8]>,
+    cancel: &AtomicBool,
+    mut map: impl FnMut(fjall::KvPair) -> T,
+) -> Result<(Vec<T>, u64)> {
     if crate::database::immutable_keyspace(keyspace) {
         if let Some(catalog) = &snapshot.catalog {
-            return read_bounded_page(catalog, keyspace, cursor, cancel);
+            return read_bounded_page_with(catalog, keyspace, cursor, cancel, map);
         }
     }
     let start = cursor
@@ -72,10 +87,7 @@ pub(crate) fn read_bounded_page(
             break;
         }
         bytes = next;
-        entries.push(SnapshotEntry {
-            key: key.to_vec(),
-            value: value.to_vec(),
-        });
+        entries.push(map((key, value)));
         if entries.len() == CLONE_PAGE_ENTRIES || bytes >= CLONE_PAGE_BYTES {
             break;
         }

@@ -1,7 +1,7 @@
 use super::SEALED_KEYSPACES;
 use crate::{
-    source_store::{ensure_not_cancelled, read_bounded_page},
-    FileEntryRecord, KeyspaceName, Result, SnapshotEntry, SourceStore, VersionedEnvelope,
+    source_store::{ensure_not_cancelled, read_bounded_page_with},
+    FileEntryRecord, KeyspaceName, Result, SourceStore, VersionedEnvelope,
 };
 use sha2::{Digest, Sha256};
 use std::sync::atomic::AtomicBool;
@@ -47,8 +47,13 @@ pub(super) fn digest_with_catalog(
         let mut cursor = None;
         loop {
             let page_started = profile.then(std::time::Instant::now);
-            let (page, page_bytes) =
-                read_bounded_page(&snapshot, keyspace, cursor.as_deref(), cancel)?;
+            let (page, page_bytes) = read_bounded_page_with(
+                &snapshot,
+                keyspace,
+                cursor.as_deref(),
+                cancel,
+                std::convert::identity,
+            )?;
             if let Some(start) = page_started {
                 page_read += start.elapsed();
             }
@@ -56,8 +61,8 @@ pub(super) fn digest_with_catalog(
                 break;
             }
             let hash_started = profile.then(std::time::Instant::now);
-            for entry in &page {
-                hash_entry(&mut hasher, entry, cancel)?;
+            for (key, value) in &page {
+                hash_entry(&mut hasher, key, value, cancel)?;
             }
             if let Some(start) = hash_started {
                 hash += start.elapsed();
@@ -65,12 +70,11 @@ pub(super) fn digest_with_catalog(
             if keyspace == KeyspaceName::CatalogRecords {
                 if let Some(visit) = catalog.as_deref_mut() {
                     let visit_started = profile.then(std::time::Instant::now);
-                    for entry in &page {
+                    for (key, value) in &page {
                         ensure_not_cancelled(cancel)?;
-                        let record = crate::catalog::decode_record(VersionedEnvelope::decode(
-                            &entry.value,
-                        )?)?;
-                        if record.record_cursor()? != entry.key {
+                        let record =
+                            crate::catalog::decode_record(VersionedEnvelope::decode(value)?)?;
+                        if record.record_cursor()?.as_slice() != key.as_ref() {
                             return Err(crate::FjallStorageError::CatalogRecordIdentityMismatch);
                         }
                         visit(record)?;
@@ -84,14 +88,13 @@ pub(super) fn digest_with_catalog(
             bytes += page_bytes;
             progress(records, bytes);
             ensure_not_cancelled(cancel)?;
-            cursor = page.last().map(|entry| entry.key.clone());
+            cursor = page.last().map(|(key, _)| key.to_vec());
         }
     }
     let digest = hex::encode(hasher.finalize());
     if let Some(start) = started {
-        let ns = |elapsed: std::time::Duration| {
-            u64::try_from(elapsed.as_nanos()).unwrap_or(u64::MAX)
-        };
+        let ns =
+            |elapsed: std::time::Duration| u64::try_from(elapsed.as_nanos()).unwrap_or(u64::MAX);
         tracing::trace!(
             target: "meow_import_postprocess",
             stage = "catalogDigest",
@@ -107,15 +110,11 @@ pub(super) fn digest_with_catalog(
     Ok(digest)
 }
 
-pub(super) fn hash_entry(
-    hasher: &mut Sha256,
-    entry: &SnapshotEntry,
-    cancel: &AtomicBool,
-) -> Result<()> {
-    hasher.update((entry.key.len() as u64).to_be_bytes());
-    hash_bytes(hasher, &entry.key, cancel)?;
-    hasher.update((entry.value.len() as u64).to_be_bytes());
-    hash_bytes(hasher, &entry.value, cancel)
+fn hash_entry(hasher: &mut Sha256, key: &[u8], value: &[u8], cancel: &AtomicBool) -> Result<()> {
+    hasher.update((key.len() as u64).to_be_bytes());
+    hash_bytes(hasher, key, cancel)?;
+    hasher.update((value.len() as u64).to_be_bytes());
+    hash_bytes(hasher, value, cancel)
 }
 
 fn hash_bytes(hasher: &mut Sha256, bytes: &[u8], cancel: &AtomicBool) -> Result<()> {

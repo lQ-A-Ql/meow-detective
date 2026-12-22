@@ -102,6 +102,31 @@ fn verified_clone_reuses_catalog_without_copying_or_rescanning_immutable_records
     let actual =
         verify_source_generation_with_control(&target, "source", &cancel, |_, _| {}).unwrap();
     assert_eq!(actual.immutable_data_digest, expected.immutable_data_digest);
+
+    // Compare the paged digest against a separate ordered snapshot scan.
+    use sha2::{Digest, Sha256};
+    let snapshot = target.database().read_snapshot();
+    let mut hasher = Sha256::new();
+    for space in [
+        KeyspaceName::CatalogRecords,
+        KeyspaceName::CatalogIndexes,
+        KeyspaceName::PartitionRecords,
+        KeyspaceName::PartitionIndexes,
+    ] {
+        let name = space.as_str().as_bytes();
+        hasher.update((name.len() as u64).to_be_bytes());
+        hasher.update(name);
+        for entry in snapshot
+            .scan_prefix(space, b"", persistence_fjall::ScanDirection::Forward)
+            .unwrap()
+        {
+            hasher.update((entry.key.len() as u64).to_be_bytes());
+            hasher.update(&entry.key);
+            hasher.update((entry.value.len() as u64).to_be_bytes());
+            hasher.update(&entry.value);
+        }
+    }
+    assert_eq!(actual.immutable_data_digest, hex::encode(hasher.finalize()));
 }
 
 #[test]
