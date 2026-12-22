@@ -161,17 +161,21 @@ Cargo.lock no longer contains any `unic-*` package, so RUSTSEC-2025-0075, RUSTSE
 RUSTSEC-2025-0081, RUSTSEC-2025-0098 and RUSTSEC-2025-0100 no longer match the graph and
 their `deny.toml` exceptions were deleted (`unused-ignored-advisory = "deny"` enforces this).
 
-### Remaining unmaintained dependency
+### Unmaintained dependency at the November review (resolved 2026-12-22)
+
+The scoped upgrade to [Tauri 2.13.1](https://v2.tauri.app/release/tauri/v2.13.1/)
+and [dialog 2.9.0](https://v2.tauri.app/release/dialog/v2.9.0/) moved the desktop
+dependency graph off GTK 0.18. Neither target graph resolves `proc-macro-error`
+and the lockfile no longer contains it or `proc-macro-error-attr`. The
+RUSTSEC-2024-0370 exception was removed rather than renewed. Windows remains the
+only shipped desktop platform; cargo-deny still checks both configured targets.
 
 | Advisory | Resolved dependency | Exposure and disposition |
 |---|---|---|
 | [RUSTSEC-2024-0370](https://rustsec.org/advisories/RUSTSEC-2024-0370.html) | proc-macro-error 1.0.4 | Build-time only via glib-macros 0.18.5 / gtk3-macros 0.18.2 on the Linux GTK path of tauri 2.11.3. `cargo tree --locked --target x86_64-pc-windows-msvc -i proc-macro-error` prints nothing; Windows is the only shipped target. |
 
-This is the second Low-severity renewal and therefore an escalation, not a routine extension:
-gtk 0.18 has no release that removes `proc-macro-error`, and replacing it requires an
-upstream GTK/Tauri refresh or a workspace patch of the GTK macro stack. The exception expires
-on **2026-12-16**. If the dependency path still exists at that date, the release gate stays
-red until the GTK/Tauri stack is upgraded or the macro crates are patched locally.
+The second Low-severity renewal expired on **2026-12-16**. The GTK/Tauri
+upgrade resolved the underlying dependency without a workspace macro patch.
 
 Validation: `cargo update -p tauri-utils --precise 2.10.3`,
 `cargo tree --locked --target x86_64-unknown-linux-gnu -i proc-macro-error`,

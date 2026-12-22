@@ -109,10 +109,10 @@ tracing = "~0.1"
 tracing-subscriber = { version = "~0.3", features = ["env-filter", "fmt", "json"] }
 flexi_logger = { version = "=0.31.10", default-features = false }
 log = "~0.4"
-tauri = { version = "~2.11.3", features = [] }
+tauri = { version = "~2.13.1", features = [] }
 tauri-build = { version = "~2", features = [] }
 embed-resource = "~3.0"
-tauri-plugin-dialog = "~2.7.1"
+tauri-plugin-dialog = "~2.9.0"
 tauri-plugin-updater = { version = "~2.10.1", default-features = false, features = ["rustls-tls"] }
 minisign-verify = "~0.2"
 semver = "~1.0"
