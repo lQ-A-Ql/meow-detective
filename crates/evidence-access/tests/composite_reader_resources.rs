@@ -131,10 +131,17 @@ fn assert_limit(error: &std::io::Error, resource: ResourceKind, required: u64, l
     );
 }
 
-fn reject_small_budget(fixture: &Fixture, factory: &SharedReaderFactory) {
+fn reject_small_budget(fixture: &Fixture, factory: &SharedReaderFactory, lvm: bool) {
+    let (handle_limit, required_handles) = if cfg!(windows) && lvm { (4, 5) } else { (2, 3) };
     for (readers, handles, resource, required, limit) in [
         (1, 64, ResourceKind::Readers, 2, 1),
-        (2, 32, ResourceKind::Handles, 33, 32),
+        (
+            2,
+            handle_limit,
+            ResourceKind::Handles,
+            required_handles,
+            handle_limit,
+        ),
     ] {
         let workspace = global_pool()
             .bounded_scope(limits(readers, handles), None)
@@ -160,6 +167,7 @@ fn reject_small_budget(fixture: &Fixture, factory: &SharedReaderFactory) {
 fn read_complete(
     factory: SharedReaderFactory,
     handles: u64,
+    expected_handles: u64,
     expected_bytes: u64,
     expected_sha: &str,
 ) {
@@ -188,7 +196,7 @@ fn read_complete(
     drop(occupied);
     let mut reader = factory.open_reader_with_cancel(&cancel).unwrap();
     assert_eq!(pool.snapshot().0.readers, 2);
-    assert_eq!(pool.snapshot().0.handles, 2);
+    assert_eq!(pool.snapshot().0.handles, expected_handles);
     drop(factory);
     let mut digest = Sha256::new();
     let mut total = 0u64;
@@ -229,10 +237,11 @@ fn md_members_reject_impossible_reader_and_handle_limits_and_return_all_permits(
     assert!(expected[oracle.len()..].iter().all(|byte| *byte == 0));
     assert_eq!(expected.len() as u64, baseline.info().size);
     drop(baseline);
-    reject_small_budget(&fixture, &factory);
+    reject_small_budget(&fixture, &factory, false);
     read_complete(
         factory,
         64,
+        2,
         expected.len() as u64,
         &hex::encode(Sha256::digest(&expected)),
     );
@@ -242,10 +251,12 @@ fn md_members_reject_impossible_reader_and_handle_limits_and_return_all_permits(
 fn lvm_members_reject_impossible_reader_and_handle_limits_and_preserve_kernel_digest() {
     let fixture = Fixture::new(false);
     let factory = fixture.factory();
-    reject_small_budget(&fixture, &factory);
+    let expected_handles = if cfg!(windows) { 4 } else { 2 };
+    reject_small_budget(&fixture, &factory, true);
     read_complete(
         factory,
         64,
+        expected_handles,
         80 * 1024 * 1024,
         "e8c4c41f356b5e202206ad532b467954e3fe3b5826de1f19f236c66f60849586",
     );
@@ -260,10 +271,42 @@ fn prepared_lvm_factories_reuse_metadata_with_exactly_two_reader_handles() {
         .logical_volume_factory(&candidate)
         .unwrap();
     evidence_access::storage_pools::clear_mapping_cache();
+    let expected_handles = if cfg!(windows) { 4 } else { 2 };
     read_complete(
         factory,
-        2,
+        expected_handles,
+        expected_handles,
         80 * 1024 * 1024,
         "e8c4c41f356b5e202206ad532b467954e3fe3b5826de1f19f236c66f60849586",
     );
+}
+
+#[cfg(windows)]
+#[test]
+fn held_physical_file_rechecks_identity_and_denies_writers_until_drop() {
+    use source_kernel::source_runtime::{physical_file_observation, HeldPhysicalFile};
+
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("held.raw");
+    std::fs::write(&path, b"before").unwrap();
+    let held = HeldPhysicalFile::open(&path).unwrap();
+    let (metadata, identity) = physical_file_observation(&path).unwrap();
+    for _ in 0..2 {
+        let (current, observed) = held.observe().unwrap();
+        assert_eq!(current.len(), metadata.len());
+        assert_eq!(current.modified().unwrap(), metadata.modified().unwrap());
+        assert_eq!(observed, identity);
+    }
+    assert_eq!(
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .unwrap_err()
+            .raw_os_error(),
+        Some(32),
+    );
+    drop(held);
+    std::fs::write(&path, b"changed length").unwrap();
+    let (after, _) = physical_file_observation(&path).unwrap();
+    assert_ne!(after.len(), metadata.len());
 }

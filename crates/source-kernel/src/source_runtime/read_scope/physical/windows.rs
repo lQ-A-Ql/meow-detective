@@ -40,18 +40,57 @@ fn observe_open_file(
     file: &File,
     read_usn: impl FnOnce(&File, &FILE_ID_INFO) -> io::Result<Option<i64>>,
 ) -> io::Result<(std::fs::Metadata, Vec<u8>)> {
-    let identity = match filesystem(file)?.as_str() {
-        "NTFS" | "ReFS" => change_identity(file, read_usn)?.bytes,
-        "exFAT" | "FAT" | "FAT32" => locked_identity(file)?,
-        _ => return Err(unsupported_filesystem()),
+    observe_with_mode(file, FileObservationMode::capture(file)?, read_usn)
+}
+
+#[derive(Clone, Copy)]
+enum FileObservationMode {
+    NativeChangeStamp,
+    Locked,
+}
+
+impl FileObservationMode {
+    fn capture(file: &File) -> io::Result<Self> {
+        match filesystem(file)?.as_str() {
+            "NTFS" | "ReFS" => Ok(Self::NativeChangeStamp),
+            "exFAT" | "FAT" | "FAT32" => Ok(Self::Locked),
+            _ => Err(unsupported_filesystem()),
+        }
+    }
+}
+
+fn observe_with_mode(
+    file: &File,
+    mode: FileObservationMode,
+    read_usn: impl FnOnce(&File, &FILE_ID_INFO) -> io::Result<Option<i64>>,
+) -> io::Result<(std::fs::Metadata, Vec<u8>)> {
+    let identity = match mode {
+        FileObservationMode::NativeChangeStamp => change_identity(file, read_usn)?.bytes,
+        FileObservationMode::Locked => locked_identity(file)?,
     };
     Ok((file.metadata()?, identity))
 }
 
-pub(in crate::source_runtime) fn held_file_observation(
-    file: &File,
-) -> io::Result<(std::fs::Metadata, Vec<u8>)> {
-    observe_open_file(file, usn::read)
+/// An open read window owns its volume classification for the lifetime of the handle.
+pub struct HeldPhysicalFile {
+    file: File,
+    mode: FileObservationMode,
+}
+
+impl HeldPhysicalFile {
+    pub fn open(path: &Path) -> io::Result<Self> {
+        let file = OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ)
+            .open(path)?;
+        let mode = FileObservationMode::capture(&file)?;
+        Ok(Self { file, mode })
+    }
+
+    /// Re-observe current identity and metadata; only the volume type is cached.
+    pub fn observe(&self) -> io::Result<(std::fs::Metadata, Vec<u8>)> {
+        observe_with_mode(&self.file, self.mode, usn::read)
+    }
 }
 
 pub(super) enum PhysicalFile {

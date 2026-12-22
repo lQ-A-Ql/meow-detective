@@ -9,7 +9,7 @@ use domain::structure::canonical_identity_digest;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
-pub(super) use windows::held_file_observation;
+pub use windows::HeldPhysicalFile;
 #[cfg(windows)]
 use windows::PhysicalFile;
 #[cfg(unix)]
