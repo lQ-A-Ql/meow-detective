@@ -38,6 +38,12 @@ impl SnapshotReader {
                 .transpose()?,
             identity,
         };
+        // ReadWindow::open already checked every member on its held handle.
+        #[cfg(windows)]
+        if reader.read_window.is_some() {
+            reader.source.validate_read_scope()?;
+            return Ok(reader);
+        }
         reader.validate_read_scope()?;
         Ok(reader)
     }
