@@ -568,6 +568,7 @@
     "summaryTitle": "结构化报告",
     "generating": "生成中...",
     "generate": "生成报告",
+    "selectedSummary": "已选 {{count}} 项 · {{format}}",
     "recent": "最近导出",
     "recordCount": "{{count}} 条记录",
     "exportSuccess": "报告生成成功",

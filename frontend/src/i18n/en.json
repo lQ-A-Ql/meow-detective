@@ -573,6 +573,7 @@
     "summaryTitle": "Structured report",
     "generating": "Generating...",
     "generate": "Generate report",
+    "selectedSummary": "{{count}} selected · {{format}}",
     "recent": "Recent exports",
     "recordCount": "{{count}} records",
     "exportSuccess": "Report generated successfully",

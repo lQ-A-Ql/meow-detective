@@ -34,14 +34,23 @@ export function layoutNetworkNodes(
   view: ClusterGraphView = 'network',
 ) {
   const columns = Array.from({ length: 5 }, (_, lane) => nodes.filter((node) => nodeLane(node, view) === lane));
+  const occupiedColumns = columns.filter((column) => column.length > 0);
   const points = new Map<string, NetworkPoint>();
-  const laneWidth = width / 5;
-  columns.forEach((column, lane) => {
+  if (occupiedColumns.length === 0) return points;
+  const paddingX = 24;
+  const usableWidth = Math.max(180, width - paddingX * 2);
+  const laneWidth = usableWidth / occupiedColumns.length;
+  const nodeWidth = Math.min(260, Math.max(180, laneWidth - networkCanvasMetrics.columnGap));
+  const minX = nodeWidth / 2 + 12;
+  const maxX = Math.max(minX, width - nodeWidth / 2 - 12);
+  occupiedColumns.forEach((column, occupiedIndex) => {
+    const rawX = paddingX + occupiedIndex * laneWidth + laneWidth / 2;
+    const x = Math.min(maxX, Math.max(minX, rawX));
     column.forEach((node, index) => {
       points.set(node.id, {
-        x: lane * laneWidth + laneWidth / 2,
+        x,
         y: 72 + index * (networkCanvasMetrics.nodeHeight + networkCanvasMetrics.rowGap),
-        width: Math.max(180, laneWidth - networkCanvasMetrics.columnGap * 2),
+        width: nodeWidth,
         height: networkCanvasMetrics.nodeHeight,
       });
     });

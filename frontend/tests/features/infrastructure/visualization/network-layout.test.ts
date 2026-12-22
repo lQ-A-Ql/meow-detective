@@ -54,26 +54,39 @@ describe('layoutNetworkNodes', () => {
       600,
     );
 
-    expect(points.get('host-a')).toEqual({ x: 270, y: 72, width: 180, height: 52 });
+    const hostA = points.get('host-a')!;
+    const pve = points.get('pve')!;
+    const ceph = points.get('ceph')!;
+    const k8s = points.get('k8s')!;
+    const vm1 = points.get('vm-1')!;
+    const os1 = points.get('os-1')!;
+
+    expect(pve.x).toBe(ceph.x);
+    expect(pve.x).toBe(k8s.x);
+    expect(hostA.x).toBe(vm1.x);
+    expect(hostA.x).toBe(os1.x);
+    expect(pve.x).toBeLessThan(hostA.x);
+    expect(pve.x - pve.width / 2).toBeGreaterThanOrEqual(0);
+    expect(hostA.x + hostA.width / 2).toBeLessThanOrEqual(900);
+    expect(hostA.y).toBe(72);
     expect(points.get('host-b')?.y).toBe(72 + networkCanvasMetrics.nodeHeight + networkCanvasMetrics.rowGap);
-    expect(points.get('pve')?.x).toBe(90);
-    expect(points.get('ceph')?.x).toBe(90);
-    expect(points.get('k8s')?.x).toBe(90);
-    expect(points.get('vm-1')?.x).toBe(270);
-    expect(points.get('os-1')?.x).toBe(270);
-    expect(points.get('os-1')?.y).toBe(72 + 3 * (networkCanvasMetrics.nodeHeight + networkCanvasMetrics.rowGap));
+    expect(os1.y).toBe(72 + 3 * (networkCanvasMetrics.nodeHeight + networkCanvasMetrics.rowGap));
   });
 
-  it('places unrecognized node kinds in the final lane without overlapping them', () => {
+  it('centers a single occupied lane in bounds without overlapping nodes', () => {
     const leftovers = Array.from({ length: 9 }, (_, index) => node(`log-${index}`, 'container_log'));
     const points = layoutNetworkNodes(leftovers, 900, 600);
 
-    expect(points.get('log-0')).toMatchObject({ x: 810, y: 72, width: 180, height: 52 });
+    expect(points.get('log-0')).toMatchObject({ x: 450, y: 72, width: 260, height: 52 });
     expect(points.get('log-7')?.y).toBeLessThan(points.get('log-8')!.y);
   });
 
-  it('keeps a 180px minimum node width on a narrow canvas', () => {
-    const points = layoutNetworkNodes([node('host-a', 'physical_host')], 300, 460);
+  it('keeps at least a 180px minimum node width on a narrow canvas', () => {
+    const points = layoutNetworkNodes(
+      [node('pve', 'pve'), node('host-a', 'physical_host'), node('ip-1', 'ip_address')],
+      300,
+      460,
+    );
 
     expect(points.get('host-a')?.width).toBe(180);
   });

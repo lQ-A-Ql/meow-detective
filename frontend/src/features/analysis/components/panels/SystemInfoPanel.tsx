@@ -43,7 +43,7 @@ export function SystemInfoPanel({ systemInfo }: { systemInfo?: AnalysisSystemInf
         </div>
         {parserFailures.length > 0 ? <WarningList warnings={[t('analysisPanels.systemInfo.parserFailures')]} /> : null}
         {info.warnings.length > 1 ? <WarningList warnings={info.warnings.slice(0, 3)} /> : null}
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-4">
           <InfoCard label={t('analysisPanels.systemInfo.computerName')} value={info.computerName} />
           <InfoCard label={t('linuxArtifacts.overview.os')} value={info.osVersion} />
           <InfoCard label={t('analysisPanels.systemInfo.buildNumber')} value={info.buildNumber} />

@@ -345,6 +345,7 @@ export function EventLogPanelView({ model }: { model: ReturnType<typeof useEvent
         value={activeTab}
         onValueChange={(value) => setActiveTab(value as EventLogTabKey)}
         tabs={TABS.map((tab) => ({ value: tab, label: t(`eventLog.tabs.${tab}`) }))}
+        listClassName="w-full border-b border-forensics-divider"
         className="overflow-hidden"
       >
         {TABS.map((tab) => (

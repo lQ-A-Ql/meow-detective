@@ -103,7 +103,7 @@ export function McpToolListView(p: ViewProps) {
           items={filteredTools}
           getItemKey={(tool) => tool.name}
           estimateSize={58}
-          style={{ height: 'min(32vh, 260px)' }}
+          style={{ height: `${Math.min(260, Math.max(64, filteredTools.length * 58 + 8))}px` }}
           ariaLabel={t('mcpUi.tools.listLabel')}
           renderItem={(tool) => (
             <div className="flex w-full min-w-0 items-center gap-2 py-1">

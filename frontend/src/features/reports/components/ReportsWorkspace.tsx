@@ -10,54 +10,56 @@ import { ActionIcon } from '@/components/controls/ActionIcon';
 import { ActionBar } from '@/components/layout/ActionBar';
 import { WorkspaceCard } from '@/components/layout/WorkspaceCard';
 import { WorkspaceFrame } from '@/components/layout/WorkspaceFrame';
+import { BrandWatermark } from '@/components/brand';
 import { ReportStatus } from '@/types/models';
 import { REPORT_ACTIONS, REPORT_FORMATS, REPORT_SECTIONS, REPORT_STATUS_NAMES } from '../report-config';
 import type { ReportsWorkspaceModel } from '../use-reports-workspace-model';
 
 export function ReportsWorkspace({ model }: { model: ReportsWorkspaceModel }) {
   const { t } = useTranslation();
+  const selectedCount = REPORT_SECTIONS.filter((section) => model.exportScope[section]).length;
+  const activeFormat = REPORT_FORMATS.find((format) => format.value === model.selectedFormat);
+  const formatLabel = activeFormat ? t(`reports.formats.${activeFormat.name}`) : '';
   return (
     <WorkspaceFrame>
       <WorkspaceCard className="flex min-h-0 flex-1 flex-col">
-        <ScrollArea className="min-h-0 flex-1" viewportClassName="workspace-content space-y-6">
-          <div className="text-[13px] text-forensics-text">{t('reports.summaryTitle')}</div>
-          <div className="space-y-3">
-            {REPORT_SECTIONS.map((section) => (
-              <Label key={section} className="flex items-center gap-2 text-[12px] text-forensics-text-secondary">
-                <Checkbox
-                  variant="forensics"
-                  checked={model.exportScope[section]}
-                  onCheckedChange={(checked) => model.setScopeOption(section, checked === true)}
-                />
-                {t(`reports.sections.${section}`)}
-              </Label>
-            ))}
+        <ScrollArea className="min-h-0 flex-1" viewportClassName="workspace-content">
+          <div className="report-config-layout">
+            <div className="space-y-6">
+              <div className="text-[13px] text-forensics-text">{t('reports.summaryTitle')}</div>
+              <div className="space-y-3">
+                {REPORT_SECTIONS.map((section) => (
+                  <Label key={section} className="flex items-center gap-2 text-[12px] text-forensics-text-secondary">
+                    <Checkbox
+                      variant="forensics"
+                      checked={model.exportScope[section]}
+                      onCheckedChange={(checked) => model.setScopeOption(section, checked === true)}
+                    />
+                    {t(`reports.sections.${section}`)}
+                  </Label>
+                ))}
+              </div>
+              <Select value={model.selectedFormat.toString()} onValueChange={model.selectFormat}>
+                <SelectTrigger variant="mono" size="sm" className="w-64" aria-label={t('reports.format')}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {REPORT_FORMATS.map((format) => (
+                    <SelectItem key={format.value} value={format.value.toString()}>
+                      {t(`reports.formats.${format.name}`)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <BrandWatermark motif="reports" className="watermark-report" />
           </div>
-          <Select value={model.selectedFormat.toString()} onValueChange={model.selectFormat}>
-            <SelectTrigger variant="mono" size="sm" className="w-64" aria-label={t('reports.format')}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {REPORT_FORMATS.map((format) => (
-                <SelectItem key={format.value} value={format.value.toString()}>
-                  {t(`reports.formats.${format.name}`)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
         </ScrollArea>
-        <ActionBar>
-          <Tooltip content={t('reports.generate')}>
-            <Button
-              aria-label={t('reports.generate')}
-              variant="forensicsPrimary"
-              size="sm"
-              onClick={model.runExport}
-              disabled={model.exportPending}
-            >
-              <ActionIcon name="download" />
-            </Button>
-          </Tooltip>
+        <ActionBar note={t('reports.selectedSummary', { count: selectedCount, format: formatLabel })}>
+          <Button type="button" shape="pill" variant="solid" onClick={model.runExport} disabled={model.exportPending}>
+            <ActionIcon name="download" />
+            {t('reports.generate')}
+          </Button>
         </ActionBar>
       </WorkspaceCard>
       <WorkspaceCard className="flex min-h-0 w-96 max-w-[40%] shrink-0 flex-col">

@@ -80,16 +80,18 @@ export function StatGrid({
   const hidden = items.length - rendered.length;
 
   return (
-    <div
-      className={cn(
-        // 指标行：区块内的竖金线分隔，不再使用卡片
-        'flex flex-wrap items-stretch [&>*+*]:border-l [&>*+*]:border-forensics-divider',
-        className,
-      )}
-    >
-      {rendered}
+    <div className="min-w-0">
+      <div
+        className={cn(
+          // 指标行：区块内的竖金线分隔，不再使用卡片
+          'flex flex-wrap items-stretch [&>*+*]:border-l [&>*+*]:border-forensics-divider',
+          className,
+        )}
+      >
+        {rendered}
+      </div>
       {hidden > 0 && hiddenNote ? (
-        <div className="w-full px-3 py-1 text-[10px] text-forensics-ink-3">{hiddenNote(hidden)}</div>
+        <div className="mt-1 px-3 py-0.5 text-[10px] text-forensics-ink-3">{hiddenNote(hidden)}</div>
       ) : null}
     </div>
   );

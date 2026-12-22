@@ -210,7 +210,7 @@ export function fitTransform(
     minX = Math.min(minX, n.x - n.radius);
     minY = Math.min(minY, n.y - n.radius);
     maxX = Math.max(maxX, n.x + n.radius);
-    maxY = Math.max(maxY, n.y + n.radius);
+    maxY = Math.max(maxY, n.y + n.radius + 16);
   }
   const bboxW = Math.max(1, maxX - minX + padding * 2);
   const bboxH = Math.max(1, maxY - minY + padding * 2);

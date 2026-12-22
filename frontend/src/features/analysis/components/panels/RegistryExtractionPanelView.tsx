@@ -32,6 +32,7 @@ export function RegistryExtractionPanelView({
           onValueChange={(value) => setActiveTab(value as typeof activeTab)}
           tabs={tabs.map(({ key, label, icon }) => ({ value: key, label, icon }))}
           variant="underline"
+          listClassName="w-full"
         >
           {activeTab !== 'raw' && activeTab !== 'hardware' ? (
             <ExtractionTableSection

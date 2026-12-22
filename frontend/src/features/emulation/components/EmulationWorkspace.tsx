@@ -143,17 +143,23 @@ export function EmulationWorkspace({
                   {t('emulationPage.sessions.empty')}
                 </EmptyState>
               ) : (
-                <div className="space-y-2">
+                <div>
+                  <div className="grid min-w-[760px] grid-cols-[minmax(180px,1.4fr)_140px_120px_minmax(180px,1fr)_52px] items-center border-b border-forensics-divider px-4 py-1.5 text-[10px] text-forensics-text-tertiary">
+                    <span>{t('emulationPage.sessions.columns.source')}</span>
+                    <span>{t('emulationPage.sessions.columns.state')}</span>
+                    <span>{t('emulationPage.sessions.columns.size')}</span>
+                    <span>{t('emulationPage.sessions.columns.control')}</span>
+                    <span className="text-right">{t('emulationPage.sessions.columns.action')}</span>
+                  </div>
                   {model.sessions
                     .filter((session) => session.active)
                     .map((session) => (
-                      <div key={session.sessionId} className="border-b border-forensics-line last:border-b-0">
-                        <SessionRow
-                          session={session}
-                          releasing={model.releasingSessionId === session.sessionId}
-                          onRelease={model.release}
-                        />
-                      </div>
+                      <SessionRow
+                        key={session.sessionId}
+                        session={session}
+                        releasing={model.releasingSessionId === session.sessionId}
+                        onRelease={model.release}
+                      />
                     ))}
                 </div>
               )}

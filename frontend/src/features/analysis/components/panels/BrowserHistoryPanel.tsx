@@ -231,44 +231,36 @@ function BrowserTableSection<T extends { artifactId: string; browser: string }>(
   columns,
   emptyTitle,
   emptyDescription,
+  browserColumnTitle,
 }: {
   title: string;
   rows: T[];
   columns: DenseColumn<T>[];
   emptyTitle: string;
   emptyDescription: string;
+  browserColumnTitle: string;
 }) {
+  const sortedRows = [...rows].sort((a, b) => browserOrder(a.browser, b.browser));
+  const unifiedColumns: DenseColumn<T>[] = [
+    {
+      key: 'browser',
+      title: browserColumnTitle,
+      className: 'w-[96px]',
+      render: (row) => row.browser,
+    },
+    ...columns,
+  ];
   return (
     <TableBlock title={title}>
-      {rows.length === 0 ? (
-        <DenseDataTableFrame rowCount={0}>
-          <DenseDataTable
-            rows={[]}
-            columns={columns}
-            getRowKey={() => 'empty'}
-            emptyTitle={emptyTitle}
-            emptyDescription={emptyDescription}
-          />
-        </DenseDataTableFrame>
-      ) : (
-        Object.entries(groupByBrowser(rows))
-          .sort(([a], [b]) => browserOrder(a, b))
-          .map(([browser, groupedRows]) => (
-            <DenseDataTableFrame
-              key={browser}
-              rowCount={groupedRows.length}
-              header={<div className="px-3 py-2 text-[12px] font-light text-forensics-text">{browser}</div>}
-            >
-              <DenseDataTable
-                rows={groupedRows}
-                columns={columns}
-                getRowKey={(row) => row.artifactId}
-                emptyTitle={emptyTitle}
-                emptyDescription=""
-              />
-            </DenseDataTableFrame>
-          ))
-      )}
+      <DenseDataTableFrame rowCount={sortedRows.length}>
+        <DenseDataTable
+          rows={sortedRows}
+          columns={unifiedColumns}
+          getRowKey={(row) => row.artifactId}
+          emptyTitle={emptyTitle}
+          emptyDescription={emptyDescription}
+        />
+      </DenseDataTableFrame>
     </TableBlock>
   );
 }
@@ -319,6 +311,7 @@ export function BrowserHistoryPanel({ summary }: { summary?: BrowserHistorySumma
           title={t('browser.sections.visits')}
           rows={info.visits}
           columns={visitColumns}
+          browserColumnTitle={t('browser.stats.browsers')}
           emptyTitle={t('browser.empty.visits')}
           emptyDescription={t('browser.empty.visitsDescription')}
         />
@@ -327,6 +320,7 @@ export function BrowserHistoryPanel({ summary }: { summary?: BrowserHistorySumma
           title={t('browser.sections.downloads')}
           rows={info.downloads}
           columns={downloadColumns}
+          browserColumnTitle={t('browser.stats.browsers')}
           emptyTitle={t('browser.empty.downloads')}
           emptyDescription={t('browser.empty.downloadsDescription')}
         />
@@ -335,6 +329,7 @@ export function BrowserHistoryPanel({ summary }: { summary?: BrowserHistorySumma
           title={t('browser.sections.cookies')}
           rows={info.cookies}
           columns={cookieColumns}
+          browserColumnTitle={t('browser.stats.browsers')}
           emptyTitle={t('browser.empty.cookies')}
           emptyDescription={t('browser.empty.cookiesDescription')}
         />
@@ -343,6 +338,7 @@ export function BrowserHistoryPanel({ summary }: { summary?: BrowserHistorySumma
           title={t('browser.sections.sessions')}
           rows={info.sessions}
           columns={sessionColumns}
+          browserColumnTitle={t('browser.stats.browsers')}
           emptyTitle={t('browser.empty.sessions')}
           emptyDescription={t('browser.empty.sessionsDescription')}
         />
@@ -351,6 +347,7 @@ export function BrowserHistoryPanel({ summary }: { summary?: BrowserHistorySumma
           title={t('browser.sections.passwords')}
           rows={info.passwords}
           columns={passwordColumns}
+          browserColumnTitle={t('browser.stats.browsers')}
           emptyTitle={t('browser.empty.passwords')}
           emptyDescription={t('browser.empty.passwordsDescription')}
         />
@@ -359,6 +356,7 @@ export function BrowserHistoryPanel({ summary }: { summary?: BrowserHistorySumma
           title={t('browser.sections.extensions')}
           rows={extensionRows}
           columns={extensionColumns}
+          browserColumnTitle={t('browser.stats.browsers')}
           emptyTitle={t('browser.empty.extensions')}
           emptyDescription={t('browser.empty.extensionsDescription')}
         />

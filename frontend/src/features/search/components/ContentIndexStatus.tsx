@@ -20,8 +20,8 @@ export function ContentIndexStatus({
 }) {
   const { t } = useTranslation();
   return (
-    <div className="space-y-2 border-b border-forensics-divider px-4 py-2 text-[11px]">
-      <div className="flex flex-wrap items-center gap-3">
+    <div className="space-y-1 border-b border-forensics-divider px-4 py-1.5 text-[11px]">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span className="font-semibold text-forensics-ink-2">{t('contentIndex.title')}</span>
         <Select value={sourceId ?? ''} onValueChange={onSourceChange} disabled={model.loading || sources.length === 0}>
           <SelectTrigger aria-label={t('contentIndex.sourceLabel')} variant="forensics" size="xs" className="w-44">
@@ -65,16 +65,16 @@ export function ContentIndexStatus({
             )}
           </span>
         ) : null}
+        {model.coverage ? (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 border-l border-forensics-divider pl-3 font-mono text-[10px] text-forensics-muted">
+            {STATUSES.map((status) => (
+              <span key={status}>
+                {t(`contentIndex.statuses.${status}`)}: {model.coverage!.summary[status].toString()}
+              </span>
+            ))}
+          </div>
+        ) : null}
       </div>
-      {model.coverage ? (
-        <div className="flex flex-wrap gap-3">
-          {STATUSES.map((status) => (
-            <span key={status}>
-              {t(`contentIndex.statuses.${status}`)}: {model.coverage!.summary[status].toString()}
-            </span>
-          ))}
-        </div>
-      ) : null}
       {model.coverageError ? <div role="alert">{t('contentIndex.coverageFailed')}</div> : null}
       <EvidenceTaskStatus model={model} />
     </div>

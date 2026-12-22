@@ -1,5 +1,6 @@
 import { ActionIcon } from '@/components/controls/ActionIcon';
 import { IconButton } from '@/components/controls/IconButton';
+import { Button } from '@/app/components/ui/button';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Badge } from '@/app/components/ui/badge';
@@ -266,17 +267,13 @@ export function StartButton({ model }: LaunchPanelProps) {
   const { t } = useTranslation();
   return (
     <>
-      <IconButton
-        label={t(model.starting ? 'emulationPage.actions.starting' : 'emulationPage.actions.start')}
-        variant="solid"
-        onClick={() => void model.start()}
-        disabled={!model.canStart}
-      >
+      <Button type="button" shape="pill" variant="solid" onClick={() => void model.start()} disabled={!model.canStart}>
         <ActionIcon
           name={model.starting ? 'refresh' : 'play'}
           className={model.starting ? 'size-[15px] animate-spin' : 'size-[15px]'}
         />
-      </IconButton>
+        {t(model.starting ? 'emulationPage.actions.starting' : 'emulationPage.actions.start')}
+      </Button>
       <ConfirmationDialog
         open={model.directBootConfirmationOpen}
         onOpenChange={(open) => {

@@ -60,45 +60,44 @@ export function CapabilityProgressPanel({
           <StatusNotice
             key={`${row.dataSourceId}:${row.capability}`}
             tone={tone}
-            className="py-2"
+            className="py-1.5"
             data-testid={`capability-progress-${CAPABILITY_NAMES[row.capability]}-${row.dataSourceId}`}
           >
-            <div className="flex min-w-0 items-start gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
               {active ? (
-                <LoaderCircle size={13} className="mt-0.5 shrink-0 animate-spin" />
+                <LoaderCircle size={13} className="shrink-0 animate-spin" />
               ) : (
-                <CircleAlert size={13} className="mt-0.5 shrink-0" />
+                <CircleAlert size={13} className="shrink-0" />
               )}
-              <div className="min-w-0 flex-1 space-y-1.5">
-                <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                  <span className="min-w-0 truncate font-medium text-forensics-text">
-                    {source?.name ?? row.dataSourceId}
-                  </span>
-                  <span className="text-[10px] text-forensics-muted">
-                    {t(`capabilityProgress.states.${CAPABILITY_STATE_NAMES[state]}`)}
-                  </span>
-                  {attempt ? (
-                    <span className="text-[10px] text-forensics-muted">
-                      {t(`capabilityProgress.results.${resultStatus}`)}
-                    </span>
-                  ) : null}
-                  {progress?.phase ? (
-                    <span className="font-mono text-[10px] text-forensics-muted-light">
-                      {t(`capabilityProgress.phases.${progress.phase}`, {
-                        defaultValue: progress.phase,
-                      })}
-                    </span>
-                  ) : null}
-                </div>
-                {parentLabel ? (
-                  <div className="truncate text-[10px] text-forensics-muted" title={parentLabel}>
-                    {t('capabilityProgress.derivedFrom', { parents: parentLabel })}
-                  </div>
-                ) : null}
-                {showProgress ? (
+              <span className="min-w-0 truncate font-medium text-forensics-text">
+                {source?.name ?? row.dataSourceId}
+              </span>
+              <span className="text-[10px] text-forensics-muted">
+                {t(`capabilityProgress.states.${CAPABILITY_STATE_NAMES[state]}`)}
+              </span>
+              {attempt ? (
+                <span className="text-[10px] text-forensics-muted">
+                  {t(`capabilityProgress.results.${resultStatus}`)}
+                </span>
+              ) : null}
+              {progress?.phase ? (
+                <span className="font-mono text-[10px] text-forensics-muted-light">
+                  {t(`capabilityProgress.phases.${progress.phase}`, {
+                    defaultValue: progress.phase,
+                  })}
+                </span>
+              ) : null}
+              {parentLabel ? (
+                <span className="max-w-xs truncate text-[10px] text-forensics-muted" title={parentLabel}>
+                  {t('capabilityProgress.derivedFrom', { parents: parentLabel })}
+                </span>
+              ) : null}
+              {showProgress ? (
+                <div className="flex items-center gap-2 font-mono text-[10px]">
                   <Progress
                     value={value}
                     indeterminate={!determinate}
+                    className="h-1.5 w-28 sm:w-36"
                     aria-label={t(`capabilityProgress.labels.${CAPABILITY_NAMES[row.capability]}`)}
                     aria-valuetext={
                       determinate
@@ -106,32 +105,29 @@ export function CapabilityProgressPanel({
                         : t('capabilityProgress.processed', { done: done.toString() })
                     }
                   />
-                ) : null}
-                <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 font-mono text-[10px]">
-                  {showProgress ? (
-                    <span>
-                      {determinate
-                        ? t('capabilityProgress.count', { done: done.toString(), total: total.toString() })
-                        : t('capabilityProgress.processed', { done: done.toString() })}
-                    </span>
-                  ) : null}
-                  {onAction && !active ? (
-                    <Button
-                      type="button"
-                      shape="pill"
-                      variant="solid"
-                      size="xs"
-                      disabled={actionsDisabled || pending}
-                      onClick={() => onAction(row.dataSourceId)}
-                    >
-                      {pending ? <LoaderCircle size={11} className="animate-spin" /> : null}
-                      {t(`capabilityProgress.actions.${action}`)}
-                    </Button>
-                  ) : null}
+                  <span>
+                    {determinate
+                      ? t('capabilityProgress.count', { done: done.toString(), total: total.toString() })
+                      : t('capabilityProgress.processed', { done: done.toString() })}
+                  </span>
                 </div>
-                {detail ? <div className="break-words text-[10px] text-forensics-muted">{detail}</div> : null}
-              </div>
+              ) : null}
+              {onAction && !active ? (
+                <Button
+                  type="button"
+                  shape="pill"
+                  variant="solid"
+                  size="xs"
+                  disabled={actionsDisabled || pending}
+                  onClick={() => onAction(row.dataSourceId)}
+                  className="ml-auto"
+                >
+                  {pending ? <LoaderCircle size={11} className="animate-spin" /> : null}
+                  {t(`capabilityProgress.actions.${action}`)}
+                </Button>
+              ) : null}
             </div>
+            {detail ? <div className="mt-1 break-words text-[10px] text-forensics-muted">{detail}</div> : null}
           </StatusNotice>
         );
       })}
