@@ -61,17 +61,12 @@ impl From<PersistMode> for fjall::PersistMode {
 
 impl Default for DatabaseConfig {
     fn default() -> Self {
-        const MIB: u64 = 1024 * 1024;
         static CACHE_BYTES: LazyLock<u64> = LazyLock::new(|| {
             let Ok(mut system) = sysinfo::System::new() else {
-                return 32 * MIB;
+                return default_block_cache_bytes(None);
             };
             system.refresh_memory();
-            if system.total_memory() >= 30 * 1024 * MIB {
-                128 * MIB
-            } else {
-                32 * MIB
-            }
+            default_block_cache_bytes(Some(system.total_memory()))
         });
         Self {
             cache_size_bytes: *CACHE_BYTES,
@@ -79,6 +74,16 @@ impl Default for DatabaseConfig {
             max_journaling_size_bytes: 512 * 1024 * 1024,
             manual_journal_persist: true,
         }
+    }
+}
+
+fn default_block_cache_bytes(physical_bytes: Option<u64>) -> u64 {
+    const MIB: u64 = 1024 * 1024;
+    // The larger budget is one process-wide cache, not a reservation per database.
+    if physical_bytes.is_some_and(|bytes| bytes >= 30 * 1024 * MIB) {
+        256 * MIB
+    } else {
+        32 * MIB
     }
 }
 

@@ -35,10 +35,17 @@ fn shared_cache_keeps_identical_keys_isolated_across_databases_and_reopen() {
     let b = open("b");
     flush_value(&a, 1);
     flush_value(&b, 2);
-    assert!(a.inner.engine.inner().cache_size() > 0);
+    let a_cache = a.memory_metrics();
+    let b_cache = b.memory_metrics();
+    assert!(a_cache.block_cache_bytes > 0);
+    assert_eq!(a_cache.block_cache_bytes, b_cache.block_cache_bytes);
     assert_eq!(
-        a.inner.engine.inner().cache_size(),
-        b.inner.engine.inner().cache_size()
+        a_cache.block_cache_capacity_bytes,
+        DatabaseConfig::default().cache_size_bytes
+    );
+    assert_eq!(
+        a_cache.block_cache_capacity_bytes,
+        b_cache.block_cache_capacity_bytes
     );
     assert_value(&a, 1);
     assert_value(&b, 2);
@@ -49,6 +56,31 @@ fn shared_cache_keeps_identical_keys_isolated_across_databases_and_reopen() {
     assert_value(&a, 3);
     assert_value(&b, 2);
     assert_value(&open("closed-a"), 1);
+}
+
+#[test]
+fn default_block_cache_is_bounded_by_host_memory_and_custom_capacity_is_preserved() {
+    use super::super::default_block_cache_bytes;
+    const MIB: u64 = 1024 * 1024;
+    assert_eq!(default_block_cache_bytes(None), 32 * MIB);
+    assert_eq!(
+        default_block_cache_bytes(Some(30 * 1024 * MIB - 1)),
+        32 * MIB
+    );
+    assert_eq!(default_block_cache_bytes(Some(30 * 1024 * MIB)), 256 * MIB);
+    assert_eq!(default_block_cache_bytes(Some(128 * 1024 * MIB)), 256 * MIB);
+    let tmp = tempfile::tempdir().unwrap();
+    let config = DatabaseConfig {
+        cache_size_bytes: 8 * MIB,
+        ..DatabaseConfig::default()
+    };
+    let private = SourceDatabase::open(tmp.path().join("private"), config).unwrap();
+    let shared =
+        SourceDatabase::open(tmp.path().join("shared"), DatabaseConfig::default()).unwrap();
+    flush_value(&shared, 42);
+    assert_eq!(private.memory_metrics().block_cache_capacity_bytes, 8 * MIB);
+    assert_eq!(private.memory_metrics().block_cache_bytes, 0);
+    assert!(shared.memory_metrics().block_cache_bytes > 0);
 }
 
 #[test]

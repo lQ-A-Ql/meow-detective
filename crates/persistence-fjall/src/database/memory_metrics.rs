@@ -14,6 +14,10 @@ pub struct KeyspaceMemoryMetrics {
 pub struct DatabaseMemoryMetrics {
     /// Engine accounting for current active and queued memtables.
     pub write_buffer_bytes: u64,
+    /// Current block cache usage. Default databases share this value process-wide.
+    pub block_cache_bytes: u64,
+    /// Configured capacity of the shared default or explicit private block cache.
+    pub block_cache_capacity_bytes: u64,
     pub outstanding_flushes: usize,
     pub active_compactions: usize,
     pub keyspaces: Vec<KeyspaceMemoryMetrics>,
@@ -39,6 +43,8 @@ impl SourceDatabase {
         keyspaces.sort_unstable_by_key(|metrics| metrics.keyspace.as_str());
         DatabaseMemoryMetrics {
             write_buffer_bytes: engine.write_buffer_size(),
+            block_cache_bytes: engine.cache_size(),
+            block_cache_capacity_bytes: engine.cache_capacity(),
             outstanding_flushes: engine.outstanding_flushes(),
             active_compactions: engine.active_compactions(),
             keyspaces,
