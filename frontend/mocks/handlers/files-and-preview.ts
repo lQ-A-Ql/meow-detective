@@ -47,7 +47,7 @@ import {
   SearchHiveResponseSchema,
   ValueDecodeStatus,
 } from '@/gen/proto/meow/registry/browser/v1/browser_pb';
-import { asBigInt, decode, fileRef, ok, type MockHandler } from '../proto-util';
+import { asBigInt, decode, fileRef, mockBinding, ok, sourceRevision, type MockHandler } from '../proto-util';
 
 type RawTreeNode = {
   id: string;
@@ -223,18 +223,26 @@ export const filesAndPreviewHandlers: Record<string, MockHandler> = {
 
   open_file_handle_request: (payload) => {
     const req = decode(OpenFileHandleRequestSchema, payload);
+    const sourceId =
+      req.fileRef?.target.case === 'file'
+        ? (req.fileRef.target.value.generation?.sourceRevision?.sourceId ?? 'source-mock-e01')
+        : 'source-mock-e01';
     const entryId = req.fileRef?.target.case === 'file' ? req.fileRef.target.value.fileEntryId : 'unknown';
     const file = (tree.files as RawFileRow[]).find((entry) => entry.id === entryId);
     const size = asBigInt(file?.size ?? 4096);
     return ok(OpenFileHandleResponseSchema, {
-      handleId: `handle-${entryId}`,
+      handleId: `handle-${sourceId}::${entryId}`,
       size,
       mime: 'text/plain',
+      binding: mockBinding(sourceId),
     });
   },
-  close_file_handle: () => ok(CloseFileHandleResponseSchema, {}),
+  close_file_handle: () => ok(CloseFileHandleResponseSchema, { closed: true }),
   read_file_range: (payload) => {
     const req = decode(ReadFileRangeRequestSchema, payload);
+    const sourceId = req.handleId.startsWith('handle-')
+      ? req.handleId.slice(7).split('::')[0] || 'source-mock-e01'
+      : 'source-mock-e01';
     const offset = Number(req.offset ?? 0n);
     const length = Math.min(Number(req.length ?? 512), 4096);
     const data = new Uint8Array(length);
@@ -243,6 +251,7 @@ export const filesAndPreviewHandlers: Record<string, MockHandler> = {
       offset: asBigInt(offset),
       eof: offset + length >= 4096,
       data,
+      sourceRevision: sourceRevision(sourceId),
     });
   },
   get_text_preview: () =>
@@ -253,6 +262,7 @@ export const filesAndPreviewHandlers: Record<string, MockHandler> = {
       lineCount: sampleText.split('\n').length,
       isBinary: false,
       language: 'log',
+      binding: mockBinding('source-mock-e01'),
     }),
   get_image_preview: () =>
     ok(ImagePreviewResponseSchema, {
@@ -261,6 +271,7 @@ export const filesAndPreviewHandlers: Record<string, MockHandler> = {
       width: 0,
       height: 0,
       size: 0n,
+      binding: mockBinding('source-mock-e01'),
     }),
   get_document_preview: () =>
     ok(DocumentPreviewResponseSchema, {
@@ -269,10 +280,22 @@ export const filesAndPreviewHandlers: Record<string, MockHandler> = {
       sections: [],
       truncated: false,
       warnings: [],
+      binding: mockBinding('source-mock-e01'),
     }),
-  get_media_url: () => ok(MediaUrlResponseSchema, { handleId: '', mimeType: '', size: 0n }),
+  get_media_url: () =>
+    ok(MediaUrlResponseSchema, {
+      handleId: 'mock-media',
+      mimeType: 'text/plain',
+      size: 0n,
+      binding: mockBinding('source-mock-e01'),
+    }),
   get_image_metadata: () =>
-    ok(ImageMetadataResponseSchema, { status: MetadataStatus.ABSENT, warnings: [], exifBlocks: [] }),
+    ok(ImageMetadataResponseSchema, {
+      status: MetadataStatus.ABSENT,
+      warnings: [],
+      exifBlocks: [],
+      binding: mockBinding('source-mock-e01'),
+    }),
   analyze_image_steg: () =>
     ok(ImageStegResponseSchema, {
       status: StegStatus.UNSUPPORTED,
@@ -281,6 +304,7 @@ export const filesAndPreviewHandlers: Record<string, MockHandler> = {
       blocksScored: 0,
       blocksTotal: 0,
       warnings: [],
+      binding: mockBinding('source-mock-e01'),
     }),
   inspect_ntfs_file: () =>
     ok(TechnicalFileResponseSchema, {
@@ -293,6 +317,7 @@ export const filesAndPreviewHandlers: Record<string, MockHandler> = {
       recordDecoded: new Uint8Array(),
       sourceRanges: [],
       attributes: [],
+      binding: mockBinding('source-mock-e01'),
     }),
   extract_file: () =>
     ok(ExtractFileResponseSchema, {

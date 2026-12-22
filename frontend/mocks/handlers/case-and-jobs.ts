@@ -30,7 +30,16 @@ import {
 import { ImportDataSourceResponseSchema, ListLocalDisksResponseSchema } from '@/gen/proto/meow/imports/v1/imports_pb';
 import { SubscribeEventsResponseSchema, UnsubscribeEventsResponseSchema } from '@/gen/proto/meow/events/v1/events_pb';
 import { RunState } from '@/gen/proto/meow/structure/v1/run_pb';
-import { asBigInt, decode, encodeProto, fileRef, ok, type MockHandler } from '../proto-util';
+import {
+  asBigInt,
+  decode,
+  encodeProto,
+  fileRef,
+  MOCK_GENERATION,
+  ok,
+  sourceCapture,
+  type MockHandler,
+} from '../proto-util';
 
 const dataSourceNames = new Map<string, string>(caseHome.dataSources.map((source) => [source.id, source.name]));
 
@@ -49,6 +58,8 @@ function sourceItems() {
     hashStatus: source.hashStatus,
     warnings: [],
     linuxRootMounts: [],
+    capture: sourceCapture(source.id),
+    catalogGeneration: MOCK_GENERATION,
     partitions: (source.partitions ?? []).map((part) => ({
       index: part.index,
       name: part.name,

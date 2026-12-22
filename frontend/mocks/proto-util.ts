@@ -8,6 +8,9 @@ import {
 } from '@bufbuild/protobuf';
 import { ReceiptKind } from '@/gen/proto/meow/evidence/v1/reference_pb';
 import type { EvidenceRefSchema, ReceiptRefSchema } from '@/gen/proto/meow/evidence/v1/reference_pb';
+import type { EvidenceBindingSchema } from '@/gen/proto/meow/evidence/v1/binding_pb';
+import { ResultPublicationState } from '@/gen/proto/meow/common/v1/result_pb';
+import type { ResultOriginSchema } from '@/gen/proto/meow/common/v1/result_pb';
 
 export type MockHandler = (payload: Uint8Array) => ArrayBuffer | undefined;
 
@@ -33,6 +36,34 @@ export function ok<Schema extends DescMessage>(
 
 export function evTime(text: string) {
   return { text };
+}
+
+export function sourceRevision(sourceId: string, caseId = MOCK_CASE_ID) {
+  return { caseId, sourceId, revision: 1n };
+}
+
+export function sourceCapture(sourceId: string, caseId = MOCK_CASE_ID) {
+  return {
+    source: sourceRevision(sourceId, caseId),
+    acquisitionId: `acq-${sourceId}`,
+  };
+}
+
+export function mockBinding(sourceId: string, caseId = MOCK_CASE_ID): MessageInitShape<typeof EvidenceBindingSchema> {
+  return {
+    capture: sourceCapture(sourceId, caseId),
+    scopeFingerprint: new Uint8Array([1, 2, 3, 4]),
+    generationIdentity: MOCK_GENERATION,
+    dependencies: [sourceRevision(sourceId, caseId)],
+  };
+}
+
+export function mockOrigin(): MessageInitShape<typeof ResultOriginSchema> {
+  return {
+    storageGeneration: MOCK_GENERATION,
+    recordRevision: 1n,
+    publication: ResultPublicationState.CONFIRMED,
+  };
 }
 
 export function decode<Schema extends DescMessage>(

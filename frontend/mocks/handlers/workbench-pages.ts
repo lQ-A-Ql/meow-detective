@@ -60,13 +60,24 @@ import {
   SaveSettingsResponseSchema,
 } from '@/gen/proto/meow/application/settings/v1/settings_pb';
 import {
+  CallHostToolRequestSchema,
   CallHostToolResponseSchema,
   HostStatusResponseSchema,
   ListHostToolsResponseSchema,
   SetHostSettingsRequestSchema,
 } from '@/gen/proto/meow/mcp/v1/management_pb';
 import { UpdateInfoResponseSchema } from '@/gen/proto/meow/application/update/v1/update_pb';
-import { artifactRef, asBigInt, decode, fileRef, MOCK_CASE_ID, ok, timelineRef, type MockHandler } from '../proto-util';
+import {
+  artifactRef,
+  asBigInt,
+  decode,
+  fileRef,
+  MOCK_CASE_ID,
+  mockOrigin,
+  ok,
+  timelineRef,
+  type MockHandler,
+} from '../proto-util';
 
 let currentSettings = {
   caseRoot: 'D:/mock-cases',
@@ -182,6 +193,7 @@ const mappedArtifacts = analysisData.artifacts.map((item) => ({
   createdAt: item.createdAt ?? '2026-10-10T10:00:00Z',
   attrs: Object.fromEntries(Object.entries(item.attrs ?? {}).map(([k, v]) => [k, attributeInput(v)])),
   evidenceRef: artifactRef('source-mock-e01', item.id),
+  origin: mockOrigin(),
   sourceRef: fileRef('source-mock-e01', item.sourceObjectId ?? 'mock-file-pwsh'),
 }));
 
@@ -193,6 +205,7 @@ const mappedTimeline = timelineData.timelineEvents.map((event) => ({
   description: event.description ?? event.title,
   dataSourceId: event.dataSourceId ?? 'source-mock-e01',
   evidenceRef: timelineRef(event.dataSourceId ?? 'source-mock-e01', event.id),
+  origin: mockOrigin(),
   sourceRef: fileRef(event.dataSourceId ?? 'source-mock-e01', event.id),
 }));
 
@@ -344,12 +357,32 @@ export const workbenchPagesHandlers: Record<string, MockHandler> = {
       importSetId: 'pve-set-001',
       name: 'PVE Cluster Production Set',
       state: 'ready',
-      memberCount: 3,
-      readyCount: 3,
+      memberCount: 1,
+      readyCount: 1,
       failedCount: 0,
       capabilityLevel: 'proven',
       manifestDigest: 'sha256:9f84c2a1b3d4e5f6',
-      members: [],
+      members: [
+        {
+          memberIndex: 0,
+          dataSourceId: 'source-mock-linux',
+          sourceName: 'PVE evidence set',
+          sourcePath: 'D:/mock-evidence/pve-cluster',
+          sourceKind: 'logical_directory',
+          importState: 'ready_metadata',
+          hashStatus: 'completed',
+          provenanceStatus: 'proven',
+          hostname: 'pve-node-01',
+          operatingSystem: 'Debian GNU/Linux',
+          osVersion: '12 (bookworm)',
+          kernelVersion: '6.8.4-2-pve',
+          addresses: ['10.20.8.21'],
+          roles: ['proxmox', 'ceph-mon'],
+          services: ['pvedaemon', 'ceph-mon'],
+          containers: [],
+          diagnostics: [],
+        },
+      ],
       scopes: [],
       edges: [],
       derivedSources: [],
@@ -549,10 +582,53 @@ export const workbenchPagesHandlers: Record<string, MockHandler> = {
         },
       ],
     }),
-  call_mcp_host_tool: () =>
-    ok(CallHostToolResponseSchema, {
+  call_mcp_host_tool: (payload) => {
+    const req = decode(CallHostToolRequestSchema, payload);
+    if (req.name === 'forensics.get_mcp_metrics') {
+      return ok(CallHostToolResponseSchema, {
+        outcome: {
+          case: 'metrics',
+          value: {
+            running: mcpSettings.enabled,
+            activeRequests: 0,
+            queuedRequests: 0,
+            totalCalls: 42n,
+            successfulCalls: 41n,
+            failedCalls: 1n,
+            cancelledCalls: 0n,
+            totalDurationMs: 1260n,
+            averageDurationMs: 30n,
+            currentRssMb: 312n,
+            peakRssMb: 428n,
+          },
+        },
+      });
+    }
+    if (req.name === 'forensics.list_jobs') {
+      return ok(CallHostToolResponseSchema, {
+        outcome: {
+          case: 'value',
+          value: attributeInput([
+            {
+              id: 'job-mock-import',
+              name: 'Evidence import',
+              scope: 'source-mock-android',
+              progress: 64,
+              status: 'JOB_STATUS_RUNNING',
+              detail: 'Enumerating ext4 metadata',
+              warningCount: 1,
+              skippedCount: 0,
+              failedCount: 0,
+              partial: true,
+            },
+          ]),
+        },
+      });
+    }
+    return ok(CallHostToolResponseSchema, {
       outcome: { case: 'value', value: attributeInput({ ok: true, count: 3 }) },
-    }),
+    });
+  },
   get_app_update_info: () =>
     ok(UpdateInfoResponseSchema, {
       currentVersion: '0.1.1',
