@@ -182,7 +182,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         &self,
         reference: &EvidenceRef,
     ) -> LineageRepoResult<Vec<EvidenceRef>> {
-        let mut statement = self.conn.prepare(
+        let mut statement = self.conn.prepare_cached(
             "SELECT DISTINCT version.logical_key,version.version_id FROM evidence_support_links AS link
                 INDEXED BY idx_evidence_support_links_required_subject
              CROSS JOIN provenance_assertion_versions AS version
