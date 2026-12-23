@@ -26,7 +26,7 @@ pub enum LayerAnalysisProfile {
 impl LayerAnalysisProfile {
     pub(crate) fn version(self) -> &'static str {
         match self {
-            Self::GuestLinuxArtifacts => "layer-analysis-v2",
+            Self::GuestLinuxArtifacts | Self::KubernetesMetadata => "layer-analysis-v2",
             _ => "layer-analysis-v1",
         }
     }

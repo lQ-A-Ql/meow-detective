@@ -18,6 +18,8 @@ pub struct KubeconfigCluster {
     pub server: Option<String>,
     pub certificate_authority_path: Option<String>,
     pub certificate_authority_data_present: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub certificate_authority_sha256: Option<String>,
     pub insecure_skip_tls_verify: bool,
 }
 
@@ -37,6 +39,8 @@ pub struct KubeconfigUser {
     pub client_certificate_path: Option<String>,
     pub client_key_path: Option<String>,
     pub client_certificate_data_present: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub client_certificate_node_name: Option<String>,
     pub client_key_data_present: bool,
     pub token_present: bool,
     pub auth_provider: Option<String>,
@@ -64,12 +68,17 @@ pub fn parse_kubeconfig(input: &str) -> Result<KubeconfigSummary> {
 
 fn parse_cluster(node: &YamlNode) -> KubeconfigCluster {
     let value = map_get(node, "cluster").unwrap_or(&YamlNode::Null);
+    let ca_data = map_string(value, "certificate-authority-data");
+    let certificate_authority_sha256 = ca_data
+        .as_deref()
+        .and_then(super::kubernetes_identity::parse_certificate_data_base64)
+        .map(|summary| summary.sha256_fingerprint);
     KubeconfigCluster {
         name: map_string(node, "name"),
         server: map_string(value, "server"),
         certificate_authority_path: map_string(value, "certificate-authority"),
-        certificate_authority_data_present: map_string(value, "certificate-authority-data")
-            .is_some_and(|data| !data.is_empty()),
+        certificate_authority_data_present: ca_data.is_some_and(|data| !data.is_empty()),
+        certificate_authority_sha256,
         insecure_skip_tls_verify: map_string(value, "insecure-skip-tls-verify")
             .is_some_and(|value| value.eq_ignore_ascii_case("true")),
     }
@@ -89,12 +98,17 @@ fn parse_user(node: &YamlNode) -> KubeconfigUser {
     let value = map_get(node, "user").unwrap_or(&YamlNode::Null);
     let auth_provider =
         map_get(value, "auth-provider").and_then(|provider| map_string(provider, "name"));
+    let cert_data = map_string(value, "client-certificate-data");
+    let client_certificate_node_name = cert_data
+        .as_deref()
+        .and_then(super::kubernetes_identity::parse_certificate_data_base64)
+        .and_then(|summary| summary.node_name);
     KubeconfigUser {
         name: map_string(node, "name"),
         client_certificate_path: map_string(value, "client-certificate"),
         client_key_path: map_string(value, "client-key"),
-        client_certificate_data_present: map_string(value, "client-certificate-data")
-            .is_some_and(|data| !data.is_empty()),
+        client_certificate_data_present: cert_data.is_some_and(|data| !data.is_empty()),
+        client_certificate_node_name,
         client_key_data_present: map_string(value, "client-key-data")
             .is_some_and(|data| !data.is_empty()),
         token_present: map_string(value, "token").is_some_and(|token| !token.is_empty()),

@@ -102,9 +102,12 @@ impl StructureOperation for LayerAnalysisOperation {
             LayerAnalysisProfile::CephFsNamespace => {
                 ceph::analyze_namespace(context, &parameters.source, &parameters.native_id)?
             }
-            LayerAnalysisProfile::KubernetesMetadata => {
-                kubernetes::analyze(context, &parameters.source)?
-            }
+            LayerAnalysisProfile::KubernetesMetadata => kubernetes::analyze(
+                context,
+                &parameters.source,
+                &parameters.generation_identity,
+                &activity.work.input_capability_versions,
+            )?,
             LayerAnalysisProfile::GuestLinuxArtifacts => {
                 let page = parameters
                     .guest_page

@@ -1,21 +1,21 @@
+mod artifact;
+mod errors;
+
+use std::collections::BTreeSet;
+
 use domain::{
-    structure::{
-        CancellationScope, CapabilityKind, ConflictReason, EvidenceRequirement, MetadataFailure,
-        ResourceKind, SourceRevisionRef, TargetFailure,
-    },
+    structure::{CapabilityKind, EvidenceRequirement, SourceRevisionRef},
     DataSourceId,
 };
-use evidence_access::file_service::{FileServiceError, SourceReadContext};
 use persistence_sqlite::repositories::DataSourceRepo;
 use serde_json::{json, Value};
+use source_reconstruction::cluster_service::{self, NodeIdentityInputs};
 
-use source_reconstruction::cluster_service::{
-    self, ClusterServiceError, KubernetesParsedArtifact, KubernetesParserError,
-};
-
-use crate::structure_runtime::{ExecutionContext, RuntimeError};
+use crate::structure_runtime::{analysis_pages::PageWriter, ExecutionContext, RuntimeError};
 
 use super::{check_bytes, database_error, serialized_bytes};
+use artifact::IdentityCollector;
+use errors::{cluster_error, parser_error};
 
 pub(in crate::structure_runtime) fn seed_available(
     connection: &(impl persistence_source::SourceReadAccess + ?Sized),
@@ -29,6 +29,8 @@ pub(in crate::structure_runtime) fn seed_available(
 pub(super) fn analyze(
     context: &ExecutionContext<'_>,
     source: &SourceRevisionRef,
+    generation_identity: &str,
+    input_capability_ids: &BTreeSet<String>,
 ) -> Result<Value, RuntimeError> {
     super::source::validate(context, source)?;
     context.check_active()?;
@@ -46,8 +48,12 @@ pub(super) fn analyze(
         &source_id,
     )
     .map_err(database_error)?;
-    let inventory = cluster_service::discover_kubernetes_member_artifacts(&connection, &source_id)
-        .map_err(cluster_error)?;
+    let inventory = cluster_service::discover_kubernetes_member_artifacts_for_generation(
+        &connection,
+        &source_id,
+        generation_identity,
+    )
+    .map_err(cluster_error)?;
     inventory.require_complete().map_err(parser_error)?;
     if inventory.artifacts.is_empty() {
         return Err(RuntimeError::missing_capability(
@@ -55,31 +61,16 @@ pub(super) fn analyze(
         ));
     }
     context.check_active()?;
-    let scope = evidence_access::source_runtime::acquire_catalog_scope(
-        &context.connection,
-        context.case_root,
+    let output = collect_node_output(
+        context,
         source,
-    )
-    .map_err(|error| super::super::proof_state::classify(std::io::Error::other(error)))?;
-    let mut reader =
-        SourceReadContext::new_bound(&connection, &context.connection, context.case_root, scope)
-            .map_err(file_error)?;
-    let artifacts = parse_artifacts(context, &source_id, &mut reader, &inventory.artifacts)?;
+        &source_id,
+        &connection,
+        &inventory,
+        input_capability_ids,
+    )?;
     super::source::validate(context, source)?;
     context.check_active()?;
-    let output = json!({
-        "analysis": "kubernetes",
-        "sourceRevision": source,
-        "controlPlaneObserved": inventory.control_plane_observed,
-        "inventory": {
-            "scannedEntries": inventory.scanned_entries,
-            "matchedEntries": inventory.matched_entries,
-            "artifactCount": artifacts.len(),
-            "complete": true,
-        },
-        "artifacts": artifacts,
-        "diagnostics": [],
-    });
     check_bytes(
         serialized_bytes(&output)?,
         context.request.resource_policy.page_bytes,
@@ -87,162 +78,105 @@ pub(super) fn analyze(
     Ok(output)
 }
 
-fn parse_artifacts(
+fn collect_node_output(
     context: &ExecutionContext<'_>,
+    source: &SourceRevisionRef,
     source_id: &DataSourceId,
-    reader: &mut SourceReadContext<'_>,
-    artifacts: &[cluster_service::KubernetesMemberArtifact],
-) -> Result<Vec<Value>, RuntimeError> {
-    let mut output = Vec::with_capacity(artifacts.len());
-    let mut output_bytes = 0u64;
-    for artifact in artifacts {
-        if artifact.data_source_id != *source_id {
+    connection: &persistence_source::SourceReadSession,
+    inventory: &cluster_service::KubernetesMemberArtifactInventory,
+    input_capability_ids: &BTreeSet<String>,
+) -> Result<Value, RuntimeError> {
+    let mut reader = artifact::open_reader(context, connection, source)?;
+    let mut writer = PageWriter::with_inputs(
+        context,
+        source,
+        "kubernetes-artifact-details/1",
+        input_capability_ids.clone(),
+    )?;
+    let mut identity = IdentityCollector::default();
+    let mut artifacts = Vec::with_capacity(inventory.artifacts.len());
+    let (mut parsed_count, mut partial_count, mut failed_count) = (0u64, 0u64, 0u64);
+    for entry in &inventory.artifacts {
+        if entry.data_source_id != *source_id {
             return Err(RuntimeError::InvalidOutput);
         }
-        let value = parse_artifact(context, reader, artifact)?;
-        output_bytes = output_bytes
-            .checked_add(serialized_bytes(&value)?)
-            .ok_or(RuntimeError::Capacity)?;
-        check_bytes(output_bytes, context.request.resource_policy.page_bytes)?;
-        output.push(value);
+        let outcome =
+            artifact::process_artifact(context, &mut reader, &mut writer, entry, &mut identity)?;
+        match outcome.status {
+            "parsed" => parsed_count += 1,
+            "partial" => {
+                parsed_count += 1;
+                partial_count += 1;
+            }
+            "failed" => failed_count += 1,
+            _ => {}
+        }
+        artifacts.push(outcome.value);
     }
-    Ok(output)
-}
-
-fn parse_artifact(
-    context: &ExecutionContext<'_>,
-    reader: &mut SourceReadContext<'_>,
-    artifact: &cluster_service::KubernetesMemberArtifact,
-) -> Result<Value, RuntimeError> {
-    context.check_active()?;
-    check_bytes(artifact.size, context.request.resource_policy.bytes)?;
-    let (parsed, digest) =
-        cluster_service::read_and_parse(reader, context.case_root, artifact, context.cancel)
-            .map_err(cluster_error)?;
-    let (status, evidence, diagnostics) = match parsed {
-        Some(parsed) => ("parsed", evidence_json(parsed)?, Vec::<&str>::new()),
-        None => ("candidate", Value::Null, vec!["parser_unavailable"]),
-    };
+    let detail_pages = writer.finish()?;
+    let (node_name, node_name_source) = cluster_service::resolve_node_name(&NodeIdentityInputs {
+        kubelet_hostname_overrides: &identity.kubelet_hostname_overrides,
+        client_certificate_nodes: &identity.client_certificate_nodes,
+        kubeconfig_user_nodes: &identity.kubeconfig_user_nodes,
+        etcd_node_names: &identity.etcd_node_names,
+        audit_node_names: &identity.audit_node_names,
+    });
+    let status = node_status(
+        artifacts.len() as u64,
+        parsed_count,
+        partial_count,
+        failed_count,
+    );
+    let mut diagnostics = Vec::new();
+    if partial_count > 0 {
+        diagnostics.push(format!("partial_artifacts:{partial_count}"));
+    }
+    if failed_count > 0 {
+        diagnostics.push(format!("failed_artifacts:{failed_count}"));
+    }
     Ok(json!({
-        "sourceId": artifact.data_source_id.0,
-        "fileId": artifact.file_id.0,
-        "path": artifact.path,
-        "kind": artifact.kind.as_str(),
-        "size": artifact.size,
-        "deleted": artifact.deleted,
-        "encrypted": artifact.encrypted,
-        "sha256": digest,
+        "schemaVersion": 2,
+        "analysis": "kubernetes",
+        "sourceRevision": source,
         "status": status,
-        "evidenceJson": evidence,
+        "controlPlaneObserved": inventory.control_plane_observed,
+        "nodeName": node_name,
+        "nodeNameSource": node_name_source,
+        "identityClues": {
+            "caFingerprints": dedup_sorted(identity.ca_fingerprints),
+            "apiserverEndpoints": dedup_sorted(identity.apiserver_endpoints),
+        },
+        "inventory": {
+            "scannedEntries": inventory.scanned_entries,
+            "matchedEntries": inventory.matched_entries,
+            "artifactCount": artifacts.len(),
+            "parsedArtifactCount": parsed_count,
+            "partialArtifactCount": partial_count,
+            "failedArtifactCount": failed_count,
+            "complete": true,
+        },
+        "detailPages": detail_pages,
+        "artifacts": artifacts,
         "diagnostics": diagnostics,
     }))
 }
 
-fn evidence_json(parsed: KubernetesParsedArtifact) -> Result<Value, RuntimeError> {
-    match parsed {
-        KubernetesParsedArtifact::Kubeconfig(summary) => serde_json::to_value(summary),
-        KubernetesParsedArtifact::StaticPodManifest(manifests) => {
-            Ok(json!({ "manifests": manifests }))
-        }
-        KubernetesParsedArtifact::AuditLog(summary) => {
-            if summary.invalid_lines != 0 || summary.truncated {
-                return Err(RuntimeError::corrupt(if summary.truncated {
-                    MetadataFailure::Truncated
-                } else {
-                    MetadataFailure::InvalidStructure
-                }));
-            }
-            serde_json::to_value(summary)
-        }
-        KubernetesParsedArtifact::EtcdBackend(summary) => {
-            if !summary.checksum_verified {
-                return Err(RuntimeError::corrupt(MetadataFailure::InvalidChecksum));
-            }
-            serde_json::to_value(summary)
-        }
-        KubernetesParsedArtifact::EtcdWal(summary) => {
-            if summary.checksum_failures != 0 {
-                return Err(RuntimeError::corrupt(MetadataFailure::InvalidChecksum));
-            }
-            if summary.truncated_tail {
-                return Err(RuntimeError::corrupt(MetadataFailure::Truncated));
-            }
-            serde_json::to_value(summary)
-        }
-        KubernetesParsedArtifact::CniNetwork(summary) => serde_json::to_value(summary),
-    }
-    .map_err(|_| RuntimeError::InvalidOutput)
-}
-
-fn cluster_error(error: ClusterServiceError) -> RuntimeError {
-    match error {
-        ClusterServiceError::KubernetesParser(error) => parser_error(error),
-        ClusterServiceError::FileRead(error) => file_error(error),
-        ClusterServiceError::Db(error) => database_error(error),
-        ClusterServiceError::Io(error) => super::super::proof_state::classify(error),
-        ClusterServiceError::Cancelled => RuntimeError::cancelled(CancellationScope::Target),
-        ClusterServiceError::Unsupported => unsupported(),
-        _ => RuntimeError::InvalidOutput,
+fn node_status(total: u64, parsed: u64, partial: u64, failed: u64) -> &'static str {
+    if total == 0 {
+        "not_found"
+    } else if partial > 0 || (parsed > 0 && failed > 0) {
+        "partial"
+    } else if failed > 0 && parsed == 0 {
+        "failed"
+    } else if parsed > 0 {
+        "parsed"
+    } else {
+        "candidate"
     }
 }
 
-fn parser_error(error: KubernetesParserError) -> RuntimeError {
-    match error {
-        KubernetesParserError::Limit { kind, actual, max } => {
-            let resource = match kind {
-                "artifact bytes" | "audit bytes" | "audit line bytes" | "yaml bytes"
-                | "etcd WAL bytes" | "etcd WAL payload" => ResourceKind::Bytes,
-                _ => ResourceKind::ActiveWork,
-            };
-            RuntimeError::resource_limit(resource, actual as u64, max as u64)
-        }
-        KubernetesParserError::Truncated { .. } => {
-            RuntimeError::corrupt(MetadataFailure::Truncated)
-        }
-        KubernetesParserError::Bolt(error) => {
-            use evidence_access::bolt_reader_service::BoltReadError;
-            match error {
-                BoltReadError::Cancelled => RuntimeError::cancelled(CancellationScope::Target),
-                BoltReadError::Timeout => RuntimeError::Target(TargetFailure::DeadlineExceeded),
-                BoltReadError::Io(error) => super::super::proof_state::classify(error),
-                BoltReadError::Decode => RuntimeError::corrupt(MetadataFailure::InvalidStructure),
-                BoltReadError::InputChanged => {
-                    RuntimeError::conflicted(ConflictReason::InputChanged)
-                }
-                BoltReadError::InputLimit
-                | BoltReadError::OutputLimit
-                | BoltReadError::EntryLimit
-                | BoltReadError::DepthLimit => unsupported(),
-                BoltReadError::InvalidInput => RuntimeError::InvalidDefinition,
-                BoltReadError::Budget(source_kernel::resources::ResourceError::Cancelled) => {
-                    RuntimeError::cancelled(CancellationScope::Target)
-                }
-                BoltReadError::InvalidResponse | BoltReadError::Protocol(_) => {
-                    RuntimeError::InvalidOutput
-                }
-                BoltReadError::MissingWorker
-                | BoltReadError::WorkerFailed
-                | BoltReadError::Budget(_) => RuntimeError::Target(TargetFailure::IoUnavailable),
-            }
-        }
-        KubernetesParserError::WorkspaceRequired => RuntimeError::InvalidDefinition,
-        _ => RuntimeError::corrupt(MetadataFailure::InvalidStructure),
-    }
-}
-
-fn file_error(error: FileServiceError) -> RuntimeError {
-    match error {
-        FileServiceError::Db(error) => database_error(error),
-        FileServiceError::Io(error) => super::super::proof_state::classify(error),
-        FileServiceError::NotFound(_) => {
-            RuntimeError::missing(EvidenceRequirement::ReferencedContent)
-        }
-        FileServiceError::Unsupported(_) => unsupported(),
-        FileServiceError::Integrity(_) => RuntimeError::corrupt(MetadataFailure::InvalidChecksum),
-        _ => RuntimeError::InvalidOutput,
-    }
-}
-
-fn unsupported() -> RuntimeError {
-    RuntimeError::unsupported(CapabilityKind::ResourceRecords)
+fn dedup_sorted(mut values: Vec<String>) -> Vec<String> {
+    values.sort();
+    values.dedup();
+    values
 }

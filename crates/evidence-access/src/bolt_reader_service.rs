@@ -77,3 +77,40 @@ pub fn decode(
         _permit: permit,
     })
 }
+
+pub fn decode_staged_file(
+    staged_path: &Path,
+    input_size: u64,
+    input_sha256: [u8; 32],
+    mode: BoltReadMode,
+    cancel: &AtomicBool,
+) -> Result<BoltRead, BoltReadError> {
+    if cancel.load(Ordering::Acquire) {
+        return Err(BoltReadError::Cancelled);
+    }
+    let mut request = profile::request(mode, input_size);
+    if input_size > request.options.max_file_bytes {
+        return Err(BoltReadError::InputLimit);
+    }
+    let resources = Resources {
+        bytes: request.limits.memory_limit_bytes + request.options.max_output_bytes as u64,
+        handles: 16,
+        ..Resources::default()
+    };
+    let permit = source_kernel::resources::global_pool().try_acquire(resources, None)?;
+    request.input_path = staged_path.to_path_buf();
+    request.input_sha256 = input_sha256;
+    if cancel.load(Ordering::Acquire) {
+        return Err(BoltReadError::Cancelled);
+    }
+    let report = process::execute(&request, cancel)?;
+    let retained = validation::retained_bytes(&report);
+    let permit = permit.shrink(Resources {
+        bytes: retained,
+        ..Resources::default()
+    })?;
+    Ok(BoltRead {
+        report,
+        _permit: permit,
+    })
+}

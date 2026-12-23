@@ -209,6 +209,159 @@ fn audit_parser_reports_bounded_invalid_lines_and_wal_tail() {
     assert!(result.records.is_empty());
 }
 
+fn wal_frame(prev_crc: u32, record_type: u8, payload: &[u8], corrupt_crc: bool) -> (Vec<u8>, u32) {
+    let crc = ceph_wire::crc32c::crc32c(prev_crc, payload);
+    let stored = if corrupt_crc { crc ^ 0x00ff_00ff } else { crc };
+    let mut frame = Vec::new();
+    frame.extend_from_slice(&stored.to_le_bytes());
+    frame.extend_from_slice(&(payload.len() as u16).to_le_bytes());
+    frame.extend_from_slice(&[record_type, 0]);
+    frame.extend_from_slice(payload);
+    let aligned = (frame.len() + 7) & !7;
+    frame.resize(aligned, 0);
+    (frame, crc)
+}
+
+#[test]
+fn etcd_wal_stops_at_first_checksum_failure_and_keeps_only_verified_prefix() {
+    let (f1, crc1) = wal_frame(0, 1, &[0x08, 0x01], false);
+    let (f2, crc2) = wal_frame(crc1, 2, &[0x08, 0x02], true);
+    let (f3, _) = wal_frame(crc2, 2, &[0x08, 0x03], false);
+    let mut wal = Vec::new();
+    wal.extend_from_slice(&f1);
+    wal.extend_from_slice(&f2);
+    wal.extend_from_slice(&f3);
+
+    let summary = parse_etcd_wal(&wal).expect("partial WAL prefix");
+    assert_eq!(summary.records.len(), 1);
+    assert_eq!(summary.metadata_count, 1);
+    assert_eq!(summary.entry_count, 0);
+    assert_eq!(summary.checksum_failures, 1);
+    assert!(summary.records.iter().all(|r| r.checksum_valid));
+}
+
+fn der_tlv(tag: u8, content: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(content.len() + 5);
+    out.push(tag);
+    if content.len() < 128 {
+        out.push(content.len() as u8);
+    } else {
+        let len_bytes = (content.len() as u32).to_be_bytes();
+        let first = len_bytes.iter().position(|&b| b != 0).unwrap();
+        let slice = &len_bytes[first..];
+        out.push(0x80 | slice.len() as u8);
+        out.extend_from_slice(slice);
+    }
+    out.extend_from_slice(content);
+    out
+}
+
+fn der_name(cn: &str) -> Vec<u8> {
+    let oid = der_tlv(0x06, &[0x55, 0x04, 0x03]);
+    let val = der_tlv(0x0c, cn.as_bytes());
+    let atv = der_tlv(0x30, &[oid, val].concat());
+    let rdn = der_tlv(0x31, &atv);
+    der_tlv(0x30, &rdn)
+}
+
+fn synthetic_cert_pem(issuer_cn: &str, subject_cn: &str, is_ca: bool) -> String {
+    use base64::Engine as _;
+    let version = der_tlv(0xa0, &der_tlv(0x02, &[2]));
+    let serial = der_tlv(0x02, &[1]);
+    let sig_alg = der_tlv(0x30, &[]);
+    let issuer = der_name(issuer_cn);
+    let validity = der_tlv(0x30, &[]);
+    let subject = der_name(subject_cn);
+    let spki = der_tlv(0x30, &[]);
+    let mut tbs_parts = vec![
+        version,
+        serial,
+        sig_alg.clone(),
+        issuer,
+        validity,
+        subject,
+        spki,
+    ];
+    if is_ca {
+        let bc_oid = der_tlv(0x06, &[0x55, 0x1d, 0x13]);
+        let bc_val = der_tlv(0x04, &der_tlv(0x30, &der_tlv(0x01, &[0xff])));
+        let ext = der_tlv(0x30, &[bc_oid, bc_val].concat());
+        let exts = der_tlv(0xa3, &der_tlv(0x30, &ext));
+        tbs_parts.push(exts);
+    }
+    let tbs = der_tlv(0x30, &tbs_parts.concat());
+    let cert = der_tlv(0x30, &[tbs, sig_alg, der_tlv(0x03, &[0])].concat());
+    format!(
+        "-----BEGIN CERTIFICATE-----\n{}\n-----END CERTIFICATE-----\n",
+        base64::engine::general_purpose::STANDARD.encode(cert)
+    )
+}
+
+#[test]
+fn identity_extraction_distinguishes_subject_from_issuer_and_follows_node_priority() {
+    use crate::cluster_service::{
+        parse_certificate_metadata, parse_kubelet_flags, resolve_node_name, NodeIdentityInputs,
+    };
+
+    let cert_pem = synthetic_cert_pem("system:node:issuer-decoy", "system:node:worker-cert", false);
+    let cert = parse_certificate_metadata(&cert_pem).expect("cert summary");
+    assert_eq!(
+        cert.subject_common_name.as_deref(),
+        Some("system:node:worker-cert")
+    );
+    assert_eq!(cert.node_name.as_deref(), Some("worker-cert"));
+    assert!(!cert.is_ca_hint);
+
+    let ca_pem = synthetic_cert_pem("kubernetes-ca", "kubernetes-ca", true);
+    let ca = parse_certificate_metadata(&ca_pem).expect("ca summary");
+    assert!(ca.is_ca_hint);
+    assert!(ca.node_name.is_none());
+
+    let flags = parse_kubelet_flags(
+        "KUBELET_KUBEADM_ARGS=\"--cluster-dns=10.96.0.10 --hostname-override=worker-flag --kubeconfig=/etc/kubernetes/kubelet.conf\"\n",
+    );
+    assert_eq!(flags.hostname_override.as_deref(), Some("worker-flag"));
+    assert_eq!(flags.cluster_dns, vec!["10.96.0.10"]);
+    assert_eq!(
+        flags.kubeconfig_path.as_deref(),
+        Some("/etc/kubernetes/kubelet.conf")
+    );
+
+    let (name, source) = resolve_node_name(&NodeIdentityInputs {
+        kubelet_hostname_overrides: &["worker-flag".into()],
+        client_certificate_nodes: &["worker-cert".into()],
+        kubeconfig_user_nodes: &["worker-user".into()],
+        etcd_node_names: &["worker-etcd".into()],
+        audit_node_names: &["worker-audit".into()],
+    });
+    assert_eq!(
+        (name.as_deref(), source),
+        (Some("worker-flag"), Some("kubelet_flag"))
+    );
+
+    let (name, source) = resolve_node_name(&NodeIdentityInputs {
+        client_certificate_nodes: &["worker-cert".into()],
+        kubeconfig_user_nodes: &["worker-user".into()],
+        etcd_node_names: &["worker-etcd".into()],
+        audit_node_names: &["worker-audit".into()],
+        ..Default::default()
+    });
+    assert_eq!(
+        (name.as_deref(), source),
+        (Some("worker-cert"), Some("client_certificate"))
+    );
+
+    let (name, source) = resolve_node_name(&NodeIdentityInputs {
+        etcd_node_names: &["worker-etcd".into()],
+        audit_node_names: &["worker-audit".into()],
+        ..Default::default()
+    });
+    assert_eq!(
+        (name.as_deref(), source),
+        (Some("worker-etcd"), Some("etcd_node_record"))
+    );
+}
+
 #[test]
 fn dispatch_api_routes_supported_content_parsers_and_skips_metadata_only_kinds() {
     let parsed = parse_kubernetes_artifact(

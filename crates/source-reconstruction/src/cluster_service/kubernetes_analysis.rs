@@ -4,12 +4,17 @@ use domain::analysis_query::{
     AnalysisParseStatusDto, KubernetesClusterArtifactDto, KubernetesClusterNodeDto,
     KubernetesClusterSummaryDto,
 };
-use domain::{CaseId, DataSourceId, KubernetesScopeId};
-use persistence_sqlite::repositories::DataSourceRepo;
-use persistence_sqlite::repositories::LinuxTopologyScopeRepo;
+use domain::{CaseId, DataSourceId};
+use persistence_source::analysis_results::{read_analysis_result, AnalysisResultError};
+use persistence_sqlite::repositories::{
+    DataSourceRepo, LinuxTopologyScopeRepo, SourceRevisionRepo, StructureReceiptRepo,
+};
+use serde_json::Value;
 
-use super::kubernetes_inventory::discover_kubernetes_cluster_artifacts;
-use super::{Result, TopologyScopeKind};
+use super::kubernetes_inventory::discover_kubernetes_member_artifacts;
+use super::{ClusterServiceError, Result, TopologyScopeKind};
+
+const KUBERNETES_ADAPTER_ID: &str = "kubernetes-metadata";
 
 pub fn get_source_kubernetes_cluster_summary(
     case_connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
@@ -32,25 +37,34 @@ pub fn get_source_kubernetes_cluster_summary(
         .into_iter()
         .map(|source| (source.id.0, source.name))
         .collect::<HashMap<_, _>>();
-    let inventory = discover_kubernetes_cluster_artifacts(
-        case_connection,
-        case_root,
-        case_id,
-        &KubernetesScopeId(scope.id.clone()),
-    )?;
-    let mut nodes = Vec::with_capacity(inventory.members.len());
+    let member_ids =
+        DataSourceRepo::new(case_connection).find_ids_by_topology_scope(case_id, &scope.id)?;
+    let mut nodes = Vec::with_capacity(member_ids.len());
     let mut artifacts = Vec::new();
     let mut control_plane_member_count = 0u32;
-    for member in inventory.members {
-        let (node, member_artifacts) = summarize_member(member, &source_names);
+    let mut used_analysis_result = false;
+    let mut diagnostics = Vec::new();
+    for member_id in member_ids {
+        let (node, member_artifacts, from_result, member_diags) = load_member_summary(
+            case_connection,
+            case_root,
+            case_id,
+            &member_id,
+            &source_names,
+        )?;
+        used_analysis_result |= from_result;
         control_plane_member_count += u32::from(node.control_plane);
         nodes.push(node);
         artifacts.extend(member_artifacts);
+        diagnostics.extend(member_diags);
     }
     let artifact_count = artifacts.len() as u64;
-    let mut diagnostics = vec![
-        "cluster identity is not yet proven from etcd cluster ID and PKI fingerprints".to_string(),
-    ];
+    if !used_analysis_result {
+        diagnostics.push(
+            "cluster identity is not yet proven from etcd cluster ID and PKI fingerprints"
+                .to_string(),
+        );
+    }
     if scope.status != "ready" {
         diagnostics.push(format!(
             "Kubernetes scope status is {}; member identity remains candidate",
@@ -58,11 +72,7 @@ pub fn get_source_kubernetes_cluster_summary(
         ));
     }
     Ok(KubernetesClusterSummaryDto {
-        status: if artifact_count > 0 {
-            AnalysisParseStatusDto::CandidateFound
-        } else {
-            AnalysisParseStatusDto::NotFound
-        },
+        status: summary_status(&nodes, artifact_count),
         scope_id: Some(scope.id),
         scope_name: Some(scope.name),
         selected_data_source_id: data_source_id.0.clone(),
@@ -78,6 +88,251 @@ pub fn get_source_kubernetes_cluster_summary(
         artifacts,
         diagnostics,
     })
+}
+
+fn load_member_summary(
+    case_connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
+    case_root: &std::path::Path,
+    case_id: &CaseId,
+    member_id: &DataSourceId,
+    source_names: &HashMap<String, String>,
+) -> Result<(
+    KubernetesClusterNodeDto,
+    Vec<KubernetesClusterArtifactDto>,
+    bool,
+    Vec<String>,
+)> {
+    let source_name = source_names
+        .get(&member_id.0)
+        .cloned()
+        .unwrap_or_else(|| member_id.0.clone());
+    let mut fallback_diag = Vec::new();
+    if let Ok((revision, _)) =
+        SourceRevisionRepo::new(case_connection).current(&case_id.0, &member_id.0)
+    {
+        let confirmed = StructureReceiptRepo::new(case_connection)
+            .latest_confirmed_snapshot_for_source_adapter(&revision, KUBERNETES_ADAPTER_ID)
+            .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
+        if let Some(receipt) = confirmed {
+            match read_analysis_result(case_root, &revision, &receipt.id) {
+                Ok(stored)
+                    if stored.receipt == receipt && stored.receipt.source_revision == revision =>
+                {
+                    let (node, artifacts) =
+                        node_from_analysis_output(member_id, source_name, &stored.output);
+                    return Ok((node, artifacts, true, Vec::new()));
+                }
+                Ok(_)
+                | Err(
+                    AnalysisResultError::SourceChanged
+                    | AnalysisResultError::GenerationMismatch
+                    | AnalysisResultError::GenerationRetired,
+                ) => {
+                    fallback_diag.push(format!(
+                        "{}: published kubernetes-metadata result is stale for revision {}; using candidate inventory",
+                        member_id.0, revision.revision
+                    ));
+                }
+                Err(error) => {
+                    return Err(ClusterServiceError::Db(
+                        persistence_sqlite::DbError::System(error.to_string()),
+                    ));
+                }
+            }
+        }
+    }
+    let ready = source_kernel::source_db::open_ready_source_read_only_by_id(
+        case_connection,
+        case_root,
+        case_id,
+        member_id,
+    )
+    .map_err(|error| ClusterServiceError::Db(error.into_db_error()))?;
+    let inventory = discover_kubernetes_member_artifacts(&ready.connection, &ready.data_source_id)?;
+    let (node, artifacts) = summarize_member(inventory, source_names);
+    Ok((node, artifacts, false, fallback_diag))
+}
+
+fn node_from_analysis_output(
+    member_id: &DataSourceId,
+    source_name: String,
+    output: &Value,
+) -> (KubernetesClusterNodeDto, Vec<KubernetesClusterArtifactDto>) {
+    let control_plane = output
+        .get("controlPlaneObserved")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let node_name = output
+        .get("nodeName")
+        .and_then(Value::as_str)
+        .filter(|value| !value.trim().is_empty())
+        .map(str::to_string);
+    let raw_artifacts = output
+        .get("artifacts")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let (artifacts, parsed_count, partial_count, failed_count) =
+        map_artifact_outputs(member_id, &raw_artifacts);
+    let artifact_count = artifacts.len() as u64;
+    let status = output
+        .get("status")
+        .and_then(Value::as_str)
+        .map(|s| parse_status_value(Some(s)))
+        .unwrap_or_else(|| {
+            derive_node_status(artifact_count, parsed_count, partial_count, failed_count)
+        });
+    let diagnostics = string_vec(output.get("diagnostics"));
+    let node = KubernetesClusterNodeDto {
+        data_source_id: member_id.0.clone(),
+        source_name,
+        node_name,
+        control_plane,
+        artifact_count,
+        parsed_artifact_count: parsed_count,
+        failed_artifact_count: failed_count,
+        status,
+        diagnostics,
+    };
+    (node, artifacts)
+}
+
+fn map_artifact_outputs(
+    member_id: &DataSourceId,
+    raw_artifacts: &[Value],
+) -> (Vec<KubernetesClusterArtifactDto>, u64, u64, u64) {
+    let mut parsed_count = 0u64;
+    let mut partial_count = 0u64;
+    let mut failed_count = 0u64;
+    let mut artifacts = Vec::with_capacity(raw_artifacts.len());
+    for item in raw_artifacts {
+        let status = parse_status_value(item.get("status").and_then(Value::as_str));
+        match status {
+            AnalysisParseStatusDto::Parsed => parsed_count += 1,
+            AnalysisParseStatusDto::Partial => {
+                parsed_count += 1;
+                partial_count += 1;
+            }
+            AnalysisParseStatusDto::Failed => failed_count += 1,
+            _ => {}
+        }
+        let item_diags = string_vec(item.get("diagnostics"));
+        let detail = item
+            .get("summary")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .or_else(|| (!item_diags.is_empty()).then(|| item_diags.join("; ")));
+        artifacts.push(KubernetesClusterArtifactDto {
+            data_source_id: item
+                .get("sourceId")
+                .and_then(Value::as_str)
+                .unwrap_or(&member_id.0)
+                .to_string(),
+            file_id: item
+                .get("fileId")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+            path: item
+                .get("path")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+            kind: item
+                .get("kind")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+            size: item.get("size").and_then(Value::as_u64).unwrap_or(0),
+            deleted: item
+                .get("deleted")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            encrypted: item
+                .get("encrypted")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            status,
+            detail,
+            diagnostics: item_diags,
+        });
+    }
+    (artifacts, parsed_count, partial_count, failed_count)
+}
+
+fn parse_status_value(value: Option<&str>) -> AnalysisParseStatusDto {
+    match value {
+        Some("parsed") => AnalysisParseStatusDto::Parsed,
+        Some("partial") => AnalysisParseStatusDto::Partial,
+        Some("failed") => AnalysisParseStatusDto::Failed,
+        Some("candidate" | "candidate_found") => AnalysisParseStatusDto::CandidateFound,
+        Some("not_parsed") => AnalysisParseStatusDto::NotParsed,
+        Some("unavailable") => AnalysisParseStatusDto::Unavailable,
+        Some("not_found") => AnalysisParseStatusDto::NotFound,
+        _ => AnalysisParseStatusDto::CandidateFound,
+    }
+}
+
+fn derive_node_status(
+    artifact_count: u64,
+    parsed_count: u64,
+    partial_count: u64,
+    failed_count: u64,
+) -> AnalysisParseStatusDto {
+    if artifact_count == 0 {
+        AnalysisParseStatusDto::NotFound
+    } else if partial_count > 0 || (parsed_count > 0 && failed_count > 0) {
+        AnalysisParseStatusDto::Partial
+    } else if failed_count > 0 && parsed_count == 0 {
+        AnalysisParseStatusDto::Failed
+    } else if parsed_count > 0 {
+        AnalysisParseStatusDto::Parsed
+    } else {
+        AnalysisParseStatusDto::CandidateFound
+    }
+}
+
+fn summary_status(
+    nodes: &[KubernetesClusterNodeDto],
+    artifact_count: u64,
+) -> AnalysisParseStatusDto {
+    if artifact_count == 0 {
+        return AnalysisParseStatusDto::NotFound;
+    }
+    let any_partial = nodes
+        .iter()
+        .any(|n| n.status == AnalysisParseStatusDto::Partial);
+    let any_parsed = nodes.iter().any(|n| n.parsed_artifact_count > 0);
+    let any_failed = nodes
+        .iter()
+        .any(|n| n.status == AnalysisParseStatusDto::Failed);
+    let all_parsed = nodes
+        .iter()
+        .all(|n| n.artifact_count == 0 || n.status == AnalysisParseStatusDto::Parsed);
+    if all_parsed && any_parsed {
+        AnalysisParseStatusDto::Parsed
+    } else if any_partial || (any_parsed && any_failed) {
+        AnalysisParseStatusDto::Partial
+    } else if any_failed && !any_parsed {
+        AnalysisParseStatusDto::Failed
+    } else if any_parsed {
+        AnalysisParseStatusDto::Partial
+    } else {
+        AnalysisParseStatusDto::CandidateFound
+    }
+}
+
+fn string_vec(value: Option<&Value>) -> Vec<String> {
+    value
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 fn summarize_member(

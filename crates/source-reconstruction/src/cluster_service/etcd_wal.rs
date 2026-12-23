@@ -26,6 +26,81 @@ pub struct EtcdWalRecord {
     pub protobuf_field_count: usize,
 }
 
+enum WalFrameOutcome {
+    Verified {
+        record: EtcdWalRecord,
+        crc: u32,
+        frame_length: usize,
+    },
+    Truncated,
+    Corrupt {
+        truncated: bool,
+    },
+}
+
+fn decode_wal_frame(
+    input: &[u8],
+    offset: usize,
+    previous_crc: u32,
+    has_prefix: bool,
+) -> Result<WalFrameOutcome> {
+    if input.len() - offset < RECORD_HEADER_SIZE {
+        return Ok(WalFrameOutcome::Truncated);
+    }
+    let stored_crc = u32::from_le_bytes([
+        input[offset],
+        input[offset + 1],
+        input[offset + 2],
+        input[offset + 3],
+    ]);
+    let payload_length = u16::from_le_bytes([input[offset + 4], input[offset + 5]]) as usize;
+    let record_type = input[offset + 6];
+    if payload_length > MAX_ETCD_WAL_PAYLOAD {
+        return Err(KubernetesParserError::Limit {
+            kind: "etcd WAL payload",
+            actual: payload_length,
+            max: MAX_ETCD_WAL_PAYLOAD,
+        });
+    }
+    let payload_start = offset + RECORD_HEADER_SIZE;
+    let payload_end =
+        payload_start
+            .checked_add(payload_length)
+            .ok_or(KubernetesParserError::InvalidBinary {
+                offset: offset as u64,
+                reason: "WAL payload overflow".to_string(),
+            })?;
+    let frame_length = align8(RECORD_HEADER_SIZE + payload_length);
+    if payload_end > input.len() || offset + frame_length > input.len() {
+        return Ok(WalFrameOutcome::Truncated);
+    }
+    let payload = &input[payload_start..payload_end];
+    if ceph_wire::crc32c::crc32c(previous_crc, payload) != stored_crc {
+        // WAL CRC32C is chained across frames; nothing after the first mismatch is verified.
+        return Ok(WalFrameOutcome::Corrupt { truncated: false });
+    }
+    let protobuf_field_count = match protobuf_field_count(payload) {
+        Ok(count) => count,
+        Err(error) => {
+            if has_prefix {
+                return Ok(WalFrameOutcome::Corrupt { truncated: true });
+            }
+            return Err(error);
+        }
+    };
+    Ok(WalFrameOutcome::Verified {
+        record: EtcdWalRecord {
+            offset: offset as u64,
+            record_type,
+            payload_length,
+            checksum_valid: true,
+            protobuf_field_count,
+        },
+        crc: stored_crc,
+        frame_length,
+    })
+}
+
 pub fn parse_etcd_wal(input: &[u8]) -> Result<EtcdWalSummary> {
     if input.len() > MAX_ETCD_WAL_BYTES {
         return Err(KubernetesParserError::Limit {
@@ -43,68 +118,33 @@ pub fn parse_etcd_wal(input: &[u8]) -> Result<EtcdWalSummary> {
         if input[offset..].iter().all(|byte| *byte == 0) {
             break;
         }
-        if input.len() - offset < RECORD_HEADER_SIZE {
-            truncated_tail = true;
-            break;
+        match decode_wal_frame(input, offset, previous_crc, !records.is_empty())? {
+            WalFrameOutcome::Truncated => {
+                truncated_tail = true;
+                break;
+            }
+            WalFrameOutcome::Corrupt { truncated } => {
+                checksum_failures += 1;
+                truncated_tail = truncated;
+                break;
+            }
+            WalFrameOutcome::Verified {
+                record,
+                crc,
+                frame_length,
+            } => {
+                previous_crc = crc;
+                records.push(record);
+                if records.len() >= MAX_ETCD_WAL_RECORDS {
+                    return Err(KubernetesParserError::Limit {
+                        kind: "etcd WAL records",
+                        actual: records.len() + 1,
+                        max: MAX_ETCD_WAL_RECORDS,
+                    });
+                }
+                offset += frame_length;
+            }
         }
-        let stored_crc = u32::from_le_bytes([
-            input[offset],
-            input[offset + 1],
-            input[offset + 2],
-            input[offset + 3],
-        ]);
-        let payload_length = u16::from_le_bytes([input[offset + 4], input[offset + 5]]) as usize;
-        let record_type = input[offset + 6];
-        if payload_length > MAX_ETCD_WAL_PAYLOAD {
-            return Err(KubernetesParserError::Limit {
-                kind: "etcd WAL payload",
-                actual: payload_length,
-                max: MAX_ETCD_WAL_PAYLOAD,
-            });
-        }
-        let payload_start = offset + RECORD_HEADER_SIZE;
-        let payload_end = payload_start.checked_add(payload_length).ok_or(
-            KubernetesParserError::InvalidBinary {
-                offset: offset as u64,
-                reason: "WAL payload overflow".to_string(),
-            },
-        )?;
-        if payload_end > input.len() {
-            truncated_tail = true;
-            break;
-        }
-        let frame_length = align8(RECORD_HEADER_SIZE + payload_length);
-        if offset + frame_length > input.len() {
-            truncated_tail = true;
-            break;
-        }
-        let payload = &input[payload_start..payload_end];
-        let calculated = ceph_wire::crc32c::crc32c(previous_crc, payload);
-        let checksum_valid = calculated == stored_crc;
-        if !checksum_valid {
-            checksum_failures += 1;
-        }
-        previous_crc = if checksum_valid {
-            stored_crc
-        } else {
-            calculated
-        };
-        let protobuf_field_count = protobuf_field_count(payload)?;
-        records.push(EtcdWalRecord {
-            offset: offset as u64,
-            record_type,
-            payload_length,
-            checksum_valid,
-            protobuf_field_count,
-        });
-        if records.len() >= MAX_ETCD_WAL_RECORDS {
-            return Err(KubernetesParserError::Limit {
-                kind: "etcd WAL records",
-                actual: records.len() + 1,
-                max: MAX_ETCD_WAL_RECORDS,
-            });
-        }
-        offset += frame_length;
     }
     Ok(EtcdWalSummary {
         metadata_count: records

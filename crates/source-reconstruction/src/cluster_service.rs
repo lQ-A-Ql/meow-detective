@@ -13,6 +13,7 @@ mod events;
 mod kubeconfig_parser;
 mod kubernetes_analysis;
 mod kubernetes_dispatch;
+mod kubernetes_identity;
 mod kubernetes_inventory;
 mod kubernetes_parser_error;
 mod kubernetes_read;
@@ -59,7 +60,10 @@ pub use audit_parser::{
 };
 pub use btrfs_materialization::{materialize_btrfs_pool, materialize_btrfs_pool_with_guard};
 pub use capability::{require_ceph_scope, require_kubernetes_scope, require_os_scope};
-pub use etcd_bolt::{parse_etcd_bolt_metadata, EtcdBoltEntry, EtcdBoltSummary};
+pub use etcd_bolt::{
+    parse_etcd_bolt_metadata, parse_etcd_bolt_metadata_from_staged_file, EtcdBoltEntry,
+    EtcdBoltSummary,
+};
 pub use etcd_wal::{parse_etcd_wal, EtcdWalRecord, EtcdWalSummary};
 pub use events::get_linux_evidence_events;
 pub use evidence_access::storage_pools::LvmPlanError;
@@ -70,13 +74,18 @@ pub use kubernetes_analysis::get_source_kubernetes_cluster_summary;
 pub use kubernetes_dispatch::{
     parse_kubernetes_artifact, parse_kubernetes_artifact_in_workspace, KubernetesParsedArtifact,
 };
+pub use kubernetes_identity::{
+    is_identity_clue_candidate, parse_certificate_data_base64, parse_certificate_metadata,
+    parse_identity_artifact, parse_kubelet_flags, resolve_node_name, CertificateSummary,
+    IdentityArtifactClue, KubeletFlagsSummary, NodeIdentityInputs,
+};
 pub use kubernetes_inventory::{
     discover_kubernetes_cluster_artifacts, discover_kubernetes_member_artifacts,
-    KubernetesClusterArtifactInventory, KubernetesMemberArtifact,
-    KubernetesMemberArtifactInventory,
+    discover_kubernetes_member_artifacts_for_generation, KubernetesClusterArtifactInventory,
+    KubernetesMemberArtifact, KubernetesMemberArtifactInventory,
 };
 pub use kubernetes_parser_error::KubernetesParserError;
-pub use kubernetes_read::read_and_parse;
+pub use kubernetes_read::{read_and_parse, read_identity_clues};
 pub use linux_import::{
     plan_linux_evidence_set_import, register_linux_evidence_set_import,
     render_linux_evidence_set_manifest, update_linux_evidence_set_import_state,

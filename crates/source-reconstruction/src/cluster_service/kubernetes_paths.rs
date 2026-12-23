@@ -164,6 +164,12 @@ fn is_kubelet_config(path: &str) -> bool {
         || path.ends_with("/var/lib/kubelet/kubelet-config.yaml")
         || path.ends_with("/var/lib/kubelet/kubeadm-flags.env")
         || path.ends_with("/var/lib/kubelet/kubelet-flags.env")
+        || (path.contains("/etc/systemd/system/kubelet.service.d/") && path.ends_with(".conf"))
+        || path.ends_with("/etc/systemd/system/kubelet.service")
+        || path.ends_with("/usr/lib/systemd/system/kubelet.service")
+        || path.ends_with("/lib/systemd/system/kubelet.service")
+        || path.ends_with("/etc/sysconfig/kubelet")
+        || path.ends_with("/etc/default/kubelet")
 }
 
 fn is_certificate(path: &str) -> bool {

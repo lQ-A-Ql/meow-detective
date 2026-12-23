@@ -57,6 +57,7 @@ pub(super) struct PageWriter<'a, 'context> {
     context: &'a ExecutionContext<'context>,
     source: SourceRevisionRef,
     label: &'static str,
+    inputs: BTreeSet<String>,
     manifest: AnalysisPageManifest,
     records: Vec<Value>,
     bytes: u64,
@@ -68,6 +69,16 @@ impl<'a, 'context> PageWriter<'a, 'context> {
         context: &'a ExecutionContext<'context>,
         source: &SourceRevisionRef,
         label: &'static str,
+    ) -> Result<Self, RuntimeError> {
+        let inputs = context.input_proofs.keys().cloned().collect();
+        Self::with_inputs(context, source, label, inputs)
+    }
+
+    pub(super) fn with_inputs(
+        context: &'a ExecutionContext<'context>,
+        source: &SourceRevisionRef,
+        label: &'static str,
+        inputs: BTreeSet<String>,
     ) -> Result<Self, RuntimeError> {
         let permit = current_pool()
             .try_acquire(
@@ -82,6 +93,7 @@ impl<'a, 'context> PageWriter<'a, 'context> {
             context,
             source: source.clone(),
             label,
+            inputs,
             manifest: AnalysisPageManifest {
                 page_rows: context.request.resource_policy.page_rows,
                 page_bytes: context.request.resource_policy.page_bytes,
@@ -128,12 +140,7 @@ impl<'a, 'context> PageWriter<'a, 'context> {
             &payload,
             self.context.request.resource_policy.page_bytes,
         )?;
-        let inputs = self
-            .context
-            .input_proofs
-            .keys()
-            .cloned()
-            .collect::<BTreeSet<_>>();
+        let inputs = self.inputs.clone();
         let attempt = StructureAttemptRef {
             attempt_id: self.context.owner.attempt_id.clone(),
             owner: self.context.owner.owner_id.clone(),

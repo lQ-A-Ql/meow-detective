@@ -3,6 +3,8 @@ use persistence_source::repositories::FileRepo;
 use persistence_sqlite::repositories::DataSourceRepo;
 
 use std::collections::BTreeMap;
+use std::num::NonZeroUsize;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use source_kernel::source_db;
 
@@ -10,6 +12,19 @@ use super::kubernetes_paths::{
     classify_kubernetes_path, KubernetesArtifactKind, MAX_KUBERNETES_ARTIFACTS,
 };
 use super::{ClusterServiceError, Result};
+
+const INVENTORY_CACHE_CAPACITY: usize = 32;
+type GenerationInventoryCache =
+    lru::LruCache<(String, String), Arc<KubernetesMemberArtifactInventory>>;
+
+fn inventory_cache() -> &'static Mutex<GenerationInventoryCache> {
+    static CACHE: OnceLock<Mutex<GenerationInventoryCache>> = OnceLock::new();
+    CACHE.get_or_init(|| {
+        Mutex::new(lru::LruCache::new(
+            NonZeroUsize::new(INVENTORY_CACHE_CAPACITY).expect("nonzero cache capacity"),
+        ))
+    })
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KubernetesMemberArtifact {
@@ -62,6 +77,31 @@ pub fn discover_kubernetes_member_artifacts(
         Ok(())
     })?;
     Ok(collector.finish())
+}
+
+pub fn discover_kubernetes_member_artifacts_for_generation(
+    connection: &(impl persistence_source::SourceReadAccess + ?Sized),
+    data_source_id: &DataSourceId,
+    generation_identity: &str,
+) -> Result<Arc<KubernetesMemberArtifactInventory>> {
+    let key = (data_source_id.0.clone(), generation_identity.to_string());
+    if let Some(cached) = inventory_cache()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .get(&key)
+        .cloned()
+    {
+        return Ok(cached);
+    }
+    let inventory = Arc::new(discover_kubernetes_member_artifacts(
+        connection,
+        data_source_id,
+    )?);
+    inventory_cache()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .put(key, Arc::clone(&inventory));
+    Ok(inventory)
 }
 
 pub(super) struct MemberArtifactCollector {

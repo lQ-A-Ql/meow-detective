@@ -1,5 +1,7 @@
 use super::kubernetes_parser_error::Result;
-use evidence_access::bolt_reader_service::{decode, BoltReadMode};
+use evidence_access::bolt_reader_service::{
+    decode, decode_staged_file, BoltReadMode, BoltReadReport,
+};
 use std::{path::Path, sync::atomic::AtomicBool};
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -30,7 +32,26 @@ pub fn parse_etcd_bolt_metadata(
     cancel: &AtomicBool,
 ) -> Result<EtcdBoltSummary> {
     let read = decode(workspace, bytes, BoltReadMode::EtcdMetadata, cancel)?;
-    let report = read.report();
+    Ok(summarize_report(read.report()))
+}
+
+pub fn parse_etcd_bolt_metadata_from_staged_file(
+    staged_path: &Path,
+    input_size: u64,
+    input_sha256: [u8; 32],
+    cancel: &AtomicBool,
+) -> Result<EtcdBoltSummary> {
+    let read = decode_staged_file(
+        staged_path,
+        input_size,
+        input_sha256,
+        BoltReadMode::EtcdMetadata,
+        cancel,
+    )?;
+    Ok(summarize_report(read.report()))
+}
+
+fn summarize_report(report: &BoltReadReport) -> EtcdBoltSummary {
     let entries: Vec<_> = report
         .entries
         .iter()
@@ -47,7 +68,7 @@ pub fn parse_etcd_bolt_metadata(
             value_redacted: entry.value_length.is_some_and(|length| length > 0),
         })
         .collect();
-    Ok(EtcdBoltSummary {
+    EtcdBoltSummary {
         page_size: report.metadata.page_size,
         txid: report.metadata.txid,
         root_page: None,
@@ -55,7 +76,7 @@ pub fn parse_etcd_bolt_metadata(
         key_count: entries.iter().filter(|entry| !entry.nested_bucket).count(),
         entries,
         checksum_verified: report.metadata.metadata_checksum_verified,
-    })
+    }
 }
 
 fn display_key(bytes: &[u8]) -> String {
