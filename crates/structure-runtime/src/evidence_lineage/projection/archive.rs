@@ -75,7 +75,7 @@ pub(super) fn investigate(
 
 pub(in super::super) struct ArchiveBuild {
     writer: ArchiveWriter,
-    previous: Option<Box<ArchiveHistory>>,
+    previous: Option<Box<persistence_sqlite::repositories::HistoricalRecordLookup>>,
     object_version: Option<domain::structure::StorageObjectVersion>,
     _permit: ResourcePermit,
 }
@@ -106,6 +106,7 @@ pub(super) fn uses_archive(recovered: &RecoveredLineage) -> bool {
 impl ArchiveBuild {
     fn start(
         connection: &CaseWriteSession,
+        session: &mut ProjectionSession,
         recovered: &RecoveredLineage,
         cancel: &AtomicBool,
     ) -> Result<Self> {
@@ -141,10 +142,9 @@ impl ArchiveBuild {
                 .into_iter()
                 .filter(|r| r.seal.kind == kind)
                 .collect();
-            Some(Box::new(measure_wall(
-                "lineageArchiveHistoryIndex",
-                || ArchiveHistory::prepare(&root, previous, cancel),
-            )?))
+            Some(measure_wall("lineageArchiveHistoryIndex", || {
+                session.prepare_archive_history(connection, previous, cancel)
+            })?)
         } else {
             None
         };
@@ -194,7 +194,7 @@ impl ArchiveBuild {
                     first_publication: false,
                 },
                 |index, key| match &mut self.previous {
-                    Some(history) => history.lookup(index, key),
+                    Some(history) => history(index, key),
                     None => Ok(None),
                 },
             )?;
@@ -220,7 +220,7 @@ pub(super) fn advance(
         return Err(Error::Binding);
     }
     if recovered.archive.is_none() {
-        recovered.archive = Some(ArchiveBuild::start(connection, recovered, cancel)?);
+        recovered.archive = Some(ArchiveBuild::start(connection, session, recovered, cancel)?);
     }
     for _ in 0..limit.unwrap_or(u32::MAX) {
         evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
@@ -292,6 +292,7 @@ fn recover_interrupted_archive(
 
 fn prepare_archive_finalization(
     connection: &CaseWriteSession,
+    session: &mut ProjectionSession,
     manifest: &LineageManifest,
     seal: persistence_sqlite::repositories::ArchiveSeal,
     cancel: &AtomicBool,
@@ -313,11 +314,7 @@ fn prepare_archive_finalization(
         None
     };
     let prepared = measure_wall("lineageArchiveVerify", || {
-        EvidenceLineageRepo::new(connection).prepare_archive_registration(
-            &source.case_id,
-            seal,
-            cancel,
-        )
+        session.prepare_archive_registration(connection, seal, cancel)
     })?;
     Ok((catalog, prepared))
 }
@@ -359,7 +356,7 @@ fn finalize_archive(
     loop {
         evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
         let (catalog, prepared) =
-            prepare_archive_finalization(connection, manifest, seal.clone(), cancel)?;
+            prepare_archive_finalization(connection, session, manifest, seal.clone(), cancel)?;
         let catalog_snapshot = catalog.as_ref().map(|catalog| catalog.snapshot());
         let outcome = connection.with_durable_publication(|connection| {
             session.commit(connection, |session, tx| -> Result<_> {

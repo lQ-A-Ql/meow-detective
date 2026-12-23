@@ -377,11 +377,27 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                 "archive verification requires no case transaction",
             ));
         }
+        let reader = if seal.kind == "native-processing" {
+            Some(self.reader()?)
+        } else {
+            None
+        };
+        self.prepare_archive_registration_using(case, seal, cancel, reader)
+    }
+
+    pub(in super::super) fn prepare_archive_registration_using(
+        &self,
+        case: &str,
+        seal: ArchiveSeal,
+        cancel: &std::sync::atomic::AtomicBool,
+        reader: Option<&dyn super::ArchiveRead>,
+    ) -> LineageRepoResult<PreparedArchiveRegistration> {
         let case_root = crate::connection::case_root_from_connection(self.conn)?
             .ok_or(LineageRepoError::Binding("archive case root"))?;
         let validation = if seal.kind == "native-processing" {
+            let reader = reader.ok_or(LineageRepoError::Binding("archive preparation reader"))?;
             let (filter, mut lookup) =
-                RegistrationReferenceFilter::prepare(self, case, &seal, cancel)?;
+                RegistrationReferenceFilter::prepare(self, reader, case, &seal, cancel)?;
             let mut parents = RegistrationLookup::new(PARENT_MEMO_ENTRIES);
             let mut references = 0u64;
             let mut cache_misses = 0u64;
@@ -389,21 +405,19 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
             let mut proof_ns = 0u128;
             let profile =
                 tracing::enabled!(target: "meow_import_postprocess", tracing::Level::TRACE);
-            let records =
-                self.reader()?
-                    .prepare_verified_records(&seal, cancel, &mut |parent| {
-                        references += 1;
-                        parents.get(parent, |id| {
-                            cache_misses += 1;
-                            archive_candidates += u64::from(!filter.excludes(parent, id));
-                            let start = profile.then(std::time::Instant::now);
-                            let result = filter.proves_parent(&mut *lookup, parent, id);
-                            if let Some(start) = start {
-                                proof_ns += start.elapsed().as_nanos();
-                            }
-                            result
-                        })
-                    })?;
+            let records = reader.prepare_verified_records(&seal, cancel, &mut |parent| {
+                references += 1;
+                parents.get(parent, |id| {
+                    cache_misses += 1;
+                    archive_candidates += u64::from(!filter.excludes(parent, id));
+                    let start = profile.then(std::time::Instant::now);
+                    let result = filter.proves_parent(&mut *lookup, parent, id);
+                    if let Some(start) = start {
+                        proof_ns += start.elapsed().as_nanos();
+                    }
+                    result
+                })
+            })?;
             tracing::trace!(target: "meow_import_postprocess", stage = "lineageArchiveParentProofs",
                 references, cache_misses, archive_candidates,
                 proof_ns = u64::try_from(proof_ns).unwrap_or(u64::MAX),

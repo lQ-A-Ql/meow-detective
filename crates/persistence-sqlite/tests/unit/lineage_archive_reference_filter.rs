@@ -1,4 +1,4 @@
-use super::{RandomState, RegistrationReferenceFilter, WORDS};
+use super::{HistoricalReferenceKeys, RegistrationReferenceFilter, WORDS};
 use domain::{
     evidence_lineage::{EvidenceRef, GenerationRef},
     structure::SourceRevisionRef,
@@ -8,39 +8,43 @@ use domain::{
 #[test]
 fn archive_reference_filter_has_no_false_negatives_for_multiple_archives() {
     let mut filter = RegistrationReferenceFilter {
-        case: "case".into(),
-        source: "source".into(),
-        revision: 1,
+        scope: SourceRevisionRef {
+            case_id: "case".into(),
+            source_id: "source".into(),
+            revision: 1,
+        },
         registrations: Vec::new(),
-        hasher: RandomState::new(),
-        words: vec![0; WORDS],
+        keys: HistoricalReferenceKeys::default().into(),
     };
     for kind in ["namespace", "native-processing"] {
         for i in 0..62_000 {
-            filter.remember(&format!("{kind}-{i}"));
+            std::rc::Rc::get_mut(&mut filter.keys)
+                .unwrap()
+                .remember(&filter.scope, &format!("{kind}-{i}"));
         }
     }
     for kind in ["namespace", "native-processing"] {
         for i in 0..62_000 {
-            assert!(!filter.missing(&format!("{kind}-{i}")));
+            assert!(!filter.keys.missing(&filter.scope, &format!("{kind}-{i}")));
         }
     }
     let excluded = (0..10_000)
-        .filter(|i| filter.missing(&format!("absent-{i}")))
+        .filter(|i| filter.keys.missing(&filter.scope, &format!("absent-{i}")))
         .count();
     assert!(excluded > 9_800, "{excluded} absent IDs filtered");
-    assert_eq!(filter.words.len(), WORDS);
+    assert_eq!(filter.keys.words.len(), WORDS);
 }
 
 #[test]
 fn parent_proof_cannot_use_a_negative_from_another_revision() {
     let filter = RegistrationReferenceFilter {
-        case: "case".into(),
-        source: "source".into(),
-        revision: 1,
+        scope: SourceRevisionRef {
+            case_id: "case".into(),
+            source_id: "source".into(),
+            revision: 1,
+        },
         registrations: Vec::new(),
-        hasher: RandomState::new(),
-        words: vec![0; WORDS],
+        keys: HistoricalReferenceKeys::default().into(),
     };
     let mut lookup = |_: &str| panic!("negative or unbound parent must not reach the locator");
     let parent = |revision| {

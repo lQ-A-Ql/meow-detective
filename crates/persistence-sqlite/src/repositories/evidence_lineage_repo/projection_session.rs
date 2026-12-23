@@ -84,6 +84,7 @@ pub struct ProjectionSession {
     identity: Rc<()>,
     sequence: u64,
     current: Option<ProjectionClaim>,
+    archive_reader: Option<Box<dyn super::archive::ArchiveRead>>,
 }
 
 impl ProjectionSession {
@@ -109,7 +110,55 @@ impl ProjectionSession {
             identity: Rc::new(()),
             sequence: 0,
             current: None,
+            archive_reader: None,
         })
+    }
+
+    pub fn prepare_archive_history(
+        &mut self,
+        session: &crate::CaseWriteSession,
+        registrations: Vec<super::archive::Registration>,
+        cancel: &std::sync::atomic::AtomicBool,
+    ) -> LineageRepoResult<Box<super::archive::HistoricalRecordLookup>> {
+        self.archive_reader_for(session)?
+            .prepare_history(registrations, cancel)
+    }
+
+    fn archive_reader_for(
+        &mut self,
+        session: &crate::CaseWriteSession,
+    ) -> LineageRepoResult<&dyn super::archive::ArchiveRead> {
+        let conn = crate::session::write_conn(session);
+        if self.owner_identity != session.identity() || !conn.is_autocommit() {
+            return Err(LineageRepoError::Binding("archive preparation session"));
+        }
+        if self.archive_reader.is_none() {
+            self.archive_reader = Some(super::archive::open_reader(conn)?);
+        }
+        Ok(self
+            .archive_reader
+            .as_deref()
+            .expect("initialized archive reader"))
+    }
+
+    pub fn prepare_archive_registration(
+        &mut self,
+        session: &crate::CaseWriteSession,
+        seal: super::archive::ArchiveSeal,
+        cancel: &std::sync::atomic::AtomicBool,
+    ) -> LineageRepoResult<super::archive::PreparedArchiveRegistration> {
+        let conn = crate::session::write_conn(session);
+        if self.owner_identity != session.identity() || !conn.is_autocommit() {
+            return Err(LineageRepoError::Binding("archive preparation session"));
+        }
+        let case = self.case_id.clone();
+        let reader = if seal.kind == "native-processing" {
+            Some(self.archive_reader_for(session)?)
+        } else {
+            None
+        };
+        EvidenceLineageRepo::new(session)
+            .prepare_archive_registration_using(&case, seal, cancel, reader)
     }
 
     fn observe(

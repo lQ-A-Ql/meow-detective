@@ -1,43 +1,61 @@
 use super::super::{EvidenceLineageRepo, LineageRepoError, LineageRepoResult};
 use super::{ArchiveSeal, HistoricalReferenceLookup, Registration};
-use domain::evidence_lineage::{EvidenceKind, EvidenceRef};
-use std::{collections::hash_map::RandomState, hash::BuildHasher, sync::atomic::AtomicBool};
+use domain::{
+    evidence_lineage::{EvidenceKind, EvidenceRef},
+    structure::SourceRevisionRef,
+};
+use std::{
+    collections::hash_map::RandomState, hash::BuildHasher, rc::Rc, sync::atomic::AtomicBool,
+};
 
-// 256 KiB, independent of record count. A positive never proves identity.
-const WORDS: usize = 32 * 1024;
+// 2 MiB per preparation session, independent of sources and records.
+// A positive never proves identity and is always resolved against the exact scope.
+const WORDS: usize = 256 * 1024;
 
 pub(super) struct RegistrationReferenceFilter {
-    case: String,
-    source: String,
-    revision: u64,
+    scope: SourceRevisionRef,
     registrations: Vec<Registration>,
+    keys: Rc<HistoricalReferenceKeys>,
+}
+
+#[derive(Clone)]
+pub struct HistoricalReferenceKeys {
     hasher: RandomState,
     words: Vec<u64>,
+}
+
+impl Default for HistoricalReferenceKeys {
+    fn default() -> Self {
+        Self {
+            hasher: RandomState::new(),
+            words: Vec::new(),
+        }
+    }
 }
 
 impl RegistrationReferenceFilter {
     pub(super) fn prepare<M: crate::CaseAccessMode>(
         repo: &EvidenceLineageRepo<'_, M>,
+        reader: &dyn super::ArchiveRead,
         case: &str,
         seal: &ArchiveSeal,
         cancel: &AtomicBool,
     ) -> LineageRepoResult<(Self, Box<HistoricalReferenceLookup>)> {
         let registrations = Self::registrations(repo, case, seal)?;
-        let mut filter = Self {
-            case: case.to_owned(),
-            source: seal.source_id.clone(),
+        let scope = domain::structure::SourceRevisionRef {
+            case_id: case.to_owned(),
+            source_id: seal.source_id.clone(),
             revision: seal.revision,
-            registrations: Vec::new(),
-            hasher: RandomState::new(),
-            words: vec![0; WORDS],
         };
-        let lookup =
-            repo.reader()?
-                .prepare_reference_lookup(case, &registrations, cancel, &mut |id| {
-                    filter.remember(id)
-                })?;
-        filter.registrations = registrations;
-        Ok((filter, lookup))
+        let (keys, lookup) = reader.prepare_reference_lookup(&scope, &registrations, cancel)?;
+        Ok((
+            Self {
+                scope,
+                registrations,
+                keys,
+            },
+            lookup,
+        ))
     }
 
     fn registrations<M: crate::CaseAccessMode>(
@@ -55,9 +73,9 @@ impl RegistrationReferenceFilter {
         case: &str,
         seal: &ArchiveSeal,
     ) -> LineageRepoResult<()> {
-        if self.case != case
-            || self.source != seal.source_id
-            || self.revision != seal.revision
+        if self.scope.case_id != case
+            || self.scope.source_id != seal.source_id
+            || self.scope.revision != seal.revision
             || self.registrations != Self::registrations(repo, case, seal)?
         {
             return Err(LineageRepoError::ArchiveHistoryChanged);
@@ -69,11 +87,8 @@ impl RegistrationReferenceFilter {
         matches!(
             reference.kind(),
             EvidenceKind::File | EvidenceKind::Artifact | EvidenceKind::Timeline
-        ) && reference.source().is_some_and(|source| {
-            source.case_id == self.case
-                && source.source_id == self.source
-                && source.revision == self.revision
-        }) && self.missing(id)
+        ) && (reference.source() == Some(&self.scope))
+            && self.keys.missing(&self.scope, id)
     }
 
     pub(super) fn proves_parent(
@@ -82,16 +97,10 @@ impl RegistrationReferenceFilter {
         parent: &EvidenceRef,
         id: &str,
     ) -> LineageRepoResult<bool> {
-        if parent.kind() != EvidenceKind::File
-            || !parent.source().is_some_and(|source| {
-                source.case_id == self.case
-                    && source.source_id == self.source
-                    && source.revision == self.revision
-            })
-        {
+        if parent.kind() != EvidenceKind::File || parent.source() != Some(&self.scope) {
             return Err(LineageRepoError::Binding("archive parent scope"));
         }
-        if self.missing(id) {
+        if self.keys.missing(&self.scope, id) {
             return Ok(false);
         }
         match lookup(id)? {
@@ -100,22 +109,34 @@ impl RegistrationReferenceFilter {
             None => Ok(false),
         }
     }
+}
 
-    fn remember(&mut self, id: &str) {
-        for bit in self.positions(id) {
+impl HistoricalReferenceKeys {
+    pub fn remember(&mut self, scope: &SourceRevisionRef, id: &str) {
+        if self.words.is_empty() {
+            self.words.resize(WORDS, 0);
+        }
+        for bit in self.positions(scope, id) {
             self.words[bit / 64] |= 1 << (bit % 64);
         }
     }
 
-    fn missing(&self, id: &str) -> bool {
-        self.positions(id)
-            .into_iter()
-            .any(|bit| self.words[bit / 64] & (1 << (bit % 64)) == 0)
+    fn missing(&self, scope: &SourceRevisionRef, id: &str) -> bool {
+        self.words.is_empty()
+            || self
+                .positions(scope, id)
+                .into_iter()
+                .any(|bit| self.words[bit / 64] & (1 << (bit % 64)) == 0)
     }
 
-    fn positions(&self, id: &str) -> [usize; 4] {
-        let a = self.hasher.hash_one((0u8, id));
-        let b = self.hasher.hash_one((1u8, id)) | 1;
+    fn positions(&self, scope: &SourceRevisionRef, id: &str) -> [usize; 4] {
+        let a = self
+            .hasher
+            .hash_one((0u8, &scope.case_id, &scope.source_id, scope.revision, id));
+        let b = self
+            .hasher
+            .hash_one((1u8, &scope.case_id, &scope.source_id, scope.revision, id))
+            | 1;
         std::array::from_fn(|i| (a.wrapping_add(b.wrapping_mul(i as u64)) as usize) % (64 * WORDS))
     }
 }

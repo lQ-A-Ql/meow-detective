@@ -6,6 +6,7 @@ mod reference_filter;
 mod register;
 pub(super) use cache::RegistrationCache;
 pub(super) use merge::Lookup;
+pub use reference_filter::HistoricalReferenceKeys;
 
 use domain::evidence_lineage::{
     AssertionIdentity, AssertionSemanticVersion, EvidenceRef, ExecutionEvidenceLink,
@@ -92,7 +93,15 @@ pub struct IndexedRecord {
 
 pub type HistoricalReferenceLookup = dyn FnMut(&str) -> LineageRepoResult<Option<EvidenceRef>>;
 
+pub type HistoricalRecordLookup = dyn FnMut(Index, &str) -> LineageRepoResult<Option<NativeRecord>>;
+
 pub trait ArchiveRead {
+    fn prepare_history(
+        &self,
+        registrations: Vec<Registration>,
+        cancel: &std::sync::atomic::AtomicBool,
+    ) -> LineageRepoResult<Box<HistoricalRecordLookup>>;
+
     fn latest_head(
         &self,
         registration: &Registration,
@@ -112,11 +121,13 @@ pub trait ArchiveRead {
     /// Build an ephemeral exact locator from the verified immutable reference indexes.
     fn prepare_reference_lookup(
         &self,
-        case: &str,
+        scope: &domain::structure::SourceRevisionRef,
         registrations: &[Registration],
         cancel: &std::sync::atomic::AtomicBool,
-        visit: &mut dyn FnMut(&str),
-    ) -> LineageRepoResult<Box<HistoricalReferenceLookup>>;
+    ) -> LineageRepoResult<(
+        std::rc::Rc<HistoricalReferenceKeys>,
+        Box<HistoricalReferenceLookup>,
+    )>;
 
     fn verify(&self, registration: &Registration) -> LineageRepoResult<()>;
     fn prepare_verified_records(

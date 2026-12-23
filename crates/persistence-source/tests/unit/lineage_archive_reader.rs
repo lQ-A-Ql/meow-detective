@@ -154,14 +154,20 @@ fn reference_locator_rejects_unverified_indexes() {
         sequence: 1,
         seal,
     };
+    let scope = domain::structure::SourceRevisionRef {
+        case_id: "case".into(),
+        source_id: "source".into(),
+        revision: 1,
+    };
+    let cache = Default::default();
     assert!(matches!(
         reference_lookup::prepare(
+            &cache,
             dir.path(),
             store.database().read_snapshot(),
-            "case",
+            &scope,
             &[registration(seal.clone())],
             &cancel,
-            &mut |_| {},
         ),
         Err(Error::Conflict("archive indexes"))
     ));
@@ -180,23 +186,188 @@ fn reference_locator_rejects_unverified_indexes() {
         .unwrap();
     assert!(matches!(
         reference_lookup::prepare(
+            &cache,
             dir.path(),
             store.database().read_snapshot(),
-            "case",
+            &scope,
             &[registration(seal)],
             &cancel,
-            &mut |_| {},
         ),
         Err(Error::Conflict("archive content"))
     ));
-    let mut empty = reference_lookup::prepare(
+    let (_, mut empty) = reference_lookup::prepare(
+        &cache,
         dir.path(),
         store.database().read_snapshot(),
-        "case",
+        &scope,
         &[],
         &cancel,
-        &mut |_| panic!("empty history"),
     )
     .unwrap();
     assert!(empty("absent-ref").unwrap().is_none());
+}
+
+#[test]
+fn archive_history_appends_verified_suffix_and_preserves_scope_and_versions() {
+    use domain::{
+        evidence_lineage::{
+            AssertionDefinition, AssertionSemanticVersion, Confidence, EvidenceRef, EvidenceScope,
+            ExecutionEvidenceLink, GenerationRef, LineageRelationKind, ReceiptKind, ReceiptRef,
+            VerificationClaim, VerificationKind,
+        },
+        structure::{SourceRevisionRef, StructureAttemptRef},
+        FileEntryId,
+    };
+    use std::sync::atomic::AtomicBool;
+
+    let dir = tempfile::tempdir().unwrap();
+    let source = SourceRevisionRef {
+        case_id: "case".into(),
+        source_id: "source".into(),
+        revision: 1,
+    };
+    let build = |source: &SourceRevisionRef, text: &str, seq: u64, prior: u64| {
+        let generation = GenerationRef::new(source.clone(), "a".repeat(64)).unwrap();
+        let receipt =
+            ReceiptRef::new(ReceiptKind::SnapshotAnalysis, generation.clone(), "receipt").unwrap();
+        let file = EvidenceRef::file(generation.clone(), FileEntryId(text.into())).unwrap();
+        let version = AssertionSemanticVersion::new(AssertionDefinition {
+            case_id: source.case_id.clone(),
+            logical_key: text.into(),
+            subject: file.clone(),
+            predicate: "observed".into(),
+            scope: EvidenceScope::subject(),
+            native_versions: vec![],
+            fixed_inputs: vec![],
+            support_groups: vec![],
+            confidence: Confidence::Candidate,
+            assessment_rule: "test".into(),
+            parser_id: "fixture".into(),
+            parser_version: "1".into(),
+            policy_version: "1".into(),
+            payload: serde_json::json!({"file": text}),
+        })
+        .unwrap();
+        let execution = ExecutionEvidenceLink::new(
+            EvidenceRef::assertion(version.identity().clone()).unwrap(),
+            "run",
+            "work",
+            StructureAttemptRef {
+                attempt_id: "attempt".into(),
+                owner: "owner".into(),
+            },
+            VerificationClaim::new(
+                receipt.clone(),
+                VerificationKind::MetadataAnalysis,
+                EvidenceScope::subject(),
+                None,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let mut writer = super::super::ArchiveWriter::begin(
+            dir.path(),
+            &format!("{seq:064x}"),
+            prior,
+            &receipt,
+            "namespace",
+            1,
+        )
+        .unwrap();
+        writer
+            .append(
+                NativeRecord {
+                    version,
+                    relation: LineageRelationKind::Observation,
+                    execution,
+                    page: "page".into(),
+                    position: 0,
+                    previous: None,
+                    first_publication: false,
+                },
+                |_, _| Ok(None),
+            )
+            .unwrap();
+        let seal = writer.seal(&receipt, "namespace").unwrap();
+        (
+            Registration {
+                intent: text.into(),
+                sequence: seq,
+                seal,
+            },
+            file,
+        )
+    };
+    let (first, file_a) = build(&source, "first", 1, 0);
+    let reader = open(dir.path()).unwrap();
+    let cancel = AtomicBool::new(false);
+    let id_a = file_a.canonical_id().unwrap();
+    let (_, mut old_lookup) = reader
+        .prepare_reference_lookup(&source, std::slice::from_ref(&first), &cancel)
+        .unwrap();
+    let mut old_heads = reader
+        .prepare_history(vec![first.clone()], &cancel)
+        .unwrap();
+    let (_, mut same_lookup) = reader
+        .prepare_reference_lookup(&source, std::slice::from_ref(&first), &cancel)
+        .unwrap();
+    assert_eq!(old_lookup(&id_a).unwrap(), Some(file_a.clone()));
+    assert_eq!(same_lookup(&id_a).unwrap(), Some(file_a.clone()));
+    assert!(old_heads(Index::Head, "first").unwrap().is_some());
+
+    let (second, file_b) = build(&source, "second", 2, 1);
+    let id_b = file_b.canonical_id().unwrap();
+    let changed = [first.clone(), second.clone()];
+    let mut incorrect = changed.clone();
+    incorrect[1].seal.root.push('x');
+    assert!(reader
+        .prepare_reference_lookup(&source, &incorrect, &cancel)
+        .is_err());
+    assert!(reader.prepare_history(incorrect.to_vec(), &cancel).is_err());
+    // Failed verification leaves both previously validated views untouched.
+    assert_eq!(old_lookup(&id_a).unwrap(), Some(file_a.clone()));
+    let (_, mut new_lookup) = reader
+        .prepare_reference_lookup(&source, &changed, &cancel)
+        .unwrap();
+    assert!(old_lookup(&id_a).is_err());
+    assert_eq!(new_lookup(&id_a).unwrap(), Some(file_a.clone()));
+    assert_eq!(new_lookup(&id_b).unwrap(), Some(file_b));
+    let mut heads = reader.prepare_history(changed.to_vec(), &cancel).unwrap();
+    assert!(heads(Index::Head, "first").unwrap().is_some());
+    assert!(heads(Index::Head, "second").unwrap().is_some());
+    assert!(old_heads(Index::Head, "second").unwrap().is_none());
+
+    // A changed prefix does not expose records from a registration outside the list.
+    let (_, mut rewound) = reader
+        .prepare_reference_lookup(&source, std::slice::from_ref(&first), &cancel)
+        .unwrap();
+    assert_eq!(rewound(&id_a).unwrap(), Some(file_a.clone()));
+    assert!(rewound(&id_b).unwrap().is_none());
+    let mut heads = reader.prepare_history(vec![first], &cancel).unwrap();
+    assert!(heads(Index::Head, "second").unwrap().is_none());
+    assert!(reader
+        .prepare_reference_lookup(
+            &SourceRevisionRef {
+                revision: 2,
+                ..source.clone()
+            },
+            &changed,
+            &cancel,
+        )
+        .is_err());
+    for i in 3..21 {
+        let other = SourceRevisionRef {
+            source_id: format!("source-{i}"),
+            ..source.clone()
+        };
+        let (archive, file) = build(&other, "first", i, 0);
+        let (_, mut lookup) = reader
+            .prepare_reference_lookup(&other, std::slice::from_ref(&archive), &cancel)
+            .unwrap();
+        assert_eq!(lookup(&file.canonical_id().unwrap()).unwrap(), Some(file));
+        let mut branch = reader.prepare_history(vec![archive], &cancel).unwrap();
+        assert!(branch(Index::Head, "first").unwrap().is_some());
+    }
+    // Rotating through more than the old caps cannot evict this source.
+    assert_eq!(rewound(&id_a).unwrap(), Some(file_a));
 }

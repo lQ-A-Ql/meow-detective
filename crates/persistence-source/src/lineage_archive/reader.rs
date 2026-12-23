@@ -9,19 +9,22 @@ use super::{
 pub(super) use cache::ProofNodes;
 use persistence_fjall::{KeyspaceName, ScanDirection, SourceReadSnapshot, SourceStore};
 use persistence_sqlite::repositories::{
-    ArchiveRead, ArchiveSeal, HistoricalReferenceLookup,
-    LineageArchiveIndexedRecord as IndexedRecord, LineageArchiveRegistration as Registration,
-    VerifiedArchiveRecords,
+    ArchiveRead, ArchiveSeal, HistoricalRecordLookup, HistoricalReferenceKeys,
+    HistoricalReferenceLookup, LineageArchiveIndexedRecord as IndexedRecord,
+    LineageArchiveRegistration as Registration, VerifiedArchiveRecords,
 };
 use std::{
     cell::RefCell,
     path::{Path, PathBuf},
+    rc::Rc,
     sync::Arc,
 };
 
 struct Reader {
     store: Arc<SourceStore>,
-    view: RefCell<ReadView>,
+    view: RefCell<Option<ReadView>>,
+    reference_history: Rc<RefCell<reference_lookup::ReferenceHistory>>,
+    head_history: RefCell<super::history::HistoryMemo>,
     root: PathBuf,
 }
 
@@ -59,10 +62,11 @@ impl ReadView {
 
 pub(super) fn open(root: &Path) -> Result<Box<dyn ArchiveRead>> {
     let store = open_store(root, false)?;
-    let view = RefCell::new(ReadView::new(&store));
     Ok(Box::new(Reader {
         store,
-        view,
+        view: Default::default(),
+        reference_history: Default::default(),
+        head_history: Default::default(),
         root: root.to_owned(),
     }))
 }
@@ -271,20 +275,34 @@ pub(super) fn scan_index(
 }
 
 impl ArchiveRead for Reader {
+    fn prepare_history(
+        &self,
+        registrations: Vec<Registration>,
+        cancel: &std::sync::atomic::AtomicBool,
+    ) -> Result<Box<HistoricalRecordLookup>> {
+        let mut history = self.head_history.borrow_mut().prepare(
+            self.store.database().read_snapshot(),
+            registrations,
+            cancel,
+        )?;
+        Ok(Box::new(move |index, key| history.lookup(index, key)))
+    }
+
     fn latest_head(
         &self,
         registration: &Registration,
         id: &str,
         changes_only: bool,
     ) -> Result<Option<IndexedRecord>> {
-        let mut view = self.view.borrow_mut();
+        let mut slot = self.view.borrow_mut();
+        let view = slot.get_or_insert_with(|| ReadView::new(&self.store));
         let seal = &registration.seal;
         view.check_seal(&self.store, seal)?;
         let ReadView {
             snapshot,
             proof_nodes,
             ..
-        } = &mut *view;
+        } = view;
         let mut before = None;
         while let Some(hit) = scan_index(
             snapshot,
@@ -313,14 +331,15 @@ impl ArchiveRead for Reader {
         after: u64,
         limit: usize,
     ) -> Result<Vec<IndexedRecord>> {
-        let mut view = self.view.borrow_mut();
+        let mut slot = self.view.borrow_mut();
+        let view = slot.get_or_insert_with(|| ReadView::new(&self.store));
         let seal = &registration.seal;
         view.check_seal(&self.store, seal)?;
         let ReadView {
             snapshot,
             proof_nodes,
             ..
-        } = &mut *view;
+        } = view;
         scan_index(
             snapshot,
             proof_nodes,
@@ -334,13 +353,19 @@ impl ArchiveRead for Reader {
 
     fn prepare_reference_lookup(
         &self,
-        case: &str,
+        scope: &domain::structure::SourceRevisionRef,
         registrations: &[Registration],
         cancel: &std::sync::atomic::AtomicBool,
-        visit: &mut dyn FnMut(&str),
-    ) -> Result<Box<HistoricalReferenceLookup>> {
+    ) -> Result<(Rc<HistoricalReferenceKeys>, Box<HistoricalReferenceLookup>)> {
         let snapshot = self.store.database().read_snapshot();
-        reference_lookup::prepare(&self.root, snapshot, case, registrations, cancel, visit)
+        reference_lookup::prepare(
+            &self.reference_history,
+            &self.root,
+            snapshot,
+            scope,
+            registrations,
+            cancel,
+        )
     }
 
     fn verify(&self, registration: &Registration) -> Result<()> {

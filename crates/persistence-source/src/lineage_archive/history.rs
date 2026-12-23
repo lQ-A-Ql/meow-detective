@@ -2,9 +2,10 @@ use super::{family, open_store, reader, scan, storage_error, Error, Index, Nativ
 use persistence_fjall::{decode_key, KeyPart, ScanDirection, SourceReadSnapshot};
 use persistence_sqlite::repositories::LineageArchiveRegistration as Registration;
 use std::{
-    collections::hash_map::RandomState,
+    collections::{hash_map::RandomState, HashMap},
     hash::BuildHasher,
     path::Path,
+    rc::Rc,
     sync::atomic::{AtomicBool, Ordering},
 };
 
@@ -15,10 +16,11 @@ const HISTORY_WORDS: usize = 256 * 1024;
 pub struct ArchiveHistory {
     registrations: Vec<Registration>,
     snapshot: SourceReadSnapshot,
-    keys: HistoryKeys,
+    keys: Rc<HistoryKeys>,
     nodes: reader::ProofNodes,
 }
 
+#[derive(Clone)]
 struct HistoryKeys {
     hasher: RandomState,
     entries: Vec<u64>,
@@ -61,49 +63,11 @@ impl ArchiveHistory {
         registrations: Vec<Registration>,
         cancel: &AtomicBool,
     ) -> Result<Self> {
-        let snapshot = open_store(root, false)?.database().read_snapshot();
-        let mut keys = HistoryKeys::new();
-        let check = || {
-            if cancel.load(Ordering::Acquire) {
-                return Err(Error::Database(persistence_sqlite::DbError::ReadCancelled));
-            }
-            Ok(())
-        };
-
-        for registration in &registrations {
-            check()?;
-            let seal = &registration.seal;
-            reader::validate_seal(&snapshot, seal)?;
-            let mut counts = [0u64; 2];
-            let digest =
-                scan::index_digest_visit(&snapshot, &seal.storage_key, |name, key, value| {
-                    check()?;
-                    let (index, slot) = if name == family(Index::Head) {
-                        (Index::Head, 0)
-                    } else if name == family(Index::Version) {
-                        (Index::Version, 1)
-                    } else {
-                        return Ok(());
-                    };
-                    counts[slot] += 1;
-                    if counts[slot] > seal.count {
-                        return Err(Error::Conflict("archive history index count"));
-                    }
-                    let id = history_id(name, &seal.storage_key, seal.count, key, value)?;
-                    keys.remember(index, &id);
-                    Ok(())
-                })?;
-            if digest != seal.index_digest || counts != [seal.count; 2] {
-                return Err(Error::Conflict("archive history indexes"));
-            }
-        }
-
-        Ok(Self {
+        HistoryMemo::default().prepare(
+            open_store(root, false)?.database().read_snapshot(),
             registrations,
-            snapshot,
-            keys,
-            nodes: reader::ProofNodes::default(),
-        })
+            cancel,
+        )
     }
 
     pub fn lookup(&mut self, index: Index, id: &str) -> Result<Option<NativeRecord>> {
@@ -133,6 +97,127 @@ impl ArchiveHistory {
         }
         Ok(None)
     }
+}
+
+// One advisory filter per session. Entries from older branch views can only
+// add false positives: exact lookups always use the requested registered list.
+#[derive(Default)]
+pub(super) struct HistoryMemo {
+    entries: HashMap<(String, u64, String), Vec<Registration>>,
+    keys: Option<Rc<HistoryKeys>>,
+}
+
+impl HistoryMemo {
+    pub(super) fn prepare(
+        &mut self,
+        snapshot: SourceReadSnapshot,
+        registrations: Vec<Registration>,
+        cancel: &AtomicBool,
+    ) -> Result<ArchiveHistory> {
+        let check = || {
+            if cancel.load(Ordering::Acquire) {
+                Err(Error::Database(persistence_sqlite::DbError::ReadCancelled))
+            } else {
+                Ok(())
+            }
+        };
+        check()?;
+        let first = registrations.first().map(|entry| &entry.seal);
+        let scope = first.map(|seal| (seal.source_id.clone(), seal.revision, seal.kind.clone()));
+        let previous = scope.as_ref().and_then(|key| self.entries.get(key));
+        let prefix = previous.map_or(0, |entries| {
+            entries
+                .iter()
+                .zip(&registrations)
+                .take_while(|(stored, current)| stored == current)
+                .count()
+        });
+        // An older high-water view can use the same superset filter without
+        // forgetting that the longer prefix has also been verified.
+        let retain_longer =
+            previous.is_some_and(|entries| prefix == registrations.len() && entries.len() > prefix);
+
+        for registration in &registrations {
+            check()?;
+            let seal = &registration.seal;
+            if first.is_some_and(|first| {
+                (seal.source_id.as_str(), seal.revision, seal.kind.as_str())
+                    != (
+                        first.source_id.as_str(),
+                        first.revision,
+                        first.kind.as_str(),
+                    )
+            }) {
+                return Err(Error::Conflict("archive history scope"));
+            }
+            reader::validate_seal(&snapshot, seal)?;
+        }
+        if registrations
+            .windows(2)
+            .any(|pair| pair[0].sequence >= pair[1].sequence)
+        {
+            return Err(Error::Conflict("archive history registration order"));
+        }
+        let keys = if let Some(keys) = self.keys.as_ref().filter(|_| prefix == registrations.len())
+        {
+            Rc::clone(keys)
+        } else {
+            let mut keys = self
+                .keys
+                .as_ref()
+                .map_or_else(HistoryKeys::new, |keys| (**keys).clone());
+            for registration in &registrations[prefix..] {
+                add_archive_keys(&snapshot, &registration.seal, &mut keys, check)?;
+            }
+            Rc::new(keys)
+        };
+        check()?;
+        if !retain_longer {
+            if let Some(scope) = scope {
+                self.entries.insert(scope, registrations.clone());
+            }
+        }
+        self.keys = Some(Rc::clone(&keys));
+        tracing::trace!(target: "meow_import_postprocess", stage = "lineageArchiveAssertionHistory",
+            reused_archives = prefix, scanned_archives = registrations.len() - prefix,
+            "prepared historical assertion index");
+        Ok(ArchiveHistory {
+            registrations,
+            snapshot,
+            keys,
+            nodes: reader::ProofNodes::default(),
+        })
+    }
+}
+
+fn add_archive_keys(
+    snapshot: &SourceReadSnapshot,
+    seal: &persistence_sqlite::repositories::ArchiveSeal,
+    keys: &mut HistoryKeys,
+    check: impl Fn() -> Result<()>,
+) -> Result<()> {
+    let mut counts = [0u64; 2];
+    let digest = scan::index_digest_visit(snapshot, &seal.storage_key, |name, key, value| {
+        check()?;
+        let (index, slot) = if name == family(Index::Head) {
+            (Index::Head, 0)
+        } else if name == family(Index::Version) {
+            (Index::Version, 1)
+        } else {
+            return Ok(());
+        };
+        counts[slot] += 1;
+        if counts[slot] > seal.count {
+            return Err(Error::Conflict("archive history index count"));
+        }
+        let id = history_id(name, &seal.storage_key, seal.count, key, value)?;
+        keys.remember(index, &id);
+        Ok(())
+    })?;
+    if digest != seal.index_digest || counts != [seal.count; 2] {
+        return Err(Error::Conflict("archive history indexes"));
+    }
+    Ok(())
 }
 
 pub(super) fn history_id(
