@@ -225,7 +225,6 @@ fn assert_derived_artifact_archive(
                     &source.case_id,
                     archive.seal.clone(),
                     &std::sync::atomic::AtomicBool::new(false),
-                    32 * 1024,
                 ),
                 Err(LineageRepoError::Binding(
                     "archive verification requires no case transaction"
@@ -237,7 +236,6 @@ fn assert_derived_artifact_archive(
                 &source.case_id,
                 archive.seal.clone(),
                 &std::sync::atomic::AtomicBool::new(false),
-                32 * 1024,
             )?;
             Ok(())
         })
@@ -247,7 +245,6 @@ fn assert_derived_artifact_archive(
             &source.case_id,
             archive.seal.clone(),
             &std::sync::atomic::AtomicBool::new(true),
-            32 * 1024,
         ),
         Err(LineageRepoError::Database(DbError::ReadCancelled))
     ));
@@ -258,7 +255,6 @@ fn assert_derived_artifact_archive(
             &source.case_id,
             incorrect_seal,
             &std::sync::atomic::AtomicBool::new(false),
-            32 * 1024,
         ),
         Err(LineageRepoError::Conflict("archive seal"))
     ));

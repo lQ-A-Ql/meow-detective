@@ -311,7 +311,6 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         case: &str,
         seal: ArchiveSeal,
         cancel: &std::sync::atomic::AtomicBool,
-        predecode_bytes: usize,
     ) -> LineageRepoResult<PreparedArchiveRegistration> {
         if !self.conn.is_autocommit() {
             return Err(LineageRepoError::Binding(
@@ -321,10 +320,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         let case_root = crate::connection::case_root_from_connection(self.conn)?
             .ok_or(LineageRepoError::Binding("archive case root"))?;
         let records = if seal.kind == "native-processing" {
-            Some(
-                self.reader()?
-                    .pin_verified_records(&seal, cancel, predecode_bytes)?,
-            )
+            Some(self.reader()?.prepare_verified_records(&seal, cancel)?)
         } else {
             None
         };

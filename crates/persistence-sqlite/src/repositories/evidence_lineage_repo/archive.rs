@@ -115,11 +115,10 @@ pub trait ArchiveRead {
     ) -> LineageRepoResult<()>;
 
     fn verify(&self, registration: &Registration) -> LineageRepoResult<()>;
-    fn pin_verified_records(
+    fn prepare_verified_records(
         &self,
         seal: &ArchiveSeal,
         cancel: &std::sync::atomic::AtomicBool,
-        predecode_bytes: usize,
     ) -> LineageRepoResult<Box<dyn VerifiedArchiveRecords>>;
 
     fn verify_records(
@@ -129,15 +128,14 @@ pub trait ArchiveRead {
     ) -> LineageRepoResult<()>;
 }
 
-/// Inputs needed for current-case validation. Record storage remains private
-/// to the archive adapter and may be streamed from its verified snapshot.
+/// Inputs needed for current-case validation, extracted during archive preflight.
 pub struct ArchiveRegistrationInput<'a> {
     pub execution: &'a ExecutionEvidenceLink,
     pub subject: &'a EvidenceRef,
     pub fixed_inputs: &'a [EvidenceRef],
 }
 
-/// Iterates the same immutable snapshot whose record and index digests were checked.
+/// Replays only the validation inputs extracted from the verified archive.
 pub trait VerifiedArchiveRecords {
     fn visit(
         &self,

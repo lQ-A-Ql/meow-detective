@@ -1,22 +1,26 @@
 mod cache;
+mod registration;
 
 use super::{
     index_key, indexes, merkle, node_key, open_store, record_key, storage_error, Error, Index,
     NativeRecord, Result,
 };
 pub(super) use cache::ProofNodes;
-use cache::{PrefixBudget, PreparedRow, VerifiedRecords};
-use domain::evidence_lineage::EvidenceKind;
 use persistence_fjall::{KeyspaceName, ScanDirection, SourceReadSnapshot, SourceStore};
 use persistence_sqlite::repositories::{
     ArchiveRead, ArchiveSeal, LineageArchiveIndexedRecord as IndexedRecord,
     LineageArchiveRegistration as Registration, VerifiedArchiveRecords,
 };
-use std::{cell::RefCell, path::Path, sync::Arc};
+use std::{
+    cell::RefCell,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 struct Reader {
     store: Arc<SourceStore>,
     view: RefCell<ReadView>,
+    root: PathBuf,
 }
 
 struct ReadView {
@@ -54,7 +58,11 @@ impl ReadView {
 pub(super) fn open(root: &Path) -> Result<Box<dyn ArchiveRead>> {
     let store = open_store(root, false)?;
     let view = RefCell::new(ReadView::new(&store));
-    Ok(Box::new(Reader { store, view }))
+    Ok(Box::new(Reader {
+        store,
+        view,
+        root: root.to_owned(),
+    }))
 }
 
 fn required(snapshot: &SourceReadSnapshot, key: &[u8]) -> Result<Vec<u8>> {
@@ -365,11 +373,10 @@ impl ArchiveRead for Reader {
         Ok(())
     }
 
-    fn pin_verified_records(
+    fn prepare_verified_records(
         &self,
         seal: &ArchiveSeal,
         cancel: &std::sync::atomic::AtomicBool,
-        predecode_bytes: usize,
     ) -> Result<Box<dyn VerifiedArchiveRecords>> {
         let check = || {
             if cancel.load(std::sync::atomic::Ordering::Acquire) {
@@ -380,39 +387,17 @@ impl ArchiveRead for Reader {
         check()?;
         let snapshot = self.store.database().read_snapshot();
         validate_seal(&snapshot, seal)?;
-        let mut budget = PrefixBudget {
-            remaining: predecode_bytes,
-        };
-        let mut prefix = Vec::new();
+        let mut writer = registration::RegistrationWriter::open(&self.root)?;
         super::scan::verify_record_bytes(&snapshot, seal, |bytes| {
             check()?;
-            if budget.admit(bytes.len()) {
-                let row = super::scan::decode_record(seal, bytes)?;
-                let definition = row.version.definition();
-                if !matches!(
-                    definition.subject.kind(),
-                    EvidenceKind::Artifact | EvidenceKind::Timeline
-                ) {
-                    return Err(Error::Binding("processing archive evidence"));
-                }
-                prefix.push(PreparedRow {
-                    execution: row.execution,
-                    subject: definition.subject.clone(),
-                    fixed_inputs: definition.fixed_inputs.clone(),
-                });
-            }
-            Ok(())
+            writer.push(&super::scan::decode_record(seal, bytes)?)
         })?;
         if super::scan::index_digest_checked(&snapshot, &seal.storage_key, check)?
             != seal.index_digest
         {
             return Err(Error::Conflict("archive indexes"));
         }
-        Ok(Box::new(VerifiedRecords {
-            snapshot,
-            seal: seal.clone(),
-            prefix,
-        }))
+        writer.finish(seal.count)
     }
 
     fn verify_records(

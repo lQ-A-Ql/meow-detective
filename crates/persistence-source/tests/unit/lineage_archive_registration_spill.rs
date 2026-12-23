@@ -1,0 +1,23 @@
+use super::*;
+
+#[test]
+fn registration_replay_rejects_a_truncated_or_extended_spill() {
+    let file = tempfile::tempfile().unwrap();
+    let mut spill = VerifiedRegistration {
+        file: RefCell::new(file),
+        count: 1,
+        bytes: 4,
+        digest: Sha256::digest([]).into(),
+    };
+    assert!(matches!(
+        spill.visit(&mut |_| panic!("no complete input")),
+        Err(Error::Database(DbError::Io(error)))
+            if error.kind() == std::io::ErrorKind::UnexpectedEof
+    ));
+    spill.count = 0;
+    spill.file.get_mut().write_all(&[1]).unwrap();
+    assert!(matches!(
+        spill.visit(&mut |_| panic!("empty input")),
+        Err(Error::Conflict("archive registration spill"))
+    ));
+}

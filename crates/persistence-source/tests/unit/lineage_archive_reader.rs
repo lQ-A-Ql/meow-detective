@@ -61,19 +61,7 @@ fn proof_node_cache_bypasses_wide_levels_and_respects_capacity() {
 }
 
 #[test]
-fn predecode_budget_reserves_a_prefix_and_does_not_restart_after_overflow() {
-    let first_charge = 4096 * 4 + std::mem::size_of::<PreparedRow>() * 2;
-    let mut budget = PrefixBudget {
-        remaining: first_charge * 2,
-    };
-    assert!(budget.admit(4096));
-    assert!(!budget.admit(4097));
-    assert!(!budget.admit(2));
-    assert!(!PrefixBudget { remaining: 0 }.admit(2));
-}
-
-#[test]
-fn registration_stream_resumes_after_cached_prefix_without_rereading_it() {
+fn record_scan_verifies_the_complete_sequence() {
     use persistence_fjall::{DatabaseConfig, PersistMode, WriteAction};
 
     let directory = tempfile::tempdir().unwrap();
@@ -90,7 +78,8 @@ fn registration_stream_resumes_after_cached_prefix_without_rereading_it() {
         kind: "native-processing".into(),
         prior_sequence: 0,
     };
-    let rows = (1..=seal.count)
+    // Ordinal zero shares the record prefix but stores the seal.
+    let rows = (0..=seal.count)
         .map(|ordinal| WriteAction::Put {
             keyspace: KeyspaceName::Meta,
             key: record_key(&seal.storage_key, ordinal).unwrap(),
@@ -103,11 +92,11 @@ fn registration_stream_resumes_after_cached_prefix_without_rereading_it() {
         .unwrap();
     let snapshot = store.database().read_snapshot();
     let mut seen = Vec::new();
-    super::super::scan::walk_records(&snapshot, &seal, 2, |ordinal, bytes| {
+    super::super::scan::walk_records(&snapshot, &seal, |ordinal, bytes| {
         assert_eq!(bytes, ordinal.to_be_bytes());
         seen.push(ordinal);
         Ok(())
     })
     .unwrap();
-    assert_eq!(seen, [3, 4]);
+    assert_eq!(seen, [1, 2, 3, 4]);
 }

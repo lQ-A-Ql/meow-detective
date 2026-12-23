@@ -108,7 +108,7 @@ pub(super) fn verify_record_bytes(
     mut visit: impl FnMut(&[u8]) -> Result<()>,
 ) -> Result<()> {
     let mut tree = merkle::Frontier::default();
-    walk_records(snapshot, seal, 0, |ordinal, value| {
+    walk_records(snapshot, seal, |ordinal, value| {
         tree.append(merkle::leaf(&seal.manifest, ordinal, value), |_, _, _| {
             Ok(())
         })?;
@@ -131,16 +131,16 @@ pub(super) fn decode_record(seal: &ArchiveSeal, value: &[u8]) -> Result<NativeRe
 pub(super) fn walk_records(
     snapshot: &SourceReadSnapshot,
     seal: &ArchiveSeal,
-    after: u64,
     mut visit: impl FnMut(u64, &[u8]) -> Result<()>,
 ) -> Result<()> {
     let scope = &seal.storage_key;
-    let mut count = after;
+    let mut count = 0u64;
     scan(
         snapshot,
         "lineage.record.v1",
         scope,
-        Some(record_key(scope, after)?),
+        // Ordinal zero is the persisted seal, not a fact.
+        Some(record_key(scope, 0)?),
         |key, value| {
             let ordinal = count.checked_add(1).ok_or(Error::Limit("archive count"))?;
             if ordinal > seal.count || key != record_key(scope, ordinal)? {

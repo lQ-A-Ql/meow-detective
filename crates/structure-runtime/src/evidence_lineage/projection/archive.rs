@@ -7,7 +7,7 @@ use persistence_sqlite::repositories::{
     ProjectionProgress, ProjectionSession, SnapshotExecutionEvidence, VerifiedLineagePage,
 };
 use persistence_sqlite::CaseWriteSession;
-use source_kernel::resources::{current_pool, ResourceError, ResourcePermit, Resources};
+use source_kernel::resources::{current_pool, ResourcePermit, Resources};
 
 use super::super::{
     LineageManifest, LineageOrigin, LineagePublicationError as Error,
@@ -119,7 +119,7 @@ impl ArchiveBuild {
         let permit = current_pool().try_acquire(
             Resources {
                 bytes: 40 * 1024 * 1024 + ArchiveHistory::FILTER_BYTES * u64::from(has_history),
-                handles: 8 + u64::from(has_history),
+                handles: 8 + u64::from(has_history) + u64::from(kind == "native-processing"),
                 ..Default::default()
             },
             Some(cancel),
@@ -295,7 +295,6 @@ fn prepare_archive_finalization(
     cancel: &AtomicBool,
 ) -> Result<(
     Option<persistence_source::runtime::ReadOnlySourceStorageHandle>,
-    Option<ResourcePermit>,
     persistence_sqlite::repositories::PreparedArchiveRegistration,
 )> {
     let generation = manifest.binding.receipt.generation();
@@ -311,36 +310,11 @@ fn prepare_archive_finalization(
     } else {
         None
     };
-    const PREDECODE_BYTES: usize = 32 * 1024 * 1024;
-    let predecode_permit = if seal.kind == "native-processing" {
-        match current_pool().try_acquire(
-            Resources {
-                bytes: PREDECODE_BYTES as u64,
-                ..Default::default()
-            },
-            Some(cancel),
-        ) {
-            Ok(permit) => Some(permit),
-            Err(ResourceError::Busy | ResourceError::Limit { .. }) => None,
-            Err(error) => return Err(error.into()),
-        }
-    } else {
-        None
-    };
-    let predecode_bytes = if predecode_permit.is_some() {
-        PREDECODE_BYTES
-    } else {
-        0
-    };
     let prepared = measure_wall("lineageArchiveVerify", || {
-        EvidenceLineageRepo::new(connection).prepare_archive_registration(
-            &source.case_id,
-            seal,
-            cancel,
-            predecode_bytes,
-        )
+        EvidenceLineageRepo::new(connection)
+            .prepare_archive_registration(&source.case_id, seal, cancel)
     })?;
-    Ok((catalog, predecode_permit, prepared))
+    Ok((catalog, prepared))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -379,7 +353,7 @@ fn finalize_archive(
     let source = manifest.binding.receipt.generation().source_revision();
     loop {
         evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
-        let (catalog, _predecode_permit, prepared) =
+        let (catalog, prepared) =
             prepare_archive_finalization(connection, manifest, seal.clone(), cancel)?;
         let catalog_snapshot = catalog.as_ref().map(|catalog| catalog.snapshot());
         let outcome = connection.with_durable_publication(|connection| {
