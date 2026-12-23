@@ -312,7 +312,7 @@ impl ProjectionValidation {
         Ok(())
     }
 
-    fn require_generation<M: crate::CaseAccessMode>(
+    pub(super) fn require_generation<M: crate::CaseAccessMode>(
         &mut self,
         repository: &EvidenceLineageRepo<'_, M>,
         generation: &GenerationRef,

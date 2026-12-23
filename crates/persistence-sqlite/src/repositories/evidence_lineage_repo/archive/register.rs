@@ -4,6 +4,7 @@ use super::super::{
 };
 use super::{ArchiveSeal, Registration};
 use crate::repositories::AuditAction;
+use domain::evidence_lineage::EvidenceKind;
 use rusqlite::params;
 
 impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
@@ -28,6 +29,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         authority: &mut ProjectionExecutionAuthority<'_, '_>,
         seal: &ArchiveSeal,
         cancel: &std::sync::atomic::AtomicBool,
+        catalog_contains: impl Fn(&str) -> LineageRepoResult<bool>,
     ) -> LineageRepoResult<u64>
     where
         M: crate::CaseWriteMode,
@@ -107,10 +109,28 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                         }
                         authority.validation.require_available(self, subject)?;
                     }
-                    // A new subject is only visible after registration. Its membership was
-                    // verified before sealing; its already-published parents must still be live.
+                    let generation = record.execution.verification().receipt().generation();
                     for parent in &definition.fixed_inputs {
-                        authority.validation.require_available(self, parent)?;
+                        let catalog_file = parent.kind() == EvidenceKind::File
+                            && parent.generation() == Some(generation)
+                            && self
+                                .reference(parent.case_id(), &parent.canonical_id()?)?
+                                .is_none();
+                        if catalog_file {
+                            // Native catalog membership can prove a file before a separate
+                            // traversal publishes a lineage assertion for that file.
+                            authority.validation.require_generation(self, generation)?;
+                            let file_id = parent
+                                .local_id()
+                                .ok_or(LineageRepoError::Binding("archive parent file identity"))?;
+                            if !catalog_contains(file_id)? {
+                                return Err(LineageRepoError::Binding(
+                                    "archive parent file membership",
+                                ));
+                            }
+                        } else {
+                            authority.validation.require_available(self, parent)?;
+                        }
                         authority.validation.require_receipt_inputs(self, parent)?;
                     }
                     Ok(())

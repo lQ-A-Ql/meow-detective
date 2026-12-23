@@ -14,6 +14,96 @@ use fixture::Fixture;
 mod publication_order;
 
 #[test]
+fn artifacts_archive_catalog_parents_without_namespace_traversal() {
+    use crate::structure_runtime::{run, NativeProcessingSelection, RuntimeStart};
+    use domain::evidence_lineage::{EvidenceKind, EvidenceRef, ReceiptRef};
+    use domain::structure::StructureSubmission;
+    use persistence_sqlite::repositories::EvidenceLineageRepo;
+
+    let mut fixture = Fixture::new();
+    let capture = support::catalog_with_inputs(
+        &mut fixture,
+        "archive-catalog-parent",
+        domain::DataSourcePlatform::Linux,
+        &[("home/analyst/.bash_history", b"whoami\npwd\n")],
+    );
+    let mut request = support::request(&fixture, &capture);
+    request.analysis_profiles = ["native-artifacts".into()].into_iter().collect();
+    let seed = support::seed(&fixture, &request, &capture);
+    let registry = support::registry_for_selection(
+        ImportAnalysisMode::MetadataOnly,
+        Some(1),
+        NativeProcessingSelection::Artifacts,
+    );
+    let owner = fixture.running(&request, "archive-catalog-parent");
+    let submission = StructureSubmission::from_registered(&request).unwrap();
+    let report = run(
+        RuntimeStart {
+            connection: &mut fixture.connection,
+            case_root: fixture.root.path(),
+            request: &request,
+            registry: &registry,
+            owner: &owner,
+            submission: &submission,
+            cancel: &fixture.cancel,
+        },
+        vec![seed],
+        vec![],
+    )
+    .unwrap();
+    let result = report
+        .analysis_results
+        .values()
+        .find(|result| result.details["kind"] == "artifacts")
+        .expect("artifact processing must complete");
+    let generation = ReceiptRef::from_snapshot(&result.receipt)
+        .unwrap()
+        .generation()
+        .clone();
+    let reopened =
+        persistence_sqlite::CaseReadSession::open(&fixture.root.path().join("app.db")).unwrap();
+    let repo = EvidenceLineageRepo::new(&reopened);
+    let archives = repo.archives(&fixture.case_id.0, i64::MAX as u64).unwrap();
+    assert!(archives
+        .iter()
+        .all(|archive| archive.seal.kind != "namespace"));
+    let archive = archives
+        .iter()
+        .find(|archive| archive.seal.receipt_id == result.receipt.id)
+        .expect("artifact archive was registered without a namespace archive");
+    let mut file_parents = 0;
+    for ordinal in 1..=archive.seal.count {
+        let proof = persistence_source::lineage_archive_inclusion_proof(
+            fixture.root.path(),
+            archive,
+            ordinal,
+        )
+        .unwrap();
+        let definition = proof.record.version.definition();
+        for file in definition
+            .fixed_inputs
+            .iter()
+            .filter(|r| r.kind() == EvidenceKind::File)
+        {
+            assert_eq!(file.generation(), Some(&generation));
+            assert_eq!(
+                repo.reference(&fixture.case_id.0, &file.canonical_id().unwrap())
+                    .unwrap(),
+                Some(
+                    EvidenceRef::file(
+                        generation.clone(),
+                        domain::FileEntryId(file.local_id().unwrap().to_owned()),
+                    )
+                    .unwrap()
+                )
+            );
+            file_parents += 1;
+        }
+    }
+    assert!(file_parents >= 2);
+}
+
+#[test]
 fn producer_policies_preserve_persisted_processing_identities() {
     use crate::runs::NativeProcessingKind as Kind;
     let extraction = analysis_core::analysis_service::analysis_extraction_policy_identity();

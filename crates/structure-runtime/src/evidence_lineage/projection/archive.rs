@@ -1,7 +1,7 @@
 use std::sync::atomic::AtomicBool;
 
 use domain::structure::StructureResourcePolicy;
-use persistence_source::ArchiveWriter;
+use persistence_source::{runtime::open_source_read_only, ArchiveWriter};
 use persistence_sqlite::repositories::{
     EvidenceLineageRepo, LineageArchiveRecord as NativeRecord,
     LineageArchiveRegistration as Registration, PreparedProjectionBatch, ProjectionProgress,
@@ -267,6 +267,22 @@ pub(super) fn advance(
                 cursor: None,
             };
             let pages = &recovered.pages;
+            let generation = manifest.binding.receipt.generation();
+            let source = generation.source_revision();
+            let catalog = if seal.kind == "native-processing" {
+                let root = connection.case_root()?.ok_or(Error::Binding)?;
+                let active = open_source_read_only(&root, &source.source_id)?;
+                let catalog = active.catalog_handle(&source.source_id)?;
+                if source_kernel::source_runtime::catalog_generation(source, &catalog)?
+                    != *generation
+                {
+                    return Err(Error::Binding);
+                }
+                Some(catalog)
+            } else {
+                None
+            };
+            let catalog_snapshot = catalog.as_ref().map(|catalog| catalog.snapshot());
             connection.with_durable_publication(|connection| {
                 session.commit(connection, |session, tx| -> Result<_> {
                     evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
@@ -289,7 +305,19 @@ pub(super) fn advance(
                         Some(membership.evidence()),
                         &mut authority,
                     )?;
-                    repo.register_archive(tx, &mut authority, &seal, cancel)?;
+                    repo.register_archive(tx, &mut authority, &seal, cancel, |file_id| {
+                        let (catalog, snapshot) =
+                            catalog.as_ref().zip(catalog_snapshot.as_ref()).ok_or(
+                                persistence_sqlite::repositories::LineageRepoError::Binding(
+                                    "archive parent catalog",
+                                ),
+                            )?;
+                        catalog
+                            .catalog_contains(snapshot, &source.source_id, file_id)
+                            .map_err(|error| {
+                                persistence_sqlite::DbError::Io(std::io::Error::other(error)).into()
+                            })
+                    })?;
                     evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
                     super::canonical_batch::complete_canonical_page(
                         tx,
