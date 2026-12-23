@@ -1,4 +1,5 @@
 mod cache;
+mod reference_lookup;
 mod registration;
 
 use super::{
@@ -8,8 +9,9 @@ use super::{
 pub(super) use cache::ProofNodes;
 use persistence_fjall::{KeyspaceName, ScanDirection, SourceReadSnapshot, SourceStore};
 use persistence_sqlite::repositories::{
-    ArchiveRead, ArchiveSeal, LineageArchiveIndexedRecord as IndexedRecord,
-    LineageArchiveRegistration as Registration, VerifiedArchiveRecords,
+    ArchiveRead, ArchiveSeal, HistoricalReferenceLookup,
+    LineageArchiveIndexedRecord as IndexedRecord, LineageArchiveRegistration as Registration,
+    VerifiedArchiveRecords,
 };
 use std::{
     cell::RefCell,
@@ -330,36 +332,15 @@ impl ArchiveRead for Reader {
         )
     }
 
-    fn visit_reference_ids(
+    fn prepare_reference_lookup(
         &self,
-        registration: &Registration,
+        case: &str,
+        registrations: &[Registration],
         cancel: &std::sync::atomic::AtomicBool,
         visit: &mut dyn FnMut(&str),
-    ) -> Result<()> {
+    ) -> Result<Box<HistoricalReferenceLookup>> {
         let snapshot = self.store.database().read_snapshot();
-        let seal = &registration.seal;
-        validate_seal(&snapshot, seal)?;
-        let digest =
-            super::scan::index_digest_visit(&snapshot, &seal.storage_key, |name, key, value| {
-                if cancel.load(std::sync::atomic::Ordering::Acquire) {
-                    return Err(Error::Database(persistence_sqlite::DbError::ReadCancelled));
-                }
-                if name == super::family(Index::Reference) {
-                    let id = super::history::history_id(
-                        name,
-                        &seal.storage_key,
-                        seal.count,
-                        key,
-                        value,
-                    )?;
-                    visit(&id);
-                }
-                Ok(())
-            })?;
-        if digest != seal.index_digest {
-            return Err(Error::Conflict("archive indexes"));
-        }
-        Ok(())
+        reference_lookup::prepare(&self.root, snapshot, case, registrations, cancel, visit)
     }
 
     fn verify(&self, registration: &Registration) -> Result<()> {

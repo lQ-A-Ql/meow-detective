@@ -328,7 +328,8 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         let case_root = crate::connection::case_root_from_connection(self.conn)?
             .ok_or(LineageRepoError::Binding("archive case root"))?;
         let validation = if seal.kind == "native-processing" {
-            let filter = RegistrationReferenceFilter::prepare(self, case, &seal, cancel)?;
+            let (filter, mut lookup) =
+                RegistrationReferenceFilter::prepare(self, case, &seal, cancel)?;
             let mut parents = RegistrationLookup::new(PARENT_MEMO_ENTRIES);
             let mut references = 0u64;
             let mut cache_misses = 0u64;
@@ -344,7 +345,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                             cache_misses += 1;
                             archive_candidates += u64::from(!filter.excludes(parent, id));
                             let start = profile.then(std::time::Instant::now);
-                            let result = filter.proves_parent(self, parent, id);
+                            let result = filter.proves_parent(&mut *lookup, parent, id);
                             if let Some(start) = start {
                                 proof_ns += start.elapsed().as_nanos();
                             }

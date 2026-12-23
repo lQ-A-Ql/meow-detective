@@ -90,6 +90,8 @@ pub struct IndexedRecord {
     pub record: NativeRecord,
 }
 
+pub type HistoricalReferenceLookup = dyn FnMut(&str) -> LineageRepoResult<Option<EvidenceRef>>;
+
 pub trait ArchiveRead {
     fn latest_head(
         &self,
@@ -107,12 +109,14 @@ pub trait ArchiveRead {
         limit: usize,
     ) -> LineageRepoResult<Vec<IndexedRecord>>;
 
-    fn visit_reference_ids(
+    /// Build an ephemeral exact locator from the verified immutable reference indexes.
+    fn prepare_reference_lookup(
         &self,
-        registration: &Registration,
+        case: &str,
+        registrations: &[Registration],
         cancel: &std::sync::atomic::AtomicBool,
         visit: &mut dyn FnMut(&str),
-    ) -> LineageRepoResult<()>;
+    ) -> LineageRepoResult<Box<HistoricalReferenceLookup>>;
 
     fn verify(&self, registration: &Registration) -> LineageRepoResult<()>;
     fn prepare_verified_records(

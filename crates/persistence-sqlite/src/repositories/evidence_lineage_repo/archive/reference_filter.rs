@@ -1,5 +1,5 @@
 use super::super::{EvidenceLineageRepo, LineageRepoError, LineageRepoResult};
-use super::{ArchiveSeal, Registration};
+use super::{ArchiveSeal, HistoricalReferenceLookup, Registration};
 use domain::evidence_lineage::{EvidenceKind, EvidenceRef};
 use std::{collections::hash_map::RandomState, hash::BuildHasher, sync::atomic::AtomicBool};
 
@@ -21,7 +21,7 @@ impl RegistrationReferenceFilter {
         case: &str,
         seal: &ArchiveSeal,
         cancel: &AtomicBool,
-    ) -> LineageRepoResult<Self> {
+    ) -> LineageRepoResult<(Self, Box<HistoricalReferenceLookup>)> {
         let registrations = Self::registrations(repo, case, seal)?;
         let mut filter = Self {
             case: case.to_owned(),
@@ -31,14 +31,13 @@ impl RegistrationReferenceFilter {
             hasher: RandomState::new(),
             words: vec![0; WORDS],
         };
-        for registration in &registrations {
+        let lookup =
             repo.reader()?
-                .visit_reference_ids(registration, cancel, &mut |id| {
-                    filter.remember(id);
+                .prepare_reference_lookup(case, &registrations, cancel, &mut |id| {
+                    filter.remember(id)
                 })?;
-        }
         filter.registrations = registrations;
-        Ok(filter)
+        Ok((filter, lookup))
     }
 
     fn registrations<M: crate::CaseAccessMode>(
@@ -83,9 +82,9 @@ impl RegistrationReferenceFilter {
         }) && self.missing(id)
     }
 
-    pub(super) fn proves_parent<M: crate::CaseAccessMode>(
+    pub(super) fn proves_parent(
         &self,
-        repo: &EvidenceLineageRepo<'_, M>,
+        lookup: &mut HistoricalReferenceLookup,
         parent: &EvidenceRef,
         id: &str,
     ) -> LineageRepoResult<bool> {
@@ -101,8 +100,8 @@ impl RegistrationReferenceFilter {
         if self.missing(id) {
             return Ok(false);
         }
-        match repo.archive_reference_in(&self.case, id, parent.source(), &self.registrations)? {
-            Some(found) if &found == parent => Ok(true),
+        match lookup(id)? {
+            Some(found) if found == *parent => Ok(true),
             Some(_) => Err(LineageRepoError::Conflict("reference body")),
             None => Ok(false),
         }

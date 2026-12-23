@@ -100,3 +100,103 @@ fn record_scan_verifies_the_complete_sequence() {
     .unwrap();
     assert_eq!(seen, [1, 2, 3, 4]);
 }
+
+#[test]
+fn reference_locator_rejects_unverified_indexes() {
+    use persistence_fjall::{DatabaseConfig, PersistMode, WriteAction};
+    use std::sync::atomic::AtomicBool;
+
+    let dir = tempfile::tempdir().unwrap();
+    let store = SourceStore::open(&dir.path().join("fixture"), DatabaseConfig::default()).unwrap();
+    let mut seal = ArchiveSeal {
+        manifest: "manifest".into(),
+        storage_key: "scope".into(),
+        root: "unused".into(),
+        index_digest: "untrusted".into(),
+        receipt_id: "receipt".into(),
+        count: 1,
+        source_id: "source".into(),
+        revision: 1,
+        kind: "namespace".into(),
+        prior_sequence: 0,
+    };
+    let key = index_key(&seal.storage_key, Index::Reference, "test-ref", Some(1)).unwrap();
+    let seal_key = record_key(&seal.storage_key, 0).unwrap();
+    store
+        .database()
+        .write_batch(
+            &[WriteAction::Put {
+                keyspace: KeyspaceName::Meta,
+                key,
+                value: 1u64.to_be_bytes().to_vec(),
+            }],
+            PersistMode::SyncAll,
+        )
+        .unwrap();
+    let digest =
+        super::super::scan::index_digest(&store.database().read_snapshot(), &seal.storage_key)
+            .unwrap();
+    let cancel = AtomicBool::new(false);
+    assert_ne!(digest, seal.index_digest);
+    store
+        .database()
+        .write_batch(
+            &[WriteAction::Put {
+                keyspace: KeyspaceName::Meta,
+                key: seal_key.clone(),
+                value: serde_json::to_vec(&seal).unwrap(),
+            }],
+            PersistMode::SyncAll,
+        )
+        .unwrap();
+    let registration = |seal| Registration {
+        intent: "intent".into(),
+        sequence: 1,
+        seal,
+    };
+    assert!(matches!(
+        reference_lookup::prepare(
+            dir.path(),
+            store.database().read_snapshot(),
+            "case",
+            &[registration(seal.clone())],
+            &cancel,
+            &mut |_| {},
+        ),
+        Err(Error::Conflict("archive indexes"))
+    ));
+
+    seal.index_digest = digest;
+    store
+        .database()
+        .write_batch(
+            &[WriteAction::Put {
+                keyspace: KeyspaceName::Meta,
+                key: seal_key,
+                value: serde_json::to_vec(&seal).unwrap(),
+            }],
+            PersistMode::SyncAll,
+        )
+        .unwrap();
+    assert!(matches!(
+        reference_lookup::prepare(
+            dir.path(),
+            store.database().read_snapshot(),
+            "case",
+            &[registration(seal)],
+            &cancel,
+            &mut |_| {},
+        ),
+        Err(Error::Conflict("archive content"))
+    ));
+    let mut empty = reference_lookup::prepare(
+        dir.path(),
+        store.database().read_snapshot(),
+        "case",
+        &[],
+        &cancel,
+        &mut |_| panic!("empty history"),
+    )
+    .unwrap();
+    assert!(empty("absent-ref").unwrap().is_none());
+}

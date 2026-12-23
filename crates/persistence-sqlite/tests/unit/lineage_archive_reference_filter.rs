@@ -1,5 +1,4 @@
 use super::{RandomState, RegistrationReferenceFilter, WORDS};
-use crate::{repositories::EvidenceLineageRepo, CaseWriteSession};
 use domain::{
     evidence_lineage::{EvidenceRef, GenerationRef},
     structure::SourceRevisionRef,
@@ -43,8 +42,7 @@ fn parent_proof_cannot_use_a_negative_from_another_revision() {
         hasher: RandomState::new(),
         words: vec![0; WORDS],
     };
-    let session = CaseWriteSession::open_in_memory().unwrap();
-    let repo = EvidenceLineageRepo::new(&session);
+    let mut lookup = |_: &str| panic!("negative or unbound parent must not reach the locator");
     let parent = |revision| {
         EvidenceRef::file(
             GenerationRef::new(
@@ -62,11 +60,11 @@ fn parent_proof_cannot_use_a_negative_from_another_revision() {
     };
     let current = parent(1);
     assert!(!filter
-        .proves_parent(&repo, &current, &current.canonical_id().unwrap())
+        .proves_parent(&mut lookup, &current, &current.canonical_id().unwrap())
         .unwrap());
     let other = parent(2);
     assert!(matches!(
-        filter.proves_parent(&repo, &other, &other.canonical_id().unwrap()),
+        filter.proves_parent(&mut lookup, &other, &other.canonical_id().unwrap()),
         Err(crate::repositories::LineageRepoError::Binding(
             "archive parent scope"
         ))
