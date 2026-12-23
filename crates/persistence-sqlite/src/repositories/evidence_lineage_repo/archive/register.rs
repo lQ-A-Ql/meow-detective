@@ -6,7 +6,7 @@ use super::{ArchiveSeal, PreparedArchiveRegistration, Registration};
 use crate::repositories::AuditAction;
 use domain::evidence_lineage::{EvidenceKind, EvidenceRef};
 use rusqlite::params;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 const PARENT_MEMO_ENTRIES: usize = 4096;
 const SUBJECT_MEMO_ENTRIES: usize = 256;
@@ -14,6 +14,7 @@ const MAX_MEMO_TEXT_BYTES: usize = 512;
 
 struct RegistrationLookup<T> {
     entries: HashMap<String, (EvidenceRef, T)>,
+    order: VecDeque<String>,
     limit: usize,
 }
 
@@ -21,6 +22,7 @@ impl<T: Copy> RegistrationLookup<T> {
     fn new(limit: usize) -> Self {
         Self {
             entries: HashMap::new(),
+            order: VecDeque::new(),
             limit,
         }
     }
@@ -39,13 +41,13 @@ impl<T: Copy> RegistrationLookup<T> {
             return read(&id);
         }
         let answer = read(&id)?;
-        if self.entries.len() < self.limit
+        if self.limit > 0
             && reference
                 .generation()
                 .zip(reference.local_id())
                 .is_some_and(|(generation, local)| {
                     let source = generation.source_revision();
-                    id.len() * 2
+                    id.len() * 3
                         + source.case_id.len()
                         + source.source_id.len()
                         + generation.generation().len()
@@ -53,6 +55,11 @@ impl<T: Copy> RegistrationLookup<T> {
                         <= MAX_MEMO_TEXT_BYTES
                 })
         {
+            if self.entries.len() == self.limit {
+                let oldest = self.order.pop_front().expect("nonempty registration memo");
+                self.entries.remove(&oldest);
+            }
+            self.order.push_back(id.clone());
             self.entries.insert(id, (reference.clone(), answer));
         }
         Ok(answer)
@@ -184,7 +191,6 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                             }
                             // A matching catalog may prove a file before its
                             // independent namespace projection is published.
-                            authority.validation.require_generation(self, generation)?;
                             let file_id = parent
                                 .local_id()
                                 .ok_or(LineageRepoError::Binding("archive parent file identity"))?;

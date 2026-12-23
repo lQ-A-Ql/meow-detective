@@ -42,6 +42,9 @@ fn registration_does_not_cache_failures_or_exceed_the_entry_cap() {
         .is_err());
     assert!(memo.get(&a, |_| Ok(true)).unwrap());
     assert!(!memo.get(&b, |_| Ok(false)).unwrap());
-    assert!(memo.get(&b, |_| Ok(true)).unwrap());
+    assert!(!memo
+        .get(&b, |_| panic!("recent entry should be cached"))
+        .unwrap());
     assert_eq!(memo.entries.len(), 1);
+    assert!(!memo.get(&a, |_| Ok(false)).unwrap());
 }
