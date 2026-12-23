@@ -24,6 +24,8 @@ pub const NATIVE_EXECUTION_PROJECTION: &str = "native-execution-facts-v1";
 pub struct ProjectionExecutionAuthority<'tx, 'connection> {
     pub(super) transaction: &'tx Transaction<'connection>,
     pub(super) owner_identity: u64,
+    pub(super) admitted_ms: u64,
+    pub(super) archive_registered: bool,
     pub(super) binding: ExecutionBinding,
     pub(super) claim: ProjectionClaim,
     pub(super) receipt: Arc<StoredStructureReceipt>,
@@ -111,13 +113,19 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
             return Err(LineageRepoError::LostProjectionOwner);
         }
         if let Some(authority) = cache
-            .map(|cache| cache.resume(transaction, owner_identity, &intent))
+            .map(|cache| cache.resume(transaction, owner_identity, &intent, now_ms))
             .transpose()?
             .flatten()
         {
             return Ok(authority);
         }
-        self.build_projection_execution_authority(transaction, owner_identity, claim, intent)
+        self.build_projection_execution_authority(
+            transaction,
+            owner_identity,
+            claim,
+            intent,
+            now_ms,
+        )
     }
 
     fn build_projection_execution_authority<'tx, 'connection>(
@@ -126,6 +134,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         owner_identity: u64,
         claim: &ProjectionClaim,
         intent: super::ProjectionIntent,
+        admitted_ms: u64,
     ) -> LineageRepoResult<ProjectionExecutionAuthority<'tx, 'connection>>
     where
         M: crate::CaseWriteMode,
@@ -195,6 +204,8 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
             owner_identity,
             binding,
             claim: claim.clone(),
+            admitted_ms,
+            archive_registered: false,
             receipt: Arc::new(receipt),
             activity: projection_activity,
             validation,

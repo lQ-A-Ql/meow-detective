@@ -146,6 +146,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
              VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
             params![claim.case_id,claim.intent_id,seal.source_id,seal.revision,
                 seal.manifest,seal.root,seal.count,sequence,seal.kind])?;
+        authority.archive_registered = true;
         authority.effects.reset = true;
         Ok(sequence)
     }

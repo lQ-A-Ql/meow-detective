@@ -35,6 +35,7 @@ impl ProjectionExecutionCache {
         transaction: &'tx rusqlite::Transaction<'connection>,
         owner_identity: u64,
         intent: &ProjectionIntent,
+        admitted_ms: u64,
     ) -> LineageRepoResult<Option<ProjectionExecutionAuthority<'tx, 'connection>>> {
         let connection = &**transaction;
         let data_version: u64 =
@@ -50,6 +51,8 @@ impl ProjectionExecutionCache {
             owner_identity,
             binding: self.binding,
             claim: self.claim,
+            admitted_ms,
+            archive_registered: false,
             receipt: self.receipt,
             activity: self.activity,
             validation: self.validation,
@@ -82,6 +85,7 @@ impl ProjectionExecutionAuthority<'_, '_> {
             || claim != &self.claim
             || page_count == 0
             || progress.completed_items > page_count
+            || (self.archive_registered && progress.completed_items != page_count)
             || (progress.cursor.is_none() != (progress.completed_items == page_count))
         {
             return Err(LineageRepoError::Binding("projection page checkpoint"));
@@ -93,7 +97,13 @@ impl ProjectionExecutionAuthority<'_, '_> {
                 self.transaction,
                 claim,
                 progress,
-                now_ms,
+                // Registration and completion hold the same IMMEDIATE writer.
+                // The checked owner cannot be replaced between them.
+                if self.archive_registered {
+                    self.admitted_ms
+                } else {
+                    now_ms
+                },
                 None,
             )?;
         } else {
