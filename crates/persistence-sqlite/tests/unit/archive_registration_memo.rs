@@ -48,3 +48,41 @@ fn registration_does_not_cache_failures_or_exceed_the_entry_cap() {
     assert_eq!(memo.entries.len(), 1);
     assert!(!memo.get(&a, |_| Ok(false)).unwrap());
 }
+
+#[test]
+fn archive_file_output_probe_respects_case_required_links_and_chunk_boundary() {
+    use super::{required_output_subjects, OUTPUT_QUERY_SUBJECTS};
+    use rusqlite::{params, Connection};
+    use std::collections::HashSet;
+
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(
+        "CREATE TABLE evidence_support_links (
+            case_id TEXT, subject_ref_id TEXT, required INTEGER
+         );
+         CREATE INDEX idx_evidence_support_links_required_subject
+            ON evidence_support_links(case_id, subject_ref_id) WHERE required=1;",
+    )
+    .unwrap();
+    let ids: Vec<_> = (0..=OUTPUT_QUERY_SUBJECTS)
+        .map(|i| format!("file-{i}"))
+        .collect();
+    let last = ids.last().unwrap();
+    let sql = "INSERT INTO evidence_support_links VALUES (?1, ?2, ?3)";
+    for (case, id, required) in [
+        ("case", &ids[0], 1),
+        ("case", &ids[0], 1),
+        ("case", last, 1),
+        ("case", &ids[1], 0),
+        ("other", &ids[2], 1),
+    ] {
+        conn.execute(sql, params![case, id, required]).unwrap();
+    }
+    assert_eq!(
+        required_output_subjects(&conn, "case", &ids).unwrap(),
+        HashSet::from([ids[0].clone(), last.clone()]),
+    );
+    assert!(required_output_subjects(&conn, "case", &[])
+        .unwrap()
+        .is_empty());
+}

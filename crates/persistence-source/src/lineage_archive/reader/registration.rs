@@ -13,6 +13,9 @@ use std::{
 
 const MAX_ROW_BYTES: usize = persistence_sqlite::repositories::MAX_LINEAGE_PAGE_BYTES as usize;
 const BUFFER_BYTES: usize = 64 * 1024;
+const REGISTRATION_BATCH_ROWS: usize = 256;
+const REGISTRATION_BATCH_BYTES: usize = 1024 * 1024;
+const REGISTRATION_TRACE_INTERVAL: u64 = 16_384;
 
 #[derive(Deserialize)]
 struct PreparedRow {
@@ -20,6 +23,17 @@ struct PreparedRow {
     subject: EvidenceRef,
     fixed_inputs: Vec<EvidenceRef>,
     historical_parents: Vec<bool>,
+}
+
+impl PreparedRow {
+    fn input(&self) -> ArchiveRegistrationInput<'_> {
+        ArchiveRegistrationInput {
+            execution: &self.execution,
+            subject: &self.subject,
+            fixed_inputs: &self.fixed_inputs,
+            historical_parents: &self.historical_parents,
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -125,15 +139,48 @@ struct VerifiedRegistration {
 }
 
 impl VerifiedArchiveRecords for VerifiedRegistration {
-    fn visit(
+    fn visit_batches(
         &self,
-        visit: &mut dyn FnMut(ArchiveRegistrationInput<'_>) -> Result<()>,
+        visit: &mut dyn FnMut(&[ArchiveRegistrationInput<'_>]) -> Result<()>,
     ) -> Result<()> {
         let mut file = self.file.borrow_mut();
         file.rewind().map_err(DbError::Io)?;
         let mut reader = BufReader::with_capacity(BUFFER_BYTES, &mut *file);
         let mut digest = Sha256::new();
         let mut row = Vec::new();
+        let mut batch = Vec::with_capacity(REGISTRATION_BATCH_ROWS);
+        let mut batch_bytes = 0;
+        let profile = tracing::enabled!(target: "meow_import_postprocess", tracing::Level::TRACE);
+        let mut replay_elapsed = std::time::Duration::ZERO;
+        let mut validation_elapsed = std::time::Duration::ZERO;
+        let mut replay_started = profile.then(std::time::Instant::now);
+        let mut replayed_facts = 0;
+        let mut next_trace = REGISTRATION_TRACE_INTERVAL;
+        let mut validate = |batch: &mut Vec<PreparedRow>| {
+            if let Some(start) = replay_started {
+                replay_elapsed += start.elapsed();
+            }
+            let rows: Vec<_> = batch.iter().map(PreparedRow::input).collect();
+            let started = profile.then(std::time::Instant::now);
+            let result = visit(&rows);
+            if let Some(start) = started {
+                validation_elapsed += start.elapsed();
+            }
+            if profile && result.is_ok() {
+                replayed_facts += batch.len() as u64;
+                if replayed_facts >= next_trace {
+                    tracing::trace!(target: "meow_import_postprocess", stage = "lineageArchiveRegistrationProgress",
+                        facts = replayed_facts, total_facts = self.count,
+                        replay_ns = replay_elapsed.as_nanos() as u64,
+                        validation_ns = validation_elapsed.as_nanos() as u64,
+                        "archive registration validation in progress");
+                    next_trace += REGISTRATION_TRACE_INTERVAL;
+                }
+            }
+            replay_started = profile.then(std::time::Instant::now);
+            batch.clear();
+            result
+        };
         for _ in 0..self.count {
             let mut size = [0; 4];
             reader.read_exact(&mut size).map_err(DbError::Io)?;
@@ -145,20 +192,31 @@ impl VerifiedArchiveRecords for VerifiedRegistration {
             reader.read_exact(&mut row).map_err(DbError::Io)?;
             digest.update(size);
             digest.update(&row);
-            let row: PreparedRow = serde_json::from_slice(&row)?;
-            visit(ArchiveRegistrationInput {
-                execution: &row.execution,
-                subject: &row.subject,
-                fixed_inputs: &row.fixed_inputs,
-                historical_parents: &row.historical_parents,
-            })?;
+            if !batch.is_empty() && batch_bytes + length > REGISTRATION_BATCH_BYTES {
+                validate(&mut batch)?;
+                batch_bytes = 0;
+            }
+            batch.push(serde_json::from_slice(&row)?);
+            batch_bytes += length;
+            if batch.len() == REGISTRATION_BATCH_ROWS {
+                validate(&mut batch)?;
+                batch_bytes = 0;
+            }
         }
         let observed: [u8; 32] = digest.finalize().into();
         if observed != self.digest || reader.read(&mut [0]).map_err(DbError::Io)? != 0 {
             return Err(Error::Conflict("archive registration spill"));
         }
+        if !batch.is_empty() {
+            validate(&mut batch)?;
+        }
+        if let Some(start) = replay_started {
+            replay_elapsed += start.elapsed();
+        }
         tracing::trace!(target: "meow_import_postprocess", stage = "lineageArchiveRegistrationInputs",
-            facts = self.count, bytes = self.bytes, "replayed verified archive registration inputs");
+            facts = self.count, bytes = self.bytes, replay_ns = replay_elapsed.as_nanos() as u64,
+            validation_ns = validation_elapsed.as_nanos() as u64,
+            "replayed verified archive registration inputs");
         Ok(())
     }
 }

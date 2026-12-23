@@ -39,6 +39,15 @@ pub(super) enum PublicationValidation<'a> {
     Report(&'a super::report_publication::ReportInputProof),
 }
 
+#[derive(Clone, Copy, Default)]
+enum RootBinding {
+    #[default]
+    Unverified,
+    File {
+        has_sql_outputs: bool,
+    },
+}
+
 enum Visit {
     Enter(EvidenceRef, Option<String>),
     Complete(ValidationKey, Option<u64>),
@@ -163,7 +172,13 @@ impl ProjectionValidation {
         repository: &EvidenceLineageRepo<'_, M>,
         reference: &EvidenceRef,
     ) -> LineageRepoResult<()> {
-        self.require(repository, reference, Requirement::Available, None, false)
+        self.require(
+            repository,
+            reference,
+            Requirement::Available,
+            None,
+            RootBinding::Unverified,
+        )
     }
 
     // Skip only the root reference lookup already proved by this transaction.
@@ -172,8 +187,16 @@ impl ProjectionValidation {
         &mut self,
         repository: &EvidenceLineageRepo<'_, M>,
         reference: &EvidenceRef,
+        has_sql_outputs: bool,
     ) -> LineageRepoResult<()> {
-        self.require(repository, reference, Requirement::Available, None, true)
+        debug_assert_eq!(reference.kind(), EvidenceKind::File);
+        self.require(
+            repository,
+            reference,
+            Requirement::Available,
+            None,
+            RootBinding::File { has_sql_outputs },
+        )
     }
 
     pub(super) fn require_receipt_inputs<M: crate::CaseWriteMode>(
@@ -186,7 +209,7 @@ impl ProjectionValidation {
             reference,
             Requirement::ReceiptInputs,
             None,
-            false,
+            RootBinding::Unverified,
         )
     }
 
@@ -201,14 +224,14 @@ impl ProjectionValidation {
             &reference,
             Requirement::Available,
             Some(version),
-            false,
+            RootBinding::Unverified,
         )?;
         self.require(
             repository,
             &reference,
             Requirement::ReceiptInputs,
             Some(version),
-            false,
+            RootBinding::Unverified,
         )
     }
 
@@ -218,7 +241,7 @@ impl ProjectionValidation {
         reference: &EvidenceRef,
         requirement: Requirement,
         published: Option<&AssertionSemanticVersion>,
-        bound_root: bool,
+        bound_root: RootBinding,
     ) -> LineageRepoResult<()> {
         let start = self.timing_clock();
         let result =
@@ -235,7 +258,7 @@ impl ProjectionValidation {
         reference: &EvidenceRef,
         requirement: Requirement,
         published: Option<&AssertionSemanticVersion>,
-        mut bound_root: bool,
+        mut bound_root: RootBinding,
     ) -> LineageRepoResult<()> {
         let mut pending = vec![Visit::Enter(reference.clone(), None)];
         let mut active = BTreeSet::new();
@@ -320,7 +343,7 @@ impl ProjectionValidation {
         reference: &EvidenceRef,
         requirement: Requirement,
         published: Option<&AssertionSemanticVersion>,
-        bound_root: bool,
+        bound_root: RootBinding,
     ) -> LineageRepoResult<Vec<EvidenceRef>> {
         match requirement {
             Requirement::Registered => {
@@ -375,7 +398,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         generation: Option<&GenerationRef>,
         registered: &super::projection_registration::RegisteredReferences,
         timing: Option<&mut timing::ValidationTiming>,
-        bound_root: bool,
+        bound_root: RootBinding,
     ) -> LineageRepoResult<Vec<EvidenceRef>>
     where
         M: crate::CaseWriteMode,
@@ -398,7 +421,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                     reference,
                     generation.is_some(),
                     Some(registered),
-                    bound_root,
+                    matches!(bound_root, RootBinding::File { .. }),
                 )?,
                 vec![],
             )
@@ -422,6 +445,11 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                 | EvidenceKind::Timeline
                 | EvidenceKind::Report
                 | EvidenceKind::Finding
+        ) && !matches!(
+            bound_root,
+            RootBinding::File {
+                has_sql_outputs: false
+            }
         ) {
             let start = timing.as_ref().map(|_| std::time::Instant::now());
             let outputs = self.output_assertions(reference)?;
@@ -470,7 +498,13 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                     validation.require_generation(self, generation)?;
                     self.require_reference_with_generation(reference, Some(generation))?;
                 } else {
-                    validation.require(self, reference, Requirement::Registered, None, false)?;
+                    validation.require(
+                        self,
+                        reference,
+                        Requirement::Registered,
+                        None,
+                        RootBinding::Unverified,
+                    )?;
                 }
                 validation.require_receipt_inputs(self, reference)?;
                 return validation.registered.store(self, reference);

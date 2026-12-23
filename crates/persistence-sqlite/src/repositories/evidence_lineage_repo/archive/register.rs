@@ -9,7 +9,7 @@ use super::{
 use crate::repositories::AuditAction;
 use domain::evidence_lineage::{EvidenceKind, EvidenceRef};
 use rusqlite::params;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 const PARENT_MEMO_ENTRIES: usize = 4096;
 const SUBJECT_MEMO_ENTRIES: usize = 256;
@@ -229,87 +229,139 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         let mut subjects = RegistrationLookup::new(SUBJECT_MEMO_ENTRIES);
         let mut parents = RegistrationLookup::new(PARENT_MEMO_ENTRIES);
         let (records, filter) = inputs;
-        records.visit(&mut |record| {
+        let profile = tracing::enabled!(target: "meow_import_postprocess", tracing::Level::TRACE);
+        let mut probe_elapsed = std::time::Duration::ZERO;
+        let mut probe_batches = 0;
+        let mut probe_subjects = 0;
+        let mut probe_hits = 0;
+        let result = records.visit_batches(&mut |batch| {
             if cancel.load(std::sync::atomic::Ordering::Acquire) {
                 return Err(LineageRepoError::Database(crate::DbError::ReadCancelled));
             }
-            authority.require_link(tx.transaction(), record.execution)?;
-            if !matches!(
-                record.subject.kind(),
-                domain::evidence_lineage::EvidenceKind::Artifact
-                    | domain::evidence_lineage::EvidenceKind::Timeline
-            ) {
-                return Err(LineageRepoError::Binding("processing archive evidence"));
+            let case = &authority.claim.case_id;
+            let ids = file_output_candidates(case, batch)?;
+            let started = profile.then(std::time::Instant::now);
+            let present = required_output_subjects(self.conn, case, &ids)?;
+            if let Some(start) = started {
+                probe_elapsed += start.elapsed();
+                probe_batches += ids.len().div_ceil(OUTPUT_QUERY_SUBJECTS);
+                probe_subjects += ids.len();
+                probe_hits += present.len();
             }
-            let subject = record.subject;
-            authority.validation.require_receipt_inputs(self, subject)?;
-            if subjects.get(subject, |id| {
-                let Some(previous) = self.bound_reference_with_archive_filter(
-                    subject,
-                    id,
-                    filter.excludes(subject, id),
-                )?
-                else {
-                    return Ok(false);
-                };
-                if &previous != subject {
-                    return Err(LineageRepoError::Conflict("reference body"));
-                }
-                Ok(true)
-            })? {
-                authority.validation.require_available(self, subject)?;
-            }
-            let generation = record.execution.verification().receipt().generation();
-            if record.fixed_inputs.len() != record.historical_parents.len() {
-                return Err(LineageRepoError::Conflict("archive parent proofs"));
-            }
-            for (parent, historical) in record.fixed_inputs.iter().zip(record.historical_parents) {
-                let route = if parent.kind() == EvidenceKind::File
-                    && parent.generation() == Some(generation)
-                {
-                    parents.get(parent, |id| {
-                        // The historical answer is bound to the checked archive list.
-                        // SQLite bodies may have appeared since preparation.
-                        if let Some(current) =
-                            self.bound_reference_with_archive_filter(parent, id, true)?
-                        {
-                            if &current != parent {
-                                return Err(LineageRepoError::Conflict("reference body"));
-                            }
-                            return Ok(FileParent::Published);
-                        }
-                        if *historical {
-                            return Ok(FileParent::Published);
-                        }
-                        // A matching catalog may prove a file before its
-                        // independent namespace projection is published.
-                        let file_id = parent
-                            .local_id()
-                            .ok_or(LineageRepoError::Binding("archive parent file identity"))?;
-                        if !catalog_contains(file_id)? {
-                            return Err(LineageRepoError::Binding(
-                                "archive parent file membership",
-                            ));
-                        }
-                        Ok(FileParent::Catalog)
-                    })?
-                } else {
-                    authority.validation.require_available(self, parent)?;
-                    authority.validation.require_receipt_inputs(self, parent)?;
-                    continue;
-                };
-                match route {
-                    FileParent::Published => authority
-                        .validation
-                        .require_available_with_bound_root(self, parent)?,
-                    FileParent::Catalog => {
-                        authority.validation.require_generation(self, generation)?
-                    }
-                }
-                authority.validation.require_receipt_inputs(self, parent)?;
+            for record in batch {
+                self.validate_archive_registration_record(
+                    tx,
+                    authority,
+                    record,
+                    filter,
+                    cancel,
+                    &catalog_contains,
+                    &mut subjects,
+                    &mut parents,
+                    &present,
+                )?;
             }
             Ok(())
-        })
+        });
+        tracing::trace!(target: "meow_import_postprocess", stage = "lineageArchiveFileOutputProbe",
+            succeeded = result.is_ok(), probe_batches, probe_subjects, probe_hits,
+            probe_ns = probe_elapsed.as_nanos() as u64, "probed file outputs in archive registration");
+        result
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn validate_archive_registration_record(
+        &self,
+        tx: &crate::CaseWriteTx<'_>,
+        authority: &mut ProjectionExecutionAuthority<'_, '_>,
+        record: &super::ArchiveRegistrationInput<'_>,
+        filter: &RegistrationReferenceFilter,
+        cancel: &std::sync::atomic::AtomicBool,
+        catalog_contains: &impl Fn(&str) -> LineageRepoResult<bool>,
+        subjects: &mut RegistrationLookup<bool>,
+        parents: &mut RegistrationLookup<FileParent>,
+        has_outputs: &HashSet<String>,
+    ) -> LineageRepoResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
+        if cancel.load(std::sync::atomic::Ordering::Acquire) {
+            return Err(LineageRepoError::Database(crate::DbError::ReadCancelled));
+        }
+        authority.require_link(tx.transaction(), record.execution)?;
+        if !matches!(
+            record.subject.kind(),
+            domain::evidence_lineage::EvidenceKind::Artifact
+                | domain::evidence_lineage::EvidenceKind::Timeline
+        ) {
+            return Err(LineageRepoError::Binding("processing archive evidence"));
+        }
+        let subject = record.subject;
+        authority.validation.require_receipt_inputs(self, subject)?;
+        if subjects.get(subject, |id| {
+            let Some(previous) = self.bound_reference_with_archive_filter(
+                subject,
+                id,
+                filter.excludes(subject, id),
+            )?
+            else {
+                return Ok(false);
+            };
+            if &previous != subject {
+                return Err(LineageRepoError::Conflict("reference body"));
+            }
+            Ok(true)
+        })? {
+            authority.validation.require_available(self, subject)?;
+        }
+        let generation = record.execution.verification().receipt().generation();
+        if record.fixed_inputs.len() != record.historical_parents.len() {
+            return Err(LineageRepoError::Conflict("archive parent proofs"));
+        }
+        for (parent, historical) in record.fixed_inputs.iter().zip(record.historical_parents) {
+            let route = if parent.kind() == EvidenceKind::File
+                && parent.generation() == Some(generation)
+            {
+                parents.get(parent, |id| {
+                    // The historical answer is bound to the checked archive list.
+                    // SQLite bodies may have appeared since preparation.
+                    if let Some(current) =
+                        self.bound_reference_with_archive_filter(parent, id, true)?
+                    {
+                        if &current != parent {
+                            return Err(LineageRepoError::Conflict("reference body"));
+                        }
+                        return Ok(FileParent::Published);
+                    }
+                    if *historical {
+                        return Ok(FileParent::Published);
+                    }
+                    // A matching catalog may prove a file before its
+                    // independent namespace projection is published.
+                    let file_id = parent
+                        .local_id()
+                        .ok_or(LineageRepoError::Binding("archive parent file identity"))?;
+                    if !catalog_contains(file_id)? {
+                        return Err(LineageRepoError::Binding("archive parent file membership"));
+                    }
+                    Ok(FileParent::Catalog)
+                })?
+            } else {
+                authority.validation.require_available(self, parent)?;
+                authority.validation.require_receipt_inputs(self, parent)?;
+                continue;
+            };
+            match route {
+                FileParent::Published => authority.validation.require_available_with_bound_root(
+                    self,
+                    parent,
+                    has_outputs.contains(&parent.canonical_id()?),
+                )?,
+                FileParent::Catalog => authority.validation.require_generation(self, generation)?,
+            }
+            authority.validation.require_receipt_inputs(self, parent)?;
+        }
+        Ok(())
     }
 
     /// Verify the sealed bytes without owning the case writer. Registration
@@ -390,3 +442,61 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
 #[cfg(test)]
 #[path = "../../../../tests/unit/archive_registration_memo.rs"]
 mod tests;
+
+const OUTPUT_QUERY_SUBJECTS: usize = 256;
+
+fn file_output_candidates(
+    case: &str,
+    batch: &[super::ArchiveRegistrationInput<'_>],
+) -> LineageRepoResult<Vec<String>> {
+    let mut ids = HashSet::new();
+    for record in batch {
+        let generation = record.execution.verification().receipt().generation();
+        for parent in record.fixed_inputs {
+            if parent.kind() == EvidenceKind::File && parent.generation() == Some(generation) {
+                if parent.case_id() != case {
+                    return Err(LineageRepoError::Binding("archive parent scope"));
+                }
+                ids.insert(parent.canonical_id()?);
+            }
+        }
+    }
+    Ok(ids.into_iter().collect())
+}
+
+/// A missing required link proves there are no SQLite outputs for this File.
+/// A hit still uses the normal assertion query and graph validation. Files
+/// never have archive-backed outputs in the availability graph.
+fn required_output_subjects(
+    conn: &rusqlite::Connection,
+    case: &str,
+    ids: &[String],
+) -> LineageRepoResult<HashSet<String>> {
+    use std::sync::OnceLock;
+    static SQL: OnceLock<String> = OnceLock::new();
+    let mut present = HashSet::new();
+    if ids.is_empty() {
+        return Ok(present);
+    }
+    let mut statement = conn.prepare_cached(SQL.get_or_init(|| {
+        format!(
+            "SELECT DISTINCT subject_ref_id FROM evidence_support_links
+             INDEXED BY idx_evidence_support_links_required_subject
+             WHERE case_id = ? AND required = 1 AND subject_ref_id IN ({})",
+            vec!["?"; OUTPUT_QUERY_SUBJECTS].join(","),
+        )
+    }))?;
+    for chunk in ids.chunks(OUTPUT_QUERY_SUBJECTS) {
+        let ids = chunk.iter().map(String::as_str).chain(std::iter::repeat_n(
+            chunk[0].as_str(),
+            OUTPUT_QUERY_SUBJECTS - chunk.len(),
+        ));
+        for row in statement.query_map(
+            rusqlite::params_from_iter(std::iter::once(case).chain(ids)),
+            |row| row.get(0),
+        )? {
+            present.insert(row?);
+        }
+    }
+    Ok(present)
+}

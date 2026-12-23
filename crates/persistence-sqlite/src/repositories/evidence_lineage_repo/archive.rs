@@ -143,9 +143,9 @@ pub struct ArchiveRegistrationInput<'a> {
 
 /// Replays only the validation inputs extracted from the verified archive.
 pub trait VerifiedArchiveRecords {
-    fn visit(
+    fn visit_batches(
         &self,
-        visit: &mut dyn FnMut(ArchiveRegistrationInput<'_>) -> LineageRepoResult<()>,
+        visit: &mut dyn FnMut(&[ArchiveRegistrationInput<'_>]) -> LineageRepoResult<()>,
     ) -> LineageRepoResult<()>;
 }
 
