@@ -1,8 +1,8 @@
-use std::io::{Read, Write};
+use std::io::Read;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use evidence_access::bolt_reader_service::{BoltReadError, StagedBoltFile};
 use evidence_access::file_service::RangeContentReader;
-use sha2::{Digest, Sha256};
 use source_kernel::resources::{ResourceError, Resources};
 
 use super::{
@@ -112,28 +112,24 @@ fn read_and_parse_etcd_backend(
         }
         .into());
     }
-    let _buffer_permit = source_kernel::resources::global_pool()
-        .try_acquire(
-            Resources {
-                bytes: ETCD_STREAM_CHUNK_BYTES as u64,
-                handles: 2,
-                ..Resources::default()
-            },
-            Some(cancel),
-        )
-        .map_err(|error| match error {
-            ResourceError::Cancelled => super::ClusterServiceError::Cancelled,
-            other => super::ClusterServiceError::Io(other.into_io()),
-        })?;
-    let (temp_path, total_read, digest_bytes) =
-        stage_etcd_backend(context, case_root, artifact, cancel)?;
-    let digest_hex = hex::encode(digest_bytes);
-    let summary = super::etcd_bolt::parse_etcd_bolt_metadata_from_staged_file(
-        temp_path.as_ref(),
-        total_read,
-        digest_bytes,
-        cancel,
-    )?;
+    let staged = {
+        let _buffer_permit = source_kernel::resources::global_pool()
+            .acquire_blocking(
+                Resources {
+                    bytes: ETCD_STREAM_CHUNK_BYTES as u64,
+                    handles: 2,
+                    ..Resources::default()
+                },
+                cancel,
+            )
+            .map_err(|error| match error {
+                ResourceError::Cancelled => super::ClusterServiceError::Cancelled,
+                other => super::ClusterServiceError::Io(other.into_io()),
+            })?;
+        stage_etcd_backend(context, case_root, artifact, cancel)?
+    };
+    let digest_hex = staged.input_sha256_hex();
+    let summary = super::etcd_bolt::parse_etcd_bolt_metadata_from_staged_file(&staged, cancel)?;
     ensure_not_cancelled(cancel)?;
     Ok((
         Some(KubernetesParsedArtifact::EtcdBackend(summary)),
@@ -146,53 +142,32 @@ fn stage_etcd_backend(
     case_root: &std::path::Path,
     artifact: &super::KubernetesMemberArtifact,
     cancel: &AtomicBool,
-) -> Result<(tempfile::TempPath, u64, [u8; 32])> {
+) -> Result<StagedBoltFile> {
     let workspace = case_root.join("derived/parser-inputs/bolt");
-    std::fs::create_dir_all(&workspace)?;
-    let mut staged = tempfile::NamedTempFile::new_in(&workspace)?;
     let mut reader = context.open_file_range_by_id(&artifact.file_id)?;
     let stream: &mut dyn Read = match &mut reader {
         RangeContentReader::Seekable(inner) => inner,
         RangeContentReader::Streaming(inner) => inner,
     };
-    let mut buf = [0u8; ETCD_STREAM_CHUNK_BYTES];
-    let mut hasher = Sha256::new();
-    let mut total_read = 0u64;
-    loop {
-        ensure_not_cancelled(cancel)?;
-        let count = stream.read(&mut buf)?;
-        if count == 0 {
-            break;
-        }
-        total_read = total_read
-            .checked_add(count as u64)
-            .ok_or(KubernetesParserError::Limit {
-                kind: "artifact bytes",
-                actual: usize::MAX,
-                max: ETCD_BACKEND_LIMIT as usize,
-            })?;
-        if total_read > artifact.size {
-            return Err(KubernetesParserError::Limit {
-                kind: "artifact bytes",
-                actual: total_read.min(usize::MAX as u64) as usize,
-                max: artifact.size.min(usize::MAX as u64) as usize,
+    let staged = StagedBoltFile::stage_from_reader(
+        &workspace,
+        stream,
+        artifact.size,
+        ETCD_BACKEND_LIMIT,
+        cancel,
+    )
+    .map_err(|error| match error {
+        BoltReadError::Cancelled => super::ClusterServiceError::Cancelled,
+        BoltReadError::Io(io_err) if io_err.kind() == std::io::ErrorKind::UnexpectedEof => {
+            KubernetesParserError::Truncated {
+                offset: 0,
+                context: "Kubernetes etcd backend",
             }
-            .into());
+            .into()
         }
-        staged.write_all(&buf[..count])?;
-        hasher.update(&buf[..count]);
-    }
-    drop(reader);
-    if total_read != artifact.size {
-        return Err(KubernetesParserError::Truncated {
-            offset: total_read,
-            context: "Kubernetes etcd backend",
-        }
-        .into());
-    }
-    staged.flush()?;
-    let temp_path = staged.into_temp_path();
-    Ok((temp_path, total_read, hasher.finalize().into()))
+        other => KubernetesParserError::Bolt(other).into(),
+    })?;
+    Ok(staged)
 }
 
 fn ensure_not_cancelled(cancel_token: &AtomicBool) -> Result<()> {

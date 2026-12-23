@@ -17,6 +17,53 @@ pub fn remove_run_event_storage(session: &(impl CaseWriteAccess + ?Sized)) -> Db
     Ok(())
 }
 
+pub fn remove_source_revisions_storage(session: &(impl CaseWriteAccess + ?Sized)) -> DbResult<()> {
+    write_conn(session).execute_batch("DROP TABLE source_revisions")?;
+    Ok(())
+}
+
+pub fn set_activity_confirmation_unchecked(
+    session: &(impl CaseWriteAccess + ?Sized),
+    case_id: &str,
+    activity_run_id: &str,
+    state: &str,
+    output_receipt: Option<&str>,
+) -> DbResult<()> {
+    let conn = write_conn(session);
+    conn.execute_batch("DROP TRIGGER IF EXISTS structure_activity_state_transition;")?;
+    let changed = conn.execute(
+        "UPDATE structure_activities SET state=?1, output_receipt=?2 WHERE case_id=?3 AND run_id=?4",
+        params![state, output_receipt, case_id, activity_run_id],
+    )?;
+    assert_eq!(changed, 1, "expected exactly one structure_activities row");
+    Ok(())
+}
+
+pub fn corrupt_receipt_policy_version(
+    session: &(impl CaseWriteAccess + ?Sized),
+    case_id: &str,
+    receipt_id: &str,
+    policy_version: &str,
+) -> DbResult<()> {
+    let conn = write_conn(session);
+    let raw: String = conn.query_row(
+        "SELECT receipt_json FROM structure_receipt_bodies WHERE case_id=?1 AND receipt_id=?2",
+        params![case_id, receipt_id],
+        |row| row.get(0),
+    )?;
+    let mut json: Value =
+        serde_json::from_str(&raw).map_err(|error| DbError::System(error.to_string()))?;
+    json["receipt"]["policyVersion"] = Value::String(policy_version.to_string());
+    let updated =
+        serde_json::to_string(&json).map_err(|error| DbError::System(error.to_string()))?;
+    conn.execute_batch("DROP TRIGGER IF EXISTS structure_receipt_no_update;")?;
+    conn.execute(
+        "UPDATE structure_receipt_bodies SET receipt_json=?1 WHERE case_id=?2 AND receipt_id=?3",
+        params![updated, case_id, receipt_id],
+    )?;
+    Ok(())
+}
+
 pub fn corrupt_lineage_snapshot_anchor(
     session: &(impl CaseWriteAccess + ?Sized),
     case_id: &str,

@@ -1,13 +1,20 @@
 use evidence_access::bolt_reader_service::{
-    decode, decode_staged_file, BoltReadError, BoltReadMode,
+    decode, decode_staged_file, BoltReadError, BoltReadMode, StagedBoltFile,
 };
 use sha2::{Digest, Sha256};
+use source_kernel::resources::{global_pool, Resources, MIB};
 use source_reconstruction::cluster_service::{
     parse_etcd_bolt_metadata_from_staged_file, parse_kubernetes_artifact_in_workspace,
     read_and_parse, KubernetesArtifactKind, KubernetesMemberArtifact, KubernetesParsedArtifact,
 };
-use std::io::Write;
-use std::sync::atomic::AtomicBool;
+use std::io::Cursor;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    mpsc, Arc, Mutex,
+};
+use std::time::Duration;
+
+static POOL_GATE: Mutex<()> = Mutex::new(());
 
 fn fixture() -> Vec<u8> {
     std::fs::read(concat!(
@@ -26,6 +33,7 @@ fn workspace() -> tempfile::TempDir {
 
 #[test]
 fn shared_worker_routes_containerd_and_etcd_with_evidence_values_redacted() {
+    let _gate = POOL_GATE.lock().unwrap_or_else(|p| p.into_inner());
     let workspace = workspace();
     let cancel = AtomicBool::new(false);
     let bytes = fixture();
@@ -70,6 +78,7 @@ fn shared_worker_routes_containerd_and_etcd_with_evidence_values_redacted() {
 
 #[test]
 fn corrupted_metadata_and_cancelled_request_release_workspace_files() {
+    let _gate = POOL_GATE.lock().unwrap_or_else(|p| p.into_inner());
     let workspace = workspace();
     let mut bytes = fixture();
     bytes[72] ^= 1;
@@ -97,14 +106,22 @@ fn corrupted_metadata_and_cancelled_request_release_workspace_files() {
 
 #[test]
 fn staged_file_decode_matches_buffer_decode_and_rejects_post_stage_tampering() {
+    let _gate = POOL_GATE.lock().unwrap_or_else(|p| p.into_inner());
     let workspace = workspace();
     let cancel = AtomicBool::new(false);
     let bytes = fixture();
-    let digest: [u8; 32] = Sha256::digest(&bytes).into();
-    let mut staged = tempfile::NamedTempFile::new_in(workspace.path()).unwrap();
-    staged.write_all(&bytes).unwrap();
-    staged.flush().unwrap();
-    let path = staged.into_temp_path();
+    let expected_hex = hex::encode(Sha256::digest(&bytes));
+    let mut cursor = Cursor::new(&bytes);
+    let staged = StagedBoltFile::stage_from_reader(
+        workspace.path(),
+        &mut cursor,
+        bytes.len() as u64,
+        512 * MIB,
+        &cancel,
+    )
+    .unwrap();
+    assert_eq!(staged.input_size(), bytes.len() as u64);
+    assert_eq!(staged.input_sha256_hex(), expected_hex);
 
     let direct = decode(
         workspace.path(),
@@ -113,45 +130,136 @@ fn staged_file_decode_matches_buffer_decode_and_rejects_post_stage_tampering() {
         &cancel,
     )
     .unwrap();
-    let from_file = decode_staged_file(
-        path.as_ref(),
-        bytes.len() as u64,
-        digest,
-        BoltReadMode::EtcdMetadata,
-        &cancel,
-    )
-    .unwrap();
+    let from_file = decode_staged_file(&staged, BoltReadMode::EtcdMetadata, &cancel).unwrap();
     assert_eq!(from_file.report(), direct.report());
 
-    let summary = parse_etcd_bolt_metadata_from_staged_file(
-        path.as_ref(),
-        bytes.len() as u64,
-        digest,
-        &cancel,
-    )
-    .unwrap();
+    let summary = parse_etcd_bolt_metadata_from_staged_file(&staged, &cancel).unwrap();
     assert_eq!(summary.txid, 3);
     assert_eq!(summary.key_count, 2058);
 
+    // Tamper the staged file on disk to confirm worker independent verification rejects it.
+    let staged_entry = std::fs::read_dir(workspace.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .next()
+        .expect("staged file present");
     let mut tampered = bytes;
     tampered[0] ^= 0xff;
-    std::fs::write(&*path, &tampered).unwrap();
+    std::fs::write(&staged_entry, &tampered).unwrap();
     assert!(matches!(
-        decode_staged_file(
-            path.as_ref(),
-            tampered.len() as u64,
-            digest,
-            BoltReadMode::EtcdMetadata,
-            &cancel,
-        ),
+        decode_staged_file(&staged, BoltReadMode::EtcdMetadata, &cancel),
         Err(BoltReadError::InputChanged)
     ));
-    drop(path);
+    drop(staged);
+    assert_eq!(std::fs::read_dir(workspace.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn etcd_decode_queues_under_standard_quota_and_cancels_while_waiting() {
+    let _gate = POOL_GATE.lock().unwrap_or_else(|p| p.into_inner());
+    let workspace = workspace();
+    let bytes = fixture();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let mut cursor = Cursor::new(&bytes);
+    let staged = Arc::new(
+        StagedBoltFile::stage_from_reader(
+            workspace.path(),
+            &mut cursor,
+            bytes.len() as u64,
+            512 * MIB,
+            &cancel,
+        )
+        .unwrap(),
+    );
+
+    // Constrain remaining global_pool() capacity to Standard (1536 MiB) even on Workstation hosts.
+    let standard_cap = global_pool().available().bytes.saturating_sub(1536 * MIB);
+    let _standard_window = global_pool()
+        .acquire_blocking(
+            Resources {
+                bytes: standard_cap,
+                ..Resources::default()
+            },
+            &cancel,
+        )
+        .unwrap();
+
+    // Hold 832 MiB on the 1536 MiB Standard budget so a second etcd decode (832 MiB) must queue.
+    let held = global_pool()
+        .acquire_blocking(
+            Resources {
+                bytes: 832 * MIB,
+                ..Resources::default()
+            },
+            &cancel,
+        )
+        .unwrap();
+    let (tx, rx) = mpsc::channel();
+    let staged_wait = Arc::clone(&staged);
+    let cancel_run = Arc::clone(&cancel);
+    let handle = std::thread::spawn(move || {
+        let result = parse_etcd_bolt_metadata_from_staged_file(&staged_wait, &cancel_run)
+            .map(|summary| (summary.txid, summary.key_count));
+        let _ = tx.send(result);
+    });
+    assert!(matches!(
+        rx.recv_timeout(Duration::from_millis(150)),
+        Err(mpsc::RecvTimeoutError::Timeout)
+    ));
+    drop(held);
+    let queued = rx.recv_timeout(Duration::from_secs(30)).unwrap().unwrap();
+    assert_eq!(queued, (3, 2058));
+    handle.join().unwrap();
+
+    // Two concurrent etcd decodes (1664 MiB > 1536 MiB) both succeed by queueing.
+    let mut handles = Vec::new();
+    for _ in 0..2 {
+        let staged_clone = Arc::clone(&staged);
+        let cancel_clone = Arc::clone(&cancel);
+        handles.push(std::thread::spawn(move || {
+            let summary =
+                parse_etcd_bolt_metadata_from_staged_file(&staged_clone, &cancel_clone).unwrap();
+            (summary.txid, summary.key_count)
+        }));
+    }
+    for handle in handles {
+        assert_eq!(handle.join().unwrap(), (3, 2058));
+    }
+
+    // Cancel while queued waiting for quota must return Cancelled promptly.
+    let held = global_pool()
+        .acquire_blocking(
+            Resources {
+                bytes: 832 * MIB,
+                ..Resources::default()
+            },
+            &cancel,
+        )
+        .unwrap();
+    let cancel_wait = Arc::new(AtomicBool::new(false));
+    let cancel_flag = Arc::clone(&cancel_wait);
+    let staged_cancel = Arc::clone(&staged);
+    let (ctx, crx) = mpsc::channel();
+    let cancel_handle = std::thread::spawn(move || {
+        let result = decode_staged_file(&staged_cancel, BoltReadMode::EtcdMetadata, &cancel_flag);
+        let _ = ctx.send(result.map(|_| ()));
+    });
+    assert!(matches!(
+        crx.recv_timeout(Duration::from_millis(100)),
+        Err(mpsc::RecvTimeoutError::Timeout)
+    ));
+    cancel_wait.store(true, Ordering::Release);
+    let cancelled = crx.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!(matches!(cancelled, Err(BoltReadError::Cancelled)));
+    cancel_handle.join().unwrap();
+    drop(held);
+    drop(staged);
     assert_eq!(std::fs::read_dir(workspace.path()).unwrap().count(), 0);
 }
 
 #[test]
 fn read_and_parse_streams_etcd_backend_and_cleans_workspace_on_all_outcomes() {
+    let _gate = POOL_GATE.lock().unwrap_or_else(|p| p.into_inner());
     let workspace = workspace();
     let case_root = workspace.path();
     let source_dir = case_root.join("k8s-src");

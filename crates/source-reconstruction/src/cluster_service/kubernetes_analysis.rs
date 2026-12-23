@@ -107,9 +107,13 @@ fn load_member_summary(
         .cloned()
         .unwrap_or_else(|| member_id.0.clone());
     let mut fallback_diag = Vec::new();
-    if let Ok((revision, _)) =
-        SourceRevisionRepo::new(case_connection).current(&case_id.0, &member_id.0)
+    let revision = match SourceRevisionRepo::new(case_connection).current(&case_id.0, &member_id.0)
     {
+        Ok((revision, _)) => Some(revision),
+        Err(error) if error.is_not_found() => None,
+        Err(error) => return Err(ClusterServiceError::Db(error)),
+    };
+    if let Some(revision) = revision {
         let confirmed = StructureReceiptRepo::new(case_connection)
             .latest_confirmed_snapshot_for_source_adapter(&revision, KUBERNETES_ADAPTER_ID)
             .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
@@ -118,12 +122,39 @@ fn load_member_summary(
                 Ok(stored)
                     if stored.receipt == receipt && stored.receipt.source_revision == revision =>
                 {
-                    let (node, artifacts) =
-                        node_from_analysis_output(member_id, source_name, &stored.output);
-                    return Ok((node, artifacts, true, Vec::new()));
+                    match super::kubernetes_analysis_pages::read_artifact_summaries(
+                        case_root,
+                        &revision,
+                        &stored.output,
+                    )? {
+                        super::kubernetes_analysis_pages::ArtifactSummariesRead::Loaded(
+                            raw_artifacts,
+                        ) => {
+                            let (node, artifacts) = node_from_analysis_output(
+                                member_id,
+                                source_name,
+                                &stored.output,
+                                &raw_artifacts,
+                            );
+                            return Ok((node, artifacts, true, Vec::new()));
+                        }
+                        super::kubernetes_analysis_pages::ArtifactSummariesRead::Stale => {
+                            fallback_diag.push(format!(
+                                "{}: published kubernetes-metadata summary pages are stale for revision {}; using candidate inventory",
+                                member_id.0, revision.revision
+                            ));
+                        }
+                    }
                 }
-                Ok(_)
-                | Err(
+                Ok(_) => {
+                    return Err(ClusterServiceError::Db(
+                        persistence_sqlite::DbError::System(format!(
+                            "confirmed kubernetes-metadata receipt mismatch for {} revision {}",
+                            member_id.0, revision.revision
+                        )),
+                    ));
+                }
+                Err(
                     AnalysisResultError::SourceChanged
                     | AnalysisResultError::GenerationMismatch
                     | AnalysisResultError::GenerationRetired,
@@ -157,6 +188,7 @@ fn node_from_analysis_output(
     member_id: &DataSourceId,
     source_name: String,
     output: &Value,
+    raw_artifacts: &[Value],
 ) -> (KubernetesClusterNodeDto, Vec<KubernetesClusterArtifactDto>) {
     let control_plane = output
         .get("controlPlaneObserved")
@@ -167,13 +199,8 @@ fn node_from_analysis_output(
         .and_then(Value::as_str)
         .filter(|value| !value.trim().is_empty())
         .map(str::to_string);
-    let raw_artifacts = output
-        .get("artifacts")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
     let (artifacts, parsed_count, partial_count, failed_count) =
-        map_artifact_outputs(member_id, &raw_artifacts);
+        map_artifact_outputs(member_id, raw_artifacts);
     let artifact_count = artifacts.len() as u64;
     let status = output
         .get("status")

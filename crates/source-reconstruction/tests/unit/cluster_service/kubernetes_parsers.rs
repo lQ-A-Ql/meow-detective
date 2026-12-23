@@ -363,6 +363,76 @@ fn identity_extraction_distinguishes_subject_from_issuer_and_follows_node_priori
 }
 
 #[test]
+fn identity_bundle_prefers_leaf_rejects_universal_string_and_reports_conflicts() {
+    use crate::cluster_service::{
+        parse_ca_certificate_data_base64, parse_certificate_metadata, resolve_node_identity,
+        NodeIdentityInputs,
+    };
+    use base64::Engine as _;
+
+    let ca_pem = synthetic_cert_pem("kubernetes-ca", "kubernetes-ca", true);
+    let leaf_pem = synthetic_cert_pem("kubernetes-ca", "system:node:worker-bundle", false);
+    let bundle = format!("{ca_pem}{leaf_pem}");
+    let ca_only = parse_certificate_metadata(&ca_pem).expect("ca cert");
+    let chosen = parse_certificate_metadata(&bundle).expect("bundle leaf cert");
+    assert_eq!(chosen.node_name.as_deref(), Some("worker-bundle"));
+    assert!(!chosen.is_ca_hint);
+    assert_eq!(
+        chosen.bundle_ca_fingerprints,
+        vec![ca_only.sha256_fingerprint.clone()]
+    );
+
+    let bundle_b64 = base64::engine::general_purpose::STANDARD.encode(bundle.as_bytes());
+    let ca_picked = parse_ca_certificate_data_base64(&bundle_b64).expect("ca from bundle");
+    assert!(ca_picked.is_ca_hint);
+    assert_eq!(ca_picked.sha256_fingerprint, ca_only.sha256_fingerprint);
+
+    // Tag 0x1c is UniversalString (UTF-32BE); must not be misdecoded as UTF-8.
+    let version = der_tlv(0xa0, &der_tlv(0x02, &[2]));
+    let serial = der_tlv(0x02, &[2]);
+    let empty = der_tlv(0x30, &[]);
+    let cn_oid = der_tlv(0x06, &[0x55, 0x04, 0x03]);
+    let universal_cn = der_tlv(0x1c, b"system:node:bad-utf32");
+    let subject = der_tlv(
+        0x30,
+        &der_tlv(0x31, &der_tlv(0x30, &[cn_oid, universal_cn].concat())),
+    );
+    let tbs = der_tlv(
+        0x30,
+        &[
+            version,
+            serial,
+            empty.clone(),
+            empty.clone(),
+            empty.clone(),
+            subject,
+            empty.clone(),
+        ]
+        .concat(),
+    );
+    let cert = der_tlv(0x30, &[tbs, empty, der_tlv(0x03, &[0])].concat());
+    let universal_pem = format!(
+        "-----BEGIN CERTIFICATE-----\n{}\n-----END CERTIFICATE-----\n",
+        base64::engine::general_purpose::STANDARD.encode(cert)
+    );
+    let parsed_universal = parse_certificate_metadata(&universal_pem).expect("universal cert");
+    assert!(parsed_universal.subject_common_name.is_none());
+    assert!(parsed_universal.node_name.is_none());
+
+    let conflict = resolve_node_identity(&NodeIdentityInputs {
+        kubelet_hostname_overrides: &["node-b".into(), "node-a".into()],
+        client_certificate_nodes: &["node-a".into()],
+        ..Default::default()
+    });
+    assert!(conflict.node_name.is_none());
+    assert!(conflict.source.is_none());
+    assert_eq!(
+        conflict.diagnostics,
+        vec!["node_identity_conflict:kubelet_flag:node-a,node-b"]
+    );
+}
+
+#[test]
 fn dispatch_api_routes_supported_content_parsers_and_skips_metadata_only_kinds() {
     let parsed = parse_kubernetes_artifact(
         KubernetesArtifactKind::Kubeconfig,

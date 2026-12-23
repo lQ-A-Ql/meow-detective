@@ -1,6 +1,6 @@
 use super::kubernetes_parser_error::Result;
 use evidence_access::bolt_reader_service::{
-    decode, decode_staged_file, BoltReadMode, BoltReadReport,
+    decode, decode_staged_file, BoltReadMode, BoltReadReport, StagedBoltFile,
 };
 use std::{path::Path, sync::atomic::AtomicBool};
 
@@ -36,18 +36,10 @@ pub fn parse_etcd_bolt_metadata(
 }
 
 pub fn parse_etcd_bolt_metadata_from_staged_file(
-    staged_path: &Path,
-    input_size: u64,
-    input_sha256: [u8; 32],
+    staged: &StagedBoltFile,
     cancel: &AtomicBool,
 ) -> Result<EtcdBoltSummary> {
-    let read = decode_staged_file(
-        staged_path,
-        input_size,
-        input_sha256,
-        BoltReadMode::EtcdMetadata,
-        cancel,
-    )?;
+    let read = decode_staged_file(staged, BoltReadMode::EtcdMetadata, cancel)?;
     Ok(summarize_report(read.report()))
 }
 

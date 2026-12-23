@@ -65,7 +65,9 @@ pub use app_services::structure::import::{
 };
 pub use app_services::structure::query::{
     assert_case_notes_write_rejected, corrupt_lineage_snapshot_anchor,
-    insert_malformed_activity_definition, lineage_publication_counts, remove_run_event_storage,
+    corrupt_receipt_policy_version, insert_malformed_activity_definition,
+    lineage_publication_counts, remove_run_event_storage, remove_source_revisions_storage,
+    set_activity_confirmation_unchecked,
 };
 pub use app_services::structure::revision_race::{
     clear_coordinator_observer, RevisionRaceHook, RevisionRacePoint,

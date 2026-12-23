@@ -71,7 +71,7 @@ fn parse_cluster(node: &YamlNode) -> KubeconfigCluster {
     let ca_data = map_string(value, "certificate-authority-data");
     let certificate_authority_sha256 = ca_data
         .as_deref()
-        .and_then(super::kubernetes_identity::parse_certificate_data_base64)
+        .and_then(super::kubernetes_identity::parse_ca_certificate_data_base64)
         .map(|summary| summary.sha256_fingerprint);
     KubeconfigCluster {
         name: map_string(node, "name"),

@@ -15,10 +15,92 @@ use sha2::{Digest, Sha256};
 use source_kernel::resources::ResourcePermit;
 use source_kernel::resources::Resources;
 use std::{
-    io::Write,
+    io::{Read, Write},
     path::Path,
     sync::atomic::{AtomicBool, Ordering},
 };
+
+const STAGE_CHUNK_BYTES: usize = 64 * 1024;
+
+/// Opaque RAII handle for a staged Bolt input file created via streaming read.
+/// The underlying path and digest remain private so callers cannot substitute
+/// an unverified file; the worker still performs independent verification.
+pub struct StagedBoltFile {
+    path: tempfile::TempPath,
+    input_size: u64,
+    input_sha256: [u8; 32],
+}
+
+impl StagedBoltFile {
+    pub fn input_size(&self) -> u64 {
+        self.input_size
+    }
+
+    pub fn input_sha256_hex(&self) -> String {
+        hex::encode(self.input_sha256)
+    }
+
+    pub fn stage_from_reader(
+        workspace: &Path,
+        reader: &mut dyn Read,
+        expected_size: u64,
+        max_bytes: u64,
+        cancel: &AtomicBool,
+    ) -> Result<Self, BoltReadError> {
+        if cancel.load(Ordering::Acquire) {
+            return Err(BoltReadError::Cancelled);
+        }
+        if expected_size > max_bytes {
+            return Err(BoltReadError::InputLimit);
+        }
+        std::fs::create_dir_all(workspace)?;
+        let mut staged = tempfile::NamedTempFile::new_in(workspace)?;
+        let mut buf = [0u8; STAGE_CHUNK_BYTES];
+        let mut hasher = Sha256::new();
+        let mut total_read = 0u64;
+        loop {
+            if cancel.load(Ordering::Acquire) {
+                return Err(BoltReadError::Cancelled);
+            }
+            let count = reader.read(&mut buf)?;
+            if count == 0 {
+                break;
+            }
+            total_read = total_read
+                .checked_add(count as u64)
+                .ok_or(BoltReadError::InputLimit)?;
+            if total_read > expected_size {
+                return Err(BoltReadError::InputLimit);
+            }
+            staged.write_all(&buf[..count])?;
+            hasher.update(&buf[..count]);
+        }
+        if total_read != expected_size {
+            return Err(BoltReadError::Io(std::io::Error::new(
+                std::io::ErrorKind::UnexpectedEof,
+                "staged Bolt input truncated",
+            )));
+        }
+        staged.flush()?;
+        Ok(Self {
+            path: staged.into_temp_path(),
+            input_size: total_read,
+            input_sha256: hasher.finalize().into(),
+        })
+    }
+}
+
+fn acquire_bolt_permit(
+    resources: Resources,
+    cancel: &AtomicBool,
+) -> Result<ResourcePermit, BoltReadError> {
+    source_kernel::resources::global_pool()
+        .acquire_blocking(resources, cancel)
+        .map_err(|error| match error {
+            source_kernel::resources::ResourceError::Cancelled => BoltReadError::Cancelled,
+            other => BoltReadError::Budget(other),
+        })
+}
 
 pub fn register_host_worker(path: std::path::PathBuf) -> Result<(), BoltReadError> {
     process::register_host_worker(path)
@@ -55,7 +137,7 @@ pub fn decode(
         handles: 16,
         ..Resources::default()
     };
-    let permit = source_kernel::resources::global_pool().try_acquire(resources, None)?;
+    let permit = acquire_bolt_permit(resources, cancel)?;
     std::fs::create_dir_all(workspace)?;
     let mut copy = tempfile::NamedTempFile::new_in(workspace)?;
     copy.write_all(bytes)?;
@@ -79,17 +161,15 @@ pub fn decode(
 }
 
 pub fn decode_staged_file(
-    staged_path: &Path,
-    input_size: u64,
-    input_sha256: [u8; 32],
+    staged: &StagedBoltFile,
     mode: BoltReadMode,
     cancel: &AtomicBool,
 ) -> Result<BoltRead, BoltReadError> {
     if cancel.load(Ordering::Acquire) {
         return Err(BoltReadError::Cancelled);
     }
-    let mut request = profile::request(mode, input_size);
-    if input_size > request.options.max_file_bytes {
+    let mut request = profile::request(mode, staged.input_size);
+    if staged.input_size > request.options.max_file_bytes {
         return Err(BoltReadError::InputLimit);
     }
     let resources = Resources {
@@ -97,9 +177,9 @@ pub fn decode_staged_file(
         handles: 16,
         ..Resources::default()
     };
-    let permit = source_kernel::resources::global_pool().try_acquire(resources, None)?;
-    request.input_path = staged_path.to_path_buf();
-    request.input_sha256 = input_sha256;
+    let permit = acquire_bolt_permit(resources, cancel)?;
+    request.input_path = staged.path.to_path_buf();
+    request.input_sha256 = staged.input_sha256;
     if cancel.load(Ordering::Acquire) {
         return Err(BoltReadError::Cancelled);
     }

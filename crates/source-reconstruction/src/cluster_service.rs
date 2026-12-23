@@ -12,6 +12,7 @@ mod etcd_wal;
 mod events;
 mod kubeconfig_parser;
 mod kubernetes_analysis;
+mod kubernetes_analysis_pages;
 mod kubernetes_dispatch;
 mod kubernetes_identity;
 mod kubernetes_inventory;
@@ -75,9 +76,11 @@ pub use kubernetes_dispatch::{
     parse_kubernetes_artifact, parse_kubernetes_artifact_in_workspace, KubernetesParsedArtifact,
 };
 pub use kubernetes_identity::{
-    is_identity_clue_candidate, parse_certificate_data_base64, parse_certificate_metadata,
-    parse_identity_artifact, parse_kubelet_flags, resolve_node_name, CertificateSummary,
-    IdentityArtifactClue, KubeletFlagsSummary, NodeIdentityInputs,
+    is_identity_clue_candidate, parse_ca_certificate_data_base64,
+    parse_certificate_bundle_metadata, parse_certificate_data_base64, parse_certificate_metadata,
+    parse_identity_artifact, parse_kubelet_flags, resolve_node_identity, resolve_node_name,
+    CertificateSummary, IdentityArtifactClue, KubeletFlagsSummary, NodeIdentityInputs,
+    ResolvedNodeIdentity,
 };
 pub use kubernetes_inventory::{
     discover_kubernetes_cluster_artifacts, discover_kubernetes_member_artifacts,

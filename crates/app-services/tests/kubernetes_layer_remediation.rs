@@ -342,3 +342,309 @@ fn kubernetes_layer_propagates_cancellation_instead_of_swallowing_it() {
         .iter()
         .all(|activity| activity.state != ActivityState::Succeeded));
 }
+
+fn run_k8s_layer(
+    fixture: &mut Fixture,
+    capture: &domain::structure::SourceCaptureRef,
+    run_id: &str,
+    attempt_id: &str,
+    owner_id: &str,
+    page_bytes: u64,
+) -> (domain::structure::RunOwner, runtime::RuntimeReport) {
+    let mut request = fixture.request(vec![capture.clone()]);
+    request.goals.insert(StructureGoal::Analyze);
+    request
+        .analysis_profiles
+        .insert("kubernetes-metadata".into());
+    request.resource_policy.page_bytes = page_bytes;
+    let scope = source_scope_id(&request).unwrap();
+    let seeds = analysis_source_seeds(
+        &fixture.connection,
+        fixture.root.path(),
+        capture,
+        &scope,
+        LayerAnalysisProfile::KubernetesMetadata,
+        "control-plane",
+    )
+    .unwrap();
+    let mut registry = ExecutableRegistry::new(16).unwrap();
+    register_layer_analysis(&mut registry).unwrap();
+    let owner = runs::running(&fixture.connection, &request, run_id, attempt_id, owner_id);
+    let cancel = Arc::new(AtomicBool::new(false));
+    let report = run(
+        RuntimeStart {
+            connection: &mut fixture.connection,
+            case_root: fixture.root.path(),
+            request: &request,
+            registry: &registry,
+            owner: &owner,
+            submission: &StructureSubmission::from_registered(&request).unwrap(),
+            cancel: &cancel,
+        },
+        seeds,
+        vec![],
+    )
+    .unwrap();
+    (owner, report)
+}
+
+#[test]
+fn kubernetes_layer_paginates_large_inventory_and_isolates_oversized_manifest() {
+    let mut fixture = Fixture::new();
+    let mut owned_files: Vec<(String, Vec<u8>)> = (0..80)
+        .map(|idx| {
+            (
+                format!("etc/kubernetes/manifests/pod-{idx:02}.yaml"),
+                format!(
+                    "apiVersion: v1\nkind: Pod\nmetadata:\n  name: svc-{idx:02}\n  namespace: kube-system\nspec:\n  containers:\n    - name: c\n      image: registry.k8s.io/pause:3.9\n"
+                )
+                .into_bytes(),
+            )
+        })
+        .collect();
+    let huge_arg = "x".repeat(20 * 1024);
+    owned_files.push((
+        "etc/kubernetes/manifests/huge.yaml".into(),
+        format!(
+            "apiVersion: v1\nkind: Pod\nmetadata:\n  name: huge-pod\n  namespace: kube-system\nspec:\n  containers:\n    - name: big\n      image: registry.k8s.io/pause:{huge_arg}\n"
+        )
+        .into_bytes(),
+    ));
+    let refs: Vec<(&str, &[u8])> = owned_files
+        .iter()
+        .map(|(path, bytes)| (path.as_str(), bytes.as_slice()))
+        .collect();
+    let capture = layers::logical_source_with_platform(&fixture, "k8s-large", &refs, Some("linux"));
+    register_k8s_scope(&fixture, "k8s-large");
+
+    let (owner, report) = run_k8s_layer(
+        &mut fixture,
+        &capture,
+        "k8s-large-run",
+        "att-large",
+        "own-large",
+        16 * 1024,
+    );
+    assert_eq!(report.activities[0].state, ActivityState::Succeeded);
+    let results = analysis_pages::read(
+        &fixture.connection,
+        fixture.root.path(),
+        &owner,
+        "kubernetes-metadata",
+    );
+    let details = &results[0].output;
+    assert_eq!(details["status"], "partial");
+    assert_eq!(details["artifactsTruncated"], true);
+    assert!(serde_json::to_vec(details).unwrap().len() <= 16 * 1024);
+    let summary_pages: runtime::AnalysisPageManifest =
+        serde_json::from_value(details["artifactPages"].clone()).unwrap();
+    assert!(summary_pages.page_count >= 2);
+    assert_eq!(summary_pages.record_count, 81);
+
+    let summary = cluster_service::get_source_kubernetes_cluster_summary(
+        &fixture.connection,
+        fixture.root.path(),
+        &fixture.case_id,
+        &DataSourceId("k8s-large".into()),
+    )
+    .unwrap();
+    assert_eq!(summary.status, AnalysisParseStatusDto::Partial);
+    assert_eq!(summary.artifacts.len(), 81);
+    assert_eq!(summary.nodes[0].parsed_artifact_count, 80);
+    assert_eq!(summary.nodes[0].failed_artifact_count, 1);
+    let huge = summary
+        .artifacts
+        .iter()
+        .find(|item| item.path.ends_with("huge.yaml"))
+        .expect("huge manifest summary");
+    assert_eq!(huge.status, AnalysisParseStatusDto::Failed);
+    assert!(huge
+        .diagnostics
+        .iter()
+        .any(|d| d == "detail_exceeds_page_budget"));
+}
+
+#[test]
+fn unpublished_receipt_is_invisible_and_mismatched_receipt_or_db_error_fails_closed() {
+    let mut fixture = Fixture::new();
+    let capture = layers::logical_source_with_platform(
+        &fixture,
+        "k8s-unpub",
+        &[
+            ("etc/kubernetes/manifests/kube-apiserver.yaml", MANIFEST),
+            (
+                "var/lib/kubelet/kubeadm-flags.env",
+                b"KUBELET_KUBEADM_ARGS=\"--hostname-override=k8s-unpub-node\"\n",
+            ),
+        ],
+        Some("linux"),
+    );
+    register_k8s_scope(&fixture, "k8s-unpub");
+    let (owner, report) = run_k8s_layer(
+        &mut fixture,
+        &capture,
+        "k8s-unpub-run",
+        "att-unpub",
+        "own-unpub",
+        64 * 1024,
+    );
+    assert_eq!(report.activities[0].state, ActivityState::Succeeded);
+    let activity_run_id = owner.activity_run_id().unwrap();
+
+    let published = cluster_service::get_source_kubernetes_cluster_summary(
+        &fixture.connection,
+        fixture.root.path(),
+        &fixture.case_id,
+        &DataSourceId("k8s-unpub".into()),
+    )
+    .unwrap();
+    assert_eq!(
+        published.nodes[0].node_name.as_deref(),
+        Some("k8s-unpub-node")
+    );
+
+    // Mark the activity as unconfirmed (not yet succeeded): query must NOT expose its result.
+    persistence_sqlite::test_fixtures::set_activity_confirmation_unchecked(
+        &fixture.connection,
+        &fixture.case_id.0,
+        &activity_run_id,
+        "running",
+        None,
+    )
+    .unwrap();
+    let unpublished = cluster_service::get_source_kubernetes_cluster_summary(
+        &fixture.connection,
+        fixture.root.path(),
+        &fixture.case_id,
+        &DataSourceId("k8s-unpub".into()),
+    )
+    .unwrap();
+    assert_eq!(unpublished.status, AnalysisParseStatusDto::CandidateFound);
+    assert_eq!(unpublished.nodes[0].parsed_artifact_count, 0);
+    assert!(unpublished.nodes[0].node_name.is_none());
+
+    // Restore activity confirmation, then corrupt the stored receipt body policyVersion so
+    // SQLite's confirmed receipt diverges from disk: query MUST error instead of falling back.
+    let receipt_id = report
+        .analysis_results
+        .values()
+        .next()
+        .unwrap()
+        .receipt
+        .id
+        .clone();
+    persistence_sqlite::test_fixtures::set_activity_confirmation_unchecked(
+        &fixture.connection,
+        &fixture.case_id.0,
+        &activity_run_id,
+        "succeeded",
+        Some(&receipt_id),
+    )
+    .unwrap();
+    persistence_sqlite::test_fixtures::corrupt_receipt_policy_version(
+        &fixture.connection,
+        &fixture.case_id.0,
+        &receipt_id,
+        "tampered-policy",
+    )
+    .unwrap();
+    assert!(cluster_service::get_source_kubernetes_cluster_summary(
+        &fixture.connection,
+        fixture.root.path(),
+        &fixture.case_id,
+        &DataSourceId("k8s-unpub".into()),
+    )
+    .is_err());
+
+    // A non-not-found DB error on SourceRevisionRepo::current must propagate, not degrade.
+    persistence_sqlite::test_fixtures::remove_source_revisions_storage(&fixture.connection)
+        .unwrap();
+    assert!(cluster_service::get_source_kubernetes_cluster_summary(
+        &fixture.connection,
+        fixture.root.path(),
+        &fixture.case_id,
+        &DataSourceId("k8s-unpub".into()),
+    )
+    .is_err());
+}
+
+#[test]
+fn same_source_revision_two_attempts_serve_only_latest_confirmed_receipt() {
+    let mut fixture = Fixture::new();
+    let capture = layers::logical_source_with_platform(
+        &fixture,
+        "k8s-dual",
+        &[
+            ("etc/kubernetes/manifests/kube-apiserver.yaml", MANIFEST),
+            (
+                "var/lib/kubelet/kubeadm-flags.env",
+                b"KUBELET_KUBEADM_ARGS=\"--hostname-override=node-attempt-1\"\n",
+            ),
+        ],
+        Some("linux"),
+    );
+    register_k8s_scope(&fixture, "k8s-dual");
+
+    let (_, report_one) = run_k8s_layer(
+        &mut fixture,
+        &capture,
+        "k8s-dual-run-1",
+        "att-dual-1",
+        "own-dual-1",
+        64 * 1024,
+    );
+    assert_eq!(report_one.activities[0].state, ActivityState::Succeeded);
+    let first_summary = cluster_service::get_source_kubernetes_cluster_summary(
+        &fixture.connection,
+        fixture.root.path(),
+        &fixture.case_id,
+        &DataSourceId("k8s-dual".into()),
+    )
+    .unwrap();
+    assert_eq!(
+        first_summary.nodes[0].node_name.as_deref(),
+        Some("node-attempt-1")
+    );
+
+    // Update the underlying file content on disk while keeping the exact same source_revision
+    // row in SQLite so Attempt 2 produces a distinct confirmed receipt and artifactPages set.
+    let flags_path = fixture
+        .root
+        .path()
+        .join("k8s-dual/var/lib/kubelet/kubeadm-flags.env");
+    let updated_flags = b"KUBELET_KUBEADM_ARGS=\"--hostname-override=node-attempt-2\"\n";
+    std::fs::write(&flags_path, updated_flags).unwrap();
+    let (_, report_two) = run_k8s_layer(
+        &mut fixture,
+        &capture,
+        "k8s-dual-run-2",
+        "att-dual-2",
+        "own-dual-2",
+        64 * 1024,
+    );
+    assert_eq!(report_two.activities[0].state, ActivityState::Succeeded);
+    let r1 = &report_one.analysis_results.values().next().unwrap().receipt;
+    let r2 = &report_two.analysis_results.values().next().unwrap().receipt;
+    assert_eq!(r1.source_revision, r2.source_revision);
+    assert_ne!(r1.id, r2.id);
+
+    let second_summary = cluster_service::get_source_kubernetes_cluster_summary(
+        &fixture.connection,
+        fixture.root.path(),
+        &fixture.case_id,
+        &DataSourceId("k8s-dual".into()),
+    )
+    .unwrap();
+    assert_eq!(
+        second_summary.nodes[0].node_name.as_deref(),
+        Some("node-attempt-2")
+    );
+    assert!(second_summary
+        .artifacts
+        .iter()
+        .any(|a| a.detail.as_deref() == Some("hostname-override=node-attempt-2")));
+    assert!(!second_summary
+        .artifacts
+        .iter()
+        .any(|a| a.detail.as_deref() == Some("hostname-override=node-attempt-1")));
+}

@@ -32,6 +32,8 @@ pub struct CertificateSummary {
     pub node_name: Option<String>,
     pub sha256_fingerprint: String,
     pub is_ca_hint: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bundle_ca_fingerprints: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -186,24 +188,73 @@ fn take_flag_value<'a>(
     None
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResolvedNodeIdentity {
+    pub node_name: Option<String>,
+    pub source: Option<&'static str>,
+    pub diagnostics: Vec<String>,
+}
+
+const MAX_PEM_BUNDLE_CERTS: usize = 16;
+const MAX_CONFLICT_DIAG_VALUES: usize = 8;
+
+pub fn parse_certificate_bundle_metadata(pem: &str) -> Vec<CertificateSummary> {
+    decode_pem_certificates(pem)
+        .into_iter()
+        .filter_map(|der| {
+            let sha256_fingerprint = hex::encode(Sha256::digest(&der));
+            let (subject_common_name, is_ca_hint) = parse_x509_subject_cn_and_ca(&der)?;
+            let node_name = subject_common_name
+                .as_deref()
+                .and_then(|cn| cn.strip_prefix(NODE_CN_PREFIX))
+                .filter(|name| valid_identity_token(name))
+                .map(str::to_string);
+            Some(CertificateSummary {
+                subject_common_name,
+                node_name,
+                sha256_fingerprint,
+                is_ca_hint,
+                bundle_ca_fingerprints: Vec::new(),
+            })
+        })
+        .collect()
+}
+
 pub fn parse_certificate_metadata(pem: &str) -> Option<CertificateSummary> {
-    let der = decode_first_pem_certificate(pem)?;
-    let sha256_fingerprint = hex::encode(Sha256::digest(&der));
-    let (subject_common_name, is_ca_hint) = parse_x509_subject_cn_and_ca(&der)?;
-    let node_name = subject_common_name
-        .as_deref()
-        .and_then(|cn| cn.strip_prefix(NODE_CN_PREFIX))
-        .filter(|name| valid_identity_token(name))
-        .map(str::to_string);
-    Some(CertificateSummary {
-        subject_common_name,
-        node_name,
-        sha256_fingerprint,
-        is_ca_hint,
-    })
+    let mut certs = parse_certificate_bundle_metadata(pem);
+    if certs.is_empty() {
+        return None;
+    }
+    let ca_fingerprints = collect_ca_fingerprints(&certs);
+    let chosen = certs
+        .iter()
+        .position(|cert| !cert.is_ca_hint && cert.node_name.is_some())
+        .or_else(|| certs.iter().position(|cert| !cert.is_ca_hint))
+        .unwrap_or(0);
+    let mut selected = certs.swap_remove(chosen);
+    selected.bundle_ca_fingerprints = ca_fingerprints;
+    Some(selected)
 }
 
 pub fn parse_certificate_data_base64(encoded_pem_b64: &str) -> Option<CertificateSummary> {
+    let pem = decode_pem_base64(encoded_pem_b64)?;
+    parse_certificate_metadata(&pem)
+}
+
+pub fn parse_ca_certificate_data_base64(encoded_pem_b64: &str) -> Option<CertificateSummary> {
+    let pem = decode_pem_base64(encoded_pem_b64)?;
+    let mut certs = parse_certificate_bundle_metadata(&pem);
+    if certs.is_empty() {
+        return None;
+    }
+    let ca_fingerprints = collect_ca_fingerprints(&certs);
+    let chosen = certs.iter().position(|cert| cert.is_ca_hint).unwrap_or(0);
+    let mut selected = certs.swap_remove(chosen);
+    selected.bundle_ca_fingerprints = ca_fingerprints;
+    Some(selected)
+}
+
+fn decode_pem_base64(encoded_pem_b64: &str) -> Option<String> {
     let cleaned: String = encoded_pem_b64
         .chars()
         .filter(|ch| !ch.is_whitespace())
@@ -211,13 +262,19 @@ pub fn parse_certificate_data_base64(encoded_pem_b64: &str) -> Option<Certificat
     let pem_bytes = base64::engine::general_purpose::STANDARD
         .decode(cleaned)
         .ok()?;
-    let pem = std::str::from_utf8(&pem_bytes).ok()?;
-    parse_certificate_metadata(pem)
+    String::from_utf8(pem_bytes).ok()
 }
 
-pub fn resolve_node_name(
-    inputs: &NodeIdentityInputs<'_>,
-) -> (Option<String>, Option<&'static str>) {
+fn collect_ca_fingerprints(certs: &[CertificateSummary]) -> Vec<String> {
+    let set: BTreeSet<String> = certs
+        .iter()
+        .filter(|cert| cert.is_ca_hint)
+        .map(|cert| cert.sha256_fingerprint.clone())
+        .collect();
+    set.into_iter().collect()
+}
+
+pub fn resolve_node_identity(inputs: &NodeIdentityInputs<'_>) -> ResolvedNodeIdentity {
     for (candidates, source) in [
         (inputs.kubelet_hostname_overrides, "kubelet_flag"),
         (inputs.client_certificate_nodes, "client_certificate"),
@@ -225,20 +282,54 @@ pub fn resolve_node_name(
         (inputs.etcd_node_names, "etcd_node_record"),
         (inputs.audit_node_names, "audit_node_record"),
     ] {
-        if let Some(unique) = unique_identity(candidates) {
-            return (Some(unique), Some(source));
+        let unique: BTreeSet<&str> = candidates
+            .iter()
+            .map(String::as_str)
+            .filter(|value| valid_identity_token(value))
+            .collect();
+        match unique.len() {
+            0 => continue,
+            1 => {
+                return ResolvedNodeIdentity {
+                    node_name: unique.into_iter().next().map(str::to_string),
+                    source: Some(source),
+                    diagnostics: Vec::new(),
+                };
+            }
+            _ => {
+                let preview: Vec<&str> = unique
+                    .iter()
+                    .copied()
+                    .take(MAX_CONFLICT_DIAG_VALUES)
+                    .collect();
+                let suffix = if unique.len() > MAX_CONFLICT_DIAG_VALUES {
+                    ",..."
+                } else {
+                    ""
+                };
+                return ResolvedNodeIdentity {
+                    node_name: None,
+                    source: None,
+                    diagnostics: vec![format!(
+                        "node_identity_conflict:{source}:{}{suffix}",
+                        preview.join(",")
+                    )],
+                };
+            }
         }
     }
-    (None, None)
+    ResolvedNodeIdentity {
+        node_name: None,
+        source: None,
+        diagnostics: Vec::new(),
+    }
 }
 
-fn unique_identity(values: &[String]) -> Option<String> {
-    let unique: BTreeSet<&str> = values
-        .iter()
-        .map(String::as_str)
-        .filter(|value| valid_identity_token(value))
-        .collect();
-    (unique.len() == 1).then(|| unique.into_iter().next().unwrap().to_string())
+pub fn resolve_node_name(
+    inputs: &NodeIdentityInputs<'_>,
+) -> (Option<String>, Option<&'static str>) {
+    let resolved = resolve_node_identity(inputs);
+    (resolved.node_name, resolved.source)
 }
 
 fn valid_identity_token(value: &str) -> bool {
@@ -249,17 +340,29 @@ fn valid_identity_token(value: &str) -> bool {
         && !trimmed.contains(char::is_whitespace)
 }
 
-fn decode_first_pem_certificate(pem: &str) -> Option<Vec<u8>> {
+fn decode_pem_certificates(pem: &str) -> Vec<Vec<u8>> {
     const BEGIN: &str = "-----BEGIN CERTIFICATE-----";
     const END: &str = "-----END CERTIFICATE-----";
-    let start = pem.find(BEGIN)? + BEGIN.len();
-    let rest = &pem[start..];
-    let end = rest.find(END)?;
-    let b64: String = rest[..end]
-        .chars()
-        .filter(|ch| !ch.is_whitespace())
-        .collect();
-    base64::engine::general_purpose::STANDARD.decode(b64).ok()
+    let mut certs = Vec::new();
+    let mut cursor = pem;
+    while certs.len() < MAX_PEM_BUNDLE_CERTS {
+        let Some(begin_pos) = cursor.find(BEGIN) else {
+            break;
+        };
+        let rest = &cursor[begin_pos + BEGIN.len()..];
+        let Some(end_pos) = rest.find(END) else {
+            break;
+        };
+        let b64: String = rest[..end_pos]
+            .chars()
+            .filter(|ch| !ch.is_whitespace())
+            .collect();
+        if let Ok(der) = base64::engine::general_purpose::STANDARD.decode(b64) {
+            certs.push(der);
+        }
+        cursor = &rest[end_pos + END.len()..];
+    }
+    certs
 }
 
 fn parse_x509_subject_cn_and_ca(der: &[u8]) -> Option<(Option<String>, bool)> {
@@ -307,7 +410,7 @@ fn extract_cn_from_name(name_body: &[u8]) -> Option<String> {
             let (oid, value_bytes) = read_tlv(atv, 0x06)?;
             if oid == OID_COMMON_NAME {
                 let (tag, text_bytes, _) = read_any_tlv(value_bytes)?;
-                if matches!(tag, 0x0c | 0x13 | 0x16 | 0x14 | 0x1c) {
+                if matches!(tag, 0x0c | 0x13 | 0x16 | 0x14) {
                     return std::str::from_utf8(text_bytes).ok().map(str::to_string);
                 }
             }

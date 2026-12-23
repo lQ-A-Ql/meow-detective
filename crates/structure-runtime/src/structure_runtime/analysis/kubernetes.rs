@@ -1,4 +1,5 @@
 mod artifact;
+mod details;
 mod errors;
 
 use std::collections::BTreeSet;
@@ -50,6 +51,7 @@ pub(super) fn analyze(
     .map_err(database_error)?;
     let inventory = cluster_service::discover_kubernetes_member_artifacts_for_generation(
         &connection,
+        &source.case_id,
         &source_id,
         generation_identity,
     )
@@ -87,21 +89,36 @@ fn collect_node_output(
     input_capability_ids: &BTreeSet<String>,
 ) -> Result<Value, RuntimeError> {
     let mut reader = artifact::open_reader(context, connection, source)?;
-    let mut writer = PageWriter::with_inputs(
+    let mut detail_writer = PageWriter::with_inputs(
         context,
         source,
         "kubernetes-artifact-details/1",
         input_capability_ids.clone(),
     )?;
+    let mut summary_writer = PageWriter::with_inputs(
+        context,
+        source,
+        "kubernetes-artifact-summaries/1",
+        input_capability_ids.clone(),
+    )?;
     let mut identity = IdentityCollector::default();
-    let mut artifacts = Vec::with_capacity(inventory.artifacts.len());
+    let total_artifacts = inventory.artifacts.len() as u64;
+    let inline_limit = (context.request.resource_policy.page_bytes / 4).min(16 * 1024);
+    let mut inline_artifacts = Vec::new();
+    let mut inline_bytes = 0u64;
+    let mut oversized_summaries = 0u64;
     let (mut parsed_count, mut partial_count, mut failed_count) = (0u64, 0u64, 0u64);
     for entry in &inventory.artifacts {
         if entry.data_source_id != *source_id {
             return Err(RuntimeError::InvalidOutput);
         }
-        let outcome =
-            artifact::process_artifact(context, &mut reader, &mut writer, entry, &mut identity)?;
+        let outcome = artifact::process_artifact(
+            context,
+            &mut reader,
+            &mut detail_writer,
+            entry,
+            &mut identity,
+        )?;
         match outcome.status {
             "parsed" => parsed_count += 1,
             "partial" => {
@@ -111,55 +128,102 @@ fn collect_node_output(
             "failed" => failed_count += 1,
             _ => {}
         }
-        artifacts.push(outcome.value);
+        if summary_writer.fits_single_record(&outcome.value)? {
+            summary_writer.push(outcome.value.clone())?;
+        } else {
+            oversized_summaries += 1;
+        }
+        if inline_artifacts.len() < MAX_INLINE_ARTIFACTS {
+            let entry_bytes = serde_json::to_vec(&outcome.value)?.len() as u64 + 1;
+            if inline_bytes.saturating_add(entry_bytes) <= inline_limit {
+                inline_bytes += entry_bytes;
+                inline_artifacts.push(outcome.value);
+            }
+        }
     }
-    let detail_pages = writer.finish()?;
-    let (node_name, node_name_source) = cluster_service::resolve_node_name(&NodeIdentityInputs {
+    let detail_pages = detail_writer.finish()?;
+    let artifact_pages = summary_writer.finish()?;
+    Ok(build_node_summary(
+        source,
+        inventory,
+        identity,
+        total_artifacts,
+        parsed_count,
+        partial_count,
+        failed_count,
+        oversized_summaries,
+        artifact_pages,
+        detail_pages,
+        inline_artifacts,
+    ))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_node_summary(
+    source: &SourceRevisionRef,
+    inventory: &cluster_service::KubernetesMemberArtifactInventory,
+    identity: IdentityCollector,
+    total_artifacts: u64,
+    parsed_count: u64,
+    partial_count: u64,
+    failed_count: u64,
+    oversized_summaries: u64,
+    artifact_pages: crate::structure_runtime::analysis_pages::AnalysisPageManifest,
+    detail_pages: crate::structure_runtime::analysis_pages::AnalysisPageManifest,
+    inline_artifacts: Vec<Value>,
+) -> Value {
+    let resolved = cluster_service::resolve_node_identity(&NodeIdentityInputs {
         kubelet_hostname_overrides: &identity.kubelet_hostname_overrides,
         client_certificate_nodes: &identity.client_certificate_nodes,
         kubeconfig_user_nodes: &identity.kubeconfig_user_nodes,
         etcd_node_names: &identity.etcd_node_names,
         audit_node_names: &identity.audit_node_names,
     });
-    let status = node_status(
-        artifacts.len() as u64,
-        parsed_count,
-        partial_count,
-        failed_count,
-    );
-    let mut diagnostics = Vec::new();
+    let status = node_status(total_artifacts, parsed_count, partial_count, failed_count);
+    let mut diagnostics = resolved.diagnostics;
     if partial_count > 0 {
         diagnostics.push(format!("partial_artifacts:{partial_count}"));
     }
     if failed_count > 0 {
         diagnostics.push(format!("failed_artifacts:{failed_count}"));
     }
-    Ok(json!({
+    if oversized_summaries > 0 {
+        diagnostics.push(format!(
+            "oversized_artifact_summaries:{oversized_summaries}"
+        ));
+    }
+    let artifacts_truncated = (inline_artifacts.len() as u64) < total_artifacts;
+    json!({
         "schemaVersion": 2,
         "analysis": "kubernetes",
         "sourceRevision": source,
         "status": status,
         "controlPlaneObserved": inventory.control_plane_observed,
-        "nodeName": node_name,
-        "nodeNameSource": node_name_source,
+        "nodeName": resolved.node_name,
+        "nodeNameSource": resolved.source,
         "identityClues": {
-            "caFingerprints": dedup_sorted(identity.ca_fingerprints),
-            "apiserverEndpoints": dedup_sorted(identity.apiserver_endpoints),
+            "caFingerprints": dedup_sorted_bounded(identity.ca_fingerprints, MAX_IDENTITY_CLUES),
+            "apiserverEndpoints": dedup_sorted_bounded(identity.apiserver_endpoints, MAX_IDENTITY_CLUES),
         },
         "inventory": {
             "scannedEntries": inventory.scanned_entries,
             "matchedEntries": inventory.matched_entries,
-            "artifactCount": artifacts.len(),
+            "artifactCount": total_artifacts,
             "parsedArtifactCount": parsed_count,
             "partialArtifactCount": partial_count,
             "failedArtifactCount": failed_count,
             "complete": true,
         },
+        "artifactPages": artifact_pages,
+        "artifactsTruncated": artifacts_truncated,
         "detailPages": detail_pages,
-        "artifacts": artifacts,
+        "artifacts": inline_artifacts,
         "diagnostics": diagnostics,
-    }))
+    })
 }
+
+const MAX_INLINE_ARTIFACTS: usize = 32;
+const MAX_IDENTITY_CLUES: usize = 64;
 
 fn node_status(total: u64, parsed: u64, partial: u64, failed: u64) -> &'static str {
     if total == 0 {
@@ -175,8 +239,9 @@ fn node_status(total: u64, parsed: u64, partial: u64, failed: u64) -> &'static s
     }
 }
 
-fn dedup_sorted(mut values: Vec<String>) -> Vec<String> {
+fn dedup_sorted_bounded(mut values: Vec<String>, cap: usize) -> Vec<String> {
     values.sort();
     values.dedup();
+    values.truncate(cap);
     values
 }

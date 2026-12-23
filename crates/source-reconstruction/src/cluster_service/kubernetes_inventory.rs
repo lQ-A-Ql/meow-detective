@@ -15,7 +15,7 @@ use super::{ClusterServiceError, Result};
 
 const INVENTORY_CACHE_CAPACITY: usize = 32;
 type GenerationInventoryCache =
-    lru::LruCache<(String, String), Arc<KubernetesMemberArtifactInventory>>;
+    lru::LruCache<(String, String, String), Arc<KubernetesMemberArtifactInventory>>;
 
 fn inventory_cache() -> &'static Mutex<GenerationInventoryCache> {
     static CACHE: OnceLock<Mutex<GenerationInventoryCache>> = OnceLock::new();
@@ -81,10 +81,15 @@ pub fn discover_kubernetes_member_artifacts(
 
 pub fn discover_kubernetes_member_artifacts_for_generation(
     connection: &(impl persistence_source::SourceReadAccess + ?Sized),
+    case_id: &str,
     data_source_id: &DataSourceId,
     generation_identity: &str,
 ) -> Result<Arc<KubernetesMemberArtifactInventory>> {
-    let key = (data_source_id.0.clone(), generation_identity.to_string());
+    let key = (
+        case_id.to_string(),
+        data_source_id.0.clone(),
+        generation_identity.to_string(),
+    );
     if let Some(cached) = inventory_cache()
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
