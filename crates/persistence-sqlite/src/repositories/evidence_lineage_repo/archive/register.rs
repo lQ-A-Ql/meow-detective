@@ -152,16 +152,15 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                 if cancel.load(std::sync::atomic::Ordering::Acquire) {
                     return Err(LineageRepoError::Database(crate::DbError::ReadCancelled));
                 }
-                let definition = record.version.definition();
-                authority.require_link(tx.transaction(), &record.execution)?;
+                authority.require_link(tx.transaction(), record.execution)?;
                 if !matches!(
-                    definition.subject.kind(),
+                    record.subject.kind(),
                     domain::evidence_lineage::EvidenceKind::Artifact
                         | domain::evidence_lineage::EvidenceKind::Timeline
                 ) {
                     return Err(LineageRepoError::Binding("processing archive evidence"));
                 }
-                let subject = &definition.subject;
+                let subject = record.subject;
                 authority.validation.require_receipt_inputs(self, subject)?;
                 if subjects.get(subject, |id| {
                     let Some(previous) = self.bound_reference(subject, id)? else {
@@ -175,7 +174,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                     authority.validation.require_available(self, subject)?;
                 }
                 let generation = record.execution.verification().receipt().generation();
-                for parent in &definition.fixed_inputs {
+                for parent in record.fixed_inputs {
                     let route = if parent.kind() == EvidenceKind::File
                         && parent.generation() == Some(generation)
                     {
@@ -236,6 +235,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         &self,
         seal: ArchiveSeal,
         cancel: &std::sync::atomic::AtomicBool,
+        predecode_bytes: usize,
     ) -> LineageRepoResult<PreparedArchiveRegistration> {
         if !self.conn.is_autocommit() {
             return Err(LineageRepoError::Binding(
@@ -245,7 +245,10 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         let case_root = crate::connection::case_root_from_connection(self.conn)?
             .ok_or(LineageRepoError::Binding("archive case root"))?;
         let records = if seal.kind == "native-processing" {
-            Some(self.reader()?.pin_verified_records(&seal, cancel)?)
+            Some(
+                self.reader()?
+                    .pin_verified_records(&seal, cancel, predecode_bytes)?,
+            )
         } else {
             None
         };

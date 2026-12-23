@@ -2,10 +2,12 @@ use super::{
     index_key, indexes, merkle, node_key, open_store, record_key, storage_error, Error, Index,
     NativeRecord, Result,
 };
+use domain::evidence_lineage::{EvidenceKind, EvidenceRef, ExecutionEvidenceLink};
 use persistence_fjall::{KeyspaceName, ScanDirection, SourceReadSnapshot, SourceStore};
 use persistence_sqlite::repositories::{
-    ArchiveRead, ArchiveSeal, LineageArchiveIndexedRecord as IndexedRecord,
-    LineageArchiveRegistration as Registration, VerifiedArchiveRecords,
+    ArchiveRead, ArchiveRegistrationInput, ArchiveSeal,
+    LineageArchiveIndexedRecord as IndexedRecord, LineageArchiveRegistration as Registration,
+    VerifiedArchiveRecords,
 };
 use std::{cell::RefCell, collections::HashMap, path::Path, sync::Arc};
 
@@ -14,14 +16,73 @@ struct Reader {
     view: RefCell<ReadView>,
 }
 
+struct PreparedRow {
+    execution: ExecutionEvidenceLink,
+    subject: EvidenceRef,
+    fixed_inputs: Vec<EvidenceRef>,
+}
+
+struct PrefixBudget {
+    remaining: usize,
+}
+
+impl PrefixBudget {
+    fn admit(&mut self, encoded_bytes: usize) -> bool {
+        // Charge the retained reference fields and amortized Vec/owned allocations.
+        let charge = encoded_bytes
+            .saturating_mul(4)
+            .saturating_add(std::mem::size_of::<PreparedRow>() * 2);
+        if let Some(remaining) = self.remaining.checked_sub(charge) {
+            self.remaining = remaining;
+            true
+        } else {
+            // Prefix only: once full, do not decode any later row during preflight.
+            self.remaining = 0;
+            false
+        }
+    }
+}
+
 struct VerifiedRecords {
     snapshot: SourceReadSnapshot,
     seal: ArchiveSeal,
+    prefix: Vec<PreparedRow>,
 }
 
 impl VerifiedArchiveRecords for VerifiedRecords {
-    fn visit(&self, visit: &mut dyn FnMut(&NativeRecord) -> Result<()>) -> Result<()> {
-        super::scan::visit_verified(&self.snapshot, &self.seal, visit)
+    fn visit(
+        &self,
+        visit: &mut dyn FnMut(ArchiveRegistrationInput<'_>) -> Result<()>,
+    ) -> Result<()> {
+        for row in &self.prefix {
+            visit(ArchiveRegistrationInput {
+                execution: &row.execution,
+                subject: &row.subject,
+                fixed_inputs: &row.fixed_inputs,
+            })?;
+        }
+        let prefix_count = self.prefix.len() as u64;
+        let mut streamed_bytes = 0u64;
+        let mut streamed_records = 0u64;
+        let result = if prefix_count == self.seal.count {
+            Ok(())
+        } else {
+            super::scan::walk_records(&self.snapshot, &self.seal, prefix_count, |_, bytes| {
+                let row = super::scan::decode_record(&self.seal, bytes)?;
+                streamed_bytes = streamed_bytes.saturating_add(bytes.len() as u64);
+                streamed_records += 1;
+                let definition = row.version.definition();
+                visit(ArchiveRegistrationInput {
+                    execution: &row.execution,
+                    subject: &definition.subject,
+                    fixed_inputs: &definition.fixed_inputs,
+                })
+            })
+        };
+        tracing::trace!(target: "meow_import_postprocess", stage = "lineageArchiveRegistrationDecode",
+            facts = self.seal.count, predecoded_records = prefix_count, streamed_records,
+            streamed_bytes, succeeded = result.is_ok(), "archive registration decode work");
+        result
     }
 }
 
@@ -366,6 +427,7 @@ impl ArchiveRead for Reader {
         &self,
         seal: &ArchiveSeal,
         cancel: &std::sync::atomic::AtomicBool,
+        predecode_bytes: usize,
     ) -> Result<Box<dyn VerifiedArchiveRecords>> {
         let check = || {
             if cancel.load(std::sync::atomic::Ordering::Acquire) {
@@ -376,7 +438,29 @@ impl ArchiveRead for Reader {
         check()?;
         let snapshot = self.store.database().read_snapshot();
         validate_seal(&snapshot, seal)?;
-        super::scan::verify_records_checked(&snapshot, seal, check, None)?;
+        let mut budget = PrefixBudget {
+            remaining: predecode_bytes,
+        };
+        let mut prefix = Vec::new();
+        super::scan::verify_record_bytes(&snapshot, seal, |bytes| {
+            check()?;
+            if budget.admit(bytes.len()) {
+                let row = super::scan::decode_record(seal, bytes)?;
+                let definition = row.version.definition();
+                if !matches!(
+                    definition.subject.kind(),
+                    EvidenceKind::Artifact | EvidenceKind::Timeline
+                ) {
+                    return Err(Error::Binding("processing archive evidence"));
+                }
+                prefix.push(PreparedRow {
+                    execution: row.execution,
+                    subject: definition.subject.clone(),
+                    fixed_inputs: definition.fixed_inputs.clone(),
+                });
+            }
+            Ok(())
+        })?;
         if super::scan::index_digest_checked(&snapshot, &seal.storage_key, check)?
             != seal.index_digest
         {
@@ -385,6 +469,7 @@ impl ArchiveRead for Reader {
         Ok(Box::new(VerifiedRecords {
             snapshot,
             seal: seal.clone(),
+            prefix,
         }))
     }
 

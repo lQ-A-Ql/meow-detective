@@ -219,12 +219,23 @@ fn assert_derived_artifact_archive(
     let mut competing_writer =
         CaseWriteSession::open_existing(&case.root.path().join("app.db")).unwrap();
     competing_writer
-        .with_immediate_tx(|_| -> Result<(), LineageRepoError> {
+        .with_immediate_tx(|tx| -> Result<(), LineageRepoError> {
+            assert!(matches!(
+                EvidenceLineageRepo::new(tx).prepare_archive_registration(
+                    archive.seal.clone(),
+                    &std::sync::atomic::AtomicBool::new(false),
+                    32 * 1024,
+                ),
+                Err(LineageRepoError::Binding(
+                    "archive verification requires no case transaction"
+                ))
+            ));
             // Archive verification must finish even when another connection
             // owns SQLite's write lock.
             repo.prepare_archive_registration(
                 archive.seal.clone(),
                 &std::sync::atomic::AtomicBool::new(false),
+                32 * 1024,
             )?;
             Ok(())
         })
@@ -233,6 +244,7 @@ fn assert_derived_artifact_archive(
         repo.prepare_archive_registration(
             archive.seal.clone(),
             &std::sync::atomic::AtomicBool::new(true),
+            32 * 1024,
         ),
         Err(LineageRepoError::Database(DbError::ReadCancelled))
     ));
@@ -242,6 +254,7 @@ fn assert_derived_artifact_archive(
         repo.prepare_archive_registration(
             incorrect_seal,
             &std::sync::atomic::AtomicBool::new(false),
+            32 * 1024,
         ),
         Err(LineageRepoError::Conflict("archive seal"))
     ));

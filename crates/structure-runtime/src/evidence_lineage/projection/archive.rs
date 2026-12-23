@@ -324,8 +324,33 @@ pub(super) fn advance(
                 None
             };
             let catalog_snapshot = catalog.as_ref().map(|catalog| catalog.snapshot());
+            const PREDECODE_BYTES: usize = 32 * 1024 * 1024;
+            let predecode_permit = if seal.kind == "native-processing" {
+                match current_pool().try_acquire(
+                    Resources {
+                        bytes: PREDECODE_BYTES as u64,
+                        ..Default::default()
+                    },
+                    Some(cancel),
+                ) {
+                    Ok(permit) => Some(permit),
+                    Err(ResourceError::Busy | ResourceError::Limit { .. }) => None,
+                    Err(error) => return Err(error.into()),
+                }
+            } else {
+                None
+            };
+            let predecode_bytes = if predecode_permit.is_some() {
+                PREDECODE_BYTES
+            } else {
+                0
+            };
             let prepared = measure_wall("lineageArchiveVerify", || {
-                EvidenceLineageRepo::new(&*connection).prepare_archive_registration(seal, cancel)
+                EvidenceLineageRepo::new(&*connection).prepare_archive_registration(
+                    seal,
+                    cancel,
+                    predecode_bytes,
+                )
             })?;
             connection.with_durable_publication(|connection| {
                 session.commit(connection, |session, tx| -> Result<_> {

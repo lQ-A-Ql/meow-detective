@@ -93,16 +93,26 @@ pub(super) fn verify_records_checked(
     mut check: impl FnMut() -> Result<()>,
     mut visit: Option<&mut RecordVisitor<'_>>,
 ) -> Result<()> {
-    let mut tree = merkle::Frontier::default();
-    walk_records(snapshot, seal, |ordinal, value| {
+    verify_record_bytes(snapshot, seal, |value| {
         check()?;
-        tree.append(merkle::leaf(&seal.manifest, ordinal, value), |_, _, _| {
-            Ok(())
-        })?;
         if let Some(visit) = visit.as_mut() {
             visit(&decode_record(seal, value)?)?;
         }
         Ok(())
+    })
+}
+
+pub(super) fn verify_record_bytes(
+    snapshot: &SourceReadSnapshot,
+    seal: &ArchiveSeal,
+    mut visit: impl FnMut(&[u8]) -> Result<()>,
+) -> Result<()> {
+    let mut tree = merkle::Frontier::default();
+    walk_records(snapshot, seal, 0, |ordinal, value| {
+        tree.append(merkle::leaf(&seal.manifest, ordinal, value), |_, _, _| {
+            Ok(())
+        })?;
+        visit(value)
     })?;
     if hex::encode(tree.finish(|_, _, _| Ok(()))?) != seal.root {
         return Err(Error::Conflict("archive content"));
@@ -110,17 +120,7 @@ pub(super) fn verify_records_checked(
     Ok(())
 }
 
-pub(super) fn visit_verified(
-    snapshot: &SourceReadSnapshot,
-    seal: &ArchiveSeal,
-    visit: &mut RecordVisitor<'_>,
-) -> Result<()> {
-    walk_records(snapshot, seal, |_, value| {
-        visit(&decode_record(seal, value)?)
-    })
-}
-
-fn decode_record(seal: &ArchiveSeal, value: &[u8]) -> Result<NativeRecord> {
+pub(super) fn decode_record(seal: &ArchiveSeal, value: &[u8]) -> Result<NativeRecord> {
     let record: NativeRecord = serde_json::from_slice(value)?;
     if record.execution.verification().receipt().id() != seal.receipt_id {
         return Err(Error::Conflict("archive execution receipt"));
@@ -128,18 +128,19 @@ fn decode_record(seal: &ArchiveSeal, value: &[u8]) -> Result<NativeRecord> {
     Ok(record)
 }
 
-fn walk_records(
+pub(super) fn walk_records(
     snapshot: &SourceReadSnapshot,
     seal: &ArchiveSeal,
+    after: u64,
     mut visit: impl FnMut(u64, &[u8]) -> Result<()>,
 ) -> Result<()> {
     let scope = &seal.storage_key;
-    let mut count = 0u64;
+    let mut count = after;
     scan(
         snapshot,
         "lineage.record.v1",
         scope,
-        Some(record_key(scope, 0)?),
+        Some(record_key(scope, after)?),
         |key, value| {
             let ordinal = count.checked_add(1).ok_or(Error::Limit("archive count"))?;
             if ordinal > seal.count || key != record_key(scope, ordinal)? {

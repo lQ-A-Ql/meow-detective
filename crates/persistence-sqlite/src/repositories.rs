@@ -85,8 +85,8 @@ pub use evidence_digest_repo::{
     CapturedEvidenceDigest, EvidenceDigestRecord, EvidenceDigestRepo, FileSha256Record,
 };
 pub use evidence_lineage_repo::archive::{
-    install_reader as install_lineage_archive_reader, ArchiveRead, ArchiveSeal,
-    Index as LineageArchiveIndex, IndexedRecord as LineageArchiveIndexedRecord,
+    install_reader as install_lineage_archive_reader, ArchiveRead, ArchiveRegistrationInput,
+    ArchiveSeal, Index as LineageArchiveIndex, IndexedRecord as LineageArchiveIndexedRecord,
     NativeRecord as LineageArchiveRecord, PreparedArchiveRegistration,
     Registration as LineageArchiveRegistration, VerifiedArchiveRecords,
 };
