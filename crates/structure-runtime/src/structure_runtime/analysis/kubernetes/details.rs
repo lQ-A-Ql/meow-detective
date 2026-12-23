@@ -3,7 +3,7 @@ use source_reconstruction::cluster_service::{
     self, KubernetesMemberArtifact, KubernetesParsedArtifact,
 };
 
-use crate::structure_runtime::{analysis_pages::PageWriter, ExecutionContext, RuntimeError};
+use crate::structure_runtime::{analysis_pages::PageWriter, RuntimeError};
 
 use super::artifact::IdentityCollector;
 
@@ -11,7 +11,6 @@ const DETAIL_CHUNK_ITEMS: usize = 128;
 const MAX_SUMMARY_CHARS: usize = 256;
 
 pub(super) fn persist_parsed(
-    context: &ExecutionContext<'_>,
     writer: &mut PageWriter<'_, '_>,
     artifact: &KubernetesMemberArtifact,
     parsed: KubernetesParsedArtifact,
@@ -19,10 +18,10 @@ pub(super) fn persist_parsed(
 ) -> Result<(&'static str, Option<String>, Vec<String>), RuntimeError> {
     match parsed {
         KubernetesParsedArtifact::Kubeconfig(summary) => {
-            persist_kubeconfig(context, writer, artifact, summary, identity)
+            persist_kubeconfig(writer, artifact, summary, identity)
         }
         KubernetesParsedArtifact::StaticPodManifest(manifests) => {
-            persist_static_pod_manifests(context, writer, artifact, manifests)
+            persist_static_pod_manifests(writer, artifact, manifests)
         }
         KubernetesParsedArtifact::CniNetwork(summary) => {
             let text = truncate_text(&format!("plugins={}", summary.plugin_types.join(",")));
@@ -37,19 +36,16 @@ pub(super) fn persist_parsed(
             Ok(("parsed", Some(text), Vec::new()))
         }
         KubernetesParsedArtifact::AuditLog(summary) => {
-            persist_audit_log(context, writer, artifact, summary, identity)
+            persist_audit_log(writer, artifact, summary, identity)
         }
         KubernetesParsedArtifact::EtcdBackend(summary) => {
-            persist_etcd_backend(context, writer, artifact, summary, identity)
+            persist_etcd_backend(writer, artifact, summary, identity)
         }
-        KubernetesParsedArtifact::EtcdWal(summary) => {
-            persist_etcd_wal(context, writer, artifact, summary)
-        }
+        KubernetesParsedArtifact::EtcdWal(summary) => persist_etcd_wal(writer, artifact, summary),
     }
 }
 
 fn persist_kubeconfig(
-    context: &ExecutionContext<'_>,
     writer: &mut PageWriter<'_, '_>,
     artifact: &KubernetesMemberArtifact,
     summary: cluster_service::KubeconfigSummary,
@@ -99,25 +95,13 @@ fn persist_kubeconfig(
     } else {
         skipped += 1;
     }
-    let (w, s) = write_chunked(
-        context,
-        writer,
-        artifact,
-        "kubeconfigClusters",
-        &summary.clusters,
-    )?;
+    let (w, s) = write_chunked(writer, artifact, "kubeconfigClusters", &summary.clusters)?;
     written += w;
     skipped += s;
-    let (w, s) = write_chunked(
-        context,
-        writer,
-        artifact,
-        "kubeconfigContexts",
-        &summary.contexts,
-    )?;
+    let (w, s) = write_chunked(writer, artifact, "kubeconfigContexts", &summary.contexts)?;
     written += w;
     skipped += s;
-    let (w, s) = write_chunked(context, writer, artifact, "kubeconfigUsers", &summary.users)?;
+    let (w, s) = write_chunked(writer, artifact, "kubeconfigUsers", &summary.users)?;
     written += w;
     skipped += s;
     if skipped > 0 {
@@ -134,7 +118,6 @@ fn persist_kubeconfig(
 }
 
 fn persist_static_pod_manifests(
-    context: &ExecutionContext<'_>,
     writer: &mut PageWriter<'_, '_>,
     artifact: &KubernetesMemberArtifact,
     manifests: Vec<cluster_service::StaticPodManifestSummary>,
@@ -145,7 +128,7 @@ fn persist_static_pod_manifests(
     } else {
         format!("manifests={}", names.join(","))
     });
-    let (written, skipped) = write_chunked(context, writer, artifact, "manifests", &manifests)?;
+    let (written, skipped) = write_chunked(writer, artifact, "manifests", &manifests)?;
     if skipped > 0 {
         let status = if written > 0 { "partial" } else { "failed" };
         return Ok((
@@ -158,7 +141,6 @@ fn persist_static_pod_manifests(
 }
 
 fn persist_audit_log(
-    context: &ExecutionContext<'_>,
     writer: &mut PageWriter<'_, '_>,
     artifact: &KubernetesMemberArtifact,
     summary: cluster_service::KubernetesAuditParseResult,
@@ -187,8 +169,7 @@ fn persist_audit_log(
             identity.audit_node_names.push(node.to_string());
         }
     }
-    let (written, skipped) =
-        write_chunked(context, writer, artifact, "auditEvents", &summary.events)?;
+    let (written, skipped) = write_chunked(writer, artifact, "auditEvents", &summary.events)?;
     if skipped > 0 {
         diagnostics.push("detail_exceeds_page_budget".to_string());
     }
@@ -210,7 +191,6 @@ fn persist_audit_log(
 }
 
 fn persist_etcd_backend(
-    context: &ExecutionContext<'_>,
     writer: &mut PageWriter<'_, '_>,
     artifact: &KubernetesMemberArtifact,
     summary: cluster_service::EtcdBoltSummary,
@@ -238,8 +218,7 @@ fn persist_etcd_backend(
         "txid={} buckets={} keys={}",
         summary.txid, summary.bucket_count, summary.key_count
     );
-    let (written, skipped) =
-        write_chunked(context, writer, artifact, "etcdEntries", &summary.entries)?;
+    let (written, skipped) = write_chunked(writer, artifact, "etcdEntries", &summary.entries)?;
     if skipped > 0 {
         let status = if written > 0 { "partial" } else { "failed" };
         return Ok((
@@ -252,7 +231,6 @@ fn persist_etcd_backend(
 }
 
 fn persist_etcd_wal(
-    context: &ExecutionContext<'_>,
     writer: &mut PageWriter<'_, '_>,
     artifact: &KubernetesMemberArtifact,
     summary: cluster_service::EtcdWalSummary,
@@ -272,7 +250,7 @@ fn persist_etcd_wal(
     if summary.truncated_tail {
         diagnostics.push("etcd_wal_truncated_tail".to_string());
     }
-    let (written, skipped) = write_chunked(context, writer, artifact, "walRecords", &verified)?;
+    let (written, skipped) = write_chunked(writer, artifact, "walRecords", &verified)?;
     if skipped > 0 {
         diagnostics.push("detail_exceeds_page_budget".to_string());
     }
@@ -290,14 +268,17 @@ fn persist_etcd_wal(
     ))
 }
 
-fn write_chunked<T: serde::Serialize>(
-    context: &ExecutionContext<'_>,
+pub(super) fn write_chunked<T: serde::Serialize>(
     writer: &mut PageWriter<'_, '_>,
     artifact: &KubernetesMemberArtifact,
     item_kind: &str,
     items: &[T],
 ) -> Result<(usize, usize), RuntimeError> {
-    let limit = (context.request.resource_policy.page_bytes / 2).max(1024);
+    let empty_envelope_bytes = serde_json::to_vec(&detail_envelope(
+        artifact,
+        json!({ "kind": item_kind, "items": [] }),
+    ))?
+    .len() as u64;
     let mut chunk = Vec::new();
     let mut chunk_bytes = 0u64;
     let mut written = 0usize;
@@ -305,37 +286,40 @@ fn write_chunked<T: serde::Serialize>(
     for item in items {
         let encoded = serde_json::to_value(item)?;
         let size = serde_json::to_vec(&encoded)?.len() as u64;
-        let single = detail_envelope(artifact, json!({ "kind": item_kind, "items": [&encoded] }));
-        if !writer.fits_single_record(&single)? {
+        let mut record_budget = writer.max_record_bytes()?;
+        if empty_envelope_bytes.saturating_add(size) > record_budget {
             skipped += 1;
             continue;
         }
-        if !chunk.is_empty()
-            && (chunk.len() >= DETAIL_CHUNK_ITEMS || chunk_bytes + size + 1 > limit)
-        {
+        let sep = if chunk.is_empty() { 0 } else { 1 };
+        let next_total = empty_envelope_bytes
+            .saturating_add(chunk_bytes)
+            .saturating_add(sep)
+            .saturating_add(size);
+        if !chunk.is_empty() && (chunk.len() >= DETAIL_CHUNK_ITEMS || next_total > record_budget) {
             let count = chunk.len();
             let envelope = detail_envelope(
                 artifact,
                 json!({ "kind": item_kind, "items": std::mem::take(&mut chunk) }),
             );
-            if push_bounded_detail(writer, envelope)? {
-                written += count;
-            } else {
-                skipped += count;
-            }
+            writer.push(envelope)?;
+            written += count;
             chunk_bytes = 0;
+            record_budget = writer.max_record_bytes()?;
+            if empty_envelope_bytes.saturating_add(size) > record_budget {
+                skipped += 1;
+                continue;
+            }
         }
-        chunk_bytes += size + 1;
+        let item_sep = if chunk.is_empty() { 0 } else { 1 };
+        chunk_bytes = chunk_bytes.saturating_add(item_sep).saturating_add(size);
         chunk.push(encoded);
     }
     if !chunk.is_empty() {
         let count = chunk.len();
         let envelope = detail_envelope(artifact, json!({ "kind": item_kind, "items": chunk }));
-        if push_bounded_detail(writer, envelope)? {
-            written += count;
-        } else {
-            skipped += count;
-        }
+        writer.push(envelope)?;
+        written += count;
     }
     Ok((written, skipped))
 }

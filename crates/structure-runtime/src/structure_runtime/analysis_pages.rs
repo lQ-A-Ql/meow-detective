@@ -105,8 +105,7 @@ impl<'a, 'context> PageWriter<'a, 'context> {
         })
     }
 
-    pub(super) fn fits_single_record(&self, value: &Value) -> Result<bool, RuntimeError> {
-        let bytes = serde_json::to_vec(value)?.len() as u64;
+    pub(super) fn max_record_bytes(&self) -> Result<u64, RuntimeError> {
         let header = serde_json::to_vec(&Page {
             index: self.manifest.page_count,
             previous: self.manifest.last_page.clone(),
@@ -115,11 +114,19 @@ impl<'a, 'context> PageWriter<'a, 'context> {
         .len() as u64;
         // Leave headroom for a subsequent page's `previous` AnalysisResultRef.
         let headroom = if self.manifest.last_page.is_none() {
-            512
+            768
         } else {
             32
         };
-        Ok(header.saturating_add(bytes).saturating_add(headroom) <= self.manifest.page_bytes)
+        Ok(self
+            .manifest
+            .page_bytes
+            .saturating_sub(header.saturating_add(headroom)))
+    }
+
+    pub(super) fn fits_single_record(&self, value: &Value) -> Result<bool, RuntimeError> {
+        let bytes = serde_json::to_vec(value)?.len() as u64;
+        Ok(bytes <= self.max_record_bytes()?)
     }
 
     pub(super) fn push(&mut self, value: Value) -> Result<(), RuntimeError> {

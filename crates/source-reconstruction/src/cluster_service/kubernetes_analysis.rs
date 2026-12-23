@@ -125,6 +125,7 @@ fn load_member_summary(
                     match super::kubernetes_analysis_pages::read_artifact_summaries(
                         case_root,
                         &revision,
+                        &stored.receipt,
                         &stored.output,
                     )? {
                         super::kubernetes_analysis_pages::ArtifactSummariesRead::Loaded(
@@ -135,7 +136,7 @@ fn load_member_summary(
                                 source_name,
                                 &stored.output,
                                 &raw_artifacts,
-                            );
+                            )?;
                             return Ok((node, artifacts, true, Vec::new()));
                         }
                         super::kubernetes_analysis_pages::ArtifactSummariesRead::Stale => {
@@ -155,9 +156,7 @@ fn load_member_summary(
                     ));
                 }
                 Err(
-                    AnalysisResultError::SourceChanged
-                    | AnalysisResultError::GenerationMismatch
-                    | AnalysisResultError::GenerationRetired,
+                    AnalysisResultError::SourceChanged | AnalysisResultError::GenerationRetired,
                 ) => {
                     fallback_diag.push(format!(
                         "{}: published kubernetes-metadata result is stale for revision {}; using candidate inventory",
@@ -184,12 +183,12 @@ fn load_member_summary(
     Ok((node, artifacts, false, fallback_diag))
 }
 
-fn node_from_analysis_output(
+pub(super) fn node_from_analysis_output(
     member_id: &DataSourceId,
     source_name: String,
     output: &Value,
     raw_artifacts: &[Value],
-) -> (KubernetesClusterNodeDto, Vec<KubernetesClusterArtifactDto>) {
+) -> Result<(KubernetesClusterNodeDto, Vec<KubernetesClusterArtifactDto>)> {
     let control_plane = output
         .get("controlPlaneObserved")
         .and_then(Value::as_bool)
@@ -202,6 +201,18 @@ fn node_from_analysis_output(
     let (artifacts, parsed_count, partial_count, failed_count) =
         map_artifact_outputs(member_id, raw_artifacts);
     let artifact_count = artifacts.len() as u64;
+    if let Some(expected) = output
+        .pointer("/inventory/artifactCount")
+        .and_then(Value::as_u64)
+    {
+        if expected != artifact_count {
+            return Err(ClusterServiceError::Db(
+                persistence_sqlite::DbError::System(
+                    "kubernetes-metadata inventory.artifactCount mismatch".to_string(),
+                ),
+            ));
+        }
+    }
     let status = output
         .get("status")
         .and_then(Value::as_str)
@@ -209,6 +220,14 @@ fn node_from_analysis_output(
         .unwrap_or_else(|| {
             derive_node_status(artifact_count, parsed_count, partial_count, failed_count)
         });
+    if status == AnalysisParseStatusDto::Parsed && (partial_count > 0 || failed_count > 0) {
+        return Err(ClusterServiceError::Db(
+            persistence_sqlite::DbError::System(
+                "kubernetes-metadata status parsed conflicts with partial/failed artifacts"
+                    .to_string(),
+            ),
+        ));
+    }
     let diagnostics = string_vec(output.get("diagnostics"));
     let node = KubernetesClusterNodeDto {
         data_source_id: member_id.0.clone(),
@@ -221,7 +240,7 @@ fn node_from_analysis_output(
         status,
         diagnostics,
     };
-    (node, artifacts)
+    Ok((node, artifacts))
 }
 
 fn map_artifact_outputs(

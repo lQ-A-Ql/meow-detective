@@ -106,7 +106,6 @@ fn collect_node_output(
     let inline_limit = (context.request.resource_policy.page_bytes / 4).min(16 * 1024);
     let mut inline_artifacts = Vec::new();
     let mut inline_bytes = 0u64;
-    let mut oversized_summaries = 0u64;
     let (mut parsed_count, mut partial_count, mut failed_count) = (0u64, 0u64, 0u64);
     for entry in &inventory.artifacts {
         if entry.data_source_id != *source_id {
@@ -119,6 +118,12 @@ fn collect_node_output(
             entry,
             &mut identity,
         )?;
+        let outcome = fit_artifact_summary(
+            &summary_writer,
+            entry,
+            outcome,
+            context.request.resource_policy.page_bytes,
+        )?;
         match outcome.status {
             "parsed" => parsed_count += 1,
             "partial" => {
@@ -128,11 +133,7 @@ fn collect_node_output(
             "failed" => failed_count += 1,
             _ => {}
         }
-        if summary_writer.fits_single_record(&outcome.value)? {
-            summary_writer.push(outcome.value.clone())?;
-        } else {
-            oversized_summaries += 1;
-        }
+        summary_writer.push(outcome.value.clone())?;
         if inline_artifacts.len() < MAX_INLINE_ARTIFACTS {
             let entry_bytes = serde_json::to_vec(&outcome.value)?.len() as u64 + 1;
             if inline_bytes.saturating_add(entry_bytes) <= inline_limit {
@@ -143,6 +144,9 @@ fn collect_node_output(
     }
     let detail_pages = detail_writer.finish()?;
     let artifact_pages = summary_writer.finish()?;
+    if artifact_pages.record_count != total_artifacts {
+        return Err(RuntimeError::InvalidOutput);
+    }
     Ok(build_node_summary(
         source,
         inventory,
@@ -151,11 +155,95 @@ fn collect_node_output(
         parsed_count,
         partial_count,
         failed_count,
-        oversized_summaries,
         artifact_pages,
         detail_pages,
         inline_artifacts,
     ))
+}
+
+fn fit_artifact_summary(
+    summary_writer: &PageWriter<'_, '_>,
+    entry: &cluster_service::KubernetesMemberArtifact,
+    outcome: artifact::ArtifactOutcome,
+    page_bytes: u64,
+) -> Result<artifact::ArtifactOutcome, RuntimeError> {
+    if summary_writer.fits_single_record(&outcome.value)? {
+        return Ok(outcome);
+    }
+    let status = if outcome.status == "parsed" {
+        "partial"
+    } else {
+        outcome.status
+    };
+    let sha256 = outcome.value.get("sha256").cloned().unwrap_or(Value::Null);
+    let mut minimal = json!({
+        "sourceId": entry.data_source_id.0,
+        "fileId": entry.file_id.0,
+        "path": entry.path,
+        "kind": entry.kind.as_str(),
+        "size": entry.size,
+        "deleted": entry.deleted,
+        "encrypted": entry.encrypted,
+        "sha256": sha256,
+        "status": status,
+        "summary": Value::Null,
+        "summaryTruncated": true,
+        "diagnostics": ["summary_truncated_for_page_budget"],
+    });
+    if summary_writer.fits_single_record(&minimal)? {
+        return Ok(artifact::ArtifactOutcome {
+            status,
+            value: minimal,
+        });
+    }
+    minimal["pathTruncated"] = Value::Bool(true);
+    minimal["path"] = Value::String(String::new());
+    let skeleton_bytes = serde_json::to_vec(&minimal)?.len() as u64;
+    if skeleton_bytes > summary_writer.max_record_bytes()? {
+        return Err(RuntimeError::resource_limit(
+            domain::structure::ResourceKind::Bytes,
+            skeleton_bytes,
+            page_bytes,
+        ));
+    }
+    let boundaries: Vec<usize> = entry
+        .path
+        .char_indices()
+        .map(|(idx, _)| idx)
+        .chain(std::iter::once(entry.path.len()))
+        .collect();
+    let (mut lo, mut hi) = (0usize, boundaries.len().saturating_sub(1));
+    let mut best = String::new();
+    while lo <= hi {
+        let mid = lo + (hi - lo) / 2;
+        let candidate = if boundaries[mid] < entry.path.len() {
+            format!("{}...", &entry.path[..boundaries[mid]])
+        } else {
+            entry.path.clone()
+        };
+        minimal["path"] = Value::String(candidate.clone());
+        if summary_writer.fits_single_record(&minimal)? {
+            best = candidate;
+            lo = mid + 1;
+        } else if mid == 0 {
+            break;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    minimal["path"] = Value::String(best);
+    if !summary_writer.fits_single_record(&minimal)? {
+        let required = serde_json::to_vec(&minimal)?.len() as u64;
+        return Err(RuntimeError::resource_limit(
+            domain::structure::ResourceKind::Bytes,
+            required,
+            page_bytes,
+        ));
+    }
+    Ok(artifact::ArtifactOutcome {
+        status,
+        value: minimal,
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -167,7 +255,6 @@ fn build_node_summary(
     parsed_count: u64,
     partial_count: u64,
     failed_count: u64,
-    oversized_summaries: u64,
     artifact_pages: crate::structure_runtime::analysis_pages::AnalysisPageManifest,
     detail_pages: crate::structure_runtime::analysis_pages::AnalysisPageManifest,
     inline_artifacts: Vec<Value>,
@@ -186,11 +273,6 @@ fn build_node_summary(
     }
     if failed_count > 0 {
         diagnostics.push(format!("failed_artifacts:{failed_count}"));
-    }
-    if oversized_summaries > 0 {
-        diagnostics.push(format!(
-            "oversized_artifact_summaries:{oversized_summaries}"
-        ));
     }
     let artifacts_truncated = (inline_artifacts.len() as u64) < total_artifacts;
     json!({
@@ -245,3 +327,7 @@ fn dedup_sorted_bounded(mut values: Vec<String>, cap: usize) -> Vec<String> {
     values.truncate(cap);
     values
 }
+
+#[cfg(test)]
+#[path = "../../../tests/unit/structure_kubernetes_budget.rs"]
+mod tests;

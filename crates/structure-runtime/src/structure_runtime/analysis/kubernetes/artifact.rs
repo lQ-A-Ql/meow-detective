@@ -70,8 +70,7 @@ pub(super) fn process_artifact(
             ),
         });
     };
-    let (status, summary, diagnostics) =
-        persist_parsed(context, writer, artifact, parsed, identity)?;
+    let (status, summary, diagnostics) = persist_parsed(writer, artifact, parsed, identity)?;
     Ok(ArtifactOutcome {
         status,
         value: artifact_entry(artifact, Some(digest), status, summary, diagnostics),

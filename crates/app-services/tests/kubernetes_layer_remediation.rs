@@ -648,3 +648,132 @@ fn same_source_revision_two_attempts_serve_only_latest_confirmed_receipt() {
         .iter()
         .any(|a| a.detail.as_deref() == Some("hostname-override=node-attempt-1")));
 }
+
+#[test]
+fn impossible_page_budget_never_publishes_missing_row_manifest() {
+    let mut fixture = Fixture::new();
+    let capture = layers::logical_source_with_platform(
+        &fixture,
+        "k8s-tiny-e2e",
+        &[("etc/kubernetes/manifests/kube-apiserver.yaml", MANIFEST)],
+        Some("linux"),
+    );
+    register_k8s_scope(&fixture, "k8s-tiny-e2e");
+    let (_, bad_report) = run_k8s_layer(
+        &mut fixture,
+        &capture,
+        "k8s-tiny-run",
+        "att-tiny",
+        "own-tiny",
+        512,
+    );
+    assert!(bad_report
+        .activities
+        .iter()
+        .all(|a| a.state != ActivityState::Succeeded));
+    assert!(bad_report.analysis_results.is_empty());
+}
+
+#[test]
+fn chunked_details_account_for_envelope_overhead_and_preserve_all_writable_items() {
+    let mut fixture = Fixture::new();
+    let long_audit_path = format!("var/log/kubernetes/audit.log.{}", "a".repeat(100));
+    let mut pure_log = String::new();
+    for idx in 0..20 {
+        pure_log.push_str(&format!(
+            "{{\"requestReceivedTimestamp\":\"2026-12-23T00:00:{:02}Z\",\"auditID\":\"ok-{idx}\",\"verb\":\"get\",\"user\":{{\"username\":\"alice\"}},\"objectRef\":{{\"resource\":\"pods\",\"namespace\":\"default\",\"name\":\"pod-{idx:03}\"}},\"responseStatus\":{{\"code\":200}}}}\n",
+            idx % 60
+        ));
+    }
+    let capture_pure = layers::logical_source_with_platform(
+        &fixture,
+        "k8s-chunk-ok",
+        &[(long_audit_path.as_str(), pure_log.as_bytes())],
+        Some("linux"),
+    );
+    let (owner_pure, report_pure) = run_k8s_layer(
+        &mut fixture,
+        &capture_pure,
+        "k8s-chunk-ok-run",
+        "att-chunk-ok",
+        "own-chunk-ok",
+        4096,
+    );
+    assert_eq!(
+        report_pure.activities[0].state,
+        ActivityState::Succeeded,
+        "pure audit failed: {:?}",
+        report_pure.activities[0]
+    );
+    let pure_details = &analysis_pages::read(
+        &fixture.connection,
+        fixture.root.path(),
+        &owner_pure,
+        "kubernetes-metadata",
+    )[0]
+    .output;
+    assert_eq!(pure_details["status"], "parsed");
+    let pure_pages: runtime::AnalysisPageManifest =
+        serde_json::from_value(pure_details["detailPages"].clone()).unwrap();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let mut pure_events = 0usize;
+    analysis_page_visitor::visit_analysis_pages(
+        fixture.root.path(),
+        &capture_pure.source,
+        &pure_pages,
+        &cancel,
+        |value| {
+            pure_events += value["payload"]["items"].as_array().unwrap().len();
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert_eq!(pure_events, 20);
+
+    let mut mixed_log = pure_log;
+    mixed_log.push_str(&format!(
+        "{{\"requestReceivedTimestamp\":\"2026-12-23T00:01:00Z\",\"auditID\":\"huge-event\",\"verb\":\"get\",\"user\":{{\"username\":\"alice\"}},\"objectRef\":{{\"resource\":\"secrets\",\"namespace\":\"default\",\"name\":\"{}\"}},\"responseStatus\":{{\"code\":200}}}}\n",
+        "z".repeat(4500)
+    ));
+    let capture_mixed = layers::logical_source_with_platform(
+        &fixture,
+        "k8s-chunk-mix",
+        &[(long_audit_path.as_str(), mixed_log.as_bytes())],
+        Some("linux"),
+    );
+    let (owner_mixed, report_mixed) = run_k8s_layer(
+        &mut fixture,
+        &capture_mixed,
+        "k8s-chunk-mix-run",
+        "att-chunk-mix",
+        "own-chunk-mix",
+        4096,
+    );
+    assert_eq!(report_mixed.activities[0].state, ActivityState::Succeeded);
+    let mixed_details = &analysis_pages::read(
+        &fixture.connection,
+        fixture.root.path(),
+        &owner_mixed,
+        "kubernetes-metadata",
+    )[0]
+    .output;
+    assert_eq!(mixed_details["status"], "partial");
+    let mixed_pages: runtime::AnalysisPageManifest =
+        serde_json::from_value(mixed_details["detailPages"].clone()).unwrap();
+    let mut mixed_events = Vec::new();
+    analysis_page_visitor::visit_analysis_pages(
+        fixture.root.path(),
+        &capture_mixed.source,
+        &mixed_pages,
+        &cancel,
+        |value| {
+            for item in value["payload"]["items"].as_array().unwrap() {
+                mixed_events.push(item["auditId"].as_str().unwrap_or_default().to_string());
+            }
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert_eq!(mixed_events.len(), 20);
+    assert!(!mixed_events.iter().any(|id| id == "huge-event"));
+}
