@@ -29,9 +29,10 @@ pub use codec::{
     KEY_FORMAT_VERSION,
 };
 pub use database::{
-    BatchReceiptState, DatabaseConfig, DatabaseMemoryMetrics, KeyspaceMemoryMetrics,
-    NativeWriteInput, NativeWriteReport, PersistMode, SourceDatabase, SourceReadHandle,
-    SourceReadSnapshot, SourceWriteSession, WriteAction, WriteBatchReceipt, WriteSessionConfig,
+    BatchReceiptState, BlockCachePool, DatabaseConfig, DatabaseMemoryMetrics,
+    KeyspaceMemoryMetrics, NativeWriteInput, NativeWriteReport, PersistMode, SourceDatabase,
+    SourceReadHandle, SourceReadSnapshot, SourceWriteSession, WriteAction, WriteBatchReceipt,
+    WriteSessionConfig,
 };
 pub use deleted_recovery::{DeletedRecoveryRecordStore, ReadDeletedRecoveryRecordStore};
 pub use deleted_recovery_types::{

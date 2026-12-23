@@ -66,3 +66,26 @@ fn eviction_retains_borrowed_stores_and_snapshots_and_selects_oldest_idle_owners
     drop(snapshot);
     drop(borrowed);
 }
+
+#[test]
+fn case_archive_uses_its_cache_pool_and_reuses_the_canonical_handle() {
+    let root = tempfile::tempdir().unwrap();
+    let archive = root.path().join(crate::lineage_archive::DIRECTORY_NAME);
+    let source = root.path().join("ordinary-source");
+    std::fs::create_dir(&archive).unwrap();
+    std::fs::create_dir(&source).unwrap();
+
+    let first = crate::runtime::open_source_store_at_path(&archive).unwrap();
+    let second = crate::runtime::open_source_store_at_path(archive.join(".")).unwrap();
+    let other = crate::runtime::open_source_store_at_path(&source).unwrap();
+    assert!(Arc::ptr_eq(&first, &second));
+    let default = DatabaseConfig::default();
+    assert_eq!(
+        first.database().memory_metrics().block_cache_capacity_bytes,
+        default.clone().for_lineage_archive().cache_size_bytes,
+    );
+    assert_eq!(
+        other.database().memory_metrics().block_cache_capacity_bytes,
+        default.cache_size_bytes,
+    );
+}

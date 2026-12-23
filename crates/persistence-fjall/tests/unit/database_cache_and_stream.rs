@@ -107,3 +107,34 @@ fn streamed_batch_digest_preserves_existing_put_delete_wire_bytes() {
     assert_eq!(receipt.operation_count, 2);
     assert_eq!(receipt.batch_digest, expected);
 }
+
+#[test]
+fn lineage_and_source_databases_use_separate_process_cache_pools() {
+    use super::super::shared_block_cache;
+    let source = DatabaseConfig::default();
+    let archive = source.clone().for_lineage_archive();
+    let source_cache = shared_block_cache(&source).unwrap();
+    let archive_cache = shared_block_cache(&archive).unwrap();
+    assert!(!Arc::ptr_eq(&source_cache, &archive_cache));
+    assert!(Arc::ptr_eq(
+        &archive_cache,
+        &shared_block_cache(&archive).unwrap()
+    ));
+    assert!(matches!(archive.cache_size_bytes / (1024 * 1024), 16 | 64));
+
+    let root = tempfile::tempdir().unwrap();
+    let a = SourceDatabase::open(root.path().join("source"), source.clone()).unwrap();
+    let b = SourceDatabase::open(root.path().join("archive"), archive.clone()).unwrap();
+    flush_value(&a, 4);
+    flush_value(&b, 9);
+    assert_value(&a, 4);
+    assert_value(&b, 9);
+    assert_eq!(
+        a.memory_metrics().block_cache_capacity_bytes,
+        source.cache_size_bytes
+    );
+    assert_eq!(
+        b.memory_metrics().block_cache_capacity_bytes,
+        archive.cache_size_bytes
+    );
+}

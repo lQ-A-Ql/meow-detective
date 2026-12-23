@@ -102,6 +102,15 @@ pub(super) fn open_store(
 ) -> Result<Arc<SourceStore>, StorageRuntimeError> {
     let source_root = std::fs::canonicalize(source_root)
         .map_err(|error| StorageRuntimeError::Source(FjallStorageError::Io(error)))?;
+    // Select the cache after canonicalization so all handles to the same
+    // case archive use the same policy, regardless of which caller opens it.
+    let config = if source_root.file_name()
+        == Some(std::ffi::OsStr::new(crate::lineage_archive::DIRECTORY_NAME))
+    {
+        config.for_lineage_archive()
+    } else {
+        config
+    };
     let registry = REGISTRY.get_or_init(|| Mutex::new(Registry::default()));
     let open_lock = {
         let mut registry = registry

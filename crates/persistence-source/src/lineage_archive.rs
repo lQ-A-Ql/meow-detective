@@ -16,6 +16,8 @@ pub use reader::{inclusion_proof, InclusionProof};
 use std::{path::Path, sync::Arc};
 pub use writer::ArchiveWriter;
 
+pub(crate) const DIRECTORY_NAME: &str = "lineage.fjall";
+
 pub fn install_reader() {
     install_lineage_archive_reader(reader::open);
 }
@@ -24,7 +26,7 @@ fn open_store(root: &Path, create: bool) -> Result<Arc<SourceStore>> {
     let root = root
         .canonicalize()
         .map_err(|_| Error::NotFound("case directory"))?;
-    let dir = root.join("lineage.fjall");
+    let dir = root.join(DIRECTORY_NAME);
     if create
         && !dir
             .try_exists()

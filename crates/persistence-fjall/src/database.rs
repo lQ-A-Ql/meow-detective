@@ -34,8 +34,16 @@ pub use write_session::{
 pub(crate) use write_stream::WriteStream;
 pub(crate) const NATIVE_WRITE_INCOMPLETE_FILE: &str = "native-write-incomplete";
 
+/// Selects which process-wide block cache a default-sized database joins.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BlockCachePool {
+    Sources,
+    LineageArchives,
+}
+
 #[derive(Debug, Clone)]
 pub struct DatabaseConfig {
+    pub block_cache_pool: BlockCachePool,
     pub cache_size_bytes: u64,
     pub worker_threads: usize,
     pub max_journaling_size_bytes: u64,
@@ -69,11 +77,51 @@ impl Default for DatabaseConfig {
             default_block_cache_bytes(Some(system.total_memory()))
         });
         Self {
+            block_cache_pool: BlockCachePool::Sources,
             cache_size_bytes: *CACHE_BYTES,
             worker_threads: 4,
             max_journaling_size_bytes: 512 * 1024 * 1024,
             manual_journal_persist: true,
         }
+    }
+}
+
+impl DatabaseConfig {
+    pub fn for_lineage_archive(mut self) -> Self {
+        self.block_cache_pool = BlockCachePool::LineageArchives;
+        self.cache_size_bytes = lineage_block_cache_bytes();
+        self
+    }
+}
+
+fn lineage_block_cache_bytes() -> u64 {
+    (DatabaseConfig::default().cache_size_bytes / 4).max(16 * 1024 * 1024)
+}
+
+fn shared_block_cache(config: &DatabaseConfig) -> Option<Arc<fjall::Cache>> {
+    static SOURCES: LazyLock<Arc<fjall::Cache>> = LazyLock::new(|| {
+        Arc::new(fjall::Cache::with_capacity_bytes(
+            DatabaseConfig::default().cache_size_bytes,
+        ))
+    });
+    static LINEAGE: LazyLock<Arc<fjall::Cache>> = LazyLock::new(|| {
+        Arc::new(fjall::Cache::with_capacity_bytes(
+            lineage_block_cache_bytes(),
+        ))
+    });
+    // Tree IDs are process-wide, including after recovery and reopen.
+    match config.block_cache_pool {
+        BlockCachePool::Sources
+            if config.cache_size_bytes == DatabaseConfig::default().cache_size_bytes =>
+        {
+            Some(Arc::clone(&SOURCES))
+        }
+        BlockCachePool::LineageArchives
+            if config.cache_size_bytes == lineage_block_cache_bytes() =>
+        {
+            Some(Arc::clone(&LINEAGE))
+        }
+        _ => None,
     }
 }
 
@@ -128,14 +176,8 @@ impl SourceDatabase {
             .worker_threads(config.worker_threads)
             .max_journaling_size(config.max_journaling_size_bytes)
             .manual_journal_persist(config.manual_journal_persist);
-        static DEFAULT_BLOCK_CACHE: LazyLock<Arc<fjall::Cache>> = LazyLock::new(|| {
-            Arc::new(fjall::Cache::with_capacity_bytes(
-                DatabaseConfig::default().cache_size_bytes,
-            ))
-        });
-        let builder = if config.cache_size_bytes == DatabaseConfig::default().cache_size_bytes {
-            // lsm-tree assigns process-wide tree IDs on each open, including recovery.
-            builder.shared_cache(DEFAULT_BLOCK_CACHE.clone())
+        let builder = if let Some(cache) = shared_block_cache(&config) {
+            builder.shared_cache(cache)
         } else {
             builder.cache_size(config.cache_size_bytes)
         };
