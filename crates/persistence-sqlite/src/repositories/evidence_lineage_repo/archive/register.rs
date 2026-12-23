@@ -4,8 +4,66 @@ use super::super::{
 };
 use super::{ArchiveSeal, PreparedArchiveRegistration, Registration};
 use crate::repositories::AuditAction;
-use domain::evidence_lineage::EvidenceKind;
+use domain::evidence_lineage::{EvidenceKind, EvidenceRef};
 use rusqlite::params;
+use std::collections::HashMap;
+
+const PARENT_MEMO_ENTRIES: usize = 4096;
+const SUBJECT_MEMO_ENTRIES: usize = 256;
+const MAX_MEMO_TEXT_BYTES: usize = 512;
+
+struct RegistrationLookup<T> {
+    entries: HashMap<String, (EvidenceRef, T)>,
+    limit: usize,
+}
+
+impl<T: Copy> RegistrationLookup<T> {
+    fn new(limit: usize) -> Self {
+        Self {
+            entries: HashMap::new(),
+            limit,
+        }
+    }
+
+    fn get(
+        &mut self,
+        reference: &EvidenceRef,
+        read: impl FnOnce(&str) -> LineageRepoResult<T>,
+    ) -> LineageRepoResult<T> {
+        let id = reference.canonical_id()?;
+        if let Some((saved, answer)) = self.entries.get(&id) {
+            if saved == reference {
+                return Ok(*answer);
+            }
+            // Keep the same exact lookup and comparison for an ID/body conflict.
+            return read(&id);
+        }
+        let answer = read(&id)?;
+        if self.entries.len() < self.limit
+            && reference
+                .generation()
+                .zip(reference.local_id())
+                .is_some_and(|(generation, local)| {
+                    let source = generation.source_revision();
+                    id.len() * 2
+                        + source.case_id.len()
+                        + source.source_id.len()
+                        + generation.generation().len()
+                        + local.len()
+                        <= MAX_MEMO_TEXT_BYTES
+                })
+        {
+            self.entries.insert(id, (reference.clone(), answer));
+        }
+        Ok(answer)
+    }
+}
+
+#[derive(Clone, Copy)]
+enum FileParent {
+    Published,
+    Catalog,
+}
 
 impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
     pub fn archive_sequence(
@@ -86,6 +144,10 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         if let Some(records) = &prepared.records {
             // Sealing runs outside SQLite. Recheck mutable evidence state against the same
             // SQLite write snapshot that makes the sealed archive visible.
+            // The visit only reads reference bodies and catalog membership. The
+            // receipt/availability checks below are still evaluated separately.
+            let mut subjects = RegistrationLookup::new(SUBJECT_MEMO_ENTRIES);
+            let mut parents = RegistrationLookup::new(PARENT_MEMO_ENTRIES);
             records.visit(&mut |record| {
                 if cancel.load(std::sync::atomic::Ordering::Acquire) {
                     return Err(LineageRepoError::Database(crate::DbError::ReadCancelled));
@@ -101,33 +163,49 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                 }
                 let subject = &definition.subject;
                 authority.validation.require_receipt_inputs(self, subject)?;
-                if let Some(previous) = self.bound_reference(subject, &subject.canonical_id()?)? {
+                if subjects.get(subject, |id| {
+                    let Some(previous) = self.bound_reference(subject, id)? else {
+                        return Ok(false);
+                    };
                     if &previous != subject {
                         return Err(LineageRepoError::Conflict("reference body"));
                     }
+                    Ok(true)
+                })? {
                     authority.validation.require_available(self, subject)?;
                 }
                 let generation = record.execution.verification().receipt().generation();
                 for parent in &definition.fixed_inputs {
-                    let catalog_file = parent.kind() == EvidenceKind::File
+                    let route = if parent.kind() == EvidenceKind::File
                         && parent.generation() == Some(generation)
-                        && self
-                            .bound_reference(parent, &parent.canonical_id()?)?
-                            .is_none();
-                    if catalog_file {
-                        // Native catalog membership can prove a file before a separate
-                        // traversal publishes a lineage assertion for that file.
-                        authority.validation.require_generation(self, generation)?;
-                        let file_id = parent
-                            .local_id()
-                            .ok_or(LineageRepoError::Binding("archive parent file identity"))?;
-                        if !catalog_contains(file_id)? {
-                            return Err(LineageRepoError::Binding(
-                                "archive parent file membership",
-                            ));
-                        }
+                    {
+                        parents.get(parent, |id| {
+                            if self.bound_reference(parent, id)?.is_some() {
+                                return Ok(FileParent::Published);
+                            }
+                            // A matching catalog may prove a file before its
+                            // independent namespace projection is published.
+                            authority.validation.require_generation(self, generation)?;
+                            let file_id = parent
+                                .local_id()
+                                .ok_or(LineageRepoError::Binding("archive parent file identity"))?;
+                            if !catalog_contains(file_id)? {
+                                return Err(LineageRepoError::Binding(
+                                    "archive parent file membership",
+                                ));
+                            }
+                            Ok(FileParent::Catalog)
+                        })?
                     } else {
-                        authority.validation.require_available(self, parent)?;
+                        FileParent::Published
+                    };
+                    match route {
+                        FileParent::Published => {
+                            authority.validation.require_available(self, parent)?
+                        }
+                        FileParent::Catalog => {
+                            authority.validation.require_generation(self, generation)?
+                        }
                     }
                     authority.validation.require_receipt_inputs(self, parent)?;
                 }
@@ -197,3 +275,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         Ok(result)
     }
 }
+
+#[cfg(test)]
+#[path = "../../../../tests/unit/archive_registration_memo.rs"]
+mod tests;
