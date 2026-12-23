@@ -109,7 +109,6 @@ impl ArchiveHistory {
         }
         for registration in self.registrations.iter().rev() {
             let seal = &registration.seal;
-            self.nodes.select(&seal.storage_key);
             if let Some(hit) = reader::scan_index(
                 &self.snapshot,
                 &mut self.nodes,

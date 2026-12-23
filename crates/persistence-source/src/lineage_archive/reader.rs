@@ -91,8 +91,11 @@ impl VerifiedArchiveRecords for VerifiedRecords {
     }
 }
 
-// Cache only the repeatedly read upper levels of one archive. These are raw
-// node bytes from the current snapshot, not reusable validation conclusions.
+// Cache raw upper-level node bytes from the current snapshot, never
+// validation conclusions. Limits are shared by all active archive scopes.
+const ARCHIVE_CACHE_SCOPES: usize = 32;
+type RecordCacheKey = (usize, u64);
+type NodeCacheKey = (usize, u16, u64);
 const PROOF_NODE_CACHE_LIMIT: usize = 8192;
 const PROOF_CACHE_MAX_LEVEL_WIDTH: u64 = 4096;
 const RECORD_CACHE_LIMIT: usize = 256;
@@ -107,15 +110,15 @@ struct CachedRecord {
 
 #[derive(Default)]
 struct ArchiveReadCache {
-    records: HashMap<u64, CachedRecord>,
-    order: VecDeque<u64>,
+    records: HashMap<RecordCacheKey, CachedRecord>,
+    order: VecDeque<RecordCacheKey>,
     bytes: usize,
 }
 
 impl ArchiveReadCache {
     fn remember(
         &mut self,
-        ordinal: u64,
+        key: RecordCacheKey,
         bytes: Vec<u8>,
         siblings: Vec<merkle::Hash>,
         record: &NativeRecord,
@@ -136,9 +139,9 @@ impl ArchiveReadCache {
             self.bytes -= entry.charge;
         }
         self.bytes += charge;
-        self.order.push_back(ordinal);
+        self.order.push_back(key);
         self.records.insert(
-            ordinal,
+            key,
             CachedRecord {
                 bytes,
                 siblings,
@@ -151,37 +154,46 @@ impl ArchiveReadCache {
 
 #[derive(Default)]
 pub(super) struct ProofNodes {
-    scope: String,
-    nodes: HashMap<(u16, u64), merkle::Hash>,
+    scopes: Vec<String>,
+    nodes: HashMap<NodeCacheKey, merkle::Hash>,
+    order: VecDeque<NodeCacheKey>,
     verified_records: ArchiveReadCache,
 }
 
 impl ProofNodes {
-    pub(super) fn select(&mut self, scope: &str) {
-        if self.scope != scope {
-            scope.clone_into(&mut self.scope);
-            self.nodes.clear();
-            self.verified_records = ArchiveReadCache::default();
+    fn scope(&mut self, storage_key: &str) -> usize {
+        if let Some(scope) = self.scopes.iter().position(|key| key == storage_key) {
+            return scope;
         }
+        if self.scopes.len() == ARCHIVE_CACHE_SCOPES {
+            // Reset before recycling scope IDs. Snapshot changes also replace
+            // the cache entirely, so no ID can alias an older record.
+            *self = Self::default();
+        }
+        let scope = self.scopes.len();
+        self.scopes.push(storage_key.to_owned());
+        scope
     }
 
     fn get(
         &mut self,
-        level: u16,
-        position: u64,
+        key: NodeCacheKey,
         width: u64,
         load: impl FnOnce() -> Result<merkle::Hash>,
     ) -> Result<merkle::Hash> {
         if width > PROOF_CACHE_MAX_LEVEL_WIDTH {
             return load();
         }
-        if let Some(hash) = self.nodes.get(&(level, position)) {
+        if let Some(hash) = self.nodes.get(&key) {
             return Ok(*hash);
         }
         let hash = load()?;
-        if self.nodes.len() < PROOF_NODE_CACHE_LIMIT {
-            self.nodes.insert((level, position), hash);
+        if self.nodes.len() == PROOF_NODE_CACHE_LIMIT {
+            let oldest = self.order.pop_front().expect("nonempty proof node cache");
+            self.nodes.remove(&oldest);
         }
+        self.order.push_back(key);
+        self.nodes.insert(key, hash);
         Ok(hash)
     }
 }
@@ -214,7 +226,6 @@ impl ReadView {
             }
             self.seals.push(seal.clone());
         }
-        self.proof_nodes.select(&seal.storage_key);
         Ok(())
     }
 }
@@ -381,6 +392,10 @@ pub(super) fn scan_index(
             limit,
         )
         .map_err(storage_error)?;
+    if entries.is_empty() {
+        return Ok(Vec::new());
+    }
+    let cache_scope = nodes.scope(scope);
     let mut result = Vec::with_capacity(entries.len());
     for entry in entries {
         let ordinal = u64::from_be_bytes(
@@ -392,7 +407,8 @@ pub(super) fn scan_index(
         if entry.key != index_key(scope, index, id, Some(ordinal))? {
             return Err(Error::Conflict("archive index position"));
         }
-        let (record, raw) = if let Some(cached) = nodes.verified_records.records.get(&ordinal) {
+        let cache_key = (cache_scope, ordinal);
+        let (record, raw) = if let Some(cached) = nodes.verified_records.records.get(&cache_key) {
             // Never reuse a validation decision. Recheck the root against
             // the original bytes and indexed identity even on a cache hit.
             verify_bytes(seal, ordinal, &cached.bytes, &cached.siblings)?;
@@ -400,7 +416,7 @@ pub(super) fn scan_index(
         } else {
             let (bytes, siblings) =
                 verified_record_with(snapshot, seal, ordinal, |level, position, width| {
-                    nodes.get(level, position, width, || {
+                    nodes.get((cache_scope, level, position), width, || {
                         proof_node(snapshot, seal, level, position)
                     })
                 })?;
@@ -416,7 +432,7 @@ pub(super) fn scan_index(
         if let Some((bytes, siblings)) = raw {
             nodes
                 .verified_records
-                .remember(ordinal, bytes, siblings, &record);
+                .remember(cache_key, bytes, siblings, &record);
         }
         result.push(IndexedRecord { ordinal, record });
     }

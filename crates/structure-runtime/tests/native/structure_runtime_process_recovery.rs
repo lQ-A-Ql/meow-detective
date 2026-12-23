@@ -704,6 +704,29 @@ fn assert_archive_version_chain(
         .unwrap();
     assert_eq!(head.version, v3);
     assert_eq!(head.position, 1);
+
+    // Warm two archives of the same source, then alternate hits and misses.
+    // The newer archive is probed first, but only the older one has original_id.
+    let lookup = |id| {
+        repo.archive_lookup(&[prior.clone(), first.clone()], Index::Version, id)
+            .unwrap()
+            .unwrap()
+            .1
+    };
+    let old_id = original.version.identity().version_id();
+    let new_id = v2.identity().version_id();
+    assert_eq!(lookup(old_id).version, original.version);
+    assert_eq!(lookup(new_id).version, v2);
+    instrumentation::enable();
+    instrumentation::reset();
+    for _ in 0..4 {
+        assert_eq!(lookup(old_id).version, original.version);
+        assert_eq!(lookup(new_id).version, v2);
+    }
+    let repeated = instrumentation::snapshot();
+    instrumentation::disable();
+    assert_eq!(repeated.point_reads, 0);
+
     assert_eq!(at(&first, count - 1).previous.as_ref(), Some(v2.identity()));
     assert_ne!(head.execution.id(), at(&first, 1).execution.id());
     let duplicate = at(&first, count);
