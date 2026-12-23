@@ -27,6 +27,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         tx: &crate::CaseWriteTx<'_>,
         authority: &mut ProjectionExecutionAuthority<'_, '_>,
         seal: &ArchiveSeal,
+        cancel: &std::sync::atomic::AtomicBool,
     ) -> LineageRepoResult<u64>
     where
         M: crate::CaseWriteMode,
@@ -73,6 +74,47 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
             != seal.prior_sequence
         {
             return Err(LineageRepoError::HeadConflict);
+        }
+        if seal.kind == "native-processing"
+            && authority.activity.work.operation_id == "process-timeline"
+        {
+            // Sealing runs outside SQLite. Recheck mutable evidence state against the same
+            // SQLite write snapshot that makes the sealed archive visible.
+            let registration = Registration {
+                intent: claim.intent_id.clone(),
+                sequence: seal.prior_sequence,
+                seal: seal.clone(),
+            };
+            self.reader()?
+                .verify_records(&registration, &mut |record| {
+                    if cancel.load(std::sync::atomic::Ordering::Acquire) {
+                        return Err(LineageRepoError::Database(crate::DbError::ReadCancelled));
+                    }
+                    let definition = record.version.definition();
+                    if record.execution.verification().receipt() != authority.binding.receipt()
+                        || definition.subject.kind()
+                            != domain::evidence_lineage::EvidenceKind::Timeline
+                        || definition.fixed_inputs.len() != 1
+                    {
+                        return Err(LineageRepoError::Binding("timeline archive evidence"));
+                    }
+                    let subject = &definition.subject;
+                    authority.validation.require_receipt_inputs(self, subject)?;
+                    if let Some(previous) =
+                        self.reference(subject.case_id(), &subject.canonical_id()?)?
+                    {
+                        if &previous != subject {
+                            return Err(LineageRepoError::Conflict("reference body"));
+                        }
+                        authority.validation.require_available(self, subject)?;
+                    }
+                    // A new subject is only visible after registration. Its membership was
+                    // verified before sealing; its already-published parent must still be live.
+                    let parent = &definition.fixed_inputs[0];
+                    authority.validation.require_available(self, parent)?;
+                    authority.validation.require_receipt_inputs(self, parent)?;
+                    Ok(())
+                })?;
         }
         let sequence = audit::append(
             tx.transaction(),

@@ -219,6 +219,11 @@ fn assert_derived_timeline_parents(
     let reopened = CaseReadSession::open(&case.root.path().join("app.db")).unwrap();
     let repo = EvidenceLineageRepo::new(&reopened);
     let snapshot = repo.snapshot(&source.case_id).unwrap();
+    let archives = repo.archives(&source.case_id, i64::MAX as u64).unwrap();
+    let archive = archives
+        .iter()
+        .find(|entry| entry.seal.kind == "native-processing" && entry.seal.receipt_id == receipt.id)
+        .expect("derived timeline details must be archived");
     let mut seen = 0usize;
     let mut cursor = None;
     loop {
@@ -260,6 +265,17 @@ fn assert_derived_timeline_parents(
             assert_eq!(edges.items.len(), 1);
             assert_eq!(edges.items[0].input, input);
             assert!(edges.items[0].required);
+            assert!(
+                persistence_sqlite::test_fixtures::stored_version(
+                    &reopened,
+                    &source.case_id,
+                    edges.items[0].assertion.version_id(),
+                )
+                .is_err_and(|error| {
+                    persistence_sqlite::test_fixtures::is_missing_required_row_error(&error)
+                }),
+                "archived timeline facts must not also be written to SQLite"
+            );
             lineage_query::assert_automatic_sources(&reopened, &subject, originals, &receipt.id);
             seen += 1;
         }
@@ -272,6 +288,7 @@ fn assert_derived_timeline_parents(
         seen > 0,
         "derived processing fixture must emit timeline events"
     );
+    assert_eq!(archive.seal.count, seen as u64);
 }
 
 fn assert_derived_namespace_archive(

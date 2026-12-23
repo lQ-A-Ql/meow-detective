@@ -117,7 +117,13 @@ pub(super) fn eligible(
         source_kernel::source_runtime::object_version_for_revision(connection, source)?;
     // File observations bind to the exact receipt source revision.
     // Object mappings remain separate canonical assertions.
-    Ok(object_version.is_none() || kind(manifest) == Some("namespace"))
+    Ok(object_version.is_none()
+        || kind(manifest) == Some("namespace")
+        || (kind(manifest) == Some("native-processing")
+            && recovered
+                .snapshot
+                .as_ref()
+                .is_some_and(|snapshot| snapshot.is_timeline_only())))
 }
 
 impl ArchiveBuild {
@@ -283,7 +289,7 @@ pub(super) fn advance(
                         Some(membership.evidence()),
                         &mut authority,
                     )?;
-                    repo.register_archive(tx, &mut authority, &seal)?;
+                    repo.register_archive(tx, &mut authority, &seal, cancel)?;
                     evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
                     super::canonical_batch::complete_canonical_page(
                         tx,
