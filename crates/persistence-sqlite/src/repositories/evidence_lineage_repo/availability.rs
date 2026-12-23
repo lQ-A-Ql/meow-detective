@@ -227,22 +227,17 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         registered: Option<&super::projection_registration::RegisteredReferences>,
     ) -> LineageRepoResult<Option<UnavailableReason>> {
         if let Some(source) = reference.source() {
-            let case: Option<String> = self
+            let current: Option<Option<u64>> = self
                 .conn
-                .query_row(
-                    "SELECT case_id FROM data_sources WHERE id=?1",
-                    [&source.source_id],
-                    |row| row.get(0),
-                )
+                .prepare_cached(
+                    "SELECT (SELECT MAX(revision) FROM source_revisions WHERE source_id=?1)
+                     FROM data_sources WHERE id=?1 AND case_id=?2",
+                )?
+                .query_row(params![source.source_id, source.case_id], |row| row.get(0))
                 .optional()?;
-            if case.as_deref() != Some(source.case_id.as_str()) {
+            let Some(revision) = current else {
                 return Ok(Some(UnavailableReason::SourceDeleted));
-            }
-            let revision: Option<u64> = self.conn.query_row(
-                "SELECT MAX(revision) FROM source_revisions WHERE source_id=?1",
-                [&source.source_id],
-                |row| row.get(0),
-            )?;
+            };
             if revision != Some(source.revision) {
                 return Ok(Some(UnavailableReason::RevisionChanged));
             }
