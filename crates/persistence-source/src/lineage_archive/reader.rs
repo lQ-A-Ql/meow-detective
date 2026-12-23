@@ -7,7 +7,7 @@ use persistence_sqlite::repositories::{
     ArchiveRead, ArchiveSeal, LineageArchiveIndexedRecord as IndexedRecord,
     LineageArchiveRegistration as Registration, VerifiedArchiveRecords,
 };
-use std::{cell::RefCell, path::Path, sync::Arc};
+use std::{cell::RefCell, collections::HashMap, path::Path, sync::Arc};
 
 struct Reader {
     store: Arc<SourceStore>,
@@ -25,10 +25,51 @@ impl VerifiedArchiveRecords for VerifiedRecords {
     }
 }
 
+// Cache only the repeatedly read upper levels of one archive. These are raw
+// node bytes from the current snapshot, not reusable validation conclusions.
+const PROOF_NODE_CACHE_LIMIT: usize = 8192;
+const PROOF_CACHE_MAX_LEVEL_WIDTH: u64 = 4096;
+
+#[derive(Default)]
+struct ProofNodes {
+    scope: String,
+    nodes: HashMap<(u16, u64), merkle::Hash>,
+}
+
+impl ProofNodes {
+    fn select(&mut self, scope: &str) {
+        if self.scope != scope {
+            scope.clone_into(&mut self.scope);
+            self.nodes.clear();
+        }
+    }
+
+    fn get(
+        &mut self,
+        level: u16,
+        position: u64,
+        width: u64,
+        load: impl FnOnce() -> Result<merkle::Hash>,
+    ) -> Result<merkle::Hash> {
+        if width > PROOF_CACHE_MAX_LEVEL_WIDTH {
+            return load();
+        }
+        if let Some(hash) = self.nodes.get(&(level, position)) {
+            return Ok(*hash);
+        }
+        let hash = load()?;
+        if self.nodes.len() < PROOF_NODE_CACHE_LIMIT {
+            self.nodes.insert((level, position), hash);
+        }
+        Ok(hash)
+    }
+}
+
 struct ReadView {
     sequence: u64,
     snapshot: SourceReadSnapshot,
     seals: Vec<ArchiveSeal>,
+    proof_nodes: ProofNodes,
 }
 
 impl ReadView {
@@ -37,14 +78,11 @@ impl ReadView {
             sequence: store.database().visible_sequence(),
             snapshot: store.database().read_snapshot(),
             seals: Vec::new(),
+            proof_nodes: ProofNodes::default(),
         }
     }
 
-    fn checked_snapshot(
-        &mut self,
-        store: &SourceStore,
-        seal: &ArchiveSeal,
-    ) -> Result<&SourceReadSnapshot> {
+    fn check_seal(&mut self, store: &SourceStore, seal: &ArchiveSeal) -> Result<()> {
         if self.sequence != store.database().visible_sequence() {
             *self = Self::new(store);
         }
@@ -55,7 +93,8 @@ impl ReadView {
             }
             self.seals.push(seal.clone());
         }
-        Ok(&self.snapshot)
+        self.proof_nodes.select(&seal.storage_key);
+        Ok(())
     }
 }
 
@@ -155,6 +194,29 @@ fn verified_record(
     seal: &ArchiveSeal,
     ordinal: u64,
 ) -> Result<(Vec<u8>, Vec<merkle::Hash>)> {
+    verified_record_with(snapshot, seal, ordinal, |level, position, _| {
+        proof_node(snapshot, seal, level, position)
+    })
+}
+
+fn proof_node(
+    snapshot: &SourceReadSnapshot,
+    seal: &ArchiveSeal,
+    level: u16,
+    position: u64,
+) -> Result<merkle::Hash> {
+    let key = node_key(&seal.storage_key, level, position)?;
+    required(snapshot, &key)?
+        .try_into()
+        .map_err(|_| Error::Invalid("archive node"))
+}
+
+fn verified_record_with(
+    snapshot: &SourceReadSnapshot,
+    seal: &ArchiveSeal,
+    ordinal: u64,
+    mut node: impl FnMut(u16, u64, u64) -> Result<merkle::Hash>,
+) -> Result<(Vec<u8>, Vec<merkle::Hash>)> {
     if ordinal == 0 || ordinal > seal.count {
         return Err(Error::Invalid("archive ordinal"));
     }
@@ -165,12 +227,7 @@ fn verified_record(
     let mut width = seal.count;
     while width > 1 {
         if (pos ^ 1) < width {
-            let key = node_key(&seal.storage_key, level, pos ^ 1)?;
-            siblings.push(
-                required(snapshot, &key)?
-                    .try_into()
-                    .map_err(|_| Error::Invalid("archive node"))?,
-            );
+            siblings.push(node(level, pos ^ 1, width)?);
         }
         level += 1;
         pos /= 2;
@@ -182,7 +239,7 @@ fn verified_record(
 
 impl Reader {
     fn scan_index(
-        snapshot: &SourceReadSnapshot,
+        view: &mut ReadView,
         seal: &ArchiveSeal,
         index: Index,
         id: &str,
@@ -195,6 +252,7 @@ impl Reader {
         let cursor = cursor
             .map(|n| index_key(scope, index, id, Some(n)))
             .transpose()?;
+        let (snapshot, nodes) = (&view.snapshot, &mut view.proof_nodes);
         let entries = snapshot
             .keyset(
                 KeyspaceName::Meta,
@@ -215,7 +273,12 @@ impl Reader {
             if entry.key != index_key(scope, index, id, Some(ordinal))? {
                 return Err(Error::Conflict("archive index position"));
             }
-            let (bytes, _) = verified_record(snapshot, seal, ordinal)?;
+            let (bytes, _) =
+                verified_record_with(snapshot, seal, ordinal, |level, position, width| {
+                    nodes.get(level, position, width, || {
+                        proof_node(snapshot, seal, level, position)
+                    })
+                })?;
             let record = serde_json::from_slice(&bytes)?;
             if !indexes(&record)?
                 .iter()
@@ -238,10 +301,10 @@ impl ArchiveRead for Reader {
     ) -> Result<Option<IndexedRecord>> {
         let mut view = self.view.borrow_mut();
         let seal = &registration.seal;
-        let snapshot = view.checked_snapshot(&self.store, seal)?;
+        view.check_seal(&self.store, seal)?;
         let mut before = None;
         while let Some(hit) = Self::scan_index(
-            snapshot,
+            &mut view,
             seal,
             Index::Head,
             id,
@@ -269,9 +332,9 @@ impl ArchiveRead for Reader {
     ) -> Result<Vec<IndexedRecord>> {
         let mut view = self.view.borrow_mut();
         let seal = &registration.seal;
-        let snapshot = view.checked_snapshot(&self.store, seal)?;
+        view.check_seal(&self.store, seal)?;
         Self::scan_index(
-            snapshot,
+            &mut view,
             seal,
             index,
             id,
@@ -334,3 +397,7 @@ impl ArchiveRead for Reader {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/lineage_archive_reader.rs"]
+mod tests;

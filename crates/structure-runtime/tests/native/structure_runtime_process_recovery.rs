@@ -485,10 +485,10 @@ fn assert_archive_recovery(damage: Option<&str>) {
         assert!(repo.version(case, identity.version_id()).unwrap().is_some());
         let repeated_read = instrumentation::snapshot().point_reads;
         instrumentation::disable();
-        assert_eq!(
-            first_read,
-            repeated_read + 1,
-            "reuse the validated archive seal"
+        assert_eq!(repeated_read, 1, "reread and verify the record bytes");
+        assert!(
+            first_read > repeated_read + 1,
+            "reuse both the validated seal and proof node bytes"
         );
     }
     let after = repo.projection_intent(case, &intent).unwrap().unwrap();
