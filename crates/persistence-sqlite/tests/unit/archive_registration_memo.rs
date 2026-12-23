@@ -86,3 +86,97 @@ fn archive_file_output_probe_respects_case_required_links_and_chunk_boundary() {
         .unwrap()
         .is_empty());
 }
+
+#[test]
+fn archive_history_uses_source_revision_and_watermark_without_crossing_cache_scope() {
+    use rusqlite::{params, Connection};
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(
+        "CREATE TABLE lineage_archives (
+            case_id TEXT, intent_id TEXT, ledger_sequence INTEGER, manifest_sha256 TEXT,
+            archive_sha256 TEXT, fact_count INTEGER, source_id TEXT, source_revision INTEGER,
+            kind TEXT
+         );
+         CREATE INDEX lineage_archives_by_source
+            ON lineage_archives(case_id,source_id,source_revision,ledger_sequence);
+         CREATE TABLE forensic_ledger (
+            case_id TEXT, sequence INTEGER, action TEXT, resource_id TEXT, details TEXT
+         );",
+    )
+    .unwrap();
+    for seq in 1..=300 {
+        let (case, source, revision) = match seq {
+            1 | 2 | 299 => ("case", "target", 1),
+            3 => ("case", "target", 2),
+            4 => ("other", "target", 1),
+            _ => ("case", "noise", 1),
+        };
+        let intent = format!("intent-{seq}");
+        let seal = ArchiveSeal {
+            manifest: "manifest".into(),
+            storage_key: "key".into(),
+            root: "root".into(),
+            index_digest: "digest".into(),
+            receipt_id: "receipt".into(),
+            count: 1,
+            source_id: source.into(),
+            revision,
+            kind: "namespace".into(),
+            prior_sequence: 0,
+        };
+        conn.execute(
+            "INSERT INTO lineage_archives VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+            params![
+                case,
+                intent,
+                seq,
+                seal.manifest,
+                seal.root,
+                seal.count,
+                source,
+                revision,
+                seal.kind
+            ],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO forensic_ledger VALUES (?1,?2,'lineage.archive.publish',?3,?4)",
+            params![case, seq, intent, serde_json::to_string(&seal).unwrap()],
+        )
+        .unwrap();
+    }
+    let repo = EvidenceLineageRepo::<crate::ReadOnly>::from_conn(&conn);
+    let ids = |items: &[Registration]| items.iter().map(|r| r.sequence).collect::<Vec<_>>();
+    assert_eq!(repo.archives("case", u64::MAX).unwrap().len(), 299);
+    assert_eq!(
+        ids(&repo.archives_for_source("case", "target", 1, 298).unwrap()),
+        [1, 2]
+    );
+    assert_eq!(
+        ids(&repo
+            .cached_archives_in_scope("case", Some(("target", 1)), 300)
+            .unwrap()),
+        [1, 2, 299]
+    );
+    assert_eq!(
+        ids(&repo
+            .cached_archives_in_scope("case", Some(("target", 2)), 300)
+            .unwrap()),
+        [3]
+    );
+    assert_eq!(
+        ids(&repo
+            .cached_archives_in_scope("other", Some(("target", 1)), 300)
+            .unwrap()),
+        [4]
+    );
+    // A selected registration without its audit entry is still an error.
+    conn.execute(
+        "DELETE FROM forensic_ledger WHERE case_id='case' AND sequence=2",
+        [],
+    )
+    .unwrap();
+    assert!(repo
+        .cached_archives_in_scope("case", Some(("target", 1)), 300)
+        .is_err());
+}

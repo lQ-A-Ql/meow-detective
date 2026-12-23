@@ -5,6 +5,7 @@ use super::super::{
 };
 use super::{ArchiveSeal, Index, NativeRecord, Registration};
 use rusqlite::{Params, Row};
+use std::sync::OnceLock;
 
 pub(in super::super) struct Lookup<'a> {
     pub case: &'a str,
@@ -64,13 +65,47 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         after: u64,
         limit: u16,
     ) -> LineageRepoResult<Vec<Registration>> {
-        let mut statement=self.conn.prepare_cached(
+        self.archive_registration_page_in_scope(case, None, after, i64::MAX as u64, limit)
+    }
+
+    pub(super) fn archive_registration_page_in_scope(
+        &self,
+        case: &str,
+        source: Option<(&str, u64)>,
+        after: u64,
+        through: u64,
+        limit: u16,
+    ) -> LineageRepoResult<Vec<Registration>> {
+        const SELECT: &str =
             "SELECT a.intent_id,a.ledger_sequence,a.manifest_sha256,a.archive_sha256,a.fact_count,
                     a.source_id,a.source_revision,a.kind,l.details
              FROM lineage_archives a LEFT JOIN forensic_ledger l ON l.case_id=a.case_id
                 AND l.sequence=a.ledger_sequence AND l.action='lineage.archive.publish' AND l.resource_id=a.intent_id
-             WHERE a.case_id=?1 AND a.ledger_sequence>?2 ORDER BY a.ledger_sequence LIMIT ?3")?;
-        let mut rows = statement.query(rusqlite::params![case, after, limit])?;
+             WHERE a.case_id=?1 AND a.ledger_sequence>?2 AND a.ledger_sequence<=?3";
+        static CASE_SQL: OnceLock<String> = OnceLock::new();
+        static SOURCE_SQL: OnceLock<String> = OnceLock::new();
+        let (sql, source_id, revision) = match source {
+            Some((id, revision)) => (
+                SOURCE_SQL.get_or_init(|| format!(
+                    "{SELECT} AND a.source_id=?5 AND a.source_revision=?6 ORDER BY a.ledger_sequence LIMIT ?4"
+                )),
+                Some(id),
+                Some(revision),
+            ),
+            None => (
+                CASE_SQL.get_or_init(|| format!("{SELECT} ORDER BY a.ledger_sequence LIMIT ?4")),
+                None,
+                None,
+            ),
+        };
+        let mut statement = self.conn.prepare_cached(sql)?;
+        let mut rows = if source.is_some() {
+            statement.query(rusqlite::params![
+                case, after, through, limit, source_id, revision
+            ])?
+        } else {
+            statement.query(rusqlite::params![case, after, through, limit])?
+        };
         let mut registrations = Vec::new();
         while let Some(row) = rows.next()? {
             let seal: ArchiveSeal = storage::decode(&row.get::<_, String>(8)?)?;
@@ -113,12 +148,12 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         let mut rows = statement.query(params)?;
         let mut row = rows.next()?;
         let mut more = false;
-        'archives: for reg in self.cached_archives(lookup.case, high_water)?.iter() {
-            if reg.sequence < after
-                || lookup.source.is_some_and(|s| {
-                    s.source_id != reg.seal.source_id || s.revision != reg.seal.revision
-                })
-            {
+        let scope = lookup.source.map(|s| (s.source_id.as_str(), s.revision));
+        'archives: for reg in self
+            .cached_archives_in_scope(lookup.case, scope, high_water)?
+            .iter()
+        {
+            if reg.sequence < after {
                 continue;
             }
             while let Some(r) = row {

@@ -420,20 +420,34 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
     }
 
     pub fn archives(&self, case: &str, through: u64) -> LineageRepoResult<Vec<Registration>> {
+        self.archives_in_scope(case, None, through)
+    }
+
+    pub fn archives_for_source(
+        &self,
+        case: &str,
+        source: &str,
+        revision: u64,
+        through: u64,
+    ) -> LineageRepoResult<Vec<Registration>> {
+        self.archives_in_scope(case, Some((source, revision)), through)
+    }
+
+    pub(super) fn archives_in_scope(
+        &self,
+        case: &str,
+        source: Option<(&str, u64)>,
+        through: u64,
+    ) -> LineageRepoResult<Vec<Registration>> {
         let mut result = Vec::new();
-        let mut cursor = 0u64;
+        let mut cursor = 0;
+        let through = through.min(i64::MAX as u64);
         loop {
-            let page = self.archive_registration_page(case, cursor, 100)?;
-            if page.is_empty() {
-                break;
-            }
-            for entry in page {
-                if entry.sequence > through {
-                    return Ok(result);
-                }
-                cursor = entry.sequence;
-                result.push(entry);
-            }
+            let page =
+                self.archive_registration_page_in_scope(case, source, cursor, through, 100)?;
+            let Some(last) = page.last() else { break };
+            cursor = last.sequence;
+            result.extend(page);
         }
         Ok(result)
     }
@@ -480,19 +494,28 @@ fn required_output_subjects(
     }
     let mut statement = conn.prepare_cached(SQL.get_or_init(|| {
         format!(
-            "SELECT DISTINCT subject_ref_id FROM evidence_support_links
-             INDEXED BY idx_evidence_support_links_required_subject
-             WHERE case_id = ? AND required = 1 AND subject_ref_id IN ({})",
-            vec!["?"; OUTPUT_QUERY_SUBJECTS].join(","),
+            "WITH targets(id) AS (VALUES {})
+             SELECT id FROM targets WHERE EXISTS (
+                 SELECT 1 FROM evidence_support_links
+                 INDEXED BY idx_evidence_support_links_required_subject
+                 WHERE case_id = ?1 AND required = 1 AND subject_ref_id = targets.id
+             )",
+            (2..=OUTPUT_QUERY_SUBJECTS + 1)
+                .map(|parameter| format!("(?{parameter})"))
+                .collect::<Vec<_>>()
+                .join(","),
         )
     }))?;
     for chunk in ids.chunks(OUTPUT_QUERY_SUBJECTS) {
-        let ids = chunk.iter().map(String::as_str).chain(std::iter::repeat_n(
-            chunk[0].as_str(),
-            OUTPUT_QUERY_SUBJECTS - chunk.len(),
-        ));
+        let ids = chunk
+            .iter()
+            .map(|id| Some(id.as_str()))
+            .chain(std::iter::repeat_n(
+                None,
+                OUTPUT_QUERY_SUBJECTS - chunk.len(),
+            ));
         for row in statement.query_map(
-            rusqlite::params_from_iter(std::iter::once(case).chain(ids)),
+            rusqlite::params_from_iter(std::iter::once(Some(case)).chain(ids)),
             |row| row.get(0),
         )? {
             present.insert(row?);

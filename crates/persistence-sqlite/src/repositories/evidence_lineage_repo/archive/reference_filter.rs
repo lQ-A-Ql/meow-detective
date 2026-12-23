@@ -46,13 +46,7 @@ impl RegistrationReferenceFilter {
         seal: &ArchiveSeal,
     ) -> LineageRepoResult<Vec<Registration>> {
         // All archive kinds participate: Reference indexes also include fixed inputs.
-        Ok(repo
-            .archives(case, i64::MAX as u64)?
-            .into_iter()
-            .filter(|entry| {
-                entry.seal.source_id == seal.source_id && entry.seal.revision == seal.revision
-            })
-            .collect())
+        repo.archives_for_source(case, &seal.source_id, seal.revision, i64::MAX as u64)
     }
 
     pub(super) fn require_current<M: crate::CaseAccessMode>(

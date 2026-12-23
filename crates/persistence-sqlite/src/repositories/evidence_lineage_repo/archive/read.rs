@@ -32,13 +32,14 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
             return Ok(true);
         }
         for reg in self
-            .cached_archives(&source.case_id, i64::MAX as u64)?
+            .cached_archives_in_scope(
+                &source.case_id,
+                Some((&source.source_id, source.revision)),
+                i64::MAX as u64,
+            )?
             .iter()
         {
-            if reg.seal.kind != "native-processing"
-                || reg.seal.source_id != source.source_id
-                || reg.seal.revision != source.revision
-            {
+            if reg.seal.kind != "native-processing" {
                 continue;
             }
             let ready:bool=self.conn.query_row("SELECT EXISTS(SELECT 1 FROM lineage_investigation_archives a
@@ -198,7 +199,8 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         id: &str,
         source: Option<&domain::structure::SourceRevisionRef>,
     ) -> LineageRepoResult<Option<EvidenceRef>> {
-        let registrations = self.cached_archives(case, i64::MAX as u64)?;
+        let scope = source.map(|s| (s.source_id.as_str(), s.revision));
+        let registrations = self.cached_archives_in_scope(case, scope, i64::MAX as u64)?;
         self.archive_reference_in(case, id, source, &registrations)
     }
 
@@ -245,17 +247,19 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         reference: &EvidenceRef,
         outputs: &mut Vec<EvidenceRef>,
     ) -> LineageRepoResult<()> {
+        let Some(source) = reference.source() else {
+            return Ok(());
+        };
         let id = reference.canonical_id()?;
         for registration in self
-            .cached_archives(reference.case_id(), i64::MAX as u64)?
+            .cached_archives_in_scope(
+                reference.case_id(),
+                Some((&source.source_id, source.revision)),
+                i64::MAX as u64,
+            )?
             .iter()
         {
-            if registration.seal.kind != "native-processing"
-                || reference.source().is_none_or(|s| {
-                    s.source_id != registration.seal.source_id
-                        || s.revision != registration.seal.revision
-                })
-            {
+            if registration.seal.kind != "native-processing" {
                 continue;
             }
             let mut after = 0;

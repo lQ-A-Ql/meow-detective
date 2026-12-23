@@ -132,17 +132,19 @@ impl ArchiveBuild {
         let root = connection.case_root()?.ok_or(Error::Binding)?;
         let previous = if has_history {
             let previous = repo
-                .archives(&source.case_id, prior_sequence)?
+                .archives_for_source(
+                    &source.case_id,
+                    &source.source_id,
+                    source.revision,
+                    prior_sequence,
+                )?
                 .into_iter()
-                .filter(|r| {
-                    r.seal.kind == kind
-                        && r.seal.source_id == source.source_id
-                        && r.seal.revision == source.revision
-                })
+                .filter(|r| r.seal.kind == kind)
                 .collect();
-            Some(Box::new(measure_wall("lineageArchiveHistoryIndex", || {
-                ArchiveHistory::prepare(&root, previous, cancel)
-            })?))
+            Some(Box::new(measure_wall(
+                "lineageArchiveHistoryIndex",
+                || ArchiveHistory::prepare(&root, previous, cancel),
+            )?))
         } else {
             None
         };
@@ -311,8 +313,11 @@ fn prepare_archive_finalization(
         None
     };
     let prepared = measure_wall("lineageArchiveVerify", || {
-        EvidenceLineageRepo::new(connection)
-            .prepare_archive_registration(&source.case_id, seal, cancel)
+        EvidenceLineageRepo::new(connection).prepare_archive_registration(
+            &source.case_id,
+            seal,
+            cancel,
+        )
     })?;
     Ok((catalog, prepared))
 }
