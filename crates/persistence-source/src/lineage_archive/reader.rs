@@ -377,6 +377,7 @@ impl ArchiveRead for Reader {
         &self,
         seal: &ArchiveSeal,
         cancel: &std::sync::atomic::AtomicBool,
+        published_parent: &mut dyn FnMut(&domain::evidence_lineage::EvidenceRef) -> Result<bool>,
     ) -> Result<Box<dyn VerifiedArchiveRecords>> {
         let check = || {
             if cancel.load(std::sync::atomic::Ordering::Acquire) {
@@ -390,7 +391,7 @@ impl ArchiveRead for Reader {
         let mut writer = registration::RegistrationWriter::open(&self.root)?;
         super::scan::verify_record_bytes(&snapshot, seal, |bytes| {
             check()?;
-            writer.push(&super::scan::decode_record(seal, bytes)?)
+            writer.push(&super::scan::decode_record(seal, bytes)?, published_parent)
         })?;
         if super::scan::index_digest_checked(&snapshot, &seal.storage_key, check)?
             != seal.index_digest

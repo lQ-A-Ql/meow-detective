@@ -83,6 +83,31 @@ impl RegistrationReferenceFilter {
         }) && self.missing(id)
     }
 
+    pub(super) fn proves_parent<M: crate::CaseAccessMode>(
+        &self,
+        repo: &EvidenceLineageRepo<'_, M>,
+        parent: &EvidenceRef,
+        id: &str,
+    ) -> LineageRepoResult<bool> {
+        if parent.kind() != EvidenceKind::File
+            || !parent.source().is_some_and(|source| {
+                source.case_id == self.case
+                    && source.source_id == self.source
+                    && source.revision == self.revision
+            })
+        {
+            return Err(LineageRepoError::Binding("archive parent scope"));
+        }
+        if self.missing(id) {
+            return Ok(false);
+        }
+        match repo.archive_reference_in(&self.case, id, parent.source(), &self.registrations)? {
+            Some(found) if &found == parent => Ok(true),
+            Some(_) => Err(LineageRepoError::Conflict("reference body")),
+            None => Ok(false),
+        }
+    }
+
     fn remember(&mut self, id: &str) {
         for bit in self.positions(id) {
             self.words[bit / 64] |= 1 << (bit % 64);

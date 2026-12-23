@@ -199,6 +199,16 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         source: Option<&domain::structure::SourceRevisionRef>,
     ) -> LineageRepoResult<Option<EvidenceRef>> {
         let registrations = self.cached_archives(case, i64::MAX as u64)?;
+        self.archive_reference_in(case, id, source, &registrations)
+    }
+
+    pub(super) fn archive_reference_in(
+        &self,
+        case: &str,
+        id: &str,
+        source: Option<&domain::structure::SourceRevisionRef>,
+        registrations: &[Registration],
+    ) -> LineageRepoResult<Option<EvidenceRef>> {
         let registrations = registrations.iter().rev().filter(|entry| {
             source.is_none_or(|source| {
                 entry.seal.source_id == source.source_id && entry.seal.revision == source.revision

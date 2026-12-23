@@ -19,6 +19,7 @@ struct PreparedRow {
     execution: ExecutionEvidenceLink,
     subject: EvidenceRef,
     fixed_inputs: Vec<EvidenceRef>,
+    historical_parents: Vec<bool>,
 }
 
 #[derive(Serialize)]
@@ -26,6 +27,7 @@ struct RowRef<'a> {
     execution: &'a ExecutionEvidenceLink,
     subject: &'a EvidenceRef,
     fixed_inputs: &'a [EvidenceRef],
+    historical_parents: &'a [bool],
 }
 
 pub(super) struct RegistrationWriter {
@@ -50,7 +52,11 @@ impl RegistrationWriter {
         })
     }
 
-    pub(super) fn push(&mut self, record: &NativeRecord) -> Result<()> {
+    pub(super) fn push(
+        &mut self,
+        record: &NativeRecord,
+        published_parent: &mut dyn FnMut(&EvidenceRef) -> Result<bool>,
+    ) -> Result<()> {
         let definition = record.version.definition();
         if !matches!(
             definition.subject.kind(),
@@ -58,6 +64,18 @@ impl RegistrationWriter {
         ) {
             return Err(Error::Binding("processing archive evidence"));
         }
+        let generation = record.execution.verification().receipt().generation();
+        let historical_parents = definition
+            .fixed_inputs
+            .iter()
+            .map(|parent| {
+                if parent.kind() == EvidenceKind::File && parent.generation() == Some(generation) {
+                    published_parent(parent)
+                } else {
+                    Ok(false)
+                }
+            })
+            .collect::<Result<Vec<_>>>()?;
         self.row.clear();
         serde_json::to_writer(
             &mut self.row,
@@ -65,6 +83,7 @@ impl RegistrationWriter {
                 execution: &record.execution,
                 subject: &definition.subject,
                 fixed_inputs: &definition.fixed_inputs,
+                historical_parents: &historical_parents,
             },
         )?;
         if self.row.len() > MAX_ROW_BYTES {
@@ -106,7 +125,10 @@ struct VerifiedRegistration {
 }
 
 impl VerifiedArchiveRecords for VerifiedRegistration {
-    fn visit(&self, visit: &mut dyn FnMut(ArchiveRegistrationInput<'_>) -> Result<()>) -> Result<()> {
+    fn visit(
+        &self,
+        visit: &mut dyn FnMut(ArchiveRegistrationInput<'_>) -> Result<()>,
+    ) -> Result<()> {
         let mut file = self.file.borrow_mut();
         file.rewind().map_err(DbError::Io)?;
         let mut reader = BufReader::with_capacity(BUFFER_BYTES, &mut *file);
@@ -128,6 +150,7 @@ impl VerifiedArchiveRecords for VerifiedRegistration {
                 execution: &row.execution,
                 subject: &row.subject,
                 fixed_inputs: &row.fixed_inputs,
+                historical_parents: &row.historical_parents,
             })?;
         }
         let observed: [u8; 32] = digest.finalize().into();

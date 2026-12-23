@@ -260,19 +260,25 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                 authority.validation.require_available(self, subject)?;
             }
             let generation = record.execution.verification().receipt().generation();
-            for parent in record.fixed_inputs {
+            if record.fixed_inputs.len() != record.historical_parents.len() {
+                return Err(LineageRepoError::Conflict("archive parent proofs"));
+            }
+            for (parent, historical) in record.fixed_inputs.iter().zip(record.historical_parents) {
                 let route = if parent.kind() == EvidenceKind::File
                     && parent.generation() == Some(generation)
                 {
                     parents.get(parent, |id| {
-                        if self
-                            .bound_reference_with_archive_filter(
-                                parent,
-                                id,
-                                filter.excludes(parent, id),
-                            )?
-                            .is_some()
+                        // The historical answer is bound to the checked archive list.
+                        // SQLite bodies may have appeared since preparation.
+                        if let Some(current) =
+                            self.bound_reference_with_archive_filter(parent, id, true)?
                         {
+                            if &current != parent {
+                                return Err(LineageRepoError::Conflict("reference body"));
+                            }
+                            return Ok(FileParent::Published);
+                        }
+                        if *historical {
                             return Ok(FileParent::Published);
                         }
                         // A matching catalog may prove a file before its
@@ -288,12 +294,14 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                         Ok(FileParent::Catalog)
                     })?
                 } else {
-                    FileParent::Published
+                    authority.validation.require_available(self, parent)?;
+                    authority.validation.require_receipt_inputs(self, parent)?;
+                    continue;
                 };
                 match route {
-                    FileParent::Published => {
-                        authority.validation.require_available(self, parent)?
-                    }
+                    FileParent::Published => authority
+                        .validation
+                        .require_available_with_bound_root(self, parent)?,
                     FileParent::Catalog => {
                         authority.validation.require_generation(self, generation)?
                     }
@@ -319,17 +327,38 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         }
         let case_root = crate::connection::case_root_from_connection(self.conn)?
             .ok_or(LineageRepoError::Binding("archive case root"))?;
-        let records = if seal.kind == "native-processing" {
-            Some(self.reader()?.prepare_verified_records(&seal, cancel)?)
+        let validation = if seal.kind == "native-processing" {
+            let filter = RegistrationReferenceFilter::prepare(self, case, &seal, cancel)?;
+            let mut parents = RegistrationLookup::new(PARENT_MEMO_ENTRIES);
+            let mut references = 0u64;
+            let mut cache_misses = 0u64;
+            let mut archive_candidates = 0u64;
+            let mut proof_ns = 0u128;
+            let profile =
+                tracing::enabled!(target: "meow_import_postprocess", tracing::Level::TRACE);
+            let records =
+                self.reader()?
+                    .prepare_verified_records(&seal, cancel, &mut |parent| {
+                        references += 1;
+                        parents.get(parent, |id| {
+                            cache_misses += 1;
+                            archive_candidates += u64::from(!filter.excludes(parent, id));
+                            let start = profile.then(std::time::Instant::now);
+                            let result = filter.proves_parent(self, parent, id);
+                            if let Some(start) = start {
+                                proof_ns += start.elapsed().as_nanos();
+                            }
+                            result
+                        })
+                    })?;
+            tracing::trace!(target: "meow_import_postprocess", stage = "lineageArchiveParentProofs",
+                references, cache_misses, archive_candidates,
+                proof_ns = u64::try_from(proof_ns).unwrap_or(u64::MAX),
+                "prepared archive parent proofs before the write transaction");
+            Some((records, filter))
         } else {
             None
         };
-        let validation = records
-            .map(|records| {
-                RegistrationReferenceFilter::prepare(self, case, &seal, cancel)
-                    .map(|filter| (records, filter))
-            })
-            .transpose()?;
         Ok(PreparedArchiveRegistration {
             case_root,
             seal,

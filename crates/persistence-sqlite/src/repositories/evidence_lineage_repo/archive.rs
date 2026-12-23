@@ -119,6 +119,7 @@ pub trait ArchiveRead {
         &self,
         seal: &ArchiveSeal,
         cancel: &std::sync::atomic::AtomicBool,
+        published_parent: &mut dyn FnMut(&EvidenceRef) -> LineageRepoResult<bool>,
     ) -> LineageRepoResult<Box<dyn VerifiedArchiveRecords>>;
 
     fn verify_records(
@@ -133,6 +134,7 @@ pub struct ArchiveRegistrationInput<'a> {
     pub execution: &'a ExecutionEvidenceLink,
     pub subject: &'a EvidenceRef,
     pub fixed_inputs: &'a [EvidenceRef],
+    pub historical_parents: &'a [bool],
 }
 
 /// Replays only the validation inputs extracted from the verified archive.

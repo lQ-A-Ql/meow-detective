@@ -163,7 +163,17 @@ impl ProjectionValidation {
         repository: &EvidenceLineageRepo<'_, M>,
         reference: &EvidenceRef,
     ) -> LineageRepoResult<()> {
-        self.require(repository, reference, Requirement::Available, None)
+        self.require(repository, reference, Requirement::Available, None, false)
+    }
+
+    // Skip only the root reference lookup already proved by this transaction.
+    // Generation, current state and all descendants still use normal validation.
+    pub(super) fn require_available_with_bound_root<M: crate::CaseWriteMode>(
+        &mut self,
+        repository: &EvidenceLineageRepo<'_, M>,
+        reference: &EvidenceRef,
+    ) -> LineageRepoResult<()> {
+        self.require(repository, reference, Requirement::Available, None, true)
     }
 
     pub(super) fn require_receipt_inputs<M: crate::CaseWriteMode>(
@@ -171,7 +181,13 @@ impl ProjectionValidation {
         repository: &EvidenceLineageRepo<'_, M>,
         reference: &EvidenceRef,
     ) -> LineageRepoResult<()> {
-        self.require(repository, reference, Requirement::ReceiptInputs, None)
+        self.require(
+            repository,
+            reference,
+            Requirement::ReceiptInputs,
+            None,
+            false,
+        )
     }
 
     pub(super) fn require_published<M: crate::CaseWriteMode>(
@@ -185,12 +201,14 @@ impl ProjectionValidation {
             &reference,
             Requirement::Available,
             Some(version),
+            false,
         )?;
         self.require(
             repository,
             &reference,
             Requirement::ReceiptInputs,
             Some(version),
+            false,
         )
     }
 
@@ -200,9 +218,11 @@ impl ProjectionValidation {
         reference: &EvidenceRef,
         requirement: Requirement,
         published: Option<&AssertionSemanticVersion>,
+        bound_root: bool,
     ) -> LineageRepoResult<()> {
         let start = self.timing_clock();
-        let result = self.walk_requirements(repository, reference, requirement, published);
+        let result =
+            self.walk_requirements(repository, reference, requirement, published, bound_root);
         if let Some((timing, start)) = self.timing.as_mut().zip(start) {
             timing.record_check(requirement, start.elapsed());
         }
@@ -215,6 +235,7 @@ impl ProjectionValidation {
         reference: &EvidenceRef,
         requirement: Requirement,
         published: Option<&AssertionSemanticVersion>,
+        mut bound_root: bool,
     ) -> LineageRepoResult<()> {
         let mut pending = vec![Visit::Enter(reference.clone(), None)];
         let mut active = BTreeSet::new();
@@ -251,8 +272,13 @@ impl ProjectionValidation {
                 return Err(LineageRepoError::Limit("projection active references"));
             }
             storage::require_case(repository.conn, reference.case_id())?;
-            let children =
-                self.resolve_requirement_children(repository, &reference, requirement, published)?;
+            let children = self.resolve_requirement_children(
+                repository,
+                &reference,
+                requirement,
+                published,
+                std::mem::take(&mut bound_root),
+            )?;
             if children.len() > MAX_VALIDATED_REFERENCES
                 || pending.len() + children.len() + 1 > MAX_PENDING_REFERENCES
             {
@@ -294,6 +320,7 @@ impl ProjectionValidation {
         reference: &EvidenceRef,
         requirement: Requirement,
         published: Option<&AssertionSemanticVersion>,
+        bound_root: bool,
     ) -> LineageRepoResult<Vec<EvidenceRef>> {
         match requirement {
             Requirement::Registered => {
@@ -313,6 +340,7 @@ impl ProjectionValidation {
                     generation,
                     &self.registered,
                     self.timing.as_mut(),
+                    bound_root,
                 )
             }
             Requirement::ReceiptInputs => {
@@ -347,6 +375,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         generation: Option<&GenerationRef>,
         registered: &super::projection_registration::RegisteredReferences,
         timing: Option<&mut timing::ValidationTiming>,
+        bound_root: bool,
     ) -> LineageRepoResult<Vec<EvidenceRef>>
     where
         M: crate::CaseWriteMode,
@@ -369,6 +398,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                     reference,
                     generation.is_some(),
                     Some(registered),
+                    bound_root,
                 )?,
                 vec![],
             )
@@ -440,7 +470,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                     validation.require_generation(self, generation)?;
                     self.require_reference_with_generation(reference, Some(generation))?;
                 } else {
-                    validation.require(self, reference, Requirement::Registered, None)?;
+                    validation.require(self, reference, Requirement::Registered, None, false)?;
                 }
                 validation.require_receipt_inputs(self, reference)?;
                 return validation.registered.store(self, reference);
