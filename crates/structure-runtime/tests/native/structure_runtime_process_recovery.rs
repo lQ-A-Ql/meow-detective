@@ -583,11 +583,15 @@ fn assert_archive_version_chain(
         (Index::Head, original_id.logical_key()),
         (Index::Version, original_id.version_id()),
     ] {
-        let exact = repo
-            .archive_lookup(std::slice::from_ref(prior), index, key)
-            .unwrap()
-            .unwrap()
-            .1;
+        let exact = persistence_sqlite::test_fixtures::archive_lookup(
+            repo,
+            std::slice::from_ref(prior),
+            index,
+            key,
+        )
+        .unwrap()
+        .unwrap()
+        .1;
         assert_eq!(
             indexed.lookup(index, key).unwrap().unwrap().version,
             exact.version
@@ -698,20 +702,29 @@ fn assert_archive_version_chain(
     assert!(at(&first, 1).first_publication);
     assert!(!at(&first, count - 2).first_publication);
     let key = original.version.identity().logical_key();
-    let (_, head) = repo
-        .archive_lookup(&[prior.clone(), first.clone()], Index::Head, key)
-        .unwrap()
-        .unwrap();
+    let (_, head) = persistence_sqlite::test_fixtures::archive_lookup(
+        repo,
+        &[prior.clone(), first.clone()],
+        Index::Head,
+        key,
+    )
+    .unwrap()
+    .unwrap();
     assert_eq!(head.version, v3);
     assert_eq!(head.position, 1);
 
     // Warm two archives of the same source, then alternate hits and misses.
     // The newer archive is probed first, but only the older one has original_id.
     let lookup = |id| {
-        repo.archive_lookup(&[prior.clone(), first.clone()], Index::Version, id)
-            .unwrap()
-            .unwrap()
-            .1
+        persistence_sqlite::test_fixtures::archive_lookup(
+            repo,
+            &[prior.clone(), first.clone()],
+            Index::Version,
+            id,
+        )
+        .unwrap()
+        .unwrap()
+        .1
     };
     let old_id = original.version.identity().version_id();
     let new_id = v2.identity().version_id();

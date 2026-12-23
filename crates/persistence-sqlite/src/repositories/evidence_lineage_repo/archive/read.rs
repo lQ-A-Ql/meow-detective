@@ -114,7 +114,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         Ok(count)
     }
 
-    pub fn archive_lookup(
+    pub(crate) fn archive_lookup(
         &self,
         registrations: &[Registration],
         index: Index,

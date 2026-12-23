@@ -1,8 +1,9 @@
 use crate::cluster_service::{
-    parse_etcd_bolt_metadata, parse_etcd_wal, parse_kubeconfig, parse_kubernetes_artifact,
-    parse_kubernetes_audit_log, parse_static_pod_manifests, KubernetesArtifactKind,
-    KubernetesAuditIndicator, KubernetesParsedArtifact,
+    parse_etcd_bolt_metadata_from_staged_file, parse_etcd_wal, parse_kubeconfig,
+    parse_kubernetes_artifact, parse_kubernetes_audit_log, parse_static_pod_manifests,
+    KubernetesArtifactKind, KubernetesAuditIndicator, KubernetesParsedArtifact,
 };
+use evidence_access::bolt_reader_service::StagedBoltFile;
 use evidence_access::datasource_service::{
     detect_image_filesystem, expand_lvm_pool_candidates, ImageFilesystemKind, ImageFilesystemSource,
 };
@@ -119,12 +120,17 @@ fn etcd_bolt_parser_reads_bucket_geometry_and_redacts_values() {
     ))
     .unwrap();
     let workspace = tempfile::tempdir().unwrap();
-    let summary = parse_etcd_bolt_metadata(
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let mut cursor = std::io::Cursor::new(&image);
+    let staged = StagedBoltFile::stage_from_reader(
         workspace.path(),
-        &image,
-        &std::sync::atomic::AtomicBool::new(false),
+        &mut cursor,
+        image.len() as u64,
+        512 * 1024 * 1024,
+        &cancel,
     )
-    .expect("Go bbolt");
+    .unwrap();
+    let summary = parse_etcd_bolt_metadata_from_staged_file(&staged, &cancel).expect("Go bbolt");
     assert_eq!(summary.txid, 3);
     assert_eq!(summary.root_page, None);
     assert!(summary.checksum_verified);
@@ -168,12 +174,18 @@ fn parsers_reject_unsafe_yaml_and_corrupt_bolt_input() {
     let _guard = BOLT_TEST_LOCK.lock().unwrap();
     assert!(parse_kubeconfig("a: &anchor value\n").is_err());
     let workspace = tempfile::tempdir().unwrap();
-    assert!(parse_etcd_bolt_metadata(
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let corrupt = [0u8; 8192];
+    let mut cursor = std::io::Cursor::new(&corrupt);
+    let staged = StagedBoltFile::stage_from_reader(
         workspace.path(),
-        &[0u8; 8192],
-        &std::sync::atomic::AtomicBool::new(false)
+        &mut cursor,
+        corrupt.len() as u64,
+        512 * 1024 * 1024,
+        &cancel,
     )
-    .is_err());
+    .unwrap();
+    assert!(parse_etcd_bolt_metadata_from_staged_file(&staged, &cancel).is_err());
 }
 
 static BOLT_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -300,7 +312,7 @@ fn synthetic_cert_pem(issuer_cn: &str, subject_cn: &str, is_ca: bool) -> String 
 #[test]
 fn identity_extraction_distinguishes_subject_from_issuer_and_follows_node_priority() {
     use crate::cluster_service::{
-        parse_certificate_metadata, parse_kubelet_flags, resolve_node_name, NodeIdentityInputs,
+        parse_certificate_metadata, parse_kubelet_flags, resolve_node_identity, NodeIdentityInputs,
     };
 
     let cert_pem = synthetic_cert_pem("system:node:issuer-decoy", "system:node:worker-cert", false);
@@ -327,39 +339,36 @@ fn identity_extraction_distinguishes_subject_from_issuer_and_follows_node_priori
         Some("/etc/kubernetes/kubelet.conf")
     );
 
-    let (name, source) = resolve_node_name(&NodeIdentityInputs {
+    let resolved = resolve_node_identity(&NodeIdentityInputs {
         kubelet_hostname_overrides: &["worker-flag".into()],
         client_certificate_nodes: &["worker-cert".into()],
         kubeconfig_user_nodes: &["worker-user".into()],
         etcd_node_names: &["worker-etcd".into()],
         audit_node_names: &["worker-audit".into()],
     });
-    assert_eq!(
-        (name.as_deref(), source),
-        (Some("worker-flag"), Some("kubelet_flag"))
-    );
+    assert_eq!(resolved.node_name.as_deref(), Some("worker-flag"));
+    assert_eq!(resolved.source, Some("kubelet_flag"));
+    assert!(resolved.diagnostics.is_empty());
 
-    let (name, source) = resolve_node_name(&NodeIdentityInputs {
+    let resolved = resolve_node_identity(&NodeIdentityInputs {
         client_certificate_nodes: &["worker-cert".into()],
         kubeconfig_user_nodes: &["worker-user".into()],
         etcd_node_names: &["worker-etcd".into()],
         audit_node_names: &["worker-audit".into()],
         ..Default::default()
     });
-    assert_eq!(
-        (name.as_deref(), source),
-        (Some("worker-cert"), Some("client_certificate"))
-    );
+    assert_eq!(resolved.node_name.as_deref(), Some("worker-cert"));
+    assert_eq!(resolved.source, Some("client_certificate"));
+    assert!(resolved.diagnostics.is_empty());
 
-    let (name, source) = resolve_node_name(&NodeIdentityInputs {
+    let resolved = resolve_node_identity(&NodeIdentityInputs {
         etcd_node_names: &["worker-etcd".into()],
         audit_node_names: &["worker-audit".into()],
         ..Default::default()
     });
-    assert_eq!(
-        (name.as_deref(), source),
-        (Some("worker-etcd"), Some("etcd_node_record"))
-    );
+    assert_eq!(resolved.node_name.as_deref(), Some("worker-etcd"));
+    assert_eq!(resolved.source, Some("etcd_node_record"));
+    assert!(resolved.diagnostics.is_empty());
 }
 
 #[test]
@@ -542,12 +551,26 @@ fn real_kubernetes_sample_reads_and_parses_discovered_control_plane_artifacts() 
                     bytes.len() <= 512 * 1024 * 1024,
                     "artifact exceeds the production byte limit"
                 );
-                match crate::cluster_service::parse_kubernetes_artifact_in_workspace(
-                    kind,
-                    &bytes,
-                    workspace.path(),
-                    &std::sync::atomic::AtomicBool::new(false),
-                ) {
+                let outcome = if kind == KubernetesArtifactKind::EtcdBackend {
+                    let cancel = std::sync::atomic::AtomicBool::new(false);
+                    let mut cursor = std::io::Cursor::new(&bytes);
+                    StagedBoltFile::stage_from_reader(
+                        workspace.path(),
+                        &mut cursor,
+                        bytes.len() as u64,
+                        512 * 1024 * 1024,
+                        &cancel,
+                    )
+                    .map_err(|error| error.to_string())
+                    .and_then(|staged| {
+                        parse_etcd_bolt_metadata_from_staged_file(&staged, &cancel)
+                            .map(|summary| Some(KubernetesParsedArtifact::EtcdBackend(summary)))
+                            .map_err(|error| error.to_string())
+                    })
+                } else {
+                    parse_kubernetes_artifact(kind, &bytes).map_err(|error| error.to_string())
+                };
+                match outcome {
                     Ok(Some(_)) => parsed += 1,
                     Ok(None) => failures.push(format!("{path}: parser skipped")),
                     Err(error) => failures.push(format!("{path}: {error}")),

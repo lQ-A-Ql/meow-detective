@@ -26,8 +26,9 @@ pub enum LayerAnalysisProfile {
 impl LayerAnalysisProfile {
     pub(crate) fn version(self) -> &'static str {
         match self {
-            Self::GuestLinuxArtifacts | Self::KubernetesMetadata => "layer-analysis-v2",
-            _ => "layer-analysis-v1",
+            Self::KubernetesMetadata => "kubernetes-metadata-v2",
+            Self::GuestLinuxArtifacts => "layer-analysis-v2",
+            Self::CephOsdMetadata | Self::CephFsNamespace => "layer-analysis-v1",
         }
     }
 

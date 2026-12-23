@@ -4,8 +4,8 @@ use evidence_access::bolt_reader_service::{
 use sha2::{Digest, Sha256};
 use source_kernel::resources::{global_pool, Resources, MIB};
 use source_reconstruction::cluster_service::{
-    parse_etcd_bolt_metadata_from_staged_file, parse_kubernetes_artifact_in_workspace,
-    read_and_parse, KubernetesArtifactKind, KubernetesMemberArtifact, KubernetesParsedArtifact,
+    parse_etcd_bolt_metadata_from_staged_file, read_and_parse, KubernetesArtifactKind,
+    KubernetesMemberArtifact, KubernetesParsedArtifact,
 };
 use std::io::Cursor;
 use std::sync::{
@@ -55,17 +55,17 @@ fn shared_worker_routes_containerd_and_etcd_with_evidence_values_redacted() {
         2
     );
     drop(images);
-    let parsed = parse_kubernetes_artifact_in_workspace(
-        KubernetesArtifactKind::EtcdBackend,
-        &bytes,
+    let mut cursor = Cursor::new(&bytes);
+    let staged = StagedBoltFile::stage_from_reader(
         workspace.path(),
+        &mut cursor,
+        bytes.len() as u64,
+        512 * MIB,
         &cancel,
     )
-    .unwrap()
     .unwrap();
-    let KubernetesParsedArtifact::EtcdBackend(summary) = parsed else {
-        panic!("etcd summary")
-    };
+    let summary = parse_etcd_bolt_metadata_from_staged_file(&staged, &cancel).unwrap();
+    drop(staged);
     assert_eq!(summary.txid, 3);
     assert_eq!(summary.key_count, 2058);
     assert!(summary

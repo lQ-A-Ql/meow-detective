@@ -176,6 +176,35 @@ impl MemberArtifactCollector {
     }
 }
 
+pub(super) fn discover_kubernetes_member_artifacts_cached(
+    case_root: &std::path::Path,
+    connection: &(impl persistence_source::SourceReadAccess + ?Sized),
+    case_id: &str,
+    data_source_id: &DataSourceId,
+) -> Result<Arc<KubernetesMemberArtifactInventory>> {
+    let generation =
+        persistence_source::runtime::open_source_read_only(case_root, &data_source_id.0)
+            .ok()
+            .and_then(|native| native.catalog_handle(&data_source_id.0).ok())
+            .and_then(|catalog| catalog.generation_manifest(&data_source_id.0).ok())
+            .and_then(|manifest| {
+                domain::structure::canonical_identity("analysis-input-generation-v1", &manifest)
+                    .ok()
+            });
+    if let Some(generation_identity) = generation {
+        return discover_kubernetes_member_artifacts_for_generation(
+            connection,
+            case_id,
+            data_source_id,
+            &generation_identity,
+        );
+    }
+    Ok(Arc::new(discover_kubernetes_member_artifacts(
+        connection,
+        data_source_id,
+    )?))
+}
+
 pub fn discover_kubernetes_cluster_artifacts(
     case_connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &std::path::Path,
@@ -195,10 +224,15 @@ pub fn discover_kubernetes_cluster_artifacts(
             &source_id,
         )
         .map_err(|error| ClusterServiceError::Db(error.into_db_error()))?;
-        members.push(discover_kubernetes_member_artifacts(
-            &ready.connection,
-            &ready.data_source_id,
-        )?);
+        members.push(
+            (*discover_kubernetes_member_artifacts_cached(
+                case_root,
+                &ready.connection,
+                &case_id.0,
+                &ready.data_source_id,
+            )?)
+            .clone(),
+        );
     }
 
     Ok(KubernetesClusterArtifactInventory {

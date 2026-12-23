@@ -225,6 +225,44 @@ fn rejects_count_mismatch_status_conflict_and_foreign_attempt_while_root_valid()
     )
     .unwrap();
     assert!(matches!(loaded, ArtifactSummariesRead::Loaded(ref rows) if rows.len() == 1));
+    // schemaVersion >= 2 or missing schemaVersion without artifactPages must fail closed.
+    let v2_missing_pages = json!({
+        "schemaVersion": 2,
+        "inventory": { "artifactCount": 1 },
+        "artifacts": [{ "sourceId": "k8s-pages-check" }]
+    });
+    assert!(read_artifact_summaries(
+        &fixture.case_root,
+        &fixture.revision,
+        &root_receipt,
+        &v2_missing_pages,
+    )
+    .is_err());
+    let unversioned_missing_pages = json!({
+        "inventory": { "artifactCount": 1 },
+        "artifacts": [{ "sourceId": "k8s-pages-check" }]
+    });
+    assert!(read_artifact_summaries(
+        &fixture.case_root,
+        &fixture.revision,
+        &root_receipt,
+        &unversioned_missing_pages,
+    )
+    .is_err());
+    // Explicit legacy schemaVersion == 1 may still read inline artifacts with matching count.
+    let v1_inline = json!({
+        "schemaVersion": 1,
+        "inventory": { "artifactCount": 1 },
+        "artifacts": [{ "sourceId": "k8s-pages-check" }]
+    });
+    let legacy = read_artifact_summaries(
+        &fixture.case_root,
+        &fixture.revision,
+        &root_receipt,
+        &v1_inline,
+    )
+    .unwrap();
+    assert!(matches!(legacy, ArtifactSummariesRead::Loaded(ref rows) if rows.len() == 1));
     // Re-checking a valid root returns false (never treated as retired/changed).
     assert!(
         !root_is_changed_or_retired(&fixture.case_root, &fixture.revision, &root_receipt.id)

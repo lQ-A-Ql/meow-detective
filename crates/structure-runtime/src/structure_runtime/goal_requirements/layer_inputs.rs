@@ -37,11 +37,18 @@ pub(super) fn native_ids(
                 .collect());
         }
         LayerAnalysisProfile::KubernetesMetadata => {
-            storage.import_state == "ready"
-                && super::super::analysis::kubernetes_seed_available(
+            if storage.import_state == "ready" {
+                let generation_identity =
+                    super::super::analysis::generation_identity(connection, root, &capture.source)?;
+                super::super::analysis::kubernetes_seed_available(
                     &control,
+                    &capture.source.case_id,
                     &DataSourceId(capture.source.source_id.clone()),
+                    &generation_identity,
                 )?
+            } else {
+                false
+            }
         }
         LayerAnalysisProfile::GuestLinuxArtifacts => {
             storage.import_state == "ready"

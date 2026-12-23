@@ -118,10 +118,10 @@ pub use import_pipeline::{
     before_import_digest_write, delete_source_operations, storage_object_counts,
 };
 pub use lineage::{
-    assertion_rows, begin_counting, checkpoint_reads, corrupt_ledger_details, corrupt_version_body,
-    corrupt_version_relation, count, delete_snapshot_checkpoint, drop_ledger, finish_counting,
-    reference_body_reads, set_projection_lease, source_revision_count, source_revision_json,
-    stored_subject, stored_version, support_group_rows, support_link_rows,
+    archive_lookup, assertion_rows, begin_counting, checkpoint_reads, corrupt_ledger_details,
+    corrupt_version_body, corrupt_version_relation, count, delete_snapshot_checkpoint, drop_ledger,
+    finish_counting, reference_body_reads, set_projection_lease, source_revision_count,
+    source_revision_json, stored_subject, stored_version, support_group_rows, support_link_rows,
     try_insert_unregistered_source_ref, try_replace_all_versions, try_replace_object_mapping,
     try_replace_version_body, LineageRows,
 };

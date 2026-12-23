@@ -51,6 +51,16 @@ pub fn count(session: &(impl CaseReadAccess + ?Sized), rows: LineageRows) -> DbR
     Ok(read_conn(session).query_row(sql, [], |row| row.get(0))?)
 }
 
+pub fn archive_lookup<M: crate::CaseAccessMode>(
+    repo: &crate::repositories::EvidenceLineageRepo<'_, M>,
+    registrations: &[crate::repositories::LineageArchiveRegistration],
+    index: crate::repositories::LineageArchiveIndex,
+    id: &str,
+) -> crate::repositories::LineageRepoResult<Option<(u64, crate::repositories::LineageArchiveRecord)>>
+{
+    repo.archive_lookup(registrations, index, id)
+}
+
 /// Read the exact persisted revision content with its registered case binding.
 pub fn source_revision_json(
     session: &(impl CaseReadAccess + ?Sized),

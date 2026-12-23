@@ -325,13 +325,6 @@ pub fn resolve_node_identity(inputs: &NodeIdentityInputs<'_>) -> ResolvedNodeIde
     }
 }
 
-pub fn resolve_node_name(
-    inputs: &NodeIdentityInputs<'_>,
-) -> (Option<String>, Option<&'static str>) {
-    let resolved = resolve_node_identity(inputs);
-    (resolved.node_name, resolved.source)
-}
-
 fn valid_identity_token(value: &str) -> bool {
     let trimmed = value.trim();
     !trimmed.is_empty()

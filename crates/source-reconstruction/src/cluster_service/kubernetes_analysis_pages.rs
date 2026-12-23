@@ -42,6 +42,11 @@ pub(super) fn read_artifact_summaries(
         .pointer("/inventory/artifactCount")
         .and_then(Value::as_u64);
     let Some(raw_manifest) = output.get("artifactPages") else {
+        if output.get("schemaVersion").and_then(Value::as_u64) != Some(1) {
+            return Err(invalid_page(
+                "artifactPages is required for kubernetes-metadata schemaVersion >= 2",
+            ));
+        }
         let inline = output
             .get("artifacts")
             .and_then(Value::as_array)

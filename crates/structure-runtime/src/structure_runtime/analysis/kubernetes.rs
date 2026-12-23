@@ -20,10 +20,17 @@ use errors::{cluster_error, parser_error};
 
 pub(in crate::structure_runtime) fn seed_available(
     connection: &(impl persistence_source::SourceReadAccess + ?Sized),
+    case_id: &str,
     source_id: &DataSourceId,
+    generation_identity: &str,
 ) -> Result<bool, RuntimeError> {
-    let inventory = cluster_service::discover_kubernetes_member_artifacts(connection, source_id)
-        .map_err(cluster_error)?;
+    let inventory = cluster_service::discover_kubernetes_member_artifacts_for_generation(
+        connection,
+        case_id,
+        source_id,
+        generation_identity,
+    )
+    .map_err(cluster_error)?;
     Ok(!inventory.artifacts.is_empty())
 }
 

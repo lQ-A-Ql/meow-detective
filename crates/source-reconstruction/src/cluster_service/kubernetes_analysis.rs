@@ -11,7 +11,7 @@ use persistence_sqlite::repositories::{
 };
 use serde_json::Value;
 
-use super::kubernetes_inventory::discover_kubernetes_member_artifacts;
+use super::kubernetes_inventory::discover_kubernetes_member_artifacts_cached;
 use super::{ClusterServiceError, Result, TopologyScopeKind};
 
 const KUBERNETES_ADAPTER_ID: &str = "kubernetes-metadata";
@@ -178,8 +178,13 @@ fn load_member_summary(
         member_id,
     )
     .map_err(|error| ClusterServiceError::Db(error.into_db_error()))?;
-    let inventory = discover_kubernetes_member_artifacts(&ready.connection, &ready.data_source_id)?;
-    let (node, artifacts) = summarize_member(inventory, source_names);
+    let inventory = discover_kubernetes_member_artifacts_cached(
+        case_root,
+        &ready.connection,
+        &case_id.0,
+        &ready.data_source_id,
+    )?;
+    let (node, artifacts) = summarize_member(&inventory, source_names);
     Ok((node, artifacts, false, fallback_diag))
 }
 
@@ -382,7 +387,7 @@ fn string_vec(value: Option<&Value>) -> Vec<String> {
 }
 
 fn summarize_member(
-    member: super::kubernetes_inventory::KubernetesMemberArtifactInventory,
+    member: &super::kubernetes_inventory::KubernetesMemberArtifactInventory,
     source_names: &HashMap<String, String>,
 ) -> (KubernetesClusterNodeDto, Vec<KubernetesClusterArtifactDto>) {
     let control_plane = member.control_plane_observed;
@@ -421,11 +426,11 @@ fn summarize_member(
     };
     let artifacts = member
         .artifacts
-        .into_iter()
+        .iter()
         .map(|artifact| KubernetesClusterArtifactDto {
-            data_source_id: artifact.data_source_id.0,
-            file_id: artifact.file_id.0,
-            path: artifact.path,
+            data_source_id: artifact.data_source_id.0.clone(),
+            file_id: artifact.file_id.0.clone(),
+            path: artifact.path.clone(),
             kind: artifact.kind.as_str().to_string(),
             size: artifact.size,
             deleted: artifact.deleted,

@@ -61,10 +61,7 @@ pub use audit_parser::{
 };
 pub use btrfs_materialization::{materialize_btrfs_pool, materialize_btrfs_pool_with_guard};
 pub use capability::{require_ceph_scope, require_kubernetes_scope, require_os_scope};
-pub use etcd_bolt::{
-    parse_etcd_bolt_metadata, parse_etcd_bolt_metadata_from_staged_file, EtcdBoltEntry,
-    EtcdBoltSummary,
-};
+pub use etcd_bolt::{parse_etcd_bolt_metadata_from_staged_file, EtcdBoltEntry, EtcdBoltSummary};
 pub use etcd_wal::{parse_etcd_wal, EtcdWalRecord, EtcdWalSummary};
 pub use events::get_linux_evidence_events;
 pub use evidence_access::storage_pools::LvmPlanError;
@@ -72,15 +69,12 @@ pub use kubeconfig_parser::{
     parse_kubeconfig, KubeconfigCluster, KubeconfigContext, KubeconfigSummary, KubeconfigUser,
 };
 pub use kubernetes_analysis::get_source_kubernetes_cluster_summary;
-pub use kubernetes_dispatch::{
-    parse_kubernetes_artifact, parse_kubernetes_artifact_in_workspace, KubernetesParsedArtifact,
-};
+pub use kubernetes_dispatch::{parse_kubernetes_artifact, KubernetesParsedArtifact};
 pub use kubernetes_identity::{
     is_identity_clue_candidate, parse_ca_certificate_data_base64,
     parse_certificate_bundle_metadata, parse_certificate_data_base64, parse_certificate_metadata,
-    parse_identity_artifact, parse_kubelet_flags, resolve_node_identity, resolve_node_name,
-    CertificateSummary, IdentityArtifactClue, KubeletFlagsSummary, NodeIdentityInputs,
-    ResolvedNodeIdentity,
+    parse_identity_artifact, parse_kubelet_flags, resolve_node_identity, CertificateSummary,
+    IdentityArtifactClue, KubeletFlagsSummary, NodeIdentityInputs, ResolvedNodeIdentity,
 };
 pub use kubernetes_inventory::{
     discover_kubernetes_cluster_artifacts, discover_kubernetes_member_artifacts,

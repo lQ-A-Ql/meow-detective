@@ -6,7 +6,7 @@ use evidence_access::file_service::RangeContentReader;
 use source_kernel::resources::{ResourceError, Resources};
 
 use super::{
-    parse_kubernetes_artifact_in_workspace, KubernetesArtifactKind, KubernetesParsedArtifact,
+    parse_kubernetes_artifact, KubernetesArtifactKind, KubernetesParsedArtifact,
     KubernetesParserError, Result,
 };
 
@@ -45,12 +45,7 @@ pub fn read_and_parse(
         .into());
     }
     let digest = infrastructure::hashing::sha256_bytes(&bytes);
-    let parsed = parse_kubernetes_artifact_in_workspace(
-        artifact.kind,
-        &bytes,
-        &case_root.join("derived/parser-inputs/bolt"),
-        cancel,
-    );
+    let parsed = parse_kubernetes_artifact(artifact.kind, &bytes);
     ensure_not_cancelled(cancel)?;
     Ok((parsed?, digest))
 }
