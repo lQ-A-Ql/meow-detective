@@ -107,12 +107,31 @@ pub trait ArchiveRead {
     ) -> LineageRepoResult<Vec<IndexedRecord>>;
 
     fn verify(&self, registration: &Registration) -> LineageRepoResult<()>;
+    fn pin_verified_records(
+        &self,
+        seal: &ArchiveSeal,
+        cancel: &std::sync::atomic::AtomicBool,
+    ) -> LineageRepoResult<Box<dyn VerifiedArchiveRecords>>;
 
     fn verify_records(
         &self,
         registration: &Registration,
         visit: &mut dyn FnMut(&NativeRecord) -> LineageRepoResult<()>,
     ) -> LineageRepoResult<()>;
+}
+
+/// Iterates the same immutable snapshot whose record and index digests were checked.
+pub trait VerifiedArchiveRecords {
+    fn visit(
+        &self,
+        visit: &mut dyn FnMut(&NativeRecord) -> LineageRepoResult<()>,
+    ) -> LineageRepoResult<()>;
+}
+
+pub struct PreparedArchiveRegistration {
+    case_root: std::path::PathBuf,
+    seal: ArchiveSeal,
+    records: Option<Box<dyn VerifiedArchiveRecords>>,
 }
 
 type ReaderFactory = fn(&Path) -> LineageRepoResult<Box<dyn ArchiveRead>>;

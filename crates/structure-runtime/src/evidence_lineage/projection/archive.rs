@@ -283,6 +283,9 @@ pub(super) fn advance(
                 None
             };
             let catalog_snapshot = catalog.as_ref().map(|catalog| catalog.snapshot());
+            let prepared = measure_wall("lineageArchiveVerify", || {
+                EvidenceLineageRepo::new(&*connection).prepare_archive_registration(seal, cancel)
+            })?;
             connection.with_durable_publication(|connection| {
                 session.commit(connection, |session, tx| -> Result<_> {
                     evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
@@ -305,7 +308,7 @@ pub(super) fn advance(
                         Some(membership.evidence()),
                         &mut authority,
                     )?;
-                    repo.register_archive(tx, &mut authority, &seal, cancel, |file_id| {
+                    repo.register_archive(tx, &mut authority, &prepared, cancel, |file_id| {
                         let (catalog, snapshot) =
                             catalog.as_ref().zip(catalog_snapshot.as_ref()).ok_or(
                                 persistence_sqlite::repositories::LineageRepoError::Binding(

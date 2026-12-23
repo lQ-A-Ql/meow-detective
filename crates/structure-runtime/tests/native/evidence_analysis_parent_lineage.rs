@@ -202,7 +202,10 @@ fn assert_derived_artifact_archive(
     artifact_count: u64,
     object_versions: &BTreeSet<String>,
 ) {
-    use persistence_sqlite::{repositories::EvidenceLineageRepo, CaseReadSession};
+    use persistence_sqlite::{
+        repositories::{EvidenceLineageRepo, LineageRepoError},
+        CaseReadSession, CaseWriteSession, DbError,
+    };
     let source = &receipt.source_revision;
     let reopened = CaseReadSession::open(&case.root.path().join("app.db")).unwrap();
     let archives = EvidenceLineageRepo::new(&reopened)
@@ -212,6 +215,36 @@ fn assert_derived_artifact_archive(
         .iter()
         .find(|entry| entry.seal.kind == "native-processing" && entry.seal.receipt_id == receipt.id)
         .expect("derived artifacts must use the archive");
+    let repo = EvidenceLineageRepo::new(&reopened);
+    let mut competing_writer =
+        CaseWriteSession::open_existing(&case.root.path().join("app.db")).unwrap();
+    competing_writer
+        .with_immediate_tx(|_| -> Result<(), LineageRepoError> {
+            // Archive verification must finish even when another connection
+            // owns SQLite's write lock.
+            repo.prepare_archive_registration(
+                archive.seal.clone(),
+                &std::sync::atomic::AtomicBool::new(false),
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    assert!(matches!(
+        repo.prepare_archive_registration(
+            archive.seal.clone(),
+            &std::sync::atomic::AtomicBool::new(true),
+        ),
+        Err(LineageRepoError::Database(DbError::ReadCancelled))
+    ));
+    let mut incorrect_seal = archive.seal.clone();
+    incorrect_seal.index_digest = "0".repeat(64);
+    assert!(matches!(
+        repo.prepare_archive_registration(
+            incorrect_seal,
+            &std::sync::atomic::AtomicBool::new(false),
+        ),
+        Err(LineageRepoError::Conflict("archive seal"))
+    ));
     let mut artifacts = 0;
     for ordinal in 1..=archive.seal.count {
         let proof =

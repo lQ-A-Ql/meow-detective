@@ -36,6 +36,14 @@ fn scan(
 /// The committed digest covers auxiliary data as well as all stored proof nodes.
 /// Verifying a large archive must never perform one random read per secondary key.
 pub(super) fn index_digest(snapshot: &SourceReadSnapshot, scope: &str) -> Result<String> {
+    index_digest_checked(snapshot, scope, || Ok(()))
+}
+
+pub(super) fn index_digest_checked(
+    snapshot: &SourceReadSnapshot,
+    scope: &str,
+    mut check: impl FnMut() -> Result<()>,
+) -> Result<String> {
     let mut digest = Sha256::new();
     digest.update(b"meow.lineage.index.v1\0");
     let fields = [
@@ -50,6 +58,7 @@ pub(super) fn index_digest(snapshot: &SourceReadSnapshot, scope: &str) -> Result
     ];
     for name in fields.into_iter().map(family).chain(["lineage.merkle.v1"]) {
         scan(snapshot, name, scope, None, |key, value| {
+            check()?;
             digest.update((key.len() as u64).to_be_bytes());
             digest.update(key);
             digest.update((value.len() as u64).to_be_bytes());
@@ -65,37 +74,75 @@ type RecordVisitor<'a> = dyn FnMut(&NativeRecord) -> Result<()> + 'a;
 pub(super) fn records(
     snapshot: &SourceReadSnapshot,
     seal: &ArchiveSeal,
+    visit: Option<&mut RecordVisitor<'_>>,
+) -> Result<()> {
+    verify_records_checked(snapshot, seal, || Ok(()), visit)
+}
+
+pub(super) fn verify_records_checked(
+    snapshot: &SourceReadSnapshot,
+    seal: &ArchiveSeal,
+    mut check: impl FnMut() -> Result<()>,
     mut visit: Option<&mut RecordVisitor<'_>>,
 ) -> Result<()> {
-    let scope = &seal.storage_key;
     let mut tree = merkle::Frontier::default();
+    walk_records(snapshot, seal, |ordinal, value| {
+        check()?;
+        tree.append(merkle::leaf(&seal.manifest, ordinal, value), |_, _, _| {
+            Ok(())
+        })?;
+        if let Some(visit) = visit.as_mut() {
+            visit(&decode_record(seal, value)?)?;
+        }
+        Ok(())
+    })?;
+    if hex::encode(tree.finish(|_, _, _| Ok(()))?) != seal.root {
+        return Err(Error::Conflict("archive content"));
+    }
+    Ok(())
+}
+
+pub(super) fn visit_verified(
+    snapshot: &SourceReadSnapshot,
+    seal: &ArchiveSeal,
+    visit: &mut RecordVisitor<'_>,
+) -> Result<()> {
+    walk_records(snapshot, seal, |_, value| {
+        visit(&decode_record(seal, value)?)
+    })
+}
+
+fn decode_record(seal: &ArchiveSeal, value: &[u8]) -> Result<NativeRecord> {
+    let record: NativeRecord = serde_json::from_slice(value)?;
+    if record.execution.verification().receipt().id() != seal.receipt_id {
+        return Err(Error::Conflict("archive execution receipt"));
+    }
+    Ok(record)
+}
+
+fn walk_records(
+    snapshot: &SourceReadSnapshot,
+    seal: &ArchiveSeal,
+    mut visit: impl FnMut(u64, &[u8]) -> Result<()>,
+) -> Result<()> {
+    let scope = &seal.storage_key;
+    let mut count = 0u64;
     scan(
         snapshot,
         "lineage.record.v1",
         scope,
         Some(record_key(scope, 0)?),
         |key, value| {
-            let ordinal = tree
-                .count
-                .checked_add(1)
-                .ok_or(Error::Limit("archive count"))?;
+            let ordinal = count.checked_add(1).ok_or(Error::Limit("archive count"))?;
             if ordinal > seal.count || key != record_key(scope, ordinal)? {
                 return Err(Error::Conflict("archive record order"));
             }
-            tree.append(merkle::leaf(&seal.manifest, ordinal, value), |_, _, _| {
-                Ok(())
-            })?;
-            if let Some(visit) = visit.as_mut() {
-                let record: NativeRecord = serde_json::from_slice(value)?;
-                if record.execution.verification().receipt().id() != seal.receipt_id {
-                    return Err(Error::Conflict("archive execution receipt"));
-                }
-                visit(&record)?;
-            }
+            visit(ordinal, value)?;
+            count = ordinal;
             Ok(())
         },
     )?;
-    if tree.count != seal.count || hex::encode(tree.finish(|_, _, _| Ok(()))?) != seal.root {
+    if count != seal.count {
         return Err(Error::Conflict("archive content"));
     }
     Ok(())

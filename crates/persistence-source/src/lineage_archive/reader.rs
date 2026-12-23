@@ -5,13 +5,24 @@ use super::{
 use persistence_fjall::{KeyspaceName, ScanDirection, SourceReadSnapshot, SourceStore};
 use persistence_sqlite::repositories::{
     ArchiveRead, ArchiveSeal, LineageArchiveIndexedRecord as IndexedRecord,
-    LineageArchiveRegistration as Registration,
+    LineageArchiveRegistration as Registration, VerifiedArchiveRecords,
 };
 use std::{cell::RefCell, path::Path, sync::Arc};
 
 struct Reader {
     store: Arc<SourceStore>,
     view: RefCell<ReadView>,
+}
+
+struct VerifiedRecords {
+    snapshot: SourceReadSnapshot,
+    seal: ArchiveSeal,
+}
+
+impl VerifiedArchiveRecords for VerifiedRecords {
+    fn visit(&self, visit: &mut dyn FnMut(&NativeRecord) -> Result<()>) -> Result<()> {
+        super::scan::visit_verified(&self.snapshot, &self.seal, visit)
+    }
 }
 
 struct ReadView {
@@ -279,6 +290,32 @@ impl ArchiveRead for Reader {
             return Err(Error::Conflict("archive indexes"));
         }
         Ok(())
+    }
+
+    fn pin_verified_records(
+        &self,
+        seal: &ArchiveSeal,
+        cancel: &std::sync::atomic::AtomicBool,
+    ) -> Result<Box<dyn VerifiedArchiveRecords>> {
+        let check = || {
+            if cancel.load(std::sync::atomic::Ordering::Acquire) {
+                return Err(Error::Database(persistence_sqlite::DbError::ReadCancelled));
+            }
+            Ok(())
+        };
+        check()?;
+        let snapshot = self.store.database().read_snapshot();
+        validate_seal(&snapshot, seal)?;
+        super::scan::verify_records_checked(&snapshot, seal, check, None)?;
+        if super::scan::index_digest_checked(&snapshot, &seal.storage_key, check)?
+            != seal.index_digest
+        {
+            return Err(Error::Conflict("archive indexes"));
+        }
+        Ok(Box::new(VerifiedRecords {
+            snapshot,
+            seal: seal.clone(),
+        }))
     }
 
     fn verify_records(
