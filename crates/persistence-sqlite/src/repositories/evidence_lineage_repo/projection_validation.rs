@@ -403,10 +403,18 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
     where
         M: crate::CaseWriteMode,
     {
-        if reference.assertion_identity().is_none() {
+        // The archive checks this exact File body before this walk. The caller's
+        // generation proof has also checked current revision in this write view.
+        // Neither proof applies to descendants or to ordinary availability reads.
+        let proved_file = matches!(bound_root, RootBinding::File { .. })
+            && reference.kind() == EvidenceKind::File
+            && generation.is_some();
+        if !proved_file && reference.assertion_identity().is_none() {
             self.require_reference_with_generation(reference, generation)?;
         }
-        let (gap, mut inputs) = if reference.object_version_id().is_some() {
+        let (gap, mut inputs) = if proved_file {
+            (None, vec![])
+        } else if reference.object_version_id().is_some() {
             let (gap, parents) = self.object_availability(reference, &|_| None)?;
             (
                 gap,
@@ -421,7 +429,6 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                     reference,
                     generation.is_some(),
                     Some(registered),
-                    matches!(bound_root, RootBinding::File { .. }),
                 )?,
                 vec![],
             )
@@ -445,12 +452,14 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                 | EvidenceKind::Timeline
                 | EvidenceKind::Report
                 | EvidenceKind::Finding
-        ) && !matches!(
-            bound_root,
-            RootBinding::File {
-                has_sql_outputs: false
-            }
-        ) {
+        ) && !(proved_file
+            && matches!(
+                bound_root,
+                RootBinding::File {
+                    has_sql_outputs: false
+                }
+            ))
+        {
             let start = timing.as_ref().map(|_| std::time::Instant::now());
             let outputs = self.output_assertions(reference)?;
             if let Some((timing, start)) = timing.zip(start) {

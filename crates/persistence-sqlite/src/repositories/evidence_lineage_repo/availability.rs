@@ -217,7 +217,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         &self,
         reference: &EvidenceRef,
     ) -> LineageRepoResult<Option<UnavailableReason>> {
-        self.reference_gap_with_validation(reference, false, None, false)
+        self.reference_gap_with_validation(reference, false, None)
     }
 
     pub(super) fn reference_gap_with_validation(
@@ -225,7 +225,6 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         reference: &EvidenceRef,
         generation_verified: bool,
         registered: Option<&super::projection_registration::RegisteredReferences>,
-        bound_root: bool,
     ) -> LineageRepoResult<Option<UnavailableReason>> {
         if let Some(source) = reference.source() {
             let current: Option<Option<u64>> = self
@@ -296,16 +295,14 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                 return Ok(Some(UnavailableReason::NotCaptured));
             }
         }
-        if !bound_root
-            && matches!(
-                reference.kind(),
-                EvidenceKind::File
-                    | EvidenceKind::Artifact
-                    | EvidenceKind::Timeline
-                    | EvidenceKind::Report
-                    | EvidenceKind::Finding
-            )
-        {
+        if matches!(
+            reference.kind(),
+            EvidenceKind::File
+                | EvidenceKind::Artifact
+                | EvidenceKind::Timeline
+                | EvidenceKind::Report
+                | EvidenceKind::Finding
+        ) {
             let id = reference.canonical_id()?;
             if let Some(registered) = registered {
                 if registered.contains(&id, reference)? {
