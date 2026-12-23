@@ -1,10 +1,12 @@
 //! Immutable native assertion records held for the lifetime of their case.
+mod history;
 mod merkle;
 mod preparation;
 mod reader;
 mod scan;
 mod writer;
 
+pub use history::ArchiveHistory;
 use persistence_fjall::{encode_key, KeyPart, SourceStore};
 use persistence_sqlite::repositories::{
     install_lineage_archive_reader, LineageArchiveIndex as Index,

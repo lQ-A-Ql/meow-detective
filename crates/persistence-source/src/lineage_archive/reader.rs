@@ -31,13 +31,13 @@ const PROOF_NODE_CACHE_LIMIT: usize = 8192;
 const PROOF_CACHE_MAX_LEVEL_WIDTH: u64 = 4096;
 
 #[derive(Default)]
-struct ProofNodes {
+pub(super) struct ProofNodes {
     scope: String,
     nodes: HashMap<(u16, u64), merkle::Hash>,
 }
 
 impl ProofNodes {
-    fn select(&mut self, scope: &str) {
+    pub(super) fn select(&mut self, scope: &str) {
         if self.scope != scope {
             scope.clone_into(&mut self.scope);
             self.nodes.clear();
@@ -111,7 +111,7 @@ fn required(snapshot: &SourceReadSnapshot, key: &[u8]) -> Result<Vec<u8>> {
         .ok_or(Error::Conflict("missing archive entry"))
 }
 
-fn validate_seal(snapshot: &SourceReadSnapshot, seal: &ArchiveSeal) -> Result<()> {
+pub(super) fn validate_seal(snapshot: &SourceReadSnapshot, seal: &ArchiveSeal) -> Result<()> {
     let bytes = required(snapshot, &record_key(&seal.storage_key, 0)?)?;
     if seal.count == 0 || serde_json::from_slice::<ArchiveSeal>(&bytes)? != *seal {
         return Err(Error::Conflict("archive seal"));
@@ -237,59 +237,56 @@ fn verified_record_with(
     Ok((bytes, siblings))
 }
 
-impl Reader {
-    fn scan_index(
-        view: &mut ReadView,
-        seal: &ArchiveSeal,
-        index: Index,
-        id: &str,
-        cursor: Option<u64>,
-        direction: ScanDirection,
-        limit: usize,
-    ) -> Result<Vec<IndexedRecord>> {
-        let scope = &seal.storage_key;
-        let prefix = index_key(scope, index, id, None)?;
-        let cursor = cursor
-            .map(|n| index_key(scope, index, id, Some(n)))
-            .transpose()?;
-        let (snapshot, nodes) = (&view.snapshot, &mut view.proof_nodes);
-        let entries = snapshot
-            .keyset(
-                KeyspaceName::Meta,
-                &prefix,
-                cursor.as_deref(),
-                direction,
-                limit,
-            )
-            .map_err(storage_error)?;
-        let mut result = Vec::with_capacity(entries.len());
-        for entry in entries {
-            let ordinal = u64::from_be_bytes(
-                entry
-                    .value
-                    .try_into()
-                    .map_err(|_| Error::Invalid("index ordinal"))?,
-            );
-            if entry.key != index_key(scope, index, id, Some(ordinal))? {
-                return Err(Error::Conflict("archive index position"));
-            }
-            let (bytes, _) =
-                verified_record_with(snapshot, seal, ordinal, |level, position, width| {
-                    nodes.get(level, position, width, || {
-                        proof_node(snapshot, seal, level, position)
-                    })
-                })?;
-            let record = serde_json::from_slice(&bytes)?;
-            if !indexes(&record)?
-                .iter()
-                .any(|(stored, key)| *stored == index && key == id)
-            {
-                return Err(Error::Conflict("archive index identity"));
-            }
-            result.push(IndexedRecord { ordinal, record });
+pub(super) fn scan_index(
+    snapshot: &SourceReadSnapshot,
+    nodes: &mut ProofNodes,
+    seal: &ArchiveSeal,
+    (index, id): (Index, &str),
+    cursor: Option<u64>,
+    direction: ScanDirection,
+    limit: usize,
+) -> Result<Vec<IndexedRecord>> {
+    let scope = &seal.storage_key;
+    let prefix = index_key(scope, index, id, None)?;
+    let cursor = cursor
+        .map(|n| index_key(scope, index, id, Some(n)))
+        .transpose()?;
+    let entries = snapshot
+        .keyset(
+            KeyspaceName::Meta,
+            &prefix,
+            cursor.as_deref(),
+            direction,
+            limit,
+        )
+        .map_err(storage_error)?;
+    let mut result = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let ordinal = u64::from_be_bytes(
+            entry
+                .value
+                .try_into()
+                .map_err(|_| Error::Invalid("index ordinal"))?,
+        );
+        if entry.key != index_key(scope, index, id, Some(ordinal))? {
+            return Err(Error::Conflict("archive index position"));
         }
-        Ok(result)
+        let (bytes, _) =
+            verified_record_with(snapshot, seal, ordinal, |level, position, width| {
+                nodes.get(level, position, width, || {
+                    proof_node(snapshot, seal, level, position)
+                })
+            })?;
+        let record = serde_json::from_slice(&bytes)?;
+        if !indexes(&record)?
+            .iter()
+            .any(|(stored, key)| *stored == index && key == id)
+        {
+            return Err(Error::Conflict("archive index identity"));
+        }
+        result.push(IndexedRecord { ordinal, record });
     }
+    Ok(result)
 }
 
 impl ArchiveRead for Reader {
@@ -302,12 +299,17 @@ impl ArchiveRead for Reader {
         let mut view = self.view.borrow_mut();
         let seal = &registration.seal;
         view.check_seal(&self.store, seal)?;
+        let ReadView {
+            snapshot,
+            proof_nodes,
+            ..
+        } = &mut *view;
         let mut before = None;
-        while let Some(hit) = Self::scan_index(
-            &mut view,
+        while let Some(hit) = scan_index(
+            snapshot,
+            proof_nodes,
             seal,
-            Index::Head,
-            id,
+            (Index::Head, id),
             before,
             ScanDirection::Reverse,
             1,
@@ -333,11 +335,16 @@ impl ArchiveRead for Reader {
         let mut view = self.view.borrow_mut();
         let seal = &registration.seal;
         view.check_seal(&self.store, seal)?;
-        Self::scan_index(
-            &mut view,
+        let ReadView {
+            snapshot,
+            proof_nodes,
+            ..
+        } = &mut *view;
+        scan_index(
+            snapshot,
+            proof_nodes,
             seal,
-            index,
-            id,
+            (index, id),
             Some(after),
             ScanDirection::Forward,
             limit,

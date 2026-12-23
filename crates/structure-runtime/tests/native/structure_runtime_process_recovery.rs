@@ -547,10 +547,46 @@ fn assert_archive_version_chain(
         )
         .unwrap()
     };
-    let history = |index, key: &str| {
-        repo.archive_lookup(std::slice::from_ref(prior), index, key)
-            .map(|hit| hit.map(|(_, r)| r))
-    };
+    let mut indexed = persistence_source::ArchiveHistory::prepare(
+        root,
+        vec![prior.clone()],
+        &std::sync::atomic::AtomicBool::new(false),
+    )
+    .unwrap();
+    let original_id = original.version.identity();
+    for (index, key) in [
+        (Index::Head, original_id.logical_key()),
+        (Index::Version, original_id.version_id()),
+    ] {
+        let exact = repo
+            .archive_lookup(std::slice::from_ref(prior), index, key)
+            .unwrap()
+            .unwrap()
+            .1;
+        assert_eq!(
+            indexed.lookup(index, key).unwrap().unwrap().version,
+            exact.version
+        );
+    }
+    use persistence_source::instrumentation;
+    instrumentation::enable();
+    instrumentation::reset();
+    for _ in 0..1024 {
+        assert!(indexed
+            .lookup(Index::Head, "absent-from-history")
+            .unwrap()
+            .is_none());
+        assert!(indexed
+            .lookup(Index::Version, "absent-from-history")
+            .unwrap()
+            .is_none());
+    }
+    let misses = instrumentation::snapshot();
+    instrumentation::disable();
+    assert_eq!(misses.scan_calls, 0);
+    assert_eq!(misses.point_reads, 0);
+    let indexed = std::cell::RefCell::new(indexed);
+    let history = |index, key: &str| indexed.borrow_mut().lookup(index, key);
     let build = |version: AssertionSemanticVersion, position, page: &str| {
         let execution = ExecutionEvidenceLink::new(
             EvidenceRef::assertion(version.identity().clone()).unwrap(),

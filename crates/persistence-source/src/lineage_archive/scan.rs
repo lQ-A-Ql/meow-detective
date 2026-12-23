@@ -44,6 +44,14 @@ pub(super) fn index_digest_checked(
     scope: &str,
     mut check: impl FnMut() -> Result<()>,
 ) -> Result<String> {
+    index_digest_visit(snapshot, scope, |_, _, _| check())
+}
+
+pub(super) fn index_digest_visit(
+    snapshot: &SourceReadSnapshot,
+    scope: &str,
+    mut visit: impl FnMut(&str, &[u8], &[u8]) -> Result<()>,
+) -> Result<String> {
     let mut digest = Sha256::new();
     digest.update(b"meow.lineage.index.v1\0");
     let fields = [
@@ -58,7 +66,7 @@ pub(super) fn index_digest_checked(
     ];
     for name in fields.into_iter().map(family).chain(["lineage.merkle.v1"]) {
         scan(snapshot, name, scope, None, |key, value| {
-            check()?;
+            visit(name, key, value)?;
             digest.update((key.len() as u64).to_be_bytes());
             digest.update(key);
             digest.update((value.len() as u64).to_be_bytes());
