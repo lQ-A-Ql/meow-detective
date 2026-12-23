@@ -19,6 +19,15 @@ use structure_runtime::structure_runtime::RuntimeStart;
 
 #[test]
 fn real_artifacts_reverse_through_md_lvm_versions_to_both_original_pvs() {
+    verify_derived_processing(false);
+}
+
+#[test]
+fn derived_timeline_events_keep_parent_proof_after_case_reopen() {
+    verify_derived_processing(true);
+}
+
+fn verify_derived_processing(timeline: bool) {
     let started = std::time::Instant::now();
     let mut case = fixture::Fixture::new();
     let parents = discovery::images(&mut case, "lvm-native/analysis-parents", "pv", 2);
@@ -30,7 +39,14 @@ fn real_artifacts_reverse_through_md_lvm_versions_to_both_original_pvs() {
     request
         .goals
         .insert(domain::structure::StructureGoal::Analyze);
-    request.analysis_profiles.insert("native-artifacts".into());
+    request.analysis_profiles.insert(
+        if timeline {
+            "native-import"
+        } else {
+            "native-artifacts"
+        }
+        .into(),
+    );
     request.resource_policy.active_work_items = 128;
     request.resource_policy.page_rows = 4;
     request.resource_policy.cpu = source_kernel::resources::default_cpu_budget() as u32;
@@ -49,7 +65,11 @@ fn real_artifacts_reverse_through_md_lvm_versions_to_both_original_pvs() {
             max_workers: None,
             projection_policy: Default::default(),
         },
-        NativeProcessingSelection::Artifacts,
+        if timeline {
+            NativeProcessingSelection::All
+        } else {
+            NativeProcessingSelection::Artifacts
+        },
         Default::default(),
         None,
     )
@@ -77,6 +97,21 @@ fn real_artifacts_reverse_through_md_lvm_versions_to_both_original_pvs() {
         "stage-e native runtime_ms={}",
         started.elapsed().as_millis()
     );
+    if timeline {
+        assert!(
+            report.goal_results.iter().any(|goal| goal.goal
+                == domain::structure::StructureGoal::Analyze
+                && goal.status == domain::structure::TargetStatus::Verified),
+            "the reconstructed filesystem must complete analysis"
+        );
+        let result = report
+            .analysis_results
+            .values()
+            .find(|result| result.details["kind"] == "timeline")
+            .expect("derived source must publish a timeline result");
+        assert_derived_timeline_parents(&case, &result.receipt, &parents);
+        return;
+    }
     assert!(
         report
             .goal_results
@@ -160,6 +195,85 @@ fn real_artifacts_reverse_through_md_lvm_versions_to_both_original_pvs() {
     );
 }
 
+fn assert_derived_timeline_parents(
+    case: &fixture::Fixture,
+    receipt: &domain::structure::SnapshotAnalysisReceipt,
+    originals: &[domain::structure::SourceCaptureRef],
+) {
+    use domain::evidence_lineage::LineageDirection;
+    use persistence_source::store::TimelineParentKind;
+    use persistence_sqlite::{
+        repositories::{AdjacencyQuery, EvidenceLineageRepo, LineagePageRequest},
+        CaseReadSession,
+    };
+
+    let source = &receipt.source_revision;
+    let generation = ReceiptRef::from_snapshot(receipt)
+        .unwrap()
+        .generation()
+        .clone();
+    let native =
+        persistence_source::runtime::open_source_read_only(case.root.path(), &source.source_id)
+            .unwrap();
+    let native_snapshot = native.snapshot();
+    let reopened = CaseReadSession::open(&case.root.path().join("app.db")).unwrap();
+    let repo = EvidenceLineageRepo::new(&reopened);
+    let snapshot = repo.snapshot(&source.case_id).unwrap();
+    let mut seen = 0usize;
+    let mut cursor = None;
+    loop {
+        let page = native
+            .timeline_scan_by_source_bounded(
+                &native_snapshot,
+                &source.source_id,
+                cursor.as_deref(),
+                4,
+                1024 * 1024,
+            )
+            .unwrap();
+        for event in page.records {
+            let input = match event.parent_kind {
+                TimelineParentKind::File => EvidenceRef::file(
+                    generation.clone(),
+                    domain::FileEntryId(event.source_object_id),
+                ),
+                TimelineParentKind::Artifact => EvidenceRef::artifact(
+                    generation.clone(),
+                    domain::ArtifactId(event.source_object_id),
+                ),
+                TimelineParentKind::SourceRevision => EvidenceRef::source_revision(source.clone()),
+            }
+            .unwrap();
+            let subject =
+                EvidenceRef::timeline(generation.clone(), domain::TimelineEventId(event.id))
+                    .unwrap();
+            let edges = repo
+                .adjacent(&AdjacencyQuery {
+                    subject: &subject,
+                    direction: LineageDirection::Reverse,
+                    relations: &[],
+                    snapshot: &snapshot,
+                    page: LineagePageRequest::default(),
+                })
+                .unwrap();
+            assert!(edges.next.is_none());
+            assert_eq!(edges.items.len(), 1);
+            assert_eq!(edges.items[0].input, input);
+            assert!(edges.items[0].required);
+            lineage_query::assert_automatic_sources(&reopened, &subject, originals, &receipt.id);
+            seen += 1;
+        }
+        cursor = page.next_cursor;
+        if cursor.is_none() {
+            break;
+        }
+    }
+    assert!(
+        seen > 0,
+        "derived processing fixture must emit timeline events"
+    );
+}
+
 fn assert_derived_namespace_archive(
     case: &fixture::Fixture,
     source: &domain::structure::SourceRevisionRef,
@@ -182,9 +296,8 @@ fn assert_derived_namespace_archive(
         "derived processing must remain canonical"
     );
     assert!(repo.verify_archives(&source.case_id).unwrap() >= namespace.seal.count);
-    let proof =
-        persistence_source::lineage_archive_inclusion_proof(case.root.path(), namespace, 1)
-            .unwrap();
+    let proof = persistence_source::lineage_archive_inclusion_proof(case.root.path(), namespace, 1)
+        .unwrap();
     let definition = proof.record.version.definition();
     assert_eq!(definition.predicate, "native-namespace-record");
     assert_eq!(
