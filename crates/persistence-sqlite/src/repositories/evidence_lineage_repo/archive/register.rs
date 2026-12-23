@@ -2,7 +2,10 @@ use super::super::{
     audit, reference_validation, storage, EvidenceLineageRepo, LineageRepoError, LineageRepoResult,
     ProjectionExecutionAuthority,
 };
-use super::{ArchiveSeal, PreparedArchiveRegistration, Registration};
+use super::{
+    reference_filter::RegistrationReferenceFilter, ArchiveSeal, PreparedArchiveRegistration,
+    Registration,
+};
 use crate::repositories::AuditAction;
 use domain::evidence_lineage::{EvidenceKind, EvidenceRef};
 use rusqlite::params;
@@ -88,6 +91,22 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         )?)
     }
 
+    pub fn require_prepared_archive_history(
+        &self,
+        tx: &crate::CaseWriteTx<'_>,
+        case: &str,
+        prepared: &PreparedArchiveRegistration,
+    ) -> LineageRepoResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
+        self.require_transaction(tx.transaction())?;
+        if let Some((_, filter)) = &prepared.validation {
+            filter.require_current(self, case, &prepared.seal)?;
+        }
+        Ok(())
+    }
+
     pub fn register_archive(
         &self,
         tx: &crate::CaseWriteTx<'_>,
@@ -103,11 +122,12 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         let seal = &prepared.seal;
         let claim = authority.claim.clone();
         self.validate_archive_registration_header(tx, authority, prepared, &claim, seal)?;
-        if let Some(records) = &prepared.records {
+        if let Some((records, filter)) = &prepared.validation {
+            filter.require_current(self, &claim.case_id, seal)?;
             self.validate_archive_registration_records(
                 tx,
                 authority,
-                records.as_ref(),
+                (records.as_ref(), filter),
                 cancel,
                 catalog_contains,
             )?;
@@ -191,7 +211,10 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         &self,
         tx: &crate::CaseWriteTx<'_>,
         authority: &mut ProjectionExecutionAuthority<'_, '_>,
-        records: &dyn super::VerifiedArchiveRecords,
+        inputs: (
+            &dyn super::VerifiedArchiveRecords,
+            &RegistrationReferenceFilter,
+        ),
         cancel: &std::sync::atomic::AtomicBool,
         catalog_contains: impl Fn(&str) -> LineageRepoResult<bool>,
     ) -> LineageRepoResult<()>
@@ -204,6 +227,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         // receipt/availability checks below are still evaluated separately.
         let mut subjects = RegistrationLookup::new(SUBJECT_MEMO_ENTRIES);
         let mut parents = RegistrationLookup::new(PARENT_MEMO_ENTRIES);
+        let (records, filter) = inputs;
         records.visit(&mut |record| {
             if cancel.load(std::sync::atomic::Ordering::Acquire) {
                 return Err(LineageRepoError::Database(crate::DbError::ReadCancelled));
@@ -219,7 +243,12 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
             let subject = record.subject;
             authority.validation.require_receipt_inputs(self, subject)?;
             if subjects.get(subject, |id| {
-                let Some(previous) = self.bound_reference(subject, id)? else {
+                let Some(previous) = self.bound_reference_with_archive_filter(
+                    subject,
+                    id,
+                    filter.excludes(subject, id),
+                )?
+                else {
                     return Ok(false);
                 };
                 if &previous != subject {
@@ -235,7 +264,14 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                     && parent.generation() == Some(generation)
                 {
                     parents.get(parent, |id| {
-                        if self.bound_reference(parent, id)?.is_some() {
+                        if self
+                            .bound_reference_with_archive_filter(
+                                parent,
+                                id,
+                                filter.excludes(parent, id),
+                            )?
+                            .is_some()
+                        {
                             return Ok(FileParent::Published);
                         }
                         // A matching catalog may prove a file before its
@@ -271,6 +307,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
     /// still checks current evidence and lease state inside its transaction.
     pub fn prepare_archive_registration(
         &self,
+        case: &str,
         seal: ArchiveSeal,
         cancel: &std::sync::atomic::AtomicBool,
         predecode_bytes: usize,
@@ -290,10 +327,16 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         } else {
             None
         };
+        let validation = records
+            .map(|records| {
+                RegistrationReferenceFilter::prepare(self, case, &seal, cancel)
+                    .map(|filter| (records, filter))
+            })
+            .transpose()?;
         Ok(PreparedArchiveRegistration {
             case_root,
             seal,
-            records,
+            validation,
         })
     }
 

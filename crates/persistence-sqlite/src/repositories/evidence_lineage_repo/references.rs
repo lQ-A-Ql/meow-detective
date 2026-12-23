@@ -10,13 +10,22 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         case_id: &str,
         reference_id: &str,
     ) -> LineageRepoResult<Option<EvidenceRef>> {
-        self.reference_with_source(case_id, reference_id, None)
+        self.reference_with_source(case_id, reference_id, None, false)
     }
 
     pub(super) fn bound_reference(
         &self,
         reference: &EvidenceRef,
         id: &str,
+    ) -> LineageRepoResult<Option<EvidenceRef>> {
+        self.bound_reference_with_archive_filter(reference, id, false)
+    }
+
+    pub(super) fn bound_reference_with_archive_filter(
+        &self,
+        reference: &EvidenceRef,
+        id: &str,
+        archive_absent: bool,
     ) -> LineageRepoResult<Option<EvidenceRef>> {
         // Archive records can refer to a case-wide object version, but their
         // file, artifact and timeline references always belong to their source.
@@ -26,7 +35,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
             }
             _ => None,
         };
-        self.reference_with_source(reference.case_id(), id, source)
+        self.reference_with_source(reference.case_id(), id, source, archive_absent)
     }
 
     fn reference_with_source(
@@ -34,12 +43,17 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         case_id: &str,
         reference_id: &str,
         source: Option<&SourceRevisionRef>,
+        archive_absent: bool,
     ) -> LineageRepoResult<Option<EvidenceRef>> {
         storage::text(case_id)?;
         storage::text(reference_id)?;
         let row = self.reference_json(case_id, reference_id)?;
         if row.is_none() {
-            return self.archive_reference(case_id, reference_id, source);
+            return if archive_absent {
+                Ok(None)
+            } else {
+                self.archive_reference(case_id, reference_id, source)
+            };
         }
         row.map(|json| {
             let reference: EvidenceRef = storage::decode(&json)?;

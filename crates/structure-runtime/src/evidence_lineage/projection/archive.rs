@@ -369,6 +369,7 @@ fn prepare_archive_finalization(
     };
     let prepared = measure_wall("lineageArchiveVerify", || {
         EvidenceLineageRepo::new(connection).prepare_archive_registration(
+            &source.case_id,
             seal,
             cancel,
             predecode_bytes,
@@ -411,53 +412,80 @@ fn finalize_archive(
         cursor: None,
     };
     let source = manifest.binding.receipt.generation().source_revision();
-    let (catalog, _predecode_permit, prepared) =
-        prepare_archive_finalization(connection, manifest, seal, cancel)?;
-    let catalog_snapshot = catalog.as_ref().map(|catalog| catalog.snapshot());
-    connection.with_durable_publication(|connection| {
-        session.commit(connection, |session, tx| -> Result<_> {
-            evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
-            pages.native.store()?;
-            // Archive pages are private until the final registration commits.
-            let mut authority = super::lease::with_authority(
-                tx,
-                manifest,
-                lease,
-                &mut claim,
-                0,
-                None,
-                |claim, now| session.authority(tx, claim, now),
-            )?;
-            let repo = EvidenceLineageRepo::new(tx);
-            repo.publish_prepared_projection_in_page(
-                tx,
-                &summary,
-                "system",
-                Some(evidence),
-                &mut authority,
-            )?;
-            repo.register_archive(tx, &mut authority, &prepared, cancel, |file_id| {
-                let (catalog, snapshot) = catalog.as_ref().zip(catalog_snapshot.as_ref()).ok_or(
-                    persistence_sqlite::repositories::LineageRepoError::Binding(
-                        "archive parent catalog",
-                    ),
+    loop {
+        evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
+        let (catalog, _predecode_permit, prepared) =
+            prepare_archive_finalization(connection, manifest, seal.clone(), cancel)?;
+        let catalog_snapshot = catalog.as_ref().map(|catalog| catalog.snapshot());
+        let outcome = connection.with_durable_publication(|connection| {
+            session.commit(connection, |session, tx| -> Result<_> {
+                evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
+                EvidenceLineageRepo::new(tx).require_prepared_archive_history(
+                    tx,
+                    &claim.case_id,
+                    &prepared,
                 )?;
-                catalog
-                    .catalog_contains(snapshot, &source.source_id, file_id)
-                    .map_err(|error| {
-                        persistence_sqlite::DbError::Io(std::io::Error::other(error)).into()
-                    })
-            })?;
-            evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
-            super::canonical_batch::complete_canonical_page(
-                tx,
-                authority,
-                &claim,
-                &progress,
-                manifest.page_count,
-            )
-        })
-    })?;
-    *claim_slot = Some(claim);
-    Ok(())
+                pages.native.store()?;
+                // Archive pages are private until the final registration commits.
+                let mut authority = super::lease::with_authority(
+                    tx,
+                    manifest,
+                    lease,
+                    &mut claim,
+                    0,
+                    None,
+                    |claim, now| session.authority(tx, claim, now),
+                )?;
+                let repo = EvidenceLineageRepo::new(tx);
+                repo.publish_prepared_projection_in_page(
+                    tx,
+                    &summary,
+                    "system",
+                    Some(evidence),
+                    &mut authority,
+                )?;
+                repo.register_archive(tx, &mut authority, &prepared, cancel, |file_id| {
+                    let (catalog, snapshot) = catalog
+                        .as_ref()
+                        .zip(catalog_snapshot.as_ref())
+                        .ok_or(persistence_sqlite::repositories::LineageRepoError::Binding(
+                            "archive parent catalog",
+                        ))?;
+                    catalog
+                        .catalog_contains(snapshot, &source.source_id, file_id)
+                        .map_err(|error| {
+                            persistence_sqlite::DbError::Io(std::io::Error::other(error)).into()
+                        })
+                })?;
+                evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
+                super::canonical_batch::complete_canonical_page(
+                    tx,
+                    authority,
+                    &claim,
+                    &progress,
+                    manifest.page_count,
+                )
+            })
+        });
+        if archive_history_changed(&outcome) {
+            continue;
+        }
+        outcome?;
+        *claim_slot = Some(claim);
+        return Ok(());
+    }
+}
+
+fn archive_history_changed(outcome: &Result<()>) -> bool {
+    let changed = matches!(
+        outcome,
+        Err(Error::Repository(
+            persistence_sqlite::repositories::LineageRepoError::ArchiveHistoryChanged,
+        ))
+    );
+    if changed {
+        tracing::trace!(target: "meow_import_postprocess", stage = "lineageArchiveHistoryRetry",
+            "archive registrations changed before publication; rebuilding outside the write lock");
+    }
+    changed
 }

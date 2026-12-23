@@ -137,7 +137,13 @@ fn history_key_count(registrations: &[Registration]) -> Option<usize> {
         .map(|count| count as usize)
 }
 
-fn history_id(name: &str, scope: &str, count: u64, key: &[u8], value: &[u8]) -> Result<String> {
+pub(super) fn history_id(
+    name: &str,
+    scope: &str,
+    count: u64,
+    key: &[u8],
+    value: &[u8],
+) -> Result<String> {
     let (decoded_family, parts) = decode_key(key).map_err(storage_error)?;
     let [KeyPart::Bytes(stored_scope), KeyPart::Bytes(id), KeyPart::U64(ordinal)] =
         parts.as_slice()

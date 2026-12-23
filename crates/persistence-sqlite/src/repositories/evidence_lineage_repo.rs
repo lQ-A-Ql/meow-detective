@@ -88,6 +88,8 @@ pub enum LineageRepoError {
     StaleRevision,
     #[error("assertion head no longer matches the expected version")]
     HeadConflict,
+    #[error("lineage archive registrations changed during preparation")]
+    ArchiveHistoryChanged,
     #[error("projection lease is no longer current")]
     LostProjectionOwner,
     #[error("lineage record is invalid: {0}")]

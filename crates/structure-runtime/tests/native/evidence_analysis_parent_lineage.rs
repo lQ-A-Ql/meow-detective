@@ -222,6 +222,7 @@ fn assert_derived_artifact_archive(
         .with_immediate_tx(|tx| -> Result<(), LineageRepoError> {
             assert!(matches!(
                 EvidenceLineageRepo::new(tx).prepare_archive_registration(
+                    &source.case_id,
                     archive.seal.clone(),
                     &std::sync::atomic::AtomicBool::new(false),
                     32 * 1024,
@@ -233,6 +234,7 @@ fn assert_derived_artifact_archive(
             // Archive verification must finish even when another connection
             // owns SQLite's write lock.
             repo.prepare_archive_registration(
+                &source.case_id,
                 archive.seal.clone(),
                 &std::sync::atomic::AtomicBool::new(false),
                 32 * 1024,
@@ -242,6 +244,7 @@ fn assert_derived_artifact_archive(
         .unwrap();
     assert!(matches!(
         repo.prepare_archive_registration(
+            &source.case_id,
             archive.seal.clone(),
             &std::sync::atomic::AtomicBool::new(true),
             32 * 1024,
@@ -252,6 +255,7 @@ fn assert_derived_artifact_archive(
     incorrect_seal.index_digest = "0".repeat(64);
     assert!(matches!(
         repo.prepare_archive_registration(
+            &source.case_id,
             incorrect_seal,
             &std::sync::atomic::AtomicBool::new(false),
             32 * 1024,

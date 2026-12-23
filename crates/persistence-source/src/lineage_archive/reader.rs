@@ -322,6 +322,38 @@ impl ArchiveRead for Reader {
         )
     }
 
+    fn visit_reference_ids(
+        &self,
+        registration: &Registration,
+        cancel: &std::sync::atomic::AtomicBool,
+        visit: &mut dyn FnMut(&str),
+    ) -> Result<()> {
+        let snapshot = self.store.database().read_snapshot();
+        let seal = &registration.seal;
+        validate_seal(&snapshot, seal)?;
+        let digest =
+            super::scan::index_digest_visit(&snapshot, &seal.storage_key, |name, key, value| {
+                if cancel.load(std::sync::atomic::Ordering::Acquire) {
+                    return Err(Error::Database(persistence_sqlite::DbError::ReadCancelled));
+                }
+                if name == super::family(Index::Reference) {
+                    let id = super::history::history_id(
+                        name,
+                        &seal.storage_key,
+                        seal.count,
+                        key,
+                        value,
+                    )?;
+                    visit(&id);
+                }
+                Ok(())
+            })?;
+        if digest != seal.index_digest {
+            return Err(Error::Conflict("archive indexes"));
+        }
+        Ok(())
+    }
+
     fn verify(&self, registration: &Registration) -> Result<()> {
         let snapshot = self.store.database().read_snapshot();
         let seal = &registration.seal;

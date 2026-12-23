@@ -2,6 +2,7 @@
 mod cache;
 mod merge;
 mod read;
+mod reference_filter;
 mod register;
 pub(super) use cache::RegistrationCache;
 pub(super) use merge::Lookup;
@@ -30,7 +31,7 @@ pub struct ArchiveSeal {
     pub prior_sequence: u64,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Registration {
     pub intent: String,
     pub sequence: u64,
@@ -106,6 +107,13 @@ pub trait ArchiveRead {
         limit: usize,
     ) -> LineageRepoResult<Vec<IndexedRecord>>;
 
+    fn visit_reference_ids(
+        &self,
+        registration: &Registration,
+        cancel: &std::sync::atomic::AtomicBool,
+        visit: &mut dyn FnMut(&str),
+    ) -> LineageRepoResult<()>;
+
     fn verify(&self, registration: &Registration) -> LineageRepoResult<()>;
     fn pin_verified_records(
         &self,
@@ -140,7 +148,10 @@ pub trait VerifiedArchiveRecords {
 pub struct PreparedArchiveRegistration {
     case_root: std::path::PathBuf,
     seal: ArchiveSeal,
-    records: Option<Box<dyn VerifiedArchiveRecords>>,
+    validation: Option<(
+        Box<dyn VerifiedArchiveRecords>,
+        reference_filter::RegistrationReferenceFilter,
+    )>,
 }
 
 type ReaderFactory = fn(&Path) -> LineageRepoResult<Box<dyn ArchiveRead>>;
