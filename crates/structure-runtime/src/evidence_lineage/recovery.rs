@@ -28,6 +28,7 @@ pub struct RecoveredLineage {
     pub(super) scheduler_batch_pages: Option<u32>,
     pub(super) claim: Option<ProjectionClaim>,
     pub(super) investigation: bool,
+    pub(super) timeline_only: bool,
 }
 
 pub fn recover(
@@ -105,6 +106,9 @@ pub(super) fn recover_resolved(
     }
     page_storage::read_manifest(native.store()?, &manifest, &checkpoint.manifest_sha256)?;
     let mut evidence = super::origin::restore(root, &manifest)?;
+    let timeline_only = evidence
+        .as_ref()
+        .is_some_and(|evidence| evidence.requires_timeline() && !evidence.requires_artifacts());
     let next = verify_pages(
         &native,
         &manifest,
@@ -141,6 +145,7 @@ pub(super) fn recover_resolved(
         completed_pages: intent.progress.completed_items,
         claim: None,
         investigation,
+        timeline_only,
         prefetch: None,
         scheduler_batch_pages: None,
     })

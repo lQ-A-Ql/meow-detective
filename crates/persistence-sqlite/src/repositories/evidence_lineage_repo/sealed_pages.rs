@@ -187,9 +187,6 @@ impl SnapshotExecutionEvidence {
 }
 
 impl SnapshotProjectionEvidence {
-    pub fn is_timeline_only(&self) -> bool {
-        self.evidence.requires_timeline() && !self.evidence.requires_artifacts()
-    }
     pub fn page<'a>(
         &'a mut self,
         verified: &VerifiedLineagePage,

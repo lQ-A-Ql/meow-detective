@@ -28,6 +28,10 @@ pub enum LineagePublicationError {
     Trace(#[from] crate::structure_runtime::native_read_trace::NativeTraceError),
     #[error("lineage output does not match its successful native activity")]
     Binding,
+    #[error("archive publication cannot continue from a partial SQLite checkpoint")]
+    ArchiveProgressConflict,
+    #[error("investigation requires the canonical lineage archive registration")]
+    ArchiveRegistrationMissing,
     #[error("lineage page prefetch worker panicked")]
     PrefetchPanicked,
     #[error("lineage page prefetch has not completed")]

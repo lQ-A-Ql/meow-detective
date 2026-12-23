@@ -23,11 +23,9 @@ pub(super) fn investigate(
     policy: &StructureResourcePolicy,
     cancel: &AtomicBool,
     session: &mut ProjectionSession,
-) -> Result<bool> {
-    if recovered.completed_pages != 0
-        || kind(&recovered.pages.manifest) != Some("native-processing")
-    {
-        return Ok(false);
+) -> Result<()> {
+    if recovered.completed_pages != 0 {
+        return Err(Error::ArchiveProgressConflict);
     }
     let checkpoint = recovered
         .pages
@@ -36,7 +34,7 @@ pub(super) fn investigate(
     if !EvidenceLineageRepo::new(connection)
         .has_processing_archive(&checkpoint.case_id, &checkpoint.intent_id)?
     {
-        return Ok(false);
+        return Err(Error::ArchiveRegistrationMissing);
     }
     evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
     let mut claim = super::lease::claim_for_page(connection, recovered, lease)?;
@@ -73,7 +71,7 @@ pub(super) fn investigate(
     recovered.claim = Some(claim);
     recovered.next = None;
     recovered.completed_pages = manifest.page_count;
-    Ok(true)
+    Ok(())
 }
 
 pub(in super::super) struct ArchiveBuild {
@@ -100,30 +98,23 @@ fn kind(manifest: &LineageManifest) -> Option<&'static str> {
     }
 }
 
-pub(super) fn eligible(
+pub(super) fn uses_archive(
     connection: &CaseWriteSession,
     recovered: &RecoveredLineage,
 ) -> Result<bool> {
     let manifest = &recovered.pages.manifest;
-    if recovered.completed_pages != 0
-        || manifest.fact_count <= 1
-        || kind(manifest).is_none()
-        || connection.case_root()?.is_none()
-    {
+    if manifest.fact_count <= 1 {
         return Ok(false);
     }
+    let Some(kind) = kind(manifest) else {
+        return Ok(false);
+    };
     let source = manifest.binding.receipt.generation().source_revision();
     let object_version =
         source_kernel::source_runtime::object_version_for_revision(connection, source)?;
     // File observations bind to the exact receipt source revision.
     // Object mappings remain separate canonical assertions.
-    Ok(object_version.is_none()
-        || kind(manifest) == Some("namespace")
-        || (kind(manifest) == Some("native-processing")
-            && recovered
-                .snapshot
-                .as_ref()
-                .is_some_and(|snapshot| snapshot.is_timeline_only())))
+    Ok(object_version.is_none() || kind == "namespace" || recovered.timeline_only)
 }
 
 impl ArchiveBuild {
@@ -221,6 +212,22 @@ pub(super) fn advance(
     session: &mut ProjectionSession,
     limit: Option<u32>,
 ) -> Result<()> {
+    if recovered.archive.is_none() && recovered.completed_pages != 0 {
+        // A failed final registration can consume the in-memory builder without
+        // committing any of its pages. Recover that same archive from the durable
+        // cursor; a partial SQLite publication cannot switch storage routes.
+        if recovered.claim.is_none() {
+            return Err(Error::ArchiveProgressConflict);
+        }
+        let root = connection.case_root()?.ok_or(Error::Binding)?;
+        let mut restarted =
+            super::super::recover(connection, &root, lease.checkpoint, policy, cancel)?;
+        if restarted.completed_pages != 0 {
+            return Err(Error::ArchiveProgressConflict);
+        }
+        restarted.claim = recovered.claim.take();
+        *recovered = restarted;
+    }
     if recovered.claim.is_none() && !claim(connection, recovered, lease.checkpoint, lease.owner)? {
         return Err(Error::Binding);
     }

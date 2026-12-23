@@ -52,6 +52,10 @@ impl PreparedLineage {
     pub fn into_projection(self) -> LineagePublicationResult<RecoveredLineage> {
         let next = self.pages.manifest.last_page.clone();
         let binding = page_storage::binding_digest(&self.pages.manifest.binding)?;
+        let timeline_only = self
+            .snapshot
+            .as_ref()
+            .is_some_and(|evidence| evidence.requires_timeline() && !evidence.requires_artifacts());
         let snapshot = self
             .snapshot
             .map(|evidence| evidence.seal_lineage_projection(binding, next.clone()))
@@ -70,6 +74,7 @@ impl PreparedLineage {
             scheduler_batch_pages: None,
             claim: None,
             investigation: false,
+            timeline_only,
             prefetch: None,
         })
     }
@@ -198,24 +203,21 @@ pub(super) fn drain_with_window(
         checkpoint: &checkpoint,
         owner: projection_owner,
     };
-    if investigation
-        && recovered.next.is_some()
-        && archive::investigate(connection, recovered, &lease, policy, cancel, session)?
+    if recovered.next.is_some()
+        && (recovered.archive.is_some() || archive::uses_archive(connection, recovered)?)
     {
-        return Ok(report(recovered, checkpoint));
-    }
-    if !investigation
-        && recovered.next.is_some()
-        && (recovered.archive.is_some() || archive::eligible(connection, recovered)?)
-    {
-        let limit = if one_turn {
-            Some(MAX_COMMIT_PAGES)
+        if investigation {
+            archive::investigate(connection, recovered, &lease, policy, cancel, session)?;
         } else {
-            page_budget
-        };
-        archive::advance(
-            connection, recovered, &lease, policy, cancel, session, limit,
-        )?;
+            let limit = if one_turn {
+                Some(MAX_COMMIT_PAGES)
+            } else {
+                page_budget
+            };
+            archive::advance(
+                connection, recovered, &lease, policy, cancel, session, limit,
+            )?;
+        }
         return Ok(report(recovered, checkpoint));
     }
     let mut published = 0u32;
