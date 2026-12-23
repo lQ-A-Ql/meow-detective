@@ -3,7 +3,7 @@ use crate::lineage_archive::index_key;
 
 #[test]
 fn a_verified_history_filter_only_excludes_absent_keys() {
-    let mut keys = HistoryKeys::new(3);
+    let mut keys = HistoryKeys::new();
     keys.remember(Index::Head, "prior-head");
     keys.remember(Index::Version, "prior-version");
     assert!(!keys.excludes(Index::Head, "prior-head"));
@@ -11,9 +11,20 @@ fn a_verified_history_filter_only_excludes_absent_keys() {
     assert!(keys.excludes(Index::Head, "prior-version"));
     assert!(keys.excludes(Index::Head, "new-head"));
     // A hash collision can only send an absent key through exact lookup.
-    keys.entries
-        .insert(keys.hasher.hash_one((Index::Head, "new-head")));
+    keys.remember(Index::Head, "new-head");
     assert!(!keys.excludes(Index::Head, "new-head"));
+}
+
+#[test]
+fn history_keeps_a_fixed_budget_past_the_old_limit() {
+    let mut keys = HistoryKeys::new();
+    for i in 0..300_000 {
+        keys.remember(Index::Head, &format!("head-{i}"));
+    }
+    assert_eq!(keys.entries.len() * 8, ArchiveHistory::FILTER_BYTES as usize);
+    for i in 0..300_000 {
+        assert!(!keys.excludes(Index::Head, &format!("head-{i}")));
+    }
 }
 
 #[test]

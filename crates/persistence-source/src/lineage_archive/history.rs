@@ -2,13 +2,13 @@ use super::{family, open_store, reader, scan, storage_error, Error, Index, Nativ
 use persistence_fjall::{decode_key, KeyPart, ScanDirection, SourceReadSnapshot};
 use persistence_sqlite::repositories::LineageArchiveRegistration as Registration;
 use std::{
-    collections::{hash_map::RandomState, HashSet},
+    collections::hash_map::RandomState,
     hash::BuildHasher,
     path::Path,
     sync::atomic::{AtomicBool, Ordering},
 };
 
-const MAX_HISTORY_KEYS: u64 = 262_144;
+const HISTORY_WORDS: usize = 256 * 1024;
 
 /// A complete negative filter and exact lookups over the same archive snapshot.
 /// Build only when the caller holds the additional memory permit.
@@ -21,40 +21,48 @@ pub struct ArchiveHistory {
 
 struct HistoryKeys {
     hasher: RandomState,
-    entries: HashSet<u64>,
+    entries: Vec<u64>,
 }
 
 impl HistoryKeys {
-    fn new(capacity: usize) -> Self {
+    fn new() -> Self {
         Self {
             hasher: RandomState::new(),
-            entries: HashSet::with_capacity(capacity),
+            entries: vec![0; HISTORY_WORDS],
         }
     }
 
     fn remember(&mut self, index: Index, id: &str) {
-        self.entries.insert(self.hasher.hash_one((index, id)));
+        for bit in self.positions(index, id) {
+            self.entries[bit / 64] |= 1 << (bit % 64);
+        }
     }
 
     fn excludes(&self, index: Index, id: &str) -> bool {
-        !self.entries.contains(&self.hasher.hash_one((index, id)))
+        self.positions(index, id)
+            .into_iter()
+            .any(|bit| self.entries[bit / 64] & (1 << (bit % 64)) == 0)
+    }
+
+    fn positions(&self, index: Index, id: &str) -> [usize; 4] {
+        let start = self.hasher.hash_one((0u8, index, id));
+        let step = self.hasher.hash_one((1u8, index, id)) | 1;
+        std::array::from_fn(|i| {
+            (start.wrapping_add(step.wrapping_mul(i as u64)) as usize) % (HISTORY_WORDS * 64)
+        })
     }
 }
 
 impl ArchiveHistory {
-    pub fn fits(registrations: &[Registration]) -> bool {
-        !registrations.is_empty() && history_key_count(registrations).is_some()
-    }
+    pub const FILTER_BYTES: u64 = (HISTORY_WORDS * std::mem::size_of::<u64>()) as u64;
 
     pub fn prepare(
         root: &Path,
         registrations: Vec<Registration>,
         cancel: &AtomicBool,
     ) -> Result<Self> {
-        let capacity =
-            history_key_count(&registrations).ok_or(Error::Limit("archive history filter"))?;
         let snapshot = open_store(root, false)?.database().read_snapshot();
-        let mut keys = HistoryKeys::new(capacity);
+        let mut keys = HistoryKeys::new();
         let check = || {
             if cancel.load(Ordering::Acquire) {
                 return Err(Error::Database(persistence_sqlite::DbError::ReadCancelled));
@@ -125,16 +133,6 @@ impl ArchiveHistory {
         }
         Ok(None)
     }
-}
-
-fn history_key_count(registrations: &[Registration]) -> Option<usize> {
-    registrations
-        .iter()
-        .try_fold(0u64, |count, r| {
-            count.checked_add(r.seal.count.checked_mul(2)?)
-        })
-        .filter(|&count| count <= MAX_HISTORY_KEYS)
-        .map(|count| count as usize)
 }
 
 pub(super) fn history_id(

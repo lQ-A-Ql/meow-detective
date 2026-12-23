@@ -3,9 +3,8 @@ use std::sync::atomic::AtomicBool;
 use domain::structure::StructureResourcePolicy;
 use persistence_source::{runtime::open_source_read_only, ArchiveHistory, ArchiveWriter};
 use persistence_sqlite::repositories::{
-    EvidenceLineageRepo, LineageArchiveRecord as NativeRecord,
-    LineageArchiveRegistration as Registration, PreparedProjectionBatch, ProjectionProgress,
-    ProjectionSession, SnapshotExecutionEvidence, VerifiedLineagePage,
+    EvidenceLineageRepo, LineageArchiveRecord as NativeRecord, PreparedProjectionBatch,
+    ProjectionProgress, ProjectionSession, SnapshotExecutionEvidence, VerifiedLineagePage,
 };
 use persistence_sqlite::CaseWriteSession;
 use source_kernel::resources::{current_pool, ResourceError, ResourcePermit, Resources};
@@ -76,17 +75,9 @@ pub(super) fn investigate(
 
 pub(in super::super) struct ArchiveBuild {
     writer: ArchiveWriter,
-    previous: ArchivePrior,
+    previous: Option<Box<ArchiveHistory>>,
     object_version: Option<domain::structure::StorageObjectVersion>,
     _permit: ResourcePermit,
-}
-
-enum ArchivePrior {
-    Exact(Vec<Registration>),
-    Indexed {
-        history: Box<ArchiveHistory>,
-        _permit: ResourcePermit,
-    },
 }
 
 fn kind(manifest: &LineageManifest) -> Option<&'static str> {
@@ -121,10 +112,14 @@ impl ArchiveBuild {
         let manifest = &recovered.pages.manifest;
         let kind = kind(manifest).ok_or(Error::Binding)?;
         let source = manifest.binding.receipt.generation().source_revision();
+        let repo = EvidenceLineageRepo::new(connection);
+        let prior_sequence =
+            repo.archive_sequence(&source.case_id, &source.source_id, source.revision, kind)?;
+        let has_history = prior_sequence != 0;
         let permit = current_pool().try_acquire(
             Resources {
-                bytes: 40 * 1024 * 1024,
-                handles: 8,
+                bytes: 40 * 1024 * 1024 + ArchiveHistory::FILTER_BYTES * u64::from(has_history),
+                handles: 8 + u64::from(has_history),
                 ..Default::default()
             },
             Some(cancel),
@@ -134,50 +129,22 @@ impl ArchiveBuild {
         } else {
             None
         };
-        let repo = EvidenceLineageRepo::new(connection);
-        let prior_sequence =
-            repo.archive_sequence(&source.case_id, &source.source_id, source.revision, kind)?;
-        let previous: Vec<_> = repo
-            .archives(&source.case_id, prior_sequence)?
-            .into_iter()
-            .filter(|r| {
-                r.seal.kind == kind
-                    && r.seal.source_id == source.source_id
-                    && r.seal.revision == source.revision
-            })
-            .collect();
         let root = connection.case_root()?.ok_or(Error::Binding)?;
-        // Do not scan an entire history for a small append. Bound the
-        // up-front work as well as the filter's retained memory.
-        let new_records = manifest.fact_count - 1;
-        let prior_records = previous
-            .iter()
-            .fold(0u64, |count, r| count.saturating_add(r.seal.count));
-        let previous = if new_records >= 1024
-            && prior_records <= new_records.saturating_mul(16)
-            && ArchiveHistory::fits(&previous)
-        {
-            match current_pool().try_acquire(
-                Resources {
-                    bytes: 16 * 1024 * 1024,
-                    handles: 1,
-                    ..Default::default()
-                },
-                Some(cancel),
-            ) {
-                Ok(permit) => ArchivePrior::Indexed {
-                    history: Box::new(measure_wall("lineageArchiveHistoryIndex", || {
-                        ArchiveHistory::prepare(&root, previous, cancel)
-                    })?),
-                    _permit: permit,
-                },
-                Err(ResourceError::Busy | ResourceError::Limit { .. }) => {
-                    ArchivePrior::Exact(previous)
-                }
-                Err(error) => return Err(error.into()),
-            }
+        let previous = if has_history {
+            let previous = repo
+                .archives(&source.case_id, prior_sequence)?
+                .into_iter()
+                .filter(|r| {
+                    r.seal.kind == kind
+                        && r.seal.source_id == source.source_id
+                        && r.seal.revision == source.revision
+                })
+                .collect();
+            Some(Box::new(measure_wall("lineageArchiveHistoryIndex", || {
+                ArchiveHistory::prepare(&root, previous, cancel)
+            })?))
         } else {
-            ArchivePrior::Exact(previous)
+            None
         };
         let writer = ArchiveWriter::begin(
             &root,
@@ -225,10 +192,8 @@ impl ArchiveBuild {
                     first_publication: false,
                 },
                 |index, key| match &mut self.previous {
-                    ArchivePrior::Exact(registrations) => Ok(repo
-                        .archive_lookup(registrations, index, key)?
-                        .map(|(_, record)| record)),
-                    ArchivePrior::Indexed { history, .. } => history.lookup(index, key),
+                    Some(history) => history.lookup(index, key),
+                    None => Ok(None),
                 },
             )?;
         }
