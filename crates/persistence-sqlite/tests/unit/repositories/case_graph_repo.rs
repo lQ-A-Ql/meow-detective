@@ -27,14 +27,6 @@ fn projection_replacement_is_atomic_and_readable() {
         cross_source_edge_count: 1,
         seed_ids: vec!["case:entity:one".to_string()],
     };
-    let source = CaseGraphSourceState {
-        data_source_id: "source-1".to_string(),
-        schema_version: "source-029".to_string(),
-        database_size_bytes: 42,
-        database_modified_ns: "100".to_string(),
-        wal_size_bytes: 0,
-        wal_modified_ns: "0".to_string(),
-    };
     let nodes = vec![node("source:entity"), node("case:entity:one")];
     let edges = vec![GraphEdge {
         id: "case:edge:one".to_string(),
@@ -48,7 +40,7 @@ fn projection_replacement_is_atomic_and_readable() {
     }];
 
     let repo = CaseGraphRepo::new(&connection);
-    repo.replace_projection(&projection, &[source], &nodes, &edges)
+    repo.replace_projection(&projection, &nodes, &edges)
         .unwrap();
 
     assert_eq!(repo.get_projection().unwrap(), Some(projection.clone()));
@@ -68,7 +60,7 @@ fn projection_replacement_is_atomic_and_readable() {
         created_at: "2026-08-02T00:00:00Z".to_string(),
     }];
     assert!(repo
-        .replace_projection(&projection, &[], &nodes, &invalid_edges)
+        .replace_projection(&projection, &nodes, &invalid_edges)
         .is_err());
     assert_eq!(repo.get_projection().unwrap(), Some(projection));
     assert!(GraphRepo::new(&connection)
@@ -96,6 +88,14 @@ fn case_graph_schema_reopens_read_only_with_required_indexes() {
         )
         .unwrap();
     assert_eq!(index_count, 3);
+    let retired: bool = crate::session::read_conn(&writer)
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name = 'case_graph_sources')",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(!retired);
     drop(writer);
 
     let reader = crate::CaseReadSession::open_case_graph(&path).unwrap();

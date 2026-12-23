@@ -17,16 +17,6 @@ pub struct CaseGraphProjection {
     pub seed_ids: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CaseGraphSourceState {
-    pub data_source_id: String,
-    pub schema_version: String,
-    pub database_size_bytes: u64,
-    pub database_modified_ns: String,
-    pub wal_size_bytes: u64,
-    pub wal_modified_ns: String,
-}
-
 pub struct CaseGraphRepo<'a, M: crate::CaseAccessMode = crate::ReadOnly> {
     conn: &'a Connection,
     mode: std::marker::PhantomData<M>,
@@ -99,7 +89,6 @@ impl<'a, M: crate::CaseAccessMode> CaseGraphRepo<'a, M> {
     pub fn replace_projection(
         &self,
         projection: &CaseGraphProjection,
-        sources: &[CaseGraphSourceState],
         nodes: &[GraphNode],
         edges: &[GraphEdge],
     ) -> DbResult<()>
@@ -109,31 +98,11 @@ impl<'a, M: crate::CaseAccessMode> CaseGraphRepo<'a, M> {
         let transaction = crate::atomic::AtomicWrite::new(self.conn)?;
         transaction.execute("DELETE FROM graph_edges", [])?;
         transaction.execute("DELETE FROM graph_nodes", [])?;
-        transaction.execute("DELETE FROM case_graph_sources", [])?;
         transaction.execute("DELETE FROM case_graph_projection", [])?;
 
         let graph_repo = GraphRepo::<M>::from_conn(&transaction);
         graph_repo.insert_nodes_batch_unchecked(nodes)?;
         graph_repo.insert_edges_batch_unchecked(edges)?;
-
-        {
-            let mut statement = transaction.prepare_cached(
-                "INSERT INTO case_graph_sources
-                 (data_source_id, schema_version, database_size_bytes,
-                  database_modified_ns, wal_size_bytes, wal_modified_ns)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            )?;
-            for source in sources {
-                statement.execute(params![
-                    source.data_source_id,
-                    source.schema_version,
-                    source.database_size_bytes,
-                    source.database_modified_ns,
-                    source.wal_size_bytes,
-                    source.wal_modified_ns,
-                ])?;
-            }
-        }
 
         let seed_ids_json = serde_json::to_string(&projection.seed_ids)
             .map_err(|error| DbError::System(format!("Serialize case graph seeds: {error}")))?;

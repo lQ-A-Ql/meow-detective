@@ -92,15 +92,9 @@ pub(crate) fn build_case_graph(
             cross_source_edge_count: overlay.edges.len() as u64,
             seed_ids: overlay.seed_ids,
         };
-        let source_states = manifest
-            .sources
-            .iter()
-            .map(|source| source.state.clone())
-            .collect::<Vec<_>>();
         writer.with_immediate_tx(|transaction| {
             CaseGraphRepo::new(transaction).replace_projection(
                 &projection,
-                &source_states,
                 &overlay.nodes,
                 &overlay.edges,
             )

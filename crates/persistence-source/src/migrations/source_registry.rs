@@ -92,6 +92,10 @@ pub(super) const SOURCE_MIGRATIONS: &[(&str, &str)] = &[
         "source_038_linux_evidence_facts",
         include_str!("scripts/source_038_linux_evidence_facts.sql"),
     ),
+    (
+        "source_039_retire_correlation_edge_cache",
+        include_str!("scripts/source_039_retire_correlation_edge_cache.sql"),
+    ),
 ];
 
 pub(super) fn version_is_at_least(actual: &str, minimum: &str) -> bool {

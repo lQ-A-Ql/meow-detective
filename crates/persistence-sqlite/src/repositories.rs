@@ -60,7 +60,7 @@ pub use batch_repo::{BatchJobStatusCounts, BatchRepo};
 pub use bitlocker_restore_intent_repo::{
     BitLockerRestoreIntent, BitLockerRestoreIntentRepo, BitLockerRestoreStatus,
 };
-pub use case_graph_repo::{CaseGraphProjection, CaseGraphRepo, CaseGraphSourceState};
+pub use case_graph_repo::{CaseGraphProjection, CaseGraphRepo};
 pub use case_repo::{CaseMetrics, CaseRepo};
 pub use catalog_publication_repo::{seal_for, CatalogPublication, CatalogPublicationRepo};
 pub use ceph_fs_lineage_repo::{

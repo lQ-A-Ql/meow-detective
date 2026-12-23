@@ -5,7 +5,6 @@ use std::{
 };
 
 use domain::{CaseId, DataSourceId};
-use persistence_sqlite::repositories::CaseGraphSourceState;
 use persistence_sqlite::CaseReadAccess;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -19,7 +18,17 @@ use super::CASE_GRAPH_PROJECTION_VERSION;
 pub(super) struct SourceProjectionInput {
     pub data_source_id: DataSourceId,
     pub database_path: PathBuf,
-    pub state: CaseGraphSourceState,
+    state: SourceStamp,
+}
+
+#[derive(Debug, Clone)]
+struct SourceStamp {
+    data_source_id: String,
+    schema_version: String,
+    database_size_bytes: u64,
+    database_modified_ns: String,
+    wal_size_bytes: u64,
+    wal_modified_ns: String,
 }
 
 #[derive(Debug)]
@@ -67,7 +76,7 @@ pub(super) fn collect_case_graph_manifest(
         let database = file_stamp(&database_path)?;
         let wal = file_stamp(&wal_path(&database_path))?;
         sources.push(SourceProjectionInput {
-            state: CaseGraphSourceState {
+            state: SourceStamp {
                 data_source_id: source.id.0.clone(),
                 schema_version,
                 database_size_bytes: database.size_bytes,

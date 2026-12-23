@@ -22,7 +22,9 @@ fn new_case_sql<'a>(name: &str, sql: &'a str) -> &'a str {
         "0095_notebook_protocol" => {
             include_str!("scripts/fragments/0095_investigation_step_paging.sql")
         }
-        "0049_forensic_ledger_batches" | "0102_retire_notebook_query_state" => "",
+        "0026_correlation_cache"
+        | "0049_forensic_ledger_batches"
+        | "0102_retire_notebook_query_state" => "",
         _ => sql,
     }
 }

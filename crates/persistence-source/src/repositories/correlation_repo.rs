@@ -1,8 +1,7 @@
-//! Repository for correlation snapshot caching and correlation edge persistence.
+//! Repository for per-source correlation snapshot caching.
 //!
 //! Covers:
 //! - `correlation_snapshots` — cached serialized correlation snapshots with hash tracking.
-//! - `correlation_edges_cache` — cached correlation edges.
 
 use persistence_sqlite::DbError;
 use persistence_sqlite::DbResult;
@@ -48,7 +47,7 @@ pub fn store_correlation_snapshot_cache(
     Ok(())
 }
 
-/// Clear correlation cache for a case (both snapshots and edges).
+/// Clear the correlation snapshot for a case.
 pub fn clear_correlation_cache(
     access: &(impl crate::session::SourceWriteAccess + ?Sized),
     case_id: &str,
@@ -56,10 +55,6 @@ pub fn clear_correlation_cache(
     let conn = crate::session::write_conn(access);
     conn.execute(
         "DELETE FROM correlation_snapshots WHERE case_id = ?1",
-        params![case_id],
-    )?;
-    conn.execute(
-        "DELETE FROM correlation_edges_cache WHERE case_id = ?1",
         params![case_id],
     )?;
     Ok(())

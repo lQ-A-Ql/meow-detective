@@ -321,7 +321,15 @@ pub(super) const MIGRATIONS: &[(&str, &str)] = &[
         "0106_lineage_reference_scalar_kind",
         include_str!("scripts/0106_lineage_reference_scalar_kind.sql"),
     ),
+    (
+        "0107_retire_unused_projection_tables",
+        include_str!("scripts/0107_retire_unused_projection_tables.sql"),
+    ),
 ];
+
+#[cfg(test)]
+#[path = "../../tests/unit/unused_projection_tables.rs"]
+mod unused_projection_tables;
 
 pub use super::case_graph::latest_version as latest_case_graph_version;
 pub(crate) use super::case_graph::run_all as run_case_graph_all;

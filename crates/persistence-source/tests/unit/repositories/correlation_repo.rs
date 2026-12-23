@@ -77,17 +77,11 @@ fn store_cache_overwrites_previous() {
 }
 
 #[test]
-fn clear_cache_removes_both_tables() {
+fn clear_cache_removes_snapshot_and_retired_edge_table_is_absent() {
     let (_root, conn) = setup_db();
 
     store_correlation_snapshot_cache(&conn, "case-1", "test", "2026-01-01T00:00:00Z", "hash")
         .unwrap();
-    conn.execute(
-        "INSERT INTO correlation_edges_cache (edge_id, case_id, source_id, target_id)
-         VALUES ('e1', 'case-1', 'source', 'target')",
-        [],
-    )
-    .unwrap();
 
     clear_correlation_cache(&conn, "case-1").unwrap();
 
@@ -97,7 +91,7 @@ fn clear_cache_removes_both_tables() {
 
     let edge_count: i64 = conn
         .query_row(
-            "SELECT COUNT(*) FROM correlation_edges_cache WHERE case_id = 'case-1'",
+            "SELECT COUNT(*) FROM sqlite_schema WHERE name = 'correlation_edges_cache'",
             [],
             |row| row.get(0),
         )
