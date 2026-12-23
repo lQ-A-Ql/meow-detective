@@ -84,7 +84,7 @@ pub(in super::super) struct ArchiveBuild {
 enum ArchivePrior {
     Exact(Vec<Registration>),
     Indexed {
-        history: ArchiveHistory,
+        history: Box<ArchiveHistory>,
         _permit: ResourcePermit,
     },
 }
@@ -166,9 +166,9 @@ impl ArchiveBuild {
                 Some(cancel),
             ) {
                 Ok(permit) => ArchivePrior::Indexed {
-                    history: measure_wall("lineageArchiveHistoryIndex", || {
+                    history: Box::new(measure_wall("lineageArchiveHistoryIndex", || {
                         ArchiveHistory::prepare(&root, previous, cancel)
-                    })?,
+                    })?),
                     _permit: permit,
                 },
                 Err(ResourceError::Busy | ResourceError::Limit { .. }) => {
@@ -247,20 +247,7 @@ pub(super) fn advance(
     limit: Option<u32>,
 ) -> Result<()> {
     if recovered.archive.is_none() && recovered.completed_pages != 0 {
-        // A failed final registration can consume the in-memory builder without
-        // committing any of its pages. Recover that same archive from the durable
-        // cursor; a partial SQLite publication cannot switch storage routes.
-        if recovered.claim.is_none() {
-            return Err(Error::ArchiveProgressConflict);
-        }
-        let root = connection.case_root()?.ok_or(Error::Binding)?;
-        let mut restarted =
-            super::super::recover(connection, &root, lease.checkpoint, policy, cancel)?;
-        if restarted.completed_pages != 0 {
-            return Err(Error::ArchiveProgressConflict);
-        }
-        restarted.claim = recovered.claim.take();
-        *recovered = restarted;
+        recover_interrupted_archive(connection, recovered, lease, policy, cancel)?;
     }
     if recovered.claim.is_none() && !claim(connection, recovered, lease.checkpoint, lease.owner)? {
         return Err(Error::Binding);
@@ -290,114 +277,18 @@ pub(super) fn advance(
             )
         })?;
         if page.page().previous.is_none() {
-            let build = recovered.archive.take().ok_or(Error::Binding)?;
-            let seal = build.writer.seal(
-                &manifest.binding.receipt,
-                kind(manifest).ok_or(Error::Binding)?,
-            )?;
-            let count = page.page().facts.len();
-            let summary = PreparedProjectionBatch::prepare_serial(
+            finalize_archive(
+                connection,
+                &mut recovered.archive,
+                &mut recovered.claim,
+                &recovered.pages,
+                lease,
+                policy,
+                cancel,
+                session,
                 &page,
-                &manifest.binding.execution_binding(),
-                count - 1..count,
-                8 * 1024 * 1024,
+                membership.evidence(),
             )?;
-            let mut claim = recovered.claim.clone().ok_or(Error::Binding)?;
-            let progress = ProjectionProgress {
-                completed_items: manifest.page_count,
-                cursor: None,
-            };
-            let pages = &recovered.pages;
-            let generation = manifest.binding.receipt.generation();
-            let source = generation.source_revision();
-            let catalog = if seal.kind == "native-processing" {
-                let root = connection.case_root()?.ok_or(Error::Binding)?;
-                let active = open_source_read_only(&root, &source.source_id)?;
-                let catalog = active.catalog_handle(&source.source_id)?;
-                if source_kernel::source_runtime::catalog_generation(source, &catalog)?
-                    != *generation
-                {
-                    return Err(Error::Binding);
-                }
-                Some(catalog)
-            } else {
-                None
-            };
-            let catalog_snapshot = catalog.as_ref().map(|catalog| catalog.snapshot());
-            const PREDECODE_BYTES: usize = 32 * 1024 * 1024;
-            let predecode_permit = if seal.kind == "native-processing" {
-                match current_pool().try_acquire(
-                    Resources {
-                        bytes: PREDECODE_BYTES as u64,
-                        ..Default::default()
-                    },
-                    Some(cancel),
-                ) {
-                    Ok(permit) => Some(permit),
-                    Err(ResourceError::Busy | ResourceError::Limit { .. }) => None,
-                    Err(error) => return Err(error.into()),
-                }
-            } else {
-                None
-            };
-            let predecode_bytes = if predecode_permit.is_some() {
-                PREDECODE_BYTES
-            } else {
-                0
-            };
-            let prepared = measure_wall("lineageArchiveVerify", || {
-                EvidenceLineageRepo::new(&*connection).prepare_archive_registration(
-                    seal,
-                    cancel,
-                    predecode_bytes,
-                )
-            })?;
-            connection.with_durable_publication(|connection| {
-                session.commit(connection, |session, tx| -> Result<_> {
-                    evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
-                    pages.native.store()?;
-                    // Archive pages are private until the final registration commits.
-                    let mut authority = super::lease::with_authority(
-                        tx,
-                        manifest,
-                        lease,
-                        &mut claim,
-                        0,
-                        None,
-                        |claim, now| session.authority(tx, claim, now),
-                    )?;
-                    let repo = EvidenceLineageRepo::new(tx);
-                    repo.publish_prepared_projection_in_page(
-                        tx,
-                        &summary,
-                        "system",
-                        Some(membership.evidence()),
-                        &mut authority,
-                    )?;
-                    repo.register_archive(tx, &mut authority, &prepared, cancel, |file_id| {
-                        let (catalog, snapshot) =
-                            catalog.as_ref().zip(catalog_snapshot.as_ref()).ok_or(
-                                persistence_sqlite::repositories::LineageRepoError::Binding(
-                                    "archive parent catalog",
-                                ),
-                            )?;
-                        catalog
-                            .catalog_contains(snapshot, &source.source_id, file_id)
-                            .map_err(|error| {
-                                persistence_sqlite::DbError::Io(std::io::Error::other(error)).into()
-                            })
-                    })?;
-                    evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
-                    super::canonical_batch::complete_canonical_page(
-                        tx,
-                        authority,
-                        &claim,
-                        &progress,
-                        manifest.page_count,
-                    )
-                })
-            })?;
-            recovered.claim = Some(claim);
         }
         membership.committed();
         recovered.next = page.page().previous.clone();
@@ -406,5 +297,167 @@ pub(super) fn advance(
             break;
         }
     }
+    Ok(())
+}
+
+fn recover_interrupted_archive(
+    connection: &mut CaseWriteSession,
+    recovered: &mut RecoveredLineage,
+    lease: &ProjectionLease<'_>,
+    policy: &StructureResourcePolicy,
+    cancel: &AtomicBool,
+) -> Result<()> {
+    // A failed final registration can consume the in-memory builder without
+    // committing any of its pages. Recover that same archive from the durable
+    // cursor; a partial SQLite publication cannot switch storage routes.
+    if recovered.claim.is_none() {
+        return Err(Error::ArchiveProgressConflict);
+    }
+    let root = connection.case_root()?.ok_or(Error::Binding)?;
+    let mut restarted = super::super::recover(connection, &root, lease.checkpoint, policy, cancel)?;
+    if restarted.completed_pages != 0 {
+        return Err(Error::ArchiveProgressConflict);
+    }
+    restarted.claim = recovered.claim.take();
+    *recovered = restarted;
+    Ok(())
+}
+
+fn prepare_archive_finalization(
+    connection: &CaseWriteSession,
+    manifest: &LineageManifest,
+    seal: persistence_sqlite::repositories::ArchiveSeal,
+    cancel: &AtomicBool,
+) -> Result<(
+    Option<persistence_source::runtime::ReadOnlySourceStorageHandle>,
+    Option<ResourcePermit>,
+    persistence_sqlite::repositories::PreparedArchiveRegistration,
+)> {
+    let generation = manifest.binding.receipt.generation();
+    let source = generation.source_revision();
+    let catalog = if seal.kind == "native-processing" {
+        let root = connection.case_root()?.ok_or(Error::Binding)?;
+        let active = open_source_read_only(&root, &source.source_id)?;
+        let catalog = active.catalog_handle(&source.source_id)?;
+        if source_kernel::source_runtime::catalog_generation(source, &catalog)? != *generation {
+            return Err(Error::Binding);
+        }
+        Some(catalog)
+    } else {
+        None
+    };
+    const PREDECODE_BYTES: usize = 32 * 1024 * 1024;
+    let predecode_permit = if seal.kind == "native-processing" {
+        match current_pool().try_acquire(
+            Resources {
+                bytes: PREDECODE_BYTES as u64,
+                ..Default::default()
+            },
+            Some(cancel),
+        ) {
+            Ok(permit) => Some(permit),
+            Err(ResourceError::Busy | ResourceError::Limit { .. }) => None,
+            Err(error) => return Err(error.into()),
+        }
+    } else {
+        None
+    };
+    let predecode_bytes = if predecode_permit.is_some() {
+        PREDECODE_BYTES
+    } else {
+        0
+    };
+    let prepared = measure_wall("lineageArchiveVerify", || {
+        EvidenceLineageRepo::new(connection).prepare_archive_registration(
+            seal,
+            cancel,
+            predecode_bytes,
+        )
+    })?;
+    Ok((catalog, predecode_permit, prepared))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn finalize_archive(
+    connection: &mut CaseWriteSession,
+    archive: &mut Option<ArchiveBuild>,
+    claim_slot: &mut Option<persistence_sqlite::repositories::ProjectionClaim>,
+    pages: &super::super::page_writer::SealedPages<
+        persistence_source::analysis_results::ReadOnlySourcePageStorage,
+    >,
+    lease: &ProjectionLease<'_>,
+    policy: &StructureResourcePolicy,
+    cancel: &AtomicBool,
+    session: &mut ProjectionSession,
+    page: &VerifiedLineagePage,
+    evidence: &SnapshotExecutionEvidence,
+) -> Result<()> {
+    let manifest = &pages.manifest;
+    let build = archive.take().ok_or(Error::Binding)?;
+    let seal = build.writer.seal(
+        &manifest.binding.receipt,
+        kind(manifest).ok_or(Error::Binding)?,
+    )?;
+    let count = page.page().facts.len();
+    let summary = PreparedProjectionBatch::prepare_serial(
+        page,
+        &manifest.binding.execution_binding(),
+        count - 1..count,
+        8 * 1024 * 1024,
+    )?;
+    let mut claim = claim_slot.clone().ok_or(Error::Binding)?;
+    let progress = ProjectionProgress {
+        completed_items: manifest.page_count,
+        cursor: None,
+    };
+    let source = manifest.binding.receipt.generation().source_revision();
+    let (catalog, _predecode_permit, prepared) =
+        prepare_archive_finalization(connection, manifest, seal, cancel)?;
+    let catalog_snapshot = catalog.as_ref().map(|catalog| catalog.snapshot());
+    connection.with_durable_publication(|connection| {
+        session.commit(connection, |session, tx| -> Result<_> {
+            evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
+            pages.native.store()?;
+            // Archive pages are private until the final registration commits.
+            let mut authority = super::lease::with_authority(
+                tx,
+                manifest,
+                lease,
+                &mut claim,
+                0,
+                None,
+                |claim, now| session.authority(tx, claim, now),
+            )?;
+            let repo = EvidenceLineageRepo::new(tx);
+            repo.publish_prepared_projection_in_page(
+                tx,
+                &summary,
+                "system",
+                Some(evidence),
+                &mut authority,
+            )?;
+            repo.register_archive(tx, &mut authority, &prepared, cancel, |file_id| {
+                let (catalog, snapshot) = catalog.as_ref().zip(catalog_snapshot.as_ref()).ok_or(
+                    persistence_sqlite::repositories::LineageRepoError::Binding(
+                        "archive parent catalog",
+                    ),
+                )?;
+                catalog
+                    .catalog_contains(snapshot, &source.source_id, file_id)
+                    .map_err(|error| {
+                        persistence_sqlite::DbError::Io(std::io::Error::other(error)).into()
+                    })
+            })?;
+            evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
+            super::canonical_batch::complete_canonical_page(
+                tx,
+                authority,
+                &claim,
+                &progress,
+                manifest.page_count,
+            )
+        })
+    })?;
+    *claim_slot = Some(claim);
     Ok(())
 }

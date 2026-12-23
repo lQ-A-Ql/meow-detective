@@ -251,32 +251,8 @@ impl ProjectionValidation {
                 return Err(LineageRepoError::Limit("projection active references"));
             }
             storage::require_case(repository.conn, reference.case_id())?;
-            let children = match requirement {
-                Requirement::Registered => {
-                    repository.require_reference(&reference)?;
-                    vec![]
-                }
-                Requirement::Available => {
-                    let generation = reference
-                        .generation()
-                        .filter(|_| reference.receipt_ref().is_none());
-                    if let Some(generation) = generation {
-                        self.require_generation(repository, generation)?;
-                    }
-                    repository.projection_available_inputs(
-                        &reference,
-                        published,
-                        generation,
-                        &self.registered,
-                        self.timing.as_mut(),
-                    )?
-                }
-                Requirement::ReceiptInputs => repository.projection_receipt_inputs(
-                    &reference,
-                    &self.dependencies,
-                    published,
-                )?,
-            };
+            let children =
+                self.resolve_requirement_children(repository, &reference, requirement, published)?;
             if children.len() > MAX_VALIDATED_REFERENCES
                 || pending.len() + children.len() + 1 > MAX_PENDING_REFERENCES
             {
@@ -310,6 +286,39 @@ impl ProjectionValidation {
             }
         }
         Ok(())
+    }
+
+    fn resolve_requirement_children<M: crate::CaseWriteMode>(
+        &mut self,
+        repository: &EvidenceLineageRepo<'_, M>,
+        reference: &EvidenceRef,
+        requirement: Requirement,
+        published: Option<&AssertionSemanticVersion>,
+    ) -> LineageRepoResult<Vec<EvidenceRef>> {
+        match requirement {
+            Requirement::Registered => {
+                repository.require_reference(reference)?;
+                Ok(vec![])
+            }
+            Requirement::Available => {
+                let generation = reference
+                    .generation()
+                    .filter(|_| reference.receipt_ref().is_none());
+                if let Some(generation) = generation {
+                    self.require_generation(repository, generation)?;
+                }
+                repository.projection_available_inputs(
+                    reference,
+                    published,
+                    generation,
+                    &self.registered,
+                    self.timing.as_mut(),
+                )
+            }
+            Requirement::ReceiptInputs => {
+                repository.projection_receipt_inputs(reference, &self.dependencies, published)
+            }
+        }
     }
 
     pub(super) fn require_generation<M: crate::CaseAccessMode>(

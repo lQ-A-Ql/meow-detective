@@ -192,71 +192,8 @@ impl<M: crate::CaseAccessMode> super::EvidenceLineageRepo<'_, M> {
         {
             return Err(LineageRepoError::Binding("archive record scope"));
         }
-        let inputs = &definition.fixed_inputs;
-        let mapping_matches = match object_version {
-            Some(version) => {
-                version.derived_source_id == generation.source_revision().source_id
-                    && inputs
-                        .iter()
-                        .filter(|input| input.object_version_id().is_some())
-                        .count()
-                        == 1
-                    && definition.native_versions.len() == version.native_versions.len()
-                    && version
-                        .native_versions
-                        .iter()
-                        .all(|native| definition.native_versions.contains(native))
-            }
-            None => definition.native_versions.is_empty(),
-        };
-        if !mapping_matches {
-            return Err(LineageRepoError::Binding("archive object version"));
-        }
-        let valid = match (
-            definition.subject.kind(),
-            definition.predicate.as_str(),
-            fact.relation,
-        ) {
-            (EvidenceKind::File, "native-namespace-record", LineageRelationKind::Observation) => {
-                inputs.len() == 1 && inputs[0].kind() == EvidenceKind::SourceRevision
-            }
-            (
-                EvidenceKind::Artifact,
-                "native-parser-record",
-                LineageRelationKind::ContentDependency,
-            ) => {
-                inputs
-                    .iter()
-                    .filter(|i| i.kind() == EvidenceKind::SourceRevision)
-                    .count()
-                    == 1
-                    && inputs.iter().all(|i| {
-                        matches!(
-                            i.kind(),
-                            EvidenceKind::SourceRevision
-                                | EvidenceKind::File
-                                | EvidenceKind::ObjectVersion
-                        )
-                    })
-                    && inputs
-                        .iter()
-                        .filter(|i| i.kind() == EvidenceKind::File)
-                        .count()
-                        <= 1
-            }
-            (
-                EvidenceKind::Timeline,
-                "native-timeline-record",
-                LineageRelationKind::ContentDependency,
-            ) => {
-                inputs.len() == 1
-                    && evidence.analysis_profile.as_deref() == Some("native-processing")
-            }
-            _ => false,
-        };
-        if !valid {
-            return Err(LineageRepoError::Binding("archive fact type"));
-        }
+        validate_archive_object_version(definition, generation, object_version)?;
+        validate_archive_fact_shape(definition, fact.relation, evidence)?;
         self.require_snapshot_member(
             execution,
             &definition.subject,
@@ -264,4 +201,84 @@ impl<M: crate::CaseAccessMode> super::EvidenceLineageRepo<'_, M> {
             Some(&fact.version),
         )
     }
+}
+
+fn validate_archive_object_version(
+    definition: &domain::evidence_lineage::AssertionDefinition,
+    generation: &domain::evidence_lineage::GenerationRef,
+    object_version: Option<&domain::structure::StorageObjectVersion>,
+) -> LineageRepoResult<()> {
+    let inputs = &definition.fixed_inputs;
+    let mapping_matches = match object_version {
+        Some(version) => {
+            version.derived_source_id == generation.source_revision().source_id
+                && inputs
+                    .iter()
+                    .filter(|input| input.object_version_id().is_some())
+                    .count()
+                    == 1
+                && definition.native_versions.len() == version.native_versions.len()
+                && version
+                    .native_versions
+                    .iter()
+                    .all(|native| definition.native_versions.contains(native))
+        }
+        None => definition.native_versions.is_empty(),
+    };
+    if !mapping_matches {
+        return Err(LineageRepoError::Binding("archive object version"));
+    }
+    Ok(())
+}
+
+fn validate_archive_fact_shape(
+    definition: &domain::evidence_lineage::AssertionDefinition,
+    relation: LineageRelationKind,
+    evidence: &super::SnapshotExecutionEvidence,
+) -> LineageRepoResult<()> {
+    use domain::evidence_lineage::EvidenceKind;
+    let inputs = &definition.fixed_inputs;
+    let valid = match (
+        definition.subject.kind(),
+        definition.predicate.as_str(),
+        relation,
+    ) {
+        (EvidenceKind::File, "native-namespace-record", LineageRelationKind::Observation) => {
+            inputs.len() == 1 && inputs[0].kind() == EvidenceKind::SourceRevision
+        }
+        (
+            EvidenceKind::Artifact,
+            "native-parser-record",
+            LineageRelationKind::ContentDependency,
+        ) => {
+            inputs
+                .iter()
+                .filter(|i| i.kind() == EvidenceKind::SourceRevision)
+                .count()
+                == 1
+                && inputs.iter().all(|i| {
+                    matches!(
+                        i.kind(),
+                        EvidenceKind::SourceRevision
+                            | EvidenceKind::File
+                            | EvidenceKind::ObjectVersion
+                    )
+                })
+                && inputs
+                    .iter()
+                    .filter(|i| i.kind() == EvidenceKind::File)
+                    .count()
+                    <= 1
+        }
+        (
+            EvidenceKind::Timeline,
+            "native-timeline-record",
+            LineageRelationKind::ContentDependency,
+        ) => inputs.len() == 1 && evidence.analysis_profile.as_deref() == Some("native-processing"),
+        _ => false,
+    };
+    if !valid {
+        return Err(LineageRepoError::Binding("archive fact type"));
+    }
+    Ok(())
 }

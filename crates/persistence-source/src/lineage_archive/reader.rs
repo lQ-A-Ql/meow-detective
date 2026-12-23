@@ -1,201 +1,22 @@
+mod cache;
+
 use super::{
     index_key, indexes, merkle, node_key, open_store, record_key, storage_error, Error, Index,
     NativeRecord, Result,
 };
-use domain::evidence_lineage::{EvidenceKind, EvidenceRef, ExecutionEvidenceLink};
+pub(super) use cache::ProofNodes;
+use cache::{PrefixBudget, PreparedRow, VerifiedRecords};
+use domain::evidence_lineage::EvidenceKind;
 use persistence_fjall::{KeyspaceName, ScanDirection, SourceReadSnapshot, SourceStore};
 use persistence_sqlite::repositories::{
-    ArchiveRead, ArchiveRegistrationInput, ArchiveSeal,
-    LineageArchiveIndexedRecord as IndexedRecord, LineageArchiveRegistration as Registration,
-    VerifiedArchiveRecords,
+    ArchiveRead, ArchiveSeal, LineageArchiveIndexedRecord as IndexedRecord,
+    LineageArchiveRegistration as Registration, VerifiedArchiveRecords,
 };
-use std::{
-    cell::RefCell,
-    collections::{HashMap, VecDeque},
-    path::Path,
-    sync::Arc,
-};
+use std::{cell::RefCell, path::Path, sync::Arc};
 
 struct Reader {
     store: Arc<SourceStore>,
     view: RefCell<ReadView>,
-}
-
-struct PreparedRow {
-    execution: ExecutionEvidenceLink,
-    subject: EvidenceRef,
-    fixed_inputs: Vec<EvidenceRef>,
-}
-
-struct PrefixBudget {
-    remaining: usize,
-}
-
-impl PrefixBudget {
-    fn admit(&mut self, encoded_bytes: usize) -> bool {
-        // Charge the retained reference fields and amortized Vec/owned allocations.
-        let charge = encoded_bytes
-            .saturating_mul(4)
-            .saturating_add(std::mem::size_of::<PreparedRow>() * 2);
-        if let Some(remaining) = self.remaining.checked_sub(charge) {
-            self.remaining = remaining;
-            true
-        } else {
-            // Prefix only: once full, do not decode any later row during preflight.
-            self.remaining = 0;
-            false
-        }
-    }
-}
-
-struct VerifiedRecords {
-    snapshot: SourceReadSnapshot,
-    seal: ArchiveSeal,
-    prefix: Vec<PreparedRow>,
-}
-
-impl VerifiedArchiveRecords for VerifiedRecords {
-    fn visit(
-        &self,
-        visit: &mut dyn FnMut(ArchiveRegistrationInput<'_>) -> Result<()>,
-    ) -> Result<()> {
-        for row in &self.prefix {
-            visit(ArchiveRegistrationInput {
-                execution: &row.execution,
-                subject: &row.subject,
-                fixed_inputs: &row.fixed_inputs,
-            })?;
-        }
-        let prefix_count = self.prefix.len() as u64;
-        let mut streamed_bytes = 0u64;
-        let mut streamed_records = 0u64;
-        let result = if prefix_count == self.seal.count {
-            Ok(())
-        } else {
-            super::scan::walk_records(&self.snapshot, &self.seal, prefix_count, |_, bytes| {
-                let row = super::scan::decode_record(&self.seal, bytes)?;
-                streamed_bytes = streamed_bytes.saturating_add(bytes.len() as u64);
-                streamed_records += 1;
-                let definition = row.version.definition();
-                visit(ArchiveRegistrationInput {
-                    execution: &row.execution,
-                    subject: &definition.subject,
-                    fixed_inputs: &definition.fixed_inputs,
-                })
-            })
-        };
-        tracing::trace!(target: "meow_import_postprocess", stage = "lineageArchiveRegistrationDecode",
-            facts = self.seal.count, predecoded_records = prefix_count, streamed_records,
-            streamed_bytes, succeeded = result.is_ok(), "archive registration decode work");
-        result
-    }
-}
-
-// Cache raw upper-level node bytes from the current snapshot, never
-// validation conclusions. Limits are shared by all active archive scopes.
-const ARCHIVE_CACHE_SCOPES: usize = 32;
-type RecordCacheKey = (usize, u64);
-type NodeCacheKey = (usize, u16, u64);
-const PROOF_NODE_CACHE_LIMIT: usize = 8192;
-const PROOF_CACHE_MAX_LEVEL_WIDTH: u64 = 4096;
-const RECORD_CACHE_LIMIT: usize = 256;
-const RECORD_CACHE_BYTES: usize = 2 * 1024 * 1024;
-
-struct CachedRecord {
-    bytes: Vec<u8>,
-    siblings: Vec<merkle::Hash>,
-    record: NativeRecord,
-    charge: usize,
-}
-
-#[derive(Default)]
-struct ArchiveReadCache {
-    records: HashMap<RecordCacheKey, CachedRecord>,
-    order: VecDeque<RecordCacheKey>,
-    bytes: usize,
-}
-
-impl ArchiveReadCache {
-    fn remember(
-        &mut self,
-        key: RecordCacheKey,
-        bytes: Vec<u8>,
-        siblings: Vec<merkle::Hash>,
-        record: &NativeRecord,
-    ) {
-        // Charge both the encoded record and an upper estimate of its decoded
-        // allocation footprint. Oversized records are read normally, not retained.
-        let charge = bytes
-            .capacity()
-            .saturating_mul(5)
-            .saturating_add(siblings.capacity() * std::mem::size_of::<merkle::Hash>())
-            .saturating_add(std::mem::size_of::<CachedRecord>() * 2);
-        if charge > RECORD_CACHE_BYTES {
-            return;
-        }
-        while self.bytes + charge > RECORD_CACHE_BYTES || self.records.len() >= RECORD_CACHE_LIMIT {
-            let oldest = self.order.pop_front().expect("nonempty record cache");
-            let entry = self.records.remove(&oldest).expect("cached record");
-            self.bytes -= entry.charge;
-        }
-        self.bytes += charge;
-        self.order.push_back(key);
-        self.records.insert(
-            key,
-            CachedRecord {
-                bytes,
-                siblings,
-                record: record.clone(),
-                charge,
-            },
-        );
-    }
-}
-
-#[derive(Default)]
-pub(super) struct ProofNodes {
-    scopes: Vec<String>,
-    nodes: HashMap<NodeCacheKey, merkle::Hash>,
-    order: VecDeque<NodeCacheKey>,
-    verified_records: ArchiveReadCache,
-}
-
-impl ProofNodes {
-    fn scope(&mut self, storage_key: &str) -> usize {
-        if let Some(scope) = self.scopes.iter().position(|key| key == storage_key) {
-            return scope;
-        }
-        if self.scopes.len() == ARCHIVE_CACHE_SCOPES {
-            // Reset before recycling scope IDs. Snapshot changes also replace
-            // the cache entirely, so no ID can alias an older record.
-            *self = Self::default();
-        }
-        let scope = self.scopes.len();
-        self.scopes.push(storage_key.to_owned());
-        scope
-    }
-
-    fn get(
-        &mut self,
-        key: NodeCacheKey,
-        width: u64,
-        load: impl FnOnce() -> Result<merkle::Hash>,
-    ) -> Result<merkle::Hash> {
-        if width > PROOF_CACHE_MAX_LEVEL_WIDTH {
-            return load();
-        }
-        if let Some(hash) = self.nodes.get(&key) {
-            return Ok(*hash);
-        }
-        let hash = load()?;
-        if self.nodes.len() == PROOF_NODE_CACHE_LIMIT {
-            let oldest = self.order.pop_front().expect("nonempty proof node cache");
-            self.nodes.remove(&oldest);
-        }
-        self.order.push_back(key);
-        self.nodes.insert(key, hash);
-        Ok(hash)
-    }
 }
 
 struct ReadView {

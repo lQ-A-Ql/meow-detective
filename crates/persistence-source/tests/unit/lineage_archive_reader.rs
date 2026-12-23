@@ -1,3 +1,4 @@
+use super::cache::{ARCHIVE_CACHE_SCOPES, PROOF_CACHE_MAX_LEVEL_WIDTH, PROOF_NODE_CACHE_LIMIT};
 use super::*;
 
 #[test]

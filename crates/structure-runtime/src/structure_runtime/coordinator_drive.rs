@@ -1,6 +1,9 @@
 use std::{
     collections::{BTreeSet, VecDeque},
-    sync::atomic::Ordering,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
 };
 
 use domain::structure::{ActivityState, CancellationScope, TargetFailure};
@@ -308,43 +311,56 @@ impl Coordinator<'_> {
                     continue;
                 }
             };
-            let pool = permit.pool();
-            let definition = self.prepare_activity(&key)?;
-            let item = ActivityWorkItem::new(definition, &self.proofs, permit, workers.limits())?
-                .with_resource_pool(pool)
-                .with_cancel(cancel)
-                .with_consumers(self.target_control.consumers(&key)?)?;
-            match workers.try_submit(item) {
-                Ok(()) => self.readiness.finish_dispatch_wait(
-                    &key,
-                    &self
-                        .dag
-                        .get(&key)
-                        .expect("dispatched activity exists")
-                        .work
-                        .operation_id,
-                ),
-                Err(SubmitError::Stopped(item)) if self.start.cancel.load(Ordering::Acquire) => {
-                    let _item = item;
-                    self.fail(
-                        &key,
-                        ActivityState::Cancelled,
-                        TargetFailure::Cancelled {
-                            scope: CancellationScope::Run,
-                        },
-                    )?;
-                    break;
-                }
-                Err(SubmitError::Rejected { error, .. }) => return Err(error),
-                Err(SubmitError::Full(_) | SubmitError::Stopped(_)) => {
-                    return Err(RuntimeError::InvalidOutput)
-                }
+            if !self.submit_activity_item(workers, &key, permit, cancel)? {
+                break;
             }
         }
         for key in deferred {
             self.readiness.defer_ready(key);
         }
         Ok(waiting)
+    }
+
+    fn submit_activity_item(
+        &mut self,
+        workers: &mut ActivityWorkerPool<'_, Workspace>,
+        key: &str,
+        permit: Workspace,
+        cancel: Arc<AtomicBool>,
+    ) -> Result<bool, RuntimeError> {
+        let pool = permit.pool();
+        let definition = self.prepare_activity(key)?;
+        let item = ActivityWorkItem::new(definition, &self.proofs, permit, workers.limits())?
+            .with_resource_pool(pool)
+            .with_cancel(cancel)
+            .with_consumers(self.target_control.consumers(key)?)?;
+        match workers.try_submit(item) {
+            Ok(()) => {
+                self.readiness.finish_dispatch_wait(
+                    key,
+                    &self
+                        .dag
+                        .get(key)
+                        .expect("dispatched activity exists")
+                        .work
+                        .operation_id,
+                );
+                Ok(true)
+            }
+            Err(SubmitError::Stopped(item)) if self.start.cancel.load(Ordering::Acquire) => {
+                let _item = item;
+                self.fail(
+                    key,
+                    ActivityState::Cancelled,
+                    TargetFailure::Cancelled {
+                        scope: CancellationScope::Run,
+                    },
+                )?;
+                Ok(false)
+            }
+            Err(SubmitError::Rejected { error, .. }) => Err(error),
+            Err(SubmitError::Full(_) | SubmitError::Stopped(_)) => Err(RuntimeError::InvalidOutput),
+        }
     }
 
     fn awaiting_publication(&self, key: &str) -> Result<bool, RuntimeError> {

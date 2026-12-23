@@ -100,13 +100,49 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         M: crate::CaseWriteMode,
     {
         self.require_transaction(tx.transaction())?;
+        let seal = &prepared.seal;
+        let claim = authority.claim.clone();
+        self.validate_archive_registration_header(tx, authority, prepared, &claim, seal)?;
+        if let Some(records) = &prepared.records {
+            self.validate_archive_registration_records(
+                tx,
+                authority,
+                records.as_ref(),
+                cancel,
+                catalog_contains,
+            )?;
+        }
+        let sequence = audit::append(
+            tx.transaction(),
+            &claim.case_id,
+            "system",
+            AuditAction::LineageArchivePublish,
+            &claim.intent_id,
+            seal,
+        )?;
+        self.conn.execute(
+            "INSERT INTO lineage_archives
+             (case_id,intent_id,source_id,source_revision,manifest_sha256,archive_sha256,fact_count,ledger_sequence,kind)
+             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+            params![claim.case_id,claim.intent_id,seal.source_id,seal.revision,
+                seal.manifest,seal.root,seal.count,sequence,seal.kind])?;
+        authority.effects.reset = true;
+        Ok(sequence)
+    }
+
+    fn validate_archive_registration_header(
+        &self,
+        tx: &crate::CaseWriteTx<'_>,
+        authority: &ProjectionExecutionAuthority<'_, '_>,
+        prepared: &PreparedArchiveRegistration,
+        claim: &super::super::ProjectionClaim,
+        seal: &ArchiveSeal,
+    ) -> LineageRepoResult<()> {
         if crate::connection::case_root_from_connection(self.conn)?.as_ref()
             != Some(&prepared.case_root)
         {
             return Err(LineageRepoError::Binding("archive case root"));
         }
-        let seal = &prepared.seal;
-        let claim = authority.claim.clone();
         let source = authority.receipt.source_revision();
         let intent = self
             .projection_intent(&claim.case_id, &claim.intent_id)?
@@ -134,7 +170,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
             || seal.count == 0
             || seal.count.checked_add(1) != manifest["factCount"].as_u64()
             || intent.progress.completed_items != 0
-            || intent.claim.as_ref() != Some(&claim)
+            || intent.claim.as_ref() != Some(claim)
             || !std::ptr::eq(tx.transaction(), authority.transaction)
         {
             return Err(LineageRepoError::Binding("archive registration"));
@@ -148,91 +184,87 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         {
             return Err(LineageRepoError::HeadConflict);
         }
-        if let Some(records) = &prepared.records {
-            // Sealing runs outside SQLite. Recheck mutable evidence state against the same
-            // SQLite write snapshot that makes the sealed archive visible.
-            // The visit only reads reference bodies and catalog membership. The
-            // receipt/availability checks below are still evaluated separately.
-            let mut subjects = RegistrationLookup::new(SUBJECT_MEMO_ENTRIES);
-            let mut parents = RegistrationLookup::new(PARENT_MEMO_ENTRIES);
-            records.visit(&mut |record| {
-                if cancel.load(std::sync::atomic::Ordering::Acquire) {
-                    return Err(LineageRepoError::Database(crate::DbError::ReadCancelled));
+        Ok(())
+    }
+
+    fn validate_archive_registration_records(
+        &self,
+        tx: &crate::CaseWriteTx<'_>,
+        authority: &mut ProjectionExecutionAuthority<'_, '_>,
+        records: &dyn super::VerifiedArchiveRecords,
+        cancel: &std::sync::atomic::AtomicBool,
+        catalog_contains: impl Fn(&str) -> LineageRepoResult<bool>,
+    ) -> LineageRepoResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
+        // Sealing runs outside SQLite. Recheck mutable evidence state against the same
+        // SQLite write snapshot that makes the sealed archive visible.
+        // The visit only reads reference bodies and catalog membership. The
+        // receipt/availability checks below are still evaluated separately.
+        let mut subjects = RegistrationLookup::new(SUBJECT_MEMO_ENTRIES);
+        let mut parents = RegistrationLookup::new(PARENT_MEMO_ENTRIES);
+        records.visit(&mut |record| {
+            if cancel.load(std::sync::atomic::Ordering::Acquire) {
+                return Err(LineageRepoError::Database(crate::DbError::ReadCancelled));
+            }
+            authority.require_link(tx.transaction(), record.execution)?;
+            if !matches!(
+                record.subject.kind(),
+                domain::evidence_lineage::EvidenceKind::Artifact
+                    | domain::evidence_lineage::EvidenceKind::Timeline
+            ) {
+                return Err(LineageRepoError::Binding("processing archive evidence"));
+            }
+            let subject = record.subject;
+            authority.validation.require_receipt_inputs(self, subject)?;
+            if subjects.get(subject, |id| {
+                let Some(previous) = self.bound_reference(subject, id)? else {
+                    return Ok(false);
+                };
+                if &previous != subject {
+                    return Err(LineageRepoError::Conflict("reference body"));
                 }
-                authority.require_link(tx.transaction(), record.execution)?;
-                if !matches!(
-                    record.subject.kind(),
-                    domain::evidence_lineage::EvidenceKind::Artifact
-                        | domain::evidence_lineage::EvidenceKind::Timeline
-                ) {
-                    return Err(LineageRepoError::Binding("processing archive evidence"));
-                }
-                let subject = record.subject;
-                authority.validation.require_receipt_inputs(self, subject)?;
-                if subjects.get(subject, |id| {
-                    let Some(previous) = self.bound_reference(subject, id)? else {
-                        return Ok(false);
-                    };
-                    if &previous != subject {
-                        return Err(LineageRepoError::Conflict("reference body"));
-                    }
-                    Ok(true)
-                })? {
-                    authority.validation.require_available(self, subject)?;
-                }
-                let generation = record.execution.verification().receipt().generation();
-                for parent in record.fixed_inputs {
-                    let route = if parent.kind() == EvidenceKind::File
-                        && parent.generation() == Some(generation)
-                    {
-                        parents.get(parent, |id| {
-                            if self.bound_reference(parent, id)?.is_some() {
-                                return Ok(FileParent::Published);
-                            }
-                            // A matching catalog may prove a file before its
-                            // independent namespace projection is published.
-                            let file_id = parent
-                                .local_id()
-                                .ok_or(LineageRepoError::Binding("archive parent file identity"))?;
-                            if !catalog_contains(file_id)? {
-                                return Err(LineageRepoError::Binding(
-                                    "archive parent file membership",
-                                ));
-                            }
-                            Ok(FileParent::Catalog)
-                        })?
-                    } else {
-                        FileParent::Published
-                    };
-                    match route {
-                        FileParent::Published => {
-                            authority.validation.require_available(self, parent)?
+                Ok(true)
+            })? {
+                authority.validation.require_available(self, subject)?;
+            }
+            let generation = record.execution.verification().receipt().generation();
+            for parent in record.fixed_inputs {
+                let route = if parent.kind() == EvidenceKind::File
+                    && parent.generation() == Some(generation)
+                {
+                    parents.get(parent, |id| {
+                        if self.bound_reference(parent, id)?.is_some() {
+                            return Ok(FileParent::Published);
                         }
-                        FileParent::Catalog => {
-                            authority.validation.require_generation(self, generation)?
+                        // A matching catalog may prove a file before its
+                        // independent namespace projection is published.
+                        let file_id = parent
+                            .local_id()
+                            .ok_or(LineageRepoError::Binding("archive parent file identity"))?;
+                        if !catalog_contains(file_id)? {
+                            return Err(LineageRepoError::Binding(
+                                "archive parent file membership",
+                            ));
                         }
+                        Ok(FileParent::Catalog)
+                    })?
+                } else {
+                    FileParent::Published
+                };
+                match route {
+                    FileParent::Published => {
+                        authority.validation.require_available(self, parent)?
                     }
-                    authority.validation.require_receipt_inputs(self, parent)?;
+                    FileParent::Catalog => {
+                        authority.validation.require_generation(self, generation)?
+                    }
                 }
-                Ok(())
-            })?;
-        }
-        let sequence = audit::append(
-            tx.transaction(),
-            &claim.case_id,
-            "system",
-            AuditAction::LineageArchivePublish,
-            &claim.intent_id,
-            seal,
-        )?;
-        self.conn.execute(
-            "INSERT INTO lineage_archives
-             (case_id,intent_id,source_id,source_revision,manifest_sha256,archive_sha256,fact_count,ledger_sequence,kind)
-             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
-            params![claim.case_id,claim.intent_id,seal.source_id,seal.revision,
-                seal.manifest,seal.root,seal.count,sequence,seal.kind])?;
-        authority.effects.reset = true;
-        Ok(sequence)
+                authority.validation.require_receipt_inputs(self, parent)?;
+            }
+            Ok(())
+        })
     }
 
     /// Verify the sealed bytes without owning the case writer. Registration
