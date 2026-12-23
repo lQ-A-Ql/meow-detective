@@ -154,7 +154,7 @@ impl ArchiveBuild {
             .iter()
             .fold(0u64, |count, r| count.saturating_add(r.seal.count));
         let previous = if new_records >= 1024
-            && prior_records <= new_records
+            && prior_records <= new_records.saturating_mul(16)
             && ArchiveHistory::fits(&previous)
         {
             match current_pool().try_acquire(
