@@ -40,7 +40,7 @@ pub(super) enum PublicationValidation<'a> {
 }
 
 enum Visit {
-    Enter(EvidenceRef),
+    Enter(EvidenceRef, Option<String>),
     Complete(ValidationKey, Option<u64>),
     CompleteReceiptInputs(String),
 }
@@ -216,10 +216,10 @@ impl ProjectionValidation {
         requirement: Requirement,
         published: Option<&AssertionSemanticVersion>,
     ) -> LineageRepoResult<()> {
-        let mut pending = vec![Visit::Enter(reference.clone())];
+        let mut pending = vec![Visit::Enter(reference.clone(), None)];
         let mut active = BTreeSet::new();
         while let Some(visit) = pending.pop() {
-            let reference = match visit {
+            let (reference, known_id) = match visit {
                 Visit::Complete(key, ordinal) => {
                     active.remove(&key);
                     self.memo.complete(&key, ordinal);
@@ -230,9 +230,12 @@ impl ProjectionValidation {
                     active.remove(&ValidationKey::Reference(Requirement::ReceiptInputs, id));
                     continue;
                 }
-                Visit::Enter(reference) => reference,
+                Visit::Enter(reference, known_id) => (reference, known_id),
             };
-            let id = reference.canonical_id()?;
+            let id = match known_id {
+                Some(id) => id,
+                None => reference.canonical_id()?,
+            };
             let key = ValidationKey::Reference(requirement, id.clone());
             let cached = match requirement {
                 Requirement::ReceiptInputs => self.receipt_inputs.contains(&id),
@@ -284,15 +287,27 @@ impl ProjectionValidation {
                 // fixed receipt revisions. Evicting a child proof does not change the result
                 // of a completed parent proof. Keep mutable availability on the graph memo.
                 pending.push(Visit::CompleteReceiptInputs(id));
+                pending.extend(
+                    children
+                        .into_iter()
+                        .rev()
+                        .map(|child| Visit::Enter(child, None)),
+                );
             } else {
-                let dependencies = children
-                    .iter()
-                    .map(|child| Ok(ValidationKey::Reference(requirement, child.canonical_id()?)))
-                    .collect::<LineageRepoResult<BTreeSet<_>>>()?;
+                // Reuse the identity generated for the dependency edge on entry.
+                let mut dependencies = BTreeSet::new();
+                let children = children
+                    .into_iter()
+                    .map(|child| {
+                        let id = child.canonical_id()?;
+                        dependencies.insert(ValidationKey::Reference(requirement, id.clone()));
+                        Ok(Visit::Enter(child, Some(id)))
+                    })
+                    .collect::<LineageRepoResult<Vec<_>>>()?;
                 let ordinal = self.memo.track(key.clone(), dependencies);
                 pending.push(Visit::Complete(key, ordinal));
+                pending.extend(children.into_iter().rev());
             }
-            pending.extend(children.into_iter().rev().map(Visit::Enter));
         }
         Ok(())
     }
