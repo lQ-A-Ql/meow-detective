@@ -103,6 +103,10 @@ impl<'scope, P: Send + 'scope> ActivityWorkerPool<'scope, P> {
         self.limits
     }
 
+    pub(super) fn has_outstanding(&self, matches: impl FnMut(&String) -> bool) -> bool {
+        self.outstanding.iter().any(matches)
+    }
+
     pub fn snapshot(&self) -> WorkerPoolSnapshot {
         WorkerPoolSnapshot {
             workers: self.limits.workers(),

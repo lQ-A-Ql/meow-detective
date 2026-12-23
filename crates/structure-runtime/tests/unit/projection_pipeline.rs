@@ -1011,7 +1011,7 @@ fn scheduler_turn_commits_two_pages_then_yields_before_the_third() {
             "scheduler-owner",
             &policy,
             &cancel,
-            DrainWindow::SchedulerTurn(std::time::Duration::from_secs(120)),
+            DrainWindow::SchedulerTurn(std::time::Duration::from_secs(120), false),
             &mut session,
         )
     });
@@ -1025,11 +1025,23 @@ fn scheduler_turn_commits_two_pages_then_yields_before_the_third() {
             &policy,
             &cancel,
             &mut session,
+            false,
         )
     });
     assert_eq!(second.completed_pages, 3);
     assert!(second.complete);
     assert_eq!(fact_count(&scenario.conn), 6);
+}
+
+#[test]
+fn archive_build_can_advance_but_registration_waits_for_namespace_writers() {
+    use super::super::projection::archive_turn_limit;
+
+    assert_eq!(archive_turn_limit(228, true), 16);
+    assert_eq!(archive_turn_limit(16, true), 15);
+    assert_eq!(archive_turn_limit(2, true), 1);
+    assert_eq!(archive_turn_limit(1, true), 0);
+    assert_eq!(archive_turn_limit(1, false), 1);
 }
 
 #[test]
@@ -1105,6 +1117,7 @@ fn scheduler_turn_resumes_expired_projection_from_committed_page() {
                 &policy,
                 &cancel,
                 &mut session,
+                false,
             )
         })
     };
@@ -1233,7 +1246,7 @@ fn scheduler_turn_reuses_the_previous_batch_target_and_bounds_it() {
                 "scheduler-owner",
                 &policy,
                 &cancel,
-                DrainWindow::SchedulerTurn(window),
+                DrainWindow::SchedulerTurn(window, false),
                 &mut session,
             )
         })

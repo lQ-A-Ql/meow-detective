@@ -168,7 +168,7 @@ fn an_actual_unavailable_parent_blocks_its_registered_successor_and_retains_inde
     );
     while publication.is_some() {
         assert!(runtime
-            .advance_publication(&mut publication)
+            .advance_publication(&mut publication, false)
             .unwrap()
             .1
             .is_none());
@@ -435,7 +435,7 @@ fn assert_canonical_publication_defers_sibling_cpu(recover: bool) {
                 .unwrap()
         };
         let before = canonical_lineage_snapshot(&*runtime.start.connection).unwrap();
-        let first = runtime.advance_recovery();
+        let first = runtime.advance_recovery(false);
         let claimed = repo(runtime.start.connection);
         assert_eq!(claimed.progress.completed_items, 0);
         assert_eq!(claimed.state, ProjectionState::Pending);
@@ -443,7 +443,7 @@ fn assert_canonical_publication_defers_sibling_cpu(recover: bool) {
         assert!(claimed.lease_until_ms.is_none());
         assert!(claimed.progress.cursor.is_none());
         assert!(!first.unwrap());
-        assert!(!runtime.advance_recovery().unwrap());
+        assert!(!runtime.advance_recovery(false).unwrap());
         assert_eq!(repo(runtime.start.connection), claimed);
         assert_eq!(
             canonical_lineage_snapshot(&*runtime.start.connection).unwrap(),
@@ -456,7 +456,7 @@ fn assert_canonical_publication_defers_sibling_cpu(recover: bool) {
         drop(sibling);
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
         while runtime.recovery.resident() != 0 && std::time::Instant::now() < deadline {
-            if !runtime.advance_recovery().unwrap() {
+            if !runtime.advance_recovery(false).unwrap() {
                 std::thread::sleep(std::time::Duration::from_millis(1));
             }
         }
@@ -578,7 +578,7 @@ fn assert_canonical_publication_defers_sibling_cpu(recover: bool) {
             .valid
     );
     let released_rows = runtime_rows(&*runtime.start.connection).unwrap();
-    assert!(runtime.advance_publication(&mut pending).is_err());
+    assert!(runtime.advance_publication(&mut pending, false).is_err());
     assert_eq!(
         runtime_rows(&*runtime.start.connection).unwrap(),
         released_rows

@@ -26,6 +26,7 @@ impl PendingInvestigation {
             &mut runtime.start,
             &mut self.lineage,
             &mut runtime.projection,
+            false,
         );
         match result {
             Err(RuntimeError::Lineage(LineagePublicationError::Database(error))) => {

@@ -130,14 +130,22 @@ impl<'case> Coordinator<'case> {
     pub(super) fn advance_publication(
         &mut self,
         pending: &mut Option<Box<PendingPublication>>,
+        namespace_writer_outstanding: bool,
     ) -> Result<(bool, Option<Box<PendingInvestigation>>), RuntimeError> {
         use super::lineage_completion::{drain_page, PageAdvance};
 
         let publication = pending.as_mut().ok_or(RuntimeError::InvalidOutput)?;
         let _scope = publication.permit.pool().enter();
         if let Some(lineage) = &mut publication.lineage {
-            match drain_page(&mut self.start, lineage, &mut self.projection) {
-                Ok(PageAdvance::Busy | PageAdvance::PrefetchPending) => return Ok((false, None)),
+            match drain_page(
+                &mut self.start,
+                lineage,
+                &mut self.projection,
+                namespace_writer_outstanding,
+            ) {
+                Ok(
+                    PageAdvance::Busy | PageAdvance::PrefetchPending | PageAdvance::WriterPending,
+                ) => return Ok((false, None)),
                 Ok(PageAdvance::Advanced) => return Ok((true, None)),
                 Ok(PageAdvance::Complete) => {}
                 Err(RuntimeError::Target(failure)) => {

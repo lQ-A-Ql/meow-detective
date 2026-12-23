@@ -31,7 +31,7 @@ const WRITE_WINDOW: Duration = Duration::from_millis(100);
 #[derive(Clone, Copy)]
 pub(super) enum DrainWindow {
     Pages(Option<u32>),
-    SchedulerTurn(Duration),
+    SchedulerTurn(Duration, bool),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -102,6 +102,10 @@ impl RecoveredLineage {
         self.investigation
     }
 
+    pub(crate) fn completed_page_count(&self) -> u64 {
+        self.completed_pages
+    }
+
     pub(crate) fn drain_scheduler_turn(
         &mut self,
         connection: &mut CaseWriteSession,
@@ -109,6 +113,7 @@ impl RecoveredLineage {
         policy: &StructureResourcePolicy,
         cancel: &AtomicBool,
         session: &mut ProjectionSession,
+        namespace_writer_outstanding: bool,
     ) -> LineagePublicationResult<LineageDrainReport> {
         drain_with_window(
             connection,
@@ -116,7 +121,7 @@ impl RecoveredLineage {
             projection_owner,
             policy,
             cancel,
-            DrainWindow::SchedulerTurn(WRITE_WINDOW),
+            DrainWindow::SchedulerTurn(WRITE_WINDOW, namespace_writer_outstanding),
             session,
         )
     }
@@ -178,9 +183,11 @@ pub(super) fn drain_with_window(
     window: DrainWindow,
     session: &mut ProjectionSession,
 ) -> LineagePublicationResult<LineageDrainReport> {
-    let (page_budget, one_turn, write_window) = match window {
-        DrainWindow::Pages(budget) => (budget, false, WRITE_WINDOW),
-        DrainWindow::SchedulerTurn(duration) => (None, true, duration),
+    let (page_budget, one_turn, write_window, namespace_writer_outstanding) = match window {
+        DrainWindow::Pages(budget) => (budget, false, WRITE_WINDOW, false),
+        DrainWindow::SchedulerTurn(duration, namespace_writer_outstanding) => {
+            (None, true, duration, namespace_writer_outstanding)
+        }
     };
     if connection.in_transaction() || page_budget == Some(0) {
         return Err(LineagePublicationError::Binding);
@@ -205,7 +212,19 @@ pub(super) fn drain_with_window(
             archive::investigate(connection, recovered, &lease, policy, cancel, session)?;
         } else {
             let limit = if one_turn {
-                Some(MAX_COMMIT_PAGES)
+                let remaining = recovered
+                    .pages
+                    .manifest
+                    .page_count
+                    .saturating_sub(recovered.completed_pages);
+                if remaining == 0 {
+                    return Err(LineagePublicationError::Binding);
+                }
+                let limit = archive_turn_limit(remaining, namespace_writer_outstanding);
+                if limit == 0 {
+                    return Ok(report(recovered, checkpoint));
+                }
+                Some(limit)
             } else {
                 page_budget
             };
@@ -261,6 +280,16 @@ pub(super) fn drain_with_window(
         }
     }
     Ok(report(recovered, checkpoint))
+}
+
+// The last page performs registration; earlier pages only build the private archive.
+pub(super) fn archive_turn_limit(remaining: u64, namespace_writer_outstanding: bool) -> u32 {
+    let available = if namespace_writer_outstanding {
+        remaining.saturating_sub(1)
+    } else {
+        remaining
+    };
+    available.min(u64::from(MAX_COMMIT_PAGES)) as u32
 }
 
 fn next_batch_page_limit(held: Duration, count: u32, write_window: Duration) -> u32 {

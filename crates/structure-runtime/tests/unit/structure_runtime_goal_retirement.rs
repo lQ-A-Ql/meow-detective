@@ -376,7 +376,7 @@ fn publish_actual_metadata_output(
     );
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
     while pending.is_some() && std::time::Instant::now() < deadline {
-        let _investigation = runtime.advance_publication(&mut pending).unwrap();
+        let _investigation = runtime.advance_publication(&mut pending, false).unwrap();
         if pending.is_some() {
             std::thread::sleep(std::time::Duration::from_millis(1));
         }

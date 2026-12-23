@@ -185,7 +185,10 @@ impl Coordinator<'_> {
         Ok((completed, refresh, wait))
     }
 
-    pub(super) fn advance_recovery(&mut self) -> Result<bool, RuntimeError> {
+    pub(super) fn advance_recovery(
+        &mut self,
+        namespace_writer_outstanding: bool,
+    ) -> Result<bool, RuntimeError> {
         {
             let (lineage, permit) = self
                 .recovery
@@ -194,8 +197,15 @@ impl Coordinator<'_> {
                 .ok_or(RuntimeError::InvalidOutput)?;
             let _scope = permit.pool().enter();
             use lineage_completion::PageAdvance;
-            match lineage_completion::drain_page(&mut self.start, lineage, &mut self.projection)? {
-                PageAdvance::Busy | PageAdvance::PrefetchPending => return Ok(false),
+            match lineage_completion::drain_page(
+                &mut self.start,
+                lineage,
+                &mut self.projection,
+                namespace_writer_outstanding,
+            )? {
+                PageAdvance::Busy | PageAdvance::PrefetchPending | PageAdvance::WriterPending => {
+                    return Ok(false)
+                }
                 PageAdvance::Advanced => return Ok(true),
                 PageAdvance::Complete => {}
             }

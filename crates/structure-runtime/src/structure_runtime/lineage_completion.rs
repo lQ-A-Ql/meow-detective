@@ -68,6 +68,7 @@ pub(super) fn save_checkpoint(
 pub(super) enum PageAdvance {
     Busy,
     PrefetchPending,
+    WriterPending,
     Advanced,
     Complete,
 }
@@ -76,19 +77,23 @@ pub(super) fn drain_page(
     start: &mut RuntimeStart<'_>,
     recovered: &mut crate::evidence_lineage::RecoveredLineage,
     session: &mut persistence_sqlite::repositories::ProjectionSession,
+    namespace_writer_outstanding: bool,
 ) -> Result<PageAdvance, RuntimeError> {
     crate::postprocess_timing::measure_with_outcome(
         "lineagePublishTurn",
         || {
+            let before = recovered.completed_page_count();
             let outcome = recovered.drain_scheduler_turn(
                 &mut *start.connection,
                 &start.owner.owner_id,
                 &start.request.resource_policy,
                 start.cancel,
                 session,
+                namespace_writer_outstanding,
             );
             match outcome {
                 Ok(report) if report.complete => Ok(PageAdvance::Complete),
+                Ok(report) if report.completed_pages == before => Ok(PageAdvance::WriterPending),
                 Ok(_) => Ok(PageAdvance::Advanced),
                 Err(LineagePublicationError::PrefetchPending) => Ok(PageAdvance::PrefetchPending),
                 Err(error) => {
@@ -106,6 +111,7 @@ pub(super) fn drain_page(
             Ok(PageAdvance::Complete) => "complete",
             Ok(PageAdvance::Busy) => "deferred_resource",
             Ok(PageAdvance::PrefetchPending) => "deferred_prefetch",
+            Ok(PageAdvance::WriterPending) => "deferred_namespace_writer",
             Err(_) => "error",
         },
     )

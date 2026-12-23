@@ -45,7 +45,11 @@ impl PublicationQueues {
         }
     }
 
-    fn advance(&mut self, runtime: &mut Coordinator<'_>) -> Result<bool, RuntimeError> {
+    fn advance(
+        &mut self,
+        runtime: &mut Coordinator<'_>,
+        namespace_writer_outstanding: bool,
+    ) -> Result<bool, RuntimeError> {
         let recovering = runtime.recovery.resident() != 0;
         if self.investigation_turn || (self.canonical.is_empty() && !recovering) {
             if let Some(mut task) = self.investigations.pop_front() {
@@ -56,7 +60,9 @@ impl PublicationQueues {
                         self.investigations.push_back(task);
                         Ok(!matches!(
                             step,
-                            PageAdvance::Busy | PageAdvance::PrefetchPending
+                            PageAdvance::Busy
+                                | PageAdvance::PrefetchPending
+                                | PageAdvance::WriterPending
                         ))
                     }
                 };
@@ -65,11 +71,12 @@ impl PublicationQueues {
         self.investigation_turn = true;
         if recovering && (self.recovery_turn || self.canonical.is_empty()) {
             self.recovery_turn = false;
-            return runtime.advance_recovery();
+            return runtime.advance_recovery(namespace_writer_outstanding);
         } else if let Some(task) = self.canonical.pop_front() {
             self.recovery_turn = true;
             let mut pending = Some(task);
-            let (advanced, investigation) = runtime.advance_publication(&mut pending)?;
+            let (advanced, investigation) =
+                runtime.advance_publication(&mut pending, namespace_writer_outstanding)?;
             self.investigations.extend(investigation);
             self.canonical.extend(pending);
             return Ok(advanced);
@@ -139,7 +146,14 @@ impl Coordinator<'_> {
                         )?;
                     }
                     if publications.len() + self.recovery.resident() > 0 {
-                        advanced = publications.advance(self)?;
+                        // Queued namespace work may also open and write its checkpoint.
+                        // Do not start a long archive registration until those writers finish.
+                        let namespace_writer_outstanding = workers.has_outstanding(|key| {
+                            self.dag.get(key).is_some_and(|activity| {
+                                activity.work.operation_id == "traverse-native-namespace"
+                            })
+                        });
+                        advanced = publications.advance(self, namespace_writer_outstanding)?;
                         waiting_for_resources |= !advanced;
                     }
                 }
