@@ -10,7 +10,7 @@ mod kubernetes;
 mod provenance;
 mod pve;
 
-pub use facts::SourceTopologyFacts;
+pub use facts::{SourceTopologyFacts, TopologyAssertionRecord};
 
 /// Observe one published source without changing source or case storage.
 ///

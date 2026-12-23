@@ -253,15 +253,12 @@ fn nested_pipeline_reuses_registered_id_and_exposes_child_catalog_and_bytes() {
             let bytes = range.range.raw_bytes;
             assert_eq!(bytes, b"Hello World");
             assert_eq!(
-                nested_evidence_service::list_for_parent(
-                    conn,
-                    &case.active.case_root,
-                    &case.active.meta.id,
-                    result.lineage.parent_file_ref.source().unwrap(),
-                )
-                .unwrap()[0]
+                persistence_sqlite::repositories::NestedEvidenceRepo::new(conn)
+                    .find_by_parent(&domain::DataSourceId("parent".into()))
+                    .unwrap()[0]
                     .derived_data_source_id
-                    .as_deref(),
+                    .as_ref()
+                    .map(|id| id.0.as_str()),
                 Some(source.id.0.as_str())
             );
             assert_eq!(

@@ -105,7 +105,6 @@ fn preflight_case_workspace(
             recovery.disposition
         )));
     }
-    ensure_global_detail_boundary(&conn)?;
     ensure_supported_data_source_platforms_for_case(&conn, case_id)?;
     structure_runtime::runs::recover_case_runs(&mut conn, root, &case_id.0).map_err(|error| {
         CaseServiceError::InvalidCaseDir(format!("structure run recovery failed: {error}"))
@@ -146,16 +145,6 @@ fn ensure_storage_manifest(root: &Path, case_id: &CaseId) -> Result<()> {
     source_kernel::storage::validate_case(root, &case_id.0)
         .map(|_| ())
         .map_err(|error| CaseServiceError::UnsupportedStorageFormat(error.to_string()))
-}
-
-fn ensure_global_detail_boundary(conn: &(impl CaseReadAccess + ?Sized)) -> Result<()> {
-    if conn.has_legacy_detail_tables()? {
-        return Err(CaseServiceError::InvalidCaseDir(
-            "case database contains forbidden global detail tables; re-import is required"
-                .to_owned(),
-        ));
-    }
-    Ok(())
 }
 
 fn ensure_current_source_schemas(

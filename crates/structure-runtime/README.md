@@ -28,10 +28,9 @@
 拓扑活动失败保留已经发布的目录和文件。
 显式内容目标继续按其自身能力执行。
 
-`provenance_assertions`的写入接受已提交的当前语义版本，
-旧记录在替换或移除前保存其原始内容，历史来源版本和receipt保持未知。
-`linux_topology_*`、来源环境索引和`analysis_object_links`继续供现有查询使用，
-共享scope按来源更新成员，不清除其他来源的投影。
+`provenance_assertions` 已退役，拓扑断言事实仅保存在规范的 `0083_evidence_lineage`（`provenance_assertion_versions`）。
+`linux_topology_*`、来源环境索引和 `analysis_object_links`（已移除 `provenance_assertion_id`）继续供现有查询使用，
+共享 scope 按来源更新成员，不清除其他来源的投影。
 
 ## 能力与验证
 

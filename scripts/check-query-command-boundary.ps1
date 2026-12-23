@@ -11,7 +11,6 @@ $policies = [ordered]@{
   "digest_commands.rs" = @("list_evidence_digests")
   "carving_commands.rs" = @("read_carved_artifact_range", "search_carved_artifacts")
   "evidence_task_commands.rs" = @("get_content_index_coverage", "get_evidence_task")
-  "case_commands/metrics.rs" = @("get_nested_evidence_lineage")
   "case_commands/metrics/sources.rs" = @(
     "get_case_metrics",
     "get_recent_objects",

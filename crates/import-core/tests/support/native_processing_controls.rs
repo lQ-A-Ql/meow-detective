@@ -1,7 +1,6 @@
 use domain::DataSourcePlatform;
 use persistence_sqlite::repositories::DataSourceProcessingPhaseRepo;
 use persistence_sqlite::repositories::DataSourceRepo;
-use persistence_sqlite::repositories::ProcessingPhase;
 
 use super::fixture::Fixture;
 
@@ -17,15 +16,10 @@ impl Fixture {
 
     pub fn assert_no_phase_records(&self) {
         let phase = DataSourceProcessingPhaseRepo::new(&self.conn);
-        for kind in [
-            ProcessingPhase::Graph,
-            ProcessingPhase::Platform,
-            ProcessingPhase::Artifacts,
-            ProcessingPhase::Search,
-            ProcessingPhase::Timeline,
-        ] {
-            assert!(phase.find(&self.source().id, kind).unwrap().is_none());
-        }
+        assert!(phase
+            .list_for_data_source(&self.source().id)
+            .unwrap()
+            .is_empty());
         assert_eq!(
             DataSourceRepo::new(&self.conn)
                 .find_storage(&self.source().id)

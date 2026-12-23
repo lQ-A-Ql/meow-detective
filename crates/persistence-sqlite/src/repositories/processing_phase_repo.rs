@@ -331,14 +331,7 @@ impl<'a, M: crate::CaseAccessMode> DataSourceProcessingPhaseRepo<'a, M> {
                     completed_at, heartbeat_at, lease_expires_at, updated_at
              FROM data_source_processing_phases
              WHERE data_source_id = ?1
-             ORDER BY CASE phase
-                WHEN 'catalog' THEN 0
-                WHEN 'graph' THEN 1
-                WHEN 'platform' THEN 2
-                WHEN 'artifacts' THEN 3
-                WHEN 'timeline' THEN 4
-                WHEN 'search' THEN 5
-             END",
+             ORDER BY phase",
         )?;
         let stored = statement
             .query_map([&data_source_id.0], read_stored)?

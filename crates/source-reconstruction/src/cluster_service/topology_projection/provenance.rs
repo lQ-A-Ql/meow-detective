@@ -1,12 +1,11 @@
-use persistence_sqlite::repositories::ProvenanceAssertionRecord;
-
+use super::facts::TopologyAssertionRecord;
 use super::SourceTopologyFacts;
 
-pub(super) fn collect(facts: &SourceTopologyFacts) -> Vec<ProvenanceAssertionRecord> {
+pub(super) fn collect(facts: &SourceTopologyFacts) -> Vec<TopologyAssertionRecord> {
     let source = &facts.capture.source;
     let mut assertions = Vec::new();
     for membership in &facts.memberships {
-        assertions.push(ProvenanceAssertionRecord {
+        assertions.push(TopologyAssertionRecord {
             id: format!(
                 "topology-membership:{}:{}:{}",
                 membership.scope_id, membership.data_source_id, membership.role
@@ -30,7 +29,7 @@ pub(super) fn collect(facts: &SourceTopologyFacts) -> Vec<ProvenanceAssertionRec
         });
     }
     for edge in &facts.edges {
-        assertions.push(ProvenanceAssertionRecord {
+        assertions.push(TopologyAssertionRecord {
             id: format!(
                 "topology-edge:{}:{}:{}",
                 edge.source_scope_id, edge.target_scope_id, edge.edge_kind
@@ -55,11 +54,11 @@ pub(super) fn collect(facts: &SourceTopologyFacts) -> Vec<ProvenanceAssertionRec
 
 fn append_file_assertions(
     facts: &SourceTopologyFacts,
-    assertions: &mut Vec<ProvenanceAssertionRecord>,
+    assertions: &mut Vec<TopologyAssertionRecord>,
 ) {
     for (scope_id, files) in &facts.scope_file_basis {
         for file in files {
-            assertions.push(ProvenanceAssertionRecord {
+            assertions.push(TopologyAssertionRecord {
                 id: format!(
                     "topology-file:{scope_id}:{}:{}",
                     file.data_source_id.0, file.id.0

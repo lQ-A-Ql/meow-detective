@@ -1,5 +1,3 @@
-use std::collections::BTreeSet;
-
 use rusqlite::params;
 
 use super::TopologyProjectionRepo;
@@ -11,7 +9,6 @@ impl<M: CaseWriteMode> TopologyProjectionRepo<'_, M> {
         case_id: &str,
         source_id: &str,
         projection_id: &str,
-        current_assertion_ids: &BTreeSet<&str>,
     ) -> DbResult<()> {
         let scopes = [
             format!("scope:physical-host:{projection_id}:{source_id}"),
@@ -47,43 +44,6 @@ impl<M: CaseWriteMode> TopologyProjectionRepo<'_, M> {
                     scopes[5]
                 ],
             )?;
-        }
-        self.cleanup_assertions(case_id, source_id, &scopes, current_assertion_ids)
-    }
-
-    fn cleanup_assertions(
-        &self,
-        case_id: &str,
-        source_id: &str,
-        scopes: &[String; 6],
-        current: &BTreeSet<&str>,
-    ) -> DbResult<()> {
-        let mut statement = self.conn.prepare(
-            "SELECT id FROM provenance_assertions
-             WHERE case_id=?1 AND source_data_source_id=?2 AND confidence='candidate'
-                AND parser='linux.topology_projection' AND subject_domain='environment'
-                AND (subject_id=?3 OR subject_id=?4
-                    OR substr(subject_id,1,length(?5))=?5
-                    OR subject_id=?6 OR subject_id=?7 OR subject_id=?8)",
-        )?;
-        let ids = statement
-            .query_map(
-                params![
-                    case_id, source_id, scopes[0], scopes[1], scopes[2], scopes[3], scopes[4],
-                    scopes[5]
-                ],
-                |row| row.get::<_, String>(0),
-            )?
-            .collect::<Result<Vec<_>, _>>()?;
-        for id in ids {
-            if !current.contains(id.as_str()) {
-                self.conn.execute(
-                    "DELETE FROM provenance_assertions
-                     WHERE id=?1 AND case_id=?2 AND source_data_source_id=?3
-                        AND confidence='candidate' AND parser='linux.topology_projection'",
-                    params![id, case_id, source_id],
-                )?;
-            }
         }
         Ok(())
     }

@@ -77,19 +77,19 @@ powershell -ExecutionPolicy Bypass -File scripts/check-layer-fanout-guard.ps1
 | 事实 | 当前值 |
 |---|---:|
 | Rust workspace crate | 55 |
-| Tauri commands | 160 |
+| Tauri commands | 158 |
 | app-services source modules | 32 |
-| SQLite repositories | 79 logical repositories |
-| SQLite migration scripts | 106 |
+| SQLite repositories | 78 logical repositories |
+| SQLite migration scripts | 111 |
 | frontend test files | 205 |
 
 | 路径 | 数量 |
 |---|---:|
 | `frontend/src/app/pages/*.tsx` | 12 |
 | `frontend/tests/**/*.{test,spec}.{ts,tsx}` | 205 |
-| `apps/desktop/src-tauri/src/command_handler.rs` | 160 |
+| `apps/desktop/src-tauri/src/command_handler.rs` | 158 |
 
-SQLite migration scripts 总计跨两个存储所有者：`crates/persistence-sqlite/src/migrations/scripts/` 有 81 个案件/案件图谱脚本，`crates/persistence-source/src/migrations/scripts/` 有 25 个来源/staging 脚本。来源迁移注册与执行由 `persistence-source` 管理，不再从案件迁移目录加载。
+SQLite migration scripts 总计跨两个存储所有者：`crates/persistence-sqlite/src/migrations/scripts/` 有 85 个案件/案件图谱脚本，`crates/persistence-source/src/migrations/scripts/` 有 26 个来源/staging 脚本。来源迁移注册与执行由 `persistence-source` 管理，不再从案件迁移目录加载。
 
 能力边界由模块可见性、依赖方向和资源所有权约束。源码体积由模块与函数守卫检查；资源预算由运行时准入管理。
 

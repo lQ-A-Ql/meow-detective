@@ -1,33 +1,8 @@
 use super::*;
 use persistence_sqlite::repositories::{
-    ExecutionBinding, PreparedProjectionBatch, ProjectionExecutionCache, SealedLineageCursor,
-    SealedLineageFact, SealedLineagePage, SnapshotExecutionEvidence, VerifiedLineagePage,
-    MAX_LINEAGE_RECORD_BYTES,
+    ExecutionBinding, PreparedProjectionBatch, ProjectionExecutionCache, SealedLineageFact,
+    SnapshotExecutionEvidence, MAX_LINEAGE_RECORD_BYTES,
 };
-
-fn verified_page(facts: Vec<SealedLineageFact>) -> VerifiedLineagePage {
-    let page = SealedLineagePage {
-        binding_sha256: "a".repeat(64),
-        index: 0,
-        previous: None,
-        facts,
-    };
-    let bytes = serde_json::to_vec(&page).unwrap();
-    let cursor = SealedLineageCursor {
-        index: 0,
-        page_sha256: hex::encode(Sha256::digest(&bytes)),
-    };
-    VerifiedLineagePage::decode(
-        &bytes,
-        &cursor,
-        &page.binding_sha256,
-        1,
-        page.facts.len() as u32,
-        bytes.len() as u64,
-        std::num::NonZeroUsize::MIN,
-    )
-    .unwrap()
-}
 
 #[test]
 fn projection_reuses_snapshot_checkpoint_until_local_or_external_changes() {
@@ -64,23 +39,17 @@ fn projection_reuses_snapshot_checkpoint_until_local_or_external_changes() {
                 let mut authority = repository
                     .projection_execution_authority(transaction, &projection.claim, 101, None)
                     .unwrap();
-                for position in 0..8 {
-                    let version =
-                        facts.fact(&format!("snapshot-fact-{position}"), Confidence::Candidate);
-                    repository
-                        .publish_projection_execution_in_transaction(
-                            transaction,
-                            &publication(
-                                &version,
-                                LineageRelationKind::Observation,
-                                HeadExpectation::Absent,
-                            ),
-                            &projection.link(&version),
-                            Some(&evidence),
-                            &mut authority,
+                let batch = (0..8)
+                    .map(|position| {
+                        (
+                            facts.fact(&format!("snapshot-fact-{position}"), Confidence::Candidate),
+                            LineageRelationKind::Observation,
                         )
-                        .unwrap();
-                }
+                    })
+                    .collect();
+                projection
+                    .publish_batch(transaction, batch, Some(&evidence), &mut authority)
+                    .unwrap();
                 assert_eq!(reads.load(std::sync::atomic::Ordering::Relaxed), 1);
                 authority.complete_page(
                     transaction,
@@ -103,32 +72,44 @@ fn projection_reuses_snapshot_checkpoint_until_local_or_external_changes() {
             &fixture.connection
         };
         lineage_fixtures::delete_snapshot_checkpoint(mutation, "case-a", &receipt.id).unwrap();
+        let version = facts.fact("snapshot-checkpoint-removed", Confidence::Candidate);
         with_rollback(&mut fixture.connection, |transaction| {
             let repository = EvidenceLineageRepo::new(transaction);
             let mut authority = repository
                 .projection_execution_authority(transaction, &projection.claim, 102, Some(cache))
                 .unwrap();
-            let version = facts.fact("snapshot-checkpoint-removed", Confidence::Candidate);
             assert!(matches!(
-                repository.publish_projection_execution_in_transaction(
+                projection.publish_batch(
                     transaction,
-                    &publication(
-                        &version,
-                        LineageRelationKind::Observation,
-                        HeadExpectation::Absent
-                    ),
-                    &projection.link(&version),
+                    vec![(version.clone(), LineageRelationKind::Observation)],
                     Some(&evidence),
                     &mut authority,
                 ),
                 Err(LineageRepoError::NotFound("snapshot output checkpoint")),
             ));
-            assert!(repository
-                .version("case-a", version.identity().version_id())
-                .unwrap()
-                .is_none());
+            assert!(matches!(
+                authority.complete_page(
+                    transaction,
+                    &projection.claim,
+                    &ProjectionProgress {
+                        completed_items: 2,
+                        cursor: None,
+                    },
+                    2,
+                    102,
+                    100_000,
+                ),
+                Err(LineageRepoError::Binding(
+                    "partial projection write must roll back"
+                ))
+            ));
             Ok(())
         });
+        assert!(fixture
+            .repo()
+            .version("case-a", version.identity().version_id())
+            .unwrap()
+            .is_none());
     }
 }
 
@@ -167,33 +148,46 @@ fn projection_page_failure_reverts_earlier_facts_even_if_the_caller_commits() {
         LineageRows::Audit,
     ];
     let before = tables.map(|table| count(&fixture.connection, table));
-    fixture
-        .connection
-        .with_immediate_tx::<_, LineageRepoError>(|transaction| {
-            let repository = EvidenceLineageRepo::new(transaction);
-            let mut authority = repository
-                .projection_execution_authority(transaction, &projection.claim, 101, None)
-                .unwrap();
-            let batch = PreparedProjectionBatch::prepare_serial(
-                &verified,
-                authority.binding(),
-                0..verified.page().facts.len(),
-                1024 * 1024,
-            )
+    with_rollback(&mut fixture.connection, |transaction| {
+        let repository = EvidenceLineageRepo::new(transaction);
+        let mut authority = repository
+            .projection_execution_authority(transaction, &projection.claim, 101, None)
             .unwrap();
-            assert!(matches!(
-                repository.publish_prepared_projection_batch_in_transaction(
-                    transaction,
-                    &batch,
-                    "system",
-                    None,
-                    &mut authority,
-                ),
-                Err(LineageRepoError::Binding("execution fixed source inputs")),
-            ));
-            Ok(())
-        })
+        let batch = PreparedProjectionBatch::prepare_serial(
+            &verified,
+            authority.binding(),
+            0..verified.page().facts.len(),
+            1024 * 1024,
+        )
         .unwrap();
+        assert!(matches!(
+            repository.publish_prepared_projection_in_page(
+                transaction,
+                &batch,
+                "system",
+                None,
+                &mut authority,
+            ),
+            Err(LineageRepoError::Binding("execution fixed source inputs")),
+        ));
+        assert!(matches!(
+            authority.complete_page(
+                transaction,
+                &projection.claim,
+                &ProjectionProgress {
+                    completed_items: 1,
+                    cursor: None,
+                },
+                1,
+                101,
+                100_000,
+            ),
+            Err(LineageRepoError::Binding(
+                "partial projection write must roll back"
+            ))
+        ));
+        Ok(())
+    });
     assert_eq!(
         tables.map(|table| count(&fixture.connection, table)),
         before
@@ -275,6 +269,22 @@ fn prepared_projection_batch_matches_ordinary_sql_rows_and_enforces_binding_and_
         projection_prepared.link.verification().receipt().clone(),
     );
 
+    // Binding mismatch enforcement: wrong ExecutionBinding rejected before any SQL write.
+    with_rollback(&mut fixture_prepared.connection, |tx| {
+        let repo = EvidenceLineageRepo::new(tx);
+        let mut auth = repo
+            .projection_execution_authority(tx, &projection_prepared.claim, 101, None)
+            .unwrap();
+        let wrong_batch =
+            PreparedProjectionBatch::prepare_serial(&verified, &wrong_binding, 0..1, 1024 * 1024)
+                .unwrap();
+        assert!(matches!(
+            repo.publish_prepared_projection_in_page(tx, &wrong_batch, "system", None, &mut auth),
+            Err(LineageRepoError::Binding("projection execution authority"))
+        ));
+        Ok(())
+    });
+
     // Publish via PreparedProjectionBatch split into two batches (order: rev -> index 1 then index 0).
     let binding = fixture_prepared
         .connection
@@ -299,59 +309,37 @@ fn prepared_projection_batch_matches_ordinary_sql_rows_and_enforces_binding_and_
                 Err(LineageRepoError::Limit("prepared projection batch bytes"))
             ));
 
-            // Binding mismatch enforcement: wrong ExecutionBinding rejected before any SQL write.
-            let wrong_batch = PreparedProjectionBatch::prepare_serial(
-                &verified,
-                &wrong_binding,
-                0..1,
-                1024 * 1024,
-            )
-            .unwrap();
-            assert!(matches!(
-                repo.publish_prepared_projection_batch_in_transaction(
-                    tx,
-                    &wrong_batch,
-                    "system",
-                    None,
-                    &mut auth,
-                ),
-                Err(LineageRepoError::Binding("projection execution authority"))
-            ));
-
             let batch1 =
                 PreparedProjectionBatch::prepare_serial(&verified, &binding, 1..2, 1024 * 1024)
                     .unwrap();
             assert_eq!(batch0.range(), 0..1);
             assert_eq!(batch1.range(), 1..2);
-            repo.publish_prepared_projection_batch_in_transaction(
-                tx, &batch0, "system", None, &mut auth,
-            )
-            .unwrap();
-            repo.publish_prepared_projection_batch_in_transaction(
-                tx, &batch1, "system", None, &mut auth,
-            )
-            .unwrap();
+            repo.publish_prepared_projection_in_page(tx, &batch0, "system", None, &mut auth)
+                .unwrap();
+            repo.publish_prepared_projection_in_page(tx, &batch1, "system", None, &mut auth)
+                .unwrap();
             Ok(binding)
         })
         .unwrap();
 
-    // Publish identical facts through single-item ordinary projection path.
+    // Publish identical facts through the ordinary non-batch publication path.
     let ordinary_facts = build_facts(&fixture_ordinary, &projection_ordinary);
     fixture_ordinary
         .connection
         .with_immediate_tx::<_, LineageRepoError>(|tx_ord| {
             let repo_ord = EvidenceLineageRepo::new(tx_ord);
-            let mut auth_ord = repo_ord
-                .projection_execution_authority(tx_ord, &projection_ordinary.claim, 101, None)
-                .unwrap();
             for fact in ordinary_facts.iter().rev() {
                 repo_ord
-                    .publish_projection_execution_in_transaction(
+                    .publish_in_transaction(
                         tx_ord,
                         &publication(&fact.version, fact.relation, HeadExpectation::Absent),
+                    )
+                    .unwrap();
+                repo_ord
+                    .record_execution_in_transaction(
+                        tx_ord,
                         &projection_ordinary.link(&fact.version),
-                        None,
-                        &mut auth_ord,
+                        "system",
                     )
                     .unwrap();
             }

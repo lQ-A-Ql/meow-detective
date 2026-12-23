@@ -43,17 +43,17 @@ fn case_recovery_fails_expired_running_processing_phases() {
     let claim = repository
         .claim(
             &source_id,
-            ProcessingPhase::Artifacts,
+            ProcessingPhase::Catalog,
             1,
             FINGERPRINT,
             "previous-process",
         )
-        .expect("claim artifacts phase");
+        .expect("claim catalog phase");
     assert!(matches!(claim, ProcessingPhaseClaim::Acquired(_)));
     persistence_sqlite::test_fixtures::structure_expire_processing_phase_lease(
         &connection,
         &source_id,
-        ProcessingPhase::Artifacts,
+        ProcessingPhase::Catalog,
     )
     .expect("expire abandoned processing lease");
 
@@ -62,7 +62,7 @@ fn case_recovery_fails_expired_running_processing_phases() {
         1
     );
     let recovered = repository
-        .find(&source_id, ProcessingPhase::Artifacts)
+        .find(&source_id, ProcessingPhase::Catalog)
         .expect("query phase")
         .expect("phase exists");
     assert_eq!(recovered.state, ProcessingPhaseState::Failed);

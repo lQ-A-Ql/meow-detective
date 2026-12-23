@@ -7,42 +7,20 @@ use crate::connection::{DbError, DbResult};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ProcessingPhase {
     Catalog,
-    Graph,
-    Platform,
-    Artifacts,
-    Timeline,
-    Search,
 }
 
 impl ProcessingPhase {
-    pub const ALL: [Self; 6] = [
-        Self::Catalog,
-        Self::Graph,
-        Self::Platform,
-        Self::Artifacts,
-        Self::Timeline,
-        Self::Search,
-    ];
+    pub const ALL: [Self; 1] = [Self::Catalog];
 
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Catalog => "catalog",
-            Self::Graph => "graph",
-            Self::Platform => "platform",
-            Self::Artifacts => "artifacts",
-            Self::Timeline => "timeline",
-            Self::Search => "search",
         }
     }
 
     pub(super) fn from_storage(value: &str) -> DbResult<Self> {
         match value {
             "catalog" => Ok(Self::Catalog),
-            "graph" => Ok(Self::Graph),
-            "platform" => Ok(Self::Platform),
-            "artifacts" => Ok(Self::Artifacts),
-            "timeline" => Ok(Self::Timeline),
-            "search" => Ok(Self::Search),
             _ => Err(DbError::System(format!(
                 "stored processing phase is invalid: {value}"
             ))),

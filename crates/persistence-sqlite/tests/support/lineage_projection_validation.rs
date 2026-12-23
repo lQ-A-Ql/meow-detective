@@ -7,8 +7,9 @@ mod recovery_efficiency;
 mod session_tests;
 use persistence_sqlite::{
     repositories::{
-        ProjectionClaim, ProjectionExecutionAuthority, StructureActivityRepo,
-        NATIVE_EXECUTION_PROJECTION,
+        ExecutionBinding, PreparedProjectionBatch, ProjectionClaim, ProjectionExecutionAuthority,
+        SealedLineageCursor, SealedLineageFact, SealedLineagePage, SnapshotExecutionEvidence,
+        StructureActivityRepo, VerifiedLineagePage, NATIVE_EXECUTION_PROJECTION,
     },
     CaseWriteTx,
 };
@@ -16,6 +17,7 @@ use persistence_sqlite::{
 struct ProjectionFixture {
     claim: ProjectionClaim,
     link: ExecutionEvidenceLink,
+    binding: ExecutionBinding,
 }
 
 impl ProjectionFixture {
@@ -109,7 +111,17 @@ impl ProjectionFixture {
                 )
             })
             .unwrap();
-        Self { claim, link }
+        let binding = ExecutionBinding::new(
+            owner,
+            work_key,
+            activity.definition_sha256,
+            link.verification().receipt().clone(),
+        );
+        Self {
+            claim,
+            link,
+            binding,
+        }
     }
 
     fn link(&self, version: &AssertionSemanticVersion) -> ExecutionEvidenceLink {
@@ -123,26 +135,80 @@ impl ProjectionFixture {
         .unwrap()
     }
 
+    fn batch(
+        &self,
+        facts: Vec<(AssertionSemanticVersion, LineageRelationKind)>,
+    ) -> PreparedProjectionBatch {
+        let len = facts.len();
+        let page = facts
+            .into_iter()
+            .map(|(version, relation)| SealedLineageFact {
+                version,
+                relation,
+                verification: self.link.verification().kind(),
+                coverage: None,
+                record: None,
+            })
+            .collect();
+        let verified = verified_page(page);
+        PreparedProjectionBatch::prepare_serial(&verified, &self.binding, 0..len, 4 * 1024 * 1024)
+            .unwrap()
+    }
+
     fn publish(
         &self,
         transaction: &CaseWriteTx<'_>,
         version: &AssertionSemanticVersion,
         authority: &mut ProjectionExecutionAuthority<'_, '_>,
     ) -> Result<(), LineageRepoError> {
-        EvidenceLineageRepo::new(transaction)
-            .publish_projection_execution_in_transaction(
-                transaction,
-                &publication(
-                    version,
-                    LineageRelationKind::ContentDependency,
-                    HeadExpectation::Absent,
-                ),
-                &self.link(version),
-                None,
-                authority,
-            )
-            .map(|_| ())
+        self.publish_batch(
+            transaction,
+            vec![(version.clone(), LineageRelationKind::ContentDependency)],
+            None,
+            authority,
+        )
     }
+
+    fn publish_batch(
+        &self,
+        transaction: &CaseWriteTx<'_>,
+        facts: Vec<(AssertionSemanticVersion, LineageRelationKind)>,
+        evidence: Option<&SnapshotExecutionEvidence>,
+        authority: &mut ProjectionExecutionAuthority<'_, '_>,
+    ) -> Result<(), LineageRepoError> {
+        let batch = self.batch(facts);
+        EvidenceLineageRepo::new(transaction).publish_prepared_projection_in_page(
+            transaction,
+            &batch,
+            "system",
+            evidence,
+            authority,
+        )
+    }
+}
+
+fn verified_page(facts: Vec<SealedLineageFact>) -> VerifiedLineagePage {
+    let page = SealedLineagePage {
+        binding_sha256: "a".repeat(64),
+        index: 0,
+        previous: None,
+        facts,
+    };
+    let bytes = serde_json::to_vec(&page).unwrap();
+    let cursor = SealedLineageCursor {
+        index: 0,
+        page_sha256: hex::encode(Sha256::digest(&bytes)),
+    };
+    VerifiedLineagePage::decode(
+        &bytes,
+        &cursor,
+        &page.binding_sha256,
+        1,
+        page.facts.len() as u32,
+        bytes.len() as u64,
+        std::num::NonZeroUsize::MIN,
+    )
+    .unwrap()
 }
 
 #[test]
@@ -322,6 +388,61 @@ fn projection_dependency_validation_reuses_committed_pages_and_rechecks_changed_
 fn projection_dependency_validation_rejects_inputs_outside_its_receipt_atomically() {
     let mut fixture = Fixture::new();
     let projection = ProjectionFixture::new(&mut fixture, "foreign-dependency-validation");
+    let valid = fixture
+        .facts
+        .fact("valid-projection-input", Confidence::Candidate);
+    let foreign = SourceRevisionRepo::new(&fixture.connection)
+        .current("case-a", "alternate-a")
+        .unwrap()
+        .0;
+    let invalid = fact(
+        "foreign-projection-input",
+        EvidenceRef::source_revision(fixture.facts.source.clone()).unwrap(),
+        vec![EvidenceRef::source_revision(foreign).unwrap()],
+        Confidence::Candidate,
+    );
+    let before = count(&fixture.connection, LineageRows::Ledger);
+    with_rollback(&mut fixture.connection, |transaction| {
+        let repository = EvidenceLineageRepo::new(transaction);
+        let mut authority = repository
+            .projection_execution_authority(transaction, &projection.claim, 101, None)
+            .unwrap();
+        projection
+            .publish(transaction, &valid, &mut authority)
+            .unwrap();
+        assert!(matches!(
+            projection.publish(transaction, &invalid, &mut authority),
+            Err(LineageRepoError::Binding("execution fixed source inputs"))
+        ));
+        assert!(matches!(
+            authority.complete_page(
+                transaction,
+                &projection.claim,
+                &ProjectionProgress {
+                    completed_items: 1,
+                    cursor: None,
+                },
+                1,
+                101,
+                100_000,
+            ),
+            Err(LineageRepoError::Binding(
+                "partial projection write must roll back"
+            ))
+        ));
+        Ok(())
+    });
+    assert!(fixture
+        .repo()
+        .version("case-a", valid.identity().version_id())
+        .unwrap()
+        .is_none());
+    assert!(fixture
+        .repo()
+        .version("case-a", invalid.identity().version_id())
+        .unwrap()
+        .is_none());
+    assert_eq!(count(&fixture.connection, LineageRows::Ledger), before);
     fixture
         .connection
         .with_immediate_tx::<_, LineageRepoError>(|transaction| {
@@ -329,32 +450,9 @@ fn projection_dependency_validation_rejects_inputs_outside_its_receipt_atomicall
             let mut authority = repository
                 .projection_execution_authority(transaction, &projection.claim, 101, None)
                 .unwrap();
-            let valid = fixture
-                .facts
-                .fact("valid-projection-input", Confidence::Candidate);
             projection
                 .publish(transaction, &valid, &mut authority)
                 .unwrap();
-            let foreign = SourceRevisionRepo::new(transaction)
-                .current("case-a", "alternate-a")
-                .unwrap()
-                .0;
-            let invalid = fact(
-                "foreign-projection-input",
-                EvidenceRef::source_revision(fixture.facts.source.clone()).unwrap(),
-                vec![EvidenceRef::source_revision(foreign).unwrap()],
-                Confidence::Candidate,
-            );
-            let before = count(transaction, LineageRows::Ledger);
-            assert!(matches!(
-                projection.publish(transaction, &invalid, &mut authority),
-                Err(LineageRepoError::Binding("execution fixed source inputs"))
-            ));
-            assert!(repository
-                .version("case-a", invalid.identity().version_id())
-                .unwrap()
-                .is_none());
-            assert_eq!(count(transaction, LineageRows::Ledger), before);
             let next = fact(
                 "valid-after-rejection",
                 EvidenceRef::source_revision(fixture.facts.source.clone()).unwrap(),
@@ -375,48 +473,52 @@ fn projection_dependency_validation_rejects_receipt_substitution_and_same_transa
     let mut fixture = Fixture::new();
     let projection = ProjectionFixture::new(&mut fixture, "bound-projection-validation");
     let independent = ProjectionFixture::new(&mut fixture, "independent-projection-validation");
-    fixture
-        .connection
-        .with_immediate_tx::<_, LineageRepoError>(|transaction| {
-            let repository = EvidenceLineageRepo::new(transaction);
-            let mut authority = repository
-                .projection_execution_authority(transaction, &projection.claim, 101, None)
-                .unwrap();
-            let version = fixture
-                .facts
-                .fact("bound-projection-input", Confidence::Candidate);
-            assert!(matches!(
-                independent.publish(transaction, &version, &mut authority),
-                Err(LineageRepoError::Binding("projection execution authority"))
-            ));
-            projection
-                .publish(transaction, &version, &mut authority)
-                .unwrap();
-            SourceRevisionRepo::new(transaction)
-                .bind(
-                    "case-a",
-                    "parent-a",
-                    &content(b"parent changed in transaction"),
-                    true,
-                )
-                .unwrap();
-            let next = fact(
-                "stale-projection-input",
-                EvidenceRef::source_revision(fixture.facts.source.clone()).unwrap(),
-                vec![EvidenceRef::assertion(version.identity().clone()).unwrap()],
-                Confidence::Candidate,
-            );
-            assert!(projection
-                .publish(transaction, &next, &mut authority)
-                .is_err());
-            assert!(repository
-                .version("case-a", next.identity().version_id())
-                .unwrap()
-                .is_none());
-            drop(authority);
-            Ok(())
-        })
-        .unwrap();
+    let version = fixture
+        .facts
+        .fact("bound-projection-input", Confidence::Candidate);
+    with_rollback(&mut fixture.connection, |transaction| {
+        let repository = EvidenceLineageRepo::new(transaction);
+        let mut authority = repository
+            .projection_execution_authority(transaction, &projection.claim, 101, None)
+            .unwrap();
+        assert!(matches!(
+            independent.publish(transaction, &version, &mut authority),
+            Err(LineageRepoError::Binding("projection execution authority"))
+        ));
+        Ok(())
+    });
+    with_rollback(&mut fixture.connection, |transaction| {
+        let repository = EvidenceLineageRepo::new(transaction);
+        let mut authority = repository
+            .projection_execution_authority(transaction, &projection.claim, 101, None)
+            .unwrap();
+        projection
+            .publish(transaction, &version, &mut authority)
+            .unwrap();
+        SourceRevisionRepo::new(transaction)
+            .bind(
+                "case-a",
+                "parent-a",
+                &content(b"parent changed in transaction"),
+                true,
+            )
+            .unwrap();
+        let next = fact(
+            "stale-projection-input",
+            EvidenceRef::source_revision(fixture.facts.source.clone()).unwrap(),
+            vec![EvidenceRef::assertion(version.identity().clone()).unwrap()],
+            Confidence::Candidate,
+        );
+        assert!(projection
+            .publish(transaction, &next, &mut authority)
+            .is_err());
+        assert!(repository
+            .version("case-a", next.identity().version_id())
+            .unwrap()
+            .is_none());
+        drop(authority);
+        Ok(())
+    });
 }
 
 #[test]

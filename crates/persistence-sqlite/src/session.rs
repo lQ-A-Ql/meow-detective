@@ -102,13 +102,6 @@ pub trait CaseReadAccess: sealed::ReadConn {
         read_conn(self).total_changes()
     }
 
-    fn has_legacy_detail_tables(&self) -> DbResult<bool> {
-        Ok(read_conn(self).query_row(
-            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('file_entries','artifacts','timeline_events')",
-            [], |row| row.get::<_, u64>(0),
-        )? > 0)
-    }
-
     fn data_version(&self) -> DbResult<i64> {
         Ok(read_conn(self).query_row("PRAGMA data_version", [], |row| row.get(0))?)
     }

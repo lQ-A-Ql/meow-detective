@@ -34,7 +34,6 @@ pub(crate) mod linux_topology_scope_repo;
 pub(crate) mod mcp_task_binding_repo;
 pub(crate) mod nested_evidence_repo;
 pub(crate) mod processing_phase_repo;
-pub(crate) mod provenance_assertion_repo;
 pub(crate) mod report_repo;
 pub(crate) mod source_capability_repo;
 pub(crate) mod source_revision_repo;
@@ -140,7 +139,6 @@ pub use processing_phase_repo::{
     ProcessingPhaseClaim, ProcessingPhaseCompletion, ProcessingPhaseState,
     ProcessingPhaseTransition,
 };
-pub use provenance_assertion_repo::{ProvenanceAssertionRecord, ProvenanceAssertionRepo};
 pub use report_repo::{ReportRecord, ReportRepo};
 pub use source_capability_repo::{SourceCapabilityRepo, SourceCapabilityRow};
 pub use source_revision_repo::{DataSourceRevisionParentRow, SourceRevisionRepo};

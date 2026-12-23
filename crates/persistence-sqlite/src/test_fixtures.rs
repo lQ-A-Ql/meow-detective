@@ -36,8 +36,7 @@ pub use app_services::integration::case_state::{
     case_detail_table_presence, corrupt_first_investigation_step, drop_followup_projections,
     entity_resolution_counts, fail_data_source_delete_audit, latest_case_migration_count,
     prepare_catalog_recovery, released_artifact_reference_at, remove_latest_case_migration,
-    replace_import_member_source, reset_catalog_phase, seed_legacy_global_file_table,
-    set_catalog_publication_digest,
+    replace_import_member_source, reset_catalog_phase, set_catalog_publication_digest,
 };
 pub use app_services::integration::ceph::{
     cancel_catalog_preparation, delete_first_view_input, delete_view_attempt,
@@ -72,9 +71,8 @@ pub use app_services::structure::revision_race::{
     clear_coordinator_observer, RevisionRaceHook, RevisionRacePoint,
 };
 pub use app_services::structure::topology::{
-    artifact_present, assertion_version_id, execution_link_ids, lineage_ledger_binding,
-    membership_provenance, publication_counts, timeline_links, verified_range_link_count,
-    PublicationCounts,
+    artifact_present, execution_link_ids, lineage_ledger_binding, membership_provenance,
+    publication_counts, timeline_links, verified_range_link_count, PublicationCounts,
 };
 pub use app_services::support::{
     cancelled_import_inventory, fail_import_set_member, first_import_set_id,
@@ -133,10 +131,7 @@ pub use metadata::{
     prepare_native_catalog_handoff, set_source_index_path, set_source_kind, set_source_platform,
     source_capability_tables, structure_view_input_count,
 };
-pub use provenance::{
-    analysis_link_count, assertion_version_count, insert_artifact_support_link, projection_count,
-    projection_record, reject_digest_projection_writes,
-};
+pub use provenance::{assertion_version_count, reject_digest_projection_writes};
 pub use reconstruction::{
     corrupt_catalog_publication, is_missing_required_row_error, missing_required_row_error,
     registered_source_count, remove_first_view_input, remove_view_attempt,

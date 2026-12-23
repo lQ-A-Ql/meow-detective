@@ -3,8 +3,6 @@ mod environment;
 mod rows;
 
 use domain::evidence_lineage::AssertionSemanticVersion;
-use persistence_sqlite::repositories::ProvenanceAssertionRecord;
-use persistence_sqlite::repositories::ProvenanceAssertionRepo;
 use persistence_sqlite::repositories::StorageObjectRepo;
 use persistence_sqlite::CaseWriteTx;
 use source_reconstruction::cluster_service::SourceTopologyFacts;
@@ -23,16 +21,6 @@ pub(super) fn project(
                 return Err(LineagePublicationError::Binding);
             }
             project_source(transaction, &facts, &fact.version)
-        }
-        "native-topology-assertion" => {
-            let record: ProvenanceAssertionRecord =
-                serde_json::from_value(definition.payload.clone())?;
-            ProvenanceAssertionRepo::new(transaction).project_version(
-                transaction,
-                &fact.version,
-                &record,
-            )?;
-            Ok(())
         }
         _ => Ok(()),
     }

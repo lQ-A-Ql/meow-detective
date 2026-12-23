@@ -143,10 +143,22 @@ pub fn assert_read_models(fixture: &Fixture, facts: &SourceTopologyFacts) {
         assert!(present);
     }
     for assertion in &facts.assertions {
-        let version_id =
-            fixture_queries::assertion_version_id(&fixture.connection, assertion).unwrap();
+        let logical_key = domain::structure::canonical_identity(
+            "native-lineage-fact-v1",
+            &(
+                &EvidenceRef::source_revision(facts.capture.source.clone()).unwrap(),
+                "native-topology-assertion",
+                &domain::evidence_lineage::EvidenceScope::subject(),
+                &Some(assertion.id.clone()),
+            ),
+        )
+        .unwrap();
+        let head = EvidenceLineageRepo::new(&fixture.connection)
+            .head(&fixture.case_id.0, &logical_key)
+            .unwrap()
+            .unwrap();
         let version = EvidenceLineageRepo::new(&fixture.connection)
-            .version(&fixture.case_id.0, &version_id)
+            .version(&fixture.case_id.0, head.identity.version_id())
             .unwrap()
             .unwrap();
         assert_eq!(

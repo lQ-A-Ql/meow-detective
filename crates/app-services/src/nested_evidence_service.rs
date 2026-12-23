@@ -1,8 +1,5 @@
 use domain::error::{ErrorCategory, ServiceErrorCategory};
-use domain::{CaseId, DataSourceId, NestedEvidenceLineage};
-use persistence_sqlite::repositories::DataSourceRepo;
-use persistence_sqlite::repositories::NestedEvidenceRepo;
-use persistence_sqlite::CaseReadAccess;
+use domain::NestedEvidenceLineage;
 use thiserror::Error;
 
 mod platform;
@@ -41,39 +38,6 @@ impl ServiceErrorCategory for NestedEvidenceError {
     fn user_message(&self) -> Option<&'static str> {
         Some("Nested evidence operation failed")
     }
-}
-
-pub fn list_for_parent(
-    conn: &(impl CaseReadAccess + ?Sized),
-    _case_root: &std::path::Path,
-    case_id: &CaseId,
-    parent_revision: &domain::structure::SourceRevisionRef,
-) -> Result<Vec<domain::evidence_task::NestedLineage>, NestedEvidenceError> {
-    if parent_revision.case_id != case_id.0 {
-        return Err(NestedEvidenceError::WrongCase);
-    }
-    let parent = DataSourceId(parent_revision.source_id.clone());
-    if DataSourceRepo::new(conn).case_id(&parent)? != *case_id {
-        return Err(NestedEvidenceError::WrongCase);
-    }
-    persistence_sqlite::repositories::SourceRevisionRepo::new(conn)
-        .require_current(parent_revision)?;
-    let repository = NestedEvidenceRepo::new(conn);
-    repository
-        .find_by_parent(&parent)?
-        .into_iter()
-        .map(|value| {
-            let derived = value
-                .derived_data_source_id
-                .as_ref()
-                .ok_or(NestedEvidenceError::UnsupportedFormat)?;
-            let reference = repository.parent_reference(derived)?;
-            if reference.source() != Some(parent_revision) {
-                return Err(NestedEvidenceError::WrongCase);
-            }
-            Ok(lineage(value, reference))
-        })
-        .collect()
 }
 
 fn lineage(

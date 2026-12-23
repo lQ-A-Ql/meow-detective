@@ -14,6 +14,7 @@ impl<'a> StorageRebuild<'a> {
             "0072_storage_object_versions"
                 | "0073_structure_core_s01"
                 | "0089_structure_run_request_capacity"
+                | "0108_retire_provenance_assertions"
         );
         let rename_policy = if name == "0089_structure_run_request_capacity" {
             Some(conn.query_row("PRAGMA legacy_alter_table", [], |row| row.get(0))?)

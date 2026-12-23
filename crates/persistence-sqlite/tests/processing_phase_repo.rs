@@ -153,16 +153,10 @@ fn repository_claims_finishes_and_lists_in_catalog_order() {
     let source_id = DataSourceId(DERIVED_SOURCE_ID.to_string());
     let input = fingerprint('b');
 
-    for phase in [
-        ProcessingPhase::Search,
-        ProcessingPhase::Platform,
-        ProcessingPhase::Catalog,
-    ] {
-        let pending = repo
-            .upsert(&source_id, phase, 1, &input)
-            .expect("upsert phase");
-        assert_eq!(pending.state, ProcessingPhaseState::Pending);
-    }
+    let pending = repo
+        .upsert(&source_id, ProcessingPhase::Catalog, 1, &input)
+        .expect("upsert phase");
+    assert_eq!(pending.state, ProcessingPhaseState::Pending);
 
     let running = acquire(
         &repo,
@@ -197,11 +191,7 @@ fn repository_claims_finishes_and_lists_in_catalog_order() {
     let listed = repo.list_for_data_source(&source_id).expect("list phases");
     assert_eq!(
         listed.iter().map(|record| record.phase).collect::<Vec<_>>(),
-        [
-            ProcessingPhase::Catalog,
-            ProcessingPhase::Platform,
-            ProcessingPhase::Search,
-        ]
+        [ProcessingPhase::Catalog]
     );
     assert_eq!(
         repo.claim(&source_id, ProcessingPhase::Catalog, 1, &input, OWNER_A)
@@ -219,29 +209,29 @@ fn claim_is_single_owner_and_reclaims_only_after_lease_expiry() {
     let first = acquire(
         &repo,
         &source_id,
-        ProcessingPhase::Graph,
+        ProcessingPhase::Catalog,
         1,
         &input,
         OWNER_A,
     );
 
     let busy = repo
-        .claim(&source_id, ProcessingPhase::Graph, 1, &input, OWNER_A)
+        .claim(&source_id, ProcessingPhase::Catalog, 1, &input, OWNER_A)
         .expect("repeat same-process claim");
     assert!(matches!(busy, ProcessingPhaseClaim::Busy(_)));
 
     let other_owner_busy = repo
-        .claim(&source_id, ProcessingPhase::Graph, 1, &input, OWNER_B)
+        .claim(&source_id, ProcessingPhase::Catalog, 1, &input, OWNER_B)
         .expect("different owner cannot steal an active lease");
     assert!(matches!(other_owner_busy, ProcessingPhaseClaim::Busy(_)));
 
-    expire_processing_phase_lease(&conn, &source_id, ProcessingPhase::Graph)
-        .expect("expire graph lease");
+    expire_processing_phase_lease(&conn, &source_id, ProcessingPhase::Catalog)
+        .expect("expire catalog lease");
 
     let replacement = acquire(
         &repo,
         &source_id,
-        ProcessingPhase::Graph,
+        ProcessingPhase::Catalog,
         1,
         &input,
         OWNER_B,
@@ -250,7 +240,7 @@ fn claim_is_single_owner_and_reclaims_only_after_lease_expiry() {
     assert!(repo
         .finish(
             &source_id,
-            ProcessingPhase::Graph,
+            ProcessingPhase::Catalog,
             ProcessingPhaseCompletion::new(
                 1,
                 &input,
@@ -264,7 +254,7 @@ fn claim_is_single_owner_and_reclaims_only_after_lease_expiry() {
     let heartbeat = repo
         .heartbeat(
             &source_id,
-            ProcessingPhase::Graph,
+            ProcessingPhase::Catalog,
             1,
             &input,
             OWNER_B,
@@ -286,12 +276,12 @@ fn recovery_marks_interrupted_phases_failed_and_retryable() {
     let running = acquire(
         &repo,
         &source_id,
-        ProcessingPhase::Search,
+        ProcessingPhase::Catalog,
         1,
         &input,
         OWNER_A,
     );
-    expire_processing_phase_lease(&conn, &source_id, ProcessingPhase::Search)
+    expire_processing_phase_lease(&conn, &source_id, ProcessingPhase::Catalog)
         .expect("expire interrupted phase lease");
 
     let recovered = repo
@@ -300,7 +290,7 @@ fn recovery_marks_interrupted_phases_failed_and_retryable() {
     assert_eq!(recovered, 1);
 
     let failed = repo
-        .find(&source_id, ProcessingPhase::Search)
+        .find(&source_id, ProcessingPhase::Catalog)
         .expect("query recovered phase")
         .expect("recovered phase exists");
     assert_eq!(failed.state, ProcessingPhaseState::Failed);
@@ -313,7 +303,7 @@ fn recovery_marks_interrupted_phases_failed_and_retryable() {
     assert!(repo
         .finish(
             &source_id,
-            ProcessingPhase::Search,
+            ProcessingPhase::Catalog,
             ProcessingPhaseCompletion::new(
                 1,
                 &input,
@@ -326,7 +316,7 @@ fn recovery_marks_interrupted_phases_failed_and_retryable() {
     let retry = acquire(
         &repo,
         &source_id,
-        ProcessingPhase::Search,
+        ProcessingPhase::Catalog,
         1,
         &input,
         OWNER_B,
@@ -343,7 +333,7 @@ fn recovery_preserves_unexpired_running_phase() {
     acquire(
         &repo,
         &source_id,
-        ProcessingPhase::Search,
+        ProcessingPhase::Catalog,
         1,
         &input,
         OWNER_A,
@@ -355,7 +345,7 @@ fn recovery_preserves_unexpired_running_phase() {
 
     assert_eq!(recovered, 0);
     let running = repo
-        .find(&source_id, ProcessingPhase::Search)
+        .find(&source_id, ProcessingPhase::Catalog)
         .expect("query running phase")
         .expect("running phase exists");
     assert_eq!(running.state, ProcessingPhaseState::Running);
@@ -372,7 +362,7 @@ fn failed_phase_retries_and_identity_change_resets_ready_work() {
     let first = acquire(
         &repo,
         &source_id,
-        ProcessingPhase::Artifacts,
+        ProcessingPhase::Catalog,
         1,
         &original,
         OWNER_A,
@@ -380,7 +370,7 @@ fn failed_phase_retries_and_identity_change_resets_ready_work() {
     let failed = repo
         .finish(
             &source_id,
-            ProcessingPhase::Artifacts,
+            ProcessingPhase::Catalog,
             ProcessingPhaseCompletion::new(
                 1,
                 &original,
@@ -395,7 +385,7 @@ fn failed_phase_retries_and_identity_change_resets_ready_work() {
     let retry = acquire(
         &repo,
         &source_id,
-        ProcessingPhase::Artifacts,
+        ProcessingPhase::Catalog,
         1,
         &original,
         OWNER_A,
@@ -403,7 +393,7 @@ fn failed_phase_retries_and_identity_change_resets_ready_work() {
     let ready = repo
         .finish(
             &source_id,
-            ProcessingPhase::Artifacts,
+            ProcessingPhase::Catalog,
             ProcessingPhaseCompletion::new(
                 1,
                 &original,
@@ -416,7 +406,7 @@ fn failed_phase_retries_and_identity_change_resets_ready_work() {
     assert_eq!(ready.state, ProcessingPhaseState::Ready);
 
     let reset = repo
-        .upsert(&source_id, ProcessingPhase::Artifacts, 2, &changed)
+        .upsert(&source_id, ProcessingPhase::Catalog, 2, &changed)
         .expect("reset changed identity");
     assert_eq!(reset.state, ProcessingPhaseState::Pending);
     assert!(reset.owner_id.is_none());
@@ -433,21 +423,21 @@ fn active_phase_identity_cannot_be_replaced_before_lease_expiry() {
     acquire(
         &repo,
         &source_id,
-        ProcessingPhase::Graph,
+        ProcessingPhase::Catalog,
         1,
         &original,
         OWNER_A,
     );
 
     let error = repo
-        .upsert(&source_id, ProcessingPhase::Graph, 2, &changed)
+        .upsert(&source_id, ProcessingPhase::Catalog, 2, &changed)
         .expect_err("active phase identity must remain fenced");
 
     assert!(error
         .to_string()
         .contains("identity cannot change while its lease is active"));
     let current = repo
-        .find(&source_id, ProcessingPhase::Graph)
+        .find(&source_id, ProcessingPhase::Catalog)
         .expect("query current phase")
         .expect("current phase exists");
     assert_eq!(current.state, ProcessingPhaseState::Running);
@@ -463,15 +453,15 @@ fn repository_rejects_invalid_sources_payloads_and_stale_attempts() {
     let input = fingerprint('f');
 
     assert!(repo
-        .claim(&unknown_id, ProcessingPhase::Artifacts, 1, &input, OWNER_A)
+        .claim(&unknown_id, ProcessingPhase::Catalog, 1, &input, OWNER_A)
         .is_err());
     assert!(repo
-        .claim(&source_id, ProcessingPhase::Artifacts, 0, &input, OWNER_A)
+        .claim(&source_id, ProcessingPhase::Catalog, 0, &input, OWNER_A)
         .is_err());
     assert!(repo
         .claim(
             &source_id,
-            ProcessingPhase::Artifacts,
+            ProcessingPhase::Catalog,
             1,
             &input.to_uppercase(),
             OWNER_A
@@ -481,7 +471,7 @@ fn repository_rejects_invalid_sources_payloads_and_stale_attempts() {
     let running = acquire(
         &repo,
         &source_id,
-        ProcessingPhase::Artifacts,
+        ProcessingPhase::Catalog,
         1,
         &input,
         OWNER_A,
@@ -490,7 +480,7 @@ fn repository_rejects_invalid_sources_payloads_and_stale_attempts() {
     assert!(repo
         .finish(
             &source_id,
-            ProcessingPhase::Artifacts,
+            ProcessingPhase::Catalog,
             ProcessingPhaseCompletion::new(
                 1,
                 &input,
@@ -507,7 +497,7 @@ fn repository_rejects_invalid_sources_payloads_and_stale_attempts() {
     assert!(repo
         .finish(
             &source_id,
-            ProcessingPhase::Artifacts,
+            ProcessingPhase::Catalog,
             ProcessingPhaseCompletion::new(
                 1,
                 &input,
@@ -520,7 +510,7 @@ fn repository_rejects_invalid_sources_payloads_and_stale_attempts() {
     assert!(repo
         .heartbeat(
             &source_id,
-            ProcessingPhase::Artifacts,
+            ProcessingPhase::Catalog,
             1,
             &input,
             OWNER_B,

@@ -37,7 +37,9 @@ pub use kubernetes_paths::{
     classify_kubernetes_path, discover_kubernetes_artifacts, KubernetesArtifactInventory,
     KubernetesArtifactKind, KubernetesArtifactObservation,
 };
-pub use topology_projection::{observe_source_topology, SourceTopologyFacts};
+pub use topology_projection::{
+    observe_source_topology, SourceTopologyFacts, TopologyAssertionRecord,
+};
 
 pub use ::ceph_reconstruction::cluster_scope::read_ceph_scope_coverage_report;
 pub use ::ceph_reconstruction::cluster_scope::write_ceph_scope_coverage_report;

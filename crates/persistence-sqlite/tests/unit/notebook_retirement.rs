@@ -4,6 +4,9 @@ use rusqlite::{
     Connection,
 };
 
+#[path = "unused_projection_tables.rs"]
+mod unused_projection_tables;
+
 #[test]
 fn retire_only_derived_cursor_state() {
     let conn = Connection::open_in_memory().unwrap();
@@ -86,7 +89,8 @@ fn fresh_case_records_all_migrations_without_creating_retired_tables() {
                 "notebook_entries"
                 | "evidence_citations"
                 | "notebook_query_revisions"
-                | "forensic_ledger_batches",
+                | "forensic_ledger_batches"
+                | "provenance_assertions",
         } => Authorization::Deny,
         _ => Authorization::Allow,
     }))

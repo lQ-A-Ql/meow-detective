@@ -19,12 +19,16 @@ fn new_case_sql<'a>(name: &str, sql: &'a str) -> &'a str {
     // their cursor state, or sealed batches in a new case.
     match name {
         "0024_notebook" => include_str!("scripts/fragments/0024_investigation_steps.sql"),
+        "0056_provenance_assertions" => {
+            include_str!("scripts/fragments/0056_analysis_object_links.sql")
+        }
         "0095_notebook_protocol" => {
             include_str!("scripts/fragments/0095_investigation_step_paging.sql")
         }
         "0026_correlation_cache"
         | "0049_forensic_ledger_batches"
-        | "0102_retire_notebook_query_state" => "",
+        | "0102_retire_notebook_query_state"
+        | "0108_retire_provenance_assertions" => "",
         _ => sql,
     }
 }

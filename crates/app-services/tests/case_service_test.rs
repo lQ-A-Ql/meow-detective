@@ -1174,28 +1174,3 @@ fn drain_completes_when_jobs_finish_quickly() {
         "completed"
     );
 }
-
-#[test]
-fn open_case_rejects_global_detail_tables() {
-    let tmp = TempDir::new().unwrap();
-    let active = case_service::create_case(tmp.path(), "legacy_case", Some("tester")).unwrap();
-    let case_root = active.case_root.clone();
-
-    active
-        .with_write::<_, persistence_sqlite::DbError>(|conn| {
-            persistence_sqlite::test_fixtures::seed_legacy_global_file_table(
-                conn,
-                &active.meta.id.0,
-            )?;
-            Ok(())
-        })
-        .unwrap();
-    drop(active);
-
-    let error = match case_service::open_case(&case_root) {
-        Ok(_) => panic!("global detail tables should be rejected"),
-        Err(error) => error,
-    };
-    assert!(error.to_string().contains("forbidden global detail tables"));
-    assert!(error.to_string().contains("re-import is required"));
-}

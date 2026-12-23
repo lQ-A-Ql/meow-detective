@@ -53,19 +53,13 @@ fn committing_page(
     evidence: &SnapshotExecutionEvidence,
     position: u64,
 ) -> ProjectionPageCommit {
-    let repository = EvidenceLineageRepo::new(transaction);
     let mut authority = session
         .authority(transaction, &projection.claim, 101 + position)
         .unwrap();
-    repository
-        .publish_projection_execution_in_transaction(
+    projection
+        .publish_batch(
             transaction,
-            &publication(
-                version,
-                LineageRelationKind::Observation,
-                HeadExpectation::Absent,
-            ),
-            &projection.link(version),
+            vec![(version.clone(), LineageRelationKind::Observation)],
             Some(evidence),
             &mut authority,
         )
@@ -155,27 +149,39 @@ fn session_rechecks_checkpoint_after_unknown_local_or_external_commit() {
             .fact("session-after-checkpoint-change", Confidence::Candidate);
         with_rollback(&mut fixture.connection, |transaction| {
             let mut authority = session.authority(transaction, &projection.claim, 102)?;
-            let result = EvidenceLineageRepo::new(transaction)
-                .publish_projection_execution_in_transaction(
-                    transaction,
-                    &publication(
-                        &next,
-                        LineageRelationKind::Observation,
-                        HeadExpectation::Absent,
-                    ),
-                    &projection.link(&next),
-                    Some(&evidence),
-                    &mut authority,
-                );
+            let result = projection.publish_batch(
+                transaction,
+                vec![(next.clone(), LineageRelationKind::Observation)],
+                Some(&evidence),
+                &mut authority,
+            );
             assert!(matches!(
                 result,
                 Err(LineageRepoError::NotFound("snapshot output checkpoint"))
             ));
-            assert!(EvidenceLineageRepo::new(transaction)
-                .version("case-a", next.identity().version_id())?
-                .is_none());
+            assert!(matches!(
+                authority.complete_page(
+                    transaction,
+                    &projection.claim,
+                    &ProjectionProgress {
+                        completed_items: 2,
+                        cursor: None,
+                    },
+                    2,
+                    102,
+                    100_000,
+                ),
+                Err(LineageRepoError::Binding(
+                    "partial projection write must roll back"
+                ))
+            ));
             Ok(())
         });
+        assert!(fixture
+            .repo()
+            .version("case-a", next.identity().version_id())
+            .unwrap()
+            .is_none());
     }
 }
 
@@ -255,14 +261,9 @@ fn committed_investigation_keeps_an_independent_canonical_cache() {
     session
         .commit::<LineageRepoError>(&mut fixture.connection, |session, transaction| {
             let mut authority = session.authority(transaction, &second.claim, 102)?;
-            EvidenceLineageRepo::new(transaction).publish_projection_execution_in_transaction(
+            second.publish_batch(
                 transaction,
-                &publication(
-                    &value,
-                    LineageRelationKind::Observation,
-                    HeadExpectation::Absent,
-                ),
-                &second.link(&value),
+                vec![(value.clone(), LineageRelationKind::Observation)],
                 Some(&second_evidence),
                 &mut authority,
             )?;

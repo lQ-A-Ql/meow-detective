@@ -1,4 +1,4 @@
-use domain::evidence_lineage::{AssertionIdentity, EvidenceKind, ExecutionEvidenceLink};
+use domain::evidence_lineage::{AssertionIdentity, EvidenceKind};
 use rusqlite::Transaction;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -13,107 +13,6 @@ use super::{
 const PROJECTION_HEAD_CHUNK: usize = 500;
 
 impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
-    #[cfg(feature = "test-fixtures")]
-    pub fn publish_projection_execution_in_transaction(
-        &self,
-        transaction: &crate::CaseWriteTx<'_>,
-        publication: &AssertionPublication<'_>,
-        link: &ExecutionEvidenceLink,
-        evidence: Option<&SnapshotExecutionEvidence>,
-        authority: &mut ProjectionExecutionAuthority<'_, '_>,
-    ) -> LineageRepoResult<AssertionPublicationResult>
-    where
-        M: crate::CaseWriteMode,
-    {
-        self.publish_projection_execution_in_transaction_raw(
-            transaction.transaction(),
-            publication,
-            link,
-            evidence,
-            authority,
-        )
-    }
-
-    #[cfg(feature = "test-fixtures")]
-    fn publish_projection_execution_in_transaction_raw(
-        &self,
-        transaction: &Transaction<'_>,
-        publication: &AssertionPublication<'_>,
-        link: &ExecutionEvidenceLink,
-        evidence: Option<&SnapshotExecutionEvidence>,
-        authority: &mut ProjectionExecutionAuthority<'_, '_>,
-    ) -> LineageRepoResult<AssertionPublicationResult>
-    where
-        M: crate::CaseWriteMode,
-    {
-        self.require_transaction(transaction)?;
-        authority.refresh_validation(self)?;
-        let result = storage::atomic(transaction, || {
-            self.publish_projection_execution_body(
-                transaction,
-                (
-                    publication,
-                    self.row_head(
-                        publication.version.identity().case_id(),
-                        publication.version.identity().logical_key(),
-                    )?,
-                ),
-                link,
-                evidence,
-                authority,
-                None,
-            )
-        });
-        authority
-            .validation
-            .finish(transaction.total_changes(), result.is_ok());
-        result
-    }
-
-    #[cfg(feature = "test-fixtures")]
-    pub fn publish_prepared_projection_batch_in_transaction(
-        &self,
-        transaction: &crate::CaseWriteTx<'_>,
-        batch: &PreparedProjectionBatch,
-        actor_id: &str,
-        evidence: Option<&SnapshotExecutionEvidence>,
-        authority: &mut ProjectionExecutionAuthority<'_, '_>,
-    ) -> LineageRepoResult<()>
-    where
-        M: crate::CaseWriteMode,
-    {
-        self.publish_prepared_projection_batch_in_transaction_raw(
-            transaction.transaction(),
-            batch,
-            actor_id,
-            evidence,
-            authority,
-        )
-    }
-
-    #[cfg(feature = "test-fixtures")]
-    fn publish_prepared_projection_batch_in_transaction_raw(
-        &self,
-        transaction: &Transaction<'_>,
-        batch: &PreparedProjectionBatch,
-        actor_id: &str,
-        evidence: Option<&SnapshotExecutionEvidence>,
-        authority: &mut ProjectionExecutionAuthority<'_, '_>,
-    ) -> LineageRepoResult<()>
-    where
-        M: crate::CaseWriteMode,
-    {
-        // This entry also serves callers which can recover inside their transaction.
-        self.publish_prepared_projection_body(
-            transaction,
-            batch,
-            actor_id,
-            evidence,
-            authority,
-            true,
-        )
-    }
-
     /// The enclosing page transaction must abort if this returns an error.
     pub fn publish_prepared_projection_in_page(
         &self,
@@ -132,7 +31,6 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
             actor_id,
             evidence,
             authority,
-            false,
         );
         // The controlled session must not checkpoint this authority even if a
         // future caller accidentally catches an unprotected partial write.
@@ -140,7 +38,6 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         result
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn publish_prepared_projection_body(
         &self,
         transaction: &Transaction<'_>,
@@ -148,7 +45,6 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         actor_id: &str,
         evidence: Option<&SnapshotExecutionEvidence>,
         authority: &mut ProjectionExecutionAuthority<'_, '_>,
-        protect_batch: bool,
     ) -> LineageRepoResult<()>
     where
         M: crate::CaseWriteMode,
@@ -163,58 +59,59 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         let mut head_queries = 0_u64;
         let mut head_time = std::time::Duration::ZERO;
         let mut publication_time = std::time::Duration::ZERO;
-        let mut operation = || {
-            let mut heads =
-                self.prefetch_projection_heads(batch, profile, &mut head_queries, &mut head_time)?;
-            let mut visited = BTreeSet::new();
-            for item in batch.items() {
-                let identity = item.version.identity();
-                let key = (identity.case_id(), identity.logical_key());
-                let head = if visited.insert(key) {
-                    heads.remove(&key)
-                } else {
-                    // Earlier items for this key can advance the persisted head.
-                    // A version's ledger sequence is not the head-history sequence.
-                    let start = profile.then(std::time::Instant::now);
-                    head_queries += 1;
-                    let current = self.row_head(key.0, key.1);
-                    if let Some(start) = start {
-                        head_time += start.elapsed();
-                    }
-                    current?
-                };
-                let start_publication = profile.then(std::time::Instant::now);
-                let publication = self.publish_projection_execution_body(
-                    transaction,
-                    (
-                        &AssertionPublication {
-                            version: &item.version,
-                            relation: item.relation,
-                            head: head.as_ref().map_or(HeadExpectation::Absent, |head| {
-                                HeadExpectation::Version(&head.identity)
-                            }),
-                            actor_id,
-                            projections: &[],
-                        },
-                        head.clone(),
-                    ),
-                    &item.link,
-                    evidence,
-                    authority,
-                    Some(item),
-                );
-                if let Some(start) = start_publication {
-                    publication_time += start.elapsed();
+        let mut heads =
+            self.prefetch_projection_heads(batch, profile, &mut head_queries, &mut head_time)?;
+        let mut visited = BTreeSet::new();
+        let mut result = Ok(());
+        for item in batch.items() {
+            let identity = item.version.identity();
+            let key = (identity.case_id(), identity.logical_key());
+            let head = if visited.insert(key) {
+                heads.remove(&key)
+            } else {
+                // Earlier items for this key can advance the persisted head.
+                // A version's ledger sequence is not the head-history sequence.
+                let start = profile.then(std::time::Instant::now);
+                head_queries += 1;
+                let current = self.row_head(key.0, key.1);
+                if let Some(start) = start {
+                    head_time += start.elapsed();
                 }
-                publication?;
+                match current {
+                    Ok(value) => value,
+                    Err(error) => {
+                        result = Err(error);
+                        break;
+                    }
+                }
+            };
+            let start_publication = profile.then(std::time::Instant::now);
+            let publication = self.publish_projection_execution_body(
+                transaction,
+                (
+                    &AssertionPublication {
+                        version: &item.version,
+                        relation: item.relation,
+                        head: head.as_ref().map_or(HeadExpectation::Absent, |head| {
+                            HeadExpectation::Version(&head.identity)
+                        }),
+                        actor_id,
+                        projections: &[],
+                    },
+                    head.clone(),
+                ),
+                evidence,
+                authority,
+                item,
+            );
+            if let Some(start) = start_publication {
+                publication_time += start.elapsed();
             }
-            Ok(())
-        };
-        let result = if protect_batch {
-            storage::atomic(transaction, operation)
-        } else {
-            operation()
-        };
+            if let Err(error) = publication {
+                result = Err(error);
+                break;
+            }
+        }
         if let Some(initial_changes) = initial_changes {
             tracing::trace!(
                 target: "meow_import_postprocess",
@@ -320,15 +217,15 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         &self,
         transaction: &Transaction<'_>,
         selected: (&AssertionPublication<'_>, Option<AssertionHeadChange>),
-        link: &ExecutionEvidenceLink,
         evidence: Option<&SnapshotExecutionEvidence>,
         authority: &mut ProjectionExecutionAuthority<'_, '_>,
-        prepared: Option<&PreparedProjectionItem>,
+        prepared: &PreparedProjectionItem,
     ) -> LineageRepoResult<AssertionPublicationResult>
     where
         M: crate::CaseWriteMode,
     {
         let (publication, head) = selected;
+        let link = &prepared.link;
         authority.require_link(transaction, link)?;
         if link.subject().assertion_identity() != Some(publication.version.identity()) {
             return Err(LineageRepoError::Binding(
@@ -343,7 +240,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
             transaction,
             publication,
             PublicationValidation::Projection(&mut authority.validation, head),
-            prepared,
+            Some(prepared),
         )?;
         authority.validation.record_version_write(version_start);
         if published.created
@@ -377,7 +274,10 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
             evidence,
             Some(&mut *authority),
             Some(publication.version),
-            prepared.map(|item| (item.link_json.as_str(), item.assertion_ref_id.as_str())),
+            Some((
+                prepared.link_json.as_str(),
+                prepared.assertion_ref_id.as_str(),
+            )),
         )?;
         authority.validation.record_execution_write(execution_start);
         Ok(published)

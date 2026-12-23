@@ -98,11 +98,3 @@ pub fn fail_data_source_delete_audit(session: &impl CaseWriteAccess) -> DbResult
     crate::session::write_conn(session).execute_batch("CREATE TEMP TRIGGER fail_datasource_delete_audit BEFORE INSERT ON audit_log WHEN NEW.action='datasource.delete' BEGIN SELECT RAISE(ABORT, 'injected audit failure'); END;")?;
     Ok(())
 }
-
-/// Recreate the legacy global-detail shape rejected by the case-open boundary.
-pub fn seed_legacy_global_file_table(session: &impl CaseWriteAccess, case: &str) -> DbResult<()> {
-    let conn = crate::session::write_conn(session);
-    conn.execute("INSERT INTO data_sources (id,case_id,name,kind,source_path,storage_model,platform) VALUES ('legacy-ds',?1,'Legacy source','logical_directory','D:/legacy','source_db','windows')", [case])?;
-    conn.execute_batch("CREATE TABLE IF NOT EXISTS file_entries (id TEXT PRIMARY KEY,parent_id TEXT,data_source_id TEXT NOT NULL,path TEXT NOT NULL,name TEXT NOT NULL,entry_type TEXT NOT NULL,size INTEGER,deleted INTEGER NOT NULL DEFAULT 0,hidden INTEGER NOT NULL DEFAULT 0,system INTEGER NOT NULL DEFAULT 0); INSERT INTO file_entries (id,parent_id,data_source_id,path,name,entry_type,size,deleted,hidden,system) VALUES ('legacy-file',NULL,'legacy-ds','/','/','directory',NULL,0,0,0);")?;
-    Ok(())
-}

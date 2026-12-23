@@ -13,7 +13,7 @@ pub use service::PreviewRuntimeRegistry;
 pub use service::{recent, rename, resolve_managed_export_destination, sources};
 
 pub use crate::nested_evidence_service::{
-    list_for_parent, register_fixed_vhd_range, NestedEvidenceError, NestedEvidenceMaterialized,
+    register_fixed_vhd_range, NestedEvidenceError, NestedEvidenceMaterialized,
 };
 
 pub use crate::storage_range_service::{get_storage_range_plan, StorageRangeServiceError};

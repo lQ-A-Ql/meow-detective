@@ -30,7 +30,6 @@ pub struct PublicationCounts {
     pub memberships: u64,
     pub artifacts: u64,
     pub environments: u64,
-    pub assertions: u64,
     pub versions: u64,
     pub executions: u64,
     pub receipts: u64,
@@ -42,12 +41,12 @@ pub fn publication_counts(session: &(impl CaseReadAccess + ?Sized)) -> DbResult<
     Ok(read_conn(session).query_row(
         "SELECT (SELECT COUNT(*) FROM linux_topology_scopes),(SELECT COUNT(*) FROM linux_topology_memberships),
          (SELECT COUNT(*) FROM linux_topology_artifacts),(SELECT COUNT(*) FROM environment_objects),
-         (SELECT COUNT(*) FROM provenance_assertions),(SELECT COUNT(*) FROM provenance_assertion_versions),
+         (SELECT COUNT(*) FROM provenance_assertion_versions),
          (SELECT COUNT(*) FROM execution_evidence_links),(SELECT COUNT(*) FROM structure_receipt_bodies),
          (SELECT COUNT(*) FROM structure_receipt_runs),(SELECT COUNT(*) FROM forensic_ledger)",[],|row|Ok(PublicationCounts{
             scopes:row.get(0)?,memberships:row.get(1)?,artifacts:row.get(2)?,environments:row.get(3)?,
-            assertions:row.get(4)?,versions:row.get(5)?,executions:row.get(6)?,receipts:row.get(7)?,
-            receipt_runs:row.get(8)?,ledger_entries:row.get(9)?,
+            versions:row.get(4)?,executions:row.get(5)?,receipts:row.get(6)?,
+            receipt_runs:row.get(7)?,ledger_entries:row.get(8)?,
          }))?)
 }
 
@@ -118,16 +117,5 @@ pub fn artifact_present(
         "SELECT EXISTS(SELECT 1 FROM linux_topology_artifacts WHERE scope_id=?1 AND data_source_id=?2 AND file_id=?3
          AND artifact_kind=?4 AND parser=?5 AND status=?6)",params![artifact.scope_id,artifact.data_source_id,
             artifact.file_id,artifact.artifact_kind,artifact.parser,artifact.status],|row|row.get(0),
-    )?)
-}
-
-pub fn assertion_version_id(
-    session: &(impl CaseReadAccess + ?Sized),
-    assertion: &crate::repositories::provenance_assertion_repo::ProvenanceAssertionRecord,
-) -> DbResult<String> {
-    Ok(read_conn(session).query_row(
-        "SELECT json_extract(details_json,'$.assertionVersionId') FROM provenance_assertions
-         WHERE id=?1 AND case_id=?2 AND subject_id=?3 AND source_data_source_id=?4 AND relation_kind=?5",
-         params![assertion.id,assertion.case_id,assertion.subject_id,assertion.source_data_source_id,assertion.relation_kind],|row|row.get(0),
     )?)
 }
