@@ -485,11 +485,8 @@ fn assert_archive_recovery(damage: Option<&str>) {
         assert!(repo.version(case, identity.version_id()).unwrap().is_some());
         let repeated_read = instrumentation::snapshot().point_reads;
         instrumentation::disable();
-        assert_eq!(repeated_read, 1, "reread and verify the record bytes");
-        assert!(
-            first_read > repeated_read + 1,
-            "reuse both the validated seal and proof node bytes"
-        );
+        assert_eq!(repeated_read, 0, "reuse immutable record and proof bytes");
+        assert!(first_read > 1, "first lookup actually reads the proof");
     }
     let after = repo.projection_intent(case, &intent).unwrap().unwrap();
     assert_eq!(
@@ -504,6 +501,34 @@ fn assert_archive_recovery(damage: Option<&str>) {
     if damage.is_none() {
         assert_archive_version_chain(&scenario.root, &repo, registered, &original);
         assert_noncanonical_archive_proof(&scenario.root, registered, &original);
+        // Warm the proof cache in the current view, then change a raw sibling
+        // node. A newer read view must not mask damaged proof data.
+        assert!(repo.version(case, identity.version_id()).unwrap().is_some());
+        use fjall_fixtures::{encode_key, KeyPart, KeyspaceName, WriteAction};
+        change_archive(
+            &scenario.root,
+            WriteAction::Put {
+                keyspace: KeyspaceName::Meta,
+                key: encode_key(
+                    "lineage.merkle.v1",
+                    &[
+                        KeyPart::Text(registered.seal.storage_key.clone()),
+                        KeyPart::U16(0),
+                        KeyPart::U64(1),
+                    ],
+                )
+                .unwrap(),
+                value: vec![0; 32],
+            },
+        );
+        assert!(matches!(
+            repo.version(case, identity.version_id()),
+            Err(
+                persistence_sqlite::repositories::LineageRepoError::Conflict(
+                    "archive inclusion proof"
+                )
+            )
+        ));
     } else if damage == Some("leaf") {
         change_archive(&scenario.root, delete_archive_leaf(&registered.seal, 1));
         use persistence_sqlite::repositories::LineageRepoError;

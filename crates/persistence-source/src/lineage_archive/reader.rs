@@ -9,7 +9,12 @@ use persistence_sqlite::repositories::{
     LineageArchiveIndexedRecord as IndexedRecord, LineageArchiveRegistration as Registration,
     VerifiedArchiveRecords,
 };
-use std::{cell::RefCell, collections::HashMap, path::Path, sync::Arc};
+use std::{
+    cell::RefCell,
+    collections::{HashMap, VecDeque},
+    path::Path,
+    sync::Arc,
+};
 
 struct Reader {
     store: Arc<SourceStore>,
@@ -90,11 +95,65 @@ impl VerifiedArchiveRecords for VerifiedRecords {
 // node bytes from the current snapshot, not reusable validation conclusions.
 const PROOF_NODE_CACHE_LIMIT: usize = 8192;
 const PROOF_CACHE_MAX_LEVEL_WIDTH: u64 = 4096;
+const RECORD_CACHE_LIMIT: usize = 256;
+const RECORD_CACHE_BYTES: usize = 2 * 1024 * 1024;
+
+struct CachedRecord {
+    bytes: Vec<u8>,
+    siblings: Vec<merkle::Hash>,
+    record: NativeRecord,
+    charge: usize,
+}
+
+#[derive(Default)]
+struct ArchiveReadCache {
+    records: HashMap<u64, CachedRecord>,
+    order: VecDeque<u64>,
+    bytes: usize,
+}
+
+impl ArchiveReadCache {
+    fn remember(
+        &mut self,
+        ordinal: u64,
+        bytes: Vec<u8>,
+        siblings: Vec<merkle::Hash>,
+        record: &NativeRecord,
+    ) {
+        // Charge both the encoded record and an upper estimate of its decoded
+        // allocation footprint. Oversized records are read normally, not retained.
+        let charge = bytes
+            .capacity()
+            .saturating_mul(5)
+            .saturating_add(siblings.capacity() * std::mem::size_of::<merkle::Hash>())
+            .saturating_add(std::mem::size_of::<CachedRecord>() * 2);
+        if charge > RECORD_CACHE_BYTES {
+            return;
+        }
+        while self.bytes + charge > RECORD_CACHE_BYTES || self.records.len() >= RECORD_CACHE_LIMIT {
+            let oldest = self.order.pop_front().expect("nonempty record cache");
+            let entry = self.records.remove(&oldest).expect("cached record");
+            self.bytes -= entry.charge;
+        }
+        self.bytes += charge;
+        self.order.push_back(ordinal);
+        self.records.insert(
+            ordinal,
+            CachedRecord {
+                bytes,
+                siblings,
+                record: record.clone(),
+                charge,
+            },
+        );
+    }
+}
 
 #[derive(Default)]
 pub(super) struct ProofNodes {
     scope: String,
     nodes: HashMap<(u16, u64), merkle::Hash>,
+    verified_records: ArchiveReadCache,
 }
 
 impl ProofNodes {
@@ -102,6 +161,7 @@ impl ProofNodes {
         if self.scope != scope {
             scope.clone_into(&mut self.scope);
             self.nodes.clear();
+            self.verified_records = ArchiveReadCache::default();
         }
     }
 
@@ -332,18 +392,31 @@ pub(super) fn scan_index(
         if entry.key != index_key(scope, index, id, Some(ordinal))? {
             return Err(Error::Conflict("archive index position"));
         }
-        let (bytes, _) =
-            verified_record_with(snapshot, seal, ordinal, |level, position, width| {
-                nodes.get(level, position, width, || {
-                    proof_node(snapshot, seal, level, position)
-                })
-            })?;
-        let record = serde_json::from_slice(&bytes)?;
+        let (record, raw) = if let Some(cached) = nodes.verified_records.records.get(&ordinal) {
+            // Never reuse a validation decision. Recheck the root against
+            // the original bytes and indexed identity even on a cache hit.
+            verify_bytes(seal, ordinal, &cached.bytes, &cached.siblings)?;
+            (cached.record.clone(), None)
+        } else {
+            let (bytes, siblings) =
+                verified_record_with(snapshot, seal, ordinal, |level, position, width| {
+                    nodes.get(level, position, width, || {
+                        proof_node(snapshot, seal, level, position)
+                    })
+                })?;
+            let record: NativeRecord = serde_json::from_slice(&bytes)?;
+            (record, Some((bytes, siblings)))
+        };
         if !indexes(&record)?
             .iter()
             .any(|(stored, key)| *stored == index && key == id)
         {
             return Err(Error::Conflict("archive index identity"));
+        }
+        if let Some((bytes, siblings)) = raw {
+            nodes
+                .verified_records
+                .remember(ordinal, bytes, siblings, &record);
         }
         result.push(IndexedRecord { ordinal, record });
     }

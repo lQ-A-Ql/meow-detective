@@ -37,7 +37,7 @@ pub struct Registration {
     pub seal: ArchiveSeal,
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NativeRecord {
     pub version: AssertionSemanticVersion,
