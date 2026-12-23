@@ -120,7 +120,16 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         index: Index,
         id: &str,
     ) -> LineageRepoResult<Option<(u64, NativeRecord)>> {
-        for entry in registrations.iter().rev() {
+        self.lookup_archives(registrations.iter().rev(), index, id)
+    }
+
+    fn lookup_archives<'a>(
+        &self,
+        registrations: impl Iterator<Item = &'a Registration>,
+        index: Index,
+        id: &str,
+    ) -> LineageRepoResult<Option<(u64, NativeRecord)>> {
+        for entry in registrations {
             let reader = self.reader()?;
             let hit = match index {
                 Index::Head => reader.latest_head(entry, id, false)?,
@@ -187,9 +196,15 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         &self,
         case: &str,
         id: &str,
+        source: Option<&domain::structure::SourceRevisionRef>,
     ) -> LineageRepoResult<Option<EvidenceRef>> {
         let registrations = self.cached_archives(case, i64::MAX as u64)?;
-        let Some((_, record)) = self.archive_lookup(&registrations, Index::Reference, id)? else {
+        let registrations = registrations.iter().rev().filter(|entry| {
+            source.is_none_or(|source| {
+                entry.seal.source_id == source.source_id && entry.seal.revision == source.revision
+            })
+        });
+        let Some((_, record)) = self.lookup_archives(registrations, Index::Reference, id)? else {
             return Ok(None);
         };
         for reference in record.references() {

@@ -309,7 +309,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                     return Ok(None);
                 }
             }
-            if self.reference(reference.case_id(), &id)?.is_none() {
+            if self.bound_reference(reference, &id)?.is_none() {
                 return Ok(Some(UnavailableReason::Unlinked));
             }
         }

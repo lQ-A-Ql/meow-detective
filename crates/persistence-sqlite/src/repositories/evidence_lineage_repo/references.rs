@@ -1,4 +1,5 @@
-use domain::evidence_lineage::EvidenceRef;
+use domain::evidence_lineage::{EvidenceKind, EvidenceRef};
+use domain::structure::SourceRevisionRef;
 use rusqlite::{params, OptionalExtension};
 
 use super::{storage, EvidenceLineageRepo, LineageRepoError, LineageRepoResult};
@@ -9,11 +10,36 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         case_id: &str,
         reference_id: &str,
     ) -> LineageRepoResult<Option<EvidenceRef>> {
+        self.reference_with_source(case_id, reference_id, None)
+    }
+
+    pub(super) fn bound_reference(
+        &self,
+        reference: &EvidenceRef,
+        id: &str,
+    ) -> LineageRepoResult<Option<EvidenceRef>> {
+        // Archive records can refer to a case-wide object version, but their
+        // file, artifact and timeline references always belong to their source.
+        let source = match reference.kind() {
+            EvidenceKind::File | EvidenceKind::Artifact | EvidenceKind::Timeline => {
+                reference.source()
+            }
+            _ => None,
+        };
+        self.reference_with_source(reference.case_id(), id, source)
+    }
+
+    fn reference_with_source(
+        &self,
+        case_id: &str,
+        reference_id: &str,
+        source: Option<&SourceRevisionRef>,
+    ) -> LineageRepoResult<Option<EvidenceRef>> {
         storage::text(case_id)?;
         storage::text(reference_id)?;
         let row = self.reference_json(case_id, reference_id)?;
         if row.is_none() {
-            return self.archive_reference(case_id, reference_id);
+            return self.archive_reference(case_id, reference_id, source);
         }
         row.map(|json| {
             let reference: EvidenceRef = storage::decode(&json)?;
