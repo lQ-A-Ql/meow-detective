@@ -52,10 +52,7 @@ impl PreparedLineage {
     pub fn into_projection(self) -> LineagePublicationResult<RecoveredLineage> {
         let next = self.pages.manifest.last_page.clone();
         let binding = page_storage::binding_digest(&self.pages.manifest.binding)?;
-        let timeline_only = self
-            .snapshot
-            .as_ref()
-            .is_some_and(|evidence| evidence.requires_timeline() && !evidence.requires_artifacts());
+
         let snapshot = self
             .snapshot
             .map(|evidence| evidence.seal_lineage_projection(binding, next.clone()))
@@ -74,7 +71,7 @@ impl PreparedLineage {
             scheduler_batch_pages: None,
             claim: None,
             investigation: false,
-            timeline_only,
+
             prefetch: None,
         })
     }
@@ -203,9 +200,7 @@ pub(super) fn drain_with_window(
         checkpoint: &checkpoint,
         owner: projection_owner,
     };
-    if recovered.next.is_some()
-        && (recovered.archive.is_some() || archive::uses_archive(connection, recovered)?)
-    {
+    if recovered.next.is_some() && archive::uses_archive(recovered) {
         if investigation {
             archive::investigate(connection, recovered, &lease, policy, cancel, session)?;
         } else {

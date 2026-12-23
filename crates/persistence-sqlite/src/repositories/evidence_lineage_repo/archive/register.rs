@@ -33,7 +33,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         M: crate::CaseWriteMode,
     {
         self.require_transaction(tx.transaction())?;
-        let claim = &authority.claim;
+        let claim = authority.claim.clone();
         let source = authority.receipt.source_revision();
         let intent = self
             .projection_intent(&claim.case_id, &claim.intent_id)?
@@ -61,7 +61,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
             || seal.count == 0
             || seal.count.checked_add(1) != manifest["factCount"].as_u64()
             || intent.progress.completed_items != 0
-            || intent.claim.as_ref() != Some(claim)
+            || intent.claim.as_ref() != Some(&claim)
             || !std::ptr::eq(tx.transaction(), authority.transaction)
         {
             return Err(LineageRepoError::Binding("archive registration"));
@@ -75,9 +75,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         {
             return Err(LineageRepoError::HeadConflict);
         }
-        if seal.kind == "native-processing"
-            && authority.activity.work.operation_id == "process-timeline"
-        {
+        if seal.kind == "native-processing" {
             // Sealing runs outside SQLite. Recheck mutable evidence state against the same
             // SQLite write snapshot that makes the sealed archive visible.
             let registration = Registration {
@@ -91,12 +89,13 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                         return Err(LineageRepoError::Database(crate::DbError::ReadCancelled));
                     }
                     let definition = record.version.definition();
-                    if record.execution.verification().receipt() != authority.binding.receipt()
-                        || definition.subject.kind()
-                            != domain::evidence_lineage::EvidenceKind::Timeline
-                        || definition.fixed_inputs.len() != 1
-                    {
-                        return Err(LineageRepoError::Binding("timeline archive evidence"));
+                    authority.require_link(tx.transaction(), &record.execution)?;
+                    if !matches!(
+                        definition.subject.kind(),
+                        domain::evidence_lineage::EvidenceKind::Artifact
+                            | domain::evidence_lineage::EvidenceKind::Timeline
+                    ) {
+                        return Err(LineageRepoError::Binding("processing archive evidence"));
                     }
                     let subject = &definition.subject;
                     authority.validation.require_receipt_inputs(self, subject)?;
@@ -109,10 +108,11 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                         authority.validation.require_available(self, subject)?;
                     }
                     // A new subject is only visible after registration. Its membership was
-                    // verified before sealing; its already-published parent must still be live.
-                    let parent = &definition.fixed_inputs[0];
-                    authority.validation.require_available(self, parent)?;
-                    authority.validation.require_receipt_inputs(self, parent)?;
+                    // verified before sealing; its already-published parents must still be live.
+                    for parent in &definition.fixed_inputs {
+                        authority.validation.require_available(self, parent)?;
+                        authority.validation.require_receipt_inputs(self, parent)?;
+                    }
                     Ok(())
                 })?;
         }

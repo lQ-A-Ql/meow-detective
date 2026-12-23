@@ -77,6 +77,7 @@ pub(super) fn investigate(
 pub(in super::super) struct ArchiveBuild {
     writer: ArchiveWriter,
     previous: Vec<Registration>,
+    object_version: Option<domain::structure::StorageObjectVersion>,
     _permit: ResourcePermit,
 }
 
@@ -98,23 +99,9 @@ fn kind(manifest: &LineageManifest) -> Option<&'static str> {
     }
 }
 
-pub(super) fn uses_archive(
-    connection: &CaseWriteSession,
-    recovered: &RecoveredLineage,
-) -> Result<bool> {
+pub(super) fn uses_archive(recovered: &RecoveredLineage) -> bool {
     let manifest = &recovered.pages.manifest;
-    if manifest.fact_count <= 1 {
-        return Ok(false);
-    }
-    let Some(kind) = kind(manifest) else {
-        return Ok(false);
-    };
-    let source = manifest.binding.receipt.generation().source_revision();
-    let object_version =
-        source_kernel::source_runtime::object_version_for_revision(connection, source)?;
-    // File observations bind to the exact receipt source revision.
-    // Object mappings remain separate canonical assertions.
-    Ok(object_version.is_none() || kind == "namespace" || recovered.timeline_only)
+    manifest.fact_count > 1 && kind(manifest).is_some()
 }
 
 impl ArchiveBuild {
@@ -134,6 +121,11 @@ impl ArchiveBuild {
             },
             Some(cancel),
         )?;
+        let object_version = if kind == "native-processing" {
+            source_kernel::source_runtime::object_version_for_revision(connection, source)?
+        } else {
+            None
+        };
         let repo = EvidenceLineageRepo::new(connection);
         let prior_sequence =
             repo.archive_sequence(&source.case_id, &source.source_id, source.revision, kind)?;
@@ -158,6 +150,7 @@ impl ArchiveBuild {
         Ok(Self {
             writer,
             previous,
+            object_version,
             _permit: permit,
         })
     }
@@ -180,7 +173,7 @@ impl ArchiveBuild {
                 continue;
             }
             let link = super::super::publication::execution_link(&manifest.binding, fact)?;
-            repo.validate_archive_record(fact, &link, evidence)?;
+            repo.validate_archive_record(fact, &link, evidence, self.object_version.as_ref())?;
             self.writer.append(
                 NativeRecord {
                     version: fact.version.clone(),

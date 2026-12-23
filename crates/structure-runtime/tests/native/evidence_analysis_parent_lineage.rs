@@ -186,6 +186,7 @@ fn verify_derived_processing(timeline: bool) {
     assert!(count >= 3);
     assert!(command);
     assert_eq!(versions.len(), 1);
+    assert_derived_artifact_archive(&case, &result.receipt, count as u64, &versions);
     assert_derived_namespace_archive(&case, &result.receipt.source_revision);
     assert_member_facts(&mut case, &result.receipt.source_revision);
     eprintln!(
@@ -193,6 +194,53 @@ fn verify_derived_processing(timeline: bool) {
         versions.len(),
         started.elapsed().as_millis()
     );
+}
+
+fn assert_derived_artifact_archive(
+    case: &fixture::Fixture,
+    receipt: &domain::structure::SnapshotAnalysisReceipt,
+    artifact_count: u64,
+    object_versions: &BTreeSet<String>,
+) {
+    use persistence_sqlite::{repositories::EvidenceLineageRepo, CaseReadSession};
+    let source = &receipt.source_revision;
+    let reopened = CaseReadSession::open(&case.root.path().join("app.db")).unwrap();
+    let archives = EvidenceLineageRepo::new(&reopened)
+        .archives(&source.case_id, i64::MAX as u64)
+        .unwrap();
+    let archive = archives
+        .iter()
+        .find(|entry| entry.seal.kind == "native-processing" && entry.seal.receipt_id == receipt.id)
+        .expect("derived artifacts must use the archive");
+    let mut artifacts = 0;
+    for ordinal in 1..=archive.seal.count {
+        let proof =
+            persistence_source::lineage_archive_inclusion_proof(case.root.path(), archive, ordinal)
+                .unwrap();
+        let version = &proof.record.version;
+        let definition = version.definition();
+        if definition.subject.kind() != domain::evidence_lineage::EvidenceKind::Artifact {
+            continue;
+        }
+        assert!(!definition.native_versions.is_empty());
+        let mappings: Vec<_> = definition
+            .fixed_inputs
+            .iter()
+            .filter_map(EvidenceRef::object_version_id)
+            .collect();
+        assert_eq!(mappings.len(), 1);
+        assert!(object_versions.contains(&mappings[0].0));
+        assert!(persistence_sqlite::test_fixtures::stored_version(
+            &reopened,
+            &source.case_id,
+            version.identity().version_id(),
+        )
+        .is_err_and(|error| {
+            persistence_sqlite::test_fixtures::is_missing_required_row_error(&error)
+        }));
+        artifacts += 1;
+    }
+    assert_eq!(artifacts, artifact_count);
 }
 
 fn assert_derived_timeline_parents(
@@ -300,18 +348,14 @@ fn assert_derived_namespace_archive(
     let reopened = CaseReadSession::open(&case.root.path().join("app.db")).unwrap();
     let repo = EvidenceLineageRepo::new(&reopened);
     let archives = repo.archives(&source.case_id, i64::MAX as u64).unwrap();
-    let matching = || {
-        archives.iter().filter(|entry| {
-            entry.seal.source_id == source.source_id && entry.seal.revision == source.revision
+    let namespace = archives
+        .iter()
+        .find(|entry| {
+            entry.seal.source_id == source.source_id
+                && entry.seal.revision == source.revision
+                && entry.seal.kind == "namespace"
         })
-    };
-    let namespace = matching()
-        .find(|entry| entry.seal.kind == "namespace")
         .expect("derived namespace archive registration");
-    assert!(
-        !matching().any(|entry| entry.seal.kind == "native-processing"),
-        "derived processing must remain canonical"
-    );
     assert!(repo.verify_archives(&source.case_id).unwrap() >= namespace.seal.count);
     let proof = persistence_source::lineage_archive_inclusion_proof(case.root.path(), namespace, 1)
         .unwrap();

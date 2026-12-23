@@ -59,10 +59,6 @@ impl ExecutionBinding {
         }
     }
 
-    pub(super) fn receipt(&self) -> &ReceiptRef {
-        &self.receipt
-    }
-
     pub(super) fn execution_link(
         &self,
         fact: &SealedLineageFact,
