@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use analysis_core::analysis_service::{
     extract_linux_candidate, linux_evidence_candidate, AnalysisServiceError, EvidenceCandidate,
     ExtractionOutcome, MAX_ANALYSIS_SOURCE_BYTES,
@@ -24,6 +26,7 @@ pub(super) fn analyze(
     context: &ExecutionContext<'_>,
     source: &SourceRevisionRef,
     page: &GuestInputPage,
+    input_capability_ids: &BTreeSet<String>,
 ) -> Result<Value, RuntimeError> {
     super::source::validate(context, source)?;
     context.check_active()?;
@@ -38,8 +41,12 @@ pub(super) fn analyze(
     let mut reader =
         SourceReadContext::new_bound(&control, &context.connection, context.case_root, scope)
             .map_err(file_error)?;
-    let mut writer =
-        super::super::analysis_pages::PageWriter::new(context, source, "guest-linux-results/1")?;
+    let mut writer = super::super::analysis_pages::PageWriter::new(
+        context,
+        source,
+        "guest-linux-results/1",
+        input_capability_ids.clone(),
+    )?;
     let mut rows = 0u64;
     for input in &page.candidates.entries {
         let domain::structure::TargetSelector::File { file_entry_id, .. } = &input.selector else {

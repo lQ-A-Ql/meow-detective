@@ -7,6 +7,15 @@ pub enum BoltReadMode {
     ContainerdImages,
 }
 
+impl BoltReadMode {
+    pub const fn max_file_bytes(self) -> u64 {
+        match self {
+            Self::ContainerdImages => 32 * MIB,
+            Self::EtcdMetadata => 512 * MIB,
+        }
+    }
+}
+
 pub(super) fn request(mode: BoltReadMode, input_size: u64) -> BoltWorkerInput {
     let images = matches!(mode, BoltReadMode::ContainerdImages);
     BoltWorkerInput {
@@ -38,7 +47,7 @@ pub(super) fn request(mode: BoltReadMode, input_size: u64) -> BoltWorkerInput {
             } else {
                 Vec::new()
             },
-            max_file_bytes: if images { 32 * MIB } else { 512 * MIB },
+            max_file_bytes: mode.max_file_bytes(),
             max_entries: if images { 1_048_576 } else { 131_072 },
             max_depth: 32,
             max_output_bytes: (64 * MIB) as usize,

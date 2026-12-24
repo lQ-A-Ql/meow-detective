@@ -69,15 +69,6 @@ impl<'a, 'context> PageWriter<'a, 'context> {
         context: &'a ExecutionContext<'context>,
         source: &SourceRevisionRef,
         label: &'static str,
-    ) -> Result<Self, RuntimeError> {
-        let inputs = context.input_proofs.keys().cloned().collect();
-        Self::with_inputs(context, source, label, inputs)
-    }
-
-    pub(super) fn with_inputs(
-        context: &'a ExecutionContext<'context>,
-        source: &SourceRevisionRef,
-        label: &'static str,
         inputs: BTreeSet<String>,
     ) -> Result<Self, RuntimeError> {
         let permit = current_pool()

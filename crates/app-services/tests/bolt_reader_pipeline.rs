@@ -1,5 +1,5 @@
 use evidence_access::bolt_reader_service::{
-    decode, decode_staged_file, BoltReadError, BoltReadMode, StagedBoltFile,
+    decode_staged_file, BoltReadError, BoltReadMode, StagedBoltFile,
 };
 use sha2::{Digest, Sha256};
 use source_kernel::resources::{global_pool, Resources, MIB};
@@ -37,13 +37,16 @@ fn shared_worker_routes_containerd_and_etcd_with_evidence_values_redacted() {
     let workspace = workspace();
     let cancel = AtomicBool::new(false);
     let bytes = fixture();
-    let images = decode(
+    let mut cursor = Cursor::new(&bytes);
+    let staged = StagedBoltFile::stage_from_reader(
         workspace.path(),
-        &bytes,
-        BoltReadMode::ContainerdImages,
+        &mut cursor,
+        bytes.len() as u64,
+        BoltReadMode::ContainerdImages.max_file_bytes(),
         &cancel,
     )
     .unwrap();
+    let images = decode_staged_file(&staged, BoltReadMode::ContainerdImages, &cancel).unwrap();
     assert_eq!(images.report().entries.len(), 4);
     assert_eq!(
         images
@@ -55,6 +58,7 @@ fn shared_worker_routes_containerd_and_etcd_with_evidence_values_redacted() {
         2
     );
     drop(images);
+    drop(staged);
     let mut cursor = Cursor::new(&bytes);
     let staged = StagedBoltFile::stage_from_reader(
         workspace.path(),
@@ -83,24 +87,43 @@ fn corrupted_metadata_and_cancelled_request_release_workspace_files() {
     let mut bytes = fixture();
     bytes[72] ^= 1;
     bytes[4096 + 72] ^= 1;
+    let mut bad_cursor = Cursor::new(&bytes);
+    let bad_staged = StagedBoltFile::stage_from_reader(
+        workspace.path(),
+        &mut bad_cursor,
+        bytes.len() as u64,
+        BoltReadMode::ContainerdImages.max_file_bytes(),
+        &AtomicBool::new(false),
+    )
+    .unwrap();
     assert!(matches!(
-        decode(
-            workspace.path(),
-            &bytes,
+        decode_staged_file(
+            &bad_staged,
             BoltReadMode::ContainerdImages,
             &AtomicBool::new(false)
         ),
         Err(BoltReadError::Decode)
     ));
+    drop(bad_staged);
+    let good = fixture();
+    let mut good_cursor = Cursor::new(&good);
+    let good_staged = StagedBoltFile::stage_from_reader(
+        workspace.path(),
+        &mut good_cursor,
+        good.len() as u64,
+        BoltReadMode::EtcdMetadata.max_file_bytes(),
+        &AtomicBool::new(false),
+    )
+    .unwrap();
     assert!(matches!(
-        decode(
-            workspace.path(),
-            &fixture(),
+        decode_staged_file(
+            &good_staged,
             BoltReadMode::EtcdMetadata,
             &AtomicBool::new(true)
         ),
         Err(BoltReadError::Cancelled)
     ));
+    drop(good_staged);
     assert_eq!(std::fs::read_dir(workspace.path()).unwrap().count(), 0);
 }
 
@@ -123,17 +146,9 @@ fn staged_file_decode_matches_buffer_decode_and_rejects_post_stage_tampering() {
     assert_eq!(staged.input_size(), bytes.len() as u64);
     assert_eq!(staged.input_sha256_hex(), expected_hex);
 
-    let direct = decode(
-        workspace.path(),
-        &bytes,
-        BoltReadMode::EtcdMetadata,
-        &cancel,
-    )
-    .unwrap();
     let from_file = decode_staged_file(&staged, BoltReadMode::EtcdMetadata, &cancel).unwrap();
-    assert_eq!(from_file.report(), direct.report());
-
     let summary = parse_etcd_bolt_metadata_from_staged_file(&staged, &cancel).unwrap();
+    assert_eq!(from_file.report().entries.len(), summary.entries.len());
     assert_eq!(summary.txid, 3);
     assert_eq!(summary.key_count, 2058);
 

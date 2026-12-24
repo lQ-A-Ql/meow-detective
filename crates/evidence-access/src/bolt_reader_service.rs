@@ -117,49 +117,6 @@ impl BoltRead {
     }
 }
 
-pub fn decode(
-    workspace: &Path,
-    bytes: &[u8],
-    mode: BoltReadMode,
-    cancel: &AtomicBool,
-) -> Result<BoltRead, BoltReadError> {
-    if cancel.load(Ordering::Acquire) {
-        return Err(BoltReadError::Cancelled);
-    }
-    let mut request = profile::request(mode, bytes.len() as u64);
-    if bytes.len() as u64 > request.options.max_file_bytes {
-        return Err(BoltReadError::InputLimit);
-    }
-    let resources = Resources {
-        bytes: request.limits.memory_limit_bytes
-            + request.options.max_output_bytes as u64
-            + bytes.len() as u64,
-        handles: 16,
-        ..Resources::default()
-    };
-    let permit = acquire_bolt_permit(resources, cancel)?;
-    std::fs::create_dir_all(workspace)?;
-    let mut copy = tempfile::NamedTempFile::new_in(workspace)?;
-    copy.write_all(bytes)?;
-    copy.flush()?;
-    let path = copy.into_temp_path();
-    request.input_path = path.to_path_buf();
-    request.input_sha256 = Sha256::digest(bytes).into();
-    if cancel.load(Ordering::Acquire) {
-        return Err(BoltReadError::Cancelled);
-    }
-    let report = process::execute(&request, cancel)?;
-    let retained = validation::retained_bytes(&report).saturating_add(bytes.len() as u64);
-    let permit = permit.shrink(Resources {
-        bytes: retained,
-        ..Resources::default()
-    })?;
-    Ok(BoltRead {
-        report,
-        _permit: permit,
-    })
-}
-
 pub fn decode_staged_file(
     staged: &StagedBoltFile,
     mode: BoltReadMode,

@@ -96,13 +96,13 @@ fn collect_node_output(
     input_capability_ids: &BTreeSet<String>,
 ) -> Result<Value, RuntimeError> {
     let mut reader = artifact::open_reader(context, connection, source)?;
-    let mut detail_writer = PageWriter::with_inputs(
+    let mut detail_writer = PageWriter::new(
         context,
         source,
         "kubernetes-artifact-details/1",
         input_capability_ids.clone(),
     )?;
-    let mut summary_writer = PageWriter::with_inputs(
+    let mut summary_writer = PageWriter::new(
         context,
         source,
         "kubernetes-artifact-summaries/1",

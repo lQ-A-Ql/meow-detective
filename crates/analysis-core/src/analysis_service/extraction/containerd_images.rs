@@ -5,7 +5,9 @@ use crate::analysis_service::{
     candidates::EvidenceCandidate,
     error::AnalysisServiceError,
 };
-use evidence_access::bolt_reader_service::{decode, BoltReadMode, BoltReadReport};
+use evidence_access::bolt_reader_service::{
+    decode_staged_file, BoltReadMode, BoltReadReport, StagedBoltFile,
+};
 use std::{collections::BTreeMap, sync::atomic::AtomicBool};
 
 pub(crate) fn is_metadata_path(path: &str) -> bool {
@@ -33,12 +35,15 @@ pub(super) fn extract(
                 "containerd decoding needs a source workspace".into(),
             )
         })?;
-    let decoded = decode(
+    let mut cursor = std::io::Cursor::new(bytes);
+    let staged = StagedBoltFile::stage_from_reader(
         &database.join("parser-inputs/bolt"),
-        bytes,
-        BoltReadMode::ContainerdImages,
+        &mut cursor,
+        candidate.size,
+        BoltReadMode::ContainerdImages.max_file_bytes(),
         cancel,
     )?;
+    let decoded = decode_staged_file(&staged, BoltReadMode::ContainerdImages, cancel)?;
     let report = decoded.report();
     if report.missing_bucket == Some(0) {
         return Err(AnalysisServiceError::Unsupported(

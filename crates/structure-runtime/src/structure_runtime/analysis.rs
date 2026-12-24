@@ -113,7 +113,12 @@ impl StructureOperation for LayerAnalysisOperation {
                     .guest_page
                     .as_ref()
                     .ok_or(RuntimeError::InvalidDefinition)?;
-                guest_linux::analyze(context, &parameters.source, page)?
+                guest_linux::analyze(
+                    context,
+                    &parameters.source,
+                    page,
+                    &activity.work.input_capability_versions,
+                )?
             }
         };
         validate_output_budget(&details, context.request.resource_policy.page_bytes)?;

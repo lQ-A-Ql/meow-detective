@@ -42,20 +42,9 @@ pub(super) fn read_artifact_summaries(
         .pointer("/inventory/artifactCount")
         .and_then(Value::as_u64);
     let Some(raw_manifest) = output.get("artifactPages") else {
-        if output.get("schemaVersion").and_then(Value::as_u64) != Some(1) {
-            return Err(invalid_page(
-                "artifactPages is required for kubernetes-metadata schemaVersion >= 2",
-            ));
-        }
-        let inline = output
-            .get("artifacts")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        if expected_count.is_some_and(|count| count != inline.len() as u64) {
-            return Err(invalid_page("inline artifact count mismatch"));
-        }
-        return Ok(ArtifactSummariesRead::Loaded(inline));
+        return Err(invalid_page(
+            "artifactPages is required in kubernetes-metadata output",
+        ));
     };
     let manifest: PageManifest = serde_json::from_value(raw_manifest.clone())?;
     if expected_count.is_some_and(|count| count != manifest.record_count) {

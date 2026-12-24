@@ -35,10 +35,7 @@ mod topology_projection;
 mod kubernetes_paths;
 
 pub use domain::{TopologyEdgeKind, TopologyMemberRole, TopologyScopeKind};
-pub use kubernetes_paths::{
-    classify_kubernetes_path, discover_kubernetes_artifacts, KubernetesArtifactInventory,
-    KubernetesArtifactKind, KubernetesArtifactObservation,
-};
+pub use kubernetes_paths::{classify_kubernetes_path, KubernetesArtifactKind};
 pub use topology_projection::{
     observe_source_topology, SourceTopologyFacts, TopologyAssertionRecord,
 };
@@ -77,9 +74,8 @@ pub use kubernetes_identity::{
     IdentityArtifactClue, KubeletFlagsSummary, NodeIdentityInputs, ResolvedNodeIdentity,
 };
 pub use kubernetes_inventory::{
-    discover_kubernetes_cluster_artifacts, discover_kubernetes_member_artifacts,
-    discover_kubernetes_member_artifacts_for_generation, KubernetesClusterArtifactInventory,
-    KubernetesMemberArtifact, KubernetesMemberArtifactInventory,
+    discover_kubernetes_member_artifacts_for_generation, KubernetesMemberArtifact,
+    KubernetesMemberArtifactInventory,
 };
 pub use kubernetes_parser_error::KubernetesParserError;
 pub use kubernetes_read::{read_and_parse, read_identity_clues};

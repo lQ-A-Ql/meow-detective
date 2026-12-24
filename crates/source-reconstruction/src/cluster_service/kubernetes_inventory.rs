@@ -1,17 +1,14 @@
-use domain::{DataSourceId, EntryType, FileEntryId, KubernetesScopeId};
+use domain::{DataSourceId, EntryType, FileEntryId};
 use persistence_source::repositories::FileRepo;
-use persistence_sqlite::repositories::DataSourceRepo;
 
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex, OnceLock};
 
-use source_kernel::source_db;
-
 use super::kubernetes_paths::{
     classify_kubernetes_path, KubernetesArtifactKind, MAX_KUBERNETES_ARTIFACTS,
 };
-use super::{ClusterServiceError, Result};
+use super::Result;
 
 const INVENTORY_CACHE_CAPACITY: usize = 32;
 type GenerationInventoryCache =
@@ -60,14 +57,7 @@ impl KubernetesMemberArtifactInventory {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct KubernetesClusterArtifactInventory {
-    pub scope_id: String,
-    pub expected_member_count: u32,
-    pub members: Vec<KubernetesMemberArtifactInventory>,
-}
-
-pub fn discover_kubernetes_member_artifacts(
+pub(crate) fn discover_kubernetes_member_artifacts(
     connection: &(impl persistence_source::SourceReadAccess + ?Sized),
     data_source_id: &DataSourceId,
 ) -> Result<KubernetesMemberArtifactInventory> {
@@ -203,43 +193,6 @@ pub(super) fn discover_kubernetes_member_artifacts_cached(
         connection,
         data_source_id,
     )?))
-}
-
-pub fn discover_kubernetes_cluster_artifacts(
-    case_connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
-    case_root: &std::path::Path,
-    case_id: &domain::CaseId,
-    scope_id: &KubernetesScopeId,
-) -> Result<KubernetesClusterArtifactInventory> {
-    let scope = super::require_kubernetes_scope(case_connection, &case_id.0, scope_id)?;
-    let source_ids =
-        DataSourceRepo::new(case_connection).find_ids_by_topology_scope(case_id, &scope_id.0)?;
-    let expected_member_count = scope.member_count;
-    let mut members = Vec::with_capacity(source_ids.len());
-    for source_id in source_ids {
-        let ready = source_db::open_ready_source_read_only_by_id(
-            case_connection,
-            case_root,
-            case_id,
-            &source_id,
-        )
-        .map_err(|error| ClusterServiceError::Db(error.into_db_error()))?;
-        members.push(
-            (*discover_kubernetes_member_artifacts_cached(
-                case_root,
-                &ready.connection,
-                &case_id.0,
-                &ready.data_source_id,
-            )?)
-            .clone(),
-        );
-    }
-
-    Ok(KubernetesClusterArtifactInventory {
-        scope_id: scope_id.0.clone(),
-        expected_member_count,
-        members,
-    })
 }
 
 fn normalize_path(path: &str) -> String {

@@ -243,7 +243,7 @@ fn fit_artifact_summary_truncates_long_and_multibyte_paths_and_rejects_impossibl
     let harness = BudgetHarness::new("k8s-sum", 4096);
     let _scope = harness.resources.enter();
     let ctx = harness.context();
-    let writer = PageWriter::with_inputs(
+    let writer = PageWriter::new(
         &ctx,
         &harness.source,
         "kubernetes-artifact-summaries/1",
@@ -296,7 +296,7 @@ fn fit_artifact_summary_truncates_long_and_multibyte_paths_and_rejects_impossibl
     let tiny = BudgetHarness::new("k8s-tiny", 512);
     let _tiny_scope = tiny.resources.enter();
     let tiny_ctx = tiny.context();
-    let tiny_writer = PageWriter::with_inputs(
+    let tiny_writer = PageWriter::new(
         &tiny_ctx,
         &tiny.source,
         "kubernetes-artifact-summaries/1",
@@ -336,7 +336,7 @@ fn write_chunked_accounts_for_envelope_overhead_and_keeps_every_writable_item() 
     let harness = BudgetHarness::new("k8s-chunk", 4096);
     let _scope = harness.resources.enter();
     let ctx = harness.context();
-    let mut writer = PageWriter::with_inputs(
+    let mut writer = PageWriter::new(
         &ctx,
         &harness.source,
         "kubernetes-artifact-details/1",

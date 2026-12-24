@@ -41,52 +41,9 @@ impl KubernetesArtifactKind {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct KubernetesArtifactObservation {
-    pub path: String,
-    pub kind: KubernetesArtifactKind,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct KubernetesArtifactInventory {
-    pub artifacts: Vec<KubernetesArtifactObservation>,
-    pub truncated: bool,
-}
-
 pub fn classify_kubernetes_path(path: &str) -> Option<KubernetesArtifactKind> {
     let normalized = normalize_path(path);
     classify_normalized_path(&normalized)
-}
-
-pub fn discover_kubernetes_artifacts<'a, I>(paths: I) -> KubernetesArtifactInventory
-where
-    I: IntoIterator<Item = &'a str>,
-{
-    let mut artifacts = paths
-        .into_iter()
-        .filter_map(|path| {
-            classify_kubernetes_path(path).map(|kind| KubernetesArtifactObservation {
-                path: path.to_string(),
-                kind,
-            })
-        })
-        .collect::<Vec<_>>();
-
-    artifacts.sort_by(|left, right| {
-        normalize_path(&left.path)
-            .cmp(&normalize_path(&right.path))
-            .then_with(|| left.kind.cmp(&right.kind))
-    });
-    artifacts.dedup_by(|left, right| {
-        normalize_path(&left.path) == normalize_path(&right.path) && left.kind == right.kind
-    });
-
-    let truncated = artifacts.len() > MAX_KUBERNETES_ARTIFACTS;
-    artifacts.truncate(MAX_KUBERNETES_ARTIFACTS);
-    KubernetesArtifactInventory {
-        artifacts,
-        truncated,
-    }
 }
 
 fn normalize_path(path: &str) -> String {

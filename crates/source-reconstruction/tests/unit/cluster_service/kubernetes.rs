@@ -1,7 +1,6 @@
-use crate::cluster_service::{
-    discover_kubernetes_cluster_artifacts, discover_kubernetes_member_artifacts, TopologyScopeKind,
-};
-use domain::{CaseId, DataSourceId, EntryType, FileEntry, FileEntryId, KubernetesScopeId};
+use crate::cluster_service::kubernetes_inventory::discover_kubernetes_member_artifacts;
+use crate::cluster_service::{require_kubernetes_scope, TopologyScopeKind};
+use domain::{DataSourceId, EntryType, FileEntry, FileEntryId, KubernetesScopeId};
 use persistence_source::repositories::FileRepo;
 use persistence_sqlite::repositories::LinuxTopologyScopeRecord;
 use persistence_sqlite::repositories::LinuxTopologyScopeRepo;
@@ -76,10 +75,9 @@ fn cluster_inventory_rejects_a_non_kubernetes_topology_scope() {
         })
         .unwrap();
 
-    let error = discover_kubernetes_cluster_artifacts(
+    let error = require_kubernetes_scope(
         &connection,
-        std::path::Path::new("D:/case"),
-        &CaseId("case-k8s".to_string()),
+        "case-k8s",
         &KubernetesScopeId("scope:pve:1".to_string()),
     )
     .unwrap_err();
