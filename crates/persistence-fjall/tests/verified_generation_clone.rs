@@ -104,9 +104,8 @@ fn verified_clone_reuses_catalog_without_copying_or_rescanning_immutable_records
     assert_eq!(actual.immutable_data_digest, expected.immutable_data_digest);
 
     // Compare the streamed digest against a separate ordered snapshot scan.
-    use sha2::{Digest, Sha256};
     let snapshot = target.database().read_snapshot();
-    let mut hasher = Sha256::new();
+    let mut hasher = blake3::Hasher::new();
     for space in [
         KeyspaceName::CatalogRecords,
         KeyspaceName::CatalogIndexes,
@@ -114,19 +113,22 @@ fn verified_clone_reuses_catalog_without_copying_or_rescanning_immutable_records
         KeyspaceName::PartitionIndexes,
     ] {
         let name = space.as_str().as_bytes();
-        hasher.update((name.len() as u64).to_be_bytes());
+        hasher.update(&(name.len() as u64).to_be_bytes());
         hasher.update(name);
         for entry in snapshot
             .scan_prefix(space, b"", persistence_fjall::ScanDirection::Forward)
             .unwrap()
         {
-            hasher.update((entry.key.len() as u64).to_be_bytes());
+            hasher.update(&(entry.key.len() as u64).to_be_bytes());
             hasher.update(&entry.key);
-            hasher.update((entry.value.len() as u64).to_be_bytes());
+            hasher.update(&(entry.value.len() as u64).to_be_bytes());
             hasher.update(&entry.value);
         }
     }
-    assert_eq!(actual.immutable_data_digest, hex::encode(hasher.finalize()));
+    assert_eq!(
+        actual.immutable_data_digest,
+        hasher.finalize().to_hex().to_string()
+    );
 }
 
 #[test]
@@ -162,12 +164,45 @@ fn catalog_digest_reads_each_record_once_across_byte_boundaries() {
     let verified =
         persistence_fjall::pin_verified_immutable_catalog(&reopened, "source", &cancel).unwrap();
     let first = instrumentation::snapshot();
+    let mut sequential = blake3::Hasher::new();
+    for space in [
+        KeyspaceName::CatalogRecords,
+        KeyspaceName::CatalogIndexes,
+        KeyspaceName::PartitionRecords,
+        KeyspaceName::PartitionIndexes,
+    ] {
+        let name = space.as_str().as_bytes();
+        sequential.update(&(name.len() as u64).to_be_bytes());
+        sequential.update(name);
+        if space == KeyspaceName::PartitionRecords {
+            for index in 0..3u8 {
+                sequential.update(&1u64.to_be_bytes());
+                sequential.update(&[index]);
+                sequential.update(&(payload_bytes as u64).to_be_bytes());
+                sequential.update(&vec![index; payload_bytes]);
+            }
+        }
+    }
+    assert_eq!(
+        verified.immutable_data_digest,
+        sequential.finalize().to_hex().to_string()
+    );
     assert_eq!(first.scan_entries, 3);
     assert_eq!(first.bytes_read, 3 * (payload_bytes as u64 + 1));
     assert_eq!(
         persistence_fjall::pin_verified_immutable_catalog(&reopened, "source", &cancel).unwrap(),
         verified
     );
+    assert_eq!(instrumentation::snapshot().scan_entries, 3);
+    seal_source_generation_with_control(
+        &reopened,
+        "source",
+        "byte-boundary",
+        &"00".repeat(32),
+        &cancel,
+        |_, _| {},
+    )
+    .unwrap();
     assert_eq!(instrumentation::snapshot().scan_entries, 3);
 }
 

@@ -3,7 +3,7 @@ use super::*;
 fn cursor() -> LineagePageCursor {
     LineagePageCursor {
         index: 1,
-        page_sha256: String::new(),
+        page_blake3: String::new(),
     }
 }
 

@@ -8,7 +8,7 @@ fn registration_replay_rejects_a_truncated_or_extended_spill() {
         count: 1,
         execution: None,
         bytes: 4,
-        digest: Sha256::digest([]).into(),
+        digest: *blake3::hash(&[]).as_bytes(),
     };
     assert!(matches!(
         spill.visit_batches(&mut |_| panic!("no complete input")),

@@ -48,7 +48,10 @@ pub use bootstrap_activity::{
     BOOTSTRAP_ACTIVITY_SCHEMA_VERSION, MAX_BOOTSTRAP_ACTIVITY_DEPENDENCIES,
 };
 pub use canonical_digest::canonical_identity_digest;
-pub use canonical_identity::{canonical_identity, canonical_identity_pair, CanonicalIdentityError};
+pub(crate) use canonical_identity::validate_canonical_value;
+pub use canonical_identity::{
+    canonical_blake3, canonical_identity, canonical_identity_pair, CanonicalIdentityError,
+};
 pub use capability::{CapabilityError, CapabilityIntegrity, CapabilityKind, CapabilityRef};
 pub use coverage::{
     ByteCoverage, CoverageContext, CoverageError, EventClock, EventClockBasis, EventCoverage,

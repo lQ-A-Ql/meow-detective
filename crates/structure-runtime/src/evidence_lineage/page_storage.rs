@@ -18,7 +18,7 @@ use super::{
     LineagePublicationError, LineagePublicationResult,
 };
 
-const PAGE_KIND: &str = "native-lineage-page-v1";
+const PAGE_KIND: &str = "native-lineage-page-blake3-v1";
 const MANIFEST_KIND: &str = "native-lineage-manifest-v1";
 
 #[derive(Serialize)]
@@ -50,7 +50,7 @@ pub(super) fn write_page(
     page: &EncodedStoredPage<'_>,
 ) -> LineagePublicationResult<LineagePageCursor> {
     let bytes = serde_json::to_vec(page)?;
-    let digest = hex::encode(Sha256::digest(&bytes));
+    let digest = blake3::hash(&bytes).to_hex().to_string();
     write_with_binding_key(
         native,
         binding,
@@ -63,7 +63,7 @@ pub(super) fn write_page(
     )?;
     Ok(LineagePageCursor {
         index: page.index,
-        page_sha256: digest,
+        page_blake3: digest,
     })
 }
 
@@ -86,8 +86,9 @@ pub(super) fn read_page_with_lanes<Mode>(
     Ok(read_at(
         native,
         manifest,
+        &binding_digest(&manifest.binding)?,
         cursor.index,
-        Some(&cursor.page_sha256),
+        Some(&cursor.page_blake3),
         lanes,
     )?
     .1)
@@ -96,16 +97,16 @@ pub(super) fn read_page_with_lanes<Mode>(
 fn read_at<Mode>(
     native: &SourceStorageHandle<Mode>,
     manifest: &LineageManifest,
+    binding_key: &str,
     index: u64,
     expected_digest: Option<&str>,
     lanes: NonZeroUsize,
 ) -> LineagePublicationResult<(LineagePageCursor, VerifiedLineagePage)> {
-    let binding_key = binding_digest(&manifest.binding)?;
     let record = read_meta_record(
         native,
         PAGE_KIND,
         &[
-            MetaKeySegment::Text(&binding_key),
+            MetaKeySegment::Text(binding_key),
             MetaKeySegment::U64(index),
         ],
     )?
@@ -121,12 +122,12 @@ fn read_at<Mode>(
     }
     let cursor = LineagePageCursor {
         index,
-        page_sha256: record.record_id,
+        page_blake3: record.record_id,
     };
     let page = VerifiedLineagePage::decode(
         &record.payload,
         &cursor,
-        &binding_key,
+        binding_key,
         manifest.page_count,
         manifest.page_rows,
         manifest.page_bytes,
@@ -138,7 +139,7 @@ fn read_at<Mode>(
 pub(super) fn write_manifest(
     native: &SourcePageStorage,
     manifest: &LineageManifest,
-) -> LineagePublicationResult<()> {
+) -> LineagePublicationResult<String> {
     let bytes = serde_json::to_vec(manifest)?;
     let digest = hex::encode(Sha256::digest(&bytes));
     write(
@@ -149,7 +150,8 @@ pub(super) fn write_manifest(
         &digest,
         bytes,
         WriteDurability::SyncAll,
-    )
+    )?;
+    Ok(digest)
 }
 
 pub(super) fn manifest_digest(manifest: &LineageManifest) -> LineagePublicationResult<String> {
@@ -159,13 +161,13 @@ pub(super) fn manifest_digest(manifest: &LineageManifest) -> LineagePublicationR
 pub(super) fn read_manifest<Mode>(
     native: &SourceStorageHandle<Mode>,
     expected: &LineageManifest,
+    binding_key: &str,
     digest: &str,
 ) -> LineagePublicationResult<()> {
-    let binding_key = binding_digest(&expected.binding)?;
     let record = read_meta_record(
         native,
         MANIFEST_KIND,
-        &[MetaKeySegment::Text(&binding_key), MetaKeySegment::U64(0)],
+        &[MetaKeySegment::Text(binding_key), MetaKeySegment::U64(0)],
     )?
     .ok_or(LineagePublicationError::Binding)?;
     if record.record_kind != MANIFEST_KIND
@@ -196,11 +198,12 @@ pub(super) fn read_manifest<Mode>(
 pub(super) fn read_index<Mode>(
     native: &SourceStorageHandle<Mode>,
     manifest: &LineageManifest,
+    binding_key: &str,
     index: u64,
     cancel: &AtomicBool,
 ) -> LineagePublicationResult<(LineagePageCursor, VerifiedLineagePage)> {
     let lanes = super::record_batch::ComputeLanes::acquire(manifest.page_rows as usize, 0, cancel)?;
-    read_at(native, manifest, index, None, lanes.lanes())
+    read_at(native, manifest, binding_key, index, None, lanes.lanes())
 }
 
 pub(super) fn binding_digest(binding: &LineageBinding) -> LineagePublicationResult<String> {

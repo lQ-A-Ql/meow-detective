@@ -157,7 +157,7 @@ fn parallel_timeline_facts_preserve_exact_serial_bytes_order_and_release_cpu_per
             assert_eq!(bytes, serde_json::to_vec(&reference).unwrap());
             let cursor = persistence_sqlite::repositories::SealedLineageCursor {
                 index: index as u64,
-                page_sha256: infrastructure::hashing::sha256_bytes(&bytes),
+                page_blake3: blake3::hash(&bytes).to_hex().to_string(),
             };
             let verified = persistence_sqlite::repositories::VerifiedLineagePage::decode(
                 &bytes,
@@ -277,7 +277,7 @@ fn encoded_page_matches_serde_bytes_for_quotes_escapes_control_chars_and_non_asc
         assert_eq!(predicted_len, encoded_bytes.len() as u64);
         let cursor = persistence_sqlite::repositories::SealedLineageCursor {
             index: page_index as u64,
-            page_sha256: infrastructure::hashing::sha256_bytes(&encoded_bytes),
+            page_blake3: blake3::hash(&encoded_bytes).to_hex().to_string(),
         };
         let verified = persistence_sqlite::repositories::VerifiedLineagePage::decode(
             &encoded_bytes,

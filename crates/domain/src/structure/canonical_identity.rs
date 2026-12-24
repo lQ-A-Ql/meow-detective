@@ -46,7 +46,23 @@ pub fn canonical_identity<T: Serialize + ?Sized>(
         return Err(CanonicalIdentityError::EmptyDomain);
     }
     let payload = canonical_bytes(value)?;
-    canonical_identity_bytes(domain, &payload)
+    Ok(format!(
+        "{domain}-{}",
+        internal_identity_digest(domain, &payload)
+    ))
+}
+
+/// An unprefixed BLAKE3-256 fingerprint for internal keys and cache identity.
+pub fn canonical_blake3<T: Serialize + ?Sized>(
+    domain: &str,
+    value: &T,
+) -> Result<String, CanonicalIdentityError> {
+    if domain.is_empty() {
+        return Err(CanonicalIdentityError::EmptyDomain);
+    }
+    Ok(internal_identity_digest(domain, &canonical_bytes(value)?)
+        .to_hex()
+        .to_string())
 }
 
 pub fn canonical_identity_pair<T: Serialize + ?Sized>(
@@ -59,36 +75,60 @@ pub fn canonical_identity_pair<T: Serialize + ?Sized>(
     }
     let payload = canonical_bytes(value)?;
     Ok((
-        canonical_identity_bytes(identity_domain, &payload)?,
-        canonical_digest_bytes(digest_domain, &payload)?,
+        format!(
+            "{identity_domain}-{}",
+            internal_identity_digest(identity_domain, &payload)
+        ),
+        sha256_digest_bytes(digest_domain, &payload),
     ))
 }
 
 fn canonical_bytes<T: Serialize + ?Sized>(value: &T) -> Result<Vec<u8>, CanonicalIdentityError> {
-    value.serialize(&mut super::identity_validation::IdentityValidation::default())?;
-    let mut remaining = MAX_IDENTITY_VALUES;
-    let value = canonical_value(serde_json::to_value(value)?, 0, &mut remaining)?;
-    Ok(serde_json::to_vec(&value)?)
+    Ok(serde_json::to_vec(&validated_value(value)?)?)
 }
 
-fn canonical_identity_bytes(
+fn validated_value<T: Serialize + ?Sized>(
+    value: &T,
+) -> Result<CanonicalValue, CanonicalIdentityError> {
+    value.serialize(&mut super::identity_validation::IdentityValidation::default())?;
+    let mut remaining = MAX_IDENTITY_VALUES;
+    canonical_value(serde_json::to_value(value)?, 0, &mut remaining)
+}
+
+/// Apply the same canonical validation without building the final bytes or hashing them.
+pub(crate) fn validate_canonical_value<T: Serialize + ?Sized>(
+    value: &T,
+) -> Result<(), CanonicalIdentityError> {
+    validated_value(value).map(|_| ())
+}
+
+/// Legacy SHA-256 digest for fields explicitly declared as SHA-256.
+pub(super) fn canonical_sha256<T: Serialize + ?Sized>(
     domain: &str,
-    payload: &[u8],
+    value: &T,
 ) -> Result<String, CanonicalIdentityError> {
     if domain.is_empty() {
         return Err(CanonicalIdentityError::EmptyDomain);
     }
+    Ok(sha256_digest_bytes(domain, &canonical_bytes(value)?))
+}
+
+fn internal_identity_digest(domain: &str, payload: &[u8]) -> blake3::Hash {
+    let mut digest = blake3::Hasher::new();
+    digest.update(&(domain.len() as u64).to_le_bytes());
+    digest.update(domain.as_bytes());
+    digest.update(&(payload.len() as u64).to_le_bytes());
+    digest.update(payload);
+    digest.finalize()
+}
+
+fn sha256_digest_bytes(domain: &str, payload: &[u8]) -> String {
     let mut digest = Sha256::new();
     digest.update((domain.len() as u64).to_le_bytes());
     digest.update(domain.as_bytes());
     digest.update((payload.len() as u64).to_le_bytes());
     digest.update(payload);
-    Ok(format!("{domain}-{}", hex::encode(digest.finalize())))
-}
-
-fn canonical_digest_bytes(domain: &str, payload: &[u8]) -> Result<String, CanonicalIdentityError> {
-    let identity = canonical_identity_bytes(domain, payload)?;
-    Ok(identity[domain.len() + 1..].to_owned())
+    hex::encode(digest.finalize())
 }
 
 fn canonical_value(

@@ -197,7 +197,7 @@ fn verified_page(facts: Vec<SealedLineageFact>) -> VerifiedLineagePage {
     let bytes = serde_json::to_vec(&page).unwrap();
     let cursor = SealedLineageCursor {
         index: 0,
-        page_sha256: hex::encode(Sha256::digest(&bytes)),
+        page_blake3: blake3::hash(&bytes).to_hex().to_string(),
     };
     VerifiedLineagePage::decode(
         &bytes,

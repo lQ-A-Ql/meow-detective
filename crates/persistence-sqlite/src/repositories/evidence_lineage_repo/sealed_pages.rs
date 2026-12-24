@@ -15,7 +15,7 @@ pub use verified::VerifiedLineagePage;
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SealedLineageCursor {
     pub index: u64,
-    pub page_sha256: String,
+    pub page_blake3: String,
 }
 
 #[derive(Serialize, Deserialize)]

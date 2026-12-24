@@ -25,7 +25,7 @@ fn encoded(page: &SealedLineagePage) -> (Vec<u8>, SealedLineageCursor) {
     let bytes = serde_json::to_vec_pretty(page).unwrap();
     let cursor = SealedLineageCursor {
         index: page.index,
-        page_sha256: hex::encode(Sha256::digest(&bytes)),
+        page_blake3: blake3::hash(&bytes).to_hex().to_string(),
     };
     (bytes, cursor)
 }
@@ -48,8 +48,10 @@ fn verified_lineage_pages_bind_actual_storage_bytes_and_all_page_limits() {
     assert_eq!(verified.cursor(), &cursor);
     assert_eq!(verified.page().facts[0].version, original.facts[0].version);
     assert_ne!(
-        hex::encode(Sha256::digest(serde_json::to_vec(&original).unwrap())),
-        cursor.page_sha256,
+        blake3::hash(&serde_json::to_vec(&original).unwrap())
+            .to_hex()
+            .to_string(),
+        cursor.page_blake3,
     );
     for corruption in [
         "bytes",
@@ -68,7 +70,7 @@ fn verified_lineage_pages_bind_actual_storage_bytes_and_all_page_limits() {
         let mut max_bytes = bytes.len() as u64;
         match corruption {
             "bytes" => bytes.push(b' '),
-            "digest" => expected.page_sha256 = "b".repeat(64),
+            "digest" => expected.page_blake3 = "b".repeat(64),
             "index" => expected.index = 1,
             "binding" => binding = "b".repeat(64),
             "rows" => rows = 0,
@@ -141,7 +143,7 @@ fn parallel_page_decoding_preserves_order_and_rejects_changed_fact_identities() 
         let invalid = serde_json::to_vec(&corrupt).unwrap();
         let changed = SealedLineageCursor {
             index: 0,
-            page_sha256: hex::encode(Sha256::digest(&invalid)),
+            page_blake3: blake3::hash(&invalid).to_hex().to_string(),
         };
         assert!(VerifiedLineagePage::decode(
             &invalid,
@@ -219,7 +221,7 @@ fn verified_lineage_pages_reject_missing_and_nonconsecutive_predecessors() {
             0,
             Some(SealedLineageCursor {
                 index: 0,
-                page_sha256: "b".repeat(64),
+                page_blake3: "b".repeat(64),
             }),
         ),
         (1, None),
@@ -227,7 +229,7 @@ fn verified_lineage_pages_reject_missing_and_nonconsecutive_predecessors() {
             2,
             Some(SealedLineageCursor {
                 index: 0,
-                page_sha256: "b".repeat(64),
+                page_blake3: "b".repeat(64),
             }),
         ),
     ] {

@@ -2,8 +2,7 @@ use std::collections::BTreeSet;
 
 use domain::{
     structure::{
-        canonical_identity, canonical_identity_digest, AddressSpace, BackingVersionRef,
-        SourceRevisionRef,
+        canonical_blake3, canonical_identity, AddressSpace, BackingVersionRef, SourceRevisionRef,
     },
     CaseId,
 };
@@ -38,7 +37,7 @@ impl HostIoDomainId {
         for device in &devices {
             require_text(device, "host_storage_device")?;
         }
-        let digest = canonical_identity_digest("host-io-device-set-v1", &devices)?;
+        let digest = canonical_blake3("host-io-device-set-blake3-v1", &devices)?;
         Ok(Self {
             identity: Some(format!("host-io-devices:{digest}")),
             devices,

@@ -1,7 +1,6 @@
 use super::{LineageRepoError, LineageRepoResult, SealedLineageCursor, SealedLineagePage};
 use rayon::prelude::*;
 use serde::Deserialize;
-use sha2::{Digest, Sha256};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -31,7 +30,7 @@ impl VerifiedLineagePage {
     ) -> LineageRepoResult<Self> {
         if bytes.len() as u64 > max_bytes
             || expected.index >= page_count
-            || hex::encode(Sha256::digest(bytes)) != expected.page_sha256
+            || blake3::hash(bytes).to_hex().as_str() != expected.page_blake3
         {
             return Err(LineageRepoError::Binding("sealed lineage page bytes"));
         }

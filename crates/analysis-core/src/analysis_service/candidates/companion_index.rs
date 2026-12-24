@@ -1,6 +1,6 @@
 use super::common::{normalize_evidence_path, EvidenceCandidate, EvidenceCompanion};
+use super::identity::update_identity_field;
 use crate::analysis_service::AnalysisServiceError;
-use sha2::{Digest, Sha256};
 use std::collections::{hash_map::Entry, HashMap};
 
 #[derive(Default)]
@@ -42,18 +42,17 @@ impl CompanionIndex {
         candidate: &mut EvidenceCandidate,
     ) -> Result<(), AnalysisServiceError> {
         let (domain, suffixes): (&[u8], &[&str]) = match candidate.category.as_str() {
-            "Registry" => (b"registry-page-log-input-v1", &[".log1", ".log2"]),
-            "BrowserHistory" => (b"browser-sqlite-input-v1", &["-wal", "-shm"]),
+            "Registry" => (b"registry-page-log-input-blake3-v1", &[".log1", ".log2"]),
+            "BrowserHistory" => (b"browser-sqlite-input-blake3-v1", &["-wal", "-shm"]),
             _ => return Ok(()),
         };
-        let mut identity = Sha256::new();
-        identity.update(domain);
-        identity.update(candidate.content_identity.as_bytes());
+        let mut identity = None;
+        let path = normalize_evidence_path(&candidate.path);
         for suffix in suffixes {
             let key = (
                 candidate.data_source_id.clone(),
                 candidate.partition_index,
-                format!("{}{suffix}", normalize_evidence_path(&candidate.path)),
+                format!("{path}{suffix}"),
             );
             let Some(companion) = self.0.get(&key) else {
                 continue;
@@ -61,11 +60,19 @@ impl CompanionIndex {
             let companion = companion.as_ref().ok_or_else(|| {
                 AnalysisServiceError::InvalidInput("analysis companion path is ambiguous".into())
             })?;
-            identity.update(suffix.as_bytes());
-            identity.update(companion.content_identity.as_bytes());
+            let hasher = identity.get_or_insert_with(|| {
+                let mut hasher = blake3::Hasher::new();
+                hasher.update(domain);
+                update_identity_field(&mut hasher, candidate.content_identity.as_bytes());
+                hasher
+            });
+            update_identity_field(hasher, suffix.as_bytes());
+            update_identity_field(hasher, companion.content_identity.as_bytes());
             candidate.companions.push(companion.clone());
         }
-        candidate.content_identity = format!("sha256:{:x}", identity.finalize());
+        if let Some(identity) = identity {
+            candidate.content_identity = format!("blake3:{}", identity.finalize().to_hex());
+        }
         Ok(())
     }
 }

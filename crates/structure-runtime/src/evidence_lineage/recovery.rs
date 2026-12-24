@@ -104,12 +104,19 @@ pub(super) fn recover_resolved(
     if let StoredStructureReceipt::Range(receipt) = &original {
         native.require_range_inputs(receipt)?;
     }
-    page_storage::read_manifest(native.store()?, &manifest, &checkpoint.manifest_sha256)?;
+    let binding_digest = page_storage::binding_digest(&manifest.binding)?;
+    page_storage::read_manifest(
+        native.store()?,
+        &manifest,
+        &binding_digest,
+        &checkpoint.manifest_sha256,
+    )?;
     let mut evidence = super::origin::restore(root, &manifest)?;
 
     let next = verify_pages(
         &native,
         &manifest,
+        &binding_digest,
         intent.progress.completed_items,
         evidence.as_mut(),
         cancel,
@@ -119,7 +126,6 @@ pub(super) fn recover_resolved(
     if intent.progress.completed_items != 0 && intent.progress.cursor != expected_cursor {
         return Err(LineagePublicationError::Binding);
     }
-    let binding_digest = page_storage::binding_digest(&manifest.binding)?;
     let snapshot = if investigation {
         if let Some(evidence) = evidence {
             let _verified = evidence.seal_lineage_projection(binding_digest, next.clone())?;
@@ -169,6 +175,7 @@ fn reserve(
 fn verify_pages(
     native: &ReadOnlySourcePageStorage,
     manifest: &LineageManifest,
+    binding_digest: &str,
     completed_pages: u64,
     mut evidence: Option<&mut persistence_sqlite::repositories::SnapshotExecutionEvidence>,
     cancel: &AtomicBool,
@@ -180,7 +187,7 @@ fn verify_pages(
     for index in 0..manifest.page_count {
         evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
         let (cursor, verified) =
-            page_storage::read_index(native.store()?, manifest, index, cancel)?;
+            page_storage::read_index(native.store()?, manifest, binding_digest, index, cancel)?;
         let page = verified.page();
         if page.previous != prior {
             return Err(LineagePublicationError::Binding);

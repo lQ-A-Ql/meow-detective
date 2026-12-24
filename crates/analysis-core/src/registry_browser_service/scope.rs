@@ -64,8 +64,8 @@ impl RegistryBrowserContext<'_> {
             .preview
             .source_generation(&self.case_id.0, &scope.source().source_id)
             .map_err(|_| RegistryBrowserError::ExpiredSession)?;
-        domain::structure::canonical_identity_digest(
-            "registry-browser-input-v1",
+        domain::structure::canonical_blake3(
+            "registry-browser-input-blake3-v1",
             &(scope.fingerprint(), scope.generation_identity(), generation),
         )
         .map_err(|_| RegistryBrowserError::Internal)

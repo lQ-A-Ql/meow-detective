@@ -3,11 +3,63 @@ use crate::{
     source_store::ensure_not_cancelled, FileEntryRecord, KeyspaceName, Result, SourceReadSnapshot,
     SourceStore, VersionedEnvelope,
 };
-use sha2::{Digest, Sha256};
+use rayon::{ThreadPool, ThreadPoolBuilder};
+use std::sync::OnceLock;
 use std::{ops::Bound, sync::atomic::AtomicBool};
 
 const PAGE_ENTRIES: usize = 4_096;
 const PAGE_BYTES: u64 = 8 * 1024 * 1024;
+// One shared two-thread pool, not one new pool per source or per page.
+const HASH_WINDOW: usize = 1024 * 1024;
+static HASH_WORKERS: OnceLock<Option<ThreadPool>> = OnceLock::new();
+
+struct CatalogDigest {
+    hasher: blake3::Hasher,
+    window: Vec<u8>,
+}
+
+impl CatalogDigest {
+    fn new() -> Self {
+        Self {
+            hasher: blake3::Hasher::new(),
+            window: Vec::new(),
+        }
+    }
+
+    fn update(&mut self, bytes: &[u8], cancel: &AtomicBool) -> Result<()> {
+        let mut bytes = bytes;
+        while !bytes.is_empty() {
+            ensure_not_cancelled(cancel)?;
+            let limit = bytes.len().min(HASH_WINDOW - self.window.len());
+            self.window.extend_from_slice(&bytes[..limit]);
+            bytes = &bytes[limit..];
+            if self.window.len() == HASH_WINDOW {
+                if let Some(pool) = HASH_WORKERS.get_or_init(|| {
+                    ThreadPoolBuilder::new()
+                        .num_threads(2)
+                        .thread_name(|i| format!("catalog-digest-{i}"))
+                        .build()
+                        .ok()
+                }) {
+                    let Self { hasher, window } = self;
+                    pool.install(|| {
+                        hasher.update_rayon(window);
+                    });
+                } else {
+                    // Thread allocation is optional; the byte stream and digest are identical.
+                    self.hasher.update(&self.window);
+                }
+                self.window.clear();
+            }
+        }
+        Ok(())
+    }
+
+    fn finish(mut self) -> String {
+        self.hasher.update(&self.window);
+        self.hasher.finalize().to_hex().to_string()
+    }
+}
 
 pub(super) fn immutable_data_digest(
     source: &SourceStore,
@@ -39,15 +91,15 @@ pub(super) fn digest_with_catalog(
     let mut page_read = std::time::Duration::ZERO;
     let mut hash = std::time::Duration::ZERO;
     let mut catalog_visit = std::time::Duration::ZERO;
-    let mut hasher = Sha256::new();
+    let mut hasher = CatalogDigest::new();
     let mut records = 0u64;
     let mut bytes = 0u64;
     let mut page = Vec::with_capacity(PAGE_ENTRIES);
     for keyspace in SEALED_KEYSPACES {
         ensure_not_cancelled(cancel)?;
         let name = keyspace.as_str().as_bytes();
-        hasher.update((name.len() as u64).to_be_bytes());
-        hasher.update(name);
+        hasher.update(&(name.len() as u64).to_be_bytes(), cancel)?;
+        hasher.update(name, cancel)?;
         let mut entries = digest_entries(&snapshot, keyspace);
         let mut pending = None;
         loop {
@@ -108,7 +160,8 @@ pub(super) fn digest_with_catalog(
             ensure_not_cancelled(cancel)?;
         }
     }
-    let digest = hex::encode(hasher.finalize());
+    ensure_not_cancelled(cancel)?;
+    let digest = hasher.finish();
     if let Some(start) = started {
         let ns =
             |elapsed: std::time::Duration| u64::try_from(elapsed.as_nanos()).unwrap_or(u64::MAX);
@@ -139,17 +192,14 @@ fn digest_entries(snapshot: &SourceReadSnapshot, keyspace: KeyspaceName) -> fjal
     )
 }
 
-fn hash_entry(hasher: &mut Sha256, key: &[u8], value: &[u8], cancel: &AtomicBool) -> Result<()> {
-    hasher.update((key.len() as u64).to_be_bytes());
-    hash_bytes(hasher, key, cancel)?;
-    hasher.update((value.len() as u64).to_be_bytes());
-    hash_bytes(hasher, value, cancel)
-}
-
-fn hash_bytes(hasher: &mut Sha256, bytes: &[u8], cancel: &AtomicBool) -> Result<()> {
-    for chunk in bytes.chunks(64 * 1024) {
-        ensure_not_cancelled(cancel)?;
-        hasher.update(chunk);
-    }
-    Ok(())
+fn hash_entry(
+    hasher: &mut CatalogDigest,
+    key: &[u8],
+    value: &[u8],
+    cancel: &AtomicBool,
+) -> Result<()> {
+    hasher.update(&(key.len() as u64).to_be_bytes(), cancel)?;
+    hasher.update(key, cancel)?;
+    hasher.update(&(value.len() as u64).to_be_bytes(), cancel)?;
+    hasher.update(value, cancel)
 }

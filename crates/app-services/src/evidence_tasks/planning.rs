@@ -30,8 +30,8 @@ pub fn plan_in_transaction(
 ) -> Result<EvidenceTaskPlan, EvidenceTaskError> {
     let input = input::prepare(connection, root, case, &request, registry)?;
     let request_json = serde_json::to_string(&request)?;
-    let fingerprint = domain::structure::canonical_identity_digest(
-        "evidence-task-v2",
+    let fingerprint = domain::structure::canonical_blake3(
+        "evidence-task-blake3-v1",
         &(&request, input.identity()),
     )?;
     input.validate(connection, root, case, &request)?;

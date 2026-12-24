@@ -146,8 +146,8 @@ impl PageWriter {
         if self.manifest.page_count == 0 {
             return Err(LineagePublicationError::Binding);
         }
-        page_storage::write_manifest(&native, &self.manifest)?;
-        let identity = super::manifest::ManifestIdentity::new(&self.manifest)?;
+        let digest = page_storage::write_manifest(&native, &self.manifest)?;
+        let identity = super::manifest::ManifestIdentity::from_digest(&self.manifest, digest)?;
         Ok(SealedPages {
             identity,
             native: native.into_read_only()?,

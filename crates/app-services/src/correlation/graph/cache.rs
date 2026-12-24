@@ -3,7 +3,6 @@ use domain::analysis_query::CorrelationSnapshot;
 use persistence_source::repositories as correlation_repo;
 use persistence_source::store::{ArtifactRecordStore, CatalogRecordStore, TimelineRecordStore};
 use persistence_source::SourceReadAccess;
-use sha2::{Digest, Sha256};
 
 pub(super) struct CachedSnapshot {
     pub snapshot_json: String,
@@ -67,16 +66,16 @@ pub(super) fn artifact_generation_key(
         .cursor_revision(&snapshot)
         .map_err(|error| CorrelationError::Other(error.to_string()))?;
     let path = source.path();
-    let mut generation = Sha256::new();
+    let mut generation = blake3::Hasher::new();
     generation.update(path.as_os_str().as_encoded_bytes());
     if let Some(seal) = persistence_source::store::read_generation_seal_bytes_from_read(&source)
         .map_err(|error| CorrelationError::Other(error.to_string()))?
     {
-        generation.update(seal);
+        generation.update(&seal);
     }
     Ok(format!(
-        "v2:{artifact}:{timeline}:{catalog}:{:x}",
-        generation.finalize()
+        "blake3:{artifact}:{timeline}:{catalog}:{}",
+        generation.finalize().to_hex()
     ))
 }
 

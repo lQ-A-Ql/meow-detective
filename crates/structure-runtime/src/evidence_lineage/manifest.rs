@@ -27,7 +27,13 @@ pub(super) struct ManifestIdentity {
 
 impl ManifestIdentity {
     pub fn new(manifest: &LineageManifest) -> LineagePublicationResult<Self> {
-        let manifest_sha256 = page_storage::manifest_digest(manifest)?;
+        Self::from_digest(manifest, page_storage::manifest_digest(manifest)?)
+    }
+
+    pub(super) fn from_digest(
+        manifest: &LineageManifest,
+        manifest_sha256: String,
+    ) -> LineagePublicationResult<Self> {
         let version = assertion(manifest, &manifest_sha256)?;
         let publication_sha256 = domain::structure::canonical_identity_digest(
             "evidence-lineage-publication-manifest-v1",

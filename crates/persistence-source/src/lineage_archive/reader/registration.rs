@@ -1,9 +1,9 @@
 use super::super::{Error, NativeRecord, Result};
+use blake3::Hasher;
 use domain::evidence_lineage::{EvidenceKind, EvidenceRef, ExecutionEvidenceLink};
 use persistence_sqlite::repositories::{ArchiveRegistrationInput, VerifiedArchiveRecords};
 use persistence_sqlite::DbError;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::{
     cell::RefCell,
     fs::File,
@@ -47,7 +47,7 @@ struct RowRef<'a> {
 
 pub(super) struct RegistrationWriter {
     file: BufWriter<File>,
-    digest: Sha256,
+    digest: Hasher,
     count: u64,
     bytes: u64,
     row: Vec<u8>,
@@ -61,7 +61,7 @@ impl RegistrationWriter {
                 BUFFER_BYTES,
                 tempfile::tempfile_in(root).map_err(DbError::Io)?,
             ),
-            digest: Sha256::new(),
+            digest: Hasher::new(),
             count: 0,
             bytes: 0,
             row: Vec::new(),
@@ -162,7 +162,7 @@ impl RegistrationWriter {
         let length = (self.row.len() as u32).to_le_bytes();
         self.file.write_all(&length).map_err(DbError::Io)?;
         self.file.write_all(&self.row).map_err(DbError::Io)?;
-        self.digest.update(length);
+        self.digest.update(&length);
         self.digest.update(&self.row);
         self.count += 1;
         self.bytes += (length.len() + self.row.len()) as u64;
@@ -183,7 +183,7 @@ impl RegistrationWriter {
             count: self.count,
             execution: self.execution.map(Rc::new),
             bytes: self.bytes,
-            digest: self.digest.finalize().into(),
+            digest: *self.digest.finalize().as_bytes(),
         })
     }
 }
@@ -226,7 +226,7 @@ impl VerifiedRegistration {
         let mut file = self.file.borrow_mut();
         file.rewind().map_err(DbError::Io)?;
         let mut reader = BufReader::with_capacity(BUFFER_BYTES, &mut *file);
-        let mut digest = Sha256::new();
+        let mut digest = Hasher::new();
         let mut row = Vec::new();
         let mut batch = Vec::with_capacity(REGISTRATION_BATCH_ROWS);
         let mut batch_bytes = 0;
@@ -270,7 +270,7 @@ impl VerifiedRegistration {
             }
             row.resize(length, 0);
             reader.read_exact(&mut row).map_err(DbError::Io)?;
-            digest.update(size);
+            digest.update(&size);
             digest.update(&row);
             if !batch.is_empty() && batch_bytes + length > REGISTRATION_BATCH_BYTES {
                 validate(&mut batch)?;
@@ -283,7 +283,7 @@ impl VerifiedRegistration {
                 batch_bytes = 0;
             }
         }
-        let observed: [u8; 32] = digest.finalize().into();
+        let observed = *digest.finalize().as_bytes();
         if observed != self.digest || reader.read(&mut [0]).map_err(DbError::Io)? != 0 {
             return Err(Error::Conflict("archive registration spill"));
         }

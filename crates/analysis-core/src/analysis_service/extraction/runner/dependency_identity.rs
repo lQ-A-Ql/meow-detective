@@ -6,8 +6,8 @@ use crate::analysis_service::{
     },
     AnalysisServiceError, MAX_REGISTRY_ANALYSIS_BYTES,
 };
+use blake3::Hasher;
 use persistence_source::store::CatalogEntryType;
-use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, io::Read, sync::atomic::AtomicBool};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -48,8 +48,8 @@ pub(super) fn annotate(
             )?;
             cache.insert(key.clone(), fingerprint);
         }
-        let mut identity = Sha256::new();
-        identity.update(b"analysis-dependencies-v2");
+        let mut identity = Hasher::new();
+        identity.update(b"analysis-dependencies-blake3-v1");
         identity.update(candidate.content_identity.as_bytes());
         identity.update(
             cache
@@ -61,7 +61,7 @@ pub(super) fn annotate(
             identity.update(b"run-scoped-user-secret");
             identity.update(run_identity.as_bytes());
         }
-        candidate.content_identity = format!("sha256:{:x}", identity.finalize());
+        candidate.content_identity = format!("blake3:{}", identity.finalize().to_hex());
     }
     Ok(())
 }
@@ -145,8 +145,8 @@ fn fingerprint_dependencies(
     read: &mut impl FnMut(&EvidenceCandidate, usize) -> CandidateReadResult,
     inputs: &mut BTreeMap<super::dependency_inputs::InputKey, String>,
 ) -> Result<String, AnalysisServiceError> {
-    let mut fingerprint = Sha256::new();
-    fingerprint.update(b"analysis-dependency-input-set-v1");
+    let mut fingerprint = Hasher::new();
+    fingerprint.update(b"analysis-dependency-input-set-blake3-v1");
     for dependency in dependencies {
         ensure_not_cancelled(cancel)?;
         fingerprint.update(dependency.content_identity.as_bytes());
@@ -158,7 +158,9 @@ fn fingerprint_dependencies(
             }),
         };
         match identity {
-            Ok(identity) => fingerprint.update(identity.as_bytes()),
+            Ok(identity) => {
+                fingerprint.update(identity.as_bytes());
+            }
             Err(AnalysisServiceError::Cancelled) => return Err(AnalysisServiceError::Cancelled),
             Err(_) => {
                 fingerprint.update(b"dependency-unavailable");
@@ -166,7 +168,7 @@ fn fingerprint_dependencies(
             }
         }
     }
-    Ok(format!("{:x}", fingerprint.finalize()))
+    Ok(fingerprint.finalize().to_hex().to_string())
 }
 
 fn fingerprint_input(
@@ -192,7 +194,7 @@ fn fingerprint_input(
     let mut limited = reader.take(MAX_REGISTRY_ANALYSIS_BYTES as u64 + 1);
     let mut buffer = [0u8; 64 * 1024];
     let mut total = 0u64;
-    let mut fingerprint = Sha256::new();
+    let mut fingerprint = Hasher::new();
     loop {
         ensure_not_cancelled(cancel)?;
         let count = limited.read(&mut buffer)?;
@@ -207,7 +209,7 @@ fn fingerprint_input(
             "dependency input length changed".into(),
         ));
     }
-    Ok(format!("{:x}", fingerprint.finalize()))
+    Ok(fingerprint.finalize().to_hex().to_string())
 }
 
 #[cfg(test)]

@@ -49,8 +49,8 @@ pub fn register_fixed_vhd_range(
         length,
     };
     let factory = NestedRangeFactory::from_locator(case_root, case_id, &locator);
-    let identity = domain::structure::canonical_identity_digest(
-        "nested-range",
+    let identity = domain::structure::canonical_blake3(
+        "nested-range-blake3-v1",
         &(reference, input_fingerprint),
     )
     .map_err(std::io::Error::other)?;

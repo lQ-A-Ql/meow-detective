@@ -3,7 +3,6 @@ use crate::{
     source_runtime::{collection_input::CollectionInput, snapshot::SourceSnapshot},
 };
 use evidence_core::EvidenceReader;
-use sha2::{Digest, Sha256};
 use std::{
     io::{self, Read, Seek},
     ops::Deref,
@@ -223,9 +222,9 @@ fn prepare(
     };
     snapshot.validate()?;
     let verified_opener = verified_inputs.map(|prepared| prepared.open);
-    let payload =
-        serde_json::to_vec(&(&inputs, &snapshot, "lvm-mapping-v1")).map_err(io::Error::other)?;
-    let key = hex::encode(Sha256::digest(&payload));
+    let payload = serde_json::to_vec(&(&inputs, &snapshot, "lvm-mapping-blake3-v1"))
+        .map_err(io::Error::other)?;
+    let key = blake3::hash(&payload).to_hex().to_string();
     let reader_bytes = u64::try_from(payload.len())
         .ok()
         .and_then(|bytes| bytes.checked_mul(2))

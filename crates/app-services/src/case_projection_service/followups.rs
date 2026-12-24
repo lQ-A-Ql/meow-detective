@@ -22,7 +22,7 @@ pub(super) struct ProjectionInputs {
 }
 
 pub(super) fn identity(inputs: &ProjectionInputs) -> DbResult<String> {
-    domain::structure::canonical_identity_digest("case-projection-inputs-v1", inputs)
+    domain::structure::canonical_blake3("case-projection-inputs-blake3-v1", inputs)
         .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))
 }
 

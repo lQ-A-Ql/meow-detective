@@ -1,6 +1,6 @@
 use serde::{Deserialize, Deserializer, Serialize};
 
-use crate::structure::{canonical_identity_digest, canonical_identity_pair, NativeVersion};
+use crate::structure::{canonical_identity_pair, validate_canonical_value, NativeVersion};
 
 use super::assertion_identity::ASSERTION_DOMAIN;
 use super::{
@@ -80,7 +80,7 @@ impl AssertionDefinition {
         for version in &self.native_versions {
             native_version::validate(version)?;
         }
-        canonical_identity_digest("evidence-assertion-payload-v1", &self.payload)?;
+        validate_canonical_value(&self.payload)?;
         Ok(())
     }
 

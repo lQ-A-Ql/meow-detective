@@ -214,7 +214,7 @@ impl ArchiveBuild {
                     version: fact.version.clone(),
                     relation: fact.relation,
                     execution: link,
-                    page: verified.cursor().page_sha256.clone(),
+                    page: verified.cursor().page_blake3.clone(),
                     position: pos.try_into().map_err(|_| Error::Binding)?,
                     previous: None,
                     first_publication: false,

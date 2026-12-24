@@ -29,7 +29,8 @@ pub use verified_clone::{
 
 pub const SOURCE_GENERATION_MANIFEST_FILE: &str = "source-generation.manifest.json";
 pub const SOURCE_GENERATION_SEAL_FILE: &str = "source-generation.seal";
-const SOURCE_GENERATION_VERSION: u32 = 2;
+const SOURCE_GENERATION_VERSION: u32 = 3;
+const SOURCE_GENERATION_SEAL_FORMAT: &str = "source-generation-blake3-v1";
 const SEALED_KEYSPACES: [KeyspaceName; 4] = [
     KeyspaceName::CatalogRecords,
     KeyspaceName::CatalogIndexes,
@@ -147,16 +148,30 @@ fn write_source_generation_markers(
     let epoch = source.database().immutable_epoch();
     source.database().seal_immutable(epoch, || {
         let path = source.database().path();
+        // A visitor still needs the catalog records. Otherwise use only a
+        // digest pinned to this live database's current immutable epoch.
+        let cached = if catalog.is_none() {
+            source
+                .database()
+                .inner
+                .verified_catalog
+                .lock()
+                .map_err(|_| FjallStorageError::LockPoisoned)?
+                .as_ref()
+                .filter(|(bound, _)| *bound == epoch)
+                .map(|(_, digest)| digest.clone())
+        } else {
+            None
+        };
+        let immutable_data_digest = match cached {
+            Some(digest) => digest,
+            None => digest::digest_with_catalog(source.database(), cancel, progress, catalog)?,
+        };
         let manifest = SourceGenerationManifest {
             version: SOURCE_GENERATION_VERSION,
             source_id: source_id.to_owned(),
             attempt_id: attempt_id.to_owned(),
-            immutable_data_digest: digest::digest_with_catalog(
-                source.database(),
-                cancel,
-                progress,
-                catalog,
-            )?,
+            immutable_data_digest,
             projection_batch_digest: projection_batch_digest.to_owned(),
         };
         ensure_not_cancelled(cancel)?;
@@ -208,7 +223,7 @@ fn write_manifest(
     write_atomic(&manifest_path, &bytes)?;
     write_atomic(
         &seal_path,
-        format!("source-generation-v1\n{digest}\n").as_bytes(),
+        format!("{SOURCE_GENERATION_SEAL_FORMAT}\n{digest}\n").as_bytes(),
     )?;
     sync_directory(path)?;
     Ok(digest)
@@ -345,13 +360,15 @@ pub fn source_generation_manifest_digest(path: impl AsRef<Path>) -> Result<Strin
 fn read_manifest(path: &Path) -> Result<(SourceGenerationManifest, String)> {
     let manifest_path = path.join(SOURCE_GENERATION_MANIFEST_FILE);
     let bytes = fs::read(&manifest_path).map_err(|error| marker_error(error, path, false))?;
-    let manifest = serde_json::from_slice(&bytes)
+    let manifest: SourceGenerationManifest = serde_json::from_slice(&bytes)
         .map_err(|error| FjallStorageError::Deserialization(error.to_string()))?;
     let digest = digest_hex(&bytes);
     let seal = fs::read_to_string(path.join(SOURCE_GENERATION_SEAL_FILE))
         .map_err(|error| marker_error(error, path, true))?;
     let mut lines = seal.lines();
-    if lines.next() != Some("source-generation-v1") {
+    if lines.next() != Some(SOURCE_GENERATION_SEAL_FORMAT)
+        || manifest.version != SOURCE_GENERATION_VERSION
+    {
         return Err(FjallStorageError::MissingSeal(path.to_path_buf()));
     }
     let expected = lines

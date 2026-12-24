@@ -211,3 +211,44 @@ fn summary_discovery_never_reports_image_metadata_candidates() {
         .get("ImageMetadata")
         .is_none_or(|group| group.is_empty()));
 }
+
+#[test]
+fn companion_identity_only_hashes_when_a_companion_is_present() {
+    use super::super::companion_index::CompanionIndex;
+    let mut candidate = EvidenceCandidate {
+        file_id: FileEntryId("db".into()),
+        data_source_id: "source".into(),
+        partition_index: Some(1),
+        path: "/browser/History".into(),
+        size: 10,
+        encrypted: false,
+        content_identity: "base-identity".into(),
+        companions: Vec::new(),
+        evidence_kind: "file".into(),
+        parser: "browser".into(),
+        category: "BrowserHistory".into(),
+        modified_at: None,
+    };
+    let mut index = CompanionIndex::default();
+    index.attach(&mut candidate).unwrap();
+    assert_eq!(candidate.content_identity, "base-identity");
+    assert!(candidate.companions.is_empty());
+
+    index.insert(
+        "source",
+        Some(1),
+        EvidenceCompanion {
+            file_id: FileEntryId("wal".into()),
+            path: "/browser/History-wal".into(),
+            size: 4,
+            encrypted: false,
+            content_identity: "wal-identity".into(),
+        },
+    );
+    let mut same_candidate = candidate.clone();
+    index.attach(&mut candidate).unwrap();
+    index.attach(&mut same_candidate).unwrap();
+    assert!(candidate.content_identity.starts_with("blake3:"));
+    assert_eq!(candidate.content_identity, same_candidate.content_identity);
+    assert_eq!(candidate.companions[0].file_id.0, "wal");
+}

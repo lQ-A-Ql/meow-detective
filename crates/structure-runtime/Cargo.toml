@@ -16,6 +16,7 @@ rayon.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 sha2.workspace = true
+blake3.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 uuid.workspace = true

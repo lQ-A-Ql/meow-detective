@@ -253,3 +253,34 @@ The README and OpenZFS fixture manifest constrain its native layouts and feature
 It is not added to this workspace: project-level pool lifecycle, source attribution,
 range authorization and complete native-content acceptance remain required before
 ZFS capability admission.
+
+### blake3 — internal identities and integrity
+
+The workspace pins upstream `blake3` for stable internal IDs, immutable
+Fjall catalog contents, private lineage pages, and temporary replay checks.
+Only the catalog enables the `rayon` feature: full 1 MiB windows are sent
+in order to one BLAKE3 stream through a shared two-thread pool. Short IDs
+and private pages do not start parallel work.
+
+The catalog seal and private lineage page kind identify the new format.
+Use fresh imports after the change; existing IDs and seals are not
+rewritten. Explicit SHA-256 evidence fields, report digests, published
+archive proof commitments and image-format checksums remain unchanged.
+
+#### Production hash inventory
+
+| Boundary | Algorithm | Used when |
+| --- | --- | --- |
+| Internal canonical IDs and fingerprints (nested source IDs, case projection inputs, queued evidence tasks, host I/O grouping and Registry preview) | BLAKE3-256 | When identifying an input, assigning an ID or deciding whether a result can be reused. |
+| LVM mappings and correlation snapshots | BLAKE3-256 | When deriving cache keys; do not confuse these keys with a digest of raw evidence. |
+| Analysis candidates, their log/database companions and extraction dependencies | BLAKE3-256 | On discovery or preparation. A candidate with no matching companion retains its existing fingerprint. Dependency byte changes still invalidate reuse; raw password material is not included in the fingerprint. |
+| Immutable catalog payload, private lineage pages and replay spool | BLAKE3-256 | At seal/write and when verifying untrusted bytes. Only the catalog uses 1 MiB parallel windows. |
+| Evidence digests, public proof/receipt fields (including archive Merkle commitments), report/export and declared SHA-256 request/receipt contracts | SHA-256 | At acquisition or explicit verification, publication, export or request registration, as defined by each contract. A field declared SHA-256 never stores a BLAKE3 value. |
+| User-selected content hashing | MD5, SHA-1, SHA-256, SM3 | When the user requests an algorithm for file/content hashing. |
+| On-disk format verification | EWF Adler-32, ext4 journal CRC32C, BlueStore XXH32/XXH64 and CRC32C variants | During parsing/validation according to the input format, not selected by the application. |
+| Format-defined security primitives (e.g. BitLocker derivation) | Unchanged | As prescribed by the format. |
+
+For internal structured fingerprints use `canonical_blake3`; the existing
+`canonical_identity_digest` function is SHA-256 and is reserved for
+SHA-256 contracts. The cleanup does not add dual algorithms or migrate
+old database contents.
