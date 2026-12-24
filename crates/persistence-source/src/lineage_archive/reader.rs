@@ -383,7 +383,9 @@ impl ArchiveRead for Reader {
         &self,
         seal: &ArchiveSeal,
         cancel: &std::sync::atomic::AtomicBool,
-        published_parent: &mut dyn FnMut(&domain::evidence_lineage::EvidenceRef) -> Result<bool>,
+        published_parents: &mut dyn FnMut(
+            &[&domain::evidence_lineage::EvidenceRef],
+        ) -> Result<Vec<bool>>,
     ) -> Result<Box<dyn VerifiedArchiveRecords>> {
         let check = || {
             if cancel.load(std::sync::atomic::Ordering::Acquire) {
@@ -395,10 +397,28 @@ impl ArchiveRead for Reader {
         let snapshot = self.store.database().read_snapshot();
         validate_seal(&snapshot, seal)?;
         let mut writer = registration::RegistrationWriter::open(&self.root)?;
+        let mut records = Vec::new();
+        let mut batch_bytes = 0;
+        let mut flush = |records: &mut Vec<NativeRecord>| {
+            check()?;
+            writer.push_batch(records, published_parents)?;
+            records.clear();
+            Ok::<_, Error>(())
+        };
         super::scan::verify_record_bytes(&snapshot, seal, |bytes| {
             check()?;
-            writer.push(&super::scan::decode_record(seal, bytes)?, published_parent)
+            if !records.is_empty()
+                && (records.len() == registration::REGISTRATION_BATCH_ROWS
+                    || batch_bytes + bytes.len() > registration::REGISTRATION_BATCH_BYTES)
+            {
+                flush(&mut records)?;
+                batch_bytes = 0;
+            }
+            records.push(super::scan::decode_record(seal, bytes)?);
+            batch_bytes += bytes.len();
+            Ok(())
         })?;
+        flush(&mut records)?;
         if super::scan::index_digest_checked(&snapshot, &seal.storage_key, check)?
             != seal.index_digest
         {

@@ -60,6 +60,8 @@ pub(super) struct ProjectionValidation {
     memo: ValidationMemo,
     receipt_inputs: ReceiptInputMemo,
     snapshot_checkpoint: Option<(Option<String>, Option<String>)>,
+    archive_case: Option<String>,
+    archive_generation: Option<GenerationRef>,
     changes: u64,
     timing: Option<timing::ValidationTiming>,
 }
@@ -72,6 +74,8 @@ impl ProjectionValidation {
             memo: ValidationMemo::new(MAX_VALIDATED_REFERENCES, MAX_PENDING_REFERENCES),
             receipt_inputs: ReceiptInputMemo::new(MAX_VALIDATED_REFERENCES),
             snapshot_checkpoint: None,
+            archive_case: None,
+            archive_generation: None,
             changes,
             timing: None,
         }
@@ -138,6 +142,22 @@ impl ProjectionValidation {
         self.memo.clear();
         self.receipt_inputs.clear();
         self.snapshot_checkpoint = None;
+        self.end_archive_case();
+    }
+
+    pub(super) fn begin_archive_case<M: crate::CaseWriteMode>(
+        &mut self,
+        repository: &EvidenceLineageRepo<'_, M>,
+        case: &str,
+    ) -> LineageRepoResult<()> {
+        storage::require_case(repository.conn, case)?;
+        self.archive_case = Some(case.to_owned());
+        Ok(())
+    }
+
+    pub(super) fn end_archive_case(&mut self) {
+        self.archive_case = None;
+        self.archive_generation = None;
     }
 
     pub(super) fn require_snapshot_checkpoint<M: crate::CaseAccessMode>(
@@ -190,6 +210,16 @@ impl ProjectionValidation {
         has_sql_outputs: bool,
     ) -> LineageRepoResult<()> {
         debug_assert_eq!(reference.kind(), EvidenceKind::File);
+        if !has_sql_outputs && self.archive_case.as_deref() == Some(reference.case_id()) {
+            if let Some(generation) = reference
+                .generation()
+                .filter(|_| reference.receipt_ref().is_none())
+            {
+                // This transaction already proved the exact root body and the absence
+                // of required outgoing links. Only its generation needs validation.
+                return self.require_generation(repository, generation);
+            }
+        }
         self.require(
             repository,
             reference,
@@ -204,6 +234,15 @@ impl ProjectionValidation {
         repository: &EvidenceLineageRepo<'_, M>,
         reference: &EvidenceRef,
     ) -> LineageRepoResult<()> {
+        if self.archive_case.as_deref() == Some(reference.case_id())
+            && matches!(
+                reference.kind(),
+                EvidenceKind::File | EvidenceKind::Artifact | EvidenceKind::Timeline
+            )
+        {
+            // These leaves have no assertion or object-version descendants.
+            return repository.require_input_source(reference, &self.dependencies);
+        }
         self.require(
             repository,
             reference,
@@ -294,7 +333,9 @@ impl ProjectionValidation {
             if active.len() > MAX_VALIDATED_REFERENCES {
                 return Err(LineageRepoError::Limit("projection active references"));
             }
-            storage::require_case(repository.conn, reference.case_id())?;
+            if self.archive_case.as_deref() != Some(reference.case_id()) {
+                storage::require_case(repository.conn, reference.case_id())?;
+            }
             let children = self.resolve_requirement_children(
                 repository,
                 &reference,
@@ -377,6 +418,13 @@ impl ProjectionValidation {
         repository: &EvidenceLineageRepo<'_, M>,
         generation: &GenerationRef,
     ) -> LineageRepoResult<()> {
+        if self.archive_case.as_deref() == Some(generation.case_id()) {
+            if self.archive_generation.as_ref() != Some(generation) {
+                repository.require_generation(generation)?;
+                self.archive_generation = Some(generation.clone());
+            }
+            return Ok(());
+        }
         let key = ValidationKey::Generation(domain::structure::canonical_identity(
             "lineage-projection-generation-v1",
             generation,

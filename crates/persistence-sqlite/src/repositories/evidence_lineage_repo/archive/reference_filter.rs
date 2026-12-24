@@ -91,23 +91,11 @@ impl RegistrationReferenceFilter {
             && self.keys.missing(&self.scope, id)
     }
 
-    pub(super) fn proves_parent(
-        &self,
-        lookup: &mut HistoricalReferenceLookup,
-        parent: &EvidenceRef,
-        id: &str,
-    ) -> LineageRepoResult<bool> {
+    pub(super) fn require_parent_scope(&self, parent: &EvidenceRef) -> LineageRepoResult<()> {
         if parent.kind() != EvidenceKind::File || parent.source() != Some(&self.scope) {
             return Err(LineageRepoError::Binding("archive parent scope"));
         }
-        if self.keys.missing(&self.scope, id) {
-            return Ok(false);
-        }
-        match lookup(id)? {
-            Some(found) if found == *parent => Ok(true),
-            Some(_) => Err(LineageRepoError::Conflict("reference body")),
-            None => Ok(false),
-        }
+        Ok(())
     }
 }
 

@@ -14,13 +14,13 @@ use std::{
 
 const MAX_ROW_BYTES: usize = persistence_sqlite::repositories::MAX_LINEAGE_PAGE_BYTES as usize;
 const BUFFER_BYTES: usize = 64 * 1024;
-const REGISTRATION_BATCH_ROWS: usize = 256;
-const REGISTRATION_BATCH_BYTES: usize = 1024 * 1024;
+pub(super) const REGISTRATION_BATCH_ROWS: usize = 256;
+pub(super) const REGISTRATION_BATCH_BYTES: usize = 1024 * 1024;
 const REGISTRATION_TRACE_INTERVAL: u64 = 16_384;
 
 #[derive(Deserialize)]
 struct PreparedRow {
-    execution: ExecutionEvidenceLink,
+    execution_subject: EvidenceRef,
     subject: EvidenceRef,
     fixed_inputs: Vec<EvidenceRef>,
     historical_parents: Vec<bool>,
@@ -29,7 +29,7 @@ struct PreparedRow {
 impl PreparedRow {
     fn input(&self) -> ArchiveRegistrationInput<'_> {
         ArchiveRegistrationInput {
-            execution: &self.execution,
+            execution_subject: &self.execution_subject,
             subject: &self.subject,
             fixed_inputs: &self.fixed_inputs,
             historical_parents: &self.historical_parents,
@@ -39,7 +39,7 @@ impl PreparedRow {
 
 #[derive(Serialize)]
 struct RowRef<'a> {
-    execution: &'a ExecutionEvidenceLink,
+    execution_subject: &'a EvidenceRef,
     subject: &'a EvidenceRef,
     fixed_inputs: &'a [EvidenceRef],
     historical_parents: &'a [bool],
@@ -51,6 +51,7 @@ pub(super) struct RegistrationWriter {
     count: u64,
     bytes: u64,
     row: Vec<u8>,
+    execution: Option<ExecutionEvidenceLink>,
 }
 
 impl RegistrationWriter {
@@ -64,14 +65,68 @@ impl RegistrationWriter {
             count: 0,
             bytes: 0,
             row: Vec::new(),
+            execution: None,
         })
     }
 
-    pub(super) fn push(
+    pub(super) fn push_batch(
+        &mut self,
+        records: &[NativeRecord],
+        published_parents: &mut dyn FnMut(&[&EvidenceRef]) -> Result<Vec<bool>>,
+    ) -> Result<()> {
+        if records.is_empty() {
+            return Ok(());
+        }
+        let parents = records
+            .iter()
+            .flat_map(|record| {
+                let generation = record.execution.verification().receipt().generation();
+                record
+                    .version
+                    .definition()
+                    .fixed_inputs
+                    .iter()
+                    .filter(move |parent| {
+                        parent.kind() == EvidenceKind::File
+                            && parent.generation() == Some(generation)
+                    })
+            })
+            .collect::<Vec<_>>();
+        let answers = published_parents(&parents)?;
+        if answers.len() != parents.len() {
+            return Err(Error::Conflict("archive parent proof count"));
+        }
+        let mut answers = answers.into_iter();
+        for record in records {
+            self.push(record, &mut |_| {
+                answers
+                    .next()
+                    .ok_or(Error::Conflict("archive parent proof count"))
+            })?;
+        }
+        Ok(())
+    }
+
+    fn push(
         &mut self,
         record: &NativeRecord,
         published_parent: &mut dyn FnMut(&EvidenceRef) -> Result<bool>,
     ) -> Result<()> {
+        let link = &record.execution;
+        if let Some(expected) = &self.execution {
+            // A record's assertion is row-specific; the execution authority is not.
+            // NativeRecord has already validated each link's own identity.
+            if link.subject().case_id() != expected.subject().case_id()
+                || link.run_id() != expected.run_id()
+                || link.work_key() != expected.work_key()
+                || link.attempt() != expected.attempt()
+                || link.verification().receipt() != expected.verification().receipt()
+            {
+                return Err(Error::Conflict("archive execution binding"));
+            }
+        } else {
+            self.execution = Some(link.clone());
+        }
         let definition = record.version.definition();
         if !matches!(
             definition.subject.kind(),
@@ -95,7 +150,7 @@ impl RegistrationWriter {
         serde_json::to_writer(
             &mut self.row,
             &RowRef {
-                execution: &record.execution,
+                execution_subject: link.subject(),
                 subject: &definition.subject,
                 fixed_inputs: &definition.fixed_inputs,
                 historical_parents: &historical_parents,
@@ -126,6 +181,7 @@ impl RegistrationWriter {
         Ok(VerifiedRegistration {
             file: Rc::new(RefCell::new(file)),
             count: self.count,
+            execution: self.execution.map(Rc::new),
             bytes: self.bytes,
             digest: self.digest.finalize().into(),
         })
@@ -135,12 +191,17 @@ impl RegistrationWriter {
 #[derive(Clone)]
 pub(super) struct VerifiedRegistration {
     file: Rc<RefCell<File>>,
+    execution: Option<Rc<ExecutionEvidenceLink>>,
     digest: [u8; 32],
     count: u64,
     pub(super) bytes: u64,
 }
 
 impl VerifiedArchiveRecords for VerifiedRegistration {
+    fn execution(&self) -> Option<&ExecutionEvidenceLink> {
+        self.execution.as_deref()
+    }
+
     fn visit_batches(
         &self,
         visit: &mut dyn FnMut(&[ArchiveRegistrationInput<'_>]) -> Result<()>,

@@ -124,13 +124,18 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         self.validate_archive_registration_header(tx, authority, prepared, &claim, seal)?;
         if let Some((records, filter)) = &prepared.validation {
             filter.require_current(self, &claim.case_id, seal)?;
-            self.validate_archive_registration_records(
+            authority
+                .validation
+                .begin_archive_case(self, &claim.case_id)?;
+            let validation = self.validate_archive_registration_records(
                 tx,
                 authority,
                 (records.as_ref(), filter),
                 cancel,
                 catalog_contains,
-            )?;
+            );
+            authority.validation.end_archive_case();
+            validation?;
         }
         let sequence = audit::append(
             tx.transaction(),
@@ -229,6 +234,12 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         let mut subjects = RegistrationLookup::new(SUBJECT_MEMO_ENTRIES);
         let mut parents = RegistrationLookup::new(PARENT_MEMO_ENTRIES);
         let (records, filter) = inputs;
+        let execution = records
+            .execution()
+            .ok_or(LineageRepoError::Binding("archive execution binding"))?;
+        authority.require_link(tx.transaction(), execution)?;
+        let generation = execution.verification().receipt().generation();
+
         let profile = tracing::enabled!(target: "meow_import_postprocess", tracing::Level::TRACE);
         let mut probe_elapsed = std::time::Duration::ZERO;
         let mut probe_batches = 0;
@@ -239,7 +250,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                 return Err(LineageRepoError::Database(crate::DbError::ReadCancelled));
             }
             let case = &authority.claim.case_id;
-            let ids = file_output_candidates(case, batch)?;
+            let ids = file_output_candidates(case, generation, batch)?;
             let started = profile.then(std::time::Instant::now);
             let present = required_output_subjects(self.conn, case, &ids)?;
             if let Some(start) = started {
@@ -250,9 +261,9 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
             }
             for record in batch {
                 self.validate_archive_registration_record(
-                    tx,
                     authority,
                     record,
+                    generation,
                     filter,
                     cancel,
                     &catalog_contains,
@@ -272,9 +283,9 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
     #[allow(clippy::too_many_arguments)]
     fn validate_archive_registration_record(
         &self,
-        tx: &crate::CaseWriteTx<'_>,
         authority: &mut ProjectionExecutionAuthority<'_, '_>,
         record: &super::ArchiveRegistrationInput<'_>,
+        generation: &domain::evidence_lineage::GenerationRef,
         filter: &RegistrationReferenceFilter,
         cancel: &std::sync::atomic::AtomicBool,
         catalog_contains: &impl Fn(&str) -> LineageRepoResult<bool>,
@@ -288,7 +299,6 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         if cancel.load(std::sync::atomic::Ordering::Acquire) {
             return Err(LineageRepoError::Database(crate::DbError::ReadCancelled));
         }
-        authority.require_link(tx.transaction(), record.execution)?;
         if !matches!(
             record.subject.kind(),
             domain::evidence_lineage::EvidenceKind::Artifact
@@ -314,7 +324,6 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         })? {
             authority.validation.require_available(self, subject)?;
         }
-        let generation = record.execution.verification().receipt().generation();
         if record.fixed_inputs.len() != record.historical_parents.len() {
             return Err(LineageRepoError::Conflict("archive parent proofs"));
         }
@@ -405,21 +414,58 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
             let mut proof_ns = 0u128;
             let profile =
                 tracing::enabled!(target: "meow_import_postprocess", tracing::Level::TRACE);
-            let records = reader.prepare_verified_records(&seal, cancel, &mut |parent| {
-                references += 1;
-                parents.get(parent, |id| {
-                    cache_misses += 1;
-                    archive_candidates += u64::from(!filter.excludes(parent, id));
-                    let start = profile.then(std::time::Instant::now);
-                    let result = filter.proves_parent(&mut *lookup, parent, id);
-                    if let Some(start) = start {
-                        proof_ns += start.elapsed().as_nanos();
+            let mut query_batches = 0u64;
+            let records = reader.prepare_verified_records(&seal, cancel, &mut |batch| {
+                references += batch.len() as u64;
+                let mut ids = HashSet::new();
+                let mut cached = HashMap::new();
+                for parent in batch {
+                    filter.require_parent_scope(parent)?;
+                    let id = parent.canonical_id()?;
+                    if let Some((saved, answer)) = parents
+                        .entries
+                        .get(&id)
+                        .filter(|(saved, _)| saved == *parent)
+                    {
+                        cached.insert(id, (saved.clone(), *answer));
+                    } else if !filter.excludes(parent, &id) {
+                        ids.insert(id);
                     }
-                    result
-                })
+                }
+                let ids = ids.into_iter().collect::<Vec<_>>();
+                archive_candidates += ids.len() as u64;
+                let start = profile.then(std::time::Instant::now);
+                let found = if ids.is_empty() {
+                    HashMap::new()
+                } else {
+                    query_batches += ids.len().div_ceil(256) as u64;
+                    lookup(&ids)?
+                };
+                let answers = batch
+                    .iter()
+                    .map(|parent| {
+                        parents.get(parent, |id| {
+                            cache_misses += 1;
+                            if let Some((_, answer)) =
+                                cached.get(id).filter(|(saved, _)| saved == *parent)
+                            {
+                                return Ok(*answer);
+                            }
+                            match found.get(id) {
+                                Some(saved) if saved == *parent => Ok(true),
+                                Some(_) => Err(LineageRepoError::Conflict("reference body")),
+                                None => Ok(false),
+                            }
+                        })
+                    })
+                    .collect::<LineageRepoResult<Vec<_>>>()?;
+                if let Some(start) = start {
+                    proof_ns += start.elapsed().as_nanos();
+                }
+                Ok(answers)
             })?;
             tracing::trace!(target: "meow_import_postprocess", stage = "lineageArchiveParentProofs",
-                references, cache_misses, archive_candidates,
+                references, cache_misses, archive_candidates, query_batches,
                 proof_ns = u64::try_from(proof_ns).unwrap_or(u64::MAX),
                 "prepared archive parent proofs before the write transaction");
             Some((records, filter))
@@ -475,11 +521,11 @@ const OUTPUT_QUERY_SUBJECTS: usize = 256;
 
 fn file_output_candidates(
     case: &str,
+    generation: &domain::evidence_lineage::GenerationRef,
     batch: &[super::ArchiveRegistrationInput<'_>],
 ) -> LineageRepoResult<Vec<String>> {
     let mut ids = HashSet::new();
     for record in batch {
-        let generation = record.execution.verification().receipt().generation();
         for parent in record.fixed_inputs {
             if parent.kind() == EvidenceKind::File && parent.generation() == Some(generation) {
                 if parent.case_id() != case {

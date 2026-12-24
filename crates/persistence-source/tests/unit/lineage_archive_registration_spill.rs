@@ -6,6 +6,7 @@ fn registration_replay_rejects_a_truncated_or_extended_spill() {
     let mut spill = VerifiedRegistration {
         file: Rc::new(RefCell::new(file)),
         count: 1,
+        execution: None,
         bytes: 4,
         digest: Sha256::digest([]).into(),
     };

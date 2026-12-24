@@ -91,7 +91,8 @@ pub struct IndexedRecord {
     pub record: NativeRecord,
 }
 
-pub type HistoricalReferenceLookup = dyn FnMut(&str) -> LineageRepoResult<Option<EvidenceRef>>;
+pub type HistoricalReferenceLookup =
+    dyn FnMut(&[String]) -> LineageRepoResult<std::collections::HashMap<String, EvidenceRef>>;
 
 pub type HistoricalRecordLookup = dyn FnMut(Index, &str) -> LineageRepoResult<Option<NativeRecord>>;
 
@@ -134,7 +135,7 @@ pub trait ArchiveRead {
         &self,
         seal: &ArchiveSeal,
         cancel: &std::sync::atomic::AtomicBool,
-        published_parent: &mut dyn FnMut(&EvidenceRef) -> LineageRepoResult<bool>,
+        published_parents: &mut dyn FnMut(&[&EvidenceRef]) -> LineageRepoResult<Vec<bool>>,
     ) -> LineageRepoResult<Box<dyn VerifiedArchiveRecords>>;
 
     fn verify_records(
@@ -146,7 +147,7 @@ pub trait ArchiveRead {
 
 /// Inputs needed for current-case validation, extracted during archive preflight.
 pub struct ArchiveRegistrationInput<'a> {
-    pub execution: &'a ExecutionEvidenceLink,
+    pub execution_subject: &'a EvidenceRef,
     pub subject: &'a EvidenceRef,
     pub fixed_inputs: &'a [EvidenceRef],
     pub historical_parents: &'a [bool],
@@ -154,6 +155,8 @@ pub struct ArchiveRegistrationInput<'a> {
 
 /// Replays only the validation inputs extracted from the verified archive.
 pub trait VerifiedArchiveRecords {
+    fn execution(&self) -> Option<&ExecutionEvidenceLink>;
+
     fn visit_batches(
         &self,
         visit: &mut dyn FnMut(&[ArchiveRegistrationInput<'_>]) -> LineageRepoResult<()>,

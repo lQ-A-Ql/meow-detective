@@ -11,7 +11,7 @@ use persistence_sqlite::{
     repositories::{HistoricalReferenceKeys, HistoricalReferenceLookup},
     DbError,
 };
-use rusqlite::{params, Connection, OptionalExtension, Transaction};
+use rusqlite::{params, Connection, Transaction};
 use std::{
     cell::RefCell,
     collections::{HashMap, VecDeque},
@@ -84,7 +84,10 @@ pub(super) fn prepare(
     check_cancel(cancel)?;
     let key = scope_key(scope);
     if registrations.is_empty() {
-        return Ok((Rc::clone(&history.borrow().keys), Box::new(|_| Ok(None))));
+        return Ok((
+            Rc::clone(&history.borrow().keys),
+            Box::new(|_| Ok(HashMap::new())),
+        ));
     }
     let (slot, serial, keys) =
         history
@@ -204,8 +207,8 @@ impl ReferenceHistory {
         scope: &ScopeKey,
         slot: usize,
         serial: u64,
-        id: &str,
-    ) -> Result<Option<EvidenceRef>> {
+        ids: &[String],
+    ) -> Result<HashMap<String, EvidenceRef>> {
         if !self
             .scopes
             .get(scope)
@@ -213,22 +216,43 @@ impl ReferenceHistory {
         {
             return Err(Error::Conflict("archive reference view changed"));
         }
+        const WIDTH: usize = 256;
+        static SQL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
         let locator = self.locator.as_ref().expect("verified locator");
-        let row = locator
-            .connection
-            .prepare_cached("SELECT body FROM locations WHERE scope=?1 AND id=?2")?
-            .query_row(params![slot, id], |row| row.get::<_, Option<Vec<u8>>>(0))
-            .optional()?;
-        let Some(body) = row else { return Ok(None) };
-        let body = body.ok_or(Error::Conflict("archive reference identity"))?;
-        let reference: EvidenceRef = serde_json::from_slice(&body)?;
-        if reference.kind() != EvidenceKind::File
-            || reference.case_id() != scope.0
-            || reference.canonical_id()? != id
-        {
-            return Err(Error::Conflict("archive reference identity"));
+        let mut out = HashMap::new();
+        if ids.is_empty() {
+            return Ok(out);
         }
-        Ok(Some(reference))
+        let mut statement = locator.connection.prepare_cached(SQL.get_or_init(|| {
+            format!("WITH wanted(id) AS (VALUES {})
+                     SELECT locations.id, locations.body
+                     FROM wanted CROSS JOIN locations ON locations.scope=?1 AND locations.id=wanted.id",
+                (2..=WIDTH + 1).map(|i| format!("(?{i})")).collect::<Vec<_>>().join(","))
+        }))?;
+        for chunk in ids.chunks(WIDTH) {
+            let params = chunk
+                .iter()
+                .map(|id| Some(id.as_str()))
+                .chain(std::iter::repeat_n(None, WIDTH - chunk.len()))
+                .collect::<Vec<_>>();
+            let bindings = std::iter::once(&slot as &dyn rusqlite::ToSql)
+                .chain(params.iter().map(|id| id as &dyn rusqlite::ToSql));
+            let mut rows = statement.query(rusqlite::params_from_iter(bindings))?;
+            while let Some(row) = rows.next()? {
+                let id: String = row.get(0)?;
+                let body: Option<Vec<u8>> = row.get(1)?;
+                let body = body.ok_or(Error::Conflict("archive reference identity"))?;
+                let reference: EvidenceRef = serde_json::from_slice(&body)?;
+                if reference.kind() != EvidenceKind::File
+                    || reference.case_id() != scope.0
+                    || reference.canonical_id()? != id
+                {
+                    return Err(Error::Conflict("archive reference identity"));
+                }
+                out.insert(id, reference);
+            }
+        }
+        Ok(out)
     }
 }
 
@@ -296,7 +320,7 @@ fn index_suffix(
                     ordinal += 1;
                     for reference in std::iter::once(row.subject)
                         .chain(row.fixed_inputs)
-                        .chain(std::iter::once(row.execution.subject()))
+                        .chain(std::iter::once(row.execution_subject))
                     {
                         attach_reference(ordinal, reference)?;
                     }

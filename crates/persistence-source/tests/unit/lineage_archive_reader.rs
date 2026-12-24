@@ -204,7 +204,7 @@ fn reference_locator_rejects_unverified_indexes() {
         &cancel,
     )
     .unwrap();
-    assert!(empty("absent-ref").unwrap().is_none());
+    assert!(empty(&["absent-ref".into()]).unwrap().is_empty());
 }
 
 #[test]
@@ -319,8 +319,14 @@ fn archive_history_appends_verified_suffix_and_preserves_scope_and_versions() {
     let (_, mut same_lookup) = reader
         .prepare_reference_lookup(&source, std::slice::from_ref(&first), &cancel)
         .unwrap();
-    assert_eq!(old_lookup(&id_a).unwrap(), Some(file_a.clone()));
-    assert_eq!(same_lookup(&id_a).unwrap(), Some(file_a.clone()));
+    assert_eq!(
+        lookup_one(&mut *old_lookup, &id_a).unwrap(),
+        Some(file_a.clone())
+    );
+    assert_eq!(
+        lookup_one(&mut *same_lookup, &id_a).unwrap(),
+        Some(file_a.clone())
+    );
     assert!(old_heads(Index::Head, "first").unwrap().is_some());
 
     let (second, file_b) = build(&source, "second", 2, 1, "namespace");
@@ -333,13 +339,25 @@ fn archive_history_appends_verified_suffix_and_preserves_scope_and_versions() {
         .is_err());
     assert!(reader.prepare_history(incorrect.to_vec(), &cancel).is_err());
     // Failed verification leaves both previously validated views untouched.
-    assert_eq!(old_lookup(&id_a).unwrap(), Some(file_a.clone()));
+    assert_eq!(
+        lookup_one(&mut *old_lookup, &id_a).unwrap(),
+        Some(file_a.clone())
+    );
     let (_, mut new_lookup) = reader
         .prepare_reference_lookup(&source, &changed, &cancel)
         .unwrap();
-    assert!(old_lookup(&id_a).is_err());
-    assert_eq!(new_lookup(&id_a).unwrap(), Some(file_a.clone()));
-    assert_eq!(new_lookup(&id_b).unwrap(), Some(file_b));
+    assert!(lookup_one(&mut *old_lookup, &id_a).is_err());
+    assert_eq!(
+        lookup_one(&mut *new_lookup, &id_a).unwrap(),
+        Some(file_a.clone())
+    );
+    let mut ids = (0..260).map(|i| format!("unknown-{i}")).collect::<Vec<_>>();
+    ids[0] = id_a.clone();
+    ids[259] = id_b.clone();
+    let matches = new_lookup(&ids).unwrap();
+    assert_eq!(matches.len(), 2);
+    assert_eq!(matches.get(&id_a), Some(&file_a));
+    assert_eq!(matches.get(&id_b), Some(&file_b));
     let mut heads = reader.prepare_history(changed.to_vec(), &cancel).unwrap();
     assert!(heads(Index::Head, "first").unwrap().is_some());
     assert!(heads(Index::Head, "second").unwrap().is_some());
@@ -349,8 +367,11 @@ fn archive_history_appends_verified_suffix_and_preserves_scope_and_versions() {
     let (_, mut rewound) = reader
         .prepare_reference_lookup(&source, std::slice::from_ref(&first), &cancel)
         .unwrap();
-    assert_eq!(rewound(&id_a).unwrap(), Some(file_a.clone()));
-    assert!(rewound(&id_b).unwrap().is_none());
+    assert_eq!(
+        lookup_one(&mut *rewound, &id_a).unwrap(),
+        Some(file_a.clone())
+    );
+    assert!(lookup_one(&mut *rewound, &id_b).unwrap().is_none());
     let mut heads = reader.prepare_history(vec![first], &cancel).unwrap();
     assert!(heads(Index::Head, "second").unwrap().is_none());
     assert!(reader
@@ -372,12 +393,15 @@ fn archive_history_appends_verified_suffix_and_preserves_scope_and_versions() {
         let (_, mut lookup) = reader
             .prepare_reference_lookup(&other, std::slice::from_ref(&archive), &cancel)
             .unwrap();
-        assert_eq!(lookup(&file.canonical_id().unwrap()).unwrap(), Some(file));
+        assert_eq!(
+            lookup_one(&mut *lookup, &file.canonical_id().unwrap()).unwrap(),
+            Some(file)
+        );
         let mut branch = reader.prepare_history(vec![archive], &cancel).unwrap();
         assert!(branch(Index::Head, "first").unwrap().is_some());
     }
     // Rotating through more than the old caps cannot evict this source.
-    assert_eq!(rewound(&id_a).unwrap(), Some(file_a));
+    assert_eq!(lookup_one(&mut *rewound, &id_a).unwrap(), Some(file_a));
 
     // A processing archive may be prepared before any history exists. The
     // private spill must not expose an unregistered File, but can replace
@@ -388,15 +412,51 @@ fn archive_history_appends_verified_suffix_and_preserves_scope_and_versions() {
     };
     let (processing, file) = build(&processing_source, "processed", 22, 0, "native-processing");
     let id = file.canonical_id().unwrap();
-    drop(
-        reader
-            .prepare_verified_records(&processing.seal, &cancel, &mut |_| Ok(false))
-            .unwrap(),
-    );
+    let mut records = Vec::new();
+    reader
+        .verify_records(&processing, &mut |record| {
+            records.push(record.clone());
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(records.len(), 1);
+    let mut changed = records[0].clone();
+    let original = &records[0].execution;
+    changed.execution = ExecutionEvidenceLink::new(
+        original.subject().clone(),
+        original.run_id(),
+        "different-work",
+        original.attempt().clone(),
+        original.verification().clone(),
+    )
+    .unwrap();
+    let mut spill = super::registration::RegistrationWriter::open(dir.path()).unwrap();
+    assert!(matches!(
+        spill.push_batch(&[records[0].clone(), changed], &mut |parents| Ok(
+            vec![false; parents.len()]
+        )),
+        Err(Error::Conflict("archive execution binding"))
+    ));
+    let prepared = reader
+        .prepare_verified_records(&processing.seal, &cancel, &mut |parents| {
+            assert_eq!(parents, &[&file]);
+            Ok(vec![true; parents.len()])
+        })
+        .unwrap();
+    assert_eq!(prepared.execution(), Some(original));
+    prepared
+        .visit_batches(&mut |rows| {
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].execution_subject, original.subject());
+            assert_eq!(rows[0].historical_parents, &[true]);
+            Ok(())
+        })
+        .unwrap();
+    drop(prepared);
     let (_, mut private) = reader
         .prepare_reference_lookup(&processing_source, &[], &cancel)
         .unwrap();
-    assert!(private(&id).unwrap().is_none());
+    assert!(lookup_one(&mut *private, &id).unwrap().is_none());
     let mut incorrect = processing.clone();
     incorrect.seal.root.push('x');
     assert!(reader
@@ -418,6 +478,18 @@ fn archive_history_appends_verified_suffix_and_preserves_scope_and_versions() {
         .prepare_reference_lookup(&processing_source, &[processing], &cancel)
         .unwrap();
     assert!(persistence_fjall::instrumentation::snapshot().scan_entries < cold_reads);
-    assert_eq!(cold_lookup(&id).unwrap(), Some(file.clone()));
-    assert_eq!(warm_lookup(&id).unwrap(), Some(file));
+    assert_eq!(
+        lookup_one(&mut *cold_lookup, &id).unwrap(),
+        Some(file.clone())
+    );
+    assert_eq!(lookup_one(&mut *warm_lookup, &id).unwrap(), Some(file));
+}
+
+fn lookup_one(
+    lookup: &mut persistence_sqlite::repositories::HistoricalReferenceLookup,
+    id: &str,
+) -> persistence_sqlite::repositories::LineageRepoResult<
+    Option<domain::evidence_lineage::EvidenceRef>,
+> {
+    Ok(lookup(&[id.to_owned()])?.remove(id))
 }
