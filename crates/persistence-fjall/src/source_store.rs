@@ -37,6 +37,11 @@ impl SourceStore {
         Arc::strong_count(&self.database.inner) == 1
     }
 
+    /// The live, verified base held by a generation that shares its catalog.
+    pub fn referenced_catalog(&self) -> Option<Arc<Self>> {
+        self.database.inner.catalog.clone()
+    }
+
     pub fn write_envelope(
         &self,
         keyspace: KeyspaceName,

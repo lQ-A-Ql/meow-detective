@@ -10,6 +10,7 @@ fn insert(registry: &mut Registry, root: &Path, index: u64) -> PathBuf {
         CachedStore {
             store,
             last_used: index,
+            catalog_base: false,
         },
     );
     path
@@ -87,5 +88,72 @@ fn case_archive_uses_its_cache_pool_and_reuses_the_canonical_handle() {
     assert_eq!(
         other.database().memory_metrics().block_cache_capacity_bytes,
         default.cache_size_bytes,
+    );
+}
+
+#[test]
+fn overlay_churn_retains_the_verified_base_without_growing_the_idle_cache() {
+    use persistence_fjall::{
+        clone_verified_generation_with_control, instrumentation,
+        seal_source_generation_with_control, KeyspaceName, PersistMode,
+    };
+    use std::sync::atomic::AtomicBool;
+
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("base");
+    let overlay_path = root.path().join("overlay");
+    let cancel = AtomicBool::new(false);
+    let base =
+        persistence_fjall::open_shared_source_store(&path, DatabaseConfig::default()).unwrap();
+    base.write_raw(
+        KeyspaceName::PartitionRecords,
+        vec![1],
+        vec![2],
+        PersistMode::Buffer,
+    )
+    .unwrap();
+    seal_source_generation_with_control(
+        &base,
+        "source",
+        "base",
+        &"00".repeat(32),
+        &cancel,
+        |_, _| {},
+    )
+    .unwrap();
+    let (overlay, proof) = clone_verified_generation_with_control(
+        &base,
+        &base.database().read_snapshot(),
+        "source",
+        &overlay_path,
+        DatabaseConfig::default(),
+        &cancel,
+        |_| {},
+    )
+    .unwrap();
+    proof.seal(&overlay, "overlay", &cancel).unwrap();
+    let mut registry = Registry::default();
+    remember_catalog(&mut registry, &overlay, 0);
+    let base_path = base.database().path().to_owned();
+    drop(overlay);
+    drop(base);
+    for index in 1..=8 {
+        insert(&mut registry, root.path(), index);
+        drop(take_idle_stores(&mut registry));
+    }
+    assert_eq!(registry.stores.len(), MAX_CACHED_SOURCE_STORES);
+    assert!(registry.stores[&base_path].catalog_base);
+    instrumentation::enable();
+    instrumentation::reset();
+    let overlay =
+        persistence_fjall::open_shared_source_store(&overlay_path, DatabaseConfig::default())
+            .unwrap();
+    assert_eq!(instrumentation::snapshot().scan_entries, 0);
+    drop(overlay);
+    drop(registry);
+    assert!(
+        persistence_fjall::close_shared_source_stores_under(&base_path)
+            .unwrap()
+            .is_some()
     );
 }

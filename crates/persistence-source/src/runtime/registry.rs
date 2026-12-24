@@ -19,6 +19,7 @@ struct Registry {
 struct CachedStore {
     store: Arc<SourceStore>,
     last_used: u64,
+    catalog_base: bool,
 }
 
 static REGISTRY: OnceLock<Mutex<Registry>> = OnceLock::new();
@@ -129,6 +130,7 @@ pub(super) fn open_store(
         if let Some(cached) = registry.stores.get_mut(&source_root) {
             cached.last_used = last_used;
             let store = Arc::clone(&cached.store);
+            remember_catalog(&mut registry, &store, last_used);
             let retired = take_idle_stores(&mut registry);
             drop(registry);
             drop(retired);
@@ -163,6 +165,7 @@ pub(super) fn open_store(
         if let Some(cached) = registry.stores.get_mut(&source_root) {
             cached.last_used = last_used;
             let store = Arc::clone(&cached.store);
+            remember_catalog(&mut registry, &store, last_used);
             let retired = take_idle_stores(&mut registry);
             drop(registry);
             drop(retired);
@@ -176,13 +179,15 @@ pub(super) fn open_store(
         .map_err(|_| StorageRuntimeError::RegistryPoisoned)?;
     registry.clock = registry.clock.saturating_add(1);
     let last_used = registry.clock;
-    registry.stores.insert(
-        source_root,
-        CachedStore {
+    registry
+        .stores
+        .entry(source_root)
+        .or_insert_with(|| CachedStore {
             store: Arc::clone(&store),
             last_used,
-        },
-    );
+            catalog_base: false,
+        });
+    remember_catalog(&mut registry, &store, last_used);
     let retired = take_idle_stores(&mut registry);
     drop(registry);
     drop(retired);
@@ -330,6 +335,22 @@ fn canonicalize_or_resolve(path: &Path) -> Result<PathBuf, StorageRuntimeError> 
     }
 }
 
+fn remember_catalog(registry: &mut Registry, store: &SourceStore, last_used: u64) {
+    let Some(base) = store.referenced_catalog() else {
+        return;
+    };
+    let entry = registry
+        .stores
+        .entry(base.database().path().to_owned())
+        .or_insert(CachedStore {
+            store: base,
+            last_used,
+            catalog_base: true,
+        });
+    entry.last_used = last_used;
+    entry.catalog_base = true;
+}
+
 fn take_idle_stores(registry: &mut Registry) -> Vec<CachedStore> {
     let count = registry
         .stores
@@ -344,13 +365,15 @@ fn take_idle_stores(registry: &mut Registry) -> Vec<CachedStore> {
         .filter(|(_, cached)| {
             Arc::strong_count(&cached.store) == 1 && cached.store.is_exclusively_owned()
         })
-        .map(|(path, cached)| (cached.last_used, path.clone()))
+        // Keep the live verified base ahead of transient overlays. Its proof
+        // remains tied to the open engine, not to a path or a stale digest.
+        .map(|(path, cached)| (cached.catalog_base, cached.last_used, path.clone()))
         .collect::<Vec<_>>();
     candidates.sort_unstable();
     candidates
         .into_iter()
         .take(count)
-        .map(|(_, path)| {
+        .map(|(_, _, path)| {
             registry
                 .stores
                 .remove(&path)
