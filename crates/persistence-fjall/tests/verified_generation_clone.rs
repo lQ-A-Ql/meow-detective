@@ -103,7 +103,7 @@ fn verified_clone_reuses_catalog_without_copying_or_rescanning_immutable_records
         verify_source_generation_with_control(&target, "source", &cancel, |_, _| {}).unwrap();
     assert_eq!(actual.immutable_data_digest, expected.immutable_data_digest);
 
-    // Compare the paged digest against a separate ordered snapshot scan.
+    // Compare the streamed digest against a separate ordered snapshot scan.
     use sha2::{Digest, Sha256};
     let snapshot = target.database().read_snapshot();
     let mut hasher = Sha256::new();
@@ -127,6 +127,48 @@ fn verified_clone_reuses_catalog_without_copying_or_rescanning_immutable_records
         }
     }
     assert_eq!(actual.immutable_data_digest, hex::encode(hasher.finalize()));
+}
+
+#[test]
+fn catalog_digest_reads_each_record_once_across_byte_boundaries() {
+    let (root, _fixture) = source(1);
+    let path = root.path().join("digest-byte-boundary");
+    let cancel = AtomicBool::new(false);
+    let source = SourceStore::open(&path, DatabaseConfig::default()).unwrap();
+    let payload_bytes = 5 * 1024 * 1024;
+    for index in 0..3u8 {
+        source
+            .write_raw(
+                KeyspaceName::PartitionRecords,
+                vec![index],
+                vec![index; payload_bytes],
+                PersistMode::Buffer,
+            )
+            .unwrap();
+    }
+    seal_source_generation_with_control(
+        &source,
+        "source",
+        "byte-boundary",
+        &"00".repeat(32),
+        &cancel,
+        |_, _| {},
+    )
+    .unwrap();
+    drop(source);
+    let reopened = SourceStore::open(&path, DatabaseConfig::default()).unwrap();
+    instrumentation::enable();
+    instrumentation::reset();
+    let verified =
+        persistence_fjall::pin_verified_immutable_catalog(&reopened, "source", &cancel).unwrap();
+    let first = instrumentation::snapshot();
+    assert_eq!(first.scan_entries, 3);
+    assert_eq!(first.bytes_read, 3 * (payload_bytes as u64 + 1));
+    assert_eq!(
+        persistence_fjall::pin_verified_immutable_catalog(&reopened, "source", &cancel).unwrap(),
+        verified
+    );
+    assert_eq!(instrumentation::snapshot().scan_entries, 3);
 }
 
 #[test]

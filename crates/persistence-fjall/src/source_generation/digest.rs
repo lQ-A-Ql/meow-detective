@@ -1,10 +1,13 @@
 use super::SEALED_KEYSPACES;
 use crate::{
-    source_store::{ensure_not_cancelled, read_bounded_page_with},
-    FileEntryRecord, KeyspaceName, Result, SourceStore, VersionedEnvelope,
+    source_store::ensure_not_cancelled, FileEntryRecord, KeyspaceName, Result, SourceReadSnapshot,
+    SourceStore, VersionedEnvelope,
 };
 use sha2::{Digest, Sha256};
-use std::sync::atomic::AtomicBool;
+use std::{ops::Bound, sync::atomic::AtomicBool};
+
+const PAGE_ENTRIES: usize = 4_096;
+const PAGE_BYTES: u64 = 8 * 1024 * 1024;
 
 pub(super) fn immutable_data_digest(
     source: &SourceStore,
@@ -39,21 +42,36 @@ pub(super) fn digest_with_catalog(
     let mut hasher = Sha256::new();
     let mut records = 0u64;
     let mut bytes = 0u64;
+    let mut page = Vec::with_capacity(PAGE_ENTRIES);
     for keyspace in SEALED_KEYSPACES {
         ensure_not_cancelled(cancel)?;
         let name = keyspace.as_str().as_bytes();
         hasher.update((name.len() as u64).to_be_bytes());
         hasher.update(name);
-        let mut cursor = None;
+        let mut entries = digest_entries(&snapshot, keyspace);
+        let mut pending = None;
         loop {
             let page_started = profile.then(std::time::Instant::now);
-            let (page, page_bytes) = read_bounded_page_with(
-                &snapshot,
-                keyspace,
-                cursor.as_deref(),
-                cancel,
-                std::convert::identity,
-            )?;
+            page.clear();
+            let mut page_bytes = 0;
+            while page.len() < PAGE_ENTRIES && page_bytes < PAGE_BYTES {
+                ensure_not_cancelled(cancel)?;
+                let entry = match pending.take() {
+                    Some(entry) => entry,
+                    None => match entries.next() {
+                        Some(entry) => entry.into_inner()?,
+                        None => break,
+                    },
+                };
+                let entry_bytes = entry.0.len() as u64 + entry.1.len() as u64;
+                if !page.is_empty() && page_bytes + entry_bytes > PAGE_BYTES {
+                    pending = Some(entry);
+                    break;
+                }
+                page_bytes += entry_bytes;
+                page.push(entry);
+            }
+            crate::instrumentation::record_scan(page.len(), page_bytes as usize);
             if let Some(start) = page_started {
                 page_read += start.elapsed();
             }
@@ -88,7 +106,6 @@ pub(super) fn digest_with_catalog(
             bytes += page_bytes;
             progress(records, bytes);
             ensure_not_cancelled(cancel)?;
-            cursor = page.last().map(|(key, _)| key.to_vec());
         }
     }
     let digest = hex::encode(hasher.finalize());
@@ -108,6 +125,18 @@ pub(super) fn digest_with_catalog(
         );
     }
     Ok(digest)
+}
+
+fn digest_entries(snapshot: &SourceReadSnapshot, keyspace: KeyspaceName) -> fjall::Iter {
+    // All sealed keyspaces are immutable and belong to the base catalog.
+    let mut owner = snapshot;
+    while let Some(base) = owner.catalog.as_deref() {
+        owner = base;
+    }
+    owner.snapshot.range::<&[u8], _>(
+        &owner.keyspaces[&keyspace],
+        (Bound::<&[u8]>::Unbounded, Bound::<&[u8]>::Unbounded),
+    )
 }
 
 fn hash_entry(hasher: &mut Sha256, key: &[u8], value: &[u8], cancel: &AtomicBool) -> Result<()> {
