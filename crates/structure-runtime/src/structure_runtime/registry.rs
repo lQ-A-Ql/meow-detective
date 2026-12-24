@@ -50,6 +50,7 @@ pub(crate) struct SourceBindingQueries<'a> {
     pub owner: &'a RunOwner,
     pub cancel: &'a std::sync::atomic::AtomicBool,
     pub target_ids: &'a std::collections::BTreeSet<String>,
+    pub settling_inventory: bool,
 }
 
 impl BindingContext<'_> {
@@ -96,6 +97,7 @@ impl BindingContext<'_> {
 pub enum BindingDecision {
     NotMatched,
     Deferred,
+    AwaitInventory,
     Rejected(Vec<domain::structure::TargetResult>),
     RequiresEvidence {
         candidate_id: String,

@@ -188,6 +188,7 @@ pub fn bound_with_published(
                 case_root: fixture.root.path(),
                 owner,
                 cancel: &fixture.cancel,
+                settling_inventory: false,
                 target_ids: &target_ids,
             }),
         })

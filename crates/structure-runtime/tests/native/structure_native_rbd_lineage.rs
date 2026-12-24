@@ -85,15 +85,11 @@ fn native_three_osd_rbd_records_real_object_versions_sparse_proofs_and_leaf_read
         .filter(|plan| !plan.coverage.is_complete())
         .count();
     assert_eq!(incomplete, 2);
-    assert_eq!(report.failed_activity_count, incomplete as u64);
+    assert_eq!(report.failed_activity_count, 0);
     assert!(report
         .target_results
         .iter()
-        .filter(|target| target.status != TargetStatus::Verified)
-        .all(|target| target.error
-            == Some(domain::structure::TargetFailure::MissingEvidence {
-                requirement: domain::structure::EvidenceRequirement::Member,
-            })));
+        .all(|target| target.status == TargetStatus::Verified));
     let result = report
         .native_results
         .values()
@@ -237,4 +233,74 @@ fn native_three_osd_rbd_records_real_object_versions_sparse_proofs_and_leaf_read
     rbd_fixture::verify_lineage_change(&fixture, &capture);
     rbd_fixture::verify_corrupt_native_data(&fixture, &capture, &expected, &device_ranges);
     eprintln!("stage-d RBD objects={objects} sparse_objects={holes} devices={} content_facts={} elapsed_ms={}", devices.len(), facts.len(), started.elapsed().as_millis());
+}
+
+#[test]
+fn incomplete_rbd_reports_only_the_largest_observed_member_set() {
+    let mut fixture = catalog_fixture::Fixture::new();
+    let inputs = rbd_fixture::inputs(&mut fixture)
+        .into_iter()
+        .take(2)
+        .collect::<Vec<_>>();
+    let mut request = fixture.request(inputs.iter().map(|input| input.capture.clone()).collect());
+    request.resource_policy.bytes = 1536 * 1024 * 1024;
+    request.resource_policy.active_work_items = 64;
+    let scope = source_scope_id(&request).unwrap();
+    let seeds = request
+        .source_scope
+        .iter()
+        .map(|capture| native_source_seed(&fixture.connection, capture, &scope).unwrap())
+        .collect();
+    let mut registry = registered_registry().unwrap();
+    register_native_discovery(&mut registry).unwrap();
+    register_native_catalog(&mut registry, inputs, None, None).unwrap();
+    register_native_ceph(&mut registry).unwrap();
+    let owner = fixture.running(&request, "stage-d-native-ceph-incomplete");
+    let report = run(
+        RuntimeStart {
+            connection: &mut fixture.connection,
+            case_root: fixture.root.path(),
+            request: &request,
+            registry: &registry,
+            owner: &owner,
+            submission: &StructureSubmission::from_registered(&request).unwrap(),
+            cancel: &fixture.cancel,
+        },
+        seeds,
+        vec![],
+    )
+    .unwrap();
+    let plans = report
+        .native_results
+        .values()
+        .filter_map(|result| match result {
+            NativeActivityResult::Ceph(NativeCephResult::Discovery(discovery)) => {
+                Some(&discovery.rbd)
+            }
+            _ => None,
+        })
+        .flatten()
+        .collect::<Vec<_>>();
+    assert_eq!(plans.len(), 2);
+    let largest = plans.iter().max_by_key(|plan| plan.inputs.len()).unwrap();
+    assert_eq!(largest.inputs.len(), 2);
+    let target = structure_runtime::structure_runtime::rbd_plan_target(largest).unwrap();
+    assert_eq!(report.failed_activity_count, 1);
+    let failures = report
+        .target_results
+        .iter()
+        .filter(|result| result.status != TargetStatus::Verified)
+        .collect::<Vec<_>>();
+    assert_eq!(failures.len(), 1);
+    assert_eq!(failures[0].target_id, target.identity().unwrap());
+    assert_eq!(
+        failures[0].error,
+        Some(domain::structure::TargetFailure::MissingEvidence {
+            requirement: domain::structure::EvidenceRequirement::Member,
+        })
+    );
+    assert!(!report
+        .native_results
+        .values()
+        .any(|result| matches!(result, NativeActivityResult::Ceph(NativeCephResult::Rbd(_)))));
 }

@@ -55,6 +55,7 @@ fn raw_binding_cursor_preserves_selected_targets_across_other_views_and_byte_pag
         case_root: fixture.root.path(),
         owner: &owner,
         cancel: &cancel,
+        settling_inventory: false,
         target_ids: &selected,
     };
     let registry = registered_registry().unwrap();

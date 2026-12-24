@@ -46,6 +46,7 @@ impl Coordinator<'_> {
                         owner: self.start.owner,
                         cancel: self.start.cancel,
                         target_ids: &self.target_control.resolved.target_ids,
+                        settling_inventory: self.target_control.window.settling_inventory,
                     }),
                 },
                 progress.next_position,
@@ -65,6 +66,13 @@ impl Coordinator<'_> {
                 .get(&anchor)?
                 .ok_or(RuntimeError::InvalidDefinition)?;
             self.frontier.push(&entry.capability)?;
+            return Ok(());
+        }
+        if matches!(page.decision, BindingDecision::AwaitInventory) {
+            self.target_control
+                .window
+                .awaiting_inventory
+                .insert((adapter, operation, anchor));
             return Ok(());
         }
         let save = !matches!(page.decision, BindingDecision::RequiresEvidence { .. });

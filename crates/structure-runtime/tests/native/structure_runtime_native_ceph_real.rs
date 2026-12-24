@@ -90,7 +90,17 @@ fn incomplete_real_rbd_inventory_retains_metadata_and_reports_the_missing_target
         !plans.is_empty(),
         "the supplied incomplete evidence must contain actual RBD header metadata"
     );
-    for plan in plans {
+    let final_plans = plans.iter().copied().filter(|plan| {
+        !plans.iter().any(|candidate| {
+            candidate.descriptor_sha256 == plan.descriptor_sha256
+                && candidate.inputs.len() > plan.inputs.len()
+                && plan
+                    .inputs
+                    .iter()
+                    .all(|input| candidate.inputs.contains(input))
+        })
+    });
+    for plan in final_plans {
         let target = structure_runtime::structure_runtime::rbd_plan_target(plan).unwrap();
         let result = report
             .target_results

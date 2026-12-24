@@ -90,6 +90,10 @@ impl PublicationQueues {
 
 impl Coordinator<'_> {
     pub(super) fn drive(&mut self) -> Result<(), RuntimeError> {
+        self.drive_window(true)
+    }
+
+    pub(super) fn drive_window(&mut self, settle_inventory: bool) -> Result<(), RuntimeError> {
         self.refresh_target_control()?;
         if self.states.is_empty() && self.start.cancel.load(Ordering::Acquire) {
             self.discover_frontier()?;
@@ -168,6 +172,19 @@ impl Coordinator<'_> {
                     && (self.start.cancel.load(Ordering::Acquire) || self.frontier.is_empty())
                     && self.complete_idle_cycle(&mut rescanned_publications)?
                 {
+                    if settle_inventory && !self.start.cancel.load(Ordering::Acquire) {
+                        if let Some((adapter, operation, anchor)) =
+                            self.target_control.window.awaiting_inventory.pop_first()
+                        {
+                            self.target_control.window.anchor = Some(anchor.clone());
+                            self.target_control.window.settling_inventory = true;
+                            let bound = self.bind_operation(adapter, operation, anchor, None);
+                            self.target_control.window.settling_inventory = false;
+                            self.target_control.window.anchor = None;
+                            bound?;
+                            continue;
+                        }
+                    }
                     break;
                 }
                 let timeout = if advanced {

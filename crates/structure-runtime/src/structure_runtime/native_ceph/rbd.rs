@@ -42,6 +42,27 @@ impl StructureOperation for CephRbdOperation {
             .plans
             .get(&context.changed.capability.id)
             .ok_or(RuntimeError::InvalidDefinition)?;
+        if context.request.targets.is_empty()
+            && plan.coverage.state
+                == ceph_reconstruction::ceph_reconstruction::InventoryCoverageState::Incomplete
+        {
+            if !context
+                .source_queries
+                .as_ref()
+                .is_some_and(|queries| queries.settling_inventory)
+            {
+                return Ok(BindingDecision::AwaitInventory);
+            }
+            // Cumulative discovery emits a plan for every arriving OSD. Only
+            // the maximal plans should become missing-member activities.
+            if state
+                .plans
+                .values()
+                .any(|(candidate, _)| extends_plan(plan, candidate))
+            {
+                return Ok(BindingDecision::NotMatched);
+            }
+        }
         let mut definition = super::binding::definition(
             self.descriptor(),
             &context.changed.scope_id,
@@ -151,6 +172,17 @@ impl StructureOperation for CephRbdOperation {
         )?;
         super::binding::seal(activity, context, NativeCephResult::Rbd(Box::new(result)))
     }
+}
+
+fn extends_plan(plan: &NativeRbdPlan, candidate: &NativeRbdPlan) -> bool {
+    candidate.image_id == plan.image_id
+        && candidate.data_pool_id == plan.data_pool_id
+        && candidate.descriptor_sha256 == plan.descriptor_sha256
+        && candidate.inputs.len() > plan.inputs.len()
+        && plan
+            .inputs
+            .iter()
+            .all(|input| candidate.inputs.contains(input))
 }
 
 pub fn rbd_plan_target(

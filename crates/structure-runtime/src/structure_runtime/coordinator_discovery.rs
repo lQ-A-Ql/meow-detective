@@ -102,7 +102,9 @@ impl Coordinator<'_> {
         }
         match decision {
             BindingDecision::NotMatched => {}
-            BindingDecision::Deferred => return Err(RuntimeError::InvalidDefinition),
+            BindingDecision::Deferred | BindingDecision::AwaitInventory => {
+                return Err(RuntimeError::InvalidDefinition);
+            }
             BindingDecision::Rejected(results) => {
                 for result in results {
                     result.validate().map_err(|_| RuntimeError::InvalidOutput)?;

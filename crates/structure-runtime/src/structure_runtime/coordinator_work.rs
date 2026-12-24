@@ -28,7 +28,8 @@ impl<'case> Coordinator<'case> {
                         self.discover_frontier()?;
                     }
                     if self.states.values().any(|state| !state.is_terminal()) {
-                        self.drive()?;
+                        // More persisted inventories may exist on the next page.
+                        self.drive_window(false)?;
                     }
                     self.retire_completed_window()?;
                 }

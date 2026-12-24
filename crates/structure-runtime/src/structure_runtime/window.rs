@@ -10,6 +10,8 @@ pub(super) struct RuntimeWindow {
     pub seeds: BTreeSet<String>,
     pub seed_views: BTreeSet<String>,
     pub anchor: Option<String>,
+    pub awaiting_inventory: BTreeSet<(String, String, String)>,
+    pub settling_inventory: bool,
     pub completed_dependencies: BTreeMap<String, ActivityState>,
     pub unavailable_dependencies: BTreeSet<String>,
     pub binding: Option<(
@@ -148,6 +150,13 @@ impl Coordinator<'_> {
     fn release_capabilities(&mut self) {
         let mut retained = self.target_control.window.seeds.clone();
         retained.extend(self.target_control.window.anchor.iter().cloned());
+        retained.extend(
+            self.target_control
+                .window
+                .awaiting_inventory
+                .iter()
+                .map(|(_, _, anchor)| anchor.clone()),
+        );
         retained.extend(
             self.waiting
                 .values()
