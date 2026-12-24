@@ -6,7 +6,7 @@ use persistence_sqlite::repositories::{
 
 fn page(fixture: &Fixture, index: u64, previous: Option<SealedLineageCursor>) -> SealedLineagePage {
     SealedLineagePage {
-        binding_sha256: "a".repeat(64),
+        binding_blake3: "a".repeat(64),
         index,
         previous,
         facts: vec![SealedLineageFact {
@@ -38,7 +38,7 @@ fn verified_lineage_pages_bind_actual_storage_bytes_and_all_page_limits() {
     let verified = VerifiedLineagePage::decode(
         &bytes,
         &cursor,
-        &original.binding_sha256,
+        &original.binding_blake3,
         1,
         1,
         bytes.len() as u64,
@@ -64,7 +64,7 @@ fn verified_lineage_pages_bind_actual_storage_bytes_and_all_page_limits() {
     ] {
         let mut bytes = bytes.clone();
         let mut expected = cursor.clone();
-        let mut binding = original.binding_sha256.clone();
+        let mut binding = original.binding_blake3.clone();
         let mut count = 1;
         let mut rows = 1;
         let mut max_bytes = bytes.len() as u64;
@@ -98,7 +98,7 @@ fn verified_lineage_pages_bind_actual_storage_bytes_and_all_page_limits() {
     assert!(VerifiedLineagePage::decode(
         &bytes,
         &cursor,
-        &empty.binding_sha256,
+        &empty.binding_blake3,
         1,
         1,
         4096,
@@ -127,7 +127,7 @@ fn parallel_page_decoding_preserves_order_and_rejects_changed_fact_identities() 
         let actual = VerifiedLineagePage::decode(
             &bytes,
             &cursor,
-            &original.binding_sha256,
+            &original.binding_blake3,
             1,
             128,
             4 * 1024 * 1024,
@@ -148,7 +148,7 @@ fn parallel_page_decoding_preserves_order_and_rejects_changed_fact_identities() 
         assert!(VerifiedLineagePage::decode(
             &invalid,
             &changed,
-            &original.binding_sha256,
+            &original.binding_blake3,
             1,
             128,
             4 * 1024 * 1024,
@@ -238,7 +238,7 @@ fn verified_lineage_pages_reject_missing_and_nonconsecutive_predecessors() {
         assert!(VerifiedLineagePage::decode(
             &bytes,
             &cursor,
-            &page.binding_sha256,
+            &page.binding_blake3,
             3,
             1,
             64 * 1024,

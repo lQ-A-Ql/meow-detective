@@ -32,6 +32,7 @@ impl PagePrefetch {
     pub fn start(
         store: &ReadOnlySourceStorageHandle,
         manifest: &LineageManifest,
+        binding_key: &str,
         cursor: &LineagePageCursor,
         prepare_first_batch: bool,
         cancel: &AtomicBool,
@@ -69,6 +70,7 @@ impl PagePrefetch {
         };
         let store = store.clone();
         let manifest = manifest.clone();
+        let binding_key = binding_key.to_owned();
         let expected = cursor.clone();
         let worker_cancel = Arc::new(AtomicBool::new(false));
         let thread_cancel = Arc::clone(&worker_cancel);
@@ -81,6 +83,7 @@ impl PagePrefetch {
                 let page = page_storage::read_page_with_lanes(
                     &store,
                     &manifest,
+                    &binding_key,
                     &expected,
                     lanes.lanes(),
                 )?;

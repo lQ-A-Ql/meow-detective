@@ -22,7 +22,7 @@ pub struct RecoveredLineage {
     pub(super) archive: Option<super::projection::ArchiveBuild>,
     pub(super) archive_finalization: Option<super::projection::ArchiveFinalization>,
     pub(super) prefetch: Option<super::page_prefetch::PagePrefetch>,
-    pub(super) pages: SealedPages<ReadOnlySourcePageStorage>,
+    pub(super) pages: SealedPages,
     pub(super) snapshot: Option<SnapshotProjectionEvidence>,
     pub(super) next: Option<LineagePageCursor>,
     pub(super) completed_pages: u64,
@@ -128,12 +128,13 @@ pub(super) fn recover_resolved(
     }
     let snapshot = if investigation {
         if let Some(evidence) = evidence {
-            let _verified = evidence.seal_lineage_projection(binding_digest, next.clone())?;
+            let _verified =
+                evidence.seal_lineage_projection(binding_digest.clone(), next.clone())?;
         }
         None
     } else {
         evidence
-            .map(|evidence| evidence.seal_lineage_projection(binding_digest, next.clone()))
+            .map(|evidence| evidence.seal_lineage_projection(binding_digest.clone(), next.clone()))
             .transpose()?
     };
     Ok(RecoveredLineage {
@@ -143,6 +144,7 @@ pub(super) fn recover_resolved(
             identity,
             native,
             manifest,
+            binding_blake3: binding_digest,
             _permit: permit,
         },
         snapshot,

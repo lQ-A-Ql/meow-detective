@@ -176,6 +176,7 @@ fn prepare_pages<S>(
                 let page = page_storage::read_page(
                     recovered.pages.native.store()?,
                     &recovered.pages.manifest,
+                    &recovered.pages.binding_blake3,
                     &cursor,
                     cancel,
                 )?;

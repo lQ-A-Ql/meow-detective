@@ -128,7 +128,7 @@ fn parallel_timeline_facts_preserve_exact_serial_bytes_order_and_release_cpu_per
             fact_bytes.push(direct);
             raw_facts.push(raw);
         }
-        let binding_sha256 = super::super::page_storage::binding_digest(&binding).unwrap();
+        let binding_blake3 = super::super::page_storage::binding_digest(&binding).unwrap();
         let mut previous = None;
         let mut pages = Vec::new();
         for (index, (raw_chunk, fact_chunk)) in raw_facts
@@ -137,14 +137,14 @@ fn parallel_timeline_facts_preserve_exact_serial_bytes_order_and_release_cpu_per
             .enumerate()
         {
             let encoded_page = super::super::page_storage::EncodedStoredPage {
-                binding_sha256: &binding_sha256,
+                binding_blake3: &binding_blake3,
                 index: index as u64,
                 previous: previous.as_ref(),
                 facts: raw_chunk,
             };
             let bytes = serde_json::to_vec(&encoded_page).unwrap();
             let reference = persistence_sqlite::repositories::SealedLineagePage {
-                binding_sha256: binding_sha256.clone(),
+                binding_blake3: binding_blake3.clone(),
                 index: index as u64,
                 previous: previous.clone(),
                 facts: fact_chunk
@@ -162,7 +162,7 @@ fn parallel_timeline_facts_preserve_exact_serial_bytes_order_and_release_cpu_per
             let verified = persistence_sqlite::repositories::VerifiedLineagePage::decode(
                 &bytes,
                 &cursor,
-                &binding_sha256,
+                &binding_blake3,
                 8,
                 16,
                 bytes.len() as u64,
@@ -237,7 +237,7 @@ fn encoded_page_matches_serde_bytes_for_quotes_escapes_control_chars_and_non_asc
     let pool = pool(4);
     let _scope = pool.enter();
     let encoded_facts = batch.prepare(inputs).unwrap();
-    let binding_sha256 = super::super::page_storage::binding_digest(&binding).unwrap();
+    let binding_blake3 = super::super::page_storage::binding_digest(&binding).unwrap();
     let mut previous = None;
     let mut encoded_iter = encoded_facts.into_iter();
     for page_index in 0..2 {
@@ -252,14 +252,14 @@ fn encoded_page_matches_serde_bytes_for_quotes_escapes_control_chars_and_non_asc
             raw_facts.push(item.into_raw());
         }
         let header_len = super::super::page_storage::header_byte_len(
-            &binding_sha256,
+            &binding_blake3,
             page_index as u64,
             previous.as_ref(),
         )
         .unwrap();
         let predicted_len = header_len + fact_bytes_sum + (raw_facts.len() - 1) as u64;
         let encoded_bytes = serde_json::to_vec(&super::super::page_storage::EncodedStoredPage {
-            binding_sha256: &binding_sha256,
+            binding_blake3: &binding_blake3,
             index: page_index as u64,
             previous: previous.as_ref(),
             facts: &raw_facts,
@@ -267,7 +267,7 @@ fn encoded_page_matches_serde_bytes_for_quotes_escapes_control_chars_and_non_asc
         .unwrap();
         let reference_bytes =
             serde_json::to_vec(&persistence_sqlite::repositories::SealedLineagePage {
-                binding_sha256: binding_sha256.clone(),
+                binding_blake3: binding_blake3.clone(),
                 index: page_index as u64,
                 previous: previous.clone(),
                 facts: reference_facts,
@@ -282,7 +282,7 @@ fn encoded_page_matches_serde_bytes_for_quotes_escapes_control_chars_and_non_asc
         let verified = persistence_sqlite::repositories::VerifiedLineagePage::decode(
             &encoded_bytes,
             &cursor,
-            &binding_sha256,
+            &binding_blake3,
             2,
             2,
             encoded_bytes.len() as u64,

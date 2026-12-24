@@ -377,9 +377,7 @@ fn finalize_archive(
     connection: &mut CaseWriteSession,
     finalization: &mut ArchiveFinalization,
     claim_slot: &mut Option<persistence_sqlite::repositories::ProjectionClaim>,
-    pages: &super::super::page_writer::SealedPages<
-        persistence_source::analysis_results::ReadOnlySourcePageStorage,
-    >,
+    pages: &super::super::page_writer::SealedPages,
     lease: &ProjectionLease<'_>,
     policy: &StructureResourcePolicy,
     cancel: &AtomicBool,

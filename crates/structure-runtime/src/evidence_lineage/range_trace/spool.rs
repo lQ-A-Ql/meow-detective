@@ -49,7 +49,7 @@ pub(super) struct Spool<'a> {
     native: &'a SourcePageStorage,
     source: SourceRevisionRef,
     trace_id: String,
-    binding_sha256: String,
+    binding_blake3: String,
     pub events: u64,
     remaining: u64,
     pub page_rows: u32,
@@ -86,7 +86,7 @@ impl<'a> Spool<'a> {
         Ok(Self {
             native: prepared.native,
             source: receipt.source_revision.clone(),
-            binding_sha256: page_storage::binding_digest(prepared)?,
+            binding_blake3: page_storage::binding_digest(prepared)?,
             trace_id: receipt
                 .native_trace
                 .as_ref()
@@ -253,7 +253,7 @@ impl<'a> Spool<'a> {
 
     fn segments(&self, indices: &[u64]) -> Vec<MetaKeySegment<'_>> {
         let mut segments = Vec::with_capacity(1 + indices.len());
-        segments.push(MetaKeySegment::Text(&self.binding_sha256));
+        segments.push(MetaKeySegment::Text(&self.binding_blake3));
         segments.extend(indices.iter().copied().map(MetaKeySegment::U64));
         segments
     }

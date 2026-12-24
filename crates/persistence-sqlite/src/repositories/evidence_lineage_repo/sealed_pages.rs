@@ -56,7 +56,7 @@ impl SealedLineageFact {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SealedLineagePage {
-    pub binding_sha256: String,
+    pub binding_blake3: String,
     pub index: u64,
     pub previous: Option<SealedLineageCursor>,
     pub facts: Vec<SealedLineageFact>,
@@ -65,7 +65,7 @@ pub struct SealedLineagePage {
 /// A verified complete record stream, subsequently consumed one immutable page at a time.
 pub struct SnapshotProjectionEvidence {
     evidence: SnapshotExecutionEvidence,
-    binding_sha256: String,
+    binding_blake3: String,
     next: Option<SealedLineageCursor>,
 }
 
@@ -92,7 +92,7 @@ impl SnapshotMembership {
 pub struct PreparedSnapshotPage {
     cursor: Option<SealedLineageCursor>,
     next: Option<SealedLineageCursor>,
-    binding_sha256: String,
+    binding_blake3: String,
     namespace: bool,
     membership: SnapshotMembership,
 }
@@ -111,7 +111,7 @@ impl SnapshotProjectionBatch<'_> {
     ) -> LineageRepoResult<&SnapshotExecutionEvidence> {
         if prepared.cursor.is_none()
             || self.next != prepared.cursor
-            || prepared.binding_sha256 != self.projection.binding_sha256
+            || prepared.binding_blake3 != self.projection.binding_blake3
             || prepared.namespace
                 != (self.projection.evidence.native_kind.as_deref() == Some("namespace"))
         {
@@ -171,7 +171,7 @@ impl SnapshotExecutionEvidence {
 
     pub fn seal_lineage_projection(
         mut self,
-        binding_sha256: String,
+        binding_blake3: String,
         next: Option<SealedLineageCursor>,
     ) -> LineageRepoResult<SnapshotProjectionEvidence> {
         self.finish()?;
@@ -180,7 +180,7 @@ impl SnapshotExecutionEvidence {
         self.timelines.clear();
         Ok(SnapshotProjectionEvidence {
             evidence: self,
-            binding_sha256,
+            binding_blake3,
             next,
         })
     }
@@ -217,7 +217,7 @@ impl SnapshotProjectionEvidence {
         verified: &VerifiedLineagePage,
     ) -> LineageRepoResult<PreparedSnapshotPage> {
         let page = verified.page();
-        if page.binding_sha256 != self.binding_sha256 {
+        if page.binding_blake3 != self.binding_blake3 {
             return Err(LineageRepoError::Binding("sealed lineage page binding"));
         }
         let namespace = self.evidence.native_kind.as_deref() == Some("namespace");
@@ -254,7 +254,7 @@ impl SnapshotProjectionEvidence {
         Ok(PreparedSnapshotPage {
             cursor: Some(verified.cursor().clone()),
             next: page.previous.clone(),
-            binding_sha256: page.binding_sha256.clone(),
+            binding_blake3: page.binding_blake3.clone(),
             namespace,
             membership,
         })

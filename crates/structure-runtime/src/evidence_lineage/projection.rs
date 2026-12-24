@@ -51,21 +51,17 @@ pub(super) struct ProjectionLease<'a> {
 impl PreparedLineage {
     pub fn into_projection(self) -> LineagePublicationResult<RecoveredLineage> {
         let next = self.pages.manifest.last_page.clone();
-        let binding = page_storage::binding_digest(&self.pages.manifest.binding)?;
 
         let snapshot = self
             .snapshot
-            .map(|evidence| evidence.seal_lineage_projection(binding, next.clone()))
+            .map(|evidence| {
+                evidence.seal_lineage_projection(self.pages.binding_blake3.clone(), next.clone())
+            })
             .transpose()?;
         Ok(RecoveredLineage {
             archive: None,
             archive_finalization: None,
-            pages: super::page_writer::SealedPages {
-                identity: self.pages.identity,
-                native: self.pages.native,
-                manifest: self.pages.manifest,
-                _permit: self.pages._permit,
-            },
+            pages: self.pages,
             snapshot,
             next,
             completed_pages: 0,
@@ -326,6 +322,7 @@ fn queue_canonical_page(
         recovered.prefetch = super::page_prefetch::PagePrefetch::start(
             recovered.pages.native.store()?,
             &recovered.pages.manifest,
+            &recovered.pages.binding_blake3,
             cursor,
             true,
             cancel,
@@ -362,6 +359,7 @@ fn load_current_page(
             page_storage::read_page(
                 recovered.pages.native.store()?,
                 &recovered.pages.manifest,
+                &recovered.pages.binding_blake3,
                 cursor,
                 cancel,
             )?,
@@ -403,6 +401,7 @@ fn drain_investigation_page(
             super::page_prefetch::PagePrefetch::start(
                 recovered.pages.native.store()?,
                 &recovered.pages.manifest,
+                &recovered.pages.binding_blake3,
                 cursor,
                 false,
                 cancel,

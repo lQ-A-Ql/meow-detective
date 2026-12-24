@@ -5,7 +5,7 @@ use serde::Deserialize;
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct EncodedPage<'a> {
-    binding_sha256: String,
+    binding_blake3: String,
     index: u64,
     previous: Option<SealedLineageCursor>,
     #[serde(borrow)]
@@ -22,7 +22,7 @@ impl VerifiedLineagePage {
     pub fn decode(
         bytes: &[u8],
         expected: &SealedLineageCursor,
-        binding_sha256: &str,
+        binding_blake3: &str,
         page_count: u64,
         max_rows: u32,
         max_bytes: u64,
@@ -36,7 +36,7 @@ impl VerifiedLineagePage {
         }
         let encoded: EncodedPage<'_> = serde_json::from_slice(bytes)?;
         if encoded.index != expected.index
-            || encoded.binding_sha256 != binding_sha256
+            || encoded.binding_blake3 != binding_blake3
             || encoded.facts.is_empty()
             || encoded.facts.len() as u64 > u64::from(max_rows)
             || (encoded.index == 0) != encoded.previous.is_none()
@@ -82,7 +82,7 @@ impl VerifiedLineagePage {
             )?
         };
         let page = SealedLineagePage {
-            binding_sha256: encoded.binding_sha256,
+            binding_blake3: encoded.binding_blake3,
             index: encoded.index,
             previous: encoded.previous,
             facts,

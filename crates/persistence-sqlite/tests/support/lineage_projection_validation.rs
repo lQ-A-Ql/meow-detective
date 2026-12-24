@@ -189,7 +189,7 @@ impl ProjectionFixture {
 
 fn verified_page(facts: Vec<SealedLineageFact>) -> VerifiedLineagePage {
     let page = SealedLineagePage {
-        binding_sha256: "a".repeat(64),
+        binding_blake3: "a".repeat(64),
         index: 0,
         previous: None,
         facts,
@@ -202,7 +202,7 @@ fn verified_page(facts: Vec<SealedLineageFact>) -> VerifiedLineagePage {
     VerifiedLineagePage::decode(
         &bytes,
         &cursor,
-        &page.binding_sha256,
+        &page.binding_blake3,
         1,
         page.facts.len() as u32,
         bytes.len() as u64,

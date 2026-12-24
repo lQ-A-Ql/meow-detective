@@ -19,7 +19,7 @@ use super::{
 
 pub(super) struct PageWriter {
     pub manifest: LineageManifest,
-    binding_sha256: String,
+    binding_blake3: String,
     index: u64,
     previous: Option<LineagePageCursor>,
     header_bytes: u64,
@@ -51,8 +51,8 @@ impl PageWriter {
             },
             Some(cancel),
         )?;
-        let binding_sha256 = page_storage::binding_digest(&binding)?;
-        let header_bytes = page_storage::header_byte_len(&binding_sha256, 0, None)?;
+        let binding_blake3 = page_storage::binding_digest(&binding)?;
+        let header_bytes = page_storage::header_byte_len(&binding_blake3, 0, None)?;
         Ok(Self {
             manifest: LineageManifest {
                 binding,
@@ -64,7 +64,7 @@ impl PageWriter {
                 origin,
                 verification,
             },
-            binding_sha256,
+            binding_blake3,
             index: 0,
             previous: None,
             header_bytes,
@@ -109,7 +109,7 @@ impl PageWriter {
         }
         let count = self.facts.len() as u64;
         let encoded = EncodedStoredPage {
-            binding_sha256: &self.binding_sha256,
+            binding_blake3: &self.binding_blake3,
             index: self.index,
             previous: self.previous.as_ref(),
             facts: &self.facts,
@@ -131,7 +131,7 @@ impl PageWriter {
         self.facts.clear();
         self.fact_bytes = 0;
         self.header_bytes = page_storage::header_byte_len(
-            &self.binding_sha256,
+            &self.binding_blake3,
             self.index,
             self.previous.as_ref(),
         )?;
@@ -146,12 +146,13 @@ impl PageWriter {
         if self.manifest.page_count == 0 {
             return Err(LineagePublicationError::Binding);
         }
-        let digest = page_storage::write_manifest(&native, &self.manifest)?;
+        let digest = page_storage::write_manifest(&native, &self.manifest, &self.binding_blake3)?;
         let identity = super::manifest::ManifestIdentity::from_digest(&self.manifest, digest)?;
         Ok(SealedPages {
             identity,
             native: native.into_read_only()?,
             manifest: self.manifest,
+            binding_blake3: self.binding_blake3,
             _permit: self.permit,
         })
     }
@@ -165,9 +166,10 @@ impl PageWriter {
     }
 }
 
-pub(super) struct SealedPages<Storage = ReadOnlySourcePageStorage> {
+pub(super) struct SealedPages {
     pub identity: super::manifest::ManifestIdentity,
-    pub native: Storage,
+    pub native: ReadOnlySourcePageStorage,
     pub manifest: LineageManifest,
+    pub(super) binding_blake3: String,
     pub(super) _permit: ResourcePermit,
 }
