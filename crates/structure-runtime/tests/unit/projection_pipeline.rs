@@ -1037,11 +1037,12 @@ fn scheduler_turn_commits_two_pages_then_yields_before_the_third() {
 fn archive_build_can_advance_but_registration_waits_for_namespace_writers() {
     use super::super::projection::archive_turn_limit;
 
-    assert_eq!(archive_turn_limit(228, true), 16);
-    assert_eq!(archive_turn_limit(16, true), 15);
-    assert_eq!(archive_turn_limit(2, true), 1);
-    assert_eq!(archive_turn_limit(1, true), 0);
-    assert_eq!(archive_turn_limit(1, false), 1);
+    assert_eq!(archive_turn_limit(228, false, true), 16);
+    assert_eq!(archive_turn_limit(16, false, true), 16);
+    assert_eq!(archive_turn_limit(2, false, true), 2);
+    assert_eq!(archive_turn_limit(1, false, true), 1);
+    assert_eq!(archive_turn_limit(1, true, true), 0);
+    assert_eq!(archive_turn_limit(1, true, false), 1);
 }
 
 #[test]

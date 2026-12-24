@@ -21,7 +21,7 @@ mod canonical_batch;
 mod lease;
 use lease::claim;
 mod archive;
-pub(super) use archive::ArchiveBuild;
+pub(super) use archive::{ArchiveBuild, ArchiveFinalization};
 pub(super) use canonical_batch::drain_canonical_batch;
 
 pub(super) const LEASE_MS: u32 = 300_000;
@@ -59,6 +59,7 @@ impl PreparedLineage {
             .transpose()?;
         Ok(RecoveredLineage {
             archive: None,
+            archive_finalization: None,
             pages: super::page_writer::SealedPages {
                 identity: self.pages.identity,
                 native: self.pages.native,
@@ -104,6 +105,12 @@ impl RecoveredLineage {
 
     pub(crate) fn completed_page_count(&self) -> u64 {
         self.completed_pages
+    }
+
+    pub(crate) fn archive_registration_ready(&self) -> bool {
+        self.archive_finalization
+            .as_ref()
+            .is_some_and(ArchiveFinalization::is_prepared)
     }
 
     pub(crate) fn drain_scheduler_turn(
@@ -220,7 +227,11 @@ pub(super) fn drain_with_window(
                 if remaining == 0 {
                     return Err(LineagePublicationError::Binding);
                 }
-                let limit = archive_turn_limit(remaining, namespace_writer_outstanding);
+                let limit = archive_turn_limit(
+                    remaining,
+                    recovered.archive_registration_ready(),
+                    namespace_writer_outstanding,
+                );
                 if limit == 0 {
                     return Ok(report(recovered, checkpoint));
                 }
@@ -229,7 +240,14 @@ pub(super) fn drain_with_window(
                 page_budget
             };
             archive::advance(
-                connection, recovered, &lease, policy, cancel, session, limit,
+                connection,
+                recovered,
+                &lease,
+                policy,
+                cancel,
+                session,
+                limit,
+                namespace_writer_outstanding,
             )?;
         }
         return Ok(report(recovered, checkpoint));
@@ -283,13 +301,12 @@ pub(super) fn drain_with_window(
 }
 
 // The last page performs registration; earlier pages only build the private archive.
-pub(super) fn archive_turn_limit(remaining: u64, namespace_writer_outstanding: bool) -> u32 {
-    let available = if namespace_writer_outstanding {
-        remaining.saturating_sub(1)
+pub(super) fn archive_turn_limit(remaining: u64, prepared: bool, namespace_writer: bool) -> u32 {
+    if prepared && namespace_writer {
+        0
     } else {
-        remaining
-    };
-    available.min(u64::from(MAX_COMMIT_PAGES)) as u32
+        remaining.min(u64::from(MAX_COMMIT_PAGES)) as u32
+    }
 }
 
 fn next_batch_page_limit(held: Duration, count: u32, write_window: Duration) -> u32 {

@@ -20,6 +20,7 @@ use super::{
 
 pub struct RecoveredLineage {
     pub(super) archive: Option<super::projection::ArchiveBuild>,
+    pub(super) archive_finalization: Option<super::projection::ArchiveFinalization>,
     pub(super) prefetch: Option<super::page_prefetch::PagePrefetch>,
     pub(super) pages: SealedPages<ReadOnlySourcePageStorage>,
     pub(super) snapshot: Option<SnapshotProjectionEvidence>,
@@ -131,6 +132,7 @@ pub(super) fn recover_resolved(
     };
     Ok(RecoveredLineage {
         archive: None,
+        archive_finalization: None,
         pages: SealedPages {
             identity,
             native,

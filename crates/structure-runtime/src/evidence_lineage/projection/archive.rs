@@ -80,6 +80,32 @@ pub(in super::super) struct ArchiveBuild {
     _permit: ResourcePermit,
 }
 
+pub(in super::super) struct ArchiveFinalization {
+    seal: persistence_sqlite::repositories::ArchiveSeal,
+    prepared: Option<persistence_sqlite::repositories::PreparedArchiveRegistration>,
+    _permit: ResourcePermit,
+}
+
+impl ArchiveFinalization {
+    pub(super) fn is_prepared(&self) -> bool {
+        self.prepared.is_some()
+    }
+
+    fn prepare(
+        &mut self,
+        connection: &CaseWriteSession,
+        session: &mut ProjectionSession,
+        cancel: &AtomicBool,
+    ) -> Result<&persistence_sqlite::repositories::PreparedArchiveRegistration> {
+        if self.prepared.is_none() {
+            self.prepared = Some(measure_wall("lineageArchiveVerify", || {
+                session.prepare_archive_registration(connection, self.seal.clone(), cancel)
+            })?);
+        }
+        Ok(self.prepared.as_ref().expect("archive preflight complete"))
+    }
+}
+
 fn kind(manifest: &LineageManifest) -> Option<&'static str> {
     match &manifest.origin {
         LineageOrigin::Snapshot {
@@ -204,6 +230,7 @@ impl ArchiveBuild {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn advance(
     connection: &mut CaseWriteSession,
     recovered: &mut RecoveredLineage,
@@ -212,14 +239,18 @@ pub(super) fn advance(
     cancel: &AtomicBool,
     session: &mut ProjectionSession,
     limit: Option<u32>,
+    defer_registration: bool,
 ) -> Result<()> {
-    if recovered.archive.is_none() && recovered.completed_pages != 0 {
+    if recovered.archive.is_none()
+        && recovered.archive_finalization.is_none()
+        && recovered.completed_pages != 0
+    {
         recover_interrupted_archive(connection, recovered, lease, policy, cancel)?;
     }
     if recovered.claim.is_none() && !claim(connection, recovered, lease.checkpoint, lease.owner)? {
         return Err(Error::Binding);
     }
-    if recovered.archive.is_none() {
+    if recovered.archive.is_none() && recovered.archive_finalization.is_none() {
         recovered.archive = Some(ArchiveBuild::start(connection, session, recovered, cancel)?);
     }
     for _ in 0..limit.unwrap_or(u32::MAX) {
@@ -232,21 +263,45 @@ pub(super) fn advance(
             .as_mut()
             .ok_or(Error::Binding)?
             .page(&page)?;
-        let build = recovered.archive.as_mut().ok_or(Error::Binding)?;
-        measure_wall("lineageArchivePage", || {
-            build.append_page(
+        let last = page.page().previous.is_none();
+        if let Some(build) = recovered.archive.as_mut() {
+            measure_wall("lineageArchivePage", || {
+                build.append_page(
+                    connection,
+                    manifest,
+                    &page,
+                    membership.evidence(),
+                    cancel,
+                    policy.deadline_unix_ms,
+                )
+            })?;
+            if last {
+                let build = recovered.archive.take().ok_or(Error::Binding)?;
+                let seal = build.writer.seal(
+                    &manifest.binding.receipt,
+                    kind(manifest).ok_or(Error::Binding)?,
+                )?;
+                recovered.archive_finalization = Some(ArchiveFinalization {
+                    seal,
+                    prepared: None,
+                    _permit: build._permit,
+                });
+            }
+        }
+        if last {
+            let finalization = recovered
+                .archive_finalization
+                .as_mut()
+                .ok_or(Error::Binding)?;
+            if defer_registration {
+                // Finalize the private data while namespace writers are active.
+                // Dropping membership leaves the cursor at this final page.
+                finalization.prepare(connection, session, cancel)?;
+                break;
+            }
+            let registered = finalize_archive(
                 connection,
-                manifest,
-                &page,
-                membership.evidence(),
-                cancel,
-                policy.deadline_unix_ms,
-            )
-        })?;
-        if page.page().previous.is_none() {
-            finalize_archive(
-                connection,
-                &mut recovered.archive,
+                finalization,
                 &mut recovered.claim,
                 &recovered.pages,
                 lease,
@@ -256,6 +311,14 @@ pub(super) fn advance(
                 &page,
                 membership.evidence(),
             )?;
+            recovered.archive_finalization = None;
+            if !registered {
+                // Another archive of this kind committed while preflight was
+                // parked. Rebuild against its newer head from durable state.
+                drop(membership);
+                recover_interrupted_archive(connection, recovered, lease, policy, cancel)?;
+                return Ok(());
+            }
         }
         membership.committed();
         recovered.next = page.page().previous.clone();
@@ -290,39 +353,29 @@ fn recover_interrupted_archive(
     Ok(())
 }
 
-fn prepare_archive_finalization(
+fn open_archive_catalog(
     connection: &CaseWriteSession,
-    session: &mut ProjectionSession,
     manifest: &LineageManifest,
-    seal: persistence_sqlite::repositories::ArchiveSeal,
-    cancel: &AtomicBool,
-) -> Result<(
-    Option<persistence_source::runtime::ReadOnlySourceStorageHandle>,
-    persistence_sqlite::repositories::PreparedArchiveRegistration,
-)> {
+) -> Result<Option<persistence_source::runtime::ReadOnlySourceStorageHandle>> {
     let generation = manifest.binding.receipt.generation();
     let source = generation.source_revision();
-    let catalog = if seal.kind == "native-processing" {
+    if kind(manifest) == Some("native-processing") {
         let root = connection.case_root()?.ok_or(Error::Binding)?;
         let active = open_source_read_only(&root, &source.source_id)?;
         let catalog = active.catalog_handle(&source.source_id)?;
         if source_kernel::source_runtime::catalog_generation(source, &catalog)? != *generation {
             return Err(Error::Binding);
         }
-        Some(catalog)
+        Ok(Some(catalog))
     } else {
-        None
-    };
-    let prepared = measure_wall("lineageArchiveVerify", || {
-        session.prepare_archive_registration(connection, seal, cancel)
-    })?;
-    Ok((catalog, prepared))
+        Ok(None)
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
 fn finalize_archive(
     connection: &mut CaseWriteSession,
-    archive: &mut Option<ArchiveBuild>,
+    finalization: &mut ArchiveFinalization,
     claim_slot: &mut Option<persistence_sqlite::repositories::ProjectionClaim>,
     pages: &super::super::page_writer::SealedPages<
         persistence_source::analysis_results::ReadOnlySourcePageStorage,
@@ -333,13 +386,8 @@ fn finalize_archive(
     session: &mut ProjectionSession,
     page: &VerifiedLineagePage,
     evidence: &SnapshotExecutionEvidence,
-) -> Result<()> {
+) -> Result<bool> {
     let manifest = &pages.manifest;
-    let build = archive.take().ok_or(Error::Binding)?;
-    let seal = build.writer.seal(
-        &manifest.binding.receipt,
-        kind(manifest).ok_or(Error::Binding)?,
-    )?;
     let count = page.page().facts.len();
     let summary = PreparedProjectionBatch::prepare_serial(
         page,
@@ -355,17 +403,29 @@ fn finalize_archive(
     let source = manifest.binding.receipt.generation().source_revision();
     loop {
         evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
-        let (catalog, prepared) =
-            prepare_archive_finalization(connection, session, manifest, seal.clone(), cancel)?;
+        let prior_sequence = finalization.seal.prior_sequence;
+        let archive_kind = kind(manifest).ok_or(Error::Binding)?;
+        let prepared = finalization.prepare(connection, session, cancel)?;
+        let catalog = open_archive_catalog(connection, manifest)?;
         let catalog_snapshot = catalog.as_ref().map(|catalog| catalog.snapshot());
+        let mut prior_changed = false;
         let outcome = connection.with_durable_publication(|connection| {
             session.commit(connection, |session, tx| -> Result<_> {
                 evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
-                EvidenceLineageRepo::new(tx).require_prepared_archive_history(
-                    tx,
+                let repo = EvidenceLineageRepo::new(tx);
+                if repo.archive_sequence(
                     &claim.case_id,
-                    &prepared,
-                )?;
+                    &source.source_id,
+                    source.revision,
+                    archive_kind,
+                )? != prior_sequence
+                {
+                    prior_changed = true;
+                    return Err(
+                        persistence_sqlite::repositories::LineageRepoError::HeadConflict.into(),
+                    );
+                }
+                repo.require_prepared_archive_history(tx, &claim.case_id, prepared)?;
                 pages.native.store()?;
                 // Archive pages are private until the final registration commits.
                 let mut authority = super::lease::with_authority(
@@ -377,7 +437,6 @@ fn finalize_archive(
                     None,
                     |claim, now| session.authority(tx, claim, now),
                 )?;
-                let repo = EvidenceLineageRepo::new(tx);
                 repo.publish_prepared_projection_in_page(
                     tx,
                     &summary,
@@ -385,7 +444,7 @@ fn finalize_archive(
                     Some(evidence),
                     &mut authority,
                 )?;
-                repo.register_archive(tx, &mut authority, &prepared, cancel, |file_id| {
+                repo.register_archive(tx, &mut authority, prepared, cancel, |file_id| {
                     let (catalog, snapshot) = catalog
                         .as_ref()
                         .zip(catalog_snapshot.as_ref())
@@ -408,12 +467,23 @@ fn finalize_archive(
                 )
             })
         });
+        if prior_changed
+            && matches!(
+                outcome,
+                Err(Error::Repository(
+                    persistence_sqlite::repositories::LineageRepoError::HeadConflict
+                ))
+            )
+        {
+            return Ok(false);
+        }
         if archive_history_changed(&outcome) {
+            finalization.prepared = None;
             continue;
         }
         outcome?;
         *claim_slot = Some(claim);
-        return Ok(());
+        return Ok(true);
     }
 }
 

@@ -79,6 +79,9 @@ pub(super) fn drain_page(
     session: &mut persistence_sqlite::repositories::ProjectionSession,
     namespace_writer_outstanding: bool,
 ) -> Result<PageAdvance, RuntimeError> {
+    if namespace_writer_outstanding && recovered.archive_registration_ready() {
+        return Ok(PageAdvance::WriterPending);
+    }
     crate::postprocess_timing::measure_with_outcome(
         "lineagePublishTurn",
         || {
