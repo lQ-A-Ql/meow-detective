@@ -21,11 +21,8 @@ fn opaque_cursor_round_trips_url_safe_payload() {
     let decoded: CursorFixture = decode_opaque_cursor(&cursor).unwrap();
 
     assert_eq!(decoded, payload);
-    assert_eq!(
-        cursor,
-        "v1.eyJzb3VyY2VfaWQiOiJzb3VyY2UtYSIsImNvbnN1bWVkIjo0Mn0.lSrJpMnclF_21cM_SDwUL45uBYlZv6uPv0jv1qupXak"
-    );
-    assert!(cursor.starts_with("v1."));
+    assert!(cursor.starts_with("v2.eyJzb3VyY2VfaWQiOiJzb3VyY2UtYSIsImNvbnN1bWVkIjo0Mn0."));
+    assert_eq!(cursor, encode_opaque_cursor(&payload).unwrap());
     assert!(cursor
         .chars()
         .all(|character| !matches!(character, '+' | '/' | '=')));
@@ -76,15 +73,18 @@ fn opaque_cursor_preserves_unicode_and_full_width_counts() {
 fn opaque_cursor_rejects_invalid_format_encoding_and_payload() {
     for (cursor, expected) in [
         ("", CursorCodecError::Empty),
-        (" v1.payload.digest", CursorCodecError::InvalidFormat),
-        ("v1.payload.digest ", CursorCodecError::InvalidFormat),
+        (" v2.payload.digest", CursorCodecError::InvalidFormat),
+        ("v2.payload.digest ", CursorCodecError::InvalidFormat),
         ("来源", CursorCodecError::InvalidFormat),
-        ("v2.payload.digest", CursorCodecError::InvalidFormat),
-        ("v1.payload", CursorCodecError::InvalidFormat),
-        ("v1.payload.digest.extra", CursorCodecError::InvalidFormat),
-        ("v1.!.AAAA", CursorCodecError::InvalidEncoding),
-        ("v1.e30.!", CursorCodecError::InvalidEncoding),
-        ("v1.e30.AAAA", CursorCodecError::IntegrityMismatch),
+        (
+            "v1.eyJzb3VyY2VfaWQiOiJzb3VyY2UtYSIsImNvbnN1bWVkIjo0Mn0.lSrJpMnclF_21cM_SDwUL45uBYlZv6uPv0jv1qupXak",
+            CursorCodecError::InvalidFormat,
+        ),
+        ("v2.payload", CursorCodecError::InvalidFormat),
+        ("v2.payload.digest.extra", CursorCodecError::InvalidFormat),
+        ("v2.!.AAAA", CursorCodecError::InvalidEncoding),
+        ("v2.e30.!", CursorCodecError::InvalidEncoding),
+        ("v2.e30.AAAA", CursorCodecError::IntegrityMismatch),
     ] {
         assert_eq!(
             decode_opaque_cursor::<CursorFixture>(cursor).unwrap_err(),

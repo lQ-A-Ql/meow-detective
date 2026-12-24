@@ -2,14 +2,13 @@ use std::fmt;
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use serde::{de::DeserializeOwned, Serialize};
-use sha2::{Digest, Sha256};
 
 /// Maximum accepted encoded cursor size. Cursors only contain logical source
 /// identifiers and bounded pagination state, never storage paths.
 pub const MAX_OPAQUE_CURSOR_LENGTH: usize = 16 * 1024;
 
-const CURSOR_FORMAT_VERSION: &str = "v1";
-const CURSOR_INTEGRITY_DOMAIN: &[u8] = b"Meow_Detective:page-cursor:v1\0";
+const CURSOR_FORMAT_VERSION: &str = "v2";
+const CURSOR_INTEGRITY_DOMAIN: &[u8] = b"Meow_Detective:page-cursor:blake3:v2\0";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CursorCodecError {
@@ -83,10 +82,10 @@ pub fn decode_opaque_cursor<T: DeserializeOwned>(cursor: &str) -> Result<T, Curs
 }
 
 fn cursor_digest(payload: &[u8]) -> [u8; 32] {
-    let mut hasher = Sha256::new();
+    let mut hasher = blake3::Hasher::new();
     hasher.update(CURSOR_INTEGRITY_DOMAIN);
     hasher.update(payload);
-    hasher.finalize().into()
+    *hasher.finalize().as_bytes()
 }
 
 fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {

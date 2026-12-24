@@ -69,7 +69,7 @@ pub fn build(
         next: &next,
         key: &key,
     };
-    let prepared = workspace::prepare(connection, &source_id, revision, &current, &next, expected)?;
+    let prepared = workspace::prepare(connection, &publication, expected)?;
     build_prepared(
         connection,
         prepared,

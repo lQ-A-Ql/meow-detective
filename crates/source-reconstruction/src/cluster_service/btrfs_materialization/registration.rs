@@ -12,7 +12,6 @@ use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::SourceRevisionRepo;
 use persistence_sqlite::repositories::StorageObjectRecord;
 use persistence_sqlite::repositories::StorageObjectRepo;
-use sha2::{Digest, Sha256};
 use std::path::Path;
 
 pub(super) fn register(
@@ -21,7 +20,7 @@ pub(super) fn register(
     case_id: &CaseId,
     plan: &BtrfsPoolPlan,
     inputs: &[SourceRevisionRef],
-) -> Result<DataSource, BtrfsSourceError> {
+) -> Result<(DataSource, String), BtrfsSourceError> {
     btrfs_pool::validate_btrfs_pool_inputs(conn, &case_id.0, plan, inputs)?;
     drop(btrfs_pool::open_btrfs_pool_filesystem(
         plan,
@@ -30,10 +29,11 @@ pub(super) fn register(
     let fingerprint = plan.fingerprint()?;
     let mut parents = inputs.to_vec();
     parents.sort_by(|left, right| left.source_id.cmp(&right.source_id));
-    let identity = hex::encode(Sha256::digest(serde_json::to_vec(&(
-        &fingerprint,
-        &parents,
-    ))?));
+    let payload = serde_json::to_vec(&(&fingerprint, &parents))?;
+    let identity = hex::encode(blake3::derive_key(
+        "Meow Detective derived Btrfs pool ID v1",
+        &payload,
+    ));
     let id = DataSourceId(format!("btrfs-{identity}"));
     let existing = DataSourceRepo::new(conn)
         .find_by_case(case_id)?
@@ -45,7 +45,7 @@ pub(super) fn register(
         {
             return Err(BtrfsSourceError::Identity);
         }
-        return Ok(existing);
+        return Ok((existing, fingerprint));
     }
     let descriptor = btrfs_pool::write_btrfs_pool_descriptor(root, plan)?;
     let source = DataSource {
@@ -71,7 +71,7 @@ pub(super) fn register(
 
         Ok::<_, BtrfsSourceError>(())
     })?;
-    Ok(source)
+    Ok((source, fingerprint))
 }
 
 fn bind_version(

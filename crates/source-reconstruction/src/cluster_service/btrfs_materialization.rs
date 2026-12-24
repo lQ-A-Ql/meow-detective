@@ -52,8 +52,7 @@ pub fn materialize_btrfs_pool_with_guard(
     if let Some(guard) = guard {
         guard(conn.read())?;
     }
-    let source = registration::register(conn, root, case_id, plan, inputs)?;
-    let fingerprint = plan.fingerprint()?;
+    let (source, fingerprint) = registration::register(conn, root, case_id, plan, inputs)?;
     let validator = super::publication_guard::GuardedValidator {
         native: &Validator,
         guard,

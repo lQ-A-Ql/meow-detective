@@ -520,16 +520,18 @@ fn sealed_content_index_recovers_after_process_exit(restore_staging: bool) {
                     input(connection, &case.active.case_root, &case.active.meta.id);
                 if restore_staging {
                     use domain::evidence_task::TaskInputIdentity;
-                    use sha2::{Digest, Sha256};
                     let TaskInputIdentity::Source {
                         input_fingerprint, ..
                     } = prepared_input.identity()
                     else {
                         panic!("content index should be bound to a source");
                     };
-                    let key = hex::encode(Sha256::digest(
-                        format!("content-v6:source:{input_fingerprint}").as_bytes(),
-                    ));
+                    let mut key = blake3::Hasher::new();
+                    key.update(b"content-workspace-blake3-v1\0");
+                    key.update(&6_u64.to_le_bytes());
+                    key.update(b"source");
+                    key.update(input_fingerprint.as_bytes());
+                    let key = key.finalize().to_hex();
                     let current = persistence_source::control::registered_source_index_dir(
                         connection,
                         &case.active.case_root,
@@ -537,7 +539,8 @@ fn sealed_content_index_recovers_after_process_exit(restore_staging: bool) {
                     )
                     .unwrap();
                     // Emulate exit after sealing, before the directory switch.
-                    let staging = current.with_extension(format!("content-{}", &key[..32]));
+                    let staging =
+                        current.with_extension(format!("content-{}", &key.as_str()[..32]));
                     std::fs::rename(&current, staging).unwrap();
                 }
                 content_index_service::build(

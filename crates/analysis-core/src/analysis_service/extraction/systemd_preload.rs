@@ -8,7 +8,6 @@ use crate::analysis_service::{
 use artifacts_linux::{LinuxArtifactError, LinuxServiceUnit, SystemdUnitCatalog, SystemdUnitFile};
 use domain::{DataSourceId, FileEntryId};
 use persistence_source::repositories::SystemdCatalogRow;
-use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     sync::atomic::AtomicBool,
@@ -179,20 +178,22 @@ fn prepare_scope(
             catalog.map_err(|error| AnalysisServiceError::Unsupported(error.to_string()))?;
         compile_units(rows, &catalog, &mut read_file, preload, cancel)?;
     }
-    let mut fingerprint = Sha256::new();
-    fingerprint.update(b"systemd-v2");
+    let mut fingerprint = blake3::Hasher::new();
+    fingerprint.update(b"systemd-preload-blake3-v1\0");
+    fingerprint.update(&(cache.bytes.len() as u64).to_le_bytes());
     for (path, bytes) in cache.bytes {
-        fingerprint.update(path.as_bytes());
-        fingerprint.update(Sha256::digest(bytes));
+        hash_field(&mut fingerprint, path.as_bytes());
+        hash_field(&mut fingerprint, &bytes);
     }
+    fingerprint.update(&(rows.len() as u64).to_le_bytes());
     for (path, row) in rows {
-        fingerprint.update(path.as_bytes());
-        fingerprint.update(row.file_id.as_bytes());
-        fingerprint.update(row.size.to_le_bytes());
-        fingerprint.update(row.unix_mode.unwrap_or(0).to_le_bytes());
-        fingerprint.update([u8::from(row.encrypted)]);
+        hash_field(&mut fingerprint, path.as_bytes());
+        hash_field(&mut fingerprint, row.file_id.as_bytes());
+        fingerprint.update(&row.size.to_le_bytes());
+        fingerprint.update(&[u8::from(row.unix_mode.is_some()), u8::from(row.encrypted)]);
+        fingerprint.update(&row.unix_mode.unwrap_or_default().to_le_bytes());
     }
-    let revision = hex::encode(fingerprint.finalize());
+    let revision = fingerprint.finalize().to_hex().to_string();
     for row in rows.values() {
         preload
             .identities
@@ -214,6 +215,11 @@ fn prepare_scope(
     }
     Ok(())
 }
+fn hash_field(hasher: &mut blake3::Hasher, bytes: &[u8]) {
+    hasher.update(&(bytes.len() as u64).to_le_bytes());
+    hasher.update(bytes);
+}
+
 fn unit_path(row: &SystemdCatalogRow) -> String {
     infrastructure::paths::evidence_relative_unix_path(&row.path)
 }

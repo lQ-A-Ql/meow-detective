@@ -42,7 +42,22 @@ mod catalog_streaming;
 fn derived_source_id_is_deterministic_and_path_safe() {
     let id = derived_data_source_id("scope:ceph:123", "16ecc87af5c9").unwrap();
 
-    assert_eq!(id.0, "rbd-12d81d799fc8dc4820ec-16ecc87af5c9");
+    assert_eq!(
+        id,
+        derived_data_source_id("scope:ceph:123", "16ecc87af5c9").unwrap()
+    );
+    let scope =
+        id.0.strip_prefix("rbd-")
+            .unwrap()
+            .strip_suffix("-16ecc87af5c9")
+            .unwrap();
+    assert_eq!(scope.len(), 20);
+    assert!(scope.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    assert_ne!(
+        id,
+        derived_data_source_id("scope:ceph:124", "16ecc87af5c9").unwrap()
+    );
+    assert_ne!(id.0, "rbd-12d81d799fc8dc4820ec-16ecc87af5c9");
 }
 
 #[test]

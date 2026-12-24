@@ -3464,9 +3464,9 @@ dependencies = [
 name = "image-e01"
 version = "0.1.1"
 dependencies = [
+ "blake3",
  "evidence-core",
  "flate2",
- "sha2 0.10.9",
  "tempfile",
  "testing",
  "tracing",
@@ -3590,6 +3590,7 @@ name = "infrastructure"
 version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
+ "blake3",
  "chrono",
  "crossbeam-channel",
  "flexi_logger",
@@ -6728,6 +6729,7 @@ version = "0.1.1"
 dependencies = [
  "analysis-core",
  "base64 0.22.1",
+ "blake3",
  "ceph-reconstruction",
  "ceph-wire",
  "chrono",

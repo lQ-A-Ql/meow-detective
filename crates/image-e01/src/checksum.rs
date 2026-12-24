@@ -1,8 +1,7 @@
 //! Incremental EWF Adler-32 checksums without retaining an offset array.
-use sha2::{Digest, Sha256};
 
 pub(crate) fn page_digest(bytes: &[u8]) -> [u8; 32] {
-    Sha256::digest(bytes).into()
+    *blake3::hash(bytes).as_bytes()
 }
 
 #[derive(Clone, Copy)]

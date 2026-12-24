@@ -1,6 +1,5 @@
 use super::{encode, index_error, manifest, projection, ContentIndexError, ContentIndexSummary};
 use ::search::SearchIndex;
-use domain::DataSourceId;
 use persistence_sqlite::repositories::ContentIndexCheckpoint;
 use persistence_sqlite::repositories::ContentIndexRepo;
 use std::{io::Write, path::Path};
@@ -23,14 +22,18 @@ pub(super) enum Prepared {
 
 pub(super) fn prepare(
     connection: &mut persistence_sqlite::CaseWriteSession,
-    source: &DataSourceId,
-    revision: &str,
-    current: &Path,
-    next: &Path,
+    publication: &super::Publication<'_>,
     expected: u64,
 ) -> Result<Prepared, ContentIndexError> {
-    let key = manifest::fingerprint(&source.0, revision);
-    if let Some(stored) = ContentIndexRepo::new(&*connection).checkpoint(&key)? {
+    let super::Publication {
+        source,
+        revision,
+        current,
+        next,
+        key,
+        ..
+    } = *publication;
+    if let Some(stored) = ContentIndexRepo::new(&*connection).checkpoint(key)? {
         if !stored.published {
             if let Some(prepared) = recover(&stored, revision, current, next, expected)? {
                 return Ok(prepared);
@@ -58,7 +61,7 @@ pub(super) fn prepare(
     };
     connection.with_immediate_tx(|transaction| {
         ContentIndexRepo::new(transaction).restart(
-            &key,
+            key,
             &source.0,
             revision,
             &encode(&summary)?,

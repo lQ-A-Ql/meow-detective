@@ -284,3 +284,27 @@ For internal structured fingerprints use `canonical_blake3`; the existing
 `canonical_identity_digest` function is SHA-256 and is reserved for
 SHA-256 contracts. The cleanup does not add dual algorithms or migrate
 old database contents.
+
+Private lineage page bindings use BLAKE3 as well. The writer and a
+reopened, verified manifest each compute the binding once, and reuse it
+for every page lookup. The page payload is still verified on every read.
+Artifact and timeline pagination use BLAKE3 to bind an opaque cursor to
+its source generation set; pre-change cursors must be restarted.
+
+File-search cursors use BLAKE3 for the source set and request fingerprints.
+A continuation that passes validation reuses its request fingerprint.
+Application-log cursors bind the filter with BLAKE3 as well. These old
+cursors must restart.
+
+The shared opaque pagination envelope uses BLAKE3 (v2); old in-flight
+cursors must restart at the first page. The cursor digest is a checksum,
+not an authorization credential. Systemd preloads use one BLAKE3 stream
+with length-framed input, and E01's in-memory offset pages use BLAKE3 on
+both sides of the existing readback check. EWF Adler-32 and evidence
+digests are unchanged. Derived RBD/Btrfs IDs and content-index staging
+keys are generated using BLAKE3; regenerate those artifacts rather than
+falling back to legacy internal keys. Btrfs publication reuses the plan
+fingerprint from registration. Structure run query versions use
+BLAKE3, while the persisted request SHA-256 remains part of the binding.
+Fjall batch receipts and the recovery paths consuming them retain the
+existing SHA-256 contract.

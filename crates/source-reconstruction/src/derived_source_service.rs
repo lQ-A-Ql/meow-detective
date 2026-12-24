@@ -1,7 +1,6 @@
 use std::sync::atomic::AtomicBool;
 
 use domain::{DataSource, DataSourceId};
-use sha2::{Digest, Sha256};
 use thiserror::Error;
 
 mod authorized;
@@ -76,11 +75,12 @@ pub(super) fn derived_data_source_id(
 ) -> DerivedSourceResult<DataSourceId> {
     validate_scope_id(ceph_scope_id)?;
     validate_identity_component("image ID", image_id)?;
-    let scope_digest = hex::encode(Sha256::digest(ceph_scope_id.as_bytes()));
-    Ok(DataSourceId(format!(
-        "rbd-{}-{image_id}",
-        &scope_digest[..20]
-    )))
+    let scope_digest = blake3::derive_key(
+        "Meow Detective derived RBD scope ID v1",
+        ceph_scope_id.as_bytes(),
+    );
+    let scope_digest = hex::encode(&scope_digest[..10]);
+    Ok(DataSourceId(format!("rbd-{}-{image_id}", scope_digest)))
 }
 
 fn validate_scope_id(value: &str) -> DerivedSourceResult<()> {

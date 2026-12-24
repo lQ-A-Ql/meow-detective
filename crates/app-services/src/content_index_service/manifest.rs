@@ -1,5 +1,4 @@
 use super::{ContentIndexError, ContentIndexSummary};
-use sha2::{Digest, Sha256};
 use std::{
     io::{Read, Write},
     path::Path,
@@ -16,7 +15,12 @@ pub(super) struct Manifest {
 }
 
 pub(super) fn fingerprint(source: &str, revision: &str) -> String {
-    hex::encode(Sha256::digest(format!("content-v6:{source}:{revision}")))
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(b"content-workspace-blake3-v1\0");
+    hasher.update(&(source.len() as u64).to_le_bytes());
+    hasher.update(source.as_bytes());
+    hasher.update(revision.as_bytes());
+    hasher.finalize().to_hex().to_string()
 }
 
 pub(super) fn read(path: &Path) -> Result<Option<Manifest>, ContentIndexError> {

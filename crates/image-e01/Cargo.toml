@@ -9,7 +9,7 @@ license.workspace = true
 evidence-core.workspace = true
 tracing.workspace = true
 flate2 = { workspace = true }
-sha2.workspace = true
+blake3.workspace = true
 
 [dev-dependencies]
 testing.workspace = true
