@@ -1,4 +1,4 @@
-use domain::structure::{canonical_identity_digest, RunKey};
+use domain::structure::{canonical_blake3, RunKey};
 use domain::structure_query::{RunRequest, RunSummary};
 use persistence_sqlite::repositories::StructureRunRepo;
 use persistence_sqlite::repositories::{RunControlError, RunRecord, StructureRunControlRepo};
@@ -65,8 +65,8 @@ pub(super) fn summary(
     let controls = StructureRunControlRepo::new(connection);
     let can_cancel = controls.can_cancel_run(owner).map_err(control_error)?;
     let can_regenerate = controls.can_regenerate(owner).map_err(control_error)?;
-    let query_version = canonical_identity_digest(
-        "structure-run-summary-v1",
+    let query_version = canonical_blake3(
+        "structure-run-summary-blake3-v1",
         &(
             &owner.key,
             &owner.attempt_id,

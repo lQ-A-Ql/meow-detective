@@ -4,19 +4,18 @@ use ::search::FileSearchAfterKey;
 use domain::{
     file_catalog::FileSortDirection,
     file_search::{SearchFileHit, SearchFileResultPage, SearchFilesRequest},
-    structure::canonical_identity_digest,
+    structure::canonical_blake3,
 };
 use infrastructure::paging::{decode_opaque_cursor, encode_opaque_cursor};
 use persistence_sqlite::CaseReadAccess;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 use super::{
     buffer::SourceBuffer, current_sources, file_search_options, merge::MergeHeap, SearchSource,
 };
 use crate::search_service::SearchError;
 
-const CURSOR_KIND: &str = "case-file-search-v5";
+const CURSOR_KIND: &str = "case-file-search-v6";
 const MAX_CURSOR_SOURCES: usize = 128;
 const MAX_CURSOR_FILE_ID_BYTES: usize = 2048;
 const MAX_CURSOR_SORT_VALUE_BYTES: usize = 4096;
@@ -36,7 +35,7 @@ pub(super) fn search_files_for_case_cursor(
         .map(|payload| validate_cursor(payload, case_id, request))
         .transpose()?;
     let source_set = current_sources(case_conn, case_root, case_id, request)?;
-    let sources_sha256 = validate_source_set(decoded.as_ref(), &source_set.sources)?;
+    let sources_blake3 = validate_source_set(decoded.as_ref(), &source_set.sources)?;
     let options = file_search_options(request);
     let fetch_limit = request.limit as usize;
     let mut sessions = open_source_sessions(source_set.sources, decoded.as_ref(), fetch_limit)?;
@@ -73,8 +72,10 @@ pub(super) fn search_files_for_case_cursor(
         Some(encode_cursor(SearchCursorPayload {
             kind: CURSOR_KIND.to_string(),
             case_id: case_id.0.clone(),
-            request_hash: request_hash(request),
-            sources_sha256,
+            request_blake3: decoded
+                .map(|payload| payload.request_blake3)
+                .unwrap_or_else(|| request_blake3(request)),
+            sources_blake3,
             consumed: next_consumed,
             total,
             available,
@@ -99,8 +100,8 @@ pub(super) fn search_files_for_case_cursor(
 struct SearchCursorPayload {
     kind: String,
     case_id: String,
-    request_hash: String,
-    sources_sha256: String,
+    request_blake3: String,
+    sources_blake3: String,
     consumed: u64,
     total: u64,
     available: u64,
@@ -192,15 +193,15 @@ fn validate_cursor(
 ) -> Result<SearchCursorPayload, SearchError> {
     if payload.kind != CURSOR_KIND
         || payload.case_id != case_id.0
-        || payload.request_hash != request_hash(request)
+        || payload.request_blake3 != request_blake3(request)
     {
         return Err(stale_cursor(
             "the cursor does not match this search request",
         ));
     }
-    if payload.sources_sha256.len() != 64
+    if payload.sources_blake3.len() != 64
         || !payload
-            .sources_sha256
+            .sources_blake3
             .bytes()
             .all(|byte| byte.is_ascii_hexdigit())
         || payload.sources.len() > MAX_CURSOR_SOURCES
@@ -246,7 +247,7 @@ fn validate_source_set(
         .collect::<Vec<_>>();
     let digest = identity_digest(&identities)?;
     if cursor.is_some_and(|cursor| {
-        cursor.sources.len() != sources.len() || cursor.sources_sha256 != digest
+        cursor.sources.len() != sources.len() || cursor.sources_blake3 != digest
     }) {
         return Err(stale_cursor("the searchable source identities changed"));
     }
@@ -254,7 +255,7 @@ fn validate_source_set(
 }
 
 fn identity_digest(identities: &[SourceIdentity<'_>]) -> Result<String, SearchError> {
-    canonical_identity_digest("case-file-search-source-set-v1", identities)
+    canonical_blake3("case-file-search-source-set-blake3-v1", identities)
         .map_err(|error| SearchError::Other(error.to_string()))
 }
 
@@ -272,7 +273,7 @@ fn validate_window(
     Ok(())
 }
 
-fn request_hash(request: &SearchFilesRequest) -> String {
+fn request_blake3(request: &SearchFilesRequest) -> String {
     let payload = serde_json::json!({
         "query": request.query,
         "matchPath": request.match_path,
@@ -282,7 +283,9 @@ fn request_hash(request: &SearchFilesRequest) -> String {
         "sortKey": request.sort_key.as_str(),
         "sortDirection": match request.sort_direction { FileSortDirection::Asc => "asc", FileSortDirection::Desc => "desc" },
     });
-    hex::encode(Sha256::digest(payload.to_string().as_bytes()))
+    blake3::hash(payload.to_string().as_bytes())
+        .to_hex()
+        .to_string()
 }
 
 fn decode_cursor(cursor: &str) -> Result<SearchCursorPayload, SearchError> {

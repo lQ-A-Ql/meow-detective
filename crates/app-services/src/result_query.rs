@@ -274,6 +274,6 @@ pub(crate) fn generation_digest<'a>(
     let generations = identities
         .map(|identity| &identity.generation)
         .collect::<Vec<_>>();
-    domain::structure::canonical_identity_digest("query-source-set-v1", &generations)
+    domain::structure::canonical_blake3("query-source-set-blake3-v1", &generations)
         .map_err(|error| DbError::System(error.to_string()))
 }

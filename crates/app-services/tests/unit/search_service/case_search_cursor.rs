@@ -1,6 +1,6 @@
 use super::{
-    decode_cursor, encode_cursor, identity_digest, request_hash, validate_cursor, validate_window,
-    SearchCursorPayload, SearchSourceCursor, SourceIdentity, CURSOR_KIND,
+    decode_cursor, encode_cursor, identity_digest, request_blake3, validate_cursor,
+    validate_window, SearchCursorPayload, SearchSourceCursor, SourceIdentity, CURSOR_KIND,
 };
 
 #[test]
@@ -104,8 +104,8 @@ fn complete_128_source_identity_sets_fit_the_existing_cursor_size_limit() {
     let payload = SearchCursorPayload {
         kind: CURSOR_KIND.into(),
         case_id: case_id.0.clone(),
-        request_hash: request_hash(&request),
-        sources_sha256: identity_digest(&identities).unwrap(),
+        request_blake3: request_blake3(&request),
+        sources_blake3: identity_digest(&identities).unwrap(),
         consumed: 128,
         total: 256,
         available: 256,
@@ -124,7 +124,7 @@ fn complete_128_source_identity_sets_fit_the_existing_cursor_size_limit() {
     let decoded = validate_cursor(decode_cursor(&cursor).unwrap(), &case_id, &request).unwrap();
     assert_eq!(decoded.sources.len(), 128);
     assert_eq!(
-        decoded.sources_sha256,
+        decoded.sources_blake3,
         identity_digest(&identities).unwrap()
     );
     assert_eq!(
@@ -137,4 +137,11 @@ fn complete_128_source_identity_sets_fit_the_existing_cursor_size_limit() {
         after: None,
     });
     assert!(validate_cursor(too_many, &case_id, &request).is_err());
+    let mut old = decode_cursor(&cursor).unwrap();
+    old.kind = "case-file-search-v5".into();
+    assert!(validate_cursor(old, &case_id, &request).is_err());
+
+    let mut changed = request;
+    changed.query = "changed".into();
+    assert!(validate_cursor(decode_cursor(&cursor).unwrap(), &case_id, &changed).is_err());
 }

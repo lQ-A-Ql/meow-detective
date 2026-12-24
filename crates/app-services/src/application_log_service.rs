@@ -2,7 +2,6 @@ use domain::error::{ErrorCategory, ServiceErrorCategory};
 use infrastructure::logging::{LogDirection, LogFilter, LogLevel, LogRuntime};
 use infrastructure::paging::{decode_opaque_cursor, encode_opaque_cursor};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 mod model;
 pub use model::{ApplicationLogPage, ApplicationLogRequest, ApplicationLogSnapshot};
 
@@ -43,7 +42,7 @@ pub struct ApplicationLogService {
 struct LogCursor {
     session_id: String,
     level: u8,
-    filter_digest: String,
+    filter_blake3: String,
     direction: u8,
     sequence: u64,
 }
@@ -58,7 +57,7 @@ impl ApplicationLogService {
         request: ApplicationLogRequest,
     ) -> Result<ApplicationLogSnapshot, ApplicationLogError> {
         validate(&request)?;
-        let filter_digest = filter_digest(&request.filter);
+        let filter_blake3 = filter_blake3(&request.filter);
         let mut positions = [None; 3];
         for value in &request.cursors {
             let cursor: LogCursor = decode_opaque_cursor(value).map_err(|_| {
@@ -66,7 +65,7 @@ impl ApplicationLogService {
             })?;
             let index = usize::from(cursor.level);
             if cursor.session_id != self.runtime.session_id()
-                || cursor.filter_digest != filter_digest
+                || cursor.filter_blake3 != filter_blake3
                 || cursor.direction != direction_id(request.direction)
                 || positions.get(index).is_none_or(Option::is_some)
             {
@@ -99,13 +98,13 @@ impl ApplicationLogService {
                     forward_cursor: self.cursor(
                         page.level,
                         page.forward,
-                        &filter_digest,
+                        &filter_blake3,
                         LogDirection::Forward,
                     )?,
                     backward_cursor: self.cursor(
                         page.level,
                         page.backward,
-                        &filter_digest,
+                        &filter_blake3,
                         LogDirection::Backward,
                     )?,
                     file_dropped: snapshot.writer.dropped[index],
@@ -149,7 +148,7 @@ impl ApplicationLogService {
         &self,
         level: LogLevel,
         sequence: u64,
-        filter_digest: &str,
+        filter_blake3: &str,
         direction: LogDirection,
     ) -> Result<String, ApplicationLogError> {
         encode_opaque_cursor(&LogCursor {
@@ -159,7 +158,7 @@ impl ApplicationLogService {
                 LogLevel::Warning => 1,
                 LogLevel::Error => 2,
             },
-            filter_digest: filter_digest.to_owned(),
+            filter_blake3: filter_blake3.to_owned(),
             direction: direction_id(direction),
             sequence,
         })
@@ -167,7 +166,7 @@ impl ApplicationLogService {
     }
 }
 
-fn filter_digest(filter: &LogFilter) -> String {
+fn filter_blake3(filter: &LogFilter) -> String {
     let bytes = serde_json::to_vec(&(
         &filter.text,
         &filter.target,
@@ -176,7 +175,7 @@ fn filter_digest(filter: &LogFilter) -> String {
         &filter.job_id,
     ))
     .expect("application log filter serialization");
-    hex::encode(Sha256::digest(bytes))
+    blake3::hash(&bytes).to_hex().to_string()
 }
 
 fn direction_id(direction: LogDirection) -> u8 {

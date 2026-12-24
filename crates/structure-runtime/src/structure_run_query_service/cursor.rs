@@ -1,6 +1,6 @@
 use std::{num::NonZeroUsize, sync::Mutex};
 
-use domain::structure::{canonical_identity_digest, RunKey};
+use domain::structure::{canonical_blake3, RunKey};
 use domain::structure_query::RunPageRequest;
 use lru::LruCache;
 use persistence_sqlite::repositories::RunPageCursor;
@@ -61,8 +61,8 @@ impl Binding {
     }
 
     pub(super) fn version(&self, high_water: u64) -> Result<String> {
-        canonical_identity_digest(
-            "structure-run-query-v1",
+        canonical_blake3(
+            "structure-run-query-blake3-v1",
             &(
                 &self.key,
                 &self.attempt_id,
