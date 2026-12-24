@@ -1,23 +1,44 @@
 use super::model::{error, lines, object_id, record, GitRecord};
 use crate::LinuxArtifactError;
 
+pub(super) fn symbolic_target(value: &str) -> Option<&str> {
+    let target = value.strip_prefix("ref: ")?;
+    if !target.starts_with("refs/")
+        || target.contains("..")
+        || target.contains("@{")
+        || target.split('/').any(|part| {
+            part.is_empty()
+                || part.starts_with('.')
+                || part.ends_with('.')
+                || part.ends_with(".lock")
+        })
+        || target.bytes().any(|b| {
+            b <= b' ' || b == 0x7f || matches!(b, b'~' | b'^' | b':' | b'?' | b'*' | b'[' | b'\\')
+        })
+    {
+        return None;
+    }
+    Some(target)
+}
+
 pub(super) fn parse(path: &str, text: &str) -> Result<Vec<GitRecord>, LinuxArtifactError> {
     let normalized = path.replace('\\', "/");
     let folded = normalized.to_ascii_lowercase();
     if let Some(index) = folded.find("/.git/refs/") {
         let value = text.trim();
-        if !object_id(value) {
-            return Err(error("invalid loose ref object ID"));
-        }
         let reference = &normalized[index + "/.git/".len()..];
         let mut output = record("GitRef", 1, 0);
         output.fields.insert("ref".into(), reference.into());
-        output
-            .fields
-            .insert("commitHash".into(), value.to_ascii_lowercase());
-        output
-            .fields
-            .insert(reference.into(), value.to_ascii_lowercase());
+        if let Some(target) = symbolic_target(value) {
+            output.fields.insert("symbolicTarget".into(), target.into());
+        } else if object_id(value) {
+            output
+                .fields
+                .insert("commitHash".into(), value.to_ascii_lowercase());
+        } else {
+            return Err(error("invalid loose ref object ID or symbolic target"));
+        }
+        output.fields.insert(reference.into(), value.into());
         return Ok(vec![output]);
     }
     let mut output: Vec<GitRecord> = Vec::new();

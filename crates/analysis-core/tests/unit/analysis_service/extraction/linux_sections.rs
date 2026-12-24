@@ -131,3 +131,31 @@ fn baota_panel_paths_route_to_web_services() {
         assert_eq!(route.read_limit, read_limit, "{path}");
     }
 }
+
+#[test]
+fn linux_routes_distinguish_unsupported_formats_from_login_and_git_inputs() {
+    for path in [
+        "/var/log/wtmp.db",
+        "/var/log/btmp.backup",
+        "/repo/.git/index",
+        "/repo/.git/hooks/pre-commit.sample",
+        "/repo/.git/objects/pack/pack-x.pack",
+    ] {
+        assert_eq!(
+            linux_artifact_route(path).support,
+            LinuxCandidateSupport::Unsupported,
+            "{path}"
+        );
+    }
+    for path in ["/var/log/wtmp.1", "/var/log/btmp.2.gz", "/var/log/wtmp.gz"] {
+        assert_eq!(
+            linux_artifact_route(path).kind,
+            LinuxArtifactRouteKind::Login,
+            "{path}"
+        );
+    }
+    assert_eq!(
+        linux_artifact_route("/repo/.git/refs/remotes/origin/HEAD").kind,
+        LinuxArtifactRouteKind::Git
+    );
+}

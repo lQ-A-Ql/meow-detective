@@ -138,7 +138,7 @@ pub(super) fn linux_artifact_section(normalized_path: &str) -> LinuxArtifactSect
 }
 
 fn route_kind(path: &str) -> LinuxArtifactRouteKind {
-    if is_git_path(path) {
+    if artifacts_linux::supports_git_artifact_path(path) {
         LinuxArtifactRouteKind::Git
     } else if is_journal_path(path) {
         LinuxArtifactRouteKind::Journal
@@ -203,10 +203,6 @@ fn route_kind(path: &str) -> LinuxArtifactRouteKind {
     } else {
         LinuxArtifactRouteKind::Unsupported
     }
-}
-
-fn is_git_path(path: &str) -> bool {
-    path.contains("/.git/") || path.contains("/etc/gitlab/") || path.contains("/var/log/gitlab/")
 }
 
 fn route_section(kind: LinuxArtifactRouteKind, path: &str) -> LinuxArtifactSection {

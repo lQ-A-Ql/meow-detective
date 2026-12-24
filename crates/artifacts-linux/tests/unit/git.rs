@@ -54,9 +54,12 @@ fn config_keeps_remote_sections_and_duplicate_values_separate() {
 #[test]
 fn commit_keeps_all_parents_identity_time_and_multiline_message() {
     let text = format!("tree {}\nparent {}\nparent {}\nauthor Example Author <author@example.invalid> 1700000000 +0800\ncommitter Example Committer <commit@example.invalid> 1700000001 -0100\n\nSubject\n\nFull body\nSecond line\n", "a".repeat(40), "b".repeat(40), "c".repeat(40));
-    let record = crate::parse_git_text_checked("/repo/.git/objects/aa/bb", &text)
-        .unwrap()
-        .remove(0);
+    let record = crate::parse_git_text_checked(
+        "/repo/.git/objects/aa/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        &text,
+    )
+    .unwrap()
+    .remove(0);
     assert_eq!(
         record.fields["author"],
         "Example Author <author@example.invalid>"
@@ -114,8 +117,40 @@ fn loose_commit_declared_length_is_verified() {
     use std::io::Write;
     let mut zlib = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
     zlib.write_all(b"commit 999\0tree a\n\nmessage").unwrap();
-    assert!(
-        crate::parse_git_bytes_checked("/repo/.git/objects/aa/bb", &zlib.finish().unwrap())
-            .is_err()
+    assert!(crate::parse_git_bytes_checked(
+        "/repo/.git/objects/aa/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        &zlib.finish().unwrap()
+    )
+    .is_err());
+}
+
+#[test]
+fn rejects_non_commit_inputs_by_format_and_parses_symbolic_refs() {
+    for path in [
+        "hooks/pre-commit.sample",
+        "index",
+        "description",
+        "info/exclude",
+        "objects/pack/pack-x.pack",
+        "objects/pack/pack-x.idx",
+        "objects/pack/pack-x.rev",
+    ] {
+        let path = format!("/repo/.git/{path}");
+        assert!(!crate::supports_git_artifact_path(&path));
+        assert!(
+            matches!(
+                crate::parse_git_bytes_checked(&path, b"not a commit"),
+                Err(crate::LinuxArtifactError::Unsupported { .. })
+            ),
+            "{path}"
+        );
+    }
+    let path = "/repo/.git/refs/remotes/origin/HEAD";
+    let result = crate::parse_git_text_checked(path, "ref: refs/remotes/origin/main\n").unwrap();
+    assert_eq!(
+        result[0].fields["symbolicTarget"],
+        "refs/remotes/origin/main"
     );
+    assert!(!result[0].fields.contains_key("commitHash"));
+    assert!(crate::parse_git_text_checked(path, "ref: refs/a/../b").is_err());
 }

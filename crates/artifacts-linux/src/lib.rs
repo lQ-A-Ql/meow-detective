@@ -25,7 +25,8 @@ pub use cron::{parse_crontab, parse_crontab_with_source_and_kind, CronJob, Cront
 pub use error::LinuxArtifactError;
 pub use faillog::{parse_faillog, FaillogRecord};
 pub use git::{
-    parse_git_bytes, parse_git_bytes_checked, parse_git_text, parse_git_text_checked, GitRecord,
+    parse_git_bytes, parse_git_bytes_checked, parse_git_text, parse_git_text_checked,
+    supports_git_artifact_path, GitRecord,
 };
 pub use journal::{parse_journal, parse_journal_full, JournalEntry, JournalParseOutcome};
 pub use lastlog::{parse_lastlog, LastlogRecord};

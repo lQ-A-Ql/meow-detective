@@ -10,6 +10,13 @@ pub(super) fn extract(
 ) {
     let records = match artifacts_linux::parse_git_bytes_checked(&candidate.path, bytes) {
         Ok(records) => records,
+        Err(error @ artifacts_linux::LinuxArtifactError::Unsupported { .. }) => {
+            outcome.diagnostic_counts.capability_limits = 1;
+            outcome
+                .warnings
+                .push(format!("{}: {error}", candidate.path));
+            return;
+        }
         Err(error) => {
             outcome
                 .warnings
@@ -17,13 +24,6 @@ pub(super) fn extract(
             return;
         }
     };
-    if records.is_empty() {
-        outcome.warnings.push(format!(
-            "{} Git metadata produced no structured records",
-            candidate.path
-        ));
-        return;
-    }
     for record in records {
         let mut attrs = base_attrs(candidate);
         attrs.insert("recordType".into(), Value::String(record.kind.clone()));

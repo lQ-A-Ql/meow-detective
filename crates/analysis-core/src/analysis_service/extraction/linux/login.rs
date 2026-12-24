@@ -6,18 +6,25 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 
 pub(in crate::analysis_service::extraction) fn is_wtmp_path(normalized: &str) -> bool {
-    normalized.ends_with("/var/log/wtmp")
-        || normalized.contains("/var/log/wtmp.")
-        || normalized.ends_with("/var/log/btmp")
-        || normalized.contains("/var/log/btmp.")
+    matches_rotated_log(normalized, "/var/log/wtmp")
+        || is_btmp_path(normalized)
         || normalized.ends_with("/var/log/utmp")
         || normalized.ends_with("/run/utmp")
 }
 
-/// `/var/log/btmp*` shares the utmp record format but logs *failed* login
-/// attempts (the lastb(8) source), never successful sessions.
+fn matches_rotated_log(path: &str, base: &str) -> bool {
+    let path = path.strip_suffix(".gz").unwrap_or(path);
+    path.ends_with(base)
+        || path.rsplit_once('.').is_some_and(|(stem, rotation)| {
+            stem.ends_with(base)
+                && !rotation.is_empty()
+                && rotation.bytes().all(|byte| byte.is_ascii_digit())
+        })
+}
+
+/// btmp records are failed login attempts, not successful sessions.
 fn is_btmp_path(normalized: &str) -> bool {
-    normalized.ends_with("/var/log/btmp") || normalized.contains("/var/log/btmp.")
+    matches_rotated_log(normalized, "/var/log/btmp")
 }
 
 pub(in crate::analysis_service::extraction) fn is_lastlog_path(normalized: &str) -> bool {
