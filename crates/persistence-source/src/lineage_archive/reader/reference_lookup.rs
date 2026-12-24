@@ -1,6 +1,7 @@
 use super::{
     super::{family, history, scan},
-    validate_seal, Error, Index, Registration, Result, SourceReadSnapshot,
+    registration::VerifiedRegistration,
+    validate_seal, ArchiveSeal, Error, Index, Registration, Result, SourceReadSnapshot,
 };
 use domain::{
     evidence_lineage::{EvidenceKind, EvidenceRef},
@@ -13,13 +14,15 @@ use persistence_sqlite::{
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use std::{
     cell::RefCell,
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     path::Path,
     rc::Rc,
     sync::atomic::{AtomicBool, Ordering},
 };
 
 type ScopeKey = (String, String, u64);
+const VERIFIED_SPILL_BYTES: u64 = 256 * 1024 * 1024;
+const VERIFIED_SPILL_COUNT: usize = 4;
 
 fn scope_key(scope: &SourceRevisionRef) -> ScopeKey {
     (
@@ -35,6 +38,7 @@ pub(super) struct ReferenceHistory {
     scopes: HashMap<ScopeKey, Scope>,
     keys: Rc<HistoricalReferenceKeys>,
     next_serial: u64,
+    recent: VecDeque<(ArchiveSeal, VerifiedRegistration)>,
 }
 
 struct Scope {
@@ -94,6 +98,25 @@ pub(super) fn prepare(
 }
 
 impl ReferenceHistory {
+    pub(super) fn remember_verified(&mut self, seal: &ArchiveSeal, spill: &VerifiedRegistration) {
+        if spill.bytes > VERIFIED_SPILL_BYTES {
+            return;
+        }
+        self.recent.retain(|(prior, _)| prior != seal);
+        while self.recent.len() >= VERIFIED_SPILL_COUNT
+            || self
+                .recent
+                .iter()
+                .map(|(_, spill)| spill.bytes)
+                .sum::<u64>()
+                + spill.bytes
+                > VERIFIED_SPILL_BYTES
+        {
+            self.recent.pop_front();
+        }
+        self.recent.push_back((seal.clone(), spill.clone()));
+    }
+
     fn update(
         &mut self,
         root: &Path,
@@ -124,7 +147,7 @@ impl ReferenceHistory {
         }
         if prefix == registrations.len() {
             let entry = old.expect("verified prefix");
-            trace_update(prefix, 0);
+            trace_update(prefix, 0, 0);
             return Ok((entry.slot, entry.serial, Rc::clone(&self.keys)));
         }
         let slot = old.map_or(self.scopes.len(), |entry| entry.slot);
@@ -145,7 +168,7 @@ impl ReferenceHistory {
         if prefix == 0 && old.is_some() {
             tx.execute("DELETE FROM locations WHERE scope=?1", [slot])?;
         }
-        index_suffix(
+        let replayed = index_suffix(
             &tx,
             snapshot,
             scope,
@@ -153,9 +176,15 @@ impl ReferenceHistory {
             &registrations[prefix..],
             &mut keys,
             cancel,
+            &self.recent,
         )?;
         check_cancel(cancel)?;
         tx.commit()?;
+        self.recent.retain(|(seal, _)| {
+            !registrations
+                .iter()
+                .any(|registered| &registered.seal == seal)
+        });
         self.next_serial = serial;
         self.keys = Rc::new(keys);
         self.scopes.insert(
@@ -166,7 +195,7 @@ impl ReferenceHistory {
                 registrations: registrations.to_vec(),
             },
         );
-        trace_update(prefix, registrations.len() - prefix);
+        trace_update(prefix, registrations.len() - prefix - replayed, replayed);
         Ok((slot, serial, Rc::clone(&self.keys)))
     }
 
@@ -203,6 +232,7 @@ impl ReferenceHistory {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn index_suffix(
     tx: &Transaction<'_>,
     snapshot: &SourceReadSnapshot,
@@ -211,7 +241,8 @@ fn index_suffix(
     registrations: &[Registration],
     keys: &mut HistoricalReferenceKeys,
     cancel: &AtomicBool,
-) -> Result<()> {
+    recent: &VecDeque<(ArchiveSeal, VerifiedRegistration)>,
+) -> Result<usize> {
     // Within each archive the first ordinal wins. A later registration
     // replaces it, irrespective of the archive kind.
     let mut insert = tx.prepare(
@@ -223,6 +254,7 @@ fn index_suffix(
         "UPDATE locations SET body=?1
          WHERE scope=?2 AND id=?3 AND archive=?4 AND ordinal=?5 AND body IS NULL",
     )?;
+    let mut replayed = 0;
     for registration in registrations {
         let seal = &registration.seal;
         let digest = scan::index_digest_visit(snapshot, &seal.storage_key, |name, key, value| {
@@ -242,14 +274,8 @@ fn index_suffix(
         if digest != seal.index_digest {
             return Err(Error::Conflict("archive indexes"));
         }
-        let mut ordinal = 0u64;
-        scan::verify_record_bytes(snapshot, seal, |bytes| {
-            check_cancel(cancel)?;
-            ordinal += 1;
-            let record = scan::decode_record(seal, bytes)?;
-            for reference in record.references().filter(|reference| {
-                reference.kind() == EvidenceKind::File && reference.case_id() == scope.case_id
-            }) {
+        let mut attach_reference = |ordinal, reference: &EvidenceRef| -> Result<()> {
+            if reference.kind() == EvidenceKind::File && reference.case_id() == scope.case_id {
                 attach.execute(params![
                     serde_json::to_vec(reference)?,
                     slot,
@@ -259,9 +285,38 @@ fn index_suffix(
                 ])?;
             }
             Ok(())
-        })?;
+        };
+        let mut ordinal = 0u64;
+        // The spill was checked against this exact seal and is only eligible
+        // once the seal is present in the committed registrations.
+        if let Some((_, spill)) = recent.iter().find(|(cached, _)| cached == seal) {
+            spill.visit_history(&mut |rows| {
+                for row in rows {
+                    check_cancel(cancel)?;
+                    ordinal += 1;
+                    for reference in std::iter::once(row.subject)
+                        .chain(row.fixed_inputs)
+                        .chain(std::iter::once(row.execution.subject()))
+                    {
+                        attach_reference(ordinal, reference)?;
+                    }
+                }
+                Ok(())
+            })?;
+            replayed += 1;
+        } else {
+            scan::verify_record_bytes(snapshot, seal, |bytes| {
+                check_cancel(cancel)?;
+                ordinal += 1;
+                let record = scan::decode_record(seal, bytes)?;
+                for reference in record.references() {
+                    attach_reference(ordinal, reference)?;
+                }
+                Ok(())
+            })?;
+        }
     }
-    Ok(())
+    Ok(replayed)
 }
 
 fn check_cancel(cancel: &AtomicBool) -> Result<()> {
@@ -272,7 +327,7 @@ fn check_cancel(cancel: &AtomicBool) -> Result<()> {
     }
 }
 
-fn trace_update(reused_archives: usize, scanned_archives: usize) {
+fn trace_update(reused_archives: usize, scanned_archives: usize, replayed_archives: usize) {
     tracing::trace!(target: "meow_import_postprocess", stage = "lineageArchiveReferenceHistory",
-        reused_archives, scanned_archives, "prepared historical file reference locator");
+        reused_archives, scanned_archives, replayed_archives, "prepared historical file reference locator");
 }

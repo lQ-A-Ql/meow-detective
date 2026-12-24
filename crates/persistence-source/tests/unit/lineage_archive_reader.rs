@@ -216,7 +216,7 @@ fn archive_history_appends_verified_suffix_and_preserves_scope_and_versions() {
             VerificationClaim, VerificationKind,
         },
         structure::{SourceRevisionRef, StructureAttemptRef},
-        FileEntryId,
+        ArtifactId, FileEntryId,
     };
     use std::sync::atomic::AtomicBool;
 
@@ -226,7 +226,7 @@ fn archive_history_appends_verified_suffix_and_preserves_scope_and_versions() {
         source_id: "source".into(),
         revision: 1,
     };
-    let build = |source: &SourceRevisionRef, text: &str, seq: u64, prior: u64| {
+    let build = |source: &SourceRevisionRef, text: &str, seq: u64, prior: u64, kind: &str| {
         let generation = GenerationRef::new(source.clone(), "a".repeat(64)).unwrap();
         let receipt =
             ReceiptRef::new(ReceiptKind::SnapshotAnalysis, generation.clone(), "receipt").unwrap();
@@ -234,11 +234,19 @@ fn archive_history_appends_verified_suffix_and_preserves_scope_and_versions() {
         let version = AssertionSemanticVersion::new(AssertionDefinition {
             case_id: source.case_id.clone(),
             logical_key: text.into(),
-            subject: file.clone(),
+            subject: if kind == "native-processing" {
+                EvidenceRef::artifact(generation, ArtifactId(text.into())).unwrap()
+            } else {
+                file.clone()
+            },
             predicate: "observed".into(),
             scope: EvidenceScope::subject(),
             native_versions: vec![],
-            fixed_inputs: vec![],
+            fixed_inputs: if kind == "native-processing" {
+                vec![file.clone()]
+            } else {
+                vec![]
+            },
             support_groups: vec![],
             confidence: Confidence::Candidate,
             assessment_rule: "test".into(),
@@ -270,7 +278,7 @@ fn archive_history_appends_verified_suffix_and_preserves_scope_and_versions() {
             &format!("{seq:064x}"),
             prior,
             &receipt,
-            "namespace",
+            kind,
             1,
         )
         .unwrap();
@@ -288,7 +296,7 @@ fn archive_history_appends_verified_suffix_and_preserves_scope_and_versions() {
                 |_, _| Ok(None),
             )
             .unwrap();
-        let seal = writer.seal(&receipt, "namespace").unwrap();
+        let seal = writer.seal(&receipt, kind).unwrap();
         (
             Registration {
                 intent: text.into(),
@@ -298,7 +306,7 @@ fn archive_history_appends_verified_suffix_and_preserves_scope_and_versions() {
             file,
         )
     };
-    let (first, file_a) = build(&source, "first", 1, 0);
+    let (first, file_a) = build(&source, "first", 1, 0, "namespace");
     let reader = open(dir.path()).unwrap();
     let cancel = AtomicBool::new(false);
     let id_a = file_a.canonical_id().unwrap();
@@ -315,7 +323,7 @@ fn archive_history_appends_verified_suffix_and_preserves_scope_and_versions() {
     assert_eq!(same_lookup(&id_a).unwrap(), Some(file_a.clone()));
     assert!(old_heads(Index::Head, "first").unwrap().is_some());
 
-    let (second, file_b) = build(&source, "second", 2, 1);
+    let (second, file_b) = build(&source, "second", 2, 1, "namespace");
     let id_b = file_b.canonical_id().unwrap();
     let changed = [first.clone(), second.clone()];
     let mut incorrect = changed.clone();
@@ -360,7 +368,7 @@ fn archive_history_appends_verified_suffix_and_preserves_scope_and_versions() {
             source_id: format!("source-{i}"),
             ..source.clone()
         };
-        let (archive, file) = build(&other, "first", i, 0);
+        let (archive, file) = build(&other, "first", i, 0, "namespace");
         let (_, mut lookup) = reader
             .prepare_reference_lookup(&other, std::slice::from_ref(&archive), &cancel)
             .unwrap();
@@ -370,4 +378,46 @@ fn archive_history_appends_verified_suffix_and_preserves_scope_and_versions() {
     }
     // Rotating through more than the old caps cannot evict this source.
     assert_eq!(rewound(&id_a).unwrap(), Some(file_a));
+
+    // A processing archive may be prepared before any history exists. The
+    // private spill must not expose an unregistered File, but can replace
+    // payload verification once the exact seal appears in the read view.
+    let processing_source = SourceRevisionRef {
+        source_id: "processing-source".into(),
+        ..source
+    };
+    let (processing, file) = build(&processing_source, "processed", 22, 0, "native-processing");
+    let id = file.canonical_id().unwrap();
+    drop(
+        reader
+            .prepare_verified_records(&processing.seal, &cancel, &mut |_| Ok(false))
+            .unwrap(),
+    );
+    let (_, mut private) = reader
+        .prepare_reference_lookup(&processing_source, &[], &cancel)
+        .unwrap();
+    assert!(private(&id).unwrap().is_none());
+    let mut incorrect = processing.clone();
+    incorrect.seal.root.push('x');
+    assert!(reader
+        .prepare_reference_lookup(&processing_source, &[incorrect], &cancel)
+        .is_err());
+    let cold = open(dir.path()).unwrap();
+    persistence_fjall::instrumentation::enable();
+    persistence_fjall::instrumentation::reset();
+    let (_, mut cold_lookup) = cold
+        .prepare_reference_lookup(
+            &processing_source,
+            std::slice::from_ref(&processing),
+            &cancel,
+        )
+        .unwrap();
+    let cold_reads = persistence_fjall::instrumentation::snapshot().scan_entries;
+    persistence_fjall::instrumentation::reset();
+    let (_, mut warm_lookup) = reader
+        .prepare_reference_lookup(&processing_source, &[processing], &cancel)
+        .unwrap();
+    assert!(persistence_fjall::instrumentation::snapshot().scan_entries < cold_reads);
+    assert_eq!(cold_lookup(&id).unwrap(), Some(file.clone()));
+    assert_eq!(warm_lookup(&id).unwrap(), Some(file));
 }

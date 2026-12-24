@@ -404,7 +404,12 @@ impl ArchiveRead for Reader {
         {
             return Err(Error::Conflict("archive indexes"));
         }
-        writer.finish(seal.count)
+        let prepared = writer.finish(seal.count)?;
+        check()?;
+        self.reference_history
+            .borrow_mut()
+            .remember_verified(seal, &prepared);
+        Ok(Box::new(prepared))
     }
 
     fn verify_records(

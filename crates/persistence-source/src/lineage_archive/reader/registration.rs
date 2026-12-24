@@ -9,6 +9,7 @@ use std::{
     fs::File,
     io::{BufReader, BufWriter, Read, Seek, Write},
     path::Path,
+    rc::Rc,
 };
 
 const MAX_ROW_BYTES: usize = persistence_sqlite::repositories::MAX_LINEAGE_PAGE_BYTES as usize;
@@ -113,7 +114,7 @@ impl RegistrationWriter {
         Ok(())
     }
 
-    pub(super) fn finish(mut self, expected: u64) -> Result<Box<dyn VerifiedArchiveRecords>> {
+    pub(super) fn finish(mut self, expected: u64) -> Result<VerifiedRegistration> {
         if self.count != expected {
             return Err(Error::Conflict("archive registration count"));
         }
@@ -122,26 +123,44 @@ impl RegistrationWriter {
             .file
             .into_inner()
             .map_err(|error| DbError::Io(error.into_error()))?;
-        Ok(Box::new(VerifiedRegistration {
-            file: RefCell::new(file),
+        Ok(VerifiedRegistration {
+            file: Rc::new(RefCell::new(file)),
             count: self.count,
             bytes: self.bytes,
             digest: self.digest.finalize().into(),
-        }))
+        })
     }
 }
 
-struct VerifiedRegistration {
-    file: RefCell<File>,
+#[derive(Clone)]
+pub(super) struct VerifiedRegistration {
+    file: Rc<RefCell<File>>,
     digest: [u8; 32],
     count: u64,
-    bytes: u64,
+    pub(super) bytes: u64,
 }
 
 impl VerifiedArchiveRecords for VerifiedRegistration {
     fn visit_batches(
         &self,
         visit: &mut dyn FnMut(&[ArchiveRegistrationInput<'_>]) -> Result<()>,
+    ) -> Result<()> {
+        self.replay(visit, false)
+    }
+}
+
+impl VerifiedRegistration {
+    pub(super) fn visit_history(
+        &self,
+        visit: &mut dyn FnMut(&[ArchiveRegistrationInput<'_>]) -> Result<()>,
+    ) -> Result<()> {
+        self.replay(visit, true)
+    }
+
+    fn replay(
+        &self,
+        visit: &mut dyn FnMut(&[ArchiveRegistrationInput<'_>]) -> Result<()>,
+        history: bool,
     ) -> Result<()> {
         let mut file = self.file.borrow_mut();
         file.rewind().map_err(DbError::Io)?;
@@ -166,7 +185,7 @@ impl VerifiedArchiveRecords for VerifiedRegistration {
             if let Some(start) = started {
                 validation_elapsed += start.elapsed();
             }
-            if profile && result.is_ok() {
+            if profile && !history && result.is_ok() {
                 replayed_facts += batch.len() as u64;
                 if replayed_facts >= next_trace {
                     tracing::trace!(target: "meow_import_postprocess", stage = "lineageArchiveRegistrationProgress",
@@ -213,7 +232,12 @@ impl VerifiedArchiveRecords for VerifiedRegistration {
         if let Some(start) = replay_started {
             replay_elapsed += start.elapsed();
         }
-        tracing::trace!(target: "meow_import_postprocess", stage = "lineageArchiveRegistrationInputs",
+        let stage = if history {
+            "lineageArchiveReferenceSpillReplay"
+        } else {
+            "lineageArchiveRegistrationInputs"
+        };
+        tracing::trace!(target: "meow_import_postprocess", stage,
             facts = self.count, bytes = self.bytes, replay_ns = replay_elapsed.as_nanos() as u64,
             validation_ns = validation_elapsed.as_nanos() as u64,
             "replayed verified archive registration inputs");

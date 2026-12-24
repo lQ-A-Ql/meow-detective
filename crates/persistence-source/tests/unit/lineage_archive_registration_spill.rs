@@ -4,7 +4,7 @@ use super::*;
 fn registration_replay_rejects_a_truncated_or_extended_spill() {
     let file = tempfile::tempfile().unwrap();
     let mut spill = VerifiedRegistration {
-        file: RefCell::new(file),
+        file: Rc::new(RefCell::new(file)),
         count: 1,
         bytes: 4,
         digest: Sha256::digest([]).into(),
@@ -15,7 +15,7 @@ fn registration_replay_rejects_a_truncated_or_extended_spill() {
             if error.kind() == std::io::ErrorKind::UnexpectedEof
     ));
     spill.count = 0;
-    spill.file.get_mut().write_all(&[1]).unwrap();
+    spill.file.borrow_mut().write_all(&[1]).unwrap();
     assert!(matches!(
         spill.visit_batches(&mut |_| panic!("empty input")),
         Err(Error::Conflict("archive registration spill"))
