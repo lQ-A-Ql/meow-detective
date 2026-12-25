@@ -58,19 +58,17 @@ fn merge_int64_array(
                 "Ceph int64_array operands must have equal 8-byte-aligned lengths",
             ));
         }
-        let mut merged = vec![0; right.len()];
-        for ((left, right), output) in left
-            .as_chunks::<8>()
+        for (output, right) in left
+            .as_chunks_mut::<8>()
             .0
-            .iter()
+            .iter_mut()
             .zip(right.as_chunks::<8>().0.iter())
-            .zip(merged.as_chunks_mut::<8>().0.iter_mut())
         {
-            let left = u64::from_le_bytes(*left);
+            let left = u64::from_le_bytes(*output);
             let right = u64::from_le_bytes(*right);
             output.copy_from_slice(&left.wrapping_add(right).to_le_bytes());
         }
-        Ok(merged)
+        Ok(())
     })
 }
 
@@ -84,25 +82,24 @@ fn merge_bitwise_xor(
                 "Ceph bitwise_xor operands must have equal lengths",
             ));
         }
-        Ok(left
-            .iter()
-            .zip(right)
-            .map(|(left, right)| left ^ right)
-            .collect())
+        for (output, right) in left.iter_mut().zip(right) {
+            *output ^= right;
+        }
+        Ok(())
     })
 }
 
 fn merge_associative(
     existing_value: Option<&[u8]>,
     operands: &[&[u8]],
-    mut merge: impl FnMut(&[u8], &[u8]) -> Result<Vec<u8>, CephMetadataError>,
+    mut merge: impl FnMut(&mut [u8], &[u8]) -> Result<(), CephMetadataError>,
 ) -> Result<Vec<u8>, CephMetadataError> {
     let mut current = existing_value.map(ToOwned::to_owned);
     for operand in operands {
-        current = Some(match current {
-            Some(existing) => merge(&existing, operand)?,
-            None => operand.to_vec(),
-        });
+        match current.as_mut() {
+            Some(existing) => merge(existing, operand)?,
+            None => current = Some(operand.to_vec()),
+        }
     }
     current.ok_or_else(|| merge_error("Ceph merge operator received no value or operands"))
 }

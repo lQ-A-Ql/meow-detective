@@ -61,9 +61,9 @@ impl BlueStoreSemanticFragment {
         self.claim_input(user_key.len(), value.len())?;
         increment(&mut self.latest_counts[key_space_index(routed.key_space)])?;
         if routed.key_space == BlueStoreKeySpace::Object {
-            observe_omap_owner(&mut self.omap, routed.logical_key, value)?;
             return observe_object(
                 &mut self.objects,
+                &mut self.omap,
                 routed.logical_key,
                 value,
                 BlueStoreSemanticLimits::default(),
@@ -334,38 +334,6 @@ fn merge_unique<K: Ord, V>(
         }
     }
     Ok(())
-}
-
-fn observe_omap_owner(
-    omap: &mut BlueStoreOmapFragment,
-    logical_key: &[u8],
-    value: &[u8],
-) -> Result<(), CephMetadataError> {
-    let ceph_wire::BlueStoreObjectKey::Onode(object) = ceph_wire::decode_bluestore_object_key(
-        logical_key,
-        ceph_wire::BlueStoreSemanticLimits::default(),
-    )?
-    else {
-        return Ok(());
-    };
-    let decoded = ceph_wire::decode_bluestore_latest_value(
-        BlueStoreKeySpace::Object,
-        logical_key,
-        value,
-        ceph_wire::BlueStoreSemanticLimits::default(),
-    )?;
-    let ceph_wire::BlueStoreDecodedRecord::Object(record) = decoded else {
-        return Err(semantic_error(
-            "onode owner decoder returned a non-object record",
-        ));
-    };
-    let ceph_wire::BlueStoreObjectRecord::Onode { onode, .. } = *record else {
-        return Err(semantic_error(
-            "object key decoded as an extent shard while binding OMAP owner",
-        ));
-    };
-    omap.observe_onode(&object, &onode)
-        .map_err(CephMetadataError::from)
 }
 
 fn semantic_error(message: impl Into<String>) -> CephMetadataError {

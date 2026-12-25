@@ -2,8 +2,6 @@ use crate::RocksDbWireError;
 
 use super::block::read_block;
 use super::census::CensusBuilder;
-use super::data::parse_range_deletion_block;
-use super::inventory::{validate_counts, EntryTotals};
 use super::layout::{
     read_layout_with_property_validation, validate_block_compression, ParsedLayout,
 };
@@ -15,8 +13,8 @@ use super::visitor::{
 };
 use super::{
     BlockCompression, BlockHandle, DataBlockStats, EntryTypeCounts, KeySpaceCensusContext,
-    RangeReader, SstEntryKind, SstEntryVisitor, SstInspection, SstInspectionStream, SstVisitError,
-    SstVisitOptions,
+    RangeReader, SstEntryKind, SstEntryStreamSummary, SstEntryVisitor, SstInspection,
+    SstInspectionStream, SstVisitError, SstVisitOptions,
 };
 
 pub fn inspect_sst_with_visitor<R, V>(
@@ -38,7 +36,6 @@ where
     validate_data_block_limit(&layout, options)?;
 
     let mut census = CensusBuilder::new(options.read, census_context);
-    let mut inspection_totals = EntryTotals::default();
     let mut stream_totals = StreamTotals::default();
     let mut previous_internal_key = Vec::new();
     let mut data_blocks = Vec::with_capacity(layout.index.len());
@@ -68,39 +65,18 @@ where
         )?;
         let stats = stats.finish(index_entry.handle, block.compression, block.data.len());
         validate_block_compression(stats.compression, &layout.properties.compression_name)?;
-        inspection_totals.add_data_block(&stats)?;
         data_blocks.push(stats);
     }
 
-    inspect_range_deletions(
-        reader,
-        &layout,
-        options,
-        visitor,
-        &mut inspection_totals,
-        &mut stream_totals,
-    )?;
+    inspect_range_deletions(reader, &layout, options, visitor, &mut stream_totals)?;
 
-    inspection_totals.finish();
-    validate_counts(
-        &inspection_totals.counts,
-        inspection_totals.raw_key_size,
-        inspection_totals.raw_value_size,
-        &layout.properties,
-    )?;
     let stream = finish_stream_summary(
         file_size,
         layout.index.len(),
         layout.properties.clone(),
         stream_totals,
     )?;
-    let inspection = build_inspection(
-        file_size,
-        layout,
-        data_blocks,
-        inspection_totals,
-        census.finish(),
-    );
+    let inspection = build_inspection(file_size, layout, data_blocks, &stream, census.finish());
     Ok(SstInspectionStream { inspection, stream })
 }
 
@@ -109,7 +85,6 @@ fn inspect_range_deletions<R, V>(
     layout: &ParsedLayout,
     options: SstVisitOptions,
     visitor: &mut V,
-    inspection_totals: &mut EntryTotals,
     stream_totals: &mut StreamTotals,
 ) -> std::result::Result<(), SstVisitError<V::Error>>
 where
@@ -127,14 +102,6 @@ where
         layout.compression_dictionary.as_deref(),
     )?;
     validate_block_compression(block.compression, &layout.properties.compression_name)?;
-    let stats = parse_range_deletion_block(&block.data, options.read)?;
-    inspection_totals.add(
-        &stats.counts,
-        stats.raw_key_size,
-        stats.raw_value_size,
-        stats.smallest_sequence,
-        stats.largest_sequence,
-    )?;
     validate_range_deletion_compression(block.compression)?;
     visit_range_deletion_block(
         &block.data,
@@ -229,7 +196,7 @@ fn build_inspection(
     file_size: u64,
     layout: super::layout::ParsedLayout,
     data_blocks: Vec<DataBlockStats>,
-    totals: EntryTotals,
+    stream: &SstEntryStreamSummary,
     census: super::KeySpaceCensus,
 ) -> SstInspection {
     SstInspection {
@@ -244,11 +211,11 @@ fn build_inspection(
         data_blocks,
         first_index_key: layout.first_index_key,
         last_index_key: layout.last_index_key,
-        counts: totals.counts,
-        raw_key_size: totals.raw_key_size,
-        raw_value_size: totals.raw_value_size,
-        smallest_sequence: totals.smallest_sequence,
-        largest_sequence: totals.largest_sequence,
+        counts: stream.counts.clone(),
+        raw_key_size: stream.raw_key_size,
+        raw_value_size: stream.raw_value_size,
+        smallest_sequence: stream.smallest_sequence,
+        largest_sequence: stream.largest_sequence,
         census,
     }
 }

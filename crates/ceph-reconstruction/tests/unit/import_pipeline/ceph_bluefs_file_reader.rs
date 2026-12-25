@@ -25,10 +25,39 @@ fn allocated_range_supports_zero_size_metadata_logs() {
     let mut log = fnode(vec![extent(16, 4, 1)]);
     log.size = 0;
 
+    let index = reader.prepare_log_extents(&log.extents).unwrap();
     assert_eq!(
-        reader.read_allocated_range(&log, 0, 4).unwrap(),
+        reader.read_indexed_allocated_range(&index, 0, 4).unwrap(),
         Some(b"log!".to_vec())
     );
+}
+
+#[test]
+fn indexed_log_extends_across_appended_extents_without_rereading_prefix() {
+    let mut bytes = vec![0u8; 128];
+    bytes[16..20].copy_from_slice(b"abcd");
+    bytes[40..44].copy_from_slice(b"efgh");
+    let mut evidence = VecEvidenceReader::new(bytes);
+    let mut reader = super::BluefsExtentReader::new(&mut evidence, 1, 128, 8);
+    let mut index = reader.prepare_log_extents(&[extent(16, 4, 1)]).unwrap();
+    reader
+        .append_log_extents(&mut index, &[extent(40, 4, 1)])
+        .unwrap();
+    assert_eq!(index.allocated_bytes(), 8);
+
+    let mut buffer = reader
+        .read_indexed_allocated_range(&index, 0, 4)
+        .unwrap()
+        .unwrap();
+    reader
+        .extend_indexed_allocated_range(&index, 0, 8, &mut buffer)
+        .unwrap();
+    assert_eq!(buffer, b"abcdefgh");
+
+    reader
+        .extend_indexed_allocated_range(&index, 0, 12, &mut buffer)
+        .unwrap();
+    assert_eq!(buffer, b"abcdefgh");
 }
 
 #[test]

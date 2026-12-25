@@ -10,6 +10,18 @@ pub(super) struct PreparedBluefsFile {
     extents: Vec<PreparedExtent>,
 }
 
+#[derive(Default)]
+pub(super) struct LogExtentIndex {
+    extents: Vec<PreparedExtent>,
+    allocated_bytes: u64,
+}
+
+impl LogExtentIndex {
+    pub(super) fn allocated_bytes(&self) -> u64 {
+        self.allocated_bytes
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 struct PreparedExtent {
     logical_start: u64,
@@ -66,14 +78,104 @@ impl<'a> BluefsExtentReader<'a> {
             .ok_or_else(|| file_error("BlueFS file has no readable content"))
     }
 
-    pub(super) fn read_allocated_range(
+    pub(super) fn prepare_log_extents(
+        &self,
+        extents: &[BluefsExtent],
+    ) -> Result<LogExtentIndex, CephMetadataError> {
+        let mut index = LogExtentIndex::default();
+        self.append_log_extents(&mut index, extents)?;
+        Ok(index)
+    }
+
+    pub(super) fn append_log_extents(
+        &self,
+        index: &mut LogExtentIndex,
+        extents: &[BluefsExtent],
+    ) -> Result<(), CephMetadataError> {
+        self.validate_extents(extents)?;
+        index.extents.reserve(extents.len());
+        let mut logical_start = index.allocated_bytes;
+        for extent in extents {
+            let logical_end = logical_start
+                .checked_add(u64::from(extent.length))
+                .ok_or_else(|| file_error("BlueFS extent logical end overflow"))?;
+            index.extents.push(PreparedExtent {
+                logical_start,
+                logical_end,
+                physical_start: extent.offset,
+            });
+            logical_start = logical_end;
+        }
+        index.allocated_bytes = logical_start;
+        Ok(())
+    }
+
+    pub(super) fn read_indexed_allocated_range(
         &mut self,
-        fnode: &BluefsFnode,
+        index: &LogExtentIndex,
         logical_offset: u64,
         length: u64,
     ) -> Result<Option<Vec<u8>>, CephMetadataError> {
-        let allocated = allocated_bytes(&fnode.extents)?;
-        self.read_range_with_limit(fnode, logical_offset, length, allocated)
+        let logical_end = logical_offset
+            .checked_add(length)
+            .ok_or_else(|| file_error("BlueFS logical read end overflow"))?;
+        if logical_offset >= index.allocated_bytes {
+            return Ok(None);
+        }
+        let requested_end = logical_end.min(index.allocated_bytes);
+        let output_length = usize::try_from(requested_end - logical_offset)
+            .map_err(|_| file_error("BlueFS read length exceeds usize"))?;
+        let mut output = Vec::with_capacity(output_length);
+        self.read_indexed_extents(&index.extents, logical_offset, requested_end, &mut output)?;
+        Ok((output.len() == output_length).then_some(output))
+    }
+
+    pub(super) fn extend_indexed_allocated_range(
+        &mut self,
+        index: &LogExtentIndex,
+        logical_offset: u64,
+        target_length: u64,
+        buffer: &mut Vec<u8>,
+    ) -> Result<(), CephMetadataError> {
+        let current_len = u64::try_from(buffer.len())
+            .map_err(|_| file_error("BlueFS buffered length exceeds u64"))?;
+        if target_length <= current_len {
+            return Ok(());
+        }
+        let suffix_offset = logical_offset
+            .checked_add(current_len)
+            .ok_or_else(|| file_error("BlueFS logical read end overflow"))?;
+        if suffix_offset >= index.allocated_bytes {
+            return Ok(());
+        }
+        let requested_end = logical_offset
+            .checked_add(target_length)
+            .ok_or_else(|| file_error("BlueFS logical read end overflow"))?
+            .min(index.allocated_bytes);
+        if requested_end <= suffix_offset {
+            return Ok(());
+        }
+        let extra = usize::try_from(requested_end - suffix_offset)
+            .map_err(|_| file_error("BlueFS read length exceeds usize"))?;
+        buffer.reserve(extra);
+        self.read_indexed_extents(&index.extents, suffix_offset, requested_end, buffer)
+    }
+
+    fn read_indexed_extents(
+        &mut self,
+        extents: &[PreparedExtent],
+        logical_offset: u64,
+        logical_end: u64,
+        output: &mut Vec<u8>,
+    ) -> Result<(), CephMetadataError> {
+        let start = extents.partition_point(|extent| extent.logical_end <= logical_offset);
+        for extent in &extents[start..] {
+            if extent.logical_start >= logical_end {
+                break;
+            }
+            self.read_prepared_extent(extent, logical_offset, logical_end, output)?;
+        }
+        Ok(())
     }
 
     pub(super) fn prepare_file(

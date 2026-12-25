@@ -1,12 +1,12 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, HashMap};
 
 use super::CephMetadataError;
 use ceph_wire::{
-    decode_bluefs_transaction, inspect_bluefs_transaction, BluefsFnode, BluefsOperation,
-    BluefsSuper,
+    decode_bluefs_transaction, inspect_bluefs_transaction, BluefsFnode, BluefsFnodeDelta,
+    BluefsOperation, BluefsSuper,
 };
 
-use super::ceph_bluefs_file_reader::{allocated_bytes, BluefsExtentReader};
+use super::ceph_bluefs_file_reader::{allocated_bytes, BluefsExtentReader, LogExtentIndex};
 
 const BLUEFS_MAX_REPLAY_BYTES: u64 = 64 * 1024 * 1024;
 const BLUEFS_MAX_REPLAY_BLOCK_SIZE: u32 = 1024 * 1024;
@@ -35,7 +35,8 @@ pub fn replay_bluefs_log(
     superblock: &BluefsSuper,
 ) -> Result<BluefsReplaySnapshot, CephMetadataError> {
     validate_replay_superblock(superblock)?;
-    let mut state = ReplayState::new(superblock.log_fnode.clone());
+    let log_extents = reader.prepare_log_extents(&superblock.log_fnode.extents)?;
+    let mut state = ReplayState::new(superblock.log_fnode.clone(), log_extents);
     let mut logical_offset = 0u64;
     let mut first_sequence = None;
     let mut transaction_count = 0usize;
@@ -48,71 +49,25 @@ pub fn replay_bluefs_log(
         if logical_offset >= BLUEFS_MAX_REPLAY_BYTES {
             return Err(replay_error("BlueFS replay byte limit exceeded"));
         }
-        let first_block = match reader.read_allocated_range(
-            &state.log_fnode,
+        let (transaction, aligned_length) = match read_next_replay_transaction(
+            reader,
+            &state,
+            superblock,
             logical_offset,
-            u64::from(superblock.block_size),
+            transaction_count,
         )? {
-            Some(bytes) => bytes,
-            None if transaction_count > 0 => {
-                stop_reason = "extentEnd".to_string();
+            ReplayStep::Transaction {
+                transaction,
+                aligned_length,
+            } => (transaction, aligned_length),
+            ReplayStep::Stop(reason) => {
+                stop_reason = reason.to_string();
                 break;
             }
-            None => return Err(replay_error("BlueFS log has no readable first transaction")),
-        };
-        let prefix = match inspect_bluefs_transaction(&first_block) {
-            Ok(prefix) => prefix,
-            Err(_) if transaction_count > 0 => {
-                stop_reason = "invalidTail".to_string();
-                break;
-            }
-            Err(error) => return Err(CephMetadataError::from(error)),
-        };
-        if prefix.uuid != superblock.uuid {
-            if transaction_count > 0 {
-                stop_reason = "uuidMismatchTail".to_string();
-                break;
-            }
-            return Err(replay_error(
-                "BlueFS first transaction UUID does not match the superblock",
-            ));
-        }
-        if let Err(error) = state.validate_sequence(prefix.sequence) {
-            if transaction_count > 0 {
-                stop_reason = "sequenceMismatchTail".to_string();
-                break;
-            }
-            return Err(error);
-        }
-        let encoded_length = u64::try_from(prefix.encoded_length)
-            .map_err(|_| replay_error("BlueFS transaction length does not fit u64"))?;
-        let aligned_length = align_up(encoded_length, u64::from(superblock.block_size))?;
-        if logical_offset
-            .checked_add(aligned_length)
-            .is_none_or(|end| end > BLUEFS_MAX_REPLAY_BYTES)
-        {
-            return Err(replay_error("BlueFS transaction exceeds replay byte limit"));
-        }
-        let encoded = reader
-            .read_allocated_range(&state.log_fnode, logical_offset, aligned_length)?
-            .ok_or_else(|| replay_error("BlueFS transaction is truncated across log extents"))?;
-        if encoded.len() < prefix.encoded_length {
-            if transaction_count > 0 {
-                stop_reason = "truncatedTail".to_string();
-                break;
-            }
-            return Err(replay_error(
-                "BlueFS transaction is truncated across log extents",
-            ));
-        }
-        let Some(transaction) =
-            decode_replay_transaction(&encoded, prefix.encoded_length, transaction_count)?
-        else {
-            stop_reason = "invalidTail".to_string();
-            break;
         };
         first_sequence.get_or_insert(transaction.sequence);
-        let outcome = state.apply_transaction(&transaction.operations, transaction.sequence)?;
+        let outcome =
+            state.apply_transaction(reader, &transaction.operations, transaction.sequence)?;
         transaction_count += 1;
         state.final_sequence = outcome.completion_sequence;
 
@@ -129,6 +84,84 @@ pub fn replay_bluefs_log(
         logical_offset,
         stop_reason,
     )
+}
+
+enum ReplayStep {
+    Transaction {
+        transaction: ceph_wire::BluefsTransaction,
+        aligned_length: u64,
+    },
+    Stop(&'static str),
+}
+
+fn read_next_replay_transaction(
+    reader: &mut BluefsExtentReader<'_>,
+    state: &ReplayState,
+    superblock: &BluefsSuper,
+    logical_offset: u64,
+    transaction_count: usize,
+) -> Result<ReplayStep, CephMetadataError> {
+    let first_block = match reader.read_indexed_allocated_range(
+        &state.log_extents,
+        logical_offset,
+        u64::from(superblock.block_size),
+    )? {
+        Some(bytes) => bytes,
+        None if transaction_count > 0 => return Ok(ReplayStep::Stop("extentEnd")),
+        None => return Err(replay_error("BlueFS log has no readable first transaction")),
+    };
+    let prefix = match inspect_bluefs_transaction(&first_block) {
+        Ok(prefix) => prefix,
+        Err(_) if transaction_count > 0 => return Ok(ReplayStep::Stop("invalidTail")),
+        Err(error) => return Err(CephMetadataError::from(error)),
+    };
+    if prefix.uuid != superblock.uuid {
+        if transaction_count > 0 {
+            return Ok(ReplayStep::Stop("uuidMismatchTail"));
+        }
+        return Err(replay_error(
+            "BlueFS first transaction UUID does not match the superblock",
+        ));
+    }
+    if let Err(error) = state.validate_sequence(prefix.sequence) {
+        if transaction_count > 0 {
+            return Ok(ReplayStep::Stop("sequenceMismatchTail"));
+        }
+        return Err(error);
+    }
+    let encoded_length = u64::try_from(prefix.encoded_length)
+        .map_err(|_| replay_error("BlueFS transaction length does not fit u64"))?;
+    let aligned_length = align_up(encoded_length, u64::from(superblock.block_size))?;
+    if logical_offset
+        .checked_add(aligned_length)
+        .is_none_or(|end| end > BLUEFS_MAX_REPLAY_BYTES)
+    {
+        return Err(replay_error("BlueFS transaction exceeds replay byte limit"));
+    }
+    let mut encoded = first_block;
+    reader.extend_indexed_allocated_range(
+        &state.log_extents,
+        logical_offset,
+        aligned_length,
+        &mut encoded,
+    )?;
+    if encoded.len() < prefix.encoded_length {
+        if transaction_count > 0 {
+            return Ok(ReplayStep::Stop("truncatedTail"));
+        }
+        return Err(replay_error(
+            "BlueFS transaction is truncated across log extents",
+        ));
+    }
+    let Some(transaction) =
+        decode_replay_transaction(&encoded, prefix.encoded_length, transaction_count)?
+    else {
+        return Ok(ReplayStep::Stop("invalidTail"));
+    };
+    Ok(ReplayStep::Transaction {
+        transaction,
+        aligned_length,
+    })
 }
 
 fn decode_replay_transaction(
@@ -170,10 +203,16 @@ fn validate_replay_superblock(superblock: &BluefsSuper) -> Result<(), CephMetada
     Ok(())
 }
 
+struct ReplayFileState {
+    fnode: BluefsFnode,
+    allocated_bytes: u64,
+}
+
 struct ReplayState {
     directories: BTreeMap<String, BTreeMap<String, u64>>,
-    files: BTreeMap<u64, BluefsFnode>,
-    log_fnode: BluefsFnode,
+    files: BTreeMap<u64, ReplayFileState>,
+    link_counts: HashMap<u64, usize>,
+    log_extents: LogExtentIndex,
     final_sequence: u64,
 }
 
@@ -183,11 +222,19 @@ struct TransactionOutcome {
 }
 
 impl ReplayState {
-    fn new(log_fnode: BluefsFnode) -> Self {
+    fn new(log_fnode: BluefsFnode, log_extents: LogExtentIndex) -> Self {
+        let allocated_bytes = log_extents.allocated_bytes();
         Self {
             directories: BTreeMap::new(),
-            files: BTreeMap::from([(1, log_fnode.clone())]),
-            log_fnode,
+            files: BTreeMap::from([(
+                1,
+                ReplayFileState {
+                    fnode: log_fnode,
+                    allocated_bytes,
+                },
+            )]),
+            link_counts: HashMap::new(),
+            log_extents,
             final_sequence: 0,
         }
     }
@@ -207,6 +254,7 @@ impl ReplayState {
 
     fn apply_transaction(
         &mut self,
+        reader: &BluefsExtentReader<'_>,
         operations: &[BluefsOperation],
         sequence: u64,
     ) -> Result<TransactionOutcome, CephMetadataError> {
@@ -248,34 +296,12 @@ impl ReplayState {
                     directory,
                     file_name,
                 } => self.unlink(directory, file_name)?,
-                BluefsOperation::FileUpdate { fnode } => {
-                    self.files.insert(fnode.ino, fnode.clone());
-                    if fnode.ino == 1 {
-                        self.log_fnode = fnode.clone();
-                    }
-                }
+                BluefsOperation::FileUpdate { fnode } => self.apply_file_update(reader, fnode)?,
                 BluefsOperation::FileUpdateIncremental { delta } => {
-                    let fnode = self
-                        .files
-                        .get_mut(&delta.inode)
-                        .ok_or_else(|| replay_error("BlueFS fnode delta target is missing"))?;
-                    let allocated = allocated_bytes(&fnode.extents)?;
-                    if delta.offset != allocated && !delta.extents.is_empty() {
-                        return Err(replay_error(
-                            "BlueFS fnode delta extents do not append at allocated end",
-                        ));
-                    }
-                    fnode.size = delta.size;
-                    fnode.mtime = delta.mtime;
-                    fnode.extents.extend(delta.extents.iter().cloned());
-                    fnode.encoding = delta.encoding;
-                    fnode.content_size = delta.content_size;
-                    if delta.inode == 1 {
-                        self.log_fnode = fnode.clone();
-                    }
+                    self.apply_file_update_incremental(reader, delta)?;
                 }
                 BluefsOperation::FileRemove { inode } => {
-                    if self.linked_inodes().contains(inode) {
+                    if self.link_counts.contains_key(inode) {
                         return Err(replay_error("BlueFS cannot remove a linked file"));
                     }
                     self.files
@@ -302,6 +328,62 @@ impl ReplayState {
         })
     }
 
+    fn apply_file_update(
+        &mut self,
+        reader: &BluefsExtentReader<'_>,
+        fnode: &BluefsFnode,
+    ) -> Result<(), CephMetadataError> {
+        let allocated_bytes = if fnode.ino == 1 {
+            self.log_extents = reader.prepare_log_extents(&fnode.extents)?;
+            self.log_extents.allocated_bytes()
+        } else {
+            allocated_bytes(&fnode.extents)?
+        };
+        self.files.insert(
+            fnode.ino,
+            ReplayFileState {
+                fnode: fnode.clone(),
+                allocated_bytes,
+            },
+        );
+        Ok(())
+    }
+
+    fn apply_file_update_incremental(
+        &mut self,
+        reader: &BluefsExtentReader<'_>,
+        delta: &BluefsFnodeDelta,
+    ) -> Result<(), CephMetadataError> {
+        let file = self
+            .files
+            .get_mut(&delta.inode)
+            .ok_or_else(|| replay_error("BlueFS fnode delta target is missing"))?;
+        if delta.offset != file.allocated_bytes && !delta.extents.is_empty() {
+            return Err(replay_error(
+                "BlueFS fnode delta extents do not append at allocated end",
+            ));
+        }
+        let added_bytes = if delta.inode == 1 && !delta.extents.is_empty() {
+            reader.append_log_extents(&mut self.log_extents, &delta.extents)?;
+            self.log_extents
+                .allocated_bytes()
+                .checked_sub(file.allocated_bytes)
+                .ok_or_else(|| replay_error("BlueFS log allocated length underflow"))?
+        } else {
+            allocated_bytes(&delta.extents)?
+        };
+        file.allocated_bytes = file
+            .allocated_bytes
+            .checked_add(added_bytes)
+            .ok_or_else(|| replay_error("BlueFS allocated length overflow"))?;
+        file.fnode.size = delta.size;
+        file.fnode.mtime = delta.mtime;
+        file.fnode.extents.extend(delta.extents.iter().cloned());
+        file.fnode.encoding = delta.encoding;
+        file.fnode.content_size = delta.content_size;
+        Ok(())
+    }
+
     fn link(
         &mut self,
         directory: &str,
@@ -320,6 +402,7 @@ impl ReplayState {
         if entries.insert(file_name.to_string(), inode).is_some() {
             return Err(replay_error("BlueFS directory link already exists"));
         }
+        *self.link_counts.entry(inode).or_insert(0) += 1;
         Ok(())
     }
 
@@ -328,17 +411,16 @@ impl ReplayState {
             .directories
             .get_mut(directory)
             .ok_or_else(|| replay_error("BlueFS unlink parent directory is missing"))?;
-        entries
+        let inode = entries
             .remove(file_name)
             .ok_or_else(|| replay_error("BlueFS unlink target is missing"))?;
+        if let Some(count) = self.link_counts.get_mut(&inode) {
+            *count -= 1;
+            if *count == 0 {
+                self.link_counts.remove(&inode);
+            }
+        }
         Ok(())
-    }
-
-    fn linked_inodes(&self) -> BTreeSet<u64> {
-        self.directories
-            .values()
-            .flat_map(|entries| entries.values().copied())
-            .collect()
     }
 
     fn finish(
@@ -348,23 +430,22 @@ impl ReplayState {
         logical_bytes: u64,
         stop_reason: String,
     ) -> Result<BluefsReplaySnapshot, CephMetadataError> {
-        let linked_inodes = self.linked_inodes();
         for inode in self.files.keys().copied().filter(|inode| *inode > 1) {
-            if !linked_inodes.contains(&inode) {
+            if !self.link_counts.contains_key(&inode) {
                 return Err(replay_error("BlueFS replay left an unlinked visible file"));
             }
         }
         let mut files = Vec::new();
         for (directory, entries) in &self.directories {
             for (file_name, inode) in entries {
-                let fnode = self
+                let file = self
                     .files
                     .get(inode)
                     .ok_or_else(|| replay_error("BlueFS snapshot link target is missing"))?;
                 files.push(BluefsReplayFile {
                     path: format!("{directory}/{file_name}"),
                     inode: *inode,
-                    fnode: fnode.clone(),
+                    fnode: file.fnode.clone(),
                 });
             }
         }

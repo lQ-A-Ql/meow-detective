@@ -1,13 +1,29 @@
 use crate::{
     bluestore_semantic::{
         collection::decode_collection,
-        object_value::decode_object,
+        object_value::{decode_object, decode_object_value},
         shared_blob::decode_shared_blob,
         super_value::decode_super,
-        types::{BlueStoreDecodedRecord, BlueStoreKeySpace, BlueStoreSemanticLimits},
+        types::{
+            BlueStoreBlob, BlueStoreDecodedRecord, BlueStoreKeySpace, BlueStoreObjectKey,
+            BlueStoreObjectRecord, BlueStoreSemanticLimits,
+        },
     },
     error::{CephWireError, Result},
 };
+
+/// Decodes a latest-state BlueStore object value using an already-decoded
+/// object key so callers do not decode the same logical key or onode twice.
+pub fn decode_bluestore_object_value(
+    key: BlueStoreObjectKey,
+    logical_key_len: usize,
+    value: &[u8],
+    spanning_blobs: Option<&[BlueStoreBlob]>,
+    limits: BlueStoreSemanticLimits,
+) -> Result<BlueStoreObjectRecord> {
+    validate_input_lengths(logical_key_len, value.len(), limits)?;
+    decode_object_value(key, logical_key_len, value, spanning_blobs, limits)
+}
 
 /// Decodes a latest-state BlueStore default-column-family value.
 ///
@@ -28,7 +44,7 @@ pub fn decode_bluestore_latest_value_with_spanning_blobs(
     key_space: BlueStoreKeySpace,
     logical_key: &[u8],
     value: &[u8],
-    spanning_blobs: &[crate::bluestore_semantic::types::BlueStoreBlob],
+    spanning_blobs: &[BlueStoreBlob],
     limits: BlueStoreSemanticLimits,
 ) -> Result<BlueStoreDecodedRecord> {
     decode_latest_value(key_space, logical_key, value, Some(spanning_blobs), limits)
@@ -38,10 +54,10 @@ fn decode_latest_value(
     key_space: BlueStoreKeySpace,
     logical_key: &[u8],
     value: &[u8],
-    spanning_blobs: Option<&[crate::bluestore_semantic::types::BlueStoreBlob]>,
+    spanning_blobs: Option<&[BlueStoreBlob]>,
     limits: BlueStoreSemanticLimits,
 ) -> Result<BlueStoreDecodedRecord> {
-    validate_input_lengths(logical_key, value, limits)?;
+    validate_input_lengths(logical_key.len(), value.len(), limits)?;
     match key_space {
         BlueStoreKeySpace::Super => {
             decode_super(logical_key, value, limits).map(BlueStoreDecodedRecord::Super)
@@ -59,21 +75,21 @@ fn decode_latest_value(
 }
 
 fn validate_input_lengths(
-    logical_key: &[u8],
-    value: &[u8],
+    logical_key_len: usize,
+    value_len: usize,
     limits: BlueStoreSemanticLimits,
 ) -> Result<()> {
-    if logical_key.len() > limits.max_logical_key_bytes {
+    if logical_key_len > limits.max_logical_key_bytes {
         return Err(CephWireError::LengthLimit {
             context: "BlueStore logical key",
-            length: logical_key.len(),
+            length: logical_key_len,
             limit: limits.max_logical_key_bytes,
         });
     }
-    if value.len() > limits.max_value_bytes {
+    if value_len > limits.max_value_bytes {
         return Err(CephWireError::LengthLimit {
             context: "BlueStore value",
-            length: value.len(),
+            length: value_len,
             limit: limits.max_value_bytes,
         });
     }

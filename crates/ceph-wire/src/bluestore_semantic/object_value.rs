@@ -32,14 +32,25 @@ pub(crate) fn decode_object(
     spanning_blobs: Option<&[BlueStoreBlob]>,
     limits: BlueStoreSemanticLimits,
 ) -> Result<BlueStoreObjectRecord> {
+    let key = decode_bluestore_object_key(logical_key, limits)?;
+    decode_object_value(key, logical_key.len(), value, spanning_blobs, limits)
+}
+
+pub(crate) fn decode_object_value(
+    key: BlueStoreObjectKey,
+    logical_key_len: usize,
+    value: &[u8],
+    spanning_blobs: Option<&[BlueStoreBlob]>,
+    limits: BlueStoreSemanticLimits,
+) -> Result<BlueStoreObjectRecord> {
     let mut budget = SemanticBudget::new(limits);
-    budget.claim_input(logical_key.len().checked_add(value.len()).ok_or(
+    budget.claim_input(logical_key_len.checked_add(value.len()).ok_or(
         CephWireError::LengthOverflow {
             context: "BlueStore object input",
         },
     )?)?;
-    budget.claim_retained_bytes(logical_key.len())?;
-    match decode_bluestore_object_key(logical_key, limits)? {
+    budget.claim_retained_bytes(logical_key_len)?;
+    match key {
         BlueStoreObjectKey::Onode(object) => {
             let (onode, tail) = decode_onode_value(value, &object, limits, &mut budget)?;
             Ok(BlueStoreObjectRecord::Onode {

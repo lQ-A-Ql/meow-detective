@@ -42,7 +42,6 @@ fn inventory_live_sst(
         &mut visitor,
     )
     .map_err(map_stream_error)?;
-    validate_stream_matches_inspection(&inspected.inspection, &inspected.stream)?;
     super::ceph_rocksdb_sst_records::build_sst_record(located, inspected.inspection)
 }
 
@@ -110,26 +109,6 @@ impl rocksdb_wire::SstEntryVisitor for SpoolVisitor<'_, '_> {
             })
             .map_err(CephMetadataError::from)
     }
-}
-
-fn validate_stream_matches_inspection(
-    inspection: &rocksdb_wire::SstInspection,
-    stream: &rocksdb_wire::SstEntryStreamSummary,
-) -> Result<(), CephMetadataError> {
-    if stream.file_size != inspection.file_size
-        || stream.properties != inspection.properties
-        || stream.data_block_count != inspection.data_blocks.len() as u64
-        || stream.counts != inspection.counts
-        || stream.raw_key_size != inspection.raw_key_size
-        || stream.raw_value_size != inspection.raw_value_size
-        || stream.smallest_sequence != inspection.smallest_sequence
-        || stream.largest_sequence != inspection.largest_sequence
-    {
-        return Err(CephMetadataError::invalid_metadata(
-            "RocksDB SST inventory and entry stream produced inconsistent validation summaries",
-        ));
-    }
-    Ok(())
 }
 
 fn map_stream_error(error: rocksdb_wire::SstVisitError<CephMetadataError>) -> CephMetadataError {

@@ -22,11 +22,21 @@ fn log_fnode() -> ceph_wire::BluefsFnode {
 
 #[test]
 fn jump_sequence_matches_ceph_log_completion_semantics() {
-    let mut state = super::ReplayState::new(log_fnode());
+    let mut evidence = VecEvidenceReader::new(Vec::new());
+    let extent_reader = crate::import_pipeline::ceph_bluefs_file_reader::BluefsExtentReader::new(
+        &mut evidence,
+        1,
+        0x200000,
+        0,
+    );
+    let log = log_fnode();
+    let log_extents = extent_reader.prepare_log_extents(&log.extents).unwrap();
+    let mut state = super::ReplayState::new(log, log_extents);
 
     state.validate_sequence(1).unwrap();
     let first = state
         .apply_transaction(
+            &extent_reader,
             &[
                 ceph_wire::BluefsOperation::Init,
                 ceph_wire::BluefsOperation::Jump {
@@ -44,6 +54,7 @@ fn jump_sequence_matches_ceph_log_completion_semantics() {
     state.validate_sequence(2).unwrap();
     let second = state
         .apply_transaction(
+            &extent_reader,
             &[ceph_wire::BluefsOperation::Jump {
                 next_sequence: 186_888,
                 offset: 0x20000,
@@ -55,18 +66,30 @@ fn jump_sequence_matches_ceph_log_completion_semantics() {
     state.final_sequence = second.completion_sequence;
 
     state.validate_sequence(186_889).unwrap();
-    let third = state.apply_transaction(&[], 186_889).unwrap();
+    let third = state
+        .apply_transaction(&extent_reader, &[], 186_889)
+        .unwrap();
     state.final_sequence = third.completion_sequence;
     state.validate_sequence(186_890).unwrap();
 }
 
 #[test]
 fn jump_sequence_must_advance_from_prior_log_state() {
-    let mut state = super::ReplayState::new(log_fnode());
+    let mut evidence = VecEvidenceReader::new(Vec::new());
+    let extent_reader = crate::import_pipeline::ceph_bluefs_file_reader::BluefsExtentReader::new(
+        &mut evidence,
+        1,
+        0x200000,
+        0,
+    );
+    let log = log_fnode();
+    let log_extents = extent_reader.prepare_log_extents(&log.extents).unwrap();
+    let mut state = super::ReplayState::new(log, log_extents);
     state.final_sequence = 10;
 
     assert!(state
         .apply_transaction(
+            &extent_reader,
             &[ceph_wire::BluefsOperation::JumpSequence { next_sequence: 10 }],
             11,
         )
@@ -74,6 +97,7 @@ fn jump_sequence_must_advance_from_prior_log_state() {
     assert_eq!(
         state
             .apply_transaction(
+                &extent_reader,
                 &[ceph_wire::BluefsOperation::JumpSequence { next_sequence: 11 }],
                 11,
             )

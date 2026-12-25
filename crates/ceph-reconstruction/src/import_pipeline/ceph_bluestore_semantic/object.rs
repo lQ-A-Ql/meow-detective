@@ -1,10 +1,9 @@
 use std::collections::{BTreeMap, HashMap};
 
-use crate::import_pipeline::CephMetadataError;
+use crate::import_pipeline::{ceph_bluestore_omap::BlueStoreOmapFragment, CephMetadataError};
 use ceph_wire::{
-    decode_bluestore_latest_value, decode_bluestore_latest_value_with_spanning_blobs,
-    decode_bluestore_object_key, BlueStoreBlob, BlueStoreDecodedRecord, BlueStoreExtentPayload,
-    BlueStoreKeySpace, BlueStoreObjectId, BlueStoreObjectKey, BlueStoreObjectRecord,
+    decode_bluestore_object_key, decode_bluestore_object_value, BlueStoreBlob,
+    BlueStoreExtentPayload, BlueStoreObjectId, BlueStoreObjectKey, BlueStoreObjectRecord,
     BlueStoreOnodeHeader, BlueStoreOnodeTail, BlueStoreSemanticLimits,
 };
 use persistence_source::repositories::CephBluestoreBlobRecord;
@@ -31,32 +30,30 @@ pub(super) struct FinalizedObjects {
 
 pub(super) fn observe_object(
     objects: &mut BTreeMap<BlueStoreObjectId, PendingObject>,
+    omap: &mut BlueStoreOmapFragment,
     logical_key: &[u8],
     value: &[u8],
     limits: BlueStoreSemanticLimits,
 ) -> Result<(), CephMetadataError> {
     match decode_bluestore_object_key(logical_key, limits)? {
         BlueStoreObjectKey::Onode(object) => {
-            let decoded = decode_bluestore_latest_value(
-                BlueStoreKeySpace::Object,
-                logical_key,
+            let decoded = decode_bluestore_object_value(
+                BlueStoreObjectKey::Onode(object),
+                logical_key.len(),
                 value,
+                None,
                 limits,
             )?;
-            let BlueStoreDecodedRecord::Object(record) = decoded else {
-                return Err(object_error("onode decoder returned a non-object record"));
-            };
             let BlueStoreObjectRecord::Onode {
-                object: decoded_object,
+                object,
                 onode,
                 tail,
-            } = *record
+            } = decoded
             else {
                 return Err(object_error("onode key decoded as an extent shard"));
             };
-            if decoded_object != object {
-                return Err(object_error("object key identity changed during decode"));
-            }
+            omap.observe_onode(&object, &onode)
+                .map_err(CephMetadataError::from)?;
             let pending = objects
                 .entry(object.clone())
                 .or_insert_with(|| PendingObject::new(object));
@@ -68,7 +65,7 @@ pub(super) fn observe_object(
         } => objects
             .get_mut(&object)
             .ok_or_else(|| object_error("extent shard sorted before its owning onode"))?
-            .observe_shard(logical_key, shard_offset, value, limits),
+            .observe_shard(logical_key.len(), shard_offset, value, limits),
     }
 }
 
@@ -184,7 +181,7 @@ impl PendingObject {
 
     fn observe_shard(
         &mut self,
-        logical_key: &[u8],
+        logical_key_len: usize,
         shard_offset: u32,
         value: &[u8],
         limits: BlueStoreSemanticLimits,
@@ -202,21 +199,21 @@ impl PendingObject {
                 "extent shard has no matching onode descriptor",
             ));
         }
-        let decoded = decode_bluestore_latest_value_with_spanning_blobs(
-            BlueStoreKeySpace::Object,
-            logical_key,
+        let decoded = decode_bluestore_object_value(
+            BlueStoreObjectKey::ExtentShard {
+                object: self.object.clone(),
+                shard_offset,
+            },
+            logical_key_len,
             value,
-            spanning_blobs(tail),
+            Some(spanning_blobs(tail)),
             limits,
         )?;
-        let BlueStoreDecodedRecord::Object(record) = decoded else {
-            return Err(object_error("extent shard decoded as a non-object record"));
-        };
         let BlueStoreObjectRecord::ExtentShard {
             object,
             shard_offset: decoded_offset,
             payload,
-        } = *record
+        } = decoded
         else {
             return Err(object_error("extent shard key decoded as an onode"));
         };
