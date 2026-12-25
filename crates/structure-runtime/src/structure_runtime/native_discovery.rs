@@ -38,7 +38,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use evidence_access::datasource_service::FrozenCollectionSource;
+use evidence_access::datasource_service::{FrozenCollectionSource, ProbedCollectionSource};
 
 use super::{ExecutableRegistry, RuntimeError};
 
@@ -52,6 +52,7 @@ pub const NATIVE_ADAPTER_VERSION: &str = "native-discovery/2";
 struct PreparedInput {
     binding: NativeInputBinding,
     frozen: FrozenCollectionSource,
+    probed: Option<ProbedCollectionSource>,
     scope_id: String,
     producer: String,
     import_set_id: Option<String>,

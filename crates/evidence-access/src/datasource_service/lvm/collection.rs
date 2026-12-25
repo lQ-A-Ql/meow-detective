@@ -17,6 +17,13 @@ mod error;
 pub use catalog_snapshot::ImageCollectionCatalogSnapshot;
 pub use error::CollectionPlanError;
 
+pub(super) struct PreparedCollection {
+    pub(super) canonical: Vec<LvmDiscoverySource>,
+    pub(super) source_snapshots: Vec<SourceSnapshot>,
+    pub(super) snapshot: SourceSnapshot,
+    pub(super) content: super::collection_content::CollectionContent,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct ImageCollectionPlan {
     sources: Vec<LvmDiscoverySource>,
@@ -85,25 +92,6 @@ impl ImageCollectionPlan {
         )
     }
 
-    pub(super) fn inspect_prepared(
-        canonical: Vec<LvmDiscoverySource>,
-        source_snapshots: Vec<SourceSnapshot>,
-        snapshot: SourceSnapshot,
-        content: super::collection_content::CollectionContent,
-        preparation: source_kernel::resources::ResourcePermit,
-        cancel: &AtomicBool,
-    ) -> Result<Self, CollectionPlanError> {
-        Self::inspect_prepared_from(
-            canonical,
-            source_snapshots,
-            snapshot,
-            content,
-            preparation,
-            cancel,
-            std::time::Instant::now(),
-        )
-    }
-
     fn inspect_prepared_from(
         canonical: Vec<LvmDiscoverySource>,
         source_snapshots: Vec<SourceSnapshot>,
@@ -113,22 +101,56 @@ impl ImageCollectionPlan {
         cancel: &AtomicBool,
         mut phase_started: std::time::Instant,
     ) -> Result<Self, CollectionPlanError> {
-        let (mut probes, pv_infos, mut md_members) = inspect_sources(&canonical, &content, cancel)?;
+        let discovery = inspect_sources(&canonical, &content, cancel)?;
         report_stage(&mut phase_started, "partition-and-native-probes");
-        let btrfs_pools = crate::btrfs_pool::discover(
-            &canonical,
-            &mut probes,
-            |source| {
-                Ok(content
-                    .get(&source.source_path, &source.source_kind)
-                    .map_err(|error| {
-                        crate::btrfs_pool::BtrfsSourceError::Io(std::io::Error::other(error))
-                    })?
-                    .as_ref()
-                    .clone())
+        Self::finalize_inspected(
+            PreparedCollection {
+                canonical,
+                source_snapshots,
+                snapshot,
+                content,
             },
+            discovery,
+            None,
+            preparation,
             cancel,
-        )?;
+            phase_started,
+        )
+    }
+
+    pub(super) fn finalize_inspected(
+        prepared: PreparedCollection,
+        (mut probes, pv_infos, mut md_members): SourceDiscovery,
+        probed_btrfs: Option<&[Vec<(u64, fs_btrfs::BtrfsDeviceIdentity)>]>,
+        preparation: source_kernel::resources::ResourcePermit,
+        cancel: &AtomicBool,
+        mut phase_started: std::time::Instant,
+    ) -> Result<Self, CollectionPlanError> {
+        let PreparedCollection {
+            canonical,
+            source_snapshots,
+            snapshot,
+            content,
+        } = prepared;
+        let load_input = |source: &LvmDiscoverySource| {
+            Ok(content
+                .get(&source.source_path, &source.source_kind)
+                .map_err(|error| {
+                    crate::btrfs_pool::BtrfsSourceError::Io(std::io::Error::other(error))
+                })?
+                .as_ref()
+                .clone())
+        };
+        let btrfs_pools = match probed_btrfs {
+            Some(devices) => crate::btrfs_pool::discover_from_identities(
+                &canonical,
+                &mut probes,
+                devices,
+                load_input,
+                cancel,
+            )?,
+            None => crate::btrfs_pool::discover(&canonical, &mut probes, load_input, cancel)?,
+        };
         report_stage(&mut phase_started, "btrfs-discovery");
         let mut warnings = Vec::new();
         let complete = super::collection_groups::complete_groups(&pv_infos, &mut warnings)?;

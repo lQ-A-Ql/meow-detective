@@ -41,7 +41,7 @@ fn frozen_e01_reopens_in_the_consumer_after_the_probe_workspace_retires() {
     let capture = SourceCaptureRef::new(source, revision.acquisition_id).unwrap();
     let cancel = AtomicBool::new(false);
     let root = global_pool();
-    let frozen = {
+    let probed = {
         let probe = root.bounded_scope(root.limits(), None).unwrap();
         let _routing = probe.pool().enter();
         let frozen = FrozenCollectionSource::registered(
@@ -51,19 +51,20 @@ fn frozen_e01_reopens_in_the_consumer_after_the_probe_workspace_retires() {
             &cancel,
         )
         .unwrap();
-        ImageCollectionPlan::probe_frozen(frozen.clone(), &cancel).unwrap();
-        frozen
+        ImageCollectionPlan::probe_frozen(frozen, &cancel)
+            .unwrap()
+            .probed
     };
     let binding = root.bounded_scope(root.limits(), None).unwrap();
     let pool = binding.pool();
     let routing = pool.enter();
-    let plan = ImageCollectionPlan::from_frozen(vec![frozen], &cancel).unwrap();
+    let plan = ImageCollectionPlan::from_probed(vec![probed], &cancel).unwrap();
     let factory = plan
         .source_factory(&path, &domain::DataSourceKind::E01, &cancel)
         .unwrap();
     let mut reader = factory.open_reader_with_cancel(&cancel).unwrap();
     assert_eq!(pool.snapshot().0.readers, 1);
-    assert_eq!(pool.snapshot().0.handles, 4);
+    assert_eq!(pool.snapshot().0.handles, if cfg!(windows) { 8 } else { 4 });
     let mut bytes = [0; 4096];
     reader.read_exact(&mut bytes).unwrap();
     assert_eq!(bytes, expected[..bytes.len()]);

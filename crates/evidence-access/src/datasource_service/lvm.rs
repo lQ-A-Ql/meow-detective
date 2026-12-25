@@ -16,6 +16,8 @@ pub(super) mod source_identity;
 mod unsupported;
 
 pub use collection::{CollectionPlanError, ImageCollectionCatalogSnapshot, ImageCollectionPlan};
-pub use collection_frozen::{FrozenCollectionSource, NativeCollectionProbe};
+pub use collection_frozen::{
+    FrozenCollectionSource, NativeCollectionProbe, ProbedCollectionSource,
+};
 pub use expansion::expand_lvm_pool_candidates;
 pub use source_identity::{lvm_source_fingerprint, normalize_lvm_uuid_for_match};

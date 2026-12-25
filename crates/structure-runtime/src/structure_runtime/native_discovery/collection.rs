@@ -110,11 +110,17 @@ impl StructureOperation for CollectionOperation {
                 })
                 .collect::<Result<Vec<_>, _>>()?
         };
-        let native = ImageCollectionPlan::from_frozen(
-            prepared.iter().map(|input| input.frozen.clone()).collect(),
-            context.cancel,
-        )
-        .map_err(super::validation::collection_error)?;
+        let probed_inputs = prepared
+            .iter()
+            .map(|input| match input.probed.clone() {
+                Some(probed) => Ok(probed),
+                None => ImageCollectionPlan::probe_frozen(input.frozen.clone(), context.cancel)
+                    .map(|probe| probe.probed)
+                    .map_err(super::validation::collection_error),
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let native = ImageCollectionPlan::from_probed(probed_inputs, context.cancel)
+            .map_err(super::validation::collection_error)?;
         let result = collection_result(&native, &prepared, parameters, capture, context.cancel)?;
         let output =
             context.native_snapshot(activity, scope, NativeActivityResult::Observation(result))?;

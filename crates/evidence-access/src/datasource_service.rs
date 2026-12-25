@@ -31,7 +31,7 @@ pub fn list_local_disks() -> Result<Vec<evidence_core::LocalDiskInfo>> {
 pub use lvm::expand_lvm_pool_candidates;
 pub use lvm::{lvm_source_fingerprint, normalize_lvm_uuid_for_match};
 pub use lvm::{CollectionPlanError, ImageCollectionCatalogSnapshot, ImageCollectionPlan};
-pub use lvm::{FrozenCollectionSource, NativeCollectionProbe};
+pub use lvm::{FrozenCollectionSource, NativeCollectionProbe, ProbedCollectionSource};
 pub use source_kernel::partition_probe::assign_effective_partition_indices;
 pub use source_kernel::partition_probe::detect_image_filesystem;
 pub use source_kernel::partition_probe::effective_partition_index;

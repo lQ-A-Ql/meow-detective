@@ -9,7 +9,9 @@ use domain::structure::{
     canonical_identity_digest, ActivitySubject, CapabilityIntegrity, CapabilityKind, CapabilityRef,
     NativeVersion, SourceCaptureRef, StructureStage,
 };
-use evidence_access::datasource_service::{FrozenCollectionSource, NativeCollectionProbe};
+use evidence_access::datasource_service::{
+    FrozenCollectionSource, NativeCollectionProbe, ProbedCollectionSource,
+};
 use persistence_sqlite::repositories::DataSourceRepo;
 use serde::{Deserialize, Serialize};
 
@@ -146,7 +148,7 @@ impl StructureOperation for ProbeOperation {
         {
             return Err(RuntimeError::InvalidOutput);
         }
-        self.store(activity, output, frozen)
+        self.store(activity, output, frozen, None)
     }
 }
 
@@ -156,6 +158,7 @@ impl ProbeOperation {
         activity: &ActivityDefinition,
         output: &ActivityOutput,
         frozen: FrozenCollectionSource,
+        probed: Option<ProbedCollectionSource>,
     ) -> Result<(), RuntimeError> {
         let Some(NativeActivityResult::Observation(result)) = &output.native else {
             return Err(RuntimeError::InvalidOutput);
@@ -177,6 +180,7 @@ impl ProbeOperation {
                         capability: member.capability.clone(),
                     },
                     frozen,
+                    probed,
                     scope_id: activity.scope_id.clone(),
                     producer: activity.key()?,
                     import_set_id: serde_json::from_value(result.probe["importSetId"].clone())

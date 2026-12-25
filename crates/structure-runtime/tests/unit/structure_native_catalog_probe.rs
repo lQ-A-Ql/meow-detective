@@ -217,7 +217,16 @@ fn complete_shared_lvm_catalog_snapshot_reuses_the_original_native_discovery() {
             .unwrap()
         })
         .collect::<Vec<_>>();
-    let plan = ImageCollectionPlan::from_frozen(inputs.clone(), &fixture.cancel).unwrap();
+    let probed = inputs
+        .iter()
+        .cloned()
+        .map(|input| {
+            ImageCollectionPlan::probe_frozen(input, &fixture.cancel)
+                .unwrap()
+                .probed
+        })
+        .collect::<Vec<_>>();
+    let plan = ImageCollectionPlan::from_probed(probed, &fixture.cancel).unwrap();
     assert!(!plan.logical_volume_candidates().is_empty());
     let candidates = plan.logical_volume_candidates().to_vec();
     let snapshot = plan.catalog_snapshot().unwrap();

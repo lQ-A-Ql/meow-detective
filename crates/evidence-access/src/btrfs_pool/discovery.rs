@@ -12,16 +12,45 @@ pub fn discover(
     content: impl Fn(&LvmDiscoverySource) -> Result<CollectionInput, BtrfsSourceError>,
     cancel: &AtomicBool,
 ) -> Result<Vec<BtrfsPoolPlan>, BtrfsSourceError> {
+    discover_with_identities(sources, probes, None, content, cancel)
+}
+
+pub(crate) fn discover_from_identities(
+    sources: &[LvmDiscoverySource],
+    probes: &mut [ImageFilesystemProbe],
+    probed_devices: &[Vec<(u64, fs_btrfs::BtrfsDeviceIdentity)>],
+    content: impl Fn(&LvmDiscoverySource) -> Result<CollectionInput, BtrfsSourceError>,
+    cancel: &AtomicBool,
+) -> Result<Vec<BtrfsPoolPlan>, BtrfsSourceError> {
+    discover_with_identities(sources, probes, Some(probed_devices), content, cancel)
+}
+
+fn discover_with_identities(
+    sources: &[LvmDiscoverySource],
+    probes: &mut [ImageFilesystemProbe],
+    probed_devices: Option<&[Vec<(u64, fs_btrfs::BtrfsDeviceIdentity)>]>,
+    content: impl Fn(&LvmDiscoverySource) -> Result<CollectionInput, BtrfsSourceError>,
+    cancel: &AtomicBool,
+) -> Result<Vec<BtrfsPoolPlan>, BtrfsSourceError> {
     let mut groups = BTreeMap::<String, Vec<BtrfsPoolMember>>::new();
-    for (source, probe) in sources.iter().zip(probes.iter_mut()) {
+    for (source_index, (source, probe)) in sources.iter().zip(probes.iter_mut()).enumerate() {
+        let preprobed = probed_devices.and_then(|all| all.get(source_index));
         let mut pooled = Vec::new();
         for (index, candidate) in probe.candidates.iter().enumerate() {
             if candidate.kind != ImageFilesystemKind::Btrfs {
                 continue;
             }
             let input = content(source)?;
-            let identity =
-                fs_btrfs::inspect_device(input.open_verified(cancel, None)?, candidate.offset)?;
+            let identity = match preprobed.and_then(|devices| {
+                devices
+                    .iter()
+                    .find(|(offset, _)| *offset == candidate.offset)
+            }) {
+                Some((_, identity)) => identity.clone(),
+                None => {
+                    fs_btrfs::inspect_device(input.open_verified(cancel, None)?, candidate.offset)?
+                }
+            };
             if identity.device_count < 2 {
                 continue;
             }
@@ -38,6 +67,13 @@ pub fn discover(
             probe.candidates.remove(index);
         }
     }
+    build_pool_plans(groups, cancel)
+}
+
+fn build_pool_plans(
+    groups: BTreeMap<String, Vec<BtrfsPoolMember>>,
+    cancel: &AtomicBool,
+) -> Result<Vec<BtrfsPoolPlan>, BtrfsSourceError> {
     groups
         .into_values()
         .map(|mut members| {

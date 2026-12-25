@@ -7,6 +7,7 @@ mod registered;
 
 pub use descriptor::{read_descriptor, write_descriptor};
 pub use discovery::discover;
+pub(crate) use discovery::discover_from_identities;
 pub use model::{
     BtrfsPoolMember, BtrfsPoolPlan, BtrfsSourceError, ADAPTER_VERSION, POLICY_VERSION,
 };

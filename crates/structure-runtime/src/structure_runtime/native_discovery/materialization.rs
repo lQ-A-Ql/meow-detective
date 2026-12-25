@@ -136,7 +136,6 @@ impl StructureOperation for MaterializeOperation {
         context.require_running_activity(&writer, activity)?;
         let result = published_result(&writer, context, &source, plan)?;
         let capture = &result.capture;
-        result.validate_stored(&writer, context.case_root, context.cancel)?;
         let scope = evidence_access::structure_access::acquire_registered_scope(
             &writer,
             context.case_root,

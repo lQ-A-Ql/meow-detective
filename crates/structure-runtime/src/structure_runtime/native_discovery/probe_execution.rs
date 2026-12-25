@@ -31,7 +31,7 @@ pub(super) fn execute(
     context.require_running_activity(connection, activity)?;
     let scope = super::probe::observation_scope(connection, context.case_root, capture)?;
     let frozen = load_input(connection, &input, activity, context, &scope)?;
-    let (mut probe, observations) = observe(&frozen, connection, context)?;
+    let (mut probe, observations, probed) = observe(&frozen, connection, context)?;
     probe["importSetId"] =
         serde_json::to_value(super::collection_scope::import_set(connection, capture)?)?;
     let result = NativeObservationResult {
@@ -45,7 +45,7 @@ pub(super) fn execute(
     let output =
         context.native_snapshot(activity, scope, NativeActivityResult::Observation(result))?;
     context.require_running_activity(connection, activity)?;
-    operation.store(activity, &output, frozen)?;
+    operation.store(activity, &output, frozen, Some(probed))?;
     Ok(output)
 }
 
@@ -53,7 +53,14 @@ fn observe(
     frozen: &FrozenCollectionSource,
     connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     context: &ExecutionContext<'_>,
-) -> Result<(serde_json::Value, Vec<domain::structure::NativeObservation>), RuntimeError> {
+) -> Result<
+    (
+        serde_json::Value,
+        Vec<domain::structure::NativeObservation>,
+        evidence_access::datasource_service::ProbedCollectionSource,
+    ),
+    RuntimeError,
+> {
     let native = ImageCollectionPlan::probe_frozen(frozen.clone(), context.cancel)
         .map_err(super::validation::collection_error)?;
     let mut probe = super::probe::project_probe(&native);
@@ -85,7 +92,7 @@ fn observe(
             probe["mappedReadReceipt"] = serde_json::to_value(receipt.receipt())?;
         }
     }
-    Ok((probe, native.observations))
+    Ok((probe, native.observations, native.probed))
 }
 
 fn load_input(

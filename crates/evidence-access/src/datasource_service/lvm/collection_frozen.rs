@@ -33,6 +33,16 @@ pub struct FrozenCollectionSource {
     pub(super) reads: Option<Arc<crate::source_runtime::collection_input::MappedReads>>,
 }
 
+#[derive(Clone)]
+pub struct ProbedCollectionSource {
+    pub(super) frozen: FrozenCollectionSource,
+    pub(super) snapshot: SourceSnapshot,
+    pub(super) probe: ImageFilesystemProbe,
+    pub(super) pv_infos: Vec<super::model::LvmPvDiscoveryInfo>,
+    pub(super) md_members: Vec<crate::mdraid::MdRaidMemberPlan>,
+    pub(super) btrfs_devices: Vec<(u64, fs_btrfs::BtrfsDeviceIdentity)>,
+}
+
 pub struct NativeCollectionProbe {
     pub probe: ImageFilesystemProbe,
     pub observations: Vec<domain::structure::NativeObservation>,
@@ -40,6 +50,7 @@ pub struct NativeCollectionProbe {
     pub lvm_members: Vec<String>,
     pub lvm_groups: std::collections::BTreeMap<String, Vec<String>>,
     pub group_minimums: std::collections::BTreeMap<String, usize>,
+    pub probed: ProbedCollectionSource,
 }
 
 impl FrozenCollectionSource {
@@ -267,8 +278,8 @@ impl FrozenCollectionSource {
 }
 
 impl ImageCollectionPlan {
-    pub fn from_frozen(
-        inputs: Vec<FrozenCollectionSource>,
+    pub fn from_probed(
+        inputs: Vec<ProbedCollectionSource>,
         cancel: &AtomicBool,
     ) -> Result<Self, CollectionPlanError> {
         let preparation = source_kernel::resources::global_pool()
@@ -285,25 +296,48 @@ impl ImageCollectionPlan {
         let mut unique = HashSet::new();
         let mut sources = Vec::with_capacity(inputs.len());
         let mut snapshots = Vec::with_capacity(inputs.len());
-        for input in &inputs {
+        let mut frozen_inputs = Vec::with_capacity(inputs.len());
+        let mut probes = Vec::with_capacity(inputs.len());
+        let mut pv_infos = Vec::new();
+        let mut md_members = Vec::new();
+        let mut btrfs_devices = Vec::with_capacity(inputs.len());
+        for probed in inputs {
             collection::check_cancel(cancel)?;
-            if !unique.insert(input.source.source_path.clone()) {
+            if !unique.insert(probed.frozen.source.source_path.clone()) {
                 return Err(CollectionPlanError::DuplicateIdentity);
             }
-            snapshots.push(SourceSnapshot::capture_images(std::slice::from_ref(
-                &input.source,
-            ))?);
-            sources.push(input.source.clone());
+            probed.snapshot.validate()?;
+            probed.frozen.factory.validate_snapshot()?;
+            sources.push(probed.frozen.source.clone());
+            snapshots.push(probed.snapshot);
+            frozen_inputs.push(probed.frozen);
+            probes.push(probed.probe);
+            pv_infos.extend(probed.pv_infos);
+            md_members.extend(probed.md_members);
+            btrfs_devices.push(probed.btrfs_devices);
         }
         let snapshot = SourceSnapshot::merged(&snapshots);
-        let content = CollectionContent::from_frozen(inputs)?;
-        Self::inspect_prepared(sources, snapshots, snapshot, content, preparation, cancel)
+        let content = CollectionContent::from_frozen(frozen_inputs)?;
+        Self::finalize_inspected(
+            super::collection::PreparedCollection {
+                canonical: sources,
+                source_snapshots: snapshots,
+                snapshot,
+                content,
+            },
+            (probes, pv_infos, md_members),
+            Some(&btrfs_devices),
+            preparation,
+            cancel,
+            std::time::Instant::now(),
+        )
     }
 
     pub fn probe_frozen(
         input: FrozenCollectionSource,
         cancel: &AtomicBool,
     ) -> Result<NativeCollectionProbe, CollectionPlanError> {
+        let frozen = input.clone();
         let source = input.source.clone();
         let snapshot = SourceSnapshot::capture_images(std::slice::from_ref(&source))?;
         let content = CollectionContent::from_frozen(vec![input])?;
@@ -360,6 +394,14 @@ impl ImageCollectionPlan {
                 device.device_count as usize,
             );
         }
+        let probed = ProbedCollectionSource {
+            frozen,
+            snapshot,
+            probe: probe.clone(),
+            pv_infos: pvs,
+            md_members: members,
+            btrfs_devices: devices.clone(),
+        };
         Ok(NativeCollectionProbe {
             probe,
             observations: observations
@@ -369,6 +411,7 @@ impl ImageCollectionPlan {
             lvm_members,
             lvm_groups,
             group_minimums,
+            probed,
         })
     }
 }
