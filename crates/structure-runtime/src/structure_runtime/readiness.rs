@@ -175,6 +175,12 @@ impl Readiness {
         true
     }
 
+    pub(super) fn admission_retry_count(&self, key: &str) -> u32 {
+        self.admission_retries
+            .get(key)
+            .map_or(0, |(attempts, _)| *attempts)
+    }
+
     pub(super) fn waiting_on_backoff(&self, key: &str) -> bool {
         self.admission_retries
             .get(key)

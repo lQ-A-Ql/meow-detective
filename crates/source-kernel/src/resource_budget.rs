@@ -279,27 +279,28 @@ impl ResourcePool {
         request: Resources,
         cancel: Option<&AtomicBool>,
     ) -> Result<ResourcePermit, ResourceError> {
-        self.admit(request, cancel, false)
+        self.admit(request, cancel, false, std::panic::Location::caller())
     }
 
     /// Acquire the complete budget at a boundary before holding resources needed by this work.
+    #[track_caller]
     pub fn acquire_blocking(
         &self,
         request: Resources,
         cancel: &AtomicBool,
     ) -> Result<ResourcePermit, ResourceError> {
-        self.admit(request, Some(cancel), true)
+        self.admit(request, Some(cancel), true, std::panic::Location::caller())
     }
 
-    #[track_caller]
     fn admit(
         &self,
         request: Resources,
         cancel: Option<&AtomicBool>,
         blocking: bool,
+        caller: &'static std::panic::Location<'static>,
     ) -> Result<ResourcePermit, ResourceError> {
         if let Some(pool) = self.routed() {
-            return pool.admit(request, cancel, blocking);
+            return pool.admit(request, cancel, blocking, caller);
         }
         if let Some(error) = request.limit_violation(self.0.limits) {
             return Err(error);
@@ -328,9 +329,10 @@ impl ResourcePool {
                 None => Duration::from_millis(10),
             };
             let next = state.current.plus(request);
-            let limits = self.limits_locked(&mut state);
+            let (limits, host_diag) = self.limits_with_diag_locked(&mut state);
             self.note_host_pressure(state.current, next, limits);
-            if next.fits_growth(state.current, limits) && self.grow_parent(next)? {
+            let fits = next.fits_growth(state.current, limits);
+            if fits && self.grow_parent(next, caller)? {
                 let mut recent = host::RecentGrant::default();
                 self.apply_usage(&mut state, next, &mut recent);
                 return Ok(ResourcePermit {
@@ -340,13 +342,17 @@ impl ResourcePool {
                 });
             }
             if !blocking {
-                tracing::debug!(
-                    request = ?request,
-                    current = ?state.current,
-                    limits = ?limits,
-                    caller = %std::panic::Location::caller(),
-                    "Evidence resource admission is busy"
-                );
+                if !fits {
+                    self.log_admission_busy(
+                        request,
+                        state.current,
+                        next,
+                        limits,
+                        host_diag,
+                        true,
+                        caller,
+                    );
+                }
                 return Err(ResourceError::Busy);
             }
             drop(state);

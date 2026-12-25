@@ -51,17 +51,18 @@ impl HostMemorySnapshot {
             ResourceProfile::Workstation => 1024 * MIB,
         };
         let resident = self.resident_bytes?;
-        let physical_growth = policy
+        let resident_target_headroom = policy
             .resident_target_bytes
             .saturating_sub(resident)
-            .saturating_sub(UNMANAGED_GROWTH_RESERVE)
-            .min(self.available_physical_bytes?.saturating_sub(reserve));
+            .saturating_sub(UNMANAGED_GROWTH_RESERVE);
+        let physical_headroom = self.available_physical_bytes?.saturating_sub(reserve);
+        let commit_headroom = self.available_commit_bytes?.saturating_sub(commit_reserve);
         Some(HostObservation {
             at: self.captured_at,
-            growth: [
-                physical_growth,
-                self.available_commit_bytes?.saturating_sub(commit_reserve),
-            ],
+            profile: policy.profile,
+            resident_target_headroom,
+            physical_headroom,
+            commit_headroom,
             usage: [resident, self.private_bytes?],
         })
     }

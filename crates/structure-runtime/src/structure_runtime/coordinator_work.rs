@@ -106,7 +106,7 @@ impl<'case> Coordinator<'case> {
                 self.readiness.defer_ready(key);
                 return Ok(CompletionStatus::Waiting);
             }
-            Err(RuntimeError::Target(TargetFailure::IoUnavailable))
+            Err(self.backoff_exhausted(&key, "execution"))
         } else {
             match result {
                 Ok(output) => {
@@ -129,7 +129,7 @@ impl<'case> Coordinator<'case> {
                             })));
                         }
                         Err(error) if super::proof_state::is_admission_busy(&error) => {
-                            Err(RuntimeError::Target(TargetFailure::IoUnavailable))
+                            Err(self.backoff_exhausted(&key, "preparation"))
                         }
                         Err(error) => Err(error),
                         Ok(prepared) => {
@@ -177,4 +177,19 @@ impl<'case> Coordinator<'case> {
         };
         self.fail(key, state, failure)
     }
+
+    fn backoff_exhausted(&self, key: &str, stage: &'static str) -> RuntimeError {
+        log_backoff_exhausted(key, self.readiness.admission_retry_count(key), stage)
+    }
+}
+
+pub(super) fn log_backoff_exhausted(key: &str, attempts: u32, stage: &'static str) -> RuntimeError {
+    tracing::warn!(
+        work_key = %key,
+        attempts,
+        stage,
+        reason = "admission_backoff_exhausted",
+        "Activity resource admission backoff exhausted; failing as IoUnavailable"
+    );
+    RuntimeError::Target(TargetFailure::IoUnavailable)
 }

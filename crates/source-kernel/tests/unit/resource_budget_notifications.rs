@@ -9,9 +9,13 @@ fn dynamic_pool(capacity: Arc<AtomicU64>) -> ResourcePool {
     });
     let at = std::time::Instant::now();
     Arc::get_mut(&mut pool.0).unwrap().host_headroom = Some(Arc::new(move || {
+        let g = capacity.load(Ordering::Acquire);
         Some(host::HostObservation {
             at,
-            growth: [capacity.load(Ordering::Acquire); 2],
+            profile: ResourceProfile::Standard,
+            resident_target_headroom: g,
+            physical_headroom: g,
+            commit_headroom: g,
             usage: [0; 2],
         })
     }));

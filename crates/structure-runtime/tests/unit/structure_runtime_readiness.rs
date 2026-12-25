@@ -106,6 +106,72 @@ fn dispatch_deferral_preserves_first_queue_time_and_releases_tracking() {
     assert!(readiness.dispatch_wait.is_empty());
 }
 
+#[test]
+fn admission_retry_count_tracks_attempts_through_exhaustion() {
+    let mut readiness = Readiness::default();
+    let key = "busy-activity";
+    assert_eq!(readiness.admission_retry_count(key), 0);
+    for expected in 1..=8 {
+        assert!(readiness.back_off_admission(key));
+        assert_eq!(readiness.admission_retry_count(key), expected);
+    }
+    assert!(!readiness.back_off_admission(key));
+    assert_eq!(readiness.admission_retry_count(key), 8);
+}
+
+#[test]
+fn backoff_exhausted_logs_structured_fields_and_returns_io_unavailable() {
+    let events = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let subscriber = ReadinessWarnCapture(events.clone());
+    let error = tracing::subscriber::with_default(subscriber, || {
+        crate::structure_runtime::coordinator_work::log_backoff_exhausted("work-1", 8, "execution")
+    });
+    assert!(matches!(
+        error,
+        crate::structure_runtime::RuntimeError::Target(
+            domain::structure::TargetFailure::IoUnavailable
+        )
+    ));
+    let recorded = events.lock().unwrap();
+    assert_eq!(recorded.len(), 1);
+    assert!(recorded[0].contains("work_key=work-1"));
+    assert!(recorded[0].contains("attempts=8"));
+    assert!(recorded[0].contains("stage=\"execution\""));
+    assert!(recorded[0].contains("reason=\"admission_backoff_exhausted\""));
+}
+
+struct ReadinessWarnCapture(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
+
+impl tracing::Subscriber for ReadinessWarnCapture {
+    fn enabled(&self, metadata: &tracing::Metadata<'_>) -> bool {
+        *metadata.level() <= tracing::Level::WARN
+    }
+
+    fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id {
+        tracing::span::Id::from_u64(1)
+    }
+
+    fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
+
+    fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
+
+    fn event(&self, event: &tracing::Event<'_>) {
+        struct Formatter(String);
+        impl tracing::field::Visit for Formatter {
+            fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+                self.0.push_str(&format!("{}={value:?} ", field.name()));
+            }
+        }
+        let mut visitor = Formatter(String::new());
+        event.record(&mut visitor);
+        self.0.lock().unwrap().push(visitor.0);
+    }
+
+    fn enter(&self, _: &tracing::span::Id) {}
+
+    fn exit(&self, _: &tracing::span::Id) {}
+}
+
 impl super::Readiness {
     pub(crate) fn register(
         &mut self,

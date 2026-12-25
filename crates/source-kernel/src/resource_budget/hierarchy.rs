@@ -106,7 +106,11 @@ impl ResourcePool {
             })
     }
 
-    pub(super) fn grow_parent(&self, next: Resources) -> Result<bool, ResourceError> {
+    pub(super) fn grow_parent(
+        &self,
+        next: Resources,
+        caller: &'static std::panic::Location<'static>,
+    ) -> Result<bool, ResourceError> {
         let Some(parent) = &self.0.parent else {
             return Ok(true);
         };
@@ -124,25 +128,22 @@ impl ResourcePool {
             .expect("resource pool lock poisoned");
         let total = state.current.minus(parent.request).plus(request);
         let active = parent.pool.active();
-        let limits = parent.pool.limits_locked(&mut state);
+        let (limits, host_diag) = parent.pool.limits_with_diag_locked(&mut state);
         let fits = total.fits_growth(state.current, limits);
         if !active || !fits {
             parent.pool.note_host_pressure(state.current, total, limits);
-            tracing::debug!(
-                parent_is_root = parent.pool.0.parent.is_none(),
-                parent_host_memory = parent.pool.0.host_headroom.is_some(),
-                parent_active = active,
-                parent_fits = fits,
-                next = ?next,
-                current = ?state.current,
-                proposed = ?total,
-                limits = ?limits,
-                request = ?request,
-                "Evidence parent resource admission is busy"
+            parent.pool.log_admission_busy(
+                request,
+                state.current,
+                total,
+                limits,
+                host_diag,
+                active,
+                caller,
             );
             return Ok(false);
         }
-        if !parent.pool.grow_parent(total)? {
+        if !parent.pool.grow_parent(total, caller)? {
             return Ok(false);
         }
         parent

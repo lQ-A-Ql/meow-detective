@@ -121,7 +121,10 @@ fn refresh_without_usage_growth_keeps_lazy_grants_and_commit_is_independent() {
     let now = Instant::now();
     let live = Arc::new(Mutex::new(Some(HostObservation {
         at: now,
-        growth: [100, 100],
+        profile: ResourceProfile::Standard,
+        resident_target_headroom: 100,
+        physical_headroom: 100,
+        commit_headroom: 100,
         usage: [20, 20],
     })));
     let bytes = |bytes| Resources {
@@ -135,10 +138,13 @@ fn refresh_without_usage_growth_keeps_lazy_grants_and_commit_is_independent() {
     let workspace = root.bounded_scope(bytes(300), None).unwrap();
     let pool = workspace.pool();
     let existing = pool.try_acquire(bytes(80), None).unwrap();
-    let advance = |millis, growth, usage| {
+    let advance = |millis, growth: [u64; 2], usage| {
         *live.lock().unwrap() = Some(HostObservation {
             at: now + Duration::from_millis(millis),
-            growth,
+            profile: ResourceProfile::Standard,
+            resident_target_headroom: growth[0],
+            physical_headroom: growth[0],
+            commit_headroom: growth[1],
             usage,
         });
     };
@@ -213,9 +219,8 @@ trait IncrementalPolicy {
 impl IncrementalPolicy for HostMemorySnapshot {
     fn growth_bytes(&self, policy: ProcessResourcePolicy, outstanding: u64, now: Instant) -> u64 {
         self.observation(policy, now).map_or(0, |sample| {
-            sample.growth[0]
-                .min(sample.growth[1])
-                .saturating_sub(outstanding)
+            let growth = sample.growth();
+            growth[0].min(growth[1]).saturating_sub(outstanding)
         })
     }
 }
@@ -237,9 +242,13 @@ fn root_growth_is_shared_and_live_grants_survive_resampling() {
     let headroom = observed.clone();
     let at = Instant::now();
     Arc::get_mut(&mut root.0).unwrap().host_headroom = Some(Arc::new(move || {
+        let g = headroom.load(Ordering::Acquire);
         Some(HostObservation {
             at,
-            growth: [headroom.load(Ordering::Acquire); 2],
+            profile: ResourceProfile::Standard,
+            resident_target_headroom: g,
+            physical_headroom: g,
+            commit_headroom: g,
             usage: [0; 2],
         })
     }));
@@ -294,9 +303,13 @@ fn floor_operations_and_new_workspaces_share_the_same_dynamic_headroom() {
     let sample = headroom.clone();
     let at = Instant::now();
     Arc::get_mut(&mut root.0).unwrap().host_headroom = Some(Arc::new(move || {
+        let g = sample.load(Ordering::Acquire);
         Some(HostObservation {
             at,
-            growth: [sample.load(Ordering::Acquire); 2],
+            profile: ResourceProfile::Standard,
+            resident_target_headroom: g,
+            physical_headroom: g,
+            commit_headroom: g,
             usage: [0; 2],
         })
     }));
@@ -363,4 +376,175 @@ fn ordinary_and_workspace_admission_do_not_add_rss_back_to_host_headroom() {
     assert!(root.take_reclaim_request());
     drop((first, second));
     assert_eq!(root.available().bytes, 128 * MIB);
+}
+
+#[test]
+fn host_observation_and_diagnostics_distinguish_raw_axes_and_pending_deduction() {
+    use super::super::{ResourcePool, Resources};
+
+    let now = Instant::now();
+    let policy = policy(ResourceProfile::Workstation);
+    let mut snap = sample(now);
+    snap.resident_bytes = Some(policy.resident_target_bytes - 456 * MIB);
+    snap.available_physical_bytes = Some(1024 * MIB + 512 * MIB);
+    snap.available_commit_bytes = Some(1024 * MIB + 100 * MIB);
+    let obs = snap.observation(policy, now).unwrap();
+    assert_eq!(obs.profile, ResourceProfile::Workstation);
+    assert_eq!(obs.resident_target_headroom, 200 * MIB);
+    assert_eq!(obs.physical_headroom, 512 * MIB);
+    assert_eq!(obs.commit_headroom, 100 * MIB);
+
+    let mut charges = ledger::HostCharges::default();
+    let (remaining, diag) = charges.remaining_with_diag(Some(obs), 80 * MIB);
+    assert_eq!(remaining, 20 * MIB);
+    assert_eq!(diag.pending, [80 * MIB, 80 * MIB]);
+    assert_eq!(diag.effective_resident_target_headroom, Some(120 * MIB));
+    assert_eq!(diag.effective_physical_headroom, Some(432 * MIB));
+    assert_eq!(diag.effective_commit_headroom, Some(20 * MIB));
+    let current = Resources {
+        bytes: 80 * MIB,
+        ..Default::default()
+    };
+    let proposed = Resources {
+        bytes: 120 * MIB,
+        ..Default::default()
+    };
+    let static_limits = Resources {
+        bytes: 4096 * MIB,
+        ..Default::default()
+    };
+    let effective = Resources {
+        bytes: 100 * MIB,
+        ..Default::default()
+    };
+    assert_eq!(
+        ledger::limiting_factor(
+            current,
+            proposed,
+            static_limits,
+            effective,
+            Some(diag),
+            true
+        ),
+        "commit"
+    );
+    assert_eq!(
+        ledger::limiting_factor(
+            current,
+            Resources {
+                bytes: 5000 * MIB,
+                ..Default::default()
+            },
+            static_limits,
+            effective,
+            Some(diag),
+            true
+        ),
+        "static_bytes"
+    );
+    assert_eq!(
+        ledger::limiting_factor(current, proposed, static_limits, effective, None, true),
+        "static_bytes"
+    );
+    assert_eq!(
+        ledger::limiting_factor(
+            current,
+            proposed,
+            static_limits,
+            effective,
+            Some(diag),
+            false
+        ),
+        "parent_inactive"
+    );
+
+    let root = ResourcePool::new(static_limits);
+    let child = root.bounded_scope(static_limits, None).unwrap();
+    assert!(root.0.parent.is_none());
+    assert!(child.pool().0.parent.is_some());
+}
+
+#[test]
+fn child_pool_rejection_logs_root_host_diagnostics_and_external_caller() {
+    use super::super::{ResourceError, ResourcePool, Resources};
+
+    let now = Instant::now();
+    let policy = policy(ResourceProfile::Workstation);
+    let mut snap = sample(now);
+    snap.resident_bytes = Some(policy.resident_target_bytes - 456 * MIB);
+    snap.available_physical_bytes = Some(1024 * MIB + 512 * MIB);
+    snap.available_commit_bytes = Some(1024 * MIB + 100 * MIB);
+    let obs = snap.observation(policy, now).unwrap();
+
+    let mut root = ResourcePool::new(Resources {
+        bytes: 4096 * MIB,
+        ..Default::default()
+    });
+    Arc::get_mut(&mut root.0).unwrap().host_headroom = Some(Arc::new(move || Some(obs)));
+    let _held = root
+        .try_acquire(
+            Resources {
+                bytes: 80 * MIB,
+                ..Default::default()
+            },
+            None,
+        )
+        .unwrap();
+    let child = root.bounded_scope(root.static_limits(), None).unwrap();
+    let events = Arc::new(Mutex::new(Vec::<String>::new()));
+    let subscriber = DebugCapture(events.clone());
+    let err = tracing::subscriber::with_default(subscriber, || {
+        child.pool().try_acquire(
+            Resources {
+                bytes: 40 * MIB,
+                ..Default::default()
+            },
+            None,
+        )
+    });
+    assert!(matches!(err, Err(ResourceError::Busy)));
+    let recorded = events.lock().unwrap();
+    assert_eq!(recorded.len(), 1);
+    let line = &recorded[0];
+    assert!(line.contains("has_parent=false"), "{line}");
+    assert!(line.contains("limiting_factor=\"commit\""), "{line}");
+    assert!(line.contains("pending_physical="), "{line}");
+    assert!(line.contains("pending_commit="), "{line}");
+    assert!(line.contains("commit_headroom=Some("), "{line}");
+    assert!(line.contains("effective_commit_headroom=Some("), "{line}");
+    assert!(line.contains("host_memory.rs"), "{line}");
+    assert!(!line.contains("resource_budget.rs"), "{line}");
+    assert!(!line.contains("hierarchy.rs"), "{line}");
+}
+
+struct DebugCapture(Arc<Mutex<Vec<String>>>);
+
+impl tracing::Subscriber for DebugCapture {
+    fn enabled(&self, metadata: &tracing::Metadata<'_>) -> bool {
+        *metadata.level() <= tracing::Level::DEBUG
+    }
+
+    fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id {
+        tracing::span::Id::from_u64(1)
+    }
+
+    fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
+
+    fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
+
+    fn event(&self, event: &tracing::Event<'_>) {
+        struct Formatter(String);
+        impl tracing::field::Visit for Formatter {
+            fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+                self.0.push_str(&format!("{}={value:?} ", field.name()));
+            }
+        }
+        let mut visitor = Formatter(String::new());
+        event.record(&mut visitor);
+        self.0.lock().unwrap().push(visitor.0);
+    }
+
+    fn enter(&self, _: &tracing::span::Id) {}
+
+    fn exit(&self, _: &tracing::span::Id) {}
 }
