@@ -26,6 +26,14 @@ impl<'a> SourceReadContext<'a> {
         self.source_conn
     }
 
+    pub fn set_xfs_scratch(&mut self, allowance: Option<crate::file_service::XfsScratchAllowance>) {
+        self.state.xfs_scratch = allowance;
+    }
+
+    pub fn take_xfs_scratch(&mut self) -> Option<crate::file_service::XfsScratchAllowance> {
+        self.state.xfs_scratch.take()
+    }
+
     pub fn read_file_header_by_id(
         &mut self,
         file_id: &FileEntryId,
@@ -51,12 +59,14 @@ impl<'a> SourceReadContext<'a> {
         let descriptor = descriptor_for_file_with_cache(&mut *self, file_id)?;
         if descriptor.source_kind == "ceph_rbd" {
             let runtime = self.derived_runtime()?.clone();
+            let xfs_scratch = self.state.xfs_scratch.take();
             return self.state.derived_reads.read_file_header(
                 &self.source_conn,
                 &self.data_source_id,
                 &runtime,
                 &descriptor,
                 max_bytes,
+                xfs_scratch,
             );
         }
         if let Some(bytes) = self.read_native_header(&descriptor, max_bytes)? {
@@ -106,12 +116,14 @@ impl<'a> SourceReadContext<'a> {
             return read_file_header_for_descriptor_with_context(self, &descriptor, max_bytes);
         }
         let runtime = self.derived_runtime()?.clone();
+        let xfs_scratch = self.state.xfs_scratch.take();
         self.state.derived_reads.read_file_header(
             &self.source_conn,
             &self.data_source_id,
             &runtime,
             &descriptor,
             max_bytes,
+            xfs_scratch,
         )
     }
 
@@ -149,7 +161,12 @@ impl<'a> SourceReadContext<'a> {
                 self.read_scope.clone(),
             )
             .map(Arc::new)
-            .map_err(|error| FileServiceError::other(error.to_string()))?;
+            .map_err(|error| {
+                if let Some(resource) = source_kernel::resources::ResourceError::find(&error) {
+                    return FileServiceError::Io((*resource).into_io());
+                }
+                FileServiceError::other(error.to_string())
+            })?;
             self.require_read_scope(runtime.read_scope())?;
             self.state.derived_runtime = Some(runtime);
         }

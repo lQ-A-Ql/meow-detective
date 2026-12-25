@@ -31,7 +31,10 @@ mod source_run;
 mod viewer;
 mod visibility;
 
-pub use block_filesystem::open_block_filesystem;
+pub use block_filesystem::{
+    open_block_filesystem, open_block_filesystem_with_scratch, XfsScratchAllowance,
+    DEFAULT_XFS_SCRATCH_BYTES,
+};
 mod native_filesystem;
 pub(crate) mod registered_partition;
 pub(crate) use browse::get_file_jump_context;

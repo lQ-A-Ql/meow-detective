@@ -85,6 +85,7 @@ struct SourceReadState {
     bounded_readers: bool,
     prepared_lvm: Option<Arc<crate::lvm::PreparedLvmFilesystem>>,
     prepared_lvm_partitions: Option<Vec<crate::file_service::viewer::PreviewPartitionCandidate>>,
+    xfs_scratch: Option<crate::file_service::XfsScratchAllowance>,
 }
 
 impl Default for SourceReadState {
@@ -113,6 +114,7 @@ impl Default for SourceReadState {
             bounded_readers: false,
             prepared_lvm: None,
             prepared_lvm_partitions: None,
+            xfs_scratch: None,
         }
     }
 }

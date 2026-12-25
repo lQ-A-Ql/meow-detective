@@ -101,9 +101,9 @@ impl XfsReader {
             let bytes = usize::try_from(scan_bytes)
                 .map_err(|_| fs_out_of_memory("XFS directory block exceeds addressable memory"))?;
             // Raw block plus the record vector and decoded names for this block.
-            let slots = bytes / 16;
             let _block = self.reserve_catalog_memory(
-                4 * bytes + 2 * slots * std::mem::size_of::<XfsDirectoryEntry>(),
+                crate::XfsMemoryPurpose::DirBlockScratch,
+                Self::directory_block_scratch_bytes(bytes),
             )?;
             match self
                 .add_fsblocks_within_ag(extent.start_block, relative_fsb)
@@ -133,7 +133,7 @@ impl XfsReader {
         target.append(
             entries,
             &mut CatalogMemory::new(&mut |_| Ok(()), &mut |bytes| {
-                self.reserve_catalog_memory(bytes)
+                self.reserve_catalog_memory(crate::XfsMemoryPurpose::DirEntriesGrow, bytes)
             }),
         )
     }

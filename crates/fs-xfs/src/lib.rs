@@ -22,7 +22,7 @@ pub use rewrite::{
     XfsFileRewritePatch, XfsFileRewritePlan, XfsInPlaceAssessment, XfsRewriteBlocker,
 };
 
-pub use reader::XfsReader;
+pub use reader::{XfsMemoryPurpose, XfsReader};
 
 pub(crate) use reader::{
     be_u16, be_u32, be_u64, di_off, XfsExtent, BMA3_MAGIC, BMAP_MAGIC, BMBT_BLOCK_HDR_SIZE,

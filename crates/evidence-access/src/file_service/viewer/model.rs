@@ -160,6 +160,10 @@ pub trait PreviewReadContext {
     ) -> Result<Option<Vec<u8>>, crate::file_service::FileServiceError> {
         Ok(None)
     }
+
+    fn take_xfs_scratch_allowance(&mut self) -> Option<crate::file_service::XfsScratchAllowance> {
+        None
+    }
 }
 
 impl<T: SourceReadAccess + ?Sized> PreviewReadContext for &T {
@@ -233,6 +237,10 @@ where
         length: usize,
     ) -> Result<Option<Vec<u8>>, crate::file_service::FileServiceError> {
         (**self).read_cephfs_range(descriptor, offset, length)
+    }
+
+    fn take_xfs_scratch_allowance(&mut self) -> Option<crate::file_service::XfsScratchAllowance> {
+        (**self).take_xfs_scratch_allowance()
     }
 }
 

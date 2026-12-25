@@ -6,7 +6,7 @@ use evidence_core::FileSystemReader;
 use ::ceph_reconstruction::ceph_reconstruction::DerivedRbdRuntime;
 
 use crate::file_service::{
-    derived_filesystem::open_derived_filesystem,
+    derived_filesystem::open_derived_filesystem_with_scratch,
     filesystem_locators::{
         derived_filesystem_locator_scope, persist_filesystem_locators, restore_filesystem_locators,
         RestoredFilesystemLocatorCounts,
@@ -75,11 +75,13 @@ impl DerivedSourceReadCache {
         runtime: &Arc<DerivedRbdRuntime>,
         descriptor: &PreviewDescriptor,
         max_bytes: usize,
+        xfs_scratch: Option<crate::file_service::XfsScratchAllowance>,
     ) -> Result<Vec<u8>, FileServiceError> {
         let bounded = max_bytes.min(usize::try_from(descriptor.size).unwrap_or(usize::MAX));
         let mut bytes =
             Vec::with_capacity(bounded.min(infrastructure::constants::MAX_RANGE_LENGTH));
         let mut offset = 0u64;
+        let mut xfs_scratch = xfs_scratch;
         while bytes.len() < bounded {
             let length = (bounded - bytes.len()).min(infrastructure::constants::MAX_RANGE_LENGTH);
             let chunk = self.read_file_range(
@@ -89,6 +91,7 @@ impl DerivedSourceReadCache {
                 descriptor,
                 offset,
                 length,
+                xfs_scratch.take(),
             )?;
             if chunk.is_empty() {
                 break;
@@ -103,6 +106,7 @@ impl DerivedSourceReadCache {
         Ok(bytes)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn read_file_range(
         &mut self,
         source_conn: &(impl persistence_source::SourceReadAccess + ?Sized),
@@ -111,6 +115,7 @@ impl DerivedSourceReadCache {
         descriptor: &PreviewDescriptor,
         offset: u64,
         length: usize,
+        xfs_scratch: Option<crate::file_service::XfsScratchAllowance>,
     ) -> Result<Vec<u8>, FileServiceError> {
         runtime.validate()?;
         let bytes = self.read_file_range_inner(
@@ -120,11 +125,13 @@ impl DerivedSourceReadCache {
             descriptor,
             offset,
             length,
+            xfs_scratch,
         )?;
         runtime.validate()?;
         Ok(bytes)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn read_file_range_inner(
         &mut self,
         source_conn: &(impl persistence_source::SourceReadAccess + ?Sized),
@@ -133,6 +140,7 @@ impl DerivedSourceReadCache {
         descriptor: &PreviewDescriptor,
         offset: u64,
         length: usize,
+        xfs_scratch: Option<crate::file_service::XfsScratchAllowance>,
     ) -> Result<Vec<u8>, FileServiceError> {
         if let Some(resolved) = self.resolved_paths.get(&descriptor.file_id).cloned() {
             if let Some(filesystem) = self.filesystems.get(&resolved.filesystem_key) {
@@ -154,7 +162,7 @@ impl DerivedSourceReadCache {
         let candidate = exact_partition_candidate(descriptor)?;
         let key = filesystem_key(candidate)?;
         if !self.filesystems.contains_key(&key) {
-            let filesystem = open_derived_filesystem(runtime, candidate)?;
+            let filesystem = open_derived_filesystem_with_scratch(runtime, candidate, xfs_scratch)?;
             let catalog_fingerprint =
                 source_kernel::storage::catalog_fingerprint(runtime.lineage_fingerprint());
             let locator_scope = derived_filesystem_locator_scope(&catalog_fingerprint, candidate)?;

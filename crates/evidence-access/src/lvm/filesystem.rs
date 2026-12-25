@@ -45,12 +45,21 @@ impl PreparedLvmFilesystem {
         &self,
         candidate: &crate::file_service::PreviewPartitionCandidate,
     ) -> Result<Box<dyn FileSystemReader + Send>, FileServiceError> {
+        self.preview_filesystem_with_scratch(candidate, None)
+    }
+
+    pub fn preview_filesystem_with_scratch(
+        &self,
+        candidate: &crate::file_service::PreviewPartitionCandidate,
+        xfs_scratch: Option<crate::file_service::XfsScratchAllowance>,
+    ) -> Result<Box<dyn FileSystemReader + Send>, FileServiceError> {
         let reader = self.pool.open_volume(self.index)?;
-        open_block_filesystem(
+        crate::file_service::open_block_filesystem_with_scratch(
             candidate.filesystem_kind,
             reader,
             candidate.offset,
             candidate.length,
+            xfs_scratch,
         )
     }
 

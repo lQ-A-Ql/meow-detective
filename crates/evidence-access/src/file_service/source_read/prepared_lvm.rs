@@ -26,9 +26,11 @@ impl SourceReadContext<'_> {
         let candidate = self.prepared_partition(descriptor)?;
         let key = format!("prepared-lvm:{}", candidate.partition_index);
         if !self.state.native_filesystems.contains_key(&key) {
-            self.state
-                .native_filesystems
-                .insert(key.clone(), filesystem.preview_filesystem(&candidate)?);
+            let xfs_scratch = self.state.xfs_scratch.take();
+            self.state.native_filesystems.insert(
+                key.clone(),
+                filesystem.preview_filesystem_with_scratch(&candidate, xfs_scratch)?,
+            );
         }
         let filesystem = self
             .state
@@ -66,7 +68,8 @@ impl SourceReadContext<'_> {
         };
         prepared.validate_descriptor(Path::new(&descriptor.source_path))?;
         let candidate = self.prepared_partition(descriptor)?;
-        let filesystem = prepared.preview_filesystem(&candidate)?;
+        let filesystem =
+            prepared.preview_filesystem_with_scratch(&candidate, self.state.xfs_scratch.take())?;
         for path in descriptor_image_path_candidates(descriptor) {
             match filesystem.read_file_range(&path, 0, 0) {
                 Ok(_) => {

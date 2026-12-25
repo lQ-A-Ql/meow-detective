@@ -139,6 +139,10 @@ impl PreviewReadContext for SourceReadContext<'_> {
             .map(Some)
             .map_err(Into::into)
     }
+
+    fn take_xfs_scratch_allowance(&mut self) -> Option<crate::file_service::XfsScratchAllowance> {
+        self.state.xfs_scratch.take()
+    }
 }
 
 impl SourceReadContext<'_> {

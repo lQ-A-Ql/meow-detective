@@ -221,7 +221,9 @@ impl XfsReader {
             let mut cache = self.directory_inode_cache.borrow_mut();
             if cache.len() < MAX_DIRECTORY_INODE_CACHE_ENTRIES && !cache.contains_key(&ino) {
                 let bytes = inode.len() + 3 * (std::mem::size_of::<(u64, Vec<u8>)>() + 1);
-                if let Ok(hold) = self.reserve_catalog_memory(bytes) {
+                if let Ok(hold) =
+                    self.reserve_catalog_memory(crate::XfsMemoryPurpose::InodeCache, bytes)
+                {
                     cache.insert(
                         ino,
                         CachedDirectoryInode {

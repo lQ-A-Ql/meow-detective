@@ -64,9 +64,10 @@ pub use path::entry_image_path_candidates;
 pub(crate) use path::{descriptor_file_entry, descriptor_image_path_candidates};
 pub(crate) use range::file_id_from_handle;
 pub(crate) use range_fs::{
-    open_filesystem_reader, try_read_bitlocker_ntfs_range_for_descriptor,
-    try_read_exfat_image_range_for_descriptor, try_read_fat_image_range_for_descriptor,
-    try_read_linux_image_range_for_descriptor, try_read_ntfs_image_range_for_descriptor,
+    open_filesystem_reader, open_filesystem_reader_with_scratch,
+    try_read_bitlocker_ntfs_range_for_descriptor, try_read_exfat_image_range_for_descriptor,
+    try_read_fat_image_range_for_descriptor, try_read_linux_image_range_for_descriptor,
+    try_read_ntfs_image_range_for_descriptor,
 };
 pub(crate) use validation::{validate_file_encryption_status, validate_readable_file_entry};
 

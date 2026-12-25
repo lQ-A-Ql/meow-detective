@@ -5,7 +5,7 @@ use evidence_core::EvidenceReader;
 use source_kernel::partition_probe::ImageFilesystemKind;
 
 use crate::file_service::{
-    open_block_filesystem,
+    open_block_filesystem_with_scratch,
     viewer::{
         descriptor_image_path_candidates, exact_partition_candidate,
         mft_file_locator_from_entry_id, open_first_image_path_seekable, PreviewDescriptor,
@@ -24,7 +24,15 @@ where
     let candidate = exact_partition_candidate(descriptor)?;
     let (reader, offset, filesystem_kind) =
         context.open_candidate_block_reader(descriptor, candidate)?;
-    open_candidate_file(reader, offset, filesystem_kind, descriptor, candidate)
+    let xfs_scratch = context.take_xfs_scratch_allowance();
+    open_candidate_file(
+        reader,
+        offset,
+        filesystem_kind,
+        descriptor,
+        candidate,
+        xfs_scratch,
+    )
 }
 
 fn open_candidate_file(
@@ -33,6 +41,7 @@ fn open_candidate_file(
     kind: ImageFilesystemKind,
     descriptor: &PreviewDescriptor,
     candidate: &PreviewPartitionCandidate,
+    xfs_scratch: Option<crate::file_service::XfsScratchAllowance>,
 ) -> Result<RangeContentReader, FileServiceError> {
     let paths = descriptor_image_path_candidates(descriptor);
     if kind == ImageFilesystemKind::Ntfs {
@@ -44,7 +53,8 @@ fn open_candidate_file(
             &paths,
         );
     }
-    let filesystem = open_block_filesystem(kind, reader, offset, candidate.length)?;
+    let filesystem =
+        open_block_filesystem_with_scratch(kind, reader, offset, candidate.length, xfs_scratch)?;
     open_first_image_path_seekable(filesystem, &paths, descriptor.size)
         .map_err(FileServiceError::Io)
 }

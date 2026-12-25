@@ -112,8 +112,10 @@ pub(crate) fn be_u64(buf: &[u8], off: usize) -> u64 {
     ])
 }
 
-type CatalogReserve = dyn Fn(usize) -> io::Result<Option<CatalogMemoryHold>> + Send + Sync;
+type CatalogReserve =
+    dyn Fn(XfsMemoryPurpose, usize) -> io::Result<Option<CatalogMemoryHold>> + Send + Sync;
 mod admission;
+pub use admission::XfsMemoryPurpose;
 
 pub(crate) struct CachedLocator {
     pub(crate) inode: u64,

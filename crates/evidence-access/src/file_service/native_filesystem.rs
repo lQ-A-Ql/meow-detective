@@ -23,6 +23,14 @@ pub(super) fn open_preview_filesystem(
     reader: Box<dyn EvidenceReader>,
     candidate: &PreviewPartitionCandidate,
 ) -> Result<Box<dyn FileSystemReader + Send>, FileServiceError> {
+    open_preview_filesystem_with_scratch(reader, candidate, None)
+}
+
+pub(super) fn open_preview_filesystem_with_scratch(
+    reader: Box<dyn EvidenceReader>,
+    candidate: &PreviewPartitionCandidate,
+    xfs_scratch: Option<super::XfsScratchAllowance>,
+) -> Result<Box<dyn FileSystemReader + Send>, FileServiceError> {
     let (reader, offset) = if let Some(identity) = &candidate.lvm_identity {
         let pool = fs_lvm::LvmPool::discover(vec![reader], identity.pv_offsets.clone())
             .map_err(|error| FileServiceError::Io(std::io::Error::other(error)))?;
@@ -34,5 +42,11 @@ pub(super) fn open_preview_filesystem(
     } else {
         (reader, candidate.offset)
     };
-    super::open_block_filesystem(candidate.filesystem_kind, reader, offset, candidate.length)
+    super::open_block_filesystem_with_scratch(
+        candidate.filesystem_kind,
+        reader,
+        offset,
+        candidate.length,
+        xfs_scratch,
+    )
 }

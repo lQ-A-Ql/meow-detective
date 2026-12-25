@@ -143,7 +143,9 @@ impl XfsReader {
             // Capacity includes the exported path/locator while publishing hints.
             let bytes =
                 2 * path.capacity() + 3 * (std::mem::size_of::<(String, CachedLocator)>() + 1) + 64;
-            if let Ok(hold) = self.reserve_catalog_memory(bytes) {
+            if let Ok(hold) =
+                self.reserve_catalog_memory(crate::XfsMemoryPurpose::LocatorCache, bytes)
+            {
                 cache.insert(
                     path,
                     CachedLocator {

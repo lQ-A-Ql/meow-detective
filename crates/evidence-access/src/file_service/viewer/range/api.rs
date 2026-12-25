@@ -218,8 +218,13 @@ where
     let paths = descriptor_image_path_candidates(descriptor);
     let candidate = exact_partition_candidate(descriptor)?;
     let (reader, fs_offset, kind) = context.open_candidate_block_reader(descriptor, candidate)?;
-    let filesystem =
-        crate::file_service::open_block_filesystem(kind, reader, fs_offset, candidate.length)?;
+    let filesystem = crate::file_service::open_block_filesystem_with_scratch(
+        kind,
+        reader,
+        fs_offset,
+        candidate.length,
+        context.take_xfs_scratch_allowance(),
+    )?;
     let reader = crate::file_service::viewer::open_first_image_path_seekable(
         filesystem,
         &paths,
