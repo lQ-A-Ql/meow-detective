@@ -88,21 +88,6 @@ pub fn materialize_file_activity_with_progress(
     projection_fjall::materialize(conn, platform, cancel_token, &identity, policy, progress)
 }
 
-pub fn materialize_file_activity_with_identity(
-    conn: &mut SourceWriteSession,
-    platform: DataSourcePlatform,
-    cancel_token: &AtomicBool,
-    input_identity: &str,
-) -> Result<TimelineProjectionStats, TimelineProjectionError> {
-    materialize_file_activity_with_identity_and_policy(
-        conn,
-        platform,
-        cancel_token,
-        input_identity,
-        TimelineProjectionPolicy::default(),
-    )
-}
-
 pub fn materialize_file_activity_with_identity_and_policy(
     conn: &mut SourceWriteSession,
     platform: DataSourcePlatform,
@@ -118,12 +103,6 @@ pub fn materialize_file_activity_with_identity_and_policy(
         ));
     }
     projection_fjall::materialize(conn, platform, cancel_token, input_identity, policy, None)
-}
-
-pub fn materialize_file_activity_unknown(
-    conn: &mut SourceWriteSession,
-) -> Result<TimelineProjectionStats, TimelineProjectionError> {
-    materialize_file_activity(conn, DataSourcePlatform::Unknown, &AtomicBool::new(false))
 }
 
 fn ensure_not_cancelled(cancel_token: &AtomicBool) -> Result<(), TimelineProjectionError> {

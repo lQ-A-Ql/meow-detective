@@ -10,7 +10,6 @@ use domain::{
 };
 use evidence_access::storage_pools as mdraid;
 use evidence_access::storage_pools::MdRaidArrayPlan;
-use evidence_access::storage_pools::MdRaidDiscoveryMember;
 use persistence_source::runtime::partition_projection_marker;
 use persistence_source::store;
 use persistence_sqlite::repositories::CatalogPublicationRepo;
@@ -77,12 +76,11 @@ fn direct_array(fixture: &Fixture, profile: &str) -> RegisteredArray {
     let kind = DataSourceKind::Raw;
     let members = paths
         .iter()
-        .map(|path| MdRaidDiscoveryMember {
-            source_path: path,
-            source_kind: &kind,
+        .map(|path| {
+            evidence_access::datasource_service::LvmDiscoverySource::new(path, kind.clone())
         })
         .collect::<Vec<_>>();
-    let mut plans = mdraid::discover_linux_evidence_set_mdraid(&members).unwrap();
+    let mut plans = discover_mdraid_for_test(&members).unwrap();
     assert_eq!(plans.len(), 1);
     let plan = plans.pop().unwrap();
     let mut native = mdraid::open_mdraid_reader(&plan, &AtomicBool::new(false)).unwrap();
@@ -122,12 +120,11 @@ pub fn cross_pv_lvm_array(fixture: &Fixture) -> RegisteredArray {
     let kind = DataSourceKind::Raw;
     let members = paths
         .iter()
-        .map(|path| MdRaidDiscoveryMember {
-            source_path: path,
-            source_kind: &kind,
+        .map(|path| {
+            evidence_access::datasource_service::LvmDiscoverySource::new(path, kind.clone())
         })
         .collect::<Vec<_>>();
-    let mut plans = mdraid::discover_linux_evidence_set_mdraid(&members).unwrap();
+    let mut plans = discover_mdraid_for_test(&members).unwrap();
     assert_eq!(plans.len(), 1);
     let plan = plans.pop().unwrap();
     assert!(plan
@@ -326,4 +323,15 @@ pub(super) fn publish_metadata(fixture: &Fixture, source: &DataSource, fingerpri
         &source.id,
     )
     .unwrap();
+}
+
+fn discover_mdraid_for_test(
+    sources: &[evidence_access::datasource_service::LvmDiscoverySource],
+) -> Result<
+    Vec<evidence_access::storage_pools::MdRaidArrayPlan>,
+    evidence_access::storage_pools::MdRaidPlanError,
+> {
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let plan = evidence_access::datasource_service::ImageCollectionPlan::prepare(sources, &cancel)?;
+    evidence_access::storage_pools::discover_mdraid_from_collection(&plan, &cancel)
 }

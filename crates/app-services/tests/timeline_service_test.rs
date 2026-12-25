@@ -38,8 +38,12 @@ fn project_catalog(
     source: &domain::DataSourceId,
 ) -> Result<u64, structure_runtime::runs::TimelineProjectionError> {
     source_generation::seal(connection, source);
-    structure_runtime::runs::materialize_file_activity_unknown(connection)
-        .map(|projection| projection.inserted_count)
+    structure_runtime::runs::materialize_file_activity(
+        connection,
+        domain::DataSourcePlatform::Unknown,
+        &std::sync::atomic::AtomicBool::new(false),
+    )
+    .map(|projection| projection.inserted_count)
 }
 
 #[test]

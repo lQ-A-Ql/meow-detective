@@ -19,34 +19,6 @@ mod phase;
 mod registration;
 mod validator;
 
-pub fn materialize_lvm_volume(
-    conn: &mut persistence_sqlite::CaseWriteSession,
-    case_root: &std::path::Path,
-    case_id: &CaseId,
-    plan: &LvmVolumePlan,
-    inputs: &[domain::structure::SourceRevisionRef],
-) -> Result<DataSource, LvmPlanError> {
-    materialize_lvm_volume_with_cancel(
-        conn,
-        case_root,
-        case_id,
-        plan,
-        inputs,
-        &AtomicBool::new(false),
-    )
-}
-
-pub fn materialize_lvm_volume_with_cancel(
-    conn: &mut persistence_sqlite::CaseWriteSession,
-    case_root: &std::path::Path,
-    case_id: &CaseId,
-    plan: &LvmVolumePlan,
-    inputs: &[domain::structure::SourceRevisionRef],
-    cancel: &AtomicBool,
-) -> Result<DataSource, LvmPlanError> {
-    materialize_lvm_volume_with_guard(conn, case_root, case_id, plan, inputs, cancel, None, None)
-}
-
 #[allow(clippy::too_many_arguments)]
 pub fn materialize_lvm_volume_with_guard(
     conn: &mut persistence_sqlite::CaseWriteSession,

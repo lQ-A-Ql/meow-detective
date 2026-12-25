@@ -26,24 +26,23 @@ impl NativeDerived {
         let kind = DataSourceKind::Raw;
         let members = paths
             .iter()
-            .map(
-                |path| evidence_access::storage_pools::MdRaidDiscoveryMember {
-                    source_path: path,
-                    source_kind: &kind,
-                },
-            )
+            .map(|path| {
+                evidence_access::datasource_service::LvmDiscoverySource::new(path, kind.clone())
+            })
             .collect::<Vec<_>>();
-        let mut arrays =
-            evidence_access::storage_pools::discover_linux_evidence_set_mdraid(&members).unwrap();
+        let mut arrays = discover_mdraid_for_test(&members).unwrap();
         assert_eq!(arrays.len(), 1);
         let array = arrays.pop().unwrap();
         let parents = register_inputs(&case, &array.source_content);
-        let source = source_reconstruction::cluster_service::materialize_mdraid_array(
+        let source = source_reconstruction::cluster_service::materialize_mdraid_array_with_guard(
             &mut case.connection,
             case.root.path(),
             &case.case_id,
             &array,
             &parents,
+            &std::sync::atomic::AtomicBool::new(false),
+            None,
+            None,
         )
         .unwrap();
         Self {
@@ -85,12 +84,15 @@ impl NativeDerived {
                 .map(|source| source.content.clone())
                 .collect::<Vec<_>>(),
         );
-        let source = source_reconstruction::cluster_service::materialize_lvm_volume(
+        let source = source_reconstruction::cluster_service::materialize_lvm_volume_with_guard(
             &mut case.connection,
             case.root.path(),
             &case.case_id,
             &plan,
             &parents,
+            &std::sync::atomic::AtomicBool::new(false),
+            None,
+            None,
         )
         .unwrap();
         Self {
@@ -176,4 +178,15 @@ pub(super) fn register_inputs(
             reference
         })
         .collect()
+}
+
+fn discover_mdraid_for_test(
+    sources: &[evidence_access::datasource_service::LvmDiscoverySource],
+) -> Result<
+    Vec<evidence_access::storage_pools::MdRaidArrayPlan>,
+    evidence_access::storage_pools::MdRaidPlanError,
+> {
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let plan = evidence_access::datasource_service::ImageCollectionPlan::prepare(sources, &cancel)?;
+    evidence_access::storage_pools::discover_mdraid_from_collection(&plan, &cancel)
 }

@@ -83,10 +83,13 @@ fn full_case_lifecycle() {
 
             // Timeline
             source_generation::seal(&source_conn, &ds_id);
-            let tl_count =
-                structure_runtime::runs::materialize_file_activity_unknown(&mut source_conn)
-                    .map(|projection| projection.inserted_count)
-                    .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
+            let tl_count = structure_runtime::runs::materialize_file_activity(
+                &mut source_conn,
+                domain::DataSourcePlatform::Unknown,
+                &std::sync::atomic::AtomicBool::new(false),
+            )
+            .map(|projection| projection.inserted_count)
+            .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
             assert!(tl_count > 0, "Expected timeline events");
 
             // Report

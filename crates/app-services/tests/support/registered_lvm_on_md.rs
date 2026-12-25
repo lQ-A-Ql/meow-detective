@@ -47,13 +47,15 @@ pub fn verify_registered_lvm_on_md(
     let plan = &plans[0];
     assert_eq!(plan.sources.len(), 1);
     assert_eq!(plan.sources[0].source_kind, domain::DataSourceKind::MdRaid);
-    let source = cluster_service::materialize_lvm_volume_with_cancel(
+    let source = cluster_service::materialize_lvm_volume_with_guard(
         connection,
         root,
         case,
         plan,
         std::slice::from_ref(&md),
         &cancel,
+        None,
+        None,
     )
     .unwrap();
     let reference = SourceRevisionRepo::new(connection)

@@ -489,9 +489,13 @@ fn e01_timeline_projection() {
 
             // Project timeline
             source_generation::seal(conn, &ds_id);
-            let tl_count = structure_runtime::runs::materialize_file_activity_unknown(conn)
-                .map(|projection| projection.inserted_count)
-                .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
+            let tl_count = structure_runtime::runs::materialize_file_activity(
+                conn,
+                domain::DataSourcePlatform::Unknown,
+                &std::sync::atomic::AtomicBool::new(false),
+            )
+            .map(|projection| projection.inserted_count)
+            .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
 
             // Query and verify pagination
             let timeline_repo = TimelineRepo::new(conn);

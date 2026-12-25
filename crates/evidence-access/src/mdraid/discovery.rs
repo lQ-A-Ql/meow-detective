@@ -3,35 +3,11 @@ use crate::{
     datasource_service::{ImageCollectionPlan, ImageFilesystemProbe, LvmDiscoverySource},
     source_runtime::snapshot::SourceSnapshot,
 };
-use domain::DataSourceKind;
 use std::{
     collections::BTreeMap,
     path::Path,
     sync::atomic::{AtomicBool, Ordering},
 };
-
-pub struct MdRaidDiscoveryMember<'a> {
-    pub source_path: &'a Path,
-    pub source_kind: &'a DataSourceKind,
-}
-
-pub fn discover_linux_evidence_set_mdraid(
-    members: &[MdRaidDiscoveryMember<'_>],
-) -> Result<Vec<MdRaidArrayPlan>, MdRaidPlanError> {
-    discover_linux_evidence_set_mdraid_with_cancel(members, &AtomicBool::new(false))
-}
-
-pub fn discover_linux_evidence_set_mdraid_with_cancel(
-    members: &[MdRaidDiscoveryMember<'_>],
-    cancel: &AtomicBool,
-) -> Result<Vec<MdRaidArrayPlan>, MdRaidPlanError> {
-    let sources = members
-        .iter()
-        .map(|member| LvmDiscoverySource::new(member.source_path, member.source_kind.clone()))
-        .collect::<Vec<_>>();
-    let plan = ImageCollectionPlan::prepare(&sources, cancel)?;
-    discover_mdraid_from_collection(&plan, cancel)
-}
 
 pub fn discover_mdraid_from_collection(
     collection: &ImageCollectionPlan,

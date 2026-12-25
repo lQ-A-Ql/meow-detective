@@ -125,13 +125,15 @@ fn native_4097_nonempty_files_import_page_select_and_read_against_restored_oracl
                 .0
         })
         .collect::<Vec<_>>();
-    let source = cluster_service::materialize_btrfs_pool(
+    let source = cluster_service::materialize_btrfs_pool_with_guard(
         &mut connection,
         &case.case_root,
         &case.meta.id,
         &collection.btrfs_pools()[0],
         &inputs,
         &cancel,
+        None,
+        None,
     )
     .unwrap();
     let source = &source;

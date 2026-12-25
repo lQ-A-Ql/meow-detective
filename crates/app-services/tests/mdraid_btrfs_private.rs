@@ -6,7 +6,7 @@ use persistence_source::repositories::FileRepo;
 use persistence_sqlite::repositories::CaseRepo;
 use persistence_sqlite::repositories::DataSourceRepo;
 use source_reconstruction::cluster_service::{
-    discover_linux_evidence_set_mdraid, materialize_mdraid_array, plan_linux_evidence_set_import,
+    materialize_mdraid_array_with_guard, plan_linux_evidence_set_import,
 };
 use std::time::Instant;
 #[test]
@@ -20,14 +20,14 @@ fn mdraid_btrfs_catalog_materializes_to_completion() {
     let members = plan
         .members
         .iter()
-        .map(
-            |member| evidence_access::storage_pools::MdRaidDiscoveryMember {
-                source_path: &member.source_path,
-                source_kind: &member.source_kind,
-            },
-        )
+        .map(|member| {
+            evidence_access::datasource_service::LvmDiscoverySource::new(
+                &member.source_path,
+                member.source_kind.clone(),
+            )
+        })
         .collect::<Vec<_>>();
-    let array = discover_linux_evidence_set_mdraid(&members)
+    let array = discover_mdraid_for_test(&members)
         .expect("discover MD RAID")
         .into_iter()
         .find(|array| array.name == "mac:0")
@@ -89,8 +89,17 @@ fn mdraid_btrfs_catalog_materializes_to_completion() {
             .unwrap();
         inputs.push(reference);
     }
-    let source = materialize_mdraid_array(&mut conn, &case_root, &case_id, &array, &inputs)
-        .expect("materialize MD RAID Btrfs");
+    let source = materialize_mdraid_array_with_guard(
+        &mut conn,
+        &case_root,
+        &case_id,
+        &array,
+        &inputs,
+        &std::sync::atomic::AtomicBool::new(false),
+        None,
+        None,
+    )
+    .expect("materialize MD RAID Btrfs");
     let elapsed = started.elapsed();
     let source_path = persistence_source::control::source_db_path(&case_root, &source.id);
     let source_conn = persistence_source::SourceReadSession::open_at_path(&source_path)
@@ -154,4 +163,15 @@ fn mdraid_btrfs_catalog_materializes_to_completion() {
     );
     assert!(count > 1_000, "catalog should contain a materialized tree");
     assert_eq!(storage.import_state, "ready");
+}
+
+fn discover_mdraid_for_test(
+    sources: &[evidence_access::datasource_service::LvmDiscoverySource],
+) -> Result<
+    Vec<evidence_access::storage_pools::MdRaidArrayPlan>,
+    evidence_access::storage_pools::MdRaidPlanError,
+> {
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let plan = evidence_access::datasource_service::ImageCollectionPlan::prepare(sources, &cancel)?;
+    evidence_access::storage_pools::discover_mdraid_from_collection(&plan, &cancel)
 }

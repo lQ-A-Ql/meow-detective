@@ -91,12 +91,15 @@ fn linux_lv_uses_parent_boot_media_and_releases_it_when_the_parent_is_retired() 
         .current(&case.meta.id.0, &parent.id.0)
         .unwrap()
         .0;
-    let source = cluster_service::materialize_lvm_volume(
+    let source = cluster_service::materialize_lvm_volume_with_guard(
         &mut conn,
         &case.case_root,
         &case.meta.id,
         plan,
         &[revision],
+        &std::sync::atomic::AtomicBool::new(false),
+        None,
+        None,
     )
     .unwrap();
     eprintln!("phase=materialize-lv elapsed={:?}", start.elapsed());

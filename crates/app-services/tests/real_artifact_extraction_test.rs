@@ -184,7 +184,7 @@ fn real_e01_lnk_browser_prefetch_artifact_extraction() {
                 );
             }
 
-            structure_runtime::runs::materialize_file_activity_unknown(conn).ok();
+            structure_runtime::runs::materialize_file_activity(conn, domain::DataSourcePlatform::Unknown, &std::sync::atomic::AtomicBool::new(false)).ok();
 
             // ── Run correlation and assert per-family leads ─────────────
             let corr_start = Instant::now();

@@ -17,7 +17,7 @@ use domain::{
 use persistence_source::repositories::FileRepo;
 use persistence_source::repositories::TimelineRepo;
 use persistence_sqlite::repositories::DataSourceRepo;
-use structure_runtime::runs::materialize_file_activity_unknown;
+use structure_runtime::runs::materialize_file_activity;
 #[path = "support/query_identity.rs"]
 mod query_identity;
 #[path = "support/source_generation.rs"]
@@ -253,9 +253,13 @@ fn timeline_file_activity_projection_inserts_expected_events_and_handles_empty_i
     FileRepo::new(&conn).insert_batch(&files).unwrap();
     source_generation::seal(&conn, &DataSourceId("ds-1".into()));
     assert_eq!(
-        materialize_file_activity_unknown(&mut conn)
-            .unwrap()
-            .inserted_count,
+        materialize_file_activity(
+            &mut conn,
+            domain::DataSourcePlatform::Unknown,
+            &std::sync::atomic::AtomicBool::new(false)
+        )
+        .unwrap()
+        .inserted_count,
         5
     );
     assert_eq!(TimelineRepo::new(&conn).count().unwrap(), 5);
@@ -277,9 +281,13 @@ fn timeline_file_activity_projection_inserts_expected_events_and_handles_empty_i
         ]
     );
     assert!(
-        materialize_file_activity_unknown(&mut conn)
-            .unwrap()
-            .already_projected
+        materialize_file_activity(
+            &mut conn,
+            domain::DataSourcePlatform::Unknown,
+            &std::sync::atomic::AtomicBool::new(false)
+        )
+        .unwrap()
+        .already_projected
     );
     let mut empty = in_memory_db_with_timeline();
     persistence_source::runtime::open_store_for_write(&empty)
@@ -287,9 +295,13 @@ fn timeline_file_activity_projection_inserts_expected_events_and_handles_empty_i
         .unwrap();
     source_generation::seal(&empty, &DataSourceId("ds-1".into()));
     assert_eq!(
-        materialize_file_activity_unknown(&mut empty)
-            .unwrap()
-            .inserted_count,
+        materialize_file_activity(
+            &mut empty,
+            domain::DataSourcePlatform::Unknown,
+            &std::sync::atomic::AtomicBool::new(false)
+        )
+        .unwrap()
+        .inserted_count,
         0
     );
 }
@@ -1213,10 +1225,20 @@ fn timeline_file_activity_materialization_is_idempotent() {
         }])
         .unwrap();
     source_generation::seal(&conn, &DataSourceId("ds-1".into()));
-    let first = materialize_file_activity_unknown(&mut conn).unwrap();
+    let first = materialize_file_activity(
+        &mut conn,
+        domain::DataSourcePlatform::Unknown,
+        &std::sync::atomic::AtomicBool::new(false),
+    )
+    .unwrap();
     assert_eq!(first.inserted_count, 3);
     assert!(!first.already_projected);
-    let second = materialize_file_activity_unknown(&mut conn).unwrap();
+    let second = materialize_file_activity(
+        &mut conn,
+        domain::DataSourcePlatform::Unknown,
+        &std::sync::atomic::AtomicBool::new(false),
+    )
+    .unwrap();
     assert_eq!(second.inserted_count, 0);
     assert!(second.already_projected);
 

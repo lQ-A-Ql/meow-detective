@@ -43,7 +43,6 @@ pub use topology_projection::{
 pub use ::ceph_reconstruction::cluster_scope::read_ceph_scope_coverage_report;
 pub use ::ceph_reconstruction::cluster_scope::write_ceph_scope_coverage_report;
 pub use ::ceph_reconstruction::cluster_scope::CephScopeReportError;
-pub use ::evidence_access::storage_pools::discover_linux_evidence_set_mdraid;
 pub use ::evidence_access::storage_pools::mdraid_descriptor_path;
 pub use ::evidence_access::storage_pools::open_mdraid_reader;
 pub use ::evidence_access::storage_pools::write_mdraid_descriptor;
@@ -55,7 +54,7 @@ pub use audit_parser::{
     parse_kubernetes_audit_log, KubernetesAuditEvent, KubernetesAuditIndicator,
     KubernetesAuditParseResult,
 };
-pub use btrfs_materialization::{materialize_btrfs_pool, materialize_btrfs_pool_with_guard};
+pub use btrfs_materialization::materialize_btrfs_pool_with_guard;
 pub use capability::{require_ceph_scope, require_kubernetes_scope};
 pub use etcd_bolt::{parse_etcd_bolt_metadata_from_staged_file, EtcdBoltEntry, EtcdBoltSummary};
 pub use etcd_wal::{parse_etcd_wal, EtcdWalRecord, EtcdWalSummary};
@@ -87,14 +86,13 @@ pub use linux_import::{
 };
 pub use lvm_materialization::{
     materialize_lvm_source_catalog, materialize_lvm_source_catalog_with_cancel,
-    materialize_lvm_volume, materialize_lvm_volume_with_cancel, materialize_lvm_volume_with_guard,
+    materialize_lvm_volume_with_guard,
 };
 pub use manifest_parser::{
     parse_static_pod_manifests, ManifestContainer, StaticPodManifestSummary,
 };
 pub use manifest_summary::{read_manifest_summary, LinuxManifestSummary};
 pub use mdraid_materialization::{
-    materialize_mdraid_array, materialize_mdraid_array_with_cancel,
     materialize_mdraid_array_with_guard, materialize_mdraid_source_catalog,
     materialize_mdraid_source_catalog_with_cancel,
 };

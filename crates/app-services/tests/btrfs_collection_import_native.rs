@@ -143,24 +143,28 @@ fn exercise(profile: &str, members: usize) {
                 .0
         })
         .collect::<Vec<_>>();
-    let source = cluster_service::materialize_btrfs_pool(
+    let source = cluster_service::materialize_btrfs_pool_with_guard(
         &mut connection,
         &case.case_root,
         &case.meta.id,
         &collection.btrfs_pools()[0],
         &inputs,
         &cancel,
+        None,
+        None,
     )
     .unwrap();
     let source = &source;
     assert_eq!(source.kind, domain::DataSourceKind::BtrfsPool);
-    let repeated = cluster_service::materialize_btrfs_pool(
+    let repeated = cluster_service::materialize_btrfs_pool_with_guard(
         &mut connection,
         &case.case_root,
         &case.meta.id,
         &collection.btrfs_pools()[0],
         &inputs,
         &cancel,
+        None,
+        None,
     )
     .unwrap();
     assert_eq!(source.id, repeated.id);
@@ -186,13 +190,15 @@ fn exercise(profile: &str, members: usize) {
         .update_import_state(&source.id, "pending", None)
         .unwrap();
     assert_eq!(
-        cluster_service::materialize_btrfs_pool(
+        cluster_service::materialize_btrfs_pool_with_guard(
             &mut connection,
             &case.case_root,
             &case.meta.id,
             &collection.btrfs_pools()[0],
             &inputs,
-            &cancel
+            &cancel,
+            None,
+            None
         )
         .unwrap()
         .id,
@@ -398,24 +404,28 @@ fn exercise(profile: &str, members: usize) {
         let inputs = SourceRevisionRepo::new(&*connection)
             .inputs(&case.meta.id.0, &source.id.0)
             .unwrap();
-        assert!(cluster_service::materialize_btrfs_pool(
+        assert!(cluster_service::materialize_btrfs_pool_with_guard(
             &mut connection,
             &case.case_root,
             &case.meta.id,
             plan,
             &inputs,
-            &AtomicBool::new(true)
+            &AtomicBool::new(true),
+            None,
+            None
         )
         .is_err());
         let mut foreign = inputs.clone();
         foreign[0].case_id = uuid::Uuid::new_v4().to_string();
-        assert!(cluster_service::materialize_btrfs_pool(
+        assert!(cluster_service::materialize_btrfs_pool_with_guard(
             &mut connection,
             &case.case_root,
             &case.meta.id,
             plan,
             &foreign,
-            &cancel
+            &cancel,
+            None,
+            None
         )
         .is_err());
         let original_publication =
@@ -429,13 +439,15 @@ fn exercise(profile: &str, members: usize) {
             &"f".repeat(64),
         )
         .unwrap();
-        assert!(cluster_service::materialize_btrfs_pool(
+        assert!(cluster_service::materialize_btrfs_pool_with_guard(
             &mut connection,
             &case.case_root,
             &case.meta.id,
             plan,
             &inputs,
-            &cancel
+            &cancel,
+            None,
+            None
         )
         .is_err());
         persistence_sqlite::test_fixtures::set_catalog_publication_digest(

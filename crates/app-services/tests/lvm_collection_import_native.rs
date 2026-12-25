@@ -149,12 +149,15 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
                 .0
         })
         .collect::<Vec<_>>();
-    let logical = cluster_service::materialize_lvm_volume(
+    let logical = cluster_service::materialize_lvm_volume_with_guard(
         &mut connection,
         &case.case_root,
         &case.meta.id,
         &native_plans[0],
         &native_inputs,
+        &std::sync::atomic::AtomicBool::new(false),
+        None,
+        None,
     )
     .unwrap();
     let logical = &logical;
@@ -280,12 +283,15 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
             .len(),
         3
     );
-    let repeated = cluster_service::materialize_lvm_volume(
+    let repeated = cluster_service::materialize_lvm_volume_with_guard(
         &mut connection,
         &case.case_root,
         &case.meta.id,
         &native_plans[0],
         &native_inputs,
+        &std::sync::atomic::AtomicBool::new(false),
+        None,
+        None,
     )
     .unwrap();
     assert_eq!(repeated.id, logical.id);
@@ -341,13 +347,15 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
 
     let cancelled = AtomicBool::new(true);
     assert!(matches!(
-        cluster_service::materialize_lvm_volume_with_cancel(
+        cluster_service::materialize_lvm_volume_with_guard(
             &mut connection,
             &case.case_root,
             &case.meta.id,
             &native_plans[0],
             &native_inputs,
             &cancelled,
+            None,
+            None
         ),
         Err(cluster_service::LvmPlanError::Cancelled)
     ));
@@ -700,13 +708,15 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
         evidence_access::storage_pools::discover_volumes_from_collection(&updated_shared, &cancel)
             .unwrap();
     assert_eq!(updated_plans.len(), 1);
-    let replacement = cluster_service::materialize_lvm_volume_with_cancel(
+    let replacement = cluster_service::materialize_lvm_volume_with_guard(
         &mut connection,
         &case.case_root,
         &case.meta.id,
         &updated_plans[0],
         &replacement_inputs,
         &cancel,
+        None,
+        None,
     )
     .unwrap();
     let replacement = &replacement;

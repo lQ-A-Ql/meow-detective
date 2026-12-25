@@ -3,8 +3,6 @@ use std::{fs::File, path::PathBuf, sync::atomic::AtomicBool};
 use domain::DataSourceKind;
 use evidence_access::datasource_service::ImageCollectionPlan;
 use evidence_access::datasource_service::LvmDiscoverySource;
-use evidence_access::storage_pools::discover_linux_evidence_set_mdraid;
-use evidence_access::storage_pools::MdRaidDiscoveryMember;
 
 #[test]
 fn independently_complete_cloned_vgs_bind_only_their_own_physical_snapshots() {
@@ -28,12 +26,11 @@ fn independently_complete_cloned_vgs_bind_only_their_own_physical_snapshots() {
     let kind = DataSourceKind::Raw;
     let members = paths
         .iter()
-        .map(|path| MdRaidDiscoveryMember {
-            source_path: path,
-            source_kind: &kind,
+        .map(|path| {
+            evidence_access::datasource_service::LvmDiscoverySource::new(path, kind.clone())
         })
         .collect::<Vec<_>>();
-    let arrays = discover_linux_evidence_set_mdraid(&members).unwrap();
+    let arrays = discover_mdraid_for_test(&members).unwrap();
     assert_eq!(arrays.len(), 1);
     let first = workspace.path().join("clone-a.raw");
     let second = workspace.path().join("clone-b.raw");
@@ -130,4 +127,15 @@ fn independently_complete_cloned_vgs_bind_only_their_own_physical_snapshots() {
             std::path::Path::new(&volume.sources[0].source_path) == first.canonicalize().unwrap();
         assert_eq!(volume.source_snapshot.validate().is_err(), belongs_to_first);
     }
+}
+
+fn discover_mdraid_for_test(
+    sources: &[evidence_access::datasource_service::LvmDiscoverySource],
+) -> Result<
+    Vec<evidence_access::storage_pools::MdRaidArrayPlan>,
+    evidence_access::storage_pools::MdRaidPlanError,
+> {
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let plan = evidence_access::datasource_service::ImageCollectionPlan::prepare(sources, &cancel)?;
+    evidence_access::storage_pools::discover_mdraid_from_collection(&plan, &cancel)
 }

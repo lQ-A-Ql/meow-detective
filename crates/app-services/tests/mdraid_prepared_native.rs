@@ -4,9 +4,7 @@ use std::{
     sync::{atomic::AtomicBool, Arc},
 };
 
-use evidence_access::storage_pools::discover_linux_evidence_set_mdraid;
 use evidence_access::storage_pools::write_mdraid_descriptor;
-use evidence_access::storage_pools::MdRaidDiscoveryMember;
 use evidence_access::storage_pools::PreparedMdRaidFilesystem;
 
 #[test]
@@ -29,12 +27,14 @@ fn prepared_native_md_filesystems_share_readers_with_only_64_mib_available() {
         .unwrap();
         paths.push(path);
     }
-    let plans = discover_linux_evidence_set_mdraid(
+    let plans = discover_mdraid_for_test(
         &paths
             .iter()
-            .map(|source_path| MdRaidDiscoveryMember {
-                source_path,
-                source_kind: &domain::DataSourceKind::Raw,
+            .map(|source_path| {
+                evidence_access::datasource_service::LvmDiscoverySource::new(
+                    source_path,
+                    domain::DataSourceKind::Raw.clone(),
+                )
             })
             .collect::<Vec<_>>(),
     )
@@ -96,4 +96,15 @@ fn prepared_native_md_filesystems_share_readers_with_only_64_mib_available() {
     assert!(filesystem.read_file_range("evidence.bin", 0, 128).is_err());
     let cancelled = AtomicBool::new(true);
     assert!(PreparedMdRaidFilesystem::open(&descriptor, &cancelled).is_err());
+}
+
+fn discover_mdraid_for_test(
+    sources: &[evidence_access::datasource_service::LvmDiscoverySource],
+) -> Result<
+    Vec<evidence_access::storage_pools::MdRaidArrayPlan>,
+    evidence_access::storage_pools::MdRaidPlanError,
+> {
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let plan = evidence_access::datasource_service::ImageCollectionPlan::prepare(sources, &cancel)?;
+    evidence_access::storage_pools::discover_mdraid_from_collection(&plan, &cancel)
 }

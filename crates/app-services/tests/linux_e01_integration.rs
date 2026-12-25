@@ -34,8 +34,7 @@ use persistence_source::{SourceReadAccess, SourceReadView, SourceWriteSession};
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::CaseWriteSession;
 use source_reconstruction::cluster_service::{
-    discover_linux_evidence_set_mdraid, open_mdraid_reader, plan_linux_evidence_set_import,
-    MdRaidMemberOrigin,
+    open_mdraid_reader, plan_linux_evidence_set_import, MdRaidMemberOrigin,
 };
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
@@ -145,14 +144,14 @@ fn discover_plan_arrays(
     let members = plan
         .members
         .iter()
-        .map(
-            |member| evidence_access::storage_pools::MdRaidDiscoveryMember {
-                source_path: &member.source_path,
-                source_kind: &member.source_kind,
-            },
-        )
+        .map(|member| {
+            evidence_access::datasource_service::LvmDiscoverySource::new(
+                &member.source_path,
+                member.source_kind.clone(),
+            )
+        })
         .collect::<Vec<_>>();
-    discover_linux_evidence_set_mdraid(&members).expect("discover MD RAID arrays")
+    discover_mdraid_for_test(&members).expect("discover MD RAID arrays")
 }
 
 fn build_synthetic_lvm_pv(
@@ -4031,4 +4030,15 @@ fn assert_no_visible_expanded_pool_root_row(
         "Expanded LVM pool partition index {} should not become a visible root row",
         expanded_pool.index
     );
+}
+
+fn discover_mdraid_for_test(
+    sources: &[evidence_access::datasource_service::LvmDiscoverySource],
+) -> Result<
+    Vec<evidence_access::storage_pools::MdRaidArrayPlan>,
+    evidence_access::storage_pools::MdRaidPlanError,
+> {
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let plan = evidence_access::datasource_service::ImageCollectionPlan::prepare(sources, &cancel)?;
+    evidence_access::storage_pools::discover_mdraid_from_collection(&plan, &cancel)
 }

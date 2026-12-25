@@ -20,12 +20,10 @@ pub use crate::lvm::{
     LVM_ADAPTER_VERSION, LVM_POLICY_VERSION,
 };
 pub use crate::mdraid::{
-    discover_linux_evidence_set_mdraid, discover_linux_evidence_set_mdraid_with_cancel,
     discover_mdraid_from_collection, mdraid_array_fingerprint, mdraid_descriptor_path,
     mdraid_native_version, mdraid_reader_content_bytes, open_mdraid_reader, read_mdraid_descriptor,
     registered_source_id as mdraid_registered_source_id, write_mdraid_descriptor, MdRaidArrayPlan,
-    MdRaidDiscoveryMember, MdRaidMemberOrigin, MdRaidMemberPlan, MdRaidPlanError,
-    PreparedMdRaidFilesystem,
+    MdRaidMemberOrigin, MdRaidMemberPlan, MdRaidPlanError, PreparedMdRaidFilesystem,
 };
 
 // Identity, discovery failures and volume mappings needed for intake and COW views.

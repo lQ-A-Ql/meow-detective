@@ -24,17 +24,6 @@ use std::{
 
 const VERSION: u32 = 1;
 
-pub fn materialize_btrfs_pool(
-    conn: &mut persistence_sqlite::CaseWriteSession,
-    root: &Path,
-    case_id: &CaseId,
-    plan: &BtrfsPoolPlan,
-    inputs: &[SourceRevisionRef],
-    cancel: &AtomicBool,
-) -> Result<DataSource, BtrfsSourceError> {
-    materialize_btrfs_pool_with_guard(conn, root, case_id, plan, inputs, cancel, None, None)
-}
-
 #[allow(clippy::too_many_arguments)]
 pub fn materialize_btrfs_pool_with_guard(
     conn: &mut persistence_sqlite::CaseWriteSession,

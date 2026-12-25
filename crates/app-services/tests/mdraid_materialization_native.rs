@@ -6,7 +6,6 @@ use std::sync::atomic::AtomicBool;
 use app_services::cases as case_service;
 use domain::DataSourceKind;
 use evidence_access::file_service;
-use evidence_access::storage_pools::MdRaidDiscoveryMember;
 use persistence_source::repositories::FileRepo;
 use sha2::{Digest, Sha256};
 use source_reconstruction::cluster_service;
@@ -63,12 +62,11 @@ fn exercise_native_catalog(fixture: &str, member_prefix: &str, sources_per_membe
     let kind = DataSourceKind::Raw;
     let members = paths
         .iter()
-        .map(|path| MdRaidDiscoveryMember {
-            source_path: path,
-            source_kind: &kind,
+        .map(|path| {
+            evidence_access::datasource_service::LvmDiscoverySource::new(path, kind.clone())
         })
         .collect::<Vec<_>>();
-    let plans = cluster_service::discover_linux_evidence_set_mdraid(&members).unwrap();
+    let plans = discover_mdraid_for_test(&members).unwrap();
     let shared = evidence_access::datasource_service::ImageCollectionPlan::prepare(
         &paths
             .iter()
@@ -101,64 +99,82 @@ fn exercise_native_catalog(fixture: &str, member_prefix: &str, sources_per_membe
         )
         .unwrap();
     assert!(matches!(
-        cluster_service::materialize_mdraid_array(
+        cluster_service::materialize_mdraid_array_with_guard(
             &mut connection,
             &case.case_root,
             &case.meta.id,
             &plans[0],
             &[],
+            &std::sync::atomic::AtomicBool::new(false),
+            None,
+            None
         ),
         Err(cluster_service::MdRaidPlanError::InvalidContentIdentity)
     ));
     let mut reversed_inputs = inputs.clone();
     reversed_inputs.reverse();
     assert!(matches!(
-        cluster_service::materialize_mdraid_array(
+        cluster_service::materialize_mdraid_array_with_guard(
             &mut connection,
             &case.case_root,
             &case.meta.id,
             &plans[0],
             &reversed_inputs,
+            &std::sync::atomic::AtomicBool::new(false),
+            None,
+            None
         ),
         Err(cluster_service::MdRaidPlanError::InvalidContentIdentity)
     ));
     let repeated_inputs = vec![inputs[0].clone(); inputs.len()];
     assert!(matches!(
-        cluster_service::materialize_mdraid_array(
+        cluster_service::materialize_mdraid_array_with_guard(
             &mut connection,
             &case.case_root,
             &case.meta.id,
             &plans[0],
             &repeated_inputs,
+            &std::sync::atomic::AtomicBool::new(false),
+            None,
+            None
         ),
         Err(cluster_service::MdRaidPlanError::InvalidContentIdentity)
     ));
     let mut foreign_inputs = inputs.clone();
     foreign_inputs[0].case_id = "foreign-case".into();
     assert!(matches!(
-        cluster_service::materialize_mdraid_array(
+        cluster_service::materialize_mdraid_array_with_guard(
             &mut connection,
             &case.case_root,
             &case.meta.id,
             &plans[0],
             &foreign_inputs,
+            &std::sync::atomic::AtomicBool::new(false),
+            None,
+            None
         ),
         Err(cluster_service::MdRaidPlanError::InvalidContentIdentity)
     ));
-    let source = cluster_service::materialize_mdraid_array(
+    let source = cluster_service::materialize_mdraid_array_with_guard(
         &mut connection,
         &case.case_root,
         &case.meta.id,
         &plans[0],
         &inputs,
+        &std::sync::atomic::AtomicBool::new(false),
+        None,
+        None,
     )
     .unwrap();
-    let repeated = cluster_service::materialize_mdraid_array(
+    let repeated = cluster_service::materialize_mdraid_array_with_guard(
         &mut connection,
         &case.case_root,
         &case.meta.id,
         &plans[0],
         &inputs,
+        &std::sync::atomic::AtomicBool::new(false),
+        None,
+        None,
     )
     .unwrap();
     assert_eq!(source.id, repeated.id);
@@ -255,12 +271,15 @@ fn exercise_native_catalog(fixture: &str, member_prefix: &str, sources_per_membe
     )
     .unwrap();
     assert_eq!(discovered.len(), 1);
-    let from_collection = cluster_service::materialize_mdraid_array(
+    let from_collection = cluster_service::materialize_mdraid_array_with_guard(
         &mut connection,
         &case.case_root,
         &case.meta.id,
         &discovered[0],
         &inputs,
+        &std::sync::atomic::AtomicBool::new(false),
+        None,
+        None,
     )
     .unwrap();
     assert_eq!(source.id, from_collection.id);
@@ -283,24 +302,30 @@ fn exercise_native_catalog(fixture: &str, member_prefix: &str, sources_per_membe
     assert_eq!(reordered_plans.len(), 1);
     assert_eq!(reordered_plans[0], discovered[0]);
     assert_eq!(
-        cluster_service::materialize_mdraid_array(
+        cluster_service::materialize_mdraid_array_with_guard(
             &mut connection,
             &case.case_root,
             &case.meta.id,
             &reordered_plans[0],
             &inputs,
+            &std::sync::atomic::AtomicBool::new(false),
+            None,
+            None
         )
         .unwrap()
         .id,
         source.id,
     );
     let independent_inputs = register_inputs(&*connection, &case.meta.id, &plans[0], "independent");
-    let independent = cluster_service::materialize_mdraid_array(
+    let independent = cluster_service::materialize_mdraid_array_with_guard(
         &mut connection,
         &case.case_root,
         &case.meta.id,
         &discovered[0],
         &independent_inputs,
+        &std::sync::atomic::AtomicBool::new(false),
+        None,
+        None,
     )
     .unwrap();
     assert_ne!(source.id, independent.id);
@@ -318,12 +343,15 @@ fn exercise_native_catalog(fixture: &str, member_prefix: &str, sources_per_membe
         independent_inputs
     );
     assert_eq!(
-        cluster_service::materialize_mdraid_array(
+        cluster_service::materialize_mdraid_array_with_guard(
             &mut connection,
             &case.case_root,
             &case.meta.id,
             &plans[0],
             &independent_inputs,
+            &std::sync::atomic::AtomicBool::new(false),
+            None,
+            None
         )
         .unwrap()
         .id,
@@ -331,21 +359,27 @@ fn exercise_native_catalog(fixture: &str, member_prefix: &str, sources_per_membe
     );
     let mut unregistered_inputs = inputs.clone();
     unregistered_inputs[0].source_id = "unregistered-source".into();
-    assert!(cluster_service::materialize_mdraid_array(
+    assert!(cluster_service::materialize_mdraid_array_with_guard(
         &mut connection,
         &case.case_root,
         &case.meta.id,
         &discovered[0],
         &unregistered_inputs,
+        &std::sync::atomic::AtomicBool::new(false),
+        None,
+        None
     )
     .is_err());
     assert!(matches!(
-        cluster_service::materialize_mdraid_array(
+        cluster_service::materialize_mdraid_array_with_guard(
             &mut connection,
             &case.case_root,
             &domain::CaseId("foreign-case".into()),
             &discovered[0],
             &inputs,
+            &std::sync::atomic::AtomicBool::new(false),
+            None,
+            None
         ),
         Err(cluster_service::MdRaidPlanError::InvalidContentIdentity)
     ));
@@ -507,7 +541,7 @@ fn exercise_native_catalog(fixture: &str, member_prefix: &str, sources_per_membe
         ),
         Err(evidence_access::storage_pools::MdRaidPlanError::Io(_)),
     ));
-    let updated = cluster_service::discover_linux_evidence_set_mdraid(&members).unwrap();
+    let updated = discover_mdraid_for_test(&members).unwrap();
     let old_inputs = persistence_sqlite::repositories::SourceRevisionRepo::new(&*connection)
         .inputs(&case.meta.id.0, &source.id.0)
         .unwrap();
@@ -569,12 +603,15 @@ fn exercise_native_catalog(fixture: &str, member_prefix: &str, sources_per_membe
         1024
     )
     .is_err());
-    assert!(cluster_service::materialize_mdraid_array(
+    assert!(cluster_service::materialize_mdraid_array_with_guard(
         &mut connection,
         &case.case_root,
         &case.meta.id,
         &updated[0],
         &inputs,
+        &std::sync::atomic::AtomicBool::new(false),
+        None,
+        None
     )
     .is_err());
     let replacement_inputs = inputs
@@ -586,12 +623,15 @@ fn exercise_native_catalog(fixture: &str, member_prefix: &str, sources_per_membe
                 .0
         })
         .collect::<Vec<_>>();
-    let replacement = cluster_service::materialize_mdraid_array(
+    let replacement = cluster_service::materialize_mdraid_array_with_guard(
         &mut connection,
         &case.case_root,
         &case.meta.id,
         &updated[0],
         &replacement_inputs,
+        &std::sync::atomic::AtomicBool::new(false),
+        None,
+        None,
     )
     .unwrap();
     assert_ne!(source.id, replacement.id);
@@ -690,4 +730,15 @@ fn register_inputs(
         inputs.push(reference);
     }
     inputs
+}
+
+fn discover_mdraid_for_test(
+    sources: &[evidence_access::datasource_service::LvmDiscoverySource],
+) -> Result<
+    Vec<evidence_access::storage_pools::MdRaidArrayPlan>,
+    evidence_access::storage_pools::MdRaidPlanError,
+> {
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let plan = evidence_access::datasource_service::ImageCollectionPlan::prepare(sources, &cancel)?;
+    evidence_access::storage_pools::discover_mdraid_from_collection(&plan, &cancel)
 }

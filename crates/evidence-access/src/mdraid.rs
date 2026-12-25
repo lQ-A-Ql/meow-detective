@@ -22,9 +22,7 @@ pub(crate) mod read_plan;
 
 use crate::source_runtime::collection_input::CollectionInput;
 pub use content::mdraid_reader_content_bytes;
-pub use discovery::discover_linux_evidence_set_mdraid_with_cancel;
 pub use discovery::discover_mdraid_from_collection;
-pub use discovery::{discover_linux_evidence_set_mdraid, MdRaidDiscoveryMember};
 pub(crate) use filesystem::open_mdraid_partition;
 pub use identity::registered_source_id;
 pub use native_version::mdraid_native_version;

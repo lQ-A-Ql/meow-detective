@@ -41,14 +41,11 @@ fn exercise(name: &str, filesystem: &str) {
     let kind = DataSourceKind::Raw;
     let members = paths
         .iter()
-        .map(
-            |path| evidence_access::storage_pools::MdRaidDiscoveryMember {
-                source_path: path,
-                source_kind: &kind,
-            },
-        )
+        .map(|path| {
+            evidence_access::datasource_service::LvmDiscoverySource::new(path, kind.clone())
+        })
         .collect::<Vec<_>>();
-    let arrays = cluster_service::discover_linux_evidence_set_mdraid(&members).unwrap();
+    let arrays = discover_mdraid_for_test(&members).unwrap();
     assert_eq!(arrays.len(), 1);
     let array = &arrays[0];
     let cancel = AtomicBool::new(false);
@@ -108,20 +105,26 @@ fn exercise(name: &str, filesystem: &str) {
     }
     let mut foreign = inputs.clone();
     foreign[0].case_id = uuid::Uuid::new_v4().to_string();
-    assert!(cluster_service::materialize_mdraid_array(
+    assert!(cluster_service::materialize_mdraid_array_with_guard(
         &mut connection,
         &case.case_root,
         &case.meta.id,
         array,
-        &foreign
+        &foreign,
+        &std::sync::atomic::AtomicBool::new(false),
+        None,
+        None
     )
     .is_err());
-    let source = cluster_service::materialize_mdraid_array(
+    let source = cluster_service::materialize_mdraid_array_with_guard(
         &mut connection,
         &case.case_root,
         &case.meta.id,
         array,
         &inputs,
+        &std::sync::atomic::AtomicBool::new(false),
+        None,
+        None,
     )
     .unwrap();
     let native =
@@ -252,4 +255,15 @@ fn native_md_xfs_matches_full_disk_and_file_oracles() {
 #[test]
 fn native_md_btrfs_matches_full_disk_and_file_oracles() {
     exercise("md-btrfs", "Btrfs");
+}
+
+fn discover_mdraid_for_test(
+    sources: &[evidence_access::datasource_service::LvmDiscoverySource],
+) -> Result<
+    Vec<evidence_access::storage_pools::MdRaidArrayPlan>,
+    evidence_access::storage_pools::MdRaidPlanError,
+> {
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let plan = evidence_access::datasource_service::ImageCollectionPlan::prepare(sources, &cancel)?;
+    evidence_access::storage_pools::discover_mdraid_from_collection(&plan, &cancel)
 }

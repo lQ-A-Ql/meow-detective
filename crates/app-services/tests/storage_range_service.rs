@@ -158,14 +158,11 @@ fn native_case() -> (ActiveCase, DataSourceId, tempfile::TempDir) {
     let kind = DataSourceKind::Raw;
     let members = paths
         .iter()
-        .map(
-            |path| evidence_access::storage_pools::MdRaidDiscoveryMember {
-                source_path: path,
-                source_kind: &kind,
-            },
-        )
+        .map(|path| {
+            evidence_access::datasource_service::LvmDiscoverySource::new(path, kind.clone())
+        })
         .collect::<Vec<_>>();
-    let arrays = cluster_service::discover_linux_evidence_set_mdraid(&members).unwrap();
+    let arrays = discover_mdraid_for_test(&members).unwrap();
     assert_eq!(arrays.len(), 1);
     let array = &arrays[0];
     let case = case_service::create_case(workspace.path(), "Native range plan", None).unwrap();
@@ -206,12 +203,15 @@ fn native_case() -> (ActiveCase, DataSourceId, tempfile::TempDir) {
             .unwrap();
         inputs.push(reference);
     }
-    let source = cluster_service::materialize_mdraid_array(
+    let source = cluster_service::materialize_mdraid_array_with_guard(
         &mut connection,
         &case.case_root,
         &case.meta.id,
         array,
         &inputs,
+        &std::sync::atomic::AtomicBool::new(false),
+        None,
+        None,
     )
     .unwrap();
     drop(connection);
@@ -320,4 +320,15 @@ fn typed_errors_preserve_categories_and_hide_internal_paths() {
             .unwrap()
             .contains("private-host-path"));
     }
+}
+
+fn discover_mdraid_for_test(
+    sources: &[evidence_access::datasource_service::LvmDiscoverySource],
+) -> Result<
+    Vec<evidence_access::storage_pools::MdRaidArrayPlan>,
+    evidence_access::storage_pools::MdRaidPlanError,
+> {
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let plan = evidence_access::datasource_service::ImageCollectionPlan::prepare(sources, &cancel)?;
+    evidence_access::storage_pools::discover_mdraid_from_collection(&plan, &cancel)
 }
