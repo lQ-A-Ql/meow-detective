@@ -1,6 +1,8 @@
 use std::sync::Arc;
 use std::time::Instant;
 
+use rayon::prelude::*;
+
 use super::super::rados_reader::RadosObjectLayout;
 use super::cache::{copy_verified_segment, VerifiedObject, VerifiedObjectCache, PAGE_BYTES};
 use super::device_io::{read_plan_page, SharedEvidenceReader};
@@ -84,39 +86,52 @@ impl SourceDbRadosObjectProvider {
     }
 }
 
+fn read_single_replica_page(
+    inventory_id: String,
+    device: SharedEvidenceReader,
+    plan: Arc<RadosObjectLayout>,
+    offset: u64,
+    length: usize,
+) -> Result<(String, Vec<u8>, u64), RadosProviderError> {
+    let started = Instant::now();
+    let bytes = read_plan_page(device, plan, offset, length).map_err(|error| {
+        RadosProviderError::ObjectRead {
+            inventory_id: inventory_id.clone(),
+            detail: error.to_string(),
+        }
+    })?;
+    let elapsed = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
+    Ok((inventory_id, bytes, elapsed))
+}
+
 fn read_replica_pages_in_parallel(
-    replicas: Vec<(String, SharedEvidenceReader, Arc<RadosObjectLayout>)>,
+    mut replicas: Vec<(String, SharedEvidenceReader, Arc<RadosObjectLayout>)>,
     offset: u64,
     length: usize,
 ) -> Result<Vec<(String, Vec<u8>, u64)>, RadosProviderError> {
-    std::thread::scope(|scope| {
-        let handles = replicas
-            .into_iter()
-            .map(|(inventory_id, device, plan)| {
-                let pool = source_kernel::resources::current_pool();
-                scope.spawn(move || {
+    match replicas.len() {
+        0 => Ok(Vec::new()),
+        1 => {
+            let (inventory_id, device, plan) = replicas.pop().expect("single replica");
+            Ok(vec![read_single_replica_page(
+                inventory_id,
+                device,
+                plan,
+                offset,
+                length,
+            )?])
+        }
+        _ => {
+            let pool = source_kernel::resources::current_pool();
+            replicas
+                .into_par_iter()
+                .map_with(pool, |pool, (inventory_id, device, plan)| {
                     let _resources = pool.enter();
-                    let started = Instant::now();
-                    let bytes = read_plan_page(device, plan, offset, length).map_err(|error| {
-                        RadosProviderError::ObjectRead {
-                            inventory_id: inventory_id.clone(),
-                            detail: error.to_string(),
-                        }
-                    })?;
-                    let elapsed = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
-                    Ok((inventory_id, bytes, elapsed))
+                    read_single_replica_page(inventory_id, device, plan, offset, length)
                 })
-            })
-            .collect::<Vec<_>>();
-        handles
-            .into_iter()
-            .map(|handle| {
-                handle
-                    .join()
-                    .map_err(|_| object_read_error("RBD replica read worker panicked"))?
-            })
-            .collect()
-    })
+                .collect()
+        }
+    }
 }
 
 fn compare_replica_bytes(

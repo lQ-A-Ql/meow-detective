@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::{self, SeekFrom};
 use std::mem::size_of;
 
@@ -184,11 +184,33 @@ pub(super) fn build_blob_plans(
             "object child counts do not match the read plan".to_string(),
         ));
     }
+    let mut physical_by_blob: HashMap<u32, Vec<&CephBluestorePhysicalExtentRecord>> =
+        HashMap::with_capacity(plan.blobs.len());
+    for row in &plan.physical_extents {
+        physical_by_blob
+            .entry(row.blob_ordinal)
+            .or_default()
+            .push(row);
+    }
+    let mut checksums_by_blob: HashMap<u32, Vec<&CephBluestoreChecksumChunkRecord>> =
+        HashMap::with_capacity(plan.blobs.len());
+    for row in &plan.checksum_chunks {
+        checksums_by_blob
+            .entry(row.blob_ordinal)
+            .or_default()
+            .push(row);
+    }
     let mut result = BTreeMap::new();
     for blob in &plan.blobs {
         validate_blob(blob)?;
-        let physical_extents = physical_extents_for_blob(&plan.physical_extents, blob)?;
-        let checksums = checksums_for_blob(&plan.checksum_chunks, blob)?;
+        let physical_rows = physical_by_blob
+            .get(&blob.blob_ordinal)
+            .map_or(&[][..], Vec::as_slice);
+        let checksum_rows = checksums_by_blob
+            .get(&blob.blob_ordinal)
+            .map_or(&[][..], Vec::as_slice);
+        let physical_extents = physical_extents_for_blob(physical_rows, blob)?;
+        let checksums = checksums_for_blob(checksum_rows, blob)?;
         let checksum_type = blob
             .checksum_type
             .as_deref()
@@ -224,38 +246,37 @@ fn validate_blob(blob: &CephBluestoreBlobRecord) -> Result<(), RadosReadError> {
 }
 
 fn physical_extents_for_blob(
-    rows: &[CephBluestorePhysicalExtentRecord],
+    rows: &[&CephBluestorePhysicalExtentRecord],
     blob: &CephBluestoreBlobRecord,
 ) -> Result<Vec<PhysicalExtent>, RadosReadError> {
-    let mut result = rows
-        .iter()
-        .filter(|row| row.blob_ordinal == blob.blob_ordinal)
-        .map(|row| {
-            if row.device_id != 1 {
-                return Err(RadosReadError::Unsupported(format!(
-                    "BlueStore physical extent references device {}",
-                    row.device_id
-                )));
-            }
-            let end = row.blob_offset.checked_add(row.length).ok_or_else(|| {
-                RadosReadError::InvalidPlan("physical extent end overflow".to_string())
+    let mut result = Vec::with_capacity(rows.len());
+    for row in rows {
+        if row.device_id != 1 {
+            return Err(RadosReadError::Unsupported(format!(
+                "BlueStore physical extent references device {}",
+                row.device_id
+            )));
+        }
+        let end = row.blob_offset.checked_add(row.length).ok_or_else(|| {
+            RadosReadError::InvalidPlan("physical extent end overflow".to_string())
+        })?;
+        let physical_offset = row
+            .physical_offset_hex
+            .as_deref()
+            .map(|value| u64::from_str_radix(value, 16))
+            .transpose()
+            .map_err(|_| {
+                RadosReadError::InvalidPlan("physical extent offset is not hex".to_string())
             })?;
-            let physical_offset = row
-                .physical_offset_hex
-                .as_deref()
-                .map(|value| u64::from_str_radix(value, 16))
-                .transpose()
-                .map_err(|_| {
-                    RadosReadError::InvalidPlan("physical extent offset is not hex".to_string())
-                })?;
-            Ok(PhysicalExtent {
-                blob_offset: row.blob_offset,
-                end,
-                physical_offset,
-            })
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    result.sort_by_key(|row| row.blob_offset);
+        result.push(PhysicalExtent {
+            blob_offset: row.blob_offset,
+            end,
+            physical_offset,
+        });
+    }
+    if !result.is_sorted_by_key(|row| row.blob_offset) {
+        result.sort_by_key(|row| row.blob_offset);
+    }
     let mut previous_end = 0;
     for extent in &result {
         if extent.blob_offset != previous_end {
@@ -274,28 +295,27 @@ fn physical_extents_for_blob(
 }
 
 fn checksums_for_blob(
-    rows: &[CephBluestoreChecksumChunkRecord],
+    rows: &[&CephBluestoreChecksumChunkRecord],
     blob: &CephBluestoreBlobRecord,
 ) -> Result<Vec<ChecksumChunk>, RadosReadError> {
-    let mut result = rows
-        .iter()
-        .filter(|row| row.blob_ordinal == blob.blob_ordinal)
-        .map(|row| {
-            let end = row
-                .chunk_offset
-                .checked_add(row.chunk_length)
-                .ok_or_else(|| {
-                    RadosReadError::InvalidPlan("checksum chunk end overflow".to_string())
-                })?;
-            Ok(ChecksumChunk {
-                ordinal: row.checksum_ordinal,
-                offset: row.chunk_offset,
-                end,
-                value: row.checksum_value,
-            })
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    result.sort_by_key(|row| row.ordinal);
+    let mut result = Vec::with_capacity(rows.len());
+    for row in rows {
+        let end = row
+            .chunk_offset
+            .checked_add(row.chunk_length)
+            .ok_or_else(|| {
+                RadosReadError::InvalidPlan("checksum chunk end overflow".to_string())
+            })?;
+        result.push(ChecksumChunk {
+            ordinal: row.checksum_ordinal,
+            offset: row.chunk_offset,
+            end,
+            value: row.checksum_value,
+        });
+    }
+    if !result.is_sorted_by_key(|row| row.ordinal) {
+        result.sort_by_key(|row| row.ordinal);
+    }
     if blob.flag_checksum != blob.checksum_type.is_some()
         || (!blob.flag_checksum && !result.is_empty())
         || (blob.flag_checksum && result.len() as u64 != blob.checksum_value_count)
