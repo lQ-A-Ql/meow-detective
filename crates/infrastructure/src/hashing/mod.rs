@@ -77,30 +77,6 @@ pub fn sha256_reader(reader: &mut dyn Read) -> io::Result<String> {
     Ok(hex::encode(hasher.finalize()))
 }
 
-/// Hashes a stream while allowing a caller to cancel between reads.
-pub fn sha256_reader_with_cancel(
-    reader: &mut dyn Read,
-    cancelled: impl Fn() -> bool,
-    mut on_progress: impl FnMut(u64),
-) -> io::Result<Option<String>> {
-    let mut hasher = Sha256::new();
-    let mut buffer = vec![0u8; 1024 * 1024];
-    let mut processed = 0u64;
-    loop {
-        if cancelled() {
-            return Ok(None);
-        }
-        let bytes_read = reader.read(&mut buffer)?;
-        if bytes_read == 0 {
-            break;
-        }
-        hasher.update(&buffer[..bytes_read]);
-        processed = processed.saturating_add(bytes_read as u64);
-        on_progress(processed);
-    }
-    Ok(Some(hex::encode(hasher.finalize())))
-}
-
 /// Compute SHA-256 hash of a byte slice.
 ///
 /// # Example

@@ -21,23 +21,6 @@ pub struct CatalogRequest<'a> {
     pub deadline_unix_ms: Option<u64>,
 }
 
-pub fn enumerate_catalog(
-    request: CatalogRequest<'_>,
-    factory: impl Fn(&ImageFilesystemCandidate) -> DbResult<FilesystemFactory>,
-) -> DbResult<()> {
-    if !request
-        .probe
-        .candidates
-        .iter()
-        .any(|candidate| candidate.kind != ImageFilesystemKind::LvmPool)
-    {
-        return Err(DbError::System(
-            "Prepared source has no readable filesystem".into(),
-        ));
-    }
-    enumerate_block_catalog(request, factory)
-}
-
 pub fn enumerate_block_catalog(
     request: CatalogRequest<'_>,
     factory: impl Fn(&ImageFilesystemCandidate) -> DbResult<FilesystemFactory>,

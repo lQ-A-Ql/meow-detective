@@ -126,16 +126,6 @@ pub fn status_to_proto(value: ReportStatus) -> wire::ReportStatus {
     }
 }
 
-pub fn status_from_proto(value: i32) -> Result<ReportStatus, CommandError> {
-    match wire::ReportStatus::try_from(value) {
-        Ok(wire::ReportStatus::Running) => Ok(ReportStatus::Running),
-        Ok(wire::ReportStatus::Completed) => Ok(ReportStatus::Completed),
-        Ok(wire::ReportStatus::Failed) => Ok(ReportStatus::Failed),
-        Ok(wire::ReportStatus::Cancelled) => Ok(ReportStatus::Cancelled),
-        _ => Err(CommandError::invalid_input("report status is invalid")),
-    }
-}
-
 fn scope(value: ReportScope) -> wire::ReportScope {
     wire::ReportScope {
         operating_system: value.operating_system,

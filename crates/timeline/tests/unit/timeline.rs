@@ -1,7 +1,6 @@
 use super::*;
 use chrono::{TimeZone, Utc};
-use domain::{DataSourceId, EntryType, FileEntry, FileEntryId, TimelineEvent, TimelineEventId};
-use std::collections::BTreeMap;
+use domain::{DataSourceId, EntryType, FileEntry, FileEntryId};
 
 fn file(modified_at: Option<chrono::DateTime<Utc>>) -> FileEntry {
     FileEntry {
@@ -101,38 +100,6 @@ fn event_kind_allowlist_is_explicit() {
 }
 
 #[test]
-fn unsupported_events_are_removed() {
-    let timestamp = Utc
-        .with_ymd_and_hms(2024, 1, 2, 1, 0, 0)
-        .single()
-        .expect("timestamp");
-    let event = |id: &str, event_type: &str| TimelineEvent {
-        id: TimelineEventId(id.to_string()),
-        source_object_id: "file-1".to_string(),
-        event_type: event_type.to_string(),
-        timestamp,
-        title: id.to_string(),
-        description: String::new(),
-        parser_id: None,
-        parser_version: None,
-        confidence: None,
-        source_attribution: None,
-        attrs: BTreeMap::new(),
-    };
-    let mut events = vec![
-        event("registry", "REGISTRY_HIVE_LAST_WRITE"),
-        event("file", "FILE_MODIFIED"),
-        event("evtx", "EVTX_EVENT"),
-    ];
-
-    retain_supported_events(&mut events);
-
-    assert_eq!(events.len(), 2);
-    assert_eq!(events[0].id.0, "registry");
-    assert_eq!(events[1].id.0, "file");
-}
-
-#[test]
 fn projection_policy_default_validates() {
     let policy = TimelineProjectionPolicy::default();
 
@@ -170,35 +137,4 @@ fn projection_policy_error_reports_the_bounded_workspace_range() {
         "timeline projection workspace budget is outside its bounded range"
     );
     assert_eq!(error, TimelineProjectionPolicyError);
-}
-
-#[test]
-fn analysis_events_are_retained_and_others_dropped() {
-    let timestamp = Utc
-        .with_ymd_and_hms(2024, 1, 2, 1, 0, 0)
-        .single()
-        .expect("timestamp");
-    let event = |id: &str, event_type: &str| TimelineEvent {
-        id: TimelineEventId(id.to_string()),
-        source_object_id: "file-1".to_string(),
-        event_type: event_type.to_string(),
-        timestamp,
-        title: id.to_string(),
-        description: String::new(),
-        parser_id: None,
-        parser_version: None,
-        confidence: None,
-        source_attribution: None,
-        attrs: BTreeMap::new(),
-    };
-    let mut events = vec![
-        event("registry", "REGISTRY_HIVE_LAST_WRITE"),
-        event("created", "FILE_CREATED"),
-        event("unknown", "EVTX_EVENT"),
-    ];
-
-    retain_analysis_events(&mut events);
-
-    assert_eq!(events.len(), 1);
-    assert_eq!(events[0].id.0, "registry");
 }

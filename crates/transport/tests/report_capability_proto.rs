@@ -163,21 +163,16 @@ fn report_enum_conversions_require_explicit_known_values() {
             format
         );
     }
-    for status in [
-        ReportStatus::Running,
-        ReportStatus::Completed,
-        ReportStatus::Failed,
-        ReportStatus::Cancelled,
+    for (status, expected) in [
+        (ReportStatus::Running, report::ReportStatus::Running),
+        (ReportStatus::Completed, report::ReportStatus::Completed),
+        (ReportStatus::Failed, report::ReportStatus::Failed),
+        (ReportStatus::Cancelled, report::ReportStatus::Cancelled),
     ] {
-        assert_eq!(
-            transport::report::status_from_proto(transport::report::status_to_proto(status) as i32)
-                .unwrap(),
-            status
-        );
+        assert_eq!(transport::report::status_to_proto(status), expected);
     }
     for invalid in [0, -1, i32::MAX] {
         assert!(transport::report::format_from_proto(invalid).is_err());
-        assert!(transport::report::status_from_proto(invalid).is_err());
     }
 }
 
@@ -247,25 +242,37 @@ fn capability_enum_conversions_require_explicit_known_values() {
             kind
         );
     }
-    for state in [
-        CapabilityState::Pending,
-        CapabilityState::Queued,
-        CapabilityState::Running,
-        CapabilityState::Ready,
-        CapabilityState::Partial,
-        CapabilityState::Deferred,
-        CapabilityState::Failed,
-        CapabilityState::Stale,
-        CapabilityState::Cancelled,
-        CapabilityState::NotApplicable,
+    for (state, expected) in [
+        (
+            CapabilityState::Pending,
+            capability::CapabilityState::Pending,
+        ),
+        (CapabilityState::Queued, capability::CapabilityState::Queued),
+        (
+            CapabilityState::Running,
+            capability::CapabilityState::Running,
+        ),
+        (CapabilityState::Ready, capability::CapabilityState::Ready),
+        (
+            CapabilityState::Partial,
+            capability::CapabilityState::Partial,
+        ),
+        (
+            CapabilityState::Deferred,
+            capability::CapabilityState::Deferred,
+        ),
+        (CapabilityState::Failed, capability::CapabilityState::Failed),
+        (CapabilityState::Stale, capability::CapabilityState::Stale),
+        (
+            CapabilityState::Cancelled,
+            capability::CapabilityState::Cancelled,
+        ),
+        (
+            CapabilityState::NotApplicable,
+            capability::CapabilityState::NotApplicable,
+        ),
     ] {
-        assert_eq!(
-            transport::capability::state_from_proto(
-                transport::capability::state_to_proto(state) as i32
-            )
-            .unwrap(),
-            state
-        );
+        assert_eq!(transport::capability::state_to_proto(state), expected);
         assert_eq!(
             CapabilityState::from_storage_str(state.as_str()).unwrap(),
             state
@@ -273,7 +280,6 @@ fn capability_enum_conversions_require_explicit_known_values() {
     }
     for invalid in [0, -1, i32::MAX] {
         assert!(transport::capability::kind_from_proto(invalid).is_err());
-        assert!(transport::capability::state_from_proto(invalid).is_err());
         assert!(
             transport::capability::request(capability::SourceCapabilityRequest {
                 case_id: "case".into(),

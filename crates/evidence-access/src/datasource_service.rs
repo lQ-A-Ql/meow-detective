@@ -68,8 +68,8 @@ mod tests;
 
 pub use crate::catalog_build::admission::{catalog_reader_floor, prepare_readers, CatalogReaders};
 pub use crate::catalog_build::{
-    build_and_publish, enumerate_block_catalog, enumerate_catalog, enumerate_partition,
-    format_partition_root_name, CatalogRequest, FilesystemFactory,
+    build_and_publish, enumerate_block_catalog, enumerate_partition, format_partition_root_name,
+    CatalogRequest, FilesystemFactory,
 };
 pub use crate::import_precheck::{
     prepare_import_source_config, prepare_import_source_config_from_path,

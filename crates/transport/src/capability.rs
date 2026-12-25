@@ -72,21 +72,6 @@ pub fn state_to_proto(value: CapabilityState) -> wire::CapabilityState {
     }
 }
 
-pub fn state_from_proto(value: i32) -> Result<CapabilityState, CommandError> {
-    match wire::CapabilityState::try_from(value) {
-        Ok(wire::CapabilityState::Pending) => Ok(CapabilityState::Pending),
-        Ok(wire::CapabilityState::Queued) => Ok(CapabilityState::Queued),
-        Ok(wire::CapabilityState::Running) => Ok(CapabilityState::Running),
-        Ok(wire::CapabilityState::Ready) => Ok(CapabilityState::Ready),
-        Ok(wire::CapabilityState::Partial) => Ok(CapabilityState::Partial),
-        Ok(wire::CapabilityState::Deferred) => Ok(CapabilityState::Deferred),
-        Ok(wire::CapabilityState::Failed) => Ok(CapabilityState::Failed),
-        Ok(wire::CapabilityState::Stale) => Ok(CapabilityState::Stale),
-        Ok(wire::CapabilityState::Cancelled) => Ok(CapabilityState::Cancelled),
-        Ok(wire::CapabilityState::NotApplicable) => Ok(CapabilityState::NotApplicable),
-        _ => Err(CommandError::invalid_input("capability state is invalid")),
-    }
-}
 fn progress(value: CapabilityProgress) -> wire::CapabilityProgress {
     wire::CapabilityProgress {
         done: value.done,

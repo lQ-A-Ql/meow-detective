@@ -65,6 +65,7 @@ pub fn open_source_read_only(
     Ok(ReadOnlyStorageRuntime::open(source_root)?.source())
 }
 
+#[cfg(feature = "test-support")]
 pub fn open_source_read_write(
     case_root: impl AsRef<Path>,
     source_id: &str,
