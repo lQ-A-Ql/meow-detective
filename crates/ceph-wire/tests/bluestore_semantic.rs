@@ -1,11 +1,11 @@
 use ceph_wire::crc32c::ceph_crc32c;
 use ceph_wire::{
-    decode_bluestore_extent_payload, decode_bluestore_latest_value,
-    decode_bluestore_latest_value_with_spanning_blobs, decode_bluestore_object_key,
-    BlueStoreBlobIdentity, BlueStoreBlobUseTracker, BlueStoreChecksumType, BlueStoreCollectionId,
-    BlueStoreCollectionKind, BlueStoreDecodedRecord, BlueStoreDeferredReason,
-    BlueStoreExtentStorage, BlueStoreKeySpace, BlueStoreObjectRecord, BlueStoreOmapMode,
-    BlueStoreOnodeTail, BlueStoreSemanticLimits, BlueStoreSuperRecord, CephWireError,
+    decode_bluestore_extent_payload, decode_bluestore_latest_value, decode_bluestore_object_key,
+    decode_bluestore_object_value, BlueStoreBlobIdentity, BlueStoreBlobUseTracker,
+    BlueStoreChecksumType, BlueStoreCollectionId, BlueStoreCollectionKind, BlueStoreDecodedRecord,
+    BlueStoreDeferredReason, BlueStoreExtentStorage, BlueStoreKeySpace, BlueStoreObjectRecord,
+    BlueStoreOmapMode, BlueStoreOnodeTail, BlueStoreSemanticLimits, BlueStoreSuperRecord,
+    CephWireError,
 };
 
 const BLOB_FLAG_COMPRESSED: u32 = 2;
@@ -814,18 +814,17 @@ fn decodes_spanning_blob_and_contextual_extent_shard() {
     let mut shard_key = key;
     shard_key.extend_from_slice(&4096u32.to_be_bytes());
     shard_key.push(b'x');
-    let decoded = decode_bluestore_latest_value_with_spanning_blobs(
-        BlueStoreKeySpace::Object,
-        &shard_key,
+    let shard_object_key =
+        decode_bluestore_object_key(&shard_key, BlueStoreSemanticLimits::default()).unwrap();
+    let decoded = decode_bluestore_object_value(
+        shard_object_key,
+        shard_key.len(),
         &spanning_extent_payload(2, 7),
-        &spanning_blobs,
+        Some(&spanning_blobs),
         BlueStoreSemanticLimits::default(),
     )
     .unwrap();
-    let BlueStoreDecodedRecord::Object(decoded) = decoded else {
-        panic!("expected object");
-    };
-    let BlueStoreObjectRecord::ExtentShard { payload, .. } = *decoded else {
+    let BlueStoreObjectRecord::ExtentShard { payload, .. } = decoded else {
         panic!("expected contextual extent shard");
     };
     assert_eq!(payload.extents[0].blob, BlueStoreBlobIdentity::Spanning(7));
@@ -869,12 +868,14 @@ fn context_free_spanning_shard_is_deferred_and_wrong_owner_is_rejected() {
     );
     assert_eq!(payload.encoded_length, shard_value.len());
 
+    let shard_object_key =
+        decode_bluestore_object_key(&shard_key, BlueStoreSemanticLimits::default()).unwrap();
     assert!(matches!(
-        decode_bluestore_latest_value_with_spanning_blobs(
-            BlueStoreKeySpace::Object,
-            &shard_key,
+        decode_bluestore_object_value(
+            shard_object_key,
+            shard_key.len(),
             &shard_value,
-            &spanning_blobs,
+            Some(&spanning_blobs),
             BlueStoreSemanticLimits::default(),
         ),
         Err(CephWireError::BlueStoreSpanningBlobOwnerMismatch)

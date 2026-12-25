@@ -2,6 +2,16 @@ use std::path::Path;
 
 use super::*;
 
+fn resolve_rbd_replica_policy(
+    case_root: &Path,
+    cluster_id: &str,
+    pool_id: Option<i64>,
+    observed_replica_count: usize,
+) -> Result<ReplicaPolicyResolution, PoolEvidenceError> {
+    LoadedClusterPolicyEvidence::load(case_root, cluster_id)?
+        .resolve_policy(pool_id, observed_replica_count)
+}
+
 fn write_document(root: &Path, cluster_id: &str, pools: &str) {
     let path = super::osdmap_evidence::evidence_path(root, cluster_id, "pool-evidence.json");
     let directory = path.parent().expect("evidence directory");

@@ -29,11 +29,10 @@ use sha2::{Digest, Sha256};
 pub(crate) fn decode_object(
     logical_key: &[u8],
     value: &[u8],
-    spanning_blobs: Option<&[BlueStoreBlob]>,
     limits: BlueStoreSemanticLimits,
 ) -> Result<BlueStoreObjectRecord> {
     let key = decode_bluestore_object_key(logical_key, limits)?;
-    decode_object_value(key, logical_key.len(), value, spanning_blobs, limits)
+    decode_object_value(key, logical_key.len(), value, None, limits)
 }
 
 pub(crate) fn decode_object_value(

@@ -22,8 +22,7 @@ mod source_bound_lvm;
 
 pub const STRICT_RBD_REPLICA_COUNT: usize = 3;
 pub use object_version::{
-    bind_ceph_object_version, bind_ceph_object_version_in_tx, cephfs_native_object_id,
-    rbd_native_object_id,
+    bind_ceph_object_version_in_tx, cephfs_native_object_id, rbd_native_object_id,
 };
 
 pub use cephfs::{
@@ -68,7 +67,7 @@ pub use derived_runtime::{
     DerivedRbdRuntime,
 };
 pub use osdmap_evidence::{evidence_is_present, validate_inventory_membership};
-pub use pool_evidence::{resolve_rbd_replica_policy, LoadedClusterPolicyEvidence};
+pub use pool_evidence::LoadedClusterPolicyEvidence;
 pub use rados_provider::SharedRadosObjectProvider;
 pub use rados_provider::{
     BluestoreDeviceOpener, FilesystemBluestoreDeviceOpener, RadosProviderError,
@@ -93,11 +92,9 @@ pub use rbd_reader::{
     RBD_OPERATION_FEATURE_GROUP, RBD_OPERATION_FEATURE_SNAP_TRASH,
 };
 pub use rbd_service::{
-    detect_rbd_image_from_source_dbs, detect_rbd_image_from_source_dbs_with_policy,
     discover_rbd_image_from_case_storage, discover_rbd_images_from_case_storage,
-    discover_rbd_images_from_source_dbs, discover_rbd_images_from_source_dbs_unbound,
-    discover_rbd_images_from_source_dbs_with_policy, find_rbd_header_from_case_storage,
-    RbdReconstructionError,
+    discover_rbd_images_from_source_dbs, discover_rbd_images_from_source_dbs_with_policy,
+    find_rbd_header_from_case_storage, RbdReconstructionError,
 };
 pub use source_bound_lvm::{
     open_source_bound_bluestore_lvm, BoundEvidenceOpenError, FilesystemEvidenceOpener,

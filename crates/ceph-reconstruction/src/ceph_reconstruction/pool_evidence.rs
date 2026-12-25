@@ -165,24 +165,6 @@ impl LoadedClusterPolicyEvidence {
     }
 }
 
-/// Resolve an explicit pool evidence document for a cluster.
-///
-/// A missing document is a supported legacy state and falls back to the
-/// strict three-replica policy. A present but malformed or ambiguous document
-/// is rejected; silently falling back would turn an explicit evidence-binding
-/// failure into a valid-looking reconstruction. When no pool is known yet, a
-/// single-record document is unambiguous; multiple records require a
-/// descriptor-bound pool.
-pub fn resolve_rbd_replica_policy(
-    case_root: &Path,
-    cluster_id: &str,
-    pool_id: Option<i64>,
-    observed_replica_count: usize,
-) -> Result<ReplicaPolicyResolution, PoolEvidenceError> {
-    LoadedClusterPolicyEvidence::load(case_root, cluster_id)?
-        .resolve_policy(pool_id, observed_replica_count)
-}
-
 fn validate_cluster_id(cluster_id: &str) -> Result<(), PoolEvidenceError> {
     if cluster_id.is_empty()
         || cluster_id == "."

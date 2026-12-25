@@ -11,10 +11,7 @@ mod shared_blob;
 mod super_value;
 mod types;
 
-pub use decoder::{
-    decode_bluestore_latest_value, decode_bluestore_latest_value_with_spanning_blobs,
-    decode_bluestore_object_value,
-};
+pub use decoder::{decode_bluestore_latest_value, decode_bluestore_object_value};
 pub use extent::decode_bluestore_extent_payload;
 pub use object_key::decode_bluestore_object_key;
 pub use types::{

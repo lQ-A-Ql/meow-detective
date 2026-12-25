@@ -10,9 +10,8 @@ use persistence_source::SourceReadSession;
 use thiserror::Error;
 
 use super::{
-    assess_inventory_coverage, detect_rbd_image_filesystem, discover_rbd_image,
-    discover_rbd_images, RadosReplicaSource, RbdImageDescriptor, RbdReplicaPolicy,
-    SourceDbRadosObjectProvider,
+    assess_inventory_coverage, discover_rbd_image, discover_rbd_images, RadosReplicaSource,
+    RbdImageDescriptor, RbdReplicaPolicy,
 };
 
 #[derive(Debug, Error)]
@@ -254,13 +253,6 @@ fn header_from_parser_record(
     }))
 }
 
-pub fn discover_rbd_images_from_source_dbs_unbound(
-    replicas: &[RadosReplicaSource],
-) -> Result<Vec<RbdImageDescriptor>, RbdReconstructionError> {
-    validate_replica_bindings(replicas, None)?;
-    discover_rbd_descriptors(replicas)
-}
-
 pub fn discover_rbd_images_from_source_dbs_with_policy(
     replicas: &[RadosReplicaSource],
     policy: &RbdReplicaPolicy,
@@ -352,47 +344,6 @@ fn source_db_error_detail(error: &persistence_sqlite::DbError) -> String {
         persistence_sqlite::DbError::Migration(error) => format!("migration error: {error}"),
         persistence_sqlite::DbError::System(error) => format!("system error: {error}"),
     }
-}
-
-pub fn detect_rbd_image_from_source_dbs(
-    replicas: Vec<RadosReplicaSource>,
-    image_id: &str,
-) -> Result<source_kernel::partition_probe::ImageFilesystemProbe, RbdReconstructionError> {
-    detect_rbd_image_from_source_dbs_with_policy(
-        replicas,
-        image_id,
-        &RbdReplicaPolicy::strict_legacy(),
-    )
-}
-
-pub fn detect_rbd_image_from_source_dbs_with_policy(
-    replicas: Vec<RadosReplicaSource>,
-    image_id: &str,
-    policy: &RbdReplicaPolicy,
-) -> Result<source_kernel::partition_probe::ImageFilesystemProbe, RbdReconstructionError> {
-    validate_replica_set(&replicas, policy)?;
-    let descriptors = discover_rbd_images_from_source_dbs_with_policy(&replicas, policy)?;
-    let descriptor = descriptors
-        .into_iter()
-        .find(|descriptor| descriptor.metadata.id == image_id)
-        .ok_or_else(|| RbdReconstructionError::ImageNotFound {
-            image_id: image_id.to_string(),
-        })?;
-    let provider = SourceDbRadosObjectProvider::new_with_policy(
-        replicas,
-        descriptor.metadata.data_pool_id,
-        Vec::new(),
-        policy.clone(),
-    )
-    .map_err(|error| RbdReconstructionError::Provider {
-        detail: error.to_string(),
-    })?;
-    detect_rbd_image_filesystem(&descriptor, Box::new(provider)).map_err(|error| {
-        RbdReconstructionError::Filesystem {
-            image_id: image_id.to_string(),
-            detail: error.to_string(),
-        }
-    })
 }
 
 fn validate_replica_set(

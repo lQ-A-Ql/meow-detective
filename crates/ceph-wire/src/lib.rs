@@ -30,8 +30,7 @@ pub use bluestore_omap::{
     BlueStoreOmapKey, BlueStoreOmapKeyFamily, BlueStoreOmapKeyKind, BlueStoreOmapPool,
 };
 pub use bluestore_semantic::{
-    decode_bluestore_extent_payload, decode_bluestore_latest_value,
-    decode_bluestore_latest_value_with_spanning_blobs, decode_bluestore_object_key,
+    decode_bluestore_extent_payload, decode_bluestore_latest_value, decode_bluestore_object_key,
     decode_bluestore_object_value, BlueStoreAllocationHints, BlueStoreAttributeSummary,
     BlueStoreBlob, BlueStoreBlobFlags, BlueStoreBlobIdentity, BlueStoreBlobUseRef,
     BlueStoreBlobUseTracker, BlueStoreChecksum, BlueStoreChecksumType, BlueStoreCnode,

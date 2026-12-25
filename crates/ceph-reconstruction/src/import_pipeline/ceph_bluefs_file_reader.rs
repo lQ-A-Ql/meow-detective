@@ -67,14 +67,18 @@ impl<'a> BluefsExtentReader<'a> {
                 fnode.size, BLUEFS_MAX_CONTROL_FILE_BYTES
             )));
         }
-        let allocated = allocated_bytes(&fnode.extents)?;
-        if fnode.size > allocated {
+        let index = self.prepare_log_extents(&fnode.extents)?;
+        if fnode.size > index.allocated_bytes() {
             return Err(file_error(format!(
                 "BlueFS file size {} exceeds allocated extent bytes {}",
-                fnode.size, allocated
+                fnode.size,
+                index.allocated_bytes()
             )));
         }
-        self.read_range_with_limit(fnode, 0, fnode.size, fnode.size)?
+        if fnode.size == 0 {
+            return Err(file_error("BlueFS file has no readable content"));
+        }
+        self.read_indexed_allocated_range(&index, 0, fnode.size)?
             .ok_or_else(|| file_error("BlueFS file has no readable content"))
     }
 
@@ -249,44 +253,6 @@ impl<'a> BluefsExtentReader<'a> {
         Ok(output)
     }
 
-    fn read_range_with_limit(
-        &mut self,
-        fnode: &BluefsFnode,
-        logical_offset: u64,
-        length: u64,
-        readable_length: u64,
-    ) -> Result<Option<Vec<u8>>, CephMetadataError> {
-        self.validate_extents(&fnode.extents)?;
-        let logical_end = logical_offset
-            .checked_add(length)
-            .ok_or_else(|| file_error("BlueFS logical read end overflow"))?;
-        if logical_offset >= readable_length {
-            return Ok(None);
-        }
-        let requested_end = logical_end.min(readable_length);
-        let output_length = usize::try_from(requested_end - logical_offset)
-            .map_err(|_| file_error("BlueFS read length exceeds usize"))?;
-        let mut output = Vec::with_capacity(output_length);
-        let mut logical_base = 0u64;
-        for extent in &fnode.extents {
-            let extent_end = logical_base
-                .checked_add(u64::from(extent.length))
-                .ok_or_else(|| file_error("BlueFS extent logical end overflow"))?;
-            self.read_extent_overlap(
-                extent,
-                logical_base,
-                logical_offset,
-                requested_end,
-                &mut output,
-            )?;
-            logical_base = extent_end;
-            if logical_base >= requested_end {
-                break;
-            }
-        }
-        Ok((output.len() == output_length).then_some(output))
-    }
-
     fn validate_extents(&self, extents: &[BluefsExtent]) -> Result<(), CephMetadataError> {
         for extent in extents {
             if extent.bdev != self.shared_device_id {
@@ -310,38 +276,6 @@ impl<'a> BluefsExtentReader<'a> {
             }
         }
         Ok(())
-    }
-
-    fn read_extent_overlap(
-        &mut self,
-        extent: &BluefsExtent,
-        logical_base: u64,
-        logical_offset: u64,
-        requested_end: u64,
-        output: &mut Vec<u8>,
-    ) -> Result<(), CephMetadataError> {
-        let extent_end = logical_base
-            .checked_add(u64::from(extent.length))
-            .ok_or_else(|| file_error("BlueFS extent logical end overflow"))?;
-        let overlap_start = logical_offset.max(logical_base);
-        let overlap_end = requested_end.min(extent_end);
-        if overlap_start >= overlap_end {
-            return Ok(());
-        }
-        let physical_offset = extent
-            .offset
-            .checked_add(overlap_start - logical_base)
-            .ok_or_else(|| file_error("BlueFS physical read offset overflow"))?;
-        let read_length = usize::try_from(overlap_end - overlap_start)
-            .map_err(|_| file_error("BlueFS extent read length exceeds usize"))?;
-        self.reader
-            .seek(SeekFrom::Start(physical_offset))
-            .map_err(CephMetadataError::from)?;
-        let start = output.len();
-        output.resize(start + read_length, 0);
-        self.reader
-            .read_exact(&mut output[start..])
-            .map_err(CephMetadataError::from)
     }
 
     fn read_prepared_extent(

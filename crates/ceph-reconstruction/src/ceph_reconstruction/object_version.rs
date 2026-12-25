@@ -4,7 +4,6 @@ use domain::structure::{
 use persistence_sqlite::repositories::SourceRevisionRepo;
 use persistence_sqlite::repositories::StorageObjectRecord;
 use persistence_sqlite::repositories::StorageObjectRepo;
-use persistence_sqlite::CaseWriteSession;
 use persistence_sqlite::CaseWriteTx;
 use persistence_sqlite::DbError;
 use persistence_sqlite::DbResult;
@@ -37,29 +36,6 @@ pub fn rbd_native_object_id(scope: &str, descriptor: &super::RbdImageDescriptor)
         ])
         .to_string(),
     )
-}
-
-#[allow(clippy::too_many_arguments)]
-pub fn bind_ceph_object_version(
-    session: &mut CaseWriteSession,
-    case_id: &str,
-    source_id: &str,
-    native_id: NativeObjectId,
-    name: &str,
-    mapping_sha256: &str,
-    native_version: NativeVersion,
-) -> DbResult<()> {
-    session.with_deferred_tx(|transaction| {
-        bind_ceph_object_version_in_tx(
-            transaction,
-            case_id,
-            source_id,
-            native_id,
-            name,
-            mapping_sha256,
-            native_version,
-        )
-    })
 }
 
 #[allow(clippy::too_many_arguments)]
