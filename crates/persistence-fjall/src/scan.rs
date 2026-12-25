@@ -283,6 +283,46 @@ impl SourceReadSnapshot {
         })
     }
 
+    /// Walk a prefix in key order with one snapshot iterator and borrowed entry bytes.
+    /// The optional cursor is exclusive; visitors can stop by returning an error.
+    pub fn visit_prefix_from<E>(
+        &self,
+        keyspace: KeyspaceName,
+        prefix: &[u8],
+        after: Option<&[u8]>,
+        map_error: impl Fn(FjallStorageError) -> E,
+        mut visit: impl FnMut(&[u8], &[u8]) -> std::result::Result<(), E>,
+    ) -> std::result::Result<(), E> {
+        if after.is_some_and(|key| !key.starts_with(prefix)) {
+            return Err(map_error(FjallStorageError::InvalidEnvelope(
+                "scan cursor does not match the requested prefix".into(),
+            )));
+        }
+        let view = self.read_view(keyspace);
+        let partition = self.keyspace(keyspace);
+        let entries = match after {
+            Some(key) => {
+                let end = prefix_end(prefix).map_or(Bound::Unbounded, Bound::Excluded);
+                view.range(partition, (Bound::Excluded(key.to_vec()), end))
+            }
+            None => view.prefix(partition, prefix),
+        };
+        let (mut rows, mut bytes) = (0usize, 0usize);
+        let result = (|| {
+            for entry in entries {
+                let (key, value) = entry
+                    .into_inner()
+                    .map_err(|error| map_error(error.into()))?;
+                rows += 1;
+                bytes += key.len() + value.len();
+                visit(&key, &value)?;
+            }
+            Ok(())
+        })();
+        record_scan(rows, bytes);
+        result
+    }
+
     pub(crate) fn keyspace(&self, keyspace: KeyspaceName) -> &fjall::Keyspace {
         if crate::database::immutable_keyspace(keyspace) {
             if let Some(catalog) = &self.catalog {

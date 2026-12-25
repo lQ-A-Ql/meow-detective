@@ -481,3 +481,106 @@ fn keyset_cursor_must_belong_to_the_requested_prefix() {
         )
         .is_err());
 }
+
+#[test]
+fn drained_batch_matches_borrowed_batch_and_reuses_buffer() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = SourceDatabase::open(dir.path(), DatabaseConfig::default()).unwrap();
+    let mut actions = Vec::with_capacity(16);
+    actions.push(WriteAction::Put {
+        keyspace: KeyspaceName::Meta,
+        key: b"archive/42".to_vec(),
+        value: b"record".to_vec(),
+    });
+    actions.push(WriteAction::Delete {
+        keyspace: KeyspaceName::Meta,
+        key: b"archive/41".to_vec(),
+    });
+    let borrowed = db.write_batch(&actions, PersistMode::Buffer).unwrap();
+    let capacity = actions.capacity();
+    let owned = db
+        .drain_write_batch(&mut actions, PersistMode::Buffer)
+        .unwrap();
+    assert!(actions.is_empty());
+    assert_eq!(actions.capacity(), capacity);
+    assert_eq!(owned.operation_count, borrowed.operation_count);
+    assert_eq!(owned.batch_digest, borrowed.batch_digest);
+    assert_eq!(
+        db.read_snapshot()
+            .get(KeyspaceName::Meta, b"archive/42")
+            .unwrap(),
+        Some(b"record".to_vec()),
+    );
+}
+
+#[test]
+fn streaming_prefix_matches_paginated_order_after_exclusive_cursor() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = SourceDatabase::open(dir.path(), DatabaseConfig::default()).unwrap();
+    let mut actions = (0..4099_u32)
+        .map(|i| WriteAction::Put {
+            keyspace: KeyspaceName::Meta,
+            key: [b"record/".as_slice(), &i.to_be_bytes()].concat(),
+            value: i.to_le_bytes().to_vec(),
+        })
+        .collect::<Vec<_>>();
+    actions.push(WriteAction::Put {
+        keyspace: KeyspaceName::Meta,
+        key: b"records/other".to_vec(),
+        value: vec![1],
+    });
+    db.write_batch(&actions, PersistMode::Buffer).unwrap();
+    let snapshot = db.read_snapshot();
+    let cursor = [b"record/".as_slice(), &2_u32.to_be_bytes()].concat();
+    let mut paged = Vec::new();
+    let mut after = Some(cursor.clone());
+    loop {
+        let page = snapshot
+            .keyset_bounded(
+                KeyspaceName::Meta,
+                b"record/",
+                after.as_deref(),
+                ScanDirection::Forward,
+                2048,
+                24 * 1024,
+            )
+            .unwrap();
+        paged.extend(
+            page.entries
+                .into_iter()
+                .map(|entry| (entry.key, entry.value)),
+        );
+        after = page.next_cursor;
+        if after.is_none() {
+            break;
+        }
+    }
+    let mut streamed = Vec::new();
+    snapshot
+        .visit_prefix_from(
+            KeyspaceName::Meta,
+            b"record/",
+            Some(&cursor),
+            |error| error,
+            |key, value| {
+                streamed.push((key.to_vec(), value.to_vec()));
+                Ok(())
+            },
+        )
+        .unwrap();
+    assert_eq!(streamed.len(), 4096);
+    assert_eq!(streamed, paged);
+    let mut visited = 0;
+    let stopped = snapshot.visit_prefix_from(
+        KeyspaceName::Meta,
+        b"record/",
+        None,
+        |_| "storage error",
+        |_, _| {
+            visited += 1;
+            Err("stop")
+        },
+    );
+    assert_eq!(visited, 1);
+    assert_eq!(stopped, Err("stop"));
+}

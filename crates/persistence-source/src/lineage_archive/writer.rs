@@ -6,12 +6,12 @@ use super::{
 };
 use persistence_fjall::{KeyspaceName, PersistMode, SourceStore, WriteAction};
 use persistence_sqlite::repositories::ArchiveSeal;
-use std::{path::Path, sync::Arc};
+use std::{path::Path, sync::Arc, time::Instant};
 
 mod lookup;
 
 const MAX_BUFFER: usize = 8 * 1024 * 1024;
-const MAX_ACTIONS: usize = 4096;
+const MAX_ACTIONS: usize = 16_384;
 const SYNC_BYTES: usize = 128 * 1024 * 1024;
 
 pub struct ArchiveWriter {
@@ -23,6 +23,9 @@ pub struct ArchiveWriter {
     lookups: PendingLookups,
     tree: merkle::Frontier,
     buffer: Buffer,
+    lookup_ns: u128,
+    encode_ns: u128,
+    write_record_ns: u128,
 }
 
 #[derive(Default)]
@@ -32,6 +35,12 @@ struct Buffer {
     unsynced: usize,
     batches: u64,
     syncs: u64,
+    profile: bool,
+    actions_written: u64,
+    action_limit_flushes: u64,
+    byte_limit_flushes: u64,
+    flush_ns: u128,
+    sync_ns: u128,
 }
 
 impl Buffer {
@@ -40,7 +49,13 @@ impl Buffer {
         if cost > MAX_BUFFER {
             return Err(Error::Limit("archive record size"));
         }
-        if self.bytes + cost > MAX_BUFFER || self.actions.len() >= MAX_ACTIONS {
+        let action_limit = self.actions.len() >= MAX_ACTIONS;
+        let byte_limit =
+            self.bytes + cost + (self.actions.len() + 1) * std::mem::size_of::<WriteAction>()
+                > MAX_BUFFER;
+        if !self.actions.is_empty() && (action_limit || byte_limit) {
+            self.action_limit_flushes += u64::from(action_limit && !byte_limit);
+            self.byte_limit_flushes += u64::from(byte_limit);
             self.flush(store)?;
         }
         self.bytes += cost;
@@ -56,11 +71,15 @@ impl Buffer {
         if self.actions.is_empty() {
             return Ok(());
         }
-        store
+        let started = self.profile.then(Instant::now);
+        let receipt = store
             .database()
-            .write_batch(&self.actions, PersistMode::Buffer)
+            .drain_write_batch(&mut self.actions, PersistMode::Buffer)
             .map_err(storage_error)?;
-        self.actions.clear();
+        if let Some(started) = started {
+            self.flush_ns += started.elapsed().as_nanos();
+        }
+        self.actions_written += receipt.operation_count as u64;
         self.batches += 1;
         self.unsynced += std::mem::take(&mut self.bytes);
         Ok(())
@@ -68,10 +87,14 @@ impl Buffer {
 
     fn sync(&mut self, store: &SourceStore) -> Result<()> {
         self.flush(store)?;
+        let started = self.profile.then(Instant::now);
         store
             .database()
             .persist(PersistMode::SyncAll)
             .map_err(storage_error)?;
+        if let Some(started) = started {
+            self.sync_ns += started.elapsed().as_nanos();
+        }
         self.syncs += 1;
         self.unsynced = 0;
         Ok(())
@@ -108,7 +131,13 @@ impl ArchiveWriter {
             prepared,
             lookups,
             tree: merkle::Frontier::default(),
-            buffer: Buffer::default(),
+            buffer: Buffer {
+                profile: tracing::enabled!(target: "meow_import_postprocess", tracing::Level::TRACE),
+                ..Buffer::default()
+            },
+            lookup_ns: 0,
+            encode_ns: 0,
+            write_record_ns: 0,
         })
     }
 
@@ -117,6 +146,7 @@ impl ArchiveWriter {
         mut record: NativeRecord,
         mut history: impl FnMut(Index, &str) -> Result<Option<NativeRecord>>,
     ) -> Result<()> {
+        let lookup_started = self.buffer.profile.then(Instant::now);
         let identity = record.version.identity();
         record.previous = self
             .lookup_or_history(Index::Head, identity.logical_key(), &mut history)?
@@ -129,13 +159,20 @@ impl ArchiveWriter {
             return Err(Error::Conflict("archive version content or relation"));
         }
         record.first_publication = prior.is_none();
+        if let Some(started) = lookup_started {
+            self.lookup_ns += started.elapsed().as_nanos();
+        }
 
         let ordinal = self
             .tree
             .count
             .checked_add(1)
             .ok_or(Error::Limit("archive record count"))?;
+        let encode_started = self.buffer.profile.then(Instant::now);
         let bytes = serde_json::to_vec(&record)?;
+        if let Some(started) = encode_started {
+            self.encode_ns += started.elapsed().as_nanos();
+        }
         if let Some(prepared) = &self.prepared {
             let expected = prepared
                 .snapshot
@@ -151,6 +188,8 @@ impl ArchiveWriter {
     }
 
     fn write_record(&mut self, record: &NativeRecord, ordinal: u64, bytes: Vec<u8>) -> Result<()> {
+        let started = self.buffer.profile.then(Instant::now);
+        let before_flush = self.buffer.flush_ns;
         let hash = merkle::leaf(&self.manifest, ordinal, &bytes);
         let buffer = &mut self.buffer;
         let store = &self.store;
@@ -166,6 +205,12 @@ impl ArchiveWriter {
             buffer.put(store, node_key(scope, level, position)?, value.to_vec())
         })?;
         self.lookups.record(record, ordinal, slot, buffer.batches);
+        if let Some(started) = started {
+            self.write_record_ns += started
+                .elapsed()
+                .as_nanos()
+                .saturating_sub(buffer.flush_ns - before_flush);
+        }
         Ok(())
     }
 
@@ -245,6 +290,12 @@ impl ArchiveWriter {
         self.buffer.sync(&self.store)?;
         tracing::trace!(target:"meow_import_postprocess",stage="lineageArchiveSeal",
             facts=seal.count,batches=self.buffer.batches,syncs=self.buffer.syncs,
+            actions=self.buffer.actions_written,
+            action_limit_flushes=self.buffer.action_limit_flushes,
+            byte_limit_flushes=self.buffer.byte_limit_flushes,
+            lookup_ns=self.lookup_ns as u64, encode_ns=self.encode_ns as u64,
+            record_and_index_ns=self.write_record_ns as u64,
+            flush_ns=self.buffer.flush_ns as u64, sync_ns=self.buffer.sync_ns as u64,
             "sealed native records");
         Ok(seal)
     }

@@ -397,11 +397,19 @@ impl ArchiveRead for Reader {
         let snapshot = self.store.database().read_snapshot();
         validate_seal(&snapshot, seal)?;
         let mut writer = registration::RegistrationWriter::open(&self.root)?;
+        let profile = tracing::enabled!(target: "meow_import_postprocess", tracing::Level::TRACE);
+        let record_started = profile.then(std::time::Instant::now);
+        let mut decode_ns = 0u128;
+        let mut prepare_ns = 0u128;
         let mut records = Vec::new();
         let mut batch_bytes = 0;
         let mut flush = |records: &mut Vec<NativeRecord>| {
             check()?;
+            let started = profile.then(std::time::Instant::now);
             writer.push_batch(records, published_parents)?;
+            if let Some(started) = started {
+                prepare_ns += started.elapsed().as_nanos();
+            }
             records.clear();
             Ok::<_, Error>(())
         };
@@ -414,17 +422,31 @@ impl ArchiveRead for Reader {
                 flush(&mut records)?;
                 batch_bytes = 0;
             }
+            let started = profile.then(std::time::Instant::now);
             records.push(super::scan::decode_record(seal, bytes)?);
+            if let Some(started) = started {
+                decode_ns += started.elapsed().as_nanos();
+            }
             batch_bytes += bytes.len();
             Ok(())
         })?;
         flush(&mut records)?;
+        let record_ns = record_started.map_or(0, |started| started.elapsed().as_nanos());
+        let index_started = profile.then(std::time::Instant::now);
         if super::scan::index_digest_checked(&snapshot, &seal.storage_key, check)?
             != seal.index_digest
         {
             return Err(Error::Conflict("archive indexes"));
         }
+        let index_ns = index_started.map_or(0, |started| started.elapsed().as_nanos());
+        let finish_started = profile.then(std::time::Instant::now);
         let prepared = writer.finish(seal.count)?;
+        tracing::trace!(target: "meow_import_postprocess", stage = "lineageArchiveVerifyDetail",
+            facts=seal.count, decode_ns=decode_ns as u64,
+            record_scan_and_proof_ns=record_ns.saturating_sub(decode_ns + prepare_ns) as u64,
+            prepare_ns=prepare_ns as u64, index_scan_ns=index_ns as u64,
+            finish_ns=finish_started.map_or(0, |started| started.elapsed().as_nanos() as u64),
+            "verified native archive and prepared registration inputs");
         check()?;
         self.reference_history
             .borrow_mut()

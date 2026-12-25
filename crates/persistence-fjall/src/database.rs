@@ -256,6 +256,23 @@ impl SourceDatabase {
         self.write_transaction(mode, |_| Ok(actions.to_vec()))
     }
 
+    /// Move buffered actions into the same transaction used by write_batch.
+    /// Once the transaction starts, the buffer is consumed even if it fails;
+    /// the caller must abandon or reconstruct that batch on error.
+    pub fn drain_write_batch(
+        &self,
+        actions: &mut Vec<WriteAction>,
+        mode: PersistMode,
+    ) -> Result<WriteBatchReceipt> {
+        let (_, receipt) = self.write_streamed(mode, |_, writer| {
+            for action in actions.drain(..) {
+                writer.apply(action)?;
+            }
+            Ok::<_, FjallStorageError>(())
+        })?;
+        Ok(receipt)
+    }
+
     pub fn persist(&self, mode: PersistMode) -> Result<()> {
         self.inner
             .engine

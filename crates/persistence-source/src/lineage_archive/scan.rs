@@ -1,5 +1,5 @@
 use super::{family, merkle, record_key, storage_error, Error, Index, NativeRecord, Result};
-use persistence_fjall::{encode_key, KeyPart, KeyspaceName, ScanDirection, SourceReadSnapshot};
+use persistence_fjall::{encode_key, KeyPart, KeyspaceName, SourceReadSnapshot};
 use persistence_sqlite::repositories::ArchiveSeal;
 use sha2::{Digest, Sha256};
 
@@ -11,26 +11,19 @@ fn scan(
     mut visit: impl FnMut(&[u8], &[u8]) -> Result<()>,
 ) -> Result<()> {
     let prefix = encode_key(family, &[KeyPart::Text(scope.to_owned())]).map_err(storage_error)?;
-    let mut cursor = after;
-    loop {
-        let page = snapshot
-            .keyset_bounded(
-                KeyspaceName::Meta,
-                &prefix,
-                cursor.as_deref(),
-                ScanDirection::Forward,
-                2048,
-                8 * 1024 * 1024,
-            )
-            .map_err(storage_error)?;
-        for entry in page.entries {
-            visit(&entry.key, &entry.value)?;
-        }
-        cursor = page.next_cursor;
-        if cursor.is_none() {
-            return Ok(());
-        }
-    }
+    snapshot.visit_prefix_from(
+        KeyspaceName::Meta,
+        &prefix,
+        after.as_deref(),
+        storage_error,
+        |key, value| {
+            // Keep the former per-entry limit; only page copies and range restarts disappear.
+            if key.len().saturating_add(value.len()) > 8 * 1024 * 1024 {
+                return Err(Error::Limit("archive scan entry bytes"));
+            }
+            visit(key, value)
+        },
+    )
 }
 
 /// The committed digest covers auxiliary data as well as all stored proof nodes.
@@ -134,16 +127,22 @@ pub(super) fn walk_records(
     mut visit: impl FnMut(u64, &[u8]) -> Result<()>,
 ) -> Result<()> {
     let scope = &seal.storage_key;
+    let seal_key = record_key(scope, 0)?;
+    // The ordinal is the final fixed-width field of the encoded record key.
+    // Reuse the validated prefix rather than encoding a new key for each row.
+    let (record_prefix, _) = seal_key.split_at(seal_key.len() - size_of::<u64>());
     let mut count = 0u64;
     scan(
         snapshot,
         "lineage.record.v1",
         scope,
         // Ordinal zero is the persisted seal, not a fact.
-        Some(record_key(scope, 0)?),
+        Some(seal_key.clone()),
         |key, value| {
             let ordinal = count.checked_add(1).ok_or(Error::Limit("archive count"))?;
-            if ordinal > seal.count || key != record_key(scope, ordinal)? {
+            if ordinal > seal.count
+                || key.strip_prefix(record_prefix) != Some(ordinal.to_be_bytes().as_slice())
+            {
                 return Err(Error::Conflict("archive record order"));
             }
             visit(ordinal, value)?;
