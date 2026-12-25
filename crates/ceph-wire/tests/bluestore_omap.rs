@@ -1,6 +1,6 @@
 use ceph_wire::{
-    decode_bluestore_omap_key, decode_bluestore_omap_logical_key, decode_bluestore_raw_omap_key,
-    BlueStoreOmapKeyFamily, BlueStoreOmapKeyKind, BlueStoreOmapPool, CephWireError,
+    decode_bluestore_omap_key, BlueStoreOmapKeyFamily, BlueStoreOmapKeyKind, BlueStoreOmapPool,
+    CephWireError,
 };
 
 const NID: u64 = 0x0102_0304_0506_0708;
@@ -24,12 +24,6 @@ fn logical_key(family: BlueStoreOmapKeyFamily, marker: u8, user_key: &[u8]) -> V
     key.push(marker);
     key.extend_from_slice(user_key);
     key
-}
-
-fn raw_key(family: BlueStoreOmapKeyFamily, logical_key: &[u8]) -> Vec<u8> {
-    let mut raw = vec![family.prefix_byte(), 0];
-    raw.extend_from_slice(logical_key);
-    raw
 }
 
 fn assert_invalid(result: Result<ceph_wire::BlueStoreOmapKey<'_>, CephWireError>) {
@@ -56,8 +50,8 @@ fn decodes_all_families_and_canonical_kinds() {
     for family in families {
         for (marker, user_key) in kinds {
             let logical = logical_key(family, marker, user_key);
-            let raw = raw_key(family, &logical);
-            let decoded = decode_bluestore_raw_omap_key(&raw).expect("decode raw OMAP key");
+            let decoded =
+                decode_bluestore_omap_key(family, &logical).expect("decode logical OMAP key");
 
             assert_eq!(decoded.family, family);
             assert_eq!(decoded.nid, NID);
@@ -65,13 +59,6 @@ fn decodes_all_families_and_canonical_kinds() {
             assert_eq!(decoded.pool, expected_pool(family));
             assert_eq!(decoded.kind.marker(), marker);
             assert_eq!(decoded.user_key(), (marker == b'.').then_some(user_key));
-
-            let logical_decoded =
-                decode_bluestore_omap_key(family, &logical).expect("decode logical OMAP key");
-            let alias_decoded = decode_bluestore_omap_logical_key(family, &logical)
-                .expect("decode logical OMAP key through alias");
-            assert_eq!(logical_decoded, decoded);
-            assert_eq!(alias_decoded, decoded);
         }
     }
 }
@@ -130,20 +117,6 @@ fn decodes_big_endian_sortable_integer_boundaries() {
     assert_eq!(decoded.pool, Some(BlueStoreOmapPool::PerPg(u64::MAX)));
     assert_eq!(decoded.hash, Some(u32::MAX));
     assert_eq!(decoded.nid, 0);
-}
-
-#[test]
-fn rejects_raw_prefix_and_separator_errors() {
-    assert_eq!(
-        decode_bluestore_raw_omap_key(&[]),
-        Err(CephWireError::InvalidBlueStoreOmapKey {
-            family: "raw",
-            reason: "key is truncated before the family and NUL separator",
-        })
-    );
-    assert_invalid(decode_bluestore_raw_omap_key(b"M"));
-    assert_invalid(decode_bluestore_raw_omap_key(b"Z\0payload"));
-    assert_invalid(decode_bluestore_raw_omap_key(b"M!payload"));
 }
 
 #[test]

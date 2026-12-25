@@ -195,18 +195,6 @@ pub enum CephWireError {
         remaining: usize,
     },
 
-    #[error("invalid RBD metadata {field}: {reason}")]
-    InvalidRbdMetadata {
-        field: &'static str,
-        reason: &'static str,
-    },
-
-    #[error("trailing bytes after RBD metadata {field}: {remaining} bytes remain")]
-    RbdTrailingBytes {
-        field: &'static str,
-        remaining: usize,
-    },
-
     #[error("invalid RBD head-image layout: {reason}")]
     InvalidRbdLayout { reason: &'static str },
 

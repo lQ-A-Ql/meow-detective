@@ -1,9 +1,9 @@
 use std::collections::BTreeMap;
 
 use ceph_wire::{
-    decode_bdev_label_block, select_bdev_label, select_bdev_labels, BdevLabel, BdevLabelCandidate,
-    CephEncode, CephStructEnvelope, CephUtime, CephWireError, BDEV_FIRST_LABEL_POSITION,
-    BDEV_LABEL_BLOCK_SIZE, BDEV_LABEL_MAGIC, BDEV_LABEL_POSITIONS, BDEV_LABEL_PREFIX_LENGTH,
+    decode_bdev_label_block, select_bdev_label, BdevLabel, CephEncode, CephStructEnvelope,
+    CephUtime, CephWireError, BDEV_FIRST_LABEL_POSITION, BDEV_LABEL_BLOCK_SIZE, BDEV_LABEL_MAGIC,
+    BDEV_LABEL_POSITIONS, BDEV_LABEL_PREFIX_LENGTH,
 };
 use uuid::Uuid;
 
@@ -281,21 +281,24 @@ fn selection_locks_uuid_and_ignores_corrupt_blocks() {
     let mut corrupt = encode_bdev_label_block(&wanted_label);
     corrupt[90] ^= 1;
 
-    let selected = select_bdev_labels(
-        [
-            BdevLabelCandidate::new(BDEV_LABEL_POSITIONS[0], corrupt),
-            BdevLabelCandidate::new(
-                BDEV_LABEL_POSITIONS[1],
-                encode_bdev_label_block(&other_label),
-            ),
-            BdevLabelCandidate::new(
-                BDEV_LABEL_POSITIONS[2],
-                encode_bdev_label_block(&wanted_label),
-            ),
-        ],
-        Some(wanted),
-    )
-    .unwrap();
+    let decoded = [
+        (BDEV_LABEL_POSITIONS[0], corrupt),
+        (
+            BDEV_LABEL_POSITIONS[1],
+            encode_bdev_label_block(&other_label),
+        ),
+        (
+            BDEV_LABEL_POSITIONS[2],
+            encode_bdev_label_block(&wanted_label),
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(position, block)| {
+        decode_bdev_label_block(&block)
+            .ok()
+            .map(|label| (position, label))
+    });
+    let selected = select_bdev_label(decoded, Some(wanted)).unwrap();
 
     assert_eq!(selected.label.osd_uuid, wanted);
     assert_eq!(selected.epoch, Some(3));

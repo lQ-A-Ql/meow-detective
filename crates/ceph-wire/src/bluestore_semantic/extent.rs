@@ -17,16 +17,6 @@ use crate::{
     error::{CephWireError, Result},
 };
 
-pub fn decode_bluestore_extent_payload(
-    value: &[u8],
-    spanning_blobs: &[BlueStoreBlob],
-    limits: BlueStoreSemanticLimits,
-) -> Result<BlueStoreExtentPayload> {
-    let mut budget = SemanticBudget::new(limits);
-    budget.claim_input(value.len())?;
-    decode_extent_payload_with_budget(value, spanning_blobs, limits, &mut budget)
-}
-
 pub(crate) fn decode_extent_payload_with_budget(
     value: &[u8],
     spanning_blobs: &[BlueStoreBlob],

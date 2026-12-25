@@ -1,15 +1,4 @@
-use ceph_wire::{
-    decode_rbd_data_pool_id, decode_rbd_features, decode_rbd_id, decode_rbd_name,
-    decode_rbd_object_prefix, decode_rbd_order, decode_rbd_size, decode_rbd_string,
-    decode_rbd_stripe_count, decode_rbd_stripe_unit, format_rbd_data_object_name, CephEncode,
-    CephWireError, RbdHeadImageLayout, RbdImageMetadata,
-};
-
-fn encode<T: CephEncode>(value: T) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    value.encode(&mut bytes);
-    bytes
-}
+use ceph_wire::{format_rbd_data_object_name, CephWireError, RbdHeadImageLayout, RbdImageMetadata};
 
 fn layout(
     image_size: u64,
@@ -26,96 +15,6 @@ fn layout(
         stripe_count,
     )
     .expect("valid layout")
-}
-
-#[test]
-fn decodes_all_normalized_rbd_metadata_primitives() {
-    assert_eq!(decode_rbd_order(&encode(12u8)).unwrap(), 12);
-    assert_eq!(
-        decode_rbd_size(&encode(0x0102_0304u64)).unwrap(),
-        0x0102_0304
-    );
-    assert_eq!(
-        decode_rbd_features(&encode(0x1122_3344u64)).unwrap(),
-        0x1122_3344
-    );
-    assert_eq!(decode_rbd_stripe_unit(&encode(4096u64)).unwrap(), 4096);
-    assert_eq!(decode_rbd_stripe_count(&encode(2u64)).unwrap(), 2);
-    assert_eq!(decode_rbd_data_pool_id(&encode(-7i64)).unwrap(), -7);
-
-    assert_eq!(
-        decode_rbd_object_prefix(&encode("rbd_data.1.ab".to_string())).unwrap(),
-        "rbd_data.1.ab"
-    );
-    assert_eq!(
-        decode_rbd_name(&encode("vm-disk".to_string())).unwrap(),
-        "vm-disk"
-    );
-    assert_eq!(
-        decode_rbd_id(&encode("abc123".to_string())).unwrap(),
-        "abc123"
-    );
-}
-
-#[test]
-fn decodes_generic_rbd_strings_and_rejects_trailing_bytes() {
-    let mut bytes = encode("value".to_string());
-    bytes.push(0);
-    assert_eq!(
-        decode_rbd_string(&encode("value".to_string()), "test").unwrap(),
-        "value"
-    );
-    assert_eq!(
-        decode_rbd_string(&bytes, "test").unwrap_err(),
-        CephWireError::RbdTrailingBytes {
-            field: "test",
-            remaining: 1
-        }
-    );
-}
-
-#[test]
-fn rejects_truncated_invalid_and_oversized_metadata() {
-    assert!(matches!(
-        decode_rbd_size(&[1, 2, 3]),
-        Err(CephWireError::UnexpectedEof { .. })
-    ));
-    assert!(matches!(
-        decode_rbd_order(&encode(11u8)),
-        Err(CephWireError::InvalidRbdMetadata { field: "order", .. })
-    ));
-    assert!(matches!(
-        decode_rbd_order(&encode(26u8)),
-        Err(CephWireError::InvalidRbdMetadata { field: "order", .. })
-    ));
-
-    let oversized_name = "n".repeat(97);
-    assert!(matches!(
-        decode_rbd_name(&encode(oversized_name)),
-        Err(CephWireError::LengthLimit {
-            context: "name",
-            ..
-        })
-    ));
-    assert!(matches!(
-        decode_rbd_id(&[1, 0, 0, 0, 0xff]),
-        Err(CephWireError::InvalidUtf8 { context: "id", .. })
-    ));
-    assert!(matches!(
-        decode_rbd_id(&encode(String::new())),
-        Err(CephWireError::InvalidRbdMetadata { field: "id", .. })
-    ));
-    assert!(matches!(
-        decode_rbd_id(&encode("bad-id".to_string())),
-        Err(CephWireError::InvalidRbdMetadata { field: "id", .. })
-    ));
-    assert!(matches!(
-        decode_rbd_object_prefix(&encode("bad\0prefix".to_string())),
-        Err(CephWireError::InvalidRbdMetadata {
-            field: "object_prefix",
-            ..
-        })
-    ));
 }
 
 #[test]

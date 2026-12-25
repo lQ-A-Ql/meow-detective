@@ -21,25 +21,24 @@ pub use bluefs_transaction::{
     BluefsTransaction, BluefsTransactionPrefix, BLUEFS_MAX_OPERATIONS,
 };
 pub use bluestore::{
-    decode_bdev_label_block, select_bdev_label, select_bdev_labels, BdevLabel, BdevLabelCandidate,
-    BdevLabelSelection, BDEV_FIRST_LABEL_POSITION, BDEV_LABEL_BLOCK_SIZE, BDEV_LABEL_MAGIC,
-    BDEV_LABEL_POSITIONS, BDEV_LABEL_PREFIX_LENGTH,
+    decode_bdev_label_block, select_bdev_label, BdevLabel, BdevLabelSelection,
+    BDEV_FIRST_LABEL_POSITION, BDEV_LABEL_BLOCK_SIZE, BDEV_LABEL_MAGIC, BDEV_LABEL_POSITIONS,
+    BDEV_LABEL_PREFIX_LENGTH,
 };
 pub use bluestore_omap::{
-    decode_bluestore_omap_key, decode_bluestore_omap_logical_key, decode_bluestore_raw_omap_key,
-    BlueStoreOmapKey, BlueStoreOmapKeyFamily, BlueStoreOmapKeyKind, BlueStoreOmapPool,
+    decode_bluestore_omap_key, BlueStoreOmapKey, BlueStoreOmapKeyFamily, BlueStoreOmapKeyKind,
+    BlueStoreOmapPool,
 };
 pub use bluestore_semantic::{
-    decode_bluestore_extent_payload, decode_bluestore_latest_value, decode_bluestore_object_key,
-    decode_bluestore_object_value, BlueStoreAllocationHints, BlueStoreAttributeSummary,
-    BlueStoreBlob, BlueStoreBlobFlags, BlueStoreBlobIdentity, BlueStoreBlobUseRef,
-    BlueStoreBlobUseTracker, BlueStoreChecksum, BlueStoreChecksumType, BlueStoreCnode,
-    BlueStoreCollectionId, BlueStoreCollectionKind, BlueStoreCollectionRecord,
-    BlueStoreDecodedRecord, BlueStoreDeferred, BlueStoreDeferredReason, BlueStoreExtentFlags,
-    BlueStoreExtentPayload, BlueStoreExtentShardDescriptor, BlueStoreExtentStorage,
-    BlueStoreKeySpace, BlueStoreLogicalExtent, BlueStoreObjectId, BlueStoreObjectKey,
-    BlueStoreObjectRecord, BlueStoreOmapMode, BlueStoreOnodeFlags, BlueStoreOnodeHeader,
-    BlueStoreOnodeTail, BlueStorePhysicalExtent, BlueStoreSemanticLimits,
+    decode_bluestore_latest_value, decode_bluestore_object_key, decode_bluestore_object_value,
+    BlueStoreAllocationHints, BlueStoreAttributeSummary, BlueStoreBlob, BlueStoreBlobFlags,
+    BlueStoreBlobIdentity, BlueStoreBlobUseRef, BlueStoreBlobUseTracker, BlueStoreChecksum,
+    BlueStoreChecksumType, BlueStoreCnode, BlueStoreCollectionId, BlueStoreCollectionKind,
+    BlueStoreCollectionRecord, BlueStoreDecodedRecord, BlueStoreDeferred, BlueStoreDeferredReason,
+    BlueStoreExtentFlags, BlueStoreExtentPayload, BlueStoreExtentShardDescriptor,
+    BlueStoreExtentStorage, BlueStoreKeySpace, BlueStoreLogicalExtent, BlueStoreObjectId,
+    BlueStoreObjectKey, BlueStoreObjectRecord, BlueStoreOmapMode, BlueStoreOnodeFlags,
+    BlueStoreOnodeHeader, BlueStoreOnodeTail, BlueStorePhysicalExtent, BlueStoreSemanticLimits,
     BlueStoreSharedBlobExtentRef, BlueStoreSharedBlobRecord, BlueStoreSuperRecord,
     BlueStoreZoneOffsetRef,
 };
@@ -70,8 +69,6 @@ pub use codec::{
 pub use cursor::CephCursor;
 pub use error::{CephWireError, Result};
 pub use rbd::{
-    decode_rbd_data_pool_id, decode_rbd_features, decode_rbd_id, decode_rbd_name,
-    decode_rbd_object_prefix, decode_rbd_order, decode_rbd_size, decode_rbd_string,
-    decode_rbd_stripe_count, decode_rbd_stripe_unit, format_rbd_data_object_name,
-    RbdHeadImageLayout, RbdImageMetadata, RbdReadPlan, RBD_HEAD_SNAP_HEX,
+    format_rbd_data_object_name, RbdHeadImageLayout, RbdImageMetadata, RbdReadPlan,
+    RBD_HEAD_SNAP_HEX,
 };

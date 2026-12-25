@@ -56,21 +56,6 @@ impl BdevLabel {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BdevLabelCandidate {
-    pub position: u64,
-    pub block: Vec<u8>,
-}
-
-impl BdevLabelCandidate {
-    pub fn new(position: u64, block: impl Into<Vec<u8>>) -> Self {
-        Self {
-            position,
-            block: block.into(),
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BdevLabelSelection {
     pub label: BdevLabel,
     pub valid_positions: Vec<u64>,
@@ -141,21 +126,6 @@ pub fn decode_bdev_label_block(block: &[u8]) -> Result<BdevLabel> {
         struct_version: envelope.version,
         struct_compat_version: envelope.compat_version,
     })
-}
-
-pub fn select_bdev_labels(
-    candidates: impl IntoIterator<Item = BdevLabelCandidate>,
-    requested_uuid: Option<Uuid>,
-) -> Result<BdevLabelSelection> {
-    let decoded = candidates
-        .into_iter()
-        .filter_map(|candidate| {
-            decode_bdev_label_block(&candidate.block)
-                .ok()
-                .map(|label| (candidate.position, label))
-        })
-        .collect::<Vec<_>>();
-    select_bdev_label(decoded, requested_uuid)
 }
 
 pub fn select_bdev_label(

@@ -93,7 +93,7 @@ impl BlueStoreOmapFragment {
         logical_key: &[u8],
         value: &[u8],
     ) -> Result<(), BlueStoreOmapError> {
-        let key = ceph_wire::decode_bluestore_omap_logical_key(family, logical_key)?;
+        let key = ceph_wire::decode_bluestore_omap_key(family, logical_key)?;
         let scope = BlueStoreOmapScope::from_key(&key);
         match key.kind {
             BlueStoreOmapKeyKind::Header => self.start_scope(scope),

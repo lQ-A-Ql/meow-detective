@@ -1,11 +1,10 @@
 use ceph_wire::crc32c::ceph_crc32c;
 use ceph_wire::{
-    decode_bluestore_extent_payload, decode_bluestore_latest_value, decode_bluestore_object_key,
-    decode_bluestore_object_value, BlueStoreBlobIdentity, BlueStoreBlobUseTracker,
-    BlueStoreChecksumType, BlueStoreCollectionId, BlueStoreCollectionKind, BlueStoreDecodedRecord,
-    BlueStoreDeferredReason, BlueStoreExtentStorage, BlueStoreKeySpace, BlueStoreObjectRecord,
-    BlueStoreOmapMode, BlueStoreOnodeTail, BlueStoreSemanticLimits, BlueStoreSuperRecord,
-    CephWireError,
+    decode_bluestore_latest_value, decode_bluestore_object_key, decode_bluestore_object_value,
+    BlueStoreBlobIdentity, BlueStoreBlobUseTracker, BlueStoreChecksumType, BlueStoreCollectionId,
+    BlueStoreCollectionKind, BlueStoreDecodedRecord, BlueStoreDeferredReason,
+    BlueStoreExtentStorage, BlueStoreKeySpace, BlueStoreObjectRecord, BlueStoreOmapMode,
+    BlueStoreOnodeTail, BlueStoreSemanticLimits, BlueStoreSuperRecord, CephWireError,
 };
 
 const BLOB_FLAG_COMPRESSED: u32 = 2;
@@ -16,6 +15,40 @@ const EXTENT_CONTIGUOUS: u64 = 1;
 const EXTENT_ZERO_OFFSET: u64 = 2;
 const EXTENT_SAME_LENGTH: u64 = 4;
 const EXTENT_SPANNING: u64 = 8;
+
+fn decode_bluestore_extent_payload(
+    value: &[u8],
+    spanning_blobs: &[ceph_wire::BlueStoreBlob],
+    limits: BlueStoreSemanticLimits,
+) -> ceph_wire::Result<ceph_wire::BlueStoreExtentPayload> {
+    let object = spanning_blobs
+        .first()
+        .and_then(|blob| blob.owner.as_deref().cloned())
+        .unwrap_or_else(|| ceph_wire::BlueStoreObjectId {
+            shard: -1,
+            pool: 0,
+            hash: 0,
+            bitwise_hash: 0,
+            namespace: Vec::new(),
+            object_key: None,
+            object_name: Vec::new(),
+            snap: ceph_wire::CEPH_NOSNAP,
+            generation: 0,
+        });
+    match decode_bluestore_object_value(
+        ceph_wire::BlueStoreObjectKey::ExtentShard {
+            object,
+            shard_offset: 0,
+        },
+        0,
+        value,
+        Some(spanning_blobs),
+        limits,
+    )? {
+        BlueStoreObjectRecord::ExtentShard { payload, .. } => Ok(payload),
+        other => panic!("expected extent shard, got {other:?}"),
+    }
+}
 
 fn envelope(version: u8, payload: &[u8]) -> Vec<u8> {
     let mut encoded = vec![version, 1];

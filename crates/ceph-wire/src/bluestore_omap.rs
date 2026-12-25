@@ -1,6 +1,5 @@
 use crate::error::{CephWireError, Result};
 
-const RAW_PREFIX_LENGTH: usize = 2;
 const BULK_FIXED_LENGTH: usize = 8;
 const PER_POOL_FIXED_LENGTH: usize = 16;
 const PER_PG_FIXED_LENGTH: usize = 20;
@@ -122,31 +121,6 @@ pub fn decode_bluestore_omap_key<'a>(
         nid,
         kind,
     })
-}
-
-/// Decode a default-column-family key encoded as `family + NUL + logical key`.
-pub fn decode_bluestore_raw_omap_key(raw_key: &[u8]) -> Result<BlueStoreOmapKey<'_>> {
-    if raw_key.len() < RAW_PREFIX_LENGTH {
-        return Err(invalid_raw_key(
-            "key is truncated before the family and NUL separator",
-        ));
-    }
-    let family = BlueStoreOmapKeyFamily::try_from(raw_key[0])?;
-    if raw_key[1] != 0 {
-        return Err(invalid_key(
-            family,
-            "family prefix is not followed by the canonical NUL separator",
-        ));
-    }
-    decode_bluestore_omap_key(family, &raw_key[RAW_PREFIX_LENGTH..])
-}
-
-/// Alias that makes the logical-key input contract explicit at call sites.
-pub fn decode_bluestore_omap_logical_key<'a>(
-    family: BlueStoreOmapKeyFamily,
-    logical_key: &'a [u8],
-) -> Result<BlueStoreOmapKey<'a>> {
-    decode_bluestore_omap_key(family, logical_key)
 }
 
 fn fixed_length(family: BlueStoreOmapKeyFamily) -> usize {
