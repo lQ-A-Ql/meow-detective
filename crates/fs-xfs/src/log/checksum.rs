@@ -1,11 +1,9 @@
 use super::{XLOG_BASIC_BLOCK_SIZE, XLOG_HEADER_CYCLE_SIZE};
 
-const CRC32C_POLYNOMIAL: u32 = 0x82F6_3B78;
 const XLOG_CRC_OFFSET: usize = 32;
 const XLOG_REC_SIZE: usize = 328;
 const XLOG_REC_SIZE_OTHER: usize = 324;
 const XLOG_REC_EXT_SIZE: usize = 260;
-const CRC32C_TABLE: [u32; 256] = build_crc32c_table();
 
 pub(crate) fn xlog_checksum_matches(header: &[u8], packed_body: &[u8], expected: u32) -> bool {
     [XLOG_REC_SIZE, XLOG_REC_SIZE_OTHER]
@@ -35,30 +33,6 @@ pub(crate) fn xlog_checksum(header: &[u8], packed_body: &[u8], header_size: usiz
     Some(!crc)
 }
 
-pub(crate) fn crc32c(mut crc: u32, bytes: &[u8]) -> u32 {
-    for byte in bytes {
-        let index = ((crc ^ u32::from(*byte)) & 0xFF) as usize;
-        crc = CRC32C_TABLE[index] ^ (crc >> 8);
-    }
-    crc
-}
-
-const fn build_crc32c_table() -> [u32; 256] {
-    let mut table = [0u32; 256];
-    let mut index = 0usize;
-    while index < table.len() {
-        let mut value = index as u32;
-        let mut bit = 0;
-        while bit < 8 {
-            value = if value & 1 != 0 {
-                (value >> 1) ^ CRC32C_POLYNOMIAL
-            } else {
-                value >> 1
-            };
-            bit += 1;
-        }
-        table[index] = value;
-        index += 1;
-    }
-    table
+pub(crate) fn crc32c(crc: u32, bytes: &[u8]) -> u32 {
+    !::crc32c::crc32c_append(!crc, bytes)
 }

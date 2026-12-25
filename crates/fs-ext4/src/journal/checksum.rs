@@ -2,17 +2,8 @@ use std::ops::Range;
 
 use sha2::{Digest, Sha256};
 
-const CRC32C_POLYNOMIAL: u32 = 0x82F6_3B78;
-
-pub(crate) fn crc32c(mut crc: u32, data: &[u8]) -> u32 {
-    for byte in data {
-        crc ^= u32::from(*byte);
-        for _ in 0..8 {
-            let mask = 0u32.wrapping_sub(crc & 1);
-            crc = (crc >> 1) ^ (CRC32C_POLYNOMIAL & mask);
-        }
-    }
-    crc
+pub(crate) fn crc32c(crc: u32, data: &[u8]) -> u32 {
+    !::crc32c::crc32c_append(!crc, data)
 }
 
 pub(crate) fn journal_checksum_seed(uuid: &[u8; 16]) -> u32 {

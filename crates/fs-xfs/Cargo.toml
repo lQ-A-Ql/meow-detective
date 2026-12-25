@@ -6,5 +6,6 @@ authors.workspace = true
 license.workspace = true
 
 [dependencies]
+crc32c.workspace = true
 thiserror.workspace = true
 evidence-core.workspace = true

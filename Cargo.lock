@@ -2209,6 +2209,7 @@ dependencies = [
 name = "evidence-emulation"
 version = "0.1.1"
 dependencies = [
+ "crc32c",
  "evidence-block",
  "sha2 0.10.9",
  "tempfile",
@@ -2542,6 +2543,7 @@ dependencies = [
 name = "fs-erofs"
 version = "0.1.1"
 dependencies = [
+ "crc32c",
  "evidence-core",
  "lz4_flex 0.13.1",
  "testing",
@@ -2560,6 +2562,7 @@ dependencies = [
 name = "fs-ext4"
 version = "0.1.1"
 dependencies = [
+ "crc32c",
  "evidence-core",
  "hex",
  "md-5 0.10.6",
@@ -2575,6 +2578,7 @@ dependencies = [
 name = "fs-f2fs"
 version = "0.1.1"
 dependencies = [
+ "crc32fast",
  "evidence-core",
  "testing",
  "thiserror 2.0.21",
@@ -2621,6 +2625,7 @@ dependencies = [
 name = "fs-xfs"
 version = "0.1.1"
 dependencies = [
+ "crc32c",
  "evidence-core",
  "thiserror 2.0.21",
 ]
@@ -3455,6 +3460,7 @@ dependencies = [
 name = "image-android"
 version = "0.1.1"
 dependencies = [
+ "crc32fast",
  "evidence-core",
  "tempfile",
  "thiserror 2.0.21",
