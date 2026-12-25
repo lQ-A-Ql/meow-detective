@@ -21,6 +21,7 @@ pub struct ActivityWorkItem<P = ()> {
     pub(super) resource_pool: Option<ResourcePool>,
     pub(super) permit: P,
     pub(super) output: Option<ActivityOutput>,
+    pub(super) dispatch_reservation: Option<Box<dyn Send>>,
 }
 
 impl<P> ActivityWorkItem<P> {
@@ -52,6 +53,7 @@ impl<P> ActivityWorkItem<P> {
             resource_pool: None,
             permit,
             output: None,
+            dispatch_reservation: None,
         })
     }
 
@@ -68,6 +70,14 @@ impl<P> ActivityWorkItem<P> {
 
     pub fn with_resource_pool(mut self, pool: ResourcePool) -> Self {
         self.resource_pool = Some(pool);
+        self
+    }
+
+    pub(in crate::structure_runtime) fn with_dispatch_reservation(
+        mut self,
+        reservation: Box<dyn Send>,
+    ) -> Self {
+        self.dispatch_reservation = Some(reservation);
         self
     }
 

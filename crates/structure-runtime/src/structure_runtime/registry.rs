@@ -157,6 +157,20 @@ impl BindingPage {
 
 pub trait StructureOperation: Send + Sync {
     fn descriptor(&self) -> ExecutableDescriptor;
+
+    /// Resources that must be available before dispatch, in addition to the output page.
+    fn dispatch_floor(&self) -> source_kernel::resources::Resources {
+        source_kernel::resources::Resources::default()
+    }
+    /// Reserve an operation-specific exclusive slot before consuming worker resources.
+    /// None leaves the activity ready without spending an admission retry.
+    fn try_reserve_dispatch(
+        &self,
+        _activity: &ActivityDefinition,
+    ) -> Result<Option<Box<dyn Send>>, RuntimeError> {
+        Ok(Some(Box::new(())))
+    }
+
     fn bind(&self, context: &BindingContext<'_>) -> Result<BindingDecision, RuntimeError>;
     fn bind_page(
         &self,
@@ -210,6 +224,17 @@ struct RegisteredOperation {
 impl StructureOperation for RegisteredOperation {
     fn descriptor(&self) -> ExecutableDescriptor {
         self.descriptor.clone()
+    }
+
+    fn dispatch_floor(&self) -> source_kernel::resources::Resources {
+        self.operation.dispatch_floor()
+    }
+
+    fn try_reserve_dispatch(
+        &self,
+        activity: &ActivityDefinition,
+    ) -> Result<Option<Box<dyn Send>>, RuntimeError> {
+        self.operation.try_reserve_dispatch(activity)
     }
 
     fn bind(&self, context: &BindingContext<'_>) -> Result<BindingDecision, RuntimeError> {

@@ -42,6 +42,60 @@ fn policy() -> StructureResourcePolicy {
     }
 }
 
+#[test]
+fn native_catalog_first_reader_is_reserved_before_dispatch_without_double_charging() {
+    let _gate = GATE.lock().unwrap();
+    let cancel = AtomicBool::new(false);
+    let run = RunResources::new(&policy()).unwrap();
+    let mut registry = structure_runtime::structure_runtime::registered_registry().unwrap();
+    structure_runtime::structure_runtime::register_native_discovery(&mut registry).unwrap();
+    let floor = registry
+        .get("native-materialize", "materialize-native-plan")
+        .unwrap()
+        .dispatch_floor();
+    assert_eq!(
+        floor,
+        evidence_access::datasource_service::catalog_reader_floor()
+    );
+    assert_eq!(floor.workers, 1);
+
+    let occupied = run
+        .pool()
+        .try_acquire(
+            Resources {
+                workers: 1,
+                ..Default::default()
+            },
+            None,
+        )
+        .unwrap();
+    assert!(matches!(
+        run.try_activity_with_floor(floor, &cancel),
+        Err(ResourceError::Busy)
+    ));
+    drop(occupied);
+
+    let activity = run.try_activity_with_floor(floor, &cancel).unwrap();
+    assert_eq!(run.pool().snapshot().0.workers, 1);
+    let scope = activity.pool().enter();
+    let reader = source_kernel::resources::current_pool()
+        .try_acquire(floor, None)
+        .unwrap();
+    assert_eq!(run.pool().snapshot().0.workers, 1);
+    assert_eq!(
+        run.pool().snapshot().0.bytes,
+        floor.bytes + policy().page_bytes
+    );
+    assert!(matches!(
+        source_kernel::resources::current_pool().try_acquire(floor, None),
+        Err(ResourceError::Limit { .. } | ResourceError::Busy)
+    ));
+    drop(reader);
+    drop(scope);
+    drop(activity);
+    assert_eq!(run.pool().snapshot().0, Resources::default());
+}
+
 fn input() -> (tempfile::TempDir, PathBuf, Vec<u8>) {
     let parent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/test-run-resources");
     std::fs::create_dir_all(&parent).unwrap();

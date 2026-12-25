@@ -66,7 +66,7 @@ pub fn open_evidence_reader(
 #[path = "../tests/unit/datasource_service.rs"]
 mod tests;
 
-pub use crate::catalog_build::admission::{prepare_readers, CatalogReaders};
+pub use crate::catalog_build::admission::{catalog_reader_floor, prepare_readers, CatalogReaders};
 pub use crate::catalog_build::{
     build_and_publish, enumerate_block_catalog, enumerate_catalog, enumerate_partition,
     format_partition_root_name, CatalogRequest, FilesystemFactory,

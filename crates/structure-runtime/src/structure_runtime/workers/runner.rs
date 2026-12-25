@@ -39,6 +39,7 @@ pub(super) fn run<P: Send>(
             } else {
                 execute(&context, &mut connection, &mut item)
             };
+        drop(item.dispatch_reservation.take());
         let preparation = result.as_ref().ok().map(|output| {
             super::preparation::prepare(
                 &context,
@@ -72,8 +73,9 @@ pub(super) fn run<P: Send>(
             key: item.key,
             result,
             permit: item.permit,
-            ready_to_send_at: tracing::enabled!(target: "meow_import_postprocess", tracing::Level::TRACE)
-                .then(std::time::Instant::now),
+            ready_to_send_at:
+                tracing::enabled!(target: "meow_import_postprocess", tracing::Level::TRACE)
+                    .then(std::time::Instant::now),
             preparation,
         };
         if completed.send(completion).is_err() {

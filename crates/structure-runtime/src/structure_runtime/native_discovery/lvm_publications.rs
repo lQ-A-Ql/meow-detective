@@ -1,19 +1,20 @@
-use std::{collections::BTreeSet, sync::Mutex};
-
-use source_kernel::resources::ResourceError;
+use std::{
+    collections::BTreeSet,
+    sync::{Arc, Mutex},
+};
 
 use super::{NativePlanReference, NativeStoragePlan, RuntimeError};
 
 #[derive(Default)]
-pub(super) struct LvmPublications(Mutex<BTreeSet<String>>);
+pub(super) struct LvmPublications(Arc<Mutex<BTreeSet<String>>>);
 
 impl LvmPublications {
     pub(super) fn try_admit(
         &self,
         reference: &NativePlanReference,
-    ) -> Result<Option<LvmPublication<'_>>, RuntimeError> {
+    ) -> Result<Option<Box<dyn Send>>, RuntimeError> {
         let NativeStoragePlan::Lvm(plan) = &reference.plan else {
-            return Ok(None);
+            return Ok(Some(Box::new(())));
         };
         let inputs = reference
             .parents
@@ -26,33 +27,31 @@ impl LvmPublications {
             &reference.fingerprint,
             &inputs,
         );
-        self.try_admit_source(source).map(Some)
+        Ok(self
+            .try_admit_source(source)?
+            .map(|slot| Box::new(slot) as Box<dyn Send>))
     }
 
-    fn try_admit_source(&self, source: String) -> Result<LvmPublication<'_>, RuntimeError> {
+    fn try_admit_source(&self, source: String) -> Result<Option<LvmPublication>, RuntimeError> {
         let mut active = self.0.lock().map_err(|_| super::state_error())?;
         if !active.insert(source.clone()) {
-            return Err(super::super::run_resources::RunResourceError::Admission(
-                ResourceError::Busy,
-            )
-            .into());
+            return Ok(None);
         }
-        Ok(LvmPublication {
-            publications: self,
+        Ok(Some(LvmPublication {
+            active: self.0.clone(),
             source,
-        })
+        }))
     }
 }
 
-pub(super) struct LvmPublication<'a> {
-    publications: &'a LvmPublications,
+struct LvmPublication {
+    active: Arc<Mutex<BTreeSet<String>>>,
     source: String,
 }
 
-impl Drop for LvmPublication<'_> {
+impl Drop for LvmPublication {
     fn drop(&mut self) {
-        self.publications
-            .0
+        self.active
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .remove(&self.source);

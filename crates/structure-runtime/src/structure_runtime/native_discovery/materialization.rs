@@ -33,6 +33,25 @@ struct Parameters {
     fingerprint: String,
 }
 
+impl MaterializeOperation {
+    fn with_activity_plan<T>(
+        &self,
+        activity: &ActivityDefinition,
+        use_plan: impl FnOnce(&NativePlanReference) -> Result<T, RuntimeError>,
+    ) -> Result<T, RuntimeError> {
+        let parameters: Parameters = serde_json::from_value(activity.parameters.clone())
+            .map_err(|_| RuntimeError::InvalidDefinition)?;
+        let state = self.state.lock().map_err(|_| super::state_error())?;
+        let plan = state
+            .plans
+            .get(&parameters.plan_capability_id)
+            .map(|(plan, _)| plan)
+            .filter(|plan| plan.fingerprint == parameters.fingerprint)
+            .ok_or(RuntimeError::InvalidDefinition)?;
+        use_plan(plan)
+    }
+}
+
 impl StructureOperation for MaterializeOperation {
     fn descriptor(&self) -> ExecutableDescriptor {
         super::binding::descriptor(
@@ -41,6 +60,17 @@ impl StructureOperation for MaterializeOperation {
             "native-derived-plan",
             StructureStage::AtomicPublication,
         )
+    }
+
+    fn dispatch_floor(&self) -> source_kernel::resources::Resources {
+        evidence_access::datasource_service::catalog_reader_floor()
+    }
+
+    fn try_reserve_dispatch(
+        &self,
+        activity: &ActivityDefinition,
+    ) -> Result<Option<Box<dyn Send>>, RuntimeError> {
+        self.with_activity_plan(activity, |plan| self.lvm_publications.try_admit(plan))
     }
 
     fn bind(&self, context: &BindingContext<'_>) -> Result<BindingDecision, RuntimeError> {
@@ -80,17 +110,7 @@ impl StructureOperation for MaterializeOperation {
         activity: &ActivityDefinition,
         context: &ExecutionContext<'_>,
     ) -> Result<ActivityOutput, RuntimeError> {
-        let parameters: Parameters = serde_json::from_value(activity.parameters.clone())
-            .map_err(|_| RuntimeError::InvalidDefinition)?;
-        let plan = self
-            .state
-            .lock()
-            .map_err(|_| super::state_error())?
-            .plans
-            .get(&parameters.plan_capability_id)
-            .map(|(plan, _)| plan.clone())
-            .filter(|plan| plan.fingerprint == parameters.fingerprint)
-            .ok_or(RuntimeError::InvalidDefinition)?;
+        let plan = self.with_activity_plan(activity, |plan| Ok(plan.clone()))?;
         super::inputs::validate_proofs(&plan.parents, activity, context)?;
         let mut writer =
             persistence_sqlite::CaseWriteSession::open_existing(&context.case_root.join("app.db"))?;
@@ -108,17 +128,11 @@ impl StructureOperation for MaterializeOperation {
                     .ok_or(RuntimeError::InvalidDefinition)
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let source = {
-            // Different valid proofs can describe the same registered LVM volume.
-            // Let each activity validate its proofs, but admit only one catalog
-            // builder. A later activity verifies the already-published catalog.
-            let _publication = self.lvm_publications.try_admit(&plan)?;
-            source_kernel::source_runtime::SourcePublicationFence::with_case_guards(
-                &mut writer,
-                guards,
-                |writer| materialize(writer, &plan, activity, context),
-            )?
-        };
+        let source = source_kernel::source_runtime::SourcePublicationFence::with_case_guards(
+            &mut writer,
+            guards,
+            |writer| materialize(writer, &plan, activity, context),
+        )?;
         context.require_running_activity(&writer, activity)?;
         let result = published_result(&writer, context, &source, plan)?;
         let capture = &result.capture;

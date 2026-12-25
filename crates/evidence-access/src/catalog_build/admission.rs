@@ -10,6 +10,15 @@ use std::{
     sync::{atomic::AtomicBool, Arc},
 };
 
+/// Budget acquired before opening a catalog reader, excluding the reader's own allocations.
+pub fn catalog_reader_floor() -> Resources {
+    Resources {
+        bytes: 16 * MIB,
+        workers: 1,
+        ..Default::default()
+    }
+}
+
 pub struct CatalogReaders {
     pub readers: Vec<Box<dyn evidence_core::FileSystemReader + Send>>,
     _permits: Vec<Arc<dyn ReaderResourceHold>>,
@@ -22,19 +31,21 @@ pub fn prepare_readers(
     scope: Option<&dyn ReaderAllocationScope>,
     cancel: &AtomicBool,
 ) -> DbResult<CatalogReaders> {
-    let per_worker = reader_bytes.checked_add(16 * MIB).ok_or_else(|| {
+    let floor = catalog_reader_floor();
+    let per_worker = reader_bytes.checked_add(floor.bytes).ok_or_else(|| {
         ResourceError::Limit {
             resource: domain::structure::ResourceKind::Bytes,
             required: reader_bytes,
-            limit: u64::MAX - 16 * MIB,
+            limit: u64::MAX - floor.bytes,
         }
         .into_io()
     })?;
-    let available = scope.map_or_else(
-        || current_pool().available().bytes,
-        ReaderAllocationScope::available_work_bytes,
-    );
-    let capacity = available / per_worker;
+    let capacity = if let Some(scope) = scope {
+        scope.available_work_bytes() / per_worker
+    } else {
+        let available = current_pool().available();
+        (available.bytes / per_worker).min(available.workers)
+    };
     let count = requested.max(1).min(capacity.max(1) as usize);
     let mut admitted = CatalogReaders {
         readers: Vec::new(),
@@ -45,7 +56,7 @@ pub fn prepare_readers(
             return Err(ResourceError::Cancelled.into_io().into());
         }
         let open = || -> DbResult<_> {
-            let permit = reserve_buffers(16 * MIB, scope)?;
+            let permit = reserve_buffers(floor, scope)?;
             let reader = factory()?;
             Ok((reader, permit))
         };
@@ -72,17 +83,12 @@ pub fn prepare_readers(
 }
 
 fn reserve_buffers(
-    bytes: u64,
+    resources: Resources,
     scope: Option<&dyn ReaderAllocationScope>,
 ) -> io::Result<Arc<dyn ReaderResourceHold>> {
     if let Some(scope) = scope {
-        return scope.acquire_work(bytes, 1);
+        return scope.acquire_work(resources.bytes, resources.workers);
     }
-    let resources = Resources {
-        bytes,
-        workers: 1,
-        ..Default::default()
-    };
     current_pool()
         .try_acquire(resources, None)
         .map(|permit| Arc::new(permit) as Arc<dyn ReaderResourceHold>)

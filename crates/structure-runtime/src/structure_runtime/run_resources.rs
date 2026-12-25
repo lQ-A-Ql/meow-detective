@@ -95,12 +95,16 @@ impl RunResources {
     /// The coordinator retains the output page floor through the completion message.
     /// CPU and readers are acquired by their actual inner operations.
     pub fn try_activity(&self, cancel: &AtomicBool) -> Result<Workspace, ResourceError> {
-        self.pool().try_workspace(
-            Resources {
-                bytes: self.page_bytes,
-                ..Default::default()
-            },
-            cancel,
-        )
+        self.try_activity_with_floor(Resources::default(), cancel)
+    }
+
+    pub fn try_activity_with_floor(
+        &self,
+        mut floor: Resources,
+        cancel: &AtomicBool,
+    ) -> Result<Workspace, ResourceError> {
+        // Inner operations consume this reservation through the same workspace.
+        floor.bytes = floor.bytes.saturating_add(self.page_bytes);
+        self.pool().try_workspace(floor, cancel)
     }
 }

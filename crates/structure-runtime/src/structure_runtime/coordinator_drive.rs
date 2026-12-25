@@ -314,13 +314,31 @@ impl Coordinator<'_> {
                 waiting = true;
                 continue;
             }
-            let permit = match self.resources.try_activity(&cancel) {
+            let definition = self.dag.get(&key).ok_or(RuntimeError::InvalidDefinition)?;
+            let operation = self
+                .start
+                .registry
+                .get(&definition.work.adapter_id, &definition.work.operation_id)
+                .ok_or(RuntimeError::InvalidDefinition)?;
+            let Some(reservation) = operation.try_reserve_dispatch(definition)? else {
+                self.readiness
+                    .note_dispatch_deferral(&key, DispatchDeferral::Publication);
+                deferred.push(key);
+                waiting = true;
+                continue;
+            };
+            let floor = operation.dispatch_floor();
+            let permit = match self.resources.try_activity_with_floor(floor, &cancel) {
                 Ok(permit) => permit,
                 Err(ResourceError::Busy) => {
                     self.readiness
                         .note_dispatch_deferral(&key, DispatchDeferral::Resources);
                     deferred.push(key);
                     waiting = true;
+                    if floor != source_kernel::resources::Resources::default() {
+                        // This operation's floor can exceed another ready operation's.
+                        continue;
+                    }
                     break;
                 }
                 Err(error) => {
@@ -328,7 +346,7 @@ impl Coordinator<'_> {
                     continue;
                 }
             };
-            if !self.submit_activity_item(workers, &key, permit, cancel)? {
+            if !self.submit_activity_item(workers, &key, permit, cancel, reservation)? {
                 break;
             }
         }
@@ -344,12 +362,14 @@ impl Coordinator<'_> {
         key: &str,
         permit: Workspace,
         cancel: Arc<AtomicBool>,
+        reservation: Box<dyn Send>,
     ) -> Result<bool, RuntimeError> {
         let pool = permit.pool();
         let definition = self.prepare_activity(key)?;
         let item = ActivityWorkItem::new(definition, &self.proofs, permit, workers.limits())?
             .with_resource_pool(pool)
             .with_cancel(cancel)
+            .with_dispatch_reservation(reservation)
             .with_consumers(self.target_control.consumers(key)?)?;
         match workers.try_submit(item) {
             Ok(()) => {
