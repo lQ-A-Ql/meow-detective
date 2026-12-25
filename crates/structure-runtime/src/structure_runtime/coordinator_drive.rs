@@ -128,41 +128,8 @@ impl Coordinator<'_> {
                     retained.clear();
                     publications.cancel(self);
                 } else {
-                    waiting_for_resources = self.retry_preparations(&mut workers, &mut retained)?;
-                    self.admit_recovery(
-                        &mut publications.investigations,
-                        workers.snapshot().outstanding
-                            + retained.len()
-                            + publications.canonical.len(),
-                    )?;
-                    if !self.recovery.canonical_pending() || !self.target_control.is_retry() {
-                        self.retire_completed_window()?;
-                        self.discover_frontier()?;
-                        self.refresh_target_control()?;
-                        self.register_demanded()?;
-                        while let Some(key) = self.readiness.pop_blocked() {
-                            self.fail(
-                                &key,
-                                ActivityState::Blocked,
-                                TargetFailure::RequiredDependencyFailed,
-                            )?;
-                        }
-                        waiting_for_resources |= self.submit_ready(
-                            &mut workers,
-                            publications.len() + self.recovery.resident() + retained.len(),
-                        )?;
-                    }
-                    if publications.len() + self.recovery.resident() > 0 {
-                        // Queued namespace work may also open and write its checkpoint.
-                        // Do not start a long archive registration until those writers finish.
-                        let namespace_writer_outstanding = workers.has_outstanding(|key| {
-                            self.dag.get(key).is_some_and(|activity| {
-                                activity.work.operation_id == "traverse-native-namespace"
-                            })
-                        });
-                        advanced = publications.advance(self, namespace_writer_outstanding)?;
-                        waiting_for_resources |= !advanced;
-                    }
+                    (waiting_for_resources, advanced) =
+                        self.step_window_tick(&mut workers, &mut retained, &mut publications)?;
                 }
                 if !advanced
                     && workers.snapshot().outstanding == 0
@@ -210,6 +177,49 @@ impl Coordinator<'_> {
             workers.drain()?;
             Ok(())
         })
+    }
+
+    fn step_window_tick(
+        &mut self,
+        workers: &mut ActivityWorkerPool<'_, Workspace>,
+        retained: &mut VecDeque<Box<super::workers::ActivityCompletion<Workspace>>>,
+        publications: &mut PublicationQueues,
+    ) -> Result<(bool, bool), RuntimeError> {
+        let mut waiting_for_resources = self.retry_preparations(workers, retained)?;
+        let mut advanced = false;
+        self.admit_recovery(
+            &mut publications.investigations,
+            workers.snapshot().outstanding + retained.len() + publications.canonical.len(),
+        )?;
+        if !self.recovery.canonical_pending() || !self.target_control.is_retry() {
+            self.retire_completed_window()?;
+            self.discover_frontier()?;
+            self.refresh_target_control()?;
+            self.register_demanded()?;
+            while let Some(key) = self.readiness.pop_blocked() {
+                self.fail(
+                    &key,
+                    ActivityState::Blocked,
+                    TargetFailure::RequiredDependencyFailed,
+                )?;
+            }
+            waiting_for_resources |= self.submit_ready(
+                workers,
+                publications.len() + self.recovery.resident() + retained.len(),
+            )?;
+        }
+        if publications.len() + self.recovery.resident() > 0 {
+            // Queued namespace work may also open and write its checkpoint.
+            // Do not start a long archive registration until those writers finish.
+            let namespace_writer_outstanding = workers.has_outstanding(|key| {
+                self.dag.get(key).is_some_and(|activity| {
+                    activity.work.operation_id == "traverse-native-namespace"
+                })
+            });
+            advanced = publications.advance(self, namespace_writer_outstanding)?;
+            waiting_for_resources |= !advanced;
+        }
+        Ok((waiting_for_resources, advanced))
     }
 
     fn retry_preparations(

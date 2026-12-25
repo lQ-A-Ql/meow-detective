@@ -27,39 +27,14 @@ impl Coordinator<'_> {
             self.frontier.push(&entry.capability)?;
             return Ok(());
         }
-        let page = self
-            .start
-            .registry
-            .get(&adapter, &operation)
-            .ok_or(RuntimeError::MissingOperation)?
-            .bind_page(
-                &BindingContext {
-                    request: self.start.request,
-                    changed: entry,
-                    capabilities: &self.capabilities,
-                    admitted_captures: &self.authorized_captures,
-                    source_queries: Some(&super::SourceBindingQueries {
-                        connection: persistence_sqlite::CaseReadAccess::read(
-                            &*self.start.connection,
-                        ),
-                        case_root: self.start.case_root,
-                        owner: self.start.owner,
-                        cancel: self.start.cancel,
-                        target_ids: &self.target_control.resolved.target_ids,
-                        settling_inventory: self.target_control.window.settling_inventory,
-                    }),
-                },
-                progress.next_position,
-                limit.min(self.start.request.resource_policy.page_rows as usize),
-            );
-        let page = match page {
-            Ok(page) => page,
-            Err(RuntimeError::Target(failure)) => BindingPage {
-                decision: self.binding_failure(&anchor, pending.as_deref(), failure)?,
-                next_position: None,
-            },
-            Err(error) => return Err(error),
-        };
+        let page = self.load_binding_page(
+            &adapter,
+            &operation,
+            &anchor,
+            pending.as_deref(),
+            &progress,
+            limit,
+        )?;
         if matches!(page.decision, BindingDecision::Deferred) {
             let entry = self
                 .capabilities
@@ -110,5 +85,53 @@ impl Coordinator<'_> {
             self.frontier.push(&entry.capability)?;
         }
         Ok(())
+    }
+
+    fn load_binding_page(
+        &mut self,
+        adapter: &str,
+        operation: &str,
+        anchor: &str,
+        pending: Option<&str>,
+        progress: &RunBindingProgress,
+        limit: usize,
+    ) -> Result<BindingPage, RuntimeError> {
+        let entry = self
+            .capabilities
+            .get(anchor)?
+            .ok_or(RuntimeError::InvalidDefinition)?;
+        let page = self
+            .start
+            .registry
+            .get(adapter, operation)
+            .ok_or(RuntimeError::MissingOperation)?
+            .bind_page(
+                &BindingContext {
+                    request: self.start.request,
+                    changed: entry,
+                    capabilities: &self.capabilities,
+                    admitted_captures: &self.authorized_captures,
+                    source_queries: Some(&super::SourceBindingQueries {
+                        connection: persistence_sqlite::CaseReadAccess::read(
+                            &*self.start.connection,
+                        ),
+                        case_root: self.start.case_root,
+                        owner: self.start.owner,
+                        cancel: self.start.cancel,
+                        target_ids: &self.target_control.resolved.target_ids,
+                        settling_inventory: self.target_control.window.settling_inventory,
+                    }),
+                },
+                progress.next_position,
+                limit.min(self.start.request.resource_policy.page_rows as usize),
+            );
+        match page {
+            Ok(page) => Ok(page),
+            Err(RuntimeError::Target(failure)) => Ok(BindingPage {
+                decision: self.binding_failure(anchor, pending, failure)?,
+                next_position: None,
+            }),
+            Err(error) => Err(error),
+        }
     }
 }

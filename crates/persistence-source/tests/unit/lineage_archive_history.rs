@@ -21,7 +21,10 @@ fn history_keeps_a_fixed_budget_past_the_old_limit() {
     for i in 0..300_000 {
         keys.remember(Index::Head, &format!("head-{i}"));
     }
-    assert_eq!(keys.entries.len() * 8, ArchiveHistory::FILTER_BYTES as usize);
+    assert_eq!(
+        keys.entries.len() * 8,
+        ArchiveHistory::FILTER_BYTES as usize
+    );
     for i in 0..300_000 {
         assert!(!keys.excludes(Index::Head, &format!("head-{i}")));
     }

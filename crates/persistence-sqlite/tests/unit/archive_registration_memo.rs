@@ -1,5 +1,9 @@
 use super::*;
-use domain::{evidence_lineage::GenerationRef, structure::SourceRevisionRef, FileEntryId};
+use domain::{
+    evidence_lineage::{EvidenceRef, GenerationRef},
+    structure::SourceRevisionRef,
+    FileEntryId,
+};
 
 fn file(id: &str) -> EvidenceRef {
     let source = SourceRevisionRef {

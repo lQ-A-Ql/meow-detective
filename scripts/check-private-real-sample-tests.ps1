@@ -218,15 +218,41 @@ function Get-TestFiles {
   param([Parameter(Mandatory = $true)][string]$Root)
 
   $rootPath = [System.IO.Path]::GetFullPath($Root)
-  return @(
-    Get-ChildItem -LiteralPath $rootPath -Recurse -File -Filter '*.rs' |
-      Where-Object {
-        $relative = Get-RustGuardRepositoryRelativePath -RepoRoot $rootPath -FullName $_.FullName
-        $relative -cmatch '(^|/)tests/' -and
-          $relative -cnotmatch '(^|/)(?:target|\.git|\.claude|\.codex)/'
-      } |
-      Sort-Object -Property FullName
+  $prunedDirectories = [System.Collections.Generic.HashSet[string]]::new(
+    [string[]]@(
+      'target',
+      '.git',
+      '.claude',
+      '.codex',
+      '.codex-tmp',
+      'node_modules',
+      'output',
+      'vendor',
+      'coverage',
+      'frontend',
+      'testdata'
+    ),
+    [System.StringComparer]::OrdinalIgnoreCase
   )
+  $found = New-Object System.Collections.Generic.List[System.IO.FileInfo]
+  $pendingDirs = [System.Collections.Generic.Queue[string]]::new()
+  $pendingDirs.Enqueue($rootPath)
+  while ($pendingDirs.Count -gt 0) {
+    $currentDir = $pendingDirs.Dequeue()
+    foreach ($filePath in [System.IO.Directory]::EnumerateFiles($currentDir, '*.rs')) {
+      $relative = Get-RustGuardRepositoryRelativePath -RepoRoot $rootPath -FullName $filePath
+      if ($relative -cmatch '(^|/)tests/') {
+        $found.Add([System.IO.FileInfo]::new($filePath))
+      }
+    }
+    foreach ($childDir in [System.IO.Directory]::EnumerateDirectories($currentDir)) {
+      $name = [System.IO.Path]::GetFileName($childDir)
+      if (-not $prunedDirectories.Contains($name)) {
+        $pendingDirs.Enqueue($childDir)
+      }
+    }
+  }
+  return @($found | Sort-Object -Property FullName)
 }
 
 function Get-IgnoredPrivateTestdataDirectories {

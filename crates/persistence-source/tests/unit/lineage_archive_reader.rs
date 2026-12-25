@@ -107,7 +107,7 @@ fn reference_locator_rejects_unverified_indexes() {
     use std::sync::atomic::AtomicBool;
 
     let dir = tempfile::tempdir().unwrap();
-    let store = SourceStore::open(&dir.path().join("fixture"), DatabaseConfig::default()).unwrap();
+    let store = SourceStore::open(dir.path().join("fixture"), DatabaseConfig::default()).unwrap();
     let mut seal = ArchiveSeal {
         manifest: "manifest".into(),
         storage_key: "scope".into(),

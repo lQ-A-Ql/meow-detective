@@ -4,6 +4,7 @@ mod merge;
 mod read;
 mod reference_filter;
 mod register;
+mod register_support;
 pub(super) use cache::RegistrationCache;
 pub(super) use merge::Lookup;
 pub use reference_filter::HistoricalReferenceKeys;

@@ -13,31 +13,44 @@ $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $offenders = @()
 
-$excludePatterns = @(
-    '*/tests/*'
-    '*/benches/*'
-    '*/examples/*'
-    '*/evtx-patched/*'
-    '*/vendor/*'
-    '*/target/*'
-    '*/.claude/*'
-    '*/.git/*'
+$prunedDirectories = [System.Collections.Generic.HashSet[string]]::new(
+    [string[]]@(
+        'tests',
+        'benches',
+        'examples',
+        'evtx-patched',
+        'vendor',
+        'target',
+        '.claude',
+        '.codex',
+        '.codex-tmp',
+        '.git',
+        'output',
+        'node_modules',
+        'coverage',
+        'frontend',
+        'testdata'
+    ),
+    [System.StringComparer]::OrdinalIgnoreCase
 )
 
-Get-ChildItem -Path $repoRoot -Filter '*.rs' -Recurse -File |
-    Where-Object {
-        $path = $_.FullName -replace '\\', '/'
-        foreach ($pattern in $excludePatterns) {
-            if ($path -like $pattern) { return $false }
-        }
-        return $true
-    } |
-    ForEach-Object {
-        $matches = Select-String -Path $_.FullName -Pattern '#\[allow\s*\(\s*dead_code\s*\)\]' -ErrorAction SilentlyContinue
+$pendingDirs = [System.Collections.Generic.Queue[string]]::new()
+$pendingDirs.Enqueue($repoRoot)
+while ($pendingDirs.Count -gt 0) {
+    $currentDir = $pendingDirs.Dequeue()
+    foreach ($file in [System.IO.Directory]::EnumerateFiles($currentDir, '*.rs')) {
+        $matches = Select-String -LiteralPath $file -Pattern '#\[allow\s*\(\s*dead_code\s*\)\]' -ErrorAction SilentlyContinue
         if ($matches) {
-            $offenders += $_.FullName.Substring($repoRoot.Length + 1)
+            $offenders += $file.Substring($repoRoot.Length + 1)
         }
     }
+    foreach ($childDir in [System.IO.Directory]::EnumerateDirectories($currentDir)) {
+        $name = [System.IO.Path]::GetFileName($childDir)
+        if (-not $prunedDirectories.Contains($name)) {
+            $pendingDirs.Enqueue($childDir)
+        }
+    }
+}
 
 if ($offenders.Count -gt 0) {
     Write-Host "ERROR: #[allow(dead_code)] found in production source files:" -ForegroundColor Red

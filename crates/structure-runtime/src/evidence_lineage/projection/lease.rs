@@ -1,10 +1,13 @@
-use persistence_sqlite::repositories::LineageRepoError;
-
-use super::{
-    now_ms, CaseWriteSession, CaseWriteTx, EvidenceLineageRepo, LineageCheckpoint, LineageManifest,
-    LineagePublicationError, LineagePublicationResult, ProjectionClaim, ProjectionLease,
-    ProjectionProgress, ProjectionState, RecoveredLineage, LEASE_MS,
+use persistence_sqlite::repositories::{
+    EvidenceLineageRepo, LineageRepoError, ProjectionClaim, ProjectionProgress, ProjectionState,
 };
+use persistence_sqlite::{CaseWriteSession, CaseWriteTx};
+
+use super::super::{
+    manifest::LineageCheckpoint, pages::LineageManifest, recovery::RecoveredLineage,
+    LineagePublicationError, LineagePublicationResult,
+};
+use super::{now_ms, ProjectionLease, LEASE_MS};
 
 pub(super) fn claim_for_page(
     connection: &mut CaseWriteSession,

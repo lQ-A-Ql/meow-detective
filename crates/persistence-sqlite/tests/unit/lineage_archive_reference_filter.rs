@@ -46,7 +46,6 @@ fn parent_proof_cannot_use_a_negative_from_another_revision() {
         registrations: Vec::new(),
         keys: HistoricalReferenceKeys::default().into(),
     };
-    let mut lookup = |_: &str| panic!("negative or unbound parent must not reach the locator");
     let parent = |revision| {
         EvidenceRef::file(
             GenerationRef::new(
@@ -63,14 +62,14 @@ fn parent_proof_cannot_use_a_negative_from_another_revision() {
         .unwrap()
     };
     let current = parent(1);
-    assert!(!filter
-        .proves_parent(&mut lookup, &current, &current.canonical_id().unwrap())
-        .unwrap());
+    filter.require_parent_scope(&current).unwrap();
+    assert!(filter.excludes(&current, &current.canonical_id().unwrap()));
     let other = parent(2);
     assert!(matches!(
-        filter.proves_parent(&mut lookup, &other, &other.canonical_id().unwrap()),
+        filter.require_parent_scope(&other),
         Err(crate::repositories::LineageRepoError::Binding(
             "archive parent scope"
         ))
     ));
+    assert!(!filter.excludes(&other, &other.canonical_id().unwrap()));
 }

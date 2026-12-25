@@ -1,10 +1,10 @@
 use std::sync::atomic::AtomicBool;
 
 use domain::structure::StructureResourcePolicy;
-use persistence_source::{runtime::open_source_read_only, ArchiveHistory, ArchiveWriter};
+use persistence_source::{ArchiveHistory, ArchiveWriter};
 use persistence_sqlite::repositories::{
-    EvidenceLineageRepo, LineageArchiveRecord as NativeRecord, PreparedProjectionBatch,
-    ProjectionProgress, ProjectionSession, SnapshotExecutionEvidence, VerifiedLineagePage,
+    EvidenceLineageRepo, LineageArchiveRecord as NativeRecord, ProjectionProgress,
+    ProjectionSession, SnapshotExecutionEvidence, VerifiedLineagePage,
 };
 use persistence_sqlite::CaseWriteSession;
 use source_kernel::resources::{current_pool, ResourcePermit, Resources};
@@ -81,8 +81,8 @@ pub(in super::super) struct ArchiveBuild {
 }
 
 pub(in super::super) struct ArchiveFinalization {
-    seal: persistence_sqlite::repositories::ArchiveSeal,
-    prepared: Option<persistence_sqlite::repositories::PreparedArchiveRegistration>,
+    pub(super) seal: persistence_sqlite::repositories::ArchiveSeal,
+    pub(super) prepared: Option<persistence_sqlite::repositories::PreparedArchiveRegistration>,
     _permit: ResourcePermit,
 }
 
@@ -91,7 +91,7 @@ impl ArchiveFinalization {
         self.prepared.is_some()
     }
 
-    fn prepare(
+    pub(super) fn prepare(
         &mut self,
         connection: &CaseWriteSession,
         session: &mut ProjectionSession,
@@ -106,7 +106,7 @@ impl ArchiveFinalization {
     }
 }
 
-fn kind(manifest: &LineageManifest) -> Option<&'static str> {
+pub(super) fn kind(manifest: &LineageManifest) -> Option<&'static str> {
     match &manifest.origin {
         LineageOrigin::Snapshot {
             native_kind: Some(name),
@@ -299,7 +299,7 @@ pub(super) fn advance(
                 finalization.prepare(connection, session, cancel)?;
                 break;
             }
-            let registered = finalize_archive(
+            let registered = super::archive_finalize::finalize_archive(
                 connection,
                 finalization,
                 &mut recovered.claim,
@@ -351,150 +351,4 @@ fn recover_interrupted_archive(
     restarted.claim = recovered.claim.take();
     *recovered = restarted;
     Ok(())
-}
-
-fn open_archive_catalog(
-    connection: &CaseWriteSession,
-    manifest: &LineageManifest,
-) -> Result<Option<persistence_source::runtime::ReadOnlySourceStorageHandle>> {
-    let generation = manifest.binding.receipt.generation();
-    let source = generation.source_revision();
-    if kind(manifest) == Some("native-processing") {
-        let root = connection.case_root()?.ok_or(Error::Binding)?;
-        let active = open_source_read_only(&root, &source.source_id)?;
-        let catalog = active.catalog_handle(&source.source_id)?;
-        if source_kernel::source_runtime::catalog_generation(source, &catalog)? != *generation {
-            return Err(Error::Binding);
-        }
-        Ok(Some(catalog))
-    } else {
-        Ok(None)
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn finalize_archive(
-    connection: &mut CaseWriteSession,
-    finalization: &mut ArchiveFinalization,
-    claim_slot: &mut Option<persistence_sqlite::repositories::ProjectionClaim>,
-    pages: &super::super::page_writer::SealedPages,
-    lease: &ProjectionLease<'_>,
-    policy: &StructureResourcePolicy,
-    cancel: &AtomicBool,
-    session: &mut ProjectionSession,
-    page: &VerifiedLineagePage,
-    evidence: &SnapshotExecutionEvidence,
-) -> Result<bool> {
-    let manifest = &pages.manifest;
-    let count = page.page().facts.len();
-    let summary = PreparedProjectionBatch::prepare_serial(
-        page,
-        &manifest.binding.execution_binding(),
-        count - 1..count,
-        8 * 1024 * 1024,
-    )?;
-    let mut claim = claim_slot.clone().ok_or(Error::Binding)?;
-    let progress = ProjectionProgress {
-        completed_items: manifest.page_count,
-        cursor: None,
-    };
-    let source = manifest.binding.receipt.generation().source_revision();
-    loop {
-        evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
-        let prior_sequence = finalization.seal.prior_sequence;
-        let archive_kind = kind(manifest).ok_or(Error::Binding)?;
-        let prepared = finalization.prepare(connection, session, cancel)?;
-        let catalog = open_archive_catalog(connection, manifest)?;
-        let catalog_snapshot = catalog.as_ref().map(|catalog| catalog.snapshot());
-        let mut prior_changed = false;
-        let outcome = connection.with_durable_publication(|connection| {
-            session.commit(connection, |session, tx| -> Result<_> {
-                evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
-                let repo = EvidenceLineageRepo::new(tx);
-                if repo.archive_sequence(
-                    &claim.case_id,
-                    &source.source_id,
-                    source.revision,
-                    archive_kind,
-                )? != prior_sequence
-                {
-                    prior_changed = true;
-                    return Err(
-                        persistence_sqlite::repositories::LineageRepoError::HeadConflict.into(),
-                    );
-                }
-                repo.require_prepared_archive_history(tx, &claim.case_id, prepared)?;
-                pages.native.store()?;
-                // Archive pages are private until the final registration commits.
-                let mut authority = super::lease::with_authority(
-                    tx,
-                    manifest,
-                    lease,
-                    &mut claim,
-                    0,
-                    None,
-                    |claim, now| session.authority(tx, claim, now),
-                )?;
-                repo.publish_prepared_projection_in_page(
-                    tx,
-                    &summary,
-                    "system",
-                    Some(evidence),
-                    &mut authority,
-                )?;
-                repo.register_archive(tx, &mut authority, prepared, cancel, |file_id| {
-                    let (catalog, snapshot) = catalog
-                        .as_ref()
-                        .zip(catalog_snapshot.as_ref())
-                        .ok_or(persistence_sqlite::repositories::LineageRepoError::Binding(
-                            "archive parent catalog",
-                        ))?;
-                    catalog
-                        .catalog_contains(snapshot, &source.source_id, file_id)
-                        .map_err(|error| {
-                            persistence_sqlite::DbError::Io(std::io::Error::other(error)).into()
-                        })
-                })?;
-                evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
-                super::canonical_batch::complete_canonical_page(
-                    tx,
-                    authority,
-                    &claim,
-                    &progress,
-                    manifest.page_count,
-                )
-            })
-        });
-        if prior_changed
-            && matches!(
-                outcome,
-                Err(Error::Repository(
-                    persistence_sqlite::repositories::LineageRepoError::HeadConflict
-                ))
-            )
-        {
-            return Ok(false);
-        }
-        if archive_history_changed(&outcome) {
-            finalization.prepared = None;
-            continue;
-        }
-        outcome?;
-        *claim_slot = Some(claim);
-        return Ok(true);
-    }
-}
-
-fn archive_history_changed(outcome: &Result<()>) -> bool {
-    let changed = matches!(
-        outcome,
-        Err(Error::Repository(
-            persistence_sqlite::repositories::LineageRepoError::ArchiveHistoryChanged,
-        ))
-    );
-    if changed {
-        tracing::trace!(target: "meow_import_postprocess", stage = "lineageArchiveHistoryRetry",
-            "archive registrations changed before publication; rebuilding outside the write lock");
-    }
-    changed
 }

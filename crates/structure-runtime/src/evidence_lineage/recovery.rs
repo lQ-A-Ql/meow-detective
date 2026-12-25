@@ -75,41 +75,13 @@ pub(super) fn recover_resolved(
     }
     let investigation = intent.projection == manifest::INVESTIGATION;
     manifest.require_policy(policy)?;
-    let original = StructureReceiptRepo::new(connection)
-        .get_for_run(&manifest.binding.owner, manifest.binding.receipt.id())?
-        .ok_or(LineagePublicationError::Binding)?;
-    let reference = match original {
-        StoredStructureReceipt::Range(ref receipt) => {
-            domain::evidence_lineage::ReceiptRef::from_verification(receipt)?
-        }
-        StoredStructureReceipt::Snapshot(ref receipt) => {
-            domain::evidence_lineage::ReceiptRef::from_snapshot(receipt)?
-        }
-    };
-    if reference != manifest.binding.receipt {
-        return Err(LineagePublicationError::Binding);
-    }
-    let permit = reserve(policy, cancel)?;
-    let scope = manifest.origin.scope();
-    let attempt = match &original {
-        StoredStructureReceipt::Range(receipt) => &receipt.attempt,
-        StoredStructureReceipt::Snapshot(receipt) => &receipt.attempt,
-    };
-    let native = ReadOnlySourcePageStorage::open(
+    let (native, binding_digest, permit) = open_verified_page_storage(
+        connection,
         root,
-        reference.generation().source_revision(),
-        scope,
-        attempt,
-    )?;
-    if let StoredStructureReceipt::Range(receipt) = &original {
-        native.require_range_inputs(receipt)?;
-    }
-    let binding_digest = page_storage::binding_digest(&manifest.binding)?;
-    page_storage::read_manifest(
-        native.store()?,
         &manifest,
-        &binding_digest,
         &checkpoint.manifest_sha256,
+        policy,
+        cancel,
     )?;
     let mut evidence = super::origin::restore(root, &manifest)?;
 
@@ -156,6 +128,48 @@ pub(super) fn recover_resolved(
         prefetch: None,
         scheduler_batch_pages: None,
     })
+}
+
+fn open_verified_page_storage(
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
+    root: &Path,
+    manifest: &LineageManifest,
+    manifest_sha256: &str,
+    policy: &StructureResourcePolicy,
+    cancel: &AtomicBool,
+) -> LineagePublicationResult<(ReadOnlySourcePageStorage, String, ResourcePermit)> {
+    let original = StructureReceiptRepo::new(connection)
+        .get_for_run(&manifest.binding.owner, manifest.binding.receipt.id())?
+        .ok_or(LineagePublicationError::Binding)?;
+    let reference = match original {
+        StoredStructureReceipt::Range(ref receipt) => {
+            domain::evidence_lineage::ReceiptRef::from_verification(receipt)?
+        }
+        StoredStructureReceipt::Snapshot(ref receipt) => {
+            domain::evidence_lineage::ReceiptRef::from_snapshot(receipt)?
+        }
+    };
+    if reference != manifest.binding.receipt {
+        return Err(LineagePublicationError::Binding);
+    }
+    let permit = reserve(policy, cancel)?;
+    let scope = manifest.origin.scope();
+    let attempt = match &original {
+        StoredStructureReceipt::Range(receipt) => &receipt.attempt,
+        StoredStructureReceipt::Snapshot(receipt) => &receipt.attempt,
+    };
+    let native = ReadOnlySourcePageStorage::open(
+        root,
+        reference.generation().source_revision(),
+        scope,
+        attempt,
+    )?;
+    if let StoredStructureReceipt::Range(receipt) = &original {
+        native.require_range_inputs(receipt)?;
+    }
+    let binding_digest = page_storage::binding_digest(&manifest.binding)?;
+    page_storage::read_manifest(native.store()?, manifest, &binding_digest, manifest_sha256)?;
+    Ok((native, binding_digest, permit))
 }
 
 fn reserve(

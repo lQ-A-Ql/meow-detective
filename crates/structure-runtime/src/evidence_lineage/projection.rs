@@ -1,26 +1,23 @@
 use std::{sync::atomic::AtomicBool, time::Duration};
 
 use domain::structure::StructureResourcePolicy;
-use persistence_sqlite::repositories::EvidenceLineageRepo;
-use persistence_sqlite::repositories::ProjectionClaim;
-use persistence_sqlite::repositories::ProjectionProgress;
 use persistence_sqlite::repositories::ProjectionSession;
-use persistence_sqlite::repositories::ProjectionState;
-use persistence_sqlite::repositories::VerifiedLineagePage;
-use persistence_sqlite::{CaseWriteSession, CaseWriteTx};
+use persistence_sqlite::CaseWriteSession;
 
 use super::{
     manifest::{self, LineageCheckpoint},
     page_storage,
-    pages::LineageManifest,
     recovery::RecoveredLineage,
     LineagePublicationError, LineagePublicationResult, PreparedLineage,
 };
 
 mod canonical_batch;
+mod investigation;
 mod lease;
+use investigation::drain_investigation_page;
 use lease::claim;
 mod archive;
+mod archive_finalize;
 pub(super) use archive::{ArchiveBuild, ArchiveFinalization};
 pub(super) use canonical_batch::drain_canonical_batch;
 
@@ -211,41 +208,18 @@ pub(super) fn drain_with_window(
         owner: projection_owner,
     };
     if recovered.next.is_some() && archive::uses_archive(recovered) {
-        if investigation {
-            archive::investigate(connection, recovered, &lease, policy, cancel, session)?;
-        } else {
-            let limit = if one_turn {
-                let remaining = recovered
-                    .pages
-                    .manifest
-                    .page_count
-                    .saturating_sub(recovered.completed_pages);
-                if remaining == 0 {
-                    return Err(LineagePublicationError::Binding);
-                }
-                let limit = archive_turn_limit(
-                    remaining,
-                    recovered.archive_registration_ready(),
-                    namespace_writer_outstanding,
-                );
-                if limit == 0 {
-                    return Ok(report(recovered, checkpoint));
-                }
-                Some(limit)
-            } else {
-                page_budget
-            };
-            archive::advance(
-                connection,
-                recovered,
-                &lease,
-                policy,
-                cancel,
-                session,
-                limit,
-                namespace_writer_outstanding,
-            )?;
-        }
+        drain_archive_window(
+            connection,
+            recovered,
+            &lease,
+            policy,
+            cancel,
+            session,
+            investigation,
+            one_turn,
+            page_budget,
+            namespace_writer_outstanding,
+        )?;
         return Ok(report(recovered, checkpoint));
     }
     let mut published = 0u32;
@@ -296,6 +270,55 @@ pub(super) fn drain_with_window(
     Ok(report(recovered, checkpoint))
 }
 
+#[allow(clippy::too_many_arguments)]
+fn drain_archive_window(
+    connection: &mut CaseWriteSession,
+    recovered: &mut RecoveredLineage,
+    lease: &ProjectionLease<'_>,
+    policy: &StructureResourcePolicy,
+    cancel: &AtomicBool,
+    session: &mut ProjectionSession,
+    investigation: bool,
+    one_turn: bool,
+    page_budget: Option<u32>,
+    namespace_writer_outstanding: bool,
+) -> LineagePublicationResult<()> {
+    if investigation {
+        return archive::investigate(connection, recovered, lease, policy, cancel, session);
+    }
+    let limit = if one_turn {
+        let remaining = recovered
+            .pages
+            .manifest
+            .page_count
+            .saturating_sub(recovered.completed_pages);
+        if remaining == 0 {
+            return Err(LineagePublicationError::Binding);
+        }
+        let limit = archive_turn_limit(
+            remaining,
+            recovered.archive_registration_ready(),
+            namespace_writer_outstanding,
+        );
+        if limit == 0 {
+            return Ok(());
+        }
+        Some(limit)
+    } else {
+        page_budget
+    };
+    archive::advance(
+        connection,
+        recovered,
+        lease,
+        policy,
+        cancel,
+        session,
+        limit,
+        namespace_writer_outstanding,
+    )
+}
+
 // The last page performs registration; earlier pages only build the private archive.
 pub(super) fn archive_turn_limit(remaining: u64, prepared: bool, namespace_writer: bool) -> u32 {
     if prepared && namespace_writer {
@@ -340,12 +363,12 @@ fn queue_canonical_page(
 }
 
 type LoadedPage = (
-    VerifiedLineagePage,
+    persistence_sqlite::repositories::VerifiedLineagePage,
     Option<persistence_sqlite::repositories::PreparedProjectionBatch>,
     Option<source_kernel::resources::ResourcePermit>,
 );
 
-fn load_current_page(
+pub(super) fn load_current_page(
     recovered: &mut RecoveredLineage,
     cursor: &super::pages::LineagePageCursor,
     cancel: &AtomicBool,
@@ -369,104 +392,7 @@ fn load_current_page(
     }
 }
 
-fn drain_investigation_page(
-    connection: &mut CaseWriteSession,
-    recovered: &mut RecoveredLineage,
-    cursor: &super::pages::LineagePageCursor,
-    lease: &ProjectionLease<'_>,
-    policy: &StructureResourcePolicy,
-    cancel: &AtomicBool,
-    session: &mut ProjectionSession,
-) -> LineagePublicationResult<()> {
-    evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
-    let profile = tracing::enabled!(target: "meow_import_postprocess", tracing::Level::TRACE);
-    let load_started = profile.then(std::time::Instant::now);
-    let (verified, prefetched_batch, prefetched_permit) =
-        load_current_page(recovered, cursor, cancel)?;
-    let load_elapsed = load_started.map(|at| at.elapsed());
-    let next = verified.page().previous.clone();
-    let completed = recovered
-        .completed_pages
-        .checked_add(1)
-        .ok_or(LineagePublicationError::Binding)?;
-    let progress = ProjectionProgress {
-        completed_items: completed,
-        cursor: next.as_ref().map(serde_json::to_string).transpose()?,
-    };
-    drop(prefetched_batch);
-    drop(prefetched_permit);
-    let next_page = next
-        .as_ref()
-        .map(|cursor| {
-            super::page_prefetch::PagePrefetch::start(
-                recovered.pages.native.store()?,
-                &recovered.pages.manifest,
-                &recovered.pages.binding_blake3,
-                cursor,
-                false,
-                cancel,
-                policy.deadline_unix_ms,
-            )
-        })
-        .transpose()?
-        .flatten();
-    // Resource admission can defer this page. Keep a new intent recoverable
-    // until the page has enough resources to reach the publication boundary.
-    let mut claim = lease::claim_for_page(connection, recovered, lease)?;
-    if let Some(load) = load_elapsed {
-        tracing::trace!(
-            target: "meow_import_postprocess",
-            stage = "lineagePagePreparation",
-            elapsed_ns = elapsed_ns(load),
-            pages = 1_u64,
-            facts = verified.page().facts.len(),
-            investigation = recovered.investigation,
-            "lineage projection page input and preparation"
-        );
-    }
-    measure_wall("lineageCommit", || {
-        session.commit(connection, |session, tx| -> LineagePublicationResult<_> {
-            recovered.pages.native.store()?;
-            let mut writer = lease::with_authority(
-                tx,
-                &recovered.pages.manifest,
-                lease,
-                &mut claim,
-                recovered.completed_pages,
-                recovered.next.as_ref(),
-                |claim, now| session.begin_investigation(tx, claim, now),
-            )?;
-            for fact in verified.page().facts.iter().rev() {
-                super::topology_projection::project(tx, fact)?;
-                writer
-                    .project_analysis(&fact.version.definition().subject)
-                    .map_err(page_error)?;
-            }
-            let committed = measure_wall(
-                "lineageCheckpointInTx",
-                || -> LineagePublicationResult<_> {
-                    Ok(session.complete_investigation(
-                        writer,
-                        &progress,
-                        recovered.pages.manifest.page_count,
-                        now_ms()?,
-                        LEASE_MS,
-                    )?)
-                },
-            )?;
-            evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
-            recovered.pages.native.store()?;
-            Ok(committed)
-        })
-    })?;
-    recovered.claim = Some(claim);
-    recovered.prefetch = next_page;
-    recovered.next = next;
-    recovered.completed_pages = completed;
-    Ok(())
-}
-
-fn elapsed_ns(duration: std::time::Duration) -> u64 {
+pub(super) fn elapsed_ns(duration: std::time::Duration) -> u64 {
     duration.as_nanos().try_into().unwrap_or(u64::MAX)
 }
 
@@ -489,7 +415,7 @@ pub(super) fn measure_wall<T, E>(
     result
 }
 
-fn page_error(
+pub(super) fn page_error(
     error: persistence_sqlite::repositories::LineageRepoError,
 ) -> LineagePublicationError {
     use persistence_sqlite::repositories::LineageRepoError;
