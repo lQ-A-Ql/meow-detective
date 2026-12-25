@@ -70,7 +70,6 @@ const PVE_RBD_COLD_ARTIFACT_REPLAY_ENV: &str = "FORENSICS_PVE_RBD_COLD_ARTIFACT_
 const PVE_RBD_CATALOG_REBUILD_ENV: &str = "FORENSICS_PVE_RBD_CATALOG_REBUILD";
 const PVE_MEMBER_COUNT: usize = 6;
 const PVE_HOST_COUNT: usize = 3;
-const PVE_HOST_METADATA_ENTRY_COUNT: u64 = 15;
 const PVE_CLUSTER_FSID: &str = "3f28d8bb-e754-475b-b471-b9c97161bbf7";
 const PVE_RBD_IMAGE_ID: &str = "16ecc87af5c9";
 const PVE_RBD_IMAGE_NAME: &str = "vm-100-disk-0";
@@ -1533,12 +1532,57 @@ fn assert_host_source(
     assert_eq!(storage.import_state, "ready");
     let source_conn = SourceReadSession::open_registered(case_conn, case_root, &source.id)
         .expect("open host source database");
-    assert_eq!(
-        FileRepo::new(&source_conn)
-            .count_by_data_source(&source.id)
-            .expect("count host files"),
-        PVE_HOST_METADATA_ENTRY_COUNT,
-        "physical host source must contain metadata entries only: {}",
+    let files = FileRepo::new(&source_conn);
+    let mut placeholder_partitions = HashSet::new();
+    let mut esp_root = false;
+    let mut esp_bootloader = false;
+    files
+        .visit_all(Some(&source.id.0), |entry| {
+            let partition = files.find_partition_index_by_id(&entry.id)?;
+            match partition {
+                Some(index @ (1 | 3)) => {
+                    let prefix = format!("__partition_placeholder__/{index}/");
+                    assert!(
+                        entry.is_directory()
+                            && entry.parent_id.is_none()
+                            && entry.path.starts_with(&prefix)
+                            && evidence_access::file_service::partition_placeholder_status(&entry)
+                                .is_some()
+                            && placeholder_partitions.insert(index),
+                        "{}: unexpected entry in non-enumerable P{index}: {}",
+                        source.name,
+                        entry.path
+                    );
+                }
+                Some(2) if entry.path.is_empty() => {
+                    assert!(entry.is_directory() && entry.parent_id.is_none() && !esp_root);
+                    esp_root = true;
+                }
+                Some(2) => {
+                    assert!(
+                        ((entry.path == "EFI" && entry.is_directory())
+                            || entry.path.starts_with("EFI/"))
+                            && entry.parent_id.is_some(),
+                        "{}: unexpected entry outside the EFI subtree: {}",
+                        source.name,
+                        entry.path
+                    );
+                    if entry.path == "EFI/BOOT/BOOTX64.efi" && entry.is_file() && !entry.deleted {
+                        esp_bootloader = true;
+                    }
+                }
+                _ => panic!(
+                    "{}: unexpected partition {partition:?} for {}",
+                    source.name, entry.path
+                ),
+            }
+            Ok(())
+        })
+        .expect("verify physical host catalog isolation");
+    assert_eq!(placeholder_partitions, HashSet::from([1, 3]));
+    assert!(
+        esp_root && esp_bootloader,
+        "{}: incomplete EFI catalog",
         source.name
     );
 }
