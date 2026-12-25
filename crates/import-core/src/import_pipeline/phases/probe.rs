@@ -269,7 +269,7 @@ fn seed_placeholder_roots(
             &data_source.id,
             partition.index,
             &root_name,
-            partition_status_label(partition.status),
+            partition_status_label(partition),
         )?;
     }
     Ok(())

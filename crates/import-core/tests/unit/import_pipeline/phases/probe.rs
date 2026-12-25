@@ -104,3 +104,30 @@ fn multiple_bluestore_volumes_fail_closed_with_typed_error() {
         .expect("typed error should expose safe details");
     assert_eq!(details["volumeCount"], serde_json::Value::from(2_u64));
 }
+
+#[test]
+fn lvm_pool_placeholder_is_metadata_ready_without_claiming_a_readable_filesystem() {
+    use evidence_access::datasource_service::{
+        ImageFilesystemKind, PartitionRecord, PartitionStatus,
+    };
+
+    let mut partition = PartitionRecord {
+        index: 3,
+        name: "LVM PV".into(),
+        kind_label: "LVM".into(),
+        type_guid: None,
+        gpt_partition_uuid: None,
+        filesystem_uuid: None,
+        offset: 0,
+        length: 4096,
+        status: PartitionStatus::Supported,
+        filesystem: Some(ImageFilesystemKind::LvmPool),
+        lvm_identity: None,
+    };
+    assert_eq!(super::partition_status_label(&partition), "ready_metadata");
+    partition.status = PartitionStatus::Expanded;
+    assert_eq!(super::partition_status_label(&partition), "redirected");
+    partition.status = PartitionStatus::Supported;
+    partition.filesystem = Some(ImageFilesystemKind::Fat);
+    assert_eq!(super::partition_status_label(&partition), "queued");
+}

@@ -99,8 +99,15 @@ pub fn format_partition_progress_detail(
     )
 }
 
-pub(crate) fn partition_status_label(status: PartitionStatus) -> &'static str {
-    match status {
+pub(crate) fn partition_status_label(
+    partition: &datasource_service::PartitionRecord,
+) -> &'static str {
+    match partition.status {
+        PartitionStatus::Supported
+            if partition.filesystem == Some(ImageFilesystemKind::LvmPool) =>
+        {
+            "ready_metadata"
+        }
         PartitionStatus::Supported => "queued",
         PartitionStatus::Expanded => "redirected",
         PartitionStatus::EncryptedBitLocker => "locked",
