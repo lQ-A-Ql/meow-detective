@@ -134,13 +134,6 @@ pub(crate) fn validate_generation_name(name: &str) -> DbResult<()> {
     Ok(())
 }
 
-pub fn configure_source_fjall(
-    access: &(impl crate::session::SourceWriteAccess + ?Sized),
-    source_db: &Path,
-) -> DbResult<()> {
-    configure_source_fjall_raw(crate::session::write_conn(access), source_db)
-}
-
 pub fn bind_generation(
     access: &(impl crate::session::SourceWriteAccess + ?Sized),
     name: &str,

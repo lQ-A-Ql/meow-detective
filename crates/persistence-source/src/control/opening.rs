@@ -301,15 +301,6 @@ pub fn open_registered_source_db(
         open_registered_source_db_raw(case, root, id)?,
     ))
 }
-pub fn open_registered_source_db_with_storage(
-    root: &Path,
-    id: &DataSourceId,
-    storage: &DataSourceStorage,
-) -> DbResult<crate::SourceWriteSession> {
-    Ok(crate::SourceWriteSession::from_connection(
-        open_registered_source_db_with_storage_raw(root, id, storage)?,
-    ))
-}
 pub fn open_registered_source_db_read_only(
     case: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
@@ -317,15 +308,6 @@ pub fn open_registered_source_db_read_only(
 ) -> DbResult<crate::SourceReadSession> {
     Ok(crate::SourceReadSession::from_connection(
         open_registered_source_db_read_only_raw(case, root, id)?,
-    ))
-}
-pub fn open_registered_source_db_read_only_with_storage(
-    root: &Path,
-    id: &DataSourceId,
-    storage: &DataSourceStorage,
-) -> DbResult<crate::SourceReadSession> {
-    Ok(crate::SourceReadSession::from_connection(
-        open_registered_source_db_read_only_with_storage_raw(root, id, storage)?,
     ))
 }
 pub fn checkpoint_source_db(source: &(impl crate::SourceWriteAccess + ?Sized)) -> DbResult<()> {

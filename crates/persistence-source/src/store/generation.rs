@@ -4,11 +4,10 @@
 use std::{path::Path, sync::atomic::AtomicBool};
 
 use persistence_fjall::{
-    clone_catalog_generation_with_control, clone_verified_generation_with_control, DatabaseConfig,
-    FjallStorageError, PersistMode, SegmentLimits, SegmentedReplaceOutcome, SourceCloneProgress,
-    SourceReadSnapshot, SourceStore, TimelineRecord, TimelineRecordStore, TimelineStreamError,
-    VerifiedGenerationClone, WriteSessionConfig, SOURCE_GENERATION_MANIFEST_FILE,
-    SOURCE_GENERATION_SEAL_FILE,
+    DatabaseConfig, FjallStorageError, PersistMode, SegmentLimits, SegmentedReplaceOutcome,
+    SourceCloneProgress, SourceReadSnapshot, SourceStore, TimelineRecord, TimelineRecordStore,
+    TimelineStreamError, VerifiedGenerationClone, WriteSessionConfig,
+    SOURCE_GENERATION_MANIFEST_FILE, SOURCE_GENERATION_SEAL_FILE,
 };
 
 use super::WriteDurability;
@@ -26,10 +25,6 @@ pub fn has_generation_markers(dir: &Path) -> std::io::Result<bool> {
         || dir.join(SOURCE_GENERATION_SEAL_FILE).try_exists()?)
 }
 
-pub fn read_generation_seal_bytes(store: &SourceStore) -> std::io::Result<Option<Vec<u8>>> {
-    read_generation_seal_at(store.database().path())
-}
-
 pub fn read_generation_seal_bytes_from_read(
     store: &persistence_fjall::SourceReadHandle,
 ) -> std::io::Result<Option<Vec<u8>>> {
@@ -42,48 +37,6 @@ fn read_generation_seal_at(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error),
     }
-}
-
-pub fn clone_verified_generation_default<F>(
-    source: &SourceStore,
-    snapshot: &SourceReadSnapshot,
-    source_id: &str,
-    target_dir: impl AsRef<Path>,
-    cancel: &AtomicBool,
-    on_progress: F,
-) -> Result<(SourceStore, VerifiedGenerationClone), FjallStorageError>
-where
-    F: FnMut(SourceCloneProgress),
-{
-    clone_verified_generation_with_control(
-        source,
-        snapshot,
-        source_id,
-        target_dir.as_ref(),
-        DatabaseConfig::default(),
-        cancel,
-        on_progress,
-    )
-}
-
-pub fn clone_catalog_generation_default<F>(
-    source: &SourceStore,
-    source_id: &str,
-    target_dir: impl AsRef<Path>,
-    cancel: &AtomicBool,
-    on_progress: F,
-) -> Result<SourceStore, FjallStorageError>
-where
-    F: FnMut(SourceCloneProgress),
-{
-    clone_catalog_generation_with_control(
-        source,
-        source_id,
-        target_dir.as_ref(),
-        DatabaseConfig::default(),
-        cancel,
-        on_progress,
-    )
 }
 
 #[allow(clippy::too_many_arguments)]

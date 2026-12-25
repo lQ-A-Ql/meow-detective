@@ -5,8 +5,7 @@ use persistence_sqlite::DbResult;
 use rusqlite::Connection;
 
 pub use crate::detail::{
-    assign_partition_index_to_subtree, partition_index, set_partition_index, update_catalog_parent,
-    update_catalog_path, upsert_files_with_partition,
+    partition_index, set_partition_index, update_catalog_parent, upsert_files_with_partition,
 };
 
 pub struct CatalogFileRepo<'a, M: crate::session::SourceAccessMode = crate::session::ReadOnly> {

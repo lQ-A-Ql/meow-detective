@@ -56,8 +56,8 @@ pub use analysis_scan_repo::{
 };
 pub use artifact_repo::{artifact_record, ArtifactCursorRow, ArtifactRepo, ArtifactSortKey};
 pub use catalog_file_repo::{
-    assign_partition_index_to_subtree, partition_index, set_partition_index, update_catalog_parent,
-    update_catalog_path, upsert_files_with_partition, CatalogFileRepo,
+    partition_index, set_partition_index, update_catalog_parent, upsert_files_with_partition,
+    CatalogFileRepo,
 };
 pub use ceph_bluefs_replay_repo::{
     CephBluefsDirectoryRecord, CephBluefsFileExtentRecord, CephBluefsFileRecord,

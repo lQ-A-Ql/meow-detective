@@ -57,30 +57,6 @@ pub(crate) fn assign_partition_index_to_subtree_raw(
         .map_err(|error| DbError::System(error.to_string()))
 }
 
-pub(crate) fn update_catalog_path_raw(
-    conn: &Connection,
-    record_id: &str,
-    path: &str,
-    source_id: &str,
-) -> DbResult<bool> {
-    let Some(store) = open_store_for_write_raw(conn)? else {
-        return Ok(false);
-    };
-    let repository = CatalogRecordStore::from_source_store((*store).clone());
-    let snapshot = repository.read_snapshot();
-    let Some(mut record) = repository
-        .get(&snapshot, source_id, record_id)
-        .map_err(|error| DbError::System(error.to_string()))?
-    else {
-        return Ok(false);
-    };
-    record.path = path.to_owned();
-    repository
-        .upsert(&record, persistence_fjall::PersistMode::SyncAll)
-        .map_err(|error| DbError::System(error.to_string()))?;
-    Ok(true)
-}
-
 pub(crate) fn update_catalog_parent_raw(
     conn: &Connection,
     record_id: &str,

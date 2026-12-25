@@ -15,15 +15,6 @@ use rusqlite::{params, OptionalExtension};
 
 // ── entity_index ──────────────────────────────────────────────────────
 
-/// A row from the entity_index table.
-#[derive(Debug, Clone)]
-pub struct EntityIndexEntry {
-    pub value_hash: String,
-    pub entity_type: String,
-    pub value_normalized: String,
-    pub source_artifact_ids: String, // JSON array of artifact IDs
-}
-
 /// Check whether an entity_index row exists for a (hash, entity_type) pair and
 /// return the serialized source_artifact_ids JSON if present.
 pub fn get_entity_index_row(
@@ -73,24 +64,6 @@ pub fn upsert_entity_index(
     Ok(())
 }
 
-/// Update the source_artifact_ids for an existing entity_index row.
-pub fn update_entity_index_source_ids(
-    access: &(impl crate::CaseWriteAccess + ?Sized),
-    value_hash: &str,
-    entity_type: &str,
-    merged_json: &str,
-    updated_at: &str,
-) -> DbResult<()> {
-    let conn = crate::session::write_conn(access);
-    conn.execute(
-        "UPDATE entity_index
-         SET source_artifact_ids = ?1, updated_at = ?2
-         WHERE value_hash = ?3 AND entity_type = ?4",
-        params![merged_json, updated_at, value_hash, entity_type],
-    )?;
-    Ok(())
-}
-
 /// Look up an entity by its normalized hash and type, returning the
 /// source_artifact_ids JSON string.
 pub fn find_entity_index_row(
@@ -99,29 +72,6 @@ pub fn find_entity_index_row(
     entity_type: &str,
 ) -> DbResult<Option<String>> {
     get_entity_index_row(access, value_hash, entity_type)
-}
-
-/// Load all entity_index rows.
-pub fn list_all_entity_index_rows(
-    access: &(impl crate::CaseReadAccess + ?Sized),
-) -> DbResult<Vec<EntityIndexEntry>> {
-    let conn = crate::session::read_conn(access);
-    let mut stmt = conn.prepare(
-        "SELECT value_hash, entity_type, value_normalized, source_artifact_ids FROM entity_index",
-    )?;
-    let rows = stmt.query_map([], |row| {
-        Ok(EntityIndexEntry {
-            value_hash: row.get(0)?,
-            entity_type: row.get(1)?,
-            value_normalized: row.get(2)?,
-            source_artifact_ids: row.get(3)?,
-        })
-    })?;
-    let mut entries = Vec::new();
-    for row in rows {
-        entries.push(row?);
-    }
-    Ok(entries)
 }
 
 // ── Entity graph operations ───────────────────────────────────────────
@@ -137,20 +87,6 @@ pub fn delete_entity_nodes(
         params![case_id],
     )?;
     Ok(())
-}
-
-/// Get IDs of existing artifact graph nodes for a case.
-pub fn get_existing_artifact_node_ids(
-    access: &(impl crate::CaseReadAccess + ?Sized),
-    case_id: &str,
-) -> DbResult<Vec<String>> {
-    let conn = crate::session::read_conn(access);
-    let mut stmt =
-        conn.prepare("SELECT id FROM graph_nodes WHERE case_id = ?1 AND node_type = 'artifact'")?;
-    let ids: Vec<String> = stmt
-        .query_map(params![case_id], |row| row.get::<_, String>(0))?
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(ids)
 }
 
 // ── Entity merge operations ───────────────────────────────────────────

@@ -15,7 +15,7 @@ pub use crate::migrations::runner::source_version_is_at_least;
 pub use connections::{try_begin_generation_gc, SourceGenerationBusy, SourceGenerationGcGuard};
 pub use generation::{
     bind_generation, bind_generation_if_current, bound_source_generation_root,
-    configure_source_fjall, current_source_generation_root, generation_name,
+    current_source_generation_root, generation_name,
 };
 pub use identity::{
     configure_source_identity, encode_source_scoped_id, parse_source_scoped_id, source_id,
@@ -24,11 +24,10 @@ pub use identity::{
 pub use import_state::{read_import_target, record_import_target, ImportedSourceState};
 pub use opening::{
     checkpoint_source_db, latest_source_schema_version, open_existing_source_database,
-    open_registered_source_db, open_registered_source_db_read_only,
-    open_registered_source_db_read_only_with_storage, open_registered_source_db_with_storage,
-    open_source_database, open_source_database_read_only, open_source_db,
-    registered_source_db_path, registered_source_index_dir,
-    verify_registered_source_schema_current, verify_source_db_integrity,
+    open_registered_source_db, open_registered_source_db_read_only, open_source_database,
+    open_source_database_read_only, open_source_db, registered_source_db_path,
+    registered_source_index_dir, verify_registered_source_schema_current,
+    verify_source_db_integrity,
 };
 pub use path_safety::{
     safe_case_managed_destination, safe_case_relative_path, safe_existing_case_path,

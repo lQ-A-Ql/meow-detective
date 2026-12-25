@@ -19,23 +19,6 @@ pub fn set_partition_index(
     super::set_partition_index_raw(write_conn(access), record_id, partition)
 }
 
-pub fn assign_partition_index_to_subtree(
-    access: &(impl SourceWriteAccess + ?Sized),
-    root_id: &str,
-    partition: usize,
-) -> DbResult<Option<usize>> {
-    super::assign_partition_index_to_subtree_raw(write_conn(access), root_id, partition)
-}
-
-pub fn update_catalog_path(
-    access: &(impl SourceWriteAccess + ?Sized),
-    record_id: &str,
-    path: &str,
-    source_id: &str,
-) -> DbResult<bool> {
-    super::update_catalog_path_raw(write_conn(access), record_id, path, source_id)
-}
-
 pub fn update_catalog_parent(
     access: &(impl SourceWriteAccess + ?Sized),
     record_id: &str,
