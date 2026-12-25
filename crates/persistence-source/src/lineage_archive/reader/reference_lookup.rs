@@ -1,28 +1,32 @@
+mod locator;
+mod record_refs;
+
+use self::locator::{check_cancel, GenerationInterner, Locator};
 use super::{
     super::{family, history, scan},
     registration::VerifiedRegistration,
     validate_seal, ArchiveSeal, Error, Index, Registration, Result, SourceReadSnapshot,
 };
 use domain::{
-    evidence_lineage::{EvidenceKind, EvidenceRef},
+    evidence_lineage::{EvidenceKind, GenerationRef},
     structure::SourceRevisionRef,
+    FileEntryId,
 };
-use persistence_sqlite::{
-    repositories::{HistoricalReferenceKeys, HistoricalReferenceLookup},
-    DbError,
+use persistence_sqlite::repositories::{
+    HistoricalFileReference, HistoricalReferenceKeys, HistoricalReferenceLookup,
 };
-use rusqlite::{params, Connection, Transaction};
+use rusqlite::{params, Transaction};
 use std::{
     cell::RefCell,
     collections::{HashMap, VecDeque},
     path::Path,
     rc::Rc,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::AtomicBool,
 };
 
 type ScopeKey = (String, String, u64);
-const VERIFIED_SPILL_BYTES: u64 = 256 * 1024 * 1024;
-const VERIFIED_SPILL_COUNT: usize = 4;
+const VERIFIED_SPILL_BYTES: u64 = 512 * 1024 * 1024;
+const VERIFIED_SPILL_COUNT: usize = 12;
 
 fn scope_key(scope: &SourceRevisionRef) -> ScopeKey {
     (
@@ -45,30 +49,6 @@ struct Scope {
     slot: usize,
     serial: u64,
     registrations: Vec<Registration>,
-}
-
-struct Locator {
-    connection: Connection,
-    _path: tempfile::TempPath,
-}
-
-impl Locator {
-    fn open(root: &Path) -> Result<Self> {
-        let path = tempfile::NamedTempFile::new_in(root)
-            .map_err(DbError::Io)?
-            .into_temp_path();
-        let connection = Connection::open(&path)?;
-        connection.execute_batch(
-            "PRAGMA cache_size=-2048;
-             CREATE TABLE locations(scope INTEGER NOT NULL,id TEXT NOT NULL,
-                 archive INTEGER NOT NULL, ordinal INTEGER NOT NULL, body BLOB,
-                 PRIMARY KEY(scope,id)) WITHOUT ROWID;",
-        )?;
-        Ok(Self {
-            connection,
-            _path: path,
-        })
-    }
 }
 
 /// A fresh reader owns the scratch index. Reuse only a fully verified prefix
@@ -133,27 +113,14 @@ impl ReferenceHistory {
         let prefix = old
             .filter(|entry| registrations.starts_with(&entry.registrations))
             .map_or(0, |entry| entry.registrations.len());
-        if registrations
-            .windows(2)
-            .any(|pair| pair[0].sequence >= pair[1].sequence)
-        {
-            return Err(Error::Conflict("archive registration order"));
-        }
-        for registration in registrations {
-            check_cancel(cancel)?;
-            let seal = &registration.seal;
-            if seal.source_id != scope.source_id || seal.revision != scope.revision {
-                return Err(Error::Conflict("archive reference scope"));
-            }
-            // Rebind cached witnesses to the exact seal visible in this read view.
-            validate_seal(snapshot, seal)?;
-        }
+        validate_scope_registrations(snapshot, scope, registrations, cancel)?;
         if prefix == registrations.len() {
             let entry = old.expect("verified prefix");
             trace_update(prefix, 0, 0);
             return Ok((entry.slot, entry.serial, Rc::clone(&self.keys)));
         }
         let slot = old.map_or(self.scopes.len(), |entry| entry.slot);
+        let reset_scope = prefix == 0 && old.is_some();
         let mut keys = (*self.keys).clone();
         let serial = self
             .next_serial
@@ -162,27 +129,27 @@ impl ReferenceHistory {
         if self.locator.is_none() {
             self.locator = Some(Locator::open(root)?);
         }
-        let tx = self
-            .locator
-            .as_mut()
-            .expect("initialized locator")
-            .connection
-            .transaction()?;
-        if prefix == 0 && old.is_some() {
-            tx.execute("DELETE FROM locations WHERE scope=?1", [slot])?;
-        }
-        let replayed = index_suffix(
-            &tx,
-            snapshot,
-            scope,
-            slot,
-            &registrations[prefix..],
-            &mut keys,
-            cancel,
-            &self.recent,
-        )?;
-        check_cancel(cancel)?;
-        tx.commit()?;
+        let locator = self.locator.as_mut().expect("initialized locator");
+        let (replayed, inserted_generations) = {
+            let tx = locator.connection.transaction()?;
+            if reset_scope {
+                tx.execute("DELETE FROM locations WHERE scope=?1", [slot])?;
+            }
+            let result = index_suffix(
+                &tx,
+                snapshot,
+                scope,
+                slot,
+                &registrations[prefix..],
+                &mut keys,
+                cancel,
+                &self.recent,
+            )?;
+            check_cancel(cancel)?;
+            tx.commit()?;
+            result
+        };
+        locator.generations.extend(inserted_generations);
         self.recent.retain(|(seal, _)| {
             !registrations
                 .iter()
@@ -208,7 +175,7 @@ impl ReferenceHistory {
         slot: usize,
         serial: u64,
         ids: &[String],
-    ) -> Result<HashMap<String, EvidenceRef>> {
+    ) -> Result<HashMap<String, HistoricalFileReference>> {
         if !self
             .scopes
             .get(scope)
@@ -224,10 +191,15 @@ impl ReferenceHistory {
             return Ok(out);
         }
         let mut statement = locator.connection.prepare_cached(SQL.get_or_init(|| {
-            format!("WITH wanted(id) AS (VALUES {})
-                     SELECT locations.id, locations.body
-                     FROM wanted CROSS JOIN locations ON locations.scope=?1 AND locations.id=wanted.id",
-                (2..=WIDTH + 1).map(|i| format!("(?{i})")).collect::<Vec<_>>().join(","))
+            format!(
+                "WITH wanted(id) AS (VALUES {})
+                 SELECT locations.id, locations.gen_id, locations.file_entry_id
+                 FROM wanted CROSS JOIN locations ON locations.scope=?1 AND locations.id=wanted.id",
+                (2..=WIDTH + 1)
+                    .map(|i| format!("(?{i})"))
+                    .collect::<Vec<_>>()
+                    .join(",")
+            )
         }))?;
         for chunk in ids.chunks(WIDTH) {
             let params = chunk
@@ -240,20 +212,53 @@ impl ReferenceHistory {
             let mut rows = statement.query(rusqlite::params_from_iter(bindings))?;
             while let Some(row) = rows.next()? {
                 let id: String = row.get(0)?;
-                let body: Option<Vec<u8>> = row.get(1)?;
-                let body = body.ok_or(Error::Conflict("archive reference identity"))?;
-                let reference: EvidenceRef = serde_json::from_slice(&body)?;
-                if reference.kind() != EvidenceKind::File
-                    || reference.case_id() != scope.0
-                    || reference.canonical_id()? != id
-                {
+                let gen_id: Option<i64> = row.get(1)?;
+                let file_entry_id: Option<String> = row.get(2)?;
+                let (Some(gen_id), Some(file_entry_id)) = (gen_id, file_entry_id) else {
+                    return Err(Error::Conflict("archive reference identity"));
+                };
+                let generation = locator
+                    .generations
+                    .get(&gen_id)
+                    .ok_or(Error::Conflict("archive reference identity"))?;
+                if generation.source_revision().case_id != scope.0 {
                     return Err(Error::Conflict("archive reference identity"));
                 }
-                out.insert(id, reference);
+                out.insert(
+                    id,
+                    HistoricalFileReference {
+                        generation: generation.clone(),
+                        file_entry_id: FileEntryId(file_entry_id),
+                    },
+                );
             }
         }
         Ok(out)
     }
+}
+
+fn validate_scope_registrations(
+    snapshot: &SourceReadSnapshot,
+    scope: &SourceRevisionRef,
+    registrations: &[Registration],
+    cancel: &AtomicBool,
+) -> Result<()> {
+    if registrations
+        .windows(2)
+        .any(|pair| pair[0].sequence >= pair[1].sequence)
+    {
+        return Err(Error::Conflict("archive registration order"));
+    }
+    for registration in registrations {
+        check_cancel(cancel)?;
+        let seal = &registration.seal;
+        if seal.source_id != scope.source_id || seal.revision != scope.revision {
+            return Err(Error::Conflict("archive reference scope"));
+        }
+        // Rebind cached witnesses to the exact seal visible in this read view.
+        validate_seal(snapshot, seal)?;
+    }
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -266,92 +271,136 @@ fn index_suffix(
     keys: &mut HistoricalReferenceKeys,
     cancel: &AtomicBool,
     recent: &VecDeque<(ArchiveSeal, VerifiedRegistration)>,
-) -> Result<usize> {
+) -> Result<(usize, Vec<(i64, GenerationRef)>)> {
     // Within each archive the first ordinal wins. A later registration
     // replaces it, irrespective of the archive kind.
     let mut insert = tx.prepare(
         "INSERT INTO locations(scope,id,archive,ordinal) VALUES(?1,?2,?3,?4)
-         ON CONFLICT(scope,id) DO UPDATE SET archive=excluded.archive,ordinal=excluded.ordinal,body=NULL
+         ON CONFLICT(scope,id) DO UPDATE
+         SET archive=excluded.archive,ordinal=excluded.ordinal,gen_id=NULL,file_entry_id=NULL
          WHERE locations.archive<excluded.archive",
     )?;
     let mut attach = tx.prepare(
-        "UPDATE locations SET body=?1
-         WHERE scope=?2 AND id=?3 AND archive=?4 AND ordinal=?5 AND body IS NULL",
+        "UPDATE locations SET gen_id=?1,file_entry_id=?2
+         WHERE scope=?3 AND id=?4 AND archive=?5 AND ordinal=?6 AND gen_id IS NULL",
     )?;
+    let mut interner = GenerationInterner::default();
     let mut replayed = 0;
     for registration in registrations {
         let seal = &registration.seal;
+        let mut prev_id = String::new();
         let digest = scan::index_digest_visit(snapshot, &seal.storage_key, |name, key, value| {
             check_cancel(cancel)?;
             if name == family(Index::Reference) {
                 let id = history::history_id(name, &seal.storage_key, seal.count, key, value)?;
-                let ordinal = u64::from_be_bytes(
-                    value
-                        .try_into()
-                        .map_err(|_| Error::Invalid("archive reference ordinal"))?,
-                );
-                keys.remember(scope, &id);
-                insert.execute(params![slot, id, registration.sequence, ordinal])?;
+                if id != prev_id {
+                    let ordinal = u64::from_be_bytes(
+                        value
+                            .try_into()
+                            .map_err(|_| Error::Invalid("archive reference ordinal"))?,
+                    );
+                    keys.remember(scope, &id);
+                    insert.execute(params![slot, id, registration.sequence, ordinal])?;
+                    prev_id = id;
+                }
             }
             Ok(())
         })?;
         if digest != seal.index_digest {
             return Err(Error::Conflict("archive indexes"));
         }
-        let mut attach_reference = |ordinal, reference: &EvidenceRef| -> Result<()> {
-            if reference.kind() == EvidenceKind::File && reference.case_id() == scope.case_id {
-                attach.execute(params![
-                    serde_json::to_vec(reference)?,
-                    slot,
-                    reference.canonical_id()?,
-                    registration.sequence,
-                    ordinal
-                ])?;
-            }
-            Ok(())
-        };
-        let mut ordinal = 0u64;
-        // The spill was checked against this exact seal and is only eligible
-        // once the seal is present in the committed registrations.
-        if let Some((_, spill)) = recent.iter().find(|(cached, _)| cached == seal) {
-            spill.visit_history(&mut |rows| {
-                for row in rows {
-                    check_cancel(cancel)?;
-                    ordinal += 1;
-                    for reference in std::iter::once(row.subject)
-                        .chain(row.fixed_inputs)
-                        .chain(std::iter::once(row.execution_subject))
-                    {
-                        attach_reference(ordinal, reference)?;
-                    }
-                }
-                Ok(())
-            })?;
+        let cached = recent
+            .iter()
+            .find(|(cached, _)| cached == seal)
+            .map(|(_, spill)| spill);
+        if attach_registration_refs(
+            tx,
+            &mut attach,
+            &mut interner,
+            snapshot,
+            scope,
+            slot,
+            registration,
+            cached,
+            cancel,
+        )? {
             replayed += 1;
-        } else {
-            scan::verify_record_bytes(snapshot, seal, |bytes| {
-                check_cancel(cancel)?;
-                ordinal += 1;
-                let record = scan::decode_record(seal, bytes)?;
-                for reference in record.references() {
-                    attach_reference(ordinal, reference)?;
-                }
-                Ok(())
-            })?;
         }
     }
-    Ok(replayed)
+    Ok((replayed, interner.inserted))
 }
 
-fn check_cancel(cancel: &AtomicBool) -> Result<()> {
-    if cancel.load(Ordering::Acquire) {
-        Err(Error::Database(DbError::ReadCancelled))
-    } else {
-        Ok(())
+#[allow(clippy::too_many_arguments)]
+fn attach_registration_refs(
+    tx: &Transaction<'_>,
+    attach: &mut rusqlite::Statement<'_>,
+    interner: &mut GenerationInterner,
+    snapshot: &SourceReadSnapshot,
+    scope: &SourceRevisionRef,
+    slot: usize,
+    registration: &Registration,
+    cached: Option<&VerifiedRegistration>,
+    cancel: &AtomicBool,
+) -> Result<bool> {
+    let mut attach_reference =
+        |ordinal: u64, id: &str, generation: &GenerationRef, file_entry_id: &str| {
+            let gen_id = interner.intern(tx, generation)?;
+            attach.execute(params![
+                gen_id,
+                file_entry_id,
+                slot,
+                id,
+                registration.sequence,
+                ordinal
+            ])?;
+            Ok::<_, Error>(())
+        };
+    let mut ordinal = 0u64;
+    if let Some(spill) = cached {
+        spill.visit_history(&mut |rows| {
+            for row in rows {
+                check_cancel(cancel)?;
+                ordinal += 1;
+                for reference in std::iter::once(row.subject)
+                    .chain(row.fixed_inputs)
+                    .chain(std::iter::once(row.execution_subject))
+                {
+                    if reference.kind() == EvidenceKind::File
+                        && reference.case_id() == scope.case_id
+                    {
+                        attach_reference(
+                            ordinal,
+                            &reference.canonical_id()?,
+                            reference.generation().expect("file generation"),
+                            reference.local_id().expect("file id"),
+                        )?;
+                    }
+                }
+            }
+            Ok(())
+        })?;
+        return Ok(true);
     }
+    scan::verify_record_bytes(snapshot, &registration.seal, |bytes| {
+        check_cancel(cancel)?;
+        ordinal += 1;
+        record_refs::visit_file_references(
+            &registration.seal,
+            scope,
+            bytes,
+            &mut |id, generation, file_entry_id| {
+                attach_reference(ordinal, id, generation, file_entry_id)
+            },
+        )
+    })?;
+    Ok(false)
 }
 
 fn trace_update(reused_archives: usize, scanned_archives: usize, replayed_archives: usize) {
     tracing::trace!(target: "meow_import_postprocess", stage = "lineageArchiveReferenceHistory",
         reused_archives, scanned_archives, replayed_archives, "prepared historical file reference locator");
 }
+
+#[cfg(test)]
+#[path = "../../../tests/unit/lineage_archive_reference_lookup.rs"]
+mod tests;

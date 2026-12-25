@@ -92,8 +92,29 @@ pub struct IndexedRecord {
     pub record: NativeRecord,
 }
 
+/// Compact historical File reference avoiding JSON round-trips and re-hashing on lookup.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HistoricalFileReference {
+    pub generation: domain::evidence_lineage::GenerationRef,
+    pub file_entry_id: domain::FileEntryId,
+}
+
+impl HistoricalFileReference {
+    pub fn matches(&self, reference: &EvidenceRef) -> bool {
+        reference.kind() == domain::evidence_lineage::EvidenceKind::File
+            && reference.generation() == Some(&self.generation)
+            && reference.local_id() == Some(self.file_entry_id.0.as_str())
+    }
+
+    pub fn into_evidence_ref(self) -> LineageRepoResult<EvidenceRef> {
+        Ok(EvidenceRef::file(self.generation, self.file_entry_id)?)
+    }
+}
+
 pub type HistoricalReferenceLookup =
-    dyn FnMut(&[String]) -> LineageRepoResult<std::collections::HashMap<String, EvidenceRef>>;
+    dyn FnMut(
+        &[String],
+    ) -> LineageRepoResult<std::collections::HashMap<String, HistoricalFileReference>>;
 
 pub type HistoricalRecordLookup = dyn FnMut(Index, &str) -> LineageRepoResult<Option<NativeRecord>>;
 

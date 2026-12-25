@@ -392,7 +392,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                                 return Ok(*answer);
                             }
                             match found.get(id) {
-                                Some(saved) if saved == *parent => Ok(true),
+                                Some(saved) if saved.matches(parent) => Ok(true),
                                 Some(_) => Err(LineageRepoError::Conflict("reference body")),
                                 None => Ok(false),
                             }

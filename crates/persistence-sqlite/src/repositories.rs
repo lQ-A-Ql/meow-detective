@@ -85,10 +85,11 @@ pub use evidence_digest_repo::{
 };
 pub use evidence_lineage_repo::archive::{
     install_reader as install_lineage_archive_reader, ArchiveRead, ArchiveRegistrationInput,
-    ArchiveSeal, HistoricalRecordLookup, HistoricalReferenceKeys, HistoricalReferenceLookup,
-    Index as LineageArchiveIndex, IndexedRecord as LineageArchiveIndexedRecord,
-    NativeRecord as LineageArchiveRecord, PreparedArchiveRegistration,
-    Registration as LineageArchiveRegistration, VerifiedArchiveRecords,
+    ArchiveSeal, HistoricalFileReference, HistoricalRecordLookup, HistoricalReferenceKeys,
+    HistoricalReferenceLookup, Index as LineageArchiveIndex,
+    IndexedRecord as LineageArchiveIndexedRecord, NativeRecord as LineageArchiveRecord,
+    PreparedArchiveRegistration, Registration as LineageArchiveRegistration,
+    VerifiedArchiveRecords,
 };
 pub use evidence_lineage_repo::{
     AdjacencyQuery, AnalysisRecordSetVerifier, AssertionHeadChange, AssertionPublication,

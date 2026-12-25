@@ -356,8 +356,12 @@ fn archive_history_appends_verified_suffix_and_preserves_scope_and_versions() {
     ids[259] = id_b.clone();
     let matches = new_lookup(&ids).unwrap();
     assert_eq!(matches.len(), 2);
-    assert_eq!(matches.get(&id_a), Some(&file_a));
-    assert_eq!(matches.get(&id_b), Some(&file_b));
+    assert!(matches
+        .get(&id_a)
+        .is_some_and(|saved| saved.matches(&file_a)));
+    assert!(matches
+        .get(&id_b)
+        .is_some_and(|saved| saved.matches(&file_b)));
     let mut heads = reader.prepare_history(changed.to_vec(), &cancel).unwrap();
     assert!(heads(Index::Head, "first").unwrap().is_some());
     assert!(heads(Index::Head, "second").unwrap().is_some());
@@ -491,5 +495,8 @@ fn lookup_one(
 ) -> persistence_sqlite::repositories::LineageRepoResult<
     Option<domain::evidence_lineage::EvidenceRef>,
 > {
-    Ok(lookup(&[id.to_owned()])?.remove(id))
+    lookup(&[id.to_owned()])?
+        .remove(id)
+        .map(persistence_sqlite::repositories::HistoricalFileReference::into_evidence_ref)
+        .transpose()
 }
