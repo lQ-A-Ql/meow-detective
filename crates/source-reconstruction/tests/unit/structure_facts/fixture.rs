@@ -90,6 +90,7 @@ impl CaseFixture {
                     partition_index: None,
                     path: entry.path.clone(),
                     size: bytes.len() as u64,
+                    catalog_confirms_empty: false,
                     encrypted: false,
                     content_identity: hex::encode(Sha256::digest(bytes)),
                     companions: Vec::new(),

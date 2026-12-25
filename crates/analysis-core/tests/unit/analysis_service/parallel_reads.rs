@@ -127,6 +127,7 @@ impl Fixture {
                 partition_index: None,
                 path,
                 size: content.len() as u64,
+                catalog_confirms_empty: false,
                 encrypted: false,
                 content_identity: hex::encode(Sha256::digest(&content)),
                 companions: Vec::new(),

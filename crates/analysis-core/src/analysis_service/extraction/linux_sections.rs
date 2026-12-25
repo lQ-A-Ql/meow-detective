@@ -133,6 +133,13 @@ pub(super) fn linux_artifact_route(normalized_path: &str) -> LinuxArtifactRoute 
     }
 }
 
+pub(crate) fn is_linux_ssh_content_path(normalized_path: &str) -> bool {
+    matches!(
+        linux_artifact_route(normalized_path).kind,
+        LinuxArtifactRouteKind::SshKey | LinuxArtifactRouteKind::SshConfig
+    )
+}
+
 pub(super) fn linux_artifact_section(normalized_path: &str) -> LinuxArtifactSection {
     linux_artifact_route(normalized_path).section
 }

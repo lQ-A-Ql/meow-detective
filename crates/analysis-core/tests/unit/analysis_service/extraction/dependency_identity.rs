@@ -42,6 +42,7 @@ fn candidate(category: &str, path: &str, partition: usize) -> EvidenceCandidate 
         partition_index: Some(partition),
         path: path.into(),
         size: 4,
+        catalog_confirms_empty: false,
         encrypted: false,
         content_identity: "primary-input".into(),
         companions: Vec::new(),

@@ -13,6 +13,7 @@ fn candidate() -> EvidenceCandidate {
         partition_index: Some(2),
         path: "[P2]/evidence/photo.jpg".to_string(),
         size: 65_536,
+        catalog_confirms_empty: false,
         encrypted: false,
         content_identity: "test:file-1".to_string(),
         companions: Vec::new(),

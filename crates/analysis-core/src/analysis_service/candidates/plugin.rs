@@ -75,6 +75,7 @@ pub fn discover_plugin_candidates(
             partition_index: record.partition_index,
             path: record.path.clone(),
             size: record.size,
+            catalog_confirms_empty: false,
             encrypted: record.encrypted,
             content_identity,
             companions,

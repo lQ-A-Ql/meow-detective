@@ -15,6 +15,7 @@ fn registry_fixture_projection_uses_extracted_system_fields() {
         partition_index: None,
         path: "Windows/System32/config/SOFTWARE".into(),
         size: bytes.len() as u64,
+        catalog_confirms_empty: false,
         encrypted: false,
         content_identity: "software".into(),
         companions: Vec::new(),

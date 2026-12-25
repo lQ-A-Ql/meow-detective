@@ -7,6 +7,7 @@ fn test_candidate() -> EvidenceCandidate {
         partition_index: None,
         path: "/var/log/nginx/access.log".to_string(),
         size: 4096,
+        catalog_confirms_empty: false,
         encrypted: false,
         content_identity: "test:log".to_string(),
         companions: Vec::new(),

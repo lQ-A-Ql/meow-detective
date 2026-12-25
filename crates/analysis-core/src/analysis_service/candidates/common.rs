@@ -62,6 +62,8 @@ pub struct EvidenceCandidate {
     pub encrypted: bool,
     pub content_identity: String,
     pub companions: Vec<EvidenceCompanion>,
+    /// True only when the catalog explicitly records a zero-length file.
+    pub catalog_confirms_empty: bool,
     pub evidence_kind: String,
     pub parser: String,
     pub category: String,
@@ -253,6 +255,8 @@ impl<'a, 'p> CandidateDiscovery<'a, 'p> {
                     encrypted,
                     content_identity: &content_identity,
                     modified_at: entry.modified,
+                    unix_mode: entry.unix_mode,
+                    catalog_confirms_empty: entry.size == Some(0),
                 },
                 cancel_token,
             )?;
@@ -283,6 +287,8 @@ impl<'a, 'p> CandidateDiscovery<'a, 'p> {
 }
 
 struct CandidateRow<'a> {
+    catalog_confirms_empty: bool,
+    unix_mode: Option<u32>,
     file_id: &'a str,
     data_source_id: &'a str,
     partition_index: Option<usize>,
@@ -306,6 +312,20 @@ fn add_matching_candidates(
         if !super::discovery::definition_matches(definition, normalized, magic_file_type) {
             continue;
         }
+        if definition.category == "LinuxArtifacts"
+            && row
+                .unix_mode
+                .is_some_and(|mode| mode & 0o170000 == 0o120000)
+            && crate::analysis_service::extraction::is_linux_ssh_content_path(normalized)
+        {
+            // An offline symlink stores a target path, not SSH config/key
+            // bytes. Keep the link in the catalog without following it here.
+            tracing::debug!(
+                file_id = row.file_id,
+                "SSH content candidate is a symbolic link"
+            );
+            continue;
+        }
         let (evidence_kind, parser) = candidate_kind_and_parser(definition, normalized);
         candidates
             .entry(definition.category.to_string())
@@ -316,6 +336,7 @@ fn add_matching_candidates(
                 partition_index: row.partition_index,
                 path: row.path.to_string(),
                 size: row.size,
+                catalog_confirms_empty: row.catalog_confirms_empty,
                 encrypted: row.encrypted,
                 content_identity: row.content_identity.to_string(),
                 companions: Vec::new(),

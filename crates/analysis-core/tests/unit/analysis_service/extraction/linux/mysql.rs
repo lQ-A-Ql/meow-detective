@@ -7,6 +7,7 @@ fn test_candidate(path: &str) -> EvidenceCandidate {
         partition_index: None,
         path: path.to_string(),
         size: 4096,
+        catalog_confirms_empty: false,
         encrypted: false,
         content_identity: "test:mysql".to_string(),
         companions: Vec::new(),
@@ -183,4 +184,30 @@ fn legacy_short_year_boundary_maps_to_21st_century() {
             other => panic!("{raw} must parse as a local timestamp, got {other:?}"),
         }
     }
+}
+
+#[test]
+fn mysql_section_only_config_is_an_empty_success() {
+    let candidate = test_candidate("/etc/my.cnf.d/client.cnf");
+    let mut outcome = ExtractionOutcome::default();
+
+    extract_config(&candidate, b"# defaults\n[client]\n", &mut outcome);
+
+    assert!(outcome.artifacts.is_empty());
+    assert!(outcome.warnings.is_empty());
+    assert_eq!(outcome.diagnostic_counts.empty_inputs, 1);
+    assert_eq!(outcome.diagnostic_counts.corrupt_inputs, 0);
+}
+
+#[test]
+fn mysql_invalid_encoding_with_no_entries_remains_corrupt() {
+    let candidate = test_candidate("/etc/my.cnf.d/client.cnf");
+    let mut outcome = ExtractionOutcome::default();
+
+    extract_config(&candidate, b"# \xff\n[client]\n", &mut outcome);
+
+    assert!(outcome.artifacts.is_empty());
+    assert!(!outcome.warnings.is_empty());
+    assert_eq!(outcome.diagnostic_counts.empty_inputs, 0);
+    assert_eq!(outcome.diagnostic_counts.corrupt_inputs, 1);
 }

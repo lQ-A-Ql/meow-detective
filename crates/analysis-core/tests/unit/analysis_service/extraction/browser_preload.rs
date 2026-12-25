@@ -56,6 +56,7 @@ fn candidate(path: &str) -> EvidenceCandidate {
         partition_index: Some(2),
         path: path.to_string(),
         size: 4096,
+        catalog_confirms_empty: false,
         encrypted: false,
         content_identity: format!("identity:{path}"),
         companions: Vec::new(),

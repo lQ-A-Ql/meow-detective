@@ -103,6 +103,7 @@ pub(crate) fn magic_probe_candidate(entry: &FileEntryRecord) -> EvidenceCandidat
         partition_index: entry.partition_index.map(|value| value as usize),
         path: entry.path.clone(),
         size: entry.size.unwrap_or_default(),
+        catalog_confirms_empty: entry.size == Some(0),
         encrypted: entry.encrypted == Some(true),
         content_identity: String::new(),
         companions: Vec::new(),

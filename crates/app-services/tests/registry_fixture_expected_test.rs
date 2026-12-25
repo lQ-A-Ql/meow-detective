@@ -73,6 +73,7 @@ fn registry_fixture_expected_regression() {
             partition_index: None,
             path: entry.file.clone(),
             size: bytes.len() as u64,
+            catalog_confirms_empty: false,
             encrypted: false,
             content_identity: format!("test:{}", entry.file),
             companions: Vec::new(),

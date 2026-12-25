@@ -10,6 +10,7 @@ fn candidate(size: u64, path: &str) -> EvidenceCandidate {
         partition_index: None,
         path: path.into(),
         size,
+        catalog_confirms_empty: false,
         encrypted: false,
         content_identity: "stream-input".into(),
         companions: Vec::new(),

@@ -48,6 +48,7 @@ fn make_evtx_candidate(
         partition_index: None,
         path: path.to_string(),
         size: 0,
+        catalog_confirms_empty: false,
         encrypted: false,
         content_identity: format!("test:{file_id}"),
         companions: Vec::new(),

@@ -78,6 +78,7 @@ fn candidate() -> EvidenceCandidate {
         partition_index: Some(0),
         path: "Windows/System32/winevt/Logs/System.evtx".into(),
         size,
+        catalog_confirms_empty: false,
         encrypted: false,
         content_identity: "public-evtx-fixture".into(),
         companions: Vec::new(),

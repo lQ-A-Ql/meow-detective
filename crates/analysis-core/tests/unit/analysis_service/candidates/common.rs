@@ -221,6 +221,7 @@ fn companion_identity_only_hashes_when_a_companion_is_present() {
         partition_index: Some(1),
         path: "/browser/History".into(),
         size: 10,
+        catalog_confirms_empty: false,
         encrypted: false,
         content_identity: "base-identity".into(),
         companions: Vec::new(),
@@ -251,4 +252,81 @@ fn companion_identity_only_hashes_when_a_companion_is_present() {
     assert!(candidate.content_identity.starts_with("blake3:"));
     assert_eq!(candidate.content_identity, same_candidate.content_identity);
     assert_eq!(candidate.companions[0].file_id.0, "wal");
+}
+
+#[test]
+fn linux_ssh_symlink_stays_in_catalog_but_is_not_a_content_candidate() {
+    let mut link = image_record(1, "root/.ssh/authorized_keys", 29);
+    link.unix_mode = Some(0o120777);
+    let mut regular = image_record(2, "home/test/.ssh/authorized_keys", 80);
+    regular.unix_mode = Some(0o100600);
+    let fixture = image_fixture(&[link.clone(), regular.clone()]);
+    assert!(
+        linux_evidence_candidate(&fixture.connection, &FileEntryId(link.id))
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        linux_evidence_candidate(&fixture.connection, &FileEntryId(regular.id))
+            .unwrap()
+            .is_some()
+    );
+    let page = linux_evidence_candidate_page(
+        &fixture.connection,
+        None,
+        8,
+        1 << 20,
+        &AtomicBool::new(false),
+    )
+    .unwrap();
+    assert_eq!(page.record_count, 2);
+    assert_eq!(page.candidates.len(), 1);
+    assert_eq!(page.candidates[0].path, "home/test/.ssh/authorized_keys");
+}
+
+#[test]
+fn linux_login_catalog_zero_size_is_empty_but_missing_or_invalid_bytes_are_not() {
+    let mut unknown = image_record(4, "var/log/wtmp.1", 0);
+    unknown.size = None;
+    let fixture = image_fixture(&[
+        unknown,
+        image_record(1, "var/log/btmp", 0),
+        image_record(2, "var/log/wtmp", 0),
+        image_record(3, "var/log/btmp.1", 7),
+    ]);
+    for id in [1, 2] {
+        let file = FileEntryId(format!("image-{id:05}"));
+        let candidate = linux_evidence_candidate(&fixture.connection, &file)
+            .unwrap()
+            .unwrap();
+        let result = crate::analysis_service::extraction::extract_linux_candidate(&candidate, b"");
+        assert_eq!(result.diagnostic_counts.empty_inputs, 1);
+        assert_eq!(result.diagnostic_counts.corrupt_inputs, 0);
+        assert!(
+            result.warnings.is_empty()
+                && result.artifacts.is_empty()
+                && result.timeline_events.is_empty()
+        );
+    }
+    let unknown = linux_evidence_candidate(&fixture.connection, &FileEntryId("image-00004".into()))
+        .unwrap()
+        .unwrap();
+    assert_eq!(unknown.size, 0);
+    assert!(!unknown.catalog_confirms_empty);
+    let result = crate::analysis_service::extraction::extract_linux_candidate(&unknown, b"");
+    assert_eq!(result.diagnostic_counts.empty_inputs, 0);
+    assert_eq!(result.diagnostic_counts.corrupt_inputs, 1);
+    assert_eq!(result.warnings.len(), 1);
+
+    let file = FileEntryId("image-00003".into());
+    let nonempty = linux_evidence_candidate(&fixture.connection, &file)
+        .unwrap()
+        .unwrap();
+    for bytes in [b"".as_slice(), b"damaged".as_slice()] {
+        let result = crate::analysis_service::extraction::extract_linux_candidate(&nonempty, bytes);
+        assert_eq!(result.diagnostic_counts.empty_inputs, 0);
+        assert_eq!(result.diagnostic_counts.corrupt_inputs, 1);
+        assert_eq!(result.warnings.len(), 1);
+        assert!(result.timeline_events.is_empty());
+    }
 }

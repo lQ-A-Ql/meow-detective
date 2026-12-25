@@ -94,7 +94,17 @@ pub(super) fn extract_text_config(
     config_kind: &str,
     outcome: &mut ExtractionOutcome,
 ) {
+    let previous = outcome.artifacts.len();
+    let warnings = outcome.warnings.len();
     extract_text_config_filtered(candidate, bytes, parser, config_kind, None, outcome);
+    if outcome.artifacts.len() > previous
+        && outcome.warnings.len() == warnings + 1
+        && std::str::from_utf8(bytes).is_err()
+    {
+        // The line extractor retained useful records after replacing invalid
+        // sequences. Keep the warning, but distinguish recovery from loss.
+        outcome.diagnostic_counts.recovered_inputs = 1;
+    }
 }
 
 pub(super) fn extract_systemd_unit_config(

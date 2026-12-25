@@ -55,6 +55,12 @@ pub(super) fn extract(
     bytes: &[u8],
     outcome: &mut ExtractionOutcome,
 ) {
+    // A published zero-byte log has no records, not a damaged layout.
+    // A nonempty catalog entry that yielded no bytes must still fail.
+    if bytes.is_empty() && candidate.catalog_confirms_empty {
+        outcome.diagnostic_counts.empty_inputs = 1;
+        return;
+    }
     let is_btmp = is_btmp_path(&normalize_evidence_path(&candidate.path));
     let mut recovered_offset = None;
     let parsed = artifacts_linux::parse_wtmp(bytes).or_else(|error| {
@@ -119,9 +125,12 @@ pub(super) fn extract(
                 ));
             }
         }
-        Err(error) => outcome
-            .warnings
-            .push(format!("{} wtmp parse failed: {}", candidate.path, error)),
+        Err(error) => {
+            outcome.diagnostic_counts.corrupt_inputs = 1;
+            outcome
+                .warnings
+                .push(format!("{} wtmp parse failed: {}", candidate.path, error));
+        }
     }
 }
 

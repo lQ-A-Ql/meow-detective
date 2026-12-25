@@ -40,10 +40,15 @@ pub(super) fn extract_config(
         Ok(entries) => {
             let findings = artifacts_linux::detect_mysql_config_findings(&entries);
             if entries.is_empty() {
-                outcome.warnings.push(format!(
-                    "{} contains no auditable MySQL/MariaDB config entries",
-                    candidate.path
-                ));
+                if std::str::from_utf8(bytes).is_ok() {
+                    outcome.diagnostic_counts.empty_inputs = 1;
+                } else {
+                    outcome.diagnostic_counts.corrupt_inputs = 1;
+                    outcome.warnings.push(format!(
+                        "{} has invalid UTF-8 and no auditable MySQL/MariaDB config entries",
+                        candidate.path
+                    ));
+                }
             }
             for entry in entries {
                 emit_config_entry(candidate, entry, outcome);

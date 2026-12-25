@@ -80,6 +80,7 @@ fn persisted_warning_with_artifact_records_complete_observation() {
         partition_index: None,
         path: "var/www/html/index.php".to_string(),
         size: 32,
+        catalog_confirms_empty: false,
         encrypted: false,
         content_identity: "test:web-1".to_string(),
         companions: Vec::new(),

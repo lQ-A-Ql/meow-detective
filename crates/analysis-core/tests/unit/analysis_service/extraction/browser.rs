@@ -33,6 +33,7 @@ fn candidate() -> EvidenceCandidate {
         partition_index: None,
         path: "Users/A/AppData/Local/Google/Chrome/User Data/Default/History".into(),
         size: 0,
+        catalog_confirms_empty: false,
         encrypted: false,
         content_identity: "input-one".into(),
         companions: Vec::new(),

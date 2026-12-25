@@ -230,6 +230,7 @@ fn reader_candidate(row: &SystemdCatalogRow) -> EvidenceCandidate {
         partition_index: row.partition_index.map(|index| index as usize),
         path: row.path.clone(),
         size: row.size,
+        catalog_confirms_empty: false,
         encrypted: row.encrypted,
         content_identity: String::new(),
         companions: Vec::new(),

@@ -13,6 +13,7 @@ fn candidate(id: &str, partition_index: Option<usize>, path: &str) -> EvidenceCa
         partition_index,
         path: path.to_string(),
         size: 32,
+        catalog_confirms_empty: false,
         encrypted: false,
         content_identity: format!("test:{id}"),
         companions: Vec::new(),

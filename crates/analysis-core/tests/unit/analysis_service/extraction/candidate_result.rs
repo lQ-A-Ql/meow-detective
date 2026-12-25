@@ -8,6 +8,7 @@ fn candidate() -> EvidenceCandidate {
         partition_index: None,
         path: String::with_capacity(512),
         size: 1,
+        catalog_confirms_empty: false,
         encrypted: false,
         content_identity: String::with_capacity(64),
         companions: Vec::with_capacity(4),

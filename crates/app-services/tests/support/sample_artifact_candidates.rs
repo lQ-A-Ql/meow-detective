@@ -35,14 +35,16 @@ pub fn from_entry(
     parser: &str,
     bytes: &[u8],
 ) -> EvidenceCandidate {
+    let size = entry
+        .size
+        .expect("Catalog evidence file has a recorded size");
     EvidenceCandidate {
         file_id: entry.id.clone(),
         data_source_id: entry.data_source_id.0.clone(),
         partition_index: None,
         path: entry.path.clone(),
-        size: entry
-            .size
-            .expect("Catalog evidence file has a recorded size"),
+        size,
+        catalog_confirms_empty: size == 0,
         encrypted: entry.encrypted,
         content_identity: infrastructure::hashing::sha256_bytes(bytes),
         companions: Vec::new(),

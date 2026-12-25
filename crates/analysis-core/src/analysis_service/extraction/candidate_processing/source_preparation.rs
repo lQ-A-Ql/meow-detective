@@ -200,6 +200,7 @@ where
             partition_index: primary.partition_index,
             path: companion.path.clone(),
             size: companion.size,
+            catalog_confirms_empty: false,
             encrypted: companion.encrypted,
             content_identity: companion.content_identity.clone(),
             companions: Vec::new(),

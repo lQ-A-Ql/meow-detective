@@ -16,6 +16,7 @@ pub(crate) mod evtx;
 pub(crate) mod linux;
 pub(crate) use linux::uses_streaming_text_log;
 mod linux_sections;
+pub(crate) use linux_sections::is_linux_ssh_content_path;
 mod native_output;
 mod observability;
 mod output_digest;

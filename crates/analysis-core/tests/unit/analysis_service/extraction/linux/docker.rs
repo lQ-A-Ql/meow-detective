@@ -7,6 +7,7 @@ fn test_candidate(path: &str) -> EvidenceCandidate {
         partition_index: None,
         path: path.to_string(),
         size: 4096,
+        catalog_confirms_empty: false,
         encrypted: false,
         content_identity: "test:docker-metadata".to_string(),
         companions: Vec::new(),

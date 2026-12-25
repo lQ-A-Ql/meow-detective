@@ -269,6 +269,7 @@ fn timezone_files_are_resolved_for_each_partition() {
             partition_index: Some(partition),
             path: "/var/log/dpkg.log".into(),
             size: 1,
+            catalog_confirms_empty: false,
             encrypted: false,
             content_identity: "log".into(),
             companions: Vec::new(),

@@ -169,6 +169,7 @@ pub(crate) fn locator(record: &FileEntryRecord) -> EvidenceCandidate {
         partition_index: partition,
         path: record.path.clone(),
         size: record.size.unwrap_or_default(),
+        catalog_confirms_empty: record.size == Some(0),
         encrypted: encryption.blocks_content(),
         content_identity: candidate_content_identity(
             &record.id,

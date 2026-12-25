@@ -119,6 +119,7 @@ fn browser_candidate() -> (Vec<u8>, EvidenceCandidate) {
         partition_index: None,
         path: "Users/A/AppData/Local/Google/Chrome/User Data/Default/History".into(),
         size: bytes.len() as u64,
+        catalog_confirms_empty: false,
         encrypted: false,
         content_identity: "input-one".into(),
         companions: Vec::new(),

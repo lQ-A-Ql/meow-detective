@@ -7,6 +7,7 @@ fn test_candidate(path: &str) -> EvidenceCandidate {
         partition_index: None,
         path: path.to_string(),
         size: 4096,
+        catalog_confirms_empty: false,
         encrypted: false,
         content_identity: "test:systemd-unit".to_string(),
         companions: Vec::new(),
@@ -116,4 +117,23 @@ fn ini_section_header_detection_matches_trimmed_shape() {
     assert!(!is_ini_section_header("[Unit"));
     assert!(!is_ini_section_header("Unit]"));
     assert!(!is_ini_section_header("[a]b[c]"));
+}
+
+#[test]
+fn text_config_retains_records_with_encoding_recovery_diagnostic() {
+    let candidate = test_candidate("etc/init.d/example");
+    let mut outcome = ExtractionOutcome::default();
+
+    extract_text_config(
+        &candidate,
+        b"MODE=enabled\nLABEL=\xff\n",
+        "linux.init_script",
+        "initScript",
+        &mut outcome,
+    );
+
+    assert!(!outcome.artifacts.is_empty());
+    assert_eq!(outcome.warnings.len(), 1);
+    assert_eq!(outcome.diagnostic_counts.recovered_inputs, 1);
+    assert_eq!(outcome.diagnostic_counts.corrupt_inputs, 0);
 }
