@@ -43,11 +43,10 @@ pub use cephfs::{
     CEPHFS_HEAD_SNAP_HEX, MAX_CEPHFS_INLINE_DATA_LENGTH, MAX_CEPHFS_OBJECT_RANGE_LENGTH,
 };
 pub use cephfs_presence::{
-    assess_cephfs_presence, assess_cephfs_presence_for_scope, CephFsFilesystemPresenceRecord,
-    CephFsMapPresenceSnapshot, CephFsMdsFilesystemPresenceRecord, CephFsMdsMapPresenceSnapshot,
-    CephFsPresenceAssessment, CephFsPresenceDiagnostic, CephFsPresenceError,
-    CephFsPresenceEvidence, CephFsPresenceMapKind, CephFsPresenceState, FSMAP_PRESENCE_KEY,
-    MDSMAP_PRESENCE_KEY,
+    assess_cephfs_presence, CephFsFilesystemPresenceRecord, CephFsMapPresenceSnapshot,
+    CephFsMdsFilesystemPresenceRecord, CephFsMdsMapPresenceSnapshot, CephFsPresenceAssessment,
+    CephFsPresenceDiagnostic, CephFsPresenceError, CephFsPresenceEvidence, CephFsPresenceMapKind,
+    CephFsPresenceState, FSMAP_PRESENCE_KEY, MDSMAP_PRESENCE_KEY,
 };
 pub use cephfs_presence_storage::read_presence_evidence as read_cephfs_presence_evidence;
 pub use cephfs_source::{
@@ -77,9 +76,7 @@ pub use rados_reader::{RadosObjectReader, RadosReadError};
 pub use rbd_catalog::{
     discover_rbd_image, discover_rbd_images, RbdCatalogError, RbdImageDescriptor,
 };
-pub use rbd_image::{
-    build_rbd_head_layout, detect_rbd_image_filesystem, open_rbd_head_image, RbdImageError,
-};
+pub use rbd_image::{build_rbd_head_layout, open_rbd_head_image, RbdImageError};
 pub use rbd_provider::{
     RbdObjectProvider, RbdObjectProviderError, RbdObjectReadOutcome, RbdObjectReadRequest,
 };
@@ -93,8 +90,7 @@ pub use rbd_reader::{
 };
 pub use rbd_service::{
     discover_rbd_image_from_case_storage, discover_rbd_images_from_case_storage,
-    discover_rbd_images_from_source_dbs, discover_rbd_images_from_source_dbs_with_policy,
-    find_rbd_header_from_case_storage, RbdReconstructionError,
+    RbdReconstructionError,
 };
 pub use source_bound_lvm::{
     open_source_bound_bluestore_lvm, BoundEvidenceOpenError, FilesystemEvidenceOpener,

@@ -46,44 +46,27 @@ fn descriptor(image_id: &str, image_size: u64) -> RbdImageDescriptor {
 
 #[test]
 fn rejects_empty_replica_set_before_opening_source_databases() {
-    let error = discover_rbd_images_from_source_dbs(&[]).expect_err("empty set must fail");
+    let error = discover_rbd_images_from_case_storage(Path::new("unused"), &[])
+        .expect_err("empty set must fail");
 
     assert!(matches!(
         error,
-        RbdReconstructionError::ReplicaCoverageNotClosed {
-            expected: 3,
-            provided: 0
-        }
+        RbdReconstructionError::CoverageNotProven { .. }
     ));
 }
 
 #[test]
-fn rejects_incomplete_replica_count_before_source_access() {
-    let error = discover_rbd_images_from_source_dbs(&[replica("inventory-a")])
-        .expect_err("incomplete set must fail");
-
-    assert!(matches!(
-        error,
-        RbdReconstructionError::ReplicaCoverageNotClosed {
-            expected: 3,
-            provided: 1
-        }
-    ));
-}
-
-#[test]
-fn rejects_indeterminate_replica_identity_before_source_access() {
+fn rejects_incomplete_replica_identity_before_source_access() {
     let incomplete = RadosReplicaSource::new(
         DataSourceId("source-incomplete".to_string()),
         "inventory-incomplete",
         PathBuf::from("sources/incomplete/source.db"),
     )
     .expect("valid replica binding");
-    let error = discover_rbd_images_from_source_dbs(&[
-        incomplete,
-        replica("inventory-b"),
-        replica("inventory-c"),
-    ])
+    let error = discover_rbd_images_from_case_storage(
+        Path::new("unused"),
+        &[incomplete, replica("inventory-b"), replica("inventory-c")],
+    )
     .expect_err("incomplete identity must fail before source access");
 
     assert!(matches!(
@@ -99,8 +82,8 @@ fn rejects_duplicate_replica_inventory_before_source_access() {
         replica("inventory-a"),
         replica("inventory-c"),
     ];
-    let error =
-        discover_rbd_images_from_source_dbs(&replicas).expect_err("duplicate set must fail");
+    let error = discover_rbd_images_from_case_storage(Path::new("unused"), &replicas)
+        .expect_err("duplicate set must fail");
 
     assert!(matches!(
         error,
@@ -121,8 +104,8 @@ fn rejects_duplicate_replica_source_before_source_access() {
         .expect("valid replica"),
         replica("inventory-c"),
     ];
-    let error =
-        discover_rbd_images_from_source_dbs(&replicas).expect_err("duplicate source must fail");
+    let error = discover_rbd_images_from_case_storage(Path::new("unused"), &replicas)
+        .expect_err("duplicate source must fail");
 
     assert!(matches!(
         error,
@@ -141,8 +124,8 @@ fn source_database_errors_are_inventory_scoped_and_do_not_expose_paths() {
     )
     .expect("valid replica");
     let replicas = vec![source, replica("inventory-b"), replica("inventory-c")];
-    let error =
-        discover_rbd_images_from_source_dbs(&replicas).expect_err("missing source DB must fail");
+    let error = discover_rbd_images_from_case_storage(Path::new("unused"), &replicas)
+        .expect_err("missing source DB must fail");
     let message = error.to_string();
 
     assert!(matches!(
@@ -202,7 +185,7 @@ fn conflicting_replica_identity_fails_before_source_database_access() {
         );
     }
 
-    let error = discover_rbd_images_from_source_dbs(&replicas)
+    let error = discover_rbd_images_from_case_storage(Path::new("unused"), &replicas)
         .expect_err("conflicting FSIDs must fail before opening source databases");
     assert!(matches!(
         error,
@@ -293,7 +276,10 @@ fn rbd_header_lookup_prefers_bounded_fjall_parser_projection() {
         root.path().join("missing-source.db"),
     )
     .expect("valid replica");
-    let header = find_rbd_header_from_case_storage(root.path(), &replica, "image-1")
+    let source = open_complete_projected_source(root.path(), &replica)
+        .expect("open projected source")
+        .expect("projection complete");
+    let header = find_projected_header_in_source(&source, &replica, "image-1")
         .expect("lookup header")
         .expect("header exists");
     assert_eq!(header.image_id, "image-1");

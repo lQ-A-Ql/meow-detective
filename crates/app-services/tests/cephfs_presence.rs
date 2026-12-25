@@ -1,19 +1,9 @@
-use std::path::{Path, PathBuf};
-
 use ceph_reconstruction::ceph_reconstruction::{
-    assess_cephfs_presence, assess_cephfs_presence_for_scope, CephFsFilesystemPresenceRecord,
-    CephFsMapPresenceSnapshot, CephFsMdsFilesystemPresenceRecord, CephFsMdsMapPresenceSnapshot,
-    CephFsPresenceAssessment, CephFsPresenceDiagnostic, CephFsPresenceEvidence,
-    CephFsPresenceMapKind, CephFsPresenceState, FSMAP_PRESENCE_KEY, MDSMAP_PRESENCE_KEY,
+    assess_cephfs_presence, CephFsFilesystemPresenceRecord, CephFsMapPresenceSnapshot,
+    CephFsMdsFilesystemPresenceRecord, CephFsMdsMapPresenceSnapshot, CephFsPresenceAssessment,
+    CephFsPresenceDiagnostic, CephFsPresenceEvidence, CephFsPresenceMapKind, CephFsPresenceState,
+    FSMAP_PRESENCE_KEY, MDSMAP_PRESENCE_KEY,
 };
-use chrono::Utc;
-use domain::{CaseId, CaseMeta, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
-use persistence_sqlite::repositories::CaseRepo;
-use persistence_sqlite::repositories::DataSourceRepo;
-use persistence_sqlite::repositories::LinuxTopologyMembershipRecord;
-use persistence_sqlite::repositories::LinuxTopologyMembershipRepo;
-use persistence_sqlite::repositories::LinuxTopologyScopeRecord;
-use persistence_sqlite::repositories::LinuxTopologyScopeRepo;
 
 const CAPTURED_AT: &str = "2026-07-19T00:00:00Z";
 
@@ -352,95 +342,6 @@ fn missing_mds_binding_is_indeterminate() {
 }
 
 #[test]
-fn cluster_assessment_reads_real_source_meta_and_stays_indeterminate_without_snapshots() {
-    let case_root = tempfile::TempDir::new().expect("case root");
-    let case_conn = persistence_sqlite::CaseWriteSession::open_in_memory().expect("case database");
-    case_conn.run_migrations().expect("case migrations");
-    let case_id = CaseId("case-cephfs-presence".to_string());
-    CaseRepo::new(&case_conn)
-        .create(&CaseMeta {
-            id: case_id.clone(),
-            name: "CephFS presence test".to_string(),
-            number: None,
-            examiner: None,
-            notes: None,
-            created_at: Utc::now(),
-            updated_at: Utc::now(),
-        })
-        .expect("create case");
-
-    let ceph_scope_id = "scope:ceph:presence";
-    let scope_repo = LinuxTopologyScopeRepo::new(&case_conn);
-    let membership_repo = LinuxTopologyMembershipRepo::new(&case_conn);
-    scope_repo
-        .insert(&LinuxTopologyScopeRecord {
-            id: ceph_scope_id.to_string(),
-            case_id: case_id.0.clone(),
-            scope_kind: "ceph".to_string(),
-            name: "Ceph".to_string(),
-            identity_state: "unproven".to_string(),
-            identity_fingerprint: None,
-            status: "ready".to_string(),
-            evidence_completeness: "complete".to_string(),
-            diagnostics_json: "[]".to_string(),
-        })
-        .expect("register Ceph scope");
-
-    let source_id = DataSourceId("source-cephfs-presence".to_string());
-    let source = DataSource {
-        id: source_id.clone(),
-        name: "source".to_string(),
-        kind: DataSourceKind::E01,
-        source_path: PathBuf::from("source.E01"),
-        imported_at: Utc::now(),
-        provenance: DataSourceProvenance::unknown(),
-    };
-    let mut storage = persistence_source::control::source_storage(
-        &source_id.0,
-        Some("linux"),
-        Some("ceph_osd".to_string()),
-    );
-    storage.import_state = "ready_metadata".to_string();
-    DataSourceRepo::new(&case_conn)
-        .insert_with_storage(&case_id, &source, &storage)
-        .expect("register source");
-    membership_repo
-        .insert(&LinuxTopologyMembershipRecord {
-            scope_id: ceph_scope_id.to_string(),
-            data_source_id: source_id.0.clone(),
-            role: "storage_node".to_string(),
-            member_index: Some(0),
-            confidence: "candidate".to_string(),
-            provenance_json: "{}".to_string(),
-        })
-        .expect("bind source to Ceph scope");
-    drop(persistence_source::SourceWriteSession::open_or_create(
-        case_root.path(),
-        &source_id,
-    ));
-
-    let assessment = assess_cephfs_presence_for_scope(
-        &case_conn,
-        case_root.path(),
-        &case_id,
-        &domain::CephScopeId(ceph_scope_id.to_string()),
-    )
-    .expect("assess CephFS presence");
-
-    assert_eq!(assessment.state, CephFsPresenceState::Indeterminate);
-    assert!(assessment.diagnostics.iter().any(|diagnostic| {
-        matches!(diagnostic, CephFsPresenceDiagnostic::MissingSnapshot { .. })
-    }));
-    let stored_kinds = DataSourceRepo::new(&case_conn)
-        .find_by_case(&case_id)
-        .expect("list sources")
-        .into_iter()
-        .map(|source| source.kind)
-        .collect::<Vec<_>>();
-    assert_eq!(stored_kinds, vec![DataSourceKind::E01]);
-}
-
-#[test]
 fn presence_snapshot_keys_are_stable_contract_values() {
     assert_eq!(FSMAP_PRESENCE_KEY, "ceph.fsmap.presence.v1");
     assert_eq!(MDSMAP_PRESENCE_KEY, "ceph.mdsmap.presence.v1");
@@ -461,53 +362,4 @@ fn presence_assessment_serializes_and_round_trips() {
         serde_json::from_str(&encoded).expect("deserialize assessment");
 
     assert_eq!(decoded, assessment);
-}
-
-#[test]
-#[ignore = "requires a retained PVE cluster case database"]
-fn retained_pve_cluster_has_no_cephfs_presence_proof() {
-    let case_root = std::env::var_os("FORENSICS_PVE_RBD_CASE_ROOT")
-        .map(PathBuf::from)
-        .expect("FORENSICS_PVE_RBD_CASE_ROOT must point to a retained PVE case");
-    assert!(case_root.join("app.db").is_file());
-    let case_conn = persistence_sqlite::CaseReadSession::open(&case_root.join("app.db"))
-        .expect("open retained case database read-only");
-
-    let case_id = CaseRepo::new(&case_conn)
-        .list_all()
-        .expect("list retained cases")
-        .into_iter()
-        .next()
-        .expect("retained case");
-    let ceph_scope_id: String =
-        persistence_sqlite::test_fixtures::first_ceph_scope_id(&case_conn, &case_id.id.0)
-            .expect("retained cluster");
-    let source_count_before: u64 =
-        persistence_sqlite::test_fixtures::registered_source_count(&case_conn)
-            .expect("count retained sources before assessment");
-
-    let assessment = assess_cephfs_presence_for_scope(
-        &case_conn,
-        Path::new(&case_root),
-        &case_id.id,
-        &domain::CephScopeId(ceph_scope_id),
-    )
-    .expect("assess retained cluster");
-
-    assert_eq!(assessment.state, CephFsPresenceState::Indeterminate);
-    assert!(assessment.diagnostics.iter().any(|diagnostic| {
-        matches!(
-            diagnostic,
-            CephFsPresenceDiagnostic::MissingSnapshot { .. }
-                | CephFsPresenceDiagnostic::SourceUnavailable { .. }
-        )
-    }));
-    let source_count_after: u64 =
-        persistence_sqlite::test_fixtures::registered_source_count(&case_conn)
-            .expect("count retained sources after assessment");
-    let cephfs_source_count: u64 =
-        persistence_sqlite::test_fixtures::registered_cephfs_source_count(&case_conn)
-            .expect("count retained CephFS sources");
-    assert_eq!(source_count_after, source_count_before);
-    assert_eq!(cephfs_source_count, 0);
 }

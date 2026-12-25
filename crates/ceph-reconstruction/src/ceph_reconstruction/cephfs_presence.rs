@@ -1,15 +1,7 @@
-use std::path::Path;
-
-use domain::{CaseId, CephScopeId};
-use persistence_sqlite::repositories::DataSourceRepo;
-use persistence_sqlite::repositories::LinuxTopologyScopeRepo;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use super::{
-    cephfs_presence_storage::read_presence_evidence, cephfs_presence_validation::assess_presence,
-};
-use source_kernel::source_db::open_reconstruction_source_by_id;
+use super::cephfs_presence_validation::assess_presence;
 
 pub const FSMAP_PRESENCE_KEY: &str = "ceph.fsmap.presence.v1";
 pub const MDSMAP_PRESENCE_KEY: &str = "ceph.mdsmap.presence.v1";
@@ -117,13 +109,6 @@ pub struct CephFsPresenceAssessment {
     pub diagnostics: Vec<CephFsPresenceDiagnostic>,
 }
 
-impl CephFsPresenceAssessment {
-    fn force_indeterminate(&mut self, diagnostic: CephFsPresenceDiagnostic) {
-        self.state = CephFsPresenceState::Indeterminate;
-        self.diagnostics.push(diagnostic);
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CephFsPresenceEvidence {
@@ -196,10 +181,6 @@ pub struct CephFsMdsFilesystemPresenceRecord {
 pub enum CephFsPresenceError {
     #[error("database error: {0}")]
     Db(#[from] persistence_sqlite::DbError),
-    #[error("Ceph scope '{0}' was not found")]
-    ScopeNotFound(String),
-    #[error("Ceph scope '{scope_id}' does not belong to case '{case_id}'")]
-    ScopeCaseMismatch { scope_id: String, case_id: String },
 }
 
 impl domain::error::ServiceErrorCategory for CephFsPresenceError {
@@ -217,66 +198,8 @@ impl domain::error::ServiceErrorCategory for CephFsPresenceError {
                     domain::error::ErrorCategory::Internal
                 }
             },
-            Self::ScopeNotFound(_) | Self::ScopeCaseMismatch { .. } => {
-                domain::error::ErrorCategory::Validation
-            }
         }
     }
-}
-
-pub fn assess_cephfs_presence_for_scope(
-    case_conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
-    case_root: &Path,
-    case_id: &CaseId,
-    ceph_scope_id: &CephScopeId,
-) -> Result<CephFsPresenceAssessment, CephFsPresenceError> {
-    let scope = LinuxTopologyScopeRepo::new(case_conn)
-        .find_summary_by_id(&ceph_scope_id.0)?
-        .filter(|scope| scope.scope_kind == "ceph")
-        .ok_or_else(|| CephFsPresenceError::ScopeNotFound(ceph_scope_id.0.clone()))?;
-    if scope.case_id != case_id.0 {
-        return Err(CephFsPresenceError::ScopeCaseMismatch {
-            scope_id: ceph_scope_id.0.clone(),
-            case_id: case_id.0.clone(),
-        });
-    }
-    let source_ids =
-        DataSourceRepo::new(case_conn).find_ids_by_topology_scope(case_id, &ceph_scope_id.0)?;
-    let observed_source_count = source_ids.len();
-    let mut evidence = Vec::with_capacity(source_ids.len());
-    let mut source_diagnostics = Vec::new();
-    for data_source_id in source_ids {
-        match open_reconstruction_source_by_id(case_conn, case_root, case_id, &data_source_id) {
-            Ok(source) => {
-                evidence.push(read_presence_evidence(&data_source_id, &source.connection)?)
-            }
-            Err(error) => {
-                source_diagnostics.push(CephFsPresenceDiagnostic::SourceUnavailable {
-                    source_id: data_source_id.0,
-                    reason: error.to_string(),
-                });
-            }
-        }
-    }
-
-    let expected_count = scope.member_count as usize;
-    let mut evaluated = assess_cephfs_presence(&evidence, expected_count);
-    if scope.status != "ready" {
-        evaluated.force_indeterminate(CephFsPresenceDiagnostic::SourceSetIncomplete {
-            expected: expected_count,
-            observed: observed_source_count,
-        });
-    }
-    evaluated.diagnostics.extend(source_diagnostics);
-    if evaluated.diagnostics.iter().any(|diagnostic| {
-        matches!(
-            diagnostic,
-            CephFsPresenceDiagnostic::SourceUnavailable { .. }
-        )
-    }) {
-        evaluated.state = CephFsPresenceState::Indeterminate;
-    }
-    Ok(evaluated)
 }
 
 pub fn assess_cephfs_presence(

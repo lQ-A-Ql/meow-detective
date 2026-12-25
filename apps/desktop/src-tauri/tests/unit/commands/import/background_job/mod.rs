@@ -14,7 +14,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use app_services::import::StructureRunCapabilityPort;
 use ceph_reconstruction::ceph_reconstruction::{
-    discover_rbd_images_from_source_dbs, open_rbd_head_image, RadosReplicaSource,
+    discover_rbd_images_from_case_storage, open_rbd_head_image, RadosReplicaSource,
     SourceDbRadosObjectProvider,
 };
 use domain::evidence_io::FileRangeRequest;
@@ -418,8 +418,8 @@ fn real_pve_rbd_head_image_byte_oracle() {
     let (replicas, osd_ids) = load_rbd_replicas(&case_root);
     assert_eq!(osd_ids, vec![0, 1, 2]);
 
-    let descriptors =
-        discover_rbd_images_from_source_dbs(&replicas).expect("discover replicated RBD images");
+    let descriptors = discover_rbd_images_from_case_storage(&case_root, &replicas)
+        .expect("discover replicated RBD images");
     let descriptor = descriptors
         .into_iter()
         .find(|descriptor| descriptor.metadata.id == PVE_RBD_IMAGE_ID)

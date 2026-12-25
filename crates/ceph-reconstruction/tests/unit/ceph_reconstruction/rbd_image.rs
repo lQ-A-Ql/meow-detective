@@ -88,7 +88,9 @@ fn detects_an_mbr_ext4_partition_across_rbd_objects() {
     let provider = MemoryProvider::from_image(&image);
     let requests = Arc::clone(&provider.requests);
 
-    let probe = detect_rbd_image_filesystem(&descriptor(0), Box::new(provider))
+    let mut reader = open_rbd_head_image(&descriptor(0), Box::new(provider))
+        .expect("open synthetic RBD head image");
+    let probe = source_kernel::partition_probe::detect_image_filesystem(&mut reader)
         .expect("detect synthetic RBD filesystem");
 
     assert_eq!(probe.candidates.len(), 1);
@@ -115,9 +117,10 @@ fn rejects_unsupported_head_features_before_reading_objects() {
     let provider = MemoryProvider::from_image(&patterned_image());
     let requests = Arc::clone(&provider.requests);
 
-    let error =
-        detect_rbd_image_filesystem(&descriptor(RBD_FEATURE_JOURNALING), Box::new(provider))
-            .unwrap_err();
+    let error = match open_rbd_head_image(&descriptor(RBD_FEATURE_JOURNALING), Box::new(provider)) {
+        Ok(_) => panic!("expected journaling feature rejection"),
+        Err(error) => error,
+    };
 
     assert!(matches!(
         error,

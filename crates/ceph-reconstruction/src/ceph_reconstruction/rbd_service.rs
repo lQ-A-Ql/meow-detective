@@ -9,15 +9,10 @@ use persistence_source::store::ScanDirection;
 use persistence_source::SourceReadSession;
 use thiserror::Error;
 
-use super::{
-    assess_inventory_coverage, discover_rbd_image, discover_rbd_images, RadosReplicaSource,
-    RbdImageDescriptor, RbdReplicaPolicy,
-};
+use super::{discover_rbd_image, discover_rbd_images, RadosReplicaSource, RbdImageDescriptor};
 
 #[derive(Debug, Error)]
 pub enum RbdReconstructionError {
-    #[error("RBD replica coverage is not closed: expected {expected}, provided {provided}")]
-    ReplicaCoverageNotClosed { expected: usize, provided: usize },
     #[error("duplicate RBD replica inventory binding: {inventory_id}")]
     DuplicateReplicaInventory { inventory_id: String },
     #[error("duplicate RBD replica data source binding: {data_source_id}")]
@@ -40,18 +35,6 @@ pub enum RbdReconstructionError {
     },
     #[error("RBD image metadata conflicts across source replicas: {image_id}")]
     MetadataConflict { image_id: String },
-    #[error("RBD image was not found: {image_id}")]
-    ImageNotFound { image_id: String },
-    #[error("RBD object provider could not be created: {detail}")]
-    Provider { detail: String },
-    #[error("RBD image filesystem detection failed for {image_id}: {detail}")]
-    Filesystem { image_id: String, detail: String },
-}
-
-pub fn discover_rbd_images_from_source_dbs(
-    replicas: &[RadosReplicaSource],
-) -> Result<Vec<RbdImageDescriptor>, RbdReconstructionError> {
-    discover_rbd_images_from_source_dbs_with_policy(replicas, &RbdReplicaPolicy::strict_legacy())
 }
 
 /// Discovers RBD descriptors for an active case. The source-local OMAP
@@ -61,7 +44,7 @@ pub fn discover_rbd_images_from_case_storage(
     case_root: &Path,
     replicas: &[RadosReplicaSource],
 ) -> Result<Vec<RbdImageDescriptor>, RbdReconstructionError> {
-    validate_replica_bindings(replicas, None)?;
+    validate_replica_bindings(replicas)?;
     discover_rbd_descriptors_with_case_storage(case_root, replicas)
 }
 
@@ -70,7 +53,7 @@ pub fn discover_rbd_image_from_case_storage(
     replicas: &[RadosReplicaSource],
     image_id: &str,
 ) -> Result<Option<RbdImageDescriptor>, RbdReconstructionError> {
-    validate_replica_bindings(replicas, None)?;
+    validate_replica_bindings(replicas)?;
     validate_image_id(image_id, &replicas[0].inventory_id)?;
     let mut images = BTreeMap::new();
     for replica in replicas {
@@ -98,35 +81,6 @@ pub fn discover_rbd_image_from_case_storage(
         }
     }
     Ok(images.into_values().next())
-}
-
-/// Reads one RBD header from the Fjall parser projection when it is available.
-/// The source database remains the reference fallback for sources created before
-/// the projection was published. The bounded page prevents a malformed source
-/// from turning a point lookup into an unbounded scan.
-pub fn find_rbd_header_from_case_storage(
-    case_root: &Path,
-    replica: &RadosReplicaSource,
-    image_id: &str,
-) -> Result<Option<CephBluestoreRbdHeaderRecord>, RbdReconstructionError> {
-    validate_image_id(image_id, &replica.inventory_id)?;
-    if let Some(source) = open_complete_projected_source(case_root, replica)? {
-        if let Some(header) = find_projected_header_in_source(&source, replica, image_id)? {
-            return Ok(Some(header));
-        }
-    }
-    let connection = SourceReadSession::open_at_path(&replica.source_db_path).map_err(|error| {
-        RbdReconstructionError::SourceDb {
-            inventory_id: replica.inventory_id.clone(),
-            detail: source_db_error_detail(&error),
-        }
-    })?;
-    CephBluestoreOmapRepo::new(&connection)
-        .find_rbd_header(&replica.inventory_id, image_id)
-        .map_err(|error| RbdReconstructionError::SourceDb {
-            inventory_id: replica.inventory_id.clone(),
-            detail: source_db_error_detail(&error),
-        })
 }
 
 fn validate_image_id(image_id: &str, inventory_id: &str) -> Result<(), RbdReconstructionError> {
@@ -253,14 +207,6 @@ fn header_from_parser_record(
     }))
 }
 
-pub fn discover_rbd_images_from_source_dbs_with_policy(
-    replicas: &[RadosReplicaSource],
-    policy: &RbdReplicaPolicy,
-) -> Result<Vec<RbdImageDescriptor>, RbdReconstructionError> {
-    validate_replica_set(replicas, policy)?;
-    discover_rbd_descriptors(replicas)
-}
-
 fn load_replica_omap_aggregate(
     replica: &RadosReplicaSource,
 ) -> Result<persistence_source::repositories::CephBluestoreOmapAggregate, RbdReconstructionError> {
@@ -279,24 +225,6 @@ fn load_replica_omap_aggregate(
         .ok_or_else(|| RbdReconstructionError::MissingOmap {
             inventory_id: replica.inventory_id.clone(),
         })
-}
-
-fn discover_rbd_descriptors(
-    replicas: &[RadosReplicaSource],
-) -> Result<Vec<RbdImageDescriptor>, RbdReconstructionError> {
-    let mut images = BTreeMap::new();
-    for replica in replicas {
-        let aggregate = load_replica_omap_aggregate(replica)?;
-        let descriptors =
-            discover_rbd_images(&aggregate).map_err(|error| RbdReconstructionError::Catalog {
-                inventory_id: replica.inventory_id.clone(),
-                detail: error.to_string(),
-            })?;
-        for descriptor in descriptors {
-            merge_descriptor(&mut images, descriptor)?;
-        }
-    }
-    Ok(images.into_values().collect())
 }
 
 fn discover_rbd_descriptors_with_case_storage(
@@ -346,23 +274,8 @@ fn source_db_error_detail(error: &persistence_sqlite::DbError) -> String {
     }
 }
 
-fn validate_replica_set(
-    replicas: &[RadosReplicaSource],
-    policy: &RbdReplicaPolicy,
-) -> Result<(), RbdReconstructionError> {
-    let expected_count = policy.expected_count();
-    if replicas.len() != expected_count {
-        return Err(RbdReconstructionError::ReplicaCoverageNotClosed {
-            expected: expected_count,
-            provided: replicas.len(),
-        });
-    }
-    validate_replica_bindings(replicas, Some(policy))
-}
-
 fn validate_replica_bindings(
     replicas: &[RadosReplicaSource],
-    policy: Option<&RbdReplicaPolicy>,
 ) -> Result<(), RbdReconstructionError> {
     let mut inventories = HashSet::with_capacity(replicas.len());
     let mut data_sources = HashSet::with_capacity(replicas.len());
@@ -383,49 +296,27 @@ fn validate_replica_bindings(
             });
         }
     }
-    if let Some(policy) = policy {
-        let evidence = replicas
-            .iter()
-            .map(|replica| super::InventoryEvidence {
-                source_id: replica.data_source_id.0.clone(),
-                inventory_id: replica.inventory_id.clone(),
-                identity: replica.identity.clone(),
-            })
-            .collect::<Vec<_>>();
-        let coverage = assess_inventory_coverage(&evidence, policy);
-        if coverage.is_conflicted() {
-            return Err(RbdReconstructionError::IdentityConflict {
-                detail: coverage.diagnostics.join("; "),
-            });
-        }
-        if !coverage.is_complete() {
+    let mut osd_ids = HashSet::with_capacity(replicas.len());
+    let mut fsids = HashSet::with_capacity(replicas.len());
+    for replica in replicas {
+        if !replica.identity.is_complete() {
             return Err(RbdReconstructionError::CoverageNotProven {
-                detail: coverage.diagnostics.join("; "),
+                detail: "one or more inventory entries lack complete OSD identity".to_string(),
             });
         }
-    } else {
-        let mut osd_ids = HashSet::with_capacity(replicas.len());
-        let mut fsids = HashSet::with_capacity(replicas.len());
-        for replica in replicas {
-            if !replica.identity.is_complete() {
-                return Err(RbdReconstructionError::CoverageNotProven {
-                    detail: "one or more inventory entries lack complete OSD identity".to_string(),
-                });
-            }
-            if !osd_ids.insert(replica.identity.osd_id) {
-                return Err(RbdReconstructionError::IdentityConflict {
-                    detail: "OSD identities are duplicated".to_string(),
-                });
-            }
-            if let Some(fsid) = replica.identity.ceph_fsid.as_deref() {
-                fsids.insert(fsid);
-            }
-        }
-        if fsids.len() > 1 {
+        if !osd_ids.insert(replica.identity.osd_id) {
             return Err(RbdReconstructionError::IdentityConflict {
-                detail: "Ceph FSIDs conflict across inventory entries".to_string(),
+                detail: "OSD identities are duplicated".to_string(),
             });
         }
+        if let Some(fsid) = replica.identity.ceph_fsid.as_deref() {
+            fsids.insert(fsid);
+        }
+    }
+    if fsids.len() > 1 {
+        return Err(RbdReconstructionError::IdentityConflict {
+            detail: "Ceph FSIDs conflict across inventory entries".to_string(),
+        });
     }
     Ok(())
 }
