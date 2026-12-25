@@ -1338,6 +1338,7 @@ fn cancelled_second_page_rolls_back_batch_and_reopens_at_prior_checkpoint() {
     let first = super::super::page_storage::read_page(
         scenario.recovered.pages.native.store().unwrap(),
         &scenario.recovered.pages.manifest,
+        &scenario.recovered.pages.binding_blake3,
         expected_cursor.as_ref().unwrap(),
         &AtomicBool::new(false),
     )
