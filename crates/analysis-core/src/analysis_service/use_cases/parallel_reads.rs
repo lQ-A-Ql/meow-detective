@@ -79,7 +79,7 @@ impl ParallelArtifactReads {
                     scope.clone(),
                 )
                 .map(Arc::new)
-                .map_err(|error| AnalysisServiceError::Other(error.to_string()))
+                .map_err(derived_rbd_error)
             })
             .transpose()?;
         if let Some(runtime) = &prepared_rbd {
@@ -115,8 +115,17 @@ impl ParallelArtifactReads {
         let pool = self.publication.resource_pool();
         let _routing = pool.enter();
         let mut session = self.take_session()?;
-        let result = session
-            .with_context(|context| super::candidate_reader::read(context, candidate, limit));
+        let xfs_scratch = evidence_access::file_service::XfsScratchAllowance::try_acquire_from(
+            &pool,
+            evidence_access::file_service::DEFAULT_XFS_SCRATCH_BYTES,
+        )
+        .ok();
+        let result = session.with_context(|context| {
+            context.set_xfs_scratch(xfs_scratch);
+            let result = super::candidate_reader::read(context, candidate, limit);
+            drop(context.take_xfs_scratch());
+            result
+        });
         self.sessions
             .lock()
             .map_err(|_| FileServiceError::other("source read session lock poisoned"))?
@@ -181,8 +190,17 @@ impl ParallelArtifactReads {
             .map_err(|error| FileServiceError::Io(error.into_io()))?;
         let started = Instant::now();
         let mut session = self.take_session()?;
-        let result = session
-            .with_context(|context| super::candidate_reader::read(context, candidate, limit));
+        let xfs_scratch = evidence_access::file_service::XfsScratchAllowance::try_acquire_from(
+            &pool,
+            evidence_access::file_service::DEFAULT_XFS_SCRATCH_BYTES,
+        )
+        .ok();
+        let result = session.with_context(|context| {
+            context.set_xfs_scratch(xfs_scratch);
+            let result = super::candidate_reader::read(context, candidate, limit);
+            drop(context.take_xfs_scratch());
+            result
+        });
         self.sessions
             .lock()
             .map_err(|_| FileServiceError::other("source read session lock poisoned"))?
@@ -285,7 +303,17 @@ impl ParallelArtifactReads {
     }
 }
 
+fn derived_rbd_error(error: impl std::error::Error + 'static) -> AnalysisServiceError {
+    if let Some(resource) = source_kernel::resources::ResourceError::find(&error) {
+        return AnalysisServiceError::Io((*resource).into_io());
+    }
+    AnalysisServiceError::Other(error.to_string())
+}
+
 fn prepared_lvm_error(error: LvmPlanError) -> AnalysisServiceError {
+    if let Some(resource) = source_kernel::resources::ResourceError::find(&error) {
+        return AnalysisServiceError::Io((*resource).into_io());
+    }
     match error {
         LvmPlanError::Io(error) => AnalysisServiceError::Io(error),
         LvmPlanError::Cancelled => AnalysisServiceError::Cancelled,

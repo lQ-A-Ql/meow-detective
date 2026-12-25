@@ -26,6 +26,23 @@ fn prepared_lvm_open_keeps_admission_failure_typed() {
     ));
 }
 
+#[test]
+fn derived_rbd_error_preserves_resource_busy_instead_of_internal_other() {
+    use source_kernel::resources::ResourceError;
+
+    let wrapped = std::io::Error::other(ResourceError::Busy.into_io());
+    let error = derived_rbd_error(wrapped);
+    assert!(matches!(error, AnalysisServiceError::Io(_)));
+    assert!(matches!(
+        ResourceError::find(&error),
+        Some(ResourceError::Busy)
+    ));
+    assert!(matches!(
+        derived_rbd_error(std::io::Error::other("non-resource failure")),
+        AnalysisServiceError::Other(_)
+    ));
+}
+
 struct Fixture {
     root: tempfile::TempDir,
     conn: CaseWriteSession,

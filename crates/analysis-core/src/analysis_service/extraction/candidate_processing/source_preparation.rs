@@ -249,7 +249,12 @@ where
 {
     let source = match (coordinator.file_reader)(&candidate, 0) {
         Ok(source) => source,
-        Err(_) => return Ok(image_read_failure(candidate, capability)),
+        Err(error) => {
+            if let Some(error) = resource_error(&error) {
+                return Err(error);
+            }
+            return Ok(image_read_failure(candidate, capability));
+        }
     };
     let source = match source {
         CandidateSource::Deferred(open) => {
@@ -302,6 +307,9 @@ where
     let source = match (coordinator.file_reader)(&candidate, read_limit) {
         Ok(source) => source,
         Err(error) => {
+            if let Some(error) = resource_error(&error) {
+                return Err(error);
+            }
             let warning = format!("{} read failed: {error}", candidate.path);
             return Ok(ready_deferred(candidate, capability, warning));
         }
@@ -322,22 +330,7 @@ where
                 reader,
                 coordinator.context.cancel_token,
             );
-            let kind = match result {
-                Ok(observation) => CandidateCompletionKind::Persisted {
-                    observation,
-                    plugin_failures: Vec::new(),
-                },
-                Err(AnalysisServiceError::Cancelled) => {
-                    return Err(AnalysisServiceError::Cancelled)
-                }
-                Err(AnalysisServiceError::CorruptInput(error)) => {
-                    CandidateCompletionKind::corrupt_input(error)
-                }
-                Err(error @ (AnalysisServiceError::Io(_) | AnalysisServiceError::Read(_))) => {
-                    CandidateCompletionKind::Deferred(error.to_string())
-                }
-                Err(error) => CandidateCompletionKind::Failed(error),
-            };
+            let kind = evtx_stream_completion(result)?;
             return Ok(PreparedWork::Ready(CandidateCompletion {
                 candidate,
                 capability,
@@ -347,6 +340,28 @@ where
         source => source,
     };
     prepare_buffered_evtx(coordinator, candidate, capability, read_limit, source)
+}
+
+fn evtx_stream_completion(
+    result: Result<PersistedExtractionOutcome, AnalysisServiceError>,
+) -> Result<CandidateCompletionKind, AnalysisServiceError> {
+    Ok(match result {
+        Ok(observation) => CandidateCompletionKind::Persisted {
+            observation,
+            plugin_failures: Vec::new(),
+        },
+        Err(AnalysisServiceError::Cancelled) => return Err(AnalysisServiceError::Cancelled),
+        Err(AnalysisServiceError::CorruptInput(error)) => {
+            CandidateCompletionKind::corrupt_input(error)
+        }
+        Err(error) if source_kernel::resources::ResourceError::find(&error).is_some() => {
+            return Err(error);
+        }
+        Err(error @ (AnalysisServiceError::Io(_) | AnalysisServiceError::Read(_))) => {
+            CandidateCompletionKind::Deferred(error.to_string())
+        }
+        Err(error) => CandidateCompletionKind::Failed(error),
+    })
 }
 
 fn prepare_buffered_evtx<F>(
@@ -452,6 +467,15 @@ pub(super) fn ready_deferred(
         kind: CandidateCompletionKind::Deferred(warning),
     })
 }
+
+fn resource_error(error: &(dyn std::error::Error + 'static)) -> Option<AnalysisServiceError> {
+    source_kernel::resources::ResourceError::find(error)
+        .map(|resource| AnalysisServiceError::Io((*resource).into_io()))
+}
+
+#[cfg(test)]
+#[path = "../../../../tests/unit/analysis_service/extraction/source_preparation.rs"]
+mod tests;
 
 fn ready_capability_limit(
     candidate: EvidenceCandidate,

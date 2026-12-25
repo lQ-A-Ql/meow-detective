@@ -41,11 +41,14 @@ where
         let source = match (coordinator.file_reader)(&input, limit.saturating_add(1)) {
             Ok(source) => source,
             Err(error) => {
+                if let Some(resource) = source_kernel::resources::ResourceError::find(&error) {
+                    return Err(AnalysisServiceError::Io((*resource).into_io()));
+                }
                 return Ok(super::result::ready_warning(
                     candidate,
                     capability,
                     error.to_string(),
-                ))
+                ));
             }
         };
         let open: Open = match source {
