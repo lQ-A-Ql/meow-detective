@@ -8,14 +8,16 @@ Location: `C:\Windows\Prefetch\`
 - Copy 2-3 files, note the filename (it encodes the executable name)
 - For each .pf file, create an `expected.json`:
 ```json
-{
-  "file": "CMD.EXE-DEADBEEF.pf",
-  "expected": {
-    "executable": "CMD.EXE",
-    "run_count_gt": 0,
-    "has_run_times": true
+[
+  {
+    "file": "CMD.EXE-DEADBEEF.pf",
+    "expected": {
+      "executable": "CMD.EXE",
+      "run_count_gt": 0,
+      "has_run_times": true
+    }
   }
-}
+]
 ```
 
 ### LNK (.lnk)
@@ -23,13 +25,15 @@ Location: `%APPDATA%\Microsoft\Windows\Recent\` or Desktop shortcuts
 - Copy .lnk files, note expected target path
 - For each, create `expected.json`:
 ```json
-{
-  "file": "cmd.exe.lnk",
-  "expected": {
-    "has_target_path": true,
-    "target_contains": "cmd.exe"
+[
+  {
+    "file": "cmd.exe.lnk",
+    "expected": {
+      "has_target_path": true,
+      "target_contains": "cmd.exe"
+    }
   }
-}
+]
 ```
 
 ### Recycle Bin ($I)
@@ -78,7 +82,7 @@ testdata/artifacts/windows/
 ## Running fixture tests
 
 ```bash
-cargo test -p artifacts-windows -- --ignored
+cargo test -p artifacts-windows --test fixture_real_test -- --ignored
 ```
 
-Fixture tests are `#[ignore]` by default. Unignore them after placing real files in testdata/.
+These suites are opt-in. Replace placeholder entries with expectations for your local samples and provide every listed file. Missing files, empty data, and invalid or empty manifests fail the suite.

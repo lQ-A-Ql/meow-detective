@@ -185,31 +185,6 @@ fn current_provenance_contract_is_bounded_to_source_attribution() {
 }
 
 #[test]
-#[ignore = "future provenance contract: add after DataSource/Artifact/Timeline schema migrations"]
-fn future_provenance_contract_includes_hash_version_and_confidence() {
-    let dto = AnalysisProvenanceDto {
-        data_source_id: "ds-001".to_string(),
-        artifact_path: "Windows/System32/config/SYSTEM".to_string(),
-        parser: "registry.system".to_string(),
-        parsed_at: "2026-01-01T00:00:00+00:00".to_string(),
-        status: AnalysisParseStatusDto::Parsed,
-        warnings: Vec::new(),
-    };
-
-    let json = serde_json::to_value(dto).unwrap();
-    assert_eq!(json["dataSourceId"], "ds-001");
-    assert_eq!(json["artifactPath"], "Windows/System32/config/SYSTEM");
-    assert_eq!(json["parser"], "registry.system");
-    assert!(json.get("sourceHash").is_some());
-    assert!(json.get("parserVersion").is_some());
-    assert!(json.get("confidence").is_some());
-    assert!(json.get("sourceAttribution").is_some());
-    assert!(json.get("source_hash").is_none());
-    assert!(json.get("parser_version").is_none());
-    assert!(json.get("source_attribution").is_none());
-}
-
-#[test]
 fn classification_serializes_camel_case() {
     let dto = AnalysisFileClassificationDto {
         category: "Documents".to_string(),

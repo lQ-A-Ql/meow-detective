@@ -1,7 +1,7 @@
 //! Real fixture tests for artifact parsers.
 //! Put real Windows artifact files in testdata/artifacts/windows/<type>/
 //! and an expected.json file describing expected parsed values.
-//! Run: cargo test -p artifacts-windows -- --ignored
+//! Run: cargo test -p artifacts-windows --test fixture_real_test -- --ignored
 
 use artifacts_core::{ArtifactContext, ArtifactExtractor, VecSink};
 use artifacts_windows::{LnkExtractor, PrefetchExtractor, RecycleBinExtractor};
@@ -21,25 +21,35 @@ fn testdata_dir() -> PathBuf {
 
 fn load_expected(kind: &str) -> Vec<Expected> {
     let path = testdata_dir().join(kind).join("expected.json");
-    if !path.exists() {
-        return vec![];
-    }
-    let data = fs::read_to_string(path).unwrap_or_default();
-    serde_json::from_str(&data).unwrap_or_default()
+    let data = fs::read_to_string(&path)
+        .unwrap_or_else(|error| panic!("read fixture manifest {}: {error}", path.display()));
+    let expected: Vec<Expected> = serde_json::from_str(&data)
+        .unwrap_or_else(|error| panic!("parse fixture manifest {}: {error}", path.display()));
+    assert!(
+        !expected.is_empty(),
+        "empty fixture manifest: {}",
+        path.display()
+    );
+    expected
 }
 
 fn read_artifact_file(kind: &str, filename: &str) -> Vec<u8> {
-    fs::read(testdata_dir().join(kind).join(filename)).unwrap_or_default()
+    let path = testdata_dir().join(kind).join(filename);
+    let data = fs::read(&path)
+        .unwrap_or_else(|error| panic!("read artifact fixture {}: {error}", path.display()));
+    assert!(
+        !data.is_empty(),
+        "empty artifact fixture: {}",
+        path.display()
+    );
+    data
 }
 
 #[test]
-#[ignore]
+#[ignore = "requires all local files listed in the Windows artifact fixture manifest"]
 fn prefetch_real_fixtures() {
     for exp in load_expected("prefetch") {
         let data = read_artifact_file("prefetch", &exp.file);
-        if data.is_empty() {
-            continue;
-        }
         let extractor = PrefetchExtractor;
         let ctx = ArtifactContext {
             file_id: FileEntryId(format!("real-{}", exp.file)),
@@ -47,7 +57,8 @@ fn prefetch_real_fixtures() {
             reader: Box::new(std::io::Cursor::new(data)),
         };
         let mut sink = VecSink::new();
-        let _report = extractor.run(ctx, &mut sink).unwrap();
+        extractor.run(ctx, &mut sink).unwrap();
+        assert!(!sink.artifacts.is_empty(), "no artifact for {}", exp.file);
         if let Some(exe) = exp.expected.get("executable") {
             let exe_str = exe.as_str().unwrap();
             let title = &sink.artifacts[0].title;
@@ -70,13 +81,10 @@ fn prefetch_real_fixtures() {
     }
 }
 #[test]
-#[ignore]
+#[ignore = "requires all local files listed in the Windows artifact fixture manifest"]
 fn lnk_real_fixtures() {
     for exp in load_expected("lnk") {
         let data = read_artifact_file("lnk", &exp.file);
-        if data.is_empty() {
-            continue;
-        }
         let extractor = LnkExtractor;
         let ctx = ArtifactContext {
             file_id: FileEntryId(format!("real-{}", exp.file)),
@@ -84,7 +92,8 @@ fn lnk_real_fixtures() {
             reader: Box::new(std::io::Cursor::new(data)),
         };
         let mut sink = VecSink::new();
-        let _report = extractor.run(ctx, &mut sink).unwrap();
+        extractor.run(ctx, &mut sink).unwrap();
+        assert!(!sink.artifacts.is_empty(), "no artifact for {}", exp.file);
         if let Some(has_target) = exp.expected.get("has_target_path") {
             if has_target.as_bool().unwrap() {
                 assert!(
@@ -108,13 +117,10 @@ fn lnk_real_fixtures() {
 }
 
 #[test]
-#[ignore]
+#[ignore = "requires all local files listed in the Windows artifact fixture manifest"]
 fn recycle_bin_real_fixtures() {
     for exp in load_expected("recycle-bin") {
         let data = read_artifact_file("recycle-bin", &exp.file);
-        if data.is_empty() {
-            continue;
-        }
         let extractor = RecycleBinExtractor;
         let ctx = ArtifactContext {
             file_id: FileEntryId(format!("real-{}", exp.file)),
@@ -122,7 +128,7 @@ fn recycle_bin_real_fixtures() {
             reader: Box::new(std::io::Cursor::new(data)),
         };
         let mut sink = VecSink::new();
-        let _ = extractor.run(ctx, &mut sink).unwrap();
+        extractor.run(ctx, &mut sink).unwrap();
         assert!(!sink.artifacts.is_empty(), "Expected artifact");
     }
 }
