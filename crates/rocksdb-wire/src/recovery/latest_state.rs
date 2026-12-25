@@ -3,35 +3,10 @@ use std::borrow::Cow;
 use crate::{RocksDbWireError, ROCKSDB_MAX_SEQUENCE_NUMBER};
 
 use super::{
-    KeyVersion, KeyVersionKind, LatestState, LatestStateError, LatestStateLimits, LatestStateRef,
-    MergeOperator,
+    KeyVersion, KeyVersionKind, LatestStateError, LatestStateLimits, LatestStateRef, MergeOperator,
 };
 
 const INTERNAL_TRAILER_BYTES: usize = 8;
-
-/// Reduces one externally grouped user-key history.
-///
-/// `history` must be in strict descending RocksDB internal-trailer order. The
-/// optional range sequence must already be known to cover `user_key`.
-pub fn reduce_latest_state<M>(
-    user_key: &[u8],
-    history: &[KeyVersion<'_>],
-    covering_range_tombstone_sequence: Option<u64>,
-    limits: LatestStateLimits,
-    merge_operator: &mut M,
-) -> std::result::Result<Option<LatestState>, LatestStateError<M::Error>>
-where
-    M: MergeOperator,
-{
-    reduce_latest_state_ref(
-        user_key,
-        history,
-        covering_range_tombstone_sequence,
-        limits,
-        merge_operator,
-    )
-    .map(|state| state.map(LatestStateRef::into_owned))
-}
 
 /// Reduces one externally grouped history while borrowing ordinary values.
 ///

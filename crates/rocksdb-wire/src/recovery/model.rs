@@ -89,33 +89,11 @@ impl<'a> KeyVersion<'a> {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum LatestState {
-    Value { sequence: u64, value: Vec<u8> },
-    Delete { sequence: u64 },
-    SingleDelete { sequence: u64 },
-    RangeDelete { sequence: u64 },
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LatestStateRef<'a> {
     Value { sequence: u64, value: Cow<'a, [u8]> },
     Delete { sequence: u64 },
     SingleDelete { sequence: u64 },
     RangeDelete { sequence: u64 },
-}
-
-impl LatestStateRef<'_> {
-    pub fn into_owned(self) -> LatestState {
-        match self {
-            Self::Value { sequence, value } => LatestState::Value {
-                sequence,
-                value: value.into_owned(),
-            },
-            Self::Delete { sequence } => LatestState::Delete { sequence },
-            Self::SingleDelete { sequence } => LatestState::SingleDelete { sequence },
-            Self::RangeDelete { sequence } => LatestState::RangeDelete { sequence },
-        }
-    }
 }
 
 /// Resolves RocksDB merge operands without assigning wire-level semantics to them.

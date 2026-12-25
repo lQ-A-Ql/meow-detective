@@ -4,8 +4,8 @@ mod sst_support;
 use std::convert::Infallible;
 
 use rocksdb_wire::{
-    inspect_sst, inspect_sst_with_visitor, visit_sst_entries, BlockHandle, SstDataEntry,
-    SstEntryKind, SstEntryVisitor, SstRangeDeletionEntry, SstReadOptions, SstVisitOptions,
+    inspect_sst_with_visitor, BlockHandle, SstDataEntry, SstEntryKind, SstEntryVisitor,
+    SstRangeDeletionEntry, SstVisitOptions,
 };
 use sst_support::{build_sst, FixtureOptions, MemoryRangeReader};
 
@@ -72,25 +72,6 @@ fn combined_scan_matches_existing_apis_and_reads_payload_blocks_once() {
     let file_size = fixture.bytes.len() as u64;
     let census_context = fixture_census_context();
 
-    let mut inspection_reader = MemoryRangeReader::new(fixture.bytes.clone());
-    let expected_inspection = inspect_sst(
-        &mut inspection_reader,
-        file_size,
-        SstReadOptions::default(),
-        &census_context,
-    )
-    .expect("inspect SST");
-
-    let mut stream_reader = MemoryRangeReader::new(fixture.bytes.clone());
-    let mut expected_visitor = RecordingVisitor::default();
-    let expected_stream = visit_sst_entries(
-        &mut stream_reader,
-        file_size,
-        SstVisitOptions::default(),
-        &mut expected_visitor,
-    )
-    .expect("stream SST");
-
     let mut combined_reader = MemoryRangeReader::new(fixture.bytes);
     let mut combined_visitor = RecordingVisitor::default();
     let combined = inspect_sst_with_visitor(
@@ -102,9 +83,31 @@ fn combined_scan_matches_existing_apis_and_reads_payload_blocks_once() {
     )
     .expect("combined SST scan");
 
-    assert_eq!(combined.inspection, expected_inspection);
-    assert_eq!(combined.stream, expected_stream);
-    assert_eq!(combined_visitor, expected_visitor);
+    assert_eq!(combined.inspection.file_size, combined.stream.file_size);
+    assert_eq!(combined.inspection.properties, combined.stream.properties);
+    assert_eq!(
+        combined.inspection.data_blocks.len() as u64,
+        combined.stream.data_block_count
+    );
+    assert_eq!(combined.inspection.counts, combined.stream.counts);
+    assert_eq!(
+        combined.inspection.raw_key_size,
+        combined.stream.raw_key_size
+    );
+    assert_eq!(
+        combined.inspection.raw_value_size,
+        combined.stream.raw_value_size
+    );
+    assert_eq!(
+        combined.inspection.smallest_sequence,
+        combined.stream.smallest_sequence
+    );
+    assert_eq!(
+        combined.inspection.largest_sequence,
+        combined.stream.largest_sequence
+    );
+    assert_eq!(combined_visitor.data.len(), 3);
+    assert_eq!(combined_visitor.ranges.len(), 1);
     for handle in fixture
         .data_handles
         .iter()

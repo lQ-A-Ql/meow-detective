@@ -1,9 +1,51 @@
 mod sst_support;
 
 use rocksdb_wire::{
-    inspect_sst, BlockCompression, IndexKeyKind, KeySpaceCensusContext, KeySpacePrefixRule,
-    RocksDbWireError, SstReadOptions, FOOTER_LENGTH, KEY_SPACE_SUMMARY_VERSION,
+    inspect_sst_with_visitor, BlockCompression, IndexKeyKind, KeySpaceCensusContext,
+    KeySpacePrefixRule, RocksDbWireError, SstDataEntry, SstEntryVisitor, SstInspection,
+    SstRangeDeletionEntry, SstReadOptions, SstVisitError, SstVisitOptions, FOOTER_LENGTH,
+    KEY_SPACE_SUMMARY_VERSION,
 };
+
+struct NoopVisitor;
+
+impl SstEntryVisitor for NoopVisitor {
+    type Error = std::convert::Infallible;
+
+    fn visit_data(&mut self, _entry: SstDataEntry<'_>) -> Result<(), Self::Error> {
+        Ok(())
+    }
+
+    fn visit_range_deletion(
+        &mut self,
+        _entry: SstRangeDeletionEntry<'_>,
+    ) -> Result<(), Self::Error> {
+        Ok(())
+    }
+}
+
+fn inspect_sst<R: rocksdb_wire::RangeReader>(
+    reader: &mut R,
+    file_size: u64,
+    options: SstReadOptions,
+    census_context: &KeySpaceCensusContext,
+) -> Result<SstInspection, RocksDbWireError> {
+    let mut visitor = NoopVisitor;
+    match inspect_sst_with_visitor(
+        reader,
+        file_size,
+        SstVisitOptions {
+            read: options,
+            ..SstVisitOptions::default()
+        },
+        census_context,
+        &mut visitor,
+    ) {
+        Ok(result) => Ok(result.inspection),
+        Err(SstVisitError::Wire(error)) => Err(error),
+        Err(SstVisitError::Visitor(never)) => match never {},
+    }
+}
 use sst_support::{
     build_sst, decode_plain_block, restart_block, rewrite_checksum, DataCompression,
     FixtureOptions, MemoryRangeReader,

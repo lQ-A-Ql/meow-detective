@@ -1,9 +1,8 @@
 use std::borrow::Cow;
 
 use rocksdb_wire::{
-    reduce_latest_state, reduce_latest_state_ref, KeyVersion, LatestState, LatestStateError,
-    LatestStateLimits, LatestStateRef, MergeOperator, RocksDbWireError,
-    ROCKSDB_MAX_SEQUENCE_NUMBER,
+    reduce_latest_state_ref, KeyVersion, LatestStateError, LatestStateLimits, LatestStateRef,
+    MergeOperator, RocksDbWireError, ROCKSDB_MAX_SEQUENCE_NUMBER,
 };
 
 #[derive(Debug, PartialEq, Eq)]
@@ -59,7 +58,7 @@ fn limits() -> LatestStateLimits {
 fn value_delete_and_single_delete_produce_distinct_states() {
     let mut merge = RecordingMerge::default();
 
-    let value = reduce_latest_state(
+    let value = reduce_latest_state_ref(
         b"key",
         &[KeyVersion::value(9, b"value")],
         None,
@@ -67,9 +66,10 @@ fn value_delete_and_single_delete_produce_distinct_states() {
         &mut merge,
     )
     .expect("value history should reduce");
-    let delete = reduce_latest_state(b"key", &[KeyVersion::delete(9)], None, limits(), &mut merge)
-        .expect("delete history should reduce");
-    let single_delete = reduce_latest_state(
+    let delete =
+        reduce_latest_state_ref(b"key", &[KeyVersion::delete(9)], None, limits(), &mut merge)
+            .expect("delete history should reduce");
+    let single_delete = reduce_latest_state_ref(
         b"key",
         &[KeyVersion::single_delete(9)],
         None,
@@ -80,15 +80,15 @@ fn value_delete_and_single_delete_produce_distinct_states() {
 
     assert_eq!(
         value,
-        Some(LatestState::Value {
+        Some(LatestStateRef::Value {
             sequence: 9,
-            value: b"value".to_vec(),
+            value: Cow::Borrowed(b"value"),
         })
     );
-    assert_eq!(delete, Some(LatestState::Delete { sequence: 9 }));
+    assert_eq!(delete, Some(LatestStateRef::Delete { sequence: 9 }));
     assert_eq!(
         single_delete,
-        Some(LatestState::SingleDelete { sequence: 9 })
+        Some(LatestStateRef::SingleDelete { sequence: 9 })
     );
     assert!(merge.calls.is_empty());
 }
@@ -141,14 +141,14 @@ fn merge_operands_are_reversed_to_oldest_first() {
     ];
     let mut merge = RecordingMerge::default();
 
-    let state = reduce_latest_state(b"key", &history, None, limits(), &mut merge)
+    let state = reduce_latest_state_ref(b"key", &history, None, limits(), &mut merge)
         .expect("merge history should reduce");
 
     assert_eq!(
         state,
-        Some(LatestState::Value {
+        Some(LatestStateRef::Value {
             sequence: 30,
-            value: b"baseoldnew".to_vec(),
+            value: Cow::Owned(b"baseoldnew".to_vec()),
         })
     );
     assert_eq!(
@@ -167,20 +167,20 @@ fn range_tombstone_only_hides_strictly_older_points() {
     let history = [KeyVersion::value(10, b"value")];
     let mut merge = RecordingMerge::default();
 
-    let equal = reduce_latest_state(b"key", &history, Some(10), limits(), &mut merge)
+    let equal = reduce_latest_state_ref(b"key", &history, Some(10), limits(), &mut merge)
         .expect("equal-sequence tombstone must not hide the point");
-    let older = reduce_latest_state(b"key", &history, Some(9), limits(), &mut merge)
+    let older = reduce_latest_state_ref(b"key", &history, Some(9), limits(), &mut merge)
         .expect("older tombstone must not hide the point");
-    let newer = reduce_latest_state(b"key", &history, Some(11), limits(), &mut merge)
+    let newer = reduce_latest_state_ref(b"key", &history, Some(11), limits(), &mut merge)
         .expect("newer tombstone should reduce to range delete");
 
-    let expected_value = Some(LatestState::Value {
+    let expected_value = Some(LatestStateRef::Value {
         sequence: 10,
-        value: b"value".to_vec(),
+        value: Cow::Borrowed(b"value"),
     });
     assert_eq!(equal, expected_value);
     assert_eq!(older, expected_value);
-    assert_eq!(newer, Some(LatestState::RangeDelete { sequence: 11 }));
+    assert_eq!(newer, Some(LatestStateRef::RangeDelete { sequence: 11 }));
 }
 
 #[test]
@@ -192,14 +192,14 @@ fn range_tombstone_can_hide_a_merge_base_without_hiding_newer_operands() {
     ];
     let mut merge = RecordingMerge::default();
 
-    let state = reduce_latest_state(b"key", &history, Some(15), limits(), &mut merge)
+    let state = reduce_latest_state_ref(b"key", &history, Some(15), limits(), &mut merge)
         .expect("surviving merge operands should resolve without the hidden base");
 
     assert_eq!(
         state,
-        Some(LatestState::Value {
+        Some(LatestStateRef::Value {
             sequence: 30,
-            value: b"oldnew".to_vec(),
+            value: Cow::Owned(b"oldnew".to_vec()),
         })
     );
     assert_eq!(merge.calls[0].existing_value, None);
@@ -217,7 +217,7 @@ fn duplicate_internal_key_fails_closed() {
     ];
     let mut merge = RecordingMerge::default();
 
-    let error = reduce_latest_state(b"key", &history, None, limits(), &mut merge)
+    let error = reduce_latest_state_ref(b"key", &history, None, limits(), &mut merge)
         .expect_err("duplicate trailer must fail");
 
     assert!(matches!(
@@ -237,7 +237,7 @@ fn non_descending_internal_trailer_fails_closed() {
     ];
     let mut merge = RecordingMerge::default();
 
-    let error = reduce_latest_state(b"key", &history, None, limits(), &mut merge)
+    let error = reduce_latest_state_ref(b"key", &history, None, limits(), &mut merge)
         .expect_err("sequence regression must fail");
 
     assert!(matches!(
@@ -260,10 +260,10 @@ fn same_sequence_uses_value_type_to_define_strict_order() {
     ];
     let mut merge = RecordingMerge::default();
 
-    let state = reduce_latest_state(b"key", &history, None, limits(), &mut merge)
+    let state = reduce_latest_state_ref(b"key", &history, None, limits(), &mut merge)
         .expect("strictly descending value types at one sequence are valid");
 
-    assert_eq!(state, Some(LatestState::SingleDelete { sequence: 5 }));
+    assert_eq!(state, Some(LatestStateRef::SingleDelete { sequence: 5 }));
     assert!(merge.calls.is_empty());
 }
 
@@ -272,7 +272,7 @@ fn sequence_numbers_are_bounded_before_reduction() {
     let history = [KeyVersion::value(ROCKSDB_MAX_SEQUENCE_NUMBER + 1, b"value")];
     let mut merge = RecordingMerge::default();
 
-    let error = reduce_latest_state(b"key", &history, None, limits(), &mut merge)
+    let error = reduce_latest_state_ref(b"key", &history, None, limits(), &mut merge)
         .expect_err("out-of-range point sequence must fail");
     assert!(matches!(
         error,
@@ -281,7 +281,7 @@ fn sequence_numbers_are_bounded_before_reduction() {
         }) if sequence == ROCKSDB_MAX_SEQUENCE_NUMBER + 1
     ));
 
-    let error = reduce_latest_state(
+    let error = reduce_latest_state_ref(
         b"key",
         &[KeyVersion::value(1, b"value")],
         Some(ROCKSDB_MAX_SEQUENCE_NUMBER + 1),
@@ -306,7 +306,7 @@ fn every_latest_state_limit_is_enforced() {
     ];
     let mut merge = RecordingMerge::default();
 
-    let error = reduce_latest_state(
+    let error = reduce_latest_state_ref(
         b"k",
         &history,
         None,
@@ -322,7 +322,7 @@ fn every_latest_state_limit_is_enforced() {
         LatestStateError::Wire(RocksDbWireError::LatestStateVersionLimit { count: 3, limit: 2 })
     ));
 
-    let error = reduce_latest_state(
+    let error = reduce_latest_state_ref(
         b"k",
         &[KeyVersion::value(1, b"v")],
         None,
@@ -341,7 +341,7 @@ fn every_latest_state_limit_is_enforced() {
         })
     ));
 
-    let error = reduce_latest_state(
+    let error = reduce_latest_state_ref(
         b"k",
         &history,
         None,
@@ -360,7 +360,7 @@ fn every_latest_state_limit_is_enforced() {
         })
     ));
 
-    let error = reduce_latest_state(
+    let error = reduce_latest_state_ref(
         b"k",
         &[KeyVersion::value(1, b"too long")],
         None,
@@ -379,7 +379,7 @@ fn every_latest_state_limit_is_enforced() {
         })
     ));
 
-    let error = reduce_latest_state(
+    let error = reduce_latest_state_ref(
         b"k",
         &history,
         None,
@@ -402,7 +402,7 @@ fn every_latest_state_limit_is_enforced() {
 #[test]
 fn exact_history_byte_limit_and_empty_history_are_valid_edges() {
     let mut merge = RecordingMerge::default();
-    let state = reduce_latest_state(
+    let state = reduce_latest_state_ref(
         b"k",
         &[KeyVersion::value(1, b"v")],
         None,
@@ -415,13 +415,13 @@ fn exact_history_byte_limit_and_empty_history_are_valid_edges() {
     .expect("exact history byte limit should be accepted");
     assert_eq!(
         state,
-        Some(LatestState::Value {
+        Some(LatestStateRef::Value {
             sequence: 1,
-            value: b"v".to_vec(),
+            value: Cow::Borrowed(b"v"),
         })
     );
 
-    let empty = reduce_latest_state(b"k", &[], Some(10), limits(), &mut merge)
+    let empty = reduce_latest_state_ref(b"k", &[], Some(10), limits(), &mut merge)
         .expect("an empty point history has no per-key state");
     assert_eq!(empty, None);
 }
@@ -445,7 +445,7 @@ fn merge_operator_error_is_preserved() {
     }
 
     let mut merge = FailingMerge;
-    let error = reduce_latest_state(
+    let error = reduce_latest_state_ref(
         b"key",
         &[KeyVersion::merge(1, b"operand")],
         None,

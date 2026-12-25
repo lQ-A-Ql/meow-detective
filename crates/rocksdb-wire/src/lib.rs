@@ -9,25 +9,24 @@ mod sst;
 mod version_edit;
 mod write_batch;
 
-pub use crc32c::{crc32c, extend_crc32c, mask_crc32c, unmask_crc32c};
+pub use crc32c::{crc32c, extend_crc32c, unmask_crc32c};
 pub use error::{Result, RocksDbWireError};
 pub use limits::{
     LogDecodeLimits, ManifestDecodeLimits, ReplayLimits, VersionEditLimits, WriteBatchLimits,
 };
 pub use log::{decode_log, LogDecodeOptions, LogicalLogRecord, ROCKSDB_LOG_BLOCK_SIZE};
 pub use recovery::{
-    reduce_latest_state, reduce_latest_state_ref, KeyVersion, KeyVersionKind, LatestState,
-    LatestStateError, LatestStateLimits, LatestStateRef, MergeOperator,
+    reduce_latest_state_ref, KeyVersion, KeyVersionKind, LatestStateError, LatestStateLimits,
+    LatestStateRef, MergeOperator,
 };
 pub use replay::{replay_version_edits, ColumnFamilyState, LiveFile, ManifestSnapshot};
 pub use sst::{
-    inspect_sst, inspect_sst_with_visitor, visit_sst_entries, BlockCompression, BlockHandle,
-    ChecksumType, DataBlockStats, EntryTypeCounts, Footer, IndexKeyKind, IndexKeyMetadata,
-    KeySpaceBucket, KeySpaceCensus, KeySpaceCensusContext, KeySpacePrefixRule, RangeReader,
-    SstDataEntry, SstEntryKind, SstEntryStreamSummary, SstEntryVisitor, SstInspection,
-    SstInspectionStream, SstRangeDeletionEntry, SstReadOptions, SstVisitError, SstVisitOptions,
-    TableProperties, BLOCK_BASED_TABLE_MAGIC, BLOCK_TRAILER_LENGTH, FOOTER_LENGTH,
-    KEY_SPACE_SUMMARY_VERSION,
+    inspect_sst_with_visitor, BlockCompression, BlockHandle, ChecksumType, DataBlockStats,
+    EntryTypeCounts, Footer, IndexKeyKind, IndexKeyMetadata, KeySpaceBucket, KeySpaceCensus,
+    KeySpaceCensusContext, KeySpacePrefixRule, RangeReader, SstDataEntry, SstEntryKind,
+    SstEntryStreamSummary, SstEntryVisitor, SstInspection, SstInspectionStream,
+    SstRangeDeletionEntry, SstReadOptions, SstVisitError, SstVisitOptions, TableProperties,
+    BLOCK_BASED_TABLE_MAGIC, BLOCK_TRAILER_LENGTH, FOOTER_LENGTH, KEY_SPACE_SUMMARY_VERSION,
 };
 pub use version_edit::{
     parse_version_edit, ColumnFamilyAction, CompactCursor, DeletedFile, IgnoredField,

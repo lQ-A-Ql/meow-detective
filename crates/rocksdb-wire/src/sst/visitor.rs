@@ -1,101 +1,14 @@
 use crate::RocksDbWireError;
 
-use super::block::read_block;
 use super::entry::{
     SstDataEntry, SstEntryStreamSummary, SstEntryVisitor, SstRangeDeletionEntry, SstVisitError,
     SstVisitOptions,
 };
 use super::internal_key::{decode_data_kind, decode_internal_key, validate_internal_order};
-use super::layout::{
-    read_layout_with_property_validation, validate_block_compression, ParsedLayout,
-};
+use super::layout::ParsedLayout;
 use super::restart::{try_visit_restart_block, RestartEntry, RestartVisitError, ValueEncoding};
 use super::stream_totals::{checked_increment, StreamTotals};
-use super::{BlockCompression, BlockHandle, RangeReader, TableProperties};
-
-pub fn visit_sst_entries<R, V>(
-    reader: &mut R,
-    file_size: u64,
-    options: SstVisitOptions,
-    visitor: &mut V,
-) -> std::result::Result<SstEntryStreamSummary, SstVisitError<V::Error>>
-where
-    R: RangeReader,
-    V: SstEntryVisitor,
-{
-    let layout =
-        read_layout_with_property_validation(reader, file_size, options.read, |properties| {
-            validate_visit_properties(properties, options)
-        })?;
-    validate_data_block_limit(&layout, options)?;
-    let mut totals = StreamTotals::default();
-    visit_data_blocks(reader, &layout, options, visitor, &mut totals)?;
-    visit_range_deletions(reader, &layout, options, visitor, &mut totals)?;
-    finish_stream_summary(file_size, layout.index.len(), layout.properties, totals)
-}
-
-fn visit_data_blocks<R, V>(
-    reader: &mut R,
-    layout: &ParsedLayout,
-    options: SstVisitOptions,
-    visitor: &mut V,
-    totals: &mut StreamTotals,
-) -> std::result::Result<(), SstVisitError<V::Error>>
-where
-    R: RangeReader,
-    V: SstEntryVisitor,
-{
-    let mut previous_internal_key = Vec::new();
-    for (block_ordinal, index_entry) in layout.index.iter().enumerate() {
-        let block = read_block(
-            reader,
-            index_entry.handle,
-            layout.footer.checksum_type,
-            options.read,
-            layout.compression_dictionary.as_deref(),
-        )?;
-        validate_block_compression(block.compression, &layout.properties.compression_name)?;
-        let block_ordinal =
-            u64::try_from(block_ordinal).map_err(|_| RocksDbWireError::LengthOverflow {
-                context: "SST stream block ordinal",
-            })?;
-        visit_data_block(
-            &block.data,
-            DataBlockLocation {
-                block_handle: index_entry.handle,
-                block_ordinal,
-                column_family_id: layout.properties.column_family_id,
-            },
-            options,
-            visitor,
-            totals,
-            &mut previous_internal_key,
-        )?;
-    }
-    Ok(())
-}
-
-pub(super) fn visit_data_block<V>(
-    block: &[u8],
-    location: DataBlockLocation,
-    options: SstVisitOptions,
-    visitor: &mut V,
-    totals: &mut StreamTotals,
-    previous_internal_key: &mut Vec<u8>,
-) -> std::result::Result<(), SstVisitError<V::Error>>
-where
-    V: SstEntryVisitor,
-{
-    visit_data_block_with_observer(
-        block,
-        location,
-        options,
-        visitor,
-        totals,
-        previous_internal_key,
-        |_| Ok(()),
-    )
-}
+use super::{BlockCompression, BlockHandle, TableProperties};
 
 pub(super) struct DataEntryObservation<'a> {
     pub(super) user_key: &'a [u8],
@@ -209,38 +122,6 @@ where
     previous_internal_key.clear();
     previous_internal_key.extend_from_slice(entry.key);
     Ok(())
-}
-
-fn visit_range_deletions<R, V>(
-    reader: &mut R,
-    layout: &ParsedLayout,
-    options: SstVisitOptions,
-    visitor: &mut V,
-    totals: &mut StreamTotals,
-) -> std::result::Result<(), SstVisitError<V::Error>>
-where
-    R: RangeReader,
-    V: SstEntryVisitor,
-{
-    let Some(handle) = layout.metaindex.range_deletion_handle else {
-        return Ok(());
-    };
-    let block = read_block(
-        reader,
-        handle,
-        layout.footer.checksum_type,
-        options.read,
-        layout.compression_dictionary.as_deref(),
-    )?;
-    validate_range_deletion_compression(block.compression)?;
-    visit_range_deletion_block(
-        &block.data,
-        handle,
-        layout.properties.column_family_id,
-        options,
-        visitor,
-        totals,
-    )
 }
 
 pub(super) fn validate_range_deletion_compression<E>(

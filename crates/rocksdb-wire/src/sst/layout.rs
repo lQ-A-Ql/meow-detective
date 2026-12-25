@@ -19,14 +19,6 @@ pub(super) struct ParsedLayout {
     pub(super) last_index_key: IndexKeyMetadata,
 }
 
-pub(super) fn read_layout<R: RangeReader>(
-    reader: &mut R,
-    file_size: u64,
-    options: SstReadOptions,
-) -> Result<ParsedLayout> {
-    read_layout_with_property_validation(reader, file_size, options, |_| Ok(()))
-}
-
 pub(super) fn read_layout_with_property_validation<R, F>(
     reader: &mut R,
     file_size: u64,

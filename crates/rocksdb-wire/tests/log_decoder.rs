@@ -1,8 +1,11 @@
 use rocksdb_wire::{
-    crc32c, decode_log, decode_manifest, extend_crc32c, mask_crc32c, LogDecodeLimits,
-    LogDecodeOptions, ManifestDecodeLimits, RocksDbWireError, VersionEditLimits,
-    ROCKSDB_LOG_BLOCK_SIZE,
+    crc32c, decode_log, decode_manifest, extend_crc32c, LogDecodeLimits, LogDecodeOptions,
+    ManifestDecodeLimits, RocksDbWireError, VersionEditLimits, ROCKSDB_LOG_BLOCK_SIZE,
 };
+
+fn mask_crc32c(crc: u32) -> u32 {
+    crc.rotate_right(15).wrapping_add(0xa282_ead8)
+}
 
 const FULL: u8 = 1;
 const FIRST: u8 = 2;

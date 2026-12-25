@@ -2,7 +2,46 @@ use std::{error::Error, path::Path, sync::atomic::AtomicBool};
 
 use ceph_wire::{BluefsExtent, BluefsFnode, CephUtime};
 use domain::error::{ErrorCategory, ServiceErrorCategory};
-use rocksdb_wire::{inspect_sst, KeySpaceCensusContext, SstReadOptions};
+use rocksdb_wire::{
+    inspect_sst_with_visitor, KeySpaceCensusContext, RocksDbWireError, SstDataEntry,
+    SstEntryVisitor, SstRangeDeletionEntry, SstVisitError, SstVisitOptions,
+};
+
+struct NoopVisitor;
+
+impl SstEntryVisitor for NoopVisitor {
+    type Error = std::convert::Infallible;
+
+    fn visit_data(&mut self, _entry: SstDataEntry<'_>) -> Result<(), Self::Error> {
+        Ok(())
+    }
+
+    fn visit_range_deletion(
+        &mut self,
+        _entry: SstRangeDeletionEntry<'_>,
+    ) -> Result<(), Self::Error> {
+        Ok(())
+    }
+}
+
+fn inspect_sst(
+    source: &mut BluefsSstRangeReader<'_, '_, '_>,
+    file_size: u64,
+    context: &KeySpaceCensusContext,
+) -> Result<(), RocksDbWireError> {
+    let mut visitor = NoopVisitor;
+    match inspect_sst_with_visitor(
+        source,
+        file_size,
+        SstVisitOptions::default(),
+        context,
+        &mut visitor,
+    ) {
+        Ok(_) => Ok(()),
+        Err(SstVisitError::Wire(error)) => Err(error),
+        Err(SstVisitError::Visitor(never)) => match never {},
+    }
+}
 
 use super::{BluefsExtentReader, BluefsSstRangeReader, CephMetadataError};
 
@@ -52,7 +91,6 @@ fn actual_truncated_evidence_keeps_its_io_cause_through_sst_inspection() {
     let failure = inspect_sst(
         &mut source,
         256,
-        SstReadOptions::default(),
         &KeySpaceCensusContext::unclassified("default", "unknown").unwrap(),
     )
     .unwrap_err();
@@ -89,7 +127,6 @@ fn actual_sst_reader_reports_cancellation_before_decoding_the_evidence() {
     let failure = inspect_sst(
         &mut source,
         256,
-        SstReadOptions::default(),
         &KeySpaceCensusContext::unclassified("default", "unknown").unwrap(),
     )
     .unwrap_err();

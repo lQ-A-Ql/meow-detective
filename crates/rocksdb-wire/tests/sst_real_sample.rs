@@ -4,9 +4,8 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
 use rocksdb_wire::{
-    inspect_sst, visit_sst_entries, ChecksumType, IndexKeyKind, KeySpaceCensusContext, RangeReader,
-    SstDataEntry, SstEntryVisitor, SstRangeDeletionEntry, SstReadOptions, SstVisitOptions,
-    BLOCK_BASED_TABLE_MAGIC,
+    inspect_sst_with_visitor, ChecksumType, IndexKeyKind, KeySpaceCensusContext, RangeReader,
+    SstDataEntry, SstEntryVisitor, SstRangeDeletionEntry, SstVisitOptions, BLOCK_BASED_TABLE_MAGIC,
 };
 
 const REPRESENTATIVE_FILE_NUMBER: u64 = 146;
@@ -25,8 +24,17 @@ fn representative_pve_sst_matches_independent_sst_dump_oracle() {
 
     let context = KeySpaceCensusContext::unclassified("default", "oracle.unclassified")
         .expect("valid real-oracle context");
-    let inspected = inspect_sst(&mut reader, file_size, SstReadOptions::default(), &context)
-        .expect("inspect real SST");
+    let mut visitor = CountingVisitor::default();
+    let combined = inspect_sst_with_visitor(
+        &mut reader,
+        file_size,
+        SstVisitOptions::default(),
+        &context,
+        &mut visitor,
+    )
+    .expect("inspect real SST");
+    let inspected = combined.inspection;
+    let streamed = combined.stream;
 
     assert_eq!(file_size, 307_253);
     assert_eq!(inspected.footer.format_version, 5);
@@ -76,15 +84,6 @@ fn representative_pve_sst_matches_independent_sst_dump_oracle() {
     assert_eq!(inspected.last_index_key.kind, IndexKeyKind::User);
     assert!(inspected.census.complete);
 
-    let mut reader = FileRangeReader::open(&path).expect("reopen representative SST");
-    let mut visitor = CountingVisitor::default();
-    let streamed = visit_sst_entries(
-        &mut reader,
-        file_size,
-        SstVisitOptions::default(),
-        &mut visitor,
-    )
-    .expect("stream real SST entries");
     assert_eq!(streamed.data_block_count, 148);
     assert_eq!(
         streamed.scanned_decompressed_bytes,

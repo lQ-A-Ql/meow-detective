@@ -5,9 +5,26 @@ use std::convert::Infallible;
 use std::fmt::{Display, Formatter};
 
 use rocksdb_wire::{
-    visit_sst_entries, BlockHandle, RocksDbWireError, SstDataEntry, SstEntryKind, SstEntryVisitor,
-    SstRangeDeletionEntry, SstVisitError, SstVisitOptions,
+    inspect_sst_with_visitor, BlockHandle, KeySpaceCensusContext, RangeReader, RocksDbWireError,
+    SstDataEntry, SstEntryKind, SstEntryStreamSummary, SstEntryVisitor, SstRangeDeletionEntry,
+    SstVisitError, SstVisitOptions,
 };
+
+fn visit_sst_entries<R, V>(
+    reader: &mut R,
+    file_size: u64,
+    options: SstVisitOptions,
+    visitor: &mut V,
+) -> Result<SstEntryStreamSummary, SstVisitError<V::Error>>
+where
+    R: RangeReader,
+    V: SstEntryVisitor,
+{
+    let context = KeySpaceCensusContext::unclassified("m-0", "fixture.unknown")
+        .expect("valid test census context");
+    inspect_sst_with_visitor(reader, file_size, options, &context, visitor)
+        .map(|result| result.stream)
+}
 use sst_support::{
     build_sst, internal_key, rewrite_checksum, DataCompression, FixtureOptions, MemoryRangeReader,
 };
