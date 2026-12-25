@@ -137,4 +137,32 @@ fn lineage_and_source_databases_use_separate_process_cache_pools() {
         b.memory_metrics().block_cache_capacity_bytes,
         archive.cache_size_bytes
     );
+    drop(b);
+    let reopened = SourceDatabase::open(root.path().join("archive"), archive).unwrap();
+    reopened
+        .write_batch_independent(
+            &[WriteAction::Put {
+                keyspace: KeyspaceName::Meta,
+                key: b"lineage/meta".to_vec(),
+                value: vec![7u8; 4096],
+            }],
+            PersistMode::SyncAll,
+        )
+        .unwrap();
+    reopened.inner.keyspaces[&KeyspaceName::Meta]
+        .rotate_memtable_and_wait()
+        .unwrap();
+    drop(reopened);
+    let verified = SourceDatabase::open(
+        root.path().join("archive"),
+        DatabaseConfig::default().for_lineage_archive(),
+    )
+    .unwrap();
+    assert_eq!(
+        verified
+            .read_snapshot()
+            .get(KeyspaceName::Meta, b"lineage/meta")
+            .unwrap(),
+        Some(vec![7u8; 4096]),
+    );
 }

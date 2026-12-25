@@ -54,6 +54,30 @@ impl ConflictManager {
         }
     }
 
+    pub fn mark_conflicts(&self, items: impl IntoIterator<Item = (InternalKeyspaceId, Slice)>) {
+        #[expect(clippy::expect_used)]
+        let mut lock = self.conflict_keys.lock().expect("lock is poisoned");
+        let mut current: Option<(InternalKeyspaceId, BTreeSet<Slice>)> = None;
+
+        for (keyspace_id, key) in items {
+            let table = match &mut current {
+                Some((id, set)) if *id == keyspace_id => set,
+                slot => {
+                    if let Some((prev_id, prev_set)) = slot.take() {
+                        lock.insert(prev_id, prev_set);
+                    }
+                    let next_set = lock.remove(&keyspace_id).unwrap_or_default();
+                    &mut slot.insert((keyspace_id, next_set)).1
+                }
+            };
+            table.insert(key);
+        }
+
+        if let Some((id, set)) = current {
+            lock.insert(id, set);
+        }
+    }
+
     pub fn mark_range(&self, keyspace_id: InternalKeyspaceId, range: impl RangeBounds<Slice>) {
         let start = match range.start_bound() {
             Bound::Included(k) => Bound::Included(k.clone()),

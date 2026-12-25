@@ -60,6 +60,7 @@ pub fn open_fresh_source_build_db(
         "wal_autocheckpoint",
         SOURCE_BUILD_WAL_AUTOCHECKPOINT_PAGES,
     )?;
+    connection.execute_batch("PRAGMA cache_size=-16384; PRAGMA temp_store=MEMORY;")?;
     Ok(SourceWriteSession::from_connection(connection))
 }
 

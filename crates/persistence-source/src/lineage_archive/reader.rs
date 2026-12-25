@@ -281,7 +281,7 @@ impl ArchiveRead for Reader {
         cancel: &std::sync::atomic::AtomicBool,
     ) -> Result<Box<HistoricalRecordLookup>> {
         let mut history = self.head_history.borrow_mut().prepare(
-            self.store.database().read_snapshot(),
+            Arc::clone(&self.store),
             registrations,
             cancel,
         )?;

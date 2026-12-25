@@ -16,3 +16,9 @@ native batch insert.
 
 The oracle also removes expired transaction history through its ordered prefix;
 active older snapshots continue to retain the conflict information they need.
+
+`JOURNAL_BUFFER_BYTES` is raised from 8 KiB to 1 MiB and used in both
+`Writer::from_file` and `Writer::create_new` to reduce journal flush syscalls.
+`OptimisticTxDatabase::batch_with_capacity` preallocates the underlying write
+batch, and `ConflictManager::mark_conflicts` inserts a batch's conflict keys
+under a single mutex acquisition.

@@ -55,6 +55,11 @@ impl OptimisticTxDatabase {
         WriteBatch::new(self.clone())
     }
 
+    /// Creates a preallocated atomic write-only batch that participates in transaction conflict detection.
+    pub fn batch_with_capacity(&self, capacity: usize) -> WriteBatch {
+        WriteBatch::with_capacity(self.clone(), capacity)
+    }
+
     /// Creates a new database builder to create or open a database at `path`.
     pub fn builder(path: impl AsRef<Path>) -> OptimisticTxDatabaseBuilder {
         crate::DatabaseBuilder::new(path.as_ref())

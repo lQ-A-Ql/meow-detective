@@ -10,8 +10,8 @@ use std::{path::Path, sync::Arc, time::Instant};
 
 mod lookup;
 
-const MAX_BUFFER: usize = 8 * 1024 * 1024;
-const MAX_ACTIONS: usize = 16_384;
+const MAX_BUFFER: usize = 16 * 1024 * 1024;
+const MAX_ACTIONS: usize = 65_536;
 const SYNC_BYTES: usize = 128 * 1024 * 1024;
 
 pub struct ArchiveWriter {
@@ -74,7 +74,7 @@ impl Buffer {
         let started = self.profile.then(Instant::now);
         let receipt = store
             .database()
-            .drain_write_batch(&mut self.actions, PersistMode::Buffer)
+            .drain_write_batch_independent(&mut self.actions, PersistMode::Buffer)
             .map_err(storage_error)?;
         if let Some(started) = started {
             self.flush_ns += started.elapsed().as_nanos();

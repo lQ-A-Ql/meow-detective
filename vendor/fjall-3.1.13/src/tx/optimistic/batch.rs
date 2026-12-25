@@ -13,6 +13,11 @@ impl WriteBatch {
         Self { database, batch }
     }
 
+    pub(super) fn with_capacity(database: OptimisticTxDatabase, capacity: usize) -> Self {
+        let batch = crate::OwnedWriteBatch::with_capacity(database.inner.clone(), capacity);
+        Self { database, batch }
+    }
+
     /// Sets journal persistence for the committed batch.
     #[must_use]
     pub fn durability(mut self, mode: Option<PersistMode>) -> Self {
@@ -44,9 +49,12 @@ impl WriteBatch {
             return Ok(());
         }
         let conflicts = ConflictManager::default();
-        for item in &self.batch.data {
-            conflicts.mark_conflict(item.keyspace.id, item.key.clone());
-        }
+        conflicts.mark_conflicts(
+            self.batch
+                .data
+                .iter()
+                .map(|item| (item.keyspace.id, item.key.clone())),
+        );
         let instant = self.database.oracle.snapshot_tracker.get();
         match self
             .database

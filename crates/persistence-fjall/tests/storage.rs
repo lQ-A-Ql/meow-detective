@@ -483,6 +483,56 @@ fn keyset_cursor_must_belong_to_the_requested_prefix() {
 }
 
 #[test]
+fn drained_independent_batch_matches_borrowed_and_reuses_buffer() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = SourceDatabase::open(dir.path(), DatabaseConfig::default()).unwrap();
+    let before = db.read_snapshot();
+    let mut actions = Vec::with_capacity(16);
+    actions.push(WriteAction::Put {
+        keyspace: KeyspaceName::Meta,
+        key: b"archive/10".to_vec(),
+        value: b"payload".to_vec(),
+    });
+    actions.push(WriteAction::Delete {
+        keyspace: KeyspaceName::Meta,
+        key: b"archive/9".to_vec(),
+    });
+    let borrowed = db
+        .write_batch_independent(&actions, PersistMode::Buffer)
+        .unwrap();
+    let capacity = actions.capacity();
+    let owned = db
+        .drain_write_batch_independent(&mut actions, PersistMode::Buffer)
+        .unwrap();
+    assert!(actions.is_empty());
+    assert_eq!(actions.capacity(), capacity);
+    assert_eq!(owned.operation_count, borrowed.operation_count);
+    assert_eq!(owned.batch_digest, borrowed.batch_digest);
+    assert!(before
+        .get(KeyspaceName::Meta, b"archive/10")
+        .unwrap()
+        .is_none());
+    let after = db.read_snapshot();
+    assert_eq!(
+        after.get(KeyspaceName::Meta, b"archive/10").unwrap(),
+        Some(b"payload".to_vec()),
+    );
+    assert_eq!(
+        db.batch_receipt_state(&owned).unwrap(),
+        BatchReceiptState::Present { operation_count: 2 },
+    );
+    let mut catalog = vec![WriteAction::Put {
+        keyspace: KeyspaceName::CatalogRecords,
+        key: b"catalog".to_vec(),
+        value: b"entry".to_vec(),
+    }];
+    assert!(db
+        .drain_write_batch_independent(&mut catalog, PersistMode::Buffer)
+        .is_err());
+    assert_eq!(catalog.len(), 1);
+}
+
+#[test]
 fn drained_batch_matches_borrowed_batch_and_reuses_buffer() {
     let dir = tempfile::tempdir().unwrap();
     let db = SourceDatabase::open(dir.path(), DatabaseConfig::default()).unwrap();

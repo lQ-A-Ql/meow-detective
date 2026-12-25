@@ -185,7 +185,9 @@ impl SourceDatabase {
             fjall::Error::Locked => FjallStorageError::StorageLocked { path: path.clone() },
             other => FjallStorageError::Engine(other),
         })?;
-        let keyspaces = open_keyspaces(&inner)?.into_iter().collect();
+        let keyspaces = open_keyspaces(&inner, config.block_cache_pool)?
+            .into_iter()
+            .collect();
         record_database_open();
         let sealed = catalog.is_some()
             || path

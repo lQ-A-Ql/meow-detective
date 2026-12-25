@@ -62,14 +62,12 @@ impl KeyspaceName {
 
 pub(crate) fn open_keyspaces(
     database: &fjall::OptimisticTxDatabase,
+    pool: crate::database::BlockCachePool,
 ) -> Result<Vec<(KeyspaceName, Keyspace)>> {
     KEYSPACE_NAMES
         .iter()
         .enumerate()
         .map(|(index, name)| {
-            let keyspace = database
-                .inner()
-                .keyspace(name, KeyspaceCreateOptions::default)?;
             let keyspace_name = match index {
                 0 => KeyspaceName::Meta,
                 1 => KeyspaceName::CatalogRecords,
@@ -88,7 +86,31 @@ pub(crate) fn open_keyspaces(
                 14 => KeyspaceName::RecoveryIndexes,
                 _ => return Err(FjallStorageError::UnknownKeyspace((*name).to_owned())),
             };
+            let keyspace = database
+                .inner()
+                .keyspace(name, || keyspace_create_options(pool, keyspace_name))?;
             Ok((keyspace_name, keyspace))
         })
         .collect()
+}
+
+fn keyspace_create_options(
+    pool: crate::database::BlockCachePool,
+    name: KeyspaceName,
+) -> KeyspaceCreateOptions {
+    match (pool, name) {
+        (crate::database::BlockCachePool::LineageArchives, KeyspaceName::Meta) => {
+            KeyspaceCreateOptions::default()
+                .data_block_size_policy(fjall::config::BlockSizePolicy::all(16 * 1024))
+                .data_block_compression_policy(fjall::config::CompressionPolicy::all(
+                    fjall::CompressionType::Lz4,
+                ))
+                .filter_policy(fjall::config::FilterPolicy::all(
+                    fjall::config::FilterPolicyEntry::Bloom(
+                        fjall::config::BloomConstructionPolicy::BitsPerKey(10.0),
+                    ),
+                ))
+        }
+        _ => KeyspaceCreateOptions::default(),
+    }
 }

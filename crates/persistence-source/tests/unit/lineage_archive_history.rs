@@ -50,3 +50,31 @@ fn history_index_key_must_match_scope_family_and_ordinal() {
     )
     .is_err());
 }
+
+#[test]
+fn history_memo_isolates_scopes_and_bounds_lru_entries() {
+    let mut memo = HistoryMemo::default();
+    for i in 0..(MAX_HISTORY_MEMO_SCOPES + 2) {
+        let scope = (format!("source-{i}"), 1, "namespace".into());
+        let mut keys = HistoryKeys::new();
+        keys.remember(Index::Head, &format!("only-{i}"));
+        memo.record_scope(scope, &[], Rc::new(keys), false);
+    }
+    assert_eq!(memo.entries.len(), MAX_HISTORY_MEMO_SCOPES);
+    assert!(!memo
+        .entries
+        .contains_key(&("source-0".into(), 1, "namespace".into())));
+    let latest = memo
+        .entries
+        .get(&(
+            format!("source-{}", MAX_HISTORY_MEMO_SCOPES + 1),
+            1,
+            "namespace".into(),
+        ))
+        .unwrap();
+    assert!(!latest.keys.excludes(
+        Index::Head,
+        &format!("only-{}", MAX_HISTORY_MEMO_SCOPES + 1)
+    ));
+    assert!(latest.keys.excludes(Index::Head, "only-0"));
+}
