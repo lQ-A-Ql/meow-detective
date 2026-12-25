@@ -131,10 +131,6 @@ impl MdRaidMember {
     }
 }
 
-pub fn parse_superblock(bytes: &[u8]) -> Result<MdRaidSuperblock, MdRaidError> {
-    parse_superblock_version(bytes, MdRaidMetadataVersion::V1_2)
-}
-
 pub fn parse_superblock_version(
     bytes: &[u8],
     metadata_version: MdRaidMetadataVersion,
@@ -183,13 +179,6 @@ pub fn parse_superblock_version(
         dev_roles,
         checksum_valid: stored_checksum == computed_checksum,
     })
-}
-
-pub fn read_superblock<R: Read + Seek + ?Sized>(
-    reader: &mut R,
-    offset: u64,
-) -> Result<MdRaidSuperblock, MdRaidError> {
-    read_superblock_version(reader, offset, MdRaidMetadataVersion::V1_2)
 }
 
 pub fn read_superblock_version<R: Read + Seek + ?Sized>(

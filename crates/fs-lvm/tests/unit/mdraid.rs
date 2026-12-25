@@ -119,7 +119,7 @@ fn parses_v1_superblock_fields() {
     bytes[258..260].copy_from_slice(&1u16.to_le_bytes());
     let checksum = v1_checksum(&bytes);
     bytes[216..220].copy_from_slice(&checksum.to_le_bytes());
-    let parsed = parse_superblock(&bytes).unwrap();
+    let parsed = parse_superblock_version(&bytes, MdRaidMetadataVersion::V1_2).unwrap();
     assert_eq!(parsed.array_uuid, [7; 16]);
     assert_eq!(parsed.name, "test");
     assert_eq!(parsed.raid_disks, 2);

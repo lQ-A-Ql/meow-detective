@@ -3,7 +3,6 @@
 //! Supports resident and non-resident attributes via data run parsing.
 
 pub mod ads;
-pub mod logfile;
 pub mod mft_scanner;
 
 mod attribute;

@@ -158,7 +158,7 @@ foreach ($requiredSymbol in @(
   'probe_lvm',
   'extract_boot_shutdown_events',
   'parse_firefox_history',
-  'parse_mbox',
+  'visit_mbox',
   'pub fn parse(',
   'parse_journal'
 )) {

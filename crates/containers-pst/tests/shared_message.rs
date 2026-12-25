@@ -1,8 +1,12 @@
 use containers_pst::{
-    mbox::{parse_mbox, visit_mbox},
+    mbox::visit_mbox,
     message::{emlx_payload, parse_message, MAX_MESSAGE_BYTES},
     PstError,
 };
+
+#[path = "support/mbox.rs"]
+mod mbox_support;
+use mbox_support::parse_mbox;
 
 const RAW: &[u8] = b"From: =?UTF-8?Q?Alice?= <alice@example.com>\r\nTo: Team: Bob <bob@example.com>;\r\nSubject: =?UTF-8?Q?R=C3=A9sum=C3=A9?=\r\nMessage-ID: <one@example.com>\r\nDate: Fri, 13 Jun 2025 10:00:00 +0200\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=x\r\n\r\n--x\r\nContent-Type: text/plain; charset=iso-8859-1\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\nCaf=E9\r\n--x\r\nContent-Type: application/octet-stream\r\nContent-Disposition: attachment; filename*=utf-8''%E6%96%87%E4%BB%B6.bin\r\nContent-Transfer-Encoding: base64\r\n\r\nAAECAw==\r\n--x--\r\n";
 

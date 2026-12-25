@@ -1,4 +1,8 @@
-use containers_pst::mbox::{detect_variant, parse_mbox, MboxVariant};
+use containers_pst::mbox::{detect_variant, MboxVariant};
+
+#[path = "support/mbox.rs"]
+mod mbox_support;
+use mbox_support::parse_mbox;
 
 const SAMPLE_MBOXO: &str = "\
 From alice@example.com Fri Jun 13 10:00:00 2025

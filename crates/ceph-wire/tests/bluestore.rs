@@ -1,10 +1,9 @@
 use std::collections::BTreeMap;
 
 use ceph_wire::{
-    bluestore::encode_bdev_label_block, decode_bdev_label_block, select_bdev_label,
-    select_bdev_labels, BdevLabel, BdevLabelCandidate, CephUtime, CephWireError,
-    BDEV_FIRST_LABEL_POSITION, BDEV_LABEL_BLOCK_SIZE, BDEV_LABEL_MAGIC, BDEV_LABEL_POSITIONS,
-    BDEV_LABEL_PREFIX_LENGTH,
+    decode_bdev_label_block, select_bdev_label, select_bdev_labels, BdevLabel, BdevLabelCandidate,
+    CephEncode, CephStructEnvelope, CephUtime, CephWireError, BDEV_FIRST_LABEL_POSITION,
+    BDEV_LABEL_BLOCK_SIZE, BDEV_LABEL_MAGIC, BDEV_LABEL_POSITIONS, BDEV_LABEL_PREFIX_LENGTH,
 };
 use uuid::Uuid;
 
@@ -36,6 +35,33 @@ fn label(uuid: Uuid, version: u8, metadata: &[(&str, &str)]) -> BdevLabel {
         struct_version: version,
         struct_compat_version: 1,
     }
+}
+
+fn encode_bdev_label_block(label: &BdevLabel) -> Vec<u8> {
+    let mut output = Vec::with_capacity(BDEV_LABEL_BLOCK_SIZE);
+    output.extend_from_slice(BDEV_LABEL_MAGIC);
+    output.extend_from_slice(label.osd_uuid.hyphenated().to_string().as_bytes());
+    output.push(b'\n');
+
+    let mut payload = Vec::new();
+    label.osd_uuid.encode(&mut payload);
+    label.size.encode(&mut payload);
+    label.birth_time.encode(&mut payload);
+    label.description.encode(&mut payload);
+    if label.struct_version >= 2 {
+        label.metadata.encode(&mut payload);
+    }
+    CephStructEnvelope {
+        version: label.struct_version,
+        compat_version: label.struct_compat_version,
+        payload_length: payload.len() as u32,
+    }
+    .encode(&mut output);
+    output.extend_from_slice(&payload);
+    let crc = ceph_wire::crc32c::ceph_crc32c(&output);
+    crc.encode(&mut output);
+    output.resize(BDEV_LABEL_BLOCK_SIZE, 0);
+    output
 }
 
 fn decode_hex(value: &str) -> Vec<u8> {

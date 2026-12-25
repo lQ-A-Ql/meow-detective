@@ -5,9 +5,11 @@
 //! replacement for a full Criterion benchmark suite, but they do enforce
 //! the V2 acceptance thresholds on medium-sized synthetic inputs.
 
-use containers_pst::{mbox, pst::PstReader};
+use containers_pst::pst::PstReader;
 use std::time::Instant;
 
+#[path = "support/mbox.rs"]
+mod mbox_support;
 #[path = "unit/support/synthetic.rs"]
 mod synthetic;
 
@@ -16,7 +18,7 @@ mod synthetic;
 fn mbox_1mb_parses_under_one_second() {
     let data = build_mbox_bytes(1_024 * 1_024);
     let start = Instant::now();
-    let messages = mbox::parse_mbox(&data).expect("mbox parse should succeed");
+    let messages = mbox_support::parse_mbox(&data).expect("mbox parse should succeed");
     let elapsed = start.elapsed();
 
     assert!(

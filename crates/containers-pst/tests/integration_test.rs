@@ -4,9 +4,13 @@
 //! mbox variant auto-detection with real data, and OST reader
 //! delegation to PST.
 
-use containers_pst::mbox::{detect_variant, parse_mbox, MboxVariant};
+use containers_pst::mbox::{detect_variant, MboxVariant};
 use containers_pst::ost::OstReader;
 use containers_pst::pst::PstReader;
+
+#[path = "support/mbox.rs"]
+mod mbox_support;
+use mbox_support::parse_mbox;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 1. PST round-trip: synthetic PST → parse → verify message count

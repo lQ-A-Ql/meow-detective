@@ -342,10 +342,11 @@ source implementation:
   size, deletion FILETIME, and original path at offsets `0x08`, `0x10`, and
   `0x18`. The existing fixture only exercises the synthetic `0x20` header
   shape and does not protect the real version-1/version-2 layouts.
-- `fs-ntfs::logfile::build_file_change_history` is not called by the import,
-  analysis, persistence, or recovery services. Its operation mapping is
-  therefore diagnostic-only; `$LogFile` output currently cannot create a
-  reviewable or exportable Windows deletion candidate.
+- `$LogFile` transaction replay is not currently implemented or wired into
+  import, analysis, persistence, or recovery services (the unused prototype
+  `fs-ntfs::logfile::build_file_change_history` has been removed). `$LogFile`
+  therefore cannot create a reviewable or exportable Windows deletion
+  candidate.
 - Existing real-sample Recycle Bin checks tolerate an empty bin and assert
   extraction counts only as diagnostic output. There is no positive contract
   requiring a real `$I` metadata row, a paired `$R` payload, or a verified

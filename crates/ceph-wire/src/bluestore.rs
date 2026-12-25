@@ -2,8 +2,8 @@ use uuid::Uuid;
 
 use crate::{
     codec::{
-        decode_string, decode_string_map, CephDecode, CephEncode, CephStringMap,
-        CephStructEnvelope, CephUtime, DEFAULT_MAX_MAP_ENTRIES, DEFAULT_MAX_STRING_LENGTH,
+        decode_string, decode_string_map, CephDecode, CephStringMap, CephStructEnvelope, CephUtime,
+        DEFAULT_MAX_MAP_ENTRIES, DEFAULT_MAX_STRING_LENGTH,
     },
     crc32c::ceph_crc32c,
     cursor::CephCursor,
@@ -238,32 +238,4 @@ pub fn select_bdev_label(
         is_multi: true,
         epoch: Some(selected.epoch),
     })
-}
-
-#[doc(hidden)]
-pub fn encode_bdev_label_block(label: &BdevLabel) -> Vec<u8> {
-    let mut output = Vec::with_capacity(BDEV_LABEL_BLOCK_SIZE);
-    output.extend_from_slice(BDEV_LABEL_MAGIC);
-    output.extend_from_slice(label.osd_uuid.hyphenated().to_string().as_bytes());
-    output.push(b'\n');
-
-    let mut payload = Vec::new();
-    label.osd_uuid.encode(&mut payload);
-    label.size.encode(&mut payload);
-    label.birth_time.encode(&mut payload);
-    label.description.encode(&mut payload);
-    if label.struct_version >= 2 {
-        label.metadata.encode(&mut payload);
-    }
-    CephStructEnvelope {
-        version: label.struct_version,
-        compat_version: label.struct_compat_version,
-        payload_length: payload.len() as u32,
-    }
-    .encode(&mut output);
-    output.extend_from_slice(&payload);
-    let crc = ceph_crc32c(&output);
-    crc.encode(&mut output);
-    output.resize(BDEV_LABEL_BLOCK_SIZE, 0);
-    output
 }

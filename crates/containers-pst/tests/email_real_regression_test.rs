@@ -10,9 +10,12 @@
 //! cargo test -p containers-pst --test email_real_regression_test -- --ignored --nocapture
 //! ```
 
-use containers_pst::{mbox, ost::OstReader, pst::PstReader, PstError};
+use containers_pst::{ost::OstReader, pst::PstReader, PstError};
 use mailparse::MailHeaderMap;
 use std::path::{Path, PathBuf};
+
+#[path = "support/mbox.rs"]
+mod mbox_support;
 
 fn fixture_dir() -> Option<PathBuf> {
     std::env::var_os("FORENSICS_EMAIL_FIXTURE_DIR").map(PathBuf::from)
@@ -104,8 +107,8 @@ fn check_eml(path: &Path) {
 
 fn check_mbox(path: &Path) {
     let bytes = std::fs::read(path).unwrap_or_else(|e| panic!("read {}: {}", path.display(), e));
-    let messages =
-        mbox::parse_mbox(&bytes).unwrap_or_else(|e| panic!("parse_mbox {}: {}", path.display(), e));
+    let messages = mbox_support::parse_mbox(&bytes)
+        .unwrap_or_else(|e| panic!("parse_mbox {}: {}", path.display(), e));
     assert!(
         !messages.is_empty(),
         "{} should contain at least one message",
@@ -224,7 +227,7 @@ fn real_fixture_mbox_message_count_is_stable() {
         if entry.extension().and_then(|e| e.to_str()) == Some("mbox") {
             let bytes =
                 std::fs::read(&entry).unwrap_or_else(|e| panic!("read {}: {}", entry.display(), e));
-            let messages = mbox::parse_mbox(&bytes)
+            let messages = mbox_support::parse_mbox(&bytes)
                 .unwrap_or_else(|e| panic!("parse_mbox {}: {}", entry.display(), e));
             assert!(
                 !messages.is_empty(),
