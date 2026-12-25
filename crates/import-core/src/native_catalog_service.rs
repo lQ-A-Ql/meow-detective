@@ -38,7 +38,8 @@ pub use failure::record_catalog_failure_in_transaction;
 pub(crate) use local_lvm::SourceLocalLvmFactory;
 pub use publication_error::CatalogPublicationError;
 pub use published::{
-    published_catalog_result, recover_catalog_handoffs, validate_published_catalog_result,
+    published_catalog_result, recover_catalog_handoffs, resume_catalog_publication,
+    validate_published_catalog_result,
 };
 pub use result::{
     published_namespace_locator, CatalogBuildResult, CatalogContent, CatalogCounts, CatalogHandoff,

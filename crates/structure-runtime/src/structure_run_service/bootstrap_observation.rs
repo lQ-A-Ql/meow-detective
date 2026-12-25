@@ -14,7 +14,7 @@ use domain::{
     CaseId, JobId,
 };
 use import_core::catalog::build_native_catalog;
-use import_core::catalog::published_catalog_result;
+use import_core::catalog::resume_catalog_publication;
 use import_core::catalog::CatalogBuildResult;
 use import_core::catalog::CatalogInputPolicy;
 use import_core::catalog::CatalogPublicationError;
@@ -150,11 +150,18 @@ fn catalog(
             SourceRevisionRepo::new(connection).current(&submission.case_id, &source.id.0)?;
         let capture = SourceCaptureRef::new(reference, content.acquisition_id)
             .map_err(|_| StructureRunServiceError::InvalidRequest)?;
-        let result =
-            published_catalog_result(connection, execution.case_root, &capture, execution.cancel)?;
-        if capture.acquisition_id != *observed.acquisition_id()
-            || result.publication.attempt_id != job.0
-        {
+        if capture.acquisition_id != *observed.acquisition_id() {
+            return Err(NativeCatalogError::CatalogResultChanged.into());
+        }
+        observed.validate_publication(connection.read(), execution.cancel)?;
+        let result = resume_catalog_publication(
+            connection,
+            execution.case_root,
+            &capture,
+            job,
+            execution.cancel,
+        )?;
+        if result.publication.attempt_id != job.0 {
             return Err(NativeCatalogError::CatalogResultChanged.into());
         }
         observed.validate_publication(connection.read(), execution.cancel)?;

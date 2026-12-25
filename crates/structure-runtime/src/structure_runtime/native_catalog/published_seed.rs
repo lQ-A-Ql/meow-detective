@@ -9,7 +9,7 @@ use domain::{
     DataSourceId, DataSourceKind,
 };
 use persistence_sqlite::repositories::DataSourceRepo;
-use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::{SourceRevisionRepo, StructureLifecycleRepo};
 
 use super::{
     super::{frontier::CapabilityEntry, RuntimeError},
@@ -30,6 +30,16 @@ pub fn published_source_seed(
     let id = DataSourceId(capture.source.source_id.clone());
     if sources.case_id(&id)?.0 != capture.source.case_id {
         return Err(RuntimeError::InvalidDefinition);
+    }
+    // This read-only entry point cannot finish an interrupted publication.
+    // Do not seed a published catalog capability while its handoff is pending.
+    if StructureLifecycleRepo::new(connection)
+        .source_catalog_handoff(&capture.source.case_id, &id.0)?
+        .is_some_and(|handoff| handoff.status == "prepared")
+    {
+        return Err(super::errors::catalog_error(
+            import_core::catalog::NativeCatalogError::CatalogResultUnavailable,
+        ));
     }
     let kind = sources.source_kind(&id)?;
     let mut roles = BTreeSet::from([NATIVE_PUBLISHED_SOURCE_ROLE.into()]);

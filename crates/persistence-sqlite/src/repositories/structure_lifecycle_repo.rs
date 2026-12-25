@@ -209,6 +209,24 @@ impl<'a, M: crate::CaseAccessMode> StructureLifecycleRepo<'a, M> {
         Ok(())
     }
 
+    pub fn source_catalog_handoff(
+        &self,
+        case_id: &str,
+        data_source_id: &str,
+    ) -> DbResult<Option<SourceCatalogHandoff>> {
+        self.conn
+            .query_row(
+                "SELECT data_source_id,case_id,operation_id,attempt_id,
+                        handoff_json,handoff_sha256,status
+                 FROM structure_source_catalog_handoffs
+                 WHERE case_id=?1 AND data_source_id=?2",
+                params![case_id, data_source_id],
+                read_source_catalog_handoff,
+            )
+            .optional()
+            .map_err(Into::into)
+    }
+
     pub fn list_prepared_source_catalog_handoffs(
         &self,
         case_id: &str,
@@ -221,17 +239,7 @@ impl<'a, M: crate::CaseAccessMode> StructureLifecycleRepo<'a, M> {
              WHERE case_id=?1 AND status='prepared'
              ORDER BY updated_at,data_source_id LIMIT ?2",
         )?;
-        let rows = statement.query_map(params![case_id, limit], |row| {
-            Ok(SourceCatalogHandoff {
-                data_source_id: row.get(0)?,
-                case_id: row.get(1)?,
-                operation_id: row.get(2)?,
-                attempt_id: row.get(3)?,
-                handoff_json: row.get(4)?,
-                handoff_sha256: row.get(5)?,
-                status: row.get(6)?,
-            })
-        })?;
+        let rows = statement.query_map(params![case_id, limit], read_source_catalog_handoff)?;
         rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
     }
 
@@ -385,4 +393,16 @@ fn decode_state(value: String) -> rusqlite::Result<RunState> {
             rusqlite::types::Type::Text,
         )),
     }
+}
+
+fn read_source_catalog_handoff(row: &rusqlite::Row<'_>) -> rusqlite::Result<SourceCatalogHandoff> {
+    Ok(SourceCatalogHandoff {
+        data_source_id: row.get(0)?,
+        case_id: row.get(1)?,
+        operation_id: row.get(2)?,
+        attempt_id: row.get(3)?,
+        handoff_json: row.get(4)?,
+        handoff_sha256: row.get(5)?,
+        status: row.get(6)?,
+    })
 }

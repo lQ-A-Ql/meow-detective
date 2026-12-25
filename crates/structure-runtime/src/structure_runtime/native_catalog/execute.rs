@@ -1,6 +1,6 @@
 use domain::{CaseId, DataSourceId};
 use import_core::catalog::build_native_catalog;
-use import_core::catalog::published_catalog_result;
+use import_core::catalog::resume_catalog_publication;
 use import_core::catalog::CatalogBuildResult;
 use import_core::catalog::CatalogInputPolicy;
 use import_core::catalog::CatalogPublicationError;
@@ -90,8 +90,14 @@ fn catalog(
         .ok_or(NativeCatalogError::SourceIdentity)
         .map_err(catalog_error)?;
     if matches!(storage.import_state.as_str(), "ready" | "ready_metadata") {
-        return published_catalog_result(writer, context.case_root, &input.capture, context.cancel)
-            .map_err(catalog_error);
+        return resume_catalog_publication(
+            writer,
+            context.case_root,
+            &input.capture,
+            &input.job_id,
+            context.cancel,
+        )
+        .map_err(catalog_error);
     }
     let source = sources
         .find_by_case(&CaseId(context.request.case_id.clone()))?

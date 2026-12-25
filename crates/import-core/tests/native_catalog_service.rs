@@ -767,6 +767,61 @@ fn prepared_catalog_handoff_recovers_through_the_typed_writer() {
 }
 
 #[test]
+fn catalog_publication_retry_requires_the_prepared_attempt_and_exact_capture() {
+    use import_core::catalog::{resume_catalog_publication, NativeCatalogError};
+
+    let mut fixture = Fixture::new(
+        &fixture_path("public-small/logical"),
+        DataSourceKind::LogicalDirectory,
+    );
+    let original = build_native_catalog(fixture.request(fixture.observe())).unwrap();
+    let control = persistence_source::control::open_registered_source_db(
+        &fixture.connection,
+        fixture.root.path(),
+        &fixture.source.id,
+    )
+    .unwrap();
+    persistence_source::test_fixtures::remove_native_catalog_publication_result(&control).unwrap();
+    drop(control);
+    let job = domain::JobId(original.publication.attempt_id.clone());
+    let resume = |capture: &SourceCaptureRef, job: &domain::JobId| {
+        resume_catalog_publication(
+            &fixture.connection,
+            fixture.root.path(),
+            capture,
+            job,
+            &fixture.cancel,
+        )
+    };
+
+    assert!(matches!(
+        resume(&original.capture, &job),
+        Err(NativeCatalogError::CatalogResultUnavailable)
+    ));
+    assert_eq!(
+        persistence_sqlite::test_fixtures::prepare_native_catalog_handoff(
+            &fixture.connection,
+            &fixture.source.id,
+        )
+        .unwrap(),
+        1
+    );
+    assert!(matches!(
+        resume(&original.capture, &domain::JobId("different-job".into())),
+        Err(NativeCatalogError::CatalogResultChanged)
+    ));
+    let mut wrong_capture = original.capture.clone();
+    wrong_capture.source.revision += 1;
+    assert!(matches!(
+        resume(&wrong_capture, &job),
+        Err(NativeCatalogError::CatalogResultChanged)
+    ));
+
+    assert_eq!(resume(&original.capture, &job).unwrap(), original);
+    assert_eq!(resume(&original.capture, &job).unwrap(), original);
+}
+
+#[test]
 fn bootstrap_frozen_catalog_accepts_the_same_native_file_path_representation() {
     let path = fixture_path("public-medium/iso/medium.iso");
     let (mut fixture, capture) = bootstrap_fixture(&path, DataSourceKind::Raw);
