@@ -182,7 +182,3 @@ pub fn parse_mft_data_attribute(record: &[u8]) -> io::Result<MftDataAttribute> {
     }
     Err(invalid_fs_data("MFT record has no unnamed data stream"))
 }
-
-pub fn parse_mft_data_runs_from_record(record: &[u8]) -> io::Result<Vec<(i64, u64)>> {
-    Ok(parse_mft_data_attribute(record)?.runs)
-}

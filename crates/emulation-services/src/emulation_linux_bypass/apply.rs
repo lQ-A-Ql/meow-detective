@@ -212,35 +212,6 @@ fn verify_shadow_write(
     }
 }
 
-/// B-path read-only verification: reopen the partition over the overlay and
-/// compare the shadow byte-for-byte. Deliberately avoids
-/// `plan_in_place_file_rewrite`, which can refuse a reflink target that the
-/// caller only wants to confirm.
-pub fn verify_shadow_content(
-    disk: &Arc<CowDisk>,
-    case_context: &BypassCaseContext<'_>,
-    partition_index: u32,
-    expected: &str,
-) -> Result<(), EmulationBypassError> {
-    let partition = open_linux_partition(case_context, partition_index, Some(disk))?;
-    let reread = read_shadow(&partition)?;
-    shadow_contents_match(expected, &reread)
-}
-
-/// Pure byte-for-byte shadow comparison shared by the B-path verifier and
-/// unit tests; it never touches the disk or any rewrite planner.
-pub(crate) fn shadow_contents_match(
-    expected: &str,
-    reread: &str,
-) -> Result<(), EmulationBypassError> {
-    if reread != expected {
-        return Err(EmulationBypassError::OverlayWrite(
-            "overlay shadow read-back does not match the expected content".to_string(),
-        ));
-    }
-    Ok(())
-}
-
 /// True when the plan's edited shadow equals what the partition currently
 /// holds: the account is already configured and no write is needed.
 pub(crate) fn already_configured(edited: &str, current: &str) -> bool {

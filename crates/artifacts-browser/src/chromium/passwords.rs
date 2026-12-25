@@ -4,18 +4,6 @@ use super::types::{BrowserDecryptionStatus, BrowserPassword};
 use crate::BrowserSecretDecryptor;
 use rusqlite::params;
 
-/// Parse a Chromium `Login Data` SQLite database.
-///
-/// The `password_value` column is DPAPI-encrypted and is surfaced only as an
-/// `[encrypted N bytes]` preview.
-pub fn parse_chrome_passwords(
-    data: &[u8],
-    browser: &str,
-    profile: Option<&str>,
-) -> crate::Result<Vec<BrowserPassword>> {
-    parse_chrome_passwords_with_decryptor(data, browser, profile, None)
-}
-
 /// Parse Chromium Login Data and optionally decrypt password values.
 pub fn parse_chrome_passwords_with_decryptor(
     data: &[u8],

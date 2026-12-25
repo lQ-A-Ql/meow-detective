@@ -32,13 +32,6 @@ pub fn parse_web_access_log_with_stats(
     Ok((entries, stats))
 }
 
-pub fn parse_web_error_log(
-    content: &str,
-) -> Result<Vec<WebErrorLogEntry>, crate::LinuxArtifactError> {
-    let (entries, _) = parse_web_error_log_with_stats(content)?;
-    Ok(entries)
-}
-
 pub fn parse_web_error_log_with_stats(
     content: &str,
 ) -> Result<(Vec<WebErrorLogEntry>, LogLineStats), crate::LinuxArtifactError> {

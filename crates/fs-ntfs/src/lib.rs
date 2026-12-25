@@ -28,8 +28,7 @@ mod write_map;
 
 pub use attribute::{AttributeListEntry, DataAttributeExtent};
 pub use data_runs::{
-    parse_data_runs_bytes, parse_data_runs_ext, parse_mft_data_attribute,
-    parse_mft_data_runs_from_record, DataRun, MftDataAttribute,
+    parse_data_runs_bytes, parse_data_runs_ext, parse_mft_data_attribute, DataRun, MftDataAttribute,
 };
 pub use directory::NtfsDirectoryEntry;
 pub use file_stream::NtfsFileReader;

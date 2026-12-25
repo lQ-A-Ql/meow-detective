@@ -23,7 +23,7 @@ use evidence_emulation::CowDisk;
 use crate::emulation_bypass::{BypassCaseContext, EmulationBypassError};
 use common::{account_sort_key, read_passwd, read_shadow};
 
-pub use apply::{apply_linux_bypass, verify_shadow_content};
+pub use apply::apply_linux_bypass;
 pub use inspect::inspect_linux_bypass;
 pub use plan::{plan_linux_bypass, HostInPlacePlan, LinuxBypassPlan};
 

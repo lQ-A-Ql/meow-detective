@@ -225,12 +225,9 @@ if (Test-Path -LiteralPath $commandHandlerPath -PathType Leaf) {
 $analysisSourceUseCasePath = Join-Path $repoRoot 'crates/analysis-core/src/analysis_service/use_cases/source.rs'
 if (Test-Path -LiteralPath $analysisSourceUseCasePath -PathType Leaf) {
   $analysisSourceUseCase = Read-StrictUtf8 $analysisSourceUseCasePath
-  foreach ($required in @(
-    'open_ready_source_by_id(case_conn, case_root, case_id, data_source_id)?'
-  )) {
-    if (-not $analysisSourceUseCase.Contains($required)) {
-      $errors.Add("analysis source use case bypasses ready/platform routing: $required")
-    }
+  $compactAnalysisSource = [regex]::Replace($analysisSourceUseCase, '\s+', '')
+  if ($compactAnalysisSource -notmatch 'open_ready_source_read_only_by_id\(case_conn,case_root,case_id,data_source_id,?\)\?') {
+    $errors.Add('analysis source use case bypasses ready/platform routing: open_ready_source_read_only_by_id(case_conn, case_root, case_id, data_source_id)?')
   }
 }
 

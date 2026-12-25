@@ -65,10 +65,6 @@ pub fn parse_git_text(path: &str, text: &str) -> Vec<GitRecord> {
     parse_git_text_checked(path, text).unwrap_or_default()
 }
 
-pub fn parse_git_bytes(path: &str, bytes: &[u8]) -> Vec<GitRecord> {
-    parse_git_bytes_checked(path, bytes).unwrap_or_default()
-}
-
 pub fn parse_git_text_checked(
     path: &str,
     text: &str,

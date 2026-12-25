@@ -5,7 +5,7 @@ use persistence_source::SourceReadAccess;
 use persistence_sqlite::CaseReadAccess;
 use std::path::Path;
 
-use super::pagination::{query_timeline_filtered_for_case, query_timeline_for_case};
+use super::pagination::query_timeline_filtered_for_case;
 use super::query::{query_timeline, query_timeline_filtered};
 use super::{TimelineQuery, TimelineServiceError};
 use persistence_source::control::encode_source_scoped_id;
@@ -18,16 +18,6 @@ use source_kernel::resources::PerfSample;
 pub struct InstrumentedPage<T> {
     pub page: QueryPage<T>,
     pub performance_report: PerformanceReport,
-}
-
-pub fn query_timeline_for_case_instrumented(
-    case_conn: &(impl CaseReadAccess + ?Sized),
-    case_root: &Path,
-    case_id: &domain::CaseId,
-    offset: u64,
-    limit: u32,
-) -> Result<InstrumentedPage<TimelineRow>, TimelineServiceError> {
-    instrument(|| query_timeline_for_case(case_conn, case_root, case_id, offset, limit))
 }
 
 pub fn query_timeline_instrumented(

@@ -6,60 +6,18 @@ mod input;
 mod operation;
 mod preparation;
 
-use std::{path::Path, sync::Arc};
+use std::path::Path;
 
 use domain::bitlocker::BitLockerCatalogImport;
-use structure_runtime::structure_runtime::CapabilityEntry;
-use structure_runtime::structure_runtime::ExecutableRegistry;
-use structure_runtime::structure_runtime::UNLOCKED_CATALOG_ROLE;
 
 use super::{
     audit::{self, BitLockerAudit},
-    BitLockerRuntimeContext, BitLockerServiceError,
+    BitLockerServiceError,
 };
 
 pub(crate) use access::BitLockerReaderPort;
 pub(crate) use configuration::configure;
 pub use preparation::{prepare_unlocked_bitlocker_catalog, PreparedBitLockerCatalog};
-
-pub fn register_unlocked_bitlocker_catalog(
-    registry: &mut ExecutableRegistry,
-    prepared: &PreparedBitLockerCatalog,
-    runtimes: BitLockerRuntimeContext<'_>,
-) -> Result<(), BitLockerServiceError> {
-    prepared.identity.validate()?;
-    let selection = prepared.identity.selection();
-    configuration::register(
-        registry,
-        std::collections::BTreeMap::from([(
-            domain::structure::canonical_identity("source-capture-v1", &selection.capture)
-                .map_err(|_| {
-                    structure_runtime::structure_runtime::RuntimeError::InvalidRegistration
-                })?,
-            selection,
-        )]),
-        BitLockerReaderPort::Registered {
-            preview: Arc::clone(runtimes.preview_runtime),
-            registry: Arc::clone(runtimes.bitlocker_runtime),
-        },
-    )?;
-    Ok(())
-}
-
-pub fn unlocked_bitlocker_catalog_seed(
-    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
-    prepared: &PreparedBitLockerCatalog,
-    scope_id: &str,
-) -> Result<CapabilityEntry, BitLockerServiceError> {
-    prepared.identity.validate()?;
-    let mut seed = structure_runtime::structure_runtime::published_source_seed(
-        connection,
-        &prepared.identity.capture,
-        scope_id,
-    )?;
-    seed.native_roles = std::collections::BTreeSet::from([UNLOCKED_CATALOG_ROLE.into()]);
-    Ok(seed)
-}
 
 pub fn unlocked_bitlocker_catalog_response(
     connection: &mut persistence_sqlite::CaseWriteSession,

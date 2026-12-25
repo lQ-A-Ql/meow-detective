@@ -15,7 +15,6 @@ mod types;
 pub use cookies::{is_likely_encrypted, parse_chrome_cookies, parse_chrome_cookies_with_decryptor};
 pub use downloads::DownloadRow;
 pub use history::parse_chrome_history;
-pub use passwords::parse_chrome_passwords;
 pub(crate) use passwords::parse_chrome_passwords_from_connection;
 pub use passwords::parse_chrome_passwords_with_decryptor;
 pub use session::parse_chrome_session;

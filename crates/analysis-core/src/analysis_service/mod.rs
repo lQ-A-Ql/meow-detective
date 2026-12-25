@@ -65,8 +65,7 @@ pub use use_cases::{
     get_source_linux_summary, get_source_linux_system_config_page,
     get_source_plugin_family_entries, get_source_plugin_modules,
     get_source_registry_structured_summary, get_source_registry_summary, get_source_system_info,
-    open_ready_analysis_source, run_bound_analysis, run_bound_android_analysis, AnalysisSource,
-    AnalysisSourceReadRuntime,
+    run_bound_analysis, run_bound_android_analysis, AnalysisSource, AnalysisSourceReadRuntime,
 };
 
 pub const DEFAULT_SAMPLE_SIZE: u32 = 1000;

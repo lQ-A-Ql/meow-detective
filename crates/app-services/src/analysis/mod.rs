@@ -111,7 +111,6 @@ pub use crate::timeline_service::query_timeline_filtered_for_case;
 pub use crate::timeline_service::query_timeline_filtered_for_case_instrumented;
 pub use crate::timeline_service::query_timeline_filtered_instrumented;
 pub use crate::timeline_service::query_timeline_for_case;
-pub use crate::timeline_service::query_timeline_for_case_instrumented;
 pub use crate::timeline_service::query_timeline_instrumented;
 pub use crate::timeline_service::InstrumentedPage;
 pub use crate::timeline_service::TimelineProjectionPolicy;

@@ -25,8 +25,8 @@ pub use cron::{parse_crontab, parse_crontab_with_source_and_kind, CronJob, Cront
 pub use error::LinuxArtifactError;
 pub use faillog::{parse_faillog, FaillogRecord};
 pub use git::{
-    parse_git_bytes, parse_git_bytes_checked, parse_git_text, parse_git_text_checked,
-    supports_git_artifact_path, GitRecord,
+    parse_git_bytes_checked, parse_git_text, parse_git_text_checked, supports_git_artifact_path,
+    GitRecord,
 };
 pub use journal::{parse_journal, parse_journal_full, JournalEntry, JournalParseOutcome};
 pub use lastlog::{parse_lastlog, LastlogRecord};
@@ -50,8 +50,8 @@ pub use systemd::{
 };
 pub use web::{
     detect_web_findings, detect_web_shell, parse_apache_config, parse_nginx_config,
-    parse_web_access_log, parse_web_access_log_with_stats, parse_web_error_log,
-    parse_web_error_log_with_stats, WebAccessLogEntry, WebErrorLogEntry, WebFinding, WebSite,
+    parse_web_access_log, parse_web_access_log_with_stats, parse_web_error_log_with_stats,
+    WebAccessLogEntry, WebErrorLogEntry, WebFinding, WebSite,
 };
 pub use wtmp::{parse_wtmp, recover_wtmp_suffix, LoginRecord};
 pub mod ssh;

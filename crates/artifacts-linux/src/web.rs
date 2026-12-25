@@ -9,8 +9,7 @@ mod util;
 pub use config::{parse_apache_config, parse_nginx_config};
 pub use findings::{detect_web_findings, detect_web_shell};
 pub use logs::{
-    parse_web_access_log, parse_web_access_log_with_stats, parse_web_error_log,
-    parse_web_error_log_with_stats,
+    parse_web_access_log, parse_web_access_log_with_stats, parse_web_error_log_with_stats,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

@@ -45,7 +45,7 @@ pub(crate) fn configure(
     register(registry, selections, readers.clone())
 }
 
-pub(crate) fn register(
+fn register(
     registry: &mut ExecutableRegistry,
     selections: BTreeMap<String, BitLockerCatalogSelection>,
     readers: BitLockerReaderPort,

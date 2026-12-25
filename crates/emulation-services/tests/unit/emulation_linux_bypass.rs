@@ -1,4 +1,4 @@
-use super::apply::{already_configured, shadow_contents_match};
+use super::apply::already_configured;
 use super::common::{
     account_sort_key, configured_hash_replacement, is_interactive_shell, read_shadow,
     replacement_password_hash, shadow_expiry_day, SHA512_PASSWORD_HASH, SHADOW_PATH,
@@ -536,13 +536,6 @@ fn already_configured_detects_an_unchanged_shadow() {
     let shadow = "root:$6$same:1:0:99999:7:::\n";
     assert!(already_configured(shadow, shadow));
     assert!(!already_configured("root:$6$new:1:0:99999:7:::\n", shadow));
-}
-
-#[test]
-fn shadow_contents_match_rejects_a_mismatched_readback() {
-    let expected = "root:$6$a:1:0:99999:7:::\n";
-    assert!(shadow_contents_match(expected, expected).is_ok());
-    assert!(shadow_contents_match(expected, "root:$6$b:1:0:99999:7:::\n").is_err());
 }
 
 // ---------------------------------------------------------------------------

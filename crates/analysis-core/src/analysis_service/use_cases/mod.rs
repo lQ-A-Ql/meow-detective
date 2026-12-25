@@ -28,5 +28,5 @@ pub use queries::{
 };
 pub use result_read::current_artifacts_receipt;
 pub use runtime::AnalysisSourceReadRuntime;
-pub use source::{open_ready_analysis_source, AnalysisSource};
+pub use source::AnalysisSource;
 pub use system_info::get_source_system_info;

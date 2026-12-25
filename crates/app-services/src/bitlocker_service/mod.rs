@@ -17,8 +17,8 @@ mod status;
 mod use_cases;
 
 pub use catalog::{
-    prepare_unlocked_bitlocker_catalog, register_unlocked_bitlocker_catalog,
-    unlocked_bitlocker_catalog_response, unlocked_bitlocker_catalog_seed, PreparedBitLockerCatalog,
+    prepare_unlocked_bitlocker_catalog, unlocked_bitlocker_catalog_response,
+    PreparedBitLockerCatalog,
 };
 pub use context::BitLockerRuntimeContext;
 pub use dictionary::{

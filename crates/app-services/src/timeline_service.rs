@@ -10,7 +10,7 @@ mod query;
 pub use error::TimelineServiceError;
 pub use export::{
     query_timeline_filtered_for_case_instrumented, query_timeline_filtered_instrumented,
-    query_timeline_for_case_instrumented, query_timeline_instrumented, InstrumentedPage,
+    query_timeline_instrumented, InstrumentedPage,
 };
 pub use facets::get_timeline_facets_for_case;
 pub use pagination::{
