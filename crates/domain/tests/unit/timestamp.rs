@@ -1,5 +1,4 @@
 use super::*;
-use chrono::Timelike;
 
 #[test]
 fn validate_timestamp_valid() {
@@ -63,50 +62,26 @@ fn ntfs_time_to_datetime_zero() {
 }
 
 #[test]
+fn filetime_to_datetime_pre_unix_epoch_returns_none() {
+    assert!(filetime_to_datetime(116_444_735_999_999_999).is_none());
+}
+
+#[test]
+fn filetime_to_datetime_after_max_year_returns_none() {
+    // 2101-01-01 00:00:00 UTC in FILETIME (4133980800 * 10_000_000 + EPOCH_DIFF)
+    assert!(filetime_to_datetime(157_784_544_000_000_000).is_none());
+}
+
+#[test]
+fn filetime_to_datetime_preserves_100ns_precision() {
+    let ft: u64 = 132_539_328_000_123_456;
+    let dt = filetime_to_datetime(ft).unwrap();
+    assert_eq!(dt.timestamp(), 1_609_459_200);
+    assert_eq!(dt.timestamp_subsec_nanos(), 12_345_600);
+}
+
+#[test]
 fn unix_to_datetime_valid() {
     let dt = unix_to_datetime(1609459200).unwrap(); // 2021-01-01
     assert_eq!(dt.year(), 2021);
-}
-
-#[test]
-fn exfat_to_datetime_valid() {
-    // 2024-01-15 12:30:22 UTC
-    let timestamp = (44 << 25) | (1 << 20) | (15 << 15) | (12 << 10) | (30 << 4) | 11;
-    let dt = exfat_to_datetime(timestamp, 0, 0).unwrap();
-    assert_eq!(dt.year(), 2024);
-    assert_eq!(dt.month(), 1);
-    assert_eq!(dt.day(), 15);
-    assert_eq!(dt.hour(), 12);
-    assert_eq!(dt.minute(), 30);
-    assert_eq!(dt.second(), 22);
-}
-
-#[test]
-fn exfat_to_datetime_with_positive_offset() {
-    // 2024-01-15 12:30:00 UTC+8
-    let timestamp = (44 << 25) | (1 << 20) | (15 << 15) | (12 << 10) | (30 << 4);
-    let dt = exfat_to_datetime(timestamp, 0, 0x20).unwrap(); // 0x20 = 32 * 15 = 480 min = 8h
-    assert_eq!(dt.hour(), 4); // 12:30 - 8h = 04:30
-    assert_eq!(dt.minute(), 30);
-}
-
-#[test]
-fn exfat_to_datetime_with_negative_offset() {
-    // 2024-01-15 12:30:00 UTC-8
-    let timestamp = (44 << 25) | (1 << 20) | (15 << 15) | (12 << 10) | (30 << 4);
-    let dt = exfat_to_datetime(timestamp, 0, 0xE0).unwrap(); // 0xE0 = -32 * 15 = -480 min = -8h
-    assert_eq!(dt.hour(), 20); // 12:30 + 8h = 20:30
-    assert_eq!(dt.minute(), 30);
-}
-
-#[test]
-fn exfat_to_datetime_unknown_offset() {
-    let timestamp = (44 << 25) | (1 << 20) | (15 << 15) | (12 << 10) | (30 << 4);
-    let dt = exfat_to_datetime(timestamp, 0, 0xFF).unwrap();
-    assert_eq!(dt.hour(), 12); // treated as UTC
-}
-
-#[test]
-fn exfat_to_datetime_zero() {
-    assert!(exfat_to_datetime(0, 0, 0).is_none());
 }

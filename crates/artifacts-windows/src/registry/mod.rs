@@ -10,7 +10,6 @@ pub(crate) mod recovery;
 pub(crate) mod sam_edit;
 pub(crate) mod sam_structs;
 pub(crate) mod snapshot;
-pub(crate) mod util;
 
 #[cfg(test)]
 #[path = "../../tests/unit/registry/mod.rs"]

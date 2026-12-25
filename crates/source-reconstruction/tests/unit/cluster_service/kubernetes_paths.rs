@@ -52,6 +52,7 @@ fn preserves_original_path_and_deduplicates_case_and_separator_variants() {
     let mut collector = MemberArtifactCollector::new(DataSourceId("k8s-paths".to_string()));
     for path in [
         "\\etc\\kubernetes\\admin.conf",
+        "etc/kubernetes/admin.conf",
         "/etc/kubernetes/admin.conf",
         "/etc/kubernetes/ADMIN.CONF",
         "/etc/kubernetes/not-a-kubernetes-file.txt",

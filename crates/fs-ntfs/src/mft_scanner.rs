@@ -1,6 +1,7 @@
 use crate::file_name::FileNameNamespace;
 use crate::ValidatedRecord;
-use chrono::{DateTime, TimeZone, Utc};
+use chrono::{DateTime, Utc};
+use domain::timestamp::ntfs_time_to_datetime;
 
 const FILE_ATTRIBUTE_ENCRYPTED: u32 = 0x0000_4000;
 const FILE_ATTRIBUTE_HIDDEN: u32 = 0x0000_0002;
@@ -127,10 +128,10 @@ fn parse_mft_record(rec: &[u8], record_number: u64) -> Option<MftRecord> {
             0x10 => {
                 if let Some(content) = resident_content(rec, pos, len) {
                     if content.len() >= 0x30 {
-                        created_at = ntfs_to_datetime(read_ntfs_time(content, 0x00));
-                        modified_at = ntfs_to_datetime(read_ntfs_time(content, 0x08));
-                        changed_at = ntfs_to_datetime(read_ntfs_time(content, 0x10));
-                        accessed_at = ntfs_to_datetime(read_ntfs_time(content, 0x18));
+                        created_at = ntfs_time_to_datetime(read_ntfs_time(content, 0x00));
+                        modified_at = ntfs_time_to_datetime(read_ntfs_time(content, 0x08));
+                        changed_at = ntfs_time_to_datetime(read_ntfs_time(content, 0x10));
+                        accessed_at = ntfs_time_to_datetime(read_ntfs_time(content, 0x18));
                     }
                     si_flags = read_u32_at(content, STANDARD_INFORMATION_FILE_ATTRIBUTES_OFFSET);
                 }
@@ -152,10 +153,10 @@ fn parse_mft_record(rec: &[u8], record_number: u64) -> Option<MftRecord> {
                                 let reference = u64::from_le_bytes(content[0..8].try_into().ok()?);
                                 parent_ref = reference & 0x0000_FFFF_FFFF_FFFF;
                                 parent_sequence_number = (reference >> 48) as u16;
-                                fn_created = ntfs_to_datetime(read_ntfs_time(content, 0x08));
-                                fn_modified = ntfs_to_datetime(read_ntfs_time(content, 0x10));
-                                fn_changed = ntfs_to_datetime(read_ntfs_time(content, 0x18));
-                                fn_accessed = ntfs_to_datetime(read_ntfs_time(content, 0x20));
+                                fn_created = ntfs_time_to_datetime(read_ntfs_time(content, 0x08));
+                                fn_modified = ntfs_time_to_datetime(read_ntfs_time(content, 0x10));
+                                fn_changed = ntfs_time_to_datetime(read_ntfs_time(content, 0x18));
+                                fn_accessed = ntfs_time_to_datetime(read_ntfs_time(content, 0x20));
                                 if !is_dir && content.len() >= 0x38 {
                                     fn_real_size = Some(u64::from_le_bytes(
                                         content[0x30..0x38].try_into().ok()?,
@@ -379,23 +380,6 @@ fn read_ntfs_time(data: &[u8], offset: usize) -> u64 {
         return 0;
     }
     u64::from_le_bytes(data[offset..offset + 8].try_into().unwrap_or([0; 8]))
-}
-
-/// Convert NTFS timestamp to chrono DateTime.
-fn ntfs_to_datetime(ntfs_time: u64) -> Option<DateTime<Utc>> {
-    if ntfs_time == 0 {
-        return None;
-    }
-    // NTFS epoch: 1601-01-01, Unix epoch: 1970-01-01
-    // Difference in 100-nanosecond intervals: 116444736000000000
-    const NTFS_EPOCH_DIFF: u64 = 116_444_736_000_000_000;
-    if ntfs_time <= NTFS_EPOCH_DIFF {
-        return None;
-    }
-    let unix_100ns = ntfs_time - NTFS_EPOCH_DIFF;
-    let unix_secs = (unix_100ns / 10_000_000) as i64;
-    let unix_nanos = ((unix_100ns % 10_000_000) * 100) as u32;
-    Utc.timestamp_opt(unix_secs, unix_nanos).single()
 }
 
 #[cfg(test)]

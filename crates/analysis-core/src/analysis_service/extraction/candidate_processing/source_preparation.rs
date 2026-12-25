@@ -37,7 +37,7 @@ pub(super) fn candidate_read_limit(
         return artifacts_browser::sqlite::MAX_DATABASE_BYTES;
     }
     if capability.read_policy == CandidateReadPolicy::LinuxPathAware
-        && crate::analysis_service::extraction::containerd_images::is_metadata_path(
+        && evidence_access::bolt_reader_service::is_containerd_metadata_path(
             &normalize_evidence_path(&candidate.path),
         )
     {
@@ -108,7 +108,7 @@ where
         return Ok(ready_warning(candidate, capability, warning));
     }
     if capability.read_policy == CandidateReadPolicy::LinuxPathAware
-        && crate::analysis_service::extraction::containerd_images::is_metadata_path(
+        && evidence_access::bolt_reader_service::is_containerd_metadata_path(
             &normalize_evidence_path(&candidate.path),
         )
     {

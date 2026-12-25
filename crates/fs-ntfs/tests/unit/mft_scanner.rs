@@ -442,13 +442,13 @@ fn scanner_parse_chunk() {
 #[test]
 fn ntfs_time_conversion() {
     let ntfs_time: u64 = 127_111_680_000_000_000;
-    let dt = ntfs_to_datetime(ntfs_time).unwrap();
+    let dt = ntfs_time_to_datetime(ntfs_time).unwrap();
     assert_eq!(dt.year(), 2003);
 }
 
 #[test]
 fn zero_time_returns_none() {
-    assert!(ntfs_to_datetime(0).is_none());
+    assert!(ntfs_time_to_datetime(0).is_none());
 }
 
 #[test]

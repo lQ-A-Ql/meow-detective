@@ -3,7 +3,7 @@
 //! Provides consistent timestamp handling across all parsers and formats.
 //! All timestamps should be validated through this module to ensure consistency.
 
-use chrono::{DateTime, Datelike, NaiveDate, TimeZone, Utc};
+use chrono::{DateTime, Datelike, TimeZone, Utc};
 
 /// Minimum valid year for forensic timestamps (1970 = Unix epoch).
 const MIN_YEAR: i32 = 1970;
@@ -93,69 +93,6 @@ pub fn ntfs_time_to_datetime(ntfs_time: u64) -> Option<DateTime<Utc>> {
 /// ```
 pub fn unix_to_datetime(secs: i64) -> Option<DateTime<Utc>> {
     let dt = Utc.timestamp_opt(secs, 0).single()?;
-    validate_timestamp(dt)
-}
-
-/// Convert an exFAT timestamp to `DateTime<Utc>`.
-///
-/// exFAT timestamps are 32-bit values with:
-/// - Bits 31-25: Year (0-127, add 1980)
-/// - Bits 24-20: Month (1-12)
-/// - Bits 19-15: Day (1-31)
-/// - Bits 14-10: Hour (0-23)
-/// - Bits 9-4: Minute (0-59)
-/// - Bits 3-0: 2-second increment (0-29)
-///
-/// `increment_10ms` adds 0-199 milliseconds (in 10ms increments).
-/// `utc_offset` is in 15-minute increments from UTC (-48 to +48).
-/// 0xFF means unknown offset (treat as UTC).
-pub fn exfat_to_datetime(
-    timestamp: u32,
-    increment_10ms: u8,
-    utc_offset: u8,
-) -> Option<DateTime<Utc>> {
-    if timestamp == 0 {
-        return None;
-    }
-
-    let year = ((timestamp >> 25) & 0x7F) as i32 + 1980;
-    let month = (timestamp >> 20) & 0x1F;
-    let day = (timestamp >> 15) & 0x1F;
-    let hour = (timestamp >> 10) & 0x1F;
-    let minute = (timestamp >> 4) & 0x3F;
-    let second = (timestamp & 0x0F) * 2;
-
-    // Validate ranges
-    if !(1..=12).contains(&month)
-        || !(1..=31).contains(&day)
-        || hour > 23
-        || minute > 59
-        || second > 59
-    {
-        return None;
-    }
-
-    let naive = NaiveDate::from_ymd_opt(year, month, day)?.and_hms_milli_opt(
-        hour,
-        minute,
-        second,
-        increment_10ms as u32 * 10,
-    )?;
-
-    // Apply UTC offset
-    // 0xFF = unknown (treat as UTC)
-    // 0x01..0xDF = positive offset (+15 to +3435 minutes)
-    // 0xE0..0xFE = negative offset (-480 to -15 minutes)
-    let offset_minutes: i64 = if utc_offset == 0xFF {
-        0
-    } else if utc_offset <= 0xDF {
-        (utc_offset as i64) * 15
-    } else {
-        ((utc_offset as i64) - 256) * 15
-    };
-
-    let utc_naive = naive - chrono::Duration::minutes(offset_minutes);
-    let dt = utc_naive.and_utc();
     validate_timestamp(dt)
 }
 

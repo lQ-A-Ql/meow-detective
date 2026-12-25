@@ -1,8 +1,7 @@
 use std::collections::HashMap;
 
 use super::super::{
-    filetime_to_utc, RegistryHiveReader, RegistryValue, SamUser, REG_DWORD, SAM_ACCOUNT_DISABLED,
-    SAM_ACCOUNT_LOCKED,
+    RegistryHiveReader, RegistryValue, SamUser, REG_DWORD, SAM_ACCOUNT_DISABLED, SAM_ACCOUNT_LOCKED,
 };
 use super::records::parse_sam_f_record;
 
@@ -188,8 +187,8 @@ pub(super) fn extract_sam_user(
         comment: profile.comment,
         home_dir: profile.home_dir,
         profile_path: profile.profile_path,
-        last_login: filetime_to_utc(last_login),
-        password_last_set: filetime_to_utc(password_last_set),
+        last_login: domain::timestamp::filetime_to_datetime(last_login),
+        password_last_set: domain::timestamp::filetime_to_datetime(password_last_set),
         account_disabled: account_control & SAM_ACCOUNT_DISABLED != 0,
         account_locked: account_control & SAM_ACCOUNT_LOCKED != 0,
         // No reliable on-disk source in the SAM hive; kept for DTO stability.

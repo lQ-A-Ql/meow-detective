@@ -4,7 +4,6 @@ use super::constants::{
     MIN_VK_BODY, NK_SIGNATURE,
 };
 use super::{FreeCell, RecoveredKey, RecoveredValue};
-use crate::registry::util::filetime_to_dt;
 
 pub(super) fn try_recover_nk(
     bytes: &[u8],
@@ -22,7 +21,7 @@ pub(super) fn try_recover_nk(
     let last_written_raw = read_u64_at(cell_data, 4).unwrap_or(0);
     let last_written = (MIN_FILETIME..=MAX_FILETIME)
         .contains(&last_written_raw)
-        .then(|| filetime_to_dt(last_written_raw))
+        .then(|| domain::timestamp::filetime_to_datetime(last_written_raw))
         .flatten();
     let parent_offset = read_u32_at(cell_data, 12).unwrap_or(INVALID_OFFSET);
     let num_values = read_u32_at(cell_data, 0x24).unwrap_or(0);

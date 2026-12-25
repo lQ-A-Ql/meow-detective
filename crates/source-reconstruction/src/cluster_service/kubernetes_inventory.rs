@@ -6,7 +6,7 @@ use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use super::kubernetes_paths::{
-    classify_kubernetes_path, KubernetesArtifactKind, MAX_KUBERNETES_ARTIFACTS,
+    classify_kubernetes_path, normalize_path, KubernetesArtifactKind, MAX_KUBERNETES_ARTIFACTS,
 };
 use super::Result;
 
@@ -193,8 +193,4 @@ pub(super) fn discover_kubernetes_member_artifacts_cached(
         connection,
         data_source_id,
     )?))
-}
-
-fn normalize_path(path: &str) -> String {
-    path.replace('\\', "/").to_ascii_lowercase()
 }

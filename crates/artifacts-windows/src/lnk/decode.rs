@@ -1,4 +1,4 @@
-use chrono::{DateTime, TimeZone, Utc};
+use chrono::{DateTime, Utc};
 use std::io::Read;
 
 const MAX_LINK_BYTES: u64 = 64 * 1024 * 1024;
@@ -43,7 +43,7 @@ pub(crate) fn project_link(link: &shell::lnk::Link) -> DecodedLnk {
         ]
         .into_iter()
         .filter_map(|(field, event_type, ticks)| {
-            filetime_to_datetime(ticks).map(|value| LnkTimestamp {
+            domain::timestamp::filetime_to_datetime(ticks).map(|value| LnkTimestamp {
                 field,
                 event_type,
                 value,
@@ -79,15 +79,4 @@ fn join_target(base: &str, suffix: &str) -> String {
         base.trim_end_matches('\\'),
         suffix.trim_start_matches('\\')
     )
-}
-
-fn filetime_to_datetime(value: u64) -> Option<DateTime<Utc>> {
-    if value == 0 {
-        return None;
-    }
-    let seconds = i64::try_from(value / 10_000_000)
-        .ok()?
-        .checked_sub(11_644_473_600)?;
-    Utc.timestamp_opt(seconds, ((value % 10_000_000) * 100) as u32)
-        .single()
 }

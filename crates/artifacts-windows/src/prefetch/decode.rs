@@ -1,5 +1,5 @@
 use byteorder::{LittleEndian, ReadBytesExt};
-use chrono::{DateTime, Datelike, TimeZone, Utc};
+use chrono::{DateTime, Datelike, Utc};
 use std::io::{Cursor, Read};
 
 const SIGNATURE: &[u8; 4] = b"SCCA";
@@ -97,7 +97,9 @@ fn read_run_times(version: u32, info: &[u8]) -> Vec<DateTime<Utc>> {
         _ => return Vec::new(),
     };
     (0..slots)
-        .filter_map(|index| filetime_to_datetime(read_u64(info, offset + index * 8)?))
+        .filter_map(|index| {
+            domain::timestamp::filetime_to_datetime(read_u64(info, offset + index * 8)?)
+        })
         .filter(|timestamp| timestamp.year() > 2000 && timestamp.year() < 2100)
         .collect()
 }
@@ -119,15 +121,6 @@ fn read_utf16le_string(reader: &mut impl Read, byte_len: usize) -> Option<String
         .map(|chunk| u16::from_le_bytes([chunk[0], chunk[1]]))
         .collect::<Vec<_>>();
     String::from_utf16(&characters).ok()
-}
-
-fn filetime_to_datetime(value: u64) -> Option<DateTime<Utc>> {
-    if value == 0 || value >= 0x8000_0000_0000_0000 {
-        return None;
-    }
-    let seconds = (value / 10_000_000) as i64 - 11_644_473_600;
-    Utc.timestamp_opt(seconds, ((value % 10_000_000) * 100) as u32)
-        .single()
 }
 
 fn read_u32(data: &[u8], offset: usize) -> Option<u32> {

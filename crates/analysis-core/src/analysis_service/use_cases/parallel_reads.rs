@@ -145,7 +145,7 @@ impl ParallelArtifactReads {
         limit: usize,
     ) -> Option<CandidateSource> {
         if !self.independent
-            || crate::analysis_service::extraction::containerd_images::is_metadata_path(
+            || evidence_access::bolt_reader_service::is_containerd_metadata_path(
                 &crate::analysis_service::candidates::normalize_evidence_path(&candidate.path),
             )
         {

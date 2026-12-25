@@ -10,7 +10,7 @@ mod validation;
 pub use containers_bolt::worker_exit_code as bolt_worker_exit_code;
 pub use containers_bolt::BoltReadReport;
 pub use error::BoltReadError;
-pub use profile::BoltReadMode;
+pub use profile::{is_containerd_metadata_path, BoltReadMode, CONTAINERD_METADATA_PATH_SUFFIX};
 use sha2::{Digest, Sha256};
 use source_kernel::resources::ResourcePermit;
 use source_kernel::resources::Resources;

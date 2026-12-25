@@ -46,7 +46,7 @@ pub fn classify_kubernetes_path(path: &str) -> Option<KubernetesArtifactKind> {
     classify_normalized_path(&normalized)
 }
 
-fn normalize_path(path: &str) -> String {
+pub(super) fn normalize_path(path: &str) -> String {
     let path = path.replace('\\', "/").to_ascii_lowercase();
     if path.starts_with('/') {
         path
@@ -140,7 +140,7 @@ fn is_kubeconfig(path: &str) -> bool {
 }
 
 fn is_runtime_metadata(path: &str) -> bool {
-    path.ends_with("/io.containerd.metadata.v1.bolt/meta.db")
+    evidence_access::bolt_reader_service::is_containerd_metadata_path(path)
         || path.contains("/var/lib/containers/storage/overlay-containers/")
 }
 

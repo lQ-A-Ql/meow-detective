@@ -1,5 +1,3 @@
-use chrono::{DateTime, TimeZone, Utc};
-
 pub(crate) fn rot13_decode(encoded: &str) -> String {
     encoded
         .chars()
@@ -12,7 +10,7 @@ pub(crate) fn rot13_decode(encoded: &str) -> String {
 }
 
 pub(crate) fn windows_filetime_to_rfc3339(filetime: u64) -> Option<String> {
-    filetime_to_utc(filetime).map(|dt| dt.to_rfc3339())
+    domain::timestamp::filetime_to_datetime(filetime).map(|dt| dt.to_rfc3339())
 }
 
 pub(crate) fn extract_utf16le_from_binary(data: &[u8]) -> Option<String> {
@@ -37,13 +35,4 @@ pub(crate) fn extract_utf16le_from_binary(data: &[u8]) -> Option<String> {
         .take_while(|unit| *unit != 0)
         .collect();
     (!units.is_empty()).then(|| String::from_utf16_lossy(&units))
-}
-
-pub(crate) fn filetime_to_utc(filetime: u64) -> Option<DateTime<Utc>> {
-    if filetime == 0 {
-        return None;
-    }
-    let unix_seconds = (filetime / 10_000_000).saturating_sub(11_644_473_600);
-    let nanos = ((filetime % 10_000_000) * 100) as u32;
-    Utc.timestamp_opt(unix_seconds as i64, nanos).single()
 }

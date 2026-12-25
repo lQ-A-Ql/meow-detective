@@ -1,6 +1,12 @@
 use containers_bolt::{BoltReadOptions, BoltWorkerInput, BoltWorkerLimits};
 use source_kernel::resources::MIB;
 
+pub const CONTAINERD_METADATA_PATH_SUFFIX: &str = "/io.containerd.metadata.v1.bolt/meta.db";
+
+pub fn is_containerd_metadata_path(normalized_path: &str) -> bool {
+    normalized_path.ends_with(CONTAINERD_METADATA_PATH_SUFFIX)
+}
+
 #[derive(Debug, Clone, Copy)]
 pub enum BoltReadMode {
     EtcdMetadata,

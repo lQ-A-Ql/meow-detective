@@ -10,10 +10,6 @@ use evidence_access::bolt_reader_service::{
 };
 use std::{collections::BTreeMap, sync::atomic::AtomicBool};
 
-pub(crate) fn is_metadata_path(path: &str) -> bool {
-    path.ends_with("/io.containerd.metadata.v1.bolt/meta.db")
-}
-
 pub(super) fn extract(
     conn: &(impl persistence_source::SourceReadAccess + ?Sized),
     candidate: &EvidenceCandidate,
