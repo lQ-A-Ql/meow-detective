@@ -13,6 +13,7 @@ struct Registry {
     stores: HashMap<PathBuf, CachedStore>,
     opening: HashMap<PathBuf, Weak<Mutex<()>>>,
     closing: HashSet<PathBuf>,
+    retiring: HashMap<PathBuf, Weak<RetiredStore>>,
     clock: u64,
 }
 
@@ -20,6 +21,25 @@ struct CachedStore {
     store: Arc<SourceStore>,
     last_used: u64,
     catalog_base: bool,
+}
+
+// An idle store stays discoverable until the last cache-owned reference has
+// been dropped. Either eviction or a concurrent closer may do the work.
+type RetiredStore = Mutex<Option<CachedStore>>;
+
+fn drop_retired_store(store: &RetiredStore) {
+    // Keep the per-generation lock until destruction is done, not the global
+    // registry lock. This operation never waits for external readers to drop.
+    let mut pending = store
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    drop(pending.take());
+}
+
+fn drop_retired_stores(stores: Vec<Arc<RetiredStore>>) {
+    for store in stores {
+        drop_retired_store(&store);
+    }
 }
 
 static REGISTRY: OnceLock<Mutex<Registry>> = OnceLock::new();
@@ -133,7 +153,7 @@ pub(super) fn open_store(
             remember_catalog(&mut registry, &store, last_used);
             let retired = take_idle_stores(&mut registry);
             drop(registry);
-            drop(retired);
+            drop_retired_stores(retired);
             return Ok(store);
         }
         if let Some(lock) = registry.opening.get(&source_root).and_then(Weak::upgrade) {
@@ -168,7 +188,7 @@ pub(super) fn open_store(
             remember_catalog(&mut registry, &store, last_used);
             let retired = take_idle_stores(&mut registry);
             drop(registry);
-            drop(retired);
+            drop_retired_stores(retired);
             return Ok(store);
         }
     }
@@ -190,7 +210,7 @@ pub(super) fn open_store(
     remember_catalog(&mut registry, &store, last_used);
     let retired = take_idle_stores(&mut registry);
     drop(registry);
-    drop(retired);
+    drop_retired_stores(retired);
     Ok(store)
 }
 
@@ -219,7 +239,7 @@ fn close_source_directory(
     sql: Option<crate::control::connections::SourceGenerationGcGuard>,
 ) -> Result<Option<SourceStoreCloseGuard>, StorageRuntimeError> {
     let registry = REGISTRY.get_or_init(|| Mutex::new(Registry::default()));
-    let removed = {
+    let (removed, retiring) = {
         let mut registry = registry
             .lock()
             .map_err(|_| StorageRuntimeError::RegistryPoisoned)?;
@@ -244,15 +264,23 @@ fn close_source_directory(
             return Ok(None);
         }
         registry.closing.insert(directory.clone());
-        paths
+        let removed = paths
             .iter()
             .filter_map(|path| registry.stores.remove(path))
-            .collect::<Vec<_>>()
+            .collect::<Vec<_>>();
+        let retiring = registry
+            .retiring
+            .iter()
+            .filter(|(path, _)| path.starts_with(&directory))
+            .filter_map(|(_, store)| store.upgrade())
+            .collect();
+        (removed, retiring)
     };
     let closing = ClosingMark {
         paths: vec![directory.clone()],
     };
     drop(removed);
+    drop_retired_stores(retiring);
     let Some(shared) = persistence_fjall::close_shared_source_stores_under(&directory)
         .map_err(StorageRuntimeError::Source)?
     else {
@@ -271,35 +299,54 @@ pub fn close_source_store_at_path(
 ) -> Result<Option<SourceStoreCloseGuard>, StorageRuntimeError> {
     let source_root = canonicalize_or_resolve(source_root)?;
     let registry = REGISTRY.get_or_init(|| Mutex::new(Registry::default()));
-    let cached = {
+    let (cached, retiring) = {
         let mut registry = registry
             .lock()
             .map_err(|_| StorageRuntimeError::RegistryPoisoned)?;
-        if registry
+        let blocked = if registry
             .closing
             .iter()
             .any(|path| path.starts_with(&source_root) || source_root.starts_with(path))
-            || registry
-                .opening
-                .get(&source_root)
-                .and_then(Weak::upgrade)
-                .is_some()
-            || registry.stores.get(&source_root).is_some_and(|cached| {
-                Arc::strong_count(&cached.store) > 1 || !cached.store.is_exclusively_owned()
-            })
         {
+            Some("closing")
+        } else if registry
+            .opening
+            .get(&source_root)
+            .is_some_and(|lock| lock.strong_count() > 0)
+        {
+            Some("opening")
+        } else if registry.stores.get(&source_root).is_some_and(|cached| {
+            Arc::strong_count(&cached.store) > 1 || !cached.store.is_exclusively_owned()
+        }) {
+            Some("borrowed")
+        } else {
+            None
+        };
+        if let Some(reason) = blocked {
+            tracing::trace!(target: "meow_import_postprocess", stage = "sourceStoreCloseBlocked",
+                generation = ?source_root.file_name(), reason, "generation close admission denied");
             return Ok(None);
         }
         registry.closing.insert(source_root.clone());
-        registry.stores.remove(&source_root)
+        (
+            registry.stores.remove(&source_root),
+            registry.retiring.get(&source_root).and_then(Weak::upgrade),
+        )
     };
     let closing = ClosingMark {
         paths: vec![source_root.clone()],
     };
     drop(cached);
+    if let Some(retiring) = retiring {
+        tracing::trace!(target: "meow_import_postprocess", stage = "sourceStoreRetirementHandoff",
+            generation = ?source_root.file_name(), "draining cache-owned generation before close");
+        drop_retired_store(&retiring);
+    }
     let Some(shared) = persistence_fjall::close_shared_source_stores_under(&source_root)
         .map_err(StorageRuntimeError::Source)?
     else {
+        tracing::trace!(target: "meow_import_postprocess", stage = "sourceStoreCloseBlocked",
+            generation = ?source_root.file_name(), reason = "shared", "generation close admission denied");
         return Ok(None);
     };
     Ok(Some(SourceStoreCloseGuard {
@@ -351,7 +398,10 @@ fn remember_catalog(registry: &mut Registry, store: &SourceStore, last_used: u64
     entry.catalog_base = true;
 }
 
-fn take_idle_stores(registry: &mut Registry) -> Vec<CachedStore> {
+fn take_idle_stores(registry: &mut Registry) -> Vec<Arc<RetiredStore>> {
+    registry
+        .retiring
+        .retain(|_, store| store.strong_count() > 0);
     let count = registry
         .stores
         .len()
@@ -362,8 +412,10 @@ fn take_idle_stores(registry: &mut Registry) -> Vec<CachedStore> {
     let mut candidates = registry
         .stores
         .iter()
-        .filter(|(_, cached)| {
-            Arc::strong_count(&cached.store) == 1 && cached.store.is_exclusively_owned()
+        .filter(|(path, cached)| {
+            !registry.retiring.contains_key(*path)
+                && Arc::strong_count(&cached.store) == 1
+                && cached.store.is_exclusively_owned()
         })
         // Keep the live verified base ahead of transient overlays. Its proof
         // remains tied to the open engine, not to a path or a stale digest.
@@ -373,13 +425,18 @@ fn take_idle_stores(registry: &mut Registry) -> Vec<CachedStore> {
     candidates
         .into_iter()
         .take(count)
-        .map(|(_, _, path)| {
-            registry
-                .stores
-                .remove(&path)
-                .expect("selected store exists")
-        })
+        .map(|(_, _, path)| retire_idle_store(registry, path))
         .collect()
+}
+
+fn retire_idle_store(registry: &mut Registry, path: PathBuf) -> Arc<RetiredStore> {
+    let store = registry
+        .stores
+        .remove(&path)
+        .expect("selected store exists");
+    let retired = Arc::new(Mutex::new(Some(store)));
+    registry.retiring.insert(path, Arc::downgrade(&retired));
+    retired
 }
 
 #[cfg(test)]

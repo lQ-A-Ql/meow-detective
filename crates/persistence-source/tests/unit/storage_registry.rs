@@ -27,16 +27,81 @@ fn eviction_transfers_database_ownership_until_the_caller_releases_retired_store
     let retired = take_idle_stores(&mut registry);
     assert_eq!(registry.stores.len(), MAX_CACHED_SOURCE_STORES);
     assert_eq!(retired.len(), 1);
-    assert_eq!(retired[0].store.database().path(), oldest);
+    assert!(Arc::ptr_eq(
+        &registry.retiring[&oldest].upgrade().unwrap(),
+        &retired[0],
+    ));
     assert!(!registry.stores.contains_key(&oldest));
     assert!(persistence_fjall::close_shared_source_stores_under(&oldest)
         .unwrap()
         .is_none());
     drop(registry);
-    drop(retired);
+    drop_retired_stores(retired);
     assert!(persistence_fjall::close_shared_source_stores_under(&oldest)
         .unwrap()
         .is_some());
+}
+
+#[test]
+fn sealed_build_publishes_during_idle_eviction_but_not_with_a_live_snapshot() {
+    use crate::publication::{
+        finalize_source_build_db, open_fresh_source_build_db, publish_source_build_db,
+        seal_catalog_generation, CatalogProjection,
+    };
+    use domain::DataSourceId;
+    use std::sync::atomic::AtomicBool;
+
+    let root = tempfile::tempdir().unwrap();
+    let source = DataSourceId("publish-while-evicting".into());
+    let attempt = "11111111-1111-4111-8111-111111111111";
+    let layout =
+        persistence_fjall::SourceBuildLayout::for_case_source(root.path(), &source.0, attempt)
+            .unwrap();
+    let session = open_fresh_source_build_db(root.path(), &source, attempt).unwrap();
+    std::fs::create_dir(layout.build_path()).unwrap();
+    let build = crate::runtime::require_source_store_for_write(&session).unwrap();
+    seal_catalog_generation(
+        &session,
+        &source,
+        attempt,
+        &"00".repeat(32),
+        CatalogProjection::SourceOnly,
+        &AtomicBool::new(false),
+    )
+    .unwrap();
+    finalize_source_build_db(&session).unwrap();
+    drop(session);
+    let snapshot = build.database().read_snapshot();
+    let path = build.database().path().to_owned();
+    drop(build);
+    let error = publish_source_build_db(root.path(), &source, attempt).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("native source build is still in use"),
+        "{error}"
+    );
+    assert!(layout.build_path().is_dir());
+    assert!(!layout.published_path().exists());
+
+    // Pause eviction after removing the cache entry, before its owner is
+    // dropped. A real publisher must take over that owner without waiting for
+    // this thread or mistaking it for an external reader.
+    let retired = {
+        let mut registry = REGISTRY.get().unwrap().lock().unwrap();
+        drop(snapshot);
+        retire_idle_store(&mut registry, path)
+    };
+    let run_root = root.path().to_owned();
+    let published =
+        std::thread::spawn(move || publish_source_build_db(&run_root, &source, attempt))
+            .join()
+            .unwrap()
+            .unwrap();
+    assert!(retired.lock().unwrap().is_none());
+    assert!(!layout.build_path().exists());
+    assert!(layout.published_path().is_dir());
+    assert!(published.is_file());
 }
 
 #[test]
@@ -58,7 +123,16 @@ fn eviction_retains_borrowed_stores_and_snapshots_and_selects_oldest_idle_owners
     assert_eq!(retired.len(), 4);
     for (retired, index) in retired.iter().zip(2..6) {
         assert_eq!(
-            retired.store.database().path().file_name().unwrap(),
+            retired
+                .lock()
+                .unwrap()
+                .as_ref()
+                .unwrap()
+                .store
+                .database()
+                .path()
+                .file_name()
+                .unwrap(),
             index.to_string().as_str()
         );
     }
@@ -139,7 +213,8 @@ fn overlay_churn_retains_the_verified_base_without_growing_the_idle_cache() {
     drop(base);
     for index in 1..=8 {
         insert(&mut registry, root.path(), index);
-        drop(take_idle_stores(&mut registry));
+        let retired = take_idle_stores(&mut registry);
+        drop_retired_stores(retired);
     }
     assert_eq!(registry.stores.len(), MAX_CACHED_SOURCE_STORES);
     assert!(registry.stores[&base_path].catalog_base);
