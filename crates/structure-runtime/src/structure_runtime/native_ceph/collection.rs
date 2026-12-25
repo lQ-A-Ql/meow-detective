@@ -104,10 +104,39 @@ impl StructureOperation for CephCollectionOperation {
             .map_err(|_| RuntimeError::InvalidDefinition)?;
         super::binding::validate_inputs(&parameters.inputs, activity, context)?;
         context.require_running_activity(&context.connection, activity)?;
-        let result = super::planning::discover(
+        let cached = {
+            let state = self.state.lock().map_err(|_| super::state_error())?;
+            parameters
+                .inputs
+                .iter()
+                .map(|input| {
+                    state
+                        .sources
+                        .get(&input.capability.id)
+                        .filter(|binding| binding.input == *input)
+                        .map(|binding| binding.evidence.clone())
+                })
+                .collect::<Vec<_>>()
+        };
+        let mut sources = Vec::with_capacity(parameters.inputs.len());
+        for (input, cached_evidence) in parameters.inputs.iter().zip(cached) {
+            let evidence = match cached_evidence {
+                Some(evidence) => evidence,
+                None => super::evidence::query(
+                    &context.connection,
+                    context.case_root,
+                    &input.capture,
+                    context.cancel,
+                )?
+                .ok_or(RuntimeError::InvalidOutput)?,
+            };
+            sources.push(evidence);
+        }
+        let result = super::planning::discover_from_sources(
             &context.connection,
             context.case_root,
             &parameters.inputs,
+            sources,
             context.cancel,
         )?;
         let output = super::binding::seal(activity, context, NativeCephResult::Discovery(result))?;

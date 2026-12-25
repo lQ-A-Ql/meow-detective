@@ -12,8 +12,8 @@ mod materialization;
 mod replicas;
 
 pub use authorized::{
-    load_rbd_inputs, materialize_rbd_source_from_inputs, validate_rbd_registration,
-    AuthorizedRbdInputs, AuthorizedRbdMaterialization,
+    load_rbd_input_for_image, load_rbd_inputs, materialize_rbd_source_from_inputs,
+    validate_rbd_registration, AuthorizedRbdInputs, AuthorizedRbdMaterialization,
 };
 pub use materialization::verify_derived_source_catalog;
 

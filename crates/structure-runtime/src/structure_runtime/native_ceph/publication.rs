@@ -109,11 +109,12 @@ pub(super) fn validate_stored(
         .iter()
         .map(|input| DataSourceId(input.capture.source.source_id.clone()))
         .collect::<Vec<_>>();
-    let parents = source_reconstruction::derived_source_service::load_rbd_inputs(
+    let parents = source_reconstruction::derived_source_service::load_rbd_input_for_image(
         connection,
         root,
         &domain::CaseId(source.case_id.clone()),
         &ids,
+        &result.plan.image_id,
         cancel,
     )
     .map_err(super::errors::derived)?;

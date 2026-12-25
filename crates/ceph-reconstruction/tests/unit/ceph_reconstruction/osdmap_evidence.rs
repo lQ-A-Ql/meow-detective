@@ -2,6 +2,16 @@ use std::path::Path;
 
 use super::*;
 
+fn resolve_policy(
+    case_root: &Path,
+    cluster_id: &str,
+    pool_id: Option<i64>,
+) -> Result<Option<OsdMapPolicyResolution>, OsdMapEvidenceError> {
+    load_verified(case_root, cluster_id)?
+        .map(|document| document.resolve_policy(pool_id))
+        .transpose()
+}
+
 fn document(pool_count: &str, digest: &str) -> String {
     format!(
         r#"{{"schemaVersion":2,"evidenceKind":"ceph_osdmap_poolmap","clusterId":"cluster-1","cephFsid":"11111111-1111-1111-1111-111111111111","cephRevision":"reef-18.2.1","epoch":17,"pools":{pool_count},"osds":[{{"osdId":1,"osdUuid":"22222222-2222-2222-2222-222222222222","up":true,"in":true,"weight":1000000,"address":"10.0.0.1:6800","cephFsid":"11111111-1111-1111-1111-111111111111"}}],"evidenceDigest":"{digest}","source":{{"sourceKind":"offline_snapshot","sourceId":"snapshot-17"}},"osdmapPayloadDigest":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","poolmapPayloadDigest":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","mapBindingDigest":"placeholder-binding","epochHistory":[{{"epoch":17,"osdmapPayloadDigest":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","poolmapPayloadDigest":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","mapBindingDigest":"placeholder-binding"}}]}}"#

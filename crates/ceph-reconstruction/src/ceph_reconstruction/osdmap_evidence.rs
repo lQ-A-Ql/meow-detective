@@ -1,5 +1,5 @@
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeSet, HashMap},
     io::Read,
     path::{Path, PathBuf},
 };
@@ -111,42 +111,66 @@ struct OsdRecord {
     ceph_fsid: String,
 }
 
-pub(crate) fn resolve_policy(
-    case_root: &Path,
-    cluster_id: &str,
-    pool_id: Option<i64>,
-) -> Result<Option<OsdMapPolicyResolution>, OsdMapEvidenceError> {
-    validate_cluster_id(cluster_id)?;
-    let path = evidence_path(case_root, cluster_id, EVIDENCE_FILE);
-    let payload = match read_evidence_payload(&path)? {
-        Some(payload) => payload,
-        None => return Ok(None),
-    };
-    let mut document: EvidenceDocument =
-        serde_json::from_slice(&payload).map_err(|_| OsdMapEvidenceError::Json)?;
-    validate_document(&document, cluster_id)?;
-    let provided_digest = document.evidence_digest.clone();
-    let expected_digest = canonical_digest(&mut document)?;
-    if provided_digest != expected_digest {
-        return Err(OsdMapEvidenceError::DigestMismatch);
-    }
-    let _pool = match pool_id {
-        Some(pool_id) => document
-            .pools
-            .iter()
-            .find(|pool| pool.pool_id == pool_id)
-            .ok_or(OsdMapEvidenceError::PoolNotFound)?,
-        None if document.pools.len() == 1 => &document.pools[0],
-        None => return Err(OsdMapEvidenceError::Invalid("pool binding")),
-    };
-    Err(OsdMapEvidenceError::PlacementNotProven)
+#[derive(Debug)]
+pub(crate) struct VerifiedOsdMapDocument {
+    ceph_fsid: String,
+    pools: HashMap<i64, PoolRecord>,
+    osds_by_id: HashMap<u32, (Uuid, String)>,
 }
 
-pub fn validate_inventory_membership(
+impl VerifiedOsdMapDocument {
+    pub(crate) fn resolve_policy(
+        &self,
+        pool_id: Option<i64>,
+    ) -> Result<OsdMapPolicyResolution, OsdMapEvidenceError> {
+        let _pool = match pool_id {
+            Some(pool_id) => self
+                .pools
+                .get(&pool_id)
+                .ok_or(OsdMapEvidenceError::PoolNotFound)?,
+            None if self.pools.len() == 1 => self
+                .pools
+                .values()
+                .next()
+                .ok_or(OsdMapEvidenceError::Invalid("pool binding"))?,
+            None => return Err(OsdMapEvidenceError::Invalid("pool binding")),
+        };
+        Err(OsdMapEvidenceError::PlacementNotProven)
+    }
+
+    pub(crate) fn validate_membership(
+        &self,
+        identities: &[ReplicaIdentity],
+    ) -> Result<usize, OsdMapEvidenceError> {
+        for identity in identities {
+            let osd_id = identity
+                .osd_id
+                .ok_or(OsdMapEvidenceError::ReplicaIdentityMismatch)?;
+            let (expected_uuid, expected_fsid) = self
+                .osds_by_id
+                .get(&osd_id)
+                .ok_or(OsdMapEvidenceError::ReplicaNotInMap)?;
+            let Some(osd_uuid) = identity.osd_uuid.as_deref() else {
+                return Err(OsdMapEvidenceError::ReplicaIdentityMismatch);
+            };
+            let Some(ceph_fsid) = identity.ceph_fsid.as_deref() else {
+                return Err(OsdMapEvidenceError::ReplicaIdentityMismatch);
+            };
+            if Uuid::parse_str(osd_uuid).ok() != Some(*expected_uuid)
+                || ceph_fsid != self.ceph_fsid
+                || ceph_fsid != expected_fsid
+            {
+                return Err(OsdMapEvidenceError::ReplicaIdentityMismatch);
+            }
+        }
+        Ok(self.osds_by_id.len())
+    }
+}
+
+pub(crate) fn load_verified(
     case_root: &Path,
     cluster_id: &str,
-    identities: &[ReplicaIdentity],
-) -> Result<Option<usize>, OsdMapEvidenceError> {
+) -> Result<Option<VerifiedOsdMapDocument>, OsdMapEvidenceError> {
     validate_cluster_id(cluster_id)?;
     let path = evidence_path(case_root, cluster_id, EVIDENCE_FILE);
     let payload = match read_evidence_payload(&path)? {
@@ -160,29 +184,32 @@ pub fn validate_inventory_membership(
     if canonical_digest(&mut document)? != provided_digest {
         return Err(OsdMapEvidenceError::DigestMismatch);
     }
-    for identity in identities {
-        let osd_id = identity
-            .osd_id
-            .ok_or(OsdMapEvidenceError::ReplicaIdentityMismatch)?;
-        let expected = document
-            .osds
-            .iter()
-            .find(|osd| osd.osd_id == osd_id)
-            .ok_or(OsdMapEvidenceError::ReplicaNotInMap)?;
-        let Some(osd_uuid) = identity.osd_uuid.as_deref() else {
-            return Err(OsdMapEvidenceError::ReplicaIdentityMismatch);
-        };
-        let Some(ceph_fsid) = identity.ceph_fsid.as_deref() else {
-            return Err(OsdMapEvidenceError::ReplicaIdentityMismatch);
-        };
-        if Uuid::parse_str(osd_uuid).ok() != Uuid::parse_str(&expected.osd_uuid).ok()
-            || ceph_fsid != document.ceph_fsid
-            || ceph_fsid != expected.ceph_fsid
-        {
-            return Err(OsdMapEvidenceError::ReplicaIdentityMismatch);
-        }
+    let pools = document
+        .pools
+        .into_iter()
+        .map(|pool| (pool.pool_id, pool))
+        .collect();
+    let mut osds_by_id = HashMap::with_capacity(document.osds.len());
+    for osd in document.osds {
+        let osd_uuid = Uuid::parse_str(&osd.osd_uuid)
+            .map_err(|_| OsdMapEvidenceError::Invalid("OSD identity"))?;
+        osds_by_id.insert(osd.osd_id, (osd_uuid, osd.ceph_fsid));
     }
-    Ok(Some(document.osds.len()))
+    Ok(Some(VerifiedOsdMapDocument {
+        ceph_fsid: document.ceph_fsid,
+        pools,
+        osds_by_id,
+    }))
+}
+
+pub fn validate_inventory_membership(
+    case_root: &Path,
+    cluster_id: &str,
+    identities: &[ReplicaIdentity],
+) -> Result<Option<usize>, OsdMapEvidenceError> {
+    load_verified(case_root, cluster_id)?
+        .map(|document| document.validate_membership(identities))
+        .transpose()
 }
 
 pub fn evidence_is_present(

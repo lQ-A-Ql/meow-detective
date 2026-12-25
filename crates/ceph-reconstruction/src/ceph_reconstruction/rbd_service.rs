@@ -10,8 +10,9 @@ use persistence_source::SourceReadSession;
 use thiserror::Error;
 
 use super::{
-    assess_inventory_coverage, detect_rbd_image_filesystem, discover_rbd_images,
-    RadosReplicaSource, RbdImageDescriptor, RbdReplicaPolicy, SourceDbRadosObjectProvider,
+    assess_inventory_coverage, detect_rbd_image_filesystem, discover_rbd_image,
+    discover_rbd_images, RadosReplicaSource, RbdImageDescriptor, RbdReplicaPolicy,
+    SourceDbRadosObjectProvider,
 };
 
 #[derive(Debug, Error)]
@@ -65,6 +66,41 @@ pub fn discover_rbd_images_from_case_storage(
     discover_rbd_descriptors_with_case_storage(case_root, replicas)
 }
 
+pub fn discover_rbd_image_from_case_storage(
+    case_root: &Path,
+    replicas: &[RadosReplicaSource],
+    image_id: &str,
+) -> Result<Option<RbdImageDescriptor>, RbdReconstructionError> {
+    validate_replica_bindings(replicas, None)?;
+    validate_image_id(image_id, &replicas[0].inventory_id)?;
+    let mut images = BTreeMap::new();
+    for replica in replicas {
+        let mut aggregate = load_replica_omap_aggregate(replica)?;
+        if let Some(header) = aggregate
+            .rbd_headers
+            .iter_mut()
+            .find(|header| header.image_id == image_id)
+        {
+            if let Some(source) = open_complete_projected_source(case_root, replica)? {
+                if let Some(projected) =
+                    find_projected_header_in_source(&source, replica, image_id)?
+                {
+                    *header = projected;
+                }
+            }
+        }
+        if let Some(descriptor) = discover_rbd_image(&aggregate, image_id).map_err(|error| {
+            RbdReconstructionError::Catalog {
+                inventory_id: replica.inventory_id.clone(),
+                detail: error.to_string(),
+            }
+        })? {
+            merge_descriptor(&mut images, descriptor)?;
+        }
+    }
+    Ok(images.into_values().next())
+}
+
 /// Reads one RBD header from the Fjall parser projection when it is available.
 /// The source database remains the reference fallback for sources created before
 /// the projection was published. The bounded page prevents a malformed source
@@ -74,55 +110,10 @@ pub fn find_rbd_header_from_case_storage(
     replica: &RadosReplicaSource,
     image_id: &str,
 ) -> Result<Option<CephBluestoreRbdHeaderRecord>, RbdReconstructionError> {
-    if image_id.is_empty() || image_id.contains('\0') {
-        return Err(RbdReconstructionError::Catalog {
-            inventory_id: replica.inventory_id.clone(),
-            detail: "RBD image identity is invalid".to_owned(),
-        });
-    }
-    const HEADER_KIND: &str = "ceph_bluestore_rbd_headers";
-    const MAX_HEADERS: usize = 4096;
-    if let Ok(source) =
-        persistence_source::runtime::open_source_read_only(case_root, &replica.data_source_id.0)
-    {
-        let snapshot = source.snapshot();
-        if source
-            .source_projection_complete(&snapshot, &replica.data_source_id.0)
-            .map_err(|error| RbdReconstructionError::Catalog {
-                inventory_id: replica.inventory_id.clone(),
-                detail: error.to_string(),
-            })?
-        {
-            let page = source
-                .parser_list_by_field(
-                    &snapshot,
-                    ParserFieldQuery {
-                        source_id: &replica.data_source_id.0,
-                        kind: HEADER_KIND,
-                        field: "image_id",
-                        value: image_id,
-                    },
-                    None,
-                    ScanDirection::Forward,
-                    MAX_HEADERS,
-                )
-                .map_err(|error| RbdReconstructionError::Catalog {
-                    inventory_id: replica.inventory_id.clone(),
-                    detail: error.to_string(),
-                })?;
-            if page.records.len() > MAX_HEADERS {
-                return Err(RbdReconstructionError::Catalog {
-                    inventory_id: replica.inventory_id.clone(),
-                    detail: "RBD header projection exceeds the bounded query limit".to_owned(),
-                });
-            }
-            for record in page.records {
-                if let Some(header) =
-                    header_from_parser_record(&record, &replica.inventory_id, image_id)?
-                {
-                    return Ok(Some(header));
-                }
-            }
+    validate_image_id(image_id, &replica.inventory_id)?;
+    if let Some(source) = open_complete_projected_source(case_root, replica)? {
+        if let Some(header) = find_projected_header_in_source(&source, replica, image_id)? {
+            return Ok(Some(header));
         }
     }
     let connection = SourceReadSession::open_at_path(&replica.source_db_path).map_err(|error| {
@@ -137,6 +128,79 @@ pub fn find_rbd_header_from_case_storage(
             inventory_id: replica.inventory_id.clone(),
             detail: source_db_error_detail(&error),
         })
+}
+
+fn validate_image_id(image_id: &str, inventory_id: &str) -> Result<(), RbdReconstructionError> {
+    if image_id.is_empty() || image_id.contains('\0') {
+        return Err(RbdReconstructionError::Catalog {
+            inventory_id: inventory_id.to_owned(),
+            detail: "RBD image identity is invalid".to_owned(),
+        });
+    }
+    Ok(())
+}
+
+fn open_complete_projected_source(
+    case_root: &Path,
+    replica: &RadosReplicaSource,
+) -> Result<Option<persistence_source::runtime::ReadOnlySourceStorageHandle>, RbdReconstructionError>
+{
+    let Ok(source) =
+        persistence_source::runtime::open_source_read_only(case_root, &replica.data_source_id.0)
+    else {
+        return Ok(None);
+    };
+    let snapshot = source.snapshot();
+    if source
+        .source_projection_complete(&snapshot, &replica.data_source_id.0)
+        .map_err(|error| RbdReconstructionError::Catalog {
+            inventory_id: replica.inventory_id.clone(),
+            detail: error.to_string(),
+        })?
+    {
+        Ok(Some(source))
+    } else {
+        Ok(None)
+    }
+}
+
+fn find_projected_header_in_source(
+    source: &persistence_source::runtime::ReadOnlySourceStorageHandle,
+    replica: &RadosReplicaSource,
+    image_id: &str,
+) -> Result<Option<CephBluestoreRbdHeaderRecord>, RbdReconstructionError> {
+    const HEADER_KIND: &str = "ceph_bluestore_rbd_headers";
+    const MAX_HEADERS: usize = 4096;
+    let snapshot = source.snapshot();
+    let page = source
+        .parser_list_by_field(
+            &snapshot,
+            ParserFieldQuery {
+                source_id: &replica.data_source_id.0,
+                kind: HEADER_KIND,
+                field: "image_id",
+                value: image_id,
+            },
+            None,
+            ScanDirection::Forward,
+            MAX_HEADERS,
+        )
+        .map_err(|error| RbdReconstructionError::Catalog {
+            inventory_id: replica.inventory_id.clone(),
+            detail: error.to_string(),
+        })?;
+    if page.records.len() > MAX_HEADERS {
+        return Err(RbdReconstructionError::Catalog {
+            inventory_id: replica.inventory_id.clone(),
+            detail: "RBD header projection exceeds the bounded query limit".to_owned(),
+        });
+    }
+    for record in page.records {
+        if let Some(header) = header_from_parser_record(&record, &replica.inventory_id, image_id)? {
+            return Ok(Some(header));
+        }
+    }
+    Ok(None)
 }
 
 fn header_from_parser_record(
@@ -205,27 +269,32 @@ pub fn discover_rbd_images_from_source_dbs_with_policy(
     discover_rbd_descriptors(replicas)
 }
 
+fn load_replica_omap_aggregate(
+    replica: &RadosReplicaSource,
+) -> Result<persistence_source::repositories::CephBluestoreOmapAggregate, RbdReconstructionError> {
+    let connection = SourceReadSession::open_at_path(&replica.source_db_path).map_err(|error| {
+        RbdReconstructionError::SourceDb {
+            inventory_id: replica.inventory_id.clone(),
+            detail: source_db_error_detail(&error),
+        }
+    })?;
+    CephBluestoreOmapRepo::new(&connection)
+        .find_aggregate(&replica.inventory_id)
+        .map_err(|error| RbdReconstructionError::SourceDb {
+            inventory_id: replica.inventory_id.clone(),
+            detail: format!("OMAP query failed: {}", source_db_error_detail(&error)),
+        })?
+        .ok_or_else(|| RbdReconstructionError::MissingOmap {
+            inventory_id: replica.inventory_id.clone(),
+        })
+}
+
 fn discover_rbd_descriptors(
     replicas: &[RadosReplicaSource],
 ) -> Result<Vec<RbdImageDescriptor>, RbdReconstructionError> {
     let mut images = BTreeMap::new();
     for replica in replicas {
-        let connection =
-            SourceReadSession::open_at_path(&replica.source_db_path).map_err(|error| {
-                RbdReconstructionError::SourceDb {
-                    inventory_id: replica.inventory_id.clone(),
-                    detail: source_db_error_detail(&error),
-                }
-            })?;
-        let aggregate = CephBluestoreOmapRepo::new(&connection)
-            .find_aggregate(&replica.inventory_id)
-            .map_err(|error| RbdReconstructionError::SourceDb {
-                inventory_id: replica.inventory_id.clone(),
-                detail: format!("OMAP query failed: {}", source_db_error_detail(&error)),
-            })?
-            .ok_or_else(|| RbdReconstructionError::MissingOmap {
-                inventory_id: replica.inventory_id.clone(),
-            })?;
+        let aggregate = load_replica_omap_aggregate(replica)?;
         let descriptors =
             discover_rbd_images(&aggregate).map_err(|error| RbdReconstructionError::Catalog {
                 inventory_id: replica.inventory_id.clone(),
@@ -244,27 +313,14 @@ fn discover_rbd_descriptors_with_case_storage(
 ) -> Result<Vec<RbdImageDescriptor>, RbdReconstructionError> {
     let mut images = BTreeMap::new();
     for replica in replicas {
-        let connection =
-            SourceReadSession::open_at_path(&replica.source_db_path).map_err(|error| {
-                RbdReconstructionError::SourceDb {
-                    inventory_id: replica.inventory_id.clone(),
-                    detail: source_db_error_detail(&error),
+        let mut aggregate = load_replica_omap_aggregate(replica)?;
+        if let Some(source) = open_complete_projected_source(case_root, replica)? {
+            for header in &mut aggregate.rbd_headers {
+                if let Some(projected) =
+                    find_projected_header_in_source(&source, replica, &header.image_id)?
+                {
+                    *header = projected;
                 }
-            })?;
-        let mut aggregate = CephBluestoreOmapRepo::new(&connection)
-            .find_aggregate(&replica.inventory_id)
-            .map_err(|error| RbdReconstructionError::SourceDb {
-                inventory_id: replica.inventory_id.clone(),
-                detail: format!("OMAP query failed: {}", source_db_error_detail(&error)),
-            })?
-            .ok_or_else(|| RbdReconstructionError::MissingOmap {
-                inventory_id: replica.inventory_id.clone(),
-            })?;
-        for header in &mut aggregate.rbd_headers {
-            if let Some(projected) =
-                find_rbd_header_from_case_storage(case_root, replica, &header.image_id)?
-            {
-                *header = projected;
             }
         }
         for descriptor in

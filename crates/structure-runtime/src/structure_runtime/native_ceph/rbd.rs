@@ -175,14 +175,28 @@ impl StructureOperation for CephRbdOperation {
 }
 
 fn extends_plan(plan: &NativeRbdPlan, candidate: &NativeRbdPlan) -> bool {
-    candidate.image_id == plan.image_id
-        && candidate.data_pool_id == plan.data_pool_id
-        && candidate.descriptor_sha256 == plan.descriptor_sha256
-        && candidate.inputs.len() > plan.inputs.len()
-        && plan
+    if candidate.inputs.len() <= plan.inputs.len()
+        || candidate.image_id != plan.image_id
+        || candidate.data_pool_id != plan.data_pool_id
+        || candidate.descriptor_sha256 != plan.descriptor_sha256
+    {
+        return false;
+    }
+    let strictly_sorted = |inputs: &[super::super::native_discovery::NativeInputBinding]| {
+        inputs.windows(2).all(|pair| {
+            pair[0].capture.source.source_id.as_str() < pair[1].capture.source.source_id.as_str()
+        })
+    };
+    if strictly_sorted(&plan.inputs) && strictly_sorted(&candidate.inputs) {
+        let mut candidate_iter = candidate.inputs.iter();
+        return plan
             .inputs
             .iter()
-            .all(|input| candidate.inputs.contains(input))
+            .all(|input| candidate_iter.any(|candidate_input| candidate_input == input));
+    }
+    plan.inputs
+        .iter()
+        .all(|input| candidate.inputs.contains(input))
 }
 
 pub fn rbd_plan_target(
@@ -204,7 +218,7 @@ fn materialize(
     context: &ExecutionContext<'_>,
     plan: &NativeRbdPlan,
 ) -> Result<source_reconstruction::derived_source_service::MaterializedRbdSource, RuntimeError> {
-    use source_reconstruction::derived_source_service::load_rbd_inputs;
+    use source_reconstruction::derived_source_service::load_rbd_input_for_image;
     use source_reconstruction::derived_source_service::materialize_rbd_source_from_inputs;
     use source_reconstruction::derived_source_service::AuthorizedRbdMaterialization;
     let case_id = domain::CaseId(context.request.case_id.clone());
@@ -213,8 +227,15 @@ fn materialize(
         .iter()
         .map(|input| domain::DataSourceId(input.capture.source.source_id.clone()))
         .collect::<Vec<_>>();
-    let inputs = load_rbd_inputs(writer, context.case_root, &case_id, &ids, context.cancel)
-        .map_err(super::errors::derived)?;
+    let inputs = load_rbd_input_for_image(
+        writer,
+        context.case_root,
+        &case_id,
+        &ids,
+        &plan.image_id,
+        context.cancel,
+    )
+    .map_err(super::errors::derived)?;
     let descriptor = inputs
         .descriptors
         .iter()

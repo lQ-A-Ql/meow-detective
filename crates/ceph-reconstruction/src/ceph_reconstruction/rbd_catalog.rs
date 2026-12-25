@@ -1,5 +1,8 @@
+use std::collections::HashMap;
+
 use ceph_wire::RbdImageMetadata;
 use persistence_source::repositories::CephBluestoreOmapAggregate;
+use persistence_source::repositories::CephBluestoreOmapScopeRecord;
 use persistence_source::repositories::CephBluestoreRbdHeaderRecord;
 use thiserror::Error;
 
@@ -35,32 +38,71 @@ pub struct RbdImageDescriptor {
 pub fn discover_rbd_images(
     aggregate: &CephBluestoreOmapAggregate,
 ) -> Result<Vec<RbdImageDescriptor>, RbdCatalogError> {
+    let mut mappings = HashMap::with_capacity(aggregate.directory_mappings.len());
+    for mapping in &aggregate.directory_mappings {
+        mappings
+            .entry(mapping.image_id.as_str())
+            .or_insert(mapping.image_name.as_str());
+    }
+    let mut scopes = HashMap::with_capacity(aggregate.scopes.len());
+    for scope in &aggregate.scopes {
+        scopes.entry(scope.scope_identity.as_str()).or_insert(scope);
+    }
     aggregate
         .rbd_headers
         .iter()
-        .map(|header| discover_image(aggregate, header))
+        .map(|header| {
+            let image_name = mappings
+                .get(header.image_id.as_str())
+                .copied()
+                .ok_or_else(|| RbdCatalogError::MissingDirectoryMapping {
+                    image_id: header.image_id.clone(),
+                })?;
+            let scope = scopes
+                .get(header.scope_identity.as_str())
+                .copied()
+                .ok_or_else(|| RbdCatalogError::MissingScope {
+                    image_id: header.image_id.clone(),
+                })?;
+            build_descriptor(header, image_name, scope)
+        })
         .collect()
 }
 
-fn discover_image(
+pub fn discover_rbd_image(
     aggregate: &CephBluestoreOmapAggregate,
-    header: &CephBluestoreRbdHeaderRecord,
-) -> Result<RbdImageDescriptor, RbdCatalogError> {
-    let image_id = header.image_id.clone();
+    image_id: &str,
+) -> Result<Option<RbdImageDescriptor>, RbdCatalogError> {
+    let Some(header) = aggregate
+        .rbd_headers
+        .iter()
+        .find(|header| header.image_id == image_id)
+    else {
+        return Ok(None);
+    };
     let mapping = aggregate
         .directory_mappings
         .iter()
         .find(|mapping| mapping.image_id == image_id)
         .ok_or_else(|| RbdCatalogError::MissingDirectoryMapping {
-            image_id: image_id.clone(),
+            image_id: header.image_id.clone(),
         })?;
     let scope = aggregate
         .scopes
         .iter()
         .find(|scope| scope.scope_identity == header.scope_identity)
         .ok_or_else(|| RbdCatalogError::MissingScope {
-            image_id: image_id.clone(),
+            image_id: header.image_id.clone(),
         })?;
+    build_descriptor(header, &mapping.image_name, scope).map(Some)
+}
+
+fn build_descriptor(
+    header: &CephBluestoreRbdHeaderRecord,
+    image_name: &str,
+    scope: &CephBluestoreOmapScopeRecord,
+) -> Result<RbdImageDescriptor, RbdCatalogError> {
+    let image_id = header.image_id.clone();
     let data_pool_id = header
         .data_pool_id
         .or_else(|| scope_pool_id(scope))
@@ -80,7 +122,7 @@ fn discover_image(
         });
     }
     let metadata = RbdImageMetadata {
-        name: mapping.image_name.clone(),
+        name: image_name.to_string(),
         id: image_id.clone(),
         object_prefix: required_text(header, header.object_prefix.as_deref(), "object_prefix")?,
         image_size: required_u64(header, header.size_hex.as_deref(), "size")?,
@@ -108,9 +150,7 @@ fn discover_image(
     })
 }
 
-fn scope_pool_id(
-    scope: &persistence_source::repositories::CephBluestoreOmapScopeRecord,
-) -> Option<i64> {
+fn scope_pool_id(scope: &CephBluestoreOmapScopeRecord) -> Option<i64> {
     match scope.pool_kind.as_str() {
         "perPool" => scope.pool_value_i64,
         "perPg" => scope

@@ -2,8 +2,8 @@ use persistence_sqlite::CaseReadAccess;
 use std::{path::Path, sync::atomic::AtomicBool};
 
 use ceph_reconstruction::ceph_reconstruction::{
-    discover_rbd_images_from_case_storage, InventoryCoverageReport, RadosReplicaSource,
-    RbdImageDescriptor, RbdReplicaPolicy,
+    discover_rbd_image_from_case_storage, discover_rbd_images_from_case_storage,
+    InventoryCoverageReport, RadosReplicaSource, RbdImageDescriptor, RbdReplicaPolicy,
 };
 use domain::{CaseId, CephScopeId, DataSourceId};
 use persistence_sqlite::repositories::CephRbdReplicaRecord;
@@ -41,6 +41,32 @@ pub fn load_rbd_inputs(
         replicas,
         replica_records,
         descriptors,
+    })
+}
+
+pub fn load_rbd_input_for_image(
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
+    root: &Path,
+    case_id: &CaseId,
+    sources: &[DataSourceId],
+    image_id: &str,
+    cancel: &AtomicBool,
+) -> DerivedSourceResult<AuthorizedRbdInputs> {
+    super::ensure_not_cancelled(cancel)?;
+    if sources.is_empty() {
+        return Err(DerivedSourceError::IncompleteScope);
+    }
+    let (replicas, replica_records) =
+        super::replicas::load_cluster_replicas(connection, root, case_id, sources, cancel)?;
+    if replicas.len() != sources.len() {
+        return Err(DerivedSourceError::IncompleteScope);
+    }
+    let descriptor = discover_rbd_image_from_case_storage(root, &replicas, image_id)
+        .map_err(|error| DerivedSourceError::Reconstruction(error.to_string()))?;
+    Ok(AuthorizedRbdInputs {
+        replicas,
+        replica_records,
+        descriptors: descriptor.into_iter().collect(),
     })
 }
 

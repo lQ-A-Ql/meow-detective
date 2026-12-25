@@ -68,14 +68,16 @@ pub use derived_runtime::{
     DerivedRbdRuntime,
 };
 pub use osdmap_evidence::{evidence_is_present, validate_inventory_membership};
-pub use pool_evidence::resolve_rbd_replica_policy;
+pub use pool_evidence::{resolve_rbd_replica_policy, LoadedClusterPolicyEvidence};
 pub use rados_provider::SharedRadosObjectProvider;
 pub use rados_provider::{
     BluestoreDeviceOpener, FilesystemBluestoreDeviceOpener, RadosProviderError,
     RadosProviderReadMetrics, RadosReplicaSource, SourceDbRadosObjectProvider,
 };
 pub use rados_reader::{RadosObjectReader, RadosReadError};
-pub use rbd_catalog::{discover_rbd_images, RbdCatalogError, RbdImageDescriptor};
+pub use rbd_catalog::{
+    discover_rbd_image, discover_rbd_images, RbdCatalogError, RbdImageDescriptor,
+};
 pub use rbd_image::{
     build_rbd_head_layout, detect_rbd_image_filesystem, open_rbd_head_image, RbdImageError,
 };
@@ -92,9 +94,10 @@ pub use rbd_reader::{
 };
 pub use rbd_service::{
     detect_rbd_image_from_source_dbs, detect_rbd_image_from_source_dbs_with_policy,
-    discover_rbd_images_from_case_storage, discover_rbd_images_from_source_dbs,
-    discover_rbd_images_from_source_dbs_unbound, discover_rbd_images_from_source_dbs_with_policy,
-    find_rbd_header_from_case_storage, RbdReconstructionError,
+    discover_rbd_image_from_case_storage, discover_rbd_images_from_case_storage,
+    discover_rbd_images_from_source_dbs, discover_rbd_images_from_source_dbs_unbound,
+    discover_rbd_images_from_source_dbs_with_policy, find_rbd_header_from_case_storage,
+    RbdReconstructionError,
 };
 pub use source_bound_lvm::{
     open_source_bound_bluestore_lvm, BoundEvidenceOpenError, FilesystemEvidenceOpener,

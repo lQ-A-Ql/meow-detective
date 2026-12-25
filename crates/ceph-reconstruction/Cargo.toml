@@ -30,3 +30,4 @@ source-kernel.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+persistence-source = { workspace = true, features = ["test-support"] }
