@@ -1,19 +1,18 @@
 //! Native and BitLocker catalog capabilities.
 
 pub use crate::bitlocker_catalog_service::{
-    build_unlocked_catalog, current_bitlocker_catalog, published_bitlocker_catalog,
-    validate_bitlocker_catalog, BitLockerCatalogError, BitLockerCatalogIdentity,
-    BitLockerCatalogPublication, BitLockerCatalogRequest, BitLockerCatalogResult,
-    BitLockerCatalogSelection,
+    build_unlocked_catalog, published_bitlocker_catalog, validate_bitlocker_catalog,
+    BitLockerCatalogError, BitLockerCatalogIdentity, BitLockerCatalogPublication,
+    BitLockerCatalogRequest, BitLockerCatalogResult, BitLockerCatalogSelection,
 };
 pub use crate::native_catalog_service::{
-    build_native_catalog, format_partition_progress_detail, format_partition_record_root_name,
-    format_partition_root_name, global_import_activity, job_cancellation_dto,
-    published_catalog_result, published_namespace_locator, record_catalog_failure_in_transaction,
-    recover_catalog_handoffs, resolve_import_worker_count, source_import_operation_id,
-    validate_published_catalog_result, CatalogBuildResult, CatalogContent, CatalogCounts,
-    CatalogDiagnosticLocator, CatalogHandoff, CatalogInputPolicy, CatalogNamespaceLocator,
-    CatalogPublication, CatalogPublicationError, CatalogPublicationGuard, ImportActivity,
-    ImportActivitySnapshot, ImportEventSink, ImportProfileOutputError, ImportProfiler,
-    NativeCatalogError, NativeCatalogRequest, NoopImportEventSink, ParallelEnumError, StagingError,
+    build_native_catalog, format_partition_record_root_name, format_partition_root_name,
+    global_import_activity, job_cancellation_dto, published_catalog_result,
+    published_namespace_locator, record_catalog_failure_in_transaction, recover_catalog_handoffs,
+    resolve_import_worker_count, source_import_operation_id, validate_published_catalog_result,
+    CatalogBuildResult, CatalogContent, CatalogCounts, CatalogDiagnosticLocator, CatalogHandoff,
+    CatalogInputPolicy, CatalogNamespaceLocator, CatalogPublication, CatalogPublicationError,
+    CatalogPublicationGuard, ImportActivity, ImportActivitySnapshot, ImportEventSink,
+    ImportProfileOutputError, ImportProfiler, NativeCatalogError, NativeCatalogRequest,
+    NoopImportEventSink, ParallelEnumError, StagingError,
 };

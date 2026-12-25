@@ -126,26 +126,6 @@ pub fn materialize_file_activity_unknown(
     materialize_file_activity(conn, DataSourcePlatform::Unknown, &AtomicBool::new(false))
 }
 
-pub fn materialize_file_activity_unknown_with_cancel(
-    conn: &mut SourceWriteSession,
-    cancel_token: &AtomicBool,
-) -> Result<TimelineProjectionStats, TimelineProjectionError> {
-    materialize_file_activity(conn, DataSourcePlatform::Unknown, cancel_token)
-}
-
-pub fn materialize_file_activity_unknown_with_cancel_and_identity(
-    conn: &mut SourceWriteSession,
-    cancel_token: &AtomicBool,
-    input_identity: &str,
-) -> Result<TimelineProjectionStats, TimelineProjectionError> {
-    materialize_file_activity_with_identity(
-        conn,
-        DataSourcePlatform::Unknown,
-        cancel_token,
-        input_identity,
-    )
-}
-
 fn ensure_not_cancelled(cancel_token: &AtomicBool) -> Result<(), TimelineProjectionError> {
     if cancel_token.load(std::sync::atomic::Ordering::Relaxed) {
         Err(TimelineProjectionError::Cancelled)

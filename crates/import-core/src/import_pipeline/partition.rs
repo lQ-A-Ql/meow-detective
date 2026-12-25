@@ -82,23 +82,6 @@ pub fn format_partition_record_root_name(
     name.to_string()
 }
 
-pub fn format_partition_progress_detail(
-    completed_partitions: u32,
-    total_partitions: u32,
-    partition_progress: u32,
-    current_partition: &str,
-    detail: &str,
-) -> String {
-    format!(
-        "[partition-progress] {}|{}|{}|{}|{}",
-        completed_partitions,
-        total_partitions.max(1),
-        partition_progress.min(100),
-        current_partition,
-        detail
-    )
-}
-
 pub(crate) fn partition_status_label(
     partition: &datasource_service::PartitionRecord,
 ) -> &'static str {

@@ -1,4 +1,4 @@
-use domain::{CephScopeId, KubernetesScopeId, OsInstanceId};
+use domain::{CephScopeId, KubernetesScopeId};
 use persistence_sqlite::repositories::LinuxTopologyScopeRepo;
 use persistence_sqlite::repositories::LinuxTopologyScopeSummary;
 
@@ -22,19 +22,6 @@ pub fn require_kubernetes_scope(
         case_id,
         &scope_id.0,
         TopologyScopeKind::Kubernetes,
-    )
-}
-
-pub fn require_os_scope(
-    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
-    case_id: &str,
-    scope_id: &OsInstanceId,
-) -> Result<LinuxTopologyScopeSummary> {
-    require_scope(
-        connection,
-        case_id,
-        &scope_id.0,
-        TopologyScopeKind::OsInstance,
     )
 }
 

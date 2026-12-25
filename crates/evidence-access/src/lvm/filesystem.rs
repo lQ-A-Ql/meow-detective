@@ -64,13 +64,6 @@ impl PreparedLvmFilesystem {
     }
 }
 
-pub fn probe_lvm_filesystems(
-    descriptor_path: &Path,
-    cancel: &AtomicBool,
-) -> Result<ImageFilesystemProbe, LvmPlanError> {
-    PreparedLvmFilesystem::open(descriptor_path, cancel)?.probe()
-}
-
 fn probe_reader<R: std::io::Read + std::io::Seek>(
     reader: &mut R,
 ) -> Result<ImageFilesystemProbe, LvmPlanError> {
@@ -89,16 +82,6 @@ fn probe_reader<R: std::io::Read + std::io::Seek>(
         ));
     }
     Ok(probe)
-}
-
-pub fn open_lvm_filesystem(
-    descriptor_path: &Path,
-    candidate: &ImageFilesystemCandidate,
-) -> Result<Box<dyn FileSystemReader + Send>, FileServiceError> {
-    let cancel = AtomicBool::new(false);
-    PreparedLvmFilesystem::open(descriptor_path, &cancel)
-        .map_err(|error| FileServiceError::other(error.to_string()))?
-        .filesystem(candidate)
 }
 
 pub fn open_lvm_partition(

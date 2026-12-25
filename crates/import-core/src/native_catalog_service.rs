@@ -22,9 +22,9 @@ use domain::structure::{AcquisitionId, SourceCaptureRef};
 use evidence_access::datasource_service::ImportSourceConfig;
 
 pub use crate::import_pipeline::{
-    format_partition_progress_detail, format_partition_record_root_name,
-    format_partition_root_name, job_cancellation_dto, source_import_operation_id, ImportEventSink,
-    ImportProfileOutputError, ImportProfiler, NoopImportEventSink,
+    format_partition_record_root_name, format_partition_root_name, job_cancellation_dto,
+    source_import_operation_id, ImportEventSink, ImportProfileOutputError, ImportProfiler,
+    NoopImportEventSink,
 };
 pub use crate::import_scheduler::{
     global_import_activity, resolve_import_worker_count, ImportActivity, ImportActivitySnapshot,

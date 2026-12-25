@@ -9,7 +9,7 @@ pub use crate::connection::{
 };
 pub use fjall_projection::{
     ready_source_artifact_count, ready_source_catalog_count, ready_source_counts,
-    ready_source_timeline_count, SourceProjectionCounts,
+    SourceProjectionCounts,
 };
 pub use opening::ready_data_sources;
 pub use ready::open_catalog_recovery_source_by_id;

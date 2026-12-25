@@ -65,7 +65,7 @@ pub use filesystem_locators::{
 };
 pub use filesystem_range::open_filesystem_range_file;
 pub use metadata::preview_sessions::{
-    close_preview_session_for_case, invalidate_preview_source, open_preview_session_for_case,
+    close_preview_session_for_case, open_preview_session_for_case,
     open_preview_session_for_case_with_bitlocker, preview_session_binding,
     preview_session_metadata, read_bound_preview_session_range_for_case,
     read_preview_session_bytes_for_case,

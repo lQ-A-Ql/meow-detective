@@ -92,21 +92,6 @@ fn origin(
         .ok_or(CatalogProjectionError::GenerationMissing)
 }
 
-/// Mirrors the source catalog into the active source store of `source`.
-pub fn mirror_catalog_records_from_connection(
-    connection: &(impl SourceReadAccess + ?Sized),
-    source: &ReadWriteSourceStorageHandle,
-    source_id: &str,
-) -> Result<(), CatalogProjectionError> {
-    mirror_catalog_records_from_connection_with_control(
-        connection,
-        source,
-        source_id,
-        &AtomicBool::new(false),
-        None,
-    )
-}
-
 pub fn mirror_catalog_records_from_connection_with_control(
     connection: &(impl SourceReadAccess + ?Sized),
     source: &ReadWriteSourceStorageHandle,

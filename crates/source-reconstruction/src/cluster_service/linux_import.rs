@@ -246,24 +246,6 @@ pub fn register_linux_evidence_set_import(
     Ok(())
 }
 
-pub fn update_linux_evidence_set_import_state(
-    conn: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
-    import_set_id: &str,
-    import_state: &str,
-    ready_count: u32,
-    failed_count: u32,
-    last_error: Option<&str>,
-) -> Result<()> {
-    persistence_sqlite::repositories::LinuxImportSetRepo::new(conn).update_state(
-        import_set_id,
-        import_state,
-        ready_count,
-        failed_count,
-        last_error,
-    )?;
-    Ok(())
-}
-
 pub fn write_linux_evidence_set_manifest(
     case_root: &Path,
     plan: &LinuxEvidenceSetImportPlan,

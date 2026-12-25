@@ -1,4 +1,4 @@
-use domain::{CaseId, DataSourceId};
+use domain::CaseId;
 
 use crate::file_service::{FileServiceError, PreviewRuntimeRegistry};
 
@@ -29,12 +29,4 @@ pub fn preview_session_metadata(
     registry
         .get_session(&case_id.0, handle_id)
         .map(|session| (session.size(), session.mime().map(str::to_string)))
-}
-
-pub fn invalidate_preview_source(
-    registry: &PreviewRuntimeRegistry,
-    case_id: &CaseId,
-    data_source_id: &DataSourceId,
-) -> Result<(), FileServiceError> {
-    registry.invalidate_source(&case_id.0, &data_source_id.0)
 }

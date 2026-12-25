@@ -14,9 +14,7 @@ use evidence_core::EvidenceReader;
 use persistence_sqlite::{CaseReadAccess, CaseWriteSession, CaseWriteTx};
 use source_kernel::source_runtime::SourcePublicationLease;
 
-pub use publication::{
-    current_bitlocker_catalog, published_bitlocker_catalog, validate_bitlocker_catalog,
-};
+pub use publication::{published_bitlocker_catalog, validate_bitlocker_catalog};
 pub use result::{BitLockerCatalogIdentity, BitLockerCatalogPublication, BitLockerCatalogResult};
 pub use selection::BitLockerCatalogSelection;
 

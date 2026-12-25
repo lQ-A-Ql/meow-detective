@@ -6,10 +6,8 @@ use domain::{
 mod lvm;
 mod prepare;
 mod publish;
-mod read;
 
 pub use prepare::{prepare_source_observations, PreparedSourceObservations};
-pub use read::read_source_observations;
 
 #[derive(Debug, thiserror::Error)]
 pub enum StructureObservationError {

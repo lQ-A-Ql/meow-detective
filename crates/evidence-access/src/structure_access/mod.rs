@@ -44,8 +44,8 @@ pub use source_binding::BoundMappingSource;
 pub use source_kernel::source_runtime::VerifiedView;
 
 pub use crate::structure_observation::{
-    prepare_source_observations, read_source_observations, ObservationPublication,
-    PreparedSourceObservations, StructureObservationError,
+    prepare_source_observations, ObservationPublication, PreparedSourceObservations,
+    StructureObservationError,
 };
 
 mod inspection;

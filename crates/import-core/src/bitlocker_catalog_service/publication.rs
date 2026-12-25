@@ -154,15 +154,6 @@ pub fn published_bitlocker_catalog(
     Ok(result)
 }
 
-pub fn current_bitlocker_catalog(
-    case: &(impl CaseReadAccess + ?Sized),
-    root: &Path,
-    capture: &SourceCaptureRef,
-    cancel: &AtomicBool,
-) -> Result<Option<BitLockerCatalogResult>, BitLockerCatalogError> {
-    read_publication(case, root, capture, CURRENT, cancel)
-}
-
 fn read_publication(
     case: &(impl CaseReadAccess + ?Sized),
     root: &Path,

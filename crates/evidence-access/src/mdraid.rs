@@ -354,14 +354,6 @@ pub fn write_mdraid_descriptor(
     Ok(target)
 }
 
-pub fn open_persisted_mdraid_reader(
-    descriptor_path: &std::path::Path,
-    cancel: &AtomicBool,
-) -> Result<fs_lvm::mdraid::MdRaidReader, MdRaidPlanError> {
-    check_cancel(cancel)?;
-    open_mdraid_reader(&read_mdraid_descriptor(descriptor_path)?, cancel)
-}
-
 pub fn read_mdraid_descriptor(
     descriptor_path: &std::path::Path,
 ) -> Result<MdRaidArrayPlan, MdRaidPlanError> {

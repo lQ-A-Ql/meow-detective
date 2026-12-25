@@ -10,8 +10,8 @@ mod attach;
 mod lvm;
 
 pub use crate::catalog_projection::{
-    mark_catalog_projection_seeded, mirror_catalog_records_from_connection,
-    mirror_catalog_records_from_connection_with_control, CatalogProjectionError,
+    mark_catalog_projection_seeded, mirror_catalog_records_from_connection_with_control,
+    CatalogProjectionError,
 };
 pub use crate::partition_capabilities::is_bitlocker_partition;
 pub use crate::partition_query_service::{

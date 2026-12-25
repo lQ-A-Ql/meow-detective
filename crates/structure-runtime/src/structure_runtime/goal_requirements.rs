@@ -23,7 +23,7 @@ pub use profiles::{
     validate_analysis_profiles, AnalysisProfileError, AnalysisRegistrationRequirements,
 };
 pub use publication::guard_goal_publication;
-pub use registration::{register_requested_analysis, validate_analysis_registration};
+pub use registration::register_requested_analysis;
 pub use seeds::requested_layer_analysis_seeds;
 
 pub(in crate::structure_runtime) use completion::{collect, ReportInputs};

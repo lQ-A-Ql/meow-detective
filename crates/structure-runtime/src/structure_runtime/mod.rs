@@ -84,8 +84,8 @@ pub use analysis_pages::{AnalysisPageManifest, CandidateInput, CandidatePage, Gu
 
 pub use goal_requirements::{
     bootstrap_goal_report, guard_goal_publication, register_requested_analysis,
-    requested_layer_analysis_seeds, validate_analysis_profiles, validate_analysis_registration,
-    AnalysisProfileError, AnalysisRegistrationRequirements,
+    requested_layer_analysis_seeds, validate_analysis_profiles, AnalysisProfileError,
+    AnalysisRegistrationRequirements,
 };
 
 pub use namespace_file_verifier::{NamespaceFileVerificationError, NamespaceFileVerifier};

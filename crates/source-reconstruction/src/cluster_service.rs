@@ -46,7 +46,6 @@ pub use ::ceph_reconstruction::cluster_scope::CephScopeReportError;
 pub use ::evidence_access::storage_pools::discover_linux_evidence_set_mdraid;
 pub use ::evidence_access::storage_pools::mdraid_descriptor_path;
 pub use ::evidence_access::storage_pools::open_mdraid_reader;
-pub use ::evidence_access::storage_pools::open_persisted_mdraid_reader;
 pub use ::evidence_access::storage_pools::write_mdraid_descriptor;
 pub use ::evidence_access::storage_pools::MdRaidArrayPlan;
 pub use ::evidence_access::storage_pools::MdRaidMemberOrigin;
@@ -57,7 +56,7 @@ pub use audit_parser::{
     KubernetesAuditParseResult,
 };
 pub use btrfs_materialization::{materialize_btrfs_pool, materialize_btrfs_pool_with_guard};
-pub use capability::{require_ceph_scope, require_kubernetes_scope, require_os_scope};
+pub use capability::{require_ceph_scope, require_kubernetes_scope};
 pub use etcd_bolt::{parse_etcd_bolt_metadata_from_staged_file, EtcdBoltEntry, EtcdBoltSummary};
 pub use etcd_wal::{parse_etcd_wal, EtcdWalRecord, EtcdWalSummary};
 pub use events::get_linux_evidence_events;
@@ -81,11 +80,10 @@ pub use kubernetes_parser_error::KubernetesParserError;
 pub use kubernetes_read::{read_and_parse, read_identity_clues};
 pub use linux_import::{
     plan_linux_evidence_set_import, register_linux_evidence_set_import,
-    render_linux_evidence_set_manifest, update_linux_evidence_set_import_state,
-    update_linux_evidence_set_manifest_hash, validate_linux_evidence_set_manifest,
-    write_linux_evidence_set_manifest, write_linux_evidence_set_manifest_bytes,
-    write_linux_evidence_set_manifest_payload, LinuxEvidenceSetImportPlan,
-    LinuxEvidenceSetMemberPlan, LinuxEvidenceSetSkippedEntry,
+    render_linux_evidence_set_manifest, update_linux_evidence_set_manifest_hash,
+    validate_linux_evidence_set_manifest, write_linux_evidence_set_manifest,
+    write_linux_evidence_set_manifest_bytes, write_linux_evidence_set_manifest_payload,
+    LinuxEvidenceSetImportPlan, LinuxEvidenceSetMemberPlan, LinuxEvidenceSetSkippedEntry,
 };
 pub use lvm_materialization::{
     materialize_lvm_source_catalog, materialize_lvm_source_catalog_with_cancel,

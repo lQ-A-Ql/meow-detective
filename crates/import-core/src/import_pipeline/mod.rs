@@ -28,7 +28,5 @@ pub use cancellation::job_cancellation_dto;
 pub use context::source_import_operation_id;
 pub use emit::{ImportEventSink, NoopImportEventSink};
 pub use options::ImportJobOptions;
-pub use partition::{
-    format_partition_progress_detail, format_partition_record_root_name, format_partition_root_name,
-};
+pub use partition::{format_partition_record_root_name, format_partition_root_name};
 pub use profile::{ImportProfileOutputError, ImportProfiler};
