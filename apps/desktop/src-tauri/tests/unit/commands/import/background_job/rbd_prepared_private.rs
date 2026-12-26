@@ -9,6 +9,107 @@ use persistence_sqlite::repositories::DataSourceRepo;
 
 #[test]
 #[ignore = "requires FORENSICS_PVE_RBD_CASE_ROOT retained private PVE cluster"]
+fn retained_host_efi_catalog_preserves_bootloader_and_reads_original_bytes() {
+    use persistence_source::repositories::FileRepo;
+    use persistence_sqlite::repositories::SourceRevisionRepo;
+
+    let root =
+        PathBuf::from(std::env::var_os("FORENSICS_PVE_RBD_CASE_ROOT").expect("retained PVE case"));
+    let case_conn = persistence_sqlite::CaseReadSession::open(&root.join("app.db")).unwrap();
+    let case = CaseRepo::new(&case_conn).list_all().unwrap().remove(0);
+    let mut checked = 0;
+    for source in DataSourceRepo::new(&case_conn)
+        .find_by_case(&case.id)
+        .unwrap()
+    {
+        if source.kind != DataSourceKind::E01 || !source.name.ends_with("disk01.E01") {
+            continue;
+        }
+        super::assert_host_source(&case_conn, &root, &source);
+        let control =
+            persistence_source::SourceReadSession::open_registered(&case_conn, &root, &source.id)
+                .unwrap();
+        let mut bootloader = None;
+        FileRepo::new(&control)
+            .visit_all(Some(&source.id.0), |entry| {
+                if entry.path.eq_ignore_ascii_case("EFI/BOOT/BOOTX64.EFI") {
+                    assert!(entry.is_file() && !entry.deleted);
+                    assert!(bootloader.replace(entry.id.clone()).is_none());
+                    eprintln!("{} EFI bootloader: {}", source.name, entry.path);
+                }
+                Ok(())
+            })
+            .unwrap();
+        let revision = SourceRevisionRepo::new(&case_conn)
+            .current(&case.id.0, &source.id.0)
+            .unwrap()
+            .0;
+        let scope =
+            evidence_access::source_runtime::acquire_catalog_scope(&case_conn, &root, &revision)
+                .unwrap();
+        let mut session = SourceReadSession::open_bound(&root, scope).unwrap();
+        let bytes = session
+            .with_context(|context| context.read_file_header_by_id(&bootloader.unwrap(), 2))
+            .unwrap();
+        assert_eq!(bytes, b"MZ");
+        checked += 1;
+    }
+    assert_eq!(checked, 3);
+}
+
+#[test]
+#[ignore = "requires FORENSICS_PVE_RBD_CASE_ROOT retained private PVE cluster"]
+fn retained_rbd_receipts_revalidate_after_cold_case_open() {
+    use domain::structure::{RunKey, RunState};
+    use persistence_sqlite::repositories::StructureRunRepo;
+
+    let root =
+        PathBuf::from(std::env::var_os("FORENSICS_PVE_RBD_CASE_ROOT").expect("retained PVE case"));
+    let run_id = std::env::var("FORENSICS_PVE_REOPEN_RUN_ID").expect("published PVE run identity");
+    let connection =
+        persistence_sqlite::CaseWriteSession::open_existing(&root.join("app.db")).unwrap();
+    let meta = CaseRepo::new(&connection).list_all().unwrap().remove(0);
+    let active = source_kernel::source_db::ActiveCase::new(meta, root.clone(), connection);
+    active
+        .with_read::<_, persistence_sqlite::DbError>(|connection| {
+            let run = StructureRunRepo::new(&connection)
+                .get(&RunKey {
+                    case_id: active.meta.id.0.clone(),
+                    run_id,
+                })
+                .unwrap()
+                .unwrap();
+            assert_eq!(run.state, RunState::Succeeded);
+            let source = DataSourceRepo::new(&connection)
+                .find_by_case(&active.meta.id)
+                .unwrap()
+                .into_iter()
+                .find(|source| source.kind == DataSourceKind::CephRbd)
+                .unwrap();
+            let outputs = super::runtime_evidence::processing(
+                &connection,
+                &root,
+                &run.registration.owner,
+                &source.id,
+            );
+            super::runtime_evidence::assert_linux_processing(&outputs);
+            assert!(
+                outputs["artifacts"]["counts"]["artifactRecords"]
+                    .as_u64()
+                    .unwrap()
+                    > 0
+            );
+            assert_eq!(outputs["artifacts"]["counts"]["retryableFailures"], 0);
+            eprintln!(
+                "Cold case open verified five unique RBD processing outputs and their receipts"
+            );
+            Ok(())
+        })
+        .unwrap();
+}
+
+#[test]
+#[ignore = "requires FORENSICS_PVE_RBD_CASE_ROOT retained private PVE cluster"]
 fn retained_rbd_read_sessions_reuse_runtime_and_preserve_complete_file_bytes() {
     let root =
         PathBuf::from(std::env::var_os("FORENSICS_PVE_RBD_CASE_ROOT").expect("retained PVE case"));

@@ -528,18 +528,23 @@ fn real_pve_rbd_materializes_vm_tree_from_retained_cluster() {
     let case_root = std::env::var_os(PVE_RBD_CASE_ROOT_ENV)
         .map(PathBuf::from)
         .expect("FORENSICS_PVE_RBD_CASE_ROOT must point to a retained PVE case root");
-    let mut case_conn = CaseWriteSession::open_existing(&case_root.join("app.db"))
+    let case_conn = CaseWriteSession::open_existing(&case_root.join("app.db"))
         .expect("open retained PVE case database");
     case_conn
         .run_migrations()
         .expect("migrate retained PVE case database");
-    let case_id = CaseRepo::new(&case_conn)
+    let meta = CaseRepo::new(&case_conn)
         .list_all()
         .expect("list cases")
         .into_iter()
         .next()
-        .expect("retained case")
-        .id;
+        .expect("retained case");
+    let case_id = meta.id.clone();
+    let active = source_kernel::source_db::ActiveCase::new(meta, case_root.clone(), case_conn);
+    let mut session = active
+        .write_session()
+        .expect("open retained active case session");
+    let case_conn = &mut *session;
     let require_ready = std::env::var_os("FORENSICS_PVE_RBD_REQUIRE_READY").is_some();
     let catalog_rebuild = std::env::var_os(PVE_RBD_CATALOG_REBUILD_ENV).is_some();
     assert!(
@@ -572,7 +577,7 @@ fn real_pve_rbd_materializes_vm_tree_from_retained_cluster() {
         .expect("create retained PVE run job");
     let sources = runtime_evidence::registered_inputs(&case_conn, &case_id);
     let run = submit_structure_import(StructureImportRequest {
-        connection: &mut case_conn,
+        connection: case_conn,
         case_root: &case_root,
         case_id: &case_id,
         job_id: &job_id,
@@ -588,7 +593,7 @@ fn real_pve_rbd_materializes_vm_tree_from_retained_cluster() {
     let owner = run.run.registration.owner;
     let cancel = Arc::new(AtomicBool::new(false));
     let state = execute_structure_run(StructureRunExecution {
-        connection: &mut case_conn,
+        connection: case_conn,
         case_root: &case_root,
         active_case_id: &case_id,
         owner: &owner,
@@ -597,7 +602,7 @@ fn real_pve_rbd_materializes_vm_tree_from_retained_cluster() {
     })
     .expect("execute retained PVE run");
     assert_eq!(state, RunState::Succeeded);
-    publish_import_outcome(&mut case_conn, &case_root, &owner, state)
+    publish_import_outcome(case_conn, &case_root, &owner, state)
         .expect("publish retained PVE outcome");
     let materialized = DataSourceRepo::new(&case_conn)
         .find_by_case(&case_id)
@@ -633,7 +638,7 @@ fn real_pve_rbd_materializes_vm_tree_from_retained_cluster() {
         .expect("create retained analysis job");
     let sources = runtime_evidence::registered_inputs(&case_conn, &case_id);
     let analysis = submit_structure_import(StructureImportRequest {
-        connection: &mut case_conn,
+        connection: case_conn,
         case_root: &case_root,
         case_id: &case_id,
         job_id: &analysis_job,
@@ -648,7 +653,7 @@ fn real_pve_rbd_materializes_vm_tree_from_retained_cluster() {
     assert!(JobRepo::new(&case_conn).start(&analysis_job).unwrap());
     let analysis_owner = analysis.run.registration.owner;
     let state = execute_structure_run(StructureRunExecution {
-        connection: &mut case_conn,
+        connection: case_conn,
         case_root: &case_root,
         active_case_id: &case_id,
         owner: &analysis_owner,
@@ -657,7 +662,7 @@ fn real_pve_rbd_materializes_vm_tree_from_retained_cluster() {
     })
     .expect("execute retained analysis replay");
     assert_eq!(state, RunState::Succeeded);
-    publish_import_outcome(&mut case_conn, &case_root, &analysis_owner, state)
+    publish_import_outcome(case_conn, &case_root, &analysis_owner, state)
         .expect("publish retained analysis replay");
     if cold_artifact_replay {
         assert_cold_artifact_phase_metrics(
@@ -672,7 +677,7 @@ fn real_pve_rbd_materializes_vm_tree_from_retained_cluster() {
             .expect("create checkpoint replay job");
         let sources = runtime_evidence::registered_inputs(&case_conn, &case_id);
         let replay = submit_structure_import(StructureImportRequest {
-            connection: &mut case_conn,
+            connection: case_conn,
             case_root: &case_root,
             case_id: &case_id,
             job_id: &replay_job,
@@ -687,7 +692,7 @@ fn real_pve_rbd_materializes_vm_tree_from_retained_cluster() {
         assert!(JobRepo::new(&case_conn).start(&replay_job).unwrap());
         let replay_owner = replay.run.registration.owner;
         let state = execute_structure_run(StructureRunExecution {
-            connection: &mut case_conn,
+            connection: case_conn,
             case_root: &case_root,
             active_case_id: &case_id,
             owner: &replay_owner,
@@ -696,7 +701,7 @@ fn real_pve_rbd_materializes_vm_tree_from_retained_cluster() {
         })
         .expect("execute checkpoint replay");
         assert_eq!(state, RunState::Succeeded);
-        publish_import_outcome(&mut case_conn, &case_root, &replay_owner, state)
+        publish_import_outcome(case_conn, &case_root, &replay_owner, state)
             .expect("publish checkpoint replay outcome");
         assert_idempotent_artifact_phase_metrics(
             &case_conn,
@@ -705,7 +710,7 @@ fn real_pve_rbd_materializes_vm_tree_from_retained_cluster() {
             &materialized[0].id,
         );
     }
-    assert_derived_rbd_automatic_processing(&mut case_conn, &case_root, &case_id, &analysis_owner);
+    assert_derived_rbd_automatic_processing(case_conn, &case_root, &case_id, &analysis_owner);
     assert_parent_source_snapshots_unchanged(&case_conn, &case_root, &case_id, &parent_snapshots);
 }
 
@@ -1587,7 +1592,10 @@ fn assert_host_source(
                         source.name,
                         entry.path
                     );
-                    if entry.path == "EFI/BOOT/BOOTX64.efi" && entry.is_file() && !entry.deleted {
+                    if entry.path.eq_ignore_ascii_case("EFI/BOOT/BOOTX64.EFI")
+                        && entry.is_file()
+                        && !entry.deleted
+                    {
                         esp_bootloader = true;
                     }
                 }
