@@ -677,4 +677,292 @@ fn explicit_namespace_targets_keep_complete_results_when_unrelated_linux_process
         "{analysis_goals:#?}"
     );
 }
+#[test]
+fn coordinator_native_artifacts_publishes_single_verifiable_result_after_case_reopen() {
+    use crate::structure_runtime::{run, NativeProcessingSelection, RuntimeStart};
+    use domain::structure::{ActivityState, StructureSubmission};
+    use persistence_sqlite::repositories::{
+        EvidenceLineageRepo, StoredStructureReceipt, StructureReceiptPageRequest,
+        StructureReceiptRepo, StructureReceiptScope,
+    };
+
+    let mut fixture = Fixture::new();
+    let capture = support::catalog_with_inputs(
+        &mut fixture,
+        "coordinator-reopen",
+        domain::DataSourcePlatform::Linux,
+        &[
+            ("home/analyst/.bash_history", b"whoami\npwd\n"),
+            (
+                "var/log/messages",
+                b"2026-11-29T00:00:00Z host app: started\n",
+            ),
+        ],
+    );
+    let mut request = support::request(&fixture, &capture);
+    request.analysis_profiles = ["native-artifacts".into()].into_iter().collect();
+    let seed = support::seed(&fixture, &request, &capture);
+    let registry = support::registry_for_selection(
+        ImportAnalysisMode::MetadataOnly,
+        None,
+        NativeProcessingSelection::Artifacts,
+    );
+    let owner = fixture.running(&request, "coordinator-reopen");
+    let submission = StructureSubmission::from_registered(&request).unwrap();
+    let report = run(
+        RuntimeStart {
+            connection: &mut fixture.connection,
+            case_root: fixture.root.path(),
+            request: &request,
+            registry: &registry,
+            owner: &owner,
+            submission: &submission,
+            cancel: &fixture.cancel,
+        },
+        vec![seed],
+        vec![],
+    )
+    .unwrap();
+    assert!(report
+        .activities
+        .iter()
+        .all(|activity| activity.state == ActivityState::Succeeded));
+    let artifacts = report
+        .analysis_results
+        .values()
+        .filter(|result| result.details["kind"] == "artifacts")
+        .collect::<Vec<_>>();
+    assert_eq!(artifacts.len(), 1);
+    let result = artifacts[0];
+    assert_eq!(result.processing_complete().unwrap(), Some(true));
+    assert!(
+        result.details["counts"]["artifactRecords"]
+            .as_u64()
+            .unwrap()
+            > 0
+    );
+    assert_eq!(result.details["counts"]["retryableFailures"], 0);
+
+    drop(fixture.connection);
+    let reopened =
+        persistence_sqlite::CaseReadSession::open(&fixture.root.path().join("app.db")).unwrap();
+    let scope = StructureReceiptScope {
+        owner: owner.clone(),
+        source_revision: capture.source.clone(),
+    };
+    let receipts = StructureReceiptRepo::new(&reopened)
+        .list(&scope, StructureReceiptPageRequest::default())
+        .unwrap();
+    assert_eq!(receipts.entries.len(), 1);
+    assert_eq!(
+        receipts.entries[0],
+        StoredStructureReceipt::Snapshot(result.receipt.clone())
+    );
+    let stored = persistence_source::analysis_results::read_analysis_result(
+        fixture.root.path(),
+        &capture.source,
+        &result.receipt.id,
+    )
+    .unwrap();
+    assert_eq!(stored.receipt, result.receipt);
+    assert_eq!(stored.reference, result.storage);
+    assert_eq!(stored.output, result.details);
+
+    let archives = EvidenceLineageRepo::new(&reopened)
+        .archives(&fixture.case_id.0, i64::MAX as u64)
+        .unwrap()
+        .into_iter()
+        .filter(|archive| archive.seal.receipt_id == result.receipt.id)
+        .collect::<Vec<_>>();
+    assert_eq!(archives.len(), 1);
+    for ordinal in 1..=archives[0].seal.count {
+        persistence_source::lineage_archive_inclusion_proof(
+            fixture.root.path(),
+            &archives[0],
+            ordinal,
+        )
+        .unwrap();
+    }
+}
+
+#[test]
+fn coordinator_admission_exhaustion_logs_sanitized_backoff_and_publishes_nothing() {
+    use crate::structure_runtime::{
+        run, run_resources::RunResourceError, ActivityDefinition, ActivityOutput, BindingContext,
+        BindingDecision, ExecutableDescriptor, ExecutableRegistry, ExecutionContext, RuntimeStart,
+        StructureOperation,
+    };
+    use domain::structure::{
+        ActivityState, ActivitySubject, OrderingRequirement, StructureStage, StructureSubmission,
+        WorkIdentity,
+    };
+    use persistence_sqlite::repositories::{
+        EvidenceLineageRepo, StructureReceiptPageRequest, StructureReceiptRepo,
+        StructureReceiptScope,
+    };
+    use source_kernel::resources::ResourceError;
+    use std::collections::BTreeSet;
+    use std::sync::{Arc, Mutex};
+
+    struct WarnCapture(Arc<Mutex<Vec<String>>>);
+    impl tracing::Subscriber for WarnCapture {
+        fn enabled(&self, metadata: &tracing::Metadata<'_>) -> bool {
+            *metadata.level() <= tracing::Level::WARN
+        }
+        fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id {
+            tracing::span::Id::from_u64(1)
+        }
+        fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
+        fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
+        fn event(&self, event: &tracing::Event<'_>) {
+            struct Formatter(String);
+            impl tracing::field::Visit for Formatter {
+                fn record_debug(
+                    &mut self,
+                    field: &tracing::field::Field,
+                    value: &dyn std::fmt::Debug,
+                ) {
+                    self.0.push_str(&format!("{}={value:?} ", field.name()));
+                }
+            }
+            let mut formatter = Formatter(String::new());
+            event.record(&mut formatter);
+            self.0.lock().unwrap().push(formatter.0);
+        }
+        fn enter(&self, _: &tracing::span::Id) {}
+        fn exit(&self, _: &tracing::span::Id) {}
+    }
+
+    struct AlwaysBusyOperation {
+        input_kind: CapabilityKind,
+        input_role: String,
+    }
+    impl StructureOperation for AlwaysBusyOperation {
+        fn descriptor(&self) -> ExecutableDescriptor {
+            ExecutableDescriptor {
+                adapter_id: "busy-test-adapter".into(),
+                adapter_version: "1".into(),
+                operation_id: "always-busy".into(),
+                stage: StructureStage::ReadVerification,
+                input_kind: self.input_kind,
+                input_role: self.input_role.clone(),
+            }
+        }
+        fn bind(&self, context: &BindingContext<'_>) -> Result<BindingDecision, RuntimeError> {
+            let capture = context
+                .source_capture_for_view(&context.changed.capability.view_id)?
+                .cloned()
+                .ok_or(RuntimeError::InvalidDefinition)?;
+            let subject = ActivitySubject::Source { capture };
+            Ok(BindingDecision::Bound(vec![ActivityDefinition {
+                work: WorkIdentity {
+                    adapter_id: "busy-test-adapter".into(),
+                    adapter_version: "1".into(),
+                    operation_id: "always-busy".into(),
+                    goal_id: "busy-check".into(),
+                    input_capability_versions: BTreeSet::from([context
+                        .changed
+                        .capability
+                        .id
+                        .clone()]),
+                    selector_sha256: subject.selector_digest().unwrap(),
+                    version_witness_sha256: domain::structure::canonical_identity_digest(
+                        "busy-admission-input-v1",
+                        &context.changed.capability,
+                    )?,
+                    scope_witness_sha256: domain::structure::canonical_identity_digest(
+                        "binding-scope-v1",
+                        &context.changed.scope_id,
+                    )?,
+                    ordering: OrderingRequirement::Unordered,
+                    policy_version: "1".into(),
+                },
+                subject,
+                stage: StructureStage::ReadVerification,
+                scope_id: context.changed.scope_id.clone(),
+                required_capabilities: BTreeSet::from([self.input_kind]),
+                requested_coverage: None,
+                dependencies: BTreeSet::new(),
+                parameters: serde_json::Value::Null,
+            }]))
+        }
+        fn execute(
+            &self,
+            _: &ActivityDefinition,
+            _: &ExecutionContext<'_>,
+        ) -> Result<ActivityOutput, RuntimeError> {
+            Err(RuntimeError::Resources(RunResourceError::Admission(
+                ResourceError::Busy,
+            )))
+        }
+    }
+
+    let mut fixture = Fixture::new();
+    let capture = support::catalog_with_inputs(
+        &mut fixture,
+        "coordinator-busy",
+        domain::DataSourcePlatform::Linux,
+        &[("home/analyst/.bash_history", b"whoami\n")],
+    );
+    let request = support::request(&fixture, &capture);
+    let seed = support::seed(&fixture, &request, &capture);
+    let mut registry = ExecutableRegistry::new(4).unwrap();
+    registry
+        .register(Box::new(AlwaysBusyOperation {
+            input_kind: seed.capability.kind,
+            input_role: seed.native_roles.iter().next().unwrap().clone(),
+        }))
+        .unwrap();
+    let owner = fixture.running(&request, "coordinator-busy");
+    let submission = StructureSubmission::from_registered(&request).unwrap();
+    let warnings = Arc::new(Mutex::new(Vec::<String>::new()));
+    let report = tracing::subscriber::with_default(WarnCapture(warnings.clone()), || {
+        run(
+            RuntimeStart {
+                connection: &mut fixture.connection,
+                case_root: fixture.root.path(),
+                request: &request,
+                registry: &registry,
+                owner: &owner,
+                submission: &submission,
+                cancel: &fixture.cancel,
+            },
+            vec![seed],
+            vec![],
+        )
+    })
+    .unwrap();
+    assert_eq!(report.activities.len(), 1);
+    assert_eq!(report.activities[0].state, ActivityState::Failed);
+    assert_eq!(
+        report.activities[0].failure.as_ref(),
+        Some(&TargetFailure::IoUnavailable)
+    );
+    let captured = warnings.lock().unwrap();
+    let root_text = fixture.root.path().display().to_string();
+    assert!(
+        captured.iter().any(|line| {
+            line.contains("reason=\"admission_backoff_exhausted\"")
+                && line.contains("attempts=8")
+                && !line.contains(&root_text)
+        }),
+        "missing sanitized backoff exhaustion warning: {captured:?}"
+    );
+    let reopened =
+        persistence_sqlite::CaseReadSession::open(&fixture.root.path().join("app.db")).unwrap();
+    let scope = StructureReceiptScope {
+        owner,
+        source_revision: capture.source,
+    };
+    assert!(StructureReceiptRepo::new(&reopened)
+        .list(&scope, StructureReceiptPageRequest::default())
+        .unwrap()
+        .entries
+        .is_empty());
+    assert!(EvidenceLineageRepo::new(&reopened)
+        .archives(&fixture.case_id.0, i64::MAX as u64)
+        .unwrap()
+        .is_empty());
+}
+
 use super::runtime_report_test_ext::RuntimeReportTestExt;

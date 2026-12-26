@@ -177,6 +177,7 @@ fn retained_rbd_systemd_inputs_read_at_catalog_lengths() {
 fn disposable_rbd_artifact_processing() {
     use domain::error::ServiceErrorCategory;
     use persistence_sqlite::repositories::SourceRevisionRepo;
+    use source_kernel::resources::{Resources, MIB};
     use source_kernel::source_runtime::{acquire_published_scope, binding_for_scope};
     use std::sync::atomic::AtomicBool;
     use structure_runtime::runs::{
@@ -208,24 +209,40 @@ fn disposable_rbd_artifact_processing() {
         .unwrap();
     let scope = acquire_published_scope(&root, &revision).unwrap();
     let capture = binding_for_scope(&scope).capture().clone();
+    let limits = Resources {
+        bytes: 1020 * MIB,
+        metadata: 128 * MIB,
+        readers: 16,
+        handles: 512,
+        workers: 8,
+        cpu: 4,
+        catalogs: 4,
+        io_domains: 4,
+    };
+    let budget = source_kernel::resources::global_pool()
+        .bounded_scope(limits, None)
+        .unwrap();
+    let pool = budget.pool();
     let result = execute_native_processing(NativeProcessingRequest {
         case_conn: &mut case_conn,
         case_root: &root,
         capture,
         scope,
         cancel: Arc::new(AtomicBool::new(false)),
-        run_budget: source_kernel::resources::current_pool(),
+        run_budget: pool.clone(),
         kind: NativeProcessingKind::Artifacts,
         analysis_mode: import_core::processing::ImportAnalysisMode::MetadataOnly,
         projection_policy: Default::default(),
-        max_workers: None,
+        max_workers: Some(4),
         read_runtime: Default::default(),
         run_id: "private-rbd-artifacts-diagnostic",
         progress: None,
     });
     match result {
         Ok(output) => {
+            assert!(output.counts.artifact_records > 0);
             assert_eq!(output.counts.retryable_failures, 0);
+            assert!(pool.snapshot().1.bytes <= limits.bytes);
             eprintln!(
                 "RBD artifact processing: scanned={}, failed={}, artifacts={}",
                 output.counts.scanned_inputs,

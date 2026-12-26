@@ -316,6 +316,26 @@ fn real_pve_cluster_import_attempts_every_member_and_isolates_source_databases()
     assert_derived_rbd_automatic_processing(&mut case_conn, &case_root, &case_id, &owner);
     assert_parent_source_snapshots_unchanged(&case_conn, &case_root, &case_id, &parent_snapshots);
     assert_job_outcome(&case_conn, &job_id);
+    let rbd = DataSourceRepo::new(&case_conn)
+        .find_by_case(&case_id)
+        .unwrap()
+        .into_iter()
+        .find(|source| source.kind == domain::DataSourceKind::CephRbd)
+        .unwrap();
+    let published = runtime_evidence::processing(&case_conn, &case_root, &owner, &rbd.id);
+    drop(case_conn);
+    let reopened = persistence_sqlite::CaseReadSession::open(&case_root.join("app.db")).unwrap();
+    let restored = runtime_evidence::processing(&reopened, &case_root, &owner, &rbd.id);
+    runtime_evidence::assert_linux_processing(&restored);
+    assert_eq!(restored, published);
+    assert!(
+        restored["artifacts"]["counts"]["artifactRecords"]
+            .as_u64()
+            .unwrap()
+            > 0
+    );
+    assert_eq!(restored["artifacts"]["counts"]["retryableFailures"], 0);
+    eprintln!("PVE reopened RBD: unique processing outputs and verified receipts preserved");
 }
 
 fn pve_case_root(case_name: &str) -> (Option<TempDir>, PathBuf) {
