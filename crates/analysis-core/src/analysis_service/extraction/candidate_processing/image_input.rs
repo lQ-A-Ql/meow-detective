@@ -50,7 +50,14 @@ pub(super) fn parse(
     };
     let mut source = match source {
         Ok(source) => source,
-        Err(error) => return CandidateCompletionKind::Deferred(error.to_string()),
+        Err(error) => {
+            if let Some(resource) = source_kernel::resources::ResourceError::find(&error) {
+                return CandidateCompletionKind::Failed(AnalysisServiceError::Io(
+                    (*resource).into_io(),
+                ));
+            }
+            return CandidateCompletionKind::Deferred(error.to_string());
+        }
     };
     match analyze_image(&mut *source, &ImageAnalyzeOptions::analysis(), cancel) {
         Ok(report) => persist_candidate_outcome(
@@ -60,6 +67,11 @@ pub(super) fn parse(
         ),
         Err(ImageStructureError::Cancelled) => CandidateCompletionKind::Cancelled,
         Err(ImageStructureError::Read(error)) => {
+            if let Some(resource) = source_kernel::resources::ResourceError::find(&error) {
+                return CandidateCompletionKind::Failed(AnalysisServiceError::Io(
+                    (*resource).into_io(),
+                ));
+            }
             CandidateCompletionKind::Deferred(error.to_string())
         }
     }

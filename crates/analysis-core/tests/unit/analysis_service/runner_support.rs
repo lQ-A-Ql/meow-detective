@@ -1,7 +1,7 @@
 use crate::analysis_service::{
     extraction::{
-        run_analysis_extraction_with_source_and_progress, CandidateReadResult, CandidateSource,
-        ExtractionProgressUpdate,
+        finalize_analysis_extraction, prepare_analysis_extraction_with_source_and_progress,
+        CandidateReadResult, CandidateSource, ExtractionProgressUpdate,
     },
     AnalysisExtractionExecution, AnalysisServiceError, EvidenceCandidate,
 };
@@ -11,6 +11,36 @@ use evidence_access::file_service::FileServiceError;
 use persistence_source::SourceWriteSession;
 use std::io::Read;
 use std::sync::atomic::AtomicBool;
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn run_analysis_extraction_with_source_and_progress<E: Into<FileServiceError>>(
+    conn: &mut SourceWriteSession,
+    case_id: &str,
+    platform: DataSourcePlatform,
+    categories: &[&str],
+    baseline: Option<&crate::analysis_service::AnalysisBaseline>,
+    cancel_token: &AtomicBool,
+    browser_password: Option<&str>,
+    max_workers: Option<usize>,
+    plugins: &dyn Fn() -> PluginLoadReport,
+    progress: &mut dyn FnMut(ExtractionProgressUpdate),
+    file_reader: impl FnMut(&EvidenceCandidate, usize) -> Result<CandidateSource, E>,
+) -> Result<AnalysisExtractionExecution, AnalysisServiceError> {
+    let prepared = prepare_analysis_extraction_with_source_and_progress(
+        conn,
+        case_id,
+        platform,
+        categories,
+        baseline,
+        cancel_token,
+        browser_password,
+        max_workers,
+        plugins,
+        progress,
+        file_reader,
+    )?;
+    finalize_analysis_extraction(conn, baseline, cancel_token, progress, prepared)
+}
 
 pub(crate) fn run_analysis_extraction<E: Into<FileServiceError>>(
     connection: &mut SourceWriteSession,

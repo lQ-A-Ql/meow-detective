@@ -137,13 +137,17 @@ enum CandidateSupport {
     Unsupported,
 }
 
-pub(crate) struct ExtractionProgressReporter<'a> {
+pub(crate) struct ExtractionProgressState {
     platform: DataSourcePlatform,
     sections: BTreeMap<String, SectionProgress>,
-    callback: &'a mut dyn FnMut(ExtractionProgressUpdate),
     last_event: Option<Instant>,
     last_log: Option<Instant>,
     work_metrics: Vec<AnalysisWorkProgressDto>,
+}
+
+pub(crate) struct ExtractionProgressReporter<'a> {
+    state: ExtractionProgressState,
+    callback: &'a mut dyn FnMut(ExtractionProgressUpdate),
 }
 
 impl<'a> ExtractionProgressReporter<'a> {
@@ -162,13 +166,26 @@ impl<'a> ExtractionProgressReporter<'a> {
             })
             .collect();
         Self {
-            platform,
-            sections,
+            state: ExtractionProgressState {
+                platform,
+                sections,
+                last_event: None,
+                last_log: None,
+                work_metrics: Vec::new(),
+            },
             callback,
-            last_event: None,
-            last_log: None,
-            work_metrics: Vec::new(),
         }
+    }
+
+    pub(crate) fn into_state(self) -> ExtractionProgressState {
+        self.state
+    }
+
+    pub(crate) fn from_state(
+        state: ExtractionProgressState,
+        callback: &'a mut dyn FnMut(ExtractionProgressUpdate),
+    ) -> Self {
+        Self { state, callback }
     }
 
     pub(crate) fn emit_discovering(&mut self) {
@@ -177,8 +194,8 @@ impl<'a> ExtractionProgressReporter<'a> {
             "discovering candidates",
         );
         tracing::info!(
-            platform = ?self.platform,
-            sections = self.sections.len(),
+            platform = ?self.state.platform,
+            sections = self.state.sections.len(),
             "Analysis extraction discovery started"
         );
     }
@@ -193,6 +210,7 @@ impl<'a> ExtractionProgressReporter<'a> {
     ) {
         if !complete
             && self
+                .state
                 .last_event
                 .is_some_and(|last| last.elapsed() < EVENT_INTERVAL)
         {
@@ -206,7 +224,7 @@ impl<'a> ExtractionProgressReporter<'a> {
             complete,
         };
         if complete {
-            self.work_metrics.push(work.clone());
+            self.state.work_metrics.push(work.clone());
         }
         let phase = match stage {
             AnalysisWorkStageDto::Discovery => AnalysisExtractionPhaseDto::Discovering,
@@ -220,7 +238,7 @@ impl<'a> ExtractionProgressReporter<'a> {
             | AnalysisWorkStageDto::Completion => AnalysisExtractionPhaseDto::Persisting,
             _ => AnalysisExtractionPhaseDto::Preparing,
         };
-        if let Some(section) = self.sections.values().next() {
+        if let Some(section) = self.state.sections.values().next() {
             let mut update = section.update(
                 phase,
                 if phase == AnalysisExtractionPhaseDto::Persisting {
@@ -231,12 +249,12 @@ impl<'a> ExtractionProgressReporter<'a> {
             );
             update.work = Some(work);
             (self.callback)(update);
-            self.last_event = Some(Instant::now());
+            self.state.last_event = Some(Instant::now());
         }
     }
 
     pub(crate) fn take_work_metrics(&mut self) -> Vec<AnalysisWorkProgressDto> {
-        std::mem::take(&mut self.work_metrics)
+        std::mem::take(&mut self.state.work_metrics)
     }
 
     pub(crate) fn register_candidate(
@@ -245,7 +263,7 @@ impl<'a> ExtractionProgressReporter<'a> {
         candidate: &EvidenceCandidate,
     ) {
         let support = self.candidate_support(candidate);
-        if let Some(section) = self.sections.get_mut(capability.key) {
+        if let Some(section) = self.state.sections.get_mut(capability.key) {
             section.register(support);
         }
     }
@@ -253,16 +271,19 @@ impl<'a> ExtractionProgressReporter<'a> {
     pub(crate) fn emit_preparing(&mut self) {
         self.emit_all(AnalysisExtractionPhaseDto::Preparing, PREPARING_DETAIL);
         let totals = self
+            .state
             .sections
             .values()
             .map(|section| section.total_candidates)
             .sum::<u64>();
         let unsupported = self
+            .state
             .sections
             .values()
             .map(|section| section.unsupported_candidates)
             .sum::<u64>();
         let fallback = self
+            .state
             .sections
             .values()
             .map(|section| section.text_fallback_candidates)
@@ -288,7 +309,7 @@ impl<'a> ExtractionProgressReporter<'a> {
         candidate: &EvidenceCandidate,
     ) {
         let support = self.candidate_support(candidate);
-        let Some(section) = self.sections.get_mut(capability.key) else {
+        let Some(section) = self.state.sections.get_mut(capability.key) else {
             return;
         };
         section.current_path = Some(candidate.path.clone());
@@ -334,7 +355,7 @@ impl<'a> ExtractionProgressReporter<'a> {
         result: CandidateProgressResult,
     ) {
         let (processed_candidates, total_candidates, force) = {
-            let Some(section) = self.sections.get_mut(capability.key) else {
+            let Some(section) = self.state.sections.get_mut(capability.key) else {
                 return;
             };
             section.record(candidate, result);
@@ -372,11 +393,13 @@ impl<'a> ExtractionProgressReporter<'a> {
             "extraction completed",
         );
         let processed = self
+            .state
             .sections
             .values()
             .map(|section| section.processed_candidates)
             .sum::<u64>();
         let total = self
+            .state
             .sections
             .values()
             .map(|section| section.total_candidates)
@@ -403,7 +426,7 @@ impl<'a> ExtractionProgressReporter<'a> {
         if candidate.encrypted {
             return CandidateSupport::Unsupported;
         }
-        if self.platform != DataSourcePlatform::Linux {
+        if self.state.platform != DataSourcePlatform::Linux {
             return CandidateSupport::Structured;
         }
         match linux_candidate_support(&normalize_evidence_path(&candidate.path)) {
@@ -414,7 +437,7 @@ impl<'a> ExtractionProgressReporter<'a> {
     }
 
     fn emit_all(&mut self, phase: AnalysisExtractionPhaseDto, detail: &str) {
-        let keys = self.sections.keys().cloned().collect::<Vec<_>>();
+        let keys = self.state.sections.keys().cloned().collect::<Vec<_>>();
         for key in keys {
             self.emit_section(&key, phase, detail.to_string());
         }
@@ -423,6 +446,7 @@ impl<'a> ExtractionProgressReporter<'a> {
     fn emit_section_if_due_with_detail(&mut self, key: &str, force: bool, detail: String) {
         let due = force
             || self
+                .state
                 .last_event
                 .is_none_or(|last| last.elapsed() >= EVENT_INTERVAL);
         if !due {
@@ -432,16 +456,17 @@ impl<'a> ExtractionProgressReporter<'a> {
     }
 
     fn emit_section(&mut self, key: &str, phase: AnalysisExtractionPhaseDto, detail: String) {
-        let Some(section) = self.sections.get(key) else {
+        let Some(section) = self.state.sections.get(key) else {
             return;
         };
         let update = section.update(phase, detail);
         let should_log = self
+            .state
             .last_log
             .is_none_or(|last| last.elapsed() >= LOG_INTERVAL)
             || update.phase == AnalysisExtractionPhaseDto::Completed;
         (self.callback)(update.clone());
-        self.last_event = Some(Instant::now());
+        self.state.last_event = Some(Instant::now());
         if should_log {
             tracing::info!(
                 category = %update.category,
@@ -450,7 +475,7 @@ impl<'a> ExtractionProgressReporter<'a> {
                 current_path = update.current_path.as_deref().unwrap_or(""),
                 "Analysis extraction progress"
             );
-            self.last_log = Some(Instant::now());
+            self.state.last_log = Some(Instant::now());
         }
     }
 }

@@ -5,23 +5,26 @@ use chrono::Utc;
 
 pub(super) struct ReuseRequest<'a> {
     pub conn: SourceReadView<'a>,
+    pub baseline: Option<&'a crate::analysis_service::AnalysisBaseline>,
     pub selected: &'a [AnalysisCapability],
     pub candidates: &'a [EvidenceCandidate],
     pub linux_catalog: Option<&'a LinuxCatalogMetadata>,
     pub checkpoints: &'a ExistingCheckpoints<'a>,
     pub preloads: &'a RunPreloads,
     pub plugins: &'a [&'a PluginExtractor],
-    pub plugin_loads: &'a [PluginLoadRecord],
-    pub plugin_rejections: &'a [PluginRejection],
     pub cancel: &'a AtomicBool,
-    pub discovery_started: Instant,
 }
 
-pub(super) fn try_reuse(
+pub(super) fn prepare_reuse(
     request: ReuseRequest<'_>,
     progress: &mut ExtractionProgressReporter<'_>,
-) -> Result<Option<AnalysisExtractionExecution>, AnalysisServiceError> {
-    if !request.plugins.is_empty()
+) -> Result<Option<ExtractionState>, AnalysisServiceError> {
+    if !request
+        .baseline
+        .map(|baseline| baseline.permits_checkpoints(&request.conn))
+        .transpose()?
+        .unwrap_or(true)
+        || !request.plugins.is_empty()
         || !catalog_unchanged(&request.conn, request.linux_catalog)?
         || request.candidates.iter().any(|candidate| {
             capability_for_candidate(request.selected, candidate)
@@ -38,12 +41,25 @@ pub(super) fn try_reuse(
         ensure_not_cancelled(request.cancel)?;
         replay_candidate(&request, candidate, &mut state, progress);
     }
+    Ok(Some(state))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn finalize_reuse(
+    conn: &(impl SourceReadAccess + ?Sized),
+    state: ExtractionState,
+    discovery_elapsed_ms: u64,
+    plugin_loads: Vec<PluginLoadRecord>,
+    plugin_rejections: Vec<PluginRejection>,
+    cancel: &AtomicBool,
+    progress: &mut ExtractionProgressReporter<'_>,
+) -> Result<AnalysisExtractionExecution, AnalysisServiceError> {
     progress.begin_persisting();
-    ensure_not_cancelled(request.cancel)?;
+    ensure_not_cancelled(cancel)?;
     let persistence_started = Instant::now();
     let failures = state.retryable_failure_count;
-    let output = persistence_source::runtime::require_source_store(&request.conn)?;
-    let count = super::super::output_persistence::output_artifact_count(&request.conn, &output)?;
+    let output = persistence_source::runtime::require_source_store(conn)?;
+    let count = super::super::output_persistence::output_artifact_count(conn, &output)?;
     let dto = state.into_dto(count, Utc::now().to_rfc3339());
     progress.report_work(
         AnalysisWorkStageDto::ResultBuilding,
@@ -57,11 +73,11 @@ pub(super) fn try_reuse(
     } else {
         progress.fail(failures);
     }
-    Ok(Some(AnalysisExtractionExecution {
+    Ok(AnalysisExtractionExecution {
         output,
         dto,
         retryable_failure_count: failures,
-        discovery_elapsed_ms: elapsed_millis(request.discovery_started),
+        discovery_elapsed_ms,
         processing_elapsed_ms: 0,
         persistence_elapsed_ms: elapsed_millis(persistence_started),
         work_metrics: progress.take_work_metrics(),
@@ -69,10 +85,10 @@ pub(super) fn try_reuse(
         source_read_elapsed_ms: 0,
         filesystem_read_metrics: Default::default(),
         rados_read_metrics: Default::default(),
-        plugin_loads: request.plugin_loads.to_vec(),
-        plugin_rejections: request.plugin_rejections.to_vec(),
+        plugin_loads,
+        plugin_rejections,
         plugin_extract_failures: Vec::new(),
-    }))
+    })
 }
 
 fn replay_candidate(

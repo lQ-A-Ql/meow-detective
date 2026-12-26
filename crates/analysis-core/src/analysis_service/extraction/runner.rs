@@ -10,7 +10,9 @@ use super::linux::{resolve_linux_log_time, LinuxLogTimeContext};
 use super::native_output;
 use super::output_persistence::resolve_output_data_source_id;
 use super::preparation::prepare_registry_preload;
-use super::progress::{ExtractionProgressReporter, ExtractionProgressUpdate};
+use super::progress::{
+    ExtractionProgressReporter, ExtractionProgressState, ExtractionProgressUpdate,
+};
 use super::registry_preload::RegistryPreloadContext;
 use super::state::{existing_clean_scan_keys, existing_diagnostic_scan_keys, ExtractionState};
 use super::{CandidateReadResult, PluginExtractFailure, PluginLoadRecord};
@@ -38,8 +40,11 @@ mod discovery;
 mod empty;
 mod finalization;
 mod observations;
+mod prepared;
 mod processing;
 mod reuse;
+
+pub(crate) use self::prepared::{finalize_analysis_extraction, PreparedExtractionRun};
 
 use self::discovery::{
     begin_streamed_output, build_magic_probe, discover_run_candidates, guarded_candidate_reader,
@@ -79,7 +84,7 @@ impl AnalysisExtractionExecution {
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn run_analysis_extraction_with_source_and_progress<E: Into<FileServiceError>>(
+pub(crate) fn prepare_analysis_extraction_with_source_and_progress<E: Into<FileServiceError>>(
     conn: &mut SourceWriteSession,
     _case_id: &str,
     platform: DataSourcePlatform,
@@ -91,11 +96,11 @@ pub(crate) fn run_analysis_extraction_with_source_and_progress<E: Into<FileServi
     plugins: &dyn Fn() -> PluginLoadReport,
     progress: &mut dyn FnMut(ExtractionProgressUpdate),
     mut file_reader: impl FnMut(&EvidenceCandidate, usize) -> Result<CandidateSource, E>,
-) -> Result<AnalysisExtractionExecution, AnalysisServiceError> {
+) -> Result<PreparedExtractionRun, AnalysisServiceError> {
     // An error here has joined scheduler workers and dropped any unpublished
     // generation. Only that boundary may restart; never replay finalization.
     super::scheduler::retry_payload_contention(max_workers, cancel_token, |workers| {
-        run_analysis_extraction_with_plugin_loader_with_password(
+        prepare_analysis_extraction_inner(
             conn,
             _case_id,
             platform,
@@ -112,7 +117,7 @@ pub(crate) fn run_analysis_extraction_with_source_and_progress<E: Into<FileServi
 }
 
 #[allow(clippy::too_many_arguments)]
-fn run_analysis_extraction_with_plugin_loader_with_password(
+fn prepare_analysis_extraction_inner(
     conn: &mut SourceWriteSession,
     _case_id: &str,
     platform: DataSourcePlatform,
@@ -124,7 +129,7 @@ fn run_analysis_extraction_with_plugin_loader_with_password(
     progress: &mut dyn FnMut(ExtractionProgressUpdate),
     mut file_reader: impl FnMut(&EvidenceCandidate, usize) -> CandidateReadResult,
     plugin_loader: &dyn Fn() -> PluginLoadReport,
-) -> Result<AnalysisExtractionExecution, AnalysisServiceError> {
+) -> Result<PreparedExtractionRun, AnalysisServiceError> {
     let discovery_started = Instant::now();
     ensure_not_cancelled(cancel_token)?;
     let mut selected = analyzer_for(platform)?.select_capabilities(categories)?;
@@ -146,22 +151,17 @@ fn run_analysis_extraction_with_plugin_loader_with_password(
         )?
     };
     if candidates.is_empty() && linux_catalog.is_none() {
-        return empty::complete_empty_run(
-            empty::EmptyRun {
-                conn,
-                selected: &selected,
-                discovery_started,
-                plugin_loads,
-                plugin_rejections,
-                cancel_token,
-                baseline,
-            },
-            &mut progress_reporter,
-        );
+        return Ok(PreparedExtractionRun::empty(
+            selected,
+            discovery_started,
+            plugin_loads,
+            plugin_rejections,
+            progress_reporter.into_state(),
+        ));
     }
     register_candidates(&mut progress_reporter, &selected, &candidates);
     progress_reporter.emit_preparing();
-    extract_discovered_candidates(
+    prepare_discovered_candidates(
         conn,
         platform,
         &selected,
@@ -171,7 +171,7 @@ fn run_analysis_extraction_with_plugin_loader_with_password(
         cancel_token,
         browser_password,
         max_workers,
-        &mut progress_reporter,
+        progress_reporter,
         file_reader,
         discovery_started,
         &plugin_extractors,
@@ -181,10 +181,9 @@ fn run_analysis_extraction_with_plugin_loader_with_password(
     )
 }
 
-/// Preload, stream, process, and persist a discovery result that has candidates
-/// or platform/plugin side effects (Linux catalog or loaded plugins).
+/// Preload, stream, and process a discovery result into a discardable run.
 #[allow(clippy::too_many_arguments)]
-fn extract_discovered_candidates(
+fn prepare_discovered_candidates(
     conn: &mut SourceWriteSession,
     platform: DataSourcePlatform,
     selected: &[AnalysisCapability],
@@ -194,15 +193,15 @@ fn extract_discovered_candidates(
     cancel_token: &AtomicBool,
     browser_password: Option<&str>,
     max_workers: Option<usize>,
-    progress_reporter: &mut ExtractionProgressReporter<'_>,
+    mut progress_reporter: ExtractionProgressReporter<'_>,
     mut file_reader: impl FnMut(&EvidenceCandidate, usize) -> CandidateReadResult,
     discovery_started: Instant,
     plugin_extractors: &[&PluginExtractor],
     plugin_loads: Vec<PluginLoadRecord>,
     plugin_rejections: Vec<PluginRejection>,
     baseline: Option<&super::AnalysisBaseline>,
-) -> Result<AnalysisExtractionExecution, AnalysisServiceError> {
-    let checkpoint_scans = load_checkpoint_scans(conn, progress_reporter, baseline)?;
+) -> Result<PreparedExtractionRun, AnalysisServiceError> {
+    let checkpoint_scans = load_checkpoint_scans(conn, &mut progress_reporter, baseline)?;
     let checkpoints = checkpoint_scans.existing();
     let preloads = {
         let mut dependency_reader =
@@ -220,7 +219,7 @@ fn extract_discovered_candidates(
             selected,
             &checkpoints,
             &preparation_catalog,
-            progress_reporter,
+            &mut progress_reporter,
             cancel_token,
             browser_password,
             &mut dependency_reader,
@@ -230,35 +229,30 @@ fn extract_discovered_candidates(
     let mut guarded_file_reader = guarded_candidate_reader(file_reader);
     preloads.systemd.annotate(&mut candidates);
     ensure_not_cancelled(cancel_token)?;
-    if let Some(execution) = baseline
-        .map(|baseline| baseline.permits_checkpoints(conn))
-        .transpose()?
-        .unwrap_or(true)
-        .then(|| {
-            reuse::try_reuse(
-                reuse::ReuseRequest {
-                    conn: conn.read(),
-                    selected,
-                    candidates: &candidates,
-                    linux_catalog: linux_catalog.as_ref(),
-                    checkpoints: &checkpoints,
-                    preloads: &preloads,
-                    plugins: plugin_extractors,
-                    plugin_loads: &plugin_loads,
-                    plugin_rejections: &plugin_rejections,
-                    cancel: cancel_token,
-                    discovery_started,
-                },
-                progress_reporter,
-            )
-        })
-        .transpose()?
-        .flatten()
-    {
-        return Ok(execution);
+    if let Some(state) = reuse::prepare_reuse(
+        reuse::ReuseRequest {
+            conn: conn.read(),
+            baseline,
+            selected,
+            candidates: &candidates,
+            linux_catalog: linux_catalog.as_ref(),
+            checkpoints: &checkpoints,
+            preloads: &preloads,
+            plugins: plugin_extractors,
+            cancel: cancel_token,
+        },
+        &mut progress_reporter,
+    )? {
+        return Ok(PreparedExtractionRun::reused(
+            state,
+            elapsed_millis(discovery_started),
+            plugin_loads,
+            plugin_rejections,
+            progress_reporter.into_state(),
+        ));
     }
-    let output = begin_streamed_output(conn, cancel_token, progress_reporter, baseline)?;
-    processing::run(
+    let output = begin_streamed_output(conn, cancel_token, &mut progress_reporter, baseline)?;
+    let (state, output, discovery_elapsed_ms, processing_elapsed_ms) = processing::prepare(
         conn,
         selected,
         candidates,
@@ -267,14 +261,22 @@ fn extract_discovered_candidates(
         &preloads,
         output,
         &mut guarded_file_reader,
-        progress_reporter,
+        &mut progress_reporter,
         discovery_started,
         plugin_extractors,
-        plugin_loads,
-        plugin_rejections,
         cancel_token,
         max_workers,
-    )
+    )?;
+    Ok(PreparedExtractionRun::pending(
+        state,
+        output,
+        preloads.systemd,
+        discovery_elapsed_ms,
+        processing_elapsed_ms,
+        plugin_loads,
+        plugin_rejections,
+        progress_reporter.into_state(),
+    ))
 }
 
 /// Owned preload contexts for one extraction run.

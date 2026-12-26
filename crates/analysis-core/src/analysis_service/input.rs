@@ -21,8 +21,14 @@ pub struct AnalysisInput<'case> {
 }
 
 pub(crate) struct ExtractionAdmission {
-    _buffers: source_kernel::resources::ResourcePermit,
+    buffers: source_kernel::resources::Workspace,
     _e01: Option<std::sync::Arc<source_kernel::source_runtime::SharedPlan>>,
+}
+
+impl ExtractionAdmission {
+    pub(crate) fn pool(&self) -> source_kernel::resources::ResourcePool {
+        self.buffers.pool()
+    }
 }
 
 impl<'case> AnalysisInput<'case> {
@@ -178,7 +184,7 @@ impl<'case> AnalysisInput<'case> {
         let buffers = self
             .publication
             .resource_pool()
-            .acquire_blocking(
+            .workspace_for(
                 source_kernel::resources::Resources {
                     bytes: buffer_mib * source_kernel::resources::MIB,
                     ..Default::default()
@@ -191,9 +197,6 @@ impl<'case> AnalysisInput<'case> {
                 }
                 error => AnalysisServiceError::Io(error.into_io()),
             })?;
-        Ok(ExtractionAdmission {
-            _buffers: buffers,
-            _e01: e01,
-        })
+        Ok(ExtractionAdmission { buffers, _e01: e01 })
     }
 }

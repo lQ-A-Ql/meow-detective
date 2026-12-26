@@ -38,6 +38,7 @@ pub(super) struct ParallelArtifactReads {
     root: PathBuf,
     runtime: AnalysisSourceReadRuntime,
     publication: source_kernel::source_runtime::SourcePublicationLease,
+    extraction_pool: source_kernel::resources::ResourcePool,
     scope: SourceReadScope,
     cancel: Arc<AtomicBool>,
     metrics: Arc<Metrics>,
@@ -91,10 +92,12 @@ impl ParallelArtifactReads {
                 ));
             }
         }
+        let extraction_pool = publication.resource_pool();
         Ok(Self {
             root: root.into(),
             runtime: runtime.clone(),
             publication,
+            extraction_pool,
             scope,
             cancel,
             metrics: Arc::default(),
@@ -103,6 +106,14 @@ impl ParallelArtifactReads {
             prepared_rbd,
             sessions: Arc::default(),
         })
+    }
+
+    pub(super) fn with_extraction_pool(
+        mut self,
+        pool: source_kernel::resources::ResourcePool,
+    ) -> Self {
+        self.extraction_pool = pool;
+        self
     }
 
     pub(super) fn read_serial(
@@ -116,7 +127,7 @@ impl ParallelArtifactReads {
         let _routing = pool.enter();
         let mut session = self.take_session()?;
         let xfs_scratch = evidence_access::file_service::XfsScratchAllowance::try_acquire_from(
-            &pool,
+            &self.extraction_pool,
             evidence_access::file_service::DEFAULT_XFS_SCRATCH_BYTES,
         )
         .ok();
@@ -175,9 +186,8 @@ impl ParallelArtifactReads {
         let _activity = OpeningActivity::new(self.metrics.clone());
         self.scope.validate_cached()?;
         self.publication.validate_epoch()?;
-        let pool = self.publication.resource_pool();
-        let _routing = pool.enter();
-        let permit = pool
+        let permit = self
+            .extraction_pool
             .acquire_blocking(
                 Resources {
                     bytes: 2 * MIB,
@@ -188,10 +198,12 @@ impl ParallelArtifactReads {
                 &self.cancel,
             )
             .map_err(|error| FileServiceError::Io(error.into_io()))?;
+        let pool = self.publication.resource_pool();
+        let _routing = pool.enter();
         let started = Instant::now();
         let mut session = self.take_session()?;
         let xfs_scratch = evidence_access::file_service::XfsScratchAllowance::try_acquire_from(
-            &pool,
+            &self.extraction_pool,
             evidence_access::file_service::DEFAULT_XFS_SCRATCH_BYTES,
         )
         .ok();

@@ -3,9 +3,8 @@ use std::io::{Cursor, Read};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use crate::analysis_service::extraction::{
-    run_analysis_extraction_with_source_and_progress, CandidateSource,
-};
+use crate::analysis_service::extraction::CandidateSource;
+use crate::analysis_service::tests::runner_support::run_analysis_extraction_with_source_and_progress;
 use crate::analysis_service::{
     get_evidence_classification_summary, resolve_data_source_platform,
     select_evidence_scan_categories, validate_analysis_categories,

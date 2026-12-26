@@ -1,7 +1,7 @@
 use super::*;
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn run(
+pub(super) fn prepare(
     conn: &mut SourceWriteSession,
     selected: &[AnalysisCapability],
     candidates: Vec<EvidenceCandidate>,
@@ -13,11 +13,17 @@ pub(super) fn run(
     progress: &mut ExtractionProgressReporter<'_>,
     discovery_started: Instant,
     plugins: &[&PluginExtractor],
-    plugin_loads: Vec<PluginLoadRecord>,
-    plugin_rejections: Vec<PluginRejection>,
     cancel: &AtomicBool,
     max_workers: Option<usize>,
-) -> Result<AnalysisExtractionExecution, AnalysisServiceError> {
+) -> Result<
+    (
+        ExtractionState,
+        native_output::StreamingGeneration,
+        u64,
+        u64,
+    ),
+    AnalysisServiceError,
+> {
     let discovery_elapsed_ms = elapsed_millis(discovery_started);
     progress.begin_extraction();
     let mut state = ExtractionState::new(selected);
@@ -52,17 +58,5 @@ pub(super) fn run(
         0,
         true,
     );
-    let result = super::finalization::persist_processed_output(
-        conn,
-        state,
-        output,
-        progress,
-        discovery_elapsed_ms,
-        processing_elapsed_ms,
-        plugin_loads,
-        plugin_rejections,
-        cancel,
-    )?;
-    preloads.systemd.persist_markers(conn)?;
-    Ok(result)
+    Ok((state, output, discovery_elapsed_ms, processing_elapsed_ms))
 }

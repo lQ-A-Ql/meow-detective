@@ -46,8 +46,11 @@ pub use self::native_output::{
 pub(crate) use self::progress::{ExtractionProgressUpdate, PERSISTING_DETAIL};
 pub(crate) use self::reader::{encrypted_candidate_warning, CandidateReadResult, CandidateSource};
 pub use self::registry::extract_registry_candidate;
-pub(crate) use self::runner::run_analysis_extraction_with_source_and_progress;
 pub use self::runner::AnalysisExtractionExecution;
+pub(crate) use self::runner::{
+    finalize_analysis_extraction, prepare_analysis_extraction_with_source_and_progress,
+    PreparedExtractionRun,
+};
 pub use self::summary::warm_linux_artifact_summary;
 pub use self::summary::{
     get_browser_history_summary, get_email_extraction_summary, get_evtx_event_summary,

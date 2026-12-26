@@ -43,6 +43,89 @@ fn derived_rbd_error_preserves_resource_busy_instead_of_internal_other() {
     ));
 }
 
+#[test]
+fn constrained_budget_extraction_consumes_workspace_floor_and_clears_pool() {
+    let mut fixture = Fixture::new();
+    let session_reservation = evidence_access::file_service::source_read_session_reservation();
+    let byte_limit = 192 * MIB + session_reservation.bytes + 4 * MIB;
+    let budget = source_kernel::resources::global_pool()
+        .bounded_scope(
+            Resources {
+                bytes: byte_limit,
+                metadata: byte_limit,
+                readers: 4,
+                handles: session_reservation.handles * 4,
+                workers: 4,
+                catalogs: 1,
+                cpu: 4,
+                io_domains: 1,
+            },
+            None,
+        )
+        .unwrap();
+    let pool = budget.pool();
+    let _routing = pool.enter();
+    let revision = SourceRevisionRepo::new(&fixture.conn)
+        .current(&fixture.case.0, &fixture.source.0)
+        .unwrap()
+        .0;
+    let scope = SourceReadScope::acquire(fixture.root.path(), &revision).unwrap();
+    let publication =
+        source_kernel::source_runtime::SourcePublicationLease::acquire_verified_scope(
+            scope.clone(),
+        )
+        .unwrap();
+    publication.bind_pool(pool.clone());
+    let mut source_connection =
+        SourceWriteSession::open_registered(&fixture.conn, fixture.root.path(), &fixture.source)
+            .unwrap();
+    let mut input = crate::analysis_service::AnalysisInput::new(
+        &mut fixture.conn,
+        &mut source_connection,
+        fixture.root.path(),
+        scope,
+        publication,
+        domain::DataSourcePlatform::Linux,
+    )
+    .unwrap();
+    let baseline = crate::analysis_service::AnalysisBaseline::resolve(
+        input.case_connection(),
+        fixture.root.path(),
+        input.scope(),
+        &AtomicBool::new(false),
+    )
+    .unwrap();
+    let runtime = AnalysisSourceReadRuntime::default().with_max_workers(Some(2));
+    let execution = crate::analysis_service::run_bound_analysis(
+        &mut input,
+        crate::analysis_service::AnalysisRequest {
+            baseline: &baseline,
+            categories: &["LinuxJournal", "LinuxLogin", "LinuxCommands"],
+            runtime: &runtime,
+            run_id: "gate1-constrained-budget",
+            cancel: Arc::new(AtomicBool::new(false)),
+            browser_password: None,
+        },
+        |_| {},
+    )
+    .unwrap();
+    assert_eq!(execution.dto.artifact_count, 512);
+    assert_eq!(execution.retryable_failure_count, 0);
+    let peak = pool.snapshot().1;
+    assert!(
+        peak.bytes <= byte_limit,
+        "peak {} exceeded byte limit {}",
+        peak.bytes,
+        byte_limit
+    );
+    drop(execution);
+    drop(baseline);
+    drop(input);
+    drop(source_connection);
+    drop(runtime);
+    assert_eq!(pool.snapshot().0, Resources::default());
+}
+
 struct Fixture {
     root: tempfile::TempDir,
     conn: CaseWriteSession,

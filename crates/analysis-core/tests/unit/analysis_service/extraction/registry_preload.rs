@@ -1,7 +1,6 @@
 use super::*;
-use crate::analysis_service::extraction::{
-    reader::CandidateSource, run_analysis_extraction_with_source_and_progress,
-};
+use crate::analysis_service::extraction::reader::CandidateSource;
+use crate::analysis_service::tests::runner_support::run_analysis_extraction_with_source_and_progress;
 use domain::{
     CaseId, DataSource, DataSourceId, DataSourceKind, DataSourcePlatform, DataSourceProvenance,
 };
