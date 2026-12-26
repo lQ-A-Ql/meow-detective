@@ -48,8 +48,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                 rusqlite::params![source.case_id,reg.intent,environment],|row|row.get(0))?;
             if ready
                 && self
-                    .reader()?
-                    .scan(reg, Index::AnalysisObject, id, 0, 2)?
+                    .archive_scan(reg, Index::AnalysisObject, id, 0, 2)?
                     .iter()
                     .any(|r| r.record.version.definition().subject == *subject)
             {
@@ -131,10 +130,9 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         id: &str,
     ) -> LineageRepoResult<Option<(u64, NativeRecord)>> {
         for entry in registrations {
-            let reader = self.reader()?;
             let hit = match index {
-                Index::Head => reader.latest_head(entry, id, false)?,
-                _ => reader.scan(entry, index, id, 0, 1)?.pop(),
+                Index::Head => self.archive_latest_head(entry, id, false)?,
+                _ => self.archive_scan(entry, index, id, 0, 1)?.pop(),
             };
             if let Some(hit) = hit {
                 return Ok(Some((entry.sequence, hit.record)));
@@ -148,23 +146,33 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         case: &str,
         id: &str,
     ) -> LineageRepoResult<Option<AssertionVersionRecord>> {
+        let record = |sequence, r: super::NativeRecord| {
+            if r.version.identity().version_id() != id || r.version.identity().case_id() != case {
+                return Err(LineageRepoError::Conflict("archive version identity"));
+            }
+            Ok(AssertionVersionRecord {
+                version: r.version,
+                relation: r.relation,
+                ledger_sequence: sequence,
+            })
+        };
+        if let Some((_, lookup)) = self
+            .archive_versions
+            .borrow()
+            .as_ref()
+            .filter(|(scope, _)| scope == case)
+        {
+            return lookup(id)?
+                .map(|(sequence, value)| record(sequence, value))
+                .transpose();
+        }
         let registrations = self.cached_archives(case, i64::MAX as u64)?;
         for registration in registrations.iter() {
             if let Some(hit) = self
-                .reader()?
-                .scan(registration, Index::Version, id, 0, 1)?
+                .archive_scan(registration, Index::Version, id, 0, 1)?
                 .pop()
             {
-                let r = hit.record;
-                if r.version.identity().version_id() != id || r.version.identity().case_id() != case
-                {
-                    return Err(LineageRepoError::Conflict("archive version identity"));
-                }
-                return Ok(Some(AssertionVersionRecord {
-                    version: r.version,
-                    relation: r.relation,
-                    ledger_sequence: registration.sequence,
-                }));
+                return record(registration.sequence, hit.record).map(Some);
             }
         }
         Ok(None)
@@ -177,7 +185,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
     ) -> LineageRepoResult<Option<AssertionHeadChange>> {
         let registrations = self.cached_archives(case, i64::MAX as u64)?;
         for registration in registrations.iter().rev() {
-            if let Some(hit) = self.reader()?.latest_head(registration, key, true)? {
+            if let Some(hit) = self.archive_latest_head(registration, key, true)? {
                 let r = hit.record;
                 let identity = r.version.identity();
                 if identity.logical_key() != key || identity.case_id() != case {
@@ -264,9 +272,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
             }
             let mut after = 0;
             loop {
-                let records =
-                    self.reader()?
-                        .scan(registration, Index::BySubject, &id, after, 16)?;
+                let records = self.archive_scan(registration, Index::BySubject, &id, after, 16)?;
                 let done = records.len() < 16;
                 for hit in records {
                     after = hit.ordinal;

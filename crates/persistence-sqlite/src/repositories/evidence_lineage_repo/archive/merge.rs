@@ -181,9 +181,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
             };
             loop {
                 let limit = (usize::from(request.limit) + 1 - page.rows.len()).min(16);
-                let records = self
-                    .reader()?
-                    .scan(reg, lookup.index, lookup.key, offset, limit)?;
+                let records = self.archive_scan(reg, lookup.index, lookup.key, offset, limit)?;
                 let done = records.len() < limit;
                 for hit in records {
                     if hit.ordinal <= offset {

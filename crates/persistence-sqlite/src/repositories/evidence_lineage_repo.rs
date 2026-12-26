@@ -115,6 +115,9 @@ impl From<serde_json::Error> for LineageRepoError {
 pub struct EvidenceLineageRepo<'a, M: crate::CaseAccessMode = crate::ReadOnly> {
     conn: &'a Connection,
     archive: std::cell::OnceCell<Box<dyn archive::ArchiveRead>>,
+    archive_versions:
+        std::cell::RefCell<Option<(String, std::rc::Rc<archive::HistoricalVersionLookup>)>>,
+    archive_scans: std::cell::RefCell<Option<std::rc::Rc<archive::HistoricalScanLookup>>>,
     registrations: std::cell::RefCell<Option<archive::RegistrationCache>>,
     mode: std::marker::PhantomData<M>,
 }
@@ -128,6 +131,8 @@ impl<'a, M: crate::CaseAccessMode> EvidenceLineageRepo<'a, M> {
         Self {
             conn,
             archive: std::cell::OnceCell::new(),
+            archive_versions: Default::default(),
+            archive_scans: Default::default(),
             registrations: std::cell::RefCell::default(),
             mode: std::marker::PhantomData,
         }

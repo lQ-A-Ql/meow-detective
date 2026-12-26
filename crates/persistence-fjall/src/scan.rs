@@ -6,7 +6,7 @@ use crate::{
 };
 use std::ops::Bound;
 
-const MAX_SCAN_PAGE_ENTRIES: usize = 8_192;
+pub const MAX_SCAN_PAGE_ENTRIES: usize = 8_192;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ScanDirection {

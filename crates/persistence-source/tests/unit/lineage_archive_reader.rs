@@ -309,6 +309,54 @@ fn archive_history_appends_verified_suffix_and_preserves_scope_and_versions() {
     let (first, file_a) = build(&source, "first", 1, 0, "namespace");
     let reader = open(dir.path()).unwrap();
     let cancel = AtomicBool::new(false);
+    let first_record = reader
+        .scan(&first, Index::Head, "first", 0, 1)
+        .unwrap()
+        .pop()
+        .unwrap()
+        .record;
+    let first_version = first_record.version.identity().version_id().to_owned();
+    let old_versions = reader
+        .prepare_version_lookup(std::slice::from_ref(&first), &cancel)
+        .unwrap();
+    let scans = reader
+        .prepare_scan_lookup(std::slice::from_ref(&first), &cancel)
+        .unwrap();
+    persistence_fjall::instrumentation::enable();
+    persistence_fjall::instrumentation::reset();
+    for _ in 0..64 {
+        let (sequence, record) = old_versions(&first_version).unwrap().unwrap();
+        assert_eq!(sequence, 1);
+        assert_eq!(record.version, first_record.version);
+        assert!(old_versions("missing-version").unwrap().is_none());
+        for index in [Index::Reference, Index::BySubject] {
+            let records = scans(
+                &first,
+                index,
+                &file_a.canonical_id().unwrap(),
+                Some(0),
+                2,
+                false,
+            )
+            .unwrap()
+            .unwrap();
+            assert_eq!(records.len(), 1);
+            assert_eq!(records[0].record.version, first_record.version);
+        }
+        let head = scans(&first, Index::Head, "first", None, 1, true)
+            .unwrap()
+            .unwrap();
+        assert_eq!(head[0].ordinal, 1);
+    }
+    assert_eq!(persistence_fjall::instrumentation::snapshot().scan_calls, 0);
+    persistence_fjall::instrumentation::disable();
+    assert!(scans(&first, Index::Head, "first", Some(0), 0, false).is_err());
+    assert!(
+        scans(&first, Index::Head, "first", Some(u64::MAX), 1, false)
+            .unwrap()
+            .unwrap()
+            .is_empty()
+    );
     let id_a = file_a.canonical_id().unwrap();
     let (_, mut old_lookup) = reader
         .prepare_reference_lookup(&source, std::slice::from_ref(&first), &cancel)
@@ -332,12 +380,28 @@ fn archive_history_appends_verified_suffix_and_preserves_scope_and_versions() {
     let (second, file_b) = build(&source, "second", 2, 1, "namespace");
     let id_b = file_b.canonical_id().unwrap();
     let changed = [first.clone(), second.clone()];
+    let second_record = reader
+        .scan(&second, Index::Head, "second", 0, 1)
+        .unwrap()
+        .pop()
+        .unwrap()
+        .record;
+    let second_version = second_record.version.identity().version_id().to_owned();
+    let new_versions = reader.prepare_version_lookup(&changed, &cancel).unwrap();
+    assert!(old_versions(&second_version).unwrap().is_none());
+    assert_eq!(new_versions(&second_version).unwrap().unwrap().0, 2);
+    assert_eq!(
+        new_versions(&first_version).unwrap().unwrap().1.version,
+        first_record.version
+    );
     let mut incorrect = changed.clone();
     incorrect[1].seal.root.push('x');
     assert!(reader
         .prepare_reference_lookup(&source, &incorrect, &cancel)
         .is_err());
     assert!(reader.prepare_history(incorrect.to_vec(), &cancel).is_err());
+    assert!(reader.prepare_version_lookup(&incorrect, &cancel).is_err());
+    assert!(old_versions(&first_version).unwrap().is_some());
     // Failed verification leaves both previously validated views untouched.
     assert_eq!(
         lookup_one(&mut *old_lookup, &id_a).unwrap(),
@@ -479,7 +543,11 @@ fn archive_history_appends_verified_suffix_and_preserves_scope_and_versions() {
     let cold_reads = persistence_fjall::instrumentation::snapshot().scan_entries;
     persistence_fjall::instrumentation::reset();
     let (_, mut warm_lookup) = reader
-        .prepare_reference_lookup(&processing_source, &[processing], &cancel)
+        .prepare_reference_lookup(
+            &processing_source,
+            std::slice::from_ref(&processing),
+            &cancel,
+        )
         .unwrap();
     assert!(persistence_fjall::instrumentation::snapshot().scan_entries < cold_reads);
     assert_eq!(
@@ -487,6 +555,45 @@ fn archive_history_appends_verified_suffix_and_preserves_scope_and_versions() {
         Some(file.clone())
     );
     assert_eq!(lookup_one(&mut *warm_lookup, &id).unwrap(), Some(file));
+
+    let version_id = records[0].version.identity().version_id().to_owned();
+    let versions = reader
+        .prepare_version_lookup(std::slice::from_ref(&processing), &cancel)
+        .unwrap();
+    assert!(old_versions(&first_version).is_err());
+    assert_eq!(
+        versions(&version_id).unwrap().unwrap().1.version,
+        records[0].version
+    );
+    let cold_versions = cold
+        .prepare_version_lookup(std::slice::from_ref(&processing), &cancel)
+        .unwrap();
+    assert_eq!(
+        cold_versions(&version_id).unwrap().unwrap().1.version,
+        records[0].version
+    );
+    assert!(reader
+        .prepare_version_lookup(std::slice::from_ref(&processing), &AtomicBool::new(true))
+        .is_err());
+    let store = super::super::open_store(dir.path(), false).unwrap();
+    let key = index_key(
+        &processing.seal.storage_key,
+        Index::Version,
+        &version_id,
+        Some(1),
+    )
+    .unwrap();
+    store
+        .database()
+        .write_batch(
+            &[persistence_fjall::WriteAction::Delete {
+                keyspace: KeyspaceName::Meta,
+                key,
+            }],
+            persistence_fjall::PersistMode::SyncAll,
+        )
+        .unwrap();
+    assert!(versions(&version_id).is_err());
 }
 
 fn lookup_one(

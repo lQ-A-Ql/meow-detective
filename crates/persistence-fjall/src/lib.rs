@@ -50,7 +50,7 @@ pub use partition::{
 pub use recovery::{
     scan_recovery_consistency, RecoveryConsistencyReport, RecoveryScan, RecoveryState,
 };
-pub use scan::{BoundedScanPage, ScanBounds, ScanDirection, SnapshotEntry};
+pub use scan::{BoundedScanPage, ScanBounds, ScanDirection, SnapshotEntry, MAX_SCAN_PAGE_ENTRIES};
 #[cfg(feature = "test-fixtures")]
 pub use source_build::SourceBuild;
 pub use source_build::{

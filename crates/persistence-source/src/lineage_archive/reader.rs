@@ -1,4 +1,5 @@
 mod cache;
+mod prepared_lookup;
 mod reference_lookup;
 mod registration;
 
@@ -7,6 +8,7 @@ use super::{
     NativeRecord, Result,
 };
 pub(super) use cache::ProofNodes;
+use cache::ReadView;
 use persistence_fjall::{KeyspaceName, ScanDirection, SourceReadSnapshot, SourceStore};
 use persistence_sqlite::repositories::{
     ArchiveRead, ArchiveSeal, HistoricalRecordLookup, HistoricalReferenceKeys,
@@ -17,7 +19,7 @@ use std::{
     cell::RefCell,
     path::{Path, PathBuf},
     rc::Rc,
-    sync::Arc,
+    sync::{atomic::AtomicBool, Arc},
 };
 
 struct Reader {
@@ -26,38 +28,7 @@ struct Reader {
     reference_history: Rc<RefCell<reference_lookup::ReferenceHistory>>,
     head_history: RefCell<super::history::HistoryMemo>,
     root: PathBuf,
-}
-
-struct ReadView {
-    sequence: u64,
-    snapshot: SourceReadSnapshot,
-    seals: Vec<ArchiveSeal>,
-    proof_nodes: ProofNodes,
-}
-
-impl ReadView {
-    fn new(store: &SourceStore) -> Self {
-        Self {
-            sequence: store.database().visible_sequence(),
-            snapshot: store.database().read_snapshot(),
-            seals: Vec::new(),
-            proof_nodes: ProofNodes::default(),
-        }
-    }
-
-    fn check_seal(&mut self, store: &SourceStore, seal: &ArchiveSeal) -> Result<()> {
-        if self.sequence != store.database().visible_sequence() {
-            *self = Self::new(store);
-        }
-        if !self.seals.contains(seal) {
-            validate_seal(&self.snapshot, seal)?;
-            if self.seals.len() == 32 {
-                self.seals.remove(0);
-            }
-            self.seals.push(seal.clone());
-        }
-        Ok(())
-    }
+    versions: Rc<RefCell<prepared_lookup::PreparedIndex>>,
 }
 
 pub(super) fn open(root: &Path) -> Result<Box<dyn ArchiveRead>> {
@@ -68,6 +39,7 @@ pub(super) fn open(root: &Path) -> Result<Box<dyn ArchiveRead>> {
         reference_history: Default::default(),
         head_history: Default::default(),
         root: root.to_owned(),
+        versions: Default::default(),
     }))
 }
 
@@ -275,6 +247,34 @@ pub(super) fn scan_index(
 }
 
 impl ArchiveRead for Reader {
+    fn prepare_version_lookup(
+        &self,
+        registrations: &[Registration],
+        cancel: &AtomicBool,
+    ) -> Result<Rc<persistence_sqlite::repositories::HistoricalVersionLookup>> {
+        prepared_lookup::prepare(
+            &self.versions,
+            &self.root,
+            Arc::clone(&self.store),
+            registrations,
+            cancel,
+        )
+    }
+
+    fn prepare_scan_lookup(
+        &self,
+        registrations: &[Registration],
+        cancel: &AtomicBool,
+    ) -> Result<Rc<persistence_sqlite::repositories::HistoricalScanLookup>> {
+        prepared_lookup::prepare_scans(
+            &self.versions,
+            &self.root,
+            Arc::clone(&self.store),
+            registrations,
+            cancel,
+        )
+    }
+
     fn prepare_history(
         &self,
         registrations: Vec<Registration>,

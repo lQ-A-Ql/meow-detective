@@ -44,6 +44,9 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         if let Some((_, filter)) = &prepared.validation {
             filter.require_current(self, case, &prepared.seal)?;
         }
+        if let Some(versions) = &prepared.versions {
+            versions.require_current(self, case)?;
+        }
         Ok(())
     }
 
@@ -64,9 +67,21 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         self.validate_archive_registration_header(tx, authority, prepared, &claim, seal)?;
         if let Some((records, filter)) = &prepared.validation {
             filter.require_current(self, &claim.case_id, seal)?;
+            let versions = prepared
+                .versions
+                .as_ref()
+                .ok_or(LineageRepoError::Binding("archive version preparation"))?;
+            versions.require_current(self, &claim.case_id)?;
             authority
                 .validation
                 .begin_archive_case(self, &claim.case_id)?;
+            let previous = self.archive_versions.replace(Some((
+                claim.case_id.clone(),
+                std::rc::Rc::clone(&versions.lookup),
+            )));
+            let previous_scans = self
+                .archive_scans
+                .replace(Some(std::rc::Rc::clone(&versions.scans)));
             let validation = self.validate_archive_registration_records(
                 tx,
                 authority,
@@ -74,6 +89,8 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                 cancel,
                 catalog_contains,
             );
+            self.archive_versions.replace(previous);
+            self.archive_scans.replace(previous_scans);
             authority.validation.end_archive_case();
             validation?;
         }
@@ -343,8 +360,15 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
     ) -> LineageRepoResult<PreparedArchiveRegistration> {
         let case_root = crate::connection::case_root_from_connection(self.conn)?
             .ok_or(LineageRepoError::Binding("archive case root"))?;
+        let mut versions = None;
         let validation = if seal.kind == "native-processing" {
             let reader = reader.ok_or(LineageRepoError::Binding("archive preparation reader"))?;
+            let registrations = self.archives(case, i64::MAX as u64)?;
+            versions = Some(super::PreparedArchiveVersions {
+                lookup: reader.prepare_version_lookup(&registrations, cancel)?,
+                scans: reader.prepare_scan_lookup(&registrations, cancel)?,
+                registrations,
+            });
             let (filter, mut lookup) =
                 RegistrationReferenceFilter::prepare(self, reader, case, &seal, cancel)?;
             let mut parents = RegistrationLookup::new(PARENT_MEMO_ENTRIES);
@@ -416,6 +440,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
             case_root,
             seal,
             validation,
+            versions,
         })
     }
 

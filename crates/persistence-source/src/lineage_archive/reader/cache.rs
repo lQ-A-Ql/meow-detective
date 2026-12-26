@@ -1,4 +1,5 @@
 use super::super::{merkle, NativeRecord, Result};
+use super::{validate_seal, ArchiveSeal, SourceReadSnapshot, SourceStore};
 use std::collections::{HashMap, VecDeque};
 
 // Cache raw upper-level node bytes from the current snapshot, never
@@ -10,6 +11,38 @@ pub(super) const PROOF_NODE_CACHE_LIMIT: usize = 8192;
 pub(super) const PROOF_CACHE_MAX_LEVEL_WIDTH: u64 = 4096;
 const RECORD_CACHE_LIMIT: usize = 256;
 const RECORD_CACHE_BYTES: usize = 2 * 1024 * 1024;
+
+pub(super) struct ReadView {
+    sequence: u64,
+    pub(super) snapshot: SourceReadSnapshot,
+    seals: Vec<ArchiveSeal>,
+    pub(super) proof_nodes: ProofNodes,
+}
+
+impl ReadView {
+    pub(super) fn new(store: &SourceStore) -> Self {
+        Self {
+            sequence: store.database().visible_sequence(),
+            snapshot: store.database().read_snapshot(),
+            seals: Vec::new(),
+            proof_nodes: ProofNodes::default(),
+        }
+    }
+
+    pub(super) fn check_seal(&mut self, store: &SourceStore, seal: &ArchiveSeal) -> Result<()> {
+        if self.sequence != store.database().visible_sequence() {
+            *self = Self::new(store);
+        }
+        if !self.seals.contains(seal) {
+            validate_seal(&self.snapshot, seal)?;
+            if self.seals.len() == ARCHIVE_CACHE_SCOPES {
+                self.seals.remove(0);
+            }
+            self.seals.push(seal.clone());
+        }
+        Ok(())
+    }
+}
 
 pub(super) struct CachedRecord {
     pub(super) bytes: Vec<u8>,

@@ -1,0 +1,329 @@
+use super::super::{family, history, index_key, scan};
+use super::{
+    cache::ProofNodes, validate_seal, verified_record_with, Error, Index, IndexedRecord,
+    NativeRecord, Registration, Result,
+};
+use persistence_fjall::{KeyspaceName, SourceReadSnapshot, SourceStore};
+use persistence_sqlite::{
+    repositories::{HistoricalScanLookup, HistoricalVersionLookup},
+    DbError,
+};
+use rusqlite::{params, Connection, OptionalExtension, Transaction};
+use std::{
+    cell::RefCell,
+    path::Path,
+    rc::Rc,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+};
+
+struct Locator {
+    connection: Connection,
+    _path: tempfile::TempPath,
+}
+
+impl Locator {
+    fn open(root: &Path) -> Result<Self> {
+        let path = tempfile::NamedTempFile::new_in(root)
+            .map_err(DbError::Io)?
+            .into_temp_path();
+        let connection = Connection::open(&path)?;
+        connection.execute_batch(
+            "PRAGMA page_size=16384;
+             PRAGMA locking_mode=EXCLUSIVE;
+             PRAGMA journal_mode=MEMORY;
+             PRAGMA synchronous=OFF;
+             PRAGMA temp_store=MEMORY;
+             PRAGMA cache_size=-16384;
+             CREATE TABLE locations(
+                 family TEXT NOT NULL,
+                 id TEXT NOT NULL,
+                 archive INTEGER NOT NULL,
+                 ordinal INTEGER NOT NULL,
+                 PRIMARY KEY(family,id,archive,ordinal)
+             ) WITHOUT ROWID;",
+        )?;
+        Ok(Self {
+            connection,
+            _path: path,
+        })
+    }
+}
+
+#[derive(Default)]
+pub(super) struct PreparedIndex {
+    locator: Option<Locator>,
+    registrations: Vec<Registration>,
+    serial: u64,
+    sequence: Option<u64>,
+    nodes: ProofNodes,
+}
+
+pub(super) fn prepare(
+    history: &Rc<RefCell<PreparedIndex>>,
+    root: &Path,
+    store: Arc<SourceStore>,
+    registrations: &[Registration],
+    cancel: &AtomicBool,
+) -> Result<Rc<HistoricalVersionLookup>> {
+    let serial = history
+        .borrow_mut()
+        .update(root, &store, registrations, cancel)?;
+    let count = registrations.len();
+    let history = Rc::clone(history);
+    Ok(Rc::new(move |id| {
+        history.borrow_mut().lookup(&store, serial, count, id)
+    }))
+}
+
+pub(super) fn prepare_scans(
+    history: &Rc<RefCell<PreparedIndex>>,
+    root: &Path,
+    store: Arc<SourceStore>,
+    registrations: &[Registration],
+    cancel: &AtomicBool,
+) -> Result<Rc<HistoricalScanLookup>> {
+    let serial = history
+        .borrow_mut()
+        .update(root, &store, registrations, cancel)?;
+    let count = registrations.len();
+    let history = Rc::clone(history);
+    Ok(Rc::new(
+        move |registration, index, key, after, limit, reverse| {
+            history.borrow_mut().scan(
+                &store,
+                serial,
+                count,
+                registration,
+                index,
+                key,
+                after,
+                limit,
+                reverse,
+            )
+        },
+    ))
+}
+
+impl PreparedIndex {
+    fn update(
+        &mut self,
+        root: &Path,
+        store: &SourceStore,
+        registrations: &[Registration],
+        cancel: &AtomicBool,
+    ) -> Result<u64> {
+        check_cancel(cancel)?;
+        let snapshot = store.database().read_snapshot();
+        for registration in registrations {
+            check_cancel(cancel)?;
+            validate_seal(&snapshot, &registration.seal)?;
+        }
+        if self.registrations.starts_with(registrations) {
+            return Ok(self.serial);
+        }
+        if self.locator.is_none() {
+            self.locator = Some(Locator::open(root)?);
+        }
+        let reset = !registrations.starts_with(&self.registrations);
+        let start = if reset { 0 } else { self.registrations.len() };
+        let tx = self
+            .locator
+            .as_mut()
+            .expect("initialized version locator")
+            .connection
+            .transaction()?;
+        if reset {
+            tx.execute("DELETE FROM locations", [])?;
+        }
+        for (slot, registration) in registrations.iter().enumerate().skip(start) {
+            index_archive(&tx, &snapshot, registration, slot, cancel)?;
+        }
+        check_cancel(cancel)?;
+        tx.commit()?;
+        if reset {
+            self.serial = self
+                .serial
+                .checked_add(1)
+                .ok_or(Error::Limit("archive version history"))?;
+        }
+        self.registrations = registrations.to_vec();
+        tracing::trace!(target: "meow_import_postprocess", stage = "lineageArchiveVersionLocator",
+            reused_archives = start, indexed_archives = registrations.len() - start,
+            "prepared exact archive version locations");
+        Ok(self.serial)
+    }
+
+    fn lookup(
+        &mut self,
+        store: &SourceStore,
+        serial: u64,
+        count: usize,
+        id: &str,
+    ) -> Result<Option<(u64, NativeRecord)>> {
+        if self.serial != serial || self.registrations.len() < count {
+            return Err(Error::ArchiveHistoryChanged);
+        }
+        if count == 0 {
+            return Ok(None);
+        }
+        let location: Option<(usize, u64)> = self.locator.as_ref()
+            .expect("prepared version locator")
+            .connection.prepare_cached(
+                "SELECT archive,ordinal FROM locations WHERE family=?1 AND id=?2 AND archive<?3 ORDER BY archive,ordinal LIMIT 1",
+            )?.query_row(params![family(Index::Version), id, count], |row| Ok((row.get(0)?, row.get(1)?))).optional()?;
+        let Some((slot, ordinal)) = location else {
+            return Ok(None);
+        };
+        let sequence = self.registrations[slot].sequence;
+        let record = self.read_record(store, slot, Index::Version, id, ordinal)?;
+        Ok(Some((sequence, record)))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn scan(
+        &mut self,
+        store: &SourceStore,
+        serial: u64,
+        count: usize,
+        registration: &Registration,
+        index: Index,
+        key: &str,
+        after: Option<u64>,
+        limit: usize,
+        reverse: bool,
+    ) -> Result<Option<Vec<IndexedRecord>>> {
+        if self.serial != serial || self.registrations.len() < count {
+            return Err(Error::ArchiveHistoryChanged);
+        }
+        let Some(slot) = self.registrations[..count]
+            .iter()
+            .position(|entry| entry == registration)
+        else {
+            return Ok(None);
+        };
+        if limit == 0 || limit > persistence_fjall::MAX_SCAN_PAGE_ENTRIES {
+            return Err(Error::Invalid("archive scan limit"));
+        }
+        if (!reverse && after.is_some_and(|cursor| cursor >= registration.seal.count))
+            || (reverse && after == Some(0))
+        {
+            return Ok(Some(Vec::new()));
+        }
+        let after = after.filter(|cursor| *cursor <= registration.seal.count);
+        let sql = if reverse {
+            "SELECT ordinal FROM locations WHERE family=?1 AND id=?2 AND archive=?3
+             AND (?4 IS NULL OR ordinal<?4) ORDER BY ordinal DESC LIMIT ?5"
+        } else {
+            "SELECT ordinal FROM locations WHERE family=?1 AND id=?2 AND archive=?3
+             AND (?4 IS NULL OR ordinal>?4) ORDER BY ordinal LIMIT ?5"
+        };
+        let ordinals = self
+            .locator
+            .as_ref()
+            .expect("prepared archive locator")
+            .connection
+            .prepare_cached(sql)?
+            .query_map(params![family(index), key, slot, after, limit], |row| {
+                row.get::<_, u64>(0)
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        let records = ordinals
+            .into_iter()
+            .map(|ordinal| {
+                Ok(IndexedRecord {
+                    ordinal,
+                    record: self.read_record(store, slot, index, key, ordinal)?,
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        Ok(Some(records))
+    }
+
+    fn read_record(
+        &mut self,
+        store: &SourceStore,
+        slot: usize,
+        index: Index,
+        id: &str,
+        ordinal: u64,
+    ) -> Result<NativeRecord> {
+        let seal = &self.registrations[slot].seal;
+        let sequence = store.database().visible_sequence();
+        if self.sequence != Some(sequence) {
+            self.nodes = ProofNodes::default();
+            self.sequence = Some(sequence);
+        }
+        let snapshot = store.database().read_snapshot();
+        validate_seal(&snapshot, seal)?;
+        let key = index_key(&seal.storage_key, index, id, Some(ordinal))?;
+        if snapshot
+            .get(KeyspaceName::Meta, &key)
+            .map_err(super::storage_error)?
+            .as_deref()
+            != Some(ordinal.to_be_bytes().as_slice())
+        {
+            return Err(Error::Conflict("archive index location"));
+        }
+        let scope = self.nodes.scope(&seal.storage_key);
+        let (bytes, _) =
+            verified_record_with(&snapshot, seal, ordinal, |level, position, width| {
+                self.nodes.get((scope, level, position), width, || {
+                    super::proof_node(&snapshot, seal, level, position)
+                })
+            })?;
+        let record = scan::decode_record(seal, &bytes)?;
+        if !super::indexes(&record)?
+            .iter()
+            .any(|(kind, key)| *kind == index && key == id)
+        {
+            return Err(Error::Conflict("archive index identity"));
+        }
+        Ok(record)
+    }
+}
+
+fn index_archive(
+    tx: &Transaction<'_>,
+    snapshot: &SourceReadSnapshot,
+    registration: &Registration,
+    slot: usize,
+    cancel: &AtomicBool,
+) -> Result<()> {
+    let seal = &registration.seal;
+    let mut count = 0u64;
+    let mut insert =
+        tx.prepare_cached("INSERT INTO locations(family,id,archive,ordinal) VALUES(?1,?2,?3,?4)")?;
+    let digest = scan::index_digest_visit(snapshot, &seal.storage_key, |name, key, value| {
+        check_cancel(cancel)?;
+        if name != "lineage.merkle.v1" {
+            let id = history::history_id(name, &seal.storage_key, seal.count, key, value)?;
+            let ordinal = u64::from_be_bytes(
+                value
+                    .try_into()
+                    .map_err(|_| Error::Conflict("archive version ordinal"))?,
+            );
+            insert.execute(params![name, id, slot, ordinal])?;
+            if name == family(Index::Version) {
+                count = count
+                    .checked_add(1)
+                    .ok_or(Error::Limit("archive version count"))?;
+            }
+        }
+        Ok(())
+    })?;
+    if digest != seal.index_digest || count != seal.count {
+        return Err(Error::Conflict("archive version index"));
+    }
+    Ok(())
+}
+
+fn check_cancel(cancel: &AtomicBool) -> Result<()> {
+    if cancel.load(Ordering::Acquire) {
+        Err(Error::Database(DbError::ReadCancelled))
+    } else {
+        Ok(())
+    }
+}
