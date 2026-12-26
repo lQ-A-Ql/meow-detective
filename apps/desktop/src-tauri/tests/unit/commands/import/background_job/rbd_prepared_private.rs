@@ -86,6 +86,9 @@ fn retained_rbd_receipts_revalidate_after_cold_case_open() {
                 .into_iter()
                 .find(|source| source.kind == DataSourceKind::CephRbd)
                 .unwrap();
+            let scope =
+                super::runtime_evidence::ceph_scope(&connection, &root, &run.registration.owner);
+            super::assert_derived_rbd_sources(&connection, &root, &active.meta.id, &scope);
             let outputs = super::runtime_evidence::processing(
                 &connection,
                 &root,
@@ -102,6 +105,44 @@ fn retained_rbd_receipts_revalidate_after_cold_case_open() {
             assert_eq!(outputs["artifacts"]["counts"]["retryableFailures"], 0);
             eprintln!(
                 "Cold case open verified five unique RBD processing outputs and their receipts"
+            );
+            Ok(())
+        })
+        .unwrap();
+}
+
+#[test]
+#[ignore = "requires FORENSICS_PVE_RBD_CASE_ROOT retained private PVE cluster"]
+fn retained_pve_processing_replay_preserves_published_records() {
+    use domain::structure::{RunKey, RunState};
+    use persistence_sqlite::repositories::StructureRunRepo;
+
+    let root =
+        PathBuf::from(std::env::var_os("FORENSICS_PVE_RBD_CASE_ROOT").expect("retained PVE case"));
+    let run_id = std::env::var("FORENSICS_PVE_REOPEN_RUN_ID").expect("published PVE run identity");
+    let connection =
+        persistence_sqlite::CaseWriteSession::open_existing(&root.join("app.db")).unwrap();
+    let meta = CaseRepo::new(&connection).list_all().unwrap().remove(0);
+    let active = source_kernel::source_db::ActiveCase::new(meta, root.clone(), connection);
+    active
+        .with_write::<_, persistence_sqlite::DbError>(|connection| {
+            let run = StructureRunRepo::new(&*connection)
+                .get(&RunKey {
+                    case_id: active.meta.id.0.clone(),
+                    run_id,
+                })
+                .unwrap()
+                .unwrap();
+            assert_eq!(run.state, RunState::Succeeded);
+            super::assert_derived_rbd_automatic_processing(
+                connection,
+                &root,
+                &active.meta.id,
+                &run.registration.owner,
+            );
+            super::assert_job_outcome(
+                &*connection,
+                &domain::JobId(run.registration.job_id.unwrap()),
             );
             Ok(())
         })

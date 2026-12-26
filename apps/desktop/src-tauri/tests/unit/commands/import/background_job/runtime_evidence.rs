@@ -160,14 +160,19 @@ pub(super) fn ceph_scope(
                 continue;
             }
             assert_eq!(activity.state, ActivityState::Succeeded);
-            let output = snapshot(connection, root, owner, checkpoint).output;
-            if output["operation"] == "discovery" {
-                scopes.insert(
-                    output["result"]["cephScopeId"]
-                        .as_str()
-                        .expect("actual native Ceph scope")
-                        .to_owned(),
-                );
+            let output: structure_runtime::structure_runtime::NativeCephResult =
+                serde_json::from_value(snapshot(connection, root, owner, checkpoint).output)
+                    .expect("typed native Ceph output");
+            if let structure_runtime::structure_runtime::NativeCephResult::Discovery(discovery) =
+                output
+            {
+                if discovery.inputs.len() == super::PVE_RBD_REPLICA_COUNT
+                    && discovery.rbd.iter().any(|plan| {
+                        plan.image_id == super::PVE_RBD_IMAGE_ID && plan.coverage.is_complete()
+                    })
+                {
+                    scopes.insert(discovery.ceph_scope_id);
+                }
             }
         }
         cursor = page.next_cursor;
@@ -175,7 +180,11 @@ pub(super) fn ceph_scope(
             break;
         }
     }
-    assert_eq!(scopes.len(), 1, "one actual PVE Ceph discovery scope");
+    assert_eq!(
+        scopes.len(),
+        1,
+        "one complete three-replica PVE RBD discovery scope"
+    );
     scopes.pop_first().unwrap()
 }
 
