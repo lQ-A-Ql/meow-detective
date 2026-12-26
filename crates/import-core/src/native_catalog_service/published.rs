@@ -225,22 +225,7 @@ fn recover_catalog_handoff(
     cancel: &AtomicBool,
 ) -> Result<Option<CatalogBuildResult>, NativeCatalogError> {
     check_active(cancel)?;
-    if stored.case_id != case_id {
-        return Err(NativeCatalogError::SourceIdentity);
-    }
-    if infrastructure::hashing::sha256_bytes(stored.handoff_json.as_bytes())
-        != stored.handoff_sha256
-    {
-        return Err(NativeCatalogError::CatalogResultChanged);
-    }
-    let handoff: CatalogHandoff = serde_json::from_str(&stored.handoff_json)?;
-    if handoff.case_id != case_id
-        || handoff.source_id != stored.data_source_id
-        || handoff.operation_id != stored.operation_id
-        || handoff.attempt_id != stored.attempt_id
-    {
-        return Err(NativeCatalogError::SourceIdentity);
-    }
+    let handoff = decode_catalog_handoff(stored, case_id)?;
     let id = DataSourceId(handoff.source_id.clone());
     let storage = DataSourceRepo::new(connection)
         .find_storage(&id)?
@@ -324,6 +309,29 @@ fn recover_catalog_handoff(
         &result.publication.attempt_id,
     )?;
     Ok(Some(result))
+}
+
+fn decode_catalog_handoff(
+    stored: &SourceCatalogHandoff,
+    case_id: &str,
+) -> Result<CatalogHandoff, NativeCatalogError> {
+    if stored.case_id != case_id {
+        return Err(NativeCatalogError::SourceIdentity);
+    }
+    if infrastructure::hashing::sha256_bytes(stored.handoff_json.as_bytes())
+        != stored.handoff_sha256
+    {
+        return Err(NativeCatalogError::CatalogResultChanged);
+    }
+    let handoff: CatalogHandoff = serde_json::from_str(&stored.handoff_json)?;
+    if handoff.case_id != case_id
+        || handoff.source_id != stored.data_source_id
+        || handoff.operation_id != stored.operation_id
+        || handoff.attempt_id != stored.attempt_id
+    {
+        return Err(NativeCatalogError::SourceIdentity);
+    }
+    Ok(handoff)
 }
 
 fn check_active(cancel: &AtomicBool) -> Result<(), NativeCatalogError> {

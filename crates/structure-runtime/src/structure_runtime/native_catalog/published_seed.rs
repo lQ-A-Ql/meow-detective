@@ -4,7 +4,7 @@ use domain::{
     structure::{
         canonical_identity, canonical_identity_digest, ByteCoverage, ByteRange,
         CapabilityIntegrity, CapabilityKind, CapabilityRef, CoverageContext, NamespaceCoverage,
-        SourceCaptureRef, TargetCoverage, VersionBoundary,
+        SourceCaptureRef, SourceRevisionContent, TargetCoverage, VersionBoundary,
     },
     DataSourceId, DataSourceKind,
 };
@@ -61,6 +61,35 @@ pub fn published_source_seed(
         return Err(RuntimeError::InvalidDefinition);
     }
     let view_id = canonical_identity("registered-source-view-v1", capture)?;
+    let coverage = published_coverage(kind, &content, capture, &view_id)?;
+    let namespace = matches!(coverage, TargetCoverage::Namespace(_));
+    let entry = CapabilityEntry {
+        capability: CapabilityRef::new(
+            canonical_identity("source-capture-v1", capture)?,
+            view_id,
+            if namespace {
+                CapabilityKind::Namespace
+            } else {
+                CapabilityKind::BlockRange
+            },
+            capture.source.revision,
+            CapabilityIntegrity::Observed,
+            coverage,
+        )
+        .map_err(|_| RuntimeError::InvalidDefinition)?,
+        scope_id: scope_id.into(),
+        native_roles: roles,
+    };
+    entry.validate()?;
+    Ok(entry)
+}
+
+fn published_coverage(
+    kind: DataSourceKind,
+    content: &SourceRevisionContent,
+    capture: &SourceCaptureRef,
+    view_id: &str,
+) -> Result<TargetCoverage, RuntimeError> {
     let namespace = matches!(
         kind,
         DataSourceKind::LogicalDirectory
@@ -72,7 +101,7 @@ pub fn published_source_seed(
         TargetCoverage::Namespace(NamespaceCoverage {
             manifest: None,
             context: CoverageContext {
-                view_id: view_id.clone(),
+                view_id: view_id.into(),
                 native_namespace: kind.to_string(),
                 version: VersionBoundary {
                     adapter_id: "registered-source".into(),
@@ -108,23 +137,5 @@ pub fn published_source_seed(
             unreadable: vec![],
         })
     };
-    let entry = CapabilityEntry {
-        capability: CapabilityRef::new(
-            canonical_identity("source-capture-v1", capture)?,
-            view_id,
-            if namespace {
-                CapabilityKind::Namespace
-            } else {
-                CapabilityKind::BlockRange
-            },
-            capture.source.revision,
-            CapabilityIntegrity::Observed,
-            coverage,
-        )
-        .map_err(|_| RuntimeError::InvalidDefinition)?,
-        scope_id: scope_id.into(),
-        native_roles: roles,
-    };
-    entry.validate()?;
-    Ok(entry)
+    Ok(coverage)
 }
