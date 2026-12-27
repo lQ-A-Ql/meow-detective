@@ -5,23 +5,21 @@ use domain::mount::{
 use domain::DataSourceKind;
 use persistence_sqlite::repositories::AuditRepo;
 
-use super::{
-    prepared_kind, record_physical_mount_audit, MountServiceError, PreparedPhysicalImageKind,
-};
+use super::{record_physical_mount_audit, validate_physical_kind, MountServiceError};
 
 use crate::tests::mount_service::registered_case;
 
 #[test]
 fn physical_mount_kind_accepts_only_e01_and_raw_images() {
-    assert_eq!(
-        prepared_kind(&DataSourceKind::E01).unwrap(),
-        PreparedPhysicalImageKind::E01
-    );
-    assert_eq!(
-        prepared_kind(&DataSourceKind::Raw).unwrap(),
-        PreparedPhysicalImageKind::Raw
-    );
-    assert!(prepared_kind(&DataSourceKind::LogicalDirectory).is_err());
+    for kind in [DataSourceKind::Raw, DataSourceKind::E01] {
+        validate_physical_kind(&kind).unwrap();
+    }
+    for kind in [DataSourceKind::LogicalDirectory, DataSourceKind::MdRaid] {
+        assert!(matches!(
+            validate_physical_kind(&kind),
+            Err(MountServiceError::Unsupported(_))
+        ));
+    }
 }
 
 #[test]

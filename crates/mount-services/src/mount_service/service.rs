@@ -1,6 +1,6 @@
 use std::{path::Path, sync::Arc};
 
-use super::{MountServiceError, PreparedPhysicalImageKind};
+use super::MountServiceError;
 use domain::{CaseId, DataSourceId};
 use evidence_block::{BlockProvider, EvidenceReaderBlockProvider, ReadOnlyScsiDevice};
 use evidence_mount::{MountReadPolicy, MountSession};
@@ -84,13 +84,7 @@ impl<'a> MountService<'a> {
             let source = DataSourceRepo::new(snapshot)
                 .find_by_id(case, source_id)?
                 .ok_or_else(|| MountServiceError::NotFound("data source".into()))?;
-            if super::prepare_physical_mount_source(snapshot, source_id)?
-                == PreparedPhysicalImageKind::MdRaid
-            {
-                return Err(MountServiceError::Unsupported(
-                    "MD RAID logical sources cannot be presented as physical disks".into(),
-                ));
-            }
+            super::physical::prepare_physical_mount_source(snapshot, &source)?;
             let reference = SourceRevisionRepo::new(snapshot)
                 .current(&case.0, &source_id.0)?
                 .0;
