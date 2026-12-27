@@ -439,3 +439,22 @@ fn second_system_read_failure_does_not_complete_sam_checkpoint() {
     assert!(reads.iter().any(|path| path == sam_path));
     assert_eq!(recovered.retryable_failure_count, 0);
 }
+
+#[test]
+fn preload_registry_context_propagates_resource_busy_as_control_error() {
+    use source_kernel::resources::ResourceError;
+    let fixture = Fixture::new(&[SOFTWARE], 0);
+    let candidates = fixture.candidates();
+    let error = preload_registry_context(
+        &candidates,
+        &AtomicBool::new(false),
+        |_, _| Err::<Box<dyn Read>, _>(ResourceError::Busy.into_io()),
+        |_| Ok(false),
+    )
+    .err()
+    .expect("ResourceError::Busy must propagate as control error");
+    assert!(matches!(
+        ResourceError::find(&error),
+        Some(ResourceError::Busy)
+    ));
+}

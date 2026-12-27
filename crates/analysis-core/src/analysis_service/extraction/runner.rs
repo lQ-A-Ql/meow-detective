@@ -373,7 +373,7 @@ fn prepare_run_preloads(
     );
     let started = Instant::now();
     let (linux_log_time, timezone_warnings) = if platform == DataSourcePlatform::Linux {
-        resolve_linux_log_time(catalog, cancel_token, file_reader)
+        resolve_linux_log_time(catalog, cancel_token, file_reader)?
     } else {
         (LinuxLogTimeContext::utc(), Vec::new())
     };

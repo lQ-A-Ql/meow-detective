@@ -20,8 +20,12 @@
 //! Parsers whose formats provably carry no zone (web/MySQL error logs)
 //! instead keep the raw text with an `unverified-timezone` marker.
 
-use super::super::reader::{read_candidate_source_with_progress, CandidateReadResult};
+use super::super::reader::{
+    read_candidate_source_with_progress, CandidateExtractionError, CandidateReadResult,
+};
+use crate::analysis_service::cancellation::ensure_not_cancelled;
 use crate::analysis_service::candidates::{EvidenceCandidate, PreparationCatalog};
+use crate::analysis_service::error::AnalysisServiceError;
 use artifacts_linux::LogClock;
 use chrono::{DateTime, LocalResult, NaiveDateTime, TimeZone, Utc};
 use chrono_tz::Tz;
@@ -176,7 +180,7 @@ pub(in crate::analysis_service::extraction) fn resolve_linux_log_time(
     catalog: &PreparationCatalog,
     cancel_token: &AtomicBool,
     file_reader: &mut impl FnMut(&EvidenceCandidate, usize) -> CandidateReadResult,
-) -> (LinuxLogTimeContext, Vec<String>) {
+) -> Result<(LinuxLogTimeContext, Vec<String>), AnalysisServiceError> {
     let scopes = catalog
         .records()
         .filter(|record| !record.deleted)
@@ -194,7 +198,8 @@ pub(in crate::analysis_service::extraction) fn resolve_linux_log_time(
     let mut warnings = Vec::new();
     for (source, partition) in scopes {
         let scoped = catalog.for_scope(&source, partition);
-        let (context, scope_warnings) = resolve_scoped_log_time(&scoped, cancel_token, file_reader);
+        let (context, scope_warnings) =
+            resolve_scoped_log_time(&scoped, cancel_token, file_reader)?;
         scoped_zones.insert((source, partition), context.zone);
         warnings.extend(scope_warnings);
     }
@@ -206,27 +211,33 @@ pub(in crate::analysis_service::extraction) fn resolve_linux_log_time(
             assumed_utc: true,
         }
     };
-    (
+    Ok((
         LinuxLogTimeContext {
             zone,
             scoped_zones: Arc::new(scoped_zones),
         },
         warnings,
-    )
+    ))
+}
+
+enum TimezoneReadError {
+    Control(AnalysisServiceError),
+    Warning(String),
 }
 
 fn resolve_scoped_log_time(
     catalog: &PreparationCatalog,
     cancel_token: &AtomicBool,
     file_reader: &mut impl FnMut(&EvidenceCandidate, usize) -> CandidateReadResult,
-) -> (LinuxLogTimeContext, Vec<String>) {
+) -> Result<(LinuxLogTimeContext, Vec<String>), AnalysisServiceError> {
+    ensure_not_cancelled(cancel_token)?;
     let mut warnings = Vec::new();
     for (path, extract) in TIMEZONE_SOURCES {
         match read_zone_text(catalog, path, cancel_token, file_reader) {
             Ok(Some(text)) => {
                 if let Some(name) = extract(&text) {
                     match name.parse::<Tz>() {
-                        Ok(tz) => return (LinuxLogTimeContext::for_zone(tz), warnings),
+                        Ok(tz) => return Ok((LinuxLogTimeContext::for_zone(tz), warnings)),
                         Err(_) => warnings.push(format!(
                             "{path} names unknown timezone '{name}'; trying the next source"
                         )),
@@ -234,12 +245,13 @@ fn resolve_scoped_log_time(
                 }
             }
             Ok(None) => {}
-            Err(warning) => warnings.push(warning),
+            Err(TimezoneReadError::Control(error)) => return Err(error),
+            Err(TimezoneReadError::Warning(warning)) => warnings.push(warning),
         }
     }
     tracing::info!("{UTC_FALLBACK_WARNING}");
     warnings.push(UTC_FALLBACK_WARNING.to_string());
-    (LinuxLogTimeContext::utc(), warnings)
+    Ok((LinuxLogTimeContext::utc(), warnings))
 }
 
 /// Locate a timezone hint file and read its (small) content as text.
@@ -248,15 +260,21 @@ fn read_zone_text(
     path: &str,
     cancel_token: &AtomicBool,
     file_reader: &mut impl FnMut(&EvidenceCandidate, usize) -> CandidateReadResult,
-) -> Result<Option<String>, String> {
+) -> Result<Option<String>, TimezoneReadError> {
+    ensure_not_cancelled(cancel_token).map_err(TimezoneReadError::Control)?;
     let Some(candidate) = catalog.shortest_suffix(path) else {
         return Ok(None);
     };
     if candidate.encrypted {
         return Ok(None);
     }
-    let source = file_reader(&candidate, TIMEZONE_READ_LIMIT)
-        .map_err(|error| format!("{path} read failed: {error}"))?;
+    let source = file_reader(&candidate, TIMEZONE_READ_LIMIT).map_err(|error| {
+        if let Some(resource) = source_kernel::resources::ResourceError::find(&error) {
+            TimezoneReadError::Control(AnalysisServiceError::Io((*resource).into_io()))
+        } else {
+            TimezoneReadError::Warning(format!("{path} read failed: {error}"))
+        }
+    })?;
     let bytes = read_candidate_source_with_progress(
         &candidate,
         source,
@@ -264,7 +282,18 @@ fn read_zone_text(
         cancel_token,
         |_| {},
     )
-    .map_err(|error| format!("{path} read failed: {error:?}"))?;
+    .map_err(|error| match error {
+        CandidateExtractionError::Cancelled => {
+            TimezoneReadError::Control(AnalysisServiceError::Cancelled)
+        }
+        CandidateExtractionError::Resource(resource) => {
+            TimezoneReadError::Control(AnalysisServiceError::Io(resource.into_io()))
+        }
+        CandidateExtractionError::Warning(reason)
+        | CandidateExtractionError::CorruptInput(reason) => {
+            TimezoneReadError::Warning(format!("{path} read failed: {reason}"))
+        }
+    })?;
     Ok(Some(String::from_utf8_lossy(&bytes).into_owned()))
 }
 

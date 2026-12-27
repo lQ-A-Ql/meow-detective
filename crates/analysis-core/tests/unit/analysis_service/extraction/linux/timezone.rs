@@ -109,7 +109,8 @@ fn missing_timezone_sources_fall_back_to_utc_with_warning() {
         &preparation_catalog(&conn.connection),
         &AtomicBool::new(false),
         &mut reader,
-    );
+    )
+    .unwrap();
     assert_eq!(context.tz_label(), "utc");
     assert!(warnings
         .iter()
@@ -130,7 +131,8 @@ fn resolves_zone_from_localtime_symlink_text() {
         &preparation_catalog(&conn.connection),
         &AtomicBool::new(false),
         &mut reader,
-    );
+    )
+    .unwrap();
     assert_eq!(context.tz_label(), "Asia/Shanghai");
     assert!(!warnings
         .iter()
@@ -155,7 +157,8 @@ fn resolves_zone_from_etc_timezone_when_localtime_absent() {
         &preparation_catalog(&conn.connection),
         &AtomicBool::new(false),
         &mut reader,
-    );
+    )
+    .unwrap();
     assert_eq!(context.tz_label(), "Asia/Shanghai");
 }
 
@@ -167,7 +170,8 @@ fn resolves_zone_from_sysconfig_clock_when_others_absent() {
         &preparation_catalog(&conn.connection),
         &AtomicBool::new(false),
         &mut reader,
-    );
+    )
+    .unwrap();
     assert_eq!(context.tz_label(), "Asia/Shanghai");
 }
 
@@ -186,7 +190,8 @@ fn unknown_zone_falls_through_to_next_source() {
         &preparation_catalog(&conn.connection),
         &AtomicBool::new(false),
         &mut reader,
-    );
+    )
+    .unwrap();
     assert_eq!(context.tz_label(), "Asia/Shanghai");
     assert!(warnings
         .iter()
@@ -258,7 +263,8 @@ fn timezone_files_are_resolved_for_each_partition() {
             std::fs::File::open(root.path().join(&candidate.file_id.0))
                 .map(|reader| CandidateSource::Reader(Box::new(reader)))
                 .map_err(Into::into)
-        });
+        })
+        .unwrap();
     for (partition, expected) in [
         (1, "2024-01-15T10:30:00+00:00"),
         (2, "2024-01-15T02:30:00+00:00"),
@@ -288,4 +294,30 @@ fn timezone_files_are_resolved_for_each_partition() {
             expected
         );
     }
+}
+
+#[test]
+fn timezone_preload_propagates_resource_busy_and_cancellation() {
+    use source_kernel::resources::ResourceError;
+    let conn = conn_with_files(&["/etc/timezone"]);
+    let catalog = preparation_catalog(&conn.connection);
+
+    let busy = resolve_linux_log_time(&catalog, &AtomicBool::new(false), &mut |_, _| {
+        Err(evidence_access::file_service::FileServiceError::Io(
+            ResourceError::Busy.into_io(),
+        ))
+    })
+    .err()
+    .expect("ResourceError::Busy must propagate");
+    assert!(matches!(
+        ResourceError::find(&busy),
+        Some(ResourceError::Busy)
+    ));
+
+    let cancelled = resolve_linux_log_time(&catalog, &AtomicBool::new(true), &mut |_, _| {
+        Ok(CandidateSource::Bytes(b"Asia/Shanghai\n".to_vec()))
+    })
+    .err()
+    .expect("cancellation must propagate");
+    assert!(matches!(cancelled, AnalysisServiceError::Cancelled));
 }

@@ -172,6 +172,45 @@ fn temporarily_unreadable_key_input_blocks_only_secret_stores() {
 }
 
 #[test]
+fn prepare_browser_preload_propagates_resource_busy() {
+    use source_kernel::resources::ResourceError;
+    let (_source_root, conn) = native_source();
+    let paths = [
+        "Windows/System32/config/SYSTEM",
+        "Windows/System32/config/SAM",
+    ];
+    let files = paths
+        .iter()
+        .map(|path| {
+            let mut entry = file_entry(path, path);
+            entry.size = Some(16);
+            entry
+        })
+        .collect::<Vec<_>>();
+    persistence_source::repositories::upsert_files_with_partition(&conn, &files, 2).unwrap();
+    let catalog = preparation_catalog(&conn);
+    let secret = candidate("Users/alice/AppData/Local/Google/Chrome/User Data/Default/Login Data");
+    let error = prepare_browser_preload(
+        &catalog,
+        &crate::analysis_service::extraction::registry_preload::RegistryPreloadContext::default(),
+        std::slice::from_ref(&secret),
+        &AtomicBool::new(false),
+        None,
+        &mut |_, _| {
+            Err(evidence_access::file_service::FileServiceError::Io(
+                ResourceError::Busy.into_io(),
+            ))
+        },
+    )
+    .err()
+    .expect("ResourceError::Busy must propagate out of prepare_browser_preload");
+    assert!(matches!(
+        ResourceError::find(&error),
+        Some(ResourceError::Busy)
+    ));
+}
+
+#[test]
 #[ignore = "requires FORENSICS_LIUYANG_E01_FIXTURE Liu Yang real sample"]
 fn liuyang_preload_builds_app_bound_decryptor_via_service_path() {
     use artifacts_browser::BrowserDecryptionStatus;

@@ -117,7 +117,9 @@ pub(super) fn prepare_browser_preload(
             file_reader,
             &mut context,
         ) {
-            if matches!(error, AnalysisServiceError::Cancelled) {
+            if matches!(error, AnalysisServiceError::Cancelled)
+                || source_kernel::resources::ResourceError::find(&error).is_some()
+            {
                 return Err(error);
             }
             if matches!(

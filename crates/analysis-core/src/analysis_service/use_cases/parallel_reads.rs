@@ -125,6 +125,14 @@ impl ParallelArtifactReads {
         self.publication.validate_epoch()?;
         let pool = self.publication.resource_pool();
         let _routing = pool.enter();
+        self.read_with_pooled_session(candidate, limit)
+    }
+
+    fn read_with_pooled_session(
+        &self,
+        candidate: &EvidenceCandidate,
+        limit: usize,
+    ) -> Result<CandidateSource, FileServiceError> {
         let mut session = self.take_session()?;
         let xfs_scratch = evidence_access::file_service::XfsScratchAllowance::try_acquire_from(
             &self.extraction_pool,
@@ -201,22 +209,7 @@ impl ParallelArtifactReads {
         let pool = self.publication.resource_pool();
         let _routing = pool.enter();
         let started = Instant::now();
-        let mut session = self.take_session()?;
-        let xfs_scratch = evidence_access::file_service::XfsScratchAllowance::try_acquire_from(
-            &self.extraction_pool,
-            evidence_access::file_service::DEFAULT_XFS_SCRATCH_BYTES,
-        )
-        .ok();
-        let result = session.with_context(|context| {
-            context.set_xfs_scratch(xfs_scratch);
-            let result = super::candidate_reader::read(context, candidate, limit);
-            drop(context.take_xfs_scratch());
-            result
-        });
-        self.sessions
-            .lock()
-            .map_err(|_| FileServiceError::other("source read session lock poisoned"))?
-            .push(session);
+        let result = self.read_with_pooled_session(candidate, limit);
         self.metrics.opens.fetch_add(1, Ordering::Relaxed);
         self.metrics.open_micros.fetch_add(
             started.elapsed().as_micros().try_into().unwrap_or(u64::MAX),

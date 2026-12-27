@@ -278,6 +278,9 @@ fn classify_read_error(
     label: Option<&str>,
     error: FileServiceError,
 ) -> RegistryPreparationError {
+    if let Some(resource) = source_kernel::resources::ResourceError::find(&error) {
+        return RegistryPreparationError::Control(AnalysisServiceError::Io((*resource).into_io()));
+    }
     let warning = read_warning(path, label, &error);
     if corrupt_read(&error) {
         RegistryPreparationError::Input(warning)
