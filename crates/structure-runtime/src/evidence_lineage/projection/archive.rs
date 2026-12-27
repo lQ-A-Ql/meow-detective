@@ -13,7 +13,7 @@ use super::super::{
     LineageManifest, LineageOrigin, LineagePublicationError as Error,
     LineagePublicationResult as Result, RecoveredLineage,
 };
-use super::{claim, load_current_page, measure_wall, now_ms, ProjectionLease, LEASE_MS};
+use super::{claim, load_current_page, measure_wall, now_ms, ProjectionLease};
 
 pub(super) fn investigate(
     connection: &mut CaseWriteSession,
@@ -63,7 +63,7 @@ pub(super) fn investigate(
                 &progress,
                 manifest.page_count,
                 now_ms()?,
-                LEASE_MS,
+                lease.duration_ms,
             )?)
         })
     })?;
@@ -247,7 +247,7 @@ pub(super) fn advance(
     {
         recover_interrupted_archive(connection, recovered, lease, policy, cancel)?;
     }
-    if recovered.claim.is_none() && !claim(connection, recovered, lease.checkpoint, lease.owner)? {
+    if recovered.claim.is_none() && !claim(connection, recovered, lease)? {
         return Err(Error::Binding);
     }
     if recovered.archive.is_none() && recovered.archive_finalization.is_none() {

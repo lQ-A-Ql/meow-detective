@@ -74,6 +74,7 @@ impl InvestigationPage<'_, '_> {
 }
 
 pub struct ProjectionSession {
+    pub lease_duration_ms: std::num::NonZeroU32,
     owner_identity: u64,
     case_id: String,
     changes: u64,
@@ -88,6 +89,8 @@ pub struct ProjectionSession {
 }
 
 impl ProjectionSession {
+    pub const DEFAULT_LEASE_MS: std::num::NonZeroU32 = std::num::NonZeroU32::new(300_000).unwrap();
+
     pub fn new(
         session: &crate::CaseWriteSession,
         case_id: &str,
@@ -100,6 +103,7 @@ impl ProjectionSession {
         }
         super::storage::require_case(connection, case_id)?;
         Ok(Self {
+            lease_duration_ms: Self::DEFAULT_LEASE_MS,
             owner_identity: session.identity(),
             case_id: case_id.into(),
             changes: connection.total_changes(),

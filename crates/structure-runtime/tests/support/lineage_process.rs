@@ -1,3 +1,5 @@
+#[path = "../../../fs-lvm/tests/support/synthetic_pv.rs"]
+mod synthetic_pv;
 use crate as structure_runtime;
 use domain::structure::{canonical_identity, ActivityState, RunOwner, StructureRequest};
 use persistence_sqlite::repositories::EvidenceLineageRepo;
@@ -34,6 +36,7 @@ struct Scenario {
     request: StructureRequest,
     owner: RunOwner,
     activity: ActivityDefinition,
+    lease_ms: std::num::NonZeroU32,
 }
 
 fn launch(root: &Path, path: &Path, phase: &str) -> std::process::ExitStatus {
@@ -58,6 +61,50 @@ fn launch(root: &Path, path: &Path, phase: &str) -> std::process::ExitStatus {
 pub fn accept(phase: &str) {
     let mut case = super::catalog_fixture::Fixture::new();
     let captures = super::discovery::images(&mut case, "lvm-native/shared-ext4", "pv", 1);
+    accept_inputs(
+        phase,
+        case,
+        captures,
+        persistence_sqlite::repositories::ProjectionSession::DEFAULT_LEASE_MS,
+    );
+}
+
+pub fn generated_projection_exit() {
+    let mut case = super::catalog_fixture::Fixture::new();
+    let path = case.root.path().join("input-0.raw");
+    let uuid = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    let metadata = format!(
+        r#"test_vg {{
+id="vg-recovery"
+seqno=1
+extent_size=2
+physical_volumes {{ pv0 {{ id="{uuid}" pe_start=5 pe_count=128 }} }}
+logical_volumes {{ root {{ id="lv-recovery" segment_count=1
+segment1 {{ start_extent=0 extent_count=64 type="striped" stripe_count=1 stripes=["pv0",0] }} }} }}
+}}
+"#
+    );
+    let pv = synthetic_pv::build_synthetic_lvm_pv_with_metadata(uuid, &metadata);
+    std::fs::write(&path, pv).unwrap();
+    let capture = super::discovery::freeze(
+        &mut case,
+        &path,
+        domain::structure::StructureBootstrapSourceKind::RawFile,
+    );
+    accept_inputs(
+        "during_projection",
+        case,
+        vec![capture],
+        std::num::NonZeroU32::new(2_000).unwrap(),
+    );
+}
+
+fn accept_inputs(
+    phase: &str,
+    case: super::catalog_fixture::Fixture,
+    captures: Vec<domain::structure::SourceCaptureRef>,
+    lease_ms: std::num::NonZeroU32,
+) {
     let mut request = case.request(captures.clone());
     request.resource_policy.page_rows = 1;
     if phase == "first_page_busy" {
@@ -98,6 +145,7 @@ pub fn accept(phase: &str) {
         request,
         owner,
         activity,
+        lease_ms,
     };
     let path = case.root.path().join("lineage-process.json");
     std::fs::write(&path, serde_json::to_vec(&scenario).unwrap()).unwrap();
@@ -349,10 +397,6 @@ fn wait_for_lease(connection: &persistence_sqlite::CaseWriteSession) {
         if now >= lease {
             break;
         }
-        eprintln!(
-            "stage-f waiting_for_actual_projection_lease remaining_ms={}",
-            lease - now
-        );
         std::thread::sleep(std::time::Duration::from_millis((lease - now).min(30_000)));
     }
 }
@@ -531,26 +575,39 @@ fn execute(
         assert_first_page_busy(connection, scenario, &checkpoint, &mut recovered, cancel);
         std::process::exit(73);
     }
+    let policy = &scenario.request.resource_policy;
+    let mut session = persistence_sqlite::repositories::ProjectionSession::new(
+        connection,
+        &scenario.owner.key.case_id,
+        policy.active_work_items as usize,
+        policy.page_bytes as usize,
+    )
+    .unwrap();
+    session.lease_duration_ms = scenario.lease_ms;
     if phase == "during_projection" {
-        evidence_lineage::drain(
+        let first = evidence_lineage::drain_in_session(
             connection,
             &mut recovered,
             "first-projector",
-            &scenario.request.resource_policy,
+            policy,
             cancel,
             Some(1),
+            &mut session,
         )
         .unwrap();
+        assert_eq!(first.completed_pages, 1);
+        assert!(!first.complete && first.page_count > 1);
         persistence_sqlite::test_fixtures::exit_before_projection_completion(connection, 73)
             .unwrap();
     }
-    evidence_lineage::drain(
+    evidence_lineage::drain_in_session(
         connection,
         &mut recovered,
         "first-projector",
-        &scenario.request.resource_policy,
+        policy,
         cancel,
         None,
+        &mut session,
     )
     .unwrap();
 }

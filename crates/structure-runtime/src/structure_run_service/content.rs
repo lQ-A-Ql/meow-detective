@@ -71,6 +71,7 @@ pub(super) fn execute(
         content.seeds,
         vec![],
         resources,
+        persistence_sqlite::repositories::ProjectionSession::DEFAULT_LEASE_MS,
     )?;
     super::completion::commit_report(
         execution.connection,

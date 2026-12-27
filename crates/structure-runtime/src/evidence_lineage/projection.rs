@@ -21,7 +21,6 @@ mod archive_finalize;
 pub(super) use archive::{ArchiveBuild, ArchiveFinalization};
 pub(super) use canonical_batch::drain_canonical_batch;
 
-pub(super) const LEASE_MS: u32 = 300_000;
 const MAX_COMMIT_PAGES: u32 = 16;
 const WRITE_WINDOW: Duration = Duration::from_millis(100);
 
@@ -43,6 +42,7 @@ pub struct LineageDrainReport {
 pub(super) struct ProjectionLease<'a> {
     pub(super) checkpoint: &'a LineageCheckpoint,
     pub(super) owner: &'a str,
+    pub(super) duration_ms: u32,
 }
 
 impl PreparedLineage {
@@ -153,7 +153,7 @@ pub fn drain(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn drain_in_session(
+pub fn drain_in_session(
     connection: &mut CaseWriteSession,
     recovered: &mut RecoveredLineage,
     projection_owner: &str,
@@ -200,13 +200,14 @@ pub(super) fn drain_with_window(
         manifest::PROJECTION
     };
     let checkpoint = recovered.pages.identity.checkpoint(projection)?;
-    if recovered.next.is_none() && recovered.claim.is_none() {
-        claim(connection, recovered, &checkpoint, projection_owner)?;
-    }
     let lease = ProjectionLease {
         checkpoint: &checkpoint,
         owner: projection_owner,
+        duration_ms: session.lease_duration_ms.get(),
     };
+    if recovered.next.is_none() && recovered.claim.is_none() {
+        claim(connection, recovered, &lease)?;
+    }
     if recovered.next.is_some() && archive::uses_archive(recovered) {
         drain_archive_window(
             connection,

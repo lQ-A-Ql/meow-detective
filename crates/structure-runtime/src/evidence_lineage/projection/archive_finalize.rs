@@ -166,6 +166,7 @@ fn commit_archive_registration(
                 claim,
                 progress,
                 manifest.page_count,
+                lease.duration_ms,
             )
         })
     })

@@ -23,7 +23,7 @@ use structure_runtime::structure_runtime::published_source_seed;
 use structure_runtime::structure_runtime::register_published_catalog;
 use structure_runtime::structure_runtime::registered_registry;
 use structure_runtime::structure_runtime::registered_source_seed;
-use structure_runtime::structure_runtime::run;
+use structure_runtime::structure_runtime::run_with_projection_lease;
 use structure_runtime::structure_runtime::source_scope_id;
 use structure_runtime::structure_runtime::ExecutableRegistry;
 use structure_runtime::structure_runtime::NativeActivityResult;
@@ -227,6 +227,16 @@ fn an_actual_process_exit_and_parent_replacement_block_the_successor_and_keep_in
 
 #[test]
 fn an_actual_process_exit_recovers_a_partially_published_canonical_output() {
+    recover_partial_publication("projection");
+}
+
+#[test]
+#[ignore = "exercises the full production projection lease"]
+fn production_projection_lease_recovers_the_exact_committed_cursor() {
+    recover_partial_publication("production-projection");
+}
+
+fn recover_partial_publication(interruption: &str) {
     let fixture = fixture::Fixture::new();
     let capture = fixture.source(
         "partial-publication",
@@ -251,7 +261,7 @@ fn an_actual_process_exit_recovers_a_partially_published_canonical_output() {
     };
     let path = scenario.root.join("partial-publication-scenario.json");
     std::fs::write(&path, serde_json::to_vec(&scenario).unwrap()).unwrap();
-    assert_eq!(child(&path, "projection").code(), Some(73));
+    assert_eq!(child(&path, interruption).code(), Some(73));
     let repo = persistence_sqlite::repositories::EvidenceLineageRepo::new(&fixture.connection);
     let intent_id =
         persistence_sqlite::test_fixtures::running_projection_id(&fixture.connection).unwrap();
@@ -971,7 +981,10 @@ fn run_persisted_runtime_in_a_separate_process() {
             std::process::exit(73);
         })
         .unwrap();
-    } else if interruption == "projection" {
+    } else if matches!(
+        interruption.as_str(),
+        "projection" | "production-projection"
+    ) {
         persistence_sqlite::test_fixtures::exit_before_projection_completion(&connection, 73)
             .unwrap();
     } else if interruption == "running" || interruption == "namespace" {
@@ -1000,7 +1013,12 @@ fn run_persisted_runtime_in_a_separate_process() {
         })
         .collect();
     let submission = StructureSubmission::from_registered(&scenario.request).unwrap();
-    let report = run(
+    let lease = if interruption == "projection" {
+        std::num::NonZeroU32::new(2_000).unwrap()
+    } else {
+        persistence_sqlite::repositories::ProjectionSession::DEFAULT_LEASE_MS
+    };
+    let report = run_with_projection_lease(
         RuntimeStart {
             connection: &mut connection,
             case_root: &scenario.root,
@@ -1012,6 +1030,7 @@ fn run_persisted_runtime_in_a_separate_process() {
         },
         seeds,
         vec![],
+        lease,
     )
     .unwrap_or_else(|error| {
         let owner_running = StructureRunRepo::new(&connection).owner_is_running(&scenario.owner);

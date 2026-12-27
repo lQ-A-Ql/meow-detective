@@ -17,7 +17,7 @@ use super::super::{
     page_storage, pages::LineagePageCursor, projection_pipeline, recovery::RecoveredLineage,
     LineagePublicationError, LineagePublicationResult,
 };
-use super::{elapsed_ns, load_current_page, measure_wall, now_ms, ProjectionLease, LEASE_MS};
+use super::{elapsed_ns, load_current_page, measure_wall, now_ms, ProjectionLease};
 
 const MAX_COMMIT_FACTS: usize = 5_000;
 
@@ -98,6 +98,7 @@ pub(in super::super) fn drain_canonical_batch(
                 &claim,
                 progress,
                 recovered.pages.manifest.page_count,
+                lease.duration_ms,
             )?;
             evidence_core::reader::check_read_control(cancel, deadline)?;
             Ok(checkpoint)
@@ -123,10 +124,11 @@ pub(super) fn complete_canonical_page(
     claim: &ProjectionClaim,
     progress: &ProjectionProgress,
     page_count: u64,
+    lease_ms: u32,
 ) -> LineagePublicationResult<ProjectionPageCommit> {
     measure_wall("lineageCheckpointInTx", || {
         Ok(ProjectionPageCommit::Canonical(Box::new(
-            authority.complete_page(tx, claim, progress, page_count, now_ms()?, LEASE_MS)?,
+            authority.complete_page(tx, claim, progress, page_count, now_ms()?, lease_ms)?,
         )))
     })
 }

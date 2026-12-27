@@ -4,10 +4,10 @@ use persistence_sqlite::repositories::{
 use persistence_sqlite::{CaseWriteSession, CaseWriteTx};
 
 use super::super::{
-    manifest::LineageCheckpoint, pages::LineageManifest, recovery::RecoveredLineage,
-    LineagePublicationError, LineagePublicationResult,
+    pages::LineageManifest, recovery::RecoveredLineage, LineagePublicationError,
+    LineagePublicationResult,
 };
-use super::{now_ms, ProjectionLease, LEASE_MS};
+use super::{now_ms, ProjectionLease};
 
 pub(super) fn claim_for_page(
     connection: &mut CaseWriteSession,
@@ -15,7 +15,7 @@ pub(super) fn claim_for_page(
     lease: &ProjectionLease<'_>,
 ) -> LineagePublicationResult<ProjectionClaim> {
     if recovered.claim.is_none() {
-        claim(connection, recovered, lease.checkpoint, lease.owner)?;
+        claim(connection, recovered, lease)?;
     }
     recovered
         .claim
@@ -46,7 +46,13 @@ pub(super) fn with_authority<T>(
     };
     match open(claim, now) {
         Ok(authority) => {
-            repo.renew_projection_lease_if_due_in_transaction(tx, claim, &expected, now, LEASE_MS)?;
+            repo.renew_projection_lease_if_due_in_transaction(
+                tx,
+                claim,
+                &expected,
+                now,
+                lease.duration_ms,
+            )?;
             return Ok(authority);
         }
         Err(LineageRepoError::LostProjectionOwner) => {}
@@ -80,7 +86,7 @@ pub(super) fn with_authority<T>(
         &checkpoint.intent_id,
         lease.owner,
         now,
-        LEASE_MS,
+        lease.duration_ms,
     )?;
     let authority = open(&renewed, now)?;
     tracing::trace!(target: "meow_import_postprocess", intent_id = %checkpoint.intent_id,
@@ -93,9 +99,9 @@ pub(super) fn with_authority<T>(
 pub(super) fn claim(
     connection: &mut CaseWriteSession,
     recovered: &mut RecoveredLineage,
-    checkpoint: &LineageCheckpoint,
-    owner: &str,
+    lease: &ProjectionLease<'_>,
 ) -> LineagePublicationResult<bool> {
+    let checkpoint = lease.checkpoint;
     let claim = connection.with_immediate_tx(|tx| {
         let repository = EvidenceLineageRepo::new(&tx);
         let intent = repository
@@ -136,9 +142,9 @@ pub(super) fn claim(
             tx,
             &checkpoint.case_id,
             &checkpoint.intent_id,
-            owner,
+            lease.owner,
             now_ms()?,
-            LEASE_MS,
+            lease.duration_ms,
         )?;
         Ok(Some(claim))
     })?;

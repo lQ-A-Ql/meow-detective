@@ -5,9 +5,7 @@ use persistence_sqlite::repositories::{ProjectionProgress, ProjectionSession};
 use persistence_sqlite::CaseWriteSession;
 
 use super::super::RecoveredLineage;
-use super::{
-    elapsed_ns, load_current_page, measure_wall, now_ms, page_error, ProjectionLease, LEASE_MS,
-};
+use super::{elapsed_ns, load_current_page, measure_wall, now_ms, page_error, ProjectionLease};
 use super::{LineagePublicationError, LineagePublicationResult};
 
 pub(super) fn drain_investigation_page(
@@ -91,7 +89,7 @@ pub(super) fn drain_investigation_page(
                         &progress,
                         recovered.pages.manifest.page_count,
                         now_ms()?,
-                        LEASE_MS,
+                        lease.duration_ms,
                     )?)
                 },
             )?;

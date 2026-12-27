@@ -47,7 +47,7 @@ pub(super) fn prepare(
             &intent.intent_id,
             &owner.owner_id,
             now,
-            super::projection::LEASE_MS,
+            persistence_sqlite::repositories::ProjectionSession::DEFAULT_LEASE_MS.get(),
         )?;
         repo.finish_projection_in_transaction(
             tx,

@@ -62,7 +62,9 @@ pub use capability_port::{
     RunTelemetryPort, RuntimeCapabilityPort, VolumeRegistrationPort,
 };
 pub(crate) use coordinator::run_validated;
-pub use coordinator::{run, RuntimeReport, RuntimeStart, RuntimeWindowStats};
+pub use coordinator::{
+    run, run_with_projection_lease, RuntimeReport, RuntimeStart, RuntimeWindowStats,
+};
 pub(crate) use dag::ActivityDag;
 pub use domain::structure::ActivitySubject;
 pub use execution::{ActivityOutput, ExecutionContext};

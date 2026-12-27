@@ -22,6 +22,12 @@ fn changed_source_defers_its_pending_lineage_without_inventing_current_proof() {
 
 #[test]
 fn process_exit_inside_final_projection_transaction_retains_exact_committed_pages() {
+    process::generated_projection_exit();
+}
+
+#[test]
+#[ignore = "exercises the full production lease on a multi-volume input"]
+fn production_lease_preserves_committed_projection_pages() {
     process::accept("during_projection");
 }
 

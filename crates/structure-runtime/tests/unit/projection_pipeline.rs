@@ -951,6 +951,7 @@ fn test_two_page_batch(
         &ProjectionLease {
             checkpoint: &checkpoint,
             owner,
+            duration_ms: session.lease_duration_ms.get(),
         },
         policy,
         cancel,

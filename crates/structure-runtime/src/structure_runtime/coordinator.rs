@@ -64,6 +64,20 @@ pub fn run(
     seeds: Vec<CapabilityEntry>,
     initial: Vec<ActivityDefinition>,
 ) -> Result<RuntimeReport, RuntimeError> {
+    run_with_projection_lease(
+        start,
+        seeds,
+        initial,
+        persistence_sqlite::repositories::ProjectionSession::DEFAULT_LEASE_MS,
+    )
+}
+
+pub fn run_with_projection_lease(
+    start: RuntimeStart<'_>,
+    seeds: Vec<CapabilityEntry>,
+    initial: Vec<ActivityDefinition>,
+    lease_duration_ms: std::num::NonZeroU32,
+) -> Result<RuntimeReport, RuntimeError> {
     start
         .request
         .validate()
@@ -75,7 +89,7 @@ pub fn run(
     let resources = Arc::new(super::run_resources::RunResources::new(
         &start.request.resource_policy,
     )?);
-    run_validated(start, seeds, initial, resources)
+    run_validated(start, seeds, initial, resources, lease_duration_ms)
 }
 
 pub(crate) fn run_validated(
@@ -83,6 +97,7 @@ pub(crate) fn run_validated(
     seeds: Vec<CapabilityEntry>,
     initial: Vec<ActivityDefinition>,
     resources: Arc<super::run_resources::RunResources>,
+    lease_duration_ms: std::num::NonZeroU32,
 ) -> Result<RuntimeReport, RuntimeError> {
     if start.connection.in_transaction() {
         return Err(RuntimeError::InvalidDefinition);
@@ -111,13 +126,14 @@ pub(crate) fn run_validated(
     let projection_memory = resources
         .projection_memory(start.cancel)
         .map_err(|error| super::proof_state::classify(error.into_io()))?;
-    let projection = persistence_sqlite::repositories::ProjectionSession::new(
+    let mut projection = persistence_sqlite::repositories::ProjectionSession::new(
         &*start.connection,
         &start.owner.key.case_id,
         limit,
         start.request.resource_policy.page_bytes as usize,
     )
     .map_err(crate::evidence_lineage::LineagePublicationError::from)?;
+    projection.lease_duration_ms = lease_duration_ms;
     let mut runtime = Coordinator {
         authorized_captures: start
             .request
