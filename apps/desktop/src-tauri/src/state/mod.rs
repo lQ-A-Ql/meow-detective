@@ -12,7 +12,7 @@ mod task_manager;
 pub use app_state::AppState;
 pub use bitlocker_dictionary::BitLockerDictionaryAttackRegistry;
 pub(crate) use case_access::{
-    require_active_case, require_case, snapshot_active_case, ActiveCaseSnapshot, CaseSessionReader,
+    require_active_case, require_case, ActiveCaseSnapshot, CaseSessionReader,
 };
 pub(crate) use case_database::CaseAccess;
 pub use case_database::{CaseReadConnection, CaseWriteConnection};

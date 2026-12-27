@@ -1,7 +1,6 @@
 use super::*;
 use crate::state::require_active_case;
 use crate::state::require_case;
-use crate::state::snapshot_active_case;
 use app_services::cases as case_service;
 use uuid::Uuid;
 
@@ -16,7 +15,7 @@ fn active_case_snapshot_and_pool_connection_stay_in_sync() {
     let active = case_service::create_case(&root, "Command Support", Some("Codex Test")).unwrap();
     let state = AppState::default();
 
-    assert!(snapshot_active_case(&state).unwrap().is_none());
+    assert!(state.case_session_reader().snapshot().unwrap().is_none());
 
     state.set_test_case(Some(active));
     state.get_connection().unwrap();

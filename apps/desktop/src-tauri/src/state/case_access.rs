@@ -23,14 +23,11 @@ impl ActiveCaseSnapshot {
     }
 }
 
-pub(crate) fn snapshot_active_case(
-    state: &AppState,
-) -> Result<Option<ActiveCaseSnapshot>, CommandError> {
-    state.case_session_reader().snapshot()
-}
-
 pub(crate) fn require_active_case(state: &AppState) -> Result<ActiveCaseSnapshot, CommandError> {
-    snapshot_active_case(state)?.ok_or_else(CommandError::no_active_case)
+    state
+        .case_session_reader()
+        .snapshot()?
+        .ok_or_else(CommandError::no_active_case)
 }
 
 pub(crate) fn require_case(
