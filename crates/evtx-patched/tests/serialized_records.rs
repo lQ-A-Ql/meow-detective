@@ -5,6 +5,9 @@ use std::io::{Cursor, Read, Seek, SeekFrom};
 const EVTX_FILE_HEADER_SIZE: usize = 4_096;
 const EVTX_CHUNK_SIZE: usize = 65_536;
 
+#[path = "serialized_records/public_log.rs"]
+mod public_log;
+
 #[test]
 fn multibatch_parse_error_uses_absolute_chunk_identity() {
     let mut parser = EvtxParser::from_buffer(evtx_with_error_after_skipped_chunk())

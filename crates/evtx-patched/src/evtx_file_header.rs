@@ -93,33 +93,3 @@ impl EvtxFileHeader {
         Self::from_bytes(&header_block).map_err(Into::into)
     }
 }
-
-#[cfg(all(test, any()))]
-mod tests {
-    use crate::checksum_ieee;
-
-    use super::*;
-    use std::io::Cursor;
-
-    #[test]
-    fn test_parses_evtx_file_handler() {
-        let evtx_file = include_bytes!("../samples/security.evtx");
-        let mut reader = Cursor::new(&evtx_file[..4096]);
-        let parsing_result = EvtxFileHeader::from_stream(&mut reader).unwrap();
-        assert_eq!(
-            parsing_result,
-            EvtxFileHeader {
-                first_chunk_number: 0,
-                last_chunk_number: 25,
-                next_record_id: 2226,
-                header_size: 128,
-                minor_version: 1,
-                major_version: 3,
-                header_block_size: 4096,
-                chunk_count: 26,
-                flags: HeaderFlags::DIRTY,
-                checksum: checksum_ieee(&evtx_file[..120]),
-            }
-        );
-    }
-}

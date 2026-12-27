@@ -59,10 +59,10 @@ The parser is still a narrow forensic adapter, not a general EVTX platform:
   fabricated records.
 - A real `System.evtx` fixture covers the parser path.
 
-The local fork disables upstream sample-based crate tests because the crates.io
-package excludes the referenced EVTX files. The parser and README doctests use the
-workspace's committed public `system.evtx` fixture. The `artifacts-windows` tests also
-exercise that fixture through the production parser path.
+The `serialized_records` integration target and the parser and README doctests
+use the workspace's committed public `system.evtx` fixture. The `artifacts-windows`
+tests exercise that fixture through the production parser path. The local library
+omits upstream test modules that require files excluded from the registry package.
 
 ## Source provenance and patch boundaries
 

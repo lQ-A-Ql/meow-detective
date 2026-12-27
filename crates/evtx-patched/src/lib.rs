@@ -34,14 +34,6 @@ mod utils;
 pub type ChunkOffset = u32;
 pub type FileOffset = u64;
 
-// Upstream sample-based tests are disabled in this vendored library fork because
-// the crates.io package does not include the referenced sample EVTX files.
-#[cfg(all(test, any()))]
-use std::sync::Once;
-
-#[cfg(all(test, any()))]
-static LOGGER_INIT: Once = Once::new();
-
 use crc32fast::Hasher;
 
 #[inline]
@@ -49,20 +41,6 @@ pub fn checksum_ieee(data: &[u8]) -> u32 {
     let mut hasher = Hasher::new();
     hasher.update(data);
     hasher.finalize()
-}
-
-// Rust runs the tests concurrently, so unless we synchronize logging access
-// it will crash when attempting to run `cargo test` with some logging facilities.
-#[cfg(all(test, any()))]
-pub fn ensure_env_logger_initialized() {
-    use std::io::Write;
-
-    LOGGER_INIT.call_once(|| {
-        let mut builder = env_logger::Builder::from_default_env();
-        builder
-            .format(|buf, record| writeln!(buf, "[{}] - {}", record.level(), record.args()))
-            .init();
-    });
 }
 
 // Cannot use `cfg(test)` here since `rustdoc` won't look at it.
