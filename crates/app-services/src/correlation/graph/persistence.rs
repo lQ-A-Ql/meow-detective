@@ -3,21 +3,17 @@ use chrono::Utc;
 use domain::analysis_query::{CorrelationConfidence, CorrelationLead};
 use domain::graph::{GraphProvenance, GraphProvenanceKind};
 use domain::{EdgeType, GraphEdge};
-use persistence_source::repositories as correlation_repo;
 use persistence_source::repositories::GraphRepo;
-use persistence_source::SourceReadAccess;
 
 pub(crate) fn persist_correlation_edges(
     conn: &(impl persistence_source::SourceWriteAccess + ?Sized),
+    case_id: &str,
     leads: &[CorrelationLead],
 ) -> Result<(), CorrelationError> {
     if leads.is_empty() {
         return Ok(());
     }
-    let Some(case_id) = resolve_case_id(conn)? else {
-        return Ok(());
-    };
-    let edges = build_edges(leads, &case_id, &Utc::now().to_rfc3339())?;
+    let edges = build_edges(leads, case_id, &Utc::now().to_rfc3339())?;
     if edges.is_empty() {
         return Ok(());
     }
@@ -25,14 +21,6 @@ pub(crate) fn persist_correlation_edges(
         tracing::warn!("correlation graph edge insert (non-fatal): {error}");
     }
     Ok(())
-}
-
-fn resolve_case_id(
-    conn: &(impl SourceReadAccess + ?Sized),
-) -> Result<Option<String>, CorrelationError> {
-    correlation_repo::resolve_case_id(conn).map_err(|error| {
-        CorrelationError::Other(format!("resolve case_id for correlation edges: {error}"))
-    })
 }
 
 fn build_edges(

@@ -4,21 +4,41 @@ use persistence_source::repositories as correlation_repo;
 use persistence_source::store::{ArtifactRecordStore, CatalogRecordStore, TimelineRecordStore};
 use persistence_source::SourceReadAccess;
 
-pub(super) struct CachedSnapshot {
-    pub snapshot_json: String,
-    pub artifact_hash: String,
+pub(super) enum SnapshotLookup {
+    Cached(CorrelationSnapshot),
+    Missing {
+        case_id: String,
+        artifact_hash: String,
+    },
+    Unbound,
 }
 
-pub(super) fn get_cached_snapshot(
+pub(super) fn lookup(
     conn: &(impl SourceReadAccess + ?Sized),
-    case_id: &str,
-) -> Result<Option<CachedSnapshot>, CorrelationError> {
-    let cached = correlation_repo::get_correlation_snapshot_cache(conn, case_id)
+) -> Result<SnapshotLookup, CorrelationError> {
+    if persistence_source::control::source_id(conn)?.is_none() {
+        return Ok(SnapshotLookup::Unbound);
+    }
+    let Some(case_id) = correlation_repo::resolve_case_id(conn)
+        .map_err(|error| CorrelationError::Other(format!("resolve case_id: {error}")))?
+    else {
+        return Ok(SnapshotLookup::Unbound);
+    };
+    let artifact_hash = artifact_generation_key(conn)?;
+    let cached = correlation_repo::get_correlation_snapshot_cache(conn, &case_id)
         .map_err(|error| CorrelationError::Other(error.to_string()))?;
-    Ok(cached.map(|item| CachedSnapshot {
-        snapshot_json: item.snapshot_json,
-        artifact_hash: item.artifact_hash,
-    }))
+    let Some(row) = cached.filter(|row| row.artifact_hash == artifact_hash) else {
+        return Ok(SnapshotLookup::Missing {
+            case_id,
+            artifact_hash,
+        });
+    };
+    let mut snapshot: CorrelationSnapshot =
+        serde_json::from_str(&row.snapshot_json).map_err(|error| {
+            CorrelationError::Other(format!("deserialize cached snapshot: {error}"))
+        })?;
+    snapshot.generated_at = chrono::Utc::now().to_rfc3339();
+    Ok(SnapshotLookup::Cached(snapshot))
 }
 
 pub(super) fn store_cached_snapshot(
@@ -51,7 +71,7 @@ pub fn invalidate_correlation_cache(
     Ok(())
 }
 
-pub(super) fn artifact_generation_key(
+fn artifact_generation_key(
     conn: &(impl SourceReadAccess + ?Sized),
 ) -> Result<String, CorrelationError> {
     let source = persistence_source::runtime::require_source_store(conn)?;
@@ -77,11 +97,4 @@ pub(super) fn artifact_generation_key(
         "blake3:{artifact}:{timeline}:{catalog}:{}",
         generation.finalize().to_hex()
     ))
-}
-
-pub(super) fn resolve_case_id(
-    conn: &(impl SourceReadAccess + ?Sized),
-) -> Result<Option<String>, CorrelationError> {
-    correlation_repo::resolve_case_id(conn)
-        .map_err(|error| CorrelationError::Other(format!("resolve case_id: {error}")))
 }
