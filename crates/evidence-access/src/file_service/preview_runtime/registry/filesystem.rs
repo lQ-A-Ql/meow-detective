@@ -95,7 +95,7 @@ fn build_shared_filesystem(
     runtime: &DerivedRbdRuntime,
     candidate: &PreviewPartitionCandidate,
 ) -> Result<SharedPreparedFilesystem, FileServiceError> {
-    let filesystem = open_derived_filesystem(runtime, candidate)?;
+    let filesystem = open_derived_filesystem(runtime, candidate, None)?;
     let catalog_fingerprint =
         source_kernel::storage::catalog_fingerprint(runtime.lineage_fingerprint());
     let locator_scope = derived_filesystem_locator_scope(&catalog_fingerprint, candidate)?;

@@ -161,12 +161,7 @@ impl<'a> SourceReadContext<'a> {
                 self.read_scope.clone(),
             )
             .map(Arc::new)
-            .map_err(|error| {
-                if let Some(resource) = source_kernel::resources::ResourceError::find(&error) {
-                    return FileServiceError::Io((*resource).into_io());
-                }
-                FileServiceError::other(error.to_string())
-            })?;
+            .map_err(crate::file_service::derived_filesystem::map_derived_rbd_error)?;
             self.require_read_scope(runtime.read_scope())?;
             self.state.derived_runtime = Some(runtime);
         }

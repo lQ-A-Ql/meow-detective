@@ -34,8 +34,8 @@ fn read_candidates(
         if candidate.filesystem_kind != crate::datasource_service::ImageFilesystemKind::Exfat {
             continue;
         }
-        let (reader, fs_offset) = open_reader(candidate)?;
-        let fs = super::open_filesystem_reader(candidate, reader, fs_offset)?;
+        let (reader, fs_offset, _) = open_reader(candidate)?;
+        let fs = super::open_filesystem_reader(candidate, reader, fs_offset, None)?;
         for path in paths {
             match fs.read_file_range(path, offset, length) {
                 Ok(bytes) => return Ok(Some(bytes)),

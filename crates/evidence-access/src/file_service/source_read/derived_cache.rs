@@ -6,7 +6,7 @@ use evidence_core::FileSystemReader;
 use ::ceph_reconstruction::ceph_reconstruction::DerivedRbdRuntime;
 
 use crate::file_service::{
-    derived_filesystem::open_derived_filesystem_with_scratch,
+    derived_filesystem::open_derived_filesystem,
     filesystem_locators::{
         derived_filesystem_locator_scope, persist_filesystem_locators, restore_filesystem_locators,
         RestoredFilesystemLocatorCounts,
@@ -162,7 +162,7 @@ impl DerivedSourceReadCache {
         let candidate = exact_partition_candidate(descriptor)?;
         let key = filesystem_key(candidate)?;
         if !self.filesystems.contains_key(&key) {
-            let filesystem = open_derived_filesystem_with_scratch(runtime, candidate, xfs_scratch)?;
+            let filesystem = open_derived_filesystem(runtime, candidate, xfs_scratch)?;
             let catalog_fingerprint =
                 source_kernel::storage::catalog_fingerprint(runtime.lineage_fingerprint());
             let locator_scope = derived_filesystem_locator_scope(&catalog_fingerprint, candidate)?;

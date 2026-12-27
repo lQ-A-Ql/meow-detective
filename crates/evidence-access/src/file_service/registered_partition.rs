@@ -57,5 +57,5 @@ pub(crate) fn open_registered_partition(
     )?
     .open_reader()?;
     let preview = preview_partition_candidate_from_record(partition)?;
-    super::native_filesystem::open_preview_filesystem(scope.wrap(reader)?, &preview)
+    super::native_filesystem::open_preview_filesystem(scope.wrap(reader)?, &preview, None)
 }

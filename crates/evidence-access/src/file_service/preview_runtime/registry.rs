@@ -167,7 +167,7 @@ impl PreviewRuntimeRegistry {
         token: &PreviewScopeToken<'_>,
     ) -> Result<Arc<DerivedRbdRuntime>, FileServiceError> {
         let fingerprint = load_lineage_fingerprint(case_conn, data_source_id)
-            .map_err(|error| FileServiceError::other(error.to_string()))?;
+            .map_err(crate::file_service::derived_filesystem::map_derived_rbd_error)?;
         let key = RuntimeKey {
             case_id: case_id.0.clone(),
             data_source_id: data_source_id.0.clone(),
@@ -199,7 +199,7 @@ impl PreviewRuntimeRegistry {
 
         let built = build_derived_rbd_runtime(case_conn, case_root, case_id, data_source_id)
             .map(Arc::new)
-            .map_err(|error| FileServiceError::other(error.to_string()));
+            .map_err(crate::file_service::derived_filesystem::map_derived_rbd_error);
         let mut state = self.lock_state()?;
         state.building.remove(&key);
         if let Err(error) = ensure_scope_token_locked(&state, token) {

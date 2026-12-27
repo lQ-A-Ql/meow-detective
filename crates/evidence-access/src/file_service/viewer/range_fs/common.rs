@@ -8,8 +8,14 @@ use crate::file_service::{
 
 pub(super) type ReaderFactory<'a> = dyn FnMut(
         &PreviewPartitionCandidate,
-    ) -> Result<(Box<dyn evidence_core::EvidenceReader>, u64), FileServiceError>
-    + 'a;
+    ) -> Result<
+        (
+            Box<dyn evidence_core::EvidenceReader>,
+            u64,
+            Option<crate::file_service::XfsScratchAllowance>,
+        ),
+        FileServiceError,
+    > + 'a;
 
 pub(super) type CandidateRangeReader = fn(
     &[PreviewPartitionCandidate],
@@ -44,7 +50,10 @@ pub(super) fn read_descriptor_range(
                 candidate.filesystem_kind,
             )));
         }
-        Ok((reader, offset))
+        let xfs_scratch = (kind == crate::datasource_service::ImageFilesystemKind::Xfs)
+            .then(|| context.take_xfs_scratch_allowance())
+            .flatten();
+        Ok((reader, offset, xfs_scratch))
     };
     read_candidates(
         std::slice::from_ref(candidate),

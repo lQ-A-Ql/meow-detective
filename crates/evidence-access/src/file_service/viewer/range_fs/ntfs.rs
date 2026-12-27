@@ -37,7 +37,7 @@ fn read_candidates(
         if candidate.filesystem_kind != crate::datasource_service::ImageFilesystemKind::Ntfs {
             continue;
         }
-        let (reader, fs_offset) = open_reader(candidate)?;
+        let (reader, fs_offset, _) = open_reader(candidate)?;
         let reader =
             evidence_core::PartitionWindowReader::new(reader, fs_offset, candidate.length)?;
         let fs = fs_ntfs::NtfsReader::open(Box::new(reader), 0)?;

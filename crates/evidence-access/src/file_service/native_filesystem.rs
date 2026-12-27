@@ -22,13 +22,6 @@ pub fn open_source_filesystem(
 pub(super) fn open_preview_filesystem(
     reader: Box<dyn EvidenceReader>,
     candidate: &PreviewPartitionCandidate,
-) -> Result<Box<dyn FileSystemReader + Send>, FileServiceError> {
-    open_preview_filesystem_with_scratch(reader, candidate, None)
-}
-
-pub(super) fn open_preview_filesystem_with_scratch(
-    reader: Box<dyn EvidenceReader>,
-    candidate: &PreviewPartitionCandidate,
     xfs_scratch: Option<super::XfsScratchAllowance>,
 ) -> Result<Box<dyn FileSystemReader + Send>, FileServiceError> {
     let (reader, offset) = if let Some(identity) = &candidate.lvm_identity {

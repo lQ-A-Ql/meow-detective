@@ -41,13 +41,6 @@ impl PreparedLvmFilesystem {
         open_block_filesystem(candidate.kind, reader, candidate.offset, candidate.length)
     }
 
-    pub fn preview_filesystem(
-        &self,
-        candidate: &crate::file_service::PreviewPartitionCandidate,
-    ) -> Result<Box<dyn FileSystemReader + Send>, FileServiceError> {
-        self.preview_filesystem_with_scratch(candidate, None)
-    }
-
     pub fn preview_filesystem_with_scratch(
         &self,
         candidate: &crate::file_service::PreviewPartitionCandidate,

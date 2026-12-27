@@ -3,7 +3,7 @@ use super::SourceReadContext;
 use crate::file_service::{
     viewer::{
         descriptor_image_path_candidates, exact_partition_candidate, is_linux_filesystem_kind,
-        open_filesystem_reader_with_scratch, PreviewDescriptor,
+        open_filesystem_reader, PreviewDescriptor,
     },
     FileServiceError,
 };
@@ -37,12 +37,8 @@ impl SourceReadContext<'_> {
         if !self.state.native_filesystems.contains_key(&key) {
             let (reader, offset, _) =
                 self.open_candidate_for_bounded_read(descriptor, candidate)?;
-            let filesystem = open_filesystem_reader_with_scratch(
-                candidate,
-                reader,
-                offset,
-                self.state.xfs_scratch.take(),
-            )?;
+            let filesystem =
+                open_filesystem_reader(candidate, reader, offset, self.state.xfs_scratch.take())?;
             self.state
                 .native_filesystems
                 .insert(key.clone(), filesystem);

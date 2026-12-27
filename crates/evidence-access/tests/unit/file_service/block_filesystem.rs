@@ -121,3 +121,147 @@ fn xfs_scratch_allowance_shrinks_to_geometry_and_releases_on_drop() {
     drop(filesystem);
     assert_eq!(pool.snapshot().0.bytes, rest);
 }
+
+#[test]
+fn map_derived_rbd_error_preserves_resource_error_and_stringifies_other() {
+    let busy = crate::file_service::derived_filesystem::map_derived_rbd_error(
+        ResourceError::Busy.into_io(),
+    );
+    assert!(matches!(
+        ResourceError::find(&busy),
+        Some(ResourceError::Busy)
+    ));
+    let other = crate::file_service::derived_filesystem::map_derived_rbd_error(
+        std::io::Error::other("boom"),
+    );
+    assert!(matches!(other, FileServiceError::Other(msg) if msg == "boom"));
+}
+
+#[test]
+fn linux_range_read_consumes_xfs_scratch_only_after_other_probes_skip() {
+    use crate::file_service::viewer::{
+        try_read_exfat_image_range_for_descriptor, try_read_fat_image_range_for_descriptor,
+        try_read_linux_image_range_for_descriptor, try_read_ntfs_image_range_for_descriptor,
+        PreviewDescriptor, PreviewPartitionCandidate, PreviewReadContext,
+    };
+
+    struct ScratchRangeContext {
+        conn: persistence_source::SourceWriteSession,
+        image: Vec<u8>,
+        allowance: Option<XfsScratchAllowance>,
+    }
+
+    impl PreviewReadContext for ScratchRangeContext {
+        fn conn(&self) -> persistence_source::SourceReadView<'_> {
+            use persistence_source::SourceReadAccess;
+            self.conn.read()
+        }
+
+        fn open_candidate_block_reader(
+            &mut self,
+            _descriptor: &PreviewDescriptor,
+            candidate: &PreviewPartitionCandidate,
+        ) -> Result<(Box<dyn EvidenceReader>, u64, ImageFilesystemKind), FileServiceError> {
+            Ok((
+                Box::new(MemoryReader::new(self.image.clone())),
+                candidate.offset,
+                candidate.filesystem_kind,
+            ))
+        }
+
+        fn take_xfs_scratch_allowance(&mut self) -> Option<XfsScratchAllowance> {
+            self.allowance.take()
+        }
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let conn =
+        persistence_source::SourceWriteSession::open_at_path(&dir.path().join("source.db"), "ds-1")
+            .unwrap();
+    let pool = ResourcePool::new(Resources {
+        bytes: DEFAULT_XFS_SCRATCH_BYTES as u64,
+        ..Resources::default()
+    });
+    let _scope = pool.enter();
+    let raw = minimal_xfs(4096, 2);
+    let expected = fs_xfs::XfsReader::open(Box::new(MemoryReader::new(raw.clone())), 0)
+        .unwrap()
+        .directory_block_scratch_bound()
+        .unwrap() as u64;
+    let allowance =
+        XfsScratchAllowance::try_acquire_from(&pool, DEFAULT_XFS_SCRATCH_BYTES).unwrap();
+    assert_eq!(pool.available().bytes, 0);
+
+    let candidate = PreviewPartitionCandidate {
+        partition_index: 1,
+        filesystem_kind: ImageFilesystemKind::Xfs,
+        offset: 0,
+        length: Some(raw.len() as u64),
+        lvm_identity: None,
+    };
+    let descriptor = PreviewDescriptor {
+        case_id: "case-1".into(),
+        file_id: "file-1".into(),
+        source_kind: "raw".into(),
+        source_path: "synthetic.raw".into(),
+        partition_index: Some(1),
+        filesystem_kind: Some("xfs".into()),
+        path: "missing.txt".into(),
+        mime: None,
+        size: 0,
+        data_source_id: "ds-1".into(),
+        partition_candidates: vec![candidate],
+        entry_size: 0,
+        entry_modified_at: None,
+        ceph_fs: None,
+    };
+    let mut context = ScratchRangeContext {
+        conn,
+        image: raw,
+        allowance: Some(allowance),
+    };
+    let mut reasons = Vec::new();
+    assert!(try_read_ntfs_image_range_for_descriptor(
+        &mut context,
+        &descriptor,
+        0,
+        16,
+        &mut reasons
+    )
+    .unwrap()
+    .is_none());
+    assert!(try_read_fat_image_range_for_descriptor(
+        &mut context,
+        &descriptor,
+        0,
+        16,
+        &mut reasons
+    )
+    .unwrap()
+    .is_none());
+    assert!(try_read_exfat_image_range_for_descriptor(
+        &mut context,
+        &descriptor,
+        0,
+        16,
+        &mut reasons
+    )
+    .unwrap()
+    .is_none());
+    assert!(context.allowance.is_some());
+
+    let linux_result =
+        try_read_linux_image_range_for_descriptor(&mut context, &descriptor, 0, 16, &mut reasons);
+    assert!(context.allowance.is_none());
+    // Opening the XFS reader succeeded using the pre-reserved allowance (no Busy).
+    assert!(
+        linux_result
+            .as_ref()
+            .err()
+            .is_none_or(|error| !matches!(ResourceError::find(error), Some(ResourceError::Busy))),
+        "unexpected resource busy: {linux_result:?}"
+    );
+    // Once the reader drops, the shrunk allowance is released back to the pool.
+    assert_eq!(pool.snapshot().0.bytes, 0);
+    assert!(expected < DEFAULT_XFS_SCRATCH_BYTES as u64);
+}

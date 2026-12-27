@@ -171,7 +171,12 @@ where
     }
     match open_range_content_for_descriptor_with_context(context, descriptor) {
         Ok(reader) => read_from_range_reader(reader, offset, length),
-        Err(error) if reasons.is_empty() => Err(error),
+        Err(error)
+            if reasons.is_empty()
+                || source_kernel::resources::ResourceError::find(&error).is_some() =>
+        {
+            Err(error)
+        }
         Err(error) => Err(FileServiceError::other(format_image_range_error(
             &descriptor.path,
             &reasons,

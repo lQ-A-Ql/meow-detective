@@ -39,8 +39,8 @@ fn read_candidates(
         if !is_linux_filesystem_kind(candidate.filesystem_kind) {
             continue;
         }
-        let (reader, fs_offset) = open_reader(candidate)?;
-        let fs = open_filesystem_reader(candidate, reader, fs_offset)?;
+        let (reader, fs_offset, xfs_scratch) = open_reader(candidate)?;
+        let fs = open_filesystem_reader(candidate, reader, fs_offset, xfs_scratch)?;
         for path in paths {
             match fs.read_file_range(path, offset, length) {
                 Ok(bytes) => return Ok(Some(bytes)),

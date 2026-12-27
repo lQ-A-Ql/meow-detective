@@ -409,7 +409,7 @@ fn prepare_native_filesystem_file(
             return PreparedFile::open_ntfs(Box::new(reader), 0, inode).map(Some);
         }
     }
-    let filesystem = open_filesystem_reader(candidate, reader, filesystem_offset)?;
+    let filesystem = open_filesystem_reader(candidate, reader, filesystem_offset, None)?;
     PreparedFile::open_filesystem(filesystem, descriptor).map(Some)
 }
 
