@@ -394,7 +394,7 @@ async fn invocation_drop_closes_unpublished_file_sessions() {
         &state.mcp_host().execution_cancel,
         None,
         CancellationToken::new(),
-        true,
+        "forensics.read_file",
     )
     .unwrap();
     invocation
@@ -434,7 +434,7 @@ async fn cancelled_invocation_cannot_publish_its_new_file_session() {
         &state.mcp_host().execution_cancel,
         None,
         cancel.clone(),
-        true,
+        "forensics.read_file",
     )
     .unwrap();
     invocation
@@ -478,7 +478,7 @@ async fn published_file_sessions_survive_invocation_drop_until_closed() {
         &state.mcp_host().execution_cancel,
         None,
         CancellationToken::new(),
-        true,
+        "forensics.read_file",
     )
     .unwrap();
     invocation

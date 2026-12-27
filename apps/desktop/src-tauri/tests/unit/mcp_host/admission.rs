@@ -155,6 +155,48 @@ async fn waiting_is_bounded_and_cancelled_waiters_release_capacity() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn stopping_host_releases_queued_tool_and_listener() {
+    let temporary = tempfile::tempdir().unwrap();
+    let state = AppState::new(temporary.path().to_owned());
+    let active = app_services::cases::create_case(temporary.path(), "Stopping host", None).unwrap();
+    state.set_test_case(Some(active));
+    let host = state.mcp_host();
+    host.start_on(state.clone(), "127.0.0.1:0".parse().unwrap())
+        .await
+        .unwrap();
+    let address = host.status().unwrap().listener.unwrap();
+    let occupied = host.requests.clone().acquire_many_owned(2).await.unwrap();
+    let queued = tokio::spawn(crate::mcp_host::call_tool(
+        state.clone(),
+        ToolCallRequest {
+            name: "forensics.get_current_case".into(),
+            arguments: json!({}),
+        },
+    ));
+    wait_pending(&host.admission, 1).await;
+    host.configure(
+        state.clone(),
+        domain::mcp::HostPolicy {
+            enabled: false,
+            disabled_tools: Default::default(),
+        },
+    )
+    .await
+    .unwrap();
+    let result = tokio::time::timeout(std::time::Duration::from_secs(3), queued)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(result.unwrap_err().code, "CANCELLED");
+    drop(occupied);
+    assert_eq!(host.requests.available_permits(), 2);
+    assert_eq!(host.metrics().queued_requests, 0);
+    assert!(host.status().unwrap().listener.is_none());
+    let _listener = tokio::net::TcpListener::bind(address).await.unwrap();
+    assert!(state.try_case_transition().is_ok());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn queued_calls_cannot_follow_a_case_switch() {
     let temporary = tempfile::tempdir().unwrap();
     let state = AppState::default();
@@ -208,7 +250,7 @@ async fn cancellation_interrupts_sql() {
         &state.mcp_host().execution_cancel,
         None,
         cancel.clone(),
-        false,
+        "forensics.get_current_case",
     )
     .unwrap();
     let (ready, started) = tokio::sync::oneshot::channel();

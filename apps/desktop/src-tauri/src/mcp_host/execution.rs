@@ -1,23 +1,15 @@
-use super::{
-    audit,
-    context::CaseContext,
-    invocation::Invocation,
-    result::{coded, tool_response},
-    HostContext,
-};
+use super::{audit, context::CaseContext, invocation::Invocation, HostContext};
 use crate::state::ActiveCaseSnapshot;
 use app_services::cases::{CaseReadAccess, CaseReadSession};
 use domain::mcp::ToolCallRequest;
 use mcp_adapter::{
-    execute_analysis_tool, execute_file_tool, execute_tool, is_known_tool,
-    McpHostAnalysisQueryContext, McpHostFileQueryContext, McpHostQueryContext,
+    coded, execute_query, files_codec, is_known_tool, tool_response, McpHostFileQueryContext,
+    McpHostQueryContext,
 };
 use serde_json::Value;
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 use transport::CommandError;
-mod files_codec;
-mod report_codec;
 mod tasks;
 
 pub(super) use tasks::{cancel_in_session, BackgroundTask};
@@ -51,10 +43,7 @@ pub(super) async fn call_with_binding(
         &state.host.execution_cancel,
         case,
         cancel,
-        matches!(
-            request.name.as_str(),
-            "forensics.read_file" | "forensics.analyze_image_steg"
-        ),
+        &request.name,
     ) {
         Ok(invocation) => Arc::new(invocation),
         Err(error) => return reject(state, None, actor, safe_name, error).await,
@@ -207,10 +196,7 @@ fn execute_for_active_case(
             return response;
         }
     };
-    if matches!(
-        request.name.as_str(),
-        "forensics.start_content_index" | "forensics.start_report_export"
-    ) {
+    if mcp_adapter::is_background_task(&request.name) {
         return with_task_audit(
             || audit::record_task_attempt(&active, invocation, &request.name),
             || query_active_case(state, request, invocation, &active, binding),
@@ -282,17 +268,30 @@ fn query_active_case(
     let conn = CaseReadSession::open(&active.db_path())
         .map_err(|_| CommandError::internal("无法读取当前案件"))?;
     let _interrupt = invocation.interrupt_sql(&conn);
-    let result = dispatch_tool(
-        state,
-        McpHostQueryContext::new(
-            &app_services::cases::CaseOperations,
-            conn.read(),
-            &active.case_root,
-            &active.meta,
-        )
-        .map_err(CommandError::from_typed_service_error)?,
+    let query = McpHostQueryContext::new(
+        &app_services::cases::CaseOperations,
+        conn.read(),
+        &active.case_root,
+        &active.meta,
+    )
+    .map_err(CommandError::from_typed_service_error)?;
+    let result = execute_query(
+        McpHostFileQueryContext {
+            query,
+            preview_runtime: &state.tasks.preview,
+            bitlocker_runtime: &state.tasks.bitlocker,
+            registry_browser: &state.tasks.registry,
+        },
         request,
-        invocation,
+        |handle| {
+            let service = app_services::evidence::EvidenceService::new(
+                state.tasks.preview.clone(),
+                state.tasks.bitlocker.clone(),
+            );
+            invocation
+                .track_file_session(service, active.meta.id.clone(), handle)
+                .map_err(|error| mcp_adapter::McpHostServiceError::Invalid(error.message))
+        },
     );
     invocation.check()?;
     tool_response(result)
@@ -358,96 +357,6 @@ impl Drop for CallMetricsGuard {
                 .finish_request(false, false, self.started.elapsed().as_millis() as u64);
         }
     }
-}
-
-fn dispatch_tool(
-    state: &HostContext,
-    context: McpHostQueryContext<'_>,
-    request: &ToolCallRequest,
-    invocation: &Invocation,
-) -> Result<serde_json::Value, mcp_adapter::McpHostServiceError> {
-    if request.name == "forensics.get_analysis_report" {
-        return report_codec::execute(&context, &request.arguments);
-    }
-    if matches!(
-        request.name.as_str(),
-        "forensics.read_file"
-            | "forensics.close_file"
-            | "forensics.list_files"
-            | "forensics.get_file_metadata"
-            | "forensics.analyze_image_steg"
-    ) {
-        return files_codec::execute(
-            McpHostFileQueryContext {
-                query: context,
-                preview_runtime: &state.tasks.preview,
-                bitlocker_runtime: &state.tasks.bitlocker,
-                registry_browser: &state.tasks.registry,
-            },
-            &request.name,
-            &request.arguments,
-            invocation,
-        );
-    }
-    if matches!(
-        request.name.as_str(),
-        "forensics.open_registry_hive"
-            | "forensics.resolve_registry_key"
-            | "forensics.list_registry_subkeys"
-            | "forensics.list_registry_values"
-            | "forensics.read_registry_value_range"
-            | "forensics.close_registry_hive"
-    ) {
-        return execute_file_tool(
-            McpHostFileQueryContext {
-                query: context,
-                preview_runtime: &state.tasks.preview,
-                bitlocker_runtime: &state.tasks.bitlocker,
-                registry_browser: &state.tasks.registry,
-            },
-            &request.name,
-            &request.arguments,
-        );
-    }
-    if is_analysis_tool(&request.name) {
-        let runtime = app_services::analysis::AnalysisSourceReadRuntime::with_bitlocker_runtime(
-            state.tasks.bitlocker.clone(),
-        );
-        return execute_analysis_tool(
-            McpHostAnalysisQueryContext {
-                query: context,
-                runtime: &runtime,
-            },
-            &request.name,
-            &request.arguments,
-        );
-    }
-    execute_tool(context, &request.name, &request.arguments)
-}
-
-fn is_analysis_tool(name: &str) -> bool {
-    matches!(
-        name,
-        "forensics.get_analysis_system_info"
-            | "forensics.get_evidence_classification_summary"
-            | "forensics.get_file_classification_board"
-            | "forensics.get_registry_summary"
-            | "forensics.get_registry_structured_summary"
-            | "forensics.get_browser_history_summary"
-            | "forensics.get_email_summary"
-            | "forensics.get_event_log_events"
-            | "forensics.get_linux_artifact_summary"
-            | "forensics.list_linux_services"
-            | "forensics.list_docker_containers"
-            | "forensics.list_docker_images"
-            | "forensics.get_android_device_info"
-            | "forensics.get_android_package_summary"
-            | "forensics.get_plugin_family_entries"
-            | "forensics.get_case_overview"
-            | "forensics.get_correlation_snapshot"
-            | "forensics.query_graph"
-            | "forensics.get_provenance_chain"
-    )
 }
 
 #[cfg(test)]

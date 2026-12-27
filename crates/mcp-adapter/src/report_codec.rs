@@ -1,4 +1,4 @@
-use mcp_adapter::{read_analysis_report, McpHostQueryContext, McpHostServiceError};
+use crate::{read_analysis_report, McpHostQueryContext, McpHostServiceError};
 use serde_json::Value;
 use transport::proto::meow::report::v1 as wire;
 

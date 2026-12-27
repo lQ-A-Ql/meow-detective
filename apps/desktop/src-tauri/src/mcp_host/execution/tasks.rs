@@ -1,9 +1,10 @@
-use super::super::{invocation::Invocation, result::tool_response, HostContext};
+use super::super::{invocation::Invocation, HostContext};
 use crate::state::ActiveCaseSnapshot;
 use app_services::import::cancel_owned_run;
 use app_services::tasks::{resolve_job_owner, JobOwner};
 use domain::{mcp::ToolCallRequest, report::ReportFormat};
 use mcp_adapter::task_submission::{self, TaskSubmission};
+use mcp_adapter::tool_response;
 use serde_json::Value;
 use std::sync::OnceLock;
 use transport::{proto::meow::mcp::v1 as wire, CommandError};

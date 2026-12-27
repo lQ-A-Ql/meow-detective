@@ -2,7 +2,7 @@ use super::{
     context::{current_case, CaseContext},
     execution::call_tool_as,
 };
-use crate::state::{AppState, CaseSessionReader};
+use crate::state::AppState;
 use rmcp::task_manager::{TaskManager, TaskOptions};
 use rmcp::transport::streamable_http_server::{
     session::local::LocalSessionManager, StreamableHttpServerConfig, StreamableHttpService,
@@ -31,7 +31,6 @@ use transport::CommandError;
 #[derive(Clone)]
 struct HostHandler {
     state: super::HostContext,
-    cases: CaseSessionReader,
     tasks: Arc<TaskManager>,
     task_cases: Arc<Mutex<HashMap<String, CaseContext>>>,
 }
@@ -139,7 +138,12 @@ impl ServerHandler for HostHandler {
                 .map(rmcp::model::GetTaskResult::new)
         });
         if let Ok(case) = current_case(&context) {
-            super::audit::record_protocol(&self.cases, &case, "mcp.tasks.get", result.is_ok());
+            super::audit::record_protocol(
+                &self.state.cases,
+                &case,
+                "mcp.tasks.get",
+                result.is_ok(),
+            );
         }
         std::future::ready(result)
     }
@@ -155,7 +159,12 @@ impl ServerHandler for HostHandler {
                 .map(|_| ())
         });
         if let Ok(case) = current_case(&context) {
-            super::audit::record_protocol(&self.cases, &case, "mcp.tasks.update", result.is_ok());
+            super::audit::record_protocol(
+                &self.state.cases,
+                &case,
+                "mcp.tasks.update",
+                result.is_ok(),
+            );
         }
         std::future::ready(result)
     }
@@ -168,7 +177,12 @@ impl ServerHandler for HostHandler {
         let result = self.task_case(&request.task_id, &context);
         let result = result.and_then(|_| self.tasks.cancel_task(&request.task_id));
         if let Ok(case) = current_case(&context) {
-            super::audit::record_protocol(&self.cases, &case, "mcp.tasks.cancel", result.is_ok());
+            super::audit::record_protocol(
+                &self.state.cases,
+                &case,
+                "mcp.tasks.cancel",
+                result.is_ok(),
+            );
         }
         std::future::ready(result)
     }
@@ -179,7 +193,7 @@ impl ServerHandler for HostHandler {
         context: RequestContext<RoleServer>,
     ) -> impl std::future::Future<Output = Result<ListResourcesResult, ErrorData>> + '_ {
         let result = current_case(&context).map(|case| {
-            super::audit::record_protocol(&self.cases, &case, "mcp.resources.list", true);
+            super::audit::record_protocol(&self.state.cases, &case, "mcp.resources.list", true);
             let uri = format!("forensics://cases/{}/overview", case.case_id);
             ListResourcesResult::with_all_items(vec![Resource::new(uri, "case-overview")
                 .with_title("当前案件概览")
@@ -203,7 +217,7 @@ impl ServerHandler for HostHandler {
         });
         if let Ok(case) = current_case(&context) {
             super::audit::record_protocol(
-                &self.cases,
+                &self.state.cases,
                 &case,
                 "mcp.resources.templates",
                 result.is_ok(),
@@ -218,7 +232,7 @@ impl ServerHandler for HostHandler {
         context: RequestContext<RoleServer>,
     ) -> impl std::future::Future<Output = Result<ReadResourceResponse, ErrorData>> + '_ {
         let state = self.state.clone();
-        let cases = self.cases.clone();
+        let cases = self.state.cases.clone();
         let uri = request.uri;
         let case = current_case(&context);
         let cancel = context.ct;
@@ -256,7 +270,7 @@ impl ServerHandler for HostHandler {
         context: RequestContext<RoleServer>,
     ) -> impl std::future::Future<Output = Result<ListPromptsResult, ErrorData>> + '_ {
         let result = current_case(&context).map(|case| {
-            super::audit::record_protocol(&self.cases, &case, "mcp.prompts.list", true);
+            super::audit::record_protocol(&self.state.cases, &case, "mcp.prompts.list", true);
             ListPromptsResult::with_all_items(vec![
                 Prompt::new(
                     "case-overview",
@@ -309,7 +323,12 @@ impl ServerHandler for HostHandler {
             )))
         });
         if let Ok(case) = case {
-            super::audit::record_protocol(&self.cases, &case, "mcp.prompts.get", result.is_ok());
+            super::audit::record_protocol(
+                &self.state.cases,
+                &case,
+                "mcp.prompts.get",
+                result.is_ok(),
+            );
         }
         std::future::ready(result)
     }
@@ -357,12 +376,10 @@ fn validate_prompt_arguments(
 }
 
 fn supports_tasks(name: &str, context: &RequestContext<RoleServer>) -> bool {
-    matches!(
-        name,
-        "forensics.start_content_index" | "forensics.start_report_export"
-    ) && context
-        .client_capabilities()
-        .is_some_and(|capabilities| capabilities.supports_tasks())
+    mcp_adapter::is_background_task(name)
+        && context
+            .client_capabilities()
+            .is_some_and(|capabilities| capabilities.supports_tasks())
 }
 
 fn error_response(mut error: CommandError) -> CallToolResult {
@@ -379,7 +396,6 @@ fn error_response(mut error: CommandError) -> CallToolResult {
 pub(super) fn router(state: AppState, cancel: CancellationToken) -> axum::Router {
     let state = super::HostContext::from(state);
     let case_state = state.cases.clone();
-    let handler_cases = case_state.clone();
     let tasks = Arc::new(TaskManager::new());
     let task_cases = Arc::new(Mutex::new(HashMap::new()));
     let mut config = StreamableHttpServerConfig::default().disable_allowed_hosts();
@@ -391,7 +407,6 @@ pub(super) fn router(state: AppState, cancel: CancellationToken) -> axum::Router
         move || {
             Ok(HostHandler {
                 state: state.clone(),
-                cases: handler_cases.clone(),
                 tasks: tasks.clone(),
                 task_cases: task_cases.clone(),
             })

@@ -10,13 +10,17 @@ mod catalog;
 mod content_index;
 mod current_case;
 mod data_sources;
+mod dispatch;
 mod error;
 mod file_read_types;
 mod files;
+pub mod files_codec;
 mod list_files;
 mod plugin_modules;
 mod queries;
 mod read_file;
+mod report_codec;
+mod result;
 mod sanitization;
 mod search;
 pub mod task_submission;
@@ -25,6 +29,7 @@ mod timeline;
 pub use analysis::{execute_analysis_tool, read_analysis_report, McpHostAnalysisQueryContext};
 pub use case_operations::{FileOperations, FileRuntime, FileWriteCase};
 pub use catalog::{is_known_tool, tool_catalog, validate_settings};
+pub use dispatch::{execute_query, is_background_task, request_timeout};
 pub use error::McpHostServiceError;
 pub use file_read_types::{
     McpFileChunk, McpFileContent, McpFileExtractionRequest, McpFileReadEncoding,
@@ -34,3 +39,4 @@ pub use files::{analyze_image_steg, execute_file_tool, extract_file, McpHostFile
 pub use list_files::{file_metadata, list_files};
 pub use queries::{execute_tool, McpHostQueryContext};
 pub use read_file::{close_file, read_file};
+pub use result::{coded, tool_response};

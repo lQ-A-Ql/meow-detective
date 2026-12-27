@@ -19,18 +19,28 @@ use transport::mcp_files::{
     read_response_schema,
 };
 
-static TOOLS: LazyLock<Vec<HostTool>> = LazyLock::new(|| {
-    core_tools()
-        .into_iter()
-        .chain(file_tools())
-        .chain(analysis_tools())
-        .chain(timeline_tools())
-        .chain(index_tools())
-        .collect()
+#[derive(Clone, Copy)]
+pub(super) enum QueryRoute {
+    Case,
+    File,
+    Analysis,
+}
+
+static TOOLS: LazyLock<Vec<(HostTool, QueryRoute)>> = LazyLock::new(|| {
+    [
+        (core_tools(), QueryRoute::Case),
+        (file_tools(), QueryRoute::File),
+        (analysis_tools(), QueryRoute::Analysis),
+        (timeline_tools(), QueryRoute::Case),
+        (index_tools(), QueryRoute::Case),
+    ]
+    .into_iter()
+    .flat_map(|(tools, route)| tools.into_iter().map(move |tool| (tool, route)))
+    .collect()
 });
 
 pub fn tool_catalog() -> Vec<HostTool> {
-    TOOLS.clone()
+    TOOLS.iter().map(|(tool, _)| tool.clone()).collect()
 }
 
 pub fn is_known_tool(name: &str) -> bool {
@@ -38,7 +48,11 @@ pub fn is_known_tool(name: &str) -> bool {
 }
 
 pub(super) fn find_tool(name: &str) -> Option<&'static HostTool> {
-    TOOLS.iter().find(|tool| tool.name == name)
+    entry(name).map(|(tool, _)| tool)
+}
+
+pub(super) fn entry(name: &str) -> Option<&'static (HostTool, QueryRoute)> {
+    TOOLS.iter().find(|(tool, _)| tool.name == name)
 }
 
 fn file_tools() -> Vec<HostTool> {
@@ -118,13 +132,7 @@ fn file_tools() -> Vec<HostTool> {
     ]
     .into_iter()
     .map(|(name, description, properties, required)| {
-        if matches!(
-            name,
-            "forensics.extract_file"
-                | "forensics.cancel_job"
-                | "forensics.start_content_index"
-                | "forensics.start_report_export"
-        ) {
+        if name == "forensics.extract_file" {
             tool_with_access(name, description, properties, required, false, true)
         } else {
             tool(name, description, properties, required)

@@ -53,22 +53,6 @@ pub fn execute_file_tool(
     name: &str,
     arguments: &Value,
 ) -> Result<Value, McpHostServiceError> {
-    match name {
-        "forensics.open_registry_hive"
-        | "forensics.resolve_registry_key"
-        | "forensics.list_registry_subkeys"
-        | "forensics.list_registry_values"
-        | "forensics.read_registry_value_range"
-        | "forensics.close_registry_hive" => execute_registry_tool(&context, name, arguments),
-        _ => Err(McpHostServiceError::InvalidInput),
-    }
-}
-
-fn execute_registry_tool(
-    context: &McpHostFileQueryContext<'_>,
-    name: &str,
-    arguments: &Value,
-) -> Result<Value, McpHostServiceError> {
     let registry_context = RegistryBrowserContext {
         case_conn: context.query.connection,
         case_root: context.query.case_root,
@@ -77,7 +61,9 @@ fn execute_registry_tool(
         preview: context.preview_runtime,
     };
     match name {
-        "forensics.open_registry_hive" => open_registry_hive(context, &registry_context, arguments),
+        "forensics.open_registry_hive" => {
+            open_registry_hive(&context, &registry_context, arguments)
+        }
         "forensics.resolve_registry_key" => {
             let request: registry_wire::ResolveKeyRequest = transport::proto_json::from_value(
                 "meow.registry.browser.v1.ResolveKeyRequest",
@@ -148,7 +134,7 @@ fn execute_registry_tool(
                 &codec::range_value(result),
             )?)
         }
-        "forensics.close_registry_hive" => close_registry_hive(context, arguments),
+        "forensics.close_registry_hive" => close_registry_hive(&context, arguments),
         _ => Err(McpHostServiceError::InvalidInput),
     }
 }

@@ -1,4 +1,4 @@
-use super::tool_response;
+use crate::tool_response;
 
 #[test]
 fn result_budget_preserves_data_and_rejects_oversized_serialized_content() {

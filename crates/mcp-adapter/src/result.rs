@@ -1,12 +1,12 @@
-use mcp_adapter::McpHostServiceError;
+use crate::McpHostServiceError;
 use transport::CommandError;
 
-pub(super) fn coded(mut error: CommandError, code: &str) -> CommandError {
+pub fn coded(mut error: CommandError, code: &str) -> CommandError {
     error.code = code.into();
     error
 }
 
-pub(super) fn tool_response(
+pub fn tool_response(
     result: Result<serde_json::Value, McpHostServiceError>,
 ) -> Result<serde_json::Value, CommandError> {
     let data = match result {
@@ -48,5 +48,5 @@ impl std::io::Write for ResultBudget {
 }
 
 #[cfg(test)]
-#[path = "../../tests/unit/mcp_host/result.rs"]
+#[path = "../tests/unit/result.rs"]
 mod tests;

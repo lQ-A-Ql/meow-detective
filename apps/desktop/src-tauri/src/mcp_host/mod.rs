@@ -7,7 +7,6 @@ mod execution_context;
 mod handler;
 mod invocation;
 pub(crate) mod recovery;
-mod result;
 mod runtime;
 mod settings;
 

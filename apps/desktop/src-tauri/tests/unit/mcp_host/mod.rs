@@ -5,6 +5,7 @@ use serde_json::{json, Value};
 
 mod files;
 mod image_steg;
+mod isolation;
 mod tasks;
 
 async fn server() -> (AppState, String, tempfile::TempDir) {

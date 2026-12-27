@@ -1,5 +1,4 @@
-use app_services::evidence::EvidenceService;
-use mcp_adapter::{
+use crate::{
     close_file as close_evidence_file, read_file as read_evidence_file, McpFileChunk,
     McpFileContent, McpFileReadEncoding, McpFileReadRequest, McpFileReadTarget,
     McpHostFileQueryContext, McpHostServiceError, MCP_FILE_READ_MAX_BYTES,
@@ -7,13 +6,11 @@ use mcp_adapter::{
 use serde_json::Value;
 use transport::proto::meow::mcp::v1 as wire;
 
-use super::Invocation;
-
 pub(super) fn execute(
     context: McpHostFileQueryContext<'_>,
     name: &str,
     arguments: &Value,
-    invocation: &Invocation,
+    track: impl FnOnce(String) -> Result<(), McpHostServiceError>,
 ) -> Result<Value, McpHostServiceError> {
     match name {
         "forensics.analyze_image_steg" => {
@@ -25,7 +22,7 @@ pub(super) fn execute(
             let file_ref = request.file_ref.ok_or(McpHostServiceError::InvalidInput)?;
             let file_ref = transport::evidence_reference::file_from_proto(&file_ref)
                 .map_err(|error| McpHostServiceError::Invalid(error.to_string()))?;
-            let report = mcp_adapter::analyze_image_steg(&context, &file_ref)?;
+            let report = crate::analyze_image_steg(&context, &file_ref)?;
             let wire_report = transport::preview::steg::bound_report(report)
                 .map_err(|error| McpHostServiceError::Invalid(error.message))?;
             Ok(transport::proto_json::to_value(
@@ -33,7 +30,7 @@ pub(super) fn execute(
                 &wire_report,
             )?)
         }
-        "forensics.read_file" => read_file(context, arguments, invocation),
+        "forensics.read_file" => read_file(context, arguments, track),
         "forensics.close_file" => close_file(context, arguments),
         "forensics.list_files" => {
             let request: wire::HostListFilesRequest = transport::proto_json::from_value(
@@ -41,7 +38,7 @@ pub(super) fn execute(
                 arguments.clone(),
             )
             .map_err(|_| McpHostServiceError::InvalidInput)?;
-            let page = mcp_adapter::list_files(
+            let page = crate::list_files(
                 &context.query,
                 &request.data_source_id,
                 &domain::file_catalog::FileRowsRequest {
@@ -68,7 +65,7 @@ pub(super) fn execute(
             let file_ref = request.file_ref.ok_or(McpHostServiceError::InvalidInput)?;
             let file_ref = transport::evidence_reference::file_from_proto(&file_ref)
                 .map_err(|error| McpHostServiceError::Invalid(error.to_string()))?;
-            let row = mcp_adapter::file_metadata(&context.query, &file_ref)?;
+            let row = crate::file_metadata(&context.query, &file_ref)?;
             let response = transport::catalog::row(row)
                 .map_err(|error| McpHostServiceError::Invalid(error.message))?;
             Ok(transport::proto_json::to_value(
@@ -76,20 +73,20 @@ pub(super) fn execute(
                 &response,
             )?)
         }
-        _ => Err(McpHostServiceError::InvalidInput),
+        _ => crate::execute_file_tool(context, name, arguments),
     }
 }
 
-pub(super) fn extraction_request(
+pub fn extraction_request(
     arguments: &Value,
-) -> Result<mcp_adapter::McpFileExtractionRequest, McpHostServiceError> {
+) -> Result<crate::McpFileExtractionRequest, McpHostServiceError> {
     let request: wire::ExtractEvidenceFileRequest = transport::proto_json::from_value(
         "meow.mcp.v1.ExtractEvidenceFileRequest",
         arguments.clone(),
     )
     .map_err(|error| McpHostServiceError::Invalid(error.to_string()))?;
     let file_ref = request.file_ref.ok_or(McpHostServiceError::InvalidInput)?;
-    Ok(mcp_adapter::McpFileExtractionRequest {
+    Ok(crate::McpFileExtractionRequest {
         file_ref: transport::evidence_reference::file_from_proto(&file_ref)
             .map_err(|error| McpHostServiceError::Invalid(error.to_string()))?,
         destination_path: request.destination_path.map(Into::into),
@@ -98,14 +95,14 @@ pub(super) fn extraction_request(
     })
 }
 
-pub(super) fn extract_file(
-    operations: &dyn mcp_adapter::FileOperations,
-    runtime: mcp_adapter::FileRuntime<'_>,
-    case: &mcp_adapter::FileWriteCase<'_>,
+pub fn extract_file(
+    operations: &dyn crate::FileOperations,
+    runtime: crate::FileRuntime<'_>,
+    case: &crate::FileWriteCase<'_>,
     managed: bool,
-    request: &mcp_adapter::McpFileExtractionRequest,
+    request: &crate::McpFileExtractionRequest,
 ) -> Result<Value, McpHostServiceError> {
-    let result = mcp_adapter::extract_file(operations, runtime, case, managed, request)?;
+    let result = crate::extract_file(operations, runtime, case, managed, request)?;
     let extraction = transport::catalog::extraction(result)
         .map_err(|error| McpHostServiceError::Invalid(error.message))?;
     Ok(transport::proto_json::to_value(
@@ -117,7 +114,7 @@ pub(super) fn extract_file(
 fn read_file(
     context: McpHostFileQueryContext<'_>,
     arguments: &Value,
-    invocation: &Invocation,
+    track: impl FnOnce(String) -> Result<(), McpHostServiceError>,
 ) -> Result<Value, McpHostServiceError> {
     let request: wire::ReadFileRequest =
         transport::proto_json::from_value("meow.mcp.v1.ReadFileRequest", arguments.clone())
@@ -162,16 +159,7 @@ fn read_file(
         },
     )?;
     if chunk.binding.is_some() {
-        invocation
-            .track_file_session(
-                EvidenceService::new(
-                    context.preview_runtime.clone(),
-                    context.bitlocker_runtime.clone(),
-                ),
-                context.query.case_meta().id.clone(),
-                chunk.handle_id.clone(),
-            )
-            .map_err(|error| McpHostServiceError::Invalid(error.message))?;
+        track(chunk.handle_id.clone())?;
     }
     encode_file_chunk(chunk)
 }

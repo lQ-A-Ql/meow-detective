@@ -48,7 +48,7 @@ impl Invocation {
         shutdown: &Mutex<CancellationToken>,
         case: Option<CaseContext>,
         request_cancel: CancellationToken,
-        content: bool,
+        name: &str,
     ) -> Result<Self, CommandError> {
         let active = cases.snapshot()?.ok_or_else(CommandError::no_active_case)?;
         let (case_id, session_id) = (active.case_id, active.session_id);
@@ -68,12 +68,9 @@ impl Invocation {
         let reads = Arc::new(ReadCancellation::default());
         let monitor_reads = reads.clone();
         let monitor_cancel = cancel.clone();
+        let timeout = mcp_adapter::request_timeout(name);
         let monitor = tokio::spawn(async move {
-            let deadline = tokio::time::sleep(std::time::Duration::from_secs(if content {
-                60
-            } else {
-                30
-            }));
+            let deadline = tokio::time::sleep(timeout);
             tokio::select! {
                 _ = monitor_cancel.cancelled() => { monitor_reads.cancel(); },
                 _ = shutdown.cancelled() => { monitor_reads.cancel(); monitor_cancel.cancel(); },
