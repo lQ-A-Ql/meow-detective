@@ -21,6 +21,6 @@ fn source_schema_keeps_android_analysis_in_fjall() {
     assert!(table_names.is_empty());
     assert_eq!(
         runner::latest_source_version(),
-        "source_038_linux_evidence_facts"
+        "source_039_retire_correlation_edge_cache"
     );
 }
