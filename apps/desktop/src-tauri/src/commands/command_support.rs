@@ -65,23 +65,30 @@ pub fn write_audit_log(
 }
 
 pub(crate) fn write_emulation_audit_log(
-    state: &AppState,
+    active: &crate::state::ActiveCaseSnapshot,
     event: EmulationAuditEvent,
     session_id: &str,
     data_source_id: &str,
     emulation_state: &str,
 ) {
-    write_audit_log(
-        state,
-        event.action(),
-        Some(session_id),
-        serde_json::json!({
-            "sessionId": session_id,
-            "dataSourceId": data_source_id,
-            "state": emulation_state,
-            "controlMode": "interactiveOnly",
-        }),
-    );
+    let audit = app_services::cases::open_existing_case_db(&active.db_path()).and_then(|db| {
+        record_audit(
+            &db,
+            Some(&active.case_id),
+            "system",
+            &event.action(),
+            Some(session_id),
+            &serde_json::json!({
+                "sessionId": session_id,
+                "dataSourceId": data_source_id,
+                "state": emulation_state,
+                "controlMode": "interactiveOnly",
+            }),
+        )
+    });
+    if let Err(error) = audit {
+        tracing::warn!(%error, "Could not record emulation lifecycle audit");
+    }
 }
 
 /// Bypass-style operations carry their own detail payload (partition,

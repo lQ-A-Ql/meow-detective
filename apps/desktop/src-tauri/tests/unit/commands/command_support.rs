@@ -38,6 +38,36 @@ fn active_case_snapshot_and_pool_connection_stay_in_sync() {
 }
 
 #[test]
+fn lifecycle_audit_uses_the_captured_case_and_session() {
+    let workspace = tempfile::tempdir().unwrap();
+    let state = AppState::new(workspace.path().to_owned());
+    let active = case_service::create_case(workspace.path(), "Session audit", None).unwrap();
+    state.set_test_case(Some(active));
+    let bound = require_active_case(&state).unwrap();
+    write_emulation_audit_log(
+        &bound,
+        EmulationAuditEvent::Prepare,
+        "vm-session",
+        "source",
+        "DescriptorReady",
+    );
+    let db = app_services::cases::CaseReadSession::open(&bound.db_path()).unwrap();
+    let entries = persistence_sqlite::repositories::AuditRepo::new(&db)
+        .query(Some(&bound.case_id), Some("emulation.prepare"), 10, 0)
+        .unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].resource_id.as_deref(), Some("vm-session"));
+    let details: serde_json::Value = serde_json::from_str(&entries[0].details).unwrap();
+    assert_eq!(
+        details,
+        serde_json::json!({
+            "sessionId": "vm-session", "dataSourceId": "source",
+            "state": "DescriptorReady", "controlMode": "interactiveOnly"
+        })
+    );
+}
+
+#[test]
 fn emulation_audit_events_map_to_their_persisted_actions() {
     assert_eq!(
         EmulationAuditEvent::Prepare.action().as_str(),

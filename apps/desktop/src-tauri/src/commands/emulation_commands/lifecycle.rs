@@ -1,6 +1,6 @@
 use super::support;
 use crate::commands::command_support::{write_emulation_audit_log, EmulationAuditEvent};
-use crate::state::AppState;
+use crate::state::{ActiveCaseSnapshot, AppState};
 use tauri::{
     ipc::{Request, Response},
     State,
@@ -18,25 +18,26 @@ pub fn prepare_emulation(
             let options = support::options(&input)?;
             Ok((active, input, options))
         });
-    let state = state.inner().clone();
+    let cases = state.case_session_reader();
+    let registry = state.emulation_registry().clone();
     support::run(
         "prepare",
         move || {
             let (active, input, options) = decoded?;
-            let mut connection = state.get_read_connection()?;
             let recovery = input.recovery_iso_path.map(std::path::PathBuf::from);
-            let status = state
-                .emulation_registry()
-                .prepare_session(
-                    connection.session_mut(),
-                    &active.case_root,
-                    &active.meta.id,
-                    &domain::DataSourceId(input.data_source_id),
-                    recovery.as_deref(),
-                    options,
-                )
-                .map_err(CommandError::from_typed_service_error)?;
-            audit(&state, EmulationAuditEvent::Prepare, &status);
+            let status = cases.with_case_read_session(&active, |connection| {
+                registry
+                    .prepare_session(
+                        connection,
+                        &active.case_root,
+                        &active.meta.id,
+                        &domain::DataSourceId(input.data_source_id),
+                        recovery.as_deref(),
+                        options,
+                    )
+                    .map_err(CommandError::from_typed_service_error)
+            })?;
+            audit(&active, EmulationAuditEvent::Prepare, &status);
             Ok(support::status(status))
         },
         codec::session_response,
@@ -55,16 +56,15 @@ pub fn launch_emulation(
                 input,
             ))
         });
-    let state = state.inner().clone();
+    let registry = state.emulation_registry().clone();
     support::run(
         "launch",
         move || {
-            let (_active, input) = decoded?;
-            let status = state
-                .emulation_registry()
+            let (active, input) = decoded?;
+            let status = registry
                 .launch(&input.session_id)
                 .map_err(CommandError::from_typed_service_error)?;
-            audit(&state, EmulationAuditEvent::Launch, &status);
+            audit(&active, EmulationAuditEvent::Launch, &status);
             Ok(support::status(status))
         },
         codec::session_response,
@@ -132,16 +132,15 @@ pub fn release_emulation(
                 input,
             ))
         });
-    let state = state.inner().clone();
+    let registry = state.emulation_registry().clone();
     support::run(
         "release",
         move || {
-            let (_active, input) = decoded?;
-            let status = state
-                .emulation_registry()
+            let (active, input) = decoded?;
+            let status = registry
                 .release(&input.session_id)
                 .map_err(CommandError::from_typed_service_error)?;
-            audit(&state, EmulationAuditEvent::Release, &status);
+            audit(&active, EmulationAuditEvent::Release, &status);
             Ok(support::status(status))
         },
         codec::session_response,
@@ -149,12 +148,12 @@ pub fn release_emulation(
 }
 
 fn audit(
-    state: &AppState,
+    active: &ActiveCaseSnapshot,
     event: EmulationAuditEvent,
     status: &crate::emulation_registry::EmulationSessionStatus,
 ) {
     write_emulation_audit_log(
-        state,
+        active,
         event,
         &status.session_id,
         &status.data_source_id,
