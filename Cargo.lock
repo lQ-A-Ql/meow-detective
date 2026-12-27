@@ -377,7 +377,6 @@ name = "artifacts-browser"
 version = "0.1.1"
 dependencies = [
  "chrono",
- "domain",
  "lz4_flex 0.13.1",
  "rusqlite",
  "serde",
@@ -2125,7 +2124,6 @@ dependencies = [
 name = "evidence-access"
 version = "0.1.1"
 dependencies = [
- "artifacts-browser",
  "base64 0.22.1",
  "blake3",
  "ceph-reconstruction",
@@ -2164,6 +2162,7 @@ dependencies = [
  "quick-xml",
  "rayon",
  "riff",
+ "rusqlite",
  "ruzstd",
  "serde",
  "serde_json",

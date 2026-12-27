@@ -52,21 +52,6 @@ pub fn empty_database_bytes() -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-/// Build the fixed two-table SQLite image used by document-preview regressions.
-pub fn document_sqlite_image() -> Result<Vec<u8>> {
-    let mut connection = Connection::open_in_memory()?;
-    connection.execute_batch(
-        "CREATE TABLE logins(id INTEGER PRIMARY KEY, url TEXT, username TEXT, note BLOB);
-         INSERT INTO logins(url, username, note) VALUES
-           ('http://3w.jlzb.vip/login', 'admin', X'0102'),
-           ('https://example.com', 'alice', NULL);
-         CREATE TABLE meta(key TEXT, value TEXT);
-         INSERT INTO meta VALUES ('schema', '1');",
-    )?;
-    let bytes = connection.serialize("main")?.to_vec();
-    Ok(bytes)
-}
-
 /// Owns a live fixture writer so committed WAL frames remain available to copy.
 pub struct ChromiumHistoryWal {
     connection: Connection,

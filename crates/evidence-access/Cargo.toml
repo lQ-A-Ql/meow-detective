@@ -21,7 +21,7 @@ moka.workspace = true
 lru.workspace = true
 
 domain.workspace = true
-artifacts-browser.workspace = true
+rusqlite.workspace = true
 containers-bolt.workspace = true
 prost.workspace = true
 infrastructure.workspace = true
@@ -63,7 +63,6 @@ windows-sys = { workspace = true, features = ["Win32_System_IO"] }
 libc.workspace = true
 
 [dev-dependencies]
-artifacts-browser = { workspace = true, features = ["test-support"] }
 persistence-source = { workspace = true, features = ["test-support"] }
 persistence-sqlite = { workspace = true, features = ["test-fixtures"] }
 tracing-subscriber.workspace = true

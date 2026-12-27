@@ -12,7 +12,7 @@ const MAX_SQLITE_ROWS: usize = 50;
 const MAX_LINE_CHARS: usize = 300;
 
 #[derive(Debug, thiserror::Error)]
-pub enum SqlitePreviewError {
+pub(super) enum SqlitePreviewError {
     #[error("SQLite header is invalid")]
     InvalidHeader,
     #[error("SQLite preview is too large")]
@@ -27,7 +27,7 @@ pub enum SqlitePreviewError {
 ///
 /// Cell values and rendered rows are trimmed and limited to 300 characters.
 /// Table failures become warnings; an unreadable database returns a typed error.
-pub fn preview_sqlite_document(bytes: &[u8]) -> Result<DocumentPreview, SqlitePreviewError> {
+pub(super) fn preview_sqlite_document(bytes: &[u8]) -> Result<DocumentPreview, SqlitePreviewError> {
     let conn = open_sqlite_in_memory(bytes)?;
     let mut statement = conn
         .prepare(
@@ -159,5 +159,5 @@ fn bounded_line(line: &str) -> String {
 }
 
 #[cfg(test)]
-#[path = "../tests/unit/sqlite_preview.rs"]
+#[path = "../../../tests/unit/file_service/sqlite_preview.rs"]
 mod tests;

@@ -112,7 +112,7 @@ fn preview_pdf(bytes: &[u8]) -> Result<DocumentPreview, FileServiceError> {
 }
 
 fn preview_sqlite(bytes: &[u8]) -> Result<DocumentPreview, FileServiceError> {
-    artifacts_browser::preview_sqlite_document(bytes)
+    super::sqlite_preview::preview_sqlite_document(bytes)
         .map_err(|error| FileServiceError::invalid_input(error.to_string()))
 }
 

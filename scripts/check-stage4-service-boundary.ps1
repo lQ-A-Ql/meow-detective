@@ -281,7 +281,7 @@ foreach ($packageName in @(
 $evidenceAccessPackage = @($metadata.packages | Where-Object { $_.name -ceq 'evidence-access' })
 if ($evidenceAccessPackage.Count -eq 1) {
   foreach ($dependency in @($evidenceAccessPackage[0].dependencies)) {
-    if ($dependency.kind -cne 'dev' -and $dependency.name -in @('artifacts-windows', 'artifacts-linux', 'artifacts-android')) {
+    if ($dependency.kind -cne 'dev' -and $dependency.name -in @('artifacts-windows', 'artifacts-linux', 'artifacts-android', 'artifacts-browser')) {
       $errors.Add("evidence-access production code must not depend on platform artifact parser $($dependency.name)")
     }
   }

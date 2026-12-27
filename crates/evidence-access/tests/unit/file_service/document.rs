@@ -2,7 +2,21 @@ use super::*;
 use std::io::Cursor;
 
 fn make_sqlite_bytes() -> Vec<u8> {
-    artifacts_browser::test_support::document_sqlite_image().expect("SQLite preview fixture")
+    let mut connection = rusqlite::Connection::open_in_memory().expect("open SQLite fixture");
+    connection
+        .execute_batch(
+            "CREATE TABLE logins(id INTEGER PRIMARY KEY, url TEXT, username TEXT, note BLOB);
+             INSERT INTO logins(url, username, note) VALUES
+               ('http://3w.jlzb.vip/login', 'admin', X'0102'),
+               ('https://example.com', 'alice', NULL);
+             CREATE TABLE meta(key TEXT, value TEXT);
+             INSERT INTO meta VALUES ('schema', '1');",
+        )
+        .expect("seed SQLite fixture");
+    let bytes = connection
+        .serialize("main")
+        .expect("serialize SQLite fixture");
+    bytes.to_vec()
 }
 
 #[test]
