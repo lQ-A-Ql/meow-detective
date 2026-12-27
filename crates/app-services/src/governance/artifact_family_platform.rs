@@ -127,5 +127,5 @@ fn family_starts_with(family: &str, prefix: &str) -> bool {
 }
 
 #[cfg(test)]
-#[path = "../../tests/unit/v3_governance/artifact_family_platform_test.rs"]
+#[path = "../../tests/unit/governance/artifact_family_platform.rs"]
 mod tests;

@@ -1,6 +1,6 @@
 use domain::analysis_query::{
-    CorrelationCoverageStatusDto, GovernanceRuntimeSignalsDto, SecurityAuditEntryDto,
-    VerificationGuaranteeLevelDto,
+    CorrelationConfidence, CorrelationCoverageStatusDto, GovernanceRuntimeSignalsDto,
+    SecurityAuditEntryDto, VerificationGuaranteeLevelDto,
 };
 use domain::DataSourceHashStatus;
 use persistence_sqlite::repositories::AuditRepo;
@@ -9,157 +9,82 @@ use persistence_sqlite::repositories::ReportRepo;
 use persistence_sqlite::CaseReadAccess;
 use std::path::Path;
 
-use crate::governance::error::GovernanceError;
+use super::GovernanceError;
 
-#[derive(Debug, Default, Clone)]
-pub(crate) struct CorrelationRuntimeSnapshot {
-    pub(crate) snapshot_available: bool,
-    pub(crate) lead_count: u32,
-    pub(crate) high_confidence_lead_count: u32,
-    pub(crate) review_lead_count: u32,
-    pub(crate) cluster_count: u32,
-    pub(crate) rule_family_count: u32,
-    pub(crate) covered_family_count: u32,
-    pub(crate) high_confidence_family_count: u32,
-    pub(crate) family_coverage: Vec<domain::analysis_query::CorrelationFamilyCoverageDto>,
-}
-
-pub(crate) fn build_runtime_signals_for_case_read_only(
+pub(super) fn build_runtime_signals(
     conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &str,
 ) -> Result<GovernanceRuntimeSignalsDto, GovernanceError> {
-    let correlation = correlation_runtime_snapshot_for_case_read_only(
-        conn,
-        case_root,
-        &domain::CaseId(case_id.to_string()),
-    )?;
-    build_runtime_signals_with_correlation(conn, case_id, correlation)
-}
-
-fn build_runtime_signals_with_correlation(
-    conn: &(impl CaseReadAccess + ?Sized),
-    case_id: &str,
-    correlation: CorrelationRuntimeSnapshot,
-) -> Result<GovernanceRuntimeSignalsDto, GovernanceError> {
-    let data_sources =
-        DataSourceRepo::new(conn).find_by_case(&domain::CaseId(case_id.to_string()))?;
+    let id = domain::CaseId(case_id.to_owned());
+    let correlation =
+        crate::correlation::get_correlation_snapshot_read_only_for_case(conn, case_root, &id)?;
+    let data_sources = DataSourceRepo::new(conn).find_by_case(&id)?;
     let jobs = crate::job_service::get_jobs_from_db(conn)
         .map_err(|e| GovernanceError::Internal(e.to_string()))?;
     let report_count = ReportRepo::new(conn).count_by_case(case_id)?;
 
-    let hashed_data_source_count = data_sources
-        .iter()
-        .filter(|source| matches!(source.provenance.hash_status, DataSourceHashStatus::Hashed))
-        .count() as u32;
-    let pending_hash_data_source_count = data_sources
-        .iter()
-        .filter(|source| {
-            matches!(
-                source.provenance.hash_status,
-                DataSourceHashStatus::Pending | DataSourceHashStatus::Unknown
-            )
-        })
-        .count() as u32;
-    let warning_data_source_count = data_sources
-        .iter()
-        .filter(|source| !source.provenance.warnings.is_empty())
-        .count() as u32;
-    let running_job_count = jobs
-        .iter()
-        .filter(|job| job.status == domain::job_query::JobStatus::Running)
-        .count() as u32;
-    let partial_job_count = jobs.iter().filter(|job| job.partial).count() as u32;
-    let failed_job_count = jobs
-        .iter()
-        .filter(|job| job.status == domain::job_query::JobStatus::Failed)
-        .count() as u32;
-
-    Ok(GovernanceRuntimeSignalsDto {
+    let mut signals = GovernanceRuntimeSignalsDto {
         data_source_count: data_sources.len() as u32,
-        hashed_data_source_count,
-        pending_hash_data_source_count,
-        warning_data_source_count,
-        running_job_count,
-        partial_job_count,
-        failed_job_count,
+        hashed_data_source_count: 0,
+        pending_hash_data_source_count: 0,
+        warning_data_source_count: 0,
+        running_job_count: 0,
+        partial_job_count: 0,
+        failed_job_count: 0,
         report_count,
-        correlation_snapshot_available: correlation.snapshot_available,
+        correlation_snapshot_available: true,
         correlation_lead_count: correlation.lead_count,
-        correlation_high_confidence_lead_count: correlation.high_confidence_lead_count,
-        correlation_review_lead_count: correlation.review_lead_count,
+        correlation_high_confidence_lead_count: 0,
+        correlation_review_lead_count: 0,
         correlation_cluster_count: correlation.cluster_count,
-        correlation_rule_family_count: correlation.rule_family_count,
-        correlation_covered_family_count: correlation.covered_family_count,
-        correlation_high_confidence_family_count: correlation.high_confidence_family_count,
+        correlation_rule_family_count: correlation.family_coverage.len() as u32,
+        correlation_covered_family_count: 0,
+        correlation_high_confidence_family_count: 0,
         correlation_family_coverage: correlation.family_coverage,
-    })
-}
-
-pub(crate) fn correlation_runtime_snapshot_for_case_read_only(
-    conn: &(impl CaseReadAccess + ?Sized),
-    case_root: &Path,
-    case_id: &domain::CaseId,
-) -> Result<CorrelationRuntimeSnapshot, GovernanceError> {
-    let snapshot =
-        crate::correlation::get_correlation_snapshot_read_only_for_case(conn, case_root, case_id)?;
-    correlation_runtime_from_snapshot(snapshot)
-}
-
-fn correlation_runtime_from_snapshot(
-    snapshot: domain::analysis_query::CorrelationSnapshot,
-) -> Result<CorrelationRuntimeSnapshot, GovernanceError> {
-    let high_confidence_lead_count = snapshot
-        .leads
-        .iter()
-        .filter(|lead| {
-            matches!(
+    };
+    for source in data_sources {
+        match source.provenance.hash_status {
+            DataSourceHashStatus::Hashed => signals.hashed_data_source_count += 1,
+            DataSourceHashStatus::Pending | DataSourceHashStatus::Unknown => {
+                signals.pending_hash_data_source_count += 1;
+            }
+            _ => {}
+        }
+        signals.warning_data_source_count += u32::from(!source.provenance.warnings.is_empty());
+    }
+    for job in jobs {
+        use domain::job_query::JobStatus;
+        signals.running_job_count += u32::from(job.status == JobStatus::Running);
+        signals.failed_job_count += u32::from(job.status == JobStatus::Failed);
+        signals.partial_job_count += u32::from(job.partial);
+    }
+    for lead in &correlation.leads {
+        signals.correlation_high_confidence_lead_count += u32::from(matches!(
+            lead.confidence,
+            CorrelationConfidence::Direct | CorrelationConfidence::Strong
+        ));
+        let needs_review = !lead.caveats.is_empty()
+            || matches!(
                 lead.confidence,
-                domain::analysis_query::CorrelationConfidence::Direct
-                    | domain::analysis_query::CorrelationConfidence::Strong
+                CorrelationConfidence::Weak | CorrelationConfidence::Heuristic
             )
-        })
-        .count() as u32;
-    let review_lead_count = snapshot
-        .leads
-        .iter()
-        .filter(|lead| {
-            !lead.caveats.is_empty()
-                || matches!(
-                    lead.confidence,
-                    domain::analysis_query::CorrelationConfidence::Weak
-                        | domain::analysis_query::CorrelationConfidence::Heuristic
+            || lead.provenance.iter().any(|item| {
+                matches!(
+                    item.guarantee_level,
+                    VerificationGuaranteeLevelDto::Experimental
+                        | VerificationGuaranteeLevelDto::NotGuaranteed
                 )
-                || lead.provenance.iter().any(|item| {
-                    matches!(
-                        item.guarantee_level,
-                        VerificationGuaranteeLevelDto::Experimental
-                            | VerificationGuaranteeLevelDto::NotGuaranteed
-                    )
-                })
-        })
-        .count() as u32;
-    let family_coverage = snapshot.family_coverage.clone();
-    let covered_family_count = family_coverage
-        .iter()
-        .filter(|item| item.status == CorrelationCoverageStatusDto::Covered)
-        .count() as u32;
-    let high_confidence_family_count = family_coverage
-        .iter()
-        .filter(|item| item.high_confidence_lead_count > 0)
-        .count() as u32;
-
-    Ok(CorrelationRuntimeSnapshot {
-        snapshot_available: true,
-        lead_count: snapshot.lead_count,
-        high_confidence_lead_count,
-        review_lead_count,
-        cluster_count: snapshot.cluster_count,
-        rule_family_count: family_coverage.len() as u32,
-        covered_family_count,
-        high_confidence_family_count,
-        family_coverage,
-    })
+            });
+        signals.correlation_review_lead_count += u32::from(needs_review);
+    }
+    for family in &signals.correlation_family_coverage {
+        signals.correlation_covered_family_count +=
+            u32::from(family.status == CorrelationCoverageStatusDto::Covered);
+        signals.correlation_high_confidence_family_count +=
+            u32::from(family.high_confidence_lead_count > 0);
+    }
+    Ok(signals)
 }
 
 pub(crate) struct SecurityAuditSnapshot {
@@ -188,9 +113,9 @@ pub(crate) fn security_audit_snapshot(
             sensitive: is_sensitive_audit_entry(&entry.action),
         })
         .collect::<Vec<_>>();
-    let sensitive_audit_event_count = entries
+    let sensitive_audit_event_count = recent_audit_entries
         .iter()
-        .filter(|entry| is_sensitive_audit_entry(&entry.action))
+        .filter(|entry| entry.sensitive)
         .count() as u32;
 
     Ok(SecurityAuditSnapshot {
@@ -201,7 +126,7 @@ pub(crate) fn security_audit_snapshot(
     })
 }
 
-pub(crate) fn is_sensitive_audit_entry(action: &str) -> bool {
+fn is_sensitive_audit_entry(action: &str) -> bool {
     matches!(
         action,
         "file.extract"
@@ -218,9 +143,7 @@ pub(crate) fn is_sensitive_audit_entry(action: &str) -> bool {
     )
 }
 
-pub(crate) fn audit_summary(
-    entry: &persistence_sqlite::repositories::AuditLogEntry,
-) -> Option<String> {
+fn audit_summary(entry: &persistence_sqlite::repositories::AuditLogEntry) -> Option<String> {
     let details: serde_json::Value = serde_json::from_str(&entry.details).ok()?;
     if let Some(status) = details.get("status").and_then(|value| value.as_str()) {
         if let Some(tool_name) = details.get("toolName").and_then(|value| value.as_str()) {

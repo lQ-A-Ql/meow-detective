@@ -7,14 +7,15 @@ use persistence_sqlite::CaseReadAccess;
 
 use super::error::GovernanceError;
 use super::fact_loader::*;
-use super::runtime::security_audit_snapshot;
+use super::runtime::{build_runtime_signals, security_audit_snapshot};
 use super::scoring::{benchmark_required_checks, release_gates, release_scorecard};
 
-pub(super) fn build_v2_governance_snapshot_with_runtime(
+pub fn get_case_governance_baseline_read_only(
     conn: &(impl CaseReadAccess + ?Sized),
+    case_root: &std::path::Path,
     case_id: &str,
-    runtime_signals: domain::analysis_query::GovernanceRuntimeSignalsDto,
 ) -> Result<V2GovernanceSnapshotDto, GovernanceError> {
+    let runtime_signals = build_runtime_signals(conn, case_root, case_id)?;
     let audit_snapshot = security_audit_snapshot(conn, case_id)?;
     let chain_catalog = governance_chain_catalog();
     let verification_chains = verification_chains(chain_catalog);
@@ -84,8 +85,8 @@ pub(super) fn build_v2_governance_snapshot_with_runtime(
         benchmark,
         security,
         error_taxonomy_entries: security_file.error_taxonomy_entries.clone(),
-        release_gates: release_gates.clone(),
         release_scorecard: release_scorecard(&release_gates, &runtime_signals),
+        release_gates,
         runtime_signals,
     })
 }

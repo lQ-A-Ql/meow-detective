@@ -8,7 +8,7 @@ use domain::CaseId;
 use persistence_sqlite::CaseReadAccess;
 
 use super::artifact_family_platform::{classify_artifact_family, ArtifactFamilyPlatform};
-use super::V3GovernanceError;
+use super::CaseGovernanceSnapshotError;
 use crate::artifact_service::SourceArtifactFamilyCount;
 
 const PLATFORM_INTEGRITY_GATE_ID: &str = "source-platform-artifact-integrity";
@@ -29,7 +29,7 @@ pub(super) fn build_platform_coverage_for_case(
     conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
-) -> Result<PlatformCoverageAssessment, V3GovernanceError> {
+) -> Result<PlatformCoverageAssessment, CaseGovernanceSnapshotError> {
     let source_counts =
         crate::artifact_service::get_source_attributed_artifact_family_counts_for_case(
             conn, case_root, case_id,

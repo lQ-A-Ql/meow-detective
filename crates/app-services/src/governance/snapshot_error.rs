@@ -1,5 +1,5 @@
 #[derive(Debug, thiserror::Error)]
-pub enum V3GovernanceError {
+pub enum CaseGovernanceSnapshotError {
     #[error(transparent)]
     Binding(#[from] source_kernel::source_runtime::BindingError),
     #[error(transparent)]
@@ -20,7 +20,7 @@ pub enum V3GovernanceError {
     Other(String),
 }
 
-impl domain::error::ServiceErrorCategory for V3GovernanceError {
+impl domain::error::ServiceErrorCategory for CaseGovernanceSnapshotError {
     fn category(&self) -> domain::error::ErrorCategory {
         match self {
             Self::Binding(error) => error.category(),
@@ -51,7 +51,7 @@ impl domain::error::ServiceErrorCategory for V3GovernanceError {
     }
 }
 
-impl From<crate::governance::GovernanceError> for V3GovernanceError {
+impl From<crate::governance::GovernanceError> for CaseGovernanceSnapshotError {
     fn from(error: crate::governance::GovernanceError) -> Self {
         match error {
             crate::governance::GovernanceError::Database(error) => Self::Db(error),
@@ -63,7 +63,7 @@ impl From<crate::governance::GovernanceError> for V3GovernanceError {
     }
 }
 
-impl From<crate::graph_service::GraphServiceError> for V3GovernanceError {
+impl From<crate::graph_service::GraphServiceError> for CaseGovernanceSnapshotError {
     fn from(error: crate::graph_service::GraphServiceError) -> Self {
         match error {
             crate::graph_service::GraphServiceError::Db(error) => Self::Io(error.to_string()),
@@ -92,7 +92,7 @@ impl From<crate::graph_service::GraphServiceError> for V3GovernanceError {
     }
 }
 
-impl From<crate::artifact_service::ArtifactServiceError> for V3GovernanceError {
+impl From<crate::artifact_service::ArtifactServiceError> for CaseGovernanceSnapshotError {
     fn from(error: crate::artifact_service::ArtifactServiceError) -> Self {
         match error {
             crate::artifact_service::ArtifactServiceError::Binding(error) => Self::Binding(error),

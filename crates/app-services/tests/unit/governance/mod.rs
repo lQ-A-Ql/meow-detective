@@ -13,7 +13,7 @@ use persistence_sqlite::repositories::JobRepo;
 use persistence_sqlite::repositories::ReportRecord;
 use persistence_sqlite::repositories::ReportRepo;
 
-use crate::governance::get_v2_governance_snapshot_for_case_read_only;
+use crate::governance::get_case_governance_baseline_read_only;
 
 #[test]
 fn native_storage_support_facts_preserve_profile_and_composition_limits() {
@@ -149,7 +149,7 @@ fn governance_snapshot_aggregates_runtime_signals() {
 
     let workspace = tempfile::tempdir().unwrap();
     let snapshot =
-        get_v2_governance_snapshot_for_case_read_only(&conn, workspace.path(), "case-1").unwrap();
+        get_case_governance_baseline_read_only(&conn, workspace.path(), "case-1").unwrap();
 
     assert_eq!(snapshot.runtime_signals.data_source_count, 2);
     assert_eq!(snapshot.runtime_signals.hashed_data_source_count, 1);

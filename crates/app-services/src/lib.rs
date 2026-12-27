@@ -38,7 +38,6 @@ pub(crate) mod storage_recovery_service;
 pub(crate) mod structure_run_capabilities;
 pub(crate) mod structure_unlocked_import_service;
 pub(crate) mod timeline_service;
-pub(crate) mod v3_governance_service;
 
 pub mod cases;
 pub mod graph;

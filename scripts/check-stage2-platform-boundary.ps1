@@ -90,7 +90,7 @@ $requiredPaths = @(
   'crates/import-core/src/bitlocker_catalog_service/publication.rs',
   'crates/app-services/src/report/document.rs',
   'crates/source-kernel/src/source_db/ready.rs',
-  'crates/app-services/src/v3_governance_service/artifact_family_platform.rs'
+  'crates/app-services/src/governance/artifact_family_platform.rs'
 )
 
 foreach ($relativePath in $requiredPaths) {
@@ -367,7 +367,7 @@ if ((Test-Path -LiteralPath $realSampleGatePath -PathType Leaf)) {
   }
 }
 
-$familyPlatformPath = Join-Path $repoRoot 'crates/app-services/src/v3_governance_service/artifact_family_platform.rs'
+$familyPlatformPath = Join-Path $repoRoot 'crates/app-services/src/governance/artifact_family_platform.rs'
 if (Test-Path -LiteralPath $familyPlatformPath -PathType Leaf) {
   $familyPlatform = Read-StrictUtf8 $familyPlatformPath
   foreach ($required in @(

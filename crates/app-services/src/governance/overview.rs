@@ -8,23 +8,26 @@ use domain::CaseId;
 use persistence_sqlite::CaseReadAccess;
 
 use super::platform_coverage::assess_source_artifact_counts;
-use super::{build_batch_status, V3GovernanceError};
+use super::snapshot::build_batch_status;
+use super::CaseGovernanceSnapshotError;
 
 pub fn get_case_overview_snapshot_for_case_read_only(
     conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &str,
-) -> Result<CaseOverviewSnapshotDto, V3GovernanceError> {
+) -> Result<CaseOverviewSnapshotDto, CaseGovernanceSnapshotError> {
     let case_id = CaseId(case_id.to_string());
     let data_sources =
         evidence_access::file_service::get_data_sources_for_case(conn, case_root, &case_id)
             .map_err(|error| {
-                V3GovernanceError::Other(format!("load overview data sources: {error}"))
+                CaseGovernanceSnapshotError::Other(format!("load overview data sources: {error}"))
             })?;
     let timeline_event_count =
         crate::timeline_service::count_timeline_events_for_case(conn, case_root, &case_id)
             .map_err(|error| {
-                V3GovernanceError::Other(format!("count overview timeline events: {error}"))
+                CaseGovernanceSnapshotError::Other(format!(
+                    "count overview timeline events: {error}"
+                ))
             })?;
     let source_counts =
         crate::artifact_service::get_source_attributed_artifact_family_counts_for_case(
@@ -35,7 +38,9 @@ pub fn get_case_overview_snapshot_for_case_read_only(
     let correlation =
         crate::correlation::get_correlation_snapshot_read_only_for_case(conn, case_root, &case_id)
             .map_err(|error| {
-                V3GovernanceError::Other(format!("load overview correlation statistics: {error}"))
+                CaseGovernanceSnapshotError::Other(format!(
+                    "load overview correlation statistics: {error}"
+                ))
             })?;
 
     Ok(CaseOverviewSnapshotDto {
