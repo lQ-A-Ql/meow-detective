@@ -123,7 +123,7 @@ impl AppState {
                 .ok_or_else(CommandError::no_active_case)?
                 .db_path()
         };
-        let pool = self.read_pool_for(&db_path)?;
+        let pool = read_pool_for(&self.read_pool, &db_path)?;
         // Do not hold the registry mutex while waiting for a pool slot. A
         // long-running read must not block case close or replacement of the
         // pool for another active case.
@@ -137,12 +137,8 @@ impl AppState {
         expected: &super::case_access::ActiveCaseSnapshot,
         operation: impl FnOnce(&mut app_services::cases::CaseReadSession) -> Result<T, CommandError>,
     ) -> Result<T, CommandError> {
-        self.with_active_case(expected, |_| Ok(()))?;
-        let pool = self.read_pool_for(&expected.db_path())?;
-        let mut session = pool
-            .acquire_session()
-            .map_err(CommandError::from_typed_service_error)?;
-        operation(&mut session)
+        self.case_session_reader()
+            .with_case_read_session(expected, operation)
     }
 
     pub(crate) fn with_case_write_session<T>(
@@ -154,34 +150,6 @@ impl AppState {
         let mut session = CaseWriteSession::open_existing(&expected.db_path())
             .map_err(CommandError::from_typed_service_error)?;
         operation(&mut session)
-    }
-
-    fn read_pool_for(
-        &self,
-        db_path: &std::path::Path,
-    ) -> Result<Arc<app_services::cases::ReadOnlyDbPool>, CommandError> {
-        {
-            let pool = self
-                .read_pool
-                .lock()
-                .map_err(|error| CommandError::from_lock_error("Case read pool", error))?;
-            if let Some((_, pool)) = pool.as_ref().filter(|(path, _)| path == db_path) {
-                return Ok(Arc::clone(pool));
-            }
-        }
-        // Opening SQLite/r2d2 can block. Keep it outside the registry lock.
-        let candidate = Arc::new(
-            app_services::cases::ReadOnlyDbPool::open(db_path)
-                .map_err(CommandError::from_typed_service_error)?,
-        );
-        let mut pool = self
-            .read_pool
-            .lock()
-            .map_err(|error| CommandError::from_lock_error("Case read pool", error))?;
-        if pool.as_ref().is_none_or(|(path, _)| path != db_path) {
-            *pool = Some((db_path.to_path_buf(), candidate));
-        }
-        Ok(Arc::clone(&pool.as_ref().expect("read pool initialized").1))
     }
 
     pub(crate) fn case_access(&self) -> Result<CaseAccess, CommandError> {
@@ -204,6 +172,47 @@ impl AppState {
             .try_write_owned()
             .map_err(|_| CommandError::conflict("Case lifecycle transition is in progress"))
     }
+}
+
+impl super::case_access::CaseSessionReader {
+    pub(crate) fn with_case_read_session<T>(
+        &self,
+        expected: &super::case_access::ActiveCaseSnapshot,
+        operation: impl FnOnce(&mut CaseReadSession) -> Result<T, CommandError>,
+    ) -> Result<T, CommandError> {
+        self.with_active_case(expected, |_| Ok(()))?;
+        let pool = read_pool_for(&self.read_pool, &expected.db_path())?;
+        let mut session = pool
+            .acquire_session()
+            .map_err(CommandError::from_typed_service_error)?;
+        operation(&mut session)
+    }
+}
+
+fn read_pool_for(
+    shared: &SharedCaseReadPool,
+    db_path: &std::path::Path,
+) -> Result<Arc<app_services::cases::ReadOnlyDbPool>, CommandError> {
+    {
+        let pool = shared
+            .lock()
+            .map_err(|error| CommandError::from_lock_error("Case read pool", error))?;
+        if let Some((_, pool)) = pool.as_ref().filter(|(path, _)| path == db_path) {
+            return Ok(Arc::clone(pool));
+        }
+    }
+    // Opening SQLite/r2d2 can block. Keep it outside the registry lock.
+    let candidate = Arc::new(
+        app_services::cases::ReadOnlyDbPool::open(db_path)
+            .map_err(CommandError::from_typed_service_error)?,
+    );
+    let mut pool = shared
+        .lock()
+        .map_err(|error| CommandError::from_lock_error("Case read pool", error))?;
+    if pool.as_ref().is_none_or(|(path, _)| path != db_path) {
+        *pool = Some((db_path.to_path_buf(), candidate));
+    }
+    Ok(Arc::clone(&pool.as_ref().expect("read pool initialized").1))
 }
 
 #[cfg(test)]

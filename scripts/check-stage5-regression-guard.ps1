@@ -69,7 +69,9 @@ foreach ($pattern in @(
 }
 
 foreach ($pattern in @(
-    'active_case',
+    'State\(cases\):\s*State<CaseSessionReader>',
+    'cases\.current\(\)',
+    'request\.extensions_mut\(\)\.insert\(case\)',
     'CaseContext'
   )) {
   Assert-Matches `

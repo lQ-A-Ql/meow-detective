@@ -1,5 +1,8 @@
 mod operations;
+mod runtime;
 mod worker;
+
+pub(crate) use runtime::TaskRuntime;
 
 use crate::job_admission::{Admission, Kind, Origin};
 use app_services::cases::CaseReadAccess;
@@ -70,22 +73,29 @@ pub(crate) fn launch(
     plan: evidence_tasks::EvidenceTaskPlan,
     mut connection: app_services::cases::CaseWriteSession,
 ) -> Result<EvidenceTask, CommandError> {
-    launch_with_origin(state, app, active, plan, &mut connection, Origin::Desktop)
+    launch_with_origin(
+        (&state).into(),
+        app,
+        active,
+        plan,
+        &mut connection,
+        Origin::Desktop,
+    )
 }
 
 pub(crate) fn launch_with_origin(
-    state: AppState,
+    runtime: TaskRuntime,
     app: AppHandle,
     active: ActiveCaseSnapshot,
     plan: evidence_tasks::EvidenceTaskPlan,
     connection: &mut app_services::cases::CaseWriteSession,
     origin: Origin,
 ) -> Result<EvidenceTask, CommandError> {
-    launch_worker(state, app, active, plan, connection, origin, worker::run)
+    launch_worker(runtime, app, active, plan, connection, origin, worker::run)
 }
 
 fn launch_worker(
-    state: AppState,
+    runtime: TaskRuntime,
     app: AppHandle,
     active: ActiveCaseSnapshot,
     plan: evidence_tasks::EvidenceTaskPlan,
@@ -119,7 +129,7 @@ fn launch_worker(
             error
         })
     };
-    if !plan.launch || state.task_manager().is_running(&task.task_id) {
+    if !plan.launch || runtime.manager.is_running(&task.task_id) {
         return current(connection, task);
     }
     let admission = Admission {
@@ -135,22 +145,22 @@ fn launch_worker(
         .map_err(CommandError::from_typed_service_error)
         .and_then(|()| crate::job_admission::open(&db_path))
         .map_err(|error| admission.reject(connection, error))?;
-    let manager = state.task_manager().clone();
+    let manager = runtime.manager;
     let source = &task.input.binding().capture().source;
     let scope = TaskScope::data_source(&active.case_id, &source.source_id, &task.task_id);
     crate::events::event_bridge::emit_job_created(&app, &case.0, &task.task_id, task.kind.as_str());
     let context = Arc::new(worker::TaskContext {
         _access: active._access.clone(),
-        capabilities: Arc::clone(state.structure_run_capabilities()),
+        capabilities: runtime.capabilities,
         root: active.case_root.clone(),
         case,
         db_path,
         projections: crate::case_projection_jobs::runtime(&manager, &app),
         app,
         plan,
-        registry: state.registry_browser().clone(),
-        bitlocker: state.bitlocker_runtime().clone(),
-        preview: state.preview_runtime().clone(),
+        registry: runtime.registry,
+        bitlocker: runtime.bitlocker,
+        preview: runtime.preview,
     });
     admission
         .spawn(&manager, scope, worker_connection, move |db, token| {
@@ -170,11 +180,11 @@ pub(crate) fn cancel(
     let case = &active.meta.id;
     let mut connection = app_services::cases::open_existing_case_db(&database)
         .map_err(CommandError::from_typed_service_error)?;
-    cancel_in_case(state, &mut connection, case, id).map(|(task, _)| task)
+    cancel_in_case(state.task_manager(), &mut connection, case, id).map(|(task, _)| task)
 }
 
 pub(crate) fn cancel_in_case(
-    state: &AppState,
+    manager: &crate::state::TaskManager,
     connection: &mut app_services::cases::CaseWriteSession,
     case: &domain::CaseId,
     id: &str,
@@ -182,7 +192,7 @@ pub(crate) fn cancel_in_case(
     let (task, changed) = evidence_tasks::request_cancel(connection, case, id)
         .map_err(CommandError::from_typed_service_error)?;
     if !task.state.is_terminal() {
-        state.task_manager().cancel(id);
+        manager.cancel(id);
     }
     Ok((task, changed))
 }

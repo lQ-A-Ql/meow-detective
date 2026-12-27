@@ -2,6 +2,23 @@ use std::{path::PathBuf, sync::Arc};
 
 use super::AppState;
 
+impl From<&AppState> for crate::mcp_host::HostContext {
+    fn from(state: &AppState) -> Self {
+        Self {
+            cases: state.case_session_reader(),
+            host: state.mcp_host.clone(),
+            tasks: state.into(),
+            events: state.app_handle.clone(),
+        }
+    }
+}
+
+impl From<AppState> for crate::mcp_host::HostContext {
+    fn from(state: AppState) -> Self {
+        Self::from(&state)
+    }
+}
+
 impl AppState {
     pub(crate) fn config_dir() -> PathBuf {
         dirs::config_dir()

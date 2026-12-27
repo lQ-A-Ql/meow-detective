@@ -2,8 +2,8 @@ use super::super::{
     audit,
     context::CaseContext,
     execution::{call_with_binding, cancel_in_session, BackgroundTask},
+    HostContext,
 };
-use crate::state::AppState;
 use domain::{evidence_task::EvidenceTaskState, job_query::JobStatus};
 use rmcp::{
     model::CallToolResult,
@@ -18,7 +18,7 @@ use std::{
 use tokio_util::sync::CancellationToken;
 
 pub(super) async fn run(
-    state: AppState,
+    state: HostContext,
     case: CaseContext,
     request: domain::mcp::ToolCallRequest,
     task_context: TaskContext,
@@ -93,7 +93,7 @@ enum Observation {
 }
 
 async fn wait_for_background_task(
-    state: &AppState,
+    state: &HostContext,
     case: &CaseContext,
     submission: Option<Value>,
     task: &BackgroundTask,
@@ -126,7 +126,7 @@ async fn wait_for_background_task(
 }
 
 fn observe(
-    state: &AppState,
+    state: &HostContext,
     case: &CaseContext,
     task: &BackgroundTask,
     cancel: bool,
@@ -145,15 +145,20 @@ fn observe(
 }
 
 fn read_background_task(
-    state: &AppState,
+    state: &HostContext,
     case: &CaseContext,
     task: &BackgroundTask,
 ) -> Result<Observation, TaskExit> {
-    let active = crate::state::require_active_case(state).map_err(|_| observation_error(task))?;
+    let active = state
+        .cases
+        .snapshot()
+        .map_err(|_| observation_error(task))?
+        .ok_or_else(|| observation_error(task))?;
     if active.case_id != case.case_id || active.session_id != case.session_id {
         return Err(observation_error(task));
     }
     state
+        .cases
         .with_case_read_session(&active, |connection| {
             Ok(read_observation(connection, &active, task))
         })
@@ -206,11 +211,12 @@ fn read_observation(
 }
 
 fn cancel_background_task(
-    state: &AppState,
+    state: &HostContext,
     case: &CaseContext,
     task: &BackgroundTask,
 ) -> Result<(), TaskExit> {
-    let result = crate::state::require_active_case(state).and_then(|active| {
+    let result = state.cases.snapshot().and_then(|active| {
+        let active = active.ok_or_else(transport::CommandError::no_active_case)?;
         if active.case_id != case.case_id || active.session_id != case.session_id {
             return Err(transport::CommandError::conflict("Case context changed"));
         }
@@ -221,7 +227,7 @@ fn cancel_background_task(
         cancel_in_session(state, &active, &job_id)
     });
     audit::record_protocol(
-        &state.case_session_reader(),
+        &state.cases,
         case,
         "mcp.tasks.cancel.background",
         result.is_ok(),

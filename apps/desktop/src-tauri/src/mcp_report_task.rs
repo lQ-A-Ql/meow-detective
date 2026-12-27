@@ -1,13 +1,13 @@
 use crate::{
     job_admission::{Admission, Kind, Origin},
-    state::{AppState, TaskScope},
+    state::{TaskManager, TaskScope},
 };
 use domain::report::ExportReportRequest;
 use std::path::Path;
 use transport::CommandError;
 
 pub(crate) fn start_existing(
-    state: &AppState,
+    manager: &TaskManager,
     case: &domain::CaseMeta,
     root: &Path,
     request: ExportReportRequest,
@@ -15,7 +15,7 @@ pub(crate) fn start_existing(
     connection: &mut app_services::cases::CaseWriteSession,
     origin: Origin,
 ) -> Result<(), CommandError> {
-    if state.task_manager().is_running(&task_id) {
+    if manager.is_running(&task_id) {
         return Ok(());
     }
     let scope = TaskScope::case(case.id.0.clone(), task_id.clone());
@@ -33,7 +33,7 @@ pub(crate) fn start_existing(
         .map_err(|error| admission.reject(connection, error))?;
     admission
         .spawn(
-            state.task_manager(),
+            manager,
             scope,
             session,
             move |mut connection, worker_token| {

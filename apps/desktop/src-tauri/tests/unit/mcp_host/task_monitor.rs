@@ -1,4 +1,5 @@
 use super::*;
+use crate::state::AppState;
 use persistence_sqlite::repositories::{EvidenceTaskRecord, EvidenceTaskRepo, JobRepo};
 
 #[tokio::test]
@@ -45,7 +46,7 @@ async fn cancellation_after_admission_uses_the_bound_job_even_when_submission_re
         "MCP_TASK_OBSERVATION_FAILED"
     );
     assert!(matches!(
-        read_background_task(&state, &case, &task),
+        read_background_task(&HostContext::from(&state), &case, &task),
         Ok(Observation::Pending)
     ));
     let pending = monitor(
@@ -69,12 +70,12 @@ async fn cancellation_after_admission_uses_the_bound_job_even_when_submission_re
     .await;
     assert_eq!(cancelled["status"], "cancelled");
     assert!(matches!(
-        read_background_task(&state, &case, &task),
+        read_background_task(&HostContext::from(&state), &case, &task),
         Err(TaskExit::Cancelled)
     ));
     let missing = BackgroundTask::Report(domain::JobId("missing".into()));
     assert!(matches!(
-        cancel_background_task(&state, &case, &missing),
+        cancel_background_task(&HostContext::from(&state), &case, &missing),
         Err(TaskExit::Error(_))
     ));
     let unavailable = monitor(state, case, missing, false).await;
@@ -87,6 +88,7 @@ async fn cancellation_after_admission_uses_the_bound_job_even_when_submission_re
 // No successful submission payload. Hold the monitor until the SDK has recorded cancellation.
 async fn monitor(state: AppState, case: CaseContext, task: BackgroundTask, cancel: bool) -> Value {
     use rmcp::task_manager::{TaskManager, TaskOptions};
+    let state = HostContext::from(state);
     let manager = TaskManager::new();
     let (start, gate) = tokio::sync::oneshot::channel();
     let protocol = manager.spawn(TaskOptions::default(), move |context| {

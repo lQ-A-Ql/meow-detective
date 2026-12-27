@@ -3,6 +3,7 @@ mod admission;
 mod audit;
 mod context;
 mod execution;
+mod execution_context;
 mod handler;
 mod invocation;
 pub(crate) mod recovery;
@@ -10,8 +11,15 @@ mod result;
 mod runtime;
 mod settings;
 
-pub use execution::call_tool;
+pub(crate) use execution_context::HostContext;
 pub use runtime::McpHostRuntime;
+
+pub async fn call_tool(
+    state: crate::state::AppState,
+    request: domain::mcp::ToolCallRequest,
+) -> Result<serde_json::Value, transport::CommandError> {
+    execution::call_tool_as(state, request, None, tokio_util::sync::CancellationToken::new()).await
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum McpHostError {

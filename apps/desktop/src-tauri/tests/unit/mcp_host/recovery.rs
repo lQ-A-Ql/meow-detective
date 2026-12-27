@@ -105,7 +105,7 @@ async fn deferred_failure_is_scoped_to_the_original_session() {
     let job = JobRepo::new(&db).create(&case.0, "Report export").unwrap();
     state.set_test_case(Some(active));
     retry_write(
-        state.clone(),
+        state.case_session_reader(),
         "retired".into(),
         case.clone(),
         root.clone(),
@@ -116,7 +116,14 @@ async fn deferred_failure_is_scoped_to_the_original_session() {
         JobRepo::new(&db).find_by_id(&job).unwrap().unwrap().status,
         "pending"
     );
-    retry_write(state, session, case, root, job.clone()).await;
+    retry_write(
+        state.case_session_reader(),
+        session,
+        case,
+        root,
+        job.clone(),
+    )
+    .await;
     assert_eq!(
         JobRepo::new(&db).find_by_id(&job).unwrap().unwrap().status,
         "failed"

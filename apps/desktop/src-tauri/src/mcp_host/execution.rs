@@ -3,10 +3,9 @@ use super::{
     context::CaseContext,
     invocation::Invocation,
     result::{coded, tool_response},
+    HostContext,
 };
-use crate::state::snapshot_active_case;
 use crate::state::ActiveCaseSnapshot;
-use crate::state::AppState;
 use app_services::cases::{CaseReadAccess, CaseReadSession};
 use domain::mcp::ToolCallRequest;
 use mcp_adapter::{
@@ -24,21 +23,17 @@ mod tasks;
 pub(super) use tasks::{cancel_in_session, BackgroundTask};
 use tasks::{cancel_job, start_content_index, start_report_export};
 
-pub async fn call_tool(state: AppState, request: ToolCallRequest) -> Result<Value, CommandError> {
-    call_tool_as(state, request, None, CancellationToken::new()).await
-}
-
 pub(super) async fn call_tool_as(
-    state: AppState,
+    state: impl Into<HostContext>,
     request: ToolCallRequest,
     case: Option<CaseContext>,
     cancel: CancellationToken,
 ) -> Result<Value, CommandError> {
-    call_with_binding(state, request, case, cancel, None).await
+    call_with_binding(state.into(), request, case, cancel, None).await
 }
 
 pub(super) async fn call_with_binding(
-    state: AppState,
+    state: HostContext,
     request: ToolCallRequest,
     case: Option<CaseContext>,
     cancel: CancellationToken,
@@ -52,8 +47,8 @@ pub(super) async fn call_with_binding(
     };
     let actor = if case.is_some() { "http" } else { "desktop" }.into();
     let invocation = match Invocation::new(
-        &state.case_session_reader(),
-        &state.mcp_host().execution_cancel,
+        &state.cases,
+        &state.host.execution_cancel,
         case,
         cancel,
         matches!(
@@ -81,9 +76,9 @@ pub(super) async fn call_with_binding(
         return reject(state, Some(invocation), actor, safe_name, error).await;
     }
     let permit = match state
-        .mcp_host()
+        .host
         .admission
-        .acquire(state.mcp_host().requests.clone(), &invocation.cancel)
+        .acquire(state.host.requests.clone(), &invocation.cancel)
         .await
     {
         Ok(permit) => permit,
@@ -96,7 +91,7 @@ pub(super) async fn call_with_binding(
             return reject(state, Some(invocation), actor, safe_name, error).await;
         }
     };
-    let metrics = CallMetricsGuard::new(state.mcp_host().clone());
+    let metrics = CallMetricsGuard::new(state.host.clone());
     let (worker_state, worker_invocation) = (state.clone(), invocation.clone());
     match tokio::task::spawn_blocking(move || {
         let _permit = permit;
@@ -131,13 +126,13 @@ pub(super) async fn call_with_binding(
 }
 
 async fn reject(
-    state: AppState,
+    state: HostContext,
     invocation: Option<Arc<Invocation>>,
     actor: String,
     tool: String,
     error: CommandError,
 ) -> Result<Value, CommandError> {
-    let waiting = match state.mcp_host().audit_waiters.clone().try_acquire_owned() {
+    let waiting = match state.host.audit_waiters.clone().try_acquire_owned() {
         Ok(waiting) => waiting,
         Err(_) => {
             let response = Err(coded(
@@ -150,7 +145,7 @@ async fn reject(
     };
     let permit = match tokio::time::timeout(
         std::time::Duration::from_secs(1),
-        state.mcp_host().audit_requests.clone().acquire_owned(),
+        state.host.audit_requests.clone().acquire_owned(),
     )
     .await
     {
@@ -169,7 +164,7 @@ async fn reject(
         let _permit = permit;
         let response = Err(error);
         audit::record(
-            &state.case_session_reader(),
+            &state.cases,
             invocation.as_deref(),
             &actor,
             &tool,
@@ -182,12 +177,12 @@ async fn reject(
 }
 
 fn execute_for_active_case(
-    state: &AppState,
+    state: &HostContext,
     request: &ToolCallRequest,
     invocation: &Invocation,
     binding: Option<&std::sync::OnceLock<BackgroundTask>>,
 ) -> Result<Value, CommandError> {
-    let active = match snapshot_active_case(state) {
+    let active = match state.cases.snapshot() {
         Ok(Some(active))
             if active.case_id == invocation.case_id
                 && active.session_id == invocation.session_id =>
@@ -249,7 +244,7 @@ fn with_task_audit<T>(
 }
 
 fn query_active_case(
-    state: &AppState,
+    state: &HostContext,
     request: &ToolCallRequest,
     invocation: &Invocation,
     active: &ActiveCaseSnapshot,
@@ -257,7 +252,7 @@ fn query_active_case(
 ) -> Result<Value, CommandError> {
     invocation.check()?;
     if !state
-        .mcp_host()
+        .host
         .tool_enabled(&request.name)
         .map_err(CommandError::from_typed_service_error)?
     {
@@ -270,7 +265,7 @@ fn query_active_case(
         return cancel_job(state, active, request);
     }
     if request.name == "forensics.get_mcp_metrics" {
-        let metrics = transport::mcp_management::metrics(state.mcp_host().metrics());
+        let metrics = transport::mcp_management::metrics(state.host.metrics());
         return transport::proto_json::to_value("meow.mcp.v1.HostMetrics", &metrics)
             .map_err(|error| CommandError::internal(error.to_string()));
     }
@@ -304,7 +299,7 @@ fn query_active_case(
 }
 
 fn dispatch_extract_file(
-    state: &AppState,
+    state: &HostContext,
     active: &ActiveCaseSnapshot,
     request: &ToolCallRequest,
     invocation: &Invocation,
@@ -318,8 +313,8 @@ fn dispatch_extract_file(
     let result = files_codec::extract_file(
         &app_services::cases::CaseOperations,
         mcp_adapter::FileRuntime {
-            preview: state.preview_runtime(),
-            bitlocker: state.bitlocker_runtime(),
+            preview: &state.tasks.preview,
+            bitlocker: &state.tasks.bitlocker,
         },
         &mcp_adapter::FileWriteCase::new(&conn, &active.case_root, &active.meta.id)
             .map_err(CommandError::from_typed_service_error)?,
@@ -366,21 +361,13 @@ impl Drop for CallMetricsGuard {
 }
 
 fn dispatch_tool(
-    state: &AppState,
+    state: &HostContext,
     context: McpHostQueryContext<'_>,
     request: &ToolCallRequest,
     invocation: &Invocation,
 ) -> Result<serde_json::Value, mcp_adapter::McpHostServiceError> {
     if request.name == "forensics.get_analysis_report" {
         return report_codec::execute(&context, &request.arguments);
-    }
-    if matches!(
-        request.name.as_str(),
-        "forensics.get_timeline_events"
-            | "forensics.get_timeline_event"
-            | "forensics.get_timeline_facets"
-    ) {
-        return execute_tool(context, &request.name, &request.arguments);
     }
     if matches!(
         request.name.as_str(),
@@ -393,9 +380,9 @@ fn dispatch_tool(
         return files_codec::execute(
             McpHostFileQueryContext {
                 query: context,
-                preview_runtime: state.preview_runtime(),
-                bitlocker_runtime: state.bitlocker_runtime(),
-                registry_browser: state.registry_browser(),
+                preview_runtime: &state.tasks.preview,
+                bitlocker_runtime: &state.tasks.bitlocker,
+                registry_browser: &state.tasks.registry,
             },
             &request.name,
             &request.arguments,
@@ -414,9 +401,9 @@ fn dispatch_tool(
         return execute_file_tool(
             McpHostFileQueryContext {
                 query: context,
-                preview_runtime: state.preview_runtime(),
-                bitlocker_runtime: state.bitlocker_runtime(),
-                registry_browser: state.registry_browser(),
+                preview_runtime: &state.tasks.preview,
+                bitlocker_runtime: &state.tasks.bitlocker,
+                registry_browser: &state.tasks.registry,
             },
             &request.name,
             &request.arguments,
@@ -424,7 +411,7 @@ fn dispatch_tool(
     }
     if is_analysis_tool(&request.name) {
         let runtime = app_services::analysis::AnalysisSourceReadRuntime::with_bitlocker_runtime(
-            state.bitlocker_runtime().clone(),
+            state.tasks.bitlocker.clone(),
         );
         return execute_analysis_tool(
             McpHostAnalysisQueryContext {
@@ -456,7 +443,6 @@ fn is_analysis_tool(name: &str) -> bool {
             | "forensics.get_android_device_info"
             | "forensics.get_android_package_summary"
             | "forensics.get_plugin_family_entries"
-            | "forensics.get_analysis_report"
             | "forensics.get_case_overview"
             | "forensics.get_correlation_snapshot"
             | "forensics.query_graph"

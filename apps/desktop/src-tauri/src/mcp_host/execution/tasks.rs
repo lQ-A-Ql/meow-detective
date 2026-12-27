@@ -1,6 +1,5 @@
-use super::super::{invocation::Invocation, result::tool_response};
+use super::super::{invocation::Invocation, result::tool_response, HostContext};
 use crate::state::ActiveCaseSnapshot;
-use crate::state::AppState;
 use app_services::import::cancel_owned_run;
 use app_services::tasks::{resolve_job_owner, JobOwner};
 use domain::{mcp::ToolCallRequest, report::ReportFormat};
@@ -15,7 +14,7 @@ pub(in crate::mcp_host) enum BackgroundTask {
 }
 
 pub(super) fn cancel_job(
-    state: &AppState,
+    state: &HostContext,
     active: &ActiveCaseSnapshot,
     request: &ToolCallRequest,
 ) -> Result<Value, CommandError> {
@@ -32,11 +31,11 @@ pub(super) fn cancel_job(
 }
 
 pub(in crate::mcp_host) fn cancel_in_session(
-    state: &AppState,
+    state: &HostContext,
     active: &ActiveCaseSnapshot,
     job_id: &domain::JobId,
 ) -> Result<wire::CancelHostJobResult, CommandError> {
-    state.with_active_case(active, |case| {
+    state.cases.with_active_case(active, |case| {
         let mut connection = case
             .write_session()
             .map_err(CommandError::from_typed_service_error)?;
@@ -52,7 +51,7 @@ pub(in crate::mcp_host) fn cancel_in_session(
 }
 
 fn cancel_job_owner(
-    state: &AppState,
+    state: &HostContext,
     case: &app_services::cases::ActiveCase,
     connection: &mut app_services::cases::CaseWriteSession,
     job_id: &domain::JobId,
@@ -65,17 +64,17 @@ fn cancel_job_owner(
                 return Err(CommandError::conflict("Case context changed"));
             }
             return cancel_owned_run(
-                state.task_manager(),
+                &state.tasks.manager,
                 connection,
                 &case.case_root,
                 &owner,
-                state.structure_run_capabilities().as_ref(),
+                state.tasks.capabilities.as_ref(),
             )
             .map_err(CommandError::from_typed_service_error);
         }
         JobOwner::Evidence => {
             let (_, changed) = crate::evidence_task_jobs::cancel_in_case(
-                state,
+                &state.tasks.manager,
                 connection,
                 &case.meta.id,
                 &job_id.0,
@@ -91,13 +90,13 @@ fn cancel_job_owner(
     )
     .map_err(CommandError::from_typed_service_error)?;
     if changed {
-        state.task_manager().cancel(&job_id.0);
+        state.tasks.manager.cancel(&job_id.0);
     }
     Ok(changed)
 }
 
 pub(super) fn start_content_index(
-    state: &AppState,
+    state: &HostContext,
     active: &ActiveCaseSnapshot,
     request: &ToolCallRequest,
     invocation: &Invocation,
@@ -117,7 +116,9 @@ pub(super) fn start_content_index(
         return Err(CommandError::invalid_input("内容索引数据源或幂等键无效"));
     }
     let app = state
-        .app_handle()
+        .events
+        .get()
+        .cloned()
         .ok_or_else(|| CommandError::internal("桌面应用句柄尚未初始化"))?;
     let mut connection = app_services::cases::open_existing_case_db(&active.db_path())
         .map_err(CommandError::from_typed_service_error)?;
@@ -139,7 +140,7 @@ pub(super) fn start_content_index(
     }
     let task_id = domain::JobId(plan.task.task_id.clone());
     let task = crate::evidence_task_jobs::launch_with_origin(
-        state.clone(),
+        state.tasks.clone(),
         app,
         active.clone(),
         plan,
@@ -156,7 +157,7 @@ pub(super) fn start_content_index(
 }
 
 pub(super) fn start_report_export(
-    state: &AppState,
+    state: &HostContext,
     active: &ActiveCaseSnapshot,
     request: &ToolCallRequest,
     invocation: &Invocation,
@@ -204,7 +205,7 @@ pub(super) fn start_report_export(
     }
     if admitted.launch {
         crate::mcp_report_task::start_existing(
-            state,
+            &state.tasks.manager,
             &active.meta,
             &active.case_root,
             admitted.request,
@@ -229,13 +230,13 @@ pub(super) fn start_report_export(
 }
 
 fn retry_settlement(
-    state: &AppState,
+    state: &HostContext,
     active: &ActiveCaseSnapshot,
     job: &domain::JobId,
     error: CommandError,
 ) -> CommandError {
     if error.code == "DISPATCH_SETTLEMENT_PENDING" {
-        super::super::recovery::defer_settlement(state.clone(), active, job.clone());
+        super::super::recovery::defer_settlement(state.cases.clone(), active, job.clone());
     }
     error
 }

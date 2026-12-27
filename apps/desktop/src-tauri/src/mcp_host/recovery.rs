@@ -1,6 +1,6 @@
 use crate::{
     job_admission::{record_failure, Origin},
-    state::{ActiveCaseSnapshot, AppState},
+    state::{ActiveCaseSnapshot, AppState, CaseSessionReader},
 };
 use app_services::cases::CaseWriteSession;
 use std::collections::HashMap;
@@ -112,7 +112,7 @@ fn recover_one(
                 .app_handle()
                 .ok_or_else(|| CommandError::internal("桌面应用句柄尚未初始化"))?;
             crate::evidence_task_jobs::launch_with_origin(
-                state.clone(),
+                state.into(),
                 app,
                 active.clone(),
                 plan,
@@ -125,7 +125,7 @@ fn recover_one(
                 CommandError::internal(format!("Persisted report request is invalid: {error}"))
             })?;
             crate::mcp_report_task::start_existing(
-                state,
+                state.task_manager(),
                 &active.meta,
                 &active.case_root,
                 request,
@@ -145,15 +145,19 @@ fn recover_one(
 
 /// Leave the lifecycle guard behind while waiting. A later case session owns
 /// its own recovery, even when it opens the same case at the same path.
-pub(crate) fn defer_settlement(state: AppState, active: &ActiveCaseSnapshot, job: domain::JobId) {
+pub(crate) fn defer_settlement(
+    cases: CaseSessionReader,
+    active: &ActiveCaseSnapshot,
+    job: domain::JobId,
+) {
     let session = active.session_id.clone();
     let case = active.meta.id.clone();
     let root = active.case_root.clone();
-    tauri::async_runtime::spawn(retry_write(state, session, case, root, job));
+    tauri::async_runtime::spawn(retry_write(cases, session, case, root, job));
 }
 
 async fn retry_write(
-    state: AppState,
+    cases: CaseSessionReader,
     session: String,
     case: domain::CaseId,
     root: std::path::PathBuf,
@@ -161,7 +165,7 @@ async fn retry_write(
 ) {
     for delay in [250, 1000, 3000] {
         tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
-        let Ok(snapshot) = crate::state::require_active_case(&state) else {
+        let Ok(Some(snapshot)) = cases.snapshot() else {
             continue;
         };
         if snapshot.session_id != session || snapshot.case_root != root || snapshot.meta.id != case

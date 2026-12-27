@@ -188,7 +188,7 @@ fn evidence_worker_claims_both_rows_before_any_progress() {
         let (ready, entered) = mpsc::channel();
         let (release, gate) = mpsc::channel();
         let returned = super::launch_worker(
-            fixture.state.clone(),
+            (&fixture.state).into(),
             fixture.app.handle().clone(),
             active,
             plan,

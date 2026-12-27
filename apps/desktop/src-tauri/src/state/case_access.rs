@@ -53,6 +53,7 @@ pub(crate) fn require_case(
 pub(crate) struct CaseSessionReader {
     active_case: Arc<Mutex<Option<ActiveCase>>>,
     lifecycle: Arc<tokio::sync::RwLock<()>>,
+    pub(super) read_pool: super::case_database::SharedCaseReadPool,
 }
 
 impl CaseSessionReader {
@@ -89,15 +90,6 @@ impl CaseSessionReader {
             .as_ref()
             .map(|case| (case.meta.id.0.clone(), case.session_id.clone())))
     }
-}
-
-impl AppState {
-    pub(crate) fn case_session_reader(&self) -> CaseSessionReader {
-        CaseSessionReader {
-            active_case: self.active_case.clone(),
-            lifecycle: self.case_lifecycle.clone(),
-        }
-    }
 
     pub(crate) fn with_active_case<T>(
         &self,
@@ -113,6 +105,25 @@ impl AppState {
             return Err(CommandError::conflict("Case context changed"));
         }
         operation(active)
+    }
+}
+
+impl AppState {
+    pub(crate) fn case_session_reader(&self) -> CaseSessionReader {
+        CaseSessionReader {
+            active_case: self.active_case.clone(),
+            lifecycle: self.case_lifecycle.clone(),
+            read_pool: self.read_pool.clone(),
+        }
+    }
+
+    pub(crate) fn with_active_case<T>(
+        &self,
+        expected: &ActiveCaseSnapshot,
+        operation: impl FnOnce(&ActiveCase) -> Result<T, CommandError>,
+    ) -> Result<T, CommandError> {
+        self.case_session_reader()
+            .with_active_case(expected, operation)
     }
 
     pub(crate) fn current_case_meta(&self) -> Result<Option<domain::CaseMeta>, CommandError> {

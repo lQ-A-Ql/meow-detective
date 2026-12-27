@@ -30,7 +30,7 @@ use transport::CommandError;
 
 #[derive(Clone)]
 struct HostHandler {
-    state: AppState,
+    state: super::HostContext,
     cases: CaseSessionReader,
     tasks: Arc<TaskManager>,
     task_cases: Arc<Mutex<HashMap<String, CaseContext>>>,
@@ -377,7 +377,8 @@ fn error_response(mut error: CommandError) -> CallToolResult {
 }
 
 pub(super) fn router(state: AppState, cancel: CancellationToken) -> axum::Router {
-    let case_state = state.case_session_reader();
+    let state = super::HostContext::from(state);
+    let case_state = state.cases.clone();
     let handler_cases = case_state.clone();
     let tasks = Arc::new(TaskManager::new());
     let task_cases = Arc::new(Mutex::new(HashMap::new()));
