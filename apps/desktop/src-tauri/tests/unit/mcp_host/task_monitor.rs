@@ -47,6 +47,7 @@ async fn cancellation_database_wait_keeps_the_async_runtime_responsive() {
     });
     entered.recv_timeout(Duration::from_secs(5)).unwrap();
     let started = std::time::Instant::now();
+    let cases = state.case_session_reader();
     let observation = tokio::spawn(monitor(
         state,
         case,
@@ -54,6 +55,7 @@ async fn cancellation_database_wait_keeps_the_async_runtime_responsive() {
         true,
     ));
     tokio::time::sleep(Duration::from_millis(30)).await;
+    assert!(cases.current().unwrap().is_some());
     let heartbeat = started.elapsed();
     let terminal = tokio::time::timeout(Duration::from_secs(5), observation)
         .await

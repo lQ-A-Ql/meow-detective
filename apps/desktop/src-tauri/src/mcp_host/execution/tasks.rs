@@ -37,24 +37,22 @@ pub(in crate::mcp_host) fn cancel_in_session(
     active: &ActiveCaseSnapshot,
     job_id: &domain::JobId,
 ) -> Result<wire::CancelHostJobResult, CommandError> {
-    state.cases.with_active_case(active, |case| {
-        let mut connection = case
-            .write_session()
-            .map_err(CommandError::from_typed_service_error)?;
-        let changed = cancel_job_owner(state, case, &mut connection, job_id)?;
-        let job = app_services::tasks::get_job_from_db(&*connection, job_id)
-            .map_err(CommandError::from_typed_service_error)?;
-        Ok(wire::CancelHostJobResult {
-            job_id: job_id.0.clone(),
-            cancel_requested: changed,
-            status: job.status.as_str().into(),
-        })
+    state.cases.with_active_case(active, |_| Ok(()))?;
+    let mut connection = app_services::cases::open_existing_case_db(&active.db_path())
+        .map_err(CommandError::from_typed_service_error)?;
+    let changed = cancel_job_owner(state, active, &mut connection, job_id)?;
+    let job = app_services::tasks::get_job_from_db(&connection, job_id)
+        .map_err(CommandError::from_typed_service_error)?;
+    Ok(wire::CancelHostJobResult {
+        job_id: job_id.0.clone(),
+        cancel_requested: changed,
+        status: job.status.as_str().into(),
     })
 }
 
 fn cancel_job_owner(
     state: &HostContext,
-    case: &app_services::cases::ActiveCase,
+    case: &ActiveCaseSnapshot,
     connection: &mut app_services::cases::CaseWriteSession,
     job_id: &domain::JobId,
 ) -> Result<bool, CommandError> {
