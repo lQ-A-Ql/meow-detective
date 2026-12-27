@@ -1,18 +1,16 @@
 use super::invocation::Invocation;
-use crate::state::snapshot_active_case;
-use crate::state::ActiveCaseSnapshot;
-use crate::state::AppState;
+use crate::state::{ActiveCaseSnapshot, CaseSessionReader};
 use app_services::cases::{record_audit, AuditAction};
 use serde_json::Value;
 use transport::CommandError;
 
 pub(super) fn record_protocol(
-    state: &AppState,
+    cases: &CaseSessionReader,
     case: &super::context::CaseContext,
     operation: &str,
     success: bool,
 ) {
-    let Ok(Some(active)) = snapshot_active_case(state) else {
+    let Ok(Some(active)) = cases.snapshot() else {
         return;
     };
     if active.case_id != case.case_id || active.session_id != case.session_id {
@@ -38,13 +36,13 @@ pub(super) fn record_protocol(
 }
 
 pub(super) fn record(
-    state: &AppState,
+    cases: &CaseSessionReader,
     invocation: Option<&Invocation>,
     actor: &str,
     tool: &str,
     response: &Result<Value, CommandError>,
 ) -> Result<(), CommandError> {
-    let active = match snapshot_active_case(state) {
+    let active = match cases.snapshot() {
         Ok(active) => active,
         Err(error) => {
             record_detached(invocation, actor, tool, response);

@@ -220,7 +220,12 @@ fn cancel_background_task(
         };
         cancel_in_session(state, &active, &job_id)
     });
-    audit::record_protocol(state, case, "mcp.tasks.cancel.background", result.is_ok());
+    audit::record_protocol(
+        &state.case_session_reader(),
+        case,
+        "mcp.tasks.cancel.background",
+        result.is_ok(),
+    );
     result.map(|_| ()).map_err(|error| {
         tracing::warn!(action = "mcp.tasks.cancel.background", code = %error.code, "Background task cancellation failed");
         observation_error(task)

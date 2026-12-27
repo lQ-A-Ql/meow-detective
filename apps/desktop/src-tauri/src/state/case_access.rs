@@ -26,18 +26,7 @@ impl ActiveCaseSnapshot {
 pub(crate) fn snapshot_active_case(
     state: &AppState,
 ) -> Result<Option<ActiveCaseSnapshot>, CommandError> {
-    let access = state.case_access()?;
-    let guard = state
-        .active_case
-        .lock()
-        .map_err(|error| CommandError::from_lock_error("Case", error))?;
-    Ok(guard.as_ref().map(|active| ActiveCaseSnapshot {
-        case_id: active.meta.id.0.clone(),
-        session_id: active.session_id.clone(),
-        case_root: active.case_root.clone(),
-        meta: active.meta.clone(),
-        _access: access.clone(),
-    }))
+    state.case_session_reader().snapshot()
 }
 
 pub(crate) fn require_active_case(state: &AppState) -> Result<ActiveCaseSnapshot, CommandError> {
@@ -67,6 +56,26 @@ pub(crate) struct CaseSessionReader {
 }
 
 impl CaseSessionReader {
+    pub(crate) fn snapshot(&self) -> Result<Option<ActiveCaseSnapshot>, CommandError> {
+        let access = self
+            .lifecycle
+            .clone()
+            .try_read_owned()
+            .map(Arc::new)
+            .map_err(|_| CommandError::conflict("Case lifecycle transition is in progress"))?;
+        let active = self
+            .active_case
+            .lock()
+            .map_err(|error| CommandError::from_lock_error("Case", error))?;
+        Ok(active.as_ref().map(|case| ActiveCaseSnapshot {
+            case_id: case.meta.id.0.clone(),
+            session_id: case.session_id.clone(),
+            case_root: case.case_root.clone(),
+            meta: case.meta.clone(),
+            _access: access,
+        }))
+    }
+
     pub(crate) fn current(&self) -> Result<Option<(String, String)>, CommandError> {
         let _access = self
             .lifecycle

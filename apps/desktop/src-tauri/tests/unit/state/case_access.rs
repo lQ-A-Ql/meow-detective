@@ -80,13 +80,22 @@ fn case_session_reader_rejects_transitions_and_observes_reopen() {
     let state = AppState::default();
     let reader = state.case_session_reader();
     assert!(reader.current().unwrap().is_none());
+    assert!(reader.snapshot().unwrap().is_none());
     let active = active_case(directory.path(), "mcp-session");
     let root = active.case_root.clone();
     state.set_test_case(Some(active));
     let first = reader.current().unwrap().unwrap();
+    let snapshot = reader.snapshot().unwrap().unwrap();
+    assert_eq!(
+        (&snapshot.case_id, &snapshot.session_id),
+        (&first.0, &first.1)
+    );
+    assert!(state.try_case_transition().is_err());
+    drop(snapshot);
     {
         let _transition = state.try_case_transition().unwrap();
         assert_eq!(reader.current().unwrap_err().code, "CONFLICT");
+        assert_eq!(reader.snapshot().unwrap_err().code, "CONFLICT");
     }
     state.set_test_case(None);
     assert!(reader.current().unwrap().is_none());

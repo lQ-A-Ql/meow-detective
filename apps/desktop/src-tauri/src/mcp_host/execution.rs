@@ -167,7 +167,13 @@ async fn reject(
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
         let response = Err(error);
-        audit::record(&state, invocation.as_deref(), &actor, &tool, &response)?;
+        audit::record(
+            &state.case_session_reader(),
+            invocation.as_deref(),
+            &actor,
+            &tool,
+            &response,
+        )?;
         response
     })
     .await
