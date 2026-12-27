@@ -296,6 +296,7 @@ dependencies = [
  "libloading 0.7.4",
  "lru 0.19.0",
  "memory-windows",
+ "mount-services",
  "once_cell",
  "persistence-source",
  "persistence-sqlite",
@@ -4408,6 +4409,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "mount-services"
+version = "0.1.1"
+dependencies = [
+ "chrono",
+ "domain",
+ "evidence-access",
+ "evidence-block",
+ "evidence-core",
+ "evidence-mount",
+ "flate2",
+ "hex",
+ "persistence-source",
+ "persistence-sqlite",
+ "serde_json",
+ "sha2 0.10.9",
+ "source-kernel",
+ "tempfile",
+ "testing",
+ "thiserror 2.0.21",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "muda"
 version = "0.22.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6741,9 +6766,7 @@ dependencies = [
  "crossbeam-channel",
  "domain",
  "evidence-access",
- "evidence-block",
  "evidence-core",
- "evidence-mount",
  "flate2",
  "fs-btrfs",
  "fs-ext4",

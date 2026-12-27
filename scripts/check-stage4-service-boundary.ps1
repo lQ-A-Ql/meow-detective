@@ -244,7 +244,7 @@ foreach ($file in Get-ChildItem -LiteralPath (Join-Path $repoRoot 'crates/app-se
 }
 
 $metadata = Invoke-RustGuardCargoMetadata -RepoRoot $repoRoot
-foreach ($packageName in @('app-services', 'case-operations', 'mcp-adapter', 'analysis-core', 'analysis-plugins', 'emulation-services', 'structure-runtime')) {
+foreach ($packageName in @('app-services', 'case-operations', 'mcp-adapter', 'analysis-core', 'analysis-plugins', 'emulation-services', 'mount-services', 'structure-runtime')) {
   $packages = @($metadata.packages | Where-Object { $_.name -ceq $packageName })
   if ($packages.Count -ne 1) {
     $errors.Add("cargo metadata must contain exactly one $packageName package; found $($packages.Count)")
@@ -264,7 +264,7 @@ foreach ($packageName in @('app-services', 'case-operations', 'mcp-adapter', 'an
 
 foreach ($packageName in @(
   'containers-bolt', 'evidence-access', 'source-kernel', 'analysis-core', 'analysis-plugins',
-  'emulation-services', 'import-core', 'source-reconstruction', 'structure-runtime', 'case-operations', 'app-services'
+  'emulation-services', 'mount-services', 'import-core', 'source-reconstruction', 'structure-runtime', 'case-operations', 'app-services'
 )) {
   $package = @($metadata.packages | Where-Object { $_.name -ceq $packageName })
   if ($package.Count -ne 1) {
@@ -290,8 +290,8 @@ if ($evidenceAccessPackage.Count -eq 1) {
 $sourceReconstructionPackage = @($metadata.packages | Where-Object { $_.name -ceq 'source-reconstruction' })
 if ($sourceReconstructionPackage.Count -eq 1) {
   foreach ($dependency in @($sourceReconstructionPackage[0].dependencies)) {
-    if ($dependency.kind -cne 'dev' -and $dependency.name -in @('evidence-emulation', 'artifacts-linux')) {
-      $errors.Add("source-reconstruction production code must not depend on emulation/platform crate $($dependency.name)")
+    if ($dependency.kind -cne 'dev' -and $dependency.name -in @('evidence-emulation', 'artifacts-linux', 'evidence-mount', 'mount-services')) {
+      $errors.Add("source-reconstruction production code must not depend on mount/emulation/platform crate $($dependency.name)")
     }
   }
 }

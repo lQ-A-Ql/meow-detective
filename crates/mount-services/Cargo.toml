@@ -1,0 +1,30 @@
+[package]
+name = "mount-services"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+domain.workspace = true
+evidence-access.workspace = true
+evidence-block.workspace = true
+evidence-core.workspace = true
+evidence-mount.workspace = true
+persistence-source.workspace = true
+persistence-sqlite.workspace = true
+serde_json.workspace = true
+source-kernel.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+chrono.workspace = true
+flate2.workspace = true
+hex.workspace = true
+persistence-source = { workspace = true, features = ["test-support"] }
+persistence-sqlite = { workspace = true, features = ["test-fixtures"] }
+sha2.workspace = true
+tempfile.workspace = true
+testing.workspace = true
+uuid.workspace = true

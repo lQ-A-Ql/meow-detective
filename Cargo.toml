@@ -9,6 +9,7 @@ members = [
   "crates/persistence-sqlite",
   "crates/evidence-core",
   "crates/evidence-mount",
+  "crates/mount-services",
   "crates/evidence-block",
   "crates/evidence-emulation",
   "crates/winpe-maintenance",
@@ -125,6 +126,7 @@ infrastructure = { path = "crates/infrastructure" }
 persistence-sqlite = { path = "crates/persistence-sqlite" }
 evidence-core = { path = "crates/evidence-core" }
 evidence-mount = { path = "crates/evidence-mount" }
+mount-services = { path = "crates/mount-services" }
 evidence-block = { path = "crates/evidence-block" }
 evidence-emulation = { path = "crates/evidence-emulation" }
 winpe-maintenance = { path = "crates/winpe-maintenance" }

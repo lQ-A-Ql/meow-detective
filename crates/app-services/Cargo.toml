@@ -30,6 +30,7 @@ analysis-core.workspace = true
 analysis-plugins.workspace = true
 import-core.workspace = true
 source-reconstruction.workspace = true
+mount-services.workspace = true
 structure-runtime.workspace = true
 evidence-core.workspace = true
 volume-bitlocker.workspace = true

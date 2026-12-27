@@ -58,7 +58,7 @@ fn real_e01_mount_reads_through_a_read_only_drive_and_releases_it() {
         mountable_dense_directory(&source_db, &data_source_id, partition_index);
     let relative_path = readable_file_path(&source_db, &data_source_id, partition_index);
     let mount_path = MountPath::parse(&relative_path).expect("catalog path must be mountable");
-    let session = source_reconstruction::mount_service::MountService::new(
+    let session = app_services::evidence::MountService::new(
         &mut case_conn,
         &case_root,
         &case_id,
@@ -155,7 +155,7 @@ fn real_e01_mount_streams_a_large_file_with_bounded_latency() {
         .expect("case row must exist")
         .id;
     let source_db = source_db_path(&case_conn, &case_root, &data_source_id);
-    let session = source_reconstruction::mount_service::MountService::new(
+    let session = app_services::evidence::MountService::new(
         &mut case_conn,
         &case_root,
         &case_id,

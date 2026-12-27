@@ -33,8 +33,6 @@ ceph-wire.workspace = true
 evidence-access.workspace = true
 tempfile.workspace = true
 evidence-core.workspace = true
-evidence-mount.workspace = true
-evidence-block.workspace = true
 
 [dev-dependencies]
 analysis-core.workspace = true

@@ -52,7 +52,7 @@
 | 制品与时间线 | `crates/app-services/src/artifact_service`、`crates/app-services/src/timeline_service` |
 | 搜索 | `crates/app-services/src/search_service` |
 | 预览与提取 | `crates/evidence-access/src/file_service` |
-| 挂载与仿真 | `crates/source-reconstruction/src/mount_service`、`apps/desktop/src-tauri/src/emulation_registry` |
+| 挂载与仿真 | `crates/mount-services/src/mount_service`、`apps/desktop/src-tauri/src/emulation_registry` |
 | 嵌套来源 | `crates/app-services/src/nested_evidence_service` |
 | 图谱 | `crates/app-services/src/infrastructure_graph_service` |
 | 报告与导出 | `crates/app-services/src/report` |
