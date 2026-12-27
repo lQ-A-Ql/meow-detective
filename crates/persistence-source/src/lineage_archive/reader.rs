@@ -2,6 +2,7 @@ mod cache;
 mod prepared_lookup;
 mod reference_lookup;
 mod registration;
+mod scratch;
 
 use super::{
     index_key, indexes, merkle, node_key, open_store, record_key, storage_error, Error, Index,
@@ -24,11 +25,11 @@ use std::{
 
 struct Reader {
     store: Arc<SourceStore>,
-    view: RefCell<Option<ReadView>>,
+    view: Rc<RefCell<Option<ReadView>>>,
     reference_history: Rc<RefCell<reference_lookup::ReferenceHistory>>,
     head_history: RefCell<super::history::HistoryMemo>,
     root: PathBuf,
-    versions: Rc<RefCell<prepared_lookup::PreparedIndex>>,
+    lookup: Rc<RefCell<prepared_lookup::PreparedIndex>>,
 }
 
 pub(super) fn open(root: &Path) -> Result<Box<dyn ArchiveRead>> {
@@ -39,7 +40,7 @@ pub(super) fn open(root: &Path) -> Result<Box<dyn ArchiveRead>> {
         reference_history: Default::default(),
         head_history: Default::default(),
         root: root.to_owned(),
-        versions: Default::default(),
+        lookup: Default::default(),
     }))
 }
 
@@ -176,6 +177,48 @@ fn verified_record_with(
     Ok((bytes, siblings))
 }
 
+pub(super) fn read_verified_record(
+    snapshot: &SourceReadSnapshot,
+    nodes: &mut ProofNodes,
+    seal: &ArchiveSeal,
+    index: Index,
+    id: &str,
+    ordinal: u64,
+) -> Result<NativeRecord> {
+    let cache_scope = nodes.scope(&seal.storage_key);
+    let cache_key = (cache_scope, ordinal);
+    let (record, raw) = if let Some(cached) = nodes.verified_records.records.get(&cache_key) {
+        // Never reuse a validation decision. Recheck the root against
+        // the original bytes and indexed identity even on a cache hit.
+        verify_bytes(seal, ordinal, &cached.bytes, &cached.siblings)?;
+        if cached.record.execution.verification().receipt().id() != seal.receipt_id {
+            return Err(Error::Conflict("archive execution receipt"));
+        }
+        (cached.record.clone(), None)
+    } else {
+        let (bytes, siblings) =
+            verified_record_with(snapshot, seal, ordinal, |level, position, width| {
+                nodes.get((cache_scope, level, position), width, || {
+                    proof_node(snapshot, seal, level, position)
+                })
+            })?;
+        let record = super::scan::decode_record(seal, &bytes)?;
+        (record, Some((bytes, siblings)))
+    };
+    if !indexes(&record)?
+        .iter()
+        .any(|(stored, key)| *stored == index && key == id)
+    {
+        return Err(Error::Conflict("archive index identity"));
+    }
+    if let Some((bytes, siblings)) = raw {
+        nodes
+            .verified_records
+            .remember(cache_key, bytes, siblings, &record);
+    }
+    Ok(record)
+}
+
 pub(super) fn scan_index(
     snapshot: &SourceReadSnapshot,
     nodes: &mut ProofNodes,
@@ -202,7 +245,6 @@ pub(super) fn scan_index(
     if entries.is_empty() {
         return Ok(Vec::new());
     }
-    let cache_scope = nodes.scope(scope);
     let mut result = Vec::with_capacity(entries.len());
     for entry in entries {
         let ordinal = u64::from_be_bytes(
@@ -214,60 +256,21 @@ pub(super) fn scan_index(
         if entry.key != index_key(scope, index, id, Some(ordinal))? {
             return Err(Error::Conflict("archive index position"));
         }
-        let cache_key = (cache_scope, ordinal);
-        let (record, raw) = if let Some(cached) = nodes.verified_records.records.get(&cache_key) {
-            // Never reuse a validation decision. Recheck the root against
-            // the original bytes and indexed identity even on a cache hit.
-            verify_bytes(seal, ordinal, &cached.bytes, &cached.siblings)?;
-            (cached.record.clone(), None)
-        } else {
-            let (bytes, siblings) =
-                verified_record_with(snapshot, seal, ordinal, |level, position, width| {
-                    nodes.get((cache_scope, level, position), width, || {
-                        proof_node(snapshot, seal, level, position)
-                    })
-                })?;
-            let record: NativeRecord = serde_json::from_slice(&bytes)?;
-            (record, Some((bytes, siblings)))
-        };
-        if !indexes(&record)?
-            .iter()
-            .any(|(stored, key)| *stored == index && key == id)
-        {
-            return Err(Error::Conflict("archive index identity"));
-        }
-        if let Some((bytes, siblings)) = raw {
-            nodes
-                .verified_records
-                .remember(cache_key, bytes, siblings, &record);
-        }
+        let record = read_verified_record(snapshot, nodes, seal, index, id, ordinal)?;
         result.push(IndexedRecord { ordinal, record });
     }
     Ok(result)
 }
 
 impl ArchiveRead for Reader {
-    fn prepare_version_lookup(
+    fn prepare_lookup(
         &self,
         registrations: &[Registration],
         cancel: &AtomicBool,
-    ) -> Result<Rc<persistence_sqlite::repositories::HistoricalVersionLookup>> {
+    ) -> Result<Rc<dyn persistence_sqlite::repositories::PreparedArchiveLookup>> {
         prepared_lookup::prepare(
-            &self.versions,
-            &self.root,
-            Arc::clone(&self.store),
-            registrations,
-            cancel,
-        )
-    }
-
-    fn prepare_scan_lookup(
-        &self,
-        registrations: &[Registration],
-        cancel: &AtomicBool,
-    ) -> Result<Rc<persistence_sqlite::repositories::HistoricalScanLookup>> {
-        prepared_lookup::prepare_scans(
-            &self.versions,
+            &self.lookup,
+            &self.view,
             &self.root,
             Arc::clone(&self.store),
             registrations,
@@ -387,12 +390,7 @@ impl ArchiveRead for Reader {
             &[&domain::evidence_lineage::EvidenceRef],
         ) -> Result<Vec<bool>>,
     ) -> Result<Box<dyn VerifiedArchiveRecords>> {
-        let check = || {
-            if cancel.load(std::sync::atomic::Ordering::Acquire) {
-                return Err(Error::Database(persistence_sqlite::DbError::ReadCancelled));
-            }
-            Ok(())
-        };
+        let check = || scratch::check_cancel(cancel);
         check()?;
         let snapshot = self.store.database().read_snapshot();
         validate_seal(&snapshot, seal)?;

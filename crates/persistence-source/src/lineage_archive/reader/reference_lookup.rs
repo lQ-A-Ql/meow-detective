@@ -131,7 +131,7 @@ impl ReferenceHistory {
         }
         let locator = self.locator.as_mut().expect("initialized locator");
         let (replayed, inserted_generations) = {
-            let tx = locator.connection.transaction()?;
+            let tx = locator.scratch.connection.transaction()?;
             if reset_scope {
                 tx.execute("DELETE FROM locations WHERE scope=?1", [slot])?;
             }
@@ -190,17 +190,20 @@ impl ReferenceHistory {
         if ids.is_empty() {
             return Ok(out);
         }
-        let mut statement = locator.connection.prepare_cached(SQL.get_or_init(|| {
-            format!(
-                "WITH wanted(id) AS (VALUES {})
+        let mut statement = locator
+            .scratch
+            .connection
+            .prepare_cached(SQL.get_or_init(|| {
+                format!(
+                    "WITH wanted(id) AS (VALUES {})
                  SELECT locations.id, locations.gen_id, locations.file_entry_id
                  FROM wanted CROSS JOIN locations ON locations.scope=?1 AND locations.id=wanted.id",
-                (2..=WIDTH + 1)
-                    .map(|i| format!("(?{i})"))
-                    .collect::<Vec<_>>()
-                    .join(",")
-            )
-        }))?;
+                    (2..=WIDTH + 1)
+                        .map(|i| format!("(?{i})"))
+                        .collect::<Vec<_>>()
+                        .join(",")
+                )
+            }))?;
         for chunk in ids.chunks(WIDTH) {
             let params = chunk
                 .iter()

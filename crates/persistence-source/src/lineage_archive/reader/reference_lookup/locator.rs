@@ -1,31 +1,14 @@
-use super::super::{Error, Result};
+use super::super::scratch::ScratchSqlite;
+use super::super::Result;
 use domain::evidence_lineage::GenerationRef;
-use persistence_sqlite::DbError;
-use rusqlite::{params, Connection, OptionalExtension, Transaction};
+use rusqlite::{params, OptionalExtension, Transaction};
 use std::{collections::HashMap, path::Path};
+
+pub(super) use super::super::scratch::check_cancel;
 
 type GenerationKey = (String, String, u64, String);
 
-pub(super) struct Locator {
-    pub(super) connection: Connection,
-    pub(super) generations: HashMap<i64, GenerationRef>,
-    _path: tempfile::TempPath,
-}
-
-impl Locator {
-    pub(super) fn open(root: &Path) -> Result<Self> {
-        let path = tempfile::NamedTempFile::new_in(root)
-            .map_err(DbError::Io)?
-            .into_temp_path();
-        let connection = Connection::open(&path)?;
-        connection.execute_batch(
-            "PRAGMA page_size=16384;
-             PRAGMA locking_mode=EXCLUSIVE;
-             PRAGMA journal_mode=MEMORY;
-             PRAGMA synchronous=OFF;
-             PRAGMA temp_store=MEMORY;
-             PRAGMA cache_size=-65536;
-             CREATE TABLE generations(
+const SCHEMA_SQL: &str = "CREATE TABLE generations(
                  gen_id INTEGER PRIMARY KEY,
                  case_id TEXT NOT NULL,
                  source_id TEXT NOT NULL,
@@ -41,12 +24,18 @@ impl Locator {
                  gen_id INTEGER,
                  file_entry_id TEXT,
                  PRIMARY KEY(scope, id)
-             ) WITHOUT ROWID;",
-        )?;
+             ) WITHOUT ROWID;";
+
+pub(super) struct Locator {
+    pub(super) scratch: ScratchSqlite,
+    pub(super) generations: HashMap<i64, GenerationRef>,
+}
+
+impl Locator {
+    pub(super) fn open(root: &Path) -> Result<Self> {
         Ok(Self {
-            connection,
+            scratch: ScratchSqlite::open(root, 65_536, SCHEMA_SQL)?,
             generations: HashMap::new(),
-            _path: path,
         })
     }
 }
@@ -103,13 +92,5 @@ impl GenerationInterner {
         self.cache.insert(key, id);
         self.last = Some((generation.clone(), id));
         Ok(id)
-    }
-}
-
-pub(super) fn check_cancel(cancel: &std::sync::atomic::AtomicBool) -> Result<()> {
-    if cancel.load(std::sync::atomic::Ordering::Acquire) {
-        Err(Error::Database(DbError::ReadCancelled))
-    } else {
-        Ok(())
     }
 }

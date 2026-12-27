@@ -118,27 +118,26 @@ pub type HistoricalReferenceLookup =
     ) -> LineageRepoResult<std::collections::HashMap<String, HistoricalFileReference>>;
 
 pub type HistoricalRecordLookup = dyn FnMut(Index, &str) -> LineageRepoResult<Option<NativeRecord>>;
-pub type HistoricalVersionLookup = dyn Fn(&str) -> LineageRepoResult<Option<(u64, NativeRecord)>>;
-pub type HistoricalScanLookup = dyn Fn(
-    &Registration,
-    Index,
-    &str,
-    Option<u64>,
-    usize,
-    bool,
-) -> LineageRepoResult<Option<Vec<IndexedRecord>>>;
+
+pub trait PreparedArchiveLookup {
+    fn lookup_version(&self, id: &str) -> LineageRepoResult<Option<(u64, NativeRecord)>>;
+    fn scan(
+        &self,
+        registration: &Registration,
+        index: Index,
+        key: &str,
+        after: Option<u64>,
+        limit: usize,
+        reverse: bool,
+    ) -> LineageRepoResult<Option<Vec<IndexedRecord>>>;
+}
 
 pub trait ArchiveRead {
-    fn prepare_version_lookup(
+    fn prepare_lookup(
         &self,
         registrations: &[Registration],
         cancel: &std::sync::atomic::AtomicBool,
-    ) -> LineageRepoResult<std::rc::Rc<HistoricalVersionLookup>>;
-    fn prepare_scan_lookup(
-        &self,
-        registrations: &[Registration],
-        cancel: &std::sync::atomic::AtomicBool,
-    ) -> LineageRepoResult<std::rc::Rc<HistoricalScanLookup>>;
+    ) -> LineageRepoResult<std::rc::Rc<dyn PreparedArchiveLookup>>;
 
     fn prepare_history(
         &self,
@@ -213,16 +212,15 @@ pub struct PreparedArchiveRegistration {
         Box<dyn VerifiedArchiveRecords>,
         reference_filter::RegistrationReferenceFilter,
     )>,
-    versions: Option<PreparedArchiveVersions>,
+    lookup: Option<PreparedArchiveHistory>,
 }
 
-struct PreparedArchiveVersions {
+struct PreparedArchiveHistory {
     registrations: Vec<Registration>,
-    lookup: std::rc::Rc<HistoricalVersionLookup>,
-    scans: std::rc::Rc<HistoricalScanLookup>,
+    lookup: std::rc::Rc<dyn PreparedArchiveLookup>,
 }
 
-impl PreparedArchiveVersions {
+impl PreparedArchiveHistory {
     fn require_current<M: crate::CaseAccessMode>(
         &self,
         repo: &super::EvidenceLineageRepo<'_, M>,

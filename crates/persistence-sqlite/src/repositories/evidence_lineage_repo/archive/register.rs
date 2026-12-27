@@ -44,8 +44,8 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         if let Some((_, filter)) = &prepared.validation {
             filter.require_current(self, case, &prepared.seal)?;
         }
-        if let Some(versions) = &prepared.versions {
-            versions.require_current(self, case)?;
+        if let Some(lookup) = &prepared.lookup {
+            lookup.require_current(self, case)?;
         }
         Ok(())
     }
@@ -67,21 +67,18 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         self.validate_archive_registration_header(tx, authority, prepared, &claim, seal)?;
         if let Some((records, filter)) = &prepared.validation {
             filter.require_current(self, &claim.case_id, seal)?;
-            let versions = prepared
-                .versions
+            let lookup = prepared
+                .lookup
                 .as_ref()
-                .ok_or(LineageRepoError::Binding("archive version preparation"))?;
-            versions.require_current(self, &claim.case_id)?;
+                .ok_or(LineageRepoError::Binding("archive lookup preparation"))?;
+            lookup.require_current(self, &claim.case_id)?;
             authority
                 .validation
                 .begin_archive_case(self, &claim.case_id)?;
-            let previous = self.archive_versions.replace(Some((
+            let previous = self.archive_lookup.replace(Some((
                 claim.case_id.clone(),
-                std::rc::Rc::clone(&versions.lookup),
+                std::rc::Rc::clone(&lookup.lookup),
             )));
-            let previous_scans = self
-                .archive_scans
-                .replace(Some(std::rc::Rc::clone(&versions.scans)));
             let validation = self.validate_archive_registration_records(
                 tx,
                 authority,
@@ -89,8 +86,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                 cancel,
                 catalog_contains,
             );
-            self.archive_versions.replace(previous);
-            self.archive_scans.replace(previous_scans);
+            self.archive_lookup.replace(previous);
             authority.validation.end_archive_case();
             validation?;
         }
@@ -360,16 +356,15 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
     ) -> LineageRepoResult<PreparedArchiveRegistration> {
         let case_root = crate::connection::case_root_from_connection(self.conn)?
             .ok_or(LineageRepoError::Binding("archive case root"))?;
-        let mut versions = None;
+        let mut lookup = None;
         let validation = if seal.kind == "native-processing" {
             let reader = reader.ok_or(LineageRepoError::Binding("archive preparation reader"))?;
             let registrations = self.archives(case, i64::MAX as u64)?;
-            versions = Some(super::PreparedArchiveVersions {
-                lookup: reader.prepare_version_lookup(&registrations, cancel)?,
-                scans: reader.prepare_scan_lookup(&registrations, cancel)?,
+            lookup = Some(super::PreparedArchiveHistory {
+                lookup: reader.prepare_lookup(&registrations, cancel)?,
                 registrations,
             });
-            let (filter, mut lookup) =
+            let (filter, mut ref_lookup) =
                 RegistrationReferenceFilter::prepare(self, reader, case, &seal, cancel)?;
             let mut parents = RegistrationLookup::new(PARENT_MEMO_ENTRIES);
             let mut references = 0u64;
@@ -403,7 +398,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                     HashMap::new()
                 } else {
                     query_batches += ids.len().div_ceil(256) as u64;
-                    lookup(&ids)?
+                    ref_lookup(&ids)?
                 };
                 let answers = batch
                     .iter()
@@ -440,7 +435,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
             case_root,
             seal,
             validation,
-            versions,
+            lookup,
         })
     }
 

@@ -10,8 +10,10 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         after: u64,
         limit: usize,
     ) -> LineageRepoResult<Vec<IndexedRecord>> {
-        if let Some(lookup) = self.archive_scans.borrow().as_ref() {
-            if let Some(records) = lookup(registration, index, key, Some(after), limit, false)? {
+        if let Some((_, lookup)) = self.archive_lookup.borrow().as_ref() {
+            if let Some(records) =
+                lookup.scan(registration, index, key, Some(after), limit, false)?
+            {
                 return Ok(records);
             }
         }
@@ -24,10 +26,11 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         key: &str,
         changes_only: bool,
     ) -> LineageRepoResult<Option<IndexedRecord>> {
-        if let Some(lookup) = self.archive_scans.borrow().as_ref() {
+        if let Some((_, lookup)) = self.archive_lookup.borrow().as_ref() {
             let mut before = None;
             loop {
-                let Some(mut records) = lookup(registration, Index::Head, key, before, 1, true)?
+                let Some(mut records) =
+                    lookup.scan(registration, Index::Head, key, before, 1, true)?
                 else {
                     break;
                 };

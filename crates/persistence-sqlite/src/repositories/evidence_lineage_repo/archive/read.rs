@@ -157,12 +157,13 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
             })
         };
         if let Some((_, lookup)) = self
-            .archive_versions
+            .archive_lookup
             .borrow()
             .as_ref()
             .filter(|(scope, _)| scope == case)
         {
-            return lookup(id)?
+            return lookup
+                .lookup_version(id)?
                 .map(|(sequence, value)| record(sequence, value))
                 .transpose();
         }
