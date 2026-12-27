@@ -34,7 +34,7 @@ fn new_case_sql<'a>(name: &str, sql: &'a str) -> &'a str {
 }
 
 pub(crate) fn current_version(conn: &Connection) -> DbResult<Option<String>> {
-    super::version::current_version(conn, super::runner::MIGRATIONS, &[])
+    super::version::migration_version(conn, super::runner::MIGRATIONS)
 }
 
 pub fn latest_version() -> &'static str {

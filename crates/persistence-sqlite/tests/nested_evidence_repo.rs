@@ -13,9 +13,8 @@ use persistence_sqlite::{
 #[test]
 fn nested_range_migration_removes_copy_sources_and_keeps_unrelated_raw_evidence() {
     let conn = CaseWriteSession::open_in_memory().unwrap();
-    conn.run_migrations().unwrap();
-    prepare_nested_copy_source_migration(&conn).unwrap();
-    assert_eq!(run_remaining_case_migrations(&conn).unwrap(), 1);
+    let remaining = prepare_nested_copy_source_migration(&conn).unwrap();
+    assert_eq!(run_remaining_case_migrations(&conn).unwrap(), remaining);
     let mut sources = persistence_sqlite::repositories::DataSourceRepo::new(&conn)
         .find_by_case(&domain::CaseId("case".into()))
         .unwrap()

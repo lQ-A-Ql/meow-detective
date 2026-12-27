@@ -1,4 +1,4 @@
-pub(super) const SOURCE_MIGRATIONS: &[(&str, &str)] = &[
+pub(crate) const SOURCE_MIGRATIONS: &[(&str, &str)] = &[
     ("source_001", include_str!("scripts/source_001.sql")),
     (
         "source_002_data_source_metadata",

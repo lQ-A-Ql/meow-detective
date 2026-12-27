@@ -1,8 +1,7 @@
 use crate::connection::{DbError, DbResult};
 use rusqlite::Connection;
-use std::collections::HashSet;
 
-pub(super) const MIGRATIONS: &[(&str, &str)] = &[
+pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     ("0001_cases", include_str!("scripts/0001_cases.sql")),
     (
         "0002_data_sources",
@@ -337,14 +336,10 @@ pub(crate) use super::case_graph::run_all as run_case_graph_all;
 pub const MIGRATION_COUNT: usize = MIGRATIONS.len();
 pub use super::run_case::latest_version;
 pub(crate) use super::run_case::{current_version, run_all, run_new_case};
+pub use super::version::{migration_version, pending_migrations};
 
-pub(super) fn run_migrations(conn: &Connection, migrations: &[(&str, &str)]) -> DbResult<u32> {
-    let recorded = load_recorded_migrations(conn);
-    let pending: Vec<(&str, &str)> = migrations
-        .iter()
-        .copied()
-        .filter(|(name, _)| !recorded.contains(*name))
-        .collect();
+pub(crate) fn run_migrations(conn: &Connection, migrations: &[(&str, &str)]) -> DbResult<u32> {
+    let pending = pending_migrations(conn, migrations)?;
     if pending.is_empty() {
         return Ok(0);
     }
@@ -429,16 +424,6 @@ fn apply_migration_batch(conn: &Connection, batch: &[(&str, &str)]) -> DbResult<
     conn.execute_batch("COMMIT")
         .map_err(|e| DbError::Migration(format!("Failed to commit {}: {}", first, e)))?;
     Ok(())
-}
-
-fn load_recorded_migrations(conn: &Connection) -> HashSet<String> {
-    let Ok(mut statement) = conn.prepare("SELECT name FROM schema_migrations") else {
-        return HashSet::new();
-    };
-    let Ok(rows) = statement.query_map([], |row| row.get::<_, String>(0)) else {
-        return HashSet::new();
-    };
-    rows.filter_map(Result::ok).collect()
 }
 
 #[cfg(test)]

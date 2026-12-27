@@ -4,25 +4,16 @@ use rusqlite::Connection;
 #[test]
 fn source_database_upgrade_installs_graph_ordering_index() {
     let conn = Connection::open_in_memory().expect("open source database");
-    runner::run_source_all(&conn).expect("initialize source database");
-    simulate_missing_applied_index(
-        &conn,
-        "source_004_graph_node_order_index",
-        "idx_source_graph_nodes_case_created_id",
-    );
-
+    let index = runner::SOURCE_MIGRATIONS
+        .iter()
+        .position(|m| m.0 == "source_004_graph_node_order_index")
+        .unwrap();
+    runner::run_source_migrations(&conn, &runner::SOURCE_MIGRATIONS[..index]).unwrap();
     assert_eq!(
-        runner::run_source_all(&conn).expect("upgrade source database"),
+        runner::run_source_migrations(&conn, &runner::SOURCE_MIGRATIONS[..=index]).unwrap(),
         1
     );
     assert_index_exists(&conn, "idx_source_graph_nodes_case_created_id");
-}
-
-fn simulate_missing_applied_index(conn: &Connection, migration: &str, index: &str) {
-    conn.execute(&format!("DROP INDEX {index}"), [])
-        .expect("drop graph ordering index");
-    conn.execute("DELETE FROM schema_migrations WHERE name = ?1", [migration])
-        .expect("remove graph ordering migration marker");
 }
 
 fn assert_index_exists(conn: &Connection, index: &str) {

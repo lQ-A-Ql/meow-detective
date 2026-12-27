@@ -86,11 +86,15 @@ pub fn run_remaining_case_migrations(session: &CaseWriteSession) -> DbResult<u32
 
 pub fn prepare_nested_copy_source_migration(
     session: &(impl CaseWriteAccess + ?Sized),
-) -> DbResult<()> {
-    crate::session::write_conn(session).execute_batch(
-        "DROP TABLE nested_range_sources;
-         DELETE FROM schema_migrations WHERE name = '0069_nested_range_sources';
-         INSERT INTO cases (id, name) VALUES ('case', 'Case');
+) -> DbResult<u32> {
+    let conn = crate::session::write_conn(session);
+    let index = crate::runner::MIGRATIONS
+        .iter()
+        .position(|m| m.0 == "0069_nested_range_sources")
+        .unwrap();
+    crate::runner::run_migrations(conn, &crate::runner::MIGRATIONS[..index])?;
+    conn.execute_batch(
+        "INSERT INTO cases (id, name) VALUES ('case', 'Case');
          INSERT INTO data_sources (id, case_id, name, kind, source_path, profile) VALUES
             ('parent', 'case', 'Parent', 'raw', 'parent.raw', NULL),
             ('nested', 'case', 'Nested', 'raw', 'derived/nested-evidence/nested.vhd', 'nested_vhd'),
@@ -99,7 +103,7 @@ pub fn prepare_nested_copy_source_migration(
             (parent_data_source_id, nested_file_path, derived_data_source_id, offset, length, probe_kind)
          VALUES ('parent', 'child.vhd', 'nested', 0, 1024, 'vhd-fixed');",
     )?;
-    Ok(())
+    Ok((crate::runner::MIGRATION_COUNT - index) as u32)
 }
 
 pub fn install_legacy_lineage_roundtrip_schema(

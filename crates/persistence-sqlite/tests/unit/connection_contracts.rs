@@ -118,9 +118,8 @@ fn latest_marker_does_not_hide_missing_earlier_migrations() {
     )
     .unwrap();
 
-    let applied = runner::run_all(&conn).unwrap();
-
-    assert_eq!(applied as usize, runner::MIGRATION_COUNT - 1);
+    assert!(runner::current_version(&conn).is_err());
+    assert!(runner::run_all(&conn).is_err());
     let cases_exists: bool = conn
         .query_row(
             "SELECT COUNT(*) > 0 FROM sqlite_master WHERE type = 'table' AND name = 'cases'",
@@ -128,7 +127,44 @@ fn latest_marker_does_not_hide_missing_earlier_migrations() {
             |row| row.get(0),
         )
         .unwrap();
-    assert!(cases_exists);
+    assert!(!cases_exists);
+}
+
+#[test]
+fn corrupt_graph_marker_cannot_recreate_a_retired_table() {
+    let conn = open_in_memory().unwrap();
+    assert_eq!(runner::run_case_graph_all(&conn).unwrap(), 2);
+    conn.execute_batch(
+        "UPDATE schema_migrations SET name=CAST(name AS BLOB) WHERE name='case_graph_001'",
+    )
+    .unwrap();
+    assert!(runner::run_case_graph_all(&conn).is_err());
+    let counts: (u32, u32) = conn
+        .query_row(
+            "SELECT (SELECT COUNT(*) FROM schema_migrations),
+                    (SELECT COUNT(*) FROM sqlite_schema WHERE name='case_graph_sources')",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(counts, (2, 0));
+}
+
+#[test]
+fn locked_migration_history_returns_the_original_sqlite_error() {
+    let root = TempDir::new().unwrap();
+    let path = root.path().join("case-graph.db");
+    let owner = rusqlite::Connection::open(&path).unwrap();
+    runner::run_case_graph_all(&owner).unwrap();
+    let reader = rusqlite::Connection::open(&path).unwrap();
+    reader.busy_timeout(std::time::Duration::ZERO).unwrap();
+    owner.execute_batch("BEGIN EXCLUSIVE").unwrap();
+    let error = runner::run_case_graph_all(&reader).unwrap_err();
+    assert!(
+        matches!(error, crate::DbError::Sqlite(ref e) if e.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy))
+    );
+    owner.execute_batch("ROLLBACK").unwrap();
+    assert_eq!(runner::run_case_graph_all(&reader).unwrap(), 0);
 }
 
 #[test]
