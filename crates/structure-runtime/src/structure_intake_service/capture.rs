@@ -95,6 +95,9 @@ pub(super) fn snapshot_io(error: io::Error) -> StructureIntakeServiceError {
 }
 
 pub(super) fn input_io(error: io::Error) -> StructureIntakeServiceError {
+    if let Some(ResourceError::Busy) = ResourceError::find(&error) {
+        return StructureIntakeServiceError::Resource(ResourceError::Busy);
+    }
     if let Some(ResourceError::Limit {
         resource,
         required,

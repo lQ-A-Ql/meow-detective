@@ -1,5 +1,7 @@
 use std::collections::BTreeSet;
 
+mod parallel;
+
 use domain::structure::{
     ActivityState, BootstrapActivityDefinition, SourceCaptureRef, StructureBootstrapResult,
     StructureInputRef,
@@ -66,17 +68,7 @@ pub(super) fn execute_inputs(
     for batch in definitions.chunks(MAX_REGISTRATION_BATCH) {
         repository.register_bootstrap_activities(execution.owner, batch)?;
     }
-    for definition in &definitions {
-        begin_input(execution, definition)?;
-        let targets = consumers
-            .get(&definition.bootstrap.input.source_id)
-            .ok_or(StructureRunServiceError::InvalidRequest)?;
-        let result = execute_input(execution, definition, run, targets)?;
-        persist_result(execution, definition, &result)?;
-        if let Some(capture) = result.capture() {
-            captures.push(capture.clone());
-        }
-    }
+    parallel::capture_inputs(execution, run, consumers, &definitions, &mut captures)?;
     Ok(captures)
 }
 
