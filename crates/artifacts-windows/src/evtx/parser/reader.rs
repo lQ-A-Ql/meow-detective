@@ -180,34 +180,6 @@ pub(super) fn bounded_clean_evtx_bytes(bytes: &[u8]) -> &[u8] {
     &bytes[..EVTX_FILE_HEADER_SIZE as usize + complete_len]
 }
 
-/// Diagnostic helper for tail-truncation analysis: return the newest `count`
-/// records of *any* kind as `(record_id, event_id, timestamp)` triples,
-/// bypassing the curated kind filter entirely.
-#[doc(hidden)]
-pub fn probe_newest_records(bytes: &[u8], count: usize) -> Vec<(u64, u64, String)> {
-    let parser_bytes = bounded_clean_evtx_bytes(bytes);
-    let Ok(mut parser) = EvtxParser::from_buffer(parser_bytes.to_vec()) else {
-        return Vec::new();
-    };
-    let mut records = Vec::new();
-    for record in parser.records_json_value().flatten() {
-        let event_id = record
-            .data
-            .get("Event")
-            .and_then(|event| event.get("System"))
-            .and_then(|system| system.get("EventID"))
-            .and_then(serde_json::Value::as_u64)
-            .unwrap_or(0);
-        records.push((
-            record.event_record_id,
-            event_id,
-            record.timestamp.to_string(),
-        ));
-    }
-    records.sort_by_key(|(record_id, _, _)| *record_id);
-    records.split_off(records.len().saturating_sub(count))
-}
-
 pub(super) fn format_evtx_warning(source_path: &str, err: &EvtxError) -> String {
     match err {
         EvtxError::FailedToParseChunk { chunk_id, source } => {

@@ -12,10 +12,10 @@ pub mod thumbcache;
 pub use evtx::capability::{evtx_capability, EvtxCapability, EVTX_PARSER_ID, SUPPORTED_EVENT_IDS};
 pub use evtx::parser::{
     extract_boot_shutdown_events, extract_boot_shutdown_events_from_json_records,
-    extract_structured_events, probe_newest_records, visit_structured_events_from_read_seek,
-    EvtxApplicationEvent, EvtxApplicationEventKind, EvtxBootEvent, EvtxBootEventKind,
-    EvtxBootExtraction, EvtxSecurityEvent, EvtxSecurityEventKind, EvtxStructuredEvent,
-    EvtxStructuredExtraction, EvtxVisitError, EvtxVisitSummary, MAX_EVTX_ANALYSIS_BYTES,
+    extract_structured_events, visit_structured_events_from_read_seek, EvtxApplicationEvent,
+    EvtxApplicationEventKind, EvtxBootEvent, EvtxBootEventKind, EvtxBootExtraction,
+    EvtxSecurityEvent, EvtxSecurityEventKind, EvtxStructuredEvent, EvtxStructuredExtraction,
+    EvtxVisitError, EvtxVisitSummary, MAX_EVTX_ANALYSIS_BYTES,
 };
 pub use jumplist::JumpListExtractor;
 pub use lnk::parser::LnkExtractor;
