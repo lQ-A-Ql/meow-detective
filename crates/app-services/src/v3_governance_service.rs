@@ -21,33 +21,11 @@ use std::path::Path;
 use domain::analysis_query::{BatchStatusDto, GraphStatsDto, V3GovernanceSnapshotDto};
 
 pub use error::V3GovernanceError;
-pub use overview::get_case_overview_snapshot_for_case;
 pub use overview::get_case_overview_snapshot_for_case_read_only;
 use platform_coverage::{apply_platform_integrity_gate, build_platform_coverage_for_case};
 
 // ── Public API ─────────────────────────────────────────────────────────────
 
-pub fn get_v3_governance_snapshot_for_case(
-    conn: &(impl CaseReadAccess + ?Sized),
-    case_root: &Path,
-    case_id: &str,
-) -> Result<V3GovernanceSnapshotDto, V3GovernanceError> {
-    let mut v2 = crate::governance::get_v2_governance_snapshot_for_case(conn, case_root, case_id)?;
-
-    let graph_statistics = build_graph_stats_for_case(conn, case_root, case_id)?;
-    let platform_assessment =
-        build_platform_coverage_for_case(conn, case_root, &domain::CaseId(case_id.to_string()))?;
-    apply_platform_integrity_gate(&mut v2, &platform_assessment);
-    let platform_coverage = platform_assessment.coverage;
-    let batch_status = build_batch_status(conn, case_id)?;
-
-    Ok(V3GovernanceSnapshotDto {
-        v2,
-        graph_statistics,
-        platform_coverage,
-        batch_status,
-    })
-}
 pub fn get_v3_governance_snapshot_for_case_read_only(
     conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,

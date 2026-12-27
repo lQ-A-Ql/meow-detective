@@ -24,19 +24,6 @@ pub(crate) struct CorrelationRuntimeSnapshot {
     pub(crate) family_coverage: Vec<domain::analysis_query::CorrelationFamilyCoverageDto>,
 }
 
-pub(crate) fn build_runtime_signals_for_case(
-    conn: &(impl CaseReadAccess + ?Sized),
-    case_root: &Path,
-    case_id: &str,
-) -> Result<GovernanceRuntimeSignalsDto, GovernanceError> {
-    let correlation = correlation_runtime_snapshot_for_case(
-        conn,
-        case_root,
-        &domain::CaseId(case_id.to_string()),
-    )?;
-    build_runtime_signals_with_correlation(conn, case_id, correlation)
-}
-
 pub(crate) fn build_runtime_signals_for_case_read_only(
     conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
@@ -107,16 +94,6 @@ fn build_runtime_signals_with_correlation(
         correlation_high_confidence_family_count: correlation.high_confidence_family_count,
         correlation_family_coverage: correlation.family_coverage,
     })
-}
-
-pub(crate) fn correlation_runtime_snapshot_for_case(
-    conn: &(impl CaseReadAccess + ?Sized),
-    case_root: &Path,
-    case_id: &domain::CaseId,
-) -> Result<CorrelationRuntimeSnapshot, GovernanceError> {
-    let snapshot =
-        crate::correlation::get_correlation_snapshot_read_only_for_case(conn, case_root, case_id)?;
-    correlation_runtime_from_snapshot(snapshot)
 }
 
 pub(crate) fn correlation_runtime_snapshot_for_case_read_only(

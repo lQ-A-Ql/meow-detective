@@ -16,8 +16,9 @@ use structure_runtime::structure_runtime::RuntimeCapabilityPort;
 
 pub use crate::governance::get_v2_governance_snapshot_for_case_read_only as get_case_governance_baseline_read_only;
 pub use crate::v3_governance_service::{
-    get_case_overview_snapshot_for_case, get_case_overview_snapshot_for_case_read_only,
-    get_v3_governance_snapshot_for_case as get_case_governance_snapshot,
+    get_case_overview_snapshot_for_case_read_only as get_case_overview_snapshot_for_case,
+    get_case_overview_snapshot_for_case_read_only,
+    get_v3_governance_snapshot_for_case_read_only as get_case_governance_snapshot,
     get_v3_governance_snapshot_for_case_read_only as get_case_governance_snapshot_read_only,
     V3GovernanceError as CaseGovernanceSnapshotError,
 };
