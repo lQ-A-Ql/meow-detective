@@ -52,7 +52,7 @@ When an advisory cannot be resolved within its SLA:
 | Full dependency audit (human review of all advisories, bans, licenses, sources) | Monthly | Project maintainer rotation |
 | Severity classification review (re-assess CVSS context for active advisories) | Monthly | Project maintainer |
 
-The monthly audit produces a brief summary appended to the governance snapshot, noting the number of active advisories, new exceptions granted, expired exceptions closed, and any upstream dependency refresh actions taken.
+The monthly audit records active advisories, new exceptions, expired exceptions and upstream dependency updates in the dependency review report.
 
 ## Tools
 

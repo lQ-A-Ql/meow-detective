@@ -17,9 +17,7 @@ pub(crate) const CORRELATION_RULE_FAMILIES: [(&str, &str); 8] = [
     ("JumpList", "JumpList"),
 ];
 
-// Linux families are derived per artifact but only enter familyCoverage when
-// observed in the snapshot, so a Windows-only case keeps the 8-family
-// baseline the release scorecard gates on.
+// The overview includes Linux families observed in this case's leads or clusters.
 pub(crate) const LINUX_RULE_FAMILIES: [(&str, &str); 10] = [
     ("LinuxJournal", "Linux Journal"),
     ("LinuxTextLog", "Linux Text Log"),

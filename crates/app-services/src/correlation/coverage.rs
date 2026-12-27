@@ -41,9 +41,7 @@ pub(crate) fn build_family_coverage(
         .collect()
 }
 
-/// The 8 Windows baseline families are always tracked; Linux families enter
-/// the coverage view only when a lead or cluster actually observed them, so
-/// platform families without any case data never dilute the baseline gate.
+/// Always include the eight Windows families and add observed Linux families.
 fn declared_families(
     leads: &[CorrelationLead],
     clusters: &[CorrelationCluster],
