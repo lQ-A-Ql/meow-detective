@@ -83,13 +83,12 @@ pub fn get_emulation_status(
                 input,
             ))
         });
-    let state = state.inner().clone();
+    let registry = state.emulation_registry().clone();
     support::run(
         "status",
         move || {
             let (_active, input) = decoded?;
-            state
-                .emulation_registry()
+            registry
                 .status(&input.session_id)
                 .map(support::status)
                 .map_err(CommandError::from_typed_service_error)
@@ -105,13 +104,12 @@ pub fn list_emulation_sessions(
 ) -> impl std::future::Future<Output = Response> + Send + 'static {
     let decoded = crate::commands::protobuf::decode::<wire::ListSessionsRequest>(&request)
         .and_then(|input| support::case(&state, &input.case_id));
-    let state = state.inner().clone();
+    let registry = state.emulation_registry().clone();
     support::run(
         "list",
         move || {
             let active = decoded?;
-            state
-                .emulation_registry()
+            registry
                 .list_for_case(&active.case_id)
                 .map(|items| wire::Sessions {
                     items: items.into_iter().map(support::status).collect(),
