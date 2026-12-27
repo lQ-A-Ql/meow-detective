@@ -102,9 +102,21 @@ fn cache_persists_only_the_current_revision_key() {
     );
     get_correlation_snapshot(&conn.connection).unwrap();
     let key = cached_key(&conn.connection);
-    assert!(key.starts_with("v2:"));
-    assert!(!key.contains('|'));
+    let fields: Vec<_> = key.split(':').collect();
+    let ["blake3", artifact, timeline, catalog, generation] = fields.as_slice() else {
+        panic!("expected three input revisions and a BLAKE3 generation digest");
+    };
+    for revision in [artifact, timeline, catalog] {
+        revision.parse::<u64>().unwrap();
+    }
+    blake3::Hash::from_hex(generation).unwrap();
     let ids =
         persistence_source::test_fixtures::cached_artifact_ids(&conn.connection, "case-1").unwrap();
     assert_eq!(ids, "[]");
+
+    insert_file(&conn.connection, "file-1", "C:/moved.txt", false);
+    get_correlation_snapshot_read_only(&conn.connection).unwrap();
+    assert_eq!(cached_key(&conn.connection), key);
+    get_correlation_snapshot(&conn.connection).unwrap();
+    assert_ne!(cached_key(&conn.connection), key);
 }
