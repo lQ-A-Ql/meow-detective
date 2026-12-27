@@ -1,7 +1,14 @@
+use std::path::{Path, PathBuf};
+
 use domain::{
-    structure::{StructureBootstrapDefinition, StructureInputRef, STRUCTURE_BOOTSTRAP_SCHEMA},
-    DataSourceId,
+    structure::{
+        StructureBootstrapDefinition, StructureBootstrapSourceKind, StructureInputRef,
+        StructureIntakeRef, StructureSourceImportOptions, StructureSubmission,
+        STRUCTURE_BOOTSTRAP_SCHEMA,
+    },
+    CaseId, DataSourceId,
 };
+use evidence_access::source_runtime::SourceSnapshot;
 use persistence_sqlite::repositories::CaseRepo;
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::StructureIntakeRecord;
@@ -12,23 +19,33 @@ use super::{
     StructureIntakeServiceError,
 };
 
+pub(crate) struct InspectedInput {
+    path: PathBuf,
+    kind: StructureBootstrapSourceKind,
+    snapshot: SourceSnapshot,
+}
+
+impl InspectedInput {
+    pub(crate) fn inspect(
+        requested: StructureBootstrapSourceKind,
+        path: &Path,
+    ) -> Result<Self, StructureIntakeServiceError> {
+        let path = admission::source_path(requested, path)?;
+        let (kind, snapshot) = admission::inspect(requested, &path)?;
+        Ok(Self {
+            path,
+            kind,
+            snapshot,
+        })
+    }
+}
+
 pub fn prepare_structure_intake(
     request: PrepareStructureIntake<'_>,
 ) -> Result<StructureBootstrapDefinition, StructureIntakeServiceError> {
     if request.connection.in_transaction() {
         return Err(StructureIntakeServiceError::ActiveTransaction);
     }
-    authorize(request)
-}
-
-pub(crate) fn prepare_structure_intake_in_transaction(
-    request: PrepareStructureIntake<'_, persistence_sqlite::CaseWriteTx<'_>>,
-) -> Result<StructureBootstrapDefinition, StructureIntakeServiceError> {
-    authorize(request)
-}
-fn authorize<S: persistence_sqlite::CaseWriteAccess + ?Sized>(
-    request: PrepareStructureIntake<'_, S>,
-) -> Result<StructureBootstrapDefinition, StructureIntakeServiceError> {
     let submission = request.submission;
     let request_sha256 = submission
         .fingerprint()
@@ -43,83 +60,162 @@ fn authorize<S: persistence_sqlite::CaseWriteAccess + ?Sized>(
     {
         return Err(StructureIntakeServiceError::InvalidAuthorization);
     }
-    let path = admission::source_path(request.source_kind, request.source_path)?;
-    let (actual_kind, snapshot) = admission::inspect(request.source_kind, &path)?;
+    let inspected = InspectedInput::inspect(request.source_kind, request.source_path)?;
     let source_options = match &submission.import_options {
         Some(options) => Some(
             options
                 .sources
                 .iter()
-                .find(|options| {
-                    options.source_id == request.input.source_id
-                        && options.source_kind == actual_kind.data_source_kind()
-                })
-                .ok_or(StructureIntakeServiceError::InvalidAuthorization)?
-                .clone(),
+                .find(|options| options.source_id == request.input.source_id)
+                .ok_or(StructureIntakeServiceError::InvalidAuthorization)?,
         ),
         None => None,
     };
+    require_case(request.connection, request.active_case_id)?;
+    authorize(
+        request.connection,
+        request.active_case_id,
+        request.input,
+        inspected,
+        &request_sha256,
+        source_options,
+    )
+}
+
+pub(crate) fn authorize_import(
+    connection: &persistence_sqlite::CaseWriteTx<'_>,
+    case_id: &CaseId,
+    submission: &StructureSubmission,
+    inspections: Vec<Option<InspectedInput>>,
+) -> Result<(), StructureIntakeServiceError> {
+    let options = submission
+        .import_options
+        .as_ref()
+        .ok_or(StructureIntakeServiceError::InvalidAuthorization)?;
+    if case_id.0 != submission.case_id {
+        return Err(StructureIntakeServiceError::CaseMismatch);
+    }
+    if submission.inputs.len() != inspections.len() || options.sources.len() != inspections.len() {
+        return Err(StructureIntakeServiceError::InvalidAuthorization);
+    }
+    require_case(connection, case_id)?;
+    let fingerprint = submission
+        .fingerprint()
+        .map_err(|_| StructureIntakeServiceError::InvalidAuthorization)?;
+    // Preparation emits inputs and options in request order, before canonical sorting.
+    for ((input, options), inspected) in submission
+        .inputs
+        .iter()
+        .zip(&options.sources)
+        .zip(inspections)
+    {
+        match (input, inspected) {
+            (StructureInputRef::Registered { .. }, _) => continue,
+            (StructureInputRef::Intake { intake }, Some(inspected)) => {
+                authorize(
+                    connection,
+                    case_id,
+                    intake,
+                    inspected,
+                    &fingerprint,
+                    Some(options),
+                )?;
+            }
+            _ => return Err(StructureIntakeServiceError::InvalidAuthorization),
+        }
+    }
+    Ok(())
+}
+
+fn require_case(
+    connection: &impl persistence_sqlite::CaseReadAccess,
+    case_id: &CaseId,
+) -> Result<(), StructureIntakeServiceError> {
+    if CaseRepo::new(connection).find_by_id(case_id)?.is_none() {
+        return Err(StructureIntakeServiceError::CaseMismatch);
+    }
+    Ok(())
+}
+
+fn authorize(
+    connection: &impl persistence_sqlite::CaseWriteAccess,
+    case_id: &CaseId,
+    input: &StructureIntakeRef,
+    inspected: InspectedInput,
+    fingerprint: &str,
+    options: Option<&StructureSourceImportOptions>,
+) -> Result<StructureBootstrapDefinition, StructureIntakeServiceError> {
+    let InspectedInput {
+        path,
+        kind,
+        snapshot,
+    } = inspected;
+    if input.case_id != case_id.0 {
+        return Err(StructureIntakeServiceError::CaseMismatch);
+    }
+    if !valid_storage_id(&input.source_id)
+        || options.is_some_and(|o| {
+            o.source_id != input.source_id || o.source_kind != kind.data_source_kind()
+        })
+    {
+        return Err(StructureIntakeServiceError::InvalidAuthorization);
+    }
     let definition = StructureBootstrapDefinition {
         schema_version: STRUCTURE_BOOTSTRAP_SCHEMA,
-        input: request.input.clone(),
-        request_sha256,
-        source_kind: actual_kind,
+        input: input.clone(),
+        request_sha256: fingerprint.to_owned(),
+        source_kind: kind,
     };
-    if existing_authorization(&request, &path, &definition, &source_options)? {
+    if existing_authorization(connection, &path, &definition, options)? {
         return Ok(definition);
     }
-    let nested = if actual_kind == domain::structure::StructureBootstrapSourceKind::NestedRange {
+    let nested = if kind == StructureBootstrapSourceKind::NestedRange {
         Some(NestedAuthorization::prepare(
-            &*request.connection,
-            request.active_case_id,
-            &DataSourceId(request.input.source_id.clone()),
+            connection,
+            case_id,
+            &DataSourceId(input.source_id.clone()),
             &path,
         )?)
     } else {
         None
     };
-    let repo = StructureIntakeRepo::new(&*request.connection);
+    let repo = StructureIntakeRepo::new(connection);
     let locator = IntakeLocator {
         definition: definition.clone(),
         source_path: path,
         snapshot,
-        source_options,
+        source_options: options.cloned(),
         nested,
     };
     repo.insert_pending(&StructureIntakeRecord::pending(
-        request.input.clone(),
+        input.clone(),
         definition.request_sha256.clone(),
         serde_json::to_string(&locator)?,
     )?)?;
     Ok(definition)
 }
 
-fn existing_authorization<S: persistence_sqlite::CaseReadAccess + ?Sized>(
-    request: &PrepareStructureIntake<'_, S>,
-    path: &std::path::Path,
+fn existing_authorization(
+    connection: &impl persistence_sqlite::CaseReadAccess,
+    path: &Path,
     definition: &StructureBootstrapDefinition,
-    source_options: &Option<domain::structure::StructureSourceImportOptions>,
+    source_options: Option<&StructureSourceImportOptions>,
 ) -> Result<bool, StructureIntakeServiceError> {
-    if CaseRepo::new(&*request.connection)
-        .find_by_id(request.active_case_id)?
-        .is_none()
-    {
-        return Err(StructureIntakeServiceError::CaseMismatch);
-    }
-    let repo = StructureIntakeRepo::new(&*request.connection);
-    if let Some(stored) = repo.find(&request.input.case_id, &request.input.ticket_id)? {
+    let input = &definition.input;
+    let repo = StructureIntakeRepo::new(connection);
+    if let Some(stored) = repo.find(&input.case_id, &input.ticket_id)? {
         let locator = IntakeLocator::from_record(&stored)?;
         if locator.definition != *definition
             || locator.source_path != path
-            || locator.source_options != *source_options
+            || locator.source_options.as_ref() != source_options
         {
             return Err(StructureIntakeServiceError::InvalidAuthorization);
         }
         return Ok(true);
     }
     if definition.source_kind != domain::structure::StructureBootstrapSourceKind::NestedRange
-        && DataSourceRepo::new(&*request.connection)
-            .find_storage(&DataSourceId(request.input.source_id.clone()))?
+        && DataSourceRepo::new(connection)
+            .find_storage(&DataSourceId(input.source_id.clone()))?
             .is_some()
     {
         return Err(StructureIntakeServiceError::SourceCollision);

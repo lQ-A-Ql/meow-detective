@@ -25,7 +25,7 @@ use domain::{
 use persistence_sqlite::repositories::StructureIntakeError;
 use persistence_sqlite::{CaseReadAccess, CaseReadView, CaseWriteSession};
 
-pub(crate) use authorization::prepare_structure_intake_in_transaction;
+pub(crate) use authorization::{authorize_import, InspectedInput};
 pub use authorization::{load_structure_intake_definition, prepare_structure_intake};
 pub use execution::{execute_structure_intake, freeze_structure_intake, scan_structure_intake};
 pub use observation::{

@@ -1,4 +1,5 @@
-use domain::structure::{RunKey, StructureInputRef, StructureSubmission};
+use domain::structure::RunKey;
+use import_core::pipeline::ImportSourceConfig;
 use persistence_sqlite::repositories::RunCreation;
 use persistence_sqlite::repositories::StructureLifecycleRepo;
 use persistence_sqlite::repositories::StructureRunRepo;
@@ -6,7 +7,7 @@ use persistence_sqlite::{CaseReadAccess, CaseWriteTx};
 use sha2::{Digest, Sha256};
 
 use crate::structure_intake_service::{
-    prepare_structure_intake_in_transaction, PrepareStructureIntake, StructureIntakeServiceError,
+    authorize_import, InspectedInput, StructureIntakeServiceError,
 };
 
 use super::{preparation, StructureImportError, StructureImportRequest, StructureImportResult};
@@ -41,6 +42,7 @@ fn submit_with_evidence_task(
         max_analysis_workers,
         analysis_mode,
     } = request;
+    let inspections = inspect_inputs(connection, case_id, client_request_key, &sources)?;
     let creation = connection.with_immediate_tx(|transaction| {
         submit_in_transaction(
             StructureImportRequest {
@@ -55,6 +57,7 @@ fn submit_with_evidence_task(
                 max_analysis_workers,
                 analysis_mode,
             },
+            inspections,
             evidence_task_id,
         )
     })?;
@@ -66,14 +69,9 @@ fn submit_with_evidence_task(
     Ok(creation)
 }
 
-pub(super) fn submit_structure_import_in_transaction(
+pub(super) fn submit_in_transaction(
     request: StructureImportRequest<'_, CaseWriteTx<'_>>,
-) -> StructureImportResult {
-    submit_in_transaction(request, None)
-}
-
-fn submit_in_transaction(
-    mut request: StructureImportRequest<'_, CaseWriteTx<'_>>,
+    inspections: Vec<Option<InspectedInput>>,
     evidence_task_id: Option<&str>,
 ) -> StructureImportResult {
     let client_key = format!("source-import:{}", request.client_request_key);
@@ -98,7 +96,12 @@ fn submit_in_transaction(
         })
         .transpose()?;
 
-    authorize_inputs(&mut request, &submission)?;
+    authorize_import(
+        request.connection,
+        request.case_id,
+        &submission,
+        inspections,
+    )?;
     let connection = &*request.connection;
     if let Some(plan) = request.evidence_set {
         source_reconstruction::cluster_service::register_linux_evidence_set_import(
@@ -170,23 +173,34 @@ fn resume_existing(
     }))
 }
 
-fn authorize_inputs(
-    request: &mut StructureImportRequest<'_, CaseWriteTx<'_>>,
-    submission: &StructureSubmission,
-) -> Result<(), StructureImportError> {
-    for (input, config) in submission.inputs.iter().zip(&request.sources) {
-        if let StructureInputRef::Intake { intake } = input {
-            prepare_structure_intake_in_transaction(PrepareStructureIntake {
-                connection: &mut *request.connection,
-                active_case_id: request.case_id,
-                submission,
-                input: intake,
-                source_kind: preparation::bootstrap_kind(&config.kind)?,
-                source_path: &config.source_path,
-            })?;
-        }
+pub(super) fn inspect_inputs(
+    connection: &impl CaseReadAccess,
+    case: &domain::CaseId,
+    key: &str,
+    sources: &[ImportSourceConfig],
+) -> Result<Vec<Option<InspectedInput>>, StructureImportError> {
+    // Replaying an accepted request must not reopen a moved or retired image.
+    // The transaction still decides ownership and checks the request identity.
+    if StructureLifecycleRepo::new(connection)
+        .find_request(&case.0, key)?
+        .is_some()
+    {
+        return Ok(Vec::new());
     }
-    Ok(())
+    sources
+        .iter()
+        .map(|config| {
+            if config.existing_data_source_id.is_some()
+                && config.kind != domain::DataSourceKind::NestedRange
+            {
+                return Ok(None);
+            }
+            Ok(Some(InspectedInput::inspect(
+                preparation::bootstrap_kind(&config.kind)?,
+                &config.source_path,
+            )?))
+        })
+        .collect()
 }
 
 fn digest(payload: &[u8]) -> String {

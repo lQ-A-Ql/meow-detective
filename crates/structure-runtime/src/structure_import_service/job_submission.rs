@@ -60,14 +60,16 @@ pub fn submit_import_job(request: ImportJobRequest<'_>) -> StructureImportResult
         max_import_workers,
         max_analysis_workers,
     } = request;
+    let inspections =
+        super::submission::inspect_inputs(connection, case_id, request_key, &sources)?;
     let created = connection.with_immediate_tx(|transaction| {
         if let Some(existing) = replay_import_job(transaction, case_id, request_key, input_sha256)?
         {
             return Ok(existing);
         }
         let job: JobId = JobRepo::new(transaction).create(&case_id.0, "Import data source")?;
-        let created =
-            super::submission::submit_structure_import_in_transaction(StructureImportRequest {
+        let created = super::submission::submit_in_transaction(
+            StructureImportRequest {
                 connection: transaction,
                 case_root: root,
                 case_id,
@@ -78,7 +80,10 @@ pub fn submit_import_job(request: ImportJobRequest<'_>) -> StructureImportResult
                 analysis_mode,
                 max_import_workers,
                 max_analysis_workers,
-            })?;
+            },
+            inspections,
+            None,
+        )?;
         StructureLifecycleRepo::new(transaction).bind_desktop_request(
             &case_id.0,
             request_key,
