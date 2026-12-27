@@ -100,9 +100,7 @@ fn catalog(
         .map_err(catalog_error);
     }
     let source = sources
-        .find_by_case(&CaseId(context.request.case_id.clone()))?
-        .into_iter()
-        .find(|source| source.id == id)
+        .find_by_id(&CaseId(context.request.case_id.clone()), &id)?
         .ok_or(NativeCatalogError::SourceIdentity)
         .map_err(catalog_error)?;
     let config = catalog_config(input, parameters, activity, context)?;

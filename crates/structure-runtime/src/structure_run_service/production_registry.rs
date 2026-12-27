@@ -37,8 +37,13 @@ pub(super) fn build(
         .as_ref()
         .map(|id| JobId(id.clone()))
         .ok_or(StructureRunServiceError::InvalidRequest)?;
-    let sources = DataSourceRepo::new(execution.connection)
-        .find_by_case(&CaseId(submission.case_id.clone()))?;
+    let sources = DataSourceRepo::new(execution.connection);
+    let case_id = CaseId(submission.case_id.clone());
+    let settings_by_source = options
+        .sources
+        .iter()
+        .map(|settings| (settings.source_id.as_str(), settings))
+        .collect::<std::collections::BTreeMap<_, _>>();
     let selected =
         persistence_sqlite::repositories::StructureRunControlRepo::new(execution.connection)
             .required_input_source_ids(execution.owner)?;
@@ -50,19 +55,17 @@ pub(super) fn build(
         if !selected.contains(&capture.source.source_id) {
             continue;
         }
+        let id = domain::DataSourceId(capture.source.source_id.clone());
         let source = sources
-            .iter()
-            .find(|source| source.id.0 == capture.source.source_id)
+            .find_by_id(&case_id, &id)?
             .ok_or(StructureRunServiceError::InvalidRequest)?;
-        let settings = options
-            .sources
-            .iter()
-            .find(|settings| settings.source_id == source.id.0)
+        let settings = settings_by_source
+            .get(id.0.as_str())
             .ok_or(StructureRunServiceError::InvalidRequest)?;
         if source.kind != settings.source_kind {
             return Err(StructureRunServiceError::InvalidRequest);
         }
-        let config = import_config(source, settings)?;
+        let config = import_config(&source, settings)?;
         inputs.push(NativeCatalogInput {
             capture: capture.clone(),
             import_config: config,
