@@ -29,6 +29,25 @@ fn case() -> (tempfile::TempDir, AppState) {
 }
 
 #[tokio::test]
+async fn bound_writer_releases_the_case_mutex_while_retaining_lifecycle_access() {
+    let (_temp, state) = case();
+    let snapshot = require_active_case(&state).unwrap();
+    state
+        .with_case_write_session(&snapshot, |writer| {
+            assert!(state.active_case.try_lock().is_ok());
+            assert!(state.case_lifecycle.try_write().is_err());
+            assert!(persistence_sqlite::repositories::CaseRepo::new(writer)
+                .find_by_id(&snapshot.meta.id)
+                .unwrap()
+                .is_some());
+            Ok(())
+        })
+        .unwrap();
+    drop(snapshot);
+    assert!(state.case_lifecycle.try_write().is_ok());
+}
+
+#[tokio::test]
 async fn connections_and_snapshots_prevent_case_transition_until_released() {
     let (_temp, state) = case();
     let snapshot = require_active_case(&state).unwrap();

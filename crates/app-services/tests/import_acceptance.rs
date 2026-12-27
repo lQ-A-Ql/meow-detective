@@ -69,7 +69,7 @@ fn unknown_response_replays_one_request_but_explicit_new_operation_gets_a_new_jo
 
 #[test]
 fn accepted_preparation_failure_start_returns_original_receipt_without_scheduling() {
-    let fixture = Fixture::new(true);
+    let mut fixture = Fixture::new(true);
     let request = fixture.request("failed-start-acceptance");
     let accepted = fixture.submit(request.clone());
     fixture.assert_unpublished(&accepted);
@@ -77,7 +77,8 @@ fn accepted_preparation_failure_start_returns_original_receipt_without_schedulin
     for _ in 0..2 {
         let receipt = ImportService::new()
             .start(
-                &fixture.active,
+                &mut fixture.writer,
+                &fixture.active.meta.id,
                 request.clone(),
                 &tasks,
                 std::sync::Arc::new(app_services::import::StructureRunCapabilityPort::ordinary()),

@@ -1,5 +1,5 @@
 use persistence_sqlite::repositories::RunCreation;
-use source_kernel::source_db::ActiveCase;
+use persistence_sqlite::CaseWriteSession;
 use structure_runtime::intake::prepare_accepted_import;
 use structure_runtime::intake::replay_import_job;
 use structure_runtime::intake::submit_import_job;
@@ -8,29 +8,26 @@ use structure_runtime::intake::ImportJobRequest;
 use super::{planner, ImportError, ImportRequest};
 
 pub(super) fn submit(
-    active: &ActiveCase,
+    connection: &mut CaseWriteSession,
+    case_id: &domain::CaseId,
+    root: &std::path::Path,
     request: &ImportRequest,
 ) -> Result<RunCreation, ImportError> {
     request.validate()?;
-    let input_sha256 = input_digest(&active.meta.id.0, request)?;
-    let mut connection = source_kernel::source_db::open_existing_case_db(&active.db_path())?;
+    let input_sha256 = input_digest(&case_id.0, request)?;
     if let Some(existing) = replay_import_job(
-        &connection,
-        &active.meta.id,
+        connection,
+        case_id,
         &request.client_request_key,
         &input_sha256,
     )? {
-        return Ok(prepare_accepted_import(
-            &mut connection,
-            &active.case_root,
-            existing,
-        )?);
+        return Ok(prepare_accepted_import(connection, root, existing)?);
     }
     let plan = planner::plan(request)?;
     Ok(submit_import_job(ImportJobRequest {
-        connection: &mut connection,
-        root: &active.case_root,
-        case_id: &active.meta.id,
+        connection,
+        root,
+        case_id,
         request_key: &request.client_request_key,
         input_sha256: &input_sha256,
         sources: plan.sources,

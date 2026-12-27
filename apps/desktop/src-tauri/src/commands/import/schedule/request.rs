@@ -29,10 +29,11 @@ pub async fn import_data_source(
                 ))
                 .with_application_events(events),
         );
-        app_state.with_active_case(&expected, |active| {
+        app_state.with_case_write_session(&expected, |connection| {
             ImportService::new()
                 .start(
-                    active,
+                    connection,
+                    &expected.meta.id,
                     super::preparation::import_request(
                         request,
                         ImportSettings {

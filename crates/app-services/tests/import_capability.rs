@@ -53,6 +53,34 @@ impl ImportCase {
 }
 
 #[test]
+fn scheduled_import_uses_the_bound_database_and_replays_the_completed_run() {
+    let case = ImportCase::new();
+    let service = ImportService::new();
+    let tasks = source_kernel::task_runtime::TaskManager::new();
+    let mut connection =
+        persistence_sqlite::CaseWriteSession::open_existing(&case.active.db_path()).unwrap();
+    let accepted = service
+        .start(
+            &mut connection,
+            &case.active.meta.id,
+            case.request(),
+            &tasks,
+            std::sync::Arc::new(app_services::import::StructureRunCapabilityPort::ordinary()),
+        )
+        .unwrap();
+    assert!(!connection.in_transaction());
+    for (_, result) in tasks.wait_all(std::time::Duration::from_secs(60)) {
+        result.unwrap();
+    }
+    assert_eq!(tasks.task_count(), 0);
+    let replay = service.submit(&case.active, case.request()).unwrap();
+    assert!(replay.replayed);
+    assert_eq!(replay.job_id, accepted.job_id);
+    assert_eq!(replay.owner.key.run_id, accepted.reference.run_id);
+    assert_eq!(replay.state, RunState::Succeeded);
+}
+
+#[test]
 fn replay_uses_original_job_after_source_is_moved() {
     let case = ImportCase::new();
     let service = ImportService::new();
