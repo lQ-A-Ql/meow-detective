@@ -75,12 +75,30 @@ fn completed_capture_keeps_its_history_and_rejects_reopened_native_readers_after
     reader.read_exact(&mut original).unwrap();
     assert_eq!(&original, b"original bytes");
     reader.seek(SeekFrom::Start(0)).unwrap();
-    rewrite_with_preserved_mtime(&path, b"changed bytes!");
-    assert!(scope.validate_full().is_err());
-    let mut output = [0x5a; b"original bytes".len()];
-    assert!(reader.read_exact(&mut output).is_err());
-    assert_eq!(output, [0; b"original bytes".len()]);
-    assert!(factory.open_reader().is_err());
+    #[cfg(windows)]
+    {
+        assert_eq!(
+            std::fs::OpenOptions::new()
+                .write(true)
+                .open(&path)
+                .unwrap_err()
+                .raw_os_error(),
+            Some(32)
+        );
+        drop(reader);
+        rewrite_with_preserved_mtime(&path, b"changed bytes!");
+        assert!(scope.validate_full().is_err());
+        assert!(factory.open_reader().is_err());
+    }
+    #[cfg(not(windows))]
+    {
+        rewrite_with_preserved_mtime(&path, b"changed bytes!");
+        assert!(scope.validate_full().is_err());
+        let mut output = [0x5a; b"original bytes".len()];
+        assert!(reader.read_exact(&mut output).is_err());
+        assert_eq!(output, [0; b"original bytes".len()]);
+        assert!(factory.open_reader().is_err());
+    }
     let mut reopened =
         persistence_sqlite::CaseWriteSession::open_existing(&fixture.root.path().join("app.db"))
             .unwrap();

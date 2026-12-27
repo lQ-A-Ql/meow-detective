@@ -91,10 +91,14 @@ fn cancel_waiting_target(
                 .unwrap()
                 .entries
         );
+        // Commit a9ccce36f defers lineage archive registration while a sibling
+        // `traverse-native-namespace` worker (held in BeforeRead) is active.
+        let deferred_archive_registration = completed_operation == "traverse-native-namespace";
         activity.state == ActivityState::Succeeded
-            && !StructureRunRepo::new(&connection)
-                .activity_lineage_pending(&owner, &activity.work_key)
-                .unwrap()
+            && (deferred_archive_registration
+                || !StructureRunRepo::new(&connection)
+                    .activity_lineage_pending(&owner, &activity.work_key)
+                    .unwrap())
     });
     let before = pool.snapshot().0;
     let hold = pool

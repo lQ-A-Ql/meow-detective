@@ -15,12 +15,8 @@ fn definition(name: &str) -> ActivityDefinition {
         view_id: name.into(),
         range,
     };
-    let selector = target
-        .identity()
-        .unwrap()
-        .strip_prefix("target-selector-v1-")
-        .unwrap()
-        .to_owned();
+    let subject = ActivitySubject::Target { selector: target };
+    let selector = subject.selector_digest().unwrap();
     ActivityDefinition {
         work: WorkIdentity {
             operation_id: name.into(),
@@ -35,7 +31,7 @@ fn definition(name: &str) -> ActivityDefinition {
             policy_version: "1".into(),
         },
         stage: StructureStage::ReadVerification,
-        subject: ActivitySubject::Target { selector: target },
+        subject,
         scope_id: "scope".into(),
         required_capabilities: BTreeSet::from([CapabilityKind::BlockRange]),
         requested_coverage: Some(TargetCoverage::Bytes(ByteCoverage {

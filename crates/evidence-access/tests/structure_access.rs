@@ -204,6 +204,7 @@ fn multiple_ranges_are_merged_and_read_as_one_ordered_view() {
     view.read_exact(&mut second).unwrap();
     assert_eq!(second, expected[300..305]);
     assert!(view.seek(SeekFrom::Start(36)).is_err());
+    drop(view);
     drop(collection);
     workspace.close().unwrap();
 }
@@ -315,7 +316,19 @@ fn collection_ranges_reject_unknown_members_bounds_cancellation_and_content_chan
     )
     .unwrap();
     assert_eq!(access.demand().target_fingerprint, expected_fingerprint);
-    let mut view = open_verified_view(access, &cancel).unwrap();
+    let view = open_verified_view(access, &cancel).unwrap();
+    #[cfg(windows)]
+    {
+        assert_eq!(
+            std::fs::OpenOptions::new()
+                .write(true)
+                .open(&paths[0])
+                .unwrap_err()
+                .raw_os_error(),
+            Some(32)
+        );
+        drop(view);
+    }
     use std::io::Write;
     let mut changed = std::fs::OpenOptions::new()
         .write(true)
@@ -329,9 +342,27 @@ fn collection_ranges_reject_unknown_members_bounds_cancellation_and_content_chan
             paths[0].metadata().unwrap().modified().unwrap() + std::time::Duration::from_secs(2),
         ))
         .unwrap();
-    assert!(view.read(&mut [0; 1]).is_err());
     drop(changed);
-    drop(view);
+    #[cfg(windows)]
+    {
+        let reopened = plan_target_access(
+            request(
+                target(),
+                "collection-source",
+                Some(vec![range]),
+                ReadIntent::ContentRead,
+            ),
+            &cancel,
+        )
+        .and_then(|plan| open_verified_view(plan, &cancel));
+        assert!(reopened.is_err());
+    }
+    #[cfg(not(windows))]
+    {
+        let mut view = view;
+        assert!(view.read(&mut [0; 1]).is_err());
+        drop(view);
+    }
     drop(collection);
     workspace.close().unwrap();
 }
@@ -416,24 +447,70 @@ fn collection_truncation_rejects_changed_metadata_before_reading() {
         &cancel,
     )
     .unwrap();
-    let mut view = open_verified_view(access, &cancel).unwrap();
+    let view = open_verified_view(access, &cancel).unwrap();
+    #[cfg(windows)]
+    {
+        assert_eq!(
+            std::fs::OpenOptions::new()
+                .write(true)
+                .open(&paths[0])
+                .unwrap_err()
+                .raw_os_error(),
+            Some(32)
+        );
+        drop(view);
+    }
     let changed = std::fs::OpenOptions::new()
         .write(true)
         .open(&paths[0])
         .unwrap();
     changed.set_len(0).unwrap();
     drop(changed);
-    let mut output = [0x5a; 16];
-    let error = view.read(&mut output).unwrap_err();
-    assert_eq!(
-        error.kind(),
-        std::io::ErrorKind::InvalidData,
-        "error={error:?}; raw_os_error={:?}; source={:?}",
-        error.raw_os_error(),
-        std::error::Error::source(&error)
-    );
-    assert_eq!(output, [0x5a; 16]);
-    drop(view);
+    #[cfg(windows)]
+    {
+        let error = match plan_target_access(
+            request(
+                AccessTarget::CollectionSource {
+                    collection: &collection,
+                    path: &paths[0],
+                    kind: &DataSourceKind::Raw,
+                },
+                "collection-source",
+                Some(vec![ByteRange::new(0, 4096).unwrap()]),
+                ReadIntent::ContentRead,
+            ),
+            &cancel,
+        )
+        .and_then(|plan| open_verified_view(plan, &cancel))
+        {
+            Ok(_) => panic!("expected InvalidData after truncation"),
+            Err(error) => error,
+        };
+        assert!(
+            matches!(
+                error,
+                TargetAccessError::Collection(CollectionPlanError::Io(ref io))
+                    | TargetAccessError::Io(ref io)
+                    if io.kind() == std::io::ErrorKind::InvalidData
+            ),
+            "unexpected error: {error:?}"
+        );
+    }
+    #[cfg(not(windows))]
+    {
+        let mut view = view;
+        let mut output = [0x5a; 16];
+        let error = view.read(&mut output).unwrap_err();
+        assert_eq!(
+            error.kind(),
+            std::io::ErrorKind::InvalidData,
+            "error={error:?}; raw_os_error={:?}; source={:?}",
+            error.raw_os_error(),
+            std::error::Error::source(&error)
+        );
+        assert_eq!(output, [0x5a; 16]);
+        drop(view);
+    }
     drop(collection);
     workspace.close().unwrap();
 }

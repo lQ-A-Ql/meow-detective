@@ -185,7 +185,7 @@
         ]
       },
       {
-        "id": "registry.kubernetes-dispatch", "code": {"path": "crates/source-reconstruction/src/cluster_service/kubernetes_dispatch.rs", "anchor": "fn parse_with_bolt("}, "symbol": "parse_with_bolt",
+        "id": "registry.kubernetes-dispatch", "code": {"path": "crates/source-reconstruction/src/cluster_service/kubernetes_dispatch.rs", "anchor": "pub fn parse_kubernetes_artifact("}, "symbol": "parse_kubernetes_artifact",
         "members": [
           {"key": "Kubeconfig", "producer_ids": ["cluster_service::parse_kubeconfig"]},
           {"key": "StaticPodManifest", "producer_ids": ["cluster_service::parse_static_pod_manifests"]},
@@ -226,7 +226,7 @@
         "id": "runtime.native-ceph", "code": {"path": "crates/structure-runtime/src/structure_runtime/native_ceph.rs", "anchor": "pub fn register_native_ceph("},
         "activation": "Persisted import requests register Ceph activities over explicitly authorized captures",
         "descriptors": ["native-ceph-source/inspect-published-ceph-source", "native-ceph-collection/bind-authorized-ceph-evidence", "native-ceph-rbd/materialize-rbd-image", "native-cephfs/resolve-cephfs-namespace", "native-cephfs/verify-published-cephfs-namespace"],
-        "producer_ids": ["ceph_reconstruction::assess_cephfs_presence_for_scope", "source_reconstruction::derived_source_service", "ceph_reconstruction::cephfs_source"]
+        "producer_ids": ["ceph_reconstruction::assess_cephfs_presence", "source_reconstruction::derived_source_service", "ceph_reconstruction::cephfs_source"]
       },
       {
         "id": "runtime.native-processing", "code": {"path": "crates/structure-runtime/src/structure_runtime/native_processing.rs", "anchor": "pub fn register_selected_native_processing("},
@@ -248,7 +248,7 @@
       }
     ],
     "bitlocker_registration": {
-      "code": {"path": "crates/app-services/src/bitlocker_service/catalog/configuration.rs", "anchor": "pub(crate) fn register("},
+      "code": {"path": "crates/app-services/src/bitlocker_service/catalog/configuration.rs", "anchor": "fn register("},
       "definition": {"path": "crates/app-services/src/bitlocker_service/catalog/definition.rs", "anchor": "fn operation_id("},
       "descriptors": ["bitlocker-catalog/publish-unlocked-partition", "bitlocker-catalog/publish-unlocked-block-partition"],
       "producer_ids": ["volume_bitlocker::BitLockerReader", "import_core::bitlocker_catalog_service::build_unlocked_catalog"],
@@ -328,7 +328,7 @@
       {"producer_id": "ceph_reconstruction::RbdEvidenceReader", "capability_id": "storage.rbd"},
       {"producer_id": "ceph_reconstruction::rbd_service", "capability_id": "storage.rbd"},
       {"producer_id": "source_reconstruction::derived_source_service", "capability_id": "storage.rbd", "code": {"path": "crates/source-reconstruction/src/derived_source_service/authorized.rs", "anchor": "fn materialize_rbd_source_from_inputs("}},
-      {"producer_id": "ceph_reconstruction::assess_cephfs_presence_for_scope", "capability_id": "storage.cephfs-presence"},
+      {"producer_id": "ceph_reconstruction::assess_cephfs_presence", "capability_id": "storage.cephfs-presence"},
       {"producer_id": "ceph_wire::CephFsNamespaceAssembly", "capability_id": "storage.cephfs-namespace"},
       {"producer_id": "ceph_reconstruction::cephfs::inventory_cephfs_metadata_pool", "capability_id": "storage.cephfs-namespace"},
       {"producer_id": "ceph_reconstruction::cephfs_source", "capability_id": "storage.cephfs-namespace"},
@@ -575,7 +575,7 @@
         {"path": "crates/structure-runtime/src/structure_runtime/native_topology.rs", "anchor": "pub fn register_native_topology("},
         {"path": "crates/source-reconstruction/src/cluster_service/topology_projection.rs", "anchor": "pub fn observe_source_topology("},
         {"path": "crates/structure-runtime/src/evidence_lineage/topology_projection.rs", "anchor": "fn project_source("},
-        {"path": "crates/source-reconstruction/src/cluster_service/kubernetes_dispatch.rs", "anchor": "parse_kubernetes_artifact_in_workspace"}
+        {"path": "crates/source-reconstruction/src/cluster_service/kubernetes_dispatch.rs", "anchor": "pub fn parse_kubernetes_artifact("}
       ],
       "boundaries": ["Projection validates explicitly selected published source revisions and does not require all evidence-set members to succeed", "Scope membership and observed/declared evidence are distinct", "etcd page inventory and WAL framing do not establish decoded Kubernetes state"]
     },
@@ -614,7 +614,7 @@
       "code": [
         {"path": "apps/desktop/src-tauri/src/commands/bitlocker_commands/catalog.rs", "anchor": "schedule_unlocked_catalog("},
         {"path": "crates/app-services/src/structure_unlocked_import_service.rs", "anchor": "pub fn schedule_unlocked_catalog("},
-        {"path": "crates/app-services/src/bitlocker_service/catalog/configuration.rs", "anchor": "pub(crate) fn register("}
+        {"path": "crates/app-services/src/bitlocker_service/catalog/configuration.rs", "anchor": "fn register("}
       ],
       "boundaries": ["Only selected actual partitions and verified registry material reach the existing plaintext reader", "NTFS/FAT/exFAT parser availability does not establish complete unified import or device acceptance"]
     },
@@ -1595,11 +1595,11 @@
     },
     {
       "id": "storage.cephfs-presence", "group": "storage", "production_state": "service",
-      "producer_ids": ["ceph_reconstruction::assess_cephfs_presence_for_scope"], "entrypoint_ids": ["entry.ceph-services"],
+      "producer_ids": ["ceph_reconstruction::assess_cephfs_presence"], "entrypoint_ids": ["entry.ceph-services"],
       "format": "CephFS FSMap/MDSMap presence", "features": ["Present/Absent/Indeterminate from closed source-bound map evidence"],
       "fields": ["filesystem id/name", "map epoch", "MDS rank", "metadata/data pool binding", "presence reason"],
       "boundaries": ["Absent requires complete empty maps", "Missing/stale/duplicate/conflicting maps and incomplete source set remain indeterminate"],
-      "retained_code": [{"path": "crates/ceph-reconstruction/src/ceph_reconstruction/cephfs_presence.rs", "anchor": "assess_cephfs_presence_for_scope"}],
+      "retained_code": [{"path": "crates/ceph-reconstruction/src/ceph_reconstruction/cephfs_presence.rs", "anchor": "pub fn assess_cephfs_presence("}],
       "planned_capabilities": ["member_metadata", "resource_records"], "test_ids": ["test.cephfs-presence"], "fixture_ids": ["fixture.cephfs-generated"], "gaps": ["Native full map acquisition and automatic production discovery unaccepted"]
     },
     {

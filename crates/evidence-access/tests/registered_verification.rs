@@ -1070,7 +1070,8 @@ fn registered_receipt_identity_is_canonical_and_retains_owner_and_attempt_bounda
 #[test]
 fn canonical_digest_preserves_exact_u64_ranges_and_domain_boundaries() {
     use domain::structure::{
-        canonical_identity, canonical_identity_digest, ByteRangeSet, CanonicalIdentityError,
+        canonical_blake3, canonical_identity, canonical_identity_digest, ByteRangeSet,
+        CanonicalIdentityError,
     };
     #[derive(Serialize)]
     struct IntegerIdentity {
@@ -1081,11 +1082,13 @@ fn canonical_digest_preserves_exact_u64_ranges_and_domain_boundaries() {
         revision: 9_007_199_254_740_992,
         ranges: ByteRangeSet::full(u64::MAX).unwrap(),
     };
-    let first = canonical_identity_digest("exact-range-v1", &value).unwrap();
+    let first_id = canonical_blake3("exact-range-v1", &value).unwrap();
     assert_eq!(
         canonical_identity("exact-range-v1", &value).unwrap(),
-        format!("exact-range-v1-{first}")
+        format!("exact-range-v1-{first_id}")
     );
+    let first = canonical_identity_digest("exact-range-v1", &value).unwrap();
+    assert_ne!(first, first_id);
     value.revision += 1;
     let next = canonical_identity_digest("exact-range-v1", &value).unwrap();
     assert_ne!(first, next);

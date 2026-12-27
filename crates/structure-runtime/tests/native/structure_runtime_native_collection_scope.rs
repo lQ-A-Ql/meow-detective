@@ -86,14 +86,13 @@ fn discover(
     captures: Vec<SourceCaptureRef>,
 ) -> RuntimeReport {
     TEST_LOGGING.call_once(|| {
-        tracing::subscriber::set_global_default(
+        let _ = tracing::subscriber::set_global_default(
             tracing_subscriber::fmt()
                 .with_ansi(false)
                 .with_test_writer()
                 .with_max_level(tracing::Level::INFO)
                 .finish(),
-        )
-        .unwrap();
+        );
     });
     let request = fixture.request(captures);
     let owner = fixture.running(&request, "collection-scope");
