@@ -98,10 +98,11 @@ pub(super) fn verify_registered_access_in_scope(
     if scope.source() != &request.demand.source_revision {
         return Err(TargetAccessError::UnsupportedTarget);
     }
-    scope.validate_full()?;
     if fresh || batch.requires_input_verification() {
+        scope.validate_full()?;
         super::deep::verify_inputs(conn, root, &request.demand, batch, cancel)?;
     }
+    // VerificationBatch validates the complete scope before looking up a receipt.
     Ok(batch.verify(
         scope,
         VerificationRequest {

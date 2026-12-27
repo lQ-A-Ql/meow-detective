@@ -34,6 +34,56 @@ fn file_request(
 }
 
 #[test]
+fn generated_parent_catalog_verification_rejects_changed_metadata_before_reuse() {
+    use evidence_access::structure_access::RegisteredFileSessionError;
+    let mut fixture = fixture_with_parents(|root, name| {
+        let path = root.join(format!("{name}.raw"));
+        std::fs::write(&path, testing::builders::linux_root_ext4_image()).unwrap();
+        (path, DataSourceKind::Raw)
+    });
+    let source = materialize(&mut fixture, true);
+    let (reference, _) = SourceRevisionRepo::new(&fixture.case_conn)
+        .current(&fixture.case_id.0, &source.data_source.id.0)
+        .unwrap();
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let session = RegisteredFileSession::open(
+        &fixture.case_conn,
+        fixture.root.path(),
+        reference.clone(),
+        &cancel,
+    )
+    .unwrap();
+    let mut file = session
+        .file_entry(&domain::FileEntryId(FILE_ENTRY_ID.into()))
+        .unwrap();
+    let attempt = StructureAttemptRef {
+        attempt_id: "catalog-entry".into(),
+        owner: "verification".into(),
+    };
+    let batch = VerificationBatch::new(Some(attempt.clone())).unwrap();
+    let verify = |entry: &domain::FileEntry| {
+        session.verify_catalog_entry(
+            &fixture.case_conn,
+            fixture.root.path(),
+            file_request(&reference, &attempt, ReadIntent::ContentRead),
+            &batch,
+            entry,
+            &cancel,
+        )
+    };
+    let receipt = verify(&file).unwrap();
+    assert_eq!(
+        receipt.receipt().output_sha256,
+        hex::encode(sha2::Sha256::digest(FILE_CONTENT))
+    );
+    file.path.push_str(".changed");
+    assert!(matches!(
+        verify(&file),
+        Err(RegisteredFileSessionError::EntryChanged)
+    ));
+}
+
+#[test]
 fn cephfs_structure_execution_verifies_actual_file_bytes_and_records_complete_coverage() {
     let mut fixture = fixture();
     let source = materialize(&mut fixture, true);

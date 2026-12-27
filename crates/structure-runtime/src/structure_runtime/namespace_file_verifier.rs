@@ -73,25 +73,20 @@ impl NamespaceFileVerifier {
         validate_entry_owner(&self.source, entry)?;
         policy.validate()?;
         source_kernel::source_runtime::check_active(cancel, policy.deadline_unix_ms)?;
-        let current = self.registered_entry(entry)?;
-        let size = current
+        let size = entry
             .size
             .ok_or(NamespaceFileVerificationError::MissingSize)?;
         if size == 0 {
             return Err(NamespaceFileVerificationError::EmptyFile);
         }
-        if current.encrypted {
+        if entry.encrypted {
             return Err(NamespaceFileVerificationError::EncryptedFile);
         }
         let ranges = match ranges {
             Some(ranges) => ByteRangeSet::new(size, ranges)?,
             None => ByteRangeSet::full(size)?,
         };
-        let expected = ranges
-            .is_full()
-            .then_some(current.hash_sha256.as_deref())
-            .flatten();
-        let fingerprint = format!("{}{}", self.session.target_prefix(), current.id.0);
+        let fingerprint = format!("{}{}", self.session.target_prefix(), entry.id.0);
         let demand = ReadDemand::new(
             self.source.clone(),
             fingerprint.clone(),
@@ -104,37 +99,22 @@ impl NamespaceFileVerifier {
             ReadVerification::ContentDigest,
         )?
         .with_attempt(self.attempt.clone())?;
-        Ok(self.session.verify(
+        match self.session.verify_catalog_entry(
             connection,
             case_root,
             RegisteredAccessRequest {
                 demand,
-                file_id: Some(current.id),
+                file_id: Some(entry.id.clone()),
             },
             &self.batch,
-            expected,
-            false,
+            entry,
             cancel,
-        )?)
-    }
-
-    fn registered_entry(
-        &self,
-        entry: &FileEntry,
-    ) -> Result<FileEntry, NamespaceFileVerificationError> {
-        let current = self.session.file_entry(&entry.id)?;
-        validate_entry_owner(&self.source, &current)?;
-        if current.path != entry.path
-            || current.size != entry.size
-            || current.hash_sha256 != entry.hash_sha256
-            || current.encrypted != entry.encrypted
-            || current.parent_id != entry.parent_id
-            || current.modified_at != entry.modified_at
-            || current.changed_at != entry.changed_at
-        {
-            return Err(NamespaceFileVerificationError::EntryChanged);
+        ) {
+            Err(RegisteredFileSessionError::EntryChanged) => {
+                Err(NamespaceFileVerificationError::EntryChanged)
+            }
+            result => result.map_err(Into::into),
         }
-        Ok(current)
     }
 }
 

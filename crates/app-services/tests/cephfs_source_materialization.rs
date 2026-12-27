@@ -57,6 +57,21 @@ struct Fixture {
 }
 
 fn fixture() -> Fixture {
+    fixture_with_parents(|root, source_id| {
+        let image_path = root.join(format!("{source_id}.E01"));
+        std::fs::copy(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../../testdata/fixtures/public-small/e01/tiny.E01"),
+            &image_path,
+        )
+        .unwrap();
+        (image_path, DataSourceKind::E01)
+    })
+}
+
+fn fixture_with_parents(
+    image: impl Fn(&std::path::Path, &str) -> (PathBuf, DataSourceKind),
+) -> Fixture {
     let root = tempfile::tempdir().expect("create case root");
     let case_conn =
         persistence_sqlite::CaseWriteSession::open_or_create(&root.path().join("app.db"))
@@ -92,23 +107,17 @@ fn fixture() -> Fixture {
 
     for (index, source_id) in ["osd-0", "osd-1", "osd-2"].into_iter().enumerate() {
         let id = DataSourceId(source_id.to_string());
-        let image_path = root.path().join(format!("{source_id}.E01"));
-        std::fs::copy(
-            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                .join("../../testdata/fixtures/public-small/e01/tiny.E01"),
-            &image_path,
-        )
-        .unwrap();
+        let (image_path, kind) = image(root.path(), source_id);
         let content = evidence_access::source_runtime::capture_source_content(
             &image_path,
-            &DataSourceKind::E01,
+            &kind,
             &std::sync::atomic::AtomicBool::new(false),
         )
         .unwrap();
         let source = DataSource {
             id: id.clone(),
             name: source_id.to_string(),
-            kind: DataSourceKind::E01,
+            kind,
             source_path: image_path,
             imported_at: Utc::now(),
             provenance: DataSourceProvenance::unknown(),

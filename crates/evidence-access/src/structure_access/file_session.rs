@@ -130,6 +130,51 @@ impl RegisteredFileSession {
         fresh: bool,
         cancel: &AtomicBool,
     ) -> Result<Arc<ValidatedReceipt>, RegisteredFileSessionError> {
+        self.verify_checked(
+            connection,
+            case_root,
+            request,
+            batch,
+            expected_sha256,
+            fresh,
+            cancel,
+            None,
+        )
+    }
+
+    pub fn verify_catalog_entry(
+        &self,
+        connection: &(impl CaseReadAccess + ?Sized),
+        case_root: &Path,
+        request: RegisteredAccessRequest,
+        batch: &VerificationBatch,
+        entry: &FileEntry,
+        cancel: &AtomicBool,
+    ) -> Result<Arc<ValidatedReceipt>, RegisteredFileSessionError> {
+        self.verify_checked(
+            connection,
+            case_root,
+            request,
+            batch,
+            None,
+            false,
+            cancel,
+            Some(entry),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn verify_checked(
+        &self,
+        connection: &(impl CaseReadAccess + ?Sized),
+        case_root: &Path,
+        request: RegisteredAccessRequest,
+        batch: &VerificationBatch,
+        expected_sha256: Option<&str>,
+        fresh: bool,
+        cancel: &AtomicBool,
+        catalog_entry: Option<&FileEntry>,
+    ) -> Result<Arc<ValidatedReceipt>, RegisteredFileSessionError> {
         source_kernel::source_runtime::check_active(cancel, request.demand.deadline_unix_ms)?;
         if request.demand.source_revision != self.source {
             return Err(RegisteredFileSessionError::SourceMismatch);
@@ -142,7 +187,19 @@ impl RegisteredFileSession {
             .as_ref()
             .ok_or(RegisteredFileSessionError::MissingFile)?;
         let entry = self.file_entry(file_id)?;
-        if entry.size != Some(request.demand.ranges.target_size()) {
+        if entry.size != Some(request.demand.ranges.target_size())
+            || catalog_entry.is_some_and(|expected| {
+                expected.id != entry.id
+                    || expected.data_source_id != entry.data_source_id
+                    || expected.path != entry.path
+                    || expected.size != entry.size
+                    || expected.hash_sha256 != entry.hash_sha256
+                    || expected.encrypted != entry.encrypted
+                    || expected.parent_id != entry.parent_id
+                    || expected.modified_at != entry.modified_at
+                    || expected.changed_at != entry.changed_at
+            })
+        {
             return Err(RegisteredFileSessionError::EntryChanged);
         }
         if entry.size == Some(0) {
