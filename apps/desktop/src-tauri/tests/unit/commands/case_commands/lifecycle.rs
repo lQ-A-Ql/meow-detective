@@ -1,4 +1,3 @@
-use crate::commands::command_support::get_case_connection;
 use crate::state::require_active_case;
 use crate::state::AppState;
 use app_services::cases as case_service;
@@ -57,11 +56,15 @@ fn command_support_helpers_follow_active_case_lifecycle() {
     state.get_connection().expect("open case writer");
     let snapshot = require_active_case(&state).expect("snapshot available");
     assert_eq!(snapshot.case_root, case_root);
-    get_case_connection(&state).expect("connection available");
+    state
+        .get_read_connection()
+        .expect("read connection available");
     drop(snapshot);
 
     state.set_test_case(None);
-    let no_case_again = get_case_connection(&state).expect_err("connection requires case");
+    let no_case_again = state
+        .get_connection()
+        .expect_err("connection requires case");
     assert_eq!(no_case_again.code, "NO_ACTIVE_CASE");
 
     state.clear_test_case().expect("clear pool");

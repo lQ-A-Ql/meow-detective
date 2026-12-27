@@ -1,8 +1,5 @@
 use crate::state::require_case;
-use crate::{
-    commands::command_support::{get_case_connection, run_bound_case_read_command},
-    state::AppState,
-};
+use crate::{commands::command_support::run_bound_case_read_command, state::AppState};
 use tauri::{
     ipc::{Request, Response},
     State,
@@ -99,7 +96,7 @@ pub fn rename_data_source(
     async move {
         let result = tauri::async_runtime::spawn_blocking(move || {
             let (_active, source_id, name) = input?;
-            let mut conn = get_case_connection(&state)?;
+            let mut conn = state.get_connection()?;
             app_services::evidence::rename(conn.session_mut(), &source_id, &name)
                 .map_err(CommandError::from_typed_service_error)
         })

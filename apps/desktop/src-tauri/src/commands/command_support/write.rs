@@ -1,4 +1,3 @@
-use super::get_case_connection;
 use crate::state::require_active_case;
 use crate::state::ActiveCaseSnapshot;
 use crate::state::AppState;
@@ -18,7 +17,7 @@ where
         + 'static,
 {
     tauri::async_runtime::spawn_blocking(move || {
-        let mut connection = get_case_connection(&state)?;
+        let mut connection = state.get_connection()?;
         let active = require_active_case(&state)?;
         operation(connection.session_mut(), &active)
     })

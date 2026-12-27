@@ -1,4 +1,3 @@
-use super::command_support::get_case_read_connection;
 use crate::state::require_active_case;
 use crate::{
     analysis_task_jobs::{self, AnalysisTaskOutcome, AnalysisTaskRequest},
@@ -28,7 +27,7 @@ pub fn get_report_history(
                 if active.case_id != request.case_id {
                     return Err(CommandError::conflict("案件已经切换"));
                 }
-                let connection = get_case_read_connection(&state)?;
+                let connection = state.get_read_connection()?;
                 app_services::investigation::get_report_history(
                     connection.session(),
                     &request.case_id,
@@ -112,7 +111,7 @@ pub fn save_report(
                 if request.case_id != active.case_id {
                     return Err(CommandError::conflict("案件已经切换"));
                 }
-                let connection = get_case_read_connection(&state)?;
+                let connection = state.get_read_connection()?;
                 app_services::investigation::save_report_for_case(
                     connection.session(),
                     &active.case_root,

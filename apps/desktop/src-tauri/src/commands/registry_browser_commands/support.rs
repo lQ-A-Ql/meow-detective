@@ -40,7 +40,7 @@ where
                     "registry request belongs to a different case",
                 ));
             }
-            let conn = crate::commands::command_support::get_case_read_connection(&worker)?;
+            let conn = worker.get_read_connection()?;
             let context = RegistryBrowserContext {
                 case_conn: conn.session().read(),
                 case_root: &active.case_root,
